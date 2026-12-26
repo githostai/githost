@@ -162,6 +162,8 @@ interface DirectoryPort {
     readonly saver: DirectoryRead.PersonAbove | null;
     readonly people: readonly DirectoryRead.PersonAbove[];
   }>;
+  /** `ownerId` when that's a person, or an organization's owners who can act (@githost/directory/org-owners), in one read. */
+  peopleOf(ownerId: number): Promise<readonly number[]>;
   siteAdmins(ownerId: number): Promise<{
     readonly owner: string | null;
     readonly ids: readonly number[];

@@ -47,7 +47,7 @@ const MIRROR_ROUTES: readonly Route[] = [
     // caller's standing.
     rows: { read: 40, written: 10 },
     summary:
-      "Push now (members:admin): 202 Mirror.View, pending. 404 when there's no mirror.",
+      "Push now (members:admin): 202 Mirror.View, pending. A repository made private since the mirror was set up goes on only once a person asks here. 404 when there's no mirror.",
   },
 ];
 

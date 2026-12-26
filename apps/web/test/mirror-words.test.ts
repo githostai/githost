@@ -57,10 +57,22 @@ void test("a private repository's mirror says why nothing was sent", () => {
     );
   // The second is as releases before githost#1115 recorded it.
   for (const stored of [
-    "the repository isn't public, and was when the mirror was set up",
+    "the repository isn't public, and was when the mirror was set up: a person has to ask for a push",
     "the repository isn't public, so it isn't mirrored",
   ])
     assert.match(said(stored), /^This repository is private now/);
+  assert.match(
+    said(
+      "whoever set the mirror up has no role here now, and the repository isn't public: nothing was sent",
+    ),
+    /^Whoever set the mirror up has no role in this repository now/,
+  );
+  assert.match(
+    said(
+      "not started: couldn't tell whether whoever set the mirror up still has a role here",
+    ),
+    /^githost couldn't tell whether whoever set the mirror up still has a role/,
+  );
   assert.match(
     said("the remote answered 301 to discovery: "),
     /has moved\. Set the mirror up again/,

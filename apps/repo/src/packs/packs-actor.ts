@@ -445,8 +445,8 @@ const packsPolicies: Queue.Policies<PacksMessage> = {
   },
   "packs/mirror": {
     kind: "may-be-dropped",
-    why: "The mirror's push, wanted when its default branch or a v* tag moves, when it's set up, or when an admin asks: ordered against the pack jobs, one at a time. Lost, its want stays on the mirror's row and the next pack job's end, push or ask sends it again; only the mirror's freshness waits. Two calls: the key as given to the mirror, and the Container job's start; a failed start is recorded and tried again later, never thrown.",
-    cost: 2,
+    why: "The mirror's push, wanted when its default branch or a v* tag moves, when it's set up, or when an admin asks: ordered against the pack jobs, one at a time. Lost, its want stays on the mirror's row and the next pack job's end, push or ask sends it again; only the mirror's freshness waits. At most three calls: for a repository that isn't public, whether whoever set the mirror up still has a role, then the key as given to the mirror, and the Container job's start (or, with no role, the owner's people, to tell them, and nothing more); a failed start is recorded and tried again later, never thrown.",
+    cost: 3,
     // Its items are the refs it pushes, a row each, MAX_TAGS tags and the default branch at most.
     // Past them, 9 read and 8 written (mirror.test.ts, 2 tags and 200), and the pack list when
     // it isn't kept in memory, a row a pack.

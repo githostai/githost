@@ -43,6 +43,13 @@ const seams = vi.hoisted(() => ({
   giver: 11,
   asked: [] as number[],
 }));
+
+/** Who has a role in every repository here, as its Tenant answers, and the people of their owner. */
+const standing = {
+  here: new Set<number>([11]),
+  down: false,
+  owners: [21, 22] as readonly number[],
+};
 vi.mock("../src/keys/keys-client.ts", async (importOriginal) => ({
   ...(await importOriginal<typeof KeysClient>()),
   mirrorKey: (_a: unknown, home: { repoId: number }, name: string) => {
@@ -85,6 +92,27 @@ async function repository(
     const ports = instance.portsOf(reads(env.directory));
     instance.ports = {
       ...ports,
+      tenant: {
+        ...ports.tenant,
+        roles: (_tenantId, body) =>
+          standing.down
+            ? Promise.reject(new Error("tenant unreachable"))
+            : Promise.resolve({
+                roles: body.repos.flatMap((id) =>
+                  body.accounts
+                    .filter((a) => standing.here.has(a))
+                    .map((accountId) => ({
+                      repoId: id,
+                      accountId,
+                      role: "admin" as const,
+                    })),
+                ),
+              }),
+      },
+      directory: {
+        ...ports.directory,
+        peopleOf: () => Promise.resolve(standing.owners),
+      },
       engine: {
         ...noEngine,
         startJob(req) {
@@ -192,11 +220,11 @@ async function pushNow(repoId: number): Promise<void> {
   });
 }
 
-/** What the person who set the mirror up (11) was told, as the Inbox's outbox holds it. */
-const told = (repoId: number): Promise<Inbox.Delivery[]> =>
+/** What `who` was told (11 set the mirror up), as the Inbox's outbox holds it. */
+const told = (repoId: number, who = 11): Promise<Inbox.Delivery[]> =>
   inRepo(repoId, (c) =>
     ReplicationOps.pending(c)
-      .filter((r) => r.dest === "inbox:11")
+      .filter((r) => r.dest === "inbox:" + String(who))
       .flatMap((r) => {
         const v = JSON.parse(r.event) as {
           type: string;
@@ -332,7 +360,7 @@ describe("mirror", () => {
     // Taken away by its giver (or the key removed): the next start finds no giving, and stops.
     seams.given.delete("GITHUB_MIRROR");
     await inRepo(9607, (c) => {
-      MirrorOps.pushNow(c);
+      MirrorOps.pushNow(c, true);
     });
     await pushNow(9607);
     const taken = await inRepo(9607, (c) => MirrorSql.select(c.sql));
@@ -407,7 +435,7 @@ describe("mirror", () => {
     /** A push here, and what the other side made of it. */
     const pushed = async (message: string): Promise<void> => {
       await inRepo(9608, (c) => {
-        MirrorOps.pushNow(c);
+        MirrorOps.pushNow(c, true);
       });
       await pushNow(9608);
       const req = started.at(-1);
@@ -457,7 +485,7 @@ describe("mirror", () => {
     // Set up again by the release before this one, which leaves told_at as it was.
     await inRepo(9613, (c) => {
       c.sql.exec("UPDATE mirror SET set_at = told_at + 1");
-      MirrorOps.pushNow(c);
+      MirrorOps.pushNow(c, true);
     });
     await pushNow(9613);
     seams.given.add("GITHUB_MIRROR");
@@ -537,12 +565,91 @@ describe("mirror", () => {
     });
     expect(started).toHaveLength(0);
     await inRepo(9614, async (c) => {
-      MirrorOps.pushNow(asPrivate(c));
+      MirrorOps.pushNow(asPrivate(c), true);
       c.sql.exec("UPDATE mirror SET due_at = 0");
       await MirrorOps.start(asPrivate(c));
     });
     expect(started[0]?.job).toHaveProperty("privateRemote");
     expect(started[0]?.job).not.toHaveProperty("remote");
+  });
+
+  it("doesn't take an agent's Push now for a person's yes, once the repository is private", async () => {
+    const started: JobRequest[] = [];
+    await repository(9616, "public", started);
+    await inRepo(9616, (c) =>
+      MirrorOps.put(c, { remote: "github.com/b/x", key: "GITHUB_MIRROR" }, 11),
+    );
+    const ask = (byPerson: boolean): Promise<void> =>
+      inRepo(9616, async (c) => {
+        const now: Repo.Context = {
+          ...c,
+          entity: { ...c.entity, visibility: "private" },
+        };
+        MirrorOps.pushNow(now, byPerson);
+        c.sql.exec("UPDATE mirror SET due_at = 0");
+        await MirrorOps.start(now);
+      });
+    await ask(false);
+    expect(started).toHaveLength(0);
+    const row = await inRepo(9616, (c) => MirrorSql.select(c.sql));
+    expect(row?.lastPush?.error).toMatch(/a person has to ask/);
+    expect(row?.dueAt).toBe(null);
+    await ask(true);
+    expect(started).toHaveLength(1);
+  });
+
+  it("sends nothing private once whoever set it up has left, and tells the owner's people instead, once", async () => {
+    const started: JobRequest[] = [];
+    await repository(9617, "private", started);
+    await inRepo(9617, (c) =>
+      MirrorOps.put(c, { remote: "github.com/b/x", key: "GITHUB_MIRROR" }, 11),
+    );
+    // Stopped for another reason first, which they were told while they were here.
+    seams.given.delete("GITHUB_MIRROR");
+    await pushNow(9617);
+    seams.given.add("GITHUB_MIRROR");
+    expect(await told(9617)).toHaveLength(1);
+    standing.here.delete(11);
+    try {
+      for (let i = 0; i < 2; i++) {
+        await inRepo(9617, (c) => {
+          MirrorOps.pushNow(c, true);
+        });
+        await pushNow(9617);
+      }
+    } finally {
+      standing.here.add(11);
+    }
+    expect(started).toHaveLength(0);
+    const row = await inRepo(9617, (c) => MirrorSql.select(c.sql));
+    expect(row?.lastPush?.error).toMatch(/has no role here now/);
+    expect(row?.dueAt).toBe(null);
+    expect(await told(9617)).toHaveLength(1);
+    for (const owner of standing.owners)
+      expect((await told(9617, owner)).map((d) => d.subject.title)).toEqual([
+        "Changes in mirror9617 aren't reaching github.com/b/x: Whoever set the mirror up has no role in this repository now, and it's private, so nothing was sent. To go on, stop mirroring, then set it up again with a key of your own",
+      ]);
+  });
+
+  it("sends nothing private when nobody can say whether they still have a role, and asks again later", async () => {
+    const started: JobRequest[] = [];
+    await repository(9618, "private", started);
+    await inRepo(9618, (c) =>
+      MirrorOps.put(c, { remote: "github.com/b/x", key: "GITHUB_MIRROR" }, 11),
+    );
+    const before = Date.now();
+    standing.down = true;
+    try {
+      await pushNow(9618);
+    } finally {
+      standing.down = false;
+    }
+    expect(started).toHaveLength(0);
+    const row = await inRepo(9618, (c) => MirrorSql.select(c.sql));
+    expect(row?.lastPush?.error).toMatch(/couldn't tell whether/);
+    expect(row?.dueAt).toBeGreaterThanOrEqual(before + MirrorOps.RETRY_MS);
+    await pushNow(9618);
+    expect(started).toHaveLength(1);
   });
 
   it("never carries a yes to sending private code over to a remote set up since", async () => {
@@ -644,7 +751,7 @@ describe("mirror", () => {
         );
         const push = await rowsIn(
           c.sql,
-          async () => MirrorOps.pushNow(c),
+          async () => MirrorOps.pushNow(c, true),
           true,
         );
         return { put, get, push };

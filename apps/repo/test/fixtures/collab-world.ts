@@ -146,6 +146,7 @@ const ports: Repo.Ports = {
     logins: async () => new Map(),
     move: () => Promise.reject(new Error("unused")),
     siteAdmins: () => Promise.resolve({ owner: null, ids: [] }),
+    peopleOf: () => Promise.resolve([]),
     askHearers: () => Promise.resolve({ owner: null, saver: null, people: [] }),
     takenNames: () => Promise.reject(new Error("unused")),
     ids: () => Promise.reject(new Error("unused")),

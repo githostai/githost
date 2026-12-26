@@ -307,6 +307,7 @@ async function decideCounted(
           authors: async () => new Map(),
           logins: async () => new Map(),
           move: async () => "moved" as const,
+          peopleOf: () => Promise.resolve([]),
           siteAdmins: () => Promise.resolve({ owner: null, ids: [] }),
           askHearers: () =>
             Promise.resolve({ owner: null, saver: null, people: [] }),
@@ -2278,6 +2279,7 @@ describe("can: path grants", () => {
             authors: async () => new Map(),
             logins: async () => new Map(),
             move: async () => "moved" as const,
+            peopleOf: () => Promise.resolve([]),
             siteAdmins: () => Promise.resolve({ owner: null, ids: [] }),
             askHearers: () =>
               Promise.resolve({ owner: null, saver: null, people: [] }),

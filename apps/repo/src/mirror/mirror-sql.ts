@@ -174,9 +174,15 @@ function markTold(sql: SqlStorage, now: number): void {
   sql.exec("UPDATE mirror SET told_at = ? WHERE id = 1", now);
 }
 
+/** It stopped for a reason that somebody else has to hear, who hasn't been told. */
+function clearTold(sql: SqlStorage): void {
+  sql.exec("UPDATE mirror SET told_at = NULL WHERE id = 1");
+}
+
 export type { Val };
 export {
   clearDue,
+  clearTold,
   markForPrivate,
   markTold,
   mirrorMigrations as migrations,

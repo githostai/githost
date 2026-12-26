@@ -6,14 +6,17 @@
 //    transaction, DELAY_MS on, so a burst of pushes mirrors once), when the mirror is set up, and when
 //    an admin asks.
 // 2. packs/mirror starts it as a pack job ("mirror"), one at a time with the repository's others: the
-//    refs as they stand, and the key as the keys object gives it to the mirror now. Two calls.
+//    refs as they stand, and the key as the keys object gives it to the mirror now. Two calls, and one
+//    more before them for a repository that isn't public.
 // 3. The engine pushes fast-forwards only (push.rs: a mirror never forces, nor moves a tag); its
 //    report comes back by queue as every job's, and its swap records how the push ended (recordPush).
 //
 // **A private repository goes only where strangers can't read it.** Before each of its pushes the engine asks the
 // other side for it with no key, at the address it's about to push to, and sends nothing unless a stranger is turned
 // away (push.rs, `closed_to_strangers`). A mirror set up while the repository was public doesn't go on by itself once
-// it's private: somebody sets it up again, or presses Push now (private_at).
+// it's private: a person sets it up again, or presses Push now (private_at); an agent's ask doesn't count. And it goes
+// only while whoever set it up still has a role here (setterNow): the other side is theirs, and somebody who left
+// mustn't go on receiving private code. Then nothing is sent, and the repository's owner hears instead of them.
 //
 // A start that fails is recorded and tried again RETRY_MS on, unless nothing would change by then
 // (the key not given, the repository private since it was set up). Whoever set the mirror up is told when it stops, once each
@@ -48,6 +51,9 @@ const DELAY_MS = 10_000;
 const RETRY_MS = 15 * 60_000;
 /** A failure that's tried again is told once it has lasted this long: a host that's down for minutes isn't news. */
 const TELL_AFTER_MS = 60 * 60_000;
+/** Recorded when whoever set the mirror up has left a repository that isn't public (mirror-words.ts matches it). */
+const SETTER_GONE =
+  "whoever set the mirror up has no role here now, and the repository isn't public: nothing was sent";
 /** The most tags one push carries (the engine's MAX_MIRROR_REFS, less the branch). */
 const MAX_TAGS = 999;
 
@@ -223,12 +229,15 @@ function remove(context: Repo.Context): void {
     });
 }
 
-/** POST /mirror/push: a push now. */
-function pushNow(context: Repo.Context): Mirror.View {
+/**
+ * POST /mirror/push: a push now. Only a person's (`byPerson`) lets a mirror set up while the repository was public go
+ * on now that it isn't: an agent's is wanted too, and stops there (start).
+ */
+function pushNow(context: Repo.Context, byPerson: boolean): Mirror.View {
   const { sql } = context;
   return context.storage.transactionSync(() => {
     const now = Date.now();
-    if (context.entity.visibility !== "public")
+    if (byPerson && context.entity.visibility !== "public")
       MirrorSql.markForPrivate(sql, now);
     wantAt(sql, now);
     const v = view(sql, context.entity.defaultBranch, now);
@@ -244,9 +253,15 @@ function pushNow(context: Repo.Context): Mirror.View {
 
 /**
  * Tell whoever set the mirror up that its pushes don't go, once for each time it stops: at once when nothing
- * tries again by itself, or after TELL_AFTER_MS of trying. After recordPush, in its transaction.
+ * tries again by itself, or after TELL_AFTER_MS of trying. After recordPush, in its transaction. `instead`: whom to
+ * tell when whoever set it up has no role here now.
  */
-function tellStopped(context: Repo.Context, now: number, again: boolean): void {
+function tellStopped(
+  context: Repo.Context,
+  now: number,
+  again: boolean,
+  instead?: readonly number[],
+): void {
   const { sql, entity } = context;
   const row = MirrorSql.select(sql);
   if (row === undefined || row.failingSince === null) return;
@@ -257,27 +272,27 @@ function tellStopped(context: Repo.Context, now: number, again: boolean): void {
   const why = pushFailure(row.lastPush?.error ?? "", host).said;
   const repoId = String(entity.repoId);
   MirrorSql.markTold(sql, now);
-  ReplicationOps.inboxOutbox(context, entity, now).put(
-    Notify.inboxDest(row.setBy),
+  const delivery = AccountNotice.delivery(
     {
+      event: `mirror-stopped:r${repoId}.${String(row.failingSince)}`,
+      id: `mirror:r${repoId}`,
+      title: `Changes in ${entity.name} aren't reaching ${host}/${path}: ${why.replace(/\.$/, "")}`,
+      repo: {
+        repoId: entity.repoId,
+        tenantId: entity.tenantId,
+        visibility: entity.visibility,
+      },
+      url: `/repos/${repoId}/settings/mirror`,
+    },
+    now,
+  );
+  const outbox = ReplicationOps.inboxOutbox(context, entity, now);
+  for (const id of instead ?? [row.setBy])
+    outbox.put(Notify.inboxDest(id), {
       type: "inbox/delivery",
       at: now,
-      delivery: AccountNotice.delivery(
-        {
-          event: `mirror-stopped:r${repoId}.${String(row.failingSince)}`,
-          id: `mirror:r${repoId}`,
-          title: `Changes in ${entity.name} aren't reaching ${host}/${path}: ${why.replace(/\.$/, "")}`,
-          repo: {
-            repoId: entity.repoId,
-            tenantId: entity.tenantId,
-            visibility: entity.visibility,
-          },
-          url: `/repos/${repoId}/settings/mirror`,
-        },
-        now,
-      ),
-    },
-  );
+      delivery,
+    });
 }
 
 /** A push that ended without going: recorded, and tried again later when that could change it. */
@@ -287,8 +302,13 @@ function failed(
   error: string,
   now: number,
   again: boolean,
+  instead?: readonly number[],
 ): void {
   const { sql } = context;
+  // Whoever set it up may have been told of another reason before they left: the owner's people haven't.
+  const handedOver =
+    instead !== undefined &&
+    MirrorSql.select(sql)?.lastPush?.error !== SETTER_GONE;
   MirrorSql.recordPush(sql, {
     at: now,
     sha,
@@ -299,7 +319,72 @@ function failed(
     refs: [],
   });
   if (again) wantAt(sql, now + RETRY_MS);
-  tellStopped(context, now, again);
+  if (handedOver) MirrorSql.clearTold(sql);
+  tellStopped(context, now, again, instead);
+}
+
+/** Whether whoever set the mirror up still has a role here; when not, `tell` is whom to tell instead. */
+type Setter =
+  | { readonly setBy: number; readonly here: true }
+  | {
+      readonly setBy: number;
+      readonly here: false;
+      readonly error: string;
+      readonly again: boolean;
+      readonly tell: readonly number[] | undefined;
+    };
+
+/**
+ * Asked before a push of a repository that isn't public: `setBy`'s role by a grant, a membership or a team, or as its
+ * owner. An answer that doesn't come sends nothing, and is asked again. At most two calls. Never throws.
+ */
+async function setterNow(
+  context: Repo.Context,
+  setBy: number,
+): Promise<Setter> {
+  const { entity, ports } = context;
+  try {
+    const { roles } = await ports.tenant.roles(entity.tenantId, {
+      repos: [entity.repoId],
+      accounts: [setBy],
+      people: true,
+      granted: true,
+    });
+    if (roles.some((r) => r.accountId === setBy)) return { setBy, here: true };
+    return {
+      setBy,
+      here: false,
+      error: SETTER_GONE,
+      again: false,
+      tell: await ports.directory.peopleOf(entity.ownerId),
+    };
+  } catch (error) {
+    console.warn(
+      failureLine(`mirror: r${String(entity.repoId)} setter unknown`, error),
+    );
+    return {
+      setBy,
+      here: false,
+      error:
+        "not started: couldn't tell whether whoever set the mirror up still has a role here",
+      again: true,
+      tell: undefined,
+    };
+  }
+}
+
+/** Whom a push due at `now` rests on, when it may start and the repository isn't public. */
+function setterToAsk(context: Repo.Context, now: number): number | undefined {
+  const { sql, entity } = context;
+  const row = MirrorSql.select(sql);
+  return entity.visibility !== "public" &&
+    entity.state === "live" &&
+    row !== undefined &&
+    row.dueAt !== null &&
+    row.dueAt <= now &&
+    !PacksSql.selectJobRunning(sql)
+    ? row.setBy
+    : undefined;
 }
 
 /**
@@ -308,6 +393,9 @@ function failed(
  */
 async function start(context: Repo.Context): Promise<void> {
   const { sql, entity } = context;
+  const asking = setterToAsk(context, Date.now());
+  const setter =
+    asking === undefined ? undefined : await setterNow(context, asking);
   const now = Date.now();
   const started = context.storage.transactionSync(() => {
     const row = MirrorSql.select(sql);
@@ -318,12 +406,21 @@ async function start(context: Repo.Context): Promise<void> {
     }
     if (entity.state !== "live" || PacksSql.selectJobRunning(sql))
       return undefined;
+    // Set up by somebody else while that was asked, or due only since: asked about them, at once.
+    if (entity.visibility !== "public" && setter?.setBy !== row.setBy) {
+      stepAt(sql, now);
+      return undefined;
+    }
     MirrorSql.clearDue(sql);
+    if (setter?.here === false) {
+      failed(context, null, setter.error, now, setter.again, setter.tell);
+      return undefined;
+    }
     if (entity.visibility !== "public" && !row.forPrivate) {
       failed(
         context,
         null,
-        "the repository isn't public, and was when the mirror was set up",
+        "the repository isn't public, and was when the mirror was set up: a person has to ask for a push",
         now,
         false,
       );
