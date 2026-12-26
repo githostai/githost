@@ -6843,6 +6843,78 @@ describe("the supervisor tools", () => {
     );
   });
 
+  it("agent says what the caller wrote that couldn't start it, and why, until it starts (githost#1117)", async () => {
+    const said = async (unstarted?: Session.Unstarted) => {
+      const w = fakeWorld({
+        tenant: tenantAnswer,
+        reads: answerFor,
+        account: (s) =>
+          s.path.startsWith("/session/list")
+            ? {
+                status: 200,
+                body: {
+                  sessions: [],
+                  next: null,
+                  chosen: { model: null, effort: null },
+                  yourLogin: false,
+                  begun: true,
+                  afresh: false,
+                  timer: null,
+                  tasks: null,
+                  waitsToStart: null,
+                  ownersTold: false,
+                  window: null,
+                  waitsOn: null,
+                  held: null,
+                  lost: null,
+                  offline: null,
+                  ...(unstarted === undefined ? {} : { unstarted }),
+                } satisfies Session.List,
+              }
+            : accountAnswer(s),
+      });
+      const r = await callTool(w, w.accounts.person.token, "agent", {
+        agent: "scout",
+      });
+      return {
+        notStarted: at(r.body, "result", "structuredContent", "not_started"),
+        words: String(at(r.body, "result", "content", 0, "text")),
+      };
+    };
+    const why =
+      "mona/scout didn't start again: mona/scout has nothing left of its $1.00 budget: fund it first";
+    const spent = await said({
+      at: Date.UTC(2026, 11, 3),
+      said: why,
+      waits: "budget",
+    });
+    expect(spent.notStarted).toEqual({
+      at: "2026-12-03T00:00:00.000Z",
+      why,
+      waits_for: "budget",
+    });
+    expect(spent.words).toMatch(
+      /What you wrote or assigned .* couldn't start it: /,
+    );
+    expect(spent.words).toContain(
+      why + ". It starts by itself on that once it's funded.",
+    );
+    // A token that doesn't read why still hears that it didn't start.
+    const narrow = await said({ at: Date.UTC(2026, 11, 3), said: null });
+    expect(narrow.notStarted).toEqual({
+      at: "2026-12-03T00:00:00.000Z",
+      why: null,
+      withheld: true,
+      waits_for: null,
+    });
+    expect(narrow.words).toContain(
+      "couldn't start it, for a reason your token doesn't read.",
+    );
+    const none = await said();
+    expect(none.notStarted).toBeNull();
+    expect(none.words).not.toContain("couldn't start it");
+  });
+
   it("agent says asleep wakes on a message only where it does", async () => {
     const said = async (sleep: Partial<Session.View>): Promise<string> => {
       const w = fakeWorld({
