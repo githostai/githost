@@ -1,0 +1,161 @@
+// What somebody sees afterward when their agent put its work straight on main, or merged its own pull request
+// (githost#1114): Home, the issue they opened, and the page each leads to.
+//
+//   SEED_MORNING=1 node scripts/look.ts --walk scripts/walk-straight-to-main.ts
+import type { Walk } from "./look.ts";
+import { sessionToken, tool, type Team } from "./play-agent.ts";
+
+export const minutes = 15;
+const AGENT = "tide-tables";
+const REPO = "harbor/host";
+const LOST = "Children under 12 wear a life jacket and go with an adult.";
+const RULES = [
+  "Bring the boat back by six.",
+  LOST,
+  "Dogs are welcome.",
+  "We keep a deposit of $50.",
+];
+const pageOf = (title: string, rules: readonly string[]): string =>
+  `<!doctype html><title>${title}</title>\n<h1>${title}</h1>\n<ul>\n${rules.map((r) => `  <li>${r}</li>\n`).join("")}</ul>\n`;
+
+export default async function walk(w: Walk): Promise<void> {
+  const { page, base, seed, shot, check } = w;
+  page.setDefaultTimeout(60_000);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const team: Team = {
+    base,
+    runner: seed.runner?.token ?? "",
+    sessions: seed.sessions,
+  };
+  const token = await sessionToken(team, AGENT);
+  const ask = async (title: string, body: string): Promise<number> => {
+    await page.goto(`${base}/${REPO}/issues/new?blank=1`);
+    await page.locator('[name="title"]').fill(title);
+    await page.locator('[name="body"]').fill(body);
+    await page.locator("form.new-issue button[type=submit]").first().click();
+    await page.waitForURL(/\/issues\/\d+/);
+    return Number(
+      page
+        .url()
+        .replace(/[?#].*/, "")
+        .split("/")
+        .at(-1),
+    );
+  };
+  const commit = (
+    branch: string,
+    message: string,
+    path: string,
+    content: string,
+  ): Promise<Record<string, unknown>> =>
+    tool(team, token, "commit_files", {
+      repo: REPO,
+      branch,
+      ...(branch === "main" ? {} : { from: "main" }),
+      message,
+      edits: [{ path, content }],
+    });
+  const merge = async (
+    branch: string,
+    title: string,
+    body: string,
+  ): Promise<number> => {
+    const made = await tool(team, token, "open_pull_request", {
+      repo: REPO,
+      head: branch,
+      base: "main",
+      title,
+      body,
+    });
+    const number = Number(made["number"]);
+    const merged = await tool(team, token, "merge_pull_request", {
+      repo: REPO,
+      number,
+      when: "now",
+    });
+    console.log(`merged ${JSON.stringify(merged)}`);
+    return number;
+  };
+
+  await commit(
+    "main",
+    "The boat hire's pages",
+    "hire/rates.html",
+    pageOf("Rates", RULES),
+  );
+  await commit(
+    "main",
+    "The mooring page",
+    "hire/mooring.html",
+    pageOf("Mooring", RULES),
+  );
+  const KEEP = "Every price and every rule has to stay exactly as it is.";
+  const pushed = await ask(
+    "The rates are hard to read on a phone",
+    `Make the page easy to read on a phone.\n\n- ${KEEP}`,
+  );
+  const own = await ask(
+    "The mooring page is hard to read on a phone",
+    `Make the page easy to read on a phone.\n\n- ${KEEP}`,
+  );
+  const without = RULES.filter((r) => r !== LOST);
+  const straight = await commit(
+    "main",
+    `Make the rates readable on a phone\n\nFixes #${String(pushed)}`,
+    "hire/rates.html",
+    pageOf("Rates", without),
+  );
+  console.log(`pushed ${JSON.stringify(straight)}`);
+  await tool(team, token, "comment", {
+    repo: REPO,
+    number: pushed,
+    markdown:
+      "Done. You can now read the rates on a phone. Every price and rule is still there.",
+  });
+  await commit(
+    "agents/mooring",
+    "Make the mooring page readable on a phone",
+    "hire/mooring.html",
+    pageOf("Mooring", without),
+  );
+  const pull = await merge(
+    "agents/mooring",
+    "The mooring page reads on a phone",
+    `You can now read the mooring page on a phone. Every price and rule is still there.\n\nFixes #${String(own)}`,
+  );
+  await tool(team, token, "status", {
+    text: "The rates and the mooring page can now be read on a phone. Both are on main, and nothing is left to do.",
+  });
+  await page.waitForTimeout(8_000);
+
+  const said = async (name: string): Promise<string> => {
+    const t = (await page.locator("main").innerText()).replace(/\s+/g, " ");
+    console.log(`SAID ${name}: ${t.slice(0, 2_500)}`);
+    await shot(name, true);
+    return t;
+  };
+  await page.goto(`${base}/`);
+  await said("home");
+  await page.goto(`${base}/notifications`);
+  await said("notifications");
+  await page.goto(`${base}/${REPO}/issues/${String(pushed)}`);
+  await said("issue-pushed");
+  // Where the issue leads, for a push: the commit that closed it.
+  const toCommit = page.locator('main a[href*="/commit/"]').first();
+  const leads = await toCommit.count();
+  check("the issue leads to the commit", leads > 0);
+  if (leads > 0) {
+    await page.goto(
+      new URL((await toCommit.getAttribute("href")) ?? "", base).href,
+    );
+    await page.waitForTimeout(1_500);
+    const t = await said("commit");
+    check("the commit's page has the lost rule", t.includes(LOST));
+  }
+  await page.goto(`${base}/${REPO}/issues/${String(own)}`);
+  await said("issue-merged");
+  await page.goto(`${base}/${REPO}/pull/${String(pull)}`);
+  await page.waitForTimeout(1_500);
+  const t = await said("pull-merged");
+  check("the merged pull request has the lost rule", t.includes(LOST));
+}
