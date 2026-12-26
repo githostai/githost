@@ -302,7 +302,7 @@ void test("what it asked in a message is quoted, and the goal it says is done is
   const done = row(
     "goal",
     goalSaidDone("mara/ebb", "The tables are right") +
-      "\n\nIt named no evidence.",
+      "\n\nIt didn't say how to check it. Its goal, on its page, says what it did after you asked.",
   );
   assert.deepEqual(
     [done?.quote, done?.words],

@@ -87,6 +87,24 @@ export default async function walk(w: Walk): Promise<void> {
   await four("on-an-issue");
   await ask("Make our tide page shorter.");
   await done();
+  // Its message in Notifications leads to the goal, where there's something to look at.
+  await page.goto(`${base}/notifications`);
+  const see = page.getByRole("link", {
+    name: /^See its goal: .*tide page shorter/,
+  });
+  const group = page.locator("details", { has: see }).first();
+  if (!(await see.isVisible())) await group.locator("summary").first().click();
+  await see.waitFor();
+  for (const width of [1440, 390])
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.emulateMedia({ colorScheme });
+      await see.scrollIntoViewIfNeeded();
+      await shot(`message-${String(width)}-${colorScheme}`);
+    }
+  await see.click();
+  await page.waitForURL((u) => u.pathname === `/agents/${LOGIN}`);
+  check("its message leads to its goal", new URL(page.url()).hash === "#goal");
   const nothing = await says();
   check(
     "nothing since: it says no more",
