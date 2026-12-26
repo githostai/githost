@@ -7,7 +7,6 @@ import Blankslate from "../../../../../components/Blankslate.astro";
 import Box from "../../../../../components/Box.astro";
 import Button from "../../../../../components/Button.astro";
 import Flash from "../../../../../components/Flash.astro";
-import Icon from "../../../../../components/Icon.astro";
 import IdentityMark from "../../../../../components/IdentityMark.astro";
 import PageHeader from "../../../../../components/PageHeader.astro";
 import SendId from "../../../../../components/SendId.astro";
@@ -78,7 +77,7 @@ const isPusher = (login: string) => login.toLowerCase() === pusher?.toLowerCase(
         {error !== null && <Flash variant="danger" title="Not given to anybody." focus>{error}</Flash>}
         <form class="wf-find" role="search" method="get">
           <label for="wf-q" class="sr-only">Find an agent by its name or what it was asked for</label>
-          <span class="wf-field"><Icon name="search" /><input id="wf-q" class="input" type="search" name="q" value={q} placeholder="Name, or what it was asked for" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="100" /></span>
+          <input id="wf-q" class="input" type="search" name="q" value={q} placeholder="Name, or what it was asked for" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="100" />
           <Button type="submit">Find</Button>
         </form>
         {agents.length === 0 ? (
@@ -115,11 +114,9 @@ const isPusher = (login: string) => login.toLowerCase() === pusher?.toLowerCase(
 </Layout>
 <style>
   .who-fixes { max-width: 48rem; }
-  .wf-what, .who-fixes .hint { margin: 0; }
+  .wf-what { margin-bottom: 0; }
   .wf-find { display: flex; gap: var(--space-pair); }
-  .wf-field { position: relative; flex: 1 1 auto; min-width: 0; display: flex; align-items: center; }
-  .wf-field :global(.octicon) { position: absolute; left: var(--space-parts); color: var(--fg-muted); pointer-events: none; } /* global: Icon's own markup */
-  .wf-field .input { width: 100%; padding-left: calc(var(--space-parts) + 16px + var(--space-pair)); }
+  .wf-find .input { flex: 1 1 auto; min-width: 0; }
   .wf-name { font-weight: var(--fw-semibold); color: var(--fg-default); overflow-wrap: anywhere; }
   .wf-held { color: var(--fg-attention); font-size: var(--text-xs); }
   .wf-on { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }

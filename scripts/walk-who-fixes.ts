@@ -52,7 +52,7 @@ async function look(w: Walk, page: Page, at: string): Promise<void> {
   await press(page.getByRole("button", { name: "Find", exact: true }));
   await page.waitForURL(/q=zzz/);
   await shot("none");
-  await page.goBack();
+  await page.goto(`${base}/harbor/program/issues/new/who`);
 }
 
 export default async function walk(w: Walk): Promise<void> {

@@ -313,7 +313,9 @@ function noLimit(
     agents: Math.min(rows.length, look),
     more: rows.length > look,
     who: rows
-      .toSorted((a, b) => b.spent - a.spent || b.id - a.id)
+      .toSorted((a, b) =>
+        a.spent === b.spent ? b.id - a.id : b.spent - a.spent,
+      )
       .slice(0, named)
       .map((r) => ({ accountId: r.id, login: r.login })),
   };
