@@ -150,6 +150,14 @@ export default async function walk(w: Walk): Promise<void> {
             .first()
             .click();
           await page.waitForTimeout(700);
+          const there = await page.evaluate<string>(
+            `${table}.previousElementSibling.textContent`,
+          );
+          check(
+            `${as}: at its end, the line above table ${String(i)} leads back`,
+            there === "Back to the left",
+            there,
+          );
           await t.scrollIntoViewIfNeeded();
           await shot(`table-${String(i)}-moved-${as}`);
         }
