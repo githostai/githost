@@ -14,6 +14,7 @@ import {
   nextPieces,
   nowWords,
   readersOf,
+  soonestFirst,
   statePieces,
   unheardPieces,
   unreadPieces,
@@ -257,6 +258,24 @@ void test("stopped and out of budget: Start it… and Fund it… only for its pe
   assert.equal(
     words("ines/ledger-bot", read({ state: "exhausted", funder: "pat" }), null),
     "ines/ledger-bot is out of budget. It reads this once pat funds it.",
+  );
+  // An organization's agent, to one of its owners: they may do it themselves, so it isn't left to "harbor".
+  const theirs = { login: "harbor/scout", owner: "harbor", funder: "harbor" };
+  assert.equal(
+    words(
+      "harbor/scout",
+      read({ ...theirs, state: "stopped", manage: true }),
+      null,
+    ),
+    "harbor/scout isn't running. It reads this when you start it. Start it…",
+  );
+  assert.equal(
+    words(
+      "harbor/scout",
+      read({ ...theirs, state: "exhausted", manage: true }),
+      null,
+    ),
+    "harbor/scout is out of budget. It reads this once you fund it. Fund it…",
   );
   // Someone else's agent: it names who starts it.
   assert.equal(
@@ -576,7 +595,7 @@ void test("next: an agent that can't go on for now says what gets it going, and 
   // Its person's words have it try sooner (githost#1049).
   assert.equal(
     words("builder-7", read({ state: "asleep", manage: true, ...until }), pull),
-    "builder-7 is waiting for its Claude usage limit, which resets . Once you post this, it tries Claude again. If its usage isn't back yet, it reads this once the limit resets.",
+    "builder-7 is waiting for its Claude usage limit. It reads this , or right away if its usage is already back.",
   );
   // It can go on, or this reader isn't told: the page's own sentence stands.
   for (const state of ["working", "elsewhere", "asleep", "away"] as const)
@@ -771,4 +790,22 @@ void test("a posted comment asked only whom it names: one that names nobody aske
   ]);
   assert.deepEqual(askedByName({ body: "Look again, @builder-7" }), []);
   assert.deepEqual(askedByName({ body: null, reach }), []);
+});
+
+void test("where a comment names nobody, the agent that reads it soonest comes first", () => {
+  const rows = [
+    ["a/stopped", read({ state: "stopped" })],
+    [
+      "a/limit",
+      read({ state: "asleep", limited_until: "2026-12-26T21:00:00Z" }),
+    ],
+    ["a/resting", read({ state: "asleep" })],
+    ["a/asks", read({ state: "working", asks: true })],
+    ["a/works", read({ state: "working" })],
+    ["a/starts", read({ state: "stopped", starts_again: true })],
+  ] as const;
+  assert.deepEqual(
+    soonestFirst(rows).map(([login]) => login),
+    ["a/works", "a/resting", "a/starts", "a/stopped", "a/limit", "a/asks"],
+  );
 });

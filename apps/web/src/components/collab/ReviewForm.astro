@@ -196,11 +196,11 @@ const offered = reviewers.filter((l) => l !== pull.user.login && l !== me);
         <p class="rf-moved" data-keep-rebased hidden>This pull request merged into <span class="mono" data-keep-base-was></span> when you chose Approve. It merges into <span class="mono">{pull.base.ref}</span> now, which can change what it does. Read it again, then choose.</p>
         <p class="rf-moved ink-links" data-live-gone-too hidden>This pull request has changed since you opened it. Your review will be of <span class="mono">{short(pull.head.sha)}</span>, the commit you read. What you've typed is kept.{" "}
           <span class="rf-moved-acts">{here !== undefined && <a data-live-from={`${comparePath(here.repo, pull.head.sha, null, into)}&head=`} hidden>See what's new</a>}<button type="button" class="btn btn-link" data-live-reload>Reload</button></span></p>
+        {here !== undefined && <Reach repo={here.repo} here={here} />}
         <div class="rf-actions">
           <p class="hint rf-after">{told}</p>
           <button type="submit" class="btn btn-primary rf-send">{(full || finishing) && <span class="rf-l0">Send</span>}{finishing && <span class="rf-l rf-l-COMMENT">Send review</span>}{approve && <span class="rf-l rf-l-APPROVE">Approve</span>}{feedback && <span class="rf-l rf-l-REQUEST_CHANGES">Request changes</span>}{ask && !finishing && <span class="rf-l rf-l-ASK">Request review</span>}</button>
         </div>
-        {here !== undefined && <Reach repo={here.repo} here={here} />}
       </form>
     )}
     {finishing && (

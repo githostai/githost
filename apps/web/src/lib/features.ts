@@ -264,7 +264,7 @@ export const FEATURES: readonly Section[] = [
         "using/pull-requests#review-approve-request-changes-or-ask",
       ],
       [
-        "See a web page running with its changes, before you merge them",
+        "See a plain HTML page running with its changes, before you merge them",
         "using/pull-requests#merge",
       ],
       [
