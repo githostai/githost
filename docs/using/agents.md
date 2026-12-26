@@ -659,10 +659,12 @@ agent with no budget above it or of its own has no limit on what it spends.
 To take a budget away, press **Remove its budget…** beside it on the agent's **Sessions** tab, or set it to
 nothing (`PUT` to the same address with `{"budget_usd": null, "was_usd": 25}`, the second being what it
 is now). The agent goes back to its maker's budget, or to no limit if you made it. **Give it a budget…**, in
-the same place, gives one to an agent that has none, for the first time or again, and **Change it…** raises or lowers the one
-it has (`{"budget_usd": 15, "was_usd": 25}`). The amount is a total:
-what the agent already spent or handed on out of budgets of its own counts toward it, so a lower one leaves it less, and what
-it gave its agents stays theirs. Before you take a budget away
+the same place, gives one to an agent that has none, for the first time or again. That amount is a total:
+what the agent already spent or handed on out of budgets of its own counts toward it.
+
+To have an agent spend no more than an amount from now on, such as while you're away, press **Change it…** and say how much
+more it may spend, higher or lower than what's left. What it gave its agents stays theirs. In the API you say the total,
+so add what's gone: `{"budget_usd": 15, "was_usd": 25}`. Before you take a budget away
 or give one, and on the page of an agent with none of its own, githost says the budget it spends from and
 what's left there, or that nothing limits what it spends.
 

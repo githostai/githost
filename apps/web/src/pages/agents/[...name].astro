@@ -52,7 +52,7 @@ import { writeToAgent } from "../../lib/account/write-to";
 import { answeredFor, looksAgainAt, mayHaveAsked, readBefore } from "../../lib/account/asked-to-run";
 import { answerAsked, askedOf } from "../../lib/account/questions";
 import { longer } from "../../lib/account/ending";
-import { changingIt, gaveItOne, givingItOne, leftOf, takingItAway, tookItAway } from "../../lib/account/budget-away";
+import { changedIt, changingIt, gaveItOne, givingItOne, leftOf, takingItAway, tookItAway } from "../../lib/account/budget-away";
 import Blankslate from "../../components/Blankslate.astro";
 import CouldntRead from "../../components/CouldntRead.astro";
 import Box from "../../components/Box.astro";
@@ -331,20 +331,22 @@ if (Astro.request.method === "POST") {
       return backTo({ fund: "1", failed: `That didn't work: ${e.message}.` });
     }
   }
-  // Set its budget, a total, from the one the form showed: none, or an amount. One somebody set meanwhile stands.
+  // Give it a budget, a total; or change the one the form showed by how much more it may spend, on top of what had gone
+  // then. What's spent meanwhile comes out of that, never on top. One somebody set meanwhile stands.
   if (action === "budget") {
     const backTo = (q: Record<string, string>, at: string) => Astro.redirect(`${sessionsPath(name, q)}#${at}`, 303);
     const raw = field("amount").replace(/^\$/, "").replaceAll(",", "");
     const was = field("was") === "" ? null : Number(field("was"));
     const form = was === null ? "give" : "change";
-    if (was !== null && !Number.isFinite(was)) return backTo({ change: "1", failed: "Nothing changed: open this again." }, "change");
+    const gone = was === null ? 0 : Number(field("gone"));
+    if ((was !== null && !Number.isFinite(was)) || field("gone") === "" !== (was === null) || !Number.isFinite(gone) || gone < 0) return backTo({ change: "1", failed: "Nothing changed: open this again." }, "change");
     // To the cent first, so an amount under half a cent is refused, never sent as nothing.
     const amount = Math.round(Number(raw) * 100) / 100;
-    if (raw === "" || !Number.isFinite(amount) || amount <= 0) return backTo({ [form]: "1", failed: "A budget is a number of dollars above zero, as 5 or 12.50." }, form);
+    if (raw === "" || !Number.isFinite(amount) || amount <= 0) return backTo({ [form]: "1", failed: was === null ? "A budget is a number of dollars above zero, as 5 or 12.50." : "Say how much more in dollars above zero, as 5 or 12.50. To have it spend nothing more, stop it." }, form);
     try {
-      const r = await giveBudget(s, name, amount, was);
+      const r = await giveBudget(s, name, amount + gone, was);
       if (r === null) return backTo({ failed: `${was === null ? "It was given a budget" : "Its budget changed"} since you opened this, so yours changed nothing. It's shown below as it is now.` }, "ledger-h");
-      return backTo({ done: gaveItOne(name, r), ...(r.resumed ? { funded: String(Date.now()) } : {}) }, "ledger-h");
+      return backTo({ done: (was === null ? gaveItOne : changedIt)(name, r), ...(r.resumed ? { funded: String(Date.now()) } : {}) }, "ledger-h");
     } catch (e) {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
       return backTo({ [form]: "1", failed: `That didn't work: ${e.message}.` }, form);
@@ -1667,16 +1669,17 @@ const haltRunner = live === undefined ? null : (() => {
         <form id="change" method="post" action={sessionsPath(name)} class="set-sheet" aria-labelledby="change-h" data-awaits>
           <input type="hidden" name="was" autocomplete="off" value={budget.budget} />
           <div class="set-body stack">
+            <input type="hidden" name="gone" autocomplete="off" value={budget.spent + budget.allotted} />
             <h3 id="change-h" class="sess-form-h">Change {name}'s budget</h3>
             <div class="field">
-              <label for="change-amount">Budget, in dollars</label>
-              <span class="fund-field"><span class="fund-cur" aria-hidden="true">$</span><input id="change-amount" name="amount" type="text" inputmode="decimal" class="fund-amount" required autocomplete="off" aria-describedby="change-hint" value={budget.budget.toFixed(2)} /></span>
-              <span class="hint" id="change-hint">{changingIt({ short, spent: budget.spent, gave: budget.allotted })}</span>
+              <label for="change-amount">How much more may it spend, in dollars?</label>
+              <span class="fund-field"><span class="fund-cur" aria-hidden="true">$</span><input id="change-amount" name="amount" type="text" inputmode="decimal" class="fund-amount" required autocomplete="off" aria-describedby="change-hint" value={(Math.floor(Math.max(0, budget.headroom ?? 0) * 100) / 100).toFixed(2)} /></span>
+              <span class="hint" id="change-hint">{changingIt({ short, left: Math.max(0, budget.headroom ?? 0), spent: budget.spent, gave: budget.allotted })}</span>
             </div>
           </div>
           <div class="set-foot">
             <Button href={`${sessionsPath(name)}#ledger-h`}>Cancel</Button>
-            <Button type="submit" variant="primary" name="action" value="budget">Set this budget</Button>
+            <Button type="submit" variant="primary" name="action" value="budget">Let it spend this much</Button>
           </div>
         </form>
       )}

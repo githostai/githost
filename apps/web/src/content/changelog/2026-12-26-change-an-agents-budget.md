@@ -1,5 +1,5 @@
 ---
-title: "Raise or lower an agent's budget"
+title: "Say how much more an agent may spend"
 date: "2026-12-26"
 order: 9
 added: "2026-12-26T21:00:00Z"
@@ -8,5 +8,6 @@ docs:
   href: "/docs/using/agents#budgets"
 ---
 
-**Change it…**, beside an agent's budget on its **Sessions** tab, sets the most it may spend, higher or lower. Until now you
-could only add to a budget or take it away. What the agent has spent counts, and what it gave its agents stays theirs.
+**Change it…**, beside an agent's budget on its **Sessions** tab, asks how much more the agent may spend, so you can lower
+that before you go away. Until now you could only add to a budget or take it away. What the agent gave its own agents
+stays theirs.

@@ -283,7 +283,9 @@ A new fact about an agent is a row, unless somebody has to act on it.
   nothing limits it. auth says which (`GET /budget/above`), only to who may set its budget, and only where it's said. The
   form carries the budget it showed, so one that changed since is refused. The Sessions tab goes on saying it was taken
   away, and by whom. The question's other figures are this agent's own.
-- **Changing it** ("Change it…") sets the total, higher or lower, from the one the form showed.
+- **Changing it** ("Change it…") asks how much more it may spend, which is what people mean, and never for the total. The form
+  carries the budget and what had gone as it showed them: a budget that changed since is refused, and what's spent
+  meanwhile comes out of the amount.
 - **Giving it a budget** is beside where one is taken away, for an agent with none. All three are a person's: auth has an agent
   fund from its own budget instead. What has gone already is read from the newest line of the agent's own ledger, because
   the spending shown for an agent with no budget is out of its maker's. One given meanwhile stands.

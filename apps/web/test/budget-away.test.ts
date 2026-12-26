@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  changedIt,
   changingIt,
   gaveItOne,
   givingItOne,
@@ -137,7 +138,7 @@ void test("giving it one: what it spends from now, and what already counts", () 
 
 void test("given one: what's left, and that a total already used leaves nothing", () => {
   const said = (budget: number, left: number, resumed = false): string =>
-    gaveItOne("ada/scout", { budget, left, back: 0, resumed });
+    gaveItOne("ada/scout", { budget, left, resumed });
   assert.equal(said(25, 25), "ada/scout has a budget of $25.00.");
   assert.equal(
     said(25, 22),
@@ -153,20 +154,28 @@ void test("given one: what's left, and that a total already used leaves nothing"
   );
 });
 
-void test("changed: what's gone counts, what its agents were given stays theirs, and what a lower one gave back", () => {
-  const says = (spent: number, gave: number): string =>
-    changingIt({ short: "lead", spent, gave });
-  assert.equal(says(0, 0), "The most lead may spend.");
+void test("changed by how much more it may spend: what's left, and what its agents were given stays theirs", () => {
+  const says = (left: number, spent: number, gave: number): string =>
+    changingIt({ short: "lead", left, spent, gave });
+  assert.equal(says(5, 3, 0), "lead has $5.00 left now, and has spent $3.00.");
   assert.equal(
-    says(3, 0),
-    "The most lead may spend in all, counting what's gone: $3.00 it spent. At $3.00 or less, it has nothing left to spend.",
+    says(0, 222.2, 4_976),
+    "lead has nothing left now, and has spent $222.20. Its agents keep the $4,976 it gave them: change theirs on their own pages.",
+  );
+});
+
+void test("changed: what it may spend from here, and what a lower one gave back", () => {
+  const r = { budget: 6_198.2, left: 1_000, back: 0, resumed: false };
+  assert.equal(
+    changedIt("ada/lead", r),
+    "ada/lead may spend $1,000 more. Its budget is $6,198.20, with what's gone.",
   );
   assert.equal(
-    says(222.2, 4_976),
-    "The most lead may spend in all, counting what's gone: $222.20 it spent and $4,976 it gave its agents. At $5,198.20 or less, it has nothing left to spend. Its agents keep what it gave them: change theirs on their own pages.",
+    changedIt("ada/scout", { budget: 10, left: 4, back: 15, resumed: true }),
+    "ada/scout may spend $4.00 more. Its budget is $10.00, with what's gone. $15.00 went back to the budgets it came from. It had run out: it's going on in the same session, with its memory.",
   );
   assert.equal(
-    gaveItOne("ada/scout", { budget: 10, left: 4, back: 15, resumed: false }),
-    "ada/scout has a budget of $10.00. $4.00 of it is left. $15.00 went back to the budgets it came from.",
+    changedIt("ada/lead", { ...r, left: 0 }),
+    "ada/lead has nothing left to spend: more has gone since you opened this.",
   );
 });

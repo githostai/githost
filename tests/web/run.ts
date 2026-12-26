@@ -16597,29 +16597,37 @@ export function register(on) {
           / of \$25\.00/.test((await b.get(tab)).html),
         `a budget it was given meanwhile, set again: ${second.status} ${second.location}`,
       );
-      // Change it: the form has the budget as it is, and says what a lower one can't take back. One that changed since
-      // stands.
+      // Change it: the form asks how much more it may spend, on top of the $5 it gave the one it made, and says that stays
+      // theirs. A budget that changed since stands.
       const changing = await b.get(`${tab}&change=1`);
       v = await audit(`${tab}&change=1`, changing.html);
       expect(
         (await b.get(tab)).html.includes("Change it…") &&
           v.length === 0 &&
           /name="was"[^>]*value="25"/.test(changing.html) &&
-          plain(changing.html).includes("it gave its agents"),
+          /name="gone"[^>]*value="5"/.test(changing.html) &&
+          /id="change-amount"[^>]*value="20.00"/.test(changing.html) &&
+          plain(changing.html).includes("Its agents keep the $5.00"),
         `${tab}&change=1: ${changing.status} ${v.join("\n    ")}`,
       );
       for (const [was, amount, says, stands] of [
-        ["40", "20", "failed=", / of \$25\.00/],
-        ["25", "20", "done=", / of \$20\.00/],
-        ["20", "$1,025", "done=", / of \$1,025\.00/],
-        ["1025", "25", "done=", / of \$25\.00/],
+        ["40", "10", "failed=", / of \$25\.00/],
+        ["25", "0", "failed=", / of \$25\.00/],
+        ["25", "10", "done=", / of \$15\.00/],
+        ["15", "$1,020", "done=", / of \$1,025/],
+        ["1025", "20", "done=", / of \$25\.00/],
       ] as const) {
-        const set = await b.post(tab, { action: "budget", was, amount });
+        const set = await b.post(tab, {
+          action: "budget",
+          was,
+          gone: "5",
+          amount,
+        });
         expect(
           set.status === 303 &&
             (set.location ?? "").includes(says) &&
             stands.test((await b.get(tab)).html),
-          `its budget changed from ${was} to ${amount}: ${set.status} ${set.location}`,
+          `${amount} more, from a budget of ${was}: ${set.status} ${set.location}`,
         );
       }
       // What it's for, written on its page and read there by anyone.
