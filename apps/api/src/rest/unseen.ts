@@ -38,7 +38,8 @@ const isNotFound = (e: HttpError): boolean =>
 /**
  * Throws the not found where a refusal of `status` is about a repository the caller can't see, and
  * whatever goes wrong in asking, so a refusal never goes out unchecked. A request no route asked the
- * caller of was refused before anything was looked up. 2 calls, or none.
+ * caller of was refused before anything was looked up. 2 calls, or none; 4 when the request outlasted
+ * the caller's seal.
  */
 async function refuseUnseen(call: RestCall, status: number): Promise<void> {
   if (!tells(status)) return;

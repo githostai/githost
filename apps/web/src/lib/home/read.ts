@@ -139,6 +139,8 @@ export interface Done {
   readonly repo: string;
   readonly number: number;
   readonly title: string;
+  /** The pull request whose merge closed it, which says what was done, where the issue says what was wanted (githost#1133). */
+  readonly pull: { readonly href: string; readonly title: string } | null;
   /**
    * What there is to see: what changed, in the pull request or the commit, or where githost knows of neither, what the
    * agent that closed it last said there. Null where it said nothing. New readers took a row with no link to mean that
@@ -168,6 +170,15 @@ function doneOf(
             repo,
             number: c.issue.number,
             title: c.issue.title,
+            pull:
+              c.pull_number !== null &&
+              c.pull_title !== null &&
+              c.pull_title !== ""
+                ? {
+                    href: pullPath(repo, c.pull_number),
+                    title: c.pull_title,
+                  }
+                : null,
             see:
               c.pull_number !== null
                 ? { href: pullPath(repo, c.pull_number), words: CHANGED }

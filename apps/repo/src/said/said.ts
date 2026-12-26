@@ -93,12 +93,32 @@ const MAX_LANDED = 30;
 /** Pull requests, and commits, one of them looks at. */
 const LANDED_LOOK = 50;
 
+/** Of an issue's statuses, the newest looked at for one that names it first and wasn't taken back. */
+const LAST_SAID_LOOK = 5;
+/** Characters of it answered, at most. */
+const LAST_SAID_TEXT = 400;
+
 /** What landed for an issue since an instant: work on the default branch that names it. */
 interface SaidLanded {
   readonly pulls: number;
   readonly commits: number;
   /** Where there's more than LANDED_LOOK of either to look at, so each count is at least that many. */
   readonly more: boolean;
+  /**
+   * The one of those pull requests to name: the one that closed the issue, or else the first merged. Absent where
+   * none merged, and where the caller may not read pull requests.
+   */
+  readonly pull?:
+    | { readonly number: number; readonly title: string }
+    | undefined;
+  /**
+   * With no such pull request: the last thing an agent said it was doing for the issue, where that was since then: its
+   * first paragraph, LAST_SAID_TEXT of it at most. Only for a caller with a role here who reads issues and pull requests,
+   * and absent where those words name another repository: never an earlier one in its place.
+   */
+  readonly said?:
+    | { readonly by: number; readonly at: number; readonly text: string }
+    | undefined;
 }
 
 /** Of the pull requests a `GET /statuses/issues?leftSince=` names, how many say what's left to do, or that the caller asked for changes: the first of each. */
@@ -140,4 +160,13 @@ export type {
   SaidList as List,
   SaidNow as Now,
 };
-export { LANDED_LOOK, MAX_ISSUES, MAX_LANDED, MAX_LEFT, MAX_PAGE, NOW_AGENTS };
+export {
+  LANDED_LOOK,
+  LAST_SAID_LOOK,
+  LAST_SAID_TEXT,
+  MAX_ISSUES,
+  MAX_LANDED,
+  MAX_LEFT,
+  MAX_PAGE,
+  NOW_AGENTS,
+};
