@@ -190,7 +190,8 @@ type WroteIn = "message" | "comment";
 /**
  * Where it wrote to `who` and ended its turn, with its goal open and nothing else to go on by; null where it didn't. It
  * never said that it can't go on without an answer, so nobody knows that it waits for them. But only they can tell, and
- * nothing else of it says so once they've read what it wrote (githost#1041).
+ * nothing else of it says so once they've read what it wrote (githost#1041). One that asked them for a review as well does
+ * wait for them, and stands with what does: said here too, it'd be there twice (githost#1129).
  */
 function wroteTo(r: RowFacts, who: number | null, now: number): WroteIn | null {
   if (who === null || (r.held?.state !== "working" && r.held?.state !== "idle"))
@@ -199,6 +200,7 @@ function wroteTo(r: RowFacts, who: number | null, now: number): WroteIn | null {
   if (stands.is !== "waiting" || stands.who !== who || stands.until !== null)
     return null;
   const on = stands.waits?.on ?? [];
+  if (on.includes("review")) return null;
   return on.includes("message")
     ? "message"
     : on.includes("mention")

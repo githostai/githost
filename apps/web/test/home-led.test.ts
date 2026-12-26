@@ -1036,6 +1036,9 @@ void test("one that wrote to the reader and ended its turn with its goal open sa
   // In a comment, its page leads there.
   const named = said({ on: ["mention"] });
   assert.deepEqual([named?.words, named?.wrote], [wrote, "comment"]);
+  // Asked for their review too, it waits for them, and has that row alone (githost#1129).
+  const review = said({ on: ["mention", "review"] });
+  assert.deepEqual([review?.words, review?.wrote], ["Resting", null]);
   // To somebody else, with a time it wakes at, or with no goal to be held to: only how it stands.
   assert.equal(said({ who: 2 })?.words, "Waiting");
   assert.equal(said({ until: 900_000 })?.wrote, null);
