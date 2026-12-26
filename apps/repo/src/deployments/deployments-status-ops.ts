@@ -2,6 +2,7 @@
 // workflow job whose deployment it is (ci/ci-environment-ops.ts). Local SQL, in the caller's transaction.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type * as Repo from "../repo/repo.ts";
+import * as WatchesOnceArm from "../watches/watches-once-arm.ts";
 import * as DeploymentsSql from "./deployments-sql.ts";
 import type * as Deployments from "./deployments.ts";
 
@@ -44,6 +45,9 @@ function addStatus(
     deploymentId,
     ...status,
   });
+  const failed = said.state === "failure" || said.state === "error";
+  if (said.state === "success" || failed)
+    WatchesOnceArm.deployed(sql, said.environment, deploymentId, failed);
   if (said.state === "success" && autoInactive)
     for (const before of DeploymentsSql.activeBefore(
       sql,

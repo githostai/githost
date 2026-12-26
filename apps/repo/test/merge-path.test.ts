@@ -18,6 +18,7 @@ import { AGENT_IDS } from "@githost/directory/read";
 import { describe, expect, it, vi } from "vitest";
 import { HttpError } from "@githost/lib/http-error";
 import { BRANCH_LOCKED } from "../src/repo/can.ts";
+import * as DeploymentsSql from "../src/deployments/deployments-sql.ts";
 import * as MergeActor from "../src/merge/merge-actor.ts";
 import * as EventsSql from "../src/events/events-sql.ts";
 import * as IssuesSql from "../src/issues/issues-sql.ts";
@@ -1239,6 +1240,32 @@ describe("MergePath", () => {
     expect(plain.done).toMatchObject({ ok: true, bypass: null });
     expect(plain.skips).toEqual([]);
     expect(plain.events).toEqual([{ event: "merged", commitOid: C }]);
+  });
+
+  it("says where production is, once something has gone out there (#1138)", async () => {
+    const answers = await withCollab(async (base) => {
+      const w = world(base, () => merged());
+      const { sql, entity } = w.access.context;
+      DeploymentsSql.ensureEnvironment(sql, entity.repoId, "shop", T0);
+      DeploymentsSql.insertDeployment(sql, {
+        repoId: entity.repoId,
+        sha: A,
+        ref: "main",
+        task: "deploy",
+        payload: {},
+        environment: "shop",
+        description: "",
+        creatorId: OWNER,
+        creatorOwnerId: null,
+        transient: false,
+        production: true,
+        createdAt: T0,
+      });
+      return MergePath.merge(w.access, asOwner, openPull(w.access), {
+        method: "merge",
+      });
+    });
+    expect(answers).toMatchObject({ ok: true, production: "shop" });
   });
 
   it("names the rule a merge skipped, not one over the same branch that it met", async () => {

@@ -144,6 +144,18 @@ describe("imports", () => {
     expect(w.sent.filter((s) => s.to === "repo-service")).toEqual([]);
   });
 
+  it("refuses a start as RepoService does, never as one that began", async () => {
+    for (const status of [409, 422]) {
+      const said = { type: "x", message: "why" };
+      const w = fakeWorld({ service: () => ({ status, body: said }) });
+      const r = await call(w, "POST", "/api/repos/acceptance/pin/imports", {
+        auth: "Bearer " + w.accounts.person.token,
+        body: { size: 100e9 },
+      });
+      expect(r).toMatchObject({ status, body: said });
+    }
+  });
+
   // A large import's last step can take longer than the caller's seal lives (a minute), and api asks
   // who sees the repository before a refusal goes out (unseen.ts).
   it("says why an import was refused, however long that took", async () => {

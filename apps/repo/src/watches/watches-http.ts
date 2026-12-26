@@ -9,6 +9,7 @@ import { actingOf } from "../repo/acting.ts";
 import { can } from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
 import { matchRoute, requireAccepted } from "../route-guard.ts";
+import * as WatchesLiveOps from "./watches-live-ops.ts";
 import * as WatchesOnceOps from "./watches-once-ops.ts";
 import * as WatchesOps from "./watches-ops.ts";
 import { WATCHES_ROUTES } from "./watches-routes.ts";
@@ -57,12 +58,19 @@ async function routeWatches(
       access,
       await can(access, WatchesOnceOps.readsOf(thing)),
     );
+    // The answer is told of a commit, and read with what a commit's builds are: without that, it would never be heard.
+    const live = thing.startsWith("live/");
+    if (live) await can(access, "builds:watch");
+    const looked = live
+      ? await WatchesLiveOps.look(access.context, thing)
+      : undefined;
     const answer = WatchesOnceOps.put(
       access,
       by,
       watchId(),
-      { thing, why },
+      { thing: looked?.thing ?? thing, why },
       now,
+      looked?.seen,
     );
     return json(answer, "watch" in answer ? 201 : 200);
   }

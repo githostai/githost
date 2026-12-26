@@ -34,7 +34,7 @@ function waitsOn(once: {
   readonly why: string;
   readonly expiresAt: number;
 }): WaitsOn {
-  const [kind = "", id = ""] = once.thing.split("/", 2);
+  const [kind = "", id = "", oid = ""] = once.thing.split("/", 3);
   const rest = { why: once.why, expiresAt: once.expiresAt };
   switch (kind) {
     case "run":
@@ -47,6 +47,12 @@ function waitsOn(once: {
       return {
         words: `Builds of ${id.slice(0, 7)} to finish`,
         path: `commit/${id}`,
+        ...rest,
+      };
+    case "live":
+      return {
+        words: `${oid.slice(0, 7)} to go out to ${decodeURIComponent(id)}`,
+        path: `commit/${oid}`,
         ...rest,
       };
     case "pull":
