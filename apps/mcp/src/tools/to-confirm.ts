@@ -13,7 +13,7 @@ const NOT_THEIRS =
   /```[\s\S]*?(?:```|$)|`[^`\n]*`|"[^"\n]*"|“[^”\n]*”|\]\([^)\s]*\)|https?:\/\/\S+/gu;
 
 const ASKS =
-  /\bplease (?:\w+ )?(?:confirm|double-check|verify|check(?! out\b))\b/iu;
+  /\bplease (?:\w+ )?(?:confirm|double-check|verify|check(?! out\b))\b|\bthings? (?:for you )?to (?:confirm|check|verify) before\b/iu;
 /** Or it begins with the verb: "Check the phone number before you merge". What the writer or CI checks first asks nobody. */
 const BEGINS = /^\W*(?:confirm|double-check|verify|check)\b/iu;
 const BEFORE =

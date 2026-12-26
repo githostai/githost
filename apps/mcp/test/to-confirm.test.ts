@@ -29,6 +29,10 @@ it("finds the sentence that asks for something to be confirmed, as it was writte
       "Choices to check: The gift card (kind `gift`) gets 19%.",
     ],
     [
+      "All pages build. One thing to check before merging: terracotta can crack in hard frost.",
+      "One thing to check before merging: terracotta can crack in hard frost.",
+    ],
+    [
       "Prices are $29.75 incl. 19% tax, please double-check them.",
       "Prices are $29.75 incl. 19% tax, please double-check them.",
     ],
