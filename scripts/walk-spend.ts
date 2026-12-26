@@ -64,11 +64,13 @@ export default async function walk({ page, base, shot, check }: Walk) {
   // Whether anybody is charged is one press from the amount.
   await page.getByRole("link", { name: "at Anthropic's API prices" }).click();
   await page.waitForURL("**/agents/spend#charged");
+  const note = await page.evaluate<{ top: number; bottom: number }>(
+    "(() => { const { top, bottom } = document.querySelector('#charged').getBoundingClientRect(); return { top, bottom }; })()",
+  );
   check(
-    "the page says who pays, and it's on the screen",
-    await page.evaluate<boolean>(
-      "(() => { const r = document.querySelector('#charged').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })()",
-    ),
+    "the page says who pays, on the screen with the days above it",
+    note.top > 200 && note.bottom <= 900,
+    note,
   );
   const merged = page.locator(".so-merged a");
   check(
