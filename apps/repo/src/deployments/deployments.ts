@@ -63,6 +63,12 @@ interface DeploymentVal extends DeploymentRef {
   readonly production: boolean;
   /** Its newest status's state; undefined before any status. */
   readonly state: State | undefined;
+  /**
+   * Who sent its newest status, whose word its address is: somebody through the API, or a workflow's job. A job's says
+   * nobody's name, since whoever set the run going, or ran it again, didn't choose what it reports. Undefined before
+   * any status.
+   */
+  readonly said: "workflow" | Repo.Actor | undefined;
   /** Its newest status's environment_url; "" when none said one. */
   readonly environmentUrl: string;
   /** Its newest status's description; "" when none said one. */

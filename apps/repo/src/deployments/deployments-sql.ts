@@ -7,6 +7,7 @@ import migration0002 from "../../migrations/deployments/0002-succeeded.sql";
 import migration0003 from "../../migrations/deployments/0003-filters-and-count.sql";
 import migration0004 from "../../migrations/deployments/0004-replaced-logs.sql";
 import migration0005 from "../../migrations/deployments/0005-rules.sql";
+import migration0006 from "../../migrations/deployments/0006-said.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type * as Deployments from "./deployments.ts";
 
@@ -36,6 +37,7 @@ const deploymentsMigrations: readonly Migration[] = [
     sql: migration0004,
   },
   { aspect: "deployments", version: 5, name: "rules", sql: migration0005 },
+  { aspect: "deployments", version: 6, name: "said", sql: migration0006 },
 ];
 
 type DeploymentRow = {
@@ -53,6 +55,9 @@ type DeploymentRow = {
   readonly transient: number;
   readonly production: number;
   readonly state: Deployments.State | null;
+  readonly saidById: number | null;
+  readonly saidByOwnerId: number | null;
+  readonly saidByJob: number;
   readonly environmentUrl: string;
   readonly statusDescription: string;
   readonly logUrl: string;
@@ -88,7 +93,8 @@ type EnvironmentRow = {
 const DEPLOYMENT_COLUMNS =
   "deployment_id AS deploymentId, repo_id AS repoId, sha, ref, task, payload, environment, " +
   "original_environment AS originalEnvironment, description, creator_id AS creatorId, " +
-  "creator_owner_id AS creatorOwnerId, transient, production, state, " +
+  "creator_owner_id AS creatorOwnerId, transient, production, state, said_by_id AS saidById, " +
+  "said_by_owner_id AS saidByOwnerId, said_by_job AS saidByJob, " +
   "environment_url AS environmentUrl, status_description AS statusDescription, log_url AS logUrl, " +
   "statuses, created_at AS createdAt, updated_at AS updatedAt";
 
@@ -131,6 +137,12 @@ function fromDeploymentRow(r: DeploymentRow): Deployments.Val {
     transient: r.transient !== 0,
     production: r.production !== 0,
     state: r.state ?? undefined,
+    said:
+      r.saidById === null
+        ? undefined
+        : r.saidByJob !== 0
+          ? "workflow"
+          : { accountId: r.saidById, ownerId: r.saidByOwnerId },
     environmentUrl: r.environmentUrl,
     statusDescription: r.statusDescription,
     logUrl: r.logUrl,
@@ -474,12 +486,14 @@ interface StatusInsert {
   readonly environmentUrl: string;
   readonly creatorId: number;
   readonly creatorOwnerId: number | null;
+  /** Whether a workflow's job sent it, and not somebody through the API. */
+  readonly byJob: boolean;
   readonly createdAt: number;
 }
 
 /**
- * A status, and its deployment moved to it: its state, environment, environment_url, description and
- * log_url. An inactive status that names no log leaves the deployment's as it was: it says another
+ * A status, and its deployment moved to it: its state, environment, environment_url, description, log_url and who
+ * sent it. An inactive status that names no log leaves the deployment's as it was: it says another
  * replaced this one, and the log is still where to see what this one did.
  */
 function insertStatus(sql: SqlStorage, s: StatusInsert): Deployments.StatusVal {
@@ -506,13 +520,16 @@ function insertStatus(sql: SqlStorage, s: StatusInsert): Deployments.StatusVal {
   );
   sql.exec(
     "UPDATE deployments SET state = ?, environment = ?, environment_url = ?, " +
-      "status_description = ?, " +
+      "status_description = ?, said_by_id = ?, said_by_owner_id = ?, said_by_job = ?, " +
       "log_url = CASE WHEN ? = 'inactive' AND ? = '' THEN log_url ELSE ? END, statuses = statuses + 1, updated_at = ? " +
       "WHERE deployment_id = ?",
     s.state,
     s.environment,
     s.environmentUrl,
     s.description,
+    s.creatorId,
+    s.creatorOwnerId,
+    s.byJob ? 1 : 0,
     s.state,
     s.logUrl,
     s.logUrl,

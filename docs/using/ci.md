@@ -158,12 +158,20 @@ jobs:
       - uses: actions/checkout@v4
       - run: npm ci && npm run build
       - id: deploy
+        env:
+          HOST_TOKEN: ${{ secrets.HOST_TOKEN }} # for this step alone, not the whole job
         run: ./preview.sh "${{ github.event.number }}" # puts the built site online, and writes url=https://… to $GITHUB_OUTPUT
 ```
 
 - **Write `preview.sh` for where the site is hosted.** Most hosts have a command that puts a folder at an address of its
-  own and prints that address. On Cloudflare Workers it's `npx wrangler preview --name pr-7`. The key it needs is a secret of the repository, and one that can only make previews is safest:
-  the build runs whatever the pull request holds.
+  own and prints that address. On Cloudflare Workers it's `npx wrangler preview --name pr-7`.
+- **Its key is a secret of the repository,** given to this one step. One that can only make previews is safest, because
+  the job runs whatever the pull request holds.
+- **Anybody with the address can usually open it,** even when the repository is private. Before you put a private site
+  online, see how your host asks for a sign-in: on Cloudflare it's
+  [Access](https://developers.cloudflare.com/workers/previews/custom-domains/#protect-preview-content).
+- **It stays online after the merge** until something takes it down. A second workflow can, on `pull_request` with
+  `types: [closed]`: on Cloudflare, `npx wrangler preview delete --name pr-7`.
 - **One environment for each pull request.** With one called `preview` for all of them, each success replaces the
   one before it, and the other pull requests lose their link.
 - **Use `pull_request`,** not `pull_request_target`, which runs at the branch it merges into and never builds the change.

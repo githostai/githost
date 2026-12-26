@@ -231,7 +231,7 @@ const data = await load(Astro, async () => {
         ...(checksRead?.people ?? []),
         ...(baseRead?.people ?? []),
         ...sessions.map((x) => x.agentId),
-        ...(site?.places ?? []).map((p) => p.by),
+        ...(site?.places ?? []).flatMap((p) => (typeof p.by === "number" ? [p.by] : [])),
         ...page.verdicts.items.flatMap((r) => authorIds(r.author)),
         ...(whole.queueEntry === null ? [] : queueIds([whole.queueEntry])),
       ]),
@@ -623,8 +623,8 @@ const GITHUB_SAID = { APPROVED: "approved", CHANGES_REQUESTED: "changes requeste
         </section>
         {threadsCut && <div class="gutter-item threads-cut"><span aria-hidden="true"></span><p class="small muted" role="note">The newest {page.threads.items.length} line-comment threads are shown here.{unresolvedCut > 0 && <> <strong>{plural(unresolvedCut, "older thread is", "older threads are")} unresolved.</strong></>} <a href={`${here}/files`}>See every line comment on Files changed</a>.</p></div>}
         {showsAsked && data.asked !== undefined && <div class="gutter-item"><span aria-hidden="true"></span><AskedFor asked={data.asked} repo={name} author={pull.user} history={(entry, by) => (mayChange(by) ? historyPath(name, entry, here) : undefined)} /></div>}
-        {/* Named for no commit, unlike the merge box: once somebody pushes, what's here is the new commit's or nothing. */}
-        <div class="site-live" data-live-part="site">{data.site !== undefined && <div class="gutter-item"><span aria-hidden="true"></span><SiteBefore repo={name} head={head} site={data.site} author={pull.user.login} who={who} /></div>}</div>
+        {/* The newest commit's even once somebody has pushed and the rest stays as it was read: an address usually stays the same as its site moves on. */}
+        <div class="site-live" data-live-part="site" data-live-newest>{data.site !== undefined && <div class="gutter-item"><span aria-hidden="true"></span><SiteBefore repo={name} head={head} site={data.site} author={pull.user.login} who={who} /></div>}</div>
         {data.words !== undefined && <div class="gutter-item"><span aria-hidden="true"></span><WordsChanged changed={data.words} files={pullFilesPath(name, n)} /></div>}
         <div class="gutter-item station" data-live-part={`merge:${pull.base.ref}:${head}`} data-live-now={head} data-live-gone="This pull request has changed since you opened it: somebody pushed to it, or changed the branch it merges into.">
           <span class:list={["station-icon", `tone-${tone}`]} aria-hidden="true"><Icon name={pull.merged ? "git-merge" : pull.state === "closed" ? "git-pull-request-closed" : tone === "draft" ? "git-pull-request-draft" : tone === "success" ? "check" : tone === "danger" ? "x" : "git-pull-request"} /></span>

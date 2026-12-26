@@ -537,6 +537,7 @@ describe("deployments", () => {
       ),
     ).toMatchObject({
       state: "success",
+      said: { accountId: OWNER, ownerId: null },
       environmentUrl: "https://qa.example",
       statusDescription: "Deployed",
       logUrl: "https://ci.example/1",

@@ -10,7 +10,7 @@
 import { kindOf, type User } from "../../lib/collab";
 import { deploymentsPath, environmentPath, plural } from "../../lib/format";
 import type { SiteBefore } from "../../lib/site-before";
-import { PLACES_SHOWN } from "../../lib/went-out";
+import { onSite, PLACES_SHOWN } from "../../lib/went-out";
 import Icon from "../Icon.astro";
 import Oid from "../Oid.astro";
 import Time from "../Time.astro";
@@ -26,7 +26,8 @@ interface Props {
   who: (id: number) => User;
 }
 const { repo, head, site, author, who } = Astro.props;
-const shown = site.places.slice(0, PLACES_SHOWN).map((p) => ({ ...p, by: who(p.by) }));
+const shown = site.places.slice(0, PLACES_SHOWN).map((p) => ({ ...p, by: typeof p.by === "number" ? who(p.by) : p.by }));
+const on = (log: string): string => onSite(log, Astro.url.origin);
 const more = site.places.length - shown.length;
 ---
 <section class="site" aria-labelledby="site-h">
@@ -40,14 +41,14 @@ const more = site.places.length - shown.length;
         {p.open !== undefined ? (
           <>
             <p class="site-open"><a href={p.open.href} rel="nofollow noopener noreferrer">Open {p.open.host}</a>{shown.length > 1 && <span class="site-says"> · {p.environment}</span>}</p>
-            <p class="site-says ink-links">Reported by <Who name={p.by.login} kind={kindOf(p.by)} showKind you="within" />{p.by.login === author && <strong>, whose work this is,</strong>} <Time at={p.at} /> for <Oid oid={head} />.{p.log !== undefined && <>{" "}<a href={p.log} rel="nofollow noopener noreferrer">How it got there</a></>}</p>
+            <p class="site-says ink-links">Reported{p.by === "workflow" ? <> by <strong>this pull request's workflow</strong></> : p.by !== undefined && <> by <Who name={p.by.login} kind={kindOf(p.by)} showKind you="within" />{p.by.login === author && <strong>, whose work this is,</strong>}</>} <Time at={p.at} /> for <Oid oid={head} />.{p.log !== undefined && <>{" "}<a href={p.log} rel="nofollow noopener noreferrer">How it got there{on(p.log)}</a></>}</p>
           </>
         ) : (
           <p class:list={["site-now ink-links", { "site-bad": p.now === "failed" }]}>
             <span class="site-m" aria-hidden="true"><Icon name={p.now === "failed" ? "x" : p.now === "over" ? "history" : "clock"} /></span>
-            <span>{p.now === "failed" ? <>The newest changes couldn't be deployed to {p.environment}. <a href={p.log ?? environmentPath(repo, p.environment)} rel="nofollow noopener noreferrer">See what went wrong</a></>
+            <span>{p.now === "failed" ? <>The newest changes couldn't be deployed to {p.environment}. <a href={p.log ?? environmentPath(repo, p.environment)} rel="nofollow noopener noreferrer">See what went wrong{p.log !== undefined && on(p.log)}</a></>
               : p.now === "over" ? <>The newest changes were on {p.environment}, and aren't what's there now. <a href={environmentPath(repo, p.environment)}>See what is</a></>
-              : <>The newest changes are {p.now === "going" ? "being deployed" : "waiting to be deployed"} to {p.environment}.{p.log !== undefined && <>{" "}<a href={p.log} rel="nofollow noopener noreferrer">See how it's going</a></>}</>}</span>
+              : <>The newest changes are {p.now === "going" ? "being deployed" : "waiting to be deployed"} to {p.environment}.{p.log !== undefined && <>{" "}<a href={p.log} rel="nofollow noopener noreferrer">See how it's going{on(p.log)}</a></>}</>}</span>
           </p>
         )}
       </li>

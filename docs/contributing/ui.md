@@ -401,7 +401,9 @@ have to reload to learn what became of it, or meet a page still saying what was 
   Back or Reload, the form says it's of a newer commit now (`data-keep-on`, `data-keep-moved`). What's new is
   what changed in the pull request, without what `main` gained, so after a rebase that changed nothing it says so
   (`comparePath`'s `onto`, `lib/pull-since.ts`). The box then reads as past (`data-live-past`) with its buttons
-  off, and Merge is refused for the older head either way.
+  off, and Merge is refused for the older head either way. A part that leads to something outside the page, such as the
+  pull request's site, is marked `data-live-newest` and goes on being the newest commit's: its address stays the same as the
+  site behind it changes.
 
 ### When githost is updated under an open page
 

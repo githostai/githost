@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { commitsToAsk, siteBefore } from "../src/lib/site-before.ts";
+import { onSite } from "../src/lib/went-out.ts";
 
 const HEAD = "a".repeat(40);
 const OLD = "b".repeat(40);
@@ -15,7 +16,7 @@ const one = {
   production: false,
   createdAt: 100,
   updatedAt: 160,
-  creator: { accountId: 12, ownerId: 3 },
+  said: { accountId: 12, ownerId: 3 },
 };
 
 void test("one that's online opens at its address, and says who reported it and when", () => {
@@ -35,6 +36,22 @@ void test("one that's online opens at its address, and says who reported it and 
     ],
     earlier: undefined,
   });
+});
+
+void test("a workflow's job is the workflow's word, and nobody's name", () => {
+  assert.equal(
+    siteBefore([{ ...one, said: "workflow" as const }], HEAD)?.places[0]?.by,
+    "workflow",
+  );
+});
+
+void test("a log kept anywhere but here says where", () => {
+  const here = "https://githost.example";
+  assert.equal(onSite(one.logUrl, here), "");
+  assert.equal(
+    onSite("https://githost.example@logs.example/3", here),
+    " on logs.example",
+  );
 });
 
 void test("nothing is said where nothing was reported, or where it went nowhere to open", () => {

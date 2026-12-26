@@ -3,7 +3,9 @@
 // opened from its files, so this is how somebody sees it with its changes.
 //
 // A deployment is somebody's word. Anybody who may write to the repository can report one, the agent that did the work
-// included, so each says who reported it and which site the link opens.
+// included, so each says who reported it and which site the link opens. Who reported it is whoever sent the newest status,
+// which may not be whoever made the deployment. For a workflow's job it's the workflow: the pull request's own commit holds
+// it, and naming whoever pressed Re-run would have them vouch for an address they never saw.
 import type * as Deployments from "@githost/repo/deployments";
 import { wentOut, type WentOut } from "./went-out.ts";
 
@@ -12,8 +14,8 @@ export interface Place extends Pick<
   WentOut,
   "environment" | "now" | "open" | "log"
 > {
-  /** The account that reported it, or that set going the workflow which did. */
-  readonly by: number;
+  /** The account that reported it, or the pull request's own workflow. Undefined while nobody has said how it stands. */
+  readonly by: "workflow" | number | undefined;
   /** When it last said how it stands. */
   readonly at: number;
 }
@@ -29,7 +31,7 @@ export interface SiteBefore {
 }
 
 type Reported = Parameters<typeof wentOut>[0][number] &
-  Pick<Deployments.Val, "sha" | "creator" | "updatedAt">;
+  Pick<Deployments.Val, "sha" | "said" | "updatedAt">;
 
 /** Earlier commits looked at, beside the newest: as many as one read takes (the repository's MAX_COMMITS). */
 const EARLIER = 9;
@@ -60,7 +62,7 @@ function placesOf(deployed: readonly Reported[]): readonly Place[] {
           now,
           open,
           log,
-          by: d.creator.accountId,
+          by: typeof d.said === "object" ? d.said.accountId : d.said,
           at: d.updatedAt,
         })),
     )

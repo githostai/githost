@@ -393,6 +393,7 @@ async function createStatus(
         targetUrl,
         logUrl,
         environmentUrl: create.environmentUrl ?? "",
+        byJob: false,
         autoInactive: create.autoInactive !== false,
       },
       actor,

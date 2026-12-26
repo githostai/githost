@@ -1,6 +1,8 @@
 // A job's `environment:` (githost#579): the deployment that records it, and how it follows the job.
 import { describe, expect, it } from "vitest";
+import saidMigration from "../migrations/deployments/0006-said.sql";
 import * as DeploymentsSql from "../src/deployments/deployments-sql.ts";
+import { addStatus } from "../src/deployments/deployments-status-ops.ts";
 import type * as Acts from "../src/acts/acts.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import * as CiControlOps from "../src/ci/ci-control-ops.ts";
@@ -36,7 +38,13 @@ const deployments = (w: World) =>
       skip: 0,
     }).map((d) => ({
       ...d,
-      said: DeploymentsSql.listStatuses(sql, d.deploymentId, undefined, 100, 0)
+      states: DeploymentsSql.listStatuses(
+        sql,
+        d.deploymentId,
+        undefined,
+        100,
+        0,
+      )
         .map((s) => s.state)
         .toReversed(),
     })),
@@ -118,9 +126,83 @@ describe("a job's environment", () => {
         state: "success",
         environmentUrl: "https://app.example",
         logUrl: expect.stringMatching(page + "$") as unknown,
-        said: ["queued", "in_progress", "success"],
+        states: ["queued", "in_progress", "success"],
       },
     ]);
+  });
+
+  it("is its workflow's word, whoever ran it again, until somebody else sends a status", async () => {
+    const w = await deploying({ ship: { environment: production } });
+    await ended(w, "ship", "failure");
+    const { runId } = await runNow(w);
+    await withAccess(w, (a) =>
+      CiControlOps.rerun(a, ownerAnswer, runId, { kind: "failed" }, Date.now()),
+    );
+    await drive(w);
+    await ended(w, "ship", "success", {
+      environmentUrl: "https://app.example",
+    });
+    expect((await deployments(w)).map((d) => d.said)).toEqual([
+      "workflow",
+      "workflow",
+    ]);
+    const [newest] = await deployments(w);
+    const other: Repo.Actor = { accountId: 78, ownerId: OWNER };
+    await withAccess(w, ({ context }) =>
+      addStatus(
+        context.sql,
+        context.entity.repoId,
+        newest?.deploymentId ?? 0,
+        {
+          state: "success",
+          description: "",
+          environment: "production",
+          targetUrl: "",
+          logUrl: "",
+          environmentUrl: "https://elsewhere.example",
+          byJob: false,
+          autoInactive: true,
+        },
+        other,
+        Date.now(),
+      ),
+    );
+    const told = (await deployments(w)).map((d) => d.said);
+    expect(told).toEqual([other, "workflow"]);
+    // The migration that fills what was there before: a job's own, by its job; the rest, by their newest status.
+    const filled = await withAccess(w, ({ context: { sql } }) => {
+      DeploymentsSql.insertDeployment(sql, {
+        repoId: 1,
+        sha: A,
+        ref: "main",
+        task: "deploy",
+        payload: {},
+        environment: "qa",
+        description: "",
+        creatorId: OWNER,
+        creatorOwnerId: null,
+        transient: false,
+        production: false,
+        createdAt: 1,
+      });
+      sql.exec(
+        "UPDATE ci_checks SET deployment_id = NULL WHERE deployment_id = ?",
+        newest?.deploymentId ?? 0,
+      );
+      for (const c of ["said_by_id", "said_by_owner_id", "said_by_job"])
+        sql.exec(`ALTER TABLE deployments DROP COLUMN ${c}`);
+      sql.exec(saidMigration);
+      return DeploymentsSql.listDeployments(sql, {
+        sha: undefined,
+        ref: undefined,
+        task: undefined,
+        environment: undefined,
+        before: undefined,
+        limit: 100,
+        skip: 0,
+      }).map((d) => d.said);
+    });
+    expect(filled).toEqual([undefined, other, "workflow"]);
   });
 
   it("takes the place of the one before when it succeeds, and only then", async () => {

@@ -7,6 +7,19 @@ import { sessionToken, tool, type Team } from "./play-agent.ts";
 
 export const minutes = 15;
 const AGENT = "tide-tables";
+const WORKFLOW = `on: pull_request
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    environment:
+      name: preview-wf-\${{ github.event.number }}
+      url: \${{ steps.deploy.outputs.url }}
+    steps:
+      - id: deploy
+        run: echo "url=https://wf.tides.example/" >> "$GITHUB_OUTPUT"
+`;
 
 export default async function walk(w: Walk): Promise<void> {
   const { page, base, seed, shot, check } = w;
@@ -157,4 +170,57 @@ export default async function walk(w: Walk): Promise<void> {
   await hears("online-again", `Open pr-${n}.tides.example`);
   await stands(third, "inactive");
   await hears("over", "aren't what's there now.");
+
+  // A real workflow, whose run mara set going and then ran again: the address is still the workflow's word, not hers.
+  await api(
+    "contents/.github/workflows/preview.yml",
+    {
+      message: "Put each pull request online",
+      branch: "agents/tide-tables",
+      content: Buffer.from(WORKFLOW).toString("base64"),
+    },
+    seed.token,
+    "PUT",
+  );
+  await page.goto(`${base}/harbor/host/pull/${n}`);
+  await hears("by-a-workflow", "Open wf.tides.example");
+  const byWorkflow = async (name: string): Promise<void> => {
+    const line = flat(
+      await page
+        .locator(".site li", { hasText: "wf.tides.example" })
+        .innerText(),
+    );
+    check(
+      `${name}, it's the workflow's word and nobody's name`,
+      line.includes("Reported by this pull request's workflow"),
+      line,
+    );
+  };
+  await byWorkflow("run once");
+  const head = await headNow();
+  const { workflow_runs: runs } = await api<{
+    workflow_runs: { id: number; path: string; run_attempt: number }[];
+  }>(`actions/runs?head_sha=${head}`, undefined, seed.token);
+  const run = runs.find((r) => r.path.includes("preview.yml"));
+  if (run === undefined) throw new Error("the workflow has no run");
+  const again = await fetch(
+    `${base}/api/v3/repos/harbor/host/actions/runs/${String(run.id)}/rerun`,
+    { method: "POST", headers: { authorization: `Bearer ${seed.token}` } },
+  );
+  check("mara runs it again", again.status === 201, String(again.status));
+  for (let i = 0; i < 60; i++) {
+    const now = await api<{ run_attempt: number; status: string }>(
+      `actions/runs/${String(run.id)}`,
+      undefined,
+      seed.token,
+    );
+    if (now.run_attempt === 2 && now.status === "completed") break;
+    await page.waitForTimeout(1_000);
+  }
+  await page.goto(`${base}/harbor/host/pull/${n}`);
+  await page
+    .locator(".site li", { hasText: "Open wf.tides.example" })
+    .waitFor();
+  await byWorkflow("run again by mara");
+  await four("run-again");
 }
