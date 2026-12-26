@@ -17,6 +17,7 @@ import {
   onceDone,
   saidAbove,
   saidBeforeDone,
+  saidNotYet,
   stillWithYou,
   openedIsDone,
   answeredYet,
@@ -75,7 +76,7 @@ const row = (
   mayCall: false,
   ...more,
 });
-const one = (more: Partial<Listing.Listed>) =>
+const one = (more: Partial<Listing.Listed>, viewer: number | null = null) =>
   ledOf(
     [
       {
@@ -91,6 +92,7 @@ const one = (more: Partial<Listing.Listed>) =>
       },
     ],
     null,
+    viewer,
   ).agents[0];
 
 const held = (state: Listing.GoalState): Partial<Listing.Listed> => ({
@@ -1529,7 +1531,40 @@ void test("what the viewer did on the pull request that shows a goal done answer
   const changed = after(says(), { changesByYou: NOW - 10 });
   assert.equal(waitsSince(changed), null);
   assert.equal(changed.goal?.state, "open");
-  assert.deepEqual(changed.wroteBack, { id: 1, at: NOW - 10, answered: true });
+  const word = { at: NOW - 10, on: { repo: "geo/orbit", number: 12 } };
+  assert.deepEqual(saidNotYet(changed), {
+    ...word,
+    on: { ...word.on, title: null },
+  });
+  assert.equal(
+    saidNotYet(goalNamed(changed, now({})))?.on?.title,
+    "Retry a lost order",
+  );
+  // Its record says the same once it has heard, until the agent says something newer, and nobody else's word is yours.
+  const heard = (by: number, at = 9, pull = true) =>
+    saidNotYet(
+      one(
+        {
+          ...held("working"),
+          held: {
+            ...held("working").held!,
+            lastCall: {
+              verdict: "not_yet",
+              by,
+              at,
+              reason: "Too small.",
+              evidence: [],
+              ...(pull ? { pull: word.on } : {}),
+            },
+          },
+        },
+        1,
+      )!,
+    );
+  assert.deepEqual(heard(1), { at: 9, on: { ...word.on, title: null } });
+  assert.deepEqual(heard(1, 9, false), { at: 9, on: null });
+  assert.equal(heard(1, 3), null);
+  assert.equal(heard(2), null);
   const merged = after(says(), {
     state: "merged",
     closedAt: NOW - 10,

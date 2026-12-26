@@ -234,6 +234,15 @@ export default async function walk(w: LiveWalk): Promise<void> {
       }),
     ]);
     await never([rates, menu, notYet, isDone, asker, closed]);
+    for (const [name, says] of [
+      [rates.name, "You asked for changes on The boat rates are on the page"],
+      [notYet.name, "You said “Not yet”"],
+    ] as const)
+      check(
+        `the row says it's answered: ${says}`,
+        (await agentsOf(name)).includes(says),
+        await agentsOf(name),
+      );
     await four("after");
 
     step("answers a message on the agent's page");
