@@ -31,7 +31,7 @@ import {
 import { toAnswer } from "../answering.ts";
 import { accountPath, issuePath, pullPath } from "../format.ts";
 import { visibleTextParts } from "../visible-name.ts";
-import { messageAsked } from "../account/closed-question.ts";
+import { justClosed, messageAsked } from "../account/closed-question.ts";
 import {
   goesOn,
   saysDoneWords,
@@ -646,3 +646,22 @@ export function waitingOf(from: WaitingFrom): readonly WaitingRow[] {
         .toSpliced(computer, 1)
         .toSpliced(WAITING_SHOWN - 1, 0, ...rows.slice(computer, computer + 1));
 }
+
+/**
+ * Those that still wait once the reader has closed a question on this page. Its row stays a moment, to say so, while the
+ * agent's account hears of it: the first line can't go on saying that it waits (githost#1098). One that asked
+ * something else too, or for a review, waits for that.
+ */
+export const stillWaiting = (
+  rows: readonly WaitingRow[],
+  url: URL,
+  now: number,
+): readonly WaitingRow[] =>
+  rows.filter(
+    (r) =>
+      r.who === null ||
+      r.closes === undefined ||
+      r.also !== undefined ||
+      r.others > 0 ||
+      !justClosed(url, r.who, r.closes, r.since, now),
+  );

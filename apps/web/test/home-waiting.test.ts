@@ -5,11 +5,13 @@ import { test } from "node:test";
 import { goalSaidDone } from "@githost/lib/inbound";
 import type { Needs } from "@githost/rest/home";
 import { askInMessage, type AskedThere } from "../src/lib/account/ask-words.ts";
+import { afterClose } from "../src/lib/account/closed-question.ts";
 import { LATE_LINE } from "../src/lib/account/spoke-words.ts";
 import type { ReadyLine } from "../src/lib/home/ready.ts";
 import {
   endOf,
   placesAsked,
+  stillWaiting,
   WAITING_SHOWN,
   waitingOf,
   type WaitingFrom,
@@ -800,6 +802,33 @@ void test("an agent that waits for a Done and has read what you wrote since says
     )[0]?.heardYou;
   assert.deepEqual(row({ heardYou }), heardYou);
   assert.equal(row({}), undefined);
+});
+
+void test("a question they closed a moment ago isn't counted as waiting, though its row still says so (githost#1098)", () => {
+  const rows = waitingOf(
+    from({ needs: needs(asks("mara/ebb"), asks("mara/flow")) }),
+  );
+  const [first, second] = rows;
+  assert.ok(first !== undefined && second !== undefined);
+  assert.notEqual(first.closes, undefined);
+  const closedAt = T0 + 30 * HOUR;
+  const page = new URL(
+    afterClose(
+      "/",
+      { done: "Closed." },
+      { login: first.who ?? "", on: first.closes ?? null },
+      closedAt,
+    ),
+    "http://page",
+  );
+  const now = closedAt + 1_000;
+  assert.deepEqual(stillWaiting(rows, new URL("http://page/"), now), rows);
+  assert.deepEqual(stillWaiting(rows, page, now), [second]);
+  // It waits for something else as well.
+  const more = { ...first, others: 1 };
+  assert.deepEqual(stillWaiting([more], page, now), [more]);
+  // Its account never took it: it waits after all.
+  assert.deepEqual(stillWaiting(rows, page, closedAt + HOUR), rows);
 });
 
 void test("a title that ends a sentence itself gets no second period (githost#388)", () => {
