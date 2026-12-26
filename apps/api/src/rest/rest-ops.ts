@@ -174,8 +174,9 @@ async function depsKnown(call: RestCall): Promise<Deps | undefined> {
 
 /**
  * `caller` with a seal that's still good, for a question asked at a request's end: the same one, or
- * once it has run out, one auth makes from the credential now, charging nothing. 401 when the
- * credential no longer stands. A job's token is its own seal and lives as long as its job may.
+ * once it has run out, the newest one cached for the credential or one auth makes now, charging
+ * nothing. 401 when auth says the credential no longer stands; a cached seal can outlive that by up
+ * to a minute, as on any request (caller-ops.ts). A job's token is its own seal and lives as long as its job may.
  * None, or 2 calls (the address's limit, auth's verify).
  */
 async function renewed(
