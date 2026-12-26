@@ -389,6 +389,7 @@ async function getBudget(
     spendsFrom: LedgerSql.from(context),
     time,
     gathering: GatherSql.view(context.sql, context.entity.accountId),
+    gatheredWithout: GatherSql.short(context.sql, context.entity.accountId),
   };
 }
 

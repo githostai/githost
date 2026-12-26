@@ -200,7 +200,7 @@ function landHere(
 ): Budget.Landed {
   const self = context.entity.accountId;
   const from = LedgerSql.from(context);
-  const replayed = replayOf(context, entry);
+  const replayed = replayOf(context, entry, undoes !== undefined);
   // One that went on from here goes on again: whoever brings it may not have got there.
   const wentOn =
     entry.microUsd === 0 ||
@@ -304,15 +304,20 @@ function noteWentOn(
 
 /**
  * The answer to an entry that's already here: the budget as it stands now, and nothing moved. Undefined
- * when it isn't here. Another amount or agent under its id is refused.
+ * when it isn't here. Another amount or agent under its id is refused; but an undo is sent with no amount, and
+ * written with what it undid, so its amount says nothing.
  */
 function replayOf(
   context: Account.Context,
   entry: Ledger.Entry,
+  isUndo = false,
 ): Budget.Funded | undefined {
   const was = LedgerSql.selectEntry(context, entry.id);
   if (was === undefined) return undefined;
-  if (was.microUsd !== entry.microUsd || was.agentId !== entry.agentId)
+  if (
+    (!isUndo && was.microUsd !== entry.microUsd) ||
+    was.agentId !== entry.agentId
+  )
     throw keyReused();
   return {
     state: Ledger.stateOf(LedgerSql.booksOf(context)),

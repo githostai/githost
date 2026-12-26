@@ -1449,6 +1449,15 @@ async function getBudget(call: RestCall, login: string): Promise<Response> {
             })),
           },
         }),
+    ...(view.gatheredWithout === undefined
+      ? {}
+      : {
+          taken_back_without: {
+            usd: usd(view.gatheredWithout.microUsd),
+            agents: view.gatheredWithout.agents,
+            agent: view.gatheredWithout.login,
+          },
+        }),
     ledger: view.ledger.map((e) => entryOut(e, nameOf)),
   });
   if (view.next !== null) {

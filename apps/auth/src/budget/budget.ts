@@ -276,6 +276,8 @@ interface BudgetView {
   readonly time?: BudgetTime | undefined;
   /** What its agents haven't spent is being taken back to it, and its number isn't set yet; absent when not. */
   readonly gathering?: Gather.View | undefined;
+  /** What its number was set without, the last time that was done: it may come back on top. Absent when nothing. */
+  readonly gatheredWithout?: Gather.Missing | undefined;
 }
 
 /** Hours and minutes, not money: nothing holds an agent to them (githost#456). */
