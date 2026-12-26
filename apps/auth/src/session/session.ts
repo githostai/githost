@@ -226,6 +226,11 @@ interface SessionGuide {
   readonly setBy: number;
 }
 
+/** A session's guide as a reader has it: `text`, which is files of the program's repository, null for one who may not read it. */
+interface SessionGuideSeen extends Omit<SessionGuide, "text"> {
+  readonly text: string | null;
+}
+
 /** PUT /stop's answer: the stop that stands, and the session it's ending, if the agent has one. */
 interface SessionStopped {
   readonly stopped: Stop.Said;
@@ -350,7 +355,7 @@ interface SessionView {
    */
   readonly overflowed: SessionOverflow | null;
   readonly kept: readonly Inbound.KeptWork[] | null;
-  readonly guide: SessionGuide | null;
+  readonly guide: SessionGuideSeen | null;
   /** Where it runs: githost's own container, a person's codespace or their computer; null where it isn't known. */
   readonly place: Place | null;
   /**

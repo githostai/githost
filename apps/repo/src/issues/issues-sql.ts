@@ -367,12 +367,17 @@ function editedField(row: {
     : { edited: { at: row.editedAt, by: row.editedBy ?? undefined } };
 }
 
-/** A comment's `reach`: present only when it asked an agent to look now. */
+/** A comment's `reach` and `waits`: each present only when it asked an agent to look now, or left one waiting. */
 function reachField(stored: string | null): {
   readonly reach?: readonly Issues.ReachMark[];
+  readonly waits?: readonly Repo.AccountId[];
 } {
   const reach = IssuesReach.marksOf(stored);
-  return reach.length > 0 ? { reach } : {};
+  const waits = IssuesReach.waitingOf(stored);
+  return {
+    ...(reach.length > 0 ? { reach } : {}),
+    ...(waits.length > 0 ? { waits } : {}),
+  };
 }
 
 /** A stored event, with a cross-reference's source read beside it. */
@@ -2814,6 +2819,22 @@ function asksStill(
       )
       .toArray().length > 0
   );
+}
+
+/** The agents a comment by `account` here answers (answerAskers), changing nothing. */
+function selectAskers(
+  sql: SqlStorage,
+  number: number,
+  account: Repo.AccountId,
+): Repo.AccountId[] {
+  return sql
+    .exec<{ asker: number }>(
+      "SELECT asker_id AS asker FROM issue_asks WHERE number = ? AND account_id = ?",
+      number,
+      account,
+    )
+    .toArray()
+    .map((r) => r.asker);
 }
 
 /**
@@ -5661,6 +5682,7 @@ export {
   insertMentions,
   setAsked,
   answerAskers,
+  selectAskers,
   asksStill,
   settleAnswered,
   insertComment,
