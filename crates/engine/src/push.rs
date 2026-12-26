@@ -443,8 +443,11 @@ mod tests {
         (format!("http://127.0.0.1:{port}/x.git"), denied)
     }
 
+    /// What each request asked: its address, and whether it had a key.
+    type Asked = std::sync::Arc<std::sync::Mutex<Vec<(String, bool)>>>;
+
     /// A host that answers every request with `status`, and says what each asked: its address, and whether it had a key.
-    fn answers(status: std::sync::Arc<std::sync::atomic::AtomicU16>) -> (String, std::sync::Arc<std::sync::Mutex<Vec<(String, bool)>>>) {
+    fn answers(status: std::sync::Arc<std::sync::atomic::AtomicU16>) -> (String, Asked) {
         let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
         let port = server.server_addr().to_ip().unwrap().port();
         let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
