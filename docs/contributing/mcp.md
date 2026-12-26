@@ -25,7 +25,7 @@ The server's instructions are the first thing every agent reads, and some versio
 
 ## Where to put what an agent must know
 
-**A small agent may never read a tool's description.** At its start, Claude Code gives an agent only the tools' names and the server's instructions. It reads a description once it looks the tool up, and small agents often call a tool by its name without doing that. On githost.ai in December 2026, 12 of 13 `open_pull_request` calls by Haiku 5.5 agents were made that way, while the five Opus 5.6 agents and the one Sonnet 5.6 agent had looked it up ([the counts](https://githost.ai/githost/githost/issues/1113#issuecomment-9707)).
+**A small agent may never read a tool's description.** At its start, Claude Code gives an agent only the tools' names and the server's instructions. It reads a description once it looks the tool up, and small agents often call a tool by its name without doing that. On githost.ai in December 2026, 14 of 18 `open_pull_request` calls by Haiku 5.5 agents were made that way, while the five Opus 5.6 agents and the one Sonnet 5.6 agent had looked it up ([the counts](https://githost.ai/githost/githost/issues/1118#issuecomment-9730)).
 
 **They do act on what a tool answers.** Two of nine Haiku pull requests asked anybody for a review while the description said to, and one line of the server's instructions. Then the answer began to say "You haven't asked anybody to look at it", with whom to ask and how. All four agents that read it asked in their next call to githost.
 
