@@ -1610,6 +1610,26 @@ describe("a way to sign in added from something that leaks", () => {
     expect((await tryAs(code(added))).to).toBe("/dashboard");
   });
 
+  it("is refused by what the person's own account was told, though the administrator's says nothing yet", async () => {
+    await letIn("admin", await tokenOf("admin"), "person", T);
+    expect((await tryAs(code(T))).to).toBe("/dashboard");
+    // As the word of a leak reaches this account between a sign-in's question there and its browser here.
+    const id = await inObject(
+      "admin",
+      (sql) =>
+        sql
+          .exec<{ tokenId: string }>(
+            "SELECT tokenId FROM Token WHERE name = 'a script'",
+          )
+          .one().tokenId,
+    );
+    await inObject("person", (sql) => {
+      sql.exec("INSERT INTO Leaked (id, at) VALUES (?, 1)", id);
+    });
+    expect((await tryAs(code(T))).to).toBe("/signin?error=paused");
+    expect((await tryAs(MONA)).to).toBe("/dashboard");
+  });
+
   it("leaves a person's own ways in alone where the link was never used", async () => {
     const theirs = await tokenOf("admin");
     const made = await SELF.fetch("https://auth/service/signin/links", {

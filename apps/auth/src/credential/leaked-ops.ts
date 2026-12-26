@@ -291,7 +291,7 @@ function linkLeaked(
   NoticeOps.record(
     context,
     "leaked-link:" + id,
-    "Something an administrator made you a sign-in link with has leaked. Nothing of yours did. githost ended the browsers, tokens, connected apps and codespaces that came from signing in by that link. If it's your only way to sign in, ask an administrator for a new link.",
+    "Something an administrator made you a sign-in link with has leaked. Nothing of yours did. githost ended anything that came from signing in by that link: browsers, tokens, connected apps and codespaces. If it's your only way to sign in, ask an administrator for a new link.",
     METHODS_PAGE,
     now,
   );

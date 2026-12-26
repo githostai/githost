@@ -94,6 +94,8 @@ function carryToGrant(
 /**
  * 403 where the way to sign in was added from something that leaked, and the person has another that wasn't: it's
  * paused until they keep it or unlink it. With no other it lets them in, since nothing else would.
+ * `leaked` is what an administrator's account said of a way in their link added. A leak since then is known here,
+ * where their account tells this one of it (LeakedOps.linkLeaked).
  */
 function requireNotPaused(
   { sql }: Account.Context,
@@ -101,9 +103,14 @@ function requireNotPaused(
 ): void {
   const found = LineageSql.selectLeaked(sql, [
     ...method.line,
+    ...method.elsewhere,
     ...others.flat(),
   ]);
-  if (!leaked && !method.line.some((id) => found.has(id))) return;
+  if (
+    !leaked &&
+    ![...method.line, ...method.elsewhere].some((id) => found.has(id))
+  )
+    return;
   if (!others.some((line) => !line.some((id) => found.has(id)))) return;
   throw new HttpError({
     status: 403,
