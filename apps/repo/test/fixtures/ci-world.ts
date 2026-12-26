@@ -149,6 +149,8 @@ const unusedDirectory: Repo.Ports["directory"] = {
   authors: unused,
   logins: unused,
   siteAdmins: unused,
+  whoAct: () => Promise.resolve(new Set()),
+  peopleOf: () => Promise.resolve([]),
   askHearers: unused,
   takenNames: unused,
   ids: unused,

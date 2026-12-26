@@ -23,7 +23,7 @@ const MIRROR_ROUTES: readonly Route[] = [
     // (mirror.test.ts), and the caller's standing.
     rows: { read: 60, written: 20 },
     summary:
-      "Set up the mirror (members:admin, a person): Mirror.PutBody. Its default branch and v* tags go to the remote from now on. 201 or 200 Mirror.View, and a first push. 409 not-public; 422 key-not-given when the key isn't given to the mirror or doesn't go to the remote's host. can (1), the keys object (1).",
+      "Set up the mirror (members:admin, a person): Mirror.PutBody. Its default branch and v* tags go to the remote from now on. 201 or 200 Mirror.View, and a first push. 422 key-not-given when the key isn't given to the mirror or doesn't go to the remote's host. can (1), the keys object (1).",
   },
   {
     aspect: "mirror",
@@ -47,7 +47,7 @@ const MIRROR_ROUTES: readonly Route[] = [
     // caller's standing.
     rows: { read: 40, written: 10 },
     summary:
-      "Push now (members:admin): 202 Mirror.View, pending. 404 when there's no mirror.",
+      "Push now (members:admin): 202 Mirror.View, pending. A repository made private since the mirror was set up goes on only once a person asks here. 404 when there's no mirror.",
   },
 ];
 

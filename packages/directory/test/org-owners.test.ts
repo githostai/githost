@@ -19,6 +19,7 @@ import {
   orgsWithoutOwner,
   ownedAlone,
   ownersWhoAct,
+  peopleOf,
   setOrgOwners,
 } from "../src/org-owners.ts";
 import { DIRECTORY_MIGRATIONS } from "../src/schema.ts";
@@ -142,6 +143,25 @@ void describe("organizations' owners in the directory", () => {
     ]);
     assert.deepEqual([...acting], [live]);
     assert.equal((await ownersWhoAct(w.reads, [])).size, 0);
+  });
+
+  void it("names whom to tell something of an owner's: themselves, or an organization's owners who can act", async () => {
+    const w = fresh();
+    const [ann, ben, gone] = [
+      await person(w, "ann"),
+      await person(w, "ben"),
+      await person(w, "gone"),
+    ];
+    const [acme, other] = [await org(w, "acme"), await org(w, "other")];
+    await setOrgOwners(w, acme, [ann, ben, gone], 1);
+    await setOrgOwners(w, other, [ben], 1);
+    await setRevoked(w, gone, true);
+    assert.deepEqual(await peopleOf(w.reads, ann), [ann]);
+    assert.deepEqual(
+      new Set(await peopleOf(w.reads, acme)),
+      new Set([ann, ben]),
+    );
+    assert.deepEqual(await peopleOf(w.reads, gone), []);
   });
 
   void it("counts the agents a revoke of a person stops, by whose they are", async () => {

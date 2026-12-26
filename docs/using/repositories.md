@@ -408,7 +408,7 @@ If the organization it was in has a [webhook of its own](notifications.md#one-we
 what that webhook's deliveries quoted stays in the organization's delivery log for up to 30 days, whether
 the repository is moved or deleted.
 
-To keep a copy of a public repository somewhere else, such as on GitHub, an administrator sets up its
+To keep a copy of a repository somewhere else, such as on GitHub, an administrator sets up its
 **Mirror**, under **Settings**. githost pushes its default branch and its `v*` tags there when the
 mirror is set up and after every push here. First [save a key](keys.md#save-a-key) for that host
 that may push there, such as a GitHub token with write access to the repository's contents, and on the
@@ -418,7 +418,14 @@ last pushed, or, if a push didn't go, why and when it tries again; **Push now** 
 A mirror only adds to what's there: it never forces a push or moves a tag, so where the other side
 has changed, the push doesn't go, and the page says so. Whoever set it up gets a notification when its pushes stop going,
 once each time: at once when only a person can mend it, or after an hour of trying again. **Stop mirroring…** pushes nothing more and leaves what's
-there. A repository has to be public to be mirrored, and only a person sets one up, never an agent.
+there. Only a person sets one up, never an agent.
+
+**A private repository goes only where strangers can't read it.** Before each push, githost asks the other host for the
+repository without the key. If the answer is anything but a clear no, nothing is sent, and the page says why. A mirror you
+set up while the repository was public stops when you make it private, until a person who
+administers it presses **Push now**; an agent's doesn't count. It stops too when whoever set it up can no longer reach the
+repository: the owner, or an organization's owners, get the notification instead, and one of them can set it up again with a
+key of their own.
 
 ## Related
 

@@ -46,19 +46,22 @@ import { REPO_KEYS_ROUTES } from "./keys-routes.ts";
  * fine-grained token reaches only as far as its scopes, which the route checks (secrets:write). An app
  * they connected is them (githost#583). Never an agent or a codespace's keep, whatever they were given.
  */
-function requirePerson(access: Repo.ContextAccess): void {
+function isPerson(access: Repo.ContextAccess): boolean {
   const { claims } = access;
   const who =
     claims?.kind === "service" && claims.acting.kind === "on"
       ? claims.acting.claims
       : claims;
-  if (
+  return (
     who?.kind === "user" &&
     (who.credential.kind === "signed-in" ||
       who.credential.kind === "token" ||
       who.credential.kind === "connector")
-  )
-    return;
+  );
+}
+
+function requirePerson(access: Repo.ContextAccess): void {
+  if (isPerson(access)) return;
   throw new HttpError({
     status: 403,
     type: "sign-in-needed",
@@ -515,4 +518,4 @@ async function byName(
   }
 }
 
-export { requirePerson, requireSaver, routeKeys };
+export { isPerson, requirePerson, requireSaver, routeKeys };

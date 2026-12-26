@@ -111,6 +111,27 @@ export async function ownersWhoAct(
 }
 
 /**
+ * An owner's people to tell something of theirs: a person themselves, or an organization's owners who can act, at
+ * most MAX_LOOKUP. A copy, so it decides nothing. One subrequest.
+ */
+export async function peopleOf(
+  r: Reads,
+  ownerId: number,
+): Promise<readonly number[]> {
+  const rows = await query(
+    r,
+    statement<{ id: number }[]>({
+      sql:
+        "SELECT a.id FROM accounts a WHERE a.id IN (SELECT ? UNION SELECT account_id FROM org_owners WHERE org_id = ?) AND " +
+        acts("a") +
+        " LIMIT ?",
+      params: [ownerId, ownerId, MAX_LOOKUP],
+    }),
+  );
+  return rows.map((x) => x.id);
+}
+
+/**
  * Of the organizations `ids`, those `accountId` owns, for a page that shows an owner more: a copy, so it
  * decides nothing alone. One subrequest, however many ids; none for none.
  */
