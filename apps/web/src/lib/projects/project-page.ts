@@ -178,6 +178,15 @@ export async function readable(
   }
 }
 
+/**
+ * The Project a form changes (`readable`'s 2). Every form's write finds it by this, before it looks at what was
+ * sent: one the viewer can't open answers whatever they send as a number that names none does.
+ */
+export const opened = async (
+  s: Services,
+  route: ProjectRoute,
+): Promise<Located | undefined> => (await readable(s, route))?.project;
+
 /** The views in their order (the Domain answers them so; sorted again, as the tabs depend on it). */
 const inOrder = (views: readonly ViewVal[]): ViewVal[] =>
   [...views].sort((a, b) => a.position - b.position);

@@ -106,6 +106,10 @@ export async function publishBranch(
   }
 }
 
+/** Any other branch is deleted from the wiki's Branches page. */
+const NOT_LEFT =
+  "githost didn't save this branch. Delete it on the wiki's Branches page.";
+
 /** Publish or Discard, as the session's page posts it; null for any other form. */
 export async function pressWikiLeft(
   s: Services,
@@ -122,9 +126,26 @@ export async function pressWikiLeft(
   const [owner, name] = wiki.split("/");
   if (!isWikiRepo(wiki))
     return { failed: "That isn't a wiki page an agent left." };
+  if (action === "discard-wiki" && !isLeft(branch)) return { failed: NOT_LEFT };
+  // What the wiki would refuse unread is refused before its name is looked up.
+  if (
+    action === "publish-wiki" &&
+    (branch === "" || !/^[0-9a-f]{40}$/.test(field("tip")))
+  )
+    return { failed: "That isn't a wiki page an agent left." };
   s.budget.spend("directory repo by name");
   const found = await repoByName(await s.directory(), owner ?? "", name ?? "");
-  if (found === undefined) return { failed: "That wiki isn't there." };
+  // In the words of one that refuses them (publishBranch, discardLeft), so a private one's name says nothing.
+  if (found === undefined)
+    return {
+      failed: failure(
+        new HttpError({
+          status: 404,
+          type: "not-found",
+          message: "Not Found",
+        }),
+      ),
+    };
   if (action === "publish-wiki")
     return publishBranch(s, found.id, { branch, tip: field("tip") });
   return discardLeft(s, found.id, branch);
@@ -136,12 +157,7 @@ export async function discardLeft(
   wikiId: number,
   branch: string,
 ): Promise<{ readonly done: string } | { readonly failed: string }> {
-  // Any other branch is deleted from the wiki's Branches page.
-  if (!isLeft(branch))
-    return {
-      failed:
-        "githost didn't save this branch. Delete it on the wiki's Branches page.",
-    };
+  if (!isLeft(branch)) return { failed: NOT_LEFT };
   try {
     await deleteBranch(s, wikiId, branch);
     return {

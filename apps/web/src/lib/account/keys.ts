@@ -691,7 +691,10 @@ export async function giveToAgent(
   return agent.id;
 }
 
-/** Let any agent that may write in `name` use it there. The repository's id. */
+/**
+ * Let any agent that may write in `name` use it there. The repository's id. One that isn't this owner's is answered as
+ * one that isn't there, so whoever asks never learns that somebody else has a repository of that name.
+ */
 export async function giveToRepository(
   s: Services,
   p: KeysPlace,
@@ -699,18 +702,28 @@ export async function giveToRepository(
   name: string,
   until: number | null,
 ): Promise<number> {
+  if (p.kind === "user")
+    throw new HttpError({
+      status: 422,
+      type: "agents-only",
+      message: "A person's key is given to agents, not to repositories",
+    });
+  const none = new HttpError({
+    status: 422,
+    type: "no-agent",
+    message: `${p.login} has no repository called ${name}`,
+  });
   s.budget.spend("directory repo by name");
   const [owner = "", repo = ""] = name.split("/");
   const found = await repoByName(await s.directory(), owner, repo);
-  if (found === undefined)
-    throw new HttpError({
-      status: 422,
-      type: "no-agent",
-      message: `There's no repository called ${name}`,
-    });
-  await onTenant(s, p, "tenant give account key", (on, ref) =>
-    Tenant.accountKeys.giveRepo(on, ref, number, found.id, { until }),
-  );
+  if (found === undefined) throw none;
+  try {
+    await onTenant(s, p, "tenant give account key", (on, ref) =>
+      Tenant.accountKeys.giveRepo(on, ref, number, found.id, { until }),
+    );
+  } catch (e) {
+    throw e instanceof HttpError && e.type === "not-its-repository" ? none : e;
+  }
   return found.id;
 }
 

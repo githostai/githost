@@ -291,8 +291,7 @@ function spendOf(
   return {
     days: daysOf(team, bounds),
     lastHour: daysOf(team, [now - 3_600_000, now])[0] ?? 0,
-    left: t.limited === 0 ? null : t.left,
-    unlimited: t.unlimited,
+    ...SpendSql.budgets(sql, t),
     since: t.since,
     leads: (below.length > 0 ? below : top).map((lead) => ({
       accountId: lead.accountId,

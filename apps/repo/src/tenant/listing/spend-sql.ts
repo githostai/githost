@@ -4,6 +4,7 @@
 // rows heard since it last ran, and a read takes one row for the team and one for each lead.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import * as CreatorPath from "@githost/lib/creator-path";
+import type * as Listing from "./listing.ts";
 
 const DAY_MS = 86_400_000;
 const QUARTER_MS = 15 * 60_000;
@@ -225,33 +226,25 @@ function clearPending(sql: SqlStorage, ids: readonly number[]): void {
 interface Money {
   readonly left: number;
   readonly limited: number;
-  readonly unlimited: number;
 }
 
-const NO_MONEY: Money = { left: 0, limited: 0, unlimited: 0 };
+const NO_MONEY: Money = { left: 0, limited: 0 };
 
 /**
- * A row's share of the team's money: an agent made by a person with no budget is unlimited. A
- * revoked one has none: auth ends its every call, so what's left of its budget can't be spent.
+ * A row's share of the team's money. A revoked one has none: auth ends its every call, so what's left
+ * of its budget can't be spent.
  */
 function moneyOf(r: {
   readonly revokedAt: number | null;
   readonly spent: number | null;
   readonly budget: number | null;
   readonly allotted: number | null;
-  readonly path: string;
 }): Money {
-  if (r.revokedAt !== null || r.spent === null) return NO_MONEY;
-  if (r.budget === null)
-    return {
-      left: 0,
-      limited: 0,
-      unlimited: CreatorPath.depthOf(r.path) === 0 ? 1 : 0,
-    };
+  if (r.revokedAt !== null || r.spent === null || r.budget === null)
+    return NO_MONEY;
   return {
     left: Math.max(0, r.budget - r.spent - (r.allotted ?? 0)),
     limited: 1,
-    unlimited: 0,
   };
 }
 
@@ -260,16 +253,13 @@ function moveMoney(sql: SqlStorage, before: Money, after: Money): void {
   const d = {
     left: after.left - before.left,
     limited: after.limited - before.limited,
-    unlimited: after.unlimited - before.unlimited,
   };
-  if (d.left === 0 && d.limited === 0 && d.unlimited === 0) return;
+  if (d.left === 0 && d.limited === 0) return;
   sql
     .exec(
-      "UPDATE agent_spend_total SET left = max(left + ?, 0), limited = max(limited + ?, 0), " +
-        "unlimited = max(unlimited + ?, 0) RETURNING id",
+      "UPDATE agent_spend_total SET left = max(left + ?, 0), limited = max(limited + ?, 0) RETURNING id",
       d.left,
       d.limited,
-      d.unlimited,
     )
     .toArray();
 }
@@ -296,15 +286,68 @@ function total(sql: SqlStorage): Total {
     .exec<{
       left: number;
       limited: number;
-      unlimited: number;
       since: number | null;
       through: number | null;
       quarters: string | null;
-    }>(
-      "SELECT left, limited, unlimited, since, through, quarters FROM agent_spend_total",
-    )
+    }>("SELECT left, limited, since, through, quarters FROM agent_spend_total")
     .one();
 }
+
+/**
+ * The agents nothing limits: a person made each and gave it no budget, whether or not it has spent anything yet. A
+ * stopped one is there only while an agent under it is up with no budget of its own, however it was stopped. Named are
+ * the `named` that spent most in the days kept, of the `look` looked at, those that are up first. At most `look` + 1 rows,
+ * and one more for each that's stopped.
+ */
+function noLimit(
+  sql: SqlStorage,
+  look: number,
+  named: number,
+): Listing.NoLimit {
+  const rows = sql
+    .exec<{
+      id: number;
+      login: string;
+      spent: number;
+      stopped: number;
+      counts: number;
+    }>(
+      "SELECT id, login, spent, stopped, stopped = 0 OR EXISTS (SELECT 1 FROM agent_listing AS b " +
+        "INDEXED BY agent_listing_goes_on WHERE b.budget IS NULL AND b.revoked_at IS NULL AND b.stopped_at IS NULL " +
+        "AND length(b.path) > 32 AND b.path > l.path AND b.path < l.path || ?) AS counts FROM (" +
+        "SELECT account_id AS id, login, path, spend_total AS spent, stopped_at IS NOT NULL AS stopped " +
+        "FROM agent_listing INDEXED BY agent_listing_no_limit " +
+        "WHERE budget IS NULL AND revoked_at IS NULL AND length(path) <= 32 " +
+        "AND (stopped_at IS NULL OR created > 0) ORDER BY stopped_at LIMIT ?) AS l",
+      CreatorPath.RANGE_END,
+      look + 1,
+    )
+    .toArray();
+  const free = rows.slice(0, look).filter((r) => r.counts === 1);
+  return {
+    agents: free.length,
+    more: rows.length > look,
+    who: free
+      .toSorted((a, b) =>
+        a.spent === b.spent ? b.id - a.id : b.spent - a.spent,
+      )
+      .slice(0, named)
+      .map((r) => ({
+        accountId: r.id,
+        login: r.login,
+        stopped: r.stopped === 1,
+      })),
+  };
+}
+
+/** Of the agents nothing limits, how many are counted, and how many named. */
+const NO_LIMIT = { look: 50, named: 3 } as const;
+
+/** How the team's spending ends: what's left of its budgets, each dollar once, and who has no limit. */
+const budgets = (sql: SqlStorage, t: Money): Listing.Budgets => ({
+  left: t.limited === 0 ? null : t.left,
+  noLimit: noLimit(sql, NO_LIMIT.look, NO_LIMIT.named),
+});
 
 /** The team's window, from its row. */
 const team = (t: Total, day: number): Window =>
@@ -313,11 +356,13 @@ const team = (t: Total, day: number): Window =>
 export type { Lead, Money, Pending, Total, Window };
 export {
   DAYS,
+  NO_LIMIT,
   DAY_MS,
   NO_MONEY,
   QUARTER_MS,
   add,
   addToTeam,
+  budgets,
   added,
   began,
   clearPending,

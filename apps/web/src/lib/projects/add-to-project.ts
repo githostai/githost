@@ -20,7 +20,7 @@ import { repoPage, type FoundRepo } from "../repo/page";
 import { onProject } from "./on-project";
 import { addedSaid, backOf, numbersOf } from "./picked";
 import { projectHref } from "./project-lists";
-import { seenBy } from "./repo-projects";
+import { seenBy } from "./seen";
 
 /** The most Projects it lists before the search narrows them. */
 const OFFERED = 30;

@@ -2375,10 +2375,10 @@ async function tenantSpend(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
   bounds: readonly number[],
-): Promise<Listing.Spending> {
+): Promise<Older<Listing.Spending, "noLimit">> {
   return (
     await callTenant(access, ref, "GET", "/agents/spend?at=" + bounds.join(","))
-  ).json<Listing.Spending>();
+  ).json<Older<Listing.Spending, "noLimit">>();
 }
 
 /** `GET /agents/spent?at=`: where the money went between `bounds`, by agent and by what for, or on their day `of`. */
@@ -2387,7 +2387,7 @@ async function tenantSpent(
   ref: Tenant.Ref,
   bounds: readonly number[],
   of?: number,
-): Promise<Spent.Val> {
+): Promise<Older<Spent.Val, "budgets">> {
   return (
     await callTenant(
       access,
@@ -2397,8 +2397,13 @@ async function tenantSpent(
         bounds.join(",") +
         (of === undefined ? "" : "&of=" + String(of)),
     )
-  ).json<Spent.Val>();
+  ).json<Older<Spent.Val, "budgets">>();
 }
+
+/** Home's answer, from a Tenant that may not say yet who has no limit. */
+type OlderHome = Omit<Listing.Home, "spend"> & {
+  readonly spend: Older<Listing.Spending, "noLimit">;
+};
 
 /**
  * `GET /agents/home?at=&month=&since=`: what `spend` answers, what was spent on each day between `month`'s bounds, and
@@ -2410,7 +2415,7 @@ async function tenantHome(
   bounds: readonly number[],
   month: readonly number[],
   since: number,
-): Promise<Listing.Home> {
+): Promise<OlderHome> {
   return (
     await callTenant(
       access,
@@ -2423,7 +2428,7 @@ async function tenantHome(
         "&since=" +
         String(since),
     )
-  ).json<Listing.Home>();
+  ).json<OlderHome>();
 }
 
 /** `GET /agents/said`: the newest words `latestStatuses` answers, and the agents the caller leads, in one call. */
@@ -2662,14 +2667,18 @@ async function putTenantViewSource(
   await callTenant(access, ref, "PUT", "/views/sources/" + seg(sourceId), body);
 }
 
-/** `GET /projects/standing` (a principal's seal): who the caller is to this owner. */
+/**
+ * `GET /projects/standing` (a principal's seal, or mcp's for one): who the caller is to this owner, for a list. A Tenant
+ * on the version before says nothing of teams or names, and a list shows nothing by them then.
+ */
 async function getStanding(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
-): Promise<{ readonly standing: Projects.ProjectStanding }> {
-  return (await callTenant(access, ref, "GET", "/projects/standing")).json<{
-    readonly standing: Projects.ProjectStanding;
-  }>();
+): Promise<Projects.ListStanding> {
+  const word = await (
+    await callTenant(access, ref, "GET", "/projects/standing")
+  ).json<Older<Projects.ListStanding, "teams" | "named">>();
+  return { ...word, teams: word.teams ?? [], named: word.named ?? null };
 }
 
 /**

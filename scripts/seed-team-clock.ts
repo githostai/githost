@@ -158,9 +158,15 @@ for (const f of files) {
       type Timed = Record<string, unknown>;
       const value = JSON.parse(String(r["json"])) as Timed | Timed[];
       const told = (v: Timed): Timed => {
-        const at = v["at"];
-        if (typeof at !== "number" || at < lo || at > hi) return v;
-        return { ...v, at: toStory(at) };
+        const { at, what } = v;
+        return {
+          ...v,
+          // Each thing a rest waits on says when it was asked.
+          ...(Array.isArray(what) ? { what: (what as Timed[]).map(told) } : {}),
+          ...(typeof at !== "number" || at < lo || at > hi
+            ? {}
+            : { at: toStory(at) }),
+        };
       };
       const now = Array.isArray(value) ? value.map(told) : told(value);
       const text = JSON.stringify(now);
