@@ -1538,7 +1538,7 @@ describe("an organization's agent", () => {
         expect(kid?.stop, at).toEqual({
           at: 7,
           by: "mona",
-          ...(reads ? { why: "on hold" } : {}),
+          ...(reads ? { why: "on hold" } : { whyWithheld: true }),
         });
       }
   });
@@ -1663,6 +1663,19 @@ describe("an organization's agent", () => {
         .status,
     ).toBe(200);
     expect(await stopped("person")).toMatchObject({ why: "on hold" });
+    const narrow = await agentStub(id).fetch("https://auth/tree", {
+      headers: {
+        Authorization:
+          "Bearer " + (await principalSeal("person", "fine-grained")),
+      },
+    });
+    const said = (await narrow.json<Agents.Tree>()).stopped;
+    expect(said).toMatchObject({
+      reason: "stopped",
+      whyWithheld: true,
+      stops: [{ whyWithheld: true }],
+    });
+    expect(JSON.stringify(said)).not.toContain("on hold");
     expect(await stopped("stranger")).toEqual({ reason: "unavailable" });
     await runInDurableObject(org, async (_instance, state) => {
       await state.storage.put("members", [ACCOUNTS.person]);

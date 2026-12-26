@@ -88,11 +88,13 @@ interface ListingRun {
   readonly unbegun?: true | undefined;
 }
 
-/** A stop that stands on it: when, whose login, and why in their words (absent where they gave none, or the reader's token doesn't read what they may be about). */
+/** A stop that stands on it: when, whose login, and why in their words (absent where they gave none, or with `whyWithheld`). */
 interface ListingStop {
   readonly at: number;
   readonly by: string;
   readonly why?: string | undefined;
+  /** They said why, and the reader's token doesn't read what that may be about. */
+  readonly whyWithheld?: true | undefined;
   /** The agent, or person, it was stopped with, by login (githost#428); absent for a stop of its own. */
   readonly top?: string | undefined;
 }
@@ -462,6 +464,18 @@ interface ListingWroteBack {
 /** Whether an ask is a start held on its person, on their codespace or computer, rather than words. */
 const isHeldOn = (on: string | null): boolean =>
   on === "codespace" || on === "computer";
+
+/** A stop for a reader whose token doesn't read why: without the reason, and saying so where one was given. */
+const stopUnsaid = <S extends { readonly why?: string | undefined }>(
+  stop: S,
+): Omit<S, "why"> & {
+  readonly why?: undefined;
+  readonly whyWithheld?: true;
+} => ({
+  ...stop,
+  why: undefined,
+  ...(stop.why === undefined || stop.why === "" ? {} : { whyWithheld: true }),
+});
 
 /**
  * Whom an agent waits on, as `reader` hears it, who is already told why it waits (null: a service, which
@@ -876,6 +890,7 @@ function isHeld(
 
 export {
   asksHeardBy,
+  stopUnsaid,
   windowHeardBy,
   offlineHeardBy,
   asksOf,

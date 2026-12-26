@@ -1185,6 +1185,8 @@ interface SessionListedStop {
   readonly at: number;
   readonly by: string;
   readonly why?: string | undefined;
+  /** They said why, and the reader's token doesn't read it (session/reading.ts). */
+  readonly whyWithheld?: true | undefined;
 }
 
 type UsageActivity = "working" | "idle";
