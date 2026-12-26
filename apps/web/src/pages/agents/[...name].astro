@@ -339,7 +339,7 @@ if (Astro.request.method === "POST") {
     const was = field("was") === "" ? null : Number(field("was"));
     const form = was === null ? "give" : "change";
     const gone = was === null ? 0 : Number(field("gone"));
-    if ((was !== null && !Number.isFinite(was)) || field("gone") === "" !== (was === null) || !Number.isFinite(gone) || gone < 0) return backTo({ change: "1", failed: "Nothing changed: open this again." }, "change");
+    if ((was !== null && !Number.isFinite(was)) || (field("gone") === "") !== (was === null) || !Number.isFinite(gone) || gone < 0) return backTo({ change: "1", failed: "Nothing changed: open this again." }, "change");
     // To the cent first, so an amount under half a cent is refused, never sent as nothing.
     const amount = Math.round(Number(raw) * 100) / 100;
     if (raw === "" || !Number.isFinite(amount) || amount <= 0) return backTo({ [form]: "1", failed: was === null ? "A budget is a number of dollars above zero, as 5 or 12.50." : "Say how much more in dollars above zero, as 5 or 12.50. To have it spend nothing more, stop it." }, form);
