@@ -1363,9 +1363,11 @@ describe("pulls: reviews", () => {
         const told = (heard.get(commentId) ?? []).map((h) => h.accountId);
         if (mentions.length === 0)
           expect(
-            IssuesOps.hearUnnamed(sql, by, rowOf(n)).now.toSorted(),
-          ).toEqual(told.toSorted());
-        return told.toSorted();
+            IssuesOps.hearUnnamed(sql, by, rowOf(n)).now.toSorted(
+              (a, b) => a - b,
+            ),
+          ).toEqual(told.toSorted((a, b) => a - b));
+        return told.toSorted((a, b) => a - b);
       };
       const program = item(owner, [[owner, MINE]]);
       const byLead = item(owner, [[lead, NEW]]);
