@@ -32,15 +32,4 @@ async function overlapsOnPath(
   ).json<Overlaps.Page>();
 }
 
-/** `GET /overlaps?pull=`: the pull page's "also changing these files". */
-async function overlapsOfPull(
-  access: CollabAccess,
-  repoId: number,
-  pull: number,
-): Promise<Overlaps.Groups> {
-  return (
-    await callRepo(access, repoId, "GET", "/overlaps" + query({ pull }))
-  ).json<Overlaps.Groups>();
-}
-
-export { overlapsOfRef, overlapsOnPath, overlapsOfPull };
+export { overlapsOfRef, overlapsOnPath };

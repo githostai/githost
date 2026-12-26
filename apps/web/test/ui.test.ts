@@ -580,7 +580,7 @@ void describe("server rendering", () => {
         headers: { cookie: `githost_session=${SESSION}` },
       })
     ).text();
-    assert.match(week, /In the last 7 days, 2 things were finished\./);
+    assert.match(week, /In the last 7 days, 3 things were finished\./);
     // The opening line is the answer: the cause first, and spend far past usual with it. One entry a
     // cause, with the one thing a person could do, never a name it can't back.
     const text = (s: string) => s.replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
@@ -621,16 +621,22 @@ void describe("server rendering", () => {
       section("spend-h"),
       /href="\/orgs\/acceptance\/settings\/billing#machines"/,
     );
-    // What a merge got done (githost#218), newest first, each issue with its repository and pull
-    // request; one in a repository the viewer doesn't read isn't there, title and all.
+    // What got done (githost#218), newest first, each issue with its repository and where to see what changed: the pull
+    // request, or the commit that was pushed (githost#1114); one in a repository the viewer doesn't read isn't there, title and all.
     const done = section("done-h");
     assert.match(
       html,
-      /id="done-h"[^>]*>Issues done (?:since your last visit|lately)<\/h2>/,
+      /id="done-h"[^>]*>Done (?:since your last visit|lately)<\/h2>/,
     );
     assert.match(
       text(done),
-      /Parse quoted newlines.*acceptance\/atlas.*Merged in #9, the pull request/s,
+      /Parse quoted newlines.*acceptance\/atlas.*See what changed: Parse quoted newlines/s,
+    );
+    assert.match(done, /href="\/acceptance\/atlas\/commit\/e{40}"/);
+    // One that an agent closed with no change anybody knows of leads to what it said.
+    assert.match(
+      done,
+      /href="\/acceptance\/atlas\/issues\/5#issuecomment-77"[^>]*>See what the agent said</,
     );
     // What an agent offers to try is its own sentence, with a button that says which site it opens (githost#716). One in a repository she can't read isn't named.
     assert.match(
@@ -661,10 +667,10 @@ void describe("server rendering", () => {
     );
     assert.doesNotMatch(html, /open the vault/);
     assert.match(done, /href="\/acceptance\/atlas\/issues\/8"/);
-    // The title goes to the issue, "#9" to the pull request, and its name says so, after the words it shows.
+    // The title goes to the issue, "See what changed" to the pull request, and its name says whose, after the words it shows.
     assert.match(
       done,
-      /href="\/acceptance\/atlas\/pull\/9"[^>]*>#9<span class="sr-only"[^>]*>, the pull request<\/span><\/a>/,
+      /href="\/acceptance\/atlas\/pull\/9"[^>]*>See what changed<span class="sr-only"[^>]*>: Parse quoted newlines<\/span><\/a>/,
     );
     assert.doesNotMatch(html, /Rotate the signing keys/);
     // Leaving out one the viewer can't read isn't "more": nothing more is theirs to see.

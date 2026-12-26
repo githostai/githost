@@ -11,6 +11,17 @@ void test("the reasons people meet, in plain words", () => {
     said("the remote answered 401 to discovery: Invalid username or token"),
     /^github\.com refused the key\./,
   );
+  // githost's own key door, as it answered on githost.ai (githost#1115): GitHub was never asked.
+  const door = (why: string): string =>
+    `the remote answered 403 to discovery: {"message":"githost: ${why}","error":"githost: ${why}"}`;
+  assert.match(
+    said(door("GH_TOKEN goes only in authorization (bearer)")),
+    /^githost stopped the push: the key isn't saved for a Basic sign-in/,
+  );
+  assert.equal(
+    said(door("GH_TOKEN may not be used for GET /a/b.git/info/refs")),
+    "githost stopped the push: GH_TOKEN may not be used for GET /a/b.git/info/refs. Change that on the key's page.",
+  );
   assert.match(
     said("the remote answered 403 to discovery: Permission denied"),
     /^The key can't write to that repository on github\.com\./,

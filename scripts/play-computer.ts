@@ -8,6 +8,8 @@ export interface PlayedComputer {
   readonly team: Team;
   /** Starts an agent of the account's there, in its first turn, and answers its token. */
   readonly start: (name: string) => Promise<string>;
+  /** Whom it has been told to start since it ran `known`: an agent whose name was taken gets another. */
+  readonly next: (known: ReadonlySet<string>) => Promise<string>;
   /** Its session is up again, as once its computer has woken it. */
   readonly wake: (name: string) => Promise<void>;
   /** Off the network, as with its lid closed; `connect` brings it back. */
@@ -170,6 +172,15 @@ export async function playComputer(
       const token = await sessionToken(team, agent);
       await turn(team, token, agent, "working");
       return token;
+    },
+    next: async (known) => {
+      const started = (): string | undefined =>
+        Object.keys(sessions).find((n) => !known.has(n));
+      for (let i = 0; i < 90 && started() === undefined; i++) await nap(1_000);
+      const agent = started();
+      check(`${agent ?? "nobody"} has started`, agent !== undefined);
+      if (agent === undefined) throw new Error("nobody has started");
+      return agent;
     },
     wake: async (agent) => {
       await computer(

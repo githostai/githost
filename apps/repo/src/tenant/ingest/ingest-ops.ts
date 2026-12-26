@@ -39,6 +39,7 @@ import * as ReviewsSql from "../reviews/reviews-sql.ts";
 import * as WikiTextSql from "../wiki-text/wiki-text-sql.ts";
 import { ADDRESS_MAX } from "@githost/lib/offer";
 import * as OutcomesOps from "../outcomes/outcomes-ops.ts";
+import * as OutcomesSql from "../outcomes/outcomes-sql.ts";
 import type * as Outcomes from "../outcomes/outcomes.ts";
 import * as OrgStandsActor from "../org-stands/org-stands-actor.ts";
 import * as RepoStandsActor from "../repo-stands/repo-stands-actor.ts";
@@ -473,6 +474,16 @@ function retiredLeaves(
 const MAX_OFFERS = 5;
 /** Past these a comment's words, addresses or picture's description are no offer of ours. */
 const MAX_OFFER_WORDS = 400;
+
+/** What an agent did of an issue it closed by itself; undefined for none said, and where it doesn't read. */
+function didIn(v: unknown): Outcomes.Did | undefined {
+  if (!isObject(v)) return undefined;
+  const { commit, comment } = v;
+  return {
+    commit: isStr(commit) && /^[0-9a-f]{40,64}$/.test(commit) ? commit : null,
+    comment: isInt(comment) ? comment : null,
+  };
+}
 
 /** What a closed issue's comments offer; undefined for none said, and where it doesn't read. Bounded here too, as it's kept. */
 function offersIn(v: unknown): Outcomes.Offered[] | undefined {
@@ -982,6 +993,7 @@ function parseEvent(v: unknown): StreamEvent | null {
       if (entry === null || added === null || text === null) return null;
       // Offers that don't read are left out: the entry is what matters, and is never refused for them.
       const offers = offersIn(v.offers);
+      const did = didIn(v.did);
       return {
         ...base,
         type: v.type,
@@ -989,6 +1001,7 @@ function parseEvent(v: unknown): StreamEvent | null {
         added,
         text,
         ...(offers === undefined ? {} : { offers }),
+        ...(did === undefined ? {} : { did }),
       };
     }
     case "review/people":
@@ -1565,7 +1578,7 @@ function applyEvent(
       )
         FeedSql.markReplaced(sql, e.repoId, ref, seq);
       WaitingOps.wrote(context, e);
-      // An issue a merge closed is something done (githost#218), in this same transaction.
+      // An issue closed as done is something done (githost#218), in this same transaction.
       OutcomesOps.applied(context, e);
       const now = Date.now();
       RetentionOps.written(context, now);
@@ -1613,6 +1626,8 @@ function applyEvent(
       // In the entry's own savepoint: were this to throw, as a CHECK on `offers` could, the entry would go too.
       if (e.offers !== undefined)
         OutcomesOps.offered(context, e.entry, e.offers);
+      if (e.did !== undefined)
+        OutcomesSql.did(sql, e.entry.repoId, e.entry.number, e.did);
       RetentionOps.written(context, Date.now());
       return true;
     case "review/people":

@@ -1,6 +1,7 @@
 // The issues aspect's tables (migrations/issues). Only this module writes them. Every cursor is
 // read (`.one()` / `.toArray()`), so no RETURNING is left unread to break the next transaction.
 // Tables hold no repo_id: the Domain is the repository, so reads fill `repoId` from the caller.
+import { isAgentId } from "@githost/directory/read";
 import { AGENT_IDS } from "@githost/directory/read";
 import { errorText } from "@githost/lib/failure-line";
 import * as ActedSql from "../acted/acted-sql.ts";
@@ -5310,6 +5311,63 @@ function selectReopenedAt(
     .toArray()[0]?.at;
 }
 
+/** An issue's newest events, and its newest comments, looked through for what its agent did: past them, Home has no link for it. */
+const DID_EVENTS = 20;
+const DID_COMMENTS = 5;
+
+/**
+ * Of issue `number`, closed by an agent with neither a commit nor a pull request: the newest commit of an agent's that names
+ * it, and the newest comment there of the one that closed it, both since it was last opened (githost/githost#1114). A push is
+ * read a moment after it, so the commit may well come after the close. Undefined where it was closed another way.
+ */
+function selectDid(
+  sql: SqlStorage,
+  number: number,
+):
+  | { readonly commit: string | null; readonly comment: number | null }
+  | undefined {
+  let commit: string | null = null;
+  let closedBy: number | undefined;
+  let since = 0;
+  // A row at a time, so an issue that a commit or a pull request closed costs its newest event or two, not all of them.
+  for (const e of sql.exec<{
+    event: string;
+    actorId: number | null;
+    at: number;
+    commitOid: string | null;
+    pull: number | null;
+  }>(
+    "SELECT event, actor_id AS actorId, at, json_extract(data, '$.commitOid') AS commitOid, json_extract(data, '$.pull') AS pull " +
+      "FROM issue_events INDEXED BY issue_events_timeline WHERE number = ? ORDER BY at DESC, event_id DESC LIMIT ?",
+    number,
+    DID_EVENTS,
+  )) {
+    if (e.event === "reopened") {
+      since = e.at;
+      break;
+    }
+    const agent = e.actorId !== null && isAgentId(e.actorId) ? e.actorId : null;
+    if (e.event === "closed") {
+      if (agent === null || e.commitOid !== null || e.pull !== null)
+        return undefined;
+      closedBy = agent;
+    }
+    if (e.event === "referenced" && agent !== null) commit ??= e.commitOid;
+  }
+  if (closedBy === undefined) return undefined;
+  const said = sql
+    .exec<{ id: number; authorId: number }>(
+      "SELECT comment_id AS id, author_id AS authorId FROM issue_comments INDEXED BY issue_comments_timeline " +
+        "WHERE number = ? AND deleted_at IS NULL AND created_at >= ? ORDER BY created_at DESC, comment_id DESC LIMIT ?",
+      number,
+      since,
+      DID_COMMENTS,
+    )
+    .toArray()
+    .find((c) => c.authorId === closedBy);
+  return { commit, comment: said?.id ?? null };
+}
+
 /** The first `length` characters of what `author` wrote on `number` nearest to `at`, no more than `within` from it. */
 function selectWordsAt(
   sql: SqlStorage,
@@ -5637,6 +5695,7 @@ export {
   deleteClosing,
   closedByCommit,
   selectLastClosed,
+  selectDid,
   selectClosedWith,
   selectReopenedAt,
   selectWordsAt,

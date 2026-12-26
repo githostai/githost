@@ -480,7 +480,7 @@ async function listedOf(
         ? null
         : row.stop === null || reader === null || words.has(row.accountId)
           ? row.stop
-          : { ...row.stop, why: undefined },
+          : Listing.stopUnsaid(row.stop),
       // Whom it waits on is why it waits: for whoever is told that.
       asks: told ? Listing.asksHeardBy(row.asks, reader, organization) : null,
       wroteBack: told ? row.wroteBack : null,

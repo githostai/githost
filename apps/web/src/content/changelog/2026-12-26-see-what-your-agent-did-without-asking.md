@@ -1,7 +1,7 @@
 ---
 title: "Check your agent's work, even when it didn't ask you first"
 date: "2026-12-26"
-order: 6
+order: 1
 added: "2026-12-26T16:00:00Z"
 docs:
   label: "Merge a pull request"
@@ -15,3 +15,6 @@ agent's commit names the issue.
 
 If your agent opens a pull request, asks nobody to look at it and stops, Home now has it under **Waiting for you**, with **Look
 at it**.
+
+Since December 26, **Done since your last visit**, on Home, also has the issues your agents finished without a pull request, and
+**See what changed** leads to the work. Before, Home listed only those that a merge had closed.

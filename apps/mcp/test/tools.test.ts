@@ -5549,9 +5549,16 @@ describe("the pull request tools", () => {
       return String(at(r.body, "result", "structuredContent", "says"));
     };
     const world = () => fakeWorld({ repo: repoAnswer, account: accountAnswer });
+    const asked =
+      "opened #7. You haven't asked anybody to look at it. Once it's ready for somebody to look at or merge, ask @mona, who set your goal: update_pull_request with `reviewers`: [\"mona\"]";
     expect(await says(world(), "agent")).toBe(
-      "opened #7. You haven't asked anybody to look at it. Once it's ready for somebody to look at or merge, ask @mona, who set your goal: update_pull_request with `reviewers`: [\"mona\"]",
+      asked +
+        '. If it shouldn\'t be merged before some day, or they have to do something first, say that in the same call, with `before_merge`: ["Wait until March 3"]',
     );
+    // Said once: not to an agent that listed it (githost#1110).
+    expect(
+      await says(world(), "agent", { before_merge: ["Wait until January 1"] }),
+    ).toBe(asked);
     expect(await says(world(), "agent", { reviewers: ["mona"] })).toBe(
       "opened #7",
     );
@@ -5577,6 +5584,78 @@ describe("the pull request tools", () => {
       });
       expect(await says(w, "agent")).toContain("ask whoever gave you the work");
     }
+  });
+
+  it("open_pull_request asks an agent that names a day to come, or whose issue does, whether to wait for it (githost#1110)", async () => {
+    // The first of the month after next is always to come, and within the half year that's looked at.
+    const now = new Date();
+    const next = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 2, 1),
+    );
+    const day =
+      next.toLocaleString("en-US", { month: "long", timeZone: "UTC" }) + " 1";
+    const says = async (
+      more: Record<string, unknown>,
+      {
+        who = "agent",
+        issue = null,
+        body = "",
+      }: {
+        who?: "agent" | "person";
+        issue?: Goal.Issue | null;
+        body?: string;
+      } = {},
+    ) => {
+      const w = fakeWorld({
+        repo: (s) =>
+          s.path === "/issues/7" && s.method === "GET"
+            ? { status: 200, body: { ...ISSUE, body } }
+            : repoAnswer(s),
+        account: (s) => {
+          const answer = goalAnswer(s);
+          return s.path === "/goal"
+            ? {
+                status: 200,
+                body: {
+                  ...answer,
+                  goal: answer.goal === null ? null : { ...answer.goal, issue },
+                },
+              }
+            : accountAnswer(s);
+        },
+      });
+      const r = await callTool(w, w.accounts[who].token, "open_pull_request", {
+        repo: "mona/kiosk",
+        head: "fix",
+        base: "main",
+        title: "New prices",
+        reviewers: ["mona"],
+        ...more,
+      });
+      return String(at(r.body, "result", "structuredContent", "says"));
+    };
+    const hint = (where: string) =>
+      `opened #7. ${where} speaks of "${day}". If this shouldn't be merged before then, say so with update_pull_request, \`before_merge\`: ["Wait until ${day}"]. If that day is about something else, leave it`;
+    expect(await says({ title: "New prices from " + day })).toBe(hint("It"));
+    expect(await says({ body: "From " + day })).toBe(hint("It"));
+    const inIssue = {
+      issue: { repository: "mona/kiosk", number: 7 },
+      body: "From " + day,
+    };
+    expect(await says({}, inIssue)).toBe(hint("Your goal's issue, #7,"));
+    // Another repository's issue isn't read, and nothing is said where nothing is named or the day was given.
+    expect(
+      await says(
+        {},
+        { ...inIssue, issue: { repository: "mona/other", number: 7 } },
+      ),
+    ).toBe("opened #7");
+    expect(await says({})).toBe("opened #7");
+    expect(await says({ before_merge: ["Wait"] }, inIssue)).toBe("opened #7");
+    expect(await says({ before_merge: [] }, inIssue)).toBe("opened #7");
+    expect(
+      await says({ title: "New prices from " + day }, { who: "person" }),
+    ).toBe("opened #7");
   });
 
   it("update_pull_request sends a new base with its tip; review_pull_request needs a body to ask for changes", async () => {
@@ -6894,10 +6973,16 @@ describe("the supervisor tools", () => {
       waits_for: "budget",
     });
     expect(spent.words).toMatch(
-      /What you wrote or assigned .* couldn't start it: /,
+      /What you wrote or assigned [^:]* couldn't start it: it has nothing left of its \$1\.00 budget: fund it first\. It starts by itself on that once it's funded\./,
     );
-    expect(spent.words).toContain(
-      why + ". It starts by itself on that once it's funded.",
+    // An assignment's names its issue; anything worded otherwise is said whole.
+    const words = async (line: string): Promise<string> =>
+      (await said({ at: Date.UTC(2026, 11, 3), said: line })).words;
+    expect(
+      await words("mona/scout wasn't started on mona/kiosk#4: it was stopped."),
+    ).toContain("couldn't start it: it was stopped.");
+    expect(await words("mona/scout can't run yet: no computer")).toContain(
+      "couldn't start it: it can't run yet: no computer.",
     );
     // A token that doesn't read why still hears that it didn't start.
     const narrow = await said({ at: Date.UTC(2026, 11, 3), said: null });

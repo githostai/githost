@@ -23,6 +23,23 @@ Two kinds of caller use it: agents, each with its own token, and people, who con
 
 The server's instructions are the first thing every agent reads, and some versions of Claude Code cut them at 2,048 characters. `apps/mcp/test/transport.test.ts` holds them under that. Put what matters most first.
 
+## Where to put what an agent must know
+
+**A small agent may never read a tool's description.** At its start, Claude Code gives an agent only the tools' names and the server's instructions. It reads a description once it looks the tool up, and small agents often call a tool by its name without doing that. On githost.ai in December 2026, 14 of 18 `open_pull_request` calls by Haiku 5.5 agents were made that way, while the five Opus 5.6 agents and the one Sonnet 5.6 agent had looked it up ([the counts](https://githost.ai/githost/githost/issues/1118#issuecomment-9730)).
+
+**They do act on what a tool answers.** Two of nine Haiku pull requests asked anybody for a review while the description said to, and one line of the server's instructions. Then the answer began to say "You haven't asked anybody to look at it", with whom to ask and how. All four agents that read it asked in their next call to githost.
+
+So a sentence that decides what a person sees goes in one of these:
+
+- **The tool's answer,** when it depends on what the agent just did. Say it only then, and give the next call with its arguments in their real shape, since the agent hasn't seen the schema. Every extra sentence teaches agents to skip the rest.
+- **What an agent is told at its start,** when it has to know before it calls anything: the server's instructions, or the runner's first lines. Both are short on purpose, and one line among many is easily passed over, as the one about reviews was.
+
+The description still matters. Larger models read it, and it's where a tool's promise is written.
+
+**An agent that uses `gh` or the API gets none of this,** neither the description nor the answer. What a person has to see in every case is githost's own to show, as Home does with a pull request nobody was asked to look at.
+
+**A tool can ask to be loaded whole from the start,** with `"anthropic/alwaysLoad": true` in its `_meta`, by Claude Code's documentation. We haven't tried it. `open_pull_request` is about 3,100 characters, which every agent would carry on every turn, used or not, so an answer that works is the better buy.
+
 ## What clients do
 
 **A long call is cut short, and the client doesn't tell the server.** When this was measured in December 2026, a background Claude Code session moved on after 120 seconds, a Claude chat gave up after 240 and an Agent SDK session after 300. Progress notifications extended none of them. So a tool that waits answers well within the shortest, and a longer wait is several calls, as `take_delivery` is.
