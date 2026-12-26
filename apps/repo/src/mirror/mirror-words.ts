@@ -24,6 +24,12 @@ export function pushFailure(error: string, host: string): PushFailure {
       return `Anybody can read that repository on ${host}, and this one is private. Nothing was sent. Make it private there, then press Push now on the mirror's page.`;
     if (/couldn't tell whether the remote is private/.test(details))
       return `githost couldn't tell whether that repository on ${host} is private, so nothing was sent.`;
+    // githost's own key door, which answers for the key before anything reaches the host.
+    const stopped = /"message":"githost: ([^"]+)"/.exec(details)?.[1];
+    if (status === "403" && stopped !== undefined)
+      return / goes only in /.test(stopped)
+        ? `githost stopped the push: the key isn't saved for a Basic sign-in, which is how git sends it. On the key's page, press Change beside where it may go, and choose Basic sign-in under How it's sent.`
+        : `githost stopped the push: ${stopped.replace(/\.$/, "")}. Change that on the key's page.`;
     if (status?.startsWith("3") === true)
       return `${host} says that repository has moved. Set the mirror up again with its new address.`;
     if (/pushes only from a Container|no keys can be opened here/.test(details))

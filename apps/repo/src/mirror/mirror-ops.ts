@@ -27,6 +27,7 @@ import { countItems } from "@githost/lib/row-meter-part";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { MirrorResult } from "@githost/engine/contract";
 import { HttpError } from "@githost/lib/http-error";
+import * as KeyPlace from "@githost/lib/key-place";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import { grantFor } from "../git/git-fetch.ts";
@@ -91,6 +92,37 @@ function remoteOf(text: unknown): Mirror.Remote {
   )
     return bad();
   return { host: host.toLowerCase(), path: owner + "/" + name };
+}
+
+/**
+ * Why the key `name` can't push to `remote`; undefined when it can. The two requests a push makes (push.rs), judged as the
+ * key door will: a key kept for another repository, or not sent as git signs in, is told of as it's chosen, not by a push.
+ */
+function cantPush(
+  name: string,
+  place: KeyPlace.Place,
+  remote: Mirror.Remote,
+): string | undefined {
+  const { host, path } = remote;
+  const headers = [{ header: "authorization", how: "basic" }] as const;
+  for (const [method, end] of [
+    ["GET", "info/refs"],
+    ["POST", "git-receive-pack"],
+  ] as const) {
+    const verdict = KeyPlace.judge(place, {
+      host,
+      method,
+      path: `/${path}.git/${end}`,
+      headers,
+    });
+    if (verdict.may) continue;
+    return verdict.why === "host"
+      ? `The key ${name} doesn't go to ${host}`
+      : verdict.why === "header"
+        ? `The key ${name} isn't sent as a Basic sign-in, which is how git sends it. Change how it's sent on its page`
+        : `The key ${name} doesn't push to ${host}/${path}`;
+  }
+  return undefined;
 }
 
 /** The refs a push carries, as they stand: the default branch, then v* tags. */
@@ -174,8 +206,8 @@ function view(
  * PUT /mirror: set up by `setBy`, a person, who must be the one who gave the key to the mirror: one act,
  * "mirror this repository to that remote with my key". A key given to the mirror goes to a host, not a
  * remote, so another admin pointing it elsewhere would write with someone's key where they never said;
- * so only its giver says where it goes, and each push checks its giver still is (start). 422 when the key isn't given to the mirror, or doesn't go
- * to the remote's host; 403 not-giver for anyone but its giver. One call.
+ * so only its giver says where it goes, and each push checks its giver still is (start). 422 when the key isn't given to the mirror, or can't
+ * push to the remote (cantPush); 403 not-giver for anyone but its giver. One call.
  */
 async function put(
   context: Repo.Context,
@@ -191,17 +223,15 @@ async function put(
       message: "key: the name of a saved key given to the mirror",
     });
   const given = await mirrorKeyOf(context, name);
-  if (
-    given === null ||
-    !given.key.hosts.some((h) => h.toLowerCase() === remote.host)
-  )
+  const cant =
+    given === null
+      ? `Give the key ${name} to the mirror first`
+      : cantPush(name, given.place, remote);
+  if (given === null || cant !== undefined)
     throw new HttpError({
       status: 422,
       type: "key-not-given",
-      message:
-        given === null
-          ? `Give the key ${name} to the mirror first`
-          : `The key ${name} doesn't go to ${remote.host}`,
+      message: cant ?? "",
     });
   if (given.givenBy !== setBy)
     throw new HttpError({
@@ -577,10 +607,11 @@ function swapMirror(
 /**
  * What the engine says (push.rs) when only a person can change it: a stranger can read the other side, and this
  * repository is private; or the other side refused the key (401), has no repository there that the key sees (404),
- * or says it moved. Not 403, which is also how a host turns away a caller it limits, and the key door a call.
+ * or says it moved; or the key isn't one for this push (403 from our own key door, which says it's githost). Not the
+ * host's own 403, which is also how one turns away a caller it limits.
  */
 const FOR_A_PERSON =
-  /the remote is public|the remote answered (?:401|404|3\d\d) to/;
+  /the remote is public|the remote answered (?:(?:401|404|3\d\d) to|403 to [^{]*\{"message":"githost: )/;
 
 /**
  * A mirror job refused (no report by its deadline, or the engine's failure): tried again later, unless only a person

@@ -1037,7 +1037,8 @@ try {
       `\nFAIL zoom: ${zoomed.length} fields an iPhone zooms the page into, their letters smaller than 16px (docs/contributing/ui.md):`,
     );
     for (const z of zoomed) console.log(`  ${z}`);
-  }
+  } else if (RULE !== "overflow")
+    say("zoom: no field at 390 has letters under 16px");
   if (unseen.length > 0) {
     console.log(
       `\nFAIL touch: ${unseen.length} controls a phone never shows, drawn only on hover (show them under (hover: none); docs/contributing/ui.md):`,

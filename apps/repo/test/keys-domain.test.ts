@@ -3136,6 +3136,7 @@ describe("the mirror", () => {
     const other = await save(repoId, { name: "OTHER", where: GITHUB });
     expect(await mirrorKey(repoId, "MIRROR_TOKEN")).toEqual({
       key: null,
+      place: null,
       givenBy: null,
     });
     expect(await pushes(repoId, [pushOf(key)])).toEqual([false]);
@@ -3144,6 +3145,7 @@ describe("the mirror", () => {
     const answered = await mirrorKey(repoId, "MIRROR_TOKEN");
     expect(answered).toMatchObject({
       key: { key: key.id, name: "MIRROR_TOKEN", hosts: ["github.com"] },
+      place: GITHUB,
       givenBy: OWNER,
     });
     expect(Object.keys(answered.key ?? {}).sort()).toEqual([
@@ -3154,6 +3156,7 @@ describe("the mirror", () => {
     ]);
     expect(await mirrorKey(repoId, "MISSING")).toEqual({
       key: null,
+      place: null,
       givenBy: null,
     });
     // Given: its push goes, where the key goes; another key, a job's claim, or another place doesn't.

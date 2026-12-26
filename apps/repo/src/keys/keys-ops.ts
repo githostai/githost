@@ -1412,7 +1412,7 @@ function takeMirror(
 
 /**
  * GET /mirror/:name, from Repo's mirror as it's set up and as each push starts: this repository's key `name`, as
- * a stand-in takes it, and who gave it to the mirror; both null unless it's given to the mirror now.
+ * a stand-in takes it, where it may go, and who gave it to the mirror; all null unless it's given to the mirror now.
  */
 function mirrorKey(
   access: Keys.ContextAccess,
@@ -1426,8 +1426,12 @@ function mirrorKey(
       ? undefined
       : KeysSql.selectMirror(sql, key.number).get(key.number);
   return key === undefined || given === undefined
-    ? { key: null, givenBy: null }
-    : { key: heldOf(context, key), givenBy: given.givenBy };
+    ? { key: null, place: null, givenBy: null }
+    : {
+        key: heldOf(context, key),
+        place: key.place,
+        givenBy: given.givenBy,
+      };
 }
 
 /** DELETE /keys/:number/users/:agentId: its next request with the key is refused. */

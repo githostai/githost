@@ -94,12 +94,12 @@ const loadDiff = parent === undefined || from !== undefined ? undefined : (path:
             </ul>
           </>
         )}
-        {straight.apart.length > 0 && <p>In the same session it also put these there, and they aren't compared here: {straight.apart.map((a, i) => <>{i > 0 && ", "}<a href={commitPath(name, a.oid)}>{a.title ?? short(a.oid)}</a></>)}{straight.apartMore > 0 && <> and {straight.apartMore} more</>}.</p>}
+        {straight.apart.length > 0 && <p>It also put {straight.apart.length + straight.apartMore === 1 ? "this" : "these"} on <span class="mono">{shortRef(branch ?? "")}</span> in the same session, not compared here: {straight.apart.map((a, i) => <>{i > 0 && ", "}<a href={commitPath(name, a.oid)}>{a.title ?? short(a.oid)}</a></>)}{straight.apartMore > 0 && <> and {straight.apartMore} more</>}.</p>}
         {tell !== undefined && <p class="ink-links">{straight.gone === undefined ? <a href={tell}>Is something wrong? Tell {agent}</a> : <GoneAgent shown={agent} why={straight.gone} tell={tell} open={elsewhere} />}</p>}
       </div>
     )}
   </header>
-  {straight?.asked !== undefined && <AskedFor asked={straight.asked} repo={name} author={{ login: straight.by, type: "Bot" }} history={() => undefined} />}
+  {straight?.asked !== undefined && <AskedFor asked={straight.asked} repo={name} author={{ login: straight.by, type: "Bot" }} history={() => undefined} because={straight.byGoal ? `${straight.job === undefined ? "The commit doesn't" : "The commits don't"} name this request. ${agent} had it as its goal when it pushed.` : undefined} />}
   {straight?.words !== undefined && <WordsChanged changed={straight.words} files={straight.job === undefined ? "#changes-h" : comparePath(name, straight.job.old, straight.job.new)} part />}
   <header class="ch">
     {jobFor !== undefined && <h2 class="ch-own">{title}</h2>}
@@ -144,8 +144,8 @@ const loadDiff = parent === undefined || from !== undefined ? undefined : (path:
   .ch-straight { display: flex; flex-direction: column; gap: var(--space-pair); font-size: var(--text-sm); }
   .ch-straight p { margin: 0; }
   .ch-title { margin: 0; font-size: var(--text-title); font-weight: var(--fw-semibold); letter-spacing: -0.02em; line-height: 1.2; text-wrap: balance; }
-  .ch-commits { margin: 0; padding: 0; list-style-position: inside; }
-  .ch-own { margin: 0; font-size: var(--text-lg); font-weight: var(--fw-semibold); }
+  .ch-commits { margin: 0; padding: 0; padding-inline-start: 1.25rem; } /* spacing: the bullets' own room */
+  .ch-own { margin: 0; padding-inline: var(--head-inset); font-size: var(--text-lg); font-weight: var(--fw-semibold); }
   .ch-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--gap-rows) var(--gap-section); padding: var(--pad-sheet); border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-card); }
   .ch-who { display: flex; flex-direction: column; gap: var(--space-pair); min-width: 0; }
   .ch-line { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); line-height: 1.6; overflow-wrap: anywhere; }

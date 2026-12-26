@@ -289,7 +289,7 @@ export default async function walk(w: Walk): Promise<void> {
         t.includes("Make the jetty page readable on a phone") &&
         t.includes("Empty the notes") &&
         // What it did before this was asked for is no part of it.
-        !t.includes("it also put these there"),
+        !t.includes("in the same session, not compared here"),
     );
   }
 
@@ -333,7 +333,7 @@ export default async function walk(w: Walk): Promise<void> {
   check(
     "job-apart: what's past somebody else's work is named, and theirs isn't",
     apart.includes(
-      "it also put these there, and they aren't compared here: A larger map on the dock page.",
+      "It also put this on main in the same session, not compared here: A larger map on the dock page.",
     ) &&
       apart.includes(`Gone ${LOST}`) &&
       !apart.includes("A note of my own"),

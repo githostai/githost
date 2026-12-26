@@ -448,8 +448,39 @@ const CASES: Case[] = [
       assert.match(read, /Permission to use Bash has been denied/);
       assert.match(read, /`Bash\(touch:\*\)`, asks a person before this/);
       assert.match(read, /nobody can be asked here/);
-      assert.doesNotMatch(read, /It can be written so it runs/);
+      assert.match(read, /only this one command was refused/);
+      assert.doesNotMatch(read, /make that file with the Write tool/);
       assert.equal(stub.questions[0]?.over, "only_there");
+    },
+  },
+  {
+    // As on githost's machines (githost#1119): Claude Code's guard on deletions stops at a price in a template.
+    name: "a command Claude Code couldn't read: refused, with its reason and how to write it",
+    call: `CALL Bash ${JSON.stringify({ command: "git checkout -b x\ncat > ran <<'EOF'\nconst a = `$${price}`;\nEOF" })}`,
+    mode: "dontAsk",
+    headless: true,
+    project: { permissions: { allow: ["Bash"] } },
+    seconds: 30,
+    holds: ({ ran, read }) => {
+      assert.equal(ran, false);
+      assert.match(read, /only this one command was refused/);
+      assert.match(read, /can't be sure it read this command/);
+      assert.match(read, /make that file with the Write tool/);
+      assert.doesNotMatch(read, /Permission to use Bash has been denied/);
+    },
+  },
+  {
+    name: "a command a repository's rule denies: refused, still with a shell, and no way round",
+    call: 'CALL Bash {"command":"cd . && git status && touch ran"}',
+    mode: "dontAsk",
+    headless: true,
+    project: { permissions: { allow: ["Bash"], deny: ["Bash(touch:*)"] } },
+    seconds: 30,
+    holds: ({ ran, read }) => {
+      assert.equal(ran, false);
+      assert.match(read, /only this one command was refused/);
+      assert.match(read, /touch ran has been denied/);
+      assert.doesNotMatch(read, /make that file with the Write tool/);
     },
   },
   {

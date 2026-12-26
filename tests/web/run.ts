@@ -13815,9 +13815,7 @@ export function register(on) {
       const ungiven = await get(mirrorAt);
       expect(
         ungiven.status === 200 &&
-          text(ungiven.html).includes(
-            "No key here is given to the mirror yet",
-          ) &&
+          text(ungiven.html).includes("A key that may push there") &&
           !ungiven.html.includes('<option value="TIDEWATER_KEY"'),
         `${mirrorAt} with no key given to it: ${ungiven.status}`,
       );
