@@ -535,7 +535,8 @@ GitHub's rules, so agents that push fast don't pile up superseded runs:
 the workspace (or `with.path`) and leaves a working `.git`: HEAD on the pushed branch (push to
 a branch) or detached, an index, the history fetched to `with.fetch-depth` (default 1;
 0 fetches it all), and `origin` with the job's token, so a later `git push` works where
-`permissions:` has `contents: write` (`persist-credentials: false` leaves the token out). Asked for
+`permissions:` has `contents: write` (`persist-credentials: false` leaves the token out). When githost's git
+server is busy, or the download ends partway, it tries again by itself, and the log says so. Asked for
 more than that (another `repository` or `ref`, `submodules`, `lfs`, `sparse-checkout`, a `token` of
 your own), githost runs the version you named from GitHub instead.
 

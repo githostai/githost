@@ -95,58 +95,119 @@ fn read_pkt(r: &mut dyn Read) -> Res<Option<Vec<u8>>> {
     Ok(Some(data))
 }
 
-/// How often a fetch is made while githost's git server is busy. Each try waits up to two minutes in
-/// the server's own line (flight.rs, `WAIT_CAP`), so this is about ten minutes: many jobs that start
-/// at once, each fetching the whole history, are through by then.
-const TRIES: u32 = 5;
-
-/// githost's git server had no turn for the fetch. Its own words are the server's.
+/// Why a fetch failed, where the same fetch may do better a little later.
 #[derive(Debug)]
-struct Busy(String);
+enum Passing {
+    /// githost's git server had no turn for it. Its own words are the server's.
+    Busy(String),
+    /// Its answer ended before it was whole: githost said so ("the pack was cut short"), or the
+    /// connection ended.
+    Cut(String),
+}
 
-impl std::fmt::Display for Busy {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
+impl Passing {
+    /// How often a fetch is made while it fails this way.
+    ///
+    /// Busy: each try waits up to two minutes in the server's own line (flight.rs, `WAIT_CAP`), so this
+    /// is about ten minutes: many jobs that start at once, each fetching the whole history, are through
+    /// by then. Cut: fewer, since what's fetched again may be a gigabyte.
+    fn tries(&self) -> u32 {
+        match self {
+            Passing::Busy(_) => 5,
+            Passing::Cut(_) => 3,
+        }
+    }
+
+    /// How long until the next try, `spread` being up to 1: jobs that failed together don't all come
+    /// back together. Wider after a cut, where each of them is a whole download.
+    fn pause(&self, spread: f64) -> Duration {
+        let (least, more) = match self {
+            Passing::Busy(_) => (5.0, 10.0),
+            Passing::Cut(_) => (10.0, 80.0),
+        };
+        Duration::from_secs_f64(least + more * spread)
     }
 }
 
-impl std::error::Error for Busy {}
+impl std::fmt::Display for Passing {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (Passing::Busy(said) | Passing::Cut(said)) = self;
+        f.write_str(said)
+    }
+}
 
-/// `fetch`, made again while the server is too busy for it, up to [`TRIES`] times and never past
-/// `deadline`. Twelve of a run's twenty jobs once failed here in their first two minutes, with a
-/// refusal that said to try again (githost/githost#1033). Any other failure is the fetch's answer.
+impl std::error::Error for Passing {}
+
+/// `fetch`, made again while it fails in a way that may pass ([`Passing`]), and never past `deadline`.
+/// Twelve of a run's twenty jobs once failed in their first two minutes, with a refusal that said to
+/// try again (githost/githost#1033), and a pack cut short says to fetch again (#1116). Any other
+/// failure is the fetch's answer.
 fn patiently<T>(
     deadline: Instant,
     say: &mut dyn FnMut(&str),
+    fetch: impl FnMut() -> Res<T>,
+) -> Res<T> {
+    patiently_by(deadline, say, &mut std::thread::sleep, fetch)
+}
+
+/// [`patiently`], waiting by `sleep`.
+fn patiently_by<T>(
+    deadline: Instant,
+    say: &mut dyn FnMut(&str),
+    sleep: &mut dyn FnMut(Duration),
     mut fetch: impl FnMut() -> Res<T>,
 ) -> Res<T> {
     let started = Instant::now();
     for next in 2.. {
-        let busy = match fetch() {
-            Err(e) if e.is::<Busy>() => e,
-            other => return other,
+        let error = match fetch() {
+            Err(e) => e,
+            fetched => return fetched,
         };
-        // 5 to 15 seconds, so that jobs refused together don't all come back together.
-        let spread = std::time::SystemTime::now()
+        let Some(passing) = error.downcast_ref::<Passing>() else {
+            return Err(error);
+        };
+        let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| u64::from(d.subsec_nanos()) % 10_000);
-        let pause = Duration::from_millis(5_000 + spread);
-        if next > TRIES || Instant::now() + pause >= deadline {
+            .map_or(0, |d| d.subsec_nanos());
+        let pause = passing.pause(f64::from(nanos) / 1e9);
+        let tries = passing.tries();
+        if next > tries || Instant::now() + pause >= deadline {
             return Err(format!(
-                "{busy} (tried {} times in {} s)",
-                next - 1,
+                "{passing} (tried {} in {} s)",
+                match next - 1 {
+                    1 => "once".to_owned(),
+                    n => format!("{n} times"),
+                },
                 started.elapsed().as_secs()
             )
             .into());
         }
+        let why = match passing {
+            Passing::Busy(_) => "githost's git server is busy".to_owned(),
+            Passing::Cut(said) => format!("The download ended partway ({said})"),
+        };
         say(&format!(
-            "githost's git server is busy. Trying again in {} seconds (try {next} of {TRIES})",
+            "{why}. Trying again in {} seconds (try {next} of {tries})",
             pause.as_secs()
         ));
-        std::thread::sleep(pause);
+        sleep(pause);
     }
     unreachable!("the last try returns")
 }
+
+/// The next pkt-line of githost's answer. One that can't be read because the answer ended is a cut.
+fn answered(r: &mut dyn Read) -> Res<Option<Vec<u8>>> {
+    read_pkt(r).map_err(|e| {
+        if e.is::<std::io::Error>() {
+            Passing::Cut(format!("githost's answer ended early: {e}")).into()
+        } else {
+            e
+        }
+    })
+}
+
+/// What githost says of an answer it couldn't finish (apps/git/src/protocol.ts, `cutShort`).
+const FETCH_AGAIN: &str = "; fetch again";
 
 /// Fetch commit `want` (and history `depth` deep; 0 = all of it) from `base` (githost's git front,
 /// `<origin>/<owner>/<name>`) with the job's GITHUB_TOKEN, into `dir`.
@@ -201,7 +262,7 @@ pub fn fetch(
     let mut shallow = Vec::new();
     // Protocol lines: shallow list (then a flush), then NAK.
     loop {
-        match read_pkt(&mut r)? {
+        match answered(&mut r)? {
             None => continue,
             Some(d) => {
                 let line = String::from_utf8_lossy(&d).trim_end().to_string();
@@ -214,7 +275,12 @@ pub fn fetch(
                     .strip_prefix("ERR ")
                     .filter(|e| e.starts_with(githost_wire::BUSY))
                 {
-                    return Err(Busy(e.to_owned()).into());
+                    return Err(Passing::Busy(e.to_owned()).into());
+                } else if let Some(e) = line
+                    .strip_prefix("ERR ")
+                    .filter(|e| e.ends_with(FETCH_AGAIN))
+                {
+                    return Err(Passing::Cut(e.to_owned()).into());
                 } else if let Some(e) = line.strip_prefix("ERR ") {
                     return Err(format!("the gateway refused the fetch: {e}").into());
                 } else {
@@ -228,18 +294,19 @@ pub fn fetch(
     {
         let mut f = std::io::BufWriter::with_capacity(1 << 20, std::fs::File::create(&tmp)?);
         loop {
-            match read_pkt(&mut r)? {
+            match answered(&mut r)? {
                 None => break,
                 Some(d) if d.is_empty() => continue,
                 Some(d) => match d[0] {
                     1 => f.write_all(&d[1..])?,
                     2 => {}
                     3 => {
-                        return Err(format!(
-                            "the gateway failed the fetch: {}",
-                            String::from_utf8_lossy(&d[1..]).trim()
-                        )
-                        .into());
+                        let said = String::from_utf8_lossy(&d[1..]).trim().to_owned();
+                        return Err(if said.ends_with(FETCH_AGAIN) {
+                            Passing::Cut(said).into()
+                        } else {
+                            format!("the gateway failed the fetch: {said}").into()
+                        });
                     }
                     b => return Err(format!("unexpected side-band {b}").into()),
                 },
@@ -397,6 +464,103 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What `fetch` says of each answer, given in turn by a server that then hangs up.
+    fn fetched(name: &str, answers: &[&[u8]]) -> Vec<Box<dyn std::error::Error + Send + Sync>> {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let dir =
+            std::env::temp_dir().join(format!("githost-job-runner-{name}-{}", std::process::id()));
+        let want = ObjectId::from_hex(b"29e042b336126709a09e3bef42f19126aa5e10d4").unwrap();
+        let errors = answers
+            .iter()
+            .map(|answer| {
+                std::thread::scope(|s| {
+                    s.spawn(|| {
+                        let (mut c, _) = listener.accept().unwrap();
+                        let mut buf = [0u8; 4096];
+                        // Its headers and its body, which may come apart.
+                        let mut asked = Vec::new();
+                        while !asked.ends_with(b"done\n") {
+                            let n = c.read(&mut buf).unwrap();
+                            asked.extend_from_slice(&buf[..n]);
+                        }
+                        c.write_all(b"HTTP/1.1 200 OK\r\nconnection: close\r\n\r\n")
+                            .unwrap();
+                        c.write_all(answer).unwrap();
+                    });
+                    let deadline = Instant::now() + Duration::from_secs(20);
+                    fetch(&base, "t", &want, 0, &dir, deadline, &Pulse::default())
+                        .err()
+                        .expect("an answer that isn't whole fails")
+                })
+            })
+            .collect();
+        let _ = std::fs::remove_dir_all(&dir);
+        errors
+    }
+
+    /// A pack that ends partway may come whole the next time, whether githost says it was cut or its
+    /// connection just ends. What githost refuses for another reason isn't asked again.
+    #[test]
+    fn only_an_answer_cut_short_is_a_cut() {
+        let cut = "githost: the pack was cut short (the connection closed); fetch again\n";
+        let answer = |lines: &[&[u8]]| -> Vec<u8> {
+            lines.iter().flat_map(|l| githost_wire::pkt(l)).collect()
+        };
+        let band = |n: u8, said: &str| [&[n], said.as_bytes()].concat();
+        let said = answer(&[b"NAK\n", b"\x01PACK", &band(3, cut)]);
+        let early = answer(&[format!("ERR {cut}").as_bytes()]);
+        let ended = answer(&[b"NAK\n", b"\x01PACK"]);
+        let refused = answer(&[b"NAK\n", &band(3, "no such commit\n")]);
+        let errors = fetched("cut", &[&said, &early, &ended, &refused]);
+        let is_cut: Vec<bool> = errors
+            .iter()
+            .map(|e| matches!(e.downcast_ref(), Some(Passing::Cut(_))))
+            .collect();
+        assert_eq!(is_cut, [true, true, true, false], "{errors:?}");
+    }
+
+    /// A cut fetch is made three times in all, each a while after the last, and says so. Another
+    /// failure ends it at once, and so does a deadline that the next try couldn't meet.
+    #[test]
+    fn a_cut_fetch_is_made_again() {
+        let run = |left: u64, fails: usize, cut: bool| {
+            let (mut said, mut slept, mut made) = (Vec::new(), Vec::new(), 0);
+            let got = patiently_by(
+                Instant::now() + Duration::from_secs(left),
+                &mut |s| said.push(s.to_owned()),
+                &mut |d| slept.push(d),
+                || {
+                    made += 1;
+                    match made > fails {
+                        true => Ok(()),
+                        false if cut => Err(Passing::Cut("cut short".into()).into()),
+                        false => Err("refused".into()),
+                    }
+                },
+            );
+            (got.map_err(|e| e.to_string()), made, said, slept)
+        };
+        let (got, made, said, slept) = run(3600, 1, true);
+        assert_eq!((got, made), (Ok(()), 2));
+        assert!(said[0].starts_with("The download ended partway (cut short). Trying again in "));
+        assert!(said[0].ends_with("(try 2 of 3)"), "{said:?}");
+        assert!((10..=90).contains(&slept[0].as_secs()), "{slept:?}");
+
+        let (got, made, ..) = run(3600, 9, true);
+        assert_eq!(
+            (got, made),
+            (Err("cut short (tried 3 times in 0 s)".into()), 3)
+        );
+        let (got, made, ..) = run(5, 9, true);
+        assert_eq!(
+            (got, made),
+            (Err("cut short (tried once in 0 s)".into()), 1)
+        );
+        let (got, made, ..) = run(3600, 9, false);
+        assert_eq!((got, made), (Err("refused".into()), 1));
+    }
 
     /// githost answers the fetch's headers and then nothing more, as a pack whose stream stopped
     /// does: the fetch fails at its deadline rather than holding its step for good.

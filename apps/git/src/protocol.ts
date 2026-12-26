@@ -368,7 +368,10 @@ export function renderFetch(
   // round that ends at its NAK (no `done`, nothing common) never says so, and gets none.
   let opened = false;
   const inSection = (): boolean => opened && max > 0;
-  /** The pack broke after it started: said on band 3, git prints why and stops. */
+  /**
+   * The pack broke after it started: said on band 3, git prints why and stops. A workflow job's checkout fetches again
+   * when it ends in "; fetch again" (crates/runner/src/git.rs, FETCH_AGAIN).
+   */
   const cutShort = (
     c: { enqueue(chunk: Uint8Array): void; close(): void },
     why: string,
