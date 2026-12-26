@@ -22,7 +22,9 @@ interface Props {
 const { page, files } = Astro.props;
 /** How many sentences stand open, of what's gone, what's new and what changed. */
 const GONE = 6;
-const FRESH = 4;
+// A rule put wholly another way is under Gone, so the new words that keep it have to be in sight too, or it looks lost.
+// New is at the top, so however long it is, it pushes nothing away from Merge.
+const FRESH = 40;
 const CHANGED = 40;
 /** Past these, a page is said to be mostly rewritten: a list as long as the page helps nobody. */
 const REWRITTEN = 8;
@@ -39,7 +41,7 @@ const noun = page.byLine ? "line" : "sentence";
 const rewritten = gone.length > REWRITTEN && gone.length * 2 > page.was;
 const open = rewritten ? FIRST : GONE;
 const plain = [
-  { says: "New", all: fresh, open: rewritten ? FIRST : FRESH },
+  { says: "New", all: fresh, open: FRESH },
   { says: "Gone", all: gone.length > open ? leastLikeFirst(gone, fresh) : gone, open },
 ];
 // Those past what stands open are the first: the last are next to Merge.
