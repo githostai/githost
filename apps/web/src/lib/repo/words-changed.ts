@@ -4,7 +4,7 @@
 // Calls: none where it changes no page of words, which its page read already knows; else the comparison's list of files
 // (1) and both versions of at most COMPARED of them (2 each), whatever its size.
 import { failureLine } from "@githost/lib/failure-line";
-import type { codeReads } from "../code/reads.ts";
+import type { CodeDiffFile } from "@githost/engine/contract";
 import { type GoneAndNew, goneAndNew, textKind } from "../gone-and-new.ts";
 
 /** How many files are compared: the ones that lose the most lines, since what's gone is what nobody sees. */
@@ -31,12 +31,30 @@ export interface WordsChanged {
   readonly more: number;
 }
 
+/** What it asks of the code reads (lib/code/reads.ts). */
+export interface Reads {
+  readonly changedFiles: (
+    repo: string,
+    q: { base: string; head: string; pull: number },
+  ) => Promise<{
+    files: Pick<
+      CodeDiffFile,
+      "path" | "oldPath" | "status" | "additions" | "deletions"
+    >[];
+    mergeBase: string | null;
+  }>;
+  readonly text: (
+    repo: string,
+    q: { ref: string; path: string; pull: number; most: number },
+  ) => Promise<string | undefined>;
+}
+
 /**
  * Undefined where it changes no words that were there before: none of its files has any, or all of those are new.
  * "unread" where it changes some, and githost couldn't compare them now.
  */
 export async function wordsChanged(
-  code: Pick<ReturnType<typeof codeReads>, "changedFiles" | "text">,
+  code: Reads,
   repo: string,
   pull: {
     readonly number: number;

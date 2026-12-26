@@ -675,11 +675,7 @@ export function codeReads(d: CodeReadDeps) {
         { base: q.base, head: q.head, page: 1, perPage: 100 },
         q.pull,
       );
-      return {
-        files: out.files,
-        mergeBase: out.mergeBase,
-        whole: out.totalFiles <= out.files.length,
-      };
+      return { files: out.files, mergeBase: out.mergeBase };
     },
     /** A file's text at a commit, or undefined for one that's longer than `most` bytes or isn't text. `pull` as raw's. One subrequest. */
     text: async (

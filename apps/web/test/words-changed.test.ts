@@ -1,10 +1,9 @@
 // What's read to say which of a pull request's words are gone (githost#1095), and what's said when that can't be told.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { wordsChanged } from "../src/lib/repo/words-changed.ts";
+import { type Reads, wordsChanged } from "../src/lib/repo/words-changed.ts";
 
-type Code = Parameters<typeof wordsChanged>[0];
-type File = Awaited<ReturnType<Code["changedFiles"]>>["files"][number];
+type File = Awaited<ReturnType<Reads["changedFiles"]>>["files"][number];
 const file = (
   path: string,
   more: Partial<Pick<File, "status" | "oldPath" | "deletions">> = {},
@@ -14,17 +13,15 @@ const file = (
   status: "modified",
   additions: 1,
   deletions: 1,
-  patch: null,
-  omitted: null,
   ...more,
 });
 /** A repository whose files are `texts` by "commit path", and how many reads it was asked for. */
 function host(files: File[], texts: Record<string, string | undefined>) {
   let reads = 0;
-  const code: Code = {
+  const code: Reads = {
     changedFiles: () => {
       reads++;
-      return Promise.resolve({ files, mergeBase: "old", whole: true });
+      return Promise.resolve({ files, mergeBase: "old" });
     },
     text: (_r, q) => {
       reads++;
