@@ -508,7 +508,7 @@ const landed = note?.kind === "ok" && /^(?:Merged|This was already merged) into 
         <li class="also" data-overlaps={overlaps.length}>
           <span class="disc" aria-hidden="true"><Icon name="people" /></span>
           <details class="mb-row mb-fold">
-            <summary class="mb-row-t mb-one">{overlaps.length}{overlapsMore && " or more"} other {overlaps.length === 1 && !overlapsMore ? "branch changes" : "branches change"} the same files</summary>
+            <summary class="mb-row-t mb-one">{overlaps.length}{overlapsMore && " or more"} other {overlaps.length === 1 && !overlapsMore ? "branch changes" : "branches change"} the same files<span class="mb-then">, so {overlaps.length === 1 && !overlapsMore ? "it" : "they"} may need updating if this merges first</span></summary>
             <ul class="also-list">
               {alsoShown.map((o) => (
                 <li>
@@ -649,6 +649,7 @@ const landed = note?.kind === "ok" && /^(?:Merged|This was already merged) into 
   /* A row of one line: its words' middle on the disc's, however tall the line. */
   .mb-one { padding-block: calc((1.75rem - 1lh) / 2); overflow-wrap: anywhere; } /* spacing: centers on the disc, whatever the type's size */
   .mb-fold > summary { color: var(--fg-default); }
+  .mb-then { color: var(--fg-muted); font-weight: var(--fw-normal); }
   .mb-fold[open] > summary { margin-block-end: var(--space-line); }
   /* Each sentence of a row's detail on a line of its own: "By rhea. main is protected: …" ran on. */
   .mb-line { display: block; }

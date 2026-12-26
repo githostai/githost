@@ -141,7 +141,9 @@ export default async function walk(w: Walk): Promise<void> {
     const says = await text();
     check(
       `${as}: a line each`,
-      says.includes("2 other branches change the same files") &&
+      says.includes(
+        "2 other branches change the same files, so they may need updating if this merges first",
+      ) &&
         says.includes("2 checks passed · reported by mara") &&
         says.includes("No conflicts with main"),
       says,
