@@ -23,6 +23,8 @@ export interface NumbersRow {
   readonly also: string;
   readonly was: string;
   readonly now: string;
+  /** How far the price moved, as "+$5" or "−$67": on every row of a sentence or on none. */
+  readonly by?: string | undefined;
 }
 
 export interface NumbersAlike {
@@ -32,6 +34,8 @@ export interface NumbersAlike {
   readonly sentences: readonly {
     readonly such: readonly Run[] | undefined;
     readonly rows: readonly NumbersRow[];
+    /** What every row moved by, where that's one amount: "went up by $4". */
+    readonly each?: string | undefined;
   }[];
   /** Sentences that are new, and the same, on each of them. */
   readonly fresh: readonly string[];
@@ -148,6 +152,45 @@ function namesOf(pages: readonly NumbersPage[]): readonly string[] {
     : pages.map((p) => p.path);
 }
 
+/** A price's sign and its cents. No other number: a year or a telephone number has no difference worth saying. */
+function priceOf(text: string): readonly [string, number] | undefined {
+  const m = /^([$€£¥])(\d{1,3}(?:,\d{3})+|\d{1,9})(?:\.(\d\d))?$/.exec(text);
+  const [, sign, whole, cents] = m ?? [];
+  return sign === undefined || whole === undefined
+    ? undefined
+    : [sign, Number(whole.replaceAll(",", "")) * 100 + Number(cents ?? "0")];
+}
+
+/** The rows with how far each price moved, or as they were where any of them isn't one price in the same money. */
+function moved(rows: readonly NumbersRow[]): {
+  readonly rows: readonly NumbersRow[];
+  readonly each?: string | undefined;
+} {
+  const all = rows.map((r) => {
+    const [was, now] = [priceOf(r.was), priceOf(r.now)];
+    return was === undefined || now === undefined || was[0] !== now[0]
+      ? undefined
+      : { sign: was[0], by: now[1] - was[1] };
+  });
+  const [first] = all;
+  if (first === undefined || all.some((m) => m?.sign !== first.sign))
+    return { rows };
+  const amount = (cents: number): string =>
+    first.sign +
+    (Math.abs(cents) / 100).toLocaleString("en-US", {
+      minimumFractionDigits: cents % 100 === 0 ? 0 : 2,
+    });
+  return {
+    rows: rows.map((r, i) => {
+      const by = all[i]?.by ?? 0;
+      return { ...r, by: `${by < 0 ? "−" : "+"}${amount(by)}` };
+    }),
+    each: all.every((m) => m?.by === first.by)
+      ? `went ${first.by < 0 ? "down" : "up"} by ${amount(first.by)}`
+      : undefined,
+  };
+}
+
 /** The list these make, or undefined where all of them have the very same numbers: that's one change on many pages. */
 function listOf(
   all: readonly {
@@ -195,7 +238,7 @@ function listOf(
       such: s.some((p) => "same" in p)
         ? shown?.page.words.changed[i]
         : undefined,
-      rows: inOrder,
+      ...moved(inOrder),
     };
   });
   return sentences.every((s) => s.rows.length === 1)
