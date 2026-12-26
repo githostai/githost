@@ -108,7 +108,7 @@ jobs:
         with:
           script: |
             const { data: r } = await github.rest.repos.createRelease({ ...context.repo, tag_name: "v1" });
-            const { data: a } = await github.rest.repos.uploadReleaseAsset({ ...context.repo, release_id: r.id, name: "built.txt", data: "from a job" });
+            const { data: a } = await github.rest.repos.uploadReleaseAsset({ ...context.repo, release_id: r.id, url: r.upload_url, name: "built.txt", headers: { "content-type": "text/plain" }, data: "from a job" });
             core.info("attached " + a.name + " " + a.state + " by " + a.uploader.login);
             const { data: back } = await github.request("GET " + a.url, { headers: { accept: "application/octet-stream" } });
             core.info("came back: " + Buffer.from(back).toString());

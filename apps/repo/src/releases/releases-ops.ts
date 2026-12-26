@@ -1080,7 +1080,7 @@ async function beginAsset(
 function partsTarget(
   context: Repo.Context,
   assetId: number,
-  uploader: Repo.AccountId | null,
+  uploader: Repo.AccountId,
 ): Releases.AssetPartTarget & { readonly asset: Releases.AssetVal } {
   const asset =
     ReleasesSql.selectAsset(context.sql, assetId) ?? notFound("Asset");
