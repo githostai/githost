@@ -7222,6 +7222,14 @@ function agentsHome(url: URL, org: boolean): Response {
               title: "Read a header row",
               closedAt: Date.now() - 26 * 3_600_000,
             },
+            {
+              repoId: 7,
+              issue: 5,
+              pull: null,
+              comment: 77,
+              title: "Find the slowest file",
+              closedAt: Date.now() - 27 * 3_600_000,
+            },
           ]
         : [],
       more: false,

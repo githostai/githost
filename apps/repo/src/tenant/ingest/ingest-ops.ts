@@ -475,6 +475,16 @@ const MAX_OFFERS = 5;
 /** Past these a comment's words, addresses or picture's description are no offer of ours. */
 const MAX_OFFER_WORDS = 400;
 
+/** What an agent did of an issue it closed by itself; undefined for none said, and where it doesn't read. */
+function didIn(v: unknown): Outcomes.Did | undefined {
+  if (!isObject(v)) return undefined;
+  const { commit, comment } = v;
+  return {
+    commit: isStr(commit) && /^[0-9a-f]{40,64}$/.test(commit) ? commit : null,
+    comment: isInt(comment) ? comment : null,
+  };
+}
+
 /** What a closed issue's comments offer; undefined for none said, and where it doesn't read. Bounded here too, as it's kept. */
 function offersIn(v: unknown): Outcomes.Offered[] | undefined {
   if (!Array.isArray(v) || v.length > MAX_OFFERS) return undefined;
@@ -983,6 +993,7 @@ function parseEvent(v: unknown): StreamEvent | null {
       if (entry === null || added === null || text === null) return null;
       // Offers that don't read are left out: the entry is what matters, and is never refused for them.
       const offers = offersIn(v.offers);
+      const did = didIn(v.did);
       return {
         ...base,
         type: v.type,
@@ -990,9 +1001,7 @@ function parseEvent(v: unknown): StreamEvent | null {
         added,
         text,
         ...(offers === undefined ? {} : { offers }),
-        ...(isStr(v.changedIn) && /^[0-9a-f]{40,64}$/.test(v.changedIn)
-          ? { changedIn: v.changedIn }
-          : {}),
+        ...(did === undefined ? {} : { did }),
       };
     }
     case "review/people":
@@ -1617,8 +1626,8 @@ function applyEvent(
       // In the entry's own savepoint: were this to throw, as a CHECK on `offers` could, the entry would go too.
       if (e.offers !== undefined)
         OutcomesOps.offered(context, e.entry, e.offers);
-      if (e.changedIn !== undefined)
-        OutcomesSql.changedIn(sql, e.entry.repoId, e.entry.number, e.changedIn);
+      if (e.did !== undefined)
+        OutcomesSql.did(sql, e.entry.repoId, e.entry.number, e.did);
       RetentionOps.written(context, Date.now());
       return true;
     case "review/people":

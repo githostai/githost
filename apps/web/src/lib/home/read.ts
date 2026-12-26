@@ -43,7 +43,7 @@ import { sinceWhen, type Back } from "./back";
 import { people, type People } from "../repo/collab";
 import { onOf } from "../account/ask-words.ts";
 import { askedWords, NOTHING_ASKED } from "../account/asked-there.ts";
-import { commitPath, currentZone, pullPath } from "../format";
+import { commitPath, issuePath, currentZone, pullPath } from "../format";
 import type { StuckTold } from "@githost/lib/stuck-words";
 import { readStatusLinks } from "../status-links.ts";
 import { refKey } from "../status-refs.ts";
@@ -136,14 +136,20 @@ export interface Done {
   readonly repo: string;
   readonly number: number;
   readonly title: string;
-  /** What's to see of the change: the pull request, or the commit pushed straight to the default branch; null where an agent closed the issue by itself. */
-  readonly change: string | null;
+  /**
+   * What there is to see: what changed, in the pull request or the commit, or where githost knows of neither, what the
+   * agent that closed it last said there. Null where it said nothing. New readers took a row with no link to mean that
+   * nothing had changed (githost#1114).
+   */
+  readonly see: { readonly href: string; readonly words: string } | null;
   /** When it was closed, in ms. */
   readonly at: number;
 }
 
 /** How many of what got done Home lists; past them, a link to the rest (each owner's Tenant answers a few more). */
 export const DONE_SHOWN = 5;
+
+const CHANGED = "See what changed";
 
 /** Of what the owners' Tenants say got done, those in repositories the viewer reads now, by name. */
 function doneOf(
@@ -159,12 +165,17 @@ function doneOf(
             repo,
             number: c.issue.number,
             title: c.issue.title,
-            change:
+            see:
               c.pull_number !== null
-                ? pullPath(repo, c.pull_number)
+                ? { href: pullPath(repo, c.pull_number), words: CHANGED }
                 : c.commit_id !== null
-                  ? commitPath(repo, c.commit_id)
-                  : null,
+                  ? { href: commitPath(repo, c.commit_id), words: CHANGED }
+                  : c.comment_id !== null
+                    ? {
+                        href: `${issuePath(repo, c.issue.number)}#issuecomment-${String(c.comment_id)}`,
+                        words: "See what the agent said",
+                      }
+                    : null,
             at: Date.parse(c.closed_at),
           },
         ];

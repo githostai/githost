@@ -39,6 +39,7 @@ import { ACCOUNTS as A, REPOS } from "./fixtures/fixture.ts";
 import { READS_FIXTURES as F } from "./fixtures/reads.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
+import type * as Outcomes from "../src/tenant/outcomes/outcomes.ts";
 import * as OutcomesOps from "../src/tenant/outcomes/outcomes-ops.ts";
 import { PLAIN_FACTS } from "./fixtures/facts.ts";
 
@@ -3411,8 +3412,12 @@ describe("what a merge got done, for Home (githost#218)", () => {
       [7, null, oid],
       [1, 5, undefined],
     ]);
-    // The commit the agent's work is in, told once its push is read; one that a merge closed keeps its pull request.
-    const said = (seq: number, n: number): Ingest.StreamEvent => ({
+    // What the agent did, its commit told once its push is read; one that a merge closed keeps its pull request.
+    const said = (
+      seq: number,
+      n: number,
+      did: Outcomes.Did,
+    ): Ingest.StreamEvent => ({
       type: "review/upsert",
       seq: seq + 10,
       at: now,
@@ -3443,15 +3448,21 @@ describe("what a merge got done, for Home (githost#218)", () => {
       },
       added: { mentioned: [], commenter: null },
       text: { body: "", comments: "" },
-      changedIn: "b".repeat(40),
+      did,
     });
-    await deliver(A.org, ledger, [said(10, 8), said(11, 1)]);
+    const did = { commit: "b".repeat(40), comment: 31 };
+    await deliver(A.org, ledger, [said(10, 8, did), said(11, 1, did)]);
     expect(
-      (await doneFor("person")).closed.map((o) => [o.issue, o.pull, o.commit]),
+      (await doneFor("person")).closed.map((o) => [
+        o.issue,
+        o.pull,
+        o.commit,
+        o.comment,
+      ]),
     ).toEqual([
-      [8, null, "b".repeat(40)],
-      [7, null, oid],
-      [1, 5, undefined],
+      [8, null, did.commit, did.comment],
+      [7, null, oid, undefined],
+      [1, 5, undefined, undefined],
     ]);
     // Opened again, those go too; and one that a merge closed later is there once, as it was last closed, even if its
     // opening was never heard (the release before this one doesn't know of them).

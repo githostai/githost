@@ -269,18 +269,18 @@ function review(
     pull: row.isPull !== 0 ? pullOf(sql, repoId, number) : null,
     queue: row.isPull !== 0 ? queueOf(sql, number) : null,
   };
-  const changedIn =
+  const did =
     row.isPull === 0 &&
     row.state === "closed" &&
     row.stateReason === "completed"
-      ? IssuesSql.selectChangedIn(sql, number)
+      ? IssuesSql.selectDid(sql, number)
       : undefined;
   return {
     type: "review/upsert",
     entry,
     added,
     text: searchText(sql, number, row.body),
-    ...(changedIn === undefined ? {} : { changedIn }),
+    ...(did === undefined ? {} : { did }),
   };
 }
 

@@ -685,7 +685,7 @@ describe("closes #n", () => {
     ]);
   });
 
-  it("tells its owner's Tenant which commit the work is in, of an issue an agent closed before its push was read (githost#1114)", async () => {
+  it("tells its owner's Tenant what an agent did of an issue it closed by itself: its commit, though its push is read later, and its last words (githost#1114)", async () => {
     const AGENT = 2 ** 40 + 1;
     const out = await withCollab(async (plain) => {
       const [work, before, byPerson, again] = [
@@ -727,18 +727,27 @@ describe("closes #n", () => {
         );
       /** What the Tenant is told last of where each issue's work is. */
       const told = () => {
-        const last = new Map<number, string | undefined>();
+        const last = new Map<number, unknown>();
         for (const p of ReplicationOps.pending(access.context)) {
           const e = parseEvent(JSON.parse(p.event));
-          if (e?.type === "review/upsert")
-            last.set(e.entry.number, e.changedIn);
+          if (e?.type === "review/upsert") last.set(e.entry.number, e.did);
         }
         return [work, before, byPerson, again].map((n) => last.get(n));
       };
       move(access, AGENT, "refs/heads/main", ZERO, A, OWNER);
       move(access, AGENT, "refs/heads/main", A, D, OWNER);
       await drain(access);
+      const say = (n: number, by: number, at: number) =>
+        IssuesOps.commentOn(
+          access,
+          acting(by, "write", by === AGENT ? OWNER : null),
+          { number: n, body: "Done.", mentions: [] },
+          at,
+        ).commentId;
+      const said = say(work, AGENT, T0 + 4);
+      const old = say(again, AGENT, T0 + 4);
       for (const n of [work, before, again]) set(n, "closed", AGENT, T0 + 5);
+      say(work, OWNER, T0 + 6);
       set(byPerson, "closed", PERSON, T0 + 5);
       const closed = told();
       move(access, AGENT, "refs/heads/main", D, C, OWNER);
@@ -747,12 +756,17 @@ describe("closes #n", () => {
       // Opened again, the old work isn't what closes it next.
       set(again, "open", OWNER, T0 + 20);
       set(again, "closed", AGENT, T0 + 30);
-      return { closed, read, reopened: told() };
+      return { closed, read, reopened: told(), said, old };
     });
-    expect(out).toEqual({
-      closed: [undefined, D, undefined, undefined],
-      read: [B, D, undefined, B],
-      reopened: [B, D, undefined, undefined],
+    const { said, old, ...then } = out;
+    const did = (commit: string | null, comment: number | null = null) => ({
+      commit,
+      comment,
+    });
+    expect(then).toEqual({
+      closed: [did(null, said), did(D), undefined, did(null, old)],
+      read: [did(B, said), did(D), undefined, did(B, old)],
+      reopened: [did(B, said), did(D), undefined, did(null)],
     });
   });
 

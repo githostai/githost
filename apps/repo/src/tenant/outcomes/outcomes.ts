@@ -11,9 +11,17 @@ interface Outcome {
    * agent's that names it. Absent where a merge closed it, and where nobody can tell.
    */
   readonly commit?: string | undefined;
+  /** Where an agent closed it by itself: its last comment there. */
+  readonly comment?: number | undefined;
   /** The issue's title when it closed. */
   readonly title: string;
   readonly closedAt: number;
+}
+
+/** What an agent did of an issue it closed by itself: the commit that names the issue, and its last comment there. */
+interface Did {
+  readonly commit: string | null;
+  readonly comment: number | null;
 }
 
 /** A picture's address, and what it shows. */
@@ -61,4 +69,4 @@ interface Done {
   readonly more: boolean;
 }
 
-export type { Done, Offer, Offered, Outcome, Picture, ToTry };
+export type { Did, Done, Offer, Offered, Outcome, Picture, ToTry };

@@ -9,7 +9,7 @@ import migration0004 from "../../../migrations/outcomes/0004-offer-pull.sql";
 import migration0005 from "../../../migrations/outcomes/0005-direct.sql";
 import * as DeletedIssuesSql from "../deleted-issues/deleted-issues-sql.ts";
 import type * as ReachSql from "../reach/reach-sql.ts";
-import type { Offer, Outcome } from "./outcomes.ts";
+import type { Did, Offer, Outcome } from "./outcomes.ts";
 
 const outcomesMigrations: readonly Migration[] = [
   { aspect: "outcomes", version: 1, name: "tables", sql: migration0001 },
@@ -33,7 +33,7 @@ function insert(sql: SqlStorage, o: Outcome): void {
     sql
       .exec(
         "INSERT INTO outcomes_direct (repo_id, issue, commit_oid, title, closed_at) VALUES (?, ?, ?, ?, ?) " +
-          "ON CONFLICT (repo_id, issue) DO UPDATE SET commit_oid = excluded.commit_oid, title = excluded.title, " +
+          "ON CONFLICT (repo_id, issue) DO UPDATE SET commit_oid = excluded.commit_oid, comment_id = NULL, title = excluded.title, " +
           "closed_at = excluded.closed_at RETURNING repo_id",
         o.repoId,
         o.issue,
@@ -56,17 +56,14 @@ function insert(sql: SqlStorage, o: Outcome): void {
       .toArray();
 }
 
-/** The commit the work is in, of an issue an agent closed without naming one: nothing where it isn't held as that. */
-function changedIn(
-  sql: SqlStorage,
-  repoId: number,
-  issue: number,
-  commit: string,
-): void {
+/** What an agent did of an issue it closed by itself, as it stands now: nothing where it isn't held as closed so. */
+function did(sql: SqlStorage, repoId: number, issue: number, d: Did): void {
   sql
     .exec(
-      "UPDATE outcomes_direct SET commit_oid = ?1 WHERE repo_id = ?2 AND issue = ?3 AND commit_oid IS NOT ?1 RETURNING repo_id",
-      commit,
+      "UPDATE outcomes_direct SET commit_oid = ?1, comment_id = ?2 WHERE repo_id = ?3 AND issue = ?4 " +
+        "AND (commit_oid IS NOT ?1 OR comment_id IS NOT ?2) RETURNING repo_id",
+      d.commit,
+      d.comment,
       repoId,
       issue,
     )
@@ -92,6 +89,7 @@ type OutcomeRow = {
   readonly issue: number;
   readonly pull: number | null;
   readonly commitOid: string | null;
+  readonly commentId: number | null;
   readonly title: string;
   readonly closedAt: number;
 };
@@ -108,9 +106,9 @@ function newest(
 ): { readonly rows: Outcome[]; readonly scanned: number } {
   const scanned = sql
     .exec<OutcomeRow>(
-      "SELECT * FROM (SELECT repo_id AS repoId, issue, pull, NULL AS commitOid, title, closed_at AS closedAt " +
+      "SELECT * FROM (SELECT repo_id AS repoId, issue, pull, NULL AS commitOid, NULL AS commentId, title, closed_at AS closedAt " +
         "FROM outcomes INDEXED BY outcomes_closed WHERE closed_at > ? ORDER BY closed_at DESC LIMIT ?) " +
-        "UNION ALL SELECT * FROM (SELECT repo_id, issue, NULL, commit_oid, title, closed_at " +
+        "UNION ALL SELECT * FROM (SELECT repo_id, issue, NULL, commit_oid, comment_id, title, closed_at " +
         "FROM outcomes_direct INDEXED BY outcomes_direct_closed WHERE closed_at > ? ORDER BY closed_at DESC LIMIT ?)",
       q.since,
       q.scan,
@@ -122,11 +120,15 @@ function newest(
     .slice(0, q.scan);
   const once = new Set<string>();
   const window: Outcome[] = [];
-  for (const { commitOid, ...o } of scanned) {
+  for (const { commitOid, commentId, ...o } of scanned) {
     const key = `${String(o.repoId)}/${String(o.issue)}`;
     if (once.has(key)) continue;
     once.add(key);
-    window.push({ ...o, ...(commitOid === null ? {} : { commit: commitOid }) });
+    window.push({
+      ...o,
+      ...(commitOid === null ? {} : { commit: commitOid }),
+      ...(commentId === null ? {} : { comment: commentId }),
+    });
   }
   if (window.length === 0) return { rows: [], scanned: 0 };
   return { rows: shown(sql, window, q), scanned: scanned.length };
@@ -316,7 +318,7 @@ function any(sql: SqlStorage): boolean {
 
 export {
   any,
-  changedIn,
+  did,
   insert,
   newest,
   outcomesMigrations as migrations,

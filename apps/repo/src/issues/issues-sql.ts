@@ -5295,40 +5295,62 @@ function selectReopenedAt(
     .toArray()[0]?.at;
 }
 
-/** An issue's newest events looked through for the commit its work is in. */
-const CHANGED_AMONG = 20;
+/** An issue's newest events, and its newest comments, looked through for what its agent did: past them, Home has no link for it. */
+const DID_EVENTS = 20;
+const DID_COMMENTS = 5;
 
 /**
- * The newest commit an agent named closed issue `number` in, since it was last opened, where an agent closed it with neither a
- * commit nor a pull request: the work, as far as anybody can tell (githost/githost#1114). A push is read a moment after it, so
- * the commit may well come after the close.
+ * Of issue `number`, closed by an agent with neither a commit nor a pull request: the newest commit of an agent's that names
+ * it, and the newest comment there of the one that closed it, both since it was last opened (githost/githost#1114). A push is
+ * read a moment after it, so the commit may well come after the close. Undefined where it was closed another way.
  */
-function selectChangedIn(sql: SqlStorage, number: number): string | undefined {
-  let commit: string | undefined;
-  let closed = false;
+function selectDid(
+  sql: SqlStorage,
+  number: number,
+):
+  | { readonly commit: string | null; readonly comment: number | null }
+  | undefined {
+  let commit: string | null = null;
+  let closedBy: number | undefined;
+  let since = 0;
   for (const e of sql
     .exec<{
       event: string;
       actorId: number | null;
+      at: number;
       commitOid: string | null;
       pull: number | null;
     }>(
-      "SELECT event, actor_id AS actorId, json_extract(data, '$.commitOid') AS commitOid, json_extract(data, '$.pull') AS pull " +
+      "SELECT event, actor_id AS actorId, at, json_extract(data, '$.commitOid') AS commitOid, json_extract(data, '$.pull') AS pull " +
         "FROM issue_events INDEXED BY issue_events_timeline WHERE number = ? ORDER BY at DESC, event_id DESC LIMIT ?",
       number,
-      CHANGED_AMONG,
+      DID_EVENTS,
     )
     .toArray()) {
-    if (e.event === "reopened") break;
-    const byAgent = e.actorId !== null && isAgentId(e.actorId);
-    if (e.event === "closed") {
-      if (!byAgent || e.commitOid !== null || e.pull !== null) return undefined;
-      closed = true;
+    if (e.event === "reopened") {
+      since = e.at;
+      break;
     }
-    if (e.event === "referenced" && byAgent && e.commitOid !== null)
-      commit ??= e.commitOid;
+    const agent = e.actorId !== null && isAgentId(e.actorId) ? e.actorId : null;
+    if (e.event === "closed") {
+      if (agent === null || e.commitOid !== null || e.pull !== null)
+        return undefined;
+      closedBy = agent;
+    }
+    if (e.event === "referenced" && agent !== null) commit ??= e.commitOid;
   }
-  return closed ? commit : undefined;
+  if (closedBy === undefined) return undefined;
+  const said = sql
+    .exec<{ id: number; authorId: number }>(
+      "SELECT comment_id AS id, author_id AS authorId FROM issue_comments INDEXED BY issue_comments_timeline " +
+        "WHERE number = ? AND deleted_at IS NULL AND created_at >= ? ORDER BY created_at DESC, comment_id DESC LIMIT ?",
+      number,
+      since,
+      DID_COMMENTS,
+    )
+    .toArray()
+    .find((c) => c.authorId === closedBy);
+  return { commit, comment: said?.id ?? null };
 }
 
 /** The first `length` characters of what `author` wrote on `number` nearest to `at`, no more than `within` from it. */
@@ -5657,7 +5679,7 @@ export {
   deleteClosing,
   closedByCommit,
   selectLastClosed,
-  selectChangedIn,
+  selectDid,
   selectClosedWith,
   selectReopenedAt,
   selectWordsAt,

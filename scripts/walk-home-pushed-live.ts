@@ -186,8 +186,8 @@ export default async function walk(w: LiveWalk): Promise<void> {
     }
     const alone = flat(await row("Find out which boat").innerText());
     check(
-      "one with no change says no more than that it's done",
-      alone !== "" && !alone.includes("See what changed"),
+      "one with no change leads to what the agent said",
+      alone.includes("See what the agent said"),
       alone,
     );
     for (const width of [1440, 390])

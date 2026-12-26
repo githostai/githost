@@ -641,6 +641,7 @@ export async function home(
         issue: { number: o.issue, title: o.title },
         pull_number: o.pull,
         commit_id: o.commit ?? null,
+        comment_id: o.comment ?? null,
         closed_at: whenOf(o.closedAt),
       })),
       more: r.read.some(({ a }) => a.done.more),

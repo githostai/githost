@@ -381,7 +381,7 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
                 <li class="item-row">
                   <div class="item-main">
                     <a class="item-title" href={issuePath(d.repo, d.number)}>{d.title !== "" ? d.title : `Issue #${String(d.number)}`}</a>
-                    <p class="meta-line facts-line"><span><a href={repoPath(d.repo)}>{d.repo}</a></span>{d.change !== null && <span><a href={d.change}>See what changed<span class="sr-only"> for {d.title !== "" ? d.title : `issue #${String(d.number)}`}</span></a></span>}<span><Time at={d.at} format="words" /></span></p>
+                    <p class="meta-line facts-line"><span><a href={repoPath(d.repo)}>{d.repo}</a></span>{d.see !== null && <span><a href={d.see.href}>{d.see.words}<span class="sr-only">: {d.title !== "" ? d.title : `issue #${String(d.number)}`}</span></a></span>}<span><Time at={d.at} format="words" /></span></p>
                   </div>
                 </li>
               ))}

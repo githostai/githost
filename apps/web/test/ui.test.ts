@@ -630,9 +630,14 @@ void describe("server rendering", () => {
     );
     assert.match(
       text(done),
-      /Parse quoted newlines.*acceptance\/atlas.*See what changed for Parse quoted newlines/s,
+      /Parse quoted newlines.*acceptance\/atlas.*See what changed: Parse quoted newlines/s,
     );
     assert.match(done, /href="\/acceptance\/atlas\/commit\/e{40}"/);
+    // One that an agent closed with no change anybody knows of leads to what it said.
+    assert.match(
+      done,
+      /href="\/acceptance\/atlas\/issues\/5#issuecomment-77"[^>]*>See what the agent said</,
+    );
     // What an agent offers to try is its own sentence, with a button that says which site it opens (githost#716). One in a repository she can't read isn't named.
     assert.match(
       text(section("try-h")),
@@ -665,7 +670,7 @@ void describe("server rendering", () => {
     // The title goes to the issue, "See what changed" to the pull request, and its name says whose, after the words it shows.
     assert.match(
       done,
-      /href="\/acceptance\/atlas\/pull\/9"[^>]*>See what changed<span class="sr-only"[^>]*> for Parse quoted newlines<\/span><\/a>/,
+      /href="\/acceptance\/atlas\/pull\/9"[^>]*>See what changed<span class="sr-only"[^>]*>: Parse quoted newlines<\/span><\/a>/,
     );
     assert.doesNotMatch(html, /Rotate the signing keys/);
     // Leaving out one the viewer can't read isn't "more": nothing more is theirs to see.

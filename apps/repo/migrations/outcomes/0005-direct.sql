@@ -5,6 +5,8 @@ CREATE TABLE outcomes_direct (
   repo_id INTEGER NOT NULL,
   issue INTEGER NOT NULL,
   commit_oid TEXT,
+  -- The last comment of the agent that closed it, for where no commit is known.
+  comment_id INTEGER,
   title TEXT NOT NULL,
   closed_at INTEGER NOT NULL,
   PRIMARY KEY (repo_id, issue)
