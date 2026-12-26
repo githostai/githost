@@ -6,8 +6,9 @@ CREATE TABLE BudgetGather (
   -- Goes up at each press, so a step that waited on its calls doesn't answer for a newer one.
   rev INTEGER NOT NULL,
   -- `take`: each agent's own budget is taken away, and what's left of it comes back here. `tell`: the
-  -- number is set, and each agent hears it, once.
-  phase TEXT NOT NULL CHECK (phase IN ('take', 'tell')),
+  -- number is set, and each agent hears it, once. `short`: it's over, and the number was set without some;
+  -- kept to say so, until the budget is set again.
+  phase TEXT NOT NULL CHECK (phase IN ('take', 'tell', 'short')),
   -- What they may spend from here once it's all back, in micro-dollars.
   more INTEGER NOT NULL,
   -- The person who pressed, when, and the act it began (@githost/lib/audit Cause, JSON).
@@ -18,7 +19,11 @@ CREATE TABLE BudgetGather (
   cause TEXT,
   -- What the agents are told is left, and when it was set. NULL until then, and where there's no number to say.
   toldLeft INTEGER,
-  toldAt INTEGER
+  toldAt INTEGER,
+  -- What the number was set without, in micro-dollars, how many agents have it, and one of them by name.
+  short INTEGER,
+  shortAgents INTEGER,
+  shortLogin TEXT
 ) STRICT;
 
 -- Each agent the walk knows of. `seq` is the order they were found in, a maker before those it made. Its row goes
@@ -36,12 +41,17 @@ CREATE TABLE BudgetGatherMember (
   -- The tries that failed in a row, and why the last did.
   attempt INTEGER NOT NULL DEFAULT 0,
   failed TEXT,
-  -- How often it was asked again because the budget here still counts some as handed to it.
+  -- How often it was asked again because a budget, here or under here, still counts some as handed to it.
   again INTEGER NOT NULL DEFAULT 0,
+  -- How much that is, in micro-dollars, once it has been asked often enough: the number is set without it.
+  missing INTEGER,
+  -- An agent that still had some on its way to this one: once it hasn't, this one is asked again.
+  owedBy INTEGER,
   -- NULL until it has answered.
   login TEXT,
   PRIMARY KEY (accountId, memberId)
 ) STRICT;
 
 CREATE UNIQUE INDEX BudgetGatherMember_seq ON BudgetGatherMember (accountId, seq);
+CREATE INDEX BudgetGatherMember_owed ON BudgetGatherMember (accountId, owedBy) WHERE owedBy IS NOT NULL;
 CREATE INDEX BudgetGatherMember_due ON BudgetGatherMember (accountId, state, dueAt, seq);

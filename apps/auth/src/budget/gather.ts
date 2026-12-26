@@ -29,8 +29,21 @@ interface GatherTaken {
   readonly state: "took" | "coming" | "kept";
   /** A page of the agents it made, by id. */
   readonly made: readonly number[];
+  /** While it's `coming`: whom some is on its way to, a page of them. */
+  readonly sending: readonly number[];
+  /**
+   * Who its books still count as holding some it gave: of the page it made, and with the last, those it
+   * didn't make or that moved away. It hasn't come back from them, or they're only being made.
+   */
+  readonly out: readonly GatherOut[];
   /** Where the next page begins; null when that was the last. */
   readonly next: number | null;
+}
+
+/** An agent some was handed to, and how much. */
+interface GatherOut {
+  readonly id: number;
+  readonly microUsd: number;
 }
 
 /** POST /budget/gathered, the top to an agent under it: they all spend from the top's now. */
@@ -47,7 +60,7 @@ interface GatheredBody {
 /** The walk, at the top. */
 interface GatherWalk {
   readonly rev: number;
-  readonly phase: "take" | "tell";
+  readonly phase: "take" | "tell" | "short";
   readonly more: number;
   readonly by: GatherBy;
   readonly at: number;
@@ -72,6 +85,13 @@ interface GatherSilent {
   /** Null: it has never answered this walk. */
   readonly login: string | null;
   readonly why: string;
+}
+
+/** What the number was set without: how much, of how many agents, and one of them by name. */
+interface GatherMissing {
+  readonly microUsd: number;
+  readonly agents: number;
+  readonly login: string | null;
 }
 
 /** How far it has got, in GET /budget. Until it's done, the budget is more than was asked for. */
@@ -101,6 +121,8 @@ export type {
   GatherBy as By,
   GatheredBody as ToldBody,
   GatherMember as Member,
+  GatherMissing as Missing,
+  GatherOut as Out,
   GatherSilent as Silent,
   GatherTakeBody as TakeBody,
   GatherTaken as Taken,

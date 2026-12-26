@@ -3102,7 +3102,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
       "The budget, its spend and its allotments, with a page of its ledger: the agent itself, its person owner, an account in its chain or or an owner of its organization (the organization's Tenant says, 1). No agent outside its chain (githost#530). With `time`, what was used besides model calls over the same agents and span (its owner's Tenant, 1): absent where that couldn't be asked (githost#456).",
     // What it spent itself is carried by model: a row for each. While what its agents haven't spent is taken
     // back, a row for each of them.
-    rows: { read: 20, written: 0, each: { read: 2, written: 0, most: 1000 } },
+    rows: { read: 22, written: 0, each: { read: 2, written: 0, most: 1000 } },
   },
   {
     aspect: "budget",
@@ -3237,8 +3237,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // for an open question (githost#841), for one that nothing holds (githost#918) and for one that can still be
     // answered late (githost#1004).
     // `takeBack` writes a row and three index entries for each agent it made itself.
+    // And the look for a walk to call off.
     rows: {
-      read: 51,
+      read: 52,
       written: 22,
       each: { read: 6, written: 6, most: 1000 },
     },
@@ -3250,9 +3251,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "budget")],
     subrequests: 1,
     summary:
-      "At an agent, from the queue of one above it whose team is to spend from its one budget (auth `budget`, for that one; githost#1139): this agent's own budget is taken away as PUT /budget with null does it, and it names a page of the agents it made (Gather.TakeBody). Asked again, it says whether what it gave back has landed. 404 once it's out from under that one with nothing on the way. With another owner than that one's, it judges whoever asked itself (its organization's Tenant, 1), and keeps its budget if they may not take it.",
-    // PUT /budget's, and a page of 50 agents.
-    rows: { read: 110, written: 22 },
+      "At an agent, from the queue of one above it whose team is to spend from its one budget (auth `budget`, for that one; githost#1139): this agent's own budget is taken away as PUT /budget with null does it, and it names a page of the agents it made (Gather.TakeBody), and which of them its books still count as holding some it gave. Asked again, it says whether what it gave back has landed. 404 once it's out from under that one with nothing on the way. With another owner than that one's, it judges whoever asked itself (its organization's Tenant, 1), and keeps its budget if they may not take it.",
+    // PUT /budget's, and a page of 50 agents; and one for each agent its books count as holding some.
+    rows: { read: 110, written: 22, each: { read: 1, written: 0, most: 1000 } },
   },
   {
     aspect: "budget",

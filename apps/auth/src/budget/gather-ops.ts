@@ -8,9 +8,10 @@
 // - From the top down. Taken from the bottom up, an agent could hand some out again to one that was
 //   already done, out of a budget still its own. From the top, whatever is handed out later comes from
 //   the top's, whose books show it (askStrays).
-// - Once everything is back. An agent isn't done while money it gave back is on its way (`coming`), nor
-//   the walk while the top counts some as handed to one. Lowered before, the top would have what came after
-//   on top of its number.
+// - Once everything is back. An agent isn't done while money it gave is on its way (`coming`), and whoever
+//   that was for is asked again once it has landed (GatherSql.owe). Nor is it while its books, or the top's,
+//   count some as handed to one, which may only be being made: that one is asked again, MOST_AGAIN times
+//   (isBack). Lowered before, the top would have what came after on top of its number.
 // - What it may still spend, not a total: what's gone is counted as the number is set.
 //
 // Stopped at any point, the team can spend what it could before, and no more. One that doesn't answer is
@@ -55,10 +56,12 @@ const COMING_MS = 500;
 const RETRY_BASE_MS = 2_000;
 const RETRY_CAP_MS = 5 * 60_000;
 /**
- * How often one that says it has nothing is asked again because the top still counts some as handed to it:
- * it may not have reached it yet. About two minutes in all.
+ * How often one that has nothing, or isn't there, is asked again because a budget still counts some as
+ * handed to it. About two minutes in all; then the number is set without it, and whoever pressed hears so.
  */
 const MOST_AGAIN = 6;
+/** One waited for is named after this many tries: about eight seconds. */
+const SAY_AFTER = 4;
 
 const retryMs = (attempt: number, base = RETRY_BASE_MS): number =>
   Math.min(base * 2 ** Math.min(attempt, 12), RETRY_CAP_MS);
@@ -76,11 +79,15 @@ const isFinal = (error: unknown): boolean =>
 
 // ---- At the top
 
-/** Queue the next step for when the next agent is due, or for now when none waits. In a transaction. */
-function queueStep(context: Account.Context, failing?: true | "still"): void {
+/** Queue the next step for when the next agent is due, or for `none` when none is. In a transaction. */
+function queueStep(
+  context: Account.Context,
+  failing?: true | "still",
+  none = Date.now(),
+): void {
   const { sql, entity } = context;
   const walk = GatherSql.select(sql, entity.accountId);
-  if (walk === undefined) return;
+  if (walk === undefined || walk.phase === "short") return;
   QueueSql.ensure<Budget.GatherMessage>(
     sql,
     { type: "budget/gather" },
@@ -91,7 +98,7 @@ function queueStep(context: Account.Context, failing?: true | "still"): void {
           sql,
           entity.accountId,
           walk.phase === "take" ? ["ask"] : ["took", "ask", "kept"],
-        ) ?? Date.now(),
+        ) ?? none,
       failing,
     },
   );
@@ -152,7 +159,9 @@ async function start(
  */
 function callOff(context: Account.Context, now: number): void {
   const { sql, entity } = context;
-  if (!GatherSql.isTaking(sql, entity.accountId)) return;
+  const phase = GatherSql.select(sql, entity.accountId)?.phase;
+  if (phase === "short") GatherSql.clearShort(sql, entity.accountId);
+  if (phase !== "take") return;
   GatherSql.tell(
     sql,
     entity.accountId,
@@ -166,7 +175,7 @@ function callOff(context: Account.Context, now: number): void {
 async function step(context: Account.Context): Promise<void> {
   const { sql, entity, storage } = context;
   const walk = GatherSql.select(sql, entity.accountId);
-  if (walk === undefined) return;
+  if (walk === undefined || walk.phase === "short") return;
   if (walk.phase === "take" && entity.retiredAt !== null)
     // Its budget went on to its maker's, and those under it with that.
     storage.transactionSync(() => {
@@ -177,9 +186,46 @@ async function step(context: Account.Context): Promise<void> {
   else await tellSome(context, walk);
 }
 
-/** Has the top handed `agentId` some that it still counts as out? */
-const isOut = (books: Ledger.Books, agentId: number): boolean =>
-  (books.shares.get(agentId)?.net ?? 0) < 0;
+/** Whom money that left here is still on its way to. */
+const sendingTo = ({ sql, entity }: Account.Context): number[] => [
+  ...new Set(
+    QueueSql.messages<Budget.LandMessage>(sql, "budget/land")
+      .map(({ to }) => to)
+      .filter((to) => to !== entity.accountId),
+  ),
+];
+
+/** Whom these books still count as holding some, and how much. */
+const outOf = (books: Ledger.Books): Gather.Out[] =>
+  [...books.shares]
+    .filter(([id, { net }]) => net < 0 && id !== books.self)
+    .map(([id, { net }]) => ({ id, microUsd: -net }));
+
+/**
+ * Whether there's nothing more to wait for of what one is counted as holding: it keeps its budget, or has
+ * been asked often enough. If there is, one that had answered is asked again. In a transaction.
+ */
+function isBack(
+  context: Account.Context,
+  out: Gather.Out,
+  now: number,
+): boolean {
+  const { sql, entity } = context;
+  const { accountId } = entity;
+  if (out.id === accountId) return true;
+  const m = GatherSql.selectMember(sql, accountId, out.id);
+  if (m === undefined) {
+    GatherSql.add(sql, accountId, [out.id], now);
+    return false;
+  }
+  if (m.state !== "took") return m.state === "kept";
+  if (m.again < MOST_AGAIN) {
+    GatherSql.askAgain(sql, accountId, out.id, now + retryMs(m.again));
+    return false;
+  }
+  GatherSql.without(sql, accountId, out);
+  return true;
+}
 
 /** Ask the agents that are due for what they have left; once there's nobody to ask, set the number. */
 async function takeSome(
@@ -219,20 +265,28 @@ async function takeSome(
   storage.transactionSync(() => {
     // Pressed or called off meanwhile: this one's answers are for nobody.
     if (GatherSql.select(sql, accountId)?.rev !== walk.rev) return;
-    const books = LedgerSql.booksOf(context);
     for (const [i, m] of due.entries()) {
       const ask = asks[i];
       if (ask === undefined) continue;
       if (ask.status === "fulfilled") {
-        const { login, state, made, next } = ask.value;
+        const { login, state, made, out, next } = ask.value;
         GatherSql.add(sql, accountId, made, now);
-        const waits = next === null && state === "coming";
+        const waits =
+          state === "coming" ||
+          out.filter((o) => !isBack(context, o, now)).length > 0;
         GatherSql.answered(sql, accountId, m.memberId, {
-          state: next !== null || state === "coming" ? "ask" : state,
+          state: waits || next !== null ? "ask" : state,
           login,
-          after: next ?? made.at(-1) ?? m.after,
+          // The same page again until it's all back.
+          after: waits ? m.after : (next ?? m.after),
           dueAt: waits ? now + retryMs(m.attempt, COMING_MS) : now,
           attempt: waits ? m.attempt + 1 : 0,
+          why:
+            waits && m.attempt >= SAY_AFTER
+              ? state === "coming"
+                ? "Money it gave back or handed on hasn't arrived yet"
+                : "An agent it gave some to hasn't given it back yet"
+              : null,
         });
       } else if (!isFinal(ask.reason)) {
         console.error(
@@ -248,56 +302,58 @@ async function takeSome(
             : "It didn't answer",
           now + retryMs(m.attempt),
         );
-      } else if (!isOut(books, m.memberId))
-        GatherSql.drop(sql, accountId, m.memberId);
-      // Being made, or moved away: the top hears that nobody has it, or that it went along.
-      else if (m.again < MOST_AGAIN)
-        GatherSql.askAgain(sql, accountId, m.memberId, now + retryMs(m.again));
+      }
+      // It isn't there, or isn't under here. Whoever counts some as handed to it has it asked again: it may
+      // only be being made.
       else
         GatherSql.answered(sql, accountId, m.memberId, {
-          state: "kept",
-          login: m.login ?? "",
+          state: "took",
+          login: null,
           after: 0,
           dueAt: now,
           attempt: 0,
+          why: null,
         });
+    }
+    // After every answer, since one may have come before the money the other sent it.
+    for (const [i, { memberId }] of due.entries()) {
+      const ask = asks[i];
+      if (ask?.status === "fulfilled" && ask.value.state === "coming") {
+        const sending = ask.value.sending.filter((id) => id !== accountId);
+        GatherSql.add(sql, accountId, sending, now);
+        GatherSql.owe(sql, accountId, memberId, sending);
+      } else if (ask?.status === "fulfilled" || isFinal(ask?.reason))
+        GatherSql.landed(sql, accountId, memberId, now);
     }
   });
   storage.transactionSync(() => {
     const current = GatherSql.select(sql, accountId);
-    if (
-      current?.phase === "take" &&
-      entity.retiredAt === null &&
-      GatherSql.nextDue(sql, accountId, ["ask"]) === undefined
-    ) {
-      askStrays(context, now);
-      if (GatherSql.nextDue(sql, accountId, ["ask"]) === undefined)
-        setNumber(context, current, now);
+    const isAsking = (): boolean =>
+      GatherSql.nextDue(sql, accountId, ["ask"]) !== undefined;
+    let isSending = false;
+    if (current?.phase === "take" && entity.retiredAt === null) {
+      // The top's own is no different: some it handed on may still be on its way. Marked at every step, since
+      // it may land before the last of them has answered.
+      const sending = sendingTo(context);
+      isSending = sending.length > 0;
+      if (isSending) {
+        GatherSql.add(sql, accountId, sending, now);
+        GatherSql.owe(sql, accountId, accountId, sending);
+      } else GatherSql.landed(sql, accountId, accountId, now);
+      if (!isSending && !isAsking()) {
+        // Whoever was handed some of the top's since they answered, or is only being made.
+        for (const out of outOf(LedgerSql.booksOf(context)))
+          isBack(context, out, now);
+        if (!isAsking()) setNumber(context, current, now);
+      }
     }
     // One that didn't answer is come back to, so the walk is failing until it's through.
-    queueStep(context, isFailing ? true : "still");
+    queueStep(
+      context,
+      isFailing ? true : "still",
+      isSending ? now + RETRY_BASE_MS : now,
+    );
   });
-}
-
-/**
- * Everyone has answered. Whoever the top still counts as holding some is asked again: it was handed that
- * since, or is only being made. In a transaction.
- */
-function askStrays(context: Account.Context, now: number): void {
-  const { sql, entity } = context;
-  const books = LedgerSql.booksOf(context);
-  for (const [agentId] of books.shares) {
-    if (!isOut(books, agentId)) continue;
-    const m = GatherSql.selectMember(sql, entity.accountId, agentId);
-    if (m === undefined) GatherSql.add(sql, entity.accountId, [agentId], now);
-    else if (m.state === "took" && m.again < MOST_AGAIN)
-      GatherSql.askAgain(
-        sql,
-        entity.accountId,
-        agentId,
-        now + retryMs(m.again),
-      );
-  }
 }
 
 /** It's all back: the budget is what's gone and what they may spend, and they hear. In a transaction. */
@@ -326,6 +382,7 @@ function setNumber(
         { more: walk.more },
         now,
       );
+      sayMissing(context, walk, now);
       GatherSql.tell(
         context.sql,
         context.entity.accountId,
@@ -335,6 +392,30 @@ function setNumber(
     },
     walk.cause,
   );
+}
+
+/** The number was set without some that didn't come back: whoever pressed hears how much, and GET /budget says it. In a transaction. */
+function sayMissing(
+  context: Account.Context,
+  walk: Gather.Walk,
+  now: number,
+): void {
+  const { sql, entity } = context;
+  const short = GatherSql.missing(sql, entity.accountId);
+  const { microUsd, agents, login } = short;
+  if (microUsd <= 0) return;
+  GatherSql.setShort(sql, entity.accountId, short);
+  BudgetOps.noteTell(context, {
+    to: walk.by.id,
+    news: "lowered",
+    by: null,
+    title:
+      `${entity.login} and everyone under it may spend ${Budget.usd(walk.more)} more, and up to ` +
+      `${Budget.usd(microUsd)} on top: it was handed to ` +
+      (agents === 1 ? (login ?? "one of them") : `${String(agents)} of them`) +
+      " and couldn't be taken back",
+    at: now,
+  });
 }
 
 const leftIn = (left: number): string =>
@@ -426,7 +507,8 @@ async function mayTake(
 /**
  * POST /budget/gather, at an agent under the top: its own budget is taken away, quietly, and it names a
  * page of the agents it made. Asked again, it says whether what it gave back has arrived. One that has moved
- * out from under the top is 404, once nothing of its is on the way. It keeps a budget that whoever pressed may
+ * out from under the top is 404, once nothing of its is on the way. With them it says who its books still count
+ * as holding some (outOf). It keeps a budget that whoever pressed may
  * not take, or that a person gave it since they pressed; those under it spend from that, so they aren't named.
  */
 async function take(
@@ -451,7 +533,14 @@ async function take(
     const isGivenSince =
       LedgerSql.booksOf(context).byPerson && LedgerSql.fromSince(context) > at;
     if (!may || isGivenSince)
-      return { login, state: "kept", made: [], next: null };
+      return {
+        login,
+        state: "kept",
+        made: [],
+        sending: [],
+        out: [],
+        next: null,
+      };
     AuditActs.following(
       context,
       now,
@@ -467,11 +556,26 @@ async function take(
   const made = isUnder
     ? TreeSql.pageChildren(sql, after, Gather.MADE_PAGE)
     : [];
+  const next = made.length === Gather.MADE_PAGE ? (made.at(-1) ?? null) : null;
+  // With the last page, those it didn't make or that moved: seldom any, so a page of them is enough.
+  const others: Gather.Out[] = [];
+  const out = (isUnder ? outOf(LedgerSql.booksOf(context)) : []).filter((o) => {
+    if (made.includes(o.id)) return true;
+    if (
+      next === null &&
+      others.length < Gather.MADE_PAGE &&
+      !TreeSql.hasChild(sql, o.id)
+    )
+      others.push(o);
+    return false;
+  });
   return {
     login,
     state: isComing ? "coming" : "took",
     made,
-    next: made.length === Gather.MADE_PAGE ? (made.at(-1) ?? null) : null,
+    sending: isComing ? sendingTo(context).slice(0, Gather.MADE_PAGE) : [],
+    out: [...out, ...others],
+    next,
   };
 }
 
@@ -490,6 +594,8 @@ function heard(
   if (
     entity.type !== "Bot" ||
     entity.retiredAt !== null ||
+    // It moved away since.
+    !BudgetOps.treeOf(context).chain.includes(root.id) ||
     LedgerSql.from(context) === entity.accountId
   )
     return;

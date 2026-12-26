@@ -193,7 +193,9 @@ async function turn(id: number): Promise<boolean> {
 }
 
 const isGathering = (id: number): Promise<boolean> =>
-  within(id, (c) => GatherSql.select(c.sql, id) !== undefined);
+  within(id, (c) =>
+    ["take", "tell"].includes(GatherSql.select(c.sql, id)?.phase ?? ""),
+  );
 
 /** Is there anything about money still queued at `id`? */
 const isMoving = (id: number): Promise<boolean> =>
@@ -742,50 +744,96 @@ describe("everybody under an agent made to spend from its one budget (githost#11
     expect(await canSpend(everyone)).toBe(10);
   });
 
-  it("takes back what one handed on before it was asked, though it lands after the one it's for has answered", async () => {
-    const { lead, scout, deep, all } = await team();
-    const entry = Ledger.moneyEntry({
-      id: "give:late",
-      kind: "transfer",
-      at: Date.now(),
-      microUsd: 2 * USD,
-      agentId: deep.id,
-      byId: scout.id,
-    });
-    // As giveHere writes it, with its landing an hour off: deep didn't answer.
-    await within(scout.id, (c) => {
-      c.storage.transactionSync(() => {
-        LedgerSql.append(c, {
-          ...entry,
-          microUsd: -entry.microUsd,
-          otherId: deep.id,
-        });
-        QueueSql.enqueue(
-          c.sql,
-          {
-            type: "budget/land",
-            to: deep.id,
-            entry: { ...entry, otherId: scout.id },
-          },
-          { priority: 1, scheduled: Date.now() + 3_600_000 },
-        );
+  it.each([
+    ["one", "scout", "deep"],
+    ["the lead", "lead", "relay"],
+  ] as const)(
+    "takes back what %s handed on before it was asked, though it lands after the one it's for has answered",
+    async (_who, giver, given) => {
+      const t = await team();
+      const { lead, all } = t;
+      const from = t[giver];
+      const to = t[given];
+      const entry = Ledger.moneyEntry({
+        id: "give:late",
+        kind: "transfer",
+        at: Date.now(),
+        microUsd: 2 * USD,
+        agentId: to.id,
+        byId: from.id,
       });
-    });
+      // As giveHere writes it, with its landing an hour off: it didn't answer.
+      await within(from.id, (c) => {
+        c.storage.transactionSync(() => {
+          LedgerSql.append(c, {
+            ...entry,
+            microUsd: -entry.microUsd,
+            otherId: to.id,
+          });
+          QueueSql.enqueue(
+            c.sql,
+            {
+              type: "budget/land",
+              to: to.id,
+              entry: { ...entry, otherId: from.id },
+            },
+            { priority: 1, scheduled: Date.now() + 3_600_000 },
+          );
+        });
+      });
+      await presses(lead, 10);
+      const hasAnswered = () =>
+        within(
+          lead.id,
+          (c) =>
+            GatherSql.selectMember(c.sql, lead.id, to.id)?.state === "took",
+        );
+      for (let i = 0; i < 12 && !(await hasAnswered()); i++) {
+        // The walk alone: not what the lead itself has on its way.
+        await within(lead.id, async (c) => {
+          c.sql.exec("UPDATE BudgetGatherMember SET dueAt = 0");
+          await GatherOps.step(c);
+        });
+        await turn(to.id);
+      }
+      expect(await hasAnswered()).toBe(true);
+      expect(await walks(lead, all, 20)).toBe(true);
+      await settle(all);
+      expect(await canSpend(all)).toBe(10);
+    },
+  );
+
+  it("sets the number without what never comes back, and tells whoever pressed how much that is", async () => {
+    const { lead, scout, all } = await team();
+    await setsAside(scout);
     await presses(lead, 10);
-    const hasAnswered = () =>
-      within(
-        lead.id,
-        (c) =>
-          GatherSql.selectMember(c.sql, lead.id, deep.id)?.state === "took",
-      );
-    for (let i = 0; i < 12 && !(await hasAnswered()); i++) {
-      await turn(lead.id);
-      await turn(deep.id);
-    }
-    expect(await hasAnswered()).toBe(true);
-    expect(await walks(lead, all, 20)).toBe(true);
+    // Nobody makes it, and nobody says it wasn't made.
+    expect(await walks(lead, all, 40)).toBe(true);
     await settle(all);
     expect(await canSpend(all)).toBe(10);
+    expect(
+      (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person)))
+        .filter(({ path }) => path === "/deliver")
+        .map(({ body }) => field(body, "subject", "title")),
+    ).toContain(
+      "mona/lead and everyone under it may spend $10.00 more, and up to $4.00 on top: it was handed to one of them and couldn't be taken back",
+    );
+    // It can be read until the budget is set again.
+    const without = async () =>
+      field(
+        (await as("person", lead.id, "GET", "/budget")).body,
+        "gatheredWithout",
+      );
+    expect(await without()).toEqual({
+      microUsd: 4 * USD,
+      agents: 1,
+      login: null,
+    });
+    await as("person", lead.id, "PUT", "/budget", {
+      budget: 200 * USD,
+      was: (await stateOf(lead.id)).budget,
+    });
+    expect(await without()).toBeUndefined();
   });
 
   it("answers an undo that's sent again, its answer lost, with how the budget stands", async () => {

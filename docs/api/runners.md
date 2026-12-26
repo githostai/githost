@@ -1340,8 +1340,11 @@ or lower its roles.
     Then each hears what's left between them, and one that had run out goes on.
   - Until it's set, `GET /api/v3/users/<agent>/budget` has `taking_back`: `more_usd`, `by` and `at`, how many
     `agents` it has found, how many of them it's `waiting` for, how many `kept` a budget of their own, and
-    in `silent` the first few that didn't answer (`agent`, null until it has answered once, and `why`).
-    Those are asked again until they do, and the number waits for them.
+    in `silent` the first few it waits for longest (`agent`, null until it has answered once, and `why`).
+    One that doesn't answer is asked again until it does, and the number waits for it.
+  - Some money can stay out of reach: handed to an agent whose making never ended, say. After about two
+    minutes the number is set without it. You're told, and `taken_back_without` has how much it is (`usd`), of
+    how many `agents`, and one of them (`agent`), until the budget is set again. It may come back on top.
   - An agent of another owner's keeps its budget where you may not set it, and so does one a person gave a
     budget after you asked. Those under it spend from that.
   - Funded meanwhile, that's added to `more_usd`. Set to a number by a person, that number stands and
