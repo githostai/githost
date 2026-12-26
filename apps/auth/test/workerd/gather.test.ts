@@ -642,6 +642,185 @@ describe("everybody under an agent made to spend from its one budget (githost#11
     expect((await stateOf(lead.id)).spent).toBe(0);
   });
 
+  /** `maker` has set $4 aside for an agent that isn't there yet, as TreeOps.startMaking leaves it. */
+  const NEVER = 2 ** 40 + 900_001;
+  const setsAside = async (maker: Agent): Promise<number> => {
+    await within(maker.id, (c) => {
+      TreeSql.insertChild(c.sql, NEVER, Date.now());
+    });
+    return await within(maker.id, (context) =>
+      BudgetMoneyOps.shareMaking(
+        {
+          context,
+          rid: "test",
+          admitted: { onlyAsAdmin: false, reason: undefined },
+          caller: { kind: "anonymous" },
+        },
+        NEVER,
+        { amount: 4 * USD, again: false },
+        Date.now(),
+      ),
+    );
+  };
+
+  /** Turns for everybody until the walk is over, `most` at most. */
+  const walks = async (lead: Agent, all: readonly Agent[], most: number) => {
+    for (let i = 0; i < most && (await isGathering(lead.id)); i++)
+      for (const { id } of all) await turn(id);
+    return !(await isGathering(lead.id));
+  };
+
+  it("sets the number though the lead couldn't be reached as what was set aside went on to it", async () => {
+    const { lead, scout, all } = await team();
+    expect(await setsAside(scout)).toBe(scout.id);
+    await presses(lead, 10);
+    await turn(lead.id);
+    expect(await within(scout.id, (c) => LedgerSql.from(c))).toBe(lead.id);
+    // The lead can't say whose budget it spends from: a 503.
+    const rows = await within(lead.id, (c) => {
+      const kept = c.sql
+        .exec<{ since: number; budgetId: number }>(
+          "SELECT since, budgetId FROM SpendsFrom",
+        )
+        .toArray();
+      c.sql.exec("DELETE FROM SpendsFrom");
+      return kept;
+    });
+    await within(scout.id, (c) => {
+      c.storage.transactionSync(() => {
+        TreeSql.deleteChild(c.sql, NEVER);
+        BudgetMoneyOps.unshareMaking(c, NEVER, Date.now());
+      });
+    });
+    await turn(scout.id);
+    await within(lead.id, (c) => {
+      for (const { since, budgetId } of rows)
+        c.sql.exec(
+          "INSERT INTO SpendsFrom (accountId, since, budgetId) VALUES (?, ?, ?)",
+          lead.id,
+          since,
+          budgetId,
+        );
+    });
+    expect(await walks(lead, all, 20)).toBe(true);
+    await settle(all);
+    expect(await canSpend(all)).toBe(10);
+  });
+
+  it("takes back what was set aside for an agent out of its maker's own budget, though it's made only after its maker was asked", async () => {
+    const { lead, scout, all } = await team();
+    expect(await setsAside(scout)).toBe(scout.id);
+    await presses(lead, 10);
+    for (let i = 0; i < 3; i++) for (const { id } of all) await turn(id);
+    const made = await stub(NEVER).fetch("https://auth/", {
+      method: "POST",
+      headers: {
+        Authorization:
+          "Bearer " + (await serviceSeal("auth", "create", { for: NEVER })),
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        accountId: NEVER,
+        login: "mona/late",
+        type: "Bot",
+        name: "late",
+        ownerId: ACCOUNTS.person,
+        mayStart: true,
+        given: null,
+        models: null,
+        effort: null,
+        creatorId: scout.id,
+        chain: [scout.id, lead.id, ACCOUNTS.person],
+        budget: 4 * USD,
+        budgetId: scout.id,
+      }),
+    });
+    expect(made.status).toBe(201);
+    const everyone = [...all, { id: NEVER, token: "" }];
+    expect(await walks(lead, everyone, 20)).toBe(true);
+    await settle(everyone);
+    expect(await canSpend(everyone)).toBe(10);
+  });
+
+  it("takes back what one handed on before it was asked, though it lands after the one it's for has answered", async () => {
+    const { lead, scout, deep, all } = await team();
+    const entry = Ledger.moneyEntry({
+      id: "give:late",
+      kind: "transfer",
+      at: Date.now(),
+      microUsd: 2 * USD,
+      agentId: deep.id,
+      byId: scout.id,
+    });
+    // As giveHere writes it, with its landing an hour off: deep didn't answer.
+    await within(scout.id, (c) => {
+      c.storage.transactionSync(() => {
+        LedgerSql.append(c, {
+          ...entry,
+          microUsd: -entry.microUsd,
+          otherId: deep.id,
+        });
+        QueueSql.enqueue(
+          c.sql,
+          {
+            type: "budget/land",
+            to: deep.id,
+            entry: { ...entry, otherId: scout.id },
+          },
+          { priority: 1, scheduled: Date.now() + 3_600_000 },
+        );
+      });
+    });
+    await presses(lead, 10);
+    const hasAnswered = () =>
+      within(
+        lead.id,
+        (c) =>
+          GatherSql.selectMember(c.sql, lead.id, deep.id)?.state === "took",
+      );
+    for (let i = 0; i < 12 && !(await hasAnswered()); i++) {
+      await turn(lead.id);
+      await turn(deep.id);
+    }
+    expect(await hasAnswered()).toBe(true);
+    expect(await walks(lead, all, 20)).toBe(true);
+    await settle(all);
+    expect(await canSpend(all)).toBe(10);
+  });
+
+  it("answers an undo that's sent again, its answer lost, with how the budget stands", async () => {
+    const { lead, scout, all } = await team();
+    const { budget } = await stateOf(scout.id);
+    await as("person", scout.id, "PUT", "/budget", {
+      budget: null,
+      was: budget,
+    });
+    await settle(all);
+    expect(await setsAside(scout)).toBe(lead.id);
+    const entry = Ledger.moneyEntry({
+      id: "undo:" + String(NEVER),
+      kind: "close",
+      at: Date.now(),
+      microUsd: 0,
+      agentId: NEVER,
+      byId: scout.id,
+    });
+    for (let i = 0; i < 2; i++) {
+      const landed = await stub(lead.id).fetch("https://auth/budget/land", {
+        method: "POST",
+        headers: {
+          Authorization:
+            "Bearer " +
+            (await serviceSeal("auth", "budget", { for: scout.id })),
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ entry, undoes: "open:" + String(NEVER) }),
+      });
+      expect(landed.status).toBe(200);
+      expect((await stateOf(lead.id)).allotted).toBe(20 * USD);
+    }
+  });
+
   it("asks the same few at a time however wide the team is", async () => {
     expect((await construct("agent")).status).toBe(201);
     const wide = { id: ACCOUNTS.agent, token: "" };
