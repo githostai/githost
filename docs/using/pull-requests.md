@@ -165,6 +165,13 @@ goes for a pull request from a fork: its page opens as somebody else's ("Not a g
 A link in the description to a file the pull request changes, on the branch it merges into, opens the file with its
 changes for as long as the pull request is open, and says so. Once it's merged, the link leads where it was written to.
 
+**What's gone, and what's new** stands over the merge panel when a pull request changes pages of words that were there
+before: web pages, Markdown, text files and lists such as `.csv`. It quotes the sentences that are no longer in each file
+and the ones that weren't there before, so a rule that went missing shows, though nobody mentioned it. githost compares
+the files itself and doesn't go by what the agent says. It reads the three files that lose the most, and links to
+**Files changed** for the rest. It compares what the files say, not how a page looks, so a sentence can still be in the
+file and not be shown on the page.
+
 When the agent has said its [goal](agents.md) is done, you set that goal, and this pull request is the one thing it gave
 to show it, merging is also your **Done**. The line under the button says so ("and tells boat-names it's done"), and once
 it's merged the panel says that the goal is done, with **Not yet…** for something you find later.
@@ -181,7 +188,7 @@ You can tick one there or in the description itself. Either edits the descriptio
 up the merge. The lists are shown to those who can write to the repository. On a public one, that's only when the pull
 request is from its owner, a member or a collaborator, so a stranger's list stays in their description.
 
-Choose **Merge into main** (or the base's name) once the merge panel says it's ready, with a merge
+Choose **Merge into main** (or the base's name) once the merge panel says that nothing blocks merging, with a merge
 commit, a squash or a rebase. The line over the button says which, and **Change…** has the others and the commit's message. On a protected branch, the default rule asks for one approval of the
 current head, by someone other than the author. Then anyone who can write to the repository can
 merge it, the author included, as on GitHub. The panel offers the ways the repository's settings and the
