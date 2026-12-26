@@ -4,13 +4,15 @@
 import type * as Account from "../account/account.ts";
 import * as StreamOps from "../stream/stream-ops.ts";
 import * as Goal from "./goal.ts";
+import * as GoalIssueOps from "./goal-issue-ops.ts";
 import * as GoalSql from "./goal-sql.ts";
 
-/** Its goal changed: its home hears it as it stands. In the transaction of the change; never set, nothing. */
+/** Its goal changed: its home hears it as it stands, and its issue's repository where that's new (goal-issue-ops.ts). In the transaction of the change; never set, nothing. */
 function changed(context: Account.Context, now: number): void {
   const { accountId, type } = context.entity;
   const goal = GoalSql.select(context.sql, accountId);
   if (type !== "Bot" || goal === undefined) return;
+  GoalIssueOps.changed(context);
   const call = goal.lastCall;
   StreamOps.record(
     context,

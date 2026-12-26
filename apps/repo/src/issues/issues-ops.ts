@@ -31,6 +31,8 @@ import * as ReplicationOps from "../replication/replication-ops.ts";
 import * as ProjectItemsOps from "../project-items/project-items-ops.ts";
 import type * as Events from "../events/events.ts";
 import { isAgentId } from "@githost/directory/read";
+import * as GoalsSql from "../goals/goals-sql.ts";
+import type * as Goals from "../goals/goals.ts";
 import { HttpError } from "@githost/lib/http-error";
 import { onlyTicked } from "@githost/lib/task-boxes";
 import { rank, type Role } from "../repo/actions.ts";
@@ -1426,10 +1428,13 @@ type ItemRow = Pick<
 
 /**
  * Whom a comment by `acting` on issue or pull request `row` has look now, and wakes, though it names nobody, as a
- * review does (githost#1028). Local reads only: at most MAX_ASSIGNEES assignees, with an act or two of each.
+ * review does (githost#1028). Local reads only: at most MAX_ASSIGNEES assignees, with an act or two of each, and as
+ * many agents whose goal it is.
  *
  * - Each agent assigned to it that is the writer's own, or that the writer gave it to (gaveIt, githost#1106). Any
  *   other assigned agent `waits`: it hears the comment at its next turn.
+ * - Each agent whose goal it is, for its own person, for whoever set the goal and, where that's an agent, for the
+ *   person above it (setIt, githost#1131). It never `waits`: that would tell a colleague whose goal this is.
  * - The agent that opened it, for its own person (githost#1062, #1074), unless an issue is somebody else's to do.
  */
 function hearUnnamed(
@@ -1461,6 +1466,16 @@ function hearUnnamed(
         gaveIt(acting, acts.get(a.act))
       )
         now.add(a.accountId);
+    const answersTo =
+      acting.ofOrg === undefined || acting.ofOrg === by
+        ? [by]
+        : [by, acting.ofOrg];
+    const held = GoalsSql.selectOn(sql, row.number, answersTo).filter(
+      (h) =>
+        h.agentId !== by &&
+        (isTheirs(acting, h.agentId, h.ownerId) || setIt(acting, h)),
+    );
+    for (const h of held.slice(0, GoalsSql.MAX_HELD)) now.add(h.agentId);
   }
   return {
     now: [...now],
@@ -1527,6 +1542,16 @@ function gaveIt(acting: Issues.Acting, act: Acts.Def | undefined): boolean {
 }
 
 /**
+ * Did the writer set the goal an agent `held` has here? They did it themselves, or an agent of theirs did. As with an
+ * assignment (gaveIt), only from somebody who can write here now. Only those above an agent set its goal, so two
+ * agents never wake each other by it.
+ */
+const setIt = (acting: Issues.Acting, held: Goals.Held): boolean =>
+  atLeast(acting, "write") &&
+  (held.setBy === acting.actor.accountId ||
+    isTheirs(acting, held.setBy, held.setByPerson));
+
+/**
  * hearUnnamed, for what the comment says. Naming somebody says who the words are for, and a name wakes whom it names
  * by itself, except from somebody who can't write here (judgeReach). A team's members hear it as named.
  */
@@ -1560,7 +1585,7 @@ function spokenTo(
             (id) =>
               !mentions.includes(id) &&
               !team.includes(id) &&
-              // The agent that opened it, unassigned, only takes part here: that wakes nobody.
+              // One that opened it, or has it as its goal, is told of nothing that's for somebody else.
               assigned.includes(id),
           ),
         ),
