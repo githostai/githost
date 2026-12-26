@@ -1,7 +1,8 @@
 // Once somebody has answered an agent, by any of the ways, Home doesn't ask them again (githost#1098): changes asked for, a
-// merge, Done, Not yet, a comment, a message, and a question closed without a word. Each is done, and Home is opened at
-// once and again and again for a while, since word of it reaches the agent's own record a moment later. Then what's below
-// a row that goes while Home is open stays where it is. The computer is made up and no model runs, so nobody pays for it.
+// merge, Done, Not yet, a comment, a message, a question whose issue is closed without a word, and one closed on Home
+// itself. Each is done, and Home is opened at once and again and again for a while, since word of it reaches the agent's
+// own record a moment later. Then what's below a row that goes while Home is open stays where it is. The computer is made
+// up and no model runs, so nobody pays for it.
 //
 //   LOOK_OUT=<folder> node scripts/live-here.ts scripts/walk-home-just-answered-live.ts
 //   LOOK_OUT=<folder> GITHOST_WALK_TOKEN=… node scripts/live.ts --stand-in <login> scripts/walk-home-just-answered-live.ts
@@ -260,6 +261,26 @@ export default async function walk(w: LiveWalk): Promise<void> {
     await page.getByRole("button", { name: "Send" }).first().click();
     await page.waitForLoadState();
     await never([writer]);
+
+    step("closes a question on Home itself, without answering");
+    const lamp = await setOn("lamp", "Choose the lamp for the pier");
+    await said(lamp, () =>
+      asksThere(lamp, "Shall the lamp be white or green?"),
+    );
+    await waits(lamp.name);
+    await rowOf(lamp.name)
+      .getByRole("button", { name: /^Close without answering/ })
+      .click();
+    await page.waitForLoadState();
+    console.log(`right after: ${flat(await page.locator("main").innerText())}`);
+    await shot("closed-on-home", false);
+    await never([lamp]);
+    const lampRow = await agentsOf(lamp.name);
+    check(
+      "closing isn't called writing back",
+      !lampRow.includes("You wrote back"),
+      lampRow,
+    );
 
     step("one goes while Home is open");
     const top = await setOn("top", "Paint the boathouse");
