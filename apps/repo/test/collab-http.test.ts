@@ -3474,7 +3474,18 @@ describe("changing a repository's settings", () => {
       fakes(new Map([[MEMBER, "maintain"]])),
     );
     const says = { description: "Tide tables" };
+    const caches = (who: number) =>
+      call(stub, who, "PUT", "/ci/caches/policy", { bytes: 8 });
+    expect((await caches(MEMBER)).status).toBe(200);
     await call(stub, OWNER, "PATCH", "/", { settings: { archived: true } });
+    expect(await caches(MEMBER)).toMatchObject({
+      status: 403,
+      body: {
+        message:
+          "changing an archived repository's cache limit needs the admin role (you have maintain)",
+      },
+    });
+    expect((await caches(OWNER)).status).toBe(200);
     expect(await call(stub, MEMBER, "PATCH", "/", says)).toMatchObject({
       status: 403,
       body: {
