@@ -39,16 +39,23 @@ export function loginRow(login: string, note: string | undefined): HTMLElement {
   return row;
 }
 
-/** An agent offered for a repository: its name, what it last said it's doing, and why it couldn't start now. */
+/** An agent offered for a repository: its name, what it was asked for, or else what it last said it's doing, and why it couldn't start now. */
 export function agentRow(s: Suggestion, notes: readonly string[]): HTMLElement {
   const row = words("suggest-a", "");
   const name = words("suggest-l", s.login);
   for (const word of notes) name.append(words("suggest-h", word));
   row.append(
     name,
-    ...(s.doing === undefined
-      ? []
-      : [words("suggest-d", `Last said: ${s.doing}`)]),
+    ...(s.asked !== undefined
+      ? [
+          words(
+            "suggest-d suggest-asked",
+            `${s.asked.yours ? "You asked" : "Asked for"}: ${s.asked.words}`,
+          ),
+        ]
+      : s.doing === undefined
+        ? []
+        : [words("suggest-d", `Last said: ${s.doing}`)]),
   );
   return row;
 }
