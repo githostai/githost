@@ -164,7 +164,9 @@ export default async function walk(w: Walk): Promise<void> {
       const t = await said(as);
       check(
         `${as}: what they asked for, the lost rule, that nobody reviewed it, and where to say so`,
-        t.includes("put this on main itself. Nobody else reviewed it first.") &&
+        t.includes(
+          "put this straight on main. Nobody else reviewed it first.",
+        ) &&
           t.includes("You asked for") &&
           t.includes(KEEP) &&
           t.includes(`Gone ${LOST}`),
@@ -239,7 +241,7 @@ export default async function walk(w: Walk): Promise<void> {
     const t = await said(name);
     check(
       `${name}: what's gone from the whole push, and what it was for`,
-      t.includes("put this on main itself, with 1 other commit.") &&
+      t.includes("put this straight on main, with 1 other commit.") &&
         t.includes(`Gone ${LOST}`) &&
         t.includes("You asked for") &&
         t.includes(`#${String(both)}`),
@@ -275,7 +277,7 @@ export default async function walk(w: Walk): Promise<void> {
     const t = await said(name);
     check(
       `${name}: what's gone from the whole job, and what it was for`,
-      t.includes("put this on main itself, with 1 other commit.") &&
+      t.includes("put this straight on main, with 1 other commit.") &&
         t.includes(`Gone ${LOST}`) &&
         t.includes(`#${String(jetty)}`) &&
         // What it did before this was asked for is no part of it.
@@ -349,8 +351,8 @@ export default async function walk(w: Walk): Promise<void> {
     const t = await said(name);
     if (name !== "retired-issue")
       check(
-        `${name}: it won't read this, and who would`,
-        t.includes("was retired, so it won't read what you write") &&
+        `${name}: who hears it, and what to do if that's the reader`,
+        t.includes("goes to whoever it answered to. If that's you,") &&
           t.includes("open an issue for another agent.") &&
           !t.includes("Is something wrong? Tell"),
       );
