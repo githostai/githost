@@ -19,12 +19,20 @@ import {
   type HeldAsk,
   type Spoke,
 } from "../account/spoke-words.ts";
-import { onOf, overOn, type AskedThere } from "../account/ask-words.ts";
+import {
+  askShown,
+  onOf,
+  overOn,
+  withoutMention,
+  type AskedThere,
+} from "../account/ask-words.ts";
+import { statusWords } from "../status-html.ts";
 import { dollars } from "../spend/spent.ts";
 import { shownRefs } from "../account/shows-done.ts";
 import {
   goalWords,
   onlyRef,
+  type RefNow,
   type RefsNow,
   type StatusRef,
   refKey,
@@ -82,6 +90,19 @@ export interface LedGoal {
   readonly merged?: Merged | undefined;
   /** Whoever merged it: the pull request that made it done, and when. Null where no merge did. */
   readonly doneBy: DoneBy | null;
+  /** When it was last asked for: as it was set, or as somebody said that it isn't done yet. */
+  readonly askedAt?: number | undefined;
+  /**
+   * It's still open, and what it is was closed or merged after it was asked for, with its agent stopped and nobody's word
+   * since: most likely done, and nobody has said so (githost#1094).
+   */
+  readonly over?:
+    | {
+        readonly at: number;
+        readonly isPull: boolean;
+        readonly merged: boolean;
+      }
+    | undefined;
 }
 
 /** The merge that made a goal done. */
@@ -135,7 +156,16 @@ export interface NotAtWork {
    * When it was last written to by whom it answers to, where it read that and stopped with its goal not done, so a word
    * is all that gets it going (githost#1067); `yours` where the viewer wrote. Null for any other.
    */
-  readonly word: { readonly at: number; readonly yours: boolean } | null;
+  readonly word: YourWord | null;
+}
+
+export interface YourWord {
+  readonly at: number;
+  readonly yours: boolean;
+  /** What comes of it: it read that and stopped, and waits for nothing `but` another word; or it `read` that and stopped; or that's not known. */
+  readonly then: "but" | "read" | null;
+  /** The viewer's own words, on one line and cut to fit; null where they aren't here. */
+  readonly words: string | null;
 }
 
 /**
@@ -221,9 +251,34 @@ function notAtWork(
     word:
       (stands.is === "resting" || (stands.is === "waiting" && !forReader)) &&
       a.held?.answeredAt !== undefined
-        ? { at: a.held.answeredAt, yours: a.held.setBy === viewerId }
+        ? {
+            at: a.held.answeredAt,
+            yours: a.held.setBy === viewerId,
+            // What's sent reaches it before a turn can end, so one that ended after it had read it. One whose computer is off isn't `resting`.
+            then:
+              stands.since <= a.held.answeredAt
+                ? null
+                : stands.is === "resting" && a.run.rests !== undefined
+                  ? "but"
+                  : "read",
+            words: yourWords(a),
+          }
         : null,
   };
+}
+
+/** What the viewer wrote to it last, as they'd say it: without its own @name in front. */
+function yourWords({
+  youWrote,
+  login,
+}: Pick<Listing.Listed, "youWrote" | "login">): string | null {
+  if (youWrote === undefined) return null;
+  // The listing keeps its name without its owner's, which a comment has.
+  const owner = /^\s*@([\w-]+\/)/.exec(youWrote.text)?.[1] ?? "";
+  const text = withoutMention(youWrote.text, owner + login);
+  if (text.trim() === "") return null;
+  const words = askShown(statusWords(text));
+  return youWrote.cut && !/[.?!…]["”')]*$/.test(words) ? `${words}…` : words;
 }
 
 /** That it has read what the reader wrote to it, for a row whose words are from before that (githost#981). */
@@ -502,6 +557,7 @@ function goalOf(
         sentence: h.sentence,
         state: h.state === "says_done" || h.state === "done" ? h.state : "open",
         shows: h.state === "says_done" ? (h.claim?.evidence ?? []) : [],
+        askedAt: Math.max(h.setAt, h.lastCall?.at ?? 0),
         doneBy:
           call === null || pull === undefined
             ? null
@@ -636,10 +692,11 @@ export function leftOf(
  * then at work leaves nothing with whoever wrote it, and where Home can't tell whether they are, it doesn't say so.
  */
 export const onYourWord = (
-  a: Pick<LedAgent, "rests" | "stopped" | "team">,
+  a: Pick<LedAgent, "rests" | "stopped" | "team" | "goal">,
 ): boolean =>
   a.stopped === null &&
   a.rests?.word?.yours === true &&
+  a.goal?.over === undefined &&
   a.team !== "working" &&
   a.team !== "unknown";
 
@@ -648,15 +705,14 @@ export const onYourWord = (
  * left them something to do. Those rows have a place of their own, before what's finished (githost#1067, githost#1084).
  */
 export const stillWithYou = (
-  a: Pick<LedAgent, "rests" | "stopped" | "team" | "left">,
+  a: Pick<LedAgent, "rests" | "stopped" | "team" | "left" | "goal">,
 ): boolean => a.left !== null || onYourWord(a);
 
-/** Its status is from before the merge that finished its goal: whatever it waited for then has happened (githost#1084). */
-export const saidBeforeDone = (a: Pick<LedAgent, "goal" | "said">): boolean =>
-  a.said !== null &&
-  a.goal !== null &&
-  a.goal.doneBy !== null &&
-  a.said.at <= a.goal.doneBy.at;
+/** Its status is from before the merge that finished its goal, or closed what its goal is: whatever it waited for then has happened (githost#1084). */
+export const saidBeforeDone = (a: Pick<LedAgent, "goal" | "said">): boolean => {
+  const at = a.goal?.doneBy?.at ?? a.goal?.over?.at;
+  return a.said !== null && at !== undefined && a.said.at <= at;
+};
 
 /** It has said nothing, and what it opened is the pull request whose merge its row says finished its goal: once is enough. */
 export const openedIsDone = (
@@ -708,13 +764,41 @@ export function goalNamed(a: LedAgent, links: RefsNow): LedAgent {
         };
   const sentence = goalWords(goal.sentence, links);
   const on = onlyRef(goal.sentence);
+  const over = overNow(a, on === null ? null : links.get(refKey(on)));
   return {
     ...a,
     goal:
       on === null || sentence === goal.sentence
         ? goal
-        : { ...goal, sentence, titled: true, on },
+        : {
+            ...goal,
+            sentence,
+            titled: true,
+            on,
+            ...(over === null ? {} : { over }),
+          },
   };
+}
+
+/** LedGoal's `over`, by what its goal is now. */
+function overNow(
+  a: LedAgent,
+  now: RefNow | null | undefined,
+): LedGoal["over"] | null {
+  const at = now?.closedAt;
+  return now == null ||
+    at === undefined ||
+    now.state === "open" ||
+    a.goal?.state !== "open" ||
+    a.rests === null ||
+    a.rests.wrote !== null ||
+    a.rests.forReader ||
+    a.asksYou !== null ||
+    a.team === "working" ||
+    at <= (a.goal.askedAt ?? 0) ||
+    at <= (a.rests.word?.at ?? 0)
+    ? null
+    : { at, isPull: now.isPull, merged: now.state === "merged" };
 }
 
 function stoppedOf(

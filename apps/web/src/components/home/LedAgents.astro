@@ -38,8 +38,14 @@ const names = (text: string, i: Issue) =>
   statusRefs({ text, issue: null }).some((r) => refKey(r) === refKey(i)) || statusParts(text, i.repo).some((p) => p.href === issueHref(i));
 
 /** The word it rests on, where nothing else on its row says why it isn't at work (githost#1067). */
-const word = (r: Pick<LedAgent, "rests" | "wroteBack"> & { readonly held: object | null }) =>
-  r.held === null && r.wroteBack === null ? (r.rests?.word ?? null) : null;
+const word = (r: Pick<LedAgent, "rests" | "wroteBack" | "goal"> & { readonly held: object | null }) =>
+  r.held === null && r.wroteBack === null && r.goal?.over === undefined ? (r.rests?.word ?? null) : null;
+
+/** What the reader wrote, where it rests on that: whether they've said what happens next is quickest told by their own words. */
+const quoted = (r: Parameters<typeof word>[0]): string | null => word(r)?.words ?? null;
+
+/** Its goal is done, and the row's first line says so: how long it has stopped since is no news (githost#1084). */
+const isDone = (r: Pick<LedAgent, "goal">): boolean => r.goal !== null && r.goal.state === "done" && (goals || r.goal.doneBy !== null);
 
 /** Its goal isn't done, so the sentence isn't true yet: the agent's page has the same words for it. */
 const asksStill = (g: NonNullable<LedAgent["goal"]>): boolean => g.state !== "done" && g.merged === undefined;
@@ -78,7 +84,10 @@ const rows = agents.flatMap((a) => {
           <p class:list={["hl-stopped", { "hl-chosen": r.stopped.chosen }]}>{r.stopped.act === "fund" ? "Out of budget" : `${r.stopped.chosen ? "Stopped " : "Can't go on: "}${r.stopped.why}`}{r.stopped.since !== null && <>, <Time at={r.stopped.since} format="words" /></>}{r.stopped.until !== null && <>. It goes on by itself where it left off, <Time at={r.stopped.until} format="words" />.</>}</p>
         ) : <>
           {r.heardYou !== null && r.held === null && (word(r) === null || r.heardYou.wroteAt !== null) && <p class="hl-back ink-links"><HeardYou heard={r.heardYou} login={r.login} shown={r.shown} /></p>}
-          {r.rests !== null && r.held === null && r.wroteBack === null && <p class="hl-none">{word(r) !== null && <>{word(r)?.yours === true ? "You wrote to it" : "It was written to"} <Time at={word(r)?.at ?? 0} format="words" />. </>}{r.rests.words} <Time at={r.rests.since} format={r.rests.happened ? "words" : "lasting"} />{r.team === "working" && ", while agents it started work"}.{r.rests.wrote === "message" ? <> <a href={messagesPath(r.login)}>Read what it wrote<span class="sr-only">: {r.shown}</span></a>.</> : r.rests.ended && (r.heardYou === null || (word(r) !== null && r.heardYou.wroteAt === null)) && (r.said === null || r.said.at <= r.rests.since) && <> <a href={accountPath(r.login, "agent")}>See how it ended<span class="sr-only">: {r.shown}</span></a>.</>}{r.said !== null && r.said.at <= r.rests.since && ` ${saidWhen(r, r.said.at)}, it said:`}</p>}
+          {quoted(r) !== null && <p class="hl-said hl-yours">You wrote to it <Time at={word(r)?.at ?? 0} format="words" />: <q>{quoted(r)}</q></p>}
+          {r.goal?.over !== undefined && r.rests !== null ? <p class="hl-none">Its {r.goal.over.isPull ? "pull request" : "issue"} was {r.goal.over.merged ? "merged" : "closed"} <Time at={r.goal.over.at} format="words" />. {r.shown} has stopped, and hasn't said that its goal is done. <a href={accountPath(r.login, "agent")}>See how it ended<span class="sr-only">: {r.shown}</span></a>.</p>
+          : isDone(r) && r.rests !== null && r.team !== "working" ? r.rests.ended && r.said === null && <p class="hl-none"><a href={accountPath(r.login, "agent")}>See how it ended<span class="sr-only">: {r.shown}</span></a></p>
+          : r.rests !== null && r.held === null && r.wroteBack === null && <p class="hl-none">{word(r) !== null && quoted(r) === null && <>{word(r)?.yours === true ? "You wrote to it" : "It was written to"} <Time at={word(r)?.at ?? 0} format="words" />. </>}{r.rests.words} <Time at={r.rests.since} format={r.rests.happened ? "words" : "lasting"} />{r.team === "working" && ", while agents it started work"}.{r.rests.wrote === "message" ? <> <a href={messagesPath(r.login)}>Read what it wrote<span class="sr-only">: {r.shown}</span></a>.</> : r.rests.ended && (r.heardYou === null || (word(r) !== null && r.heardYou.wroteAt === null)) && (r.said === null || r.said.at <= r.rests.since) && <> <a href={accountPath(r.login, "agent")}>See what it said last<span class="sr-only">: {r.shown}</span></a>.</>}{r.said !== null && r.said.at <= r.rests.since && ` ${saidWhen(r, r.said.at)}, it said:`}</p>}
           {r.over ? null : r.said === null ? (
           r.held === null && (r.unstarted ? (
             <div class="hl-asked hl-start" data-live-key="unstarted">
@@ -132,7 +141,8 @@ const rows = agents.flatMap((a) => {
   .hl-agent .hl-goal { margin-top: var(--space-pair); font-size: var(--text-md); font-weight: var(--fw-semibold); line-height: 1.4; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
   .hl-agent .hl-goal.hl-asks { font-weight: var(--fw-normal); }
   .hl-goal a { color: var(--fg-default); }
-  .hl-goal a:not(:hover, :focus-visible) { text-decoration-line: none; }
+  /* It opens the issue, and in a sentence's weight nothing else would say so (githost#1087). */
+  .hl-goal a:not(:hover, :focus-visible) { text-decoration-color: var(--link-underline); }
   .hl-goal-state { font-size: var(--text-sm); font-weight: var(--fw-normal); color: var(--fg-muted); }
   .hl-said { margin: var(--space-pair) 0 0; font-size: var(--text-body); line-height: 1.5; color: var(--fg-default); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
   .hl-agent :is(.hl-stopped, .hl-none) { margin-top: var(--space-pair); font-size: var(--text-body); line-height: 1.5; overflow-wrap: anywhere; }

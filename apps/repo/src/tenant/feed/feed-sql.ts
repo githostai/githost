@@ -4,7 +4,7 @@ import migration0009 from "../../../migrations/feed/0009-tables.sql";
 import migration0010 from "../../../migrations/feed/0010-no-titles.sql";
 import migration0011 from "../../../migrations/feed/0011-actor-repo.sql";
 import type { Migration } from "@githost/lib/migrate";
-import { POSTED_SQL, type Excerpt } from "../../events/excerpt.ts";
+import { excerptIn, POSTED_SQL, type Excerpt } from "../../events/excerpt.ts";
 import type * as Ingest from "../ingest/ingest.ts";
 import * as ReachSql from "../reach/reach-sql.ts";
 
@@ -234,6 +234,31 @@ const eventsOf = (
         args: [actorId],
       };
 
+/** What `actorId` posted in a repository at `at`, as an excerpt, among the `scan` things they did there last. */
+function selectPostedAt(
+  sql: SqlStorage,
+  actorId: number,
+  repoId: number,
+  at: number,
+  scan: number,
+): Excerpt | undefined {
+  const row = sql
+    .exec<{ readonly excerpt: string | null }>(
+      "SELECT json_extract(payload, '$.excerpt') AS excerpt FROM (SELECT at, kind, payload FROM feed_events " +
+        "INDEXED BY feed_events_actor_repo WHERE actor_id = ? AND repo_id = ? ORDER BY seq DESC LIMIT ?) " +
+        "WHERE at = ? AND " +
+        POSTED_SQL,
+      actorId,
+      repoId,
+      scan,
+      at,
+    )
+    .toArray()[0];
+  return row === undefined || row.excerpt === null
+    ? undefined
+    : (excerptIn(JSON.parse(row.excerpt)) ?? undefined);
+}
+
 /** The repositories an actor (null: anybody) has events in here, newest made first, at most `limit`: a seek each. */
 function actorRepos(
   sql: SqlStorage,
@@ -449,6 +474,7 @@ function anyEvents(sql: SqlStorage): boolean {
 
 export type { EventRow, FeedRow, RepoRank, Way };
 export {
+  selectPostedAt,
   ALL_TAGS,
   feedMigrations as migrations,
   markReplaced,

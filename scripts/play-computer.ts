@@ -1,0 +1,183 @@
+// A made-up computer for a walk's played agents (./play-agent.ts), so nothing runs on it and nobody pays: it's added to
+// the signed-in account, takes what it's told to start, and goes at the end.
+import { randomBytes, randomUUID } from "node:crypto";
+import type { LiveWalk } from "./live.ts";
+import { sessionToken, turn, type Team } from "./play-agent.ts";
+
+export interface PlayedComputer {
+  readonly team: Team;
+  /** Starts an agent of the account's there, in its first turn, and answers its token. */
+  readonly start: (name: string) => Promise<string>;
+  /** Its session is up again, as once its computer has woken it. */
+  readonly wake: (name: string) => Promise<void>;
+  /** Off the network, as with its lid closed; `connect` brings it back. */
+  readonly drop: () => void;
+  readonly connect: () => Promise<void>;
+  /** Off the account: once its agents are retired, so it has heard that they are. */
+  readonly remove: () => Promise<void>;
+}
+
+const field = (v: unknown, name: string): unknown =>
+  typeof v === "object" && v !== null ? Reflect.get(v, name) : undefined;
+const nap = (ms: number): Promise<void> =>
+  new Promise((done) => setTimeout(done, ms));
+
+export async function playComputer(
+  { base, api, check }: Pick<LiveWalk, "base" | "api" | "check">,
+  me: string,
+  name: string,
+): Promise<PlayedComputer> {
+  const must = async (path: string, body: unknown): Promise<unknown> => {
+    const r = await api("POST", path, body);
+    if (r.status >= 300) throw new Error(`POST ${path}: ${String(r.status)}`);
+    return r.body;
+  };
+  const computer = async (
+    path: string,
+    body: unknown,
+    token?: string,
+    method = "POST",
+  ): Promise<unknown> => {
+    const r = await fetch(`${base}/api/runner${path}`, {
+      method,
+      headers: {
+        "content-type": "application/json",
+        ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
+      },
+      ...(method === "DELETE" ? {} : { body: JSON.stringify(body) }),
+    });
+    const text = await r.text();
+    if (!r.ok) throw new Error(`${path}: ${String(r.status)}`);
+    return text === "" ? undefined : JSON.parse(text);
+  };
+  const code = await must("/user/runners/joins", {});
+  const secret = randomBytes(32).toString("hex");
+  const offer = await computer("/join", {
+    code: field(code, "code"),
+    secret,
+    name,
+    system: "macOS 26",
+    capacity: 4,
+  });
+  const joining = { join: field(offer, "join"), secret };
+  await computer("/join/answer", { ...joining, yes: true });
+  await must(`/user/runners/joins/${String(field(code, "id"))}/add`, {
+    words: field(offer, "words"),
+  });
+  const got = await computer("/join/collect", joining);
+  const credential = String(field(got, "token"));
+  const sessions: Record<string, string> = {};
+  const team: Team = { base, runner: credential, sessions };
+  const report = (): Promise<unknown> =>
+    computer(
+      "/report",
+      {
+        sessions: Object.entries(sessions).map(([agent, session]) => ({
+          session,
+          agent: `${me}/${agent}`,
+          state: "running",
+        })),
+        folders: [],
+        disk_free: 182_400_000_000,
+        budgets: true,
+        claude_signed_in: true,
+      },
+      credential,
+    );
+  const taken = new Set<string>();
+  const take = async (job: unknown): Promise<void> => {
+    const id = String(field(job, "id"));
+    if (taken.has(id)) return;
+    taken.add(id);
+    const agent = String(field(field(job, "agent"), "login")).replace(
+      /^.*\//,
+      "",
+    );
+    const starts = ["start", "resume", "fresh"].includes(
+      String(field(job, "kind")),
+    );
+    await computer(
+      `/jobs/${id}/ack`,
+      starts
+        ? { ok: true, native_id: randomUUID(), workdir: `/agents/${agent}` }
+        : { ok: true, kept: [] },
+      credential,
+    );
+    const session = field(job, "session");
+    if (starts && typeof session === "string") sessions[agent] = session;
+  };
+  let socket: WebSocket | undefined;
+  let pinging: ReturnType<typeof setInterval> | undefined;
+  const drop = (): void => {
+    clearInterval(pinging);
+    socket?.close();
+  };
+  const connect = async (): Promise<void> => {
+    const ws = new WebSocket(
+      `${base.replace(/^http/, "ws")}/api/runner/channel`,
+      { headers: { authorization: `Bearer ${credential}` } },
+    );
+    socket = ws;
+    ws.addEventListener("message", (e) => {
+      const said = String(e.data);
+      if (said === "pong") return;
+      const frame: unknown = JSON.parse(said);
+      const doing =
+        field(frame, "kind") === "job"
+          ? take(field(frame, "job"))
+          : field(frame, "kind") === "report"
+            ? report()
+            : undefined;
+      doing?.catch(() => {
+        console.log("the made-up computer: an answer failed");
+      });
+    });
+    await new Promise<void>((done, fail) => {
+      ws.addEventListener("open", () => done());
+      ws.addEventListener("error", () => fail(new Error("no socket")));
+    });
+    clearInterval(pinging);
+    pinging = setInterval(() => {
+      if (ws.readyState === 1) ws.send("ping");
+    }, 60_000);
+    await report();
+  };
+  const remove = async (): Promise<void> => {
+    clearInterval(pinging);
+    await nap(10_000);
+    socket?.close();
+    await computer("", undefined, credential, "DELETE");
+  };
+  try {
+    await report();
+    await connect();
+  } catch (e) {
+    await remove();
+    throw e;
+  }
+  return {
+    team,
+    start: async (agent) => {
+      await must(`/users/${me}%2F${agent}/sessions`, {
+        runner: field(got, "id"),
+        message: "Go ahead.",
+      });
+      for (let i = 0; i < 60 && sessions[agent] === undefined; i++)
+        await nap(1_000);
+      check(`${agent} has started on the computer`, agent in sessions);
+      const token = await sessionToken(team, agent);
+      await turn(team, token, agent, "working");
+      return token;
+    },
+    wake: async (agent) => {
+      await computer(
+        `/sessions/${sessions[agent] ?? ""}/state`,
+        { state: "running" },
+        credential,
+      );
+    },
+    drop,
+    connect,
+    remove,
+  };
+}

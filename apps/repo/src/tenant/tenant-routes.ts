@@ -2183,9 +2183,10 @@ const TENANT_ROUTES: readonly Route[] = [
     // The caller's newest message to each of the LED_SCAN too, and what each led one sent them after (githost#981), by index.
     // The newest FINISHED_SCAN goals called, one row each by index, and at most MAX_LED of those listed as the led are (githost#1084).
     // Past the LED_SCAN newest, the ANSWERED_SCAN last written to about their goal, by index, and the caller's newest message to
-    // each of the at most MAX_LED that rest on it (githost#1088).
+    // each of the at most MAX_LED that rest on it (githost#1088). For the words of each that does (githost#1067), that message
+    // again, or their repositories by name in one read and the WORDS_SCAN last things the caller did in each, by index.
     rows: {
-      read: 812 + 40 + 6 * 11 + 2 * 40 + 6 * 4,
+      read: 812 + 40 + 6 * 11 + 2 * 40 + 6 * 4 + 6 * (1 + 4 + 2 * 20),
       written: 0,
       each: { read: 11, written: 0, most: 100 },
     },
