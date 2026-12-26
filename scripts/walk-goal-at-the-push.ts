@@ -117,6 +117,18 @@ export default async function walk(w: Walk): Promise<void> {
         );
         check(`${as}: the page fits`, over <= 0, over);
       }
+  // The page itself, as the last commit of the job left it, opened from a commit that didn't touch it.
+  await page.goto(`${base}/${REPO}/commit/${tidy}`);
+  await page
+    .getByRole("link", { name: "See the page with its changes" })
+    .click();
+  await page.waitForURL(/\/blob\?/);
+  await shot("the-page", true);
+  check(
+    "See the page opens rates.html as the job left it",
+    page.url().includes("rates.html") && page.url().includes(tidy),
+    page.url(),
+  );
   await page.goto(`${base}/${REPO}/commit/${map}`);
   const t = (await page.locator("main").innerText()).replace(/\s+/g, " ");
   await shot("next-goal", true);
@@ -164,6 +176,71 @@ export default async function walk(w: Walk): Promise<void> {
           !said.includes("Add a map"),
         said.slice(0, 900),
       );
+      const over = await page.evaluate<number>(
+        "document.documentElement.scrollWidth - innerWidth",
+      );
+      check(`${as}: the page fits`, over <= 0, over);
+    }
+
+  // Two pages in one job: each has its own link by its name, and none stands at the top.
+  const now = before.replace(
+    "Dogs are welcome.",
+    "The last ferry leaves at 18:40.",
+  );
+  const hut = "hire/hut.html";
+  await push("The hut's page", hut, pageOf(RULES), null);
+  await api("PUT", `/users/${encodeURIComponent(`harbor/${AGENT}`)}/goal`, {
+    sentence: "Say that we close in January",
+    // Longer than the page shows, so its end is a link to the rest.
+    body: `People ask on the telephone.\n\n${Array.from({ length: 40 }, (_, i) => `- Page ${String(i + 1)} says it in the same words as the others do.`).join("\n")}`,
+  });
+  await push(
+    "Say it on the rates page",
+    "hire/rates.html",
+    now.replace("</ul>", "  <li>Closed in January.</li>\n</ul>"),
+    now,
+  );
+  const both = await push(
+    "Say it on the hut's page",
+    hut,
+    pageOf([...RULES.filter((r) => r !== LOST), "Closed in January."]),
+    pageOf(RULES),
+  );
+  for (const width of [390, 1440])
+    for (const colorScheme of ["light", "dark"] as const) {
+      const as = `two-pages-${String(width)}-${colorScheme}`;
+      await page.setViewportSize({ width, height: 844 });
+      await page.emulateMedia({ colorScheme });
+      await page.goto(`${base}/${REPO}/commit/${both}`);
+      const words = page.locator("section.words");
+      check(
+        `${as}: the top names both pages, the one that lost a rule first, and it has its link below too`,
+        (await words
+          .getByRole("link", { name: "See the page, hut.html" })
+          .isVisible()) &&
+          (await page.locator(".ch-see").innerText()) ===
+            "See the pages with their changes: hut.html, rates.html",
+        (await words.innerText()).slice(0, 600),
+      );
+      check(
+        `${as}: a long brief shows its first part, and leads to the rest`,
+        /This is only its first part: \d+ more words?\./.test(
+          (await page.locator("section.asked").innerText()).replace(
+            /\s+/g,
+            " ",
+          ),
+        ),
+        (await page.locator("section.asked").innerText()).slice(-300),
+      );
+      await words.locator("details.words-page > summary").first().click();
+      check(
+        `${as}: so has the other, once it's opened`,
+        await words
+          .getByRole("link", { name: "See the page, rates.html" })
+          .isVisible(),
+        (await words.innerText()).slice(0, 600),
+      );
+      await shot(as, true);
       const over = await page.evaluate<number>(
         "document.documentElement.scrollWidth - innerWidth",
       );

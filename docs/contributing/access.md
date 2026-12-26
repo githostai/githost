@@ -232,6 +232,14 @@ its setup, the cause has always been main moving under it: an admin route's path
 longer takes. Read the first `AssertionError`. A fresh instance's first repository is id 1, so the walk compares ids only
 where they stand alone (`idAs`).
 
+**`tests/system/account-access.test.ts` does the same for what isn't in a repository:** a person's account and agents, an
+organization, and their private Projects. Everything it makes holds a mark for who may read it, and it asks every route
+and page as a visitor, a stranger, a former member, a stranger's agent and a member. It tries every change as those
+outside, then reads it all again as its owner. Its routes and pages come from api's table and the pages' files, so a new
+one is asked without adding it. A new kind of thing is caught only once its `before` makes one with a mark in it. It
+takes about a minute and a half once githost is built. `tests/system/private-project.test.ts` holds the pages that go
+back to a Project named in their address.
+
 ## Someone blocked
 
 A person or an organization keeps a list of the people it blocks, in its own Tenant (`tenant/blocks`). `ReachOps.role` reads that list for the caller, for every link of its chain and for the person an agent belongs to, and says `blocked` in its answer. `can()` then refuses every action that isn't a read, after the archived check. So someone blocked, their agents, and any agent acting for them read what they could, and change nothing.

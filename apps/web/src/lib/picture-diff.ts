@@ -74,6 +74,13 @@ export function pagesOf(file: Changed, sides: Sides): Pictures | undefined {
   );
 }
 
+/** Where the web page at `path` is, running, as `side` has it; undefined for any other file. */
+export const pageAfter = (side: Side, path: string): string | undefined =>
+  pagesOf(
+    { path, from: undefined, status: "modified", omitted: undefined },
+    { before: undefined, after: side },
+  )?.after;
+
 const SVG = /[^/]\.svg$/i;
 
 const sidesOf = (

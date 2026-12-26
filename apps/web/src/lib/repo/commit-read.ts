@@ -29,6 +29,7 @@ import {
   since,
 } from "./one-job.ts";
 import { commitPulls } from "./read.ts";
+import { pagesLeft } from "./pages-left.ts";
 import { type WordsChanged, wordsChanged } from "./words-changed.ts";
 
 /**
@@ -70,6 +71,11 @@ export interface StraightIn {
   /** That goal, where it wasn't an issue here. Undefined for whoever may not read the agent's goals. */
   readonly goal: AskedByGoal | undefined;
   readonly words: WordsChanged | "unread" | undefined;
+  /** The commit its pages are seen at: the last of the job. */
+  readonly head: string;
+  /** The web pages it left changed or new, those likeliest to have lost something first; `pagesMore` where there may be others. */
+  readonly pages: readonly string[];
+  readonly pagesMore: boolean;
 }
 
 /** A goal set in words, or as another repository's issue, as somebody who may read it sees it. */
@@ -107,7 +113,7 @@ const NOTHING = /^0+$/;
 /** The acts on the agent's goals that are read: one for each it was set, and as many more as it was called done and answered. */
 const GOAL_ACTS = 50;
 /** How much of a goal's brief the page shows: agents' are often long, and the words it was set with stand over it. */
-const BRIEF = 1_500;
+const BRIEF = 800;
 
 /**
  * The goal agent `id` had at a time (1 call). None where the reader may not read its sessions, or it can't be read now: the
@@ -161,6 +167,9 @@ async function byItsGoal(
     issue,
   };
 }
+
+/** A job's changed files that are read, as `changedFiles` asks for them: with this many there may be more. */
+const FILES = 100;
 
 /** At most 10 calls, and none for a commit that a person pushed, or a pull request brought. */
 async function straightIn(
@@ -245,8 +254,28 @@ async function straightIn(
     from !== undefined && to !== undefined && count > 1
       ? { old: from.push.old, new: to.push.new }
       : undefined;
-  const [words, itsGoal] = await Promise.all([
-    wordsChanged(code, at.name, {
+  // Read once, for the words and for the pages to offer.
+  const between =
+    whole === undefined
+      ? undefined
+      : code.changedFiles(at.name, {
+          base: whole.old,
+          head: whole.new,
+          pull: undefined,
+        });
+  const reads =
+    between === undefined
+      ? code
+      : { changedFiles: () => between, texts: code.texts };
+  const [files, words, itsGoal] = await Promise.all([
+    between === undefined
+      ? commit.files
+      : between.then(
+          (read) => read.files,
+          // The words say that they couldn't be read.
+          () => [],
+        ),
+    wordsChanged(reads, at.name, {
       number: undefined,
       base: whole?.old ?? parent,
       head: whole?.new ?? commit.oid,
@@ -271,6 +300,12 @@ async function straightIn(
     byGoal: byGoal && opened.length > 0,
     goal: itsGoal,
     words,
+    head: whole?.new ?? commit.oid,
+    pages: pagesLeft(files, words),
+    pagesMore:
+      whole === undefined
+        ? commit.files.length !== commit.totalFiles
+        : files.length >= FILES,
     apart: apart.slice(-APART),
     apartMore: Math.max(0, apart.length - APART),
     job:
