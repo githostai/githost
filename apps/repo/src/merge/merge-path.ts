@@ -25,6 +25,7 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import { HttpError } from "@githost/lib/http-error";
 import { countItems } from "@githost/lib/row-meter-part";
 import { grantWith } from "../code/code-ops.ts";
+import * as DeploymentsSql from "../deployments/deployments-sql.ts";
 import * as ForksCopy from "../forks/forks-copy.ts";
 import * as ForksOps from "../forks/forks-ops.ts";
 import * as ForksSql from "../forks/forks-sql.ts";
@@ -838,12 +839,17 @@ function apply(
         now,
       );
     }
+    const production =
+      pre.baseRef === context.entity.defaultBranch
+        ? DeploymentsSql.production(sql)
+        : undefined;
     return {
       ok: true,
       oid: made.oid,
       method: made.method,
       merged: true,
       bypass: gate.bypass,
+      ...(production === undefined ? {} : { production }),
     };
   });
 }

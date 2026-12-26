@@ -1056,13 +1056,18 @@ const branchOf = (ref: string | null): string | null =>
 
 /**
  * A thing a watch waits on, by the field its maker named it with: `run/41` as `{run: 41}`, and
- * `pull/7` as `{pull_request: 7}`.
+ * `pull/7` as `{pull_request: 7}`, and `live/production/<sha>` as `{live: "<sha>", environment: "production"}`.
  */
 export function thingShape(
   thing: string,
 ): Readonly<Record<string, string | number>> {
-  const [kind = "", id = ""] = thing.split("/", 2);
+  const [kind = "", id = "", oid = ""] = thing.split("/", 3);
   if (kind === "commit") return { commit: id };
+  if (kind === "live")
+    return {
+      live: oid,
+      ...(id === "" ? {} : { environment: decodeURIComponent(id) }),
+    };
   return { [kind === "pull" ? "pull_request" : kind]: Number(id) };
 }
 
@@ -1071,6 +1076,7 @@ const THING_FIELDS = {
   commit: "commit",
   issue: "issue",
   pull_request: "pull",
+  live: "live",
 } as const;
 type ThingField = keyof typeof THING_FIELDS;
 
@@ -1096,6 +1102,19 @@ export function thingOf(
       wrong: extra + " doesn't go with " + field + ": make two watches",
     };
   const v = given[field];
+  const environment = given["environment"] ?? undefined;
+  if (environment !== undefined && field !== "live")
+    return { wrong: "environment goes with live, and not with " + field };
+  if (field === "live") {
+    if (typeof v !== "string" || !/^[0-9a-f]{40}$/i.test(v))
+      return { wrong: "live is a commit's full 40-character sha" };
+    if (environment === undefined) return { thing: `live//${v.toLowerCase()}` };
+    if (typeof environment !== "string" || environment === "")
+      return { wrong: "environment is its name" };
+    return {
+      thing: `live/${encodeURIComponent(environment)}/${v.toLowerCase()}`,
+    };
+  }
   if (field === "commit")
     return typeof v === "string" && /^[0-9a-f]{40}$/i.test(v)
       ? { thing: `commit/${v.toLowerCase()}` }
