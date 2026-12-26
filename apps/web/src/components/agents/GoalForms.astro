@@ -20,7 +20,6 @@ import { GOAL_SENTENCE_MAX, type GoalActed } from "../../lib/account/goal-row";
 import type { StillAsked } from "../../lib/account/asked-to-run";
 import { agentShown } from "../../lib/format";
 import type { Closing } from "../../lib/status-refs";
-import StillHolds from "./StillHolds.astro";
 
 interface Props {
   goal: {
@@ -194,8 +193,6 @@ const id = (part: string) => `goal-${part}-${String(agentId)}`;
     </form>
   </details>
 )}
-{/* A page that keeps up by itself leaves this as it was read. */}
-{called === "sent" && acted?.verdict === "done" && next && <div data-live-keep={`holds-${String(agentId)}`}><StillHolds server:defer agent={login} short={shown} /></div>}
 <style>
   .gf-now { display: flex; flex-direction: column; gap: var(--space-pair); padding: var(--space-inline); border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--bg-attention-subtle); }
   .gf-now-head { margin: 0; font-size: var(--text-sm); }

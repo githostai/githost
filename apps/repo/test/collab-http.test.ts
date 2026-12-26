@@ -3014,6 +3014,7 @@ describe("references over HTTP", () => {
       "/statuses/issues": [
         "?number=1&number=2",
         "?number=1&number=2&since=1&leftSince=1",
+        "?number=1&number=2&closing=1",
       ],
       "/pulls": ["", "?numbers=1,2", "?status=all"],
       "/overlaps": ["?ref=wrap", "?path=README.md"],
