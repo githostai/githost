@@ -6,6 +6,7 @@ import { restingSince, workingSince } from "./agent-state.ts";
 
 type Answer = Session.Answers["answers"][number];
 type Words = NonNullable<Answer["first"]>;
+type Pictures = NonNullable<Answer["pictures"]>;
 
 /** A message to it, as its pages have it. */
 export interface Asked {
@@ -28,6 +29,8 @@ export type Under =
       readonly kind: "said";
       readonly session: string;
       readonly words: readonly Words[];
+      /** What it looked at after the message, with the last of these words (githost#1145). */
+      readonly pictures?: Pictures | undefined;
       /**
        * From some place after them the conversation stayed on the computer its session runs on. Whether the agent said
        * more in that turn isn't known: what stayed may begin with the next message.
@@ -183,6 +186,9 @@ const unsaidYet = (a: Answer, doing: Doing | null): Under => ({
   session: a.session,
 });
 
+const howMany = (p: Pictures | undefined): number =>
+  p === undefined ? 0 : p.newest.length + p.more;
+
 /**
  * What goes under each of these messages, newest first, by its id. Somebody's messages that share words have
  * them once, under the last; two people's have them each. One with no entry says only that it was read, unless
@@ -197,6 +203,8 @@ export function answersUnder(
   const byKey = new Map(answers.map((a) => [keyOf(a.session, a.delivery), a]));
   const under = new Map<string, Under>();
   const shown = new Set<string>();
+  /** The message a turn's last words are under, by whose it is and where the words are. */
+  const endUnder = new Map<string, string>();
   /** The message after this one, by whose it is and the session they were read in, and when that was. */
   const newer = new Map<string, { readonly id: string; readonly at: number }>();
   for (const m of messages) {
@@ -232,6 +240,16 @@ export function answersUnder(
       const next = under.get(after.id);
       const by = next?.kind === "with" ? next.by : after.id;
       if (under.get(by)?.kind === "said") under.set(m.id, { kind: "with", by });
+    }
+    const end = said.at(-1);
+    if (end !== undefined) {
+      // With the last words, wherever those are: an earlier message of the same turn has the most of them.
+      const key = `${theirs} ${String(end.from)}`;
+      const by = endUnder.get(key) ?? m.id;
+      endUnder.set(key, by);
+      const its = under.get(by);
+      if (its?.kind === "said" && howMany(a.pictures) > howMany(its.pictures))
+        under.set(by, { ...its, pictures: a.pictures });
     }
     newer.set(theirs, { id: m.id, at });
   }
@@ -296,7 +314,14 @@ const kept = (a: Answer): string =>
 export const answersStamp = (answers: readonly Answer[]): string =>
   answers
     .map((a) =>
-      [a.delivery, a.first?.from, a.last?.from, a.over ? 1 : 0, kept(a)]
+      [
+        a.delivery,
+        a.first?.from,
+        a.last?.from,
+        a.over ? 1 : 0,
+        kept(a),
+        ...(a.pictures?.newest ?? []).map((p) => p.id.slice(0, 8)),
+      ]
         .map((x) => x ?? "")
         .join("."),
     )

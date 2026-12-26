@@ -57,6 +57,7 @@ import {
   profilePath,
   timeOfDay,
 } from "../lib/format";
+import { shownSize } from "../lib/picture-size.ts";
 import { PictureOver } from "./PictureOver.tsx";
 
 type ActRow = Act & { key: string };
@@ -576,8 +577,6 @@ const RUN_PICTURES = 4;
 /** How high a picture shows before it's pressed, in CSS pixels: beside others, and one alone, large enough to read. */
 const PICTURE_BOX = 180;
 const PICTURE_ALONE = 400;
-/** The tallest it shows for its width: a whole page's picture shows its top, not a sliver. */
-const PICTURE_TALL = 2.5;
 
 /**
  * A picture the agent looked at, small; pressed, the browser shows it whole, where a phone can zoom it. Its
@@ -622,14 +621,12 @@ function PictureView({
       </span>
     );
   const box = alone ? PICTURE_ALONE : PICTURE_BOX;
-  const { width, height } = of.size ?? { width: box, height: box };
-  const high = Math.min(height, width * PICTURE_TALL);
-  const scale = Math.min(1, box / high, (2 * box) / width);
+  const shown = shownSize(of.size, box);
   const alt = `The picture from ${r.name}${r.what === "" ? "" : ` ${r.what}`}`;
   return (
     <PictureOver
-      className={`tx-pic${high < height ? " tx-pic-top" : ""}${alone ? " tx-pic-alone" : ""}`}
-      style={{ "--own": `${width}px` } as React.CSSProperties}
+      className={`tx-pic${shown.top ? " tx-pic-top" : ""}${alone ? " tx-pic-alone" : ""}`}
+      style={{ "--own": `${of.size?.width ?? box}px` } as React.CSSProperties}
       src={src}
       alt={alt}
     >
@@ -639,9 +636,9 @@ function PictureView({
         alt={alt}
         loading="lazy"
         decoding="async"
-        width={Math.round(width * scale)}
-        height={Math.round(high * scale)}
-        style={{ aspectRatio: `${width} / ${high}` }}
+        width={shown.width}
+        height={shown.height}
+        style={{ aspectRatio: shown.ratio }}
         onError={refused}
       />
     </PictureOver>

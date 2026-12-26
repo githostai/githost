@@ -28,6 +28,7 @@ import StateLabel from "../../components/StateLabel.astro";
 import { headerOf, restoreGives, tokenMaker, waitsFor } from "../../lib/account/agent-header";
 import { REACH, goesAlong, needsAWay, notHeard, type AgentState } from "../../lib/account/agent-state";
 import { askedAt, asksOf, workOf } from "../../lib/account/work";
+import PicturesOpen from "../../components/agents/PicturesOpen.astro";
 import Stream from "../../components/agents/Stream.astro";
 import MayDo from "../../components/agents/MayDo.astro";
 import TakeRepo from "../../components/agents/TakeRepo.astro";
@@ -1790,6 +1791,7 @@ const haltRunner = live === undefined ? null : (() => {
       </ul>
     </section>
   )}
+  <PicturesOpen />
 </ProfileLayout>
 <style>
   .sess-form-h { margin: 0; font-size: var(--text-md); }
