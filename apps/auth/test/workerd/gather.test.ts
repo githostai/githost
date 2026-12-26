@@ -496,6 +496,59 @@ describe("everybody under an agent made to spend from its one budget (githost#11
     expect((await stateOf(next.lead.id)).budget).toBe(90 * USD);
   });
 
+  it("tells whoever pressed, once, that it's taking long, and settles that when it's done", async () => {
+    const { lead, relay, all } = await team();
+    const rows = await within(relay.id, (c) => {
+      const kept = c.sql
+        .exec<{ since: number; budgetId: number }>(
+          "SELECT since, budgetId FROM SpendsFrom",
+        )
+        .toArray();
+      c.sql.exec("DELETE FROM SpendsFrom");
+      return kept;
+    });
+    const notices = async () =>
+      (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person)))
+        .filter(({ path }) => path === "/deliver")
+        .map(({ body }) => [
+          field(body, "subject", "title"),
+          field(body, "settled"),
+        ])
+        .filter(([title]) => String(title).includes("everyone under it"));
+    await presses(lead, 10);
+    const others = all.filter((a) => a !== relay);
+    for (let i = 0; i < 3; i++) for (const { id } of others) await turn(id);
+    expect(await notices()).toEqual([]);
+    await within(lead.id, (c) =>
+      c.sql.exec("UPDATE BudgetGather SET at = at - 700000").toArray(),
+    );
+    for (let i = 0; i < 3; i++) for (const { id } of others) await turn(id);
+    const late = [
+      "The $10.00 for mona/lead and everyone under it isn't set yet: one of them hasn't given back what it has, and githost keeps trying. Until then they can spend what they could before, unless you stop them",
+      undefined,
+    ];
+    expect(await notices()).toEqual([late]);
+    // Back to when they pressed: a budget given after that would stay.
+    await within(lead.id, (c) =>
+      c.sql.exec("UPDATE BudgetGather SET at = at + 700000").toArray(),
+    );
+    await within(relay.id, (c) => {
+      for (const { since, budgetId } of rows)
+        c.sql.exec(
+          "INSERT INTO SpendsFrom (accountId, since, budgetId) VALUES (?, ?, ?)",
+          relay.id,
+          since,
+          budgetId,
+        );
+    });
+    await settle(all);
+    expect(await canSpend(all)).toBe(10);
+    expect(await notices()).toEqual([
+      late,
+      ["The $10.00 for mona/lead and everyone under it: it's set now", true],
+    ]);
+  });
+
   it("ends when the account goes back to a moment it was going on, and no number is set from then", async () => {
     const { lead, all } = await team();
     await presses(lead, 10);
@@ -802,6 +855,25 @@ describe("everybody under an agent made to spend from its one budget (githost#11
       expect(await canSpend(all)).toBe(10);
     },
   );
+
+  it("brings back what one seven below had, though each on the way was just asked too", async () => {
+    let maker = madeOf(
+      await as("person", ACCOUNTS.person, "POST", "/agents", asked("top", 100)),
+    );
+    const all = [maker];
+    for (let i = 1; i <= 7; i++) {
+      maker = await makes(maker, "deep-" + String(i), 100 - i * 10);
+      all.push(maker);
+    }
+    const [lead] = all;
+    if (lead === undefined) throw new Error("no lead");
+    await settle(all);
+    await presses(lead, 10);
+    // Each run of a queue is one try: the last one's needs two to get to the top, and not one of them a spend.
+    expect(await walks(lead, all, 12)).toBe(true);
+    await settle(all);
+    expect(await canSpend(all)).toBe(10);
+  });
 
   it("sets the number without what never comes back, and tells whoever pressed how much that is", async () => {
     const { lead, scout, all } = await team();

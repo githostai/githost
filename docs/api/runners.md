@@ -1341,7 +1341,7 @@ or lower its roles.
   - Until it's set, `GET /api/v3/users/<agent>/budget` has `taking_back`: `more_usd`, `by` and `at`, how many
     `agents` it has found, how many of them it's `waiting` for, how many `kept` a budget of their own, and
     in `silent` the first few it waits for longest (`agent`, null until it has answered once, and `why`).
-    One that doesn't answer is asked again until it does, and the number waits for it.
+    One that doesn't answer is asked again until it does, and the number waits for it. After ten minutes you're told so.
   - Some money can stay out of reach: handed to an agent whose making never ended, say. After about two
     minutes the number is set without it. You're told, and `taken_back_without` has how much it is (`usd`), of
     how many `agents`, and one of them (`agent`), until the budget is set again. It may come back on top.

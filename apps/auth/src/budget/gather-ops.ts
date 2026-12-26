@@ -50,8 +50,11 @@ import * as LedgerSql from "./ledger-sql.ts";
 /** What one step may call: its agents, and nothing else. */
 const STEP_COST = Gather.STEP_PAGE;
 
-/** Money on its way is looked for again this much later, doubling up to the cap. */
+/** Money on its way is looked for again this much later, doubling up to COMING_CAP_MS. */
 const COMING_MS = 500;
+/** Somebody may be watching, so it's at most this while it's new; after COMING_TRIES, about a minute, it doubles again. */
+const COMING_CAP_MS = 5_000;
+const COMING_TRIES = 16;
 /** A failed call is tried again after this, doubling up to the cap. */
 const RETRY_BASE_MS = 2_000;
 const RETRY_CAP_MS = 5 * 60_000;
@@ -60,11 +63,18 @@ const RETRY_CAP_MS = 5 * 60_000;
  * handed to it. About two minutes in all; then the number is set without it, and whoever pressed hears so.
  */
 const MOST_AGAIN = 6;
+/** Whoever pressed may have put it away: after this long, a notice says that it isn't done. */
+const LATE_MS = 10 * 60_000;
 /** One waited for is named after this many tries: about eight seconds. */
 const SAY_AFTER = 4;
 
-const retryMs = (attempt: number, base = RETRY_BASE_MS): number =>
-  Math.min(base * 2 ** Math.min(attempt, 12), RETRY_CAP_MS);
+const retryMs = (attempt: number): number =>
+  Math.min(RETRY_BASE_MS * 2 ** Math.min(attempt, 12), RETRY_CAP_MS);
+
+const comingMs = (attempt: number): number =>
+  attempt < COMING_TRIES
+    ? Math.min(COMING_MS * 2 ** attempt, COMING_CAP_MS)
+    : retryMs(attempt - COMING_TRIES + 1);
 
 const notFound = (): HttpError =>
   new HttpError({ status: 404, type: "not-found", message: "Not Found" });
@@ -159,9 +169,10 @@ async function start(
  */
 function callOff(context: Account.Context, now: number): void {
   const { sql, entity } = context;
-  const phase = GatherSql.select(sql, entity.accountId)?.phase;
-  if (phase === "short") GatherSql.clearShort(sql, entity.accountId);
-  if (phase !== "take") return;
+  const walk = GatherSql.select(sql, entity.accountId);
+  if (walk?.phase === "short") GatherSql.clearShort(sql, entity.accountId);
+  if (walk?.phase !== "take") return;
+  settleLate(context, walk, "you or somebody else set its budget since", now);
   GatherSql.tell(
     sql,
     entity.accountId,
@@ -179,6 +190,12 @@ async function step(context: Account.Context): Promise<void> {
   if (walk.phase === "take" && entity.retiredAt !== null)
     // Its budget went on to its maker's, and those under it with that.
     storage.transactionSync(() => {
+      settleLate(
+        context,
+        walk,
+        "it has retired, so nothing is set",
+        Date.now(),
+      );
       GatherSql.tell(sql, entity.accountId, null, Date.now());
       queueStep(context);
     });
@@ -279,7 +296,7 @@ async function takeSome(
           login,
           // The same page again until it's all back.
           after: waits ? m.after : (next ?? m.after),
-          dueAt: waits ? now + retryMs(m.attempt, COMING_MS) : now,
+          dueAt: waits ? now + comingMs(m.attempt) : now,
           attempt: waits ? m.attempt + 1 : 0,
           why:
             waits && m.attempt >= SAY_AFTER
@@ -346,6 +363,12 @@ async function takeSome(
           isBack(context, out, now);
         if (!isAsking()) setNumber(context, current, now);
       }
+      if (
+        !current.late &&
+        now - current.at > LATE_MS &&
+        GatherSql.isTaking(sql, accountId)
+      )
+        sayLate(context, current, now);
     }
     // One that didn't answer is come back to, so the walk is failing until it's through.
     queueStep(
@@ -394,6 +417,46 @@ function setNumber(
   );
 }
 
+/** It isn't done long after it was asked for: whoever pressed hears so, once, since they may count on it. In a transaction. */
+function sayLate(
+  context: Account.Context,
+  walk: Gather.Walk,
+  now: number,
+): void {
+  const { sql, entity } = context;
+  const waits = GatherSql.view(sql, entity.accountId)?.silent[0]?.login;
+  GatherSql.setLate(sql, entity.accountId, true);
+  BudgetOps.noteTell(context, {
+    to: walk.by.id,
+    news: "lowered",
+    by: null,
+    title:
+      `The ${Budget.usd(walk.more)} for ${entity.login} and everyone under it isn't set yet: ` +
+      `${waits ?? "one of them"} hasn't given back what it has, and githost keeps trying. ` +
+      "Until then they can spend what they could before, unless you stop them",
+    at: now,
+  });
+}
+
+/** Whoever heard that it's taking long has nothing to look at any more. In a transaction. */
+function settleLate(
+  context: Account.Context,
+  walk: Gather.Walk,
+  why: string,
+  now: number,
+): void {
+  const { sql, entity } = context;
+  if (!walk.late) return;
+  GatherSql.setLate(sql, entity.accountId, false);
+  BudgetOps.noteTell(context, {
+    to: walk.by.id,
+    news: "settled",
+    by: null,
+    title: `The ${Budget.usd(walk.more)} for ${entity.login} and everyone under it: ${why}`,
+    at: now,
+  });
+}
+
 /** The number was set without some that didn't come back: whoever pressed hears how much, and GET /budget says it. In a transaction. */
 function sayMissing(
   context: Account.Context,
@@ -403,7 +466,10 @@ function sayMissing(
   const { sql, entity } = context;
   const short = GatherSql.missing(sql, entity.accountId);
   const { microUsd, agents, login } = short;
-  if (microUsd <= 0) return;
+  if (microUsd <= 0) {
+    settleLate(context, walk, "it's set now", now);
+    return;
+  }
   GatherSql.setShort(sql, entity.accountId, short);
   BudgetOps.noteTell(context, {
     to: walk.by.id,
