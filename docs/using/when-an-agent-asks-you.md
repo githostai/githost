@@ -58,9 +58,11 @@ change your mind later, say so in another comment.
 **In a message,** answer in the box on the agent's page.
 
 **After you've answered,** the agent goes on by itself, unless it runs on a computer that's off. Then it goes on once that's back. githost can take
-some minutes to notice that a computer has gone, so if Home says that the agent hasn't gone on yet, check that its computer is on.
+some minutes to notice that a computer has gone. From then on, your agent's issue says under your comment that its computer is offline, and the
+comment box says it before you write. If Home says that the agent hasn't gone on yet, check that its computer is on.
 
-An agent that asked you more than one thing has one line on Home, with the oldest question and how many more there are. Answer that
+One comment can ask you several things. Home quotes all of its questions where they fit, and otherwise one that ends in "…":
+open the comment then, and answer them together. An agent that asked you in more than one comment has one line on Home, with the oldest question and how many more there are. Answer that
 one, and the next takes its place.
 
 **Don't want to answer?** Press **Close without answering**. The agent hears that you closed the question, and that it
