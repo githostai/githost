@@ -30,7 +30,7 @@ import issueLinks0002 from "../../migrations/issue-links/0002-tables.sql";
 import * as CiDispatchSql from "../ci/ci-dispatch-sql.ts";
 import * as CiRunsSql from "../ci/ci-runs-sql.ts";
 import type * as Repo from "../repo/repo.ts";
-import { outsiderOf } from "./outside.ts";
+import { accountOf, outsiderOf, storedOutside } from "./outside.ts";
 import * as Issues from "./issues.ts";
 import * as CommentOrder from "./comment-order.ts";
 import * as IssuesListSql from "./issues-list-sql.ts";
@@ -3019,6 +3019,42 @@ function selectKeptComment(
 }
 
 /**
+ * The newest `limit` live comments on issue `number` by `author`, oldest first, among its newest `among`: a seek on
+ * issue_comments_timeline, at most `among` rows of it.
+ */
+function selectLatestBy(
+  sql: SqlStorage,
+  repoId: number,
+  number: number,
+  author: Repo.Author,
+  limit: number,
+  among: number,
+): Issues.CommentVal[] {
+  return sql
+    .exec<CommentRow>(
+      "SELECT " +
+        COMMENT_COLUMNS +
+        " FROM (SELECT * FROM issue_comments WHERE number = ?1 AND deleted_at IS NULL " +
+        "ORDER BY created_at DESC, comment_id DESC LIMIT ?2) " +
+        "WHERE author_id = ?3 AND author_outside IS ?4 ORDER BY created_at DESC, comment_id DESC LIMIT ?5",
+      number,
+      among,
+      accountOf(author).accountId,
+      storedOutside(author),
+      limit,
+    )
+    .toArray()
+    .toReversed()
+    .map((row) =>
+      fromCommentRow(
+        repoId,
+        row,
+        selectReactionCounts(sql, "issue-comment", row.commentId),
+      ),
+    );
+}
+
+/**
  * One page of an issue's live comments, oldest first, after comment `after`. Oldest by when each was
  * written, then by id: the two differ only for an imported comment, written at
  * its commit's time after the file's other comments had their ids. The page key is still a comment
@@ -5584,6 +5620,7 @@ export {
   selectComment,
   selectKeptComment,
   selectComments,
+  selectLatestBy,
   selectLastComments,
   updateCommentBody,
   markCommentDeleted,

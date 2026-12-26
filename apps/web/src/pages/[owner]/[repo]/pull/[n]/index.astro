@@ -49,7 +49,9 @@ import { isGone } from "../../../../../lib/cant-act";
 import { readGoalOnPull } from "../../../../../lib/repo/goal-on-pull";
 import { readWentOut } from "../../../../../lib/repo/went-out";
 import MergeBox from "../../../../../components/collab/MergeBox.astro";
+import AskedFor from "../../../../../components/collab/AskedFor.astro";
 import WordsChanged from "../../../../../components/collab/WordsChanged.astro";
+import { askedBodies, askedIds, askedOnPage } from "../../../../../lib/repo/asked-for";
 import { wordsChanged } from "../../../../../lib/repo/words-changed";
 import { viewerCan, viewerCanPushRef } from "../../../../../lib/can";
 import ChecksSummary from "../../../../../components/ChecksSummary.astro";
@@ -166,7 +168,7 @@ const since = await leftOff(s, found.repoId, num);
 // While it's open, what it does to the words of its pages (lib/repo/words-changed.ts: at most 7, none where it has no such page).
 // At most 33 here, the shell's 2 included; 35 with both menus narrowed.
 const data = await load(Astro, async () => {
-  const page = await onRepo(s, "repo pull page", (a) => PullsClient.page(a, found.repoId, num, { timelineAfter, since })).catch(async (e: unknown) => {
+  const page = await onRepo(s, "repo pull page", (a) => PullsClient.page(a, found.repoId, num, { timelineAfter, since, askedAs: name })).catch(async (e: unknown) => {
     // An issue's number, as GitHub's own addresses allow: its page, which also says when it was deleted.
     if (!(e instanceof HttpError && e.status === 404)) throw e;
     const issue = await onRepo(s, "repo issue", (a) => IssuesClient.get(a, found.repoId, num)).catch((x: unknown) => {
@@ -213,10 +215,13 @@ const data = await load(Astro, async () => {
     comments.push(...page.pinned.map((p) => p.comment).filter((c) => !inTimeline.has(c.commentId)));
     // What's asked of whoever merges it, each a line of the description.
     const asks = mergeAsks(page.pull.issue.body, { merged: landed !== null, writes: repo.permissions?.push === true && repo.archived !== true, isPublic: repo.visibility === "public", relation: page.pull.issue.authorRelation });
+    // The request it names, in its own words, above what it changed (githost#1095): no read of its own.
+    const askedTexts = askedBodies(page.asked);
     const askTexts = (asks?.items ?? []).map((i) => bodyBy(page.pull.issue.author, i.text));
     const [who, html, readable, sources, owners, deletable, teams, goal] = await Promise.all([
       nameAll(s, [
         ...pullIds(page.pull),
+        ...askedIds(page.asked),
         ...timelineIds(page.timeline),
         ...page.pinned.flatMap((p) => authorIds(p.comment.author)),
         ...reviewerIds(page.reviews, page.threads.items, page.pending),
@@ -229,7 +234,7 @@ const data = await load(Astro, async () => {
         ...overlapIds(overlaps),
         ...(whole.queueEntry === null ? [] : queueIds([whole.queueEntry])),
       ]),
-      bodies(s, place, [bodyBy(page.pull.issue.author, page.pull.issue.body), ...comments.map((c) => bodyBy(c.author, c.body)), ...page.reviews.map((r) => bodyBy(r.author, r.body)), ...lineComments.map((c) => bodyBy(c.author, c.body)), ...askTexts]),
+      bodies(s, place, [bodyBy(page.pull.issue.author, page.pull.issue.body), ...comments.map((c) => bodyBy(c.author, c.body)), ...page.reviews.map((r) => bodyBy(r.author, r.body)), ...lineComments.map((c) => bodyBy(c.author, c.body)), ...askTexts, ...askedTexts]),
       readableNames(s, linkRepoIds(page.timeline, found.repoId)),
       sourcesNow(s, page.timeline, found.repoId),
       headOwners(s, page.pull),
@@ -239,9 +244,11 @@ const data = await load(Astro, async () => {
       // What merging it says of its agent's goal (1, only for whoever may merge an agent's, or did).
       readGoalOnPull(s, name, num, page.pull, repo.permissions?.push === true),
     ]);
+    const asksAt = html.length - askTexts.length - askedTexts.length;
     return {
       page,
       box,
+      asked: page.asked === undefined ? undefined : askedOnPage(page.asked, who, html.slice(asksAt + askTexts.length)),
       headChecks: checksRead?.drawn(who) ?? null,
       baseChecks: baseRead?.drawn(who) ?? null,
       sessions,
@@ -263,7 +270,7 @@ const data = await load(Astro, async () => {
       milestones: (menuQ.milestones === menuQ.labels ? byLabel : byOther)?.milestones ?? page.milestones,
       html: {
         body: html[0],
-        asks: askTexts.map((_, i) => html[html.length - askTexts.length + i]),
+        asks: askTexts.map((_, i) => html[asksAt + i]),
         comments: new Map(comments.map((c, i): [number, string | undefined] => [c.commentId, html[1 + i]])),
         reviews: new Map(page.reviews.map((r, i): [number, string | undefined] => [r.reviewId, html[1 + comments.length + i]])),
         lines: new Map(lineComments.map((c, i): [number, string | undefined] => [c.commentId, html[1 + comments.length + page.reviews.length + i]])),
@@ -348,6 +355,8 @@ const deleteImage = Astro.url.searchParams.get("delete-image");
 const mayReview = (r: { user: { login: string }; state: string; body: string | null }) => me !== null && me.name === r.user.login && r.state !== "PENDING" && (r.body ?? "").trim() !== "";
 const editReview = Astro.url.searchParams.get("edit-review");
 // Line comments' ⋯ menus (ReviewThread): the same people, the page's edit-line or delete-line.
+// A person's own pull request needn't name a request; an agent's was asked for by somebody (githost#1095).
+const showsAsked = data.asked !== undefined && (data.asked.requests.length > 0 || data.asked.elsewhere.length > 0 || pull.user.type === "Bot");
 const lineChange = { may: mayChange, here, editing: Astro.url.searchParams.get("edit-line"), deleting: Astro.url.searchParams.get("delete-line"), history: (id: number) => historyPath(name, `review-comment/${id}`, here) };
 const note = flash(Astro.url);
 // Said in the merge box when it was pressed there, at the top otherwise.
@@ -613,6 +622,7 @@ const GITHUB_SAID = { APPROVED: "approved", CHANGES_REQUESTED: "changes requeste
           </ol>
         </section>
         {threadsCut && <div class="gutter-item threads-cut"><span aria-hidden="true"></span><p class="small muted" role="note">The newest {page.threads.items.length} line-comment threads are shown here.{unresolvedCut > 0 && <> <strong>{plural(unresolvedCut, "older thread is", "older threads are")} unresolved.</strong></>} <a href={`${here}/files`}>See every line comment on Files changed</a>.</p></div>}
+        {showsAsked && data.asked !== undefined && <div class="gutter-item"><span aria-hidden="true"></span><AskedFor asked={data.asked} repo={name} author={pull.user} history={(entry, by) => (mayChange(by) ? historyPath(name, entry, here) : undefined)} /></div>}
         {data.words !== undefined && <div class="gutter-item"><span aria-hidden="true"></span><WordsChanged changed={data.words} files={pullFilesPath(name, n)} /></div>}
         <div class="gutter-item station" data-live-part={`merge:${pull.base.ref}:${head}`} data-live-now={head} data-live-gone="This pull request has changed since you opened it: somebody pushed to it, or changed the branch it merges into.">
           <span class:list={["station-icon", `tone-${tone}`]} aria-hidden="true"><Icon name={pull.merged ? "git-merge" : pull.state === "closed" ? "git-pull-request-closed" : tone === "draft" ? "git-pull-request-draft" : tone === "success" ? "check" : tone === "danger" ? "x" : "git-pull-request"} /></span>

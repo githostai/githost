@@ -255,6 +255,36 @@ interface IssueClosing {
   readonly pulls: readonly IssueClosingPull[];
 }
 
+/** An issue a pull request says it's for: what whoever opened it asked, and has added since. */
+interface IssueRequest {
+  readonly number: number;
+  readonly title: string;
+  readonly body: string;
+  readonly author: Repo.Author;
+  readonly createdAt: Repo.Millis;
+  /** Absent while its words are as first written. */
+  readonly edited?: LastEdit | undefined;
+  /** The newest comments there by whoever opened it, oldest first. */
+  readonly later: readonly CommentVal[];
+  /** Whether they may have written more there before those. */
+  readonly earlier: boolean;
+}
+
+/** What a pull request's description says it's for (issues-asked.ts). */
+interface IssueAsked {
+  /** The issues here it closes with a keyword, the first few with their words. */
+  readonly requests: readonly IssueRequest[];
+  /** Others it closes here. */
+  readonly more: readonly IssueHead[];
+  /** Those it says it closes in another repository. */
+  readonly elsewhere: readonly {
+    readonly repo: string;
+    readonly number: number;
+  }[];
+  /** Issues here it names and doesn't close. */
+  readonly mentions: readonly IssueHead[];
+}
+
 /** One end of a dependency, as the other shows it: the issue, its repository, and when it was linked. */
 interface IssueDependency extends IssueHead {
   readonly repoId: number;
@@ -1436,7 +1466,9 @@ export type {
   IssueTypeRef as TypeRef,
   IssueHead as Head,
   IssueFamily as Family,
+  IssueAsked as Asked,
   IssueClosing as Closing,
+  IssueRequest as Request,
   IssueClosingPull as ClosingPull,
   SubIssueAdd,
   SubIssueMove,

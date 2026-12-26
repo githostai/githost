@@ -20,6 +20,7 @@ import * as StoredSql from "../stored/stored-sql.ts";
 import type * as Events from "../events/events.ts";
 import type * as Issues from "../issues/issues.ts";
 import * as ForksSql from "../forks/forks-sql.ts";
+import * as IssuesAsked from "../issues/issues-asked.ts";
 import * as IssuesOps from "../issues/issues-ops.ts";
 import * as IssuesXref from "../issues/issues-xref.ts";
 import { MENTIONS_MAX } from "../issues/issues-parse.ts";
@@ -3629,7 +3630,10 @@ function readPullPage(
   access: Repo.ContextAccess,
   acting: Issues.Acting | null,
   number: number,
-  params: Issues.PageParams,
+  params: Issues.PageParams & {
+    /** This repository as `owner/name`, to read what the pull request was asked for. */
+    readonly askedAs?: string | undefined;
+  },
 ): Pulls.PageRead {
   const pull = mustPull(access, number);
   const issueRow = mustIssueRow(access, number);
@@ -3686,6 +3690,16 @@ function readPullPage(
           ),
     unresolved: PullsSql.countUnresolvedThreads(access.context.sql, number),
     changes: OverlapsOps.changedBy(access.context, number, pull.head.oid),
+    ...(params.askedAs === undefined || pull.issue.state !== "open"
+      ? {}
+      : {
+          asked: IssuesAsked.askedFor(
+            access,
+            number,
+            pull.issue.body,
+            params.askedAs,
+          ),
+        }),
     pending: own ?? null,
     labels: page.labels,
     milestones: page.milestones,

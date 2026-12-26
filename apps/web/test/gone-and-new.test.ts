@@ -121,4 +121,9 @@ void test("of a page put another way, the rule that was lost is the first to rea
   assert.equal(order[0], gone[2]);
   assert.deepEqual([...order].sort(), [...gone].sort());
   assert.deepEqual(leastLikeFirst(gone, []), gone);
+  // A heading of one word takes no rule's place among the first, though nothing new is like it.
+  assert.deepEqual(leastLikeFirst(["Questions?", "No dogs."], ["Ask us."]), [
+    "No dogs.",
+    "Questions?",
+  ]);
 });

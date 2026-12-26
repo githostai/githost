@@ -2669,6 +2669,10 @@ describe("references over HTTP", () => {
       expect(said, path).toContain(`"number":${String(number)},"title":null`);
       expect(await read({ ...issues, ...pulls }, path), path).toContain(title);
     }
+    // What a pull request was asked for is an issue's words (githost#1095).
+    const asked = "/pulls/2/page?asked_as=ines/app";
+    expect(await read(pulls, asked)).not.toContain('"asked":');
+    expect(await read({ ...issues, ...pulls }, asked)).toContain('"asked":');
     // Public, it's what a visitor with no token reads.
     expect(
       (await call(stub, OWNER, "PATCH", "/", { visibility: "public" })).status,

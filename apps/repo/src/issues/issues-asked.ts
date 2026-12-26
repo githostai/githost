@@ -1,0 +1,83 @@
+// What was asked for (githost#1095): the issues here that a pull request's description names with a closing keyword
+// ("Fixes #3"), in the words of whoever asked, with what they added later. Read as the page opens and never copied into
+// the pull request, so it can't differ from the issue, nor be reworded by whoever did the work.
+//
+// Reads per pull request: its description, the issues it names (at most CLOSING_REFS), and for each of the first
+// MAX_REQUESTS, its newest LATER_AMONG comments. No subrequest.
+import type * as Repo from "../repo/repo.ts";
+import { closesHere, closingReferences } from "./issues-closing.ts";
+import { ownRefsOf } from "./issues-refs.ts";
+import * as IssuesSql from "./issues-sql.ts";
+import type * as Issues from "./issues.ts";
+
+/** How many requests come with their words; any others are named. */
+const MAX_REQUESTS = 3;
+/** How many of the asker's later comments come with each. */
+const MAX_LATER = 3;
+/** The newest comments looked through for them. */
+const LATER_AMONG = 50;
+/** How many issues are named beside them. */
+const MAX_NAMED = 5;
+
+function requestOf(
+  { sql, entity }: Repo.Context,
+  issue: Issues.Val,
+): Issues.Request {
+  const items = IssuesSql.selectLatestBy(
+    sql,
+    entity.repoId,
+    issue.number,
+    issue.author,
+    MAX_LATER + 1,
+    LATER_AMONG,
+  );
+  return {
+    number: issue.number,
+    title: issue.title,
+    body: issue.body,
+    author: issue.author,
+    createdAt: issue.createdAt,
+    ...(issue.edited === undefined ? {} : { edited: issue.edited }),
+    later: items.slice(-MAX_LATER),
+    earlier: items.length > MAX_LATER || issue.comments > LATER_AMONG,
+  };
+}
+
+/** What `body`, pull request `pull`'s description, says it's for. `as`: this repository, as `owner/name`. */
+function askedFor(
+  { context }: Pick<Repo.ContextAccess, "context">,
+  pull: number,
+  body: string,
+  as: string,
+): Issues.Asked {
+  const { sql } = context;
+  const own = as.toLowerCase();
+  const heads = IssuesSql.selectHeads(sql, closesHere(body, as));
+  const closing = new Set(heads.map((h) => h.number));
+  const first = heads.slice(0, MAX_REQUESTS).map((h) => h.number);
+  const issues = IssuesSql.selectIssuesByNumber(
+    sql,
+    context.entity.repoId,
+    first,
+  );
+  return {
+    requests: first.flatMap((n) => {
+      const issue = issues.get(n);
+      return issue === undefined ? [] : [requestOf(context, issue)];
+    }),
+    more: heads.slice(MAX_REQUESTS, MAX_REQUESTS + MAX_NAMED),
+    elsewhere: closingReferences(body)
+      .flatMap(({ repo, number }) =>
+        repo === null || repo.toLowerCase() === own ? [] : [{ repo, number }],
+      )
+      .slice(0, MAX_NAMED),
+    mentions: IssuesSql.selectHeads(
+      sql,
+      ownRefsOf(body)
+        .map((r) => r.number)
+        .filter((n) => n !== pull && !closing.has(n)),
+    ).slice(0, MAX_NAMED),
+  };
+}
+
+export { askedFor, LATER_AMONG, MAX_LATER, MAX_NAMED, MAX_REQUESTS };

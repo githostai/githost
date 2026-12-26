@@ -220,7 +220,7 @@ export const authorOf = (a: Repo.Author, who: People): User =>
     ? who(a.accountId)
     : { login: outsideName(a.outside), type: "User", outside: a.outside.login };
 
-const viaOf = (a: Repo.Author): string | null =>
+export const viaOf = (a: Repo.Author): string | null =>
   a.outside === undefined ? (a.via ?? null) : null;
 
 const iso = (ms: number): string => new Date(ms).toISOString();

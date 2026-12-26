@@ -1,0 +1,97 @@
+---
+/**
+ * What a pull request was asked for, above what it changed and its merge box (githost#1095): the request in the words of
+ * whoever asked, beside the work that answers it, so somebody judges it against what they said and not against what the
+ * agent says it did. Read from the issue as the page opens. When somebody else has changed those words, that's said
+ * before them. A pull request that names no request says so.
+ *
+ * @example <AskedFor asked={data.asked} repo={name} author={pull.user} history={(entry) => historyPath(name, entry, here)} />
+ */
+import type { User } from "../../lib/collab";
+import { kindOf, ms, sentenceName } from "../../lib/collab";
+import { askedHeading } from "../../lib/asked-heading";
+import type { AskedFor, AskedWords } from "../../lib/repo/asked-for";
+import { agentNamed, issuePath, pageWhere, plural } from "../../lib/format";
+import Time from "../Time.astro";
+import Via from "../Via.astro";
+import Who from "../Who.astro";
+import Body from "./Body.astro";
+interface Props {
+  asked: AskedFor;
+  repo: string;
+  /** Who opened the pull request. */
+  author: User;
+  /** Where a text's earlier words are, for a viewer who may open them. */
+  history: (entry: string, by: string) => string | undefined;
+}
+const { asked, repo, author, history } = Astro.props;
+const { requests, more, elsewhere, mentions } = asked;
+const me = Astro.locals.me;
+const naming = { where: pageWhere(Astro.params, Astro.url.pathname), me };
+const named = (login: string): string => agentNamed(login, undefined, naming.where, me).shown;
+const nameOf = (login: string): string => (login === me?.name ? "You" : named(login));
+/** Another agent's or person's hand in these words. */
+const changed = (w: AskedWords, entry: string, by: string) =>
+  w.edited?.by === undefined ? undefined : { by: nameOf(w.edited.by), at: ms(w.edited.at), was: history(entry, by) };
+---
+<section class="asked" aria-labelledby={requests.length > 0 ? "asked-h" : undefined} aria-label={requests.length > 0 ? undefined : "What it was asked for"}>
+  {requests.length > 0 && <h2 id="asked-h" class="asked-h">{askedHeading(requests, author.login, me?.name, named)}</h2>}
+  {requests.map((r) => {
+    const url = issuePath(repo, r.number);
+    const edit = changed(r, `issue/${String(r.number)}/body`, r.by.login);
+    return (
+      <article class="asked-one" aria-labelledby={`asked-${String(r.number)}`}>
+        <header>
+          <h3 id={`asked-${String(r.number)}`} class="asked-title"><a href={url}>{r.title} <span class="asked-n">#{r.number}</span></a></h3>
+          <p class="asked-by"><Who name={r.by.login} kind={kindOf(r.by)} showKind />{r.via !== null && <> <Via name={r.via} of={r.by.login === me?.name ? undefined : r.by.login} /></>} · <Time at={r.at} />{r.edited !== undefined && edit === undefined && <> · edited</>}</p>
+        </header>
+        {r.by.login === author.login && r.by.type === "Bot" && <p class="asked-says">{sentenceName(author, naming)} wrote this request itself.</p>}
+        {edit !== undefined && <p class="asked-says asked-changed">{edit.by} changed these words <Time at={edit.at} />.{edit.was !== undefined && <> <a href={edit.was}>See what they said before</a></>}</p>}
+        {r.text.trim() === "" ? <p class="asked-says asked-quiet">The title is all it says.</p> : <blockquote><Body text={r.text} html={r.html} /></blockquote>}
+        {r.left > 0 && <p class="asked-says">This is only its first part: {plural(r.left, "more word")} on <a href={url}>#{r.number}</a>.</p>}
+        {r.later.length > 0 && (
+          <div class="asked-later">
+            <h4 class="asked-k">{r.by.login === me?.name ? "You added" : `${named(r.by.login)} added`}</h4>
+            {r.earlier && <p class="asked-says asked-quiet">The latest of what {r.by.login === me?.name ? "you" : named(r.by.login)} wrote there. <a href={url}>See the rest on #{r.number}</a></p>}
+            {r.later.map((c) => {
+              const at = `${url}#issuecomment-${String(c.comment)}`;
+              const by = changed(c, `comment/${String(c.comment)}`, r.by.login);
+              return (
+                <div class="asked-add">
+                  <p class="asked-by"><a href={at}><Time at={c.at} /></a>{c.edited !== undefined && by === undefined && <> · edited</>}</p>
+                  {by !== undefined && <p class="asked-says asked-changed">{by.by} changed these words <Time at={by.at} />.{by.was !== undefined && <> <a href={by.was}>See what they said before</a></>}</p>}
+                  <blockquote><Body text={c.text} html={c.html} /></blockquote>
+                  {c.left > 0 && <p class="asked-says">This is only its first part: <a href={at}>{plural(c.left, "more word")}</a>.</p>}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </article>
+    );
+  })}
+  {(more.length > 0 || elsewhere.length > 0) && (
+    <p class="asked-says asked-line">{requests.length > 0 ? "It's also for" : "This is for a request in another repository:"} {more.map((h, i) => <>{i > 0 && ", "}<a href={issuePath(repo, h.number)}>{h.title} #{h.number}</a></>)}{more.length > 0 && elsewhere.length > 0 && ", "}{elsewhere.map((e, i) => <>{i > 0 && ", "}<a href={issuePath(e.repo, e.number)}>{e.repo}#{e.number}</a></>)}.</p>
+  )}
+  {requests.length === 0 && elsewhere.length === 0 && (
+    <p class="asked-says asked-line">This doesn't say which request it's for.{mentions.length > 0 && <> It mentions {mentions.map((h, i) => <>{i > 0 && ", "}<a href={issuePath(repo, h.number)}>{h.title} #{h.number}</a></>)}.</>}</p>
+  )}
+</section>
+<style>
+  .asked { border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-card); }
+  .asked-h { margin: 0; padding: var(--space-inline) var(--pad-inline); border-bottom: 1px solid var(--border-muted); font-size: var(--text-md); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+  .asked-one, .asked-line { padding: var(--space-parts) var(--pad-inline); }
+  .asked-one, .asked-later, .asked-add { display: flex; flex-direction: column; gap: var(--space-inline); }
+  .asked-one + :is(.asked-one, .asked-line) { border-top: 1px solid var(--border-muted); }
+  .asked-title { margin: 0; font-size: var(--text-md); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+  .asked-title a { color: inherit; text-decoration: none; }
+  .asked-title a:hover { color: var(--fg-accent); text-decoration: underline; }
+  .asked-n { color: var(--fg-muted); font-weight: var(--fw-normal); }
+  .asked-by { margin: 0; font-size: var(--text-meta); color: var(--fg-muted); }
+  .asked-by a { color: inherit; }
+  .asked-says { margin: 0; font-size: var(--text-sm); overflow-wrap: anywhere; }
+  .asked-quiet { color: var(--fg-muted); }
+  .asked-changed { font-weight: var(--fw-medium); }
+  .asked-k { margin: 0; font-size: var(--text-sm); font-weight: var(--fw-semibold); }
+  .asked blockquote { margin: 0; padding-inline-start: var(--space-parts); border-inline-start: 2px solid var(--border-default); max-inline-size: var(--measure); min-width: 0; }
+</style>
