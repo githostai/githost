@@ -210,6 +210,7 @@ const holderOf = (
   passedTo: passed.map((x) => ({
     agentId: x.agentId,
     login: n.login(x.agentId),
+    fromId: x.fromId,
     from: x.fromId === null ? undefined : n.login(x.fromId),
     until: x.until,
     passedOn: passed.some((y) => y.fromId === x.agentId),
