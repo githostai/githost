@@ -26,7 +26,7 @@ import * as SaidClient from "@githost/repo/said-client";
 import * as TenantClient from "@githost/repo/tenant";
 import { serviceClaim } from "../claims/service-claims.ts";
 import type { Bindings } from "../cloudflare.ts";
-import { json } from "./rest-http.ts";
+import { json, withheldHeader } from "./rest-http.ts";
 import {
   READ_METER,
   callerOf,
@@ -51,19 +51,26 @@ interface AgentNow {
   readonly issue: ReturnType<typeof saidIssueOut>;
 }
 
+/** A repository's whole list, and the permissions whose lack may have shortened it. */
+interface Listed {
+  readonly agents: readonly AgentNow[];
+  readonly withheld?: readonly string[] | undefined;
+}
+
 /** A repository's whole list, its agents named (1 call for what they said, 1 for who they are). */
 async function read(
   directory: Reads,
   access: ReturnType<typeof collab>,
   repoId: number,
-): Promise<readonly AgentNow[]> {
-  const { statuses } = await SaidClient.now(access, repoId);
-  return await withNames(
+): Promise<Listed> {
+  const { statuses, withheld } = await SaidClient.now(access, repoId);
+  const agents = await withNames(
     directory,
     statuses.map((s) => ({ ...s, id: s.statusId })),
     // The copy kept is one for every way of writing this repository's name.
     (s) => saidIssueOut(s, { repoId, repo: "" }),
   );
+  return { agents, withheld };
 }
 
 /** Each with its agent's name (1 call); one retired or revoked since is left out. */
@@ -131,12 +138,12 @@ async function shared(
 ): Promise<readonly AgentNow[]> {
   const repoId = await publicId(call.env, owner, name);
   if (repoId === undefined) throw fail(404, "Not Found");
-  return await oneCopy("https://agents-now.githost/" + String(repoId), () =>
-    read(
-      call.directory,
-      { RepoDomain: call.env.RepoDomain, token: undefined },
-      repoId,
-    ),
+  return await oneCopy(
+    "https://agents-now.githost/" + String(repoId),
+    async () => {
+      const access = { RepoDomain: call.env.RepoDomain, token: undefined };
+      return (await read(call.directory, access, repoId)).agents;
+    },
   );
 }
 
@@ -198,8 +205,9 @@ async function getAgentsNow(
   name: string,
 ): Promise<Response> {
   const page = pageOf(call.url);
-  let list: readonly AgentNow[];
-  if (await strangerWatching(call)) list = await shared(call, owner, name);
+  let list: Listed;
+  if (await strangerWatching(call))
+    list = { agents: await shared(call, owner, name) };
   else {
     const caller = await callerOf(call, READ_METER);
     const repo = await repoByName(call.directory, owner, name);
@@ -209,7 +217,8 @@ async function getAgentsNow(
   return answer(
     call.url,
     page,
-    list.map((a) => named(a, owner + "/" + name)),
+    list.agents.map((a) => named(a, owner + "/" + name)),
+    list.withheld,
   );
 }
 
@@ -265,10 +274,12 @@ function answer(
   url: URL,
   { page, limit }: PageOf,
   list: readonly AgentNow[],
+  withheld?: readonly string[],
 ): Response {
   const from = (page - 1) * limit;
   return json(list.slice(from, from + limit), 200, {
     ...linkTo(url, "page", from + limit < list.length ? page + 1 : null),
+    ...withheldHeader(withheld),
     // Asked again each time, never answered from the reader's own copy: words taken back would stay.
     "Cache-Control": "private, no-cache",
   });

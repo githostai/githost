@@ -3993,6 +3993,37 @@ describe("the issue tools", () => {
     expect(at(blank.body, "result", "isError")).toBe(true);
   });
 
+  it("says which permission a token lacks where that shortens an answer", async () => {
+    const withheld = ["pull_requests"];
+    for (const lacks of [true, false]) {
+      const w = fakeWorld({
+        repo: (s) => {
+          const answer = repoAnswer(s);
+          return lacks &&
+            s.method === "GET" &&
+            /^\/(statuses|issues\/similar)\?/.test(s.path)
+            ? { ...answer, body: { ...Object(answer.body), withheld } }
+            : answer;
+        },
+      });
+      for (const [tool, args] of [
+        ["issues", { similar: "Flaky login" }],
+        ["issue", { number: 7 }],
+        ["open_issue", { title: "Flaky" }],
+        ["statuses", {}],
+      ] as const) {
+        const r = await callTool(w, w.accounts.agent.token, tool, {
+          repo: "mona/kiosk",
+          ...args,
+        });
+        expect(
+          at(r.body, "result", "structuredContent", "withheld"),
+          tool,
+        ).toEqual(lacks ? withheld : undefined);
+      }
+    }
+  });
+
   it("issues with query searches the repository's issues and pull requests by what they say, open and closed (#360)", async () => {
     const w = fakeWorld({ repo: repoAnswer, reads: answerFor });
     const r = await callTool(w, w.accounts.agent.token, "issues", {

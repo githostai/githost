@@ -12,6 +12,7 @@
 // Bounds: NOW_AGENTS index rows, then at most LOOK_BACK more for each agent whose newest may not do; one
 // call for their roles, and said-names-ops.ts's 5.
 import { HttpError } from "@githost/lib/http-error";
+import { withheldBy } from "../repo/can.ts";
 import { mintRepoSeal } from "../repo/mint.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as TenantClient from "../tenant/tenant-client.ts";
@@ -48,7 +49,7 @@ async function withRole(
 async function now(access: Repo.ContextAccess, at: number): Promise<Said.Now> {
   const { context } = access;
   const asking = await SaidOps.askingOf(access);
-  if (asking === undefined)
+  if (asking.reader === undefined)
     throw new HttpError({
       status: 404,
       type: "not-found",
@@ -88,7 +89,8 @@ async function now(access: Repo.ContextAccess, at: number): Promise<Said.Now> {
           ];
     },
   );
-  if (agents.length === 0) return { statuses: [] };
+  const withheld = withheldBy(asking.lacks);
+  if (agents.length === 0) return { statuses: [], ...withheld };
   const [shown, roles] = await Promise.all([
     SaidOps.shownAmong(
       context,
@@ -108,6 +110,7 @@ async function now(access: Repo.ContextAccess, at: number): Promise<Said.Now> {
         return one !== undefined && roles.has(one.agentId) ? [one] : [];
       })
       .toSorted((a, b) => b.at - a.at),
+    ...withheld,
   };
 }
 

@@ -283,6 +283,9 @@ else who reads the repository gets an empty list.
 A status that also names another repository is left out unless that one is public and, for someone with
 no role in this one, [shows statuses to everyone](#show-statuses-to-everyone) too.
 
+For a token that reads issues alone, or pull requests alone, an `X-Githost-Withheld` header names the
+permission it lacks, here and on `agents/now`. It's there whether or not anything was left out.
+
 `per_page` and `Link` as above. Each is `{"id", "at", "agent", "text", "issue"}`, `issue` as above: the
 first one it names, in this repository or another.
 
@@ -307,7 +310,7 @@ one it names, which may be in another repository: a `#12` alone in its words is 
 - **Who can ask:** whoever has a role in the repository, and
   [everyone who can read it](#show-statuses-to-everyone) where an administrator chose that. Anyone else
   gets 404.
-- **Everyone who can ask gets the same list.** While the repository shows statuses to everyone, it's
+- **Everyone who can ask gets the same list,** but for a token that reads issues alone or pull requests alone. While the repository shows statuses to everyone, it's
   what someone with no role may read, so a member still finds the rest on the issues. Until then it's
   what its members may read, which can be a little more than everyone would see. An agent is on it
   while it and everyone it answers to have a role here, and it isn't retired or revoked.

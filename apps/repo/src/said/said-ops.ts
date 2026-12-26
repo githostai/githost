@@ -19,7 +19,7 @@ import { HttpError } from "@githost/lib/http-error";
 import { mergeLeft } from "@githost/lib/merge-list";
 import * as ActedSql from "../acted/acted-sql.ts";
 import type { Answer as CanAnswer } from "../repo/can.ts";
-import { can, canEither } from "../repo/can.ts";
+import { can, canEither, withheldBy } from "../repo/can.ts";
 import { actingOf } from "../repo/acting.ts";
 import { rank, type Action } from "../repo/actions.ts";
 import * as RepoSql from "../repo/repo-sql.ts";
@@ -110,22 +110,22 @@ async function keep(
 
 /** Who asks: with a role here or without, and the kind their credential doesn't read, if any. */
 interface Asking {
-  readonly reader: SaidNamesOps.Reader;
+  /** Undefined for someone without a role, while the setting doesn't show them these. */
+  readonly reader: SaidNamesOps.Reader | undefined;
   readonly lacks: CanAnswer["lacks"];
 }
 
 /**
  * Who asks, where reading issues or pull requests is allowed: "inside" with a role here; "outside",
- * someone else, while the setting shows them these; undefined while it doesn't.
+ * someone else, while the setting shows them these.
  */
-async function askingOf(
-  access: Repo.ContextAccess,
-): Promise<Asking | undefined> {
+async function askingOf(access: Repo.ContextAccess): Promise<Asking> {
   const { inside, lacks } = await canEither(access, true);
-  if (inside) return { reader: "inside", lacks };
-  return access.context.entity.settings.publicStatuses
-    ? { reader: "outside", lacks }
-    : undefined;
+  const { publicStatuses } = access.context.entity.settings;
+  return {
+    reader: inside ? "inside" : publicStatuses ? "outside" : undefined,
+    lacks,
+  };
 }
 
 /**
@@ -210,7 +210,7 @@ async function get(
   const { context } = access;
   const asking = await askingOf(access);
   const kept = SaidSql.select(context.sql, ref);
-  if (asking === undefined || kept === undefined) throw notHere();
+  if (kept === undefined) throw notHere();
   const reader = readerOf(context, asking, kept.said);
   if (reader === undefined || !saidTo(context, reader, kept)) throw notHere();
   const names = namesOf(context, kept);
@@ -230,11 +230,12 @@ async function list(
   const { context } = access;
   const none = { statuses: [], next: null };
   if (SaidSql.list(context.sql, { ...q, limit: 1 }).length === 0) {
-    await canEither(access, false);
-    return none;
+    const { lacks } = await canEither(access, false);
+    return { ...none, ...withheldBy(lacks) };
   }
   const asking = await askingOf(access);
-  if (asking === undefined) return none;
+  const withheld = withheldBy(asking.lacks);
+  if (asking.reader === undefined) return { ...none, ...withheld };
   const read = (limit: number) =>
     SaidSql.list(context.sql, { ...q, limit }).map((kept) => {
       const reader = readerOf(context, asking, kept.said);
@@ -263,7 +264,11 @@ async function list(
       : rows.length === looked
         ? rows.at(-1)?.seq
         : undefined;
-  return { statuses: page.map((r) => r.said), next: next ?? null };
+  return {
+    statuses: page.map((r) => r.said),
+    next: next ?? null,
+    ...withheld,
+  };
 }
 
 /** `DELETE /statuses/:homeId/:statusId` by a caller here: judged, removed at the home (1), then here. */

@@ -1296,7 +1296,7 @@ interface Finished {
 }
 
 /** GET /issues/similar: possible duplicates, the most alike first. */
-interface Similar {
+interface Similar extends Repo.Withheld {
   readonly items: readonly {
     readonly number: number;
     readonly title: string;

@@ -1562,6 +1562,21 @@ async function allows(
     .subject;
 }
 
+/**
+ * What an answer says of the kinds left out of it: the permissions the credential lacks, by GitHub's names,
+ * and nothing where it lacks none. It goes by the credential alone, so it's the same whether or not there was
+ * anything to leave out: to say that there was would tell what the permission is for.
+ */
+function withheldBy(withheld: CanAnswer["withheld"]): Repo.Withheld {
+  return withheld.length === 0
+    ? {}
+    : {
+        withheld: withheld.map((kind) =>
+          kind === "pulls" ? "pull_requests" : kind,
+        ),
+      };
+}
+
 /** allows(), for a list that may hold both kinds: the kind to leave out of it, if any. */
 async function allowsList(
   access: Repo.ContextAccess,
@@ -2099,6 +2114,7 @@ export {
   canAsCaller,
   canEither,
   canNow,
+  withheldBy,
   canStill,
   canMods,
   cutOffAgent,

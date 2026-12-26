@@ -3043,6 +3043,82 @@ describe("references over HTTP", () => {
         expect([...told], path).toContain(`${path} ${lacks}`);
   });
 
+  it("says which permission a token lacks, the same whether or not anything was left out, and nothing where it lacks none", async () => {
+    const issues = { issues: "read" } as const;
+    const pulls = { pull_requests: "read" } as const;
+    const reads = [
+      "/issues?pulls=true",
+      "/issues/similar?title=It+breaks",
+      "/issues/comments",
+      "/statuses",
+      "/agents/now",
+    ];
+    for (const visibility of ["private", "public"] as const) {
+      const { stub, repoId } = await repo(visibility, fakes(new Map()));
+      const said = async (
+        scopes: Readonly<Record<string, "read">>,
+        path: string,
+      ): Promise<unknown> => {
+        const res = await stub.fetch("https://repo" + path, {
+          headers: { Authorization: "Bearer " + (await narrowed(scopes)) },
+        });
+        const body: unknown = await res.json();
+        return res.status === 200
+          ? Reflect.get(Object(body), "withheld")
+          : res.status;
+      };
+      const open = visibility === "public";
+      const all = async (when: string) => {
+        for (const path of reads) {
+          const at = `${visibility}, ${when}: ${path}`;
+          // What agents say isn't public because the repository is, so there it's said all the same.
+          const whole = open && !/statuses|agents/.test(path);
+          expect(await said(issues, path), at).toEqual(
+            whole ? undefined : ["pull_requests"],
+          );
+          // The list of issues takes issues, whatever else is asked for with it.
+          expect(await said(pulls, path), at).toEqual(
+            whole ? undefined : path === reads[0] ? 403 : ["issues"],
+          );
+          expect(await said({ ...issues, ...pulls }, path), at).toBeUndefined();
+        }
+        // A list of issues alone leaves out no pull request.
+        expect(await said(issues, "/issues")).toBeUndefined();
+      };
+      await all("empty");
+      await call(stub, OWNER, "POST", "/issues", { title: "It breaks" });
+      await call(stub, OWNER, "POST", "/pulls", {
+        title: "It breaks",
+        head: { ref: "wrap", oid: B, repoId },
+        base: { ref: "main", oid: A, repoId },
+      });
+      for (const n of ["1", "2"])
+        await call(stub, OWNER, "POST", `/issues/${n}/comments`, {
+          body: "Said",
+        });
+      await runInDurableObject(
+        stub,
+        (_i: RepoDomain, state: DurableObjectState) => {
+          for (const number of [1, 2])
+            SaidSql.insert(
+              state.storage.sql,
+              9,
+              {
+                homeId: 1,
+                statusId: number,
+                at: number,
+                text: "On #" + String(number),
+                issue: { number },
+                first: null,
+              },
+              { names: [], visibility },
+            );
+        },
+      );
+      await all("with both kinds");
+    }
+  });
+
   it("fills a page, and says what follows it, as if what a token doesn't read weren't there", async () => {
     const { stub, repoId } = await repo("private", fakes(new Map()));
     await call(stub, OWNER, "POST", "/issues", { title: "It breaks" });
