@@ -40,7 +40,8 @@ const { list } = Astro.props;
 )}
 <style>
   .nums-h { margin: 0; font-size: var(--text-sm); font-weight: var(--fw-semibold); }
-  .nums { border-collapse: collapse; font-size: var(--text-sm); max-inline-size: 100%; }
+  /* Narrow on a wide screen too, so the eye goes from a page to its numbers along one short line. */
+  .nums { border-collapse: collapse; font-size: var(--text-sm); inline-size: min(100%, 26rem); }
   .nums caption { text-align: start; padding-block-end: var(--space-pair); overflow-wrap: anywhere; }
   .nums :is(th, td) { padding: 0; text-align: start; font-weight: var(--fw-normal); vertical-align: baseline; }
   .nums th[scope="row"] { overflow-wrap: anywhere; }
