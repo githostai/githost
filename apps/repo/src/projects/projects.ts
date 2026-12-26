@@ -45,6 +45,24 @@ type ProjectStanding =
   | "reader"
   | "outside";
 
+/**
+ * `GET /projects/standing`'s answer, for a front that lists the owner's Projects: the standing, and what a Project
+ * may give the caller besides, so that a list shows a member what the Project would let them open.
+ */
+interface ListStanding {
+  readonly standing: ProjectStanding;
+  /** The organization's teams they're in, as a person (at most 100: past that a list shows less). */
+  readonly teams: readonly number[];
+  /**
+   * Whom a Project may name, and `rolesEndedAt`: a role given then or before counts no more. Null for an owner, who
+   * needs none, for somebody outside, and for a token that a role by name gives nothing (`cap` "none").
+   */
+  readonly named: {
+    readonly accountId: number;
+    readonly since: number;
+  } | null;
+}
+
 /** The owner's Tenant's answer (POST /projects/standing): the standing, and which of the repositories asked the caller reads. */
 interface StandingAnswer {
   readonly standing: ProjectStanding;
@@ -1621,6 +1639,14 @@ type FramedCollaborators = Framed & {
 /** GET /access: who has a role here, and what the organization's members get (project.baseRole). */
 type FramedAccess = FramedCollaborators & { readonly role: ProjectRole };
 
+/** PUT /base-role's: the access after it, and whether the directory's lists have it yet (its alarm tells them if not). */
+type BaseRoleSet = FramedAccess & { readonly listed: boolean };
+
+/** /retell's: whether the directory may still not have what the Project has now. */
+interface Telling {
+  readonly telling: boolean;
+}
+
 /**
  * GET /assignable (a writer's): whom a draft may be offered to, by id, for the front to name: the
  * Project's owner (a person) and the people and agents given a role on it. An organization's members
@@ -2327,6 +2353,8 @@ export type {
   FramedViews,
   FramedCollaborators,
   FramedAccess,
+  BaseRoleSet,
+  Telling,
   AssignableAnswer,
   RoadmapMarker,
   RoadmapSettings,
@@ -2437,6 +2465,7 @@ export type {
   ProjectSaved,
   ProjectPerson,
   ProjectRole,
+  ListStanding,
   ProjectStanding,
   Collaborator,
   CollaboratorSet,

@@ -25,6 +25,7 @@ import {
   listAfter,
   listCursor,
   listSearchOf,
+  insideOwner,
   listedProjects,
   NEWEST_NUMBER,
   projectByNumber,
@@ -633,11 +634,11 @@ async function seenBy(
   if (p === undefined) return { viewerId: undefined, insideOf: undefined };
   const viewerId = p.kind === "user" && p.token === null ? p.id : undefined;
   if (viewerId === ownerId) return { viewerId, insideOf: undefined };
-  const { standing } = await TenantClient.standing(
+  const word = await TenantClient.standing(
     { TenantDomain: call.env.TenantDomain, token: caller.seal },
     { tenantId: ownerId },
   );
-  return { viewerId, insideOf: standing === "outside" ? undefined : ownerId };
+  return { viewerId, insideOf: insideOwner(ownerId, word) };
 }
 
 /** @route GET /api/v3/{orgs,users}/:owner/projectsV2/:project_number */

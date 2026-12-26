@@ -2662,14 +2662,18 @@ async function putTenantViewSource(
   await callTenant(access, ref, "PUT", "/views/sources/" + seg(sourceId), body);
 }
 
-/** `GET /projects/standing` (a principal's seal): who the caller is to this owner. */
+/**
+ * `GET /projects/standing` (a principal's seal, or mcp's for one): who the caller is to this owner, for a list. A Tenant
+ * on the version before says nothing of teams or names, and a list shows nothing by them then.
+ */
 async function getStanding(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
-): Promise<{ readonly standing: Projects.ProjectStanding }> {
-  return (await callTenant(access, ref, "GET", "/projects/standing")).json<{
-    readonly standing: Projects.ProjectStanding;
-  }>();
+): Promise<Projects.ListStanding> {
+  const word = await (
+    await callTenant(access, ref, "GET", "/projects/standing")
+  ).json<Older<Projects.ListStanding, "teams" | "named">>();
+  return { ...word, teams: word.teams ?? [], named: word.named ?? null };
 }
 
 /**

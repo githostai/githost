@@ -14,6 +14,7 @@ import {
 import {
   listAfter,
   listCursor,
+  insideOwner,
   listedProjects,
   MAX_PROJECTS_PAGE,
   NEWEST_NUMBER,
@@ -431,14 +432,13 @@ async function seenBy(
   const p = ctx.principal;
   const viewerId = p.kind === "user" && p.token === null ? p.id : undefined;
   if (viewerId === ownerId) return { viewerId, insideOf: undefined };
-  const { standing } = await ctx.call("repo", (token) =>
-    TenantClient.standingWith(
+  const word = await ctx.call("repo", (token) =>
+    TenantClient.standing(
       { TenantDomain: ctx.bindings.TenantDomain, token },
       { tenantId: ownerId },
-      [],
     ),
   );
-  return { viewerId, insideOf: standing === "outside" ? undefined : ownerId };
+  return { viewerId, insideOf: insideOwner(ownerId, word) };
 }
 
 // ---- project_view ----

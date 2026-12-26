@@ -4,7 +4,7 @@
 // hidden as it is in a view; a writer brings them back, one or several in one write, where they were.
 //
 // Bounds, in subrequests, beside the shell's: the directory's number (1), then the page of items (1).
-// A write: the directory's number (1), then one POST (1) whatever the count, or one DELETE (1), then
+// A write: the Project (2, `opened`), then one POST (1) whatever the count, or one DELETE (1), then
 // a redirect.
 
 import { HttpError } from "@githost/lib/http-error";
@@ -15,7 +15,7 @@ import { issuePath, pullPath } from "../format";
 import type { Services } from "../services/request";
 import { archiveFormOf, writeFormOf } from "./moves";
 import { onProject } from "./on-project";
-import { located, type ProjectRoute } from "./project-page";
+import { located, opened, type ProjectRoute } from "./project-page";
 import { projectBase } from "./project-settings";
 import {
   archivedNone,
@@ -86,7 +86,7 @@ export async function archiveWrite(
   url: URL,
   request: Request,
 ): Promise<string | undefined> {
-  const found = await located(s, route);
+  const found = await opened(s, route);
   if (found === undefined) return undefined;
   const at = cursorAt(url);
   const here = withCursor(

@@ -1148,6 +1148,26 @@ function projectInto(a: ToolArgs):
   return { owner: m[1], number: Number(m[2]), values: named };
 }
 
+/** Whether the caller may open the Project, by its own word: the directory finds one whoever asks. One call. */
+async function opensProject(ctx: ToolContext, id: number): Promise<boolean> {
+  try {
+    await ctx.call(
+      "repo",
+      (token) =>
+        ProjectsClient.get(
+          { ProjectDomain: ctx.bindings.ProjectDomain, token },
+          id,
+        ),
+      PROJECTS_PURPOSE,
+    );
+    return true;
+  } catch (error) {
+    if (error instanceof HttpError && [403, 404].includes(error.status))
+      return false;
+    throw error;
+  }
+}
+
 const openIssue: Tool = {
   name: "open_issue",
   title: "Open an issue",
@@ -1196,9 +1216,9 @@ const openIssue: Tool = {
   purpose: COLLAB_PURPOSE,
   otherPurposes: [PROJECTS_PURPOSE],
   // The directory batch, the write (twice where it isn't answered), its parent's, its blockers', the open
-  // issues with titles like it; with a Project, the directory's Project (1) and the Project's add with
-  // its values (1). One upload an image.
-  bound: 8 + MAX_IMAGES,
+  // issues with titles like it; with a Project, the directory's Project (1), the Project as the caller sees it (1)
+  // and its add with its values (1). One upload an image.
+  bound: 9 + MAX_IMAGES,
   write: true,
   tells: true,
   async handler(a, ctx) {
@@ -1219,12 +1239,16 @@ const openIssue: Tool = {
     if (typeof images === "string") return badArguments(images);
     const into = projectInto(a);
     if (typeof into === "string") return badArguments(into);
-    // The Project before the issue: one that isn't there refuses before anything is written.
+    // The Project before the issue: one that isn't there, or that the caller can't open, refuses before anything is
+    // written.
     const project =
       into === undefined
         ? undefined
         : await projectByNumber(ctx.directory, into.owner, into.number);
-    if (into !== undefined && project === undefined)
+    if (
+      into !== undefined &&
+      (project === undefined || !(await opensProject(ctx, project.id)))
+    )
       return toolResult(
         true,
         { status: 404, error: "Not Found" },

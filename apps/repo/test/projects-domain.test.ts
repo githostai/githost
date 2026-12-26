@@ -8,6 +8,7 @@ import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { Principal } from "@githost/lib/claims";
 import {
+  insideOwner,
   listedProjects,
   NEWEST_NUMBER,
   projectByNumber,
@@ -245,7 +246,7 @@ describe("a Project", () => {
     const page = await listedProjects(
       reads(env.directory),
       { owner: OWNER },
-      { viewerId: OWNER, insideOf: OWNER },
+      { viewerId: OWNER, insideOf: undefined },
       {
         query: "road",
         closed: undefined,
@@ -1341,6 +1342,262 @@ describe("a Project", () => {
         firstOwner: null,
       });
       await homed(LEAVER, AGENT, "helper", null);
+    });
+
+    /** Which of these a list of the organization's Projects shows whoever holds `seal`, by its Tenant's word of them. */
+    const listsShow = async (
+      seal: string,
+      ids: readonly number[],
+    ): Promise<boolean[]> => {
+      const word = await ok(
+        call<Projects.ListStanding>(
+          tenantOf(ORG),
+          seal,
+          "GET",
+          "/projects/standing",
+        ),
+      );
+      const page = await listedProjects(
+        reads(env.directory),
+        { owner: ORG },
+        { viewerId: undefined, insideOf: insideOwner(ORG, word) },
+        { query: "listed ", closed: undefined, first: 100, after: undefined },
+      );
+      const shown = new Set(page.projects.map((x) => x.id));
+      expect(page.open + page.closed).toBe(shown.size);
+      return ids.map((id) => shown.has(id));
+    };
+
+    /** The Project's alarm, once its next telling is due. */
+    const tryNow = async (P: ReturnType<typeof projectOf>) => {
+      await runInDurableObject(P, async (o: ProjectDomain, state) => {
+        o.sql.exec("UPDATE project SET list_at = 0");
+        await state.storage.setAlarm(Date.now() + 60_000);
+      });
+      await runDurableObjectAlarm(P);
+    };
+
+    it("shows members a private Project as it lets them open it: at once when made, by name, by team, and as roles end", async () => {
+      await join(ORG, LEAVER);
+      await join(ORG, MEMBER).catch(() => undefined);
+      const [leaver, other, owner] = await Promise.all(
+        [LEAVER, MEMBER, OWNER].map(sealOf),
+      );
+      if (leaver === undefined || other === undefined || owner === undefined)
+        throw new Error("no seals");
+      const open = await makeProject(ORG, "projorg", OWNER, "Listed open");
+      const named = await makeProject(ORG, "projorg", OWNER, "Listed by name");
+      const crew = await makeProject(ORG, "projorg", OWNER, "Listed by team");
+      const ids = [open.id, named.id, crew.id];
+      /** What each may open is what a list shows them. */
+      const both = async (seal: string) => {
+        const opens = await Promise.all(
+          ids.map(
+            async (id) =>
+              (await call(projectOf(id), seal, "GET", "/")).status === 200,
+          ),
+        );
+        expect(await listsShow(seal, ids)).toEqual(opens);
+        return opens;
+      };
+      expect(await both(other)).toEqual([true, true, true]);
+
+      for (const id of [named.id, crew.id]) {
+        const set = await ok(
+          call<Projects.BaseRoleSet>(
+            projectOf(id),
+            owner,
+            "PUT",
+            "/base-role",
+            { role: "none" },
+          ),
+        );
+        expect(set.listed).toBe(true);
+      }
+      expect(await both(owner)).toEqual([true, true, true]);
+      expect(await both(other)).toEqual([true, false, false]);
+      expect(await both(leaver)).toEqual([true, false, false]);
+
+      await give(projectOf(named.id), LEAVER, "read");
+      const { teamId } = await ok(
+        call<{ teamId: number }>(tenantOf(ORG), owner, "POST", "/reach/teams", {
+          slug: "listed",
+          name: "Listed",
+        }),
+      );
+      await org(
+        "PUT",
+        `/reach/teams/${String(teamId)}/members/${String(LEAVER)}`,
+      );
+      await ok(
+        call(projectOf(crew.id), owner, "PUT", "/collaborators/teams", {
+          teams: [{ teamId, role: "read" }],
+        }),
+      );
+      // By name and by team on one: once in the count (listsShow).
+      await give(projectOf(crew.id), LEAVER, "read");
+      expect(await both(leaver)).toEqual([true, true, true]);
+      expect(await both(other)).toEqual([true, false, false]);
+
+      // Gone, and let in again: what they were given before is over, though the directory still has it.
+      await remove();
+      expect(await listsShow(leaver, ids)).toEqual([false, false, false]);
+      await join(ORG, LEAVER);
+      expect(await both(leaver)).toEqual([true, false, false]);
+      await give(projectOf(named.id), LEAVER, "read");
+      expect(await both(leaver)).toEqual([true, true, false]);
+      await remove();
+    });
+
+    it("shows whoever is blocked none in a list, and an organization's own agent what it may open", async () => {
+      const OWN = AGENT + 4;
+      await homed(ORG, OWN, "own", { role: "write", repos: "all" });
+      await join(ORG, LEAVER);
+      const owner = await sealOf(OWNER);
+      const open = await makeProject(ORG, "projorg", OWNER, "Listed for all");
+      const named = await makeProject(ORG, "projorg", OWNER, "Listed for two");
+      const shut = await makeProject(ORG, "projorg", OWNER, "Listed for none");
+      const ids = [open.id, named.id, shut.id];
+      for (const id of [named.id, shut.id])
+        await ok(
+          call(projectOf(id), owner, "PUT", "/base-role", { role: "none" }),
+        );
+      await give(projectOf(named.id), LEAVER, "read");
+      await give(projectOf(named.id), OWN, "read");
+      const own = await testSeal({
+        iss: "auth",
+        key: TEST_KEYS.authPrivate,
+        sub: {
+          ...person(OWN),
+          kind: "agent",
+          login: "projorg/own",
+          owner: ORG,
+          chain: [OWNER],
+          credential: { kind: "signed-in" },
+          grantVersion: 0,
+        },
+      });
+      const both = async (seal: string) => {
+        const opens = await Promise.all(
+          ids.map(
+            async (id) =>
+              (await call(projectOf(id), seal, "GET", "/")).status === 200,
+          ),
+        );
+        expect(await listsShow(seal, ids)).toEqual(opens);
+        return opens;
+      };
+      const leaver = await sealOf(LEAVER);
+      expect(await both(leaver)).toEqual([true, true, false]);
+      expect(await both(own)).toEqual([true, true, false]);
+      // Only somebody who's no longer a member can be blocked. Named on it again since, they'd open it.
+      await remove();
+      await give(projectOf(named.id), LEAVER, "read");
+      const opens = async () =>
+        (await call(projectOf(named.id), leaver, "GET", "/")).status;
+      expect(await opens()).toBe(200);
+      await org("PUT", "/blocks/" + String(LEAVER));
+      expect(await both(leaver)).toEqual([false, false, false]);
+      await org("DELETE", "/blocks/" + String(LEAVER));
+      expect(await opens()).toBe(200);
+    });
+
+    it("tells the directory of a base role and of people when it can't be reached, and when an administrator asks", async () => {
+      const owner = await sealOf(OWNER);
+      const p = await makeProject(ORG, "projorg", OWNER, "Listed late");
+      const P = projectOf(p.id);
+      const row = async () =>
+        (
+          await env.directory
+            .prepare(
+              "SELECT members_read AS open, (SELECT json_group_array(account_id) FROM project_people WHERE project_id = p.id) AS people FROM projects p WHERE id = ?",
+            )
+            .bind(p.id)
+            .all()
+        ).results[0];
+      expect(await row()).toEqual({ open: 1, people: "[]" });
+      await env.directory
+        .prepare(
+          `CREATE TRIGGER shut BEFORE UPDATE ON projects WHEN new.id = ${String(p.id)} BEGIN SELECT RAISE(ABORT, 'away'); END`,
+        )
+        .run();
+      const set = await ok(
+        call<Projects.BaseRoleSet>(P, owner, "PUT", "/base-role", {
+          role: "none",
+        }),
+      );
+      expect([set.project.baseRole, set.listed]).toEqual(["none", false]);
+      await give(P, MEMBER, "read");
+      expect(await row()).toEqual({ open: 1, people: "[]" });
+      await env.directory.prepare("DROP TRIGGER shut").run();
+      await tryNow(P);
+      const after = await row();
+      expect(after?.["open"]).toBe(0);
+      expect(JSON.parse(String(after?.["people"]))).toEqual([OWNER, MEMBER]);
+
+      // What the directory lost, or never had, is told again when an administrator asks.
+      await env.directory
+        .prepare("UPDATE projects SET members_read = NULL WHERE id = ?")
+        .bind(p.id)
+        .run();
+      await env.directory
+        .prepare("DELETE FROM project_people WHERE project_id = ?")
+        .bind(p.id)
+        .run();
+      // Renamed meanwhile, it still has the whole to tell.
+      await ok(call(P, owner, "PATCH", "/", { title: "Listed later" }));
+      expect(await row()).toEqual({ open: null, people: "[]" });
+      expect((await call(P, owner, "POST", "/retell")).status).toBe(401);
+      const retell = await testSeal({
+        iss: "api",
+        key: TEST_KEYS.apiPrivate,
+        sub: { kind: "service", purpose: "retell", for: OWNER },
+      });
+      expect(await ok(call(P, retell, "GET", "/retell"))).toEqual({
+        telling: false,
+      });
+      expect(await ok(call(P, retell, "POST", "/retell"))).toEqual({
+        telling: true,
+      });
+      await runDurableObjectAlarm(P);
+      const whole = await row();
+      expect(whole?.["open"]).toBe(0);
+      expect(JSON.parse(String(whole?.["people"]))).toEqual([OWNER, MEMBER]);
+      expect(await ok(call(P, retell, "GET", "/retell"))).toEqual({
+        telling: false,
+      });
+    });
+
+    it("tells the directory of roles that ended though the change that found them is refused", async () => {
+      await join(ORG, LEAVER);
+      const p = await makeProject(ORG, "projorg", OWNER, "Listed, refused");
+      const P = projectOf(p.id);
+      await give(P, LEAVER, "read");
+      await remove();
+      const many = Array.from(
+        { length: Projects.MAX_COLLABORATORS },
+        (_, i) => ({
+          id: 60_000 + i,
+          login: "q" + String(i),
+          type: "User",
+          role: "read",
+        }),
+      );
+      expect(
+        (
+          await call(P, await sealOf(OWNER), "PUT", "/collaborators", {
+            collaborators: many,
+          })
+        ).status,
+      ).toBe(422);
+      await tryNow(P);
+      const { results } = await env.directory
+        .prepare(
+          "SELECT account_id AS id FROM project_people WHERE project_id = ?",
+        )
+        .bind(p.id)
+        .all();
+      expect(results).toEqual([{ id: OWNER }]);
     });
 
     it("counts none it was given before, the one from making a Project included, and none again when they join again", async () => {
