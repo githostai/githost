@@ -161,6 +161,89 @@ export function changingIt(b: {
   ].join(" ");
 }
 
+/** What the agents under one have left of budgets of their own, in dollars, as its owner's list has it. */
+export interface UnspentUnder {
+  readonly unspent: number;
+  /** How many have one, and how many of those have run out. */
+  readonly budgets: number;
+  readonly out: number;
+  /** There are more agents than were read, so there may be more of each. */
+  readonly more: boolean;
+}
+
+/** `UnspentUnder` of the agents read: what each has neither spent nor handed on. */
+export function unspentOf(
+  agents: readonly {
+    readonly budget: number | null;
+    readonly spent: number;
+    readonly allotted: number;
+    readonly exhaustedAt: number | null;
+  }[],
+  more: boolean,
+): UnspentUnder {
+  const own = agents.flatMap((a) =>
+    a.budget === null ? [] : [{ ...a, budget: a.budget }],
+  );
+  return {
+    unspent: own.reduce(
+      (sum, a) => sum + Math.max(0, a.budget - a.spent - a.allotted),
+      0,
+    ),
+    budgets: own.length,
+    out: own.filter((a) => a.exhaustedAt !== null).length,
+    more,
+  };
+}
+
+/** What one number for an agent and everyone under it comes to, before somebody agrees to it (githost#1139). */
+export function takingBack(short: string, u: UnspentUnder): string[] {
+  const some = (n: number): string =>
+    `${u.more ? "at least " : ""}${String(n)}`;
+  return [
+    `Its agents have ${u.more ? "at least " : ""}${usd(u.unspent)} that they haven't spent. That's taken back, and everyone under ${short} spends from this one budget.`,
+    "They can spend this much more in all, and then they stop. What's running at that moment still finishes, so it can come to more.",
+    ...(u.out > 0
+      ? [
+          `${some(u.out)} that had run out ${u.out === 1 && !u.more ? "goes" : "go"} on.`,
+        ]
+      : []),
+    "What a person gave one of them directly ends too, and doesn't come back.",
+  ];
+}
+
+/** While it's under way: how far it has got, what they'll have, and what holds until then. */
+export function gatheringSaid(
+  short: string,
+  g: {
+    readonly more: number;
+    readonly agents: number;
+    readonly waiting: number;
+    readonly kept: number;
+    readonly silent: readonly string[];
+  },
+): { readonly now: string; readonly rest: string } {
+  const done = Math.max(0, g.agents - g.waiting);
+  return {
+    now:
+      g.agents === 0
+        ? "Asking its agents."
+        : `${String(done)} of ${String(g.agents)} ${g.agents === 1 ? "agent has" : "agents have"} given back what they had.`,
+    rest: [
+      `Until all have, each can spend what it could before. Then everyone under ${short} can spend ${usdDown(g.more)} more in all.`,
+      ...(g.silent.length > 0
+        ? [
+            `No answer yet from ${listed(g.silent)}: githost asks again by itself.`,
+          ]
+        : []),
+      ...(g.kept > 0
+        ? [
+            `${String(g.kept)} ${g.kept === 1 ? "keeps a budget" : "keep budgets"} of ${g.kept === 1 ? "its" : "their"} own, on top of that.`,
+          ]
+        : []),
+    ].join(" "),
+  };
+}
+
 /** What came of changing it, as auth did: what's `left`, and what went `back` of a lowered one, in dollars. */
 export function changedIt(
   login: string,

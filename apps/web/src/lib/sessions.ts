@@ -291,6 +291,23 @@ export interface Budget {
    * began, where that's later. Null: the page didn't ask, or its owner's home couldn't say.
    */
   below: { spent: number; since: number | null } | null;
+  /** What its agents haven't spent is being taken back to it, and its number isn't set yet (githost#1139). */
+  gathering?: Gathering | undefined;
+}
+
+/** How far taking back what everyone under an agent hasn't spent has got. */
+export interface Gathering {
+  /** What they may spend in all once it's done, in dollars. */
+  readonly more: number;
+  /** Whoever pressed, by login. */
+  readonly by: string;
+  /** Agents found so far, and how many of them still have something to give back. */
+  readonly agents: number;
+  readonly waiting: number;
+  /** How many keep a budget of their own. */
+  readonly kept: number;
+  /** The first of those that haven't answered, by login; one nobody has a name for is left out. */
+  readonly silent: readonly string[];
 }
 
 /**

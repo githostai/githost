@@ -6,10 +6,13 @@ import { test } from "node:test";
 import {
   changedIt,
   changingIt,
+  gatheringSaid,
   gaveItOne,
   givingItOne,
+  takingBack,
   takingItAway,
   tookItAway,
+  unspentOf,
   type BudgetToTake,
 } from "../src/lib/account/budget-away.ts";
 
@@ -177,5 +180,54 @@ void test("changed: what it may spend from here, and what a lower one gave back"
   assert.equal(
     changedIt("ada/lead", { ...r, left: 0 }),
     "ada/lead has nothing left to spend: more has gone since you opened this.",
+  );
+});
+
+void test("one number for a whole team: what comes back, who goes on, and that more agents than were read may have more", () => {
+  const agent = (
+    budget: number | null,
+    spent: number,
+    allotted = 0,
+    exhaustedAt: number | null = null,
+  ) => ({ budget, spent, allotted, exhaustedAt });
+  const team = [
+    agent(100, 20, 30),
+    agent(30, 5),
+    agent(null, 9),
+    agent(10, 11, 0, 5),
+  ];
+  assert.deepEqual(unspentOf(team, false), {
+    unspent: 75,
+    budgets: 3,
+    out: 1,
+    more: false,
+  });
+  const [back, most, out, ends] = takingBack("lead", unspentOf(team, false));
+  assert.equal(
+    back,
+    "Its agents have $75.00 that they haven't spent. That's taken back, and everyone under lead spends from this one budget.",
+  );
+  assert.match(most ?? "", /^They can spend this much more in all, and then/);
+  assert.equal(out, "1 that had run out goes on.");
+  assert.match(ends ?? "", /doesn't come back/);
+  const many = takingBack("lead", unspentOf(team, true)).join(" ");
+  assert.match(many, /have at least \$75\.00 /);
+  assert.match(many, /at least 1 that had run out go on\./i);
+  assert.equal(takingBack("lead", unspentOf([], false)).length, 3);
+});
+
+void test("while it's under way: how far it has got, and what holds until then", () => {
+  const g = { more: 1_000, agents: 40, waiting: 12, kept: 0, silent: [] };
+  assert.deepEqual(gatheringSaid("lead", g), {
+    now: "28 of 40 agents have given back what they had.",
+    rest: "Until all have, each can spend what it could before. Then everyone under lead can spend $1,000 more in all.",
+  });
+  assert.equal(
+    gatheringSaid("lead", { ...g, agents: 0, waiting: 0 }).now,
+    "Asking its agents.",
+  );
+  assert.match(
+    gatheringSaid("lead", { ...g, kept: 1, silent: ["ada/scout"] }).rest,
+    /No answer yet from ada\/scout: githost asks again by itself\. 1 keeps a budget of its own, on top of that\.$/,
   );
 });
