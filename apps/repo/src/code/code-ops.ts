@@ -1237,26 +1237,24 @@ async function commit(asked: CodeCall, p: Params): Answer<"commit"> {
   };
 }
 
-/** The push to the default branch that seems to have brought `c`, and who made it. Local reads: at most three. */
+/** The push to the default branch that seems to have brought `c`, who made it, and theirs around it. Local reads: at most five. */
 function pushOf(
   { sql, entity }: Repo.Context,
   c: CodeEngineCommit,
 ): CodeActions["commit"]["answer"]["push"] {
-  const row = RefsSql.selectPushWith(
-    sql,
-    entity.defaultBranch,
-    c.oid,
-    c.committer.at,
-  );
+  const ref = "refs/heads/" + entity.defaultBranch;
+  const row = RefsSql.selectPushWith(sql, ref, c.oid, c.committer.at);
   if (row === undefined) return undefined;
   const act = ActsSql.select(sql, row.act);
-  return act.login === null
-    ? undefined
-    : {
-        old: row.old,
-        new: row.new,
-        by: { login: act.login, kind: Acts.kindOf(act) },
-      };
+  if (act.login === null) return undefined;
+  const { run, apart } = RefsSql.selectPushesAround(sql, ref, row);
+  return {
+    old: row.old,
+    new: row.new,
+    by: { login: act.login, kind: Acts.kindOf(act) },
+    run: run.map((r) => ({ old: r.old, new: r.new, at: r.at })),
+    apart: [...apart],
+  };
 }
 
 /** GitHub's: a pull request lists at most 250 commits and 3000 files; past them, empty pages. */

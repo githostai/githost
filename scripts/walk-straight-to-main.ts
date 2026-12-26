@@ -246,6 +246,41 @@ export default async function walk(w: Walk): Promise<void> {
     );
   }
 
+  // The work, then a tidy-up seconds later, as an agent did in a trial: led to either, a reader sees the rule that's gone.
+  await commit("main", "The jetty page", "hire/jetty.html", before, null);
+  await commit("main", "Notes", "hire/notes.txt", "to do\n", null);
+  const jetty = await ask(
+    "The jetty page is hard to read on a phone",
+    `Make the page easy to read on a phone.\n\n- ${KEEP}`,
+  );
+  const work = await commit(
+    "main",
+    `Make the jetty page readable on a phone\n\nFixes #${String(jetty)}`,
+    "hire/jetty.html",
+    pageOf("Slipway", without),
+    before,
+  );
+  const tidy = await commit(
+    "main",
+    "Empty the notes",
+    "hire/notes.txt",
+    "\n",
+    "to do\n",
+  );
+  for (const [name, oid] of [
+    ["job-work", work["commit"]],
+    ["job-tidy", tidy["commit"]],
+  ] as const) {
+    await page.goto(`${base}/${REPO}/commit/${String(oid)}`);
+    const t = await said(name);
+    check(
+      `${name}: what's gone from the whole job, and what it was for`,
+      t.includes("put this on main itself, with 1 other commit.") &&
+        t.includes(`Gone ${LOST}`) &&
+        t.includes(`#${String(jetty)}`),
+    );
+  }
+
   await page.goto(`${base}/${REPO}/issues/${String(own)}`);
   await said("issue-merged");
   check(

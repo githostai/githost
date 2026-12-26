@@ -4,8 +4,9 @@
 //
 // Reads per pull request: its description, the issues it names (at most CLOSING_REFS), and for each of the first
 // MAX_REQUESTS, its newest LATER_AMONG comments. No subrequest.
+import { closingReferences } from "@githost/lib/closing-words";
 import type * as Repo from "../repo/repo.ts";
-import { closesHere, closingReferences } from "./issues-closing.ts";
+import { closesHere } from "./issues-closing.ts";
 import { ownRefsOf } from "./issues-refs.ts";
 import * as IssuesSql from "./issues-sql.ts";
 import type * as Issues from "./issues.ts";

@@ -12,6 +12,7 @@ import {
   askedOnPage,
 } from "./asked-for.ts";
 import { bodies, onRepo, people } from "./collab.ts";
+import { closes, jobOf, since } from "./one-job.ts";
 import { commitPulls } from "./read.ts";
 import { type WordsChanged, wordsChanged } from "./words-changed.ts";
 
@@ -22,8 +23,8 @@ import { type WordsChanged, wordsChanged } from "./words-changed.ts";
 export interface StraightIn {
   /** The agent, as `owner/name`. */
   readonly by: string;
-  /** The push it came in, where others did too: how many, "more than" at most where there are more, and its two ends. */
-  readonly push?:
+  /** The rest of the job, where it took more than this commit: how many others, "at least" where there may be more, and its ends. */
+  readonly job?:
     | {
         readonly others: number;
         readonly atLeast: boolean;
@@ -31,6 +32,12 @@ export interface StraightIn {
         readonly new: string;
       }
     | undefined;
+  /**
+   * Its other pushes in that session, by the commit each left there, and how many more: other work stands between, or
+   * nothing says they were for the same thing, so they aren't compared.
+   */
+  readonly apart: readonly string[];
+  readonly apartMore: number;
   /** Undefined where its reader may not read issues, or they can't be read now. */
   readonly asked: AskedFor | undefined;
   readonly words: WordsChanged | "unread" | undefined;
@@ -44,10 +51,13 @@ export interface CommitRead {
   readonly straightIn?: StraightIn | undefined;
 }
 
-/** The end of a commit's message, where "Fixes #3" stands. */
-const MESSAGE = 2_000;
-/** The commits of a push that are read. */
+/** The commits of a job that are read. */
 const PUSHED = 50;
+/** The pushes named beside it. */
+const APART = 5;
+/** How much of what their messages say is sent to ask what they're for, and how many issues they close. */
+const MESSAGE = 2_000;
+const CLOSED = 20;
 const NOTHING = /^0+$/;
 
 /** At most 9 calls, and none for a commit that a person pushed, or a pull request brought. */
@@ -66,64 +76,89 @@ async function straightIn(
   )
     return undefined;
   const code = await s.code();
+  const [first] = push.run;
+  const last = push.run.at(-1);
   const alone =
-    NOTHING.test(push.old) || (push.new === commit.oid && push.old === parent);
-  // The push's own commits: whether this is one of them, which others came with it, and what they say they're for.
+    first === undefined ||
+    last === undefined ||
+    NOTHING.test(first.old) ||
+    (last.new === commit.oid && first.old === parent);
+  // Their commits: whether this is one of them, which others came with it, and what they say they're for.
   const together = alone
     ? []
     : await code
-        .commits(at.name, { ref: push.new, not: push.old, limit: PUSHED })
+        .commits(at.name, { ref: last.new, not: first.old, limit: PUSHED })
         .catch((e: unknown) => {
           // Taken back since, and let go of: what's known is this commit.
           if (e instanceof HttpError || e instanceof ApiError) return [];
           throw e;
         });
-  const held = together.some((c) => c.oid === commit.oid);
+  const job = jobOf(push.run, together, commit.oid, at.name);
   // Brought by some other push than the clock says, whose maker isn't known.
-  if (!held && push.new !== commit.oid) return undefined;
-  const whole = held && together.length > 1;
-  const [asked, words] = await Promise.all([
-    readAsked(
-      s,
-      at,
-      whole
-        ? together.map((c) => c.message.slice(-MESSAGE)).join("\n\n")
-        : commit.message,
-    ).catch((e: unknown) => {
-      if (e instanceof HttpError) return undefined;
-      throw e;
-    }),
-    wordsChanged(code, at.name, {
-      number: undefined,
-      base: whole ? push.old : parent,
-      head: whole ? push.new : commit.oid,
-      paths: whole ? undefined : commit.files.map((f) => f.path),
-    }),
-  ]);
+  if (job === undefined && push.new !== commit.oid) return undefined;
+  const told =
+    job === undefined
+      ? [commit]
+      : since(job, undefined).flatMap((step) => step.commits);
+  const named = (job?.closes ?? closes(commit.message, at.name))
+    .slice(0, CLOSED)
+    .map((n) => `Fixes ${n}`)
+    .join("\n");
+  const said = told.map((c) => c.message).join("\n\n");
+  // First, since when they were asked for says where the job starts.
+  const asked = await readAsked(
+    s,
+    at,
+    `${said.slice(0, MESSAGE - named.length - 1)}\n${named}`,
+  ).catch((e: unknown) => {
+    if (e instanceof HttpError) return undefined;
+    throw e;
+  });
+  const opened = (asked?.requests ?? []).map((r) => r.at);
+  const steps =
+    job === undefined
+      ? []
+      : since(job, opened.length === 0 ? undefined : Math.min(...opened));
+  const [from] = steps;
+  const to = steps.at(-1);
+  const count = steps.reduce((n, step) => n + step.commits.length, 0);
+  const whole =
+    from !== undefined && to !== undefined && count > 1
+      ? { old: from.push.old, new: to.push.new }
+      : undefined;
+  const words = await wordsChanged(code, at.name, {
+    number: undefined,
+    base: whole?.old ?? parent,
+    head: whole?.new ?? commit.oid,
+    paths: whole === undefined ? commit.files.map((f) => f.path) : undefined,
+  });
+  const apart = [...push.apart, ...(job?.beside ?? [])];
   return {
     by: push.by.login,
     asked,
     words,
-    push: whole
-      ? {
-          others: together.length - 1,
-          atLeast: together.length === PUSHED,
-          old: push.old,
-          new: push.new,
-        }
-      : undefined,
+    apart: apart.slice(-APART),
+    apartMore: Math.max(0, apart.length - APART),
+    job:
+      whole === undefined
+        ? undefined
+        : {
+            others: count - 1,
+            atLeast: together.length === PUSHED && whole.old === first?.old,
+            ...whole,
+          },
   };
 }
 
-/** What the issues its message closes asked for: that (1), then the people it names (1) and its words as HTML (3). */
+/** What the issues that `text` closes asked for: that (1), then the people it names (1) and its words as HTML (3). */
 async function readAsked(
   s: Services,
   at: { readonly name: string; readonly repoId: number },
-  message: string,
+  text: string,
 ): Promise<AskedFor> {
   const asked = await onRepo(s, "repo asked for", (a) =>
     IssuesClient.askedFor(a, at.repoId, {
-      text: message.slice(-MESSAGE),
+      text,
       as: at.name,
     }),
   );

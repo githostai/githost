@@ -304,4 +304,56 @@ describe("the push that brought a commit", () => {
     const five = "5".padStart(40, "0");
     expect(out).toEqual([five, five, five, undefined]);
   });
+
+  it("comes with its pusher's others beside it, until somebody else's work, another session, or a push that replaced", async () => {
+    const out = await withCollab(({ context: { sql } }) => {
+      const main = "refs/heads/around";
+      const oid = (n: number): string => n.toString(16).padStart(40, "0");
+      for (const [old, next, agent, session, replaced] of [
+        [0, 1, 7, "s", 0],
+        [1, 2, 7, "s", 0],
+        [2, 3, 8, "s", 0],
+        [3, 4, 7, "s", 0],
+        [4, 5, 7, "s", 0],
+        [5, 6, 7, "t", 0],
+        [6, 7, 7, "s", 1],
+        [7, 8, 7, "s", 0],
+      ] as const)
+        sql.exec(
+          "INSERT INTO ref_log (ref, old, new, agent_id, session, replaced, act, at) VALUES (?, ?, ?, ?, ?, ?, 0, 1)",
+          main,
+          oid(old),
+          oid(next),
+          agent,
+          session,
+          replaced,
+        );
+      const around = (n: number): (readonly number[])[] => {
+        const row = RefsSql.selectPushWith(sql, main, oid(n), 0);
+        if (row === undefined) return [];
+        const { run, apart } = RefsSql.selectPushesAround(sql, main, row);
+        return [
+          run.map((r) => Number.parseInt(r.new, 16)),
+          apart.map((o) => Number.parseInt(o, 16)),
+        ];
+      };
+      return [around(1), around(2), around(4), around(7), around(8)];
+    });
+    expect(out).toEqual([
+      [
+        [1, 2],
+        [4, 5, 7, 8],
+      ],
+      [[2], [1, 4, 5, 7, 8]],
+      [
+        [4, 5],
+        [1, 2, 7, 8],
+      ],
+      [
+        [7, 8],
+        [1, 2, 4, 5],
+      ],
+      [[8], [1, 2, 4, 5, 7]],
+    ]);
+  });
 });

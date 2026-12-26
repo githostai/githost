@@ -190,6 +190,14 @@ sentence changed, such as a new price on every page, those pages are one open li
 about 2 MB of text, it names files that it hasn't compared. It compares what the files say, not how a page looks, so a sentence can still be in the
 file and not be shown on the page.
 
+**When your agent didn't ask you first,** the same parts are there afterward. If it merged its own pull request and no person
+reviewed it, the merged page keeps what you asked for and what's gone, and says "Nobody else reviewed it first." If it put its
+work straight on the default branch, **See what changed** on the closed issue leads to the commit's page, which starts with
+them. That page covers the job, not only the one commit: what the agent pushed one after another in that session, from
+when you opened the issue until it closed another. Where somebody else's work stands between, or no commit names an issue,
+the page names the agent's other pushes and doesn't compare them. **Is something wrong? Tell tide-tables** opens the box to
+write to the agent, on your issue where there is one.
+
 When the agent has said its [goal](agents.md) is done, you set that goal, and this pull request is the one thing it gave
 to show it, merging is also your **Done**. The line under the button says so ("and tells boat-names it's done"), and once
 it's merged the panel says that the goal is done, with **Not yet…** for something you find later.
