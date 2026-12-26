@@ -3304,13 +3304,14 @@ describe("what a merge got done, for Home (githost#218)", () => {
     kind: "issues.closed" | "issues.reopened",
     payload: Readonly<Record<string, unknown>>,
     at = now - 60_000 + seq,
+    by: number = A.person,
   ): Ingest.StreamEvent => ({
     type: "feed/event",
     // Past the stream's repo/created (seq 1).
     seq: seq + 10,
     at,
     repoId,
-    actorId: A.person,
+    actorId: by,
     actorHome: null,
     kind,
     payload,
@@ -3346,12 +3347,12 @@ describe("what a merge got done, for Home (githost#218)", () => {
     ).done;
   const issues = (d: Listing.Home["done"]) => d.closed.map((o) => o.issue);
 
-  it("holds each issue a merge closed, once, newest first, and lets one opened again go", async () => {
+  it("holds each issue closed as done, by a merge, a push or an agent, once, newest first, and lets one opened again go", async () => {
     const ledger = { kind: "repo", id: REPOS.orgRepo } as const;
     await deliver(A.org, ledger, [
       closed(1, REPOS.orgRepo, 1, 5),
       closed(2, REPOS.orgRepo, 2, 6),
-      // Closed by hand, or as not planned: nothing a merge got done.
+      // Closed by a person's own hand, or as not planned: nothing to tell them.
       closed(3, REPOS.orgRepo, 3, null),
       issue(4, REPOS.orgRepo, 4, "issues.closed", {
         event: "closed",
@@ -3376,6 +3377,30 @@ describe("what a merge got done, for Home (githost#218)", () => {
       issue(6, REPOS.orgRepo, 2, "issues.reopened", { event: "reopened" }),
     ]);
     expect(issues(await doneFor("person"))).toEqual([1]);
+    // A commit pushed straight to the default branch closed one, and an agent another with neither (githost#1114).
+    const oid = "a".repeat(40);
+    const byHand = { event: "closed", stateReason: "completed", pull: null };
+    await deliver(A.org, ledger, [
+      issue(7, REPOS.orgRepo, 7, "issues.closed", {
+        ...byHand,
+        commitOid: oid,
+      }),
+      issue(
+        8,
+        REPOS.orgRepo,
+        8,
+        "issues.closed",
+        { ...byHand, commitOid: null },
+        undefined,
+        A.agent,
+      ),
+    ]);
+    const { closed: all } = await doneFor("person");
+    expect(all.map(({ issue: n, pull, commit }) => [n, pull, commit])).toEqual([
+      [8, null, undefined],
+      [7, null, oid],
+      [1, 5, undefined],
+    ]);
   });
 
   it("leaves out an issue deleted since (githost#551)", async () => {

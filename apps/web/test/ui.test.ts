@@ -621,17 +621,19 @@ void describe("server rendering", () => {
       section("spend-h"),
       /href="\/orgs\/acceptance\/settings\/billing#machines"/,
     );
-    // What a merge got done (githost#218), newest first, each issue with its repository and pull
-    // request; one in a repository the viewer doesn't read isn't there, title and all.
+    // What got done (githost#218), newest first, each issue with its repository and where to see what changed: the pull
+    // request, or the commit that was pushed (githost#1114); one in a repository the viewer doesn't read isn't there, title and all.
     const done = section("done-h");
     assert.match(
       html,
-      /id="done-h"[^>]*>Issues done (?:since your last visit|lately)<\/h2>/,
+      /id="done-h"[^>]*>Done (?:since your last visit|lately)<\/h2>/,
     );
     assert.match(
       text(done),
-      /Parse quoted newlines.*acceptance\/atlas.*Merged in #9, the pull request/s,
+      /Parse quoted newlines.*acceptance\/atlas.*See what changed for Parse quoted newlines/s,
     );
+    assert.match(done, /href="\/acceptance\/atlas\/pull\/9"/);
+    assert.match(done, /href="\/acceptance\/atlas\/commit\/e{40}"/);
     // What an agent offers to try is its own sentence, with a button that says which site it opens (githost#716). One in a repository she can't read isn't named.
     assert.match(
       text(section("try-h")),

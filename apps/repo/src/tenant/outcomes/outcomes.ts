@@ -1,10 +1,13 @@
-// The Tenant's outcomes aspect (githost/githost#218): what a merge got done here, an issue at a time.
+// The Tenant's outcomes aspect (githost/githost#218): what got done here, an issue at a time.
 
-/** One issue a merge closed: the repository, the issue and the pull request whose merge closed it. */
+/** One issue closed as done: by a merge, by a push to the default branch, or by an agent (githost/githost#1114). */
 interface Outcome {
   readonly repoId: number;
   readonly issue: number;
-  readonly pull: number;
+  /** The pull request whose merge closed it; null where none did. */
+  readonly pull: number | null;
+  /** The commit that closed it, pushed straight to the default branch: absent where a merge did, or an agent by itself. */
+  readonly commit?: string | undefined;
   /** The issue's title when it closed. */
   readonly title: string;
   readonly closedAt: number;

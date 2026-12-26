@@ -43,7 +43,7 @@ import { sinceWhen, type Back } from "./back";
 import { people, type People } from "../repo/collab";
 import { onOf } from "../account/ask-words.ts";
 import { askedWords, NOTHING_ASKED } from "../account/asked-there.ts";
-import { currentZone } from "../format";
+import { commitPath, currentZone, pullPath } from "../format";
 import type { StuckTold } from "@githost/lib/stuck-words";
 import { readStatusLinks } from "../status-links.ts";
 import { refKey } from "../status-refs.ts";
@@ -117,7 +117,7 @@ export interface Home {
   readonly failing: readonly Failing[] | Unread;
   /** What the viewer's agents finished since that they can use now (./to-try.ts), a few. */
   readonly toTry: readonly ToTry[];
-  /** What a merge got done since, newest first, in repositories the viewer reads now: a few (doneOf). */
+  /** What got done since, newest first, in repositories the viewer reads now: a few (doneOf). */
   readonly done: readonly Done[];
   /** More got done than these, or than each owner's Tenant shows. */
   readonly doneMore: boolean;
@@ -131,13 +131,14 @@ export interface Home {
   readonly who: People;
 }
 
-/** An issue a merge closed, where Home shows it. */
+/** An issue that's done, where Home shows it. */
 export interface Done {
   readonly repo: string;
   readonly number: number;
   readonly title: string;
-  readonly pull: number;
-  /** When the merge closed it, in ms. */
+  /** What's to see of the change: the pull request, or the commit pushed straight to the default branch; null where an agent closed the issue by itself. */
+  readonly change: string | null;
+  /** When it was closed, in ms. */
   readonly at: number;
 }
 
@@ -158,7 +159,12 @@ function doneOf(
             repo,
             number: c.issue.number,
             title: c.issue.title,
-            pull: c.pull_number,
+            change:
+              c.pull_number !== null
+                ? pullPath(repo, c.pull_number)
+                : c.commit_id !== null
+                  ? commitPath(repo, c.commit_id)
+                  : null,
             at: Date.parse(c.closed_at),
           },
         ];

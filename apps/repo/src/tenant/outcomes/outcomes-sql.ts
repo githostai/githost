@@ -1,4 +1,4 @@
-// The Tenant's outcomes aspect's tables (migrations/outcomes): each issue a merge closed, and what a
+// The Tenant's outcomes aspect's tables (migrations/outcomes): each issue closed as done, and what a
 // closed one offers to try, kept 9 days.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
@@ -6,6 +6,7 @@ import migration0001 from "../../../migrations/outcomes/0001-tables.sql";
 import migration0002 from "../../../migrations/outcomes/0002-offers.sql";
 import migration0003 from "../../../migrations/outcomes/0003-offer-comment.sql";
 import migration0004 from "../../../migrations/outcomes/0004-offer-pull.sql";
+import migration0005 from "../../../migrations/outcomes/0005-pushed.sql";
 import * as DeletedIssuesSql from "../deleted-issues/deleted-issues-sql.ts";
 import type * as ReachSql from "../reach/reach-sql.ts";
 import type { Offer, Outcome } from "./outcomes.ts";
@@ -20,17 +21,19 @@ const outcomesMigrations: readonly Migration[] = [
     sql: migration0003,
   },
   { aspect: "outcomes", version: 4, name: "offer-pull", sql: migration0004 },
+  { aspect: "outcomes", version: 5, name: "pushed", sql: migration0005 },
 ];
 
-/** An issue a merge closed; the same (repository, issue, pull request) again changes nothing. */
+/** An issue closed as done; the same one again, not opened since, changes nothing. */
 function insert(sql: SqlStorage, o: Outcome): void {
   sql
     .exec(
-      "INSERT INTO outcomes (repo_id, issue, pull, title, closed_at) VALUES (?, ?, ?, ?, ?) " +
-        "ON CONFLICT (repo_id, issue, pull) DO NOTHING RETURNING repo_id",
+      "INSERT INTO outcomes (repo_id, issue, pull, commit_oid, title, closed_at) VALUES (?, ?, ?, ?, ?, ?) " +
+        "ON CONFLICT (repo_id, issue) DO NOTHING RETURNING repo_id",
       o.repoId,
       o.issue,
       o.pull,
+      o.commit ?? null,
       o.title,
       o.closedAt,
     )
@@ -53,7 +56,8 @@ function reopened(sql: SqlStorage, repoId: number, issue: number): void {
 type OutcomeRow = {
   readonly repoId: number;
   readonly issue: number;
-  readonly pull: number;
+  readonly pull: number | null;
+  readonly commitOid: string | null;
   readonly title: string;
   readonly closedAt: number;
 };
@@ -69,12 +73,16 @@ function newest(
 ): { readonly rows: Outcome[]; readonly scanned: number } {
   const window = sql
     .exec<OutcomeRow>(
-      "SELECT repo_id AS repoId, issue, pull, title, closed_at AS closedAt " +
+      "SELECT repo_id AS repoId, issue, pull, commit_oid AS commitOid, title, closed_at AS closedAt " +
         "FROM outcomes INDEXED BY outcomes_closed WHERE closed_at > ? ORDER BY closed_at DESC LIMIT ?",
       q.since,
       q.scan,
     )
-    .toArray();
+    .toArray()
+    .map(({ commitOid, ...o }): Outcome => ({
+      ...o,
+      ...(commitOid === null ? {} : { commit: commitOid }),
+    }));
   if (window.length === 0) return { rows: [], scanned: 0 };
   return { rows: shown(sql, window, q), scanned: window.length };
 }

@@ -65,8 +65,8 @@ const seenRead = home.seen !== UNREAD;
 const far = backOf(Astro.url.searchParams.get("since"));
 const lastVisit = home.seen === UNREAD ? undefined : home.seen;
 const seen = sinceWhen(far, lastVisit, currentZone(), Date.now());
-// The issues a merge closed since then (a merge that closed none isn't here, so the heading says issues), newest first (githost#218): as far back as the owners' Tenants keep it, 9 days.
-const doneHeading = far === "today" ? "Issues done today" : far === "week" ? "Issues done in the last 7 days" : lastVisit === undefined ? "Issues done lately" : "Issues done since your last visit";
+// The issues closed as done since then, by a merge, a push or an agent, newest first (githost#218); work that closed none isn't here: as far back as the owners' Tenants keep it, 9 days.
+const doneHeading = far === "today" ? "Done today" : far === "week" ? "Done in the last 7 days" : lastVisit === undefined ? "Done lately" : "Done since your last visit";
 // Whose repositories those are in: Search lists everything of one owner's, and without one only what involves the viewer (githost#929).
 const doneIn = [...new Set(home.done.map((d) => d.repo.split("/")[0] ?? d.repo))];
 const views = [
@@ -381,7 +381,7 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
                 <li class="item-row">
                   <div class="item-main">
                     <a class="item-title" href={issuePath(d.repo, d.number)}>{d.title !== "" ? d.title : `Issue #${String(d.number)}`}</a>
-                    <p class="meta-line facts-line"><span><a href={repoPath(d.repo)}>{d.repo}</a></span><span>Merged in <a href={pullPath(d.repo, d.pull)}>#{d.pull}<span class="sr-only">, the pull request</span></a></span><span><Time at={d.at} format="words" /></span></p>
+                    <p class="meta-line facts-line"><span><a href={repoPath(d.repo)}>{d.repo}</a></span>{d.change !== null && <span><a href={d.change}>See what changed<span class="sr-only"> for {d.title !== "" ? d.title : `issue #${String(d.number)}`}</span></a></span>}<span><Time at={d.at} format="words" /></span></p>
                   </div>
                 </li>
               ))}

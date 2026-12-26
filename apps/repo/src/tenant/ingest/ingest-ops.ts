@@ -1565,7 +1565,7 @@ function applyEvent(
       )
         FeedSql.markReplaced(sql, e.repoId, ref, seq);
       WaitingOps.wrote(context, e);
-      // An issue a merge closed is something done (githost#218), in this same transaction.
+      // An issue closed as done is something done (githost#218), in this same transaction.
       OutcomesOps.applied(context, e);
       const now = Date.now();
       RetentionOps.written(context, now);
