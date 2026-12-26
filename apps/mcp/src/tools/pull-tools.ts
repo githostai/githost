@@ -20,6 +20,7 @@ import { failureLine } from "@githost/lib/failure-line";
 import { HttpError } from "@githost/lib/http-error";
 import { MAX_MERGE_LINES, withMergeLists } from "@githost/lib/merge-list";
 import * as InboxClient from "@githost/repo/inbox";
+import * as IssuesClient from "@githost/repo/issues-client";
 import type * as Merge from "@githost/repo/merge";
 import * as MergeClient from "@githost/repo/merge-client";
 import * as Pulls from "@githost/repo/pulls";
@@ -52,6 +53,7 @@ import {
   viaField,
   editedField,
 } from "./collab-kit.ts";
+import { comingDay } from "./coming-day.ts";
 import {
   IMAGES_SCHEMA,
   MAX_IMAGES,
@@ -547,6 +549,59 @@ async function nobodyAsked(ctx: ToolContext, listed: boolean): Promise<string> {
   );
 }
 
+/**
+ * Said to an agent that asked somebody to look and listed nothing to do first, where the pull request or its goal's issue
+ * names a day to come: that day may be when it's to go in, and whoever merges it would do so today (githost#1110). Said to
+ * every agent, they'd learn to skip it. 2 calls at most: its goal, and that goal's issue where it's in this repository.
+ */
+async function dayToCome(
+  ctx: ToolContext,
+  repo: Resolved["repo"],
+  words: string,
+): Promise<string> {
+  if (ctx.principal.kind !== "agent") return "";
+  const { id } = ctx.principal;
+  const now = Date.now();
+  const hint = (where: string, day: string): string =>
+    `. ${where} speaks of "${day}". If this shouldn't be merged before then, say so with update_pull_request, \`before_merge\`: ["Wait until ${day}"]. If that day is about something else, leave it`;
+  const own = comingDay(words, now);
+  if (own !== undefined) return hint("It", own);
+  try {
+    const { goal } = await ctx.call(
+      "auth",
+      (token) =>
+        GoalClient.getGoal(
+          { AccountDomain: ctx.bindings.AccountDomain, token },
+          { accountId: id },
+        ),
+      GOAL_PURPOSE,
+    );
+    if (goal === null) return "";
+    const asked = comingDay(goal.sentence + "\n" + goal.body, now);
+    if (asked !== undefined) return hint("Your goal", asked);
+    if (
+      goal.issue === null ||
+      goal.issue.repository.toLowerCase() !==
+        (repo.owner + "/" + repo.name).toLowerCase()
+    )
+      return "";
+    const { number } = goal.issue;
+    const issue = await ctx.call("repo", (token) =>
+      IssuesClient.get(collab(ctx, token), repo.id, number),
+    );
+    const there = comingDay(issue.title + "\n" + issue.body, now);
+    return there === undefined
+      ? ""
+      : hint(`Your goal's issue, #${String(number)},`, there);
+  } catch (error) {
+    // It's open all the same.
+    console.error(
+      failureLine("open_pull_request: the day it waits for", error),
+    );
+    return "";
+  }
+}
+
 const openPullRequest: Tool = {
   name: "open_pull_request",
   title: "Open a pull request",
@@ -582,9 +637,9 @@ const openPullRequest: Tool = {
   annotations: { title: "Open a pull request", ...WRITE_ONCE },
   purpose: COLLAB_PURPOSE,
   otherPurposes: [GOAL_PURPOSE],
-  // The directory batch, the write; a fork's head adds its directory read and its tip. Reviewers asked add a write, and
-  // nobody asked, whoever set the agent's goal and their name. One upload an image.
-  bound: 6 + MAX_IMAGES,
+  // The directory batch, the write; a fork's head adds its directory read and its tip. Reviewers asked add a write,
+  // and the agent's goal and its issue (dayToCome); nobody asked, whoever set its goal and their name. One upload an image.
+  bound: 7 + MAX_IMAGES,
   write: true,
   tells: true,
   async handler(a, ctx) {
@@ -668,8 +723,10 @@ const openPullRequest: Tool = {
         (refused !== undefined
           ? `, but nobody was asked to look at it: ${refused}. Ask with update_pull_request's \`reviewers\``
           : askedIds.length === 0 && !opened.draft
-            ? await nobodyAsked(ctx, before !== undefined && before.length > 0)
-            : ""),
+            ? await nobodyAsked(ctx, before !== undefined)
+            : before === undefined && !opened.draft
+              ? await dayToCome(ctx, names.repo, title + "\n" + (said ?? ""))
+              : ""),
     );
   },
 };
