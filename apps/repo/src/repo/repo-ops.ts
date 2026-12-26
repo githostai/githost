@@ -259,7 +259,10 @@ async function viewRepo(
       : [null, false];
   const viewer = Can.subjectOf(access).accountId;
   const starting = TemplatesOps.startingOf(sql, answer.role);
-  const copied = GithubImportOps.standing(access.context);
+  const copied = GithubImportOps.standing(
+    access.context,
+    answer.role === "admin",
+  );
   const rules = ProtectionSql.applied(sql);
   return {
     repo: entity,
