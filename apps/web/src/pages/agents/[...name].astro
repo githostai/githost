@@ -195,7 +195,7 @@ if (Astro.request.method === "POST") {
   // The issue a goal called done was set on (components/agents/GoalLine.astro): closed, the page is as it was after Done.
   if (action === "close-issue") {
     const failed = await closeIssue(s, field("issue"));
-    return Astro.redirect(`${here}?${new URLSearchParams(failed === null ? { answered: name, verdict: "done" } : { failed })}#goal`, 303);
+    return Astro.redirect(`${here}?${new URLSearchParams(failed === null ? { answered: name, verdict: "done", closed: "1" } : { failed })}#goal`, 303);
   }
   // Words to it (components/agents/WriteBox.astro, lib/account/write-to.ts): 3 calls, then a
   // redirect with how it went. The box puts back what was typed after a refusal.

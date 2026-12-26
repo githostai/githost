@@ -54,7 +54,8 @@ const { goal, call, viewer, links, shows = null, short, unread, earlier, acted, 
 // An answer shows on the line that says who called it; a goal set now, on the goal itself.
 const sent = acted?.called === "sent";
 const setNow = sent && acted.verdict === undefined ? { "data-focus-on-load": "" } : {};
-const calledNow = sent && acted.verdict !== undefined ? { tabindex: "-1", "data-focus-on-load": "" } : {};
+const closedNow = Astro.url.searchParams.has("closed");
+const calledNow = sent && acted.verdict !== undefined && !closedNow ? { tabindex: "-1", "data-focus-on-load": "" } : {};
 /** A call's reason, as one line under the goal: its first line, cut. */
 const LEAD = 200;
 const lead = (reason: string): string => {
@@ -153,7 +154,7 @@ const justRead = heard !== null && heard.at !== null && Date.now() - heard.at < 
 {claims && shows !== null && shows.length === 0 && <p class="goal-line goal-call">{short} gave nothing that shows it.</p>}
 {itsIssue !== null && (itsIssue.now.state === "open" || saysClosed) && (
   <div class="goal-line goal-call goal-issue">
-    <p>The {itsIssue.now.isPull ? "pull request" : "issue"} it was for, <a href={itsIssue.href}>{itsIssue.text}</a>, is {saysClosed ? "closed" : itsIssue.now.isPull || action === null ? "still open" : itsIssue.now.mayClose === true ? "still open. Close it, or leave it open if there's more to do" : "still open, and isn't yours to close"}.</p>
+    <p {...(saysClosed && closedNow ? { tabindex: "-1", "data-focus-on-load": "" } : {})}>The {itsIssue.now.isPull ? "pull request" : "issue"} it was for, <a href={itsIssue.href}>{itsIssue.text}</a>, is {saysClosed ? "closed" : itsIssue.now.isPull || action === null ? "still open" : itsIssue.now.mayClose === true ? "still open. Close it, or leave it open if there's more to do" : "still open, and isn't yours to close"}.</p>
     {action !== null && itsIssue.now.mayClose === true && (
       <form method="post" action={action} data-awaits>
         <input type="hidden" name="issue" value={itsIssue.text} />

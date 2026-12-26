@@ -124,6 +124,14 @@ export default async function walk(w: LiveWalk): Promise<void> {
         (await close.count()) === 0,
       after,
     );
+    const heard = flat(
+      await page.evaluate<string>("document.activeElement.innerText"),
+    );
+    check(
+      "that line has the focus, so it's what a screen reader says",
+      heard === `The issue it was for, ${issue}, is closed.`,
+      heard,
+    );
     const now = await must("GET", `/repos/${repo}/issues/${String(number)}`);
     check(
       "the issue is closed as completed",
