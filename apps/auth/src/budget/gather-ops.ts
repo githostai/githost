@@ -471,6 +471,8 @@ function sayMissing(
     return;
   }
   GatherSql.setShort(sql, entity.accountId, short);
+  // This takes the place of what it said when it took long, on the same line.
+  GatherSql.setLate(sql, entity.accountId, false);
   BudgetOps.noteTell(context, {
     to: walk.by.id,
     news: "lowered",

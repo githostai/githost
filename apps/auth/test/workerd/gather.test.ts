@@ -879,6 +879,10 @@ describe("everybody under an agent made to spend from its one budget (githost#11
     const { lead, scout, all } = await team();
     await setsAside(scout);
     await presses(lead, 10);
+    // They've heard that it takes long. The next one says so again.
+    await within(lead.id, (c) => {
+      GatherSql.setLate(c.sql, lead.id, true);
+    });
     // Nobody makes it, and nobody says it wasn't made.
     expect(await walks(lead, all, 40)).toBe(true);
     await settle(all);
@@ -890,6 +894,9 @@ describe("everybody under an agent made to spend from its one budget (githost#11
     ).toContain(
       "mona/lead and everyone under it may spend $10.00 more, and up to $4.00 on top: it was handed to one of them and couldn't be taken back",
     );
+    expect(
+      await within(lead.id, (c) => GatherSql.select(c.sql, lead.id)),
+    ).toMatchObject({ phase: "short", late: false });
     // It can be read until the budget is set again.
     const without = async () =>
       field(
