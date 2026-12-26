@@ -316,6 +316,8 @@ interface NamedAnswer {
     readonly state: "open" | "closed" | "merged";
     /** When it was merged, or else closed; null while it's open. */
     readonly closedAt: number | null;
+    /** Of an open issue the reader may close. */
+    readonly mayClose?: true | undefined;
     readonly landed?: Said.Landed | undefined;
     readonly mergedByYou?: boolean | undefined;
     readonly changesByYou?: number | undefined;

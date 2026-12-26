@@ -4925,6 +4925,33 @@ describe("what agents said, over HTTP", () => {
     );
   });
 
+  it("says which open issues the caller may close: by role, or as whoever opened it", async () => {
+    const { stub } = await repo("private", fakes(new Map([[MEMBER, "read"]])));
+    const open = async (by: number): Promise<number> => {
+      const r = await call(stub, by, "POST", "/issues", { title: "Tides" });
+      return Number(Reflect.get(Object(r.body), "number"));
+    };
+    const of = [await open(OWNER), await open(MEMBER)];
+    const q =
+      "/statuses/issues?" + of.map((n) => `number=${String(n)}`).join("&");
+    const may = async (who: number) => {
+      const { body } = await call(stub, who, "GET", q);
+      const { issues } = body as {
+        issues: { issue: { number: number }; mayClose?: true }[];
+      };
+      return issues
+        .filter((i) => i.mayClose === true)
+        .map((i) => i.issue.number);
+    };
+    expect(await may(OWNER)).toEqual(of);
+    expect(await may(MEMBER)).toEqual([of[1]]);
+    await call(stub, OWNER, "PATCH", `/issues/${String(of[1])}`, {
+      state: "closed",
+    });
+    expect(await may(OWNER)).toEqual([of[0]]);
+    expect(await may(MEMBER)).toEqual([]);
+  });
+
   it("says what landed for an issue since an instant, within the rows it declares: merged pulls and commits that name it", async () => {
     const { stub, repoId } = await repo(
       "private",
