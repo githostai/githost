@@ -65,8 +65,7 @@ function parsePut(body: unknown): Deployments.EnvironmentPut {
   if (
     typeof waitMinutes !== "number" ||
     typeof preventSelfReview !== "boolean" ||
-    !Array.isArray(reviewers) ||
-    (refs !== null && refs !== "protected" && refs !== "patterns")
+    !Array.isArray(reviewers)
   )
     return Parse.contract(
       "an environment is {waitMinutes, preventSelfReview, reviewers, refs}",
@@ -82,7 +81,10 @@ function parsePut(body: unknown): Deployments.EnvironmentPut {
         ? { kind, id }
         : Parse.contract("a reviewer is {kind: account or team, id}");
     }),
-    refs,
+    refs:
+      refs === null || refs === "protected" || refs === "patterns"
+        ? refs
+        : parseRef(refs),
   };
 }
 

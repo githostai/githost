@@ -69,7 +69,7 @@ if (Astro.request.method === "POST") {
     if (action === "pull-target" && admin) {
       const allowed = posted.get("allowed") === "1";
       await setPullTarget(services, found.repoId, allowed);
-      return Astro.redirect(withQ({ done: allowed ? "pull_request_target is allowed. Pull requests from now on run it." : "pull_request_target isn't allowed anymore." }), 303);
+      return Astro.redirect(withQ({ done: allowed ? `pull_request_target is allowed. ${found.detail.visibility === "public" ? "Pull requests from now on run it, where a workflow asks for it" : "Nothing changes until this repository is made public"}.` : "pull_request_target isn't allowed anymore." }), 303);
     }
     if (action === "lends" && admin) {
       const allowed = posted.get("allowed") === "1";

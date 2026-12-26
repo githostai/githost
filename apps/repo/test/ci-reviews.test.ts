@@ -685,6 +685,42 @@ describe("setting an environment's rules", () => {
   });
 });
 
+describe("keeping an environment to the first name", () => {
+  it("is one change with the choice, refused whole where the name can't be one (githost#1128)", async () => {
+    const w = await world();
+    w.roles.set(OWNER, "admin");
+    const env = "/environments/live";
+    const rules = {
+      waitMinutes: 0,
+      preventSelfReview: false,
+      reviewers: [],
+      refs: null,
+    };
+    const main = { name: "main", type: "branch" };
+    expect((await call(w, "PUT", env, rules)).status).toBe(200);
+    for (const refs of [
+      { name: "", type: "branch" },
+      { name: "refs/tags/v1", type: "tag" },
+    ]) {
+      expect((await call(w, "PUT", env, { ...rules, refs })).status).toBe(422);
+      expect((await call(w, "GET", env)).body).toMatchObject({ rules });
+    }
+    expect(
+      (await call(w, "PUT", env, { ...rules, refs: main })).body,
+    ).toMatchObject({
+      rules: { refs: { policies: [{ id: 1, ...main }], next: 2 } },
+    });
+    // One more beside it, and never the same one twice.
+    const tag = { name: "v*", type: "tag" };
+    expect(
+      (await call(w, "PUT", env, { ...rules, refs: tag })).body,
+    ).toMatchObject({ rules: { refs: { policies: [main, tag] } } });
+    expect((await call(w, "PUT", env, { ...rules, refs: main })).status).toBe(
+      409,
+    );
+  });
+});
+
 /** What the run's events of `type` put in each Inbox: whose, why, on what, and the ask as it stands. */
 const told = (
   w: World,

@@ -160,7 +160,7 @@ const DEPLOYMENTS_ROUTES: readonly Route[] = [
     accepts: callers,
     subrequests: 2,
     summary:
-      "Deployments.EnvironmentPut → EnvironmentVal, made when new, its rules these from now on (members:admin): can(), and the roles of the reviewers it adds. 422 for one with no role here. The jobs waiting there are looked at again.",
+      "Deployments.EnvironmentPut → EnvironmentVal, made when new, its rules these from now on (members:admin), kept to one more name where `refs` is one: can(), and the roles of the reviewers it adds. 422 for one with no role here. The jobs waiting there are looked at again.",
     rows: RULES_ROWS,
   },
   {

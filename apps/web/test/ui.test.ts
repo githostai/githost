@@ -8863,6 +8863,40 @@ void describe("server rendering", () => {
       await post(C, { action: "who", who: "selected_members" }),
       /Only the people chosen/,
     );
+    // With nobody on the list, the choice asks for the first person and saves nothing without (githost#1128).
+    await done(
+      await post(C, { action: "remove", id: "102" }),
+      /They're off the list/,
+    );
+    await done(
+      await post(C, { action: "who", who: "all_members" }),
+      /Members may use codespaces/,
+    );
+    for (const [first, why] of [
+      ["", /Name somebody, or nobody could use them/],
+      ["hopper", /Everyone chosen has to be/],
+    ] as const) {
+      const r = await post(C, {
+        action: "who",
+        who: "selected_members",
+        first,
+      });
+      assert.equal(r.status, 422);
+      const page = await r.text();
+      assert.match(page, why);
+      assert.match(page, /Nothing is saved yet/);
+      assert.match(page, /value="selected_members" checked/);
+      assert.doesNotMatch(page, /Done\./);
+      assert.match(await get(C), /value="all_members" checked/);
+    }
+    await done(
+      await post(C, {
+        action: "who",
+        who: "selected_members",
+        first: "@ada",
+      }),
+      /Only ada may use codespaces/,
+    );
     // The codespaces on them: whose, where, and what an owner would look for. Stop asks first, and only what's up has it.
     assert.match(
       kept,

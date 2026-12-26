@@ -22,6 +22,7 @@ const name = repo.name;
 if (!viewerCan(repo, "members:admin")) return Astro.rewrite("/404");
 const { services } = Astro.locals;
 
+// The first one starts as `production`, the name most give it: in grey it was taken for filled in (githost#1128).
 let refused: { readonly name: string; readonly why: string } | undefined;
 if (Astro.request.method === "POST") {
   const made = String((await Astro.request.formData()).get("name") ?? "").trim();
@@ -72,7 +73,7 @@ const note = flash(Astro.url);
       <form method="post" action={repoSettingsPath(name, "environments")} class="env-add">
         <div class="field">
           <label for="env-new">New environment</label>
-          <input id="env-new" name="name" type="text" required maxlength="255" autocomplete="off" spellcheck="false" placeholder="production" value={refused?.name ?? ""} aria-describedby={refused === undefined ? "env-new-hint" : "env-new-why env-new-hint"} {...(refused === undefined ? {} : { "aria-invalid": "true", "data-focus-on-load": "" })} />
+          <input id="env-new" name="name" type="text" required maxlength="255" autocomplete="off" spellcheck="false" value={refused?.name ?? (total === 0 ? "production" : "")} aria-describedby={refused === undefined ? "env-new-hint" : "env-new-why env-new-hint"} {...(refused === undefined ? {} : { "aria-invalid": "true", "data-focus-on-load": "" })} />
         </div>
         <Button type="submit">Add environment</Button>
         {refused !== undefined && <p class="env-why" id="env-new-why">{refused.why}</p>}

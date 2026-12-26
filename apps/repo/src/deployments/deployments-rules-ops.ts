@@ -78,6 +78,19 @@ function change(
   return after;
 }
 
+/** `refs` with `policy` too, or refused. */
+function withRef(
+  refs: Deployments.RefPolicies,
+  policy: Deployments.RefPolicyPut,
+): Deployments.RefPolicies {
+  if (refs.policies.length >= MAX_REF_POLICIES)
+    invalid("at most " + String(MAX_REF_POLICIES) + " names and patterns");
+  return {
+    policies: [...refs.policies, checked(refs, policy, refs.next)],
+    next: refs.next + 1,
+  };
+}
+
 /** `PUT /environments/:name`: the environment, made if it's new, with these rules (≤ 2 calls). */
 async function putRules(
   access: Repo.ContextAccess,
@@ -109,12 +122,14 @@ async function putRules(
   return AuditActs.byCaller(access, { now }, () => {
     const env = DeploymentsSql.ensureEnvironment(sql, entity.repoId, name, now);
     const had = env.rules.refs;
+    const kept =
+      had === null || had === "protected" ? { policies: [], next: 1 } : had;
     const refs =
-      put.refs !== "patterns"
+      put.refs === null || put.refs === "protected"
         ? put.refs
-        : had === null || had === "protected"
-          ? { policies: [], next: 1 }
-          : had;
+        : put.refs === "patterns"
+          ? kept
+          : withRef(kept, put.refs);
     return change(
       access,
       env,
@@ -173,19 +188,7 @@ const addRef = (
   policy: Deployments.RefPolicyPut,
   now: number,
 ): Promise<Deployments.EnvironmentVal> =>
-  editRefs(
-    access,
-    name,
-    (refs) => {
-      if (refs.policies.length >= MAX_REF_POLICIES)
-        invalid("at most " + String(MAX_REF_POLICIES) + " names and patterns");
-      return {
-        policies: [...refs.policies, checked(refs, policy, refs.next)],
-        next: refs.next + 1,
-      };
-    },
-    now,
-  );
+  editRefs(access, name, (refs) => withRef(refs, policy), now);
 
 /** `PUT /environments/:name/refs/:id`: another name; its type stays. */
 const renameRef = (
