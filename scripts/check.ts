@@ -30,14 +30,20 @@
 // A change to another Worker's client runs all of api's and mcp's tests where they call it, and names any other app that does and runs none.
 //
 // What it can't see: a test that reaches a changed route over HTTP and neither imports it nor quotes it, and the suites
-// that serve githost, though it names one that quotes a removed sentence. Every suite runs on main (`gate.ts --all`), which finds those; a red there is fixed on main.
+// that serve githost, though it names one that quotes a removed sentence, and at its end each one the change edits. Every suite runs on main (`gate.ts --all`), which finds those; a red there is fixed on main.
 // --list says what would run. --no-tests runs no test at all, guards included: whoever asks chose their own, and
 // main's run has the rest. For a migration it says which guards to run by hand. --types checks the types and
 // nothing else, .astro files aside: what a merge of main into a checked change can break. --quick is the steps that take seconds.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, globSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { bearing, callersOf, importersOf, pagesReached } from "./bearing.ts";
+import {
+  bearing,
+  callersOf,
+  importersOf,
+  pagesReached,
+  unrun,
+} from "./bearing.ts";
 import { changedFiles } from "./changed.ts";
 import { quoting } from "./quoted.ts";
 
@@ -50,6 +56,14 @@ if (unknown.length > 0) {
   console.error(`check: no such option: ${unknown.join(" ")}`);
   process.exit(2);
 }
+const base = process.env.GATE_BASE ?? "origin/main";
+/** What "passed" leaves out, said after it: a change's own tests in a suite no check of a change runs. */
+const leftOut = (files: readonly string[]): string => {
+  const not = unrun(files.filter((f) => existsSync(join(root, f))));
+  return not.length === 0
+    ? ""
+    : `not run: ${not.join(", ")}, which this change edits. Run ${not.length === 1 ? "it" : "them"} before you land: docs/contributing/checks.md, "What it can't see"`;
+};
 const cargoHome = process.env.CARGO_HOME ?? "";
 const away = join(cargoHome, "..", "away.ts");
 // The types alone stay here: a landing looks at them again each time main moves, and a machine there takes minutes to start.
@@ -90,7 +104,7 @@ if (
     "check: on GitHub's machines, where anyone can read it. --here checks on this one.",
   );
   // That machine is told which files changed and has no base to read the change itself against.
-  const quoted = quoting(root, process.env.GATE_BASE ?? "origin/main");
+  const quoted = quoting(root, base);
   const there = `GATE_QUOTED='${quoted.join(",")}' node scripts/check.ts${args.includes("--no-tests") ? " --no-tests" : ""}`;
   const run = spawn(process.execPath, [away, "--", there], {
     cwd: root,
@@ -99,17 +113,18 @@ if (
   // Stopped here, it's stopped there: away.ts cancels its run and deletes its branch.
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
     process.on(signal, () => run.kill(signal));
-  process.exit(
-    await new Promise<number>((done) => {
-      run.on("error", (e) => {
-        console.error(`check: ${e.message}`);
-        done(1);
-      });
-      run.on("close", (code) => done(code ?? 1));
-    }),
-  );
+  const code = await new Promise<number>((done) => {
+    run.on("error", (e) => {
+      console.error(`check: ${e.message}`);
+      done(1);
+    });
+    run.on("close", (c) => done(c ?? 1));
+  });
+  // That machine said it too, in a log nobody opens after "all 1 passed".
+  const left = leftOut(changedFiles(root, base) ?? []);
+  if (left !== "") console.log(`check: ${left}`);
+  process.exit(code);
 }
-const base = process.env.GATE_BASE ?? "origin/main";
 const changed = changedFiles(root, base);
 if (changed === undefined) {
   console.error(
@@ -584,7 +599,11 @@ const passed = args.includes("--types")
     : noTests
       ? "passed, with no test run"
       : "passed";
+const left =
+  noTests || args.includes("--types") || args.includes("--quick")
+    ? ""
+    : leftOut(files);
 console.log(
-  `\ncheck: ${failed.length === 0 ? passed : `FAILED: ${failed.join(", ")}`} in ${((performance.now() - began) / 1000).toFixed(0)} s`,
+  `\ncheck: ${failed.length === 0 ? passed : `FAILED: ${failed.join(", ")}`} in ${((performance.now() - began) / 1000).toFixed(0)} s${left === "" ? "" : `; ${left}`}`,
 );
 process.exit(failed.length === 0 ? 0 : 1);

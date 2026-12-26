@@ -9,6 +9,7 @@ import {
   callersOf,
   importersOf,
   SHARED,
+  unrun,
 } from "../../scripts/bearing.ts";
 
 /** A checkout holding `files`, by path. */
@@ -204,4 +205,21 @@ void test("here: an aspect's query file runs that aspect's tests, not its Worker
   ]);
   assert.ok(run.includes("apps/repo/test/protection.test.ts"));
   assert.ok(run.length <= 2 * SHARED, run.join(" "));
+});
+
+void test("a suite's file that a change edits is named as not run; a test that runs alone, and anything else, isn't", () => {
+  assert.deepEqual(
+    unrun([
+      "tests/web/run.ts",
+      "tests/api/goal.ts",
+      "tests/system/merge.test.ts",
+      "tests/build/bearing.test.ts",
+      "tests/paths/paths.test.ts",
+      "tests/ui/pngjs.d.ts",
+      "tests/web/pages.json",
+      "apps/web/test/ui.test.ts",
+      "scripts/check.ts",
+    ]),
+    ["tests/web/run.ts", "tests/api/goal.ts", "tests/system/merge.test.ts"],
+  );
 });
