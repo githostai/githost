@@ -4054,8 +4054,9 @@ void describe("server rendering", () => {
     // A first page counts.
     assert.match(page, /<h2 id="results-h"[^>]*>1 repository<\/h2>/);
     // identify, the unread count, the merged reads' search, the directory for an owner named "atl", and for the
-    // reader's agents, whose they'd be, those named "atl" and those asked for something with it.
-    assert.equal(res.headers.get("x-githost-web-subrequests"), "7");
+    // reader's agents, whose they'd be, those named "atl", and those asked for something with it, of her and
+    // of her organization.
+    assert.equal(res.headers.get("x-githost-web-subrequests"), "8");
     assert.doesNotMatch(page, /See atl's repositories/);
     // Qualifiers reach repo: org: narrows to the owner, pushed:'s ">" isn't code, and one repo
     // doesn't answer is said.
