@@ -58,7 +58,7 @@ const asking = stillWaiting(waiting, Astro.url, Date.now());
 /** An agent's owner from its login (`owner/name`), where nothing else says it. */
 const ownerOfLogin = (login: string): string | undefined => (login.includes("/") ? login.slice(0, login.indexOf("/")) : undefined);
 
-// Since you last looked: the start of their visit before this one, kept in their Inbox so a phone and
+// Since your last visit: the start of their visit before this one, kept in their Inbox so a phone and
 // a laptop share it (githost#157). With none, the page is simply where things stand. Or further back,
 // in one press: ?since=today or week (lib/home/back.ts).
 const seenRead = home.seen !== UNREAD;
@@ -66,11 +66,11 @@ const far = backOf(Astro.url.searchParams.get("since"));
 const lastVisit = home.seen === UNREAD ? undefined : home.seen;
 const seen = sinceWhen(far, lastVisit, currentZone(), Date.now());
 // The issues a merge closed since then (a merge that closed none isn't here, so the heading says issues), newest first (githost#218): as far back as the owners' Tenants keep it, 9 days.
-const doneHeading = far === "today" ? "Issues done today" : far === "week" ? "Issues done in the last 7 days" : lastVisit === undefined ? "Issues done lately" : "Issues done since you last looked";
+const doneHeading = far === "today" ? "Issues done today" : far === "week" ? "Issues done in the last 7 days" : lastVisit === undefined ? "Issues done lately" : "Issues done since your last visit";
 // Whose repositories those are in: Search lists everything of one owner's, and without one only what involves the viewer (githost#929).
 const doneIn = [...new Set(home.done.map((d) => d.repo.split("/")[0] ?? d.repo))];
 const views = [
-  { label: lastVisit === undefined ? "Latest" : "Since you last looked", href: "/", current: far === null },
+  { label: lastVisit === undefined ? "Latest" : "Since your last visit", href: "/", current: far === null },
   { label: "Today", href: "/?since=today", current: far === "today" },
   { label: "Last 7 days", href: "/?since=week", current: far === "week" },
 ];
@@ -117,7 +117,7 @@ const onIt = (c: OrderCard) => agentRows.filter((r) => onCard(r.said, c));
 const nobodyOn = (c: OrderCard) => onIt(c).length === 0 && c.assignees.length === 0 && home.readBackTo === null;
 /** A sentence's words as a clause after another: "no change in 7 days". */
 const lowFirst = (w: string) => w.charAt(0).toLowerCase() + w.slice(1);
-/** Whether it moved. "Since you last looked" is the last visit, however far back the page looks. */
+/** Whether it moved. "Since your last visit" is that one, however far back the page looks. */
 const moved = (c: OrderCard) => moveWords(c, { now: Date.now(), seen: lastVisit, nobody: nobodyOn(c) });
 /** What a card would say of who's on it and how still it is, so what an order's cards share is said once. */
 const factsOf = (c: OrderCard): CardFacts => ({
@@ -215,14 +215,14 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
     </div>
     {!firstRun && mine === null && (seen === undefined ? newsWords : sinceWords) + (latest?.login ?? "") !== "" && (
       <p class="hm-lede">
-        {seen !== undefined && <>{far === "today" ? "Today" : far === "week" ? "In the last 7 days" : <>Since you last looked, <Time at={seen} format="words" /></>}{sinceWords !== "" ? <>, {sinceWords}.</> : "."}</>}
+        {seen !== undefined && <>{far === "today" ? "Today" : far === "week" ? "In the last 7 days" : <>Since your last visit, <Time at={seen} format="words" /></>}{sinceWords !== "" ? <>, {sinceWords}.</> : "."}</>}
         {seen === undefined && newsWords !== "" && <>In the last hour, {newsWords}.</>}
         {latest !== undefined && <>{seen !== undefined && " "}<a class="hm-latest" href={accountPath(latest.login, "agent")}>{agentShown(latest.login, latest.owner)}</a> spoke last, <Time at={latest.said.at} format="words" />.</>}
       </p>
     )}
     {!firstRun && anyAgents && <SubNav label="How far back" items={views} />}
     {!firstRun && home.totals === UNREAD && <CouldntRead what="what your agents spent" />}
-    {!firstRun && !seenRead && <CouldntRead what="when you last looked" />}
+    {!firstRun && !seenRead && <CouldntRead what="when your last visit was" />}
     {!firstRun && home.failing === UNREAD && <CouldntRead what="whether your repositories' default branches pass" />}
     {past.length > 0 && <p class="hint ink-links">What they say and spend here leaves out {past.map((o, i) => <>{i > 0 && ", "}<a href={`/agents/tree?org=${encodeURIComponent(o)}`}>{o}'s agents</a></>)}.</p>}
   </header>

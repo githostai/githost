@@ -626,7 +626,7 @@ void describe("server rendering", () => {
     const done = section("done-h");
     assert.match(
       html,
-      /id="done-h"[^>]*>Issues done (?:since you last looked|lately)<\/h2>/,
+      /id="done-h"[^>]*>Issues done (?:since your last visit|lately)<\/h2>/,
     );
     assert.match(
       text(done),
@@ -4968,7 +4968,7 @@ void describe("server rendering", () => {
     assert.ok(line !== undefined, String(theirs.status));
     assert.match(
       line,
-      /^ ?class="rp-who"[^>]*> Not a githost page With pull request #9(?:&#39;|')s changes, not in atlas until merged\. Put here by your agent builder-1\. The commit names “Builder One”\. /,
+      /^ ?class="rp-who"[^>]*> Not a githost page With pull request #9(?:&#39;|')s changes, not merged yet\. Put here by your agent builder-1\. The commit names “Builder One”\. /,
     );
     // Opened by itself, or framed by another site, it's the file's page.
     for (const other of [

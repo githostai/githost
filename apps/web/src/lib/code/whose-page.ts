@@ -64,7 +64,7 @@ export function lineOf(i: {
   const shown = (login: string): string =>
     (login.includes("/") ? "the agent " : "") +
     (whole ? login : i.shown(login));
-  const { from, place } = standing(repo, i.version);
+  const { from, place } = standing(repo, i.version, whole);
   const newest = changes[0];
   const login = pusher(newest);
   const agentOf = (by: string | null): string | null =>
@@ -138,13 +138,15 @@ export function lineOf(i: {
 export function standing(
   repo: string,
   version: string,
+  whole = false,
 ): { readonly from: string | null; readonly place: string } {
   const pull = /^refs\/pull\/(\d+)\//.exec(version)?.[1];
   if (pull !== undefined)
     return {
       // Somebody comes here from a link that says the work is done, so it says the rest: nobody else has it yet (githost#1097).
       from: `With pull request #${pull}'s changes`,
-      place: `not in ${repo} until merged`,
+      // On a phone the name alone pushed who put it here off the line, so only the menu's whole one has it.
+      place: whole ? `not in ${repo} until merged` : "not merged yet",
     };
   if (/^[0-9a-f]{4,64}$/i.test(version))
     return {

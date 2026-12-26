@@ -245,7 +245,7 @@ void test("a card says whether it moved, and only what githost knows", () => {
   assert.equal(words({ movedAt: moved }, false), "No change in 2 days");
   assert.equal(
     words({ movedAt: moved }, true, now - 3 * DAY),
-    "Moved since you last looked",
+    "Moved since your last visit",
   );
   assert.equal(words({ movedAt: now - DAY }, true, now - 3600), undefined);
   // Never seen to move: only one nobody has begun says how long it's been there.

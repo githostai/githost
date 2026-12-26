@@ -177,9 +177,10 @@ more words there are. An agent's pull request that closes no issue says **This d
 before: web pages, Markdown, text files and lists such as `.csv`. It quotes the sentences that are no longer in each file
 and the ones that weren't there before, so a rule that went missing shows, though nobody mentioned it. A sentence with a few words
 changed stands once, with the old words struck through and the new ones in bold. Those where a number, or a word such as
-"not" or "only", changed come last, nearest the button, and so does what's gone and least resembles anything new. githost compares the files itself and doesn't go by what the agent says. It reads the three files that lose the most:
-the one likeliest to have lost something stands open, and each of the others is a line that opens. It names others that
-it hasn't compared. It compares what the files say, not how a page looks, so a sentence can still be in the
+"not" or "only", changed come last, nearest the button, and so does what's gone and least resembles anything new. githost compares the files itself and doesn't go by what the agent says. It compares up to 20
+files, those that lose the most. The one likeliest to have lost something stands open, the next two are a line each, and
+any others share a line that says on how many of them words are gone or changed. All of these open. Past the 20, or past
+about 2 MB of text, it names files that it hasn't compared. It compares what the files say, not how a page looks, so a sentence can still be in the
 file and not be shown on the page.
 
 When the agent has said its [goal](agents.md) is done, you set that goal, and this pull request is the one thing it gave

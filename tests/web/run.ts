@@ -3923,7 +3923,7 @@ jobs:
       for (const [ref, says] of [
         [
           `refs/pull/${pr.number}/head`,
-          [`With pull request #${pr.number}`, " until merged"],
+          [`With pull request #${pr.number}`, " not merged yet"],
         ],
         [head, [`From commit ${head.slice(0, 7)}`, " maybe not part of "]],
       ] as const)
