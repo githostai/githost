@@ -13,10 +13,21 @@ import {
   askedIds,
   askedOnPage,
 } from "./asked-for.ts";
+import type { User } from "../collab.ts";
 import { subject } from "../format.ts";
-import { bodies, onRepo, people } from "./collab.ts";
+import { opening } from "../opening.ts";
+import { bodies, onRepo, people, type People } from "./collab.ts";
 import { onAccount } from "../account/sessions.ts";
-import { goalAt, type GoalThen, issuesOf, jobOf, since } from "./one-job.ts";
+import { readStatusLinks } from "../status-links.ts";
+import { refKey } from "../status-refs.ts";
+import {
+  goalAt,
+  type GoalSaid,
+  type GoalThen,
+  issuesOf,
+  jobOf,
+  since,
+} from "./one-job.ts";
 import { commitPulls } from "./read.ts";
 import { type WordsChanged, wordsChanged } from "./words-changed.ts";
 
@@ -56,7 +67,23 @@ export interface StraightIn {
   readonly asked: AskedFor | undefined;
   /** No commit says what it's for: `asked` is the goal its agent had when it pushed. */
   readonly byGoal: boolean;
+  /** That goal, where it wasn't an issue here. Undefined for whoever may not read the agent's goals. */
+  readonly goal: AskedByGoal | undefined;
   readonly words: WordsChanged | "unread" | undefined;
+}
+
+/** A goal set in words, or as another repository's issue, as somebody who may read it sees it. */
+export interface AskedByGoal {
+  readonly by: User;
+  readonly at: number;
+  readonly seq: number;
+  readonly words: string | undefined;
+  /** The first part of its brief, and how many more words there are. */
+  readonly brief: ReturnType<typeof opening> | undefined;
+  /** Its issue in another repository, which this reader can read. */
+  readonly issue:
+    | { readonly repo: string; readonly number: number; readonly title: string }
+    | undefined;
 }
 
 export interface CommitRead {
@@ -79,6 +106,8 @@ const CLOSED = 20;
 const NOTHING = /^0+$/;
 /** The acts on the agent's goals that are read: one for each it was set, and as many more as it was called done and answered. */
 const GOAL_ACTS = 50;
+/** How much of a goal's brief the page shows: agents' are often long, and the words it was set with stand over it. */
+const BRIEF = 1_500;
 
 /**
  * The goal agent `id` had at a time (1 call). None where the reader may not read its sessions, or it can't be read now: the
@@ -103,6 +132,34 @@ async function goalsThen(
     if (e instanceof HttpError) return () => undefined;
     throw e;
   }
+}
+
+/** `said` for the viewer: another repository's issue only where they can read it (1 call, and none for a goal without one). */
+async function byItsGoal(
+  s: Services,
+  said: GoalSaid,
+  who: People,
+): Promise<AskedByGoal | undefined> {
+  const { elsewhere, words, body } = said;
+  const now =
+    elsewhere === undefined
+      ? undefined
+      : (await readStatusLinks(s, [{ text: "", issue: elsewhere }])).get(
+          refKey(elsewhere),
+        );
+  const issue =
+    elsewhere === undefined || now === undefined || now === null
+      ? undefined
+      : { repo: now.repo, number: elsewhere.number, title: now.title };
+  if (words === undefined && issue === undefined) return undefined;
+  return {
+    by: who(said.by),
+    at: said.at,
+    seq: said.seq,
+    words,
+    brief: body === undefined ? undefined : opening(body, BRIEF),
+    issue,
+  };
 }
 
 /** At most 10 calls, and none for a commit that a person pushed, or a pull request brought. */
@@ -155,7 +212,7 @@ async function straightIn(
   // Alone, it has no job to say it.
   const goalIssue =
     job === undefined && says.length === 0 ? goal?.issue : undefined;
-  const byGoal = job?.byGoal ?? goalIssue !== undefined;
+  const byGoal = job?.byGoal ?? (says.length === 0 && goal !== undefined);
   const named = (goalIssue === undefined ? says : [goalIssue])
     .slice(0, CLOSED)
     .map((n) => `Fixes ${n}`)
@@ -167,13 +224,19 @@ async function straightIn(
     at,
     `${said.slice(0, MESSAGE - named.length - 1)}\n${named}`,
     push.by.id,
+    byGoal ? goal?.said.by : undefined,
   ).catch((e: unknown) => {
     if (e instanceof HttpError) return undefined;
     throw e;
   });
   const asked = read?.asked;
   const opened = (asked?.requests ?? []).map((r) => r.at);
-  const asking = opened.length === 0 ? undefined : Math.min(...opened);
+  const asking =
+    opened.length > 0
+      ? Math.min(...opened)
+      : byGoal
+        ? goal?.said.at
+        : undefined;
   const steps = job === undefined ? [] : since(job, asking);
   const [from] = steps;
   const to = steps.at(-1);
@@ -182,12 +245,17 @@ async function straightIn(
     from !== undefined && to !== undefined && count > 1
       ? { old: from.push.old, new: to.push.new }
       : undefined;
-  const words = await wordsChanged(code, at.name, {
-    number: undefined,
-    base: whole?.old ?? parent,
-    head: whole?.new ?? commit.oid,
-    paths: whole === undefined ? commit.files.map((f) => f.path) : undefined,
-  });
+  const [words, itsGoal] = await Promise.all([
+    wordsChanged(code, at.name, {
+      number: undefined,
+      base: whole?.old ?? parent,
+      head: whole?.new ?? commit.oid,
+      paths: whole === undefined ? commit.files.map((f) => f.path) : undefined,
+    }),
+    byGoal && goal !== undefined && read !== undefined && opened.length === 0
+      ? byItsGoal(s, goal.said, read.who)
+      : undefined,
+  ]);
   // Before the issue was opened, or under another goal, it was at something else.
   const apart = [...push.apart, ...(job?.beside ?? [])]
     .filter(
@@ -200,7 +268,8 @@ async function straightIn(
     by: push.by.login,
     gone: read?.gone,
     asked,
-    byGoal: byGoal && (asked?.requests.length ?? 0) > 0,
+    byGoal: byGoal && opened.length > 0,
+    goal: itsGoal,
     words,
     apart: apart.slice(-APART),
     apartMore: Math.max(0, apart.length - APART),
@@ -225,7 +294,12 @@ async function readAsked(
   at: { readonly name: string; readonly repoId: number },
   text: string,
   by: number | null,
-): Promise<{ readonly asked: AskedFor; readonly gone: string | undefined }> {
+  goalBy: number | undefined,
+): Promise<{
+  readonly asked: AskedFor;
+  readonly gone: string | undefined;
+  readonly who: People;
+}> {
   const asked = await onRepo(s, "repo asked for", (a) =>
     IssuesClient.askedFor(a, at.repoId, {
       text,
@@ -233,7 +307,11 @@ async function readAsked(
     }),
   );
   const [who, html] = await Promise.all([
-    people(s, [...askedIds(asked), ...(by === null ? [] : [by])]),
+    people(s, [
+      ...askedIds(asked),
+      ...(by === null ? [] : [by]),
+      ...(goalBy === undefined ? [] : [goalBy]),
+    ]),
     asked.requests.length === 0
       ? []
       : bodies(s, { repoId: at.repoId, full: at.name }, askedBodies(asked)),
@@ -242,6 +320,7 @@ async function readAsked(
   return {
     asked: askedOnPage(asked, who, html),
     gone: isGone(waits?.why) ? waits?.why : undefined,
+    who,
   };
 }
 

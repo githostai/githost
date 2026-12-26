@@ -128,4 +128,45 @@ export default async function walk(w: Walk): Promise<void> {
       !t.includes("The work took"),
     t.slice(0, 900),
   );
+
+  // Set in words, with a brief, as somebody types it to their agent.
+  const WORDS = "Say when the last ferry leaves";
+  await api("PUT", `/users/${encodeURIComponent(`harbor/${AGENT}`)}/goal`, {
+    sentence: WORDS,
+    body: `People miss it every Sunday.\n\n- ${KEEP}\n- Use the winter times.`,
+  });
+  const before = pageOf(RULES.filter((r) => r !== LOST));
+  await push(
+    "Add the last ferry",
+    "hire/rates.html",
+    before.replace("Dogs are welcome.", "The last ferry leaves at 18:40."),
+    before,
+  );
+  const last = await push("Tidy", "hire/tidy.txt", "Tidy.\n", null);
+  for (const width of [390, 1440])
+    for (const colorScheme of ["light", "dark"] as const) {
+      const as = `words-${String(width)}-${colorScheme}`;
+      await page.setViewportSize({ width, height: 844 });
+      await page.emulateMedia({ colorScheme });
+      await page.goto(`${base}/${REPO}/commit/${last}`);
+      const said = (await page.locator("main").innerText()).replace(
+        /\s+/g,
+        " ",
+      );
+      await shot(as, true);
+      check(
+        `${as}: the goal's own words, its brief, and what's gone`,
+        said.includes("You asked for") &&
+          said.includes(WORDS) &&
+          said.includes("Use the winter times.") &&
+          said.includes("Dogs are welcome.") &&
+          said.includes("The work took 2 commits.") &&
+          !said.includes("Add a map"),
+        said.slice(0, 900),
+      );
+      const over = await page.evaluate<number>(
+        "document.documentElement.scrollWidth - innerWidth",
+      );
+      check(`${as}: the page fits`, over <= 0, over);
+    }
 }

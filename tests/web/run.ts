@@ -828,7 +828,7 @@ jobs:
   const grant = async (
     repo: string,
     who: Principal,
-    permission: "pull" | "push" | "admin",
+    permission: "pull" | "triage" | "push" | "admin",
     by: Principal = keeper,
   ): Promise<void> => {
     const full = repo.includes("/") ? repo : `acceptance/${repo}`;
@@ -5627,6 +5627,229 @@ jobs:
       ownerToken: ada.token,
     });
   });
+  await check(
+    "a commit its agent put on main says what its goal was, in the words it was set in, to whoever may read its goals: signed out or passing by, there's not a word of them",
+    async () => {
+      const agent = await principal(adaClaimed.session, {
+        kind: "agent",
+        name: "by-goal",
+        ownerToken: ada.token,
+      });
+      const auth = `Bearer ${ada.token}`;
+      const R = "/api/v3/repos/ada/by-goal-site";
+      await api("POST", "/api/v3/user/repos", {
+        auth,
+        body: { name: "by-goal-site", private: false, auto_init: true },
+      });
+      await grant("ada/by-goal-site", agent, "push", ada);
+      const goal = (body: object): Promise<unknown> =>
+        api("PUT", "/api/v3/users/ada%2Fby-goal/goal", { auth, body });
+      const push = async (path: string): Promise<string> =>
+        (
+          await api<{ commit: { sha: string } }>(
+            "PUT",
+            `${R}/contents/${path}`,
+            {
+              auth: `Bearer ${agent.token}`,
+              body: { message: `Write ${path}`, content: btoa("Words.\n") },
+            },
+          )
+        ).commit.sha;
+      const words = "Say when the ferry leaves";
+      const brief = "Keep the winter times, whatever the old page says.";
+      await goal({ sentence: words, body: brief });
+      const at = `/ada/by-goal-site/commit/${await push("ferry.md")}`;
+      const hers = await b.get(at);
+      expect(
+        hers.status === 200 &&
+          hers.html.includes("You asked for") &&
+          hers.html.includes(words) &&
+          hers.html.includes(brief),
+        `ada isn't told what she asked for: ${String(hers.status)}`,
+      );
+      const v = await audit(at, hers.html);
+      expect(v.length === 0, v.join("\n    "));
+      const visitor = await principal(adaClaimed.session, {
+        kind: "user",
+        name: "on-the-quay",
+      });
+      const them = browser();
+      await them.post("/signin", {
+        name: visitor.name,
+        token: visitor.token,
+      });
+      for (const [who, as] of [
+        ["signed out", browser()],
+        ["passing by", them],
+      ] as const) {
+        const r = await as.get(at);
+        expect(r.status === 200, `${who}: ${String(r.status)}`);
+        for (const never of [words, brief, "goal when it pushed"])
+          expect(!r.html.includes(never), `${who} reads "${never}"`);
+        expect(
+          /This doesn(?:'|&#39;)t say which request it(?:'|&#39;)s for\./.test(
+            r.html,
+          ),
+          `${who} isn't told that nothing says what it's for`,
+        );
+      }
+    },
+  );
+  await check(
+    "an agent's goal that's an issue in a private repository is named on its commit's page only to whoever can read that one: its organization's other owner reads neither the name nor the brief",
+    async () => {
+      const auth = `Bearer ${ada.token}`;
+      const org = "two-keys";
+      await api("POST", "/api/v3/admin/organizations", {
+        auth,
+        body: { login: org },
+      });
+      const other = await principal(adaClaimed.session, {
+        kind: "user",
+        name: "second-key",
+      });
+      await api("PUT", `/api/v3/orgs/${org}/memberships/${other.name}`, {
+        auth,
+        body: { role: "admin" },
+      });
+      await joinOrg(org, other);
+      await api("POST", `/api/v3/orgs/${org}/repos`, {
+        auth,
+        body: { name: "site", private: false, auto_init: true },
+      });
+      const made = await api<{ login: string; token: string }>(
+        "POST",
+        `/api/v3/orgs/${org}/agents`,
+        { auth, body: { name: "scribe" } },
+      );
+      const agent: Principal = { name: made.login, token: made.token };
+      await grant(`${org}/site`, agent, "push", ada);
+      await api("POST", "/api/v3/user/repos", {
+        auth,
+        body: { name: "own-plans", private: true },
+      });
+      await grant("ada/own-plans", agent, "pull", ada);
+      const { number } = await api<{ number: number }>(
+        "POST",
+        "/api/v3/repos/ada/own-plans/issues",
+        { auth, body: { title: "Paint the lighthouse" } },
+      );
+      const goal = (body: object): Promise<unknown> =>
+        api("PUT", `/api/v3/users/${encodeURIComponent(agent.name)}/goal`, {
+          auth,
+          body,
+        });
+      const push = async (path: string): Promise<string> => {
+        const { commit } = await api<{ commit: { sha: string } }>(
+          "PUT",
+          `/api/v3/repos/${org}/site/contents/${path}`,
+          {
+            auth: `Bearer ${agent.token}`,
+            body: { message: `Write ${path}`, content: btoa("Words.\n") },
+          },
+        );
+        return `/${org}/site/commit/${commit.sha}`;
+      };
+      const them = browser();
+      await them.post("/signin", { name: other.name, token: other.token });
+      // They do read its goals, or the rest would hold for nothing.
+      await goal({ sentence: "Sweep the pier", body: "" });
+      const swept = await push("pier.md");
+      expect(
+        (await them.get(swept)).html.includes("Sweep the pier"),
+        "the other owner doesn't read a goal set in words",
+      );
+      await goal({
+        sentence: `ada/own-plans#${String(number)}`,
+        body: "White, with a red door.",
+        issue: { repository: "ada/own-plans", number },
+      });
+      const painted = await push("lighthouse.md");
+      const hers = await b.get(painted);
+      expect(
+        hers.html.includes("Paint the lighthouse") &&
+          hers.html.includes("White, with a red door."),
+        "ada, who can read it, isn't told the issue and its brief",
+      );
+      const { status, html } = await them.get(painted);
+      expect(status === 200, `the other owner: ${String(status)}`);
+      for (const never of ["own-plans", "Paint the lighthouse", "a red door"])
+        expect(!html.includes(never), `the other owner reads "${never}"`);
+      expect(
+        /This doesn(?:'|&#39;)t say which request it(?:'|&#39;)s for\./.test(
+          html,
+        ),
+        "the other owner isn't told that nothing says what it's for",
+      );
+    },
+  );
+  await check(
+    "whom a comment is for, after an @: whoever has a role finds the others by name; a passer-by finds nobody, and `near` adds nobody",
+    async () => {
+      const agent = await principal(adaClaimed.session, {
+        kind: "agent",
+        name: "door-bot",
+        ownerToken: ada.token,
+      });
+      const auth = `Bearer ${ada.token}`;
+      const R = "/api/v3/repos/ada/whom-for";
+      await api("POST", "/api/v3/user/repos", {
+        auth,
+        body: { name: "whom-for", private: false },
+      });
+      await api("PUT", `${R}/collaborators/ada%2Fdoor-bot`, {
+        auth,
+        body: { permission: "push" },
+      });
+      const visitor = await principal(adaClaimed.session, {
+        kind: "user",
+        name: "at-the-door",
+      });
+      const them = browser();
+      await them.post("/signin", {
+        name: visitor.name,
+        token: visitor.token,
+      });
+      const found = async (
+        as: typeof them,
+        rest: string,
+      ): Promise<{ login: string; doing?: string }[]> => {
+        const path = `/-/read/agents?repo=ada%2Fwhom-for&people=1&${rest}`;
+        const r = await as.get(path);
+        expect(r.status === 200, `${path}: ${String(r.status)}`);
+        return (
+          JSON.parse(r.html) as { people: { login: string; doing?: string }[] }
+        ).people;
+      };
+      const logins = async (as: typeof them, rest: string): Promise<string> =>
+        (await found(as, rest)).map((p) => p.login).join(" ");
+      const near = "near=ada%2Fdoor-bot%2Cacceptance-agents%2Fidle&text=";
+      expect(
+        (await logins(b, near)) === "ada/door-bot",
+        `ada is offered "${await logins(b, near)}", not her agent alone`,
+      );
+      for (const rest of ["text=", "text=bot", "text=ada%2Fdoor-bot", near]) {
+        const told = await logins(them, rest);
+        expect(told === "", `${rest} tells a passer-by of ${told}`);
+      }
+      // Asked in, with triage: names, and not what the agent last said, which is for whoever may read its account's list.
+      await api("POST", "/api/v3/user/statuses", {
+        auth: `Bearer ${agent.token}`,
+        body: { text: "Counting the boats." },
+      });
+      expect(
+        (await found(b, near))[0]?.doing === "Counting the boats.",
+        "ada isn't told what her agent says it's doing",
+      );
+      await grant("ada/whom-for", visitor, "triage", ada);
+      const inside = await found(them, near);
+      expect(
+        inside.map((p) => p.login).join(" ") === "ada/door-bot ada" &&
+          inside.every((p) => p.doing === undefined),
+        `somebody with triage is told ${JSON.stringify(inside)}`,
+      );
+    },
+  );
   await check(
     "choosing an agent: part of a name finds it for whoever may read its owner's list; anybody else signed in types the whole of it",
     async () => {
@@ -20380,6 +20603,11 @@ export function register(on) {
       await asked("/-/read/agents?repo=ada%2Fwhere-ahead&text=", 200);
       await asked(
         "/-/read/agents?repo=ada%2Fwhere-ahead&readers=1&text=a",
+        200,
+      );
+      // Whom a comment there can be for, once its writer has typed an @: people too, some of them put first.
+      await asked(
+        "/-/read/agents?repo=ada%2Fwhere-ahead&people=1&near=ada%2Fada-runs&text=",
         200,
       );
       await asked("/-/read/agents?repo=ada%2Fnot-there&text=a", 200);

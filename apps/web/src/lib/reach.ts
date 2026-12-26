@@ -238,17 +238,11 @@ const fullName = (repo: string): string => repoPath(repo).slice(1);
 export const isWorking = (state: ReachState): boolean =>
   state === "working" || state === "elsewhere";
 
-/**
- * Mentions in a draft: `@login`, or an agent's `@owner/name`, in prose (not in fenced or inline code,
- * not in a quote). A name still being typed reads nothing: one the caret is at the end of isn't
- * counted, wherever it is in the draft and whatever already follows it (a line comment's box starts
- * with a suggested change and its newline). Lowercased, in order, once each.
- */
-export function mentions(draft: string, caret = -1): string[] {
-  // What isn't prose is blanked, not cut, so a match's place is its place in the draft.
+/** `draft` with what isn't prose blanked (code, and quotes), never cut, so a place in it is the same place in the draft. */
+export function proseOf(draft: string): string {
   const blank = (t: string) => t.replace(/[^\n]/g, " ");
   let fence = false;
-  const prose = draft
+  return draft
     .split("\n")
     .map((line) => {
       if (/^ {0,3}(```|~~~)/.test(line)) {
@@ -259,6 +253,16 @@ export function mentions(draft: string, caret = -1): string[] {
     })
     .join("\n")
     .replace(/`[^`\n]*`/g, blank);
+}
+
+/**
+ * Mentions in a draft: `@login`, or an agent's `@owner/name`, in prose (not in fenced or inline code,
+ * not in a quote). A name still being typed reads nothing: one the caret is at the end of isn't
+ * counted, wherever it is in the draft and whatever already follows it (a line comment's box starts
+ * with a suggested change and its newline). Lowercased, in order, once each.
+ */
+export function mentions(draft: string, caret = -1): string[] {
+  const prose = proseOf(draft);
   const out: string[] = [];
   for (const m of prose.matchAll(
     /(?:^|[^\w@/.`-])@([a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\/[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?)?)(?=[\s.,;:!?)\]]|$)/gim,

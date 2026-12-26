@@ -97,6 +97,20 @@ export async function assignable(
 }
 
 /**
+ * Whoever has a role in `fullName`, people and agents, whose login starts with `q` or, an agent's, whose own name has
+ * it: whom a comment there can be for.
+ */
+export async function withRole(
+  s: Services,
+  fullName: string,
+  q: string,
+  first?: readonly number[],
+): Promise<readonly Assignable[]> {
+  const { assignees, reviewers } = await read(s, true, fullName, q, q, first);
+  return reviewers ?? assignees;
+}
+
+/**
  * The agents who can work in `fullName` whose login starts with `q` or whose own name has it, by login; with
  * `readers`, those who only read there too.
  */

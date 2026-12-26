@@ -31,7 +31,7 @@
   box-shadow: var(--shadow-card);
 }
 /* A sheet clips what's in it to its corners, which would cut the list off at its foot: not while one is open. */
-:is(.set-sheet, .panel, .box):has(.suggest:not([hidden])) {
+:is(.set-sheet, .panel, .box, .thread):has(.suggest:not([hidden])) {
   overflow: visible;
 }
 .set-sheet:has(.suggest:not([hidden])) > .set-foot {
@@ -50,7 +50,7 @@
   background: var(--bg-selected);
 }
 @media (hover: hover) {
-  .suggest > li:hover {
+  .suggest:not(.suggest-first) > li:hover {
     background: var(--bg-selected);
   }
 }
