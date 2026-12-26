@@ -1068,8 +1068,8 @@ const PUSHES_AROUND = 20;
 interface PushesAround {
   /** Those with nothing between them, `row` among them, oldest first. */
   readonly run: readonly PushedRow[];
-  /** Where the others left the ref, oldest first: somebody else's work, or a merge, stands between. */
-  readonly apart: readonly string[];
+  /** The others, oldest first: somebody else's work, or a merge, stands between. */
+  readonly apart: readonly PushedRow[];
 }
 
 /**
@@ -1119,9 +1119,7 @@ function selectPushesAround(
   );
   return {
     run: [...before.slice(0, back).reverse(), row, ...after.slice(0, on)],
-    apart: [...before.slice(back).reverse(), ...after.slice(on)]
-      .filter(theirs)
-      .map((r) => r.new),
+    apart: [...before.slice(back).reverse(), ...after.slice(on)].filter(theirs),
   };
 }
 

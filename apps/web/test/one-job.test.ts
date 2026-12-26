@@ -67,7 +67,10 @@ void test("another issue's push ends it on both sides, and the same issue's does
 void test("where none names an issue, a push stands alone, and the others are named beside it", () => {
   const all = made(["Larger type"], ["Remove a stray file"]);
   const job = jobOf(all.run, all.commits, "2", "harbor/host");
-  assert.deepEqual(job?.beside, ["1"]);
+  assert.deepEqual(
+    job?.beside.map((p) => p.new),
+    ["1"],
+  );
   assert.deepEqual(read(all, "2"), ["2"]);
 });
 

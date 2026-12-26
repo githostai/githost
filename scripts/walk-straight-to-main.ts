@@ -277,7 +277,9 @@ export default async function walk(w: Walk): Promise<void> {
       `${name}: what's gone from the whole job, and what it was for`,
       t.includes("put this on main itself, with 1 other commit.") &&
         t.includes(`Gone ${LOST}`) &&
-        t.includes(`#${String(jetty)}`),
+        t.includes(`#${String(jetty)}`) &&
+        // What it did before this was asked for is no part of it.
+        !t.includes("It put more there"),
     );
   }
 

@@ -115,10 +115,8 @@ async function straightIn(
     throw e;
   });
   const opened = (asked?.requests ?? []).map((r) => r.at);
-  const steps =
-    job === undefined
-      ? []
-      : since(job, opened.length === 0 ? undefined : Math.min(...opened));
+  const asking = opened.length === 0 ? undefined : Math.min(...opened);
+  const steps = job === undefined ? [] : since(job, asking);
   const [from] = steps;
   const to = steps.at(-1);
   const count = steps.reduce((n, step) => n + step.commits.length, 0);
@@ -132,7 +130,10 @@ async function straightIn(
     head: whole?.new ?? commit.oid,
     paths: whole === undefined ? commit.files.map((f) => f.path) : undefined,
   });
-  const apart = [...push.apart, ...(job?.beside ?? [])];
+  // Before the issue was opened, it was at something else.
+  const apart = [...push.apart, ...(job?.beside ?? [])]
+    .filter((p) => asking === undefined || p.at >= asking)
+    .map((p) => p.new);
   return {
     by: push.by.login,
     asked,

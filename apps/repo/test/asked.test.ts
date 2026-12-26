@@ -334,7 +334,7 @@ describe("the push that brought a commit", () => {
         const { run, apart } = RefsSql.selectPushesAround(sql, main, row);
         return [
           run.map((r) => Number.parseInt(r.new, 16)),
-          apart.map((o) => Number.parseInt(o, 16)),
+          apart.map((r) => Number.parseInt(r.new, 16)),
         ];
       };
       return [around(1), around(2), around(4), around(7), around(8)];

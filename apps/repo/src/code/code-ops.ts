@@ -1253,7 +1253,7 @@ function pushOf(
     new: row.new,
     by: { login: act.login, kind: Acts.kindOf(act) },
     run: run.map((r) => ({ old: r.old, new: r.new, at: r.at })),
-    apart: [...apart],
+    apart: apart.map((r) => ({ new: r.new, at: r.at })),
   };
 }
 

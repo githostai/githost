@@ -981,8 +981,8 @@ export interface CodeActions {
             by: { login: string; kind: "agent" | "user" | "admin" };
             /** Its maker's pushes in the same session with nothing of anybody else's between them, this one too, oldest first. */
             run: { old: string; new: string; at: number }[];
-            /** Where their others nearby left the branch, oldest first, with something else between. */
-            apart: string[];
+            /** Where their others nearby left the branch and when, oldest first, with something else between. */
+            apart: { new: string; at: number }[];
           }
         | undefined;
       /** `partial`: some file wasn't read, so the sums don't cover the change. */

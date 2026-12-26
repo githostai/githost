@@ -26,8 +26,8 @@ export interface Job<C> {
   readonly names: number | undefined;
   /** The issues it's for, as `owner/name#3`. */
   readonly issues: readonly string[];
-  /** The pushes beside it that nothing says are for the same thing, by the commit each ends at. */
-  readonly beside: readonly string[];
+  /** The pushes beside it that nothing says are for the same thing, oldest first. */
+  readonly beside: readonly Pushed[];
 }
 
 /** "Refs #3", "Part of owner/name#3" or a subject's "(#3)": what a commit is for, without closing it. */
@@ -90,7 +90,7 @@ export function jobOf<C extends Told>(
       mine: 0,
       names: undefined,
       issues: [],
-      beside: run.filter((_, i) => i !== mine).map((p) => p.new),
+      beside: run.filter((_, i) => i !== mine),
     };
   const ours = all[names]?.issues ?? [];
   const another = (s: { readonly issues: readonly string[] }): boolean =>
