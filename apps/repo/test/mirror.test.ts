@@ -44,9 +44,14 @@ const seams = vi.hoisted(() => ({
   asked: [] as number[],
 }));
 
+/** The organization whose repositories these are; 11 sets their mirrors up. */
+const OWNER = 30;
+
 /** Who has a role in every repository here, as its Tenant answers, and the people of their owner. */
 const standing = {
   here: new Set<number>([11]),
+  /** Whose account was revoked on the whole site. */
+  revoked: new Set<number>(),
   down: false,
   owners: [21, 22] as readonly number[],
 };
@@ -111,7 +116,14 @@ async function repository(
       },
       directory: {
         ...ports.directory,
-        peopleOf: () => Promise.resolve(standing.owners),
+        peopleOf: (id) =>
+          Promise.resolve(
+            id === OWNER
+              ? standing.owners
+              : standing.revoked.has(id)
+                ? []
+                : [id],
+          ),
       },
       engine: {
         ...noEngine,
@@ -137,7 +149,7 @@ async function repository(
     },
     body: JSON.stringify({
       repoId,
-      ownerId: 11,
+      ownerId: OWNER,
       tenantId: 11,
       name: "mirror" + String(repoId),
       visibility,
@@ -622,13 +634,34 @@ describe("mirror", () => {
     }
     expect(started).toHaveLength(0);
     const row = await inRepo(9617, (c) => MirrorSql.select(c.sql));
-    expect(row?.lastPush?.error).toMatch(/has no role here now/);
+    expect(row?.lastPush?.error).toMatch(/can't reach this repository now/);
     expect(row?.dueAt).toBe(null);
     expect(await told(9617)).toHaveLength(1);
     for (const owner of standing.owners)
       expect((await told(9617, owner)).map((d) => d.subject.title)).toEqual([
-        "Changes in mirror9617 aren't reaching github.com/b/x: Whoever set the mirror up has no role in this repository now, and it's private, so nothing was sent. To go on, stop mirroring, then set it up again with a key of your own",
+        "Changes in mirror9617 aren't reaching github.com/b/x: Whoever set the mirror up can't reach this repository now, and it's private, so nothing was sent. To go on, stop mirroring, then set it up again with a key of your own",
       ]);
+  });
+
+  it("sends nothing private for somebody whose account was revoked, though their role still stands", async () => {
+    const started: JobRequest[] = [];
+    await repository(9619, "private", started);
+    await inRepo(9619, (c) =>
+      MirrorOps.put(c, { remote: "github.com/b/x", key: "GITHUB_MIRROR" }, 11),
+    );
+    standing.revoked.add(11);
+    try {
+      await pushNow(9619);
+    } finally {
+      standing.revoked.delete(11);
+    }
+    expect(started).toHaveLength(0);
+    const row = await inRepo(9619, (c) => MirrorSql.select(c.sql));
+    expect(row?.lastPush?.error).toMatch(/can't reach this repository now/);
+    expect(row?.dueAt).toBe(null);
+    expect(await told(9619)).toEqual([]);
+    for (const owner of standing.owners)
+      expect(await told(9619, owner)).toHaveLength(1);
   });
 
   it("sends nothing private when nobody can say whether they still have a role, and asks again later", async () => {

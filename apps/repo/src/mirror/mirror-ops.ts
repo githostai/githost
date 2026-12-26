@@ -6,7 +6,7 @@
 //    transaction, DELAY_MS on, so a burst of pushes mirrors once), when the mirror is set up, and when
 //    an admin asks.
 // 2. packs/mirror starts it as a pack job ("mirror"), one at a time with the repository's others: the
-//    refs as they stand, and the key as the keys object gives it to the mirror now. Two calls, and one
+//    refs as they stand, and the key as the keys object gives it to the mirror now. Two calls, and two
 //    more before them for a repository that isn't public.
 // 3. The engine pushes fast-forwards only (push.rs: a mirror never forces, nor moves a tag); its
 //    report comes back by queue as every job's, and its swap records how the push ended (recordPush).
@@ -15,7 +15,7 @@
 // other side for it with no key, at the address it's about to push to, and sends nothing unless a stranger is turned
 // away (push.rs, `closed_to_strangers`). A mirror set up while the repository was public doesn't go on by itself once
 // it's private: a person sets it up again, or presses Push now (private_at); an agent's ask doesn't count. And it goes
-// only while whoever set it up still has a role here (setterNow): the other side is theirs, and somebody who left
+// only while whoever set it up can still reach it here (setterNow): the other side is theirs, and somebody who left
 // mustn't go on receiving private code. Then nothing is sent, and the repository's owner hears instead of them.
 //
 // A start that fails is recorded and tried again RETRY_MS on, unless nothing would change by then
@@ -53,7 +53,7 @@ const RETRY_MS = 15 * 60_000;
 const TELL_AFTER_MS = 60 * 60_000;
 /** Recorded when whoever set the mirror up has left a repository that isn't public (mirror-words.ts matches it). */
 const SETTER_GONE =
-  "whoever set the mirror up has no role here now, and the repository isn't public: nothing was sent";
+  "whoever set the mirror up can't reach this repository now, and it isn't public: nothing was sent";
 /** The most tags one push carries (the engine's MAX_MIRROR_REFS, less the branch). */
 const MAX_TAGS = 999;
 
@@ -254,7 +254,7 @@ function pushNow(context: Repo.Context, byPerson: boolean): Mirror.View {
 /**
  * Tell whoever set the mirror up that its pushes don't go, once for each time it stops: at once when nothing
  * tries again by itself, or after TELL_AFTER_MS of trying. After recordPush, in its transaction. `instead`: whom to
- * tell when whoever set it up has no role here now.
+ * tell when whoever set it up can't reach this repository now.
  */
 function tellStopped(
   context: Repo.Context,
@@ -323,7 +323,7 @@ function failed(
   tellStopped(context, now, again, instead);
 }
 
-/** Whether whoever set the mirror up still has a role here; when not, `tell` is whom to tell instead. */
+/** Whether whoever set the mirror up can still reach this repository; when not, `tell` is whom to tell instead. */
 type Setter =
   | { readonly setBy: number; readonly here: true }
   | {
@@ -336,7 +336,7 @@ type Setter =
 
 /**
  * Asked before a push of a repository that isn't public: `setBy`'s role by a grant, a membership or a team, or as its
- * owner. An answer that doesn't come sends nothing, and is asked again. At most two calls. Never throws.
+ * owner, and whether their account can act at all. An answer that doesn't come sends nothing, and is asked again. At most three calls. Never throws.
  */
 async function setterNow(
   context: Repo.Context,
@@ -344,13 +344,18 @@ async function setterNow(
 ): Promise<Setter> {
   const { entity, ports } = context;
   try {
-    const { roles } = await ports.tenant.roles(entity.tenantId, {
-      repos: [entity.repoId],
-      accounts: [setBy],
-      people: true,
-      granted: true,
-    });
-    if (roles.some((r) => r.accountId === setBy)) return { setBy, here: true };
+    const [{ roles }, acting] = await Promise.all([
+      ports.tenant.roles(entity.tenantId, {
+        repos: [entity.repoId],
+        accounts: [setBy],
+        people: true,
+        granted: true,
+      }),
+      // An account revoked on the whole site keeps its roles, and can't sign in to use them.
+      ports.directory.peopleOf(setBy),
+    ]);
+    if (acting.includes(setBy) && roles.some((r) => r.accountId === setBy))
+      return { setBy, here: true };
     return {
       setBy,
       here: false,
@@ -366,7 +371,7 @@ async function setterNow(
       setBy,
       here: false,
       error:
-        "not started: couldn't tell whether whoever set the mirror up still has a role here",
+        "not started: couldn't tell whether whoever set the mirror up can still reach this repository",
       again: true,
       tell: undefined,
     };

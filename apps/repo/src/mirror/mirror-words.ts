@@ -43,10 +43,10 @@ export function pushFailure(error: string, host: string): PushFailure {
       return `${host} has commits this one doesn't, and a mirror never overwrites them. Bring them here, or remove them there.`;
     if (/has this tag at another commit/.test(details))
       return `A tag on ${host} points at another commit, and a mirror doesn't move tags.`;
-    if (/has no role here now/.test(details))
-      return "Whoever set the mirror up has no role in this repository now, and it's private, so nothing was sent. To go on, stop mirroring, then set it up again with a key of your own.";
+    if (/can't reach this repository now/.test(details))
+      return "Whoever set the mirror up can't reach this repository now, and it's private, so nothing was sent. To go on, stop mirroring, then set it up again with a key of your own.";
     if (/couldn't tell whether whoever set the mirror up/.test(details))
-      return "githost couldn't tell whether whoever set the mirror up still has a role in this repository, so nothing was sent.";
+      return "githost couldn't tell whether whoever set the mirror up can still reach this repository, so nothing was sent.";
     if (/isn't public/.test(details) && !/nothing was sent/.test(details))
       return "This repository is private now, and the mirror was set up when it was public. To go on, press Push now on the mirror's page.";
     if (

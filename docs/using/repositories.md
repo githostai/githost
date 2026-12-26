@@ -423,7 +423,7 @@ there. Only a person sets one up, never an agent.
 **A private repository goes only where strangers can't read it.** Before each push, githost asks the other host for the
 repository without the key. If the answer is anything but a clear no, nothing is sent, and the page says why. A mirror you
 set up while the repository was public stops when you make it private, until a person who
-administers it presses **Push now**; an agent's doesn't count. It stops too when whoever set it up no longer has a role in the
+administers it presses **Push now**; an agent's doesn't count. It stops too when whoever set it up can no longer reach the
 repository: the owner, or an organization's owners, get the notification instead, and one of them can set it up again with a
 key of their own.
 

@@ -63,15 +63,15 @@ void test("a private repository's mirror says why nothing was sent", () => {
     assert.match(said(stored), /^This repository is private now/);
   assert.match(
     said(
-      "whoever set the mirror up has no role here now, and the repository isn't public: nothing was sent",
+      "whoever set the mirror up can't reach this repository now, and it isn't public: nothing was sent",
     ),
-    /^Whoever set the mirror up has no role in this repository now/,
+    /^Whoever set the mirror up can't reach this repository now/,
   );
   assert.match(
     said(
-      "not started: couldn't tell whether whoever set the mirror up still has a role here",
+      "not started: couldn't tell whether whoever set the mirror up can still reach this repository",
     ),
-    /^githost couldn't tell whether whoever set the mirror up still has a role/,
+    /^githost couldn't tell whether whoever set the mirror up can still reach/,
   );
   assert.match(
     said("the remote answered 301 to discovery: "),
