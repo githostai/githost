@@ -12,7 +12,6 @@ import {
   isAgentId,
   namedByIds,
   type AgentNamed,
-  type DirectoryAgent,
 } from "@githost/directory/read";
 import * as SessionClient from "@githost/auth/session-client";
 import { MAX_OWNERS } from "@githost/rest/owners";
@@ -23,6 +22,7 @@ import { isOwnNeed, needSaid, type NeedSaid } from "../home/answer.ts";
 import type { Services } from "../services/request";
 import type { RestartFailed } from "../sessions";
 import {
+  agentNamed,
   agentsShown,
   askOwners,
   listsOf,
@@ -41,16 +41,6 @@ export interface AgentsNeeding extends Pick<
   /** The cause it's for, where the address left it out: a link made before there were two for `unheard`. */
   readonly why: string | null;
 }
-
-const agentNamed = (a: DirectoryAgent): AgentNamed => ({
-  id: a.id,
-  login: a.login,
-  ownerId: a.ownerId,
-  owner: a.owner,
-  ownerType: a.ownerType,
-  retired: a.retiredAt !== undefined,
-  revoked: a.revoked,
-});
 
 /** The agents with this `need` and `why`, longest first; undefined where none has it now, or for an agent, who has no Home. */
 export async function agentsNeeding(

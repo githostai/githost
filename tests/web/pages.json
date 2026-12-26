@@ -83,9 +83,7 @@
   "-/read/who.ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
-  "-/ui.astro": [
-    "page /-/ui renders real data and is axe-clean"
-  ],
+  "-/ui.astro": ["page /-/ui renders real data and is axe-clean"],
   "-/zone.ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
@@ -735,7 +733,8 @@
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
   "agents/find.astro": [
-    "choosing an agent: part of a name finds it for whoever may read its owner's list; anybody else signed in types the whole of it"
+    "choosing an agent: part of a name finds it for whoever may read its owner's list; anybody else signed in types the whole of it",
+    "an agent is found by the words of what it was asked for, by whoever may read its goals: nobody else learns that there's one"
   ],
   "agents/index.astro": [
     "Danger zone: an admin sees it on General, an acceptance repository can't be deleted, a writer sees no settings",
