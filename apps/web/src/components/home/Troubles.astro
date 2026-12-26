@@ -89,7 +89,7 @@ const groups = [entered.slice(0, SHOWN), entered.slice(SHOWN)];
             <h3>{failingTitle(f)}</h3>
             <p class="tr-why ink-links"><Time at={f.since} format="words" />.{" "}{f.check !== null ? <><a href={checkHref(f)}>{f.check.name}</a> failed.</> : "Its checks failed."}{f.checking && " A newer commit is being checked."}</p>
             <p class="tr-said ink-links">{f.on !== null
-              ? <>On it: <a href={(f.on.isPull ? pullPath : issuePath)(f.repo, f.on.number)}>{f.on.title} #{f.on.number}</a></>
+              ? <>About it: <a href={(f.on.isPull ? pullPath : issuePath)(f.repo, f.on.number)}>{f.on.title} #{f.on.number}</a></>
               : "No open issue or pull request is about it."}</p>
             <p class="tr-act">{f.on !== null
               ? <a class:list={["btn", "btn-sm", alone && "btn-primary"]} href={(f.on.isPull ? pullPath : issuePath)(f.repo, f.on.number)}>Open #{f.on.number}</a>
@@ -142,7 +142,7 @@ const groups = [entered.slice(0, SHOWN), entered.slice(SHOWN)];
   .tr-more > summary { cursor: pointer; font-size: var(--text-sm); color: var(--fg-muted); padding-block: var(--space-pair); }
   .tr-more > .tr-list { margin-top: var(--space-inline); }
   /* On a phone each is one line with its button in it, the button its verb alone (its name, to a screen
-     reader, still the whole act): the answer above has named them, and the rest is on the page each button opens. One alone keeps its words, since it's the page's one thing to do. A branch somebody is already on says so under its title, in a line. */
+     reader, still the whole act): the answer above has named them, and the rest is on the page each button opens. One alone keeps its words, since it's the page's one thing to do. An issue about a failing branch is named under its title, in a line. */
   @media (max-width: 47.99rem) {
     .tr:not(.tr-alone) .tr-one { align-items: center; padding: var(--pad-row); }
     .tr:not(.tr-alone) .tr-main { flex: 1; flex-direction: row; align-items: center; justify-content: space-between; gap: var(--space-parts); }
