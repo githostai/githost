@@ -23432,6 +23432,92 @@ describe("an agent an agent made", () => {
       expect(await heard(repo, id, "stranger")).toEqual(missing);
     }
   });
+
+  it("tells a lead of no repository it can't see through an agent of its own with all of them", async () => {
+    const repo = REPOS.orgRepo;
+    const NOBODYS = 987_654;
+    const known = (id: number, chain: readonly number[]) =>
+      deliver(org, { kind: "account", id }, [
+        {
+          type: "account/created",
+          seq: 1,
+          at: 0,
+          accountId: id,
+          login: "octo/agent-" + String(id),
+          kind: "Bot",
+          ownerId: A.org,
+          name: "agent-" + String(id),
+        },
+        standingEvent(2, id, 0),
+        { type: "account/chain", seq: 3, at: 0, accountId: id, chain },
+      ]);
+    const takes = async (
+      lead: number,
+      root: number,
+      repos: "all" | readonly number[],
+      repoId: number,
+    ): Promise<readonly [number, string]> => {
+      const seal = await testSeal({
+        iss: "auth",
+        key: TEST_KEYS.authPrivate,
+        sub: {
+          ...principal("orgAgent"),
+          id: lead,
+          chain: [root],
+          grantVersion: 0,
+          token: {
+            id: "t" + String(lead),
+            scopes: { administration: "write", metadata: "read" },
+            repos,
+            refs: null,
+            paths: null,
+            expiresAt: null,
+            agentsOrg: null,
+          },
+        },
+      });
+      const res = await env.TenantDomain.getByName(org).fetch(
+        "https://tenant.local/reach/access/" +
+          String(repoId) +
+          "/" +
+          String(lead + 1),
+        { method: "DELETE", headers: { Authorization: "Bearer " + seal } },
+      );
+      return [res.status, await res.text()];
+    };
+    // Made by somebody who can't see it, so "all of" gives the helper nothing there.
+    const LEAD = 2 ** 40 + 960;
+    // Made by an owner, and the lead has a role there, but its token is for no repository.
+    const NARROW = 2 ** 40 + 970;
+    for (const [lead, root] of [
+      [LEAD, A.stranger],
+      [NARROW, A.person],
+    ] as const) {
+      await known(lead, [root]);
+      await known(lead + 1, [lead, root]);
+      await ok(
+        org,
+        "PUT",
+        "/reach/agents/" + String(lead + 1) + "/all",
+        as("person"),
+        { role: "read" },
+      );
+    }
+    await ok(
+      org,
+      "PUT",
+      "/reach/access/" + String(repo) + "/" + String(NARROW),
+      as("person"),
+      { role: "write", refs: null, paths: null },
+    );
+    const missing = await takes(LEAD, A.stranger, "all", NOBODYS);
+    expect(missing[0]).toBe(404);
+    expect(await takes(LEAD, A.stranger, "all", repo)).toEqual(missing);
+    expect(await takes(LEAD, A.stranger, "all", repo)).toEqual(missing);
+    // One that does reach it is taken off, and then there's nothing left to take.
+    expect((await takes(NARROW, A.person, [], repo))[0]).toBe(204);
+    expect(await takes(NARROW, A.person, [], repo)).toEqual(missing);
+  });
 });
 
 // repo/can.ts holds this Tenant's answer for a minute. Real Repos here, so what's tested is both

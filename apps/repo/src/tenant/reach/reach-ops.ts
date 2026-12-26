@@ -3088,7 +3088,10 @@ function requireMayRemove(
   if (p.kind !== "agent") TenantAuth.requireFullCredential(p);
 }
 
-/** Whether taking `accountId` off this repository takes anything: its role, one by "all of", or an invitation. */
+/**
+ * Whether taking `accountId` off this repository takes anything: its role, an invitation, or what "all of" gives it
+ * here, which is at most what each of its makers has: having "all of" alone would say that the repository is here.
+ */
 const hasToLose = (
   sql: SqlStorage,
   repoId: number,
@@ -3096,8 +3099,12 @@ const hasToLose = (
 ): boolean =>
   ReachSql.selectAccess(sql, repoId, accountId) !== undefined ||
   ReachSql.isInvitedTo(sql, repoId, accountId) ||
-  (AccessSetSql.selectAgentAll(sql, accountId) !== undefined &&
-    DirectorySql.selectRepo(sql, repoId) !== undefined);
+  ReachSql.chainRankOn(
+    sql,
+    repoId,
+    [accountId, ...(DirectorySql.selectChain(sql, accountId) ?? [])],
+    { public: false, direct: true },
+  ) > 0;
 
 /** Whether the caller holds a role on this repository, its being public left out. */
 const hasRole = (access: Tenant.ContextAccess, repoId: number): boolean =>
