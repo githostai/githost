@@ -9,8 +9,8 @@ ALTER TABLE issue_comments ADD COLUMN edited_at INTEGER;
 ALTER TABLE issue_comments ADD COLUMN edited_by INTEGER;
 
 -- What was edited before this, by the earlier wordings still kept: each says who replaced it, and the next one, or the
--- words as they stand, is what they left. One that left the same words but for ticks isn't an edit, nor is one whose
--- next was taken out of the history, since what it left can't be told.
+-- words as they stand, is what they left. One that left the same words but for ticks or how its lines end isn't an edit.
+-- Where a wording was ever taken out of the history, nobody is named: whoever stands last there may not be who was last.
 UPDATE issues SET edited_at = w.at, edited_by = w.actor
 FROM (
   SELECT number, at, actor, MAX(version) FROM (
@@ -20,9 +20,13 @@ FROM (
         ELSE CASE WHEN LEAD(v.version) OVER later IS NULL THEN i.body END
       END AS became
     FROM issues i JOIN issues_versions v ON v.thing_id = 'issue/' || i.number || '/body'
+    WHERE v.thing_id NOT IN (
+      SELECT COALESCE(json_extract(payload, '$.thing'), '') FROM repo_events WHERE type = 'issues.revision_deleted'
+    )
     WINDOW later AS (PARTITION BY v.thing_id ORDER BY v.version)
   )
-  WHERE replace(replace(was, '[x]', '[ ]'), '[X]', '[ ]') <> replace(replace(became, '[x]', '[ ]'), '[X]', '[ ]')
+  WHERE replace(replace(rtrim(replace(was, char(13), ''), char(10) || ' '), '[x]', '[ ]'), '[X]', '[ ]')
+    <> replace(replace(rtrim(replace(became, char(13), ''), char(10) || ' '), '[x]', '[ ]'), '[X]', '[ ]')
   GROUP BY number
 ) w
 WHERE issues.number = w.number;
@@ -36,14 +40,24 @@ FROM (
         ELSE CASE WHEN LEAD(v.version) OVER later IS NULL THEN c.body END
       END AS became
     FROM issue_comments c JOIN issues_versions v ON v.thing_id = 'comment/' || c.comment_id
+    WHERE v.thing_id NOT IN (
+      SELECT COALESCE(json_extract(payload, '$.thing'), '') FROM repo_events WHERE type = 'issues.revision_deleted'
+    )
     WINDOW later AS (PARTITION BY v.thing_id ORDER BY v.version)
   )
-  WHERE replace(replace(was, '[x]', '[ ]'), '[X]', '[ ]') <> replace(replace(became, '[x]', '[ ]'), '[X]', '[ ]')
+  WHERE replace(replace(rtrim(replace(was, char(13), ''), char(10) || ' '), '[x]', '[ ]'), '[X]', '[ ]')
+    <> replace(replace(rtrim(replace(became, char(13), ''), char(10) || ' '), '[x]', '[ ]'), '[X]', '[ ]')
   GROUP BY comment_id
 ) w
 WHERE issue_comments.comment_id = w.comment_id;
 
--- A comment changed with no earlier wording kept, such as one edited on GitHub before it was copied here.
+-- A comment changed by nobody knows whom: edited on GitHub before it was copied here, or with a wording taken out.
 UPDATE issue_comments SET edited_at = updated_at
 WHERE updated_at > created_at
-  AND NOT EXISTS (SELECT 1 FROM issues_versions v WHERE v.thing_id = 'comment/' || comment_id);
+  AND edited_at IS NULL
+  AND (
+    NOT EXISTS (SELECT 1 FROM issues_versions v WHERE v.thing_id = 'comment/' || comment_id)
+    OR 'comment/' || comment_id IN (
+      SELECT json_extract(payload, '$.thing') FROM repo_events WHERE type = 'issues.revision_deleted'
+    )
+  );

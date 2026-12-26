@@ -59,7 +59,7 @@ export default async function walk(w: Walk): Promise<void> {
   const read = await tool(team, token, "issue", { repo: REPO, number });
   check(
     "an agent reads who changed it",
-    JSON.stringify(read).includes(`"edited_by":"mara/${AGENT}"`),
+    JSON.stringify(read).includes(`"edited_by":"harbor/${AGENT}"`),
     JSON.stringify(read).slice(0, 600),
   );
   const said = await tool(team, token, "comment", {
@@ -82,7 +82,7 @@ export default async function walk(w: Walk): Promise<void> {
       const says = await head("issue-body");
       check(
         `${as}: her request says that her agent edited it, and when`,
-        / · edited by (mara\/)?tide-tables just now/.test(says),
+        / · edited by tide-tables just now/.test(says),
         says,
       );
       const own = await head(comment);

@@ -110,6 +110,10 @@ void test("a text that differs only in its ticks isn't one whose words changed",
     "",
   ])
     assert.ok(!onlyTicked(was, now), now);
+  // As a form sends it, and an agent sends it back.
+  assert.ok(
+    onlyTicked("Do:\r\n\r\n- [ ] a\r\n- [ ] b\r\n", "Do:\n\n- [x] a\n- [ ] b"),
+  );
   // Brackets in a sentence are its words.
   assert.ok(!onlyTicked("Mark it [ ] here", "Mark it [x] here"));
 });

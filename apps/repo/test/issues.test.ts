@@ -2135,8 +2135,8 @@ describe("who last changed the words (githost#1101)", () => {
           T0 + at,
         );
       const untouched = open("- [ ] Paint it");
-      const ticked = open("- [ ] Paint it");
-      edit(owner, ticked, "- [x] Paint it", 2);
+      const ticked = open("Do:\r\n\r\n- [ ] Paint it\r\n");
+      edit(owner, ticked, "Do:\n\n- [x] Paint it", 2);
       const theirs = open("- [ ] Paint it");
       edit(owner, theirs, "- [ ] Paint it red", 3);
       edit(person, theirs, "- [x] Paint it red", 4);
@@ -2172,8 +2172,18 @@ describe("who last changed the words (githost#1101)", () => {
         { thingId: `comment/${String(back)}`, version: 1 },
         T0 + 13,
       );
+      // The author's own edit taken out of the history: what's kept would name whoever came before.
+      const takenOut = open("Paint it");
+      edit(owner, takenOut, "Paint it red", 15);
+      edit(person, takenOut, "Paint it blue", 16);
+      IssuesOps.deleteRevision(
+        access,
+        person,
+        { thingId: `issue/${String(takenOut)}/body`, version: 2 },
+        T0 + 17,
+      );
       const read = () => ({
-        issues: [untouched, ticked, theirs, own, restored].map(
+        issues: [untouched, ticked, theirs, own, restored, takenOut].map(
           (n) => IssuesSql.select(sql, 1001, n)?.edited,
         ),
         comments: [plain, changed, boxed, back].map(
@@ -2196,11 +2206,18 @@ describe("who last changed the words (githost#1101)", () => {
     });
     const by = (who: number, at: number) => ({ at: T0 + at, by: who });
     expect(out.kept).toEqual({
-      issues: [undefined, undefined, by(OWNER, 3), by(PERSON, 6), by(OWNER, 8)],
+      issues: [
+        undefined,
+        undefined,
+        by(OWNER, 3),
+        by(PERSON, 6),
+        by(OWNER, 8),
+        by(PERSON, 16),
+      ],
       comments: [undefined, by(OWNER, 10), undefined, undefined],
     });
     expect(out.filled).toEqual({
-      ...out.kept,
+      issues: [...out.kept.issues.slice(0, -1), undefined],
       comments: [{ at: T0 + 14, by: undefined }, ...out.kept.comments.slice(1)],
     });
   });

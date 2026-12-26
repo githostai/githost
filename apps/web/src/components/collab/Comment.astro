@@ -11,7 +11,7 @@ import MarkdownBox from "../MarkdownBox.astro";
 import type { Mentioned, Reactions as R, User } from "../../lib/collab";
 import { kindOf, ms } from "../../lib/collab";
 import IdentityMark from "../IdentityMark.astro";
-import { moment, sessionPath } from "../../lib/format";
+import { agentNamed, moment, pageWhere, sessionPath } from "../../lib/format";
 import Icon from "../Icon.astro";
 import { askedByName, markWords, type ReachMark } from "../../lib/reach";
 import Label from "../Label.astro";
@@ -92,7 +92,7 @@ const asked = markWords(askedByName({ body, reach }));
 const joinOf = (i: number, n: number) => (i === 0 ? "" : i === n - 1 ? " and " : ", ");
 const editedAt = edited !== null ? ms(edited) : NaN;
 // Somebody else's change to words under this name is said with who and when; the author's own, only that there was one.
-const editedSays = editedBy === undefined ? "edited" : `edited by ${editedBy === Astro.locals.me?.name ? "you" : editedBy}`;
+const editedSays = editedBy === undefined ? "edited" : `edited by ${editedBy === Astro.locals.me?.name ? "you" : agentNamed(editedBy, undefined, pageWhere(Astro.params, Astro.url.pathname), Astro.locals.me).shown}`;
 // A review that is only its verdict (no body, nothing below it) is a row, not a card with an empty
 // body: it gets a row's padding and centers its line, whether or not it has a border.
 // Who has heard it, and who hasn't yet (program#393, journeys 2 and 8), each agent named as Who names it here.

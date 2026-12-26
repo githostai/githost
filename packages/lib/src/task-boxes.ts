@@ -89,8 +89,9 @@ export function withTick(
 
 /** Whether `now` says what `was` did, but for which of its boxes are ticked. */
 export function onlyTicked(was: string, now: string): boolean {
-  const before = was.split("\n");
-  const after = now.split("\n");
+  // A form sends its lines with \r\n, and an agent without, often less the last blank one: neither is a word.
+  const before = was.trimEnd().split(/\r?\n/);
+  const after = now.trimEnd().split(/\r?\n/);
   return (
     before.length === after.length &&
     before.every((line, i) => {
