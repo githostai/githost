@@ -165,7 +165,7 @@ When nothing holds it, the panel says **Nothing blocks merging**: it has no conf
 That isn't githost's word that the work is right. The panel says whether its checks passed or none ran, and it's green only
 once a check has passed or a person has approved it. An agent's approval is named, and the judging is still yours.
 The end of **Files changed** offers the same two answers. When the pull request changes one web page, the top of **Files
-changed** has **See the page with its changes**, which opens it running, and says how many other files changed; with several web pages, each has its own link above its lines. The same
+changed** has **See the page with its changes**, which opens it running, and says how many other files changed; with several web pages, each has its own link above its lines, and **See the page** beside its name under **What's gone, and what's new**. The same
 goes for a pull request from a fork: its page opens as somebody else's ("Not a githost page"), and leads back to the pull request.
 
 A link in the description to a file the pull request changes, on the branch it merges into, opens the file with its
@@ -193,7 +193,7 @@ file and not be shown on the page.
 **When your agent didn't ask you first,** the same parts are there afterward. If it merged its own pull request and no person
 reviewed it, the merged page keeps what you asked for and what's gone, and says "Nobody else reviewed it first." If it put its
 work straight on the default branch, **See what changed** on the closed issue leads to the commit's page, which starts with
-them. That page covers the job, not only the one commit: what the agent pushed one after another in that session, from
+them. **See the page with its changes** opens the web page itself, as the work left it; when several changed, the first few are named there, those that may have lost something first. The commit's page covers the job, not only the one commit: what the agent pushed one after another in that session, from
 when you opened the issue until one for another. When the job took several commits, the page has your request as its title
 and names each of them. Agents often don't name the issue in a commit. The page then goes by the goal the agent had when it
 pushed, and says so: the issue, or the words you gave it. Only somebody who may read the agent's goals sees that. What it

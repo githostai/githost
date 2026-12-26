@@ -1,7 +1,15 @@
 // What a notice about an agent asks of its reader (lib/inbox/subject.ts).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { askingIn, askOf, isPeopleNews } from "../src/lib/inbox/subject.ts";
+import { goalSaidDone } from "@githost/lib/inbound";
+import {
+  askingIn,
+  askOf,
+  goalRef,
+  goalTitled,
+  isPeopleNews,
+} from "../src/lib/inbox/subject.ts";
+import { refKey, type RefNow } from "../src/lib/status-refs.ts";
 
 void test("a notice about an agent offers the act its link opens", () => {
   const at = (html_url: string) => askOf({ type: "AccountNotice", html_url });
@@ -49,4 +57,32 @@ void test("news of an organization's people isn't a warning", () => {
   assert.equal(is("/agents/mona/scout?start=1"), false);
   assert.equal(is("/orgs/harbor/settings/people"), false);
   assert.equal(is("/orgs/harbor/people", "Incident"), false);
+});
+
+void test("a message that a goal is done says the issue's title, where the goal is only an issue the reader may see", () => {
+  const says = (goal: string) => goalSaidDone("harbor/tide-tables", goal);
+  const issue = { repo: "harbor/host", number: 30 };
+  const now: RefNow = {
+    ...issue,
+    title: "Which berths flood?",
+    isPull: false,
+    state: "open",
+  };
+  const links = new Map([[refKey(issue), now]]);
+  assert.deepEqual(goalRef(says("harbor/host#30")), issue);
+  assert.equal(
+    goalTitled(says("harbor/host#30"), links),
+    says("Which berths flood?"),
+  );
+  // One they can't see keeps the name it came with.
+  assert.equal(
+    goalTitled(says("harbor/host#30"), new Map([[refKey(issue), null]])),
+    says("harbor/host#30"),
+  );
+  for (const words of ["Make the page shorter.", "harbor/host#30 on a phone"]) {
+    assert.equal(goalRef(says(words)), null);
+    assert.equal(goalTitled(says(words), links), says(words));
+  }
+  assert.equal(goalRef("See harbor/host#30"), null);
+  assert.equal(goalTitled("See harbor/host#30", links), "See harbor/host#30");
 });
