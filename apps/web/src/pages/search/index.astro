@@ -182,7 +182,7 @@ const ignored = type === "issues" ? leftOut(asIssues, asIssues.repo !== null) : 
     answered={agents.agents.length > 0 || owner !== null}
     repos={repos}
     issues={issues}
-    nothing={noAgent ? { title: `Nothing matched “${q}”`, text: "No agent of yours was asked for that or has it in its name, and no repository has it either." } : undefined}
+    nothing={noAgent ? { title: `Nothing matched “${q}”`, text: "No agent of yours has it in its name or at the start of the last thing you asked it for, and no repository has it either." } : undefined}
     error={error}
     scopeLinks={scopeLinks}
     label={type === "issues" ? "Search issues and pull requests that involve you" : type === "wikis" ? "Search wikis" : "Search repositories and agents"}
@@ -195,7 +195,7 @@ const ignored = type === "issues" ? leftOut(asIssues, asIssues.repo !== null) : 
         {agents.more && <p class="se-all"><a href={findAgentsPath(q)}>All {agents.total.toLocaleString("en")} agents “{q}” finds</a></p>}
       </section>
     )}
-    {noAgent && <p slot="none" class="sr-none">Each agent is found by the last thing you asked it for, and not by what you asked before. <a href="/agents">See all your agents</a>.</p>}
+    {noAgent && <p slot="none" class="sr-none">An agent may still have the job: only the first line of the last thing you asked each one is looked through, up to 280 characters, and nothing you asked before that. <a href="/agents">See all your agents</a>.</p>}
     {secretNamed(q) && (
       <p slot="none" class="sr-none">
         Search doesn't look in keys or secrets. {keysOf === undefined ? "Each is in the settings of the person, organization or repository that keeps it." : (

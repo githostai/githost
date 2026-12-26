@@ -46,14 +46,19 @@ export interface Answered {
 
 /**
  * Those of an answer that `typed` finds, by the read's own rule: the start of a login, or any part of an agent's own name.
- * Undefined where it has to be asked again: the answer was full, or was for something else.
+ * Undefined where it has to be asked again: the answer was full, or was for something else, or what's typed may be a word of
+ * what an agent was asked for, which only the read can tell. After an owner's slash it's a name.
  */
 export function narrowed(
   { typed: was, people }: Answered,
   typed: string,
 ): readonly Suggestion[] | undefined {
   const q = typed.toLowerCase();
-  if (people.length >= MOST || !q.startsWith(was.toLowerCase()))
+  if (
+    !q.includes("/") ||
+    people.length >= MOST ||
+    !q.startsWith(was.toLowerCase())
+  )
     return undefined;
   return people.filter(({ login, agent }) => {
     const l = login.toLowerCase();

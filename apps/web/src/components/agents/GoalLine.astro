@@ -114,6 +114,8 @@ const onPull = call?.pull == null ? null : links.get(refKey(call.pull)) ?? null;
 // Whoever changed it wants to know the agent has it: said while it hasn't, and for a while after it has.
 const heard = goal === null || claims ? null : goal.heard;
 const READ_SHOWN = 15 * 60_000;
+// A Not yet is read as the goal is: the goal then says nothing more of its own.
+const answer = heard !== null && call?.verdict === "not_yet" && call.pull === null && (heard.at === null || heard.at >= call.at);
 const justRead = heard !== null && heard.at !== null && Date.now() - heard.at < READ_SHOWN;
 ---
 {goal === null ? (
@@ -144,13 +146,15 @@ const justRead = heard !== null && heard.at !== null && Date.now() - heard.at < 
     {earlier !== null && <p class="goal-meta"><a href={earlier}>The goals it had before</a></p>}
   </div>
 </details>}
-{heard !== null && heard.at === null && <p class="goal-line goal-call"><span class="goal-dot" aria-hidden="true"></span>{unread}</p>}
-{justRead && heard !== null && heard.at !== null && <p class="goal-line goal-call">{short} read this goal <Time at={heard.at} format="words" />.</p>}
+{heard !== null && heard.at === null && !answer && <p class="goal-line goal-call"><span class="goal-dot" aria-hidden="true"></span>{unread}</p>}
+{justRead && !answer && heard !== null && heard.at !== null && <p class="goal-line goal-call">{short} read this goal <Time at={heard.at} format="words" />.</p>}
 {of !== null && call !== null && (call.pull !== null ? (
   <p class="goal-line goal-call" {...calledNow}>{caller === "You" ? "You" : <a href={profilePath(call.by)}>{call.by}</a>} {call.verdict === "done" ? "merged" : "asked for changes on"} {onPull === null ? "the pull request that shows it" : <a href={pullPath(onPull.repo ?? call.pull.repo, call.pull.number)}>{onPull.title}</a>} <Time at={call.at} format="words" />{call.verdict === "done" ? ", so this is done" : backSince ? "" : ", so this isn't done yet"}.</p>
 ) : (
   <p class="goal-line goal-call" {...calledNow}>{caller === "You" ? "You" : <a href={profilePath(call.by)}>{call.by}</a>} {call.verdict === "done" ? "called it done" : "said not yet"} <Time at={call.at} format="words" />{callLead !== "" && <>: “{callLead}”</>}</p>
 ))}
+{answer && heard?.at === null && <p class="goal-line goal-call"><span class="goal-dot" aria-hidden="true"></span>{unread}</p>}
+{answer && justRead && heard !== null && heard.at !== null && <p class="goal-line goal-call">{short} read that <Time at={heard.at} format="words" />.</p>}
 {toCheck !== null && toCheck.length > 0 && (
   <p class="goal-line goal-call goal-shows">{claims ? "To check it, see" : `${short} showed`} <ShownDone shows={toCheck} />.</p>
 )}
