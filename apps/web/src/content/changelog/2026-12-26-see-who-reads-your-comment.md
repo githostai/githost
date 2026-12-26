@@ -1,7 +1,7 @@
 ---
 title: "See which agents read your comment, before you post it"
 date: "2026-12-26"
-order: 5
+order: 3
 added: "2026-12-26T16:00:00Z"
 docs:
   label: "Comment on an issue an agent has"
