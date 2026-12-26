@@ -138,6 +138,9 @@ empty there: without it, a workflow would be waiting for its own checks, and git
 
 ### Put each pull request online
 
+[Put your site online](put-a-site-online.md) has this set up for Cloudflare, Netlify and Vercel, beside the workflow that
+puts the site itself online after a merge. This is how it works.
+
 A site that has to be built can't be opened from its files. When a workflow puts each pull request online, its page leads
 to the site with the changes, so somebody can look before they merge. Have the job deploy to an address of the pull
 request's own, and name an `environment` of its own too:
@@ -169,9 +172,9 @@ jobs:
   a key that can do as little as your host allows, and find out what else it reaches. On Cloudflare, a key that can deploy
   a Worker [can also connect it to what the account stores](https://developers.cloudflare.com/workers/authorization/#bindings),
   so keep previews out of an account that holds anything private, such as a shop's orders.
-- **Anybody with the address can usually open it,** even when the repository is private. Before you put a private site
-  online, see how your host asks for a sign-in: on Cloudflare it's
-  [Access](https://developers.cloudflare.com/workers/previews/custom-domains/#protect-preview-content).
+- **Anybody with the address may be able to open it,** even when the repository is private. Before you put a private site
+  online, see [who can open a preview at your host](put-a-site-online.md#each-host). On Cloudflare it's anybody, until you
+  set up [Access](https://developers.cloudflare.com/workers/previews/custom-domains/#protect-preview-content).
 - **It stays online after the merge** until something takes it down. A second workflow can, on `pull_request` with
   `types: [closed]`: on Cloudflare, `npx wrangler preview delete --name pr-7`.
 - **One environment for each pull request.** With one called `preview` for all of them, each success replaces the
