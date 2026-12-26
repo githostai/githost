@@ -21,7 +21,7 @@ const { repo, site, from } = Astro.props;
   <span class="mb-there-m" aria-hidden="true"><Icon name="globe" /></span>
   <p class="mb-there-t ink-links">When you copied this repository, {site.host} put the site online from GitHub. <strong>githost hasn't passed this change on to GitHub.</strong> {site.mayRefuse
     ? <>Vercel may refuse it from here, so make this change there too. <a href="/docs/start/github#a-private-repository-on-vercel">Why it may refuse it</a></>
-    : <a href={`${repoSettingsPath(repo, "mirror")}${mirrorTo(from)}`}>Pass each change on to it</a>}</p>
+    : <a href={`${repoSettingsPath(repo, "mirror")}${mirrorTo(from)}`}>Pass each change on to GitHub</a>}</p>
 </div>
 <style>
   .mb-there { display: flex; gap: var(--space-inline); align-items: baseline; }
