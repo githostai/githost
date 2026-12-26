@@ -66,6 +66,10 @@ export async function capture(
     return webkitShot(page, { full, clip, above });
   const dpr = await page.evaluate(() => window.devicePixelRatio);
   let height = vp.height;
+  const place = await page.evaluate(() => ({
+    left: window.scrollX,
+    top: window.scrollY,
+  }));
   if (full) {
     await page.evaluate(() => window.scrollTo(0, 0));
     // The page's height at its width; a layout that depends on the viewport's height can change it, so
@@ -170,6 +174,15 @@ export async function capture(
     // Put Playwright's own metrics back (a same-size call is a no-op, hence the step through another size).
     await page.setViewportSize({ width: vp.width + 1, height: vp.height });
     await page.setViewportSize(vp);
+    // The page was another width meanwhile, so its lines broke elsewhere. The browser mostly keeps the reader's place
+    // through that, but not while a page that keeps up by itself is writing (lib/live-ask.ts holdPlace): whoever works
+    // it from the picture would then press 56px from what they see (githost/githost#1130).
+    if (!full) {
+      await frames(page);
+      await page.evaluate((to) => {
+        window.scrollTo({ ...to, behavior: "instant" });
+      }, place);
+    }
   }
 }
 
