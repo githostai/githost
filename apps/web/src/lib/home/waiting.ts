@@ -29,7 +29,7 @@ import {
   type HeldAsk,
 } from "../account/spoke-words.ts";
 import { toAnswer } from "../answering.ts";
-import { accountPath, issuePath, pullPath } from "../format.ts";
+import { accountPath, commitPath, issuePath, pullPath } from "../format.ts";
 import { visibleTextParts } from "../visible-name.ts";
 import { justClosed, messageAsked } from "../account/closed-question.ts";
 import {
@@ -59,6 +59,17 @@ export interface Asked {
   readonly unasked?: true | undefined;
 }
 
+/** What an agent pushed since it was asked, where it gave nothing that shows it's done: what there is to go by, and no claim that it was for this. */
+export interface PushedSince {
+  readonly title: string;
+  readonly href: string;
+  readonly branch: string;
+  readonly repo: string;
+  readonly at: number;
+  /** The reader is who asked. */
+  readonly byYou: boolean;
+}
+
 /** One thing that waits for the reader. */
 export interface WaitingRow {
   readonly key: string;
@@ -83,6 +94,7 @@ export interface WaitingRow {
   readonly why?: string | undefined;
   /** What an agent that says its goal is done gave as showing it: to look at before Done or Not yet (githost#157). */
   readonly shows?: readonly ShowsDone[] | undefined;
+  readonly pushed?: PushedSince | undefined;
   /** What it waits for, before `on`; "" where that says it all. */
   readonly words: string;
   /** How many more questions the agent has asked the reader, which wait too (githost#955). */
@@ -329,6 +341,20 @@ const openRow = (a: WaitingFrom["led"][number], left: Asked): WaitingRow => ({
   closes: undefined,
 });
 
+function pushedSince(a: WaitingFrom["led"][number]): PushedSince | undefined {
+  const { pushed: p, goal } = a;
+  return p === null || p.repo === null || goal === null || goal.shows.length > 0
+    ? undefined
+    : {
+        title: p.title ?? "what it changed",
+        href: commitPath(p.repo, p.oid),
+        branch: p.branch,
+        repo: p.repo,
+        at: p.at,
+        byYou: goal.byYou === true,
+      };
+}
+
 /** One that asked the reader something, or says it's done. */
 function asksRow(
   from: WaitingFrom,
@@ -357,6 +383,7 @@ function asksRow(
     return {
       ...itsPage("goal"),
       shows: showsDone(a.goal?.shows ?? [], from.links, from.origin),
+      pushed: pushedSince(a),
     };
   const { ask } = a;
   if (ask === null) return itsPage(null);
@@ -482,6 +509,8 @@ const doneWith = (
   shows: (row.shows ?? []).filter(
     (s) => s.href === null || pullOf(s.href) !== work.href,
   ),
+  // The work itself is there to look at.
+  pushed: undefined,
   act: lookAct(work),
 });
 

@@ -299,6 +299,10 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
   (`leavesTo` in `listing/standing.ts`), the newest of its 4 newest open pull requests that waits on reviewers and has none
   (`newestUnasked`). It doesn't lapse, since nobody has been told of it, and those agents have places of their own, at most
   `MAX_LED`, so old ones don't push anyone at work off the page. Only the `LED_SCAN` newest agents are looked at.
+- **One that says it's done and gave nothing that shows it leads to what it last pushed** ([#1114](https://githost.ai/githost/githost/issues/1114)):
+  `GET /agents/said` has it as `led.pushed`, for whoever may press Done: the newest of its 4 newest pushes since it was last asked that went to
+  a branch here, wasn't a merge, and hasn't been taken back (`lastPushed` in `listing-ops.ts`). Nothing knows what a push was for, so Home says only
+  that the agent pushed it since it was asked. What the agent did give, or a pull request it left open, goes before it.
 - **What got done is an issue closed as done, whoever closed it but a person by hand** ([#1114](https://githost.ai/githost/githost/issues/1114)):
   a merge, a commit pushed straight to the default branch, or an agent with neither, kept 9 days (`outcomes`, and `outcomes_direct` where there's no pull request). Only merges
   counted before, so the work of an agent that pushes to `main` never reached Home. **See what changed** leads to the pull
