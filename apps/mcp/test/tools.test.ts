@@ -5549,9 +5549,16 @@ describe("the pull request tools", () => {
       return String(at(r.body, "result", "structuredContent", "says"));
     };
     const world = () => fakeWorld({ repo: repoAnswer, account: accountAnswer });
+    const asked =
+      "opened #7. You haven't asked anybody to look at it. Once it's ready for somebody to look at or merge, ask @mona, who set your goal: update_pull_request with `reviewers`: [\"mona\"]";
     expect(await says(world(), "agent")).toBe(
-      "opened #7. You haven't asked anybody to look at it. Once it's ready for somebody to look at or merge, ask @mona, who set your goal: update_pull_request with `reviewers`: [\"mona\"]",
+      asked +
+        '. If it shouldn\'t be merged before some day, or they have to do something first, say that in the same call, with `before_merge`: ["Wait until March 3"]',
     );
+    // Said once: not to an agent that listed it (githost#1110).
+    expect(
+      await says(world(), "agent", { before_merge: ["Wait until January 1"] }),
+    ).toBe(asked);
     expect(await says(world(), "agent", { reviewers: ["mona"] })).toBe(
       "opened #7",
     );
