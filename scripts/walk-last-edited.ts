@@ -97,6 +97,35 @@ export default async function walk(w: Walk): Promise<void> {
       check(`${as}: the page fits`, over <= 0, over);
       await shot(`edited-${as}`);
     }
+  await tool(team, token, "commit_files", {
+    repo: REPO,
+    branch: "agents/hours",
+    from: "main",
+    message: "The hours",
+    edits: [{ path: "hours.md", base: null, content: "10 to 4\n" }],
+  });
+  const made = await tool(team, token, "open_pull_request", {
+    repo: REPO,
+    head: "agents/hours",
+    base: "main",
+    title: "The hours",
+    body: "The hours.",
+  });
+  const pull = `${base}/${REPO}/pull/${String(made["number"])}`;
+  await page.goto(`${pull}?edit=1`);
+  await page.locator('textarea[name="body"]').first().fill("The winter hours.");
+  await page
+    .getByRole("button", { name: /^(Save|Update)/ })
+    .first()
+    .click();
+  await page.waitForLoadState("load");
+  await page.goto(pull);
+  check(
+    "a pull request's description says it too, and that it was her",
+    (await head("issue-body")).includes("edited by you just now"),
+    await head("issue-body"),
+  );
+  await page.goto(issue);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.locator("#issue-body .comment-edited a").first().click();
   await page.waitForLoadState("load");

@@ -763,7 +763,7 @@ export function reactionsOf(
 }
 
 /** Who changed the words of what `author` wrote, and when: named only where it's somebody else. */
-function editedOf(
+export function editedOf(
   edited: Issues.LastEdit | undefined,
   author: User,
   who: People,

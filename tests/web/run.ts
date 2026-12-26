@@ -3509,7 +3509,7 @@ jobs:
       expect(
         saved.status === 303 &&
           afterEdit.html.includes("a third pass") &&
-          afterEdit.html.includes("· edited"),
+          />edited<\/a>/.test(afterEdit.html),
         `an edited comment reads its new text, marked edited: ${saved.status} ${saved.location}`,
       );
       // Edited from a copy opened before that: refused, both versions shown, and theirs kept.

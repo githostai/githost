@@ -76,7 +76,7 @@ import * as OverlapsClient from "@githost/repo/overlaps-client";
 import * as PullsClient from "@githost/repo/pulls-client";
 import { ASSIGNABLE_LISTED, assignable } from "../../../../../lib/repo/assignable";
 import { askedTeamIds, teamNames } from "../../../../../lib/repo/asked-teams";
-import { approvingOf, bodies, commentOf, labelOf, lineCommentOf, milestoneOf, onRepo, overlapIds, overlapOf, pendingOf, people as nameAll, provenanceOf, pullIds, pullOf, pullQueueEntry, headOwners, withHeadOwner, pullViewerOf, queueIds, requiredChecksOf, reactionsOf, readableNames, reviewIds as reviewerIds, reviewOf, linkRepoIds, sourcesNow, timelineIds, windowOf, withMergeBox } from "../../../../../lib/repo/collab";
+import { approvingOf, bodies, commentOf, editedOf, labelOf, lineCommentOf, milestoneOf, onRepo, overlapIds, overlapOf, pendingOf, people as nameAll, provenanceOf, pullIds, pullOf, pullQueueEntry, headOwners, withHeadOwner, pullViewerOf, queueIds, requiredChecksOf, reactionsOf, readableNames, reviewIds as reviewerIds, reviewOf, linkRepoIds, sourcesNow, timelineIds, windowOf, withMergeBox } from "../../../../../lib/repo/collab";
 import { bodyBy } from "@githost/rest/bodies";
 import { authorIds } from "@githost/github-shapes/people";
 import { repoIssueWrites } from "../../../../../lib/repo/collab-writes";
@@ -270,7 +270,7 @@ const pull = withMergeBox(
   who,
   { required: data.queue.required, queued: data.queue.queued, mayMerge: repo.permissions?.push === true, me: me?.name },
 );
-const issue = { reactions: reactionsOf(page.pull.issue.reactions, page.viewer.reactions) };
+const issue = { reactions: reactionsOf(page.pull.issue.reactions, page.viewer.reactions), ...editedOf(page.pull.issue.edited, pull.user, who) };
 const reviewList = page.reviews.flatMap((r) => {
   const x = reviewOf(r, who);
   if (x === null) return [];
