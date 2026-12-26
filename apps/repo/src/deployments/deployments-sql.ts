@@ -58,6 +58,7 @@ type DeploymentRow = {
   readonly saidById: number | null;
   readonly saidByOwnerId: number | null;
   readonly saidByJob: number;
+  readonly saidStatuses: number;
   readonly environmentUrl: string;
   readonly statusDescription: string;
   readonly logUrl: string;
@@ -94,7 +95,7 @@ const DEPLOYMENT_COLUMNS =
   "deployment_id AS deploymentId, repo_id AS repoId, sha, ref, task, payload, environment, " +
   "original_environment AS originalEnvironment, description, creator_id AS creatorId, " +
   "creator_owner_id AS creatorOwnerId, transient, production, state, said_by_id AS saidById, " +
-  "said_by_owner_id AS saidByOwnerId, said_by_job AS saidByJob, " +
+  "said_by_owner_id AS saidByOwnerId, said_by_job AS saidByJob, said_statuses AS saidStatuses, " +
   "environment_url AS environmentUrl, status_description AS statusDescription, log_url AS logUrl, " +
   "statuses, created_at AS createdAt, updated_at AS updatedAt";
 
@@ -138,7 +139,8 @@ function fromDeploymentRow(r: DeploymentRow): Deployments.Val {
     production: r.production !== 0,
     state: r.state ?? undefined,
     said:
-      r.saidById === null
+      // Of an older status, where a release from before migration 0006 counted one since.
+      r.saidById === null || r.saidStatuses !== r.statuses
         ? undefined
         : r.saidByJob !== 0
           ? "workflow"
@@ -520,7 +522,7 @@ function insertStatus(sql: SqlStorage, s: StatusInsert): Deployments.StatusVal {
   );
   sql.exec(
     "UPDATE deployments SET state = ?, environment = ?, environment_url = ?, " +
-      "status_description = ?, said_by_id = ?, said_by_owner_id = ?, said_by_job = ?, " +
+      "status_description = ?, said_by_id = ?, said_by_owner_id = ?, said_by_job = ?, said_statuses = statuses + 1, " +
       "log_url = CASE WHEN ? = 'inactive' AND ? = '' THEN log_url ELSE ? END, statuses = statuses + 1, updated_at = ? " +
       "WHERE deployment_id = ?",
     s.state,

@@ -45,6 +45,12 @@ void test("a workflow's job is the workflow's word, and nobody's name", () => {
   );
 });
 
+void test("nobody is named where it isn't known who reported it", () => {
+  const place = siteBefore([{ ...one, said: undefined }], HEAD)?.places[0];
+  assert.equal(place?.by, undefined);
+  assert.equal(place?.open?.host, "pr-7.shop.example");
+});
+
 void test("a log kept anywhere but here says where", () => {
   const here = "https://githost.example";
   assert.equal(onSite(one.logUrl, here), "");

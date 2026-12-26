@@ -66,7 +66,7 @@ interface DeploymentVal extends DeploymentRef {
   /**
    * Who sent its newest status, whose word its address is: somebody through the API, or a workflow's job. A job's says
    * nobody's name, since whoever set the run going, or ran it again, didn't choose what it reports. Undefined before
-   * any status.
+   * any status, and where a release that didn't record it took the newest.
    */
   readonly said: "workflow" | Repo.Actor | undefined;
   /** Its newest status's environment_url; "" when none said one. */

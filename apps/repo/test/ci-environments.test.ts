@@ -189,7 +189,12 @@ describe("a job's environment", () => {
         "UPDATE ci_checks SET deployment_id = NULL WHERE deployment_id = ?",
         newest?.deploymentId ?? 0,
       );
-      for (const c of ["said_by_id", "said_by_owner_id", "said_by_job"])
+      for (const c of [
+        "said_by_id",
+        "said_by_owner_id",
+        "said_by_job",
+        "said_statuses",
+      ])
         sql.exec(`ALTER TABLE deployments DROP COLUMN ${c}`);
       sql.exec(saidMigration);
       return DeploymentsSql.listDeployments(sql, {
@@ -203,6 +208,41 @@ describe("a job's environment", () => {
       }).map((d) => d.said);
     });
     expect(filled).toEqual([undefined, other, "workflow"]);
+    // Back on the release before, which knows none of this, somebody sends another address: nobody is named for it.
+    const id = newest?.deploymentId ?? 0;
+    const after = await withAccess(w, ({ context: { sql } }) => {
+      sql.exec(
+        "UPDATE deployments SET environment_url = 'https://third.example', statuses = statuses + 1 WHERE deployment_id = ?",
+        id,
+      );
+      return DeploymentsSql.selectDeployment(sql, id);
+    });
+    expect(after).toMatchObject({
+      environmentUrl: "https://third.example",
+      said: undefined,
+    });
+    // The next one names its sender again.
+    const named = await withAccess(w, ({ context: { sql, entity } }) => {
+      addStatus(
+        sql,
+        entity.repoId,
+        id,
+        {
+          state: "success",
+          description: "",
+          environment: "production",
+          targetUrl: "",
+          logUrl: "",
+          environmentUrl: "https://fourth.example",
+          byJob: false,
+          autoInactive: true,
+        },
+        other,
+        Date.now(),
+      );
+      return DeploymentsSql.selectDeployment(sql, id)?.said;
+    });
+    expect(named).toEqual(other);
   });
 
   it("takes the place of the one before when it succeeds, and only then", async () => {
