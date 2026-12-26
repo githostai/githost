@@ -36,7 +36,7 @@ const and = new Intl.ListFormat("en-US").format(found.unread);
     {found.agents.map((f) => <AgentStatus agent={f.agent} viewer={self} selfId={services.viewerId} links={found.links} whose={f.owner.toLowerCase() === self ? "Yours" : f.owner} mayAct={f.mayAct} restUnderMore={brief} askedFor={f.asked === null ? null : { ...f.asked, words: fromTyped(f.asked.words, words) }} />)}
   </ol>
 )}
-{found.earlier.jobs.length > 0 && <EarlierJobs earlier={found.earlier} text={words} level={level} after={found.agents.length > 0} />}
+{found.earlier.jobs.length > 0 && <EarlierJobs earlier={found.earlier} text={words} level={level === 3 && found.agents.length === 0 ? null : level} labelledby={labelledby} after={found.agents.length > 0} />}
 {((found.more && !brief) || (found.earlier.more && !brief) || found.also.length > 0 || found.unasked.length > 0 || found.unread.length > 0) && (
   <p class="af-note ink-links" role="status">
     {found.more && !brief && <>There are more. Type another word of what you asked, or more of the name. </>}

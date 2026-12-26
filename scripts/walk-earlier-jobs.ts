@@ -177,7 +177,13 @@ const TYPED: readonly {
   readonly earlier: readonly string[];
   readonly now: readonly string[];
 }[] = [
-  { shot: "insurance", text: "insurance", earlier: ["quill"], now: [] },
+  // "insuring" is another form of the word.
+  {
+    shot: "insurance",
+    text: "insurance",
+    earlier: ["thistle", "quill"],
+    now: [],
+  },
   {
     shot: "both",
     text: "summer course",
@@ -346,7 +352,7 @@ export default async function walk(w: Walk): Promise<void> {
   await page.setViewportSize({ width: 1440, height: 844 });
   await page.emulateMedia({ colorScheme: "light" });
   await page.goto(`${base}/search?q=insurance`);
-  await page.locator(".ej-words a").first().click();
+  await page.locator(".ej-words a", { hasText: "insurance" }).first().click();
   await page.waitForURL(/\/goals\?goal=\d+/);
   const marked = flat(await page.locator(".gh-found").innerText());
   console.log(`SAID goals: ${marked}`);
