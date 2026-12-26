@@ -206,18 +206,26 @@ function landHere(
     entry.microUsd === 0 ||
     LedgerSql.selectEntry(context, wentOnId(entry)) !== undefined;
   if (replayed !== undefined && (from === self || !wentOn)) return replayed;
+  const undone =
+    undoes === undefined ? undefined : LedgerSql.selectEntry(context, undoes);
   // Another agent's share comes back to the budget this one spends from; and so does its own, once it
   // has retired.
   if (
     from !== self &&
     (entry.agentId !== self || context.entity.retiredAt !== null)
   ) {
+    // One it gave itself to an agent that was never made goes on as what it was: only these books say.
     if (
       replayed === undefined &&
-      undoes === undefined &&
+      (undoes === undefined || undone !== undefined) &&
       context.entity.retiredAt === null
     )
-      noteWentOn(context, entry, from, now);
+      noteWentOn(
+        context,
+        undone === undefined ? entry : { ...entry, microUsd: -undone.microUsd },
+        from,
+        now,
+      );
     return { ask: from };
   }
   // In the act that moved it, where it came with one: its audit entry joins it (audited).
@@ -238,8 +246,6 @@ function landHere(
     )
       // It holds nothing from here: there's nothing to close.
       return { state: Ledger.stateOf(books), resumed: false };
-    const undone =
-      undoes === undefined ? undefined : LedgerSql.selectEntry(context, undoes);
     if (undoes === undefined || undone !== undefined)
       move(
         context,
@@ -1190,7 +1196,10 @@ async function shareMaking(
   return budgetId;
 }
 
-/** Take back what shareMaking gave an agent that wasn't made, if it gave any. In the caller's transaction. */
+/**
+ * Take back what shareMaking gave an agent that wasn't made, if it gave any. In the caller's transaction. It
+ * starts from this agent's own budget, which may have given it and been taken away since.
+ */
 function unshareMaking(
   context: Account.Context,
   childId: number,
@@ -1199,7 +1208,7 @@ function unshareMaking(
   const self = context.entity.accountId;
   queueLand(
     context,
-    LedgerSql.from(context),
+    self,
     Ledger.moneyEntry({
       id: "undo:" + String(childId),
       kind: "close",

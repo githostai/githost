@@ -1,7 +1,6 @@
 // Everybody under an agent made to spend from its one budget (githost#1139), in workerd and end to end:
 // agents that made each other, the queues that carry the money between them, and what each of them hears.
 // Whatever happens halfway, what the team can spend afterward is the number a person asked for.
-import { reads } from "@githost/directory/d1";
 import * as QueueSql from "@githost/lib/queue-sql";
 import {
   env,
@@ -10,8 +9,8 @@ import {
 } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import * as Account from "../../src/account/account.ts";
-import { AccountDomain } from "../../src/account/account-domain.ts";
 import type * as Agents from "../../src/agents/agents.ts";
+import * as BudgetMoneyOps from "../../src/budget/budget-money-ops.ts";
 import type * as Budget from "../../src/budget/budget.ts";
 import * as GatherOps from "../../src/budget/gather-ops.ts";
 import * as GatherSql from "../../src/budget/gather-sql.ts";
@@ -26,7 +25,7 @@ import {
   type Account as FixtureAccount,
 } from "../fixtures/fixture.ts";
 import * as Money from "./money.ts";
-import { makeWorld, principalSeal, sentTo } from "./replay.ts";
+import { construct, makeWorld, principalSeal, sentTo } from "./replay.ts";
 import { countRowsAt, expectWithinRoute } from "./rows-at.ts";
 
 const USD = 1e6;
@@ -222,9 +221,11 @@ const stands = (id: number, state: "running" | "asleep"): Promise<void> =>
       Date.now(),
     );
     c.sql.exec(
-      "UPDATE Session SET state = ?, why = ? WHERE id = 's1'",
+      "UPDATE Session SET state = ?, wakeRefused = ?, stopCause = ? WHERE id = 's1'",
       state,
-      state === "asleep" ? "budget" : null,
+      ...(state === "asleep"
+        ? ["Its budget is spent", "budget"]
+        : [null, null]),
     );
   });
 
@@ -236,7 +237,7 @@ async function team() {
   const lead = madeOf(
     await as("person", ACCOUNTS.person, "POST", "/agents", asked("lead", 100)),
   );
-  const scout = await makes(lead, "scout", 40);
+  const scout = await makes(lead, "scouting", 40);
   const relay = await makes(lead, "relay", 20);
   const deep = await makes(scout, "deep", 10);
   const plain = await makes(relay, "plain", null);
@@ -516,32 +517,63 @@ describe("everybody under an agent made to spend from its one budget (githost#11
     expect((await stateOf(scout.id)).budget).toBe(40 * USD);
   });
 
+  it("has what was set aside for an agent that was never made come back, though its maker has no budget by then", async () => {
+    const { lead, scout, all } = await team();
+    const never = 2 ** 40 + 900_001;
+    // As TreeOps.startMaking leaves it, before the child's own account is there.
+    await within(scout.id, (c) => {
+      TreeSql.insertChild(c.sql, never, Date.now());
+    });
+    expect(
+      await within(scout.id, (context) =>
+        BudgetMoneyOps.shareMaking(
+          {
+            context,
+            rid: "test",
+            admitted: { onlyAsAdmin: false, reason: undefined },
+            caller: { kind: "anonymous" },
+          },
+          never,
+          { amount: 4 * USD, again: false },
+          Date.now(),
+        ),
+      ),
+    ).toBe(scout.id);
+    await presses(lead, 10);
+    // Everyone's money is back but that: the number waits for it.
+    for (let round = 0; round < 4; round++)
+      for (const { id } of all) await turn(id);
+    expect(await isGathering(lead.id)).toBe(true);
+    await within(scout.id, (c) => {
+      c.storage.transactionSync(() => {
+        TreeSql.deleteChild(c.sql, never);
+        BudgetMoneyOps.unshareMaking(c, never, Date.now());
+      });
+    });
+    await settle(all);
+    expect(await canSpend(all)).toBe(10);
+    // The lead spent nothing, and neither did anybody else.
+    expect((await stateOf(lead.id)).spent).toBe(0);
+  });
+
   it("asks the same few at a time however wide the team is", async () => {
-    const wide = madeOf(
-      await as("person", ACCOUNTS.person, "POST", "/agents", asked("wide", 50)),
-    );
+    expect((await construct("agent")).status).toBe(201);
+    const wide = { id: ACCOUNTS.agent, token: "" };
+    await as("person", wide.id, "POST", "/budget/fund", { amount: 50 * USD });
     await within(wide.id, (c) => {
       for (let i = 0; i < 300; i++)
         TreeSql.insertChild(c.sql, 2_000_000_000 + i, 1);
     });
-    const press = await principalSeal("person", "session");
-    const spent = await countRowsAt(stub(wide.id), () =>
-      send(wide.id, press, "PUT", "/budget", {
-        more: USD,
-        was: 50 * USD,
-        takeBack: true,
-      }),
-    );
-    expectWithinRoute("PUT /budget", spent, 300);
-    const read = await countRowsAt(stub(wide.id), () =>
-      send(wide.id, press, "GET", "/budget"),
-    );
-    expectWithinRoute("GET /budget", read, 300);
+    const top = await countRowsAt("agent");
+    expect(await presses(wide, 1)).toMatchObject({ status: 200 });
+    expectWithinRoute("PUT /budget", top(), 300);
+    await as("person", wide.id, "GET", "/budget");
+    expectWithinRoute("GET /budget", top(), 300);
     expect(GatherOps.STEP_COST).toBe(Gather.STEP_PAGE);
     // None of them was ever made: each is let go, STEP_PAGE a step, and the number is set.
     let steps = 0;
     while (await isGathering(wide.id)) {
-      await within(wide.id, (c) => GatherOps.step(c)).then((p) => p);
+      await turn(wide.id);
       steps++;
       if (steps > 60) throw new Error("it never ends");
     }

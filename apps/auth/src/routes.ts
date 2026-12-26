@@ -3240,7 +3240,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     rows: {
       read: 51,
       written: 22,
-      each: { read: 4, written: 6, most: 1000 },
+      each: { read: 6, written: 6, most: 1000 },
     },
   },
   {
