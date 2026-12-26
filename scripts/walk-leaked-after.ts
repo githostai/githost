@@ -88,7 +88,7 @@ export default async function walk(w: Walk): Promise<void> {
         n += Number(
           db
             .prepare(
-              "UPDATE agent_listing SET machine_state = 'Shutdown', machine_since = ? WHERE machine_size IS NOT NULL",
+              "UPDATE agent_listing SET machine_state = 'Shutdown', machine_since = ? WHERE machine_size IS NOT NULL AND machine_state <> 'Shutdown'",
             )
             .run(Date.now()).changes,
         );
