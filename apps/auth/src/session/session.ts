@@ -226,8 +226,17 @@ interface SessionGuide {
   readonly setBy: number;
 }
 
-/** A session's guide as a reader has it: `text`, which is files of the program's repository, null for one who may not read it. */
-interface SessionGuideSeen extends Omit<SessionGuide, "text"> {
+/**
+ * A session's guide as a reader has it (reading.ts). `text` is files of the program's repository; `program`, `commit`
+ * and `files` name it and them. Each is null for a reader it's left out for: a guide always has them.
+ */
+interface SessionGuideSeen extends Omit<
+  SessionGuide,
+  "program" | "commit" | "files" | "text"
+> {
+  readonly program: string | null;
+  readonly commit: string | null;
+  readonly files: readonly string[] | null;
   readonly text: string | null;
 }
 
@@ -1633,6 +1642,8 @@ type SessionRow = {
 
 /** A session as kept: its view, and the last move seq applied to it. */
 interface SessionVal extends SessionView {
+  /** Whole, as it's kept: a reader's may leave some of it out. */
+  readonly guide: SessionGuide | null;
   /** Always known here: null for no such thing. */
   readonly failedTurn: SessionFailedTurn | null;
   readonly accountId: number;

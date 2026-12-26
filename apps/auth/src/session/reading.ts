@@ -40,7 +40,7 @@ function readingOf(access: Account.ContextAccess): Reading {
 
 /**
  * A session as a reader has it. Those `words` names each say a repository's things: what it was set on, what set it
- * off or woke it, what of it was saved. Its setup says what a repository's files ask for. test/workerd/reading.test.ts
+ * off or woke it, what of it was saved, and so do its guide's program, commit and files. Its setup says what a repository's files ask for. test/workerd/reading.test.ts
  * lists every field, and who reads it.
  */
 function sessionAs(
@@ -51,12 +51,17 @@ function sessionAs(
   return {
     ...view,
     ...(brief ? {} : { message: null }),
-    ...(reading.files
-      ? {}
-      : {
-          setup: null,
-          guide: view.guide === null ? null : { ...view.guide, text: null },
-        }),
+    ...(reading.files ? {} : { setup: null }),
+    guide:
+      view.guide === null
+        ? null
+        : {
+            ...view.guide,
+            ...(reading.files ? {} : { text: null }),
+            ...(reading.words
+              ? {}
+              : { program: null, commit: null, files: null }),
+          },
     ...(reading.words
       ? {}
       : {

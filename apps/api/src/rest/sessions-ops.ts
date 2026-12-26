@@ -751,7 +751,7 @@ async function renew(
   const model = modelOf(b);
   const r = await resolve(call, login, true);
   const old = await liveSession(call, r, id);
-  const role = roleOf(b, goal, old.guide?.program);
+  const role = roleOf(b, goal, old.guide?.program ?? undefined);
   const { resume } = b;
   if (resume !== undefined && typeof resume !== "boolean")
     throw fail(422, "resume must be true or false");
@@ -794,7 +794,7 @@ async function patch(
       waking: live.state === "asleep",
     });
   }
-  const role = roleOf(b, live.goal, live.guide?.program) ?? null;
+  const role = roleOf(b, live.goal, live.guide?.program ?? undefined) ?? null;
   const s = await SessionClient.setSessionRole(access(call, r), ref(r), {
     role,
   });

@@ -392,13 +392,14 @@ export function sessionFrom(
     wokenFrom: null,
     overflowed: d.overflowed ?? null,
     role:
-      d.guide === null
+      // Its program is left out for a token that doesn't read it, which no page is read with.
+      d.guide === null || d.guide.program === null || d.guide.commit === null
         ? null
         : {
             role: d.guide.role,
             program: d.guide.program,
             commit: d.guide.commit,
-            files: [...d.guide.files],
+            files: [...(d.guide.files ?? [])],
           },
     usage: usageOf(d.usage),
     resumes: d.resumes,

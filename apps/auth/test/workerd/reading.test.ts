@@ -82,23 +82,25 @@ const SESSION: Record<
       },
     ],
   ],
-  // Its text alone is files: the rest of it names them.
-  guide: [
-    "always",
-    {
-      role: "lead",
-      program: "mona/program",
-      commit: "c0",
-      text: "Lead it.",
-      cut: false,
-      files: ["roles/lead.md"],
-      setAt: 1,
-      setBy: 7,
-    },
-  ],
+  // By its own fields, below.
+  guide: ["always", null],
   place: ["always", "githost"],
   retiredWork: ["always", null],
   deletedWith: ["always", null],
+};
+
+const GUIDE: Record<
+  keyof Session.Guide,
+  readonly [Side, Session.Guide[keyof Session.Guide]]
+> = {
+  role: ["always", "lead"],
+  program: ["words", "MARK/program"],
+  commit: ["words", "c0"],
+  text: ["files", "MARK Lead it."],
+  cut: ["always", false],
+  files: ["words", ["roles/MARK.md"]],
+  setAt: ["always", 1],
+  setBy: ["always", 7],
 };
 
 type HeldGoal = NonNullable<Goal.View["goal"]>;
@@ -151,7 +153,10 @@ const heldFrom = (
 
 describe("reading", () => {
   it("a session says each reader what's theirs, and nothing else of it", () => {
-    const whole = filled<Session.View>(SESSION);
+    const whole = {
+      ...filled<Session.View>(SESSION),
+      guide: filled<Session.Guide>(GUIDE),
+    };
     for (const reading of READINGS)
       for (const brief of [true, false]) {
         const at = JSON.stringify({ ...reading, brief });
@@ -164,8 +169,13 @@ describe("reading", () => {
               ? null
               : SESSION[field as keyof Session.View][1],
           );
-        expect(guide?.role, at).toBe("lead");
-        expect(guide?.text, at).toBe(reading.files ? "Lead it." : null);
+        const parts = heldFrom(GUIDE, { ...reading, brief, always: true });
+        for (const [field, value] of Object.entries(guide ?? {}))
+          expect(value, at + " guide " + field).toEqual(
+            parts.includes(field)
+              ? null
+              : GUIDE[field as keyof Session.Guide][1],
+          );
         expect(goalWithheld, at).toBe(reading.words ? undefined : true);
       }
     // With none, there's nothing withheld.

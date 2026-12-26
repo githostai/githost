@@ -5633,16 +5633,23 @@ describe("goal and role", () => {
     for (const [who, token, shown] of [
       ["person", "full", "Lead it."],
       ["person", "fine-grained", null],
+      [
+        "person",
+        { scopes: { issues: "read", pull_requests: "read" }, repos: "all" },
+        null,
+      ],
       ["agent", "full", "Lead it."],
       ["agent", "fine-grained", "Lead it."],
     ] as const) {
       const as = await principalSeal(who, token);
       const guide = {
         role: "lead",
-        program: "mona/program",
+        // Named to a token that reads what's said of an agent's work.
+        program:
+          who === "person" && token === "fine-grained" ? null : "mona/program",
         text: shown,
       };
-      const at = who + " " + token + " ";
+      const at = who + " " + JSON.stringify(token) + " ";
       for (const path of ["/session", "/session/" + id])
         expect(
           await call(AGENT, as, "GET", path, null),
