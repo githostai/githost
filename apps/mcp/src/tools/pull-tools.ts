@@ -508,9 +508,10 @@ const GOAL_PURPOSE = "session";
 /**
  * Said to an agent that opened a pull request and asked nobody to look: smaller models often stop there, not knowing
  * whom to ask, and their person never hears that the work is ready (githost#1113). It says what the agent did, since
- * code owners are asked by themselves, a moment later. 2 calls.
+ * code owners are asked by themselves, a moment later. An agent that asked nobody has seldom read what the tool says of
+ * itself, so what may have to come before the merge is said here too, unless it `listed` that (githost#1110). 2 calls.
  */
-async function nobodyAsked(ctx: ToolContext): Promise<string> {
+async function nobodyAsked(ctx: ToolContext, listed: boolean): Promise<string> {
   if (ctx.principal.kind !== "agent") return "";
   const { id } = ctx.principal;
   let setter: string | undefined;
@@ -539,7 +540,10 @@ async function nobodyAsked(ctx: ToolContext): Promise<string> {
     ". You haven't asked anybody to look at it. Once it's ready for somebody to look at or merge, ask " +
     (setter === undefined
       ? "whoever gave you the work: update_pull_request with their login in `reviewers`"
-      : `@${setter}, who set your goal: update_pull_request with \`reviewers\`: ["${setter}"]`)
+      : `@${setter}, who set your goal: update_pull_request with \`reviewers\`: ["${setter}"]`) +
+    (listed
+      ? ""
+      : '. If it shouldn\'t be merged before some day, or they have to do something first, say that in the same call, with `before_merge`: ["Wait until March 3"]')
   );
 }
 
@@ -664,7 +668,7 @@ const openPullRequest: Tool = {
         (refused !== undefined
           ? `, but nobody was asked to look at it: ${refused}. Ask with update_pull_request's \`reviewers\``
           : askedIds.length === 0 && !opened.draft
-            ? await nobodyAsked(ctx)
+            ? await nobodyAsked(ctx, before !== undefined && before.length > 0)
             : ""),
     );
   },

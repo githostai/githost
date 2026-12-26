@@ -2401,7 +2401,7 @@ async function tenantSpent(
 
 /**
  * `GET /agents/home?at=&month=&since=`: what `spend` answers, what was spent on each day between `month`'s bounds, and
- * what a merge got done since `since`, in one call.
+ * what got done since `since`, in one call.
  */
 async function tenantHome(
   access: Tenant.DomainAccess,

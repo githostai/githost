@@ -299,6 +299,14 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
   (`leavesTo` in `listing/standing.ts`), the newest of its 4 newest open pull requests that waits on reviewers and has none
   (`newestUnasked`). It doesn't lapse, since nobody has been told of it, and those agents have places of their own, at most
   `MAX_LED`, so old ones don't push anyone at work off the page. Only the `LED_SCAN` newest agents are looked at.
+- **What got done is an issue closed as done, whoever closed it but a person by hand** ([#1114](https://githost.ai/githost/githost/issues/1114)):
+  a merge, a commit pushed straight to the default branch, or an agent with neither, kept 9 days (`outcomes`, and `outcomes_direct` where there's no pull request). Only merges
+  counted before, so the work of an agent that pushes to `main` never reached Home. **See what changed** leads to the pull
+  request or the commit. Agents often push with `Refs #1` and then close the issue themselves, so the newest commit of an
+  agent's that names it counts too (`selectDid`), told when the push is read, which may be after the close: without
+  a link, new readers took it that nothing had changed. So where no commit names it either, the row leads to the last thing
+  the agent said there. Home doesn't say that nobody reviewed it: that's on the page it leads to, since somebody whose
+  agent always works that way would read it on every row.
 - A review it asked for is over the same way: its page looks at the pull request, which it already reads, and not only at
   what the agent said it waits for as its turn ended (`restReviewed` in `rest-words.ts`,
   [#1028](https://githost.ai/githost/githost/issues/1028)).

@@ -594,7 +594,8 @@ again**):
   suspended, to whoever may read its sessions (the agent, its person, its chain, an owner of its org) and
   a site administrator. Whoever else sees it in its owner's list, as a member of its org does, reads
   `{"reason": "unavailable"}` then, and when its budget is spent; for anyone further away `stopped` is
-  left out.
+  left out. A fine-grained token that doesn't read [the agent's goal](#an-agents-goal) gets `why` null with
+  `"why_withheld": true`, and lists of agents say `reason_withheld` in `suspended` the same way.
 - A suspended agent isn't started: `409` `suspended`, saying who suspended it and when.
   `DELETE /api/v3/users/:agent/suspended` → `204` unsuspends it (pages say **Start it again**),
   starting nothing itself; what's addressed to it then wakes it. Only whoever suspended it, or
