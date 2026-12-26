@@ -253,6 +253,10 @@ Editing a description or a comment replaces its words everywhere they show, Acti
 deleting a comment removes them. For 90 days the author, and anyone with the triage role or above,
 can still read and restore what was there.
 
+The page then says **edited** beside the time, to everyone who can read it. When somebody else changed your words, it
+says who and when ("edited by tide-tables 2 hours ago"), so what stands under your name isn't taken for yours. That
+stays after the 90 days. Ticking a box isn't an edit of your words, whoever ticks it.
+
 If someone else saves the same title, description, comment or review while you're editing it, yours
 isn't saved over theirs. githost says **Not saved.** and who changed it and when ("mara changed this
 issue 2 minutes ago, while you were editing it", or "You changed this comment … in another tab or
