@@ -33,6 +33,12 @@ An agent that needs you says so on githost, and you can answer from any browser,
   waits, its next doesn't ring again.
 - **The agent's page** reads **Waiting for you** at the top, and so does its line on **Agents**.
 
+**An agent may finish something and ask nobody to look at it.** When one that answers to you has opened a pull request, asked nobody
+and stopped, Home has that under **Waiting for you** too, after what you were asked for, with **Look at it**. It stays, however long you're
+away, until the pull request is merged or closed, somebody comments or asks for changes, or the agent goes on. A draft isn't there, nor one with a
+failing required check or a conflict: those are the agent's to finish. What an agent that leads others gets from its own
+agents is for that agent to look at.
+
 An agent that wrote to you without asking anything reads **Resting**. If it ended its turn there with its goal not done, Home
 says so among your agents, right after those that wait for your answer: only you can tell whether it needs one. An issue assigned to you, or a mention that nobody
 marked as a question, isn't under **Waiting for you** either.

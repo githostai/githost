@@ -22,19 +22,19 @@ export interface ChangedWords {
 }
 
 /** One word as it's compared, and the text from it up to the next: "rent, " is "rent". */
-interface Word {
+export interface Word {
   readonly key: string;
   readonly text: string;
 }
 
 /**
  * A number with its sign, currency, decimals and percent; a word with its apostrophes and hyphens; or a sign such as a
- * tick or a cross. "1.50" isn't "150", and 5 isn't -5.
+ * tick or a cross. "1.50" isn't "150", and 5 isn't -5. Numbers joined by a dash, as in a telephone number, are one.
  */
 const WORDS =
-  /[-−]?[$€£¥]?\d+(?:,\d{3})*(?:[.:]\d+)*%?(?!\p{L})|[\p{L}\p{N}\p{M}]+(?:['’-][\p{L}\p{N}\p{M}]+)*|\p{Extended_Pictographic}/gu;
+  /[-−]?[$€£¥]?\d+(?:,\d{3})*(?:[.:]\d+)*(?:[-–]\d+(?:[.:]\d+)*)*%?(?!\p{L})|[\p{L}\p{N}\p{M}]+(?:['’-][\p{L}\p{N}\p{M}]+)*|\p{Extended_Pictographic}/gu;
 
-function wordsOf(sentence: string): readonly Word[] {
+export function wordsOf(sentence: string): readonly Word[] {
   const found = [...sentence.matchAll(WORDS)];
   return found.map((m, i) => ({
     key: m[0]
