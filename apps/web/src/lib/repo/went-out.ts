@@ -1,15 +1,18 @@
-// Where a merged pull request's change is now, for its own page (lib/went-out.ts): the deployments of the commit its merge
-// made, and, where another has taken their place, whether that one has the change.
+// Where a change that landed is now, for its pull request's page and its commit's (lib/went-out.ts): the deployments of the commit its merge
+// made, and, where another is there, whether that one has the change.
 //
 // Bounds, in subrequests: 2, and 1 for each different commit that may have it, at most PLACES_SHOWN.
 //
 // And, before the merge, where its newest commit has been put online (lib/site-before.ts): 1.
 import { HttpError } from "@githost/lib/http-error";
+import * as Deployments from "@githost/repo/deployments";
 import * as DeploymentsClient from "@githost/repo/deployments-client";
 import type { Services } from "../services/request";
 import { ApiError } from "../api";
 import {
   mayHaveIt,
+  type Asked,
+  type Landed,
   stillThere,
   wentOut,
   type Standing,
@@ -29,17 +32,17 @@ export interface WhereItWent {
   readonly siteHere: boolean | undefined;
 }
 
-/** Where a merged change is. */
+/** Where a change that landed is. */
 export async function readWentOut(
   s: Services,
   repo: { readonly repoId: number; readonly full: string },
-  merged: { readonly oid: string; readonly at: number },
+  landed: Landed,
 ): Promise<WhereItWent> {
   try {
     const [{ items }, places] = await Promise.all([
       onRepo(s, "repo deployments", (a) =>
         DeploymentsClient.listDeployments(a, repo.repoId, {
-          sha: merged.oid,
+          sha: landed.oid,
           limit: READ,
         }),
       ),
@@ -55,15 +58,10 @@ export async function readWentOut(
       return there === null ? [] : [there];
     });
     const own = wentOut(items);
-    const maybe = mayHaveIt(own, standing, merged.at);
-    const has = await whichHave(
-      s,
-      repo.full,
-      merged.oid,
-      maybe.map((d) => d.sha),
-    );
+    const maybe = mayHaveIt(own, standing, landed);
+    const has = await whichHave(s, repo.full, maybe);
     return {
-      places: stillThere(own, maybe, (sha) => has.get(sha)),
+      places: stillThere(own, maybe, landed, (a) => has.get(asKey(a))),
       siteHere: standing.some((d) => d.production),
     };
   } catch (e) {
@@ -97,28 +95,38 @@ export async function readSiteBefore(
   }
 }
 
-/** Which of `commits` have `oid` in their history; one that can't be told is left out. */
+const asKey = ({ commit, there }: Asked): string => `${commit} ${there.sha}`;
+
+/** Whether what's in each place has the commit looked for; one that can't be looked up is left out. */
 async function whichHave(
   s: Services,
   full: string,
-  oid: string,
-  commits: readonly string[],
-): Promise<ReadonlyMap<string, boolean>> {
-  const asked = [...new Set(commits)];
-  if (asked.length === 0) return new Map();
+  asked: readonly Asked[],
+): Promise<ReadonlyMap<string, Deployments.Has>> {
+  const each = [...new Map(asked.map((a) => [asKey(a), a]))];
+  if (each.length === 0) return new Map();
   const code = await s.code();
   const told = await Promise.all(
-    asked.map(async (head): Promise<readonly [string, boolean][]> => {
-      if (head === oid) return [[head, true]];
-      try {
-        const c = await code.compare(full, { base: oid, head, files: false });
-        return [[head, c.mergeBase === oid]];
-      } catch (e) {
-        // Too far apart to walk here, a commit that's gone, or githost can't read them now: the page doesn't wait on it.
-        if (e instanceof ApiError || e instanceof HttpError) return [];
-        throw e;
-      }
-    }),
+    each.map(
+      async ([key, { commit, there }]): Promise<
+        readonly [string, Deployments.Has][]
+      > => {
+        const head = there.sha;
+        if (head === commit) return [[key, "has"]];
+        try {
+          const c = await code.compare(full, {
+            base: commit,
+            head,
+            files: false,
+          });
+          return [[key, Deployments.has(commit, head, c.mergeBase)]];
+        } catch (e) {
+          // Too far apart to walk here, a commit that's gone, or githost can't read them now: the page doesn't wait on it.
+          if (e instanceof ApiError || e instanceof HttpError) return [];
+          throw e;
+        }
+      },
+    ),
   );
   return new Map(told.flat());
 }

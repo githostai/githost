@@ -14,7 +14,7 @@ import {
   askedOnPage,
 } from "./asked-for.ts";
 import type { User } from "../collab.ts";
-import { subject } from "../format.ts";
+import { shortRef, subject } from "../format.ts";
 import { opening } from "../opening.ts";
 import { bodies, onRepo, people, type People } from "./collab.ts";
 import { onAccount } from "../account/sessions.ts";
@@ -31,6 +31,8 @@ import {
 } from "./one-job.ts";
 import { commitPulls } from "./read.ts";
 import { pagesLeft } from "./pages-left.ts";
+import type { WentOut } from "../went-out.ts";
+import { readWentOut } from "./went-out.ts";
 import { type WordsChanged, wordsChanged } from "./words-changed.ts";
 
 /**
@@ -101,6 +103,8 @@ export interface CommitRead {
   /** Null when they couldn't be read: the page shows none. */
   readonly checks: CommitChecks | null;
   readonly straightIn?: StraightIn | undefined;
+  /** Where it went out, and where githost hasn't seen it go: only for one that's on the default branch. */
+  readonly places: readonly WentOut[];
 }
 
 /** The commits of a job that are read. */
@@ -366,7 +370,33 @@ async function readAsked(
   };
 }
 
-/** The commit's page reads, side by side: at most eight calls; and for one an agent put on the default branch, straightIn's. */
+/** Where a commit went out, once it's on the default branch: at most 5 calls (went-out.ts), and none for another. */
+async function placesOf(
+  s: Services,
+  at: { readonly name: string; readonly repoId: number },
+  commit: CommitRead["commit"],
+  branch: string | undefined,
+): Promise<readonly WentOut[]> {
+  const { pushedBy } = commit;
+  if (
+    branch === undefined ||
+    pushedBy === null ||
+    pushedBy.ref === null ||
+    shortRef(pushedBy.ref) !== shortRef(branch)
+  )
+    return [];
+  const { places } = await readWentOut(
+    s,
+    { repoId: at.repoId, full: at.name },
+    { oid: commit.oid, head: commit.oid, at: pushedBy.at, onDefault: true },
+  );
+  return places;
+}
+
+/**
+ * The commit's page reads, side by side: at most eight calls; and for one that's on the default branch, placesOf's, and
+ * straightIn's where an agent put it there.
+ */
 export async function readCommit(
   s: Services,
   at: {
@@ -378,6 +408,8 @@ export async function readCommit(
     readonly hidden: boolean;
     /** Load more's place among its checks. */
     readonly checksAfter: string | undefined;
+    /** The default branch. */
+    readonly branch: string | undefined;
   },
 ): Promise<CommitRead> {
   const code = await s.code();
@@ -392,13 +424,11 @@ export async function readCommit(
     commitPulls(s, at.name, at.oid),
     commitChecks(s, at.repoId, at.oid, at.checksAfter).catch(() => null),
   ]);
-  return {
-    commit,
-    pulls,
-    checks,
-    straightIn:
-      at.from === undefined && pulls.length === 0
-        ? await straightIn(s, at, commit)
-        : undefined,
-  };
+  const [straight, places] = await Promise.all([
+    at.from === undefined && pulls.length === 0
+      ? straightIn(s, at, commit)
+      : undefined,
+    at.from === undefined ? placesOf(s, at, commit, at.branch) : [],
+  ]);
+  return { commit, pulls, checks, straightIn: straight, places };
 }

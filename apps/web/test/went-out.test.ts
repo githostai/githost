@@ -1,11 +1,14 @@
 // Whether a merged change is on its website yet (lib/went-out.ts).
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { Has } from "@githost/repo/deployments";
 import {
   mayHaveIt,
   stillThere,
   wentOut,
+  type Landed,
   type Standing,
+  type WentOut,
 } from "../src/lib/went-out.ts";
 
 const one = {
@@ -76,34 +79,43 @@ const later: Standing = {
   createdAt: 200,
 };
 const over = wentOut([{ ...one, state: "inactive" }]);
+const landed: Landed = {
+  oid: "c".repeat(40),
+  head: "d".repeat(40),
+  at: 50,
+  onDefault: true,
+};
 const now = (
-  own: Parameters<typeof stillThere>[0],
+  own: readonly WentOut[],
   standing: readonly Standing[],
-  has: boolean | undefined,
+  has: Has | undefined,
+  as: Landed = landed,
 ) =>
-  stillThere(own, mayHaveIt(own, standing, 50), () => has).map((w) => [
+  stillThere(own, mayHaveIt(own, standing, as), as, () => has).map((w) => [
     w.environment,
     w.now,
     w.open?.host,
   ]);
 
 void test("replaced by one that has it, it's still live, and opens where that one is", () => {
-  assert.deepEqual(now(over, [later], true), [
+  assert.deepEqual(now(over, [later], "has"), [
     ["production", "live", "shop.example"],
   ]);
   assert.equal(
-    stillThere(over, [later], () => true)[0]?.open?.href,
+    stillThere(over, mayHaveIt(over, [later], landed), landed, () => "has")[0]
+      ?.open?.href,
     "https://shop.example/today",
   );
 });
 
 void test("replaced by one without it, it's over, and it says less where nobody can tell", () => {
-  assert.deepEqual(now(over, [later], false), [
+  assert.deepEqual(now(over, [later], "before"), [
     ["production", "over", undefined],
   ]);
-  assert.deepEqual(now(over, [later], undefined), [
-    ["production", "replaced", undefined],
-  ]);
+  for (const it of ["parted", undefined] as const)
+    assert.deepEqual(now(over, [later], it), [
+      ["production", "replaced", undefined],
+    ]);
   // Taken down, with nothing in its place.
   assert.deepEqual(now(over, [], undefined), [
     ["production", "over", undefined],
@@ -112,31 +124,68 @@ void test("replaced by one without it, it's over, and it says less where nobody 
 
 void test("one that failed is live once a later one has it, and still failed otherwise", () => {
   const failed = wentOut([{ ...one, state: "failure" }]);
-  assert.equal(now(failed, [later], true)[0]?.[1], "live");
+  assert.equal(now(failed, [later], "has")[0]?.[1], "live");
   assert.equal(now(failed, [later], undefined)[0]?.[1], "failed");
-  assert.deepEqual(mayHaveIt(failed, [{ ...later, createdAt: 40 }], 50), []);
+  assert.deepEqual(
+    mayHaveIt(failed, [{ ...later, createdAt: 40 }], landed),
+    [],
+  );
 });
 
 void test("never deployed itself, it's live in production with a later one that has it, and only there", () => {
-  assert.deepEqual(now([], [later], true), [
+  assert.deepEqual(now([], [later], "has"), [
     ["production", "live", "shop.example"],
   ]);
-  assert.deepEqual(now([], [later], false), []);
-  assert.deepEqual(now([], [later], undefined), []);
   assert.deepEqual(
-    now([], [{ ...later, environment: "preview-7", production: false }], true),
+    now([], [{ ...later, environment: "preview-7", production: false }], "has"),
     [],
   );
-  // What went out before the merge can't have it, so nobody is asked.
-  assert.deepEqual(mayHaveIt([], [{ ...later, createdAt: 40 }], 50), []);
+});
+
+const earlier: Standing = { ...later, createdAt: 40 };
+
+void test("production without it says that githost hasn't seen it go out, and when it last saw anything", () => {
+  const unseen = [["production", "unseen", undefined]];
+  assert.deepEqual(now([], [later], "before"), unseen);
+  // Nothing has gone out since, whatever that was cut from.
+  assert.deepEqual(now([], [earlier], "before"), unseen);
+  assert.deepEqual(now([], [earlier], "parted"), unseen);
+  assert.equal(
+    stillThere([], mayHaveIt([], [earlier], landed), landed, () => "before")[0]
+      ?.at,
+    40,
+  );
+});
+
+void test("gone out since from a history of its own, nobody can tell; not looked up, it says nothing", () => {
+  assert.deepEqual(now([], [later], "parted"), [
+    ["production", "unsure", undefined],
+  ]);
+  assert.deepEqual(now([], [later], undefined), []);
+  assert.deepEqual(now([], [earlier], undefined), []);
+});
+
+void test("put in production before it was merged, it's live: its own newest commit is looked for there", () => {
+  assert.equal(mayHaveIt([], [earlier], landed)[0]?.commit, landed.head);
+  assert.equal(mayHaveIt([], [later], landed)[0]?.commit, landed.oid);
+  assert.equal(now([], [earlier], "has")[0]?.[1], "live");
+});
+
+void test("merged into another branch, it isn't said to be missing", () => {
+  const aside = { ...landed, onDefault: false };
+  assert.deepEqual(now([], [later], "before", aside), []);
+  assert.equal(now([], [later], "has", aside)[0]?.[1], "live");
 });
 
 void test("what's live, waiting or going out isn't looked into, and at most three are", () => {
   for (const state of ["success", "queued", "in_progress"] as const)
-    assert.deepEqual(mayHaveIt(wentOut([{ ...one, state }]), [later], 50), []);
+    assert.deepEqual(
+      mayHaveIt(wentOut([{ ...one, state }]), [later], landed),
+      [],
+    );
   const many = ["a", "b", "c", "d"].map((environment) => ({
     ...later,
     environment,
   }));
-  assert.equal(mayHaveIt([], many, 50).length, 3);
+  assert.equal(mayHaveIt([], many, landed).length, 3);
 });
