@@ -2,6 +2,7 @@
 // A copy of the status each keeps at its home (tenant/status), here so that whoever reads the issues
 // reads it with no call to anyone's home.
 import type { MergeLeft } from "@githost/lib/merge-list";
+import type * as Repo from "../repo/repo.ts";
 import type { Issue, Removed } from "../tenant/status/status.ts";
 
 /** A page, at most. */
@@ -70,7 +71,7 @@ interface SaidQuery {
   readonly limit: number;
 }
 
-interface SaidList {
+interface SaidList extends Repo.Withheld {
   /** Newest first. */
   readonly statuses: readonly SaidVal[];
   readonly next: number | null;
@@ -80,7 +81,7 @@ interface SaidList {
 const NOW_AGENTS = 100;
 
 /** `GET /agents/now`: one for each agent, whoever spoke last first. Each issue is one here. */
-interface SaidNow {
+interface SaidNow extends Repo.Withheld {
   readonly statuses: readonly SaidVal[];
 }
 

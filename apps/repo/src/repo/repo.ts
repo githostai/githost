@@ -90,8 +90,14 @@ interface RepoVersioned {
   readonly version: string;
 }
 
+/** What a caller's credential kept out of an answer (can.ts withheldBy). */
+interface RepoWithheld {
+  /** The permissions it lacks, by GitHub's names. Absent when it lacks none. */
+  readonly withheld?: readonly string[] | undefined;
+}
+
 /** One page of a list, oldest-first or as the route says, and the cursor of the next, if any. */
-interface RepoPage<T> {
+interface RepoPage<T> extends RepoWithheld {
   readonly items: readonly T[];
   readonly next: string | null;
 }
@@ -523,6 +529,7 @@ export type {
   RepoOutsider as Outsider,
   RepoVersioned as Versioned,
   RepoPage as Page,
+  RepoWithheld as Withheld,
   RepoPageParams as PageParams,
   RepoVisibility as Visibility,
   RepoState as State,

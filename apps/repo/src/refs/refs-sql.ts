@@ -1027,9 +1027,10 @@ type PushedRow = {
   readonly reason: Repo.RefReason;
   readonly replaced: number;
   readonly at: Repo.Millis;
+  readonly title: string | null;
 };
 const PUSHED_ROW =
-  "seq, old, new, act, agent_id AS agentId, session, reason, replaced, at";
+  "seq, old, new, act, agent_id AS agentId, session, reason, replaced, at, title";
 
 /**
  * The move of `ref` that brought commit `oid`: the one that first put it at the tip, or else the first among the latest

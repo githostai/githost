@@ -3993,6 +3993,37 @@ describe("the issue tools", () => {
     expect(at(blank.body, "result", "isError")).toBe(true);
   });
 
+  it("says which permission a token lacks where that shortens an answer", async () => {
+    const withheld = ["pull_requests"];
+    for (const lacks of [true, false]) {
+      const w = fakeWorld({
+        repo: (s) => {
+          const answer = repoAnswer(s);
+          return lacks &&
+            s.method === "GET" &&
+            /^\/(statuses|issues\/similar)\?/.test(s.path)
+            ? { ...answer, body: { ...Object(answer.body), withheld } }
+            : answer;
+        },
+      });
+      for (const [tool, args] of [
+        ["issues", { similar: "Flaky login" }],
+        ["issue", { number: 7 }],
+        ["open_issue", { title: "Flaky" }],
+        ["statuses", {}],
+      ] as const) {
+        const r = await callTool(w, w.accounts.agent.token, tool, {
+          repo: "mona/kiosk",
+          ...args,
+        });
+        expect(
+          at(r.body, "result", "structuredContent", "withheld"),
+          tool,
+        ).toEqual(lacks ? withheld : undefined);
+      }
+    }
+  });
+
   it("issues with query searches the repository's issues and pull requests by what they say, open and closed (#360)", async () => {
     const w = fakeWorld({ repo: repoAnswer, reads: answerFor });
     const r = await callTool(w, w.accounts.agent.token, "issues", {
@@ -6812,6 +6843,78 @@ describe("the supervisor tools", () => {
     );
   });
 
+  it("agent says what the caller wrote that couldn't start it, and why, until it starts (githost#1117)", async () => {
+    const said = async (unstarted?: Session.Unstarted) => {
+      const w = fakeWorld({
+        tenant: tenantAnswer,
+        reads: answerFor,
+        account: (s) =>
+          s.path.startsWith("/session/list")
+            ? {
+                status: 200,
+                body: {
+                  sessions: [],
+                  next: null,
+                  chosen: { model: null, effort: null },
+                  yourLogin: false,
+                  begun: true,
+                  afresh: false,
+                  timer: null,
+                  tasks: null,
+                  waitsToStart: null,
+                  ownersTold: false,
+                  window: null,
+                  waitsOn: null,
+                  held: null,
+                  lost: null,
+                  offline: null,
+                  ...(unstarted === undefined ? {} : { unstarted }),
+                } satisfies Session.List,
+              }
+            : accountAnswer(s),
+      });
+      const r = await callTool(w, w.accounts.person.token, "agent", {
+        agent: "scout",
+      });
+      return {
+        notStarted: at(r.body, "result", "structuredContent", "not_started"),
+        words: String(at(r.body, "result", "content", 0, "text")),
+      };
+    };
+    const why =
+      "mona/scout didn't start again: mona/scout has nothing left of its $1.00 budget: fund it first";
+    const spent = await said({
+      at: Date.UTC(2026, 11, 3),
+      said: why,
+      waits: "budget",
+    });
+    expect(spent.notStarted).toEqual({
+      at: "2026-12-03T00:00:00.000Z",
+      why,
+      waits_for: "budget",
+    });
+    expect(spent.words).toMatch(
+      /What you wrote or assigned .* couldn't start it: /,
+    );
+    expect(spent.words).toContain(
+      why + ". It starts by itself on that once it's funded.",
+    );
+    // A token that doesn't read why still hears that it didn't start.
+    const narrow = await said({ at: Date.UTC(2026, 11, 3), said: null });
+    expect(narrow.notStarted).toEqual({
+      at: "2026-12-03T00:00:00.000Z",
+      why: null,
+      withheld: true,
+      waits_for: null,
+    });
+    expect(narrow.words).toContain(
+      "couldn't start it, for a reason your token doesn't read.",
+    );
+    const none = await said();
+    expect(none.notStarted).toBeNull();
+    expect(none.words).not.toContain("couldn't start it");
+  });
+
   it("agent says asleep wakes on a message only where it does", async () => {
     const said = async (sleep: Partial<Session.View>): Promise<string> => {
       const w = fakeWorld({
@@ -8656,12 +8759,15 @@ describe("what an agent sees of those around it", () => {
     });
   });
 
-  it("takes issues to read what was said about one, except in public", async () => {
-    const body = { readsIssues: false, beside: group(31, 501) };
-    expect(first(await look(body), "beside")).toMatchObject({ text: null });
-    expect(first(await look(body, {}, "public"), "beside")).toMatchObject({
-      text: "said by 31",
-    });
+  it("takes issues and pull requests to read what was said, in public too", async () => {
+    for (const visibility of [undefined, "public"] as const)
+      for (const readsIssues of [true, false])
+        expect(
+          first(
+            await look({ readsIssues, beside: group(31, 501) }, {}, visibility),
+            "beside",
+          ),
+        ).toMatchObject({ text: readsIssues ? "said by 31" : null });
   });
 
   it("shows a narrowed token the agent's own status only where it reaches", async () => {

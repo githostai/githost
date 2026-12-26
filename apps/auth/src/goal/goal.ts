@@ -273,6 +273,11 @@ interface GoalView {
   readonly met: Pick<GoalWords, "sentence" | "issue"> | null;
   /** Whether the reader may call it done or not yet now. */
   readonly mayCall: boolean;
+  /**
+   * The reader's token doesn't read what's said of an agent's work (session/reading.ts), so its goal's sentence,
+   * issue and claim are left out, and its last call and what was met: null says nothing of them.
+   */
+  readonly withheld?: true | undefined;
 }
 
 /** When an agent hears a goal set just now: running, it does now; asleep, it's waking to it; else at its next start. */

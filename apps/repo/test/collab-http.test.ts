@@ -3,6 +3,8 @@
 import { accountOf } from "../src/issues/outside.ts";
 import * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
+import * as RepoSql from "../src/repo/repo-sql.ts";
+import * as SaidSql from "../src/said/said-sql.ts";
 import * as Acts from "../src/acts/acts.ts";
 import { actOf } from "./fixtures/acts.ts";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
@@ -2969,6 +2971,21 @@ describe("references over HTTP", () => {
         );
     });
 
+    // What an agent said of each. Older than a day: the Agents page has a test of its own.
+    await runInDurableObject(stub, (_i, state: DurableObjectState) => {
+      for (const [id, number, word] of [
+        [1, 2, "pullword"],
+        [2, 1, "issueword"],
+      ] as const)
+        state.storage.sql.exec(
+          "INSERT INTO said (home_id, status_id, agent_id, at, text, issue_number, names, visibility) VALUES (1, ?, 9, ?, ?, ?, '[]', 'private')",
+          id,
+          id,
+          `${word} on #${String(number)}`,
+          number,
+        );
+    });
+
     /** What the reads that need a query, or whose options can change which kind is answered, are asked. */
     const ASKED: Readonly<Record<string, readonly string[]>> = {
       "/issues": [
@@ -3153,10 +3170,87 @@ describe("references over HTTP", () => {
       "/issues/versions",
       "/issues/texts",
       "/project-items/projects",
+      "/statuses",
       "/statuses/issues",
     ])
       for (const { lacks } of narrow)
         expect([...told], path).toContain(`${path} ${lacks}`);
+  });
+
+  it("says which permission a token lacks, the same whether or not anything was left out, and nothing where it lacks none", async () => {
+    const issues = { issues: "read" } as const;
+    const pulls = { pull_requests: "read" } as const;
+    const reads = [
+      "/issues?pulls=true",
+      "/issues/similar?title=It+breaks",
+      "/issues/comments",
+      "/statuses",
+      "/agents/now",
+    ];
+    for (const visibility of ["private", "public"] as const) {
+      const { stub, repoId } = await repo(visibility, fakes(new Map()));
+      const said = async (
+        scopes: Readonly<Record<string, "read">>,
+        path: string,
+      ): Promise<unknown> => {
+        const res = await stub.fetch("https://repo" + path, {
+          headers: { Authorization: "Bearer " + (await narrowed(scopes)) },
+        });
+        const body: unknown = await res.json();
+        return res.status === 200
+          ? Reflect.get(Object(body), "withheld")
+          : res.status;
+      };
+      const open = visibility === "public";
+      const all = async (when: string) => {
+        for (const path of reads) {
+          const at = `${visibility}, ${when}: ${path}`;
+          // What agents say isn't public because the repository is, so there it's said all the same.
+          const whole = open && !/statuses|agents/.test(path);
+          expect(await said(issues, path), at).toEqual(
+            whole ? undefined : ["pull_requests"],
+          );
+          // The list of issues takes issues, whatever else is asked for with it.
+          expect(await said(pulls, path), at).toEqual(
+            whole ? undefined : path === reads[0] ? 403 : ["issues"],
+          );
+          expect(await said({ ...issues, ...pulls }, path), at).toBeUndefined();
+        }
+        // A list of issues alone leaves out no pull request.
+        expect(await said(issues, "/issues")).toBeUndefined();
+      };
+      await all("empty");
+      await call(stub, OWNER, "POST", "/issues", { title: "It breaks" });
+      await call(stub, OWNER, "POST", "/pulls", {
+        title: "It breaks",
+        head: { ref: "wrap", oid: B, repoId },
+        base: { ref: "main", oid: A, repoId },
+      });
+      for (const n of ["1", "2"])
+        await call(stub, OWNER, "POST", `/issues/${n}/comments`, {
+          body: "Said",
+        });
+      await runInDurableObject(
+        stub,
+        (_i: RepoDomain, state: DurableObjectState) => {
+          for (const number of [1, 2])
+            SaidSql.insert(
+              state.storage.sql,
+              9,
+              {
+                homeId: 1,
+                statusId: number,
+                at: number,
+                text: "On #" + String(number),
+                issue: { number },
+                first: null,
+              },
+              { names: [], visibility },
+            );
+        },
+      );
+      await all("with both kinds");
+    }
   });
 
   it("fills a page, and says what follows it, as if what a token doesn't read weren't there", async () => {
@@ -4206,7 +4300,7 @@ describe("what agents said, over HTTP", () => {
   const HOME = 55;
   const agent = async (
     id: number,
-    issues: "read" | "write" = "write",
+    scopes: Readonly<Record<string, "read" | "write">> = { issues: "write" },
   ): Promise<Record<string, string>> => ({
     Authorization:
       "Bearer " +
@@ -4222,7 +4316,7 @@ describe("what agents said, over HTTP", () => {
           grantVersion: 0,
           token: {
             id: "t1",
-            scopes: { issues },
+            scopes,
             repos: "all",
             refs: null,
             paths: null,
@@ -4275,6 +4369,52 @@ describe("what agents said, over HTTP", () => {
   ): Promise<number> =>
     (await call(stub, OWNER, "PATCH", "/", { settings: { publicStatuses } }))
       .status;
+
+  /** The owner's Tenant, where the agents' roles are asked: gives or takes one's role here. */
+  const tenantRoles = async (repoId: number) => {
+    const service = async (purpose: string, iss: "auth" | "repo") => ({
+      Authorization:
+        "Bearer " +
+        (await testSeal({
+          iss,
+          key: iss === "auth" ? TEST_KEYS.authPrivate : TEST_KEYS.repoPrivate,
+          sub: { kind: "service", purpose, anonymous: true },
+        })),
+      "Content-Type": "application/json",
+    });
+    const tenant = env.TenantDomain.getByName("t" + String(OWNER));
+    const made = await tenant.fetch("https://tenant/", {
+      method: "POST",
+      headers: await service("construct", "auth"),
+      body: JSON.stringify({
+        tenantId: OWNER,
+        kind: "User",
+        firstOwner: null,
+      }),
+    });
+    // Made once: this file's tests share it.
+    expect([201, 409], await made.text()).toContain(made.status);
+    return (id: number, given: boolean) =>
+      runInDurableObject(tenant, (_i: unknown, state: DurableObjectState) => {
+        const { sql } = state.storage;
+        sql.exec(
+          "INSERT OR IGNORE INTO repos (repo_id, name, owner_id, visibility, created_at, updated_at) VALUES (?, ?, ?, 'public', 0, 0)",
+          repoId,
+          "web" + String(repoId),
+          OWNER,
+        );
+        // Who has access changes only inside an audited act.
+        AuditSql.act(state.storage, { actor: Audit.NOBODY, now: 1 }, () => {
+          if (given)
+            sql.exec(
+              "INSERT INTO access (repo_id, account_id, role) VALUES (?, ?, 'write')",
+              repoId,
+              id,
+            );
+          else sql.exec("DELETE FROM access WHERE account_id = ?", id);
+        });
+      });
+  };
 
   type Named = Pick<Status.NamedIn, "repoId" | "statusId">;
   type Open = Extract<Status.Newest, { reads: false }>["open"];
@@ -4370,6 +4510,241 @@ describe("what agents said, over HTTP", () => {
     expect(await texts(stub, null, "")).toEqual([]);
   });
 
+  it("shows a token for issues alone, or for pull requests alone, only what names nothing of the other kind here", async () => {
+    const { stub, repoId } = await repo(
+      "private",
+      fakes(
+        new Map([
+          [AGENT, "write"],
+          [STRANGE, "write"],
+        ]),
+      ),
+    );
+    const role = await tenantRoles(repoId);
+    for (const id of [AGENT, STRANGE]) await role(id, true);
+    await call(stub, OWNER, "POST", "/issues", { title: "It breaks" });
+    await call(stub, OWNER, "POST", "/pulls", {
+      title: "Mend it",
+      head: { ref: "wrap", oid: B, repoId },
+      base: { ref: "main", oid: A, repoId },
+    });
+    const { name } = await runInDurableObject(
+      stub,
+      (_i: RepoDomain, state: DurableObjectState) => {
+        const row = RepoSql.select(state.storage.sql);
+        if (row === undefined) throw new Error("no repository");
+        return row;
+      },
+    );
+    const issues = { issues: "read" } as const;
+    const pulls = { pull_requests: "read" } as const;
+    const many = Array.from({ length: 21 }, (_, n) => `#${String(n + 1)}`);
+    /** What each says, the number it's listed under, the one it names first elsewhere, and who reads it. */
+    const all: readonly (readonly [
+      text: string,
+      number: number | null,
+      first: string | null,
+      reads: "issues" | "pulls" | "either" | "both",
+    ])[] = [
+      ["Mending #1", 1, null, "issues"],
+      ["Reviewing #2", 2, null, "pulls"],
+      ["#1, which #2 mends", 1, null, "both"],
+      ["#2, for #1", 2, null, "both"],
+      [`#1: see mona/${name}/pull/2`, 1, null, "both"],
+      [`#1: see http://127.0.0.1:8787/mona/${name}/issues/2`, 1, null, "both"],
+      // By a name it had: whose it is can't be told, but it's a pull request's number here.
+      ["#1, as mona/before#2 has it", 1, null, "both"],
+      ["#1, as mona/before#40 has it", 1, null, "issues"],
+      ["#1 isn&#39;t done", 1, null, "issues"],
+      ["#1, once #99 is in", 1, null, "both"],
+      ["#99 is gone", 99, null, "both"],
+      ["Many: " + many.join(" "), 1, null, "both"],
+      // It names an issue elsewhere first, and this repository beside it.
+      [`mona/other#2, as in mona/${name}`, null, "mona/other", "either"],
+      [`#2, as in mona/${name}`, null, "mona/other", "pulls"],
+      [`mona/other#40, as in mona/${name}#1`, 1, "mona/other", "issues"],
+    ];
+    const at = Date.now() - 1000;
+    await runInDurableObject(
+      stub,
+      (_i: RepoDomain, state: DurableObjectState) => {
+        for (const [n, [text, number, first]] of all.entries())
+          SaidSql.insert(
+            state.storage.sql,
+            n % 2 === 0 ? AGENT : STRANGE,
+            {
+              homeId: HOME,
+              statusId: n + 1,
+              at: at + n,
+              text,
+              issue: number === null ? null : { number },
+              first:
+                first === null ? null : { repo: first, repoId: 999, number: 2 },
+            },
+            { names: [], visibility: "private" },
+          );
+      },
+    );
+    const read = async (
+      scopes: Readonly<Record<string, "read">>,
+      path: string,
+    ) => {
+      const { status, body } = await send(
+        stub,
+        { Authorization: "Bearer " + (await narrowed(scopes)) },
+        "GET",
+        path,
+      );
+      const list: unknown = Reflect.get(Object(body), "statuses");
+      return {
+        status,
+        texts: Array.isArray(list)
+          ? list.map((x): unknown => Reflect.get(Object(x), "text"))
+          : [],
+        next: Reflect.get(Object(body), "next") as unknown,
+      };
+    };
+    const newest = all.toReversed();
+    for (const [kind, scopes] of [
+      ["issues", issues],
+      ["pulls", pulls],
+    ] as const) {
+      const may = newest.flatMap(([text, , , reads]) =>
+        reads === kind || reads === "either" ? [text] : [],
+      );
+      const list = await read(scopes, "/statuses");
+      expect(list, kind).toMatchObject({ status: 200, texts: may });
+      for (const [n, [text]] of all.entries())
+        expect(
+          (await read(scopes, `/statuses/${String(HOME)}/${String(n + 1)}`))
+            .status,
+          `${kind}: ${text}`,
+        ).toBe(may.includes(text) ? 200 : 404);
+      // A page is filled past what's left out of it.
+      const first = await read(scopes, "/statuses?limit=2");
+      expect(first.texts).toEqual(may.slice(0, 2));
+      expect(first.next).not.toBeNull();
+      // Listed under a number of the other kind, it's as if nobody had said anything.
+      const other = kind === "issues" ? 2 : 1;
+      expect(await read(scopes, `/statuses?number=${String(other)}`)).toEqual({
+        status: 200,
+        texts: [],
+        next: null,
+      });
+    }
+    // The Agents page: each agent's newest that may be shown, from its last few.
+    expect((await read(issues, "/agents/now")).texts).toEqual([
+      "mona/other#40, as in mona/" + name + "#1",
+      "#1, as mona/before#40 has it",
+    ]);
+    expect((await read(pulls, "/agents/now")).texts).toEqual([
+      "#2, as in mona/" + name,
+      "mona/other#2, as in mona/" + name,
+    ]);
+    const both = { ...issues, ...pulls };
+    expect((await read(both, "/statuses")).texts).toEqual(
+      newest.map(([text]) => text),
+    );
+    expect((await read(both, "/agents/now")).texts).toEqual(
+      newest.slice(0, 2).map(([text]) => text),
+    );
+    for (const path of ["/statuses", "/statuses/55/1", "/agents/now"])
+      expect((await read({ contents: "read" }, path)).status, path).toBe(403);
+  });
+
+  it("shows a token for one kind what names the other, in a public repository, only once everyone is shown it", async () => {
+    const { stub, repoId } = await repo("public", fakes(new Map()));
+    await (
+      await tenantRoles(repoId)
+    )(AGENT, true);
+    await call(stub, OWNER, "POST", "/issues", { title: "It breaks" });
+    await call(stub, OWNER, "POST", "/pulls", {
+      title: "Mend it",
+      head: { ref: "wrap", oid: B, repoId },
+      base: { ref: "main", oid: A, repoId },
+    });
+    await runInDurableObject(
+      stub,
+      (_i: RepoDomain, state: DurableObjectState) => {
+        for (const number of [1, 2])
+          SaidSql.insert(
+            state.storage.sql,
+            AGENT,
+            {
+              homeId: HOME,
+              statusId: number,
+              at: Date.now() - 10 + number,
+              text: "On #" + String(number),
+              issue: { number },
+              first: null,
+            },
+            { names: [], visibility: "public" },
+          );
+      },
+    );
+    const read = async (kind: string, path: string): Promise<unknown> => {
+      const { status, body } = await send(
+        stub,
+        { Authorization: "Bearer " + (await narrowed({ [kind]: "read" })) },
+        "GET",
+        path,
+      );
+      const list: unknown = Reflect.get(Object(body), "statuses");
+      return Array.isArray(list)
+        ? list.map((x): unknown => Reflect.get(Object(x), "text"))
+        : status;
+    };
+    const kinds = [
+      ["issues", "On #1", 1, 2],
+      ["pull_requests", "On #2", 2, 1],
+    ] as const;
+    for (const [kind, text, own, other] of kinds) {
+      expect(await read(kind, "/statuses"), kind).toEqual([text]);
+      expect(await read(kind, "/agents/now"), kind).toEqual([text]);
+      expect(await read(kind, "/statuses/55/" + String(own))).toBe(200);
+      expect(await read(kind, "/statuses/55/" + String(other))).toBe(404);
+    }
+    // One with neither is a visitor's.
+    expect(await read("contents", "/statuses")).toEqual([]);
+    expect(await read("contents", "/agents/now")).toBe(404);
+    expect(await show(stub, true)).toBe(200);
+    for (const kind of ["issues", "pull_requests", "contents"]) {
+      expect(await read(kind, "/statuses"), kind).toEqual(["On #2", "On #1"]);
+      expect(await read(kind, "/agents/now"), kind).toEqual(["On #2"]);
+    }
+  });
+
+  it("takes a status, and its removal, as writing what it's listed under", async () => {
+    const { stub, repoId } = await repo(
+      "private",
+      fakes(new Map([[AGENT, "write"]])),
+    );
+    await call(stub, OWNER, "POST", "/issues", { title: "It breaks" });
+    await call(stub, OWNER, "POST", "/pulls", {
+      title: "Mend it",
+      head: { ref: "wrap", oid: B, repoId },
+      base: { ref: "main", oid: A, repoId },
+    });
+    const issues = await agent(AGENT, { issues: "write" });
+    const pulls = await agent(AGENT, { pull_requests: "write" });
+    for (const [number, own, other] of [
+      [1, issues, pulls],
+      [2, pulls, issues],
+    ] as const) {
+      const def = said(number, number);
+      const at = "/statuses/55/" + String(number);
+      expect((await send(stub, other, "POST", "/statuses", def)).status).toBe(
+        403,
+      );
+      expect((await send(stub, own, "POST", "/statuses", def)).status).toBe(
+        201,
+      );
+      expect((await send(stub, other, "DELETE", at)).status).toBe(403);
+      // The agent's home isn't here to be told, so what's judged is that it gets that far.
+      expect((await send(stub, own, "DELETE", at)).status).not.toBe(403);
+    }
+  });
+
   it("gives the Agents page each agent's newest of the last day that can be shown, and the same to a member as to a stranger", async () => {
     const QUIET = 2 ** 40 + 9;
     const { stub, repoId } = await repo(
@@ -4383,47 +4758,7 @@ describe("what agents said, over HTTP", () => {
         ]),
       ),
     );
-    // The owner's Tenant, where the agents' roles are asked.
-    const service = async (purpose: string, iss: "auth" | "repo") => ({
-      Authorization:
-        "Bearer " +
-        (await testSeal({
-          iss,
-          key: iss === "auth" ? TEST_KEYS.authPrivate : TEST_KEYS.repoPrivate,
-          sub: { kind: "service", purpose, anonymous: true },
-        })),
-      "Content-Type": "application/json",
-    });
-    const tenant = env.TenantDomain.getByName("t" + String(OWNER));
-    const made = await tenant.fetch("https://tenant/", {
-      method: "POST",
-      headers: await service("construct", "auth"),
-      body: JSON.stringify({
-        tenantId: OWNER,
-        kind: "User",
-        firstOwner: null,
-      }),
-    });
-    expect(made.status, await made.text()).toBe(201);
-    const role = (id: number, given: boolean) =>
-      runInDurableObject(tenant, (_i: unknown, state: DurableObjectState) => {
-        const { sql } = state.storage;
-        sql.exec(
-          "INSERT OR IGNORE INTO repos (repo_id, name, owner_id, visibility, created_at, updated_at) VALUES (?, 'web', ?, 'public', 0, 0)",
-          repoId,
-          OWNER,
-        );
-        // Who has access changes only inside an audited act.
-        AuditSql.act(state.storage, { actor: Audit.NOBODY, now: 1 }, () => {
-          if (given)
-            sql.exec(
-              "INSERT INTO access (repo_id, account_id, role) VALUES (?, ?, 'write')",
-              repoId,
-              id,
-            );
-          else sql.exec("DELETE FROM access WHERE account_id = ?", id);
-        });
-      });
+    const role = await tenantRoles(repoId);
     for (const id of [AGENT, STRANGE]) await role(id, true);
     const at = Date.now();
     const say = async (
@@ -4536,10 +4871,9 @@ describe("what agents said, over HTTP", () => {
       403,
       "forbidden",
     ]);
-    expect(await refusal(await agent(AGENT, "read"), said(5, 7))).toEqual([
-      403,
-      "forbidden",
-    ]);
+    expect(
+      await refusal(await agent(AGENT, { issues: "read" }), said(5, 7)),
+    ).toEqual([403, "forbidden"]);
     expect(await refusal(mine, said(5, 7, 56))).toEqual([403, "not-an-agent"]);
     expect(
       await refusal(

@@ -129,10 +129,18 @@ function pageResponse<T>(
   by: CursorParam = "after",
 ): Response {
   const response = linkedResponse(origin, url, page.items, page.next, by);
-  if (page.withheld !== undefined && page.withheld.length > 0)
-    response.headers.set("X-Githost-Withheld", page.withheld.join(", "));
+  for (const [name, value] of Object.entries(withheldHeader(page.withheld)))
+    response.headers.set(name, value);
   return response;
 }
+
+/** What a caller's credential kept out of a bare list, as the header that says it; none where nothing was. */
+const withheldHeader = (
+  withheld: readonly string[] | undefined,
+): Record<string, string> =>
+  withheld === undefined || withheld.length === 0
+    ? {}
+    : { "X-Githost-Withheld": withheld.join(", ") };
 
 /**
  * A page in an envelope, as GitHub answers some lists (`{total_count, check_runs}`): the body, and
@@ -371,5 +379,6 @@ export {
   notModifiedResponse,
   pageQueryOf,
   pageResponse,
+  withheldHeader,
   planLimitResponse,
 };

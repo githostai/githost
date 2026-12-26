@@ -4,13 +4,15 @@
 // Who may open it: whoever has a role here, and everyone who can read the repository while the setting
 // `publicStatuses` is on. It's one page, the same for all who may: while the setting is on it holds what
 // someone without a role may read, for members too, and while it's off, what a member may. An agent
-// that has lost its role, or whose person has, is left out with its words.
+// that has lost its role, or whose person has, is left out with its words. Only a credential that reads
+// issues alone, or pull requests alone, is given less: not what names the other kind (said-kinds.ts).
 //
 // Where an agent's newest can't be shown, its last that can is, and nothing says so.
 //
 // Bounds: NOW_AGENTS index rows, then at most LOOK_BACK more for each agent whose newest may not do; one
 // call for their roles, and said-names-ops.ts's 5.
 import { HttpError } from "@githost/lib/http-error";
+import { withheldBy } from "../repo/can.ts";
 import { mintRepoSeal } from "../repo/mint.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as TenantClient from "../tenant/tenant-client.ts";
@@ -46,8 +48,8 @@ async function withRole(
 /** `GET /agents/now`: 404 for whoever may not open the page. */
 async function now(access: Repo.ContextAccess, at: number): Promise<Said.Now> {
   const { context } = access;
-  const reader = await SaidOps.readerOf(access);
-  if (reader === undefined)
+  const asking = await SaidOps.askingOf(access);
+  if (asking.reader === undefined)
     throw new HttpError({
       status: 404,
       type: "not-found",
@@ -56,10 +58,17 @@ async function now(access: Repo.ContextAccess, at: number): Promise<Said.Now> {
   const { sql, entity } = context;
   const since = at - DAY_MS;
   const audience = entity.settings.publicStatuses ? "outside" : "inside";
+  // While it's for members, what one reads only as anyone would isn't on it.
+  const reads = (kept: SaidSql.Kept): boolean => {
+    const reader = SaidOps.readerOf(context, asking, kept.said);
+    return reader === "inside" || reader === audience;
+  };
   const judged = (kept: SaidSql.Kept) => ({
     said: kept.said,
     names:
-      kept.said.removed !== null || !SaidOps.saidTo(context, audience, kept)
+      kept.said.removed !== null ||
+      !SaidOps.saidTo(context, audience, kept) ||
+      !reads(kept)
         ? ("hidden" as const)
         : SaidOps.namesOf(context, kept),
   });
@@ -80,7 +89,8 @@ async function now(access: Repo.ContextAccess, at: number): Promise<Said.Now> {
           ];
     },
   );
-  if (agents.length === 0) return { statuses: [] };
+  const withheld = withheldBy(asking.lacks);
+  if (agents.length === 0) return { statuses: [], ...withheld };
   const [shown, roles] = await Promise.all([
     SaidOps.shownAmong(
       context,
@@ -100,6 +110,7 @@ async function now(access: Repo.ContextAccess, at: number): Promise<Said.Now> {
         return one !== undefined && roles.has(one.agentId) ? [one] : [];
       })
       .toSorted((a, b) => b.at - a.at),
+    ...withheld,
   };
 }
 

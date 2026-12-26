@@ -221,10 +221,12 @@ async function call(
   });
 }
 
-async function sessions(): Promise<Session.List> {
+async function sessions(
+  token: Parameters<typeof principalSeal>[1] = "session",
+): Promise<Session.List> {
   const response = await call(
     AGENT,
-    await principalSeal("person", "session"),
+    await principalSeal("person", token),
     "GET",
     "/session/list",
   );
@@ -732,6 +734,11 @@ describe("a start by hand with nowhere to run", () => {
         goal: { text: "Keep the tide tables right" },
         message: "Start with the harbor.",
       },
+    });
+    // A token that doesn't read what an agent is told reads that it waits, and none of what on.
+    expect(await sessions("fine-grained")).toMatchObject({
+      waitsToStart: expect.any(Number) as number,
+      waitsOn: { goal: null, message: null },
     });
     expect(await waiting()).toMatchObject({
       total: 1,

@@ -293,6 +293,8 @@ function sessionOut(
     started_by: login(s.startedBy),
     ...causeOut(s.cause),
     goal: s.goal,
+    // It has one, which this token doesn't read.
+    ...(s.goalWithheld === true ? { goal_withheld: true } : {}),
     message: s.message,
     goal_set_at: iso(s.goalSetAt),
     goal_set_by: login(s.goalSetBy),
@@ -302,7 +304,13 @@ function sessionOut(
     // On githost because its agent's computer was "offline" or "full".
     overflowed: s.overflowed ?? null,
     ...(s.state === "asleep" && s.wakeRefused !== null
-      ? { wake_refused: s.wakeRefused.replace(/^failed: /, "") }
+      ? {
+          // Null where the token doesn't read why.
+          wake_refused:
+            s.wakeRefused === ""
+              ? null
+              : s.wakeRefused.replace(/^failed: /, ""),
+        }
       : {}),
     ...("usage" in s
       ? {
@@ -613,6 +621,17 @@ async function list(call: RestCall, login: string): Promise<Response> {
     sessions: page.sessions.map((s) => sessionOut(r.agent, s, name)),
     // What its next session starts on; null where nobody chose.
     chosen: page.chosen,
+    // What the caller wrote or assigned that was to start it, and couldn't, until it starts (githost#1117).
+    not_started:
+      page.unstarted === undefined
+        ? null
+        : {
+            at: iso(page.unstarted.at),
+            why: page.unstarted.said,
+            // This token doesn't read why.
+            ...(page.unstarted.said === null ? { withheld: true } : {}),
+            waits_for: page.unstarted.waits ?? null,
+          },
     // It waits for a computer that went offline, and moves then if something woke it.
     lost:
       page.lost === null
@@ -749,7 +768,7 @@ async function renew(
   const model = modelOf(b);
   const r = await resolve(call, login, true);
   const old = await liveSession(call, r, id);
-  const role = roleOf(b, goal, old.guide?.program);
+  const role = roleOf(b, goal, old.guide?.program ?? undefined);
   const { resume } = b;
   if (resume !== undefined && typeof resume !== "boolean")
     throw fail(422, "resume must be true or false");
@@ -792,7 +811,7 @@ async function patch(
       waking: live.state === "asleep",
     });
   }
-  const role = roleOf(b, live.goal, live.guide?.program) ?? null;
+  const role = roleOf(b, live.goal, live.guide?.program ?? undefined) ?? null;
   const s = await SessionClient.setSessionRole(access(call, r), ref(r), {
     role,
   });

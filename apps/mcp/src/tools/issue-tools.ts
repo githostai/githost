@@ -528,30 +528,34 @@ async function similarTo(
   },
   title: string,
   except?: number,
-): Promise<
-  {
+): Promise<{
+  readonly similar: readonly {
     readonly number: number;
     readonly title: string;
     readonly url: string;
     readonly pull?: true;
-  }[]
-> {
-  const { items } = await ctx.call("repo", (token) =>
+  }[];
+  readonly withheld?: readonly string[];
+}> {
+  const { items, withheld } = await ctx.call("repo", (token) =>
     IssuesClient.similar(collab(ctx, token), names.repo.id, { title, except }),
   );
-  return items.map((i) => ({
-    number: i.number,
-    title: i.title,
-    url: pageOf(ctx, names, i.number, i.isPull),
-    ...(i.isPull ? { pull: true as const } : {}),
-  }));
+  return {
+    similar: items.map((i) => ({
+      number: i.number,
+      title: i.title,
+      url: pageOf(ctx, names, i.number, i.isPull),
+      ...(i.isPull ? { pull: true as const } : {}),
+    })),
+    ...(withheld === undefined ? {} : { withheld }),
+  };
 }
 
 const issues: Tool = {
   name: "issues",
   title: "List issues",
   description:
-    "Issues in a repository, open ones by default, newest first, with open and closed counts (`atLeast` names one that's a lower bound). Pull requests are left out. `not_at_work`: an open issue's agents that are stopped, retired or revoked, or did nothing here for `quiet_days`. In a large repository a filtered page may cover only part of the list, and says so in `partial`: more may match. `similar` set to a title you're about to file answers, in place of the list, up to 5 open issues and pull requests titled like it, from the newest 500: check before you open one. `query` searches its issues and pull requests, open and closed, by what they say and by GitHub's qualifiers, in place of the list.",
+    "Issues in a repository, open ones by default, newest first, with open and closed counts (`atLeast` names one that's a lower bound). Pull requests are left out. `not_at_work`: an open issue's agents that are stopped, retired or revoked, or did nothing here for `quiet_days`. In a large repository a filtered page may cover only part of the list, and says so in `partial`: more may match. `withheld`, beside `similar`, names a permission your token lacks, so what it covers is left out. `similar` set to a title you're about to file answers, in place of the list, up to 5 open issues and pull requests titled like it, from the newest 500: check before you open one. `query` searches its issues and pull requests, open and closed, by what they say and by GitHub's qualifiers, in place of the list.",
   inputSchema: object(
     {
       repo: S.repo,
@@ -622,9 +626,7 @@ const issues: Tool = {
       if (title.trim() === "") return badArguments("similar must be a title");
       const names = await resolve(ctx, r.owner, r.name, []);
       if (isResult(names)) return names;
-      return toolResult(false, {
-        similar: await similarTo(ctx, names, title),
-      });
+      return toolResult(false, await similarTo(ctx, names, title));
     }
     const assignee = str(a, "assignee");
     const byLogin =
@@ -807,7 +809,7 @@ async function saidOf(
   ctx: ToolContext,
   repoId: number,
   about: Issues.Val,
-): Promise<readonly Said.Val[] | null> {
+): Promise<Pick<Said.List, "statuses" | "withheld"> | null> {
   let page: Said.List;
   try {
     page = await ctx.call("repo", (token) =>
@@ -824,20 +826,21 @@ async function saidOf(
     return null;
   }
   const seen = new Set<number>();
-  return page.statuses
+  const statuses = page.statuses
     .filter((s) => {
       const newest = !seen.has(s.agentId);
       seen.add(s.agentId);
       return s.removed === null && newest;
     })
     .slice(0, SAID_SHOWN);
+  return { statuses, withheld: page.withheld };
 }
 
 const issue: Tool = {
   name: "issue",
   title: "Read an issue",
   description:
-    "An issue and its timeline: its state, assignees (`not_at_work`, as in `issues`) and labels, its parent and sub-issues and what it's blocked by and blocks (GitHub's; one in another repository by repository and number where you can read it, and counted as `not_shown` where you can't), its body, then its comments and events in order, with who wrote or did each. A comment that @-mentions agents says, as `mentioned`, when each heard it (`heard_at`, null until then; `stopped: true` where it won't until someone starts it again) and in which session: to its author all of them, to anyone else only their own agents. `session`, on the issue and on a comment, is the session an agent wrote it in, where you may open it. `pinned` is the comments somebody pinned to its top, oldest first: what was decided. Read them before you act, and where two disagree the later one holds; `from` is a comment's place in the timeline, and one cut short says `body_cut`. `statuses` is what each agent last said it was on here, in its own words, newest first: what one says it hasn't checked was a guess when it was written. A long timeline answers its first and last 20 items and `total`; pass `from` (an offset) for the 50 from there. For what's new, pass `from_comment`, the number a delivery's link ends in: that comment and what came after it, without the issue's body. Reading it, whole or from an offset through its newest item, marks its notification read, if you have one.",
+    "An issue and its timeline: its state, assignees (`not_at_work`, as in `issues`) and labels, its parent and sub-issues and what it's blocked by and blocks (GitHub's; one in another repository by repository and number where you can read it, and counted as `not_shown` where you can't), its body, then its comments and events in order, with who wrote or did each. A comment that @-mentions agents says, as `mentioned`, when each heard it (`heard_at`, null until then; `stopped: true` where it won't until someone starts it again) and in which session: to its author all of them, to anyone else only their own agents. `session`, on the issue and on a comment, is the session an agent wrote it in, where you may open it. `pinned` is the comments somebody pinned to its top, oldest first: what was decided. Read them before you act, and where two disagree the later one holds; `from` is a comment's place in the timeline, and one cut short says `body_cut`. `statuses` is what each agent last said it was on here, in its own words, newest first: what one says it hasn't checked was a guess when it was written. `withheld` names a permission your token lacks: a status that also names what it covers is left out. A long timeline answers its first and last 20 items and `total`; pass `from` (an offset) for the 50 from there. For what's new, pass `from_comment`, the number a delivery's link ends in: that comment and what came after it, without the issue's body. Reading it, whole or from an offset through its newest item, marks its notification read, if you have one.",
   inputSchema: object(
     {
       repo: S.repo,
@@ -902,8 +905,11 @@ const issue: Tool = {
           : sliceFrom(t, from);
     /** Where a later part starts: its reader has the issue's body, and what was said on it. */
     const start = at ?? from;
-    const said =
-      start === undefined ? await saidOf(ctx, repoId, page.issue) : [];
+    const heard =
+      start === undefined
+        ? await saidOf(ctx, repoId, page.issue)
+        : { statuses: [] };
+    const said = heard === null ? null : heard.statuses;
     const named = await namedByIds(ctx.directory, [
       ...issueIds(page.issue),
       ...items.flatMap(itemIds),
@@ -1043,6 +1049,7 @@ const issue: Tool = {
           : { body: page.issue.body }),
       },
       ...(said === null ? { statuses_error: UNREAD } : {}),
+      ...(heard?.withheld === undefined ? {} : { withheld: heard.withheld }),
       ...(said === null || said.length === 0
         ? {}
         : {
@@ -1358,7 +1365,7 @@ const openIssue: Tool = {
               similar_error:
                 "Open issues with titles like this one couldn't be read just now, so a duplicate may be missing here.",
             }
-          : { similar: like }),
+          : like),
         ...gone.fields,
         ...waiting.fields,
       },
@@ -1400,10 +1407,10 @@ const openIssue: Tool = {
               projectRefused +
               ")") +
         // Named in the words too, so an agent sees them without reading the fields.
-        (like === null || like.length === 0
+        (like === null || like.similar.length === 0
           ? ""
           : ". Possible duplicates (open, with similar titles): " +
-            like
+            like.similar
               .map((i) => "#" + String(i.number) + " " + i.title)
               .join(", ")) +
         gone.words +

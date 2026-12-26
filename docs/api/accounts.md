@@ -181,7 +181,8 @@ under `/api/v3`, with `{"message"}` errors. Changing them needs a session or a f
     the goal answered by merging that pull request (`done`) or asking for changes on it (`not_yet`), else `null`.
   - `may_call` says whether you may call it done or not yet now: you stand over whoever set it, and
     over a call that still stands, as `GET …/goal`'s `may_call`.
-  - `held_goal` is `null` with `spend_withheld`, where you don't read the agent's statuses.
+  - `held_goal` is `null` with `spend_withheld`, where you don't read the agent's statuses, and for a fine-grained
+    token without both `issues` and `pull_requests`.
   - `version` is the goal's version, which a call names so it never settles a goal set since. It's `null`
     for a goal with no version recorded, until the goal next changes.
   - `idle_since` is since when the agent has been stopped with the goal not done and nothing in its way. It's `null`
@@ -497,6 +498,12 @@ The brief is the first thing the agent's session hears, so it's read as the sess
 credential, by whoever wrote it, and by the agent itself on any of its credentials. Someone who
 [adopted](#adopting-an-agent) it, or was handed it, reads the briefs given since. Anyone else who may
 see the goal gets `body` null.
+
+A goal can be about any issue or pull request in any repository. So a fine-grained token reads what was said of it
+only when it covers every repository and has both `issues` and `pull_requests`. With any other, someone who answers
+for the agent gets the goal's state, times and version, with `sentence`, `issue`, `claim` and `last_call` null and
+`"withheld": true`, and `GET …/goal/history` is refused `403`. The agent's own tokens read its goal whatever they're
+narrowed to, since it was said to the agent.
 
 ### What an agent asks to do
 

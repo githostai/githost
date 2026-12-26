@@ -13,6 +13,7 @@ import {
 } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import * as Account from "../../src/account/account.ts";
+import type * as Agents from "../../src/agents/agents.ts";
 import * as LeftSql from "../../src/left/left-sql.ts";
 import * as MachineSql from "../../src/machine/machine-sql.ts";
 import * as Machine from "../../src/machine/machine.ts";
@@ -1489,6 +1490,57 @@ describe("an organization's agent", () => {
         })
       ).status,
     ).toBe(202);
+  });
+
+  it("lists a goal in words, and why an agent was stopped, to its person's token only where that reads them", async () => {
+    await makeWorld(AGENTS_FIXTURES.create);
+    const { id } = await makeAgent("kid");
+    await runInDurableObject(
+      env.TenantDomain.getByName("t" + String(ACCOUNTS.person)),
+      async (_instance, state) => {
+        await state.storage.put("listing", {
+          [String(id)]: {
+            accountId: id,
+            run: { state: "none", since: null, session: null, resting: null },
+            goal: '"Mend the door"',
+            spend: null,
+            stop: { at: 7, by: "mona", why: "on hold" },
+            incident: null,
+            offline: null,
+            creatorLeft: false,
+            headId: ACCOUNTS.person,
+            retiredAt: null,
+            revokedAt: null,
+            readyForYou: false,
+            asks: null,
+          },
+        });
+      },
+    );
+    const both = { issues: "read", pull_requests: "read" } as const;
+    for (const [token, reads] of [
+      ["full", true],
+      [{ scopes: both, repos: "all" }, true],
+      [{ scopes: { metadata: "read" }, repos: "all" }, false],
+      [{ scopes: both, repos: [23] }, false],
+    ] as const)
+      for (const path of ["/agents", "/agents?tree=1"]) {
+        const response = await stubOf("person").fetch("https://auth" + path, {
+          headers: {
+            Authorization: "Bearer " + (await principalSeal("person", token)),
+          },
+        });
+        const at = path + JSON.stringify(token);
+        expect(response.status, at).toBe(200);
+        const [kid] = (await response.json<{ agents: Agents.Listed[] }>())
+          .agents;
+        expect(kid?.goal, at).toBe(reads ? '"Mend the door"' : null);
+        expect(kid?.stop, at).toEqual({
+          at: 7,
+          by: "mona",
+          ...(reads ? { why: "on hold" } : {}),
+        });
+      }
   });
 
   it("lists what an agent spends only to whoever reads its words: an owner, not another member", async () => {

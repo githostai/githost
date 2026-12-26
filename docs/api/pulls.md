@@ -218,7 +218,8 @@ or triage).
 
 A comment takes the permission of what it's on: `issues` for an issue's, `pull_requests` for a pull request's. So
 do its pin, its reactions and its history. In a private repository, the list leaves out the comments on what a
-token doesn't read, and its pages are as full without them.
+token doesn't read, and its pages are as full without them. An `X-Githost-Withheld` header then names the
+permission the token lacks, whether or not anything was left out, as it does on the list of issues.
 
 #### `GET|POST|PUT|DELETE /api/v3/repos/:owner/:repo/issues/:number/labels`, `DELETE …/labels/:name`
 

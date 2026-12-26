@@ -7,6 +7,8 @@ export interface Pushed {
   readonly old: string;
   readonly new: string;
   readonly at: number;
+  /** Its newest commit's first line, where that's known. */
+  readonly title: string | null;
 }
 interface Told {
   readonly oid: string;

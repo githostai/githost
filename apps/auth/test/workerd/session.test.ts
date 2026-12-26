@@ -5633,16 +5633,23 @@ describe("goal and role", () => {
     for (const [who, token, shown] of [
       ["person", "full", "Lead it."],
       ["person", "fine-grained", null],
+      [
+        "person",
+        { scopes: { issues: "read", pull_requests: "read" }, repos: "all" },
+        null,
+      ],
       ["agent", "full", "Lead it."],
       ["agent", "fine-grained", "Lead it."],
     ] as const) {
       const as = await principalSeal(who, token);
       const guide = {
         role: "lead",
-        program: "mona/program",
+        // Named to a token that reads what's said of an agent's work.
+        program:
+          who === "person" && token === "fine-grained" ? null : "mona/program",
         text: shown,
       };
-      const at = who + " " + token + " ";
+      const at = who + " " + JSON.stringify(token) + " ";
       for (const path of ["/session", "/session/" + id])
         expect(
           await call(AGENT, as, "GET", path, null),
@@ -12155,6 +12162,49 @@ describe("an agent whose session was canceled", () => {
     expect(await over()).toBe(before + 1);
   });
 
+  it("wakes the agent above it that wrote, when what it wrote couldn't start it (githost#1117)", async () => {
+    await world();
+    await canceled();
+    const lead = 1_073_745_066;
+    await inAccount(AGENT, (c) => {
+      c.sql.exec(
+        "UPDATE AgentTree SET chain = ?",
+        JSON.stringify([lead, ACCOUNTS.person]),
+      );
+      Money.given(c, 1_000_000);
+      Money.spent(c, 1_000_000);
+    });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const at = Date.now();
+    const lines = async (): Promise<readonly unknown[]> =>
+      (await sentTo(env.InboxDomain, "i" + String(lead)))
+        .filter((s) => s.path === "/deliver")
+        .map((s) => s.body);
+    // Judged twice for the same words, it's told once.
+    for (let judged = 0; judged < 2; judged++)
+      expect(await asking(lead, at)).toEqual({ wake: false, why: "budget" });
+    expect(await lines()).toMatchObject([
+      {
+        reason: "delegated",
+        subject: {
+          type: "Session",
+          title:
+            "mona/scout didn't start again: mona/scout has nothing left of its $1.00 budget: fund it first",
+        },
+      },
+    ]);
+    // What's put right wakes nobody again: an agent has no line to settle.
+    await inAccount(AGENT, (c) => {
+      Money.given(c, 5_000_000);
+    });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(await asking(ACCOUNTS.person, Date.now())).toEqual({
+      wake: false,
+      why: "started",
+    });
+    expect(await lines()).toHaveLength(1);
+  });
+
   it("tells whoever wrote what else is in the way once it's funded, for the same words (#902)", async () => {
     await world();
     await canceled();
@@ -12177,6 +12227,19 @@ describe("an agent whose session was canceled", () => {
       Money.spent(c, 1_000_000);
     });
     expect(await said()).toMatch(/fund it first$/);
+    // Their token that doesn't read what an agent is told still says it wasn't started.
+    const narrow = await call(
+      AGENT,
+      await principalSeal("person", "fine-grained"),
+      "GET",
+      "/session/list",
+      null,
+    );
+    expect(field(narrow.body, "unstarted")).toEqual({
+      at: expect.any(Number) as number,
+      said: null,
+      waits: "budget",
+    });
     await inAccount(AGENT, (c) => {
       Money.given(c, 5_000_000);
     });

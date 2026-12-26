@@ -2778,6 +2778,8 @@ class TenantDomain extends DurableObject<Env> {
         const reader = TenantAuth.actsAsPrincipal(access)
           ? TenantAuth.principalOf(access).id
           : null;
+        const words =
+          reader === null || StatusOps.lacksForWords(access).length === 0;
         const agents: Feed.AgentsNowAnswer["agents"][number][] = [];
         const refused: number[] = [];
         for (const agentId of ids) {
@@ -2789,7 +2791,7 @@ class TenantDomain extends DurableObject<Env> {
             refused.push(agentId);
             continue;
           }
-          agents.push(FeedOps.agentNow(context, agentId, reader));
+          agents.push(FeedOps.agentNow(context, agentId, reader, words));
         }
         return json({ agents, refused } satisfies Feed.AgentsNowAnswer);
       }

@@ -502,6 +502,7 @@ function sessionView(s: Session.View, named: Named): Record<string, unknown> {
     started_by: loginOf(named, s.startedBy),
     runner: s.runner,
     goal: s.goal,
+    ...(s.goalWithheld === true ? { goal_withheld: true } : {}),
     goal_set_by: loginOf(named, s.goalSetBy),
     message: s.message,
     ...(s.unheardAt !== null ? { unheard_since: iso(s.unheardAt) } : {}),
@@ -1033,7 +1034,7 @@ const agent: Tool = {
   name: "agent",
   title: "One report",
   description:
-    "How one of your reports is getting on, whole, in one call: what it last `said` it was on, its newest `pull_requests` with whose move each is and whether it's `ready_to_merge`, its state and live session, whether it's `suspended` (by whom, when and the reason: `unsuspend_agent` lifts it; null when it isn't), its newest sessions (who started each, with what goal and words; how each ended, what model and effort it ran on and where each came from, and what its runner kept of its work), the model and effort `chosen` for its next session (null: nobody chose, so its role's file, else its maker, decides), the `goal` it has (its `state` is `says_done` when it says it's met and nobody has answered: `answer_goal`, with what it says shows it as `evidence`; null when it has none), whom it's waiting for (`waiting_for`: `who`, you or anybody else; `since` when; what it asked `on`, `message`, or `mention` on an issue or pull request; and the question's page, `url`, null when you can't open it; null when it hasn't said it's waiting, which isn't a promise it isn't), and whether it `may_start` agents, on which `models` and most effort (null: any; left out when you may not read it). Its role in each repository is on that repository's Access page, and `set_access` sets both. With `everyone_below`, only how suspending it with everyone below it, or unsuspending them, is going: `counts`, `done`, and those left to look at (`agents`, 50 a page; `after` continues from `next`).",
+    "How one of your reports is getting on, whole, in one call: what it last `said` it was on, its newest `pull_requests` with whose move each is and whether it's `ready_to_merge`, its state and live session, whether it's `suspended` (by whom, when and the reason: `unsuspend_agent` lifts it; null when it isn't), its newest sessions (who started each, with what goal and words; how each ended, what model and effort it ran on and where each came from, and what its runner kept of its work), the model and effort `chosen` for its next session (null: nobody chose, so its role's file, else its maker, decides), the `goal` it has (its `state` is `says_done` when it says it's met and nobody has answered: `answer_goal`, with what it says shows it as `evidence`; null when it has none), what you wrote or assigned that couldn't start it (`not_started`: `at`, `why`, and `waits_for` `budget` where funding it has it start by itself on that; null once it starts, or when nothing of yours was refused), whom it's waiting for (`waiting_for`: `who`, you or anybody else; `since` when; what it asked `on`, `message`, or `mention` on an issue or pull request; and the question's page, `url`, null when you can't open it; null when it hasn't said it's waiting, which isn't a promise it isn't), and whether it `may_start` agents, on which `models` and most effort (null: any; left out when you may not read it). Its role in each repository is on that repository's Access page, and `set_access` sets both. With `everyone_below`, only how suspending it with everyone below it, or unsuspending them, is going: `counts`, `done`, and those left to look at (`agents`, 50 a page; `after` continues from `next`).",
   inputSchema: object(
     {
       agent: AGENT,
@@ -1116,10 +1117,13 @@ const agent: Tool = {
                 evidence: on.goal.claim?.evidence ?? [],
                 // Whether the answer is the caller's to give now.
                 may_answer: on.mayCall,
+                ...(on.withheld === true ? { withheld: true } : {}),
               },
         waiting_for: waiting,
         // What its starting session waits on a person for, on their machine; null when nothing holds it.
         held: heldView(list.held, named),
+        // What the caller wrote or assigned that was to start it, and couldn't; null when nothing of theirs stands so.
+        not_started: notStartedView(list.unstarted),
         // What its next session starts on; null where nobody chose.
         chosen: list.chosen,
         sessions: list.sessions.map((s) => sessionView(s, named)),
@@ -1137,10 +1141,42 @@ const agent: Tool = {
         ),
         ...progressWords(ctx, progress, named),
         ...(list.held === null ? [] : [heldWords(ctx, list.held, named)]),
+        ...(list.unstarted === undefined
+          ? []
+          : [notStartedWords(list.unstarted)]),
       ].join(" "),
     );
   },
 };
+
+/**
+ * What the caller wrote or assigned that couldn't start the agent, until it starts (githost#1117): when it was refused,
+ * why (null with `withheld` where the caller's token doesn't read that), and what has it start by itself.
+ */
+function notStartedView(
+  unstarted: Session.Unstarted | undefined,
+): Record<string, unknown> | null {
+  return unstarted === undefined
+    ? null
+    : {
+        at: iso(unstarted.at),
+        why: unstarted.said,
+        ...(unstarted.said === null ? { withheld: true } : {}),
+        waits_for: unstarted.waits ?? null,
+      };
+}
+
+function notStartedWords({ at, said, waits }: Session.Unstarted): string {
+  return (
+    "What you wrote or assigned " +
+    agoWords(at) +
+    " couldn't start it" +
+    (said === null
+      ? ", for a reason your token doesn't read."
+      : ": " + said.replace(/\.$/, "") + ".") +
+    (waits === "budget" ? " It starts by itself on that once it's funded." : "")
+  );
+}
 
 /** What a starting or asleep session waits on its person for, as `agent` answers it. */
 function heldView(
@@ -1268,15 +1304,17 @@ function asleepWords(live: Session.List["sessions"][number]): string {
   if (live.waitsUntil !== null)
     return "is asleep until its Claude limit resets, and nothing wakes it before then";
   if (live.wakeRefused !== null) {
-    const why = lowerFirst(live.wakeRefused.replace(/\.$/, ""));
+    // Empty where the token doesn't read why.
+    const said = lowerFirst(live.wakeRefused.replace(/\.$/, ""));
+    const why = said === "" ? "" : ": " + said;
     const row = isCause(live.stopCause) ? causeRow(live.stopCause) : undefined;
     if (row?.next === "fund")
       return (
-        "is asleep, and writing to it won't wake it until it's funded: " + why
+        "is asleep, and writing to it won't wake it until it's funded" + why
       );
     if (row?.next === "renew")
       return (
-        "is asleep, and writing to it won't wake it. renew_agent starts it fresh, on the same goal: " +
+        "is asleep, and writing to it won't wake it. renew_agent starts it fresh, on the same goal" +
         why
       );
     if (
@@ -1287,11 +1325,12 @@ function asleepWords(live: Session.List["sessions"][number]): string {
         Date.now(),
       ) !== null
     )
-      return "is asleep, and githost tries again by itself to wake it: " + why;
+      return "is asleep, and githost tries again by itself to wake it" + why;
     if (row?.messageWakes === true)
-      return "is asleep, and wakes when someone writes to it: " + why;
+      return "is asleep, and wakes when someone writes to it" + why;
     return (
-      "is asleep: " + why + ". Once that's put right, writing to it wakes it"
+      (said === "" ? "is asleep, and couldn't be woken" : "is asleep" + why) +
+      ". Once that's put right, writing to it wakes it"
     );
   }
   return "is asleep, and wakes when someone writes to it";
@@ -1307,7 +1346,8 @@ function standsWords(
   suspended: {
     readonly by: string;
     readonly at: string;
-    readonly reason: string;
+    /** Null where the caller's token doesn't read it. */
+    readonly reason: string | null;
   } | null,
   on: Goal.Read,
   waiting: WaitingFor | null,
@@ -1322,7 +1362,9 @@ function standsWords(
         name +
         " " +
         agoWords(Date.parse(suspended.at)) +
-        (suspended.reason === "" ? "." : ": " + suspended.reason + "."),
+        (suspended.reason === null || suspended.reason === ""
+          ? "."
+          : ": " + suspended.reason + "."),
     );
   } else {
     const state =
@@ -1343,8 +1385,9 @@ function standsWords(
   }
   if (on.goal !== null)
     said.push(
-      "Its goal: " +
-        on.goal.sentence +
+      (on.withheld === true
+        ? "It has a goal, which your token doesn't read"
+        : "Its goal: " + (on.goal.sentence ?? "")) +
         (on.goal.state === "says_done"
           ? on.mayCall
             ? ". It says that's done: is it done, or not yet, and why?"
@@ -1410,7 +1453,7 @@ function askOf(
 async function suspensionOf(
   ctx: ToolContext,
   id: number,
-): Promise<{ by: string; at: string; reason: string } | null> {
+): Promise<{ by: string; at: string; reason: string | null } | null> {
   try {
     const tree = await ctx.call(
       "auth",
@@ -1425,7 +1468,7 @@ async function suspensionOf(
       : {
           by: stopped.by,
           at: new Date(stopped.at).toISOString(),
-          reason: stopped.why,
+          reason: stopped.why ?? null,
         };
   } catch (error) {
     if (

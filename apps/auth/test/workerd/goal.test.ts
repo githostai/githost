@@ -247,34 +247,71 @@ describe("an agent's goal", () => {
     expect((await heard()).heard).toBeNull();
   });
 
-  it("gives its brief to whoever reads the agent's transcript: its owner's fine-grained token gets the goal without it", async () => {
+  it("gives its brief to a full credential alone, and its words to a token that reads what they may be about", async () => {
+    await start(null);
     await set();
-    const narrow = await principalSeal("person", "fine-grained");
-    const read = async (path: string): Promise<unknown> => {
+    await judge("not_yet");
+    const get = async (as: string, path: string) => {
       const response = await stubOf("agent").fetch("https://auth" + path, {
-        headers: { Authorization: "Bearer " + narrow },
+        headers: { Authorization: "Bearer " + as },
       });
-      expect(response.status, path).toBe(200);
-      return await response.json();
+      return { status: response.status, body: await response.json() };
     };
-    expect(await read("/goal")).toMatchObject({
-      goal: { ...WORDS, body: null },
-    });
-    expect(await read("/goal/history")).toMatchObject({
-      acts: [{ kind: "set", goal: { ...WORDS, body: null } }],
-    });
-    expect((await call("person", "GET", "/goal/history")).body).toMatchObject({
-      acts: [{ kind: "set", goal: WORDS }],
-    });
     // The agent itself reads it on any credential of its own: it was said to the agent.
     const own = await principalSeal("agent", "fine-grained");
     for (const path of ["/goal", "/goal/history"]) {
-      const response = await stubOf("agent").fetch("https://auth" + path, {
-        headers: { Authorization: "Bearer " + own },
-      });
-      expect(response.status, path).toBe(200);
-      expect(JSON.stringify(await response.json()), path).toContain(WORDS.body);
+      const read = await get(own, path);
+      expect(read.status, path).toBe(200);
+      expect(JSON.stringify(read.body), path).toContain(WORDS.body);
     }
+    // Last: a stopped agent's own tokens are refused.
+    await call("person", "PUT", "/stop", { why: "The door is loose" });
+    const both = { issues: "read", pull_requests: "read" } as const;
+    for (const [token, reads] of [
+      [{ scopes: both, repos: "all" }, true],
+      [{ scopes: { issues: "read" }, repos: "all" }, false],
+      [{ scopes: { metadata: "read" }, repos: "all" }, false],
+      [{ scopes: both, repos: [SITE] }, false],
+    ] as const) {
+      const as = await principalSeal("person", token);
+      const at = JSON.stringify(token);
+      const goal = await get(as, "/goal");
+      expect(goal, at).toMatchObject({
+        status: 200,
+        body: {
+          goal: {
+            sentence: reads ? WORDS.sentence : null,
+            body: null,
+            state: "working",
+            version: 1,
+          },
+          lastCall: reads ? { reason: "Because." } : null,
+          mayCall: true,
+          ...(reads ? {} : { withheld: true }),
+        },
+      });
+      const history = await get(as, "/goal/history");
+      expect(history.status, at).toBe(reads ? 200 : 403);
+      const others = [
+        await get(as, "/session/list"),
+        await get(as, "/usage/goals"),
+        await get(as, "/tree"),
+      ];
+      for (const { status } of others) expect(status, at).toBe(200);
+      const said = JSON.stringify([goal, history, ...others]);
+      // Nobody's brief but by a full credential.
+      expect(said.includes(WORDS.body), at).toBe(false);
+      for (const words of [WORDS.sentence, "Because.", "The door is loose"])
+        expect(said.includes(words), at + words).toBe(reads);
+      expect(others[2]?.body, at).toMatchObject({
+        stopped: { reason: "stopped", by: "mona" },
+      });
+    }
+    const whole = await principalSeal("person", "full");
+    for (const path of ["/goal", "/goal/history"])
+      expect(JSON.stringify(await get(whole, path)), path).toContain(
+        WORDS.body,
+      );
   });
 
   it("is what a start names, and a live session's follows it", async () => {

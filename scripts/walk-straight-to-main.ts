@@ -241,7 +241,9 @@ export default async function walk(w: Walk): Promise<void> {
     const t = await said(name);
     check(
       `${name}: what's gone from the whole push, and what it was for`,
-      t.includes("put this straight on main, with 1 other commit.") &&
+      t.includes(
+        "The work took 2 commits. What's gone and what's new is from both:",
+      ) &&
         t.includes(`Gone ${LOST}`) &&
         t.includes("You asked for") &&
         t.includes(`#${String(both)}`),
@@ -277,13 +279,65 @@ export default async function walk(w: Walk): Promise<void> {
     const t = await said(name);
     check(
       `${name}: what's gone from the whole job, and what it was for`,
-      t.includes("put this straight on main, with 1 other commit.") &&
+      t.includes(
+        "The work took 2 commits. What's gone and what's new is from both:",
+      ) &&
         t.includes(`Gone ${LOST}`) &&
         t.includes(`#${String(jetty)}`) &&
+        (await page.locator("h1.ch-title").innerText()) ===
+          "The jetty page is hard to read on a phone" &&
+        t.includes("Make the jetty page readable on a phone") &&
+        t.includes("Empty the notes") &&
         // What it did before this was asked for is no part of it.
-        !t.includes("It put more there"),
+        !t.includes("it also put these there"),
     );
   }
+
+  // Somebody else's work stands between two of its pushes: what's past it is named, and not compared.
+  await commit("main", "The dock page", "hire/dock.html", before, null);
+  const dock = await ask(
+    "The dock page is hard to read on a phone",
+    `Make the page easy to read on a phone.\n\n- ${KEEP}`,
+  );
+  const docked = await commit(
+    "main",
+    `Make the dock page readable on a phone\n\nFixes #${String(dock)}`,
+    "hire/dock.html",
+    pageOf("Slipway", without),
+    before,
+  );
+  const between = await fetch(
+    `${base}/api/v3/repos/${REPO}/contents/hire/mara.txt`,
+    {
+      method: "PUT",
+      headers: {
+        authorization: `Bearer ${seed.token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        message: "A note of my own",
+        content: Buffer.from("Mine.\n").toString("base64"),
+      }),
+    },
+  );
+  check("somebody else's work is between", between.ok, between.status);
+  await commit(
+    "main",
+    "A larger map on the dock page",
+    "hire/map.txt",
+    "A map.\n",
+    null,
+  );
+  await page.goto(`${base}/${REPO}/commit/${String(docked["commit"])}`);
+  const apart = await said("job-apart");
+  check(
+    "job-apart: what's past somebody else's work is named, and theirs isn't",
+    apart.includes(
+      "it also put these there, and they aren't compared here: A larger map on the dock page.",
+    ) &&
+      apart.includes(`Gone ${LOST}`) &&
+      !apart.includes("A note of my own"),
+  );
 
   await tool(team, token, "comment", {
     repo: REPO,

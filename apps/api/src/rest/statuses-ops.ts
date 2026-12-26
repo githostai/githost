@@ -27,7 +27,7 @@ import * as SaidClient from "@githost/repo/said-client";
 import * as TenantClient from "@githost/repo/tenant";
 import { onlyFields } from "@githost/rest/body";
 import { serviceClaim } from "../claims/service-claims.ts";
-import { json } from "./rest-http.ts";
+import { json, withheldHeader } from "./rest-http.ts";
 import {
   READ_METER,
   WRITE_METER,
@@ -530,11 +530,10 @@ async function getRepoStatuses(
     issue: saidIssueOut(s, { repoId: repo.id, repo: owner + "/" + name }),
     ...removedOut(s.removed, login),
   });
-  return json(
-    page.statuses.map(out),
-    200,
-    linkTo(call.url, "before", page.next),
-  );
+  return json(page.statuses.map(out), 200, {
+    ...linkTo(call.url, "before", page.next),
+    ...withheldHeader(page.withheld),
+  });
 }
 
 /** @route DELETE /api/v3/repos/:owner/:repo/agent-statuses/:agent/:id */
