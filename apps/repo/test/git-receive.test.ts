@@ -323,6 +323,8 @@ async function repository(
         release: async () => {},
         move: async () => "moved" as const,
         siteAdmins: () => Promise.resolve({ owner: null, ids: [] }),
+        whoAct: () => Promise.resolve(new Set()),
+        peopleOf: () => Promise.resolve([]),
         askHearers: () =>
           Promise.resolve({ owner: null, saver: null, people: [] }),
         takenNames: async () => new Set<string>(),

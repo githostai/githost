@@ -213,8 +213,8 @@ const takingAll = several && q.get("confirm") === "take-all";
 const tookBy = (t: KeyTaken) => (t.byViewer ? "You" : (t.by ?? "Someone who's gone"));
 const agentTaken = key.taken !== null && users.length === 0 && takenFrom(key.taken).agents.length > 0 ? key.taken : undefined;
 const miConfirm = q.get("confirm") === "mirror" && key.mirror === null && posted === undefined ? "give" : q.get("confirm") === "take-mirror" && key.mirror !== null ? "take" : undefined;
-// The mirror publishes, so only a public repository has one; a key an agent saved never goes to it (keys-store/27).
-const miShown = key.mirror !== null || (found.detail.visibility === "public" && key.savedByKind === "person") || key.taken?.who === "mirror";
+// A key an agent saved never goes to the mirror (keys-store/27).
+const miShown = key.mirror !== null || key.savedByKind === "person" || key.taken?.who === "mirror";
 const miSettings = repoSettingsPath(repo, "mirror");
 const wfConfirm = q.get("confirm") === "workflows" && key.workflows === null && posted === undefined ? "give" : q.get("confirm") === "take-workflows" && key.workflows !== null ? "take" : undefined;
 /** Exactly as broad as Repo's rule: runs it trusts with secrets, any branch, not a fork's pull request but for pull_request_target's. */
@@ -319,7 +319,7 @@ const also = removing ? await alsoSaved(services, home, key.name, { scope: `r${S
                   </div>
                 </div>
                 {miConfirm === undefined && (key.mirror === null
-                  ? (found.detail.visibility === "public" && key.savedByKind === "person" && <div class="set-row-side"><Button size="sm" href={`${here}?confirm=mirror#mi`} aria-label="Let the mirror push with it">Let it push with it…</Button></div>)
+                  ? (key.savedByKind === "person" && <div class="set-row-side"><Button size="sm" href={`${here}?confirm=mirror#mi`} aria-label="Let the mirror push with it">Let it push with it…</Button></div>)
                   : <div class="set-row-side"><Button size="sm" href={`${here}?confirm=take-mirror#mi`} ><span>Take it back…<span class="sr-only"> {key.name}, from the mirror</span></span></Button></div>)}
               </div>
               {miConfirm === "give" && (

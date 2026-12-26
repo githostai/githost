@@ -1171,25 +1171,43 @@ void describe("engine clients", () => {
         { ...mirror, refs: [["refs/pull/1/head", tip2]] },
       ],
       ["no refs", { ...mirror, refs: [] }],
+      ["no remote", { ...mirror, remote: undefined }],
+      ["two remotes", { ...mirror, privateRemote: mirror.remote }],
+      [
+        "a private remote that climbs",
+        {
+          ...mirror,
+          remote: undefined,
+          privateRemote: { host: "github.com", path: "c9r/.." },
+        },
+      ],
     ] as const) {
       const res = await start("mirror-bad", bad);
       assert.equal(res.status, 400, why);
       await res.body?.cancel();
     }
     // Here the engine runs natively: nothing stands between it and the internet, so no key, so no push.
-    const started = await start("mirror-1", mirror);
-    assert.equal(started.status, 200, await started.clone().text());
-    let got: string | null = null;
-    for (let i = 0; i < 200 && got === null; i++) {
-      got = await reports.get("mirror-1", "text");
-      if (got === null) await new Promise((r) => setTimeout(r, 50));
+    for (const [id, given] of [
+      ["mirror-1", mirror],
+      [
+        "mirror-2",
+        { ...mirror, remote: undefined, privateRemote: mirror.remote },
+      ],
+    ] as const) {
+      const started = await start(id, given);
+      assert.equal(started.status, 200, await started.clone().text());
+      let got: string | null = null;
+      for (let i = 0; i < 200 && got === null; i++) {
+        got = await reports.get(id, "text");
+        if (got === null) await new Promise((r) => setTimeout(r, 50));
+      }
+      assert.ok(got !== null, "no report for " + id);
+      const reported = record(JSON.parse(got));
+      assert.equal(reported.kind, "mirror");
+      const result = record(reported.result);
+      assert.equal(result.ok, false);
+      assert.match(String(result.error), /only from a Container/);
     }
-    assert.ok(got !== null, "no report for mirror-1");
-    const reported = record(JSON.parse(got));
-    assert.equal(reported.kind, "mirror");
-    const result = record(reported.result);
-    assert.equal(result.ok, false);
-    assert.match(String(result.error), /only from a Container/);
   });
 
   void it("builds a code index as a job, searches it under a code grant, and collects its segments", async () => {

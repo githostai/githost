@@ -1,11 +1,11 @@
 // Repo's `/mirror` (mirror-routes.ts): a repository's mirror, for its admins. Setting one up takes a
 // person (signed in, or on a token of their own), as giving a key does: it
-// publishes the repository with someone's key.
+// sends the repository somewhere else with someone's key.
 import { HttpError } from "@githost/lib/http-error";
 import type { Routing } from "@githost/lib/routing";
 import type { Env } from "../cloudflare.ts";
 import { json, openedOf } from "../issues/issues-http.ts";
-import { requirePerson } from "../keys/keys-http.ts";
+import { isPerson, requirePerson } from "../keys/keys-http.ts";
 import { can } from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
 import { matchRoute, requireAccepted } from "../route-guard.ts";
@@ -47,7 +47,7 @@ async function routeMirror(
       MirrorOps.remove(context);
       return new Response(null, { status: 204 });
     default:
-      return json(MirrorOps.pushNow(context), 202);
+      return json(MirrorOps.pushNow(context, isPerson(access)), 202);
   }
 }
 
