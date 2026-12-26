@@ -1,6 +1,6 @@
 // A program's start, step by step (githost/program#191), on the queue of the person who pressed it. Nobody
 // has to stay on the page: the press keeps the plan and queues the first step, and each step queues the next.
-//   repository  made, unless it's one they have (1)
+//   repository  made, unless it's one they have (1; and 1 to find a free name, where githost's own is taken)
 //   files       AGENTS.md and the roles, committed where there are none (1)
 //   pull        or, where the default branch takes changes only by pull request, opened as one (1)
 //   merged      then read now and then until somebody merges it: a start never does (1)
@@ -28,6 +28,7 @@ import {
   agentsByLoginsQuery,
   batch,
 } from "@githost/directory/read";
+import { heldNames } from "@githost/directory/repos";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -41,6 +42,7 @@ import type * as Account from "../account/account.ts";
 import * as SessionClient from "../session/session-client.ts";
 import { signService } from "../sign.ts";
 import * as ProposalClient from "./proposal-client.ts";
+import { nameFrom, namesAfter } from "./proposal-defaults.ts";
 import { ROLES } from "./proposal-roles.ts";
 import * as ProposalSql from "./proposal-sql.ts";
 import type * as Proposal from "./proposal.ts";
@@ -79,7 +81,7 @@ const RETRY_BASE_MS = 2_000;
 const RETRY_CAP_MS = 60_000;
 /** Tries of one step before the start stops: about four minutes of them, while somebody may be watching. */
 const ATTEMPTS = 9;
-/** The most subrequests one step makes: the issue's, which looks up whom it names first. */
+/** The most subrequests one step makes: the issue's, which looks up whom it names first, or the repository's. */
 const STEP_COST = 2;
 /**
  * How much earlier than its step was first asked an issue or a lead may say it was made: another object's clock can
@@ -181,6 +183,13 @@ async function step(
     if (context.entity.revokedAt !== null)
       throw new Refused("form", "Your account can't start anything now");
     const made = await next(context, going);
+    if ("plan" in made) {
+      context.storage.transactionSync(() => {
+        ProposalSql.replan(context.sql, accountId, id, made.plan);
+        queue(context, { id, act, attempt: 0 }, Date.now());
+      });
+      return;
+    }
     if ("waited" in made) {
       context.storage.transactionSync(() => {
         const now = Date.now();
@@ -249,14 +258,19 @@ interface Waiting {
   readonly waited: number;
 }
 
+/** The name githost made up was taken, so it goes on under another: this step made nothing. */
+interface Renamed {
+  readonly plan: Proposal.Plan;
+}
+
 /** The first thing the start hasn't made: made, and answered to be written down. */
 async function next(
   context: Account.Context,
   going: Going,
-): Promise<Proposal.Made | Waiting> {
+): Promise<Proposal.Made | Waiting | Renamed> {
   const { plan, made } = going;
   const repoId = made.repoId ?? plan.repository.repoId;
-  if (repoId === null) return { repoId: await makeRepository(context, going) };
+  if (repoId === null) return await makeRepository(context, going);
   if (made.pull !== undefined && made.commit === undefined)
     return await merged(context, going, repoId, made.pull);
   if (made.byPull === true && made.commit === undefined)
@@ -315,11 +329,35 @@ const seal = (
 const fullName = ({ repository }: Proposal.Plan): string =>
   repository.owner + "/" + repository.name;
 
+/**
+ * The plan under a name nobody holds, where githost made the taken one up from the words: its person never chose it, so
+ * it's nothing to stop them for (githost#1093). Undefined where they did choose it, or none is free. One
+ * subrequest however many are held; another start taking the name meanwhile only brings this back, further along.
+ */
+async function underAnother(
+  context: Account.Context,
+  plan: Proposal.Plan,
+): Promise<Proposal.Plan | undefined> {
+  const { ownerId, name, insteadOf } = plan.repository;
+  const first = insteadOf ?? name;
+  if (first !== nameFrom(plan.words)) return undefined;
+  const all = namesAfter(first);
+  const left = all.slice(all.indexOf(name) + 1);
+  const held = await heldNames(context.directory, ownerId, left);
+  const free = left.find((n) => !held.has(n));
+  return free === undefined
+    ? undefined
+    : {
+        ...plan,
+        repository: { ...plan.repository, name: free, insteadOf: first },
+      };
+}
+
 /** The repository, or the one an earlier try made. */
 async function makeRepository(
   context: Account.Context,
   going: Going,
-): Promise<number> {
+): Promise<Proposal.Made | Renamed> {
   const { plan } = going;
   const { ownerId, name, visibility } = plan.repository;
   const { cause } = asking(context, going, [
@@ -342,15 +380,23 @@ async function makeRepository(
         cause,
       },
     );
-    return made.repoId;
+    return { repoId: made.repoId };
   } catch (error) {
     if (!(error instanceof HttpError) || passing(error)) throw error;
+    const there = error.errors?.[0]?.field === "name";
+    const deleted = error.type === "restorable";
+    if (there || deleted) {
+      const another = await underAnother(context, plan);
+      if (another !== undefined) return { plan: another };
+    }
     const full = fullName(plan);
     throw new Refused(
       "name",
-      error.errors?.[0]?.field === "name"
+      there
         ? `There's a repository named ${full} already. Give this one another name, or choose \u201cOne you have\u201d to start in it`
-        : `${full} can't be made: ${whyOf(error)}`,
+        : deleted
+          ? `${full} was deleted lately, and can still be brought back, so its name is taken. Give this one another name, or bring the old one back under Settings \u203a Repositories`
+          : `${full} can't be made: ${whyOf(error)}`,
     );
   }
 }

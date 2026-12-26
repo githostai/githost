@@ -60,6 +60,8 @@ interface ProposalPlan {
     readonly visibility: Visibility;
     /** One they have already; null: the start makes it. */
     readonly repoId: number | null;
+    /** The name githost made up from the words and found taken: it chose `name` in its place (githost#1093). */
+    readonly insteadOf?: string | undefined;
   };
   /** The files it writes, none of which was there when the page was drawn. */
   readonly files: readonly string[];

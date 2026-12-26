@@ -45,6 +45,7 @@ import {
   restoreRepo,
   settleRepo,
   sweep,
+  heldNames,
   takenRepo,
   unmarkDeleting,
   unsettledRepos,
@@ -363,6 +364,17 @@ void describe("deleted repositories (the restore window)", () => {
       tenant: octo,
     });
     assert.equal(await takenRepo(w.reads, octo, "dog"), undefined);
+    await ready(w, octo, "cat-2");
+    assert.deepEqual(
+      await heldNames(w.reads, octo, ["Cat", "cat-2", "cat-3"]),
+      new Set(["cat", "cat-2"]),
+      "a deleted one holds its name as a live one does",
+    );
+    assert.deepEqual(
+      await heldNames(w.reads, 78, ["cat"]),
+      new Set(),
+      "another owner's hold nothing here",
+    );
     const listed = await deletedRepos(w.reads, octo, undefined, 10);
     assert.deepEqual(listed.items, [
       {

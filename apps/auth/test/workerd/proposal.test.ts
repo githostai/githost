@@ -24,6 +24,7 @@ import {
   stubOf,
 } from "./replay.ts";
 import { closingReferences } from "../../../repo/src/issues/issues-closing.ts";
+import { nameFrom, namesAfter } from "../../src/proposal/proposal-defaults.ts";
 import { pullWords } from "../../src/proposal/proposal-words.ts";
 import type { Answer } from "./worker.ts";
 
@@ -525,6 +526,83 @@ describe("the press", () => {
       stopped: null,
       state: "started",
       plan: { repository: { name: "lisbon-streets" } },
+    });
+  });
+
+  describe("where githost made the name up from the words (githost#1093)", () => {
+    const own = nameFrom(ASK.words);
+    const suggested: Proposal.Plan = {
+      ...PLAN,
+      repository: { ...PLAN.repository, name: own },
+    };
+    const HELD: Answer = {
+      status: 409,
+      body: { type: "restorable", message: "A deleted repository holds this" },
+    };
+    const asked = async () =>
+      (await sent(REPO, "service", "POST /repos")).map((b) => at(b, "name"));
+
+    /** A world where only these hold a name after its own. */
+    const heldBy = async (names: readonly string[]): Promise<void> => {
+      await world();
+      await env.directory
+        .prepare("DELETE FROM repos WHERE id BETWEEN 910 AND 999 RETURNING id")
+        .all();
+      for (const [i, name] of names.entries())
+        await namesRepo("person", 910 + i, name);
+    };
+
+    it("takes the next free one by itself, whether a live or a deleted one holds it", async () => {
+      for (const answer of [TAKEN, HELD]) {
+        await heldBy([`${own}-2`, `${own}-3`]);
+        await answers(service(), "POST /repos", [answer]);
+        await press(suggested);
+        await drain();
+        expect(await read()).toMatchObject({
+          made: { repoId: 7 },
+          plan: { repository: { name: `${own}-4`, insteadOf: own } },
+        });
+        expect(await asked()).toEqual([own, `${own}-4`]);
+      }
+    });
+
+    it("goes further along where another start took that one meanwhile, and never back", async () => {
+      await heldBy([]);
+      await answers(service(), "POST /repos", [TAKEN, TAKEN]);
+      await press(suggested);
+      await drain();
+      expect(await read()).toMatchObject({
+        made: { repoId: 7 },
+        plan: { repository: { name: `${own}-3`, insteadOf: own } },
+      });
+      expect(await asked()).toEqual([own, `${own}-2`, `${own}-3`]);
+    });
+
+    it("stops once none is left to try", async () => {
+      await heldBy(namesAfter(own));
+      await answers(service(), "POST /repos", [TAKEN]);
+      await press(suggested);
+      await drain();
+      expect(await read()).toMatchObject({
+        state: "stopped",
+        stopped: { at: "name" },
+      });
+      expect(await asked()).toEqual([own]);
+    });
+
+    it("stops at a name its person chose that a deleted one holds, and says what they can do", async () => {
+      await world();
+      await answers(service(), "POST /repos", [HELD]);
+      await press();
+      await drain();
+      expect(await read()).toMatchObject({
+        state: "stopped",
+        stopped: {
+          at: "name",
+          why: "mona/street-names was deleted lately, and can still be brought back, so its name is taken. Give this one another name, or bring the old one back under Settings \u203a Repositories.",
+        },
+      });
+      expect(await asked()).toEqual(["street-names"]);
     });
   });
 

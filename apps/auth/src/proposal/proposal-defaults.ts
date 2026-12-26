@@ -51,6 +51,10 @@ export function nameFrom(words: string): string {
   return name;
 }
 
+/** The names to take in place of `name` where that's taken, in order: "tides-2", "tides-3" and so on. */
+export const namesAfter = (name: string): readonly string[] =>
+  Array.from({ length: 20 }, (_, i) => `${name}-${String(i + 2)}`);
+
 /** The lead's name where nobody chose one: "lead", or the repository's own where that's taken; "" for none. */
 export const leadFor = (repository: string, taken: boolean): string =>
   !taken
