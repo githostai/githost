@@ -27,3 +27,22 @@ export function shownSize(
     top: high < height,
   };
 }
+
+/** The widest one of several shows, and the tallest for its width, so each can be told from the next at any of their shapes. */
+const TILE = 160;
+const TILE_TALLEST = 1.5;
+
+/** One of several in a row, all as wide as each other: whole, or its top where it's long. Never larger than it is. */
+export function tileSize(
+  size: { readonly width: number; readonly height: number } | null,
+): Shown {
+  const { width, height } = size ?? { width: TILE, height: TILE };
+  const high = Math.min(height, width * TILE_TALLEST);
+  const wide = Math.min(TILE, width);
+  return {
+    width: wide,
+    height: Math.round((high * wide) / width),
+    ratio: `${String(width)} / ${String(high)}`,
+    top: high < height,
+  };
+}

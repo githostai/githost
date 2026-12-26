@@ -1,7 +1,7 @@
 // lib/picture-size.ts: how large a picture shows before it's pressed.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { shownSize } from "../src/lib/picture-size.ts";
+import { shownSize, tileSize } from "../src/lib/picture-size.ts";
 
 void test("whole and small, never larger than it is, and only the top of one too long for its width", () => {
   assert.deepEqual(shownSize({ width: 390, height: 844 }, 160), {
@@ -25,4 +25,18 @@ void test("whole and small, never larger than it is, and only the top of one too
     top: true,
   });
   assert.equal(shownSize(null, 160).height, 160);
+});
+
+void test("one of several is as wide as the next, whatever its shape", () => {
+  const phone = tileSize({ width: 390, height: 844 });
+  assert.deepEqual(phone, {
+    width: 160,
+    height: 240,
+    ratio: "390 / 585",
+    top: true,
+  });
+  const wide = tileSize({ width: 1440, height: 900 });
+  assert.deepEqual([wide.width, wide.height, wide.top], [160, 100, false]);
+  assert.equal(tileSize({ width: 24, height: 24 }).width, 24);
+  assert.equal(tileSize(null).width, 160);
 });

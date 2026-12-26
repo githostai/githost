@@ -2486,12 +2486,13 @@ describe("what an agent answered to a person's message (githost#874)", () => {
     });
   /** The pictures with each, by their numbers, and how many more. */
   const picturesWith = async (ns: readonly number[], as: As = "person") =>
-    (await answersTo(ns, as)).map(
-      (a) =>
-        a.pictures && [
-          a.pictures.newest.map((p) => Number.parseInt(p.id, 16)),
-          a.pictures.more,
-        ],
+    (await answersTo(ns, as)).map((a) =>
+      a.pictures === undefined
+        ? undefined
+        : [
+            a.pictures.newest.map((p) => Number.parseInt(p.id, 16)),
+            a.pictures.more,
+          ],
     );
 
   it("has the last pictures its tools gave it after the message, once it rests", async () => {

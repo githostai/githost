@@ -396,6 +396,19 @@ export default async function walk(w: Walk): Promise<void> {
   await loaded("Show me all of the pages you changed.", 3);
   await four("answers-show-3-many");
 
+  // Asked from a phone, for pages as a phone has them: the most usual three.
+  await write("And the three you changed most, on a phone.");
+  d = await take("And the three you changed most, on a phone.");
+  await turn("working");
+  await upload([
+    ...d,
+    ...many.slice(0, 3).flatMap((p, i) => looks(`o${String(i)}`, p)),
+    says("The list, Home and your profile."),
+  ]);
+  await turn("idle");
+  await loaded("And the three you changed most, on a phone.", 3);
+  await four("answers-show-4-phones");
+
   // 6. A turn that ends with nothing said.
   await write("Thanks. Nothing more for now.");
   d = await take("Thanks. Nothing more for now.");
@@ -427,7 +440,7 @@ export default async function walk(w: Walk): Promise<void> {
   await mark();
   check(
     "and the pictures with them",
-    (await page.locator(".ex-list a[data-picture]").count()) === 4,
+    (await page.locator(".ex-list a[data-picture]").count()) === 7,
   );
   await four("answers-5-messages");
   for (const p of await page.locator(".ex-list a[data-picture] img").all()) {

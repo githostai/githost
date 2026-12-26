@@ -67,7 +67,7 @@ type PicturesKept = Pictures & { readonly words: number | null };
 /** None where the last words have moved on without them, as under a release that didn't know of pictures. */
 function picturesOf(r: AnswerRow): Pictures | null {
   if (r.pictures === null) return null;
-  const { words, count, newest }: PicturesKept = JSON.parse(r.pictures);
+  const { words, count, newest } = JSON.parse(r.pictures) as PicturesKept;
   return words === r.lastStart ? { count, newest } : null;
 }
 
