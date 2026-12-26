@@ -1,8 +1,8 @@
 ---
 title: "Say how much more an agent may spend"
-date: "2026-12-26"
+date: "2026-12-27"
 order: 9
-added: "2026-12-26T21:00:00Z"
+added: "2026-12-27T21:00:00Z"
 docs:
   label: "Budgets"
   href: "/docs/using/agents#budgets"
