@@ -519,6 +519,24 @@ export async function reposNamesIdsAndLogins(
   };
 }
 
+/**
+ * Which of `names` a repository of `ownerId` holds, lowercased, whatever its state: a deleted one holds its name too. Read
+ * on the primary, as a claim would find them. One subrequest.
+ */
+export async function heldNames(
+  r: Reads,
+  ownerId: number,
+  names: readonly string[],
+): Promise<ReadonlySet<string>> {
+  const [rows] = await primary(r, [
+    statement<{ name_lc: string }[]>({
+      sql: "SELECT name_lc FROM repos WHERE owner_id = ? AND name_lc IN (SELECT value FROM json_each(?))",
+      params: [ownerId, JSON.stringify(names.map((n) => n.toLowerCase()))],
+    }),
+  ] as const);
+  return new Set(rows.map((x) => x.name_lc));
+}
+
 /** Ready repositories by id, with their owners' names, none of a deleted organization's: one query. */
 export function reposByIdsQuery(ids: readonly number[]): Query<RepoRow[]> {
   return reposByIdsIn(ids, "= 'ready' AND a.deleted_at IS NULL");

@@ -11760,6 +11760,19 @@ void describe("server rendering", () => {
         /night-watch|in-line|resting|elsewhere|long-failed/,
       );
     }
+    // Whoever was on when it was deleted and is off by now is still named, to be asked about files (#1072): as it's
+    // deleted, and for the day after. Not one that was off before, or that was started for another repository.
+    for (const query of ["?did=deleted&secret=LEAKED_TOKEN", ""]) {
+      const lines = named(
+        await page(`/acceptance/atlas/settings/secrets/codespaces${query}`),
+      ).join("\n");
+      assert.match(
+        lines,
+        /Those named above, and those off since: acceptance\/(?:dozed-off, acceptance\/went-off|went-off, acceptance\/dozed-off)\.\nThere may be more that went off since\. See all of acceptance's agents\.\n/,
+        query,
+      );
+      assert.doesNotMatch(lines, /night-watch|resting|off-elsewhere/, query);
+    }
     // Who else could have it, what takes it from one, and what a copy there may outlive: once it's deleted. The question
     // only says that there's more to come, so its button isn't pushed off a phone's screen.
     const after = named(gone).join("\n");
@@ -11775,16 +11788,16 @@ void describe("server rendering", () => {
     // What finishes it comes first, and the rest is an order to go in until then (#1072).
     assert.match(
       after,
-      /end it at its service\. Once it's ended there, no copy of it works, .*and you're finished\..*\nUntil that's done, .* in this order:\nEnd the agents.*\nThen ask each agent about files\..*\nStop the codespaces/s,
+      /end it at its service\. Once it's ended there, no copy of it works, .*and you're finished\..*\nEnded it there\? Then you can skip the rest\..* in this order:\nEnd the agents.*\nThen ask each agent about files\..*\nStop the codespaces/s,
     );
     assert.match(
       after,
-      /Open each one and press Renew, End session or Stop\. A renewed agent goes on with its work without it\.\n.*A renewed agent's machine stays on,.* and the agent isn't named anymore when you open this page again\./s,
+      /Open each one and press Renew, End session or Stop\. A renewed agent goes on with its work without it\.\n.*A renewed agent's machine stays on,.* and the agent isn't named here anymore when you open this page again\./s,
     );
     // A real agent's file was there again after each of the three (seen on githost.ai, #902).
     assert.match(
       after,
-      /A file it saved it in comes back each time the agent starts, even after Renew, End session or Stop\. Write to the agent, which starts it again if it isn't running:\nIf the file was in a repository, the value may be on a branch there too: what to do\./,
+      /A file it saved it in comes back each time the agent starts, even after Renew, End session or Stop\. Write to the agent, which starts it again if it isn't running\. If somebody stopped it, press Start it again on its page first\.\n.*If the file was in a repository, the value may be on a branch there too: what to do\./s,
     );
     const before = named(asked).join("\n");
     assert.match(
@@ -12210,7 +12223,8 @@ void describe("server rendering", () => {
     // stand-in refuses with a 422 page: this goes to the start's own page.
     const lost = await press({});
     assert.equal(lost.status, 303);
-    assert.equal(lost.headers.get("location"), `/new/program/${id}`);
+    // `done` has the browser let go of the words it kept, so the next program's form opens empty.
+    assert.equal(lost.headers.get("location"), `/new/program/${id}?done=`);
   });
 
   void test("a start being made, or stopped, says how far it got and finishes on its own page (program#191)", async () => {

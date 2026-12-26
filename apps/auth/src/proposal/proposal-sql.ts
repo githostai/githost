@@ -242,6 +242,21 @@ function setTrying(
   );
 }
 
+/** The start goes on by another plan than was pressed: under another name, where the first was githost's own. */
+function replan(
+  sql: SqlStorage,
+  accountId: number,
+  id: string,
+  plan: Proposal.Plan,
+): void {
+  sql.exec(
+    "UPDATE Proposal SET plan = ?, trying = NULL WHERE accountId = ? AND id = ?",
+    JSON.stringify(plan),
+    accountId,
+    id,
+  );
+}
+
 /** What a step made, written down; with its session, the start is done. */
 function record(
   sql: SqlStorage,
@@ -317,5 +332,6 @@ export {
   record,
   keep,
   remove,
+  replan,
   stop,
 };

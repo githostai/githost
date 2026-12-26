@@ -5,7 +5,7 @@
 //
 // Calls, past the route's own, with each function's in secrets.ts. At an account: the list 2; a secret's form 9
 // at a person's, 6 at an organization's (2 more for a Claude key: who starts once it's there); a save 4, 2 more for the secret as it was (or that there's none), and 2 for a reply. At a
-// repository: the list 1 (and 2 for its organization's, and for the agents that may still have one being deleted 2, or those deleted lately 1 and 2), the form 2, a save 1 (and 1, and 2). A refused save shows the form again besides.
+// repository: the list 1 (and 2 for its organization's, and for the agents that may still have one being deleted 3, or those just deleted, or deleted lately, 1 and 4), the form 2, a save 1 (and 1, and 2). A refused save shows the form again besides.
 import { failureLine } from "@githost/lib/failure-line";
 import type { AstroGlobal } from "astro";
 import {
@@ -621,9 +621,24 @@ async function copiesOf(
   p: Place,
   url: URL,
 ): Promise<Pick<ListView, "lately" | "running">> {
-  if (endingOne(url)) return { lately: [], running: await stillRunning(s, p) };
-  // A Claude credential's own delete says all there is to say of it, with no other's beside it.
   const q = url.searchParams;
+  if (endingOne(url)) {
+    // Once it's deleted, whoever ended the agents comes back to this address, and still has to know which they were.
+    const at =
+      q.get("did") === "deleted"
+        ? (await deletedLately(s, p)).find((x) => x.name === q.get("secret"))
+            ?.at
+        : undefined;
+    return {
+      lately: [],
+      running: await stillRunning(
+        s,
+        p,
+        at === undefined ? undefined : { first: at, last: at },
+      ),
+    };
+  }
+  // A Claude credential's own delete says all there is to say of it, with no other's beside it.
   if (q.get("did") === "deleted" || q.get("confirm") === "delete")
     return { lately: [], running: undefined };
   const lately = await deletedLately(s, p);
@@ -632,7 +647,10 @@ async function copiesOf(
     running:
       lately[0] === undefined
         ? undefined
-        : await stillRunning(s, p, lately[0].at),
+        : await stillRunning(s, p, {
+            first: lately.at(-1)?.at ?? lately[0].at,
+            last: lately[0].at,
+          }),
   };
 }
 
