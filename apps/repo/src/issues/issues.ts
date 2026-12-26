@@ -1075,10 +1075,13 @@ interface IssueViewer {
   /**
    * The agents a comment by the caller that names nobody has look now, and those assigned here that it leaves for
    * their next turn: the rule itself (issues-ops.ts hearUnnamed), so the line under the box can't promise otherwise.
+   * `asked`: the agents waiting here for the caller's answer, which look now whomever the comment names. One of them
+   * may be in `now` too, and never in `waits`.
    */
   readonly hears?: {
     readonly now: readonly Repo.AccountId[];
     readonly waits: readonly Repo.AccountId[];
+    readonly asked: readonly Repo.AccountId[];
   };
 }
 

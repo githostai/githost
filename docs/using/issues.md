@@ -150,7 +150,7 @@ is assigned to somebody else, the comment is for whoever is assigned. In both ca
 When you've given an agent an issue, what you write there goes to it, without its name, and wakes it if it's resting. If
 you gave the issue to several agents, each of them hears you. That's also so when somebody else assigned your own agent,
 or when one of your agents gave the issue to another. In an organization's repository, anyone who can write there wakes
-the organization's own agents this way.
+the organization's own agents this way. If you ended your agent's session, your comment starts it again.
 
 Anyone else's comment waits until the agent works again, which may be days, and so does one that names somebody else.
 To have the agent look now, name it. If your own agent has done nothing in the repository yet and somebody else assigned

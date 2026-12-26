@@ -2818,6 +2818,22 @@ function asksStill(
   );
 }
 
+/** The agents a comment by `account` here answers (answerAskers), changing nothing. */
+function selectAskers(
+  sql: SqlStorage,
+  number: number,
+  account: Repo.AccountId,
+): Repo.AccountId[] {
+  return sql
+    .exec<{ asker: number }>(
+      "SELECT asker_id AS asker FROM issue_asks WHERE number = ? AND account_id = ?",
+      number,
+      account,
+    )
+    .toArray()
+    .map((r) => r.asker);
+}
+
 /**
  * `account` wrote here: the agents that can't go on without its answer. Each hears what it writes next too,
  * until it acts here itself, or only this once (`once`).
@@ -5663,6 +5679,7 @@ export {
   insertMentions,
   setAsked,
   answerAskers,
+  selectAskers,
   asksStill,
   settleAnswered,
   insertComment,

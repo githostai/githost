@@ -1351,7 +1351,8 @@ describe("pulls: reviews", () => {
         by: Issues.Acting,
         mentions: readonly number[] = [],
       ): readonly number[] => {
-        const { commentId } = IssuesOps.commentOn(
+        const before = IssuesOps.hearsBefore(sql, by, rowOf(n));
+        const { commentId, waits = [] } = IssuesOps.commentOn(
           access,
           by,
           { number: n, body: "Not more than 3.", mentions },
@@ -1361,12 +1362,18 @@ describe("pulls: reviews", () => {
           commentId,
         ]);
         const told = (heard.get(commentId) ?? []).map((h) => h.accountId);
-        if (mentions.length === 0)
-          expect(
-            IssuesOps.hearUnnamed(sql, by, rowOf(n)).now.toSorted(
+        const all = new Set([
+          ...(mentions.length === 0 ? before.now : []),
+          ...before.asked,
+        ]);
+        if (mentions.length === 0 || before.asked.length > 0)
+          expect(told.toSorted((a, b) => a - b)).toEqual(
+            [...all, ...mentions.filter((m) => m >= AGENT_IDS)].toSorted(
               (a, b) => a - b,
             ),
-          ).toEqual(told.toSorted((a, b) => a - b));
+          );
+        // Whom the page says waits is whom the comment then says it left waiting.
+        if (mentions.length === 0) expect(waits).toEqual(before.waits);
         return told.toSorted((a, b) => a - b);
       };
       const program = item(owner, [[owner, MINE]]);
@@ -1391,7 +1398,39 @@ describe("pulls: reviews", () => {
       const byColleagueNew = item(owner, [[member, NEW]]);
       const opened = item(mine, [[member, MINE]]);
       const pull = item(owner, [[owner, MINE]], true);
+      // It unsubscribed, so what isn't for it never reaches it: nobody may be told that it waits.
+      const left = item(owner, [
+        [owner, MINE],
+        [member, THEIRS],
+      ]);
+      IssuesSql.watchIssue(sql, left, MINE, false, (at += 1));
+      // Its agent asked a colleague, who didn't give it the work, and can't go on until they answer.
+      const asking = item(owner, [
+        [owner, MINE],
+        [owner, THEIRS],
+      ]);
+      IssuesOps.commentOn(
+        access,
+        mine,
+        { number: asking, body: "Which?", mentions: [OTHER], asks: true },
+        (at += 1),
+      );
+      const waits = (by: Issues.Acting, mentions: readonly number[] = []) =>
+        IssuesOps.commentOn(
+          access,
+          by,
+          { number: left, body: "Noted.", mentions },
+          (at += 1),
+        ).waits;
       return {
+        unsubscribed: waits(lead),
+        unsubscribedGiver: waits(owner),
+        unsubscribedNamingAPerson: waits(owner, [OTHER]),
+        unsubscribedPage: IssuesOps.hearUnnamed(sql, lead, rowOf(left)).waits,
+        unsubscribedStillHears: says(left, owner),
+        askedPage: IssuesOps.hearsBefore(sql, member, rowOf(asking)),
+        asked: says(asking, member),
+        askedNamingAPerson: says(asking, member, [OWNER]),
         giver: says(program, owner),
         colleague: says(program, member),
         stranger: says(program, reader),
@@ -1427,6 +1466,14 @@ describe("pulls: reviews", () => {
       };
     });
     expect(out).toEqual({
+      unsubscribed: [THEIRS],
+      unsubscribedGiver: [THEIRS],
+      unsubscribedNamingAPerson: [THEIRS],
+      unsubscribedPage: [THEIRS],
+      unsubscribedStillHears: [MINE],
+      askedPage: { now: [], waits: [THEIRS], asked: [MINE] },
+      asked: [MINE],
+      askedNamingAPerson: [MINE],
       giver: [MINE],
       colleague: [],
       stranger: [],

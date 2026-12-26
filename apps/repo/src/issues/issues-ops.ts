@@ -1464,8 +1464,33 @@ function hearUnnamed(
   }
   return {
     now: [...now],
-    waits: agents.map((a) => a.accountId).filter((id) => !now.has(id)),
+    waits: hearLater(
+      sql,
+      row.number,
+      agents.map((a) => a.accountId).filter((id) => !now.has(id)),
+    ),
   };
+}
+
+/** What the page says before `acting` comments: hearUnnamed, and the agents waiting here for their answer (heardBy). */
+function hearsBefore(
+  sql: SqlStorage,
+  acting: Issues.Acting,
+  row: ItemRow,
+): NonNullable<Issues.Viewer["hears"]> {
+  const { now, waits } = hearUnnamed(sql, acting, row);
+  const asked = IssuesSql.selectAskers(sql, row.number, acting.actor.accountId);
+  return { now, waits: waits.filter((id) => !asked.includes(id)), asked };
+}
+
+/** Of `agents` assigned to an issue, those that hear a comment not for them: one that unsubscribed never does. */
+function hearLater(
+  sql: SqlStorage,
+  number: number,
+  agents: readonly Repo.AccountId[],
+): readonly Repo.AccountId[] {
+  const quiet = IssuesSql.selectUnsubscribed(sql, number, agents);
+  return agents.filter((id) => !quiet.has(id));
 }
 
 /**
@@ -1528,12 +1553,16 @@ function spokenTo(
     // A team with more members than were read here may have one of these: they hear it as they did.
     waits: more
       ? []
-      : [...heard.now, ...heard.waits].filter(
-          (id) =>
-            !mentions.includes(id) &&
-            !team.includes(id) &&
-            // The agent that opened it, unassigned, only takes part here: that wakes nobody.
-            assigned.includes(id),
+      : hearLater(
+          sql,
+          row.number,
+          [...heard.now, ...heard.waits].filter(
+            (id) =>
+              !mentions.includes(id) &&
+              !team.includes(id) &&
+              // The agent that opened it, unassigned, only takes part here: that wakes nobody.
+              assigned.includes(id),
+          ),
         ),
   };
 }
@@ -2966,7 +2995,7 @@ function readIssuePage(
               comments,
               acting.actor.accountId,
             ),
-      ...(acting === null ? {} : { hears: hearUnnamed(sql, acting, row) }),
+      ...(acting === null ? {} : { hears: hearsBefore(sql, acting, row) }),
     },
     timeline,
     fresh:
@@ -3047,6 +3076,7 @@ export {
   atLeast,
   heardBy,
   hearUnnamed,
+  hearsBefore,
   spokenTo,
   labelIssue,
   assignIssue,
