@@ -3111,6 +3111,82 @@ describe("what an agent spent on an issue here (POST /spend/goal, program #389)"
     ).toBe(401);
   });
 
+  it("keeps an issue here as an agent's goal only where the agent reads it, and says to auth alone whether it did (githost#1131)", async () => {
+    const roles = new Map<number, Reach.RoleAnswer["role"]>([[MINE, "admin"]]);
+    const f = fakes(roles);
+    const { stub } = await repo("private", f);
+    await unrestricted(stub, f);
+    await runInDurableObject(stub, (_i, state: DurableObjectState) => {
+      state.storage.sql.exec(
+        "INSERT INTO issue_numbers (number, kind, at) VALUES (1, 'issue', 1)",
+      );
+      state.storage.sql.exec(
+        "INSERT INTO issues (number, is_pull, title, author_id, author_relation, state, created_at, updated_at) VALUES (1, 0, 't', 11, 'owner', 'open', 1, 1)",
+      );
+    });
+    const says = async (
+      agentId: number,
+      ownerId: number,
+      number: number | null,
+      at: number,
+      purpose = "goal/issue",
+    ): Promise<[number, unknown]> => {
+      const seal = await testSeal({
+        iss: "auth",
+        key: TEST_KEYS.authPrivate,
+        sub: { kind: "service", purpose, for: agentId },
+      });
+      const res = await stub.fetch("https://repo/goals", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + seal,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          ownerId,
+          chain: [],
+          goal:
+            number === null
+              ? null
+              : { number, setBy: ownerId, setByPerson: null },
+          at,
+        }),
+      });
+      const answer: unknown = await res.json();
+      return [res.status, res.status === 200 ? answer : ""];
+    };
+    const on = async (): Promise<unknown[]> =>
+      await runInDurableObject(stub, (_i, state: DurableObjectState) =>
+        state.storage.sql
+          .exec(
+            "SELECT agent_id, number FROM agent_goals WHERE number IS NOT NULL ORDER BY agent_id",
+          )
+          .toArray(),
+      );
+    // Another owner's agent whose goal names an issue in a private repository it can't read, and an issue that
+    // isn't here: neither is kept, and the answer doesn't say which it was.
+    const kept = [200, { accepted: true }];
+    const refused = [200, { accepted: false }];
+    expect(await says(STRANGER, STRANGER_OWNER, 1, 5)).toEqual(refused);
+    expect(await says(MINE, OWNER, 7, 5)).toEqual(refused);
+    expect(await on()).toEqual([]);
+    expect(await says(MINE, OWNER, 1, 6)).toEqual(kept);
+    expect(await on()).toEqual([{ agent_id: MINE, number: 1 }]);
+    // Refused before it had a role here, and told again once it has one: kept.
+    roles.set(STRANGER, "read");
+    expect(await says(STRANGER, STRANGER_OWNER, 1, 6)).toEqual(kept);
+    expect(await on()).toHaveLength(2);
+    expect(await says(STRANGER, STRANGER_OWNER, null, 7)).toEqual(kept);
+    // One from before that comes late takes nothing back; its end does.
+    expect(await says(MINE, OWNER, null, 5)).toEqual(kept);
+    expect(await on()).toEqual([{ agent_id: MINE, number: 1 }]);
+    expect(await says(MINE, OWNER, null, 7)).toEqual(kept);
+    expect(await on()).toEqual([]);
+    // Only auth's goal/issue claim is let in, and only a goal is one.
+    expect((await says(MINE, OWNER, 1, 8, "usage/goal"))[0]).toBe(401);
+    expect((await says(MINE, OWNER, -1, 8))[0]).toBe(400);
+  });
+
   it("keeps what a rule's sessions spent, the larger each time, and answers it to a reader (githost#114)", async () => {
     const f = fakes();
     const { stub } = await repo("private", f);
@@ -3552,6 +3628,14 @@ describe("what an agent spent on an issue here (POST /spend/goal, program #389)"
         budgetId: MINE,
         issue: { number: 1 },
         microUsd: 300,
+        at: 5,
+      }),
+    );
+    await at("a goal here", "POST /goals", () =>
+      told("/goals", "goal/issue", {
+        ownerId: OWNER,
+        chain: [],
+        goal: { number: 1, setBy: OWNER, setByPerson: null },
         at: 5,
       }),
     );

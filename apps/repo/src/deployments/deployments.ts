@@ -210,10 +210,11 @@ interface EnvironmentList {
 
 /**
  * `PUT /environments/:name`: its rules from now on, whole, as GitHub's PUT is. `refs`: `patterns` keeps
- * the policies it has, none for one that had none (they're changed one at a time, RefPolicyPut).
+ * the policies it has, none for one that had none. A policy is `patterns` with that one among them, so a job that waits
+ * there is never looked at between the two (githost#1128). Others are changed one at a time.
  */
 interface EnvironmentPut extends Omit<EnvironmentRules, "refs"> {
-  readonly refs: "protected" | "patterns" | null;
+  readonly refs: "protected" | "patterns" | RefPolicyPut | null;
 }
 
 /** `POST /environments/:name/refs`. */

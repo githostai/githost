@@ -122,6 +122,7 @@ async function receiveAccountMessage(
     case "connector/prune":
       return await ConnectorActor.receive(access, message);
     case "goal/answered":
+    case "goal/issue":
     case "goal/message":
     case "goal/look":
       return await GoalActor.receive(access, message);

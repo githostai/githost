@@ -6,6 +6,7 @@ import { onMachine } from "@githost/auth/machine";
 import * as Session from "@githost/auth/session";
 import { causeRow, isCause } from "@githost/lib/causes";
 import type { DeletedWith } from "@githost/lib/codespace-deleted";
+import { unheardWhy } from "@githost/lib/unheard";
 import type * as Started from "@githost/auth/started";
 import type { AgentSession, AsleepWhy, Budget, Compact } from "../sessions";
 import {
@@ -374,6 +375,12 @@ export const needsAWay = (short: string): string =>
  */
 export const restartWords = (short: string, afresh: boolean): string =>
   `Restart stops the step ${short} is on and anything it left running. Its files stay, and it ${afresh ? "begins a fresh conversation, on the same goal" : "goes on with the same conversation"}.`;
+
+/** Of one that stopped getting messages only minutes ago: nothing's asked of anybody yet, as Home says too. Null once it needs a restart. */
+export const soonBackWords = (since: number, now: number): string | null =>
+  unheardWhy(since, now) === "recent"
+    ? "Most agents get them again by themselves within minutes."
+    : null;
 
 const FRESH_SAID_MS = 86_400_000;
 

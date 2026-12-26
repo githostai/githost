@@ -538,6 +538,11 @@ class FakeRepoDomainBase extends DurableObject<Env> {
       return Response.json({
         accepted: (await this.ctx.storage.get<boolean>("refuseSpend")) !== true,
       });
+    // Which issue there is an agent's goal (POST /goals): kept, unless a test set `refuseGoals`.
+    if (request.method === "POST" && url.pathname === "/goals")
+      return Response.json({
+        accepted: (await this.ctx.storage.get<boolean>("refuseGoals")) !== true,
+      });
     // An agent's spend in a rule's sessions there (POST /spend/rule): kept.
     if (request.method === "POST" && url.pathname === "/spend/rule")
       return new Response(null, { status: 204 });
