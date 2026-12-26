@@ -110,7 +110,7 @@ const loadDiff = parent === undefined || from !== undefined ? undefined : (path:
         {gone !== undefined && <p class="ch-see ink-links"><a href="#words-h">{gone.says}</a>{gone.only !== undefined && <>: <q>{gone.only.length > QUOTED ? `${gone.only.slice(0, QUOTED - 1)}…` : gone.only}</q></>}</p>}
         {straight.job !== undefined && (
           <>
-            <p>The work took <a href={comparePath(name, straight.job.old, straight.job.new)}>{straight.job.atLeast ? "at least " : ""}{plural(straight.job.others + 1, "commit")}</a>{straight.words !== undefined && <>. What's gone and what's new is from {straight.job.others === 1 ? "both" : "all of them"}</>}:</p>
+            <p>The work took <a href={comparePath(name, straight.job.old, straight.job.new)}>{straight.job.atLeast ? "at least " : ""}{plural(straight.job.others + 1, "commit")}</a>{straight.words !== undefined && ", compared here as one"}:</p>
             <ul class="ch-commits">
               {straight.job.commits.map((j) => <li>{j.oid === c.oid ? <>{j.title} <span class="ch-note">(this page)</span></> : <a href={commitPath(name, j.oid)}>{j.title || short(j.oid)}</a>}</li>)}
               {straight.job.others + 1 > straight.job.commits.length && <li>and {(straight.job.others + 1 - straight.job.commits.length).toLocaleString("en-US")} more</li>}
