@@ -18,6 +18,7 @@
  */
 import type { CheckRun, CommitCheckState, CommitStatus } from "../lib/api";
 import { exactly, type Tally } from "../lib/paging";
+import { latestOf } from "../lib/ci/failed-checks";
 import MoreRow from "./MoreRow.astro";
 import { RUNNER_APP_ID, type RequiredCheck } from "../lib/collab";
 import { checkHref, ciState, ciWord, DIDNT_START, plural, runPath, took as tookOf } from "../lib/format";
@@ -66,9 +67,6 @@ const { repo, checks, statuses, title = "Checks", id = "checks", level = 2, canA
 const requiredNames = new Set(required.map((x) => x.context));
 // Required checks githost must run (app_id 15368): a report of one is shown, and never counts.
 const runnerOnly = new Set(required.filter((x) => x.app_id === RUNNER_APP_ID).map((x) => x.context));
-// The latest check run of each name and source (a re-run or a second run of a workflow replaces the
-// first; a job's run and someone's report of the same name are both shown, as GitHub shows each app's).
-const latestOf = (list: CheckRun[]) => [...new Map([...list].sort((a, b) => a.id - b.id).map((c) => [`${c.name}\u0000${c.workflow_run_id ? "run" : "report"}`, c])).values()];
 const latest = latestOf(checks);
 const took = (c: CheckRun) => (c.status === "queued" || c.conclusion === "skipped" ? "" : tookOf(c.started_at, c.completed_at, c.status === "completed", c.conclusion));
 /**
