@@ -8,6 +8,7 @@ import {
   formatAuthorization,
 } from "@githost/lib/domain-fetch";
 import { fromHttpErrorResponse, HttpError } from "@githost/lib/http-error";
+import type { Older } from "@githost/lib/older";
 import * as Keys from "./keys.ts";
 
 interface KeysAccess {
@@ -304,15 +305,15 @@ async function takeMirror(
   await call(access, home, "DELETE", keyPath(ref) + "/mirror", body);
 }
 
-/** For Repo's mirror: the key `name` as a stand-in takes it, and who gave it to the mirror; nulls unless given now. */
+/** For Repo's mirror: the key `name` as a stand-in takes it, where it may go, and who gave it to the mirror; nulls unless given now. */
 const mirrorKey = async (
   access: KeysAccess,
   home: Keys.Home,
   name: string,
-): Promise<Keys.MirrorKeyAnswer> =>
-  (
-    await call(access, home, "GET", "/mirror/" + encodeURIComponent(name))
-  ).json<Keys.MirrorKeyAnswer>();
+): Promise<Older<Keys.MirrorKeyAnswer, "place">> =>
+  (await call(access, home, "GET", "/mirror/" + encodeURIComponent(name))).json<
+    Older<Keys.MirrorKeyAnswer, "place">
+  >();
 
 async function takeAway(
   access: KeysAccess,

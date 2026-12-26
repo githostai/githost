@@ -1047,7 +1047,6 @@
     width: 2.75rem;
     opacity: 1;
   }
-  /* Safari zooms into a field whose letters are smaller than this. */
   .ws
     :is(
       .ws-new input,
@@ -1056,8 +1055,8 @@
       .ws-commit textarea
     ) {
     min-height: 2.75rem;
-    font-size: 1rem;
   }
+  /* The editor isn't a field to CSS, and Safari zooms into it the same (components.css). */
   .ws-cm > .cm-editor {
     font-size: 1rem;
   }

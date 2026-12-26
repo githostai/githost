@@ -15,6 +15,7 @@ import type {
   PackJobReport,
 } from "@githost/engine/contract";
 import { HttpError } from "@githost/lib/http-error";
+import type * as KeyPlace from "@githost/lib/key-place";
 import type * as KeysClient from "../src/keys/keys-client.ts";
 import * as JobsOps from "../src/packs/jobs-ops.ts";
 import * as MirrorOps from "../src/mirror/mirror-ops.ts";
@@ -37,8 +38,13 @@ const KEY: MirrorKey = {
   hosts: ["github.com"],
 };
 
-/** What the keys object answers: the key given to the mirror (by name). */
+/** What the keys object answers: the key given to the mirror (by name), and where it may go. */
 const seams = vi.hoisted(() => ({
+  place: {
+    hosts: ["github.com"],
+    headers: [{ header: "authorization", how: "basic" }],
+    calls: null,
+  } as KeyPlace.Place,
   given: new Set<string>(["GITHUB_MIRROR"]),
   giver: 11,
   asked: [] as number[],
@@ -61,8 +67,8 @@ vi.mock("../src/keys/keys-client.ts", async (importOriginal) => ({
     seams.asked.push(home.repoId);
     return Promise.resolve(
       seams.given.has(name)
-        ? { key: { ...KEY, name }, givenBy: seams.giver }
-        : { key: null, givenBy: null },
+        ? { key: { ...KEY, name }, place: seams.place, givenBy: seams.giver }
+        : { key: null, place: null, givenBy: null },
     );
   },
 }));
@@ -401,6 +407,52 @@ describe("mirror", () => {
     expect(
       await inRepo(9605, (c) => MirrorOps.view(c.sql, "main", Date.now())),
     ).toBe(null);
+  });
+
+  it("is refused, as it's set up, for a key that couldn't push there", async () => {
+    await repository(9650, "public", []);
+    const put = (name: string) =>
+      inRepo(9650, (c) =>
+        MirrorOps.put(
+          c,
+          { remote: `github.com/c9r/${name}`, key: "GITHUB_MIRROR" },
+          11,
+        ),
+      );
+    const whole = seams.place;
+    const push = (method: "GET" | "POST", end: string) => ({
+      name: "push",
+      method,
+      path: `/c9r/x.git/${end}`,
+    });
+    try {
+      // Kept for one repository, as the mirror's form keeps it.
+      seams.place = {
+        ...whole,
+        calls: [push("GET", "info/refs"), push("POST", "git-receive-pack")],
+      };
+      await expect(put("other")).rejects.toMatchObject({
+        type: "key-not-given",
+        message: "The key GITHUB_MIRROR doesn't push to github.com/c9r/other",
+      });
+      // To read alone.
+      seams.place = { ...whole, calls: [push("GET", "info/refs")] };
+      await expect(put("x")).rejects.toMatchObject({
+        message: "The key GITHUB_MIRROR doesn't push to github.com/c9r/x",
+      });
+      seams.place = {
+        ...whole,
+        headers: [{ header: "authorization", how: "bearer" }],
+      };
+      await expect(put("x")).rejects.toThrow(/isn't sent as a Basic sign-in/);
+      seams.place = {
+        ...whole,
+        calls: [push("GET", "info/refs"), push("POST", "git-receive-pack")],
+      };
+      expect((await put("x")).created).toBe(true);
+    } finally {
+      seams.place = whole;
+    }
   });
 
   it("records a start that fails, and tries again later; a key taken away isn't tried again", async () => {

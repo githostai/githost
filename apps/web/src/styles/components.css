@@ -143,6 +143,26 @@ select:focus-visible {
 input[readonly] {
   background: var(--bg-subtle);
 }
+/* An iPhone zooms the page into a field whose letters are smaller than 16px, and leaves it zoomed. Over every
+   component's own size, so that no form has to remember it; the UI gate's zoomRule holds it. */
+@media (pointer: coarse) {
+  :is(
+    textarea,
+    select,
+    input:not(
+        [type="checkbox"],
+        [type="radio"],
+        [type="file"],
+        [type="submit"],
+        [type="button"],
+        [type="hidden"],
+        [type="range"],
+        [type="color"]
+      )
+  ) {
+    font-size: 1rem !important;
+  }
+}
 .input-group {
   display: flex;
   gap: var(--space-pair);

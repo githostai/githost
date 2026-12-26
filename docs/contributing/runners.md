@@ -135,6 +135,8 @@ On a person's computer, and in their codespace, an agent's session is Claude Cod
 
 In a container there's one agent, and the container is its own machine and its boundary, so its tools are allowed without asking (`Runner::files`). Claude Code's sandbox is off there unless the program's `.githost/settings.json` or the repository's own Claude Code settings turn it on, and githostd names what the agent's work and its git need in it, as on a person's computer.
 
+**Some commands are still refused there, and the agent is told why** (githost/githost#1119). Claude Code holds a few for a person's approval whatever is allowed: `rm -rf $DIR/*`, a write to `.git/config`, and any command it can't read well enough to rule out a deletion. That last one stops ordinary work, such as a script with a price in a template (`$${price}`) written in the same command as a `git checkout`, and it does so with permissions bypassed too. Nobody is there to approve, and `dontAsk` leaves out the reason, so agents took one refusal to mean that they had no shell. githost doesn't approve these in a person's place, since the guard protects work the agent hasn't pushed. The plugin says that only this command was refused, with Claude Code's own reason (`refusedCommand` in `register.ts`). Where a rule refused it, no other way is offered.
+
 `tests/claude.rs` walks it with a real Claude Code and made-up credentials, on Linux, a Mac and Windows. `claude.yml` runs it. **Run it before you merge a change to how a session starts, or to the plugin's hooks.** These have caught us out (Claude Code 2.1.348):
 
 - `Read(/abs)` is relative to the settings file. `Read(//abs)` is an absolute path. `Write(…)` matches nothing: Edit rules cover every tool that writes.

@@ -3,13 +3,15 @@
 // whose that is, and its last push. Repo decides who may (members:admin; setting it up, the key's giver alone).
 //
 // Bounds, in subrequests: readMirror 3 (the mirror, the key it pushes with, the names, in turn); setMirror,
-// removeMirror and pushMirror 1.
+// removeMirror and pushMirror 1; mirrorWithKey 4.
 import { namedByIds } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import type * as Mirror from "@githost/repo/mirror";
 import * as MirrorClient from "@githost/repo/mirror-client";
 import * as KeysClient from "@githost/repo/keys-repo-client";
 import type { Services } from "../services/request";
+import { freeKeyName, mirrorPlace } from "../mirror-form.ts";
+import { giveMirror, saveKey } from "./keys";
 import type { FoundRepo } from "./page";
 
 type Access = Parameters<typeof MirrorClient.view>[0];
@@ -122,6 +124,35 @@ export const setMirror = (
   body: Mirror.PutBody,
 ): Promise<unknown> =>
   onRepo(s, "repo set mirror", (a) => MirrorClient.put(a, r.repoId, body));
+
+/**
+ * Set it up with a key pasted on its page: saved for that repository alone, given to the mirror, and pushed with (4, in
+ * turn: the names here, the key, its use, the mirror). `saved` hears the key's name once it's kept, so that a step
+ * after it that fails can say so.
+ */
+export async function mirrorWithKey(
+  s: Services,
+  r: FoundRepo,
+  remote: { readonly host: string; readonly path: string },
+  value: string,
+  saved: (name: string) => void,
+): Promise<void> {
+  const { keys } = await onRepo(s, "repo keys", (a) =>
+    KeysClient.list(a, r.repoId),
+  );
+  const name = freeKeyName(keys.map((k) => k.name));
+  const to = `${remote.host}/${remote.path}`;
+  await saveKey(s, r, {
+    name,
+    about: `Pushes this repository's mirror to ${to}`.slice(0, 200),
+    value,
+    where: mirrorPlace(remote),
+    workflows: false,
+  });
+  saved(name);
+  await giveMirror(s, r, name);
+  await setMirror(s, r, { remote: to, key: name });
+}
 
 /** Stop mirroring (1). */
 export const removeMirror = (s: Services, r: FoundRepo): Promise<void> =>
