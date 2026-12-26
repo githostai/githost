@@ -5703,6 +5703,107 @@ jobs:
     },
   );
   await check(
+    "work an agent put on main by itself leads to the page it changed: a commit at its top, and a pull request it merged itself by each page's name",
+    async () => {
+      const agent = await principal(adaClaimed.session, {
+        kind: "agent",
+        name: "page-maker",
+        ownerToken: ada.token,
+      });
+      const R = "/api/v3/repos/ada/see-pages";
+      const adas = `Bearer ${ada.token}`;
+      const its = `Bearer ${agent.token}`;
+      await api("POST", "/api/v3/user/repos", {
+        auth: adas,
+        body: { name: "see-pages", private: false, auto_init: true },
+      });
+      await grant("ada/see-pages", agent, "push", ada);
+      const put = async (
+        path: string,
+        words: string,
+        auth: string,
+        more: { sha?: string; branch?: string } = {},
+      ): Promise<{ blob: string; commit: string }> => {
+        const { content, commit } = await api<{
+          content: { sha: string };
+          commit: { sha: string };
+        }>("PUT", `${R}/contents/${path}`, {
+          auth,
+          body: {
+            message: `Write ${path}`,
+            content: btoa(`<!doctype html><title>Boats</title><p>${words}</p>`),
+            ...more,
+          },
+        });
+        return { blob: content.sha, commit: commit.sha };
+      };
+      const rates = await put("rates.html", "Dogs are welcome.", adas);
+      const hut = await put("hut.html", "The hut is open.", adas);
+      const linked = async (html: string, link: RegExp): Promise<string> => {
+        const href = (link.exec(html)?.[1] ?? "").replaceAll("&amp;", "&");
+        expect(href !== "", `no link like ${String(link)}`);
+        const r = await b.get(href);
+        expect(r.status === 200, `${href}: ${String(r.status)}`);
+        return href;
+      };
+      const straight = await put("rates.html", "No dogs.", its, {
+        sha: rates.blob,
+      });
+      const commit = await b.get(`/ada/see-pages/commit/${straight.commit}`);
+      const top = await linked(
+        commit.html,
+        /<a href="([^"]+)"[^>]*>See the page with its changes</,
+      );
+      expect(
+        top.includes(straight.commit) && top.includes("rates.html"),
+        `the commit's link goes to ${top}`,
+      );
+      const { object } = await api<{ object: { sha: string } }>(
+        "GET",
+        `${R}/git/ref/heads/main`,
+        { auth: its },
+      );
+      await api("POST", `${R}/git/refs`, {
+        auth: its,
+        body: { ref: "refs/heads/both", sha: object.sha },
+      });
+      await put("rates.html", "Dogs on a lead.", its, {
+        sha: straight.blob,
+        branch: "both",
+      });
+      const head = await put("hut.html", "The hut is shut.", its, {
+        sha: hut.blob,
+        branch: "both",
+      });
+      const { number } = await api<{ number: number }>("POST", `${R}/pulls`, {
+        auth: its,
+        body: { title: "Both pages", head: "both", base: "main" },
+      });
+      await api("PUT", `${R}/pulls/${String(number)}/merge`, {
+        auth: its,
+        body: {},
+      });
+      const merged = await b.get(`/ada/see-pages/pull/${String(number)}`);
+      for (const page of ["rates.html", "hut.html"]) {
+        const href = await linked(
+          merged.html,
+          new RegExp(
+            `<a href="([^"]+)"[^>]*aria-label="See the page, ${page.replace(".", "\\.")}"`,
+          ),
+        );
+        expect(
+          href.includes(head.commit) && href.includes(page),
+          `the merged page's link for ${page} goes to ${href}`,
+        );
+      }
+      const v = await audit(
+        `/ada/see-pages/commit/${straight.commit}`,
+        commit.html,
+      );
+      expect(v.length === 0, v.join("\n    "));
+    },
+  );
+  await check(
     "an agent's goal that's an issue in a private repository is named on its commit's page only to whoever can read that one: its organization's other owner reads neither the name nor the brief",
     async () => {
       const auth = `Bearer ${ada.token}`;

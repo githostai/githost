@@ -101,5 +101,6 @@ words of a goal find its agent too, whether it's under way, waiting or done (`GE
 - **Every match is judged for the reader before anything is counted, cut or put in order:** a goal is for whoever answers for the agent,
   and an issue's title for whoever reads its repository as well. That includes deciding that no goal has every word. A goal they may not
   read changes nothing in the answer, and `asked-for.test.ts` compares whole answers to hold it.
+  That's exact up to 500 matches. Past those, the 500 newest made are judged, so a readable one may be left out.
 - **SQLite's own rank isn't used.** It weighs a word by how many entries have it, other people's goals included. The last asked comes first.
 - **Not found:** a goal that an agent had before the one it has, a retired agent's, and an issue in another owner's repository by its title.
