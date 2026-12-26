@@ -19,8 +19,10 @@ interface Props {
   from: number | undefined;
   dv: DiffChoice;
   reading: Promise<CommitRead>;
+  /** The default branch. */
+  branch: string | undefined;
 }
-const { name, oid, from, dv, reading } = Astro.props;
+const { name, oid, from, dv, reading, branch } = Astro.props;
 // The page's status has gone: what fails now is said here.
 const read = await reading.catch((error: unknown) => {
   if (failedStatus(error) === 404) return "missing" as const;
@@ -29,7 +31,7 @@ const read = await reading.catch((error: unknown) => {
 });
 ---
 <div class="commit-come">
-  {read === "missing" ? <p class="empty">There's no commit {oid} here.</p> : read === "failed" ? <CouldntRead what="this commit" /> : <CommitWhole name={name} from={from} dv={dv} read={read} />}
+  {read === "missing" ? <p class="empty">There's no commit {oid} here.</p> : read === "failed" ? <CouldntRead what="this commit" /> : <CommitWhole name={name} from={from} dv={dv} read={read} branch={branch} />}
 </div>
 <style is:global>
   /* What's said meanwhile goes as what takes its place comes: the page's own line, then what the commit says of itself (CommitSaid.astro). */

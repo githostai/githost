@@ -18,7 +18,7 @@ import { withParam } from "../../lib/paging";
 import { withView, type DiffChoice } from "../../lib/diff-view";
 import type { CommitRead } from "../../lib/repo/commit-read";
 import { ownCommit } from "../../lib/repo/own-commit";
-import { agentNamed, issuePath, newIssuePath, pageWhere } from "../../lib/format";
+import { agentNamed, issuePath, newIssuePath, pageWhere, plural, shortRef } from "../../lib/format";
 import AskedFor from "../collab/AskedFor.astro";
 import WordsChanged from "../collab/WordsChanged.astro";
 
@@ -29,8 +29,10 @@ interface Props {
   from: number | undefined;
   dv: DiffChoice;
   read: CommitRead;
+  /** The default branch, for what an agent put there by itself. */
+  branch: string | undefined;
 }
-const { name, from, dv, read } = Astro.props;
+const { name, from, dv, read, branch } = Astro.props;
 const { commit: c, pulls, checks: checksWin } = read;
 const body = bodyOf(c.message);
 // The pull request this commit landed as (merge, squash or rebase), linked by the title.
@@ -74,13 +76,14 @@ const loadDiff = parent === undefined || from !== undefined ? undefined : (path:
     {mergedIn !== undefined && <p class="ch-merged"><Icon name="git-merge" size={16} />Merged in <a href={pullPath(name, mergedIn)}>#{mergedIn}</a></p>}
     {straight !== undefined && (
       <div class="ch-straight">
-        <p><Who name={straight.by} kind="agent" showKind link={linked} size={16} /> put this on <span class="mono">{pushedTo}</span> itself. Nobody else reviewed it first.</p>
+        <p><Who name={straight.by} kind="agent" showKind link={linked} size={16} /> put this on <span class="mono">{shortRef(branch ?? "")}</span> itself{straight.push !== undefined && <>, with <a href={comparePath(name, straight.push.old, straight.push.new)}>{straight.push.atLeast ? "at least " : ""}{plural(straight.push.others, "other commit")}</a></>}. Nobody else reviewed it first.</p>
+        {straight.push !== undefined && straight.words !== undefined && <p>What's gone and what's new is from all of them together.</p>}
         {tell !== undefined && <p class="ink-links"><a href={tell}>Is something wrong? Tell {agentNamed(straight.by, undefined, pageWhere(Astro.params, Astro.url.pathname), Astro.locals.me).shown}</a></p>}
       </div>
     )}
   </header>
   {straight?.asked !== undefined && <AskedFor asked={straight.asked} repo={name} author={{ login: straight.by, type: "Bot" }} history={() => undefined} />}
-  {straight?.words !== undefined && <WordsChanged changed={straight.words} files="#changes-h" />}
+  {straight?.words !== undefined && <WordsChanged changed={straight.words} files={straight.push === undefined ? "#changes-h" : comparePath(name, straight.push.old, straight.push.new)} />}
   <header class="ch">
     <div class="ch-card">
       <div class="ch-who">

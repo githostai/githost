@@ -192,6 +192,60 @@ export default async function walk(w: Walk): Promise<void> {
   await page.locator(".reach-row").first().waitFor();
   await page.locator(".composer").scrollIntoViewIfNeeded();
   await shot("telling-on-issue-390");
+  // Two commits in one push: the rule goes in the first, and the second is the one that names the request.
+  const TWO = "agents/two";
+  const before = pageOf("Slipway", RULES);
+  await commit("main", "The slipway page", "hire/slipway.html", before, null);
+  const both = await ask(
+    "The slipway page is hard to read on a phone",
+    `Make the page easy to read on a phone.\n\n- ${KEEP}`,
+  );
+  const first = await commit(
+    TWO,
+    "A list in place of a table",
+    "hire/slipway.html",
+    pageOf("Slipway", without),
+    before,
+  );
+  const last = await tool(team, token, "commit_files", {
+    repo: REPO,
+    branch: TWO,
+    message: `Larger type on the slipway page\n\nFixes #${String(both)}`,
+    edits: [
+      {
+        path: "hire/slipway.css",
+        base: null,
+        content: "li { font-size: 1.2rem; }\n",
+      },
+    ],
+  });
+  const moved = await fetch(
+    `${base}/api/v3/repos/${REPO}/git/refs/heads/main`,
+    {
+      method: "PATCH",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ sha: last["commit"] }),
+    },
+  );
+  check("main took both commits at once", moved.ok, moved.status);
+  for (const [name, oid] of [
+    ["push-newest", last["commit"]],
+    ["push-first", first["commit"]],
+  ] as const) {
+    await page.goto(`${base}/${REPO}/commit/${String(oid)}`);
+    const t = await said(name);
+    check(
+      `${name}: what's gone from the whole push, and what it was for`,
+      t.includes("put this on main itself, with 1 other commit.") &&
+        t.includes(`Gone ${LOST}`) &&
+        t.includes("You asked for") &&
+        t.includes(`#${String(both)}`),
+    );
+  }
+
   await page.goto(`${base}/${REPO}/issues/${String(own)}`);
   await said("issue-merged");
   check(

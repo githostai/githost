@@ -324,6 +324,8 @@ export function codeReads(d: CodeReadDeps) {
         after?: string | undefined;
         /** Leave merge commits out of the list (they're still walked through). */
         noMerges?: boolean | undefined;
+        /** Leave out what this one has: the commits of one push. */
+        not?: string | undefined;
       } = {},
     ) => {
       try {
@@ -336,6 +338,7 @@ export function codeReads(d: CodeReadDeps) {
             limit: q.limit ?? 50,
             after: q.after,
             noMerges: q.noMerges === true ? true : undefined,
+            not: q.not,
           }),
         );
       } catch (e) {

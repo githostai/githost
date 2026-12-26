@@ -12,6 +12,7 @@ import {
 } from "../src/issues/issues-asked.ts";
 import type * as Issues from "../src/issues/issues.ts";
 import * as PullsOps from "../src/pulls/pulls-ops.ts";
+import * as RefsSql from "../src/refs/refs-sql.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import {
   AGENT,
@@ -276,5 +277,31 @@ describe("what a pull request was asked for", () => {
     const alone = { byItself: true, asked: true };
     const seen = { byItself: undefined, asked: false };
     expect(out).toEqual([alone, alone, seen, seen]);
+  });
+});
+
+describe("the push that brought a commit", () => {
+  it("is the one that put it at the tip, or the first since it was made, among the latest", async () => {
+    const out = await withCollab(({ context: { sql } }) => {
+      const main = "refs/heads/asked";
+      const oid = (n: number): string => n.toString(16).padStart(40, "0");
+      for (const [old, next, at] of [
+        [1, 2, 100],
+        [2, 5, 200],
+        [5, 6, 300],
+      ] as const)
+        sql.exec(
+          "INSERT INTO ref_log (ref, old, new, act, at) VALUES (?, ?, ?, 0, ?)",
+          main,
+          oid(old),
+          oid(next),
+          at,
+        );
+      const brought = (n: number, at: number): string | undefined =>
+        RefsSql.selectPushWith(sql, main, oid(n), at)?.new;
+      return [brought(5, 0), brought(4, 150), brought(4, 200), brought(9, 301)];
+    });
+    const five = "5".padStart(40, "0");
+    expect(out).toEqual([five, five, five, undefined]);
   });
 });

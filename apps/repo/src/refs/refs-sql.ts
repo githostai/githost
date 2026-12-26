@@ -1016,6 +1016,43 @@ function selectTipBefore(
     .toArray()[0]?.old;
 }
 
+/** A move of a ref, as what one push did to it. */
+type PushedRow = {
+  readonly old: string;
+  readonly new: string;
+  readonly act: number;
+};
+
+/**
+ * The move of `ref` that brought commit `oid`: the one that first put it at the tip, or else the first among the latest
+ * TIP_BEFORE_MOVES since `at`, when the commit was made. The second is a guess by the clock, so whoever uses it makes sure
+ * that the commit is in it (githost#1114). Undefined when there's neither.
+ */
+function selectPushWith(
+  sql: SqlStorage,
+  ref: string,
+  oid: string,
+  at: number,
+): PushedRow | undefined {
+  return (
+    sql
+      .exec<PushedRow>(
+        "SELECT old, new, act FROM ref_log INDEXED BY ref_log_new WHERE new = ? AND ref = ? ORDER BY seq LIMIT 1",
+        oid,
+        ref,
+      )
+      .toArray()[0] ??
+    sql
+      .exec<PushedRow>(
+        "SELECT old, new, act FROM (SELECT old, new, act, at, seq FROM ref_log WHERE ref = ? ORDER BY seq DESC LIMIT ?) WHERE at >= ? ORDER BY seq LIMIT 1",
+        ref,
+        TIP_BEFORE_MOVES,
+        at,
+      )
+      .toArray()[0]
+  );
+}
+
 /** One row of the acceptance log: who by name, as recorded, and the update. */
 type AcceptanceLogRow = {
   readonly seq: number;
@@ -1840,6 +1877,7 @@ export {
   isTip,
   selectLastTip,
   selectTipBefore,
+  selectPushWith,
   selectRefLog as selectLog,
   logSeqFrom,
   selectFilteredLog,

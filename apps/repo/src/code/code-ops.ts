@@ -1228,9 +1228,35 @@ async function commit(asked: CodeCall, p: Params): Answer<"commit"> {
       CodeEngineCommit
   >(call, "commit", { oid, ...highlighting(p), ...whitespace(p) });
   const [joined] = joinCommits(call, [c]);
-  return joined === undefined
-    ? fail(404, "unknown commit")
-    : { ...joined, tree: c.tree };
+  if (joined === undefined) return fail(404, "unknown commit");
+  const push = pushOf(call.context, c);
+  return {
+    ...joined,
+    tree: c.tree,
+    ...(push === undefined ? {} : { push }),
+  };
+}
+
+/** The push to the default branch that seems to have brought `c`, and who made it. Local reads: at most three. */
+function pushOf(
+  { sql, entity }: Repo.Context,
+  c: CodeEngineCommit,
+): CodeActions["commit"]["answer"]["push"] {
+  const row = RefsSql.selectPushWith(
+    sql,
+    entity.defaultBranch,
+    c.oid,
+    c.committer.at,
+  );
+  if (row === undefined) return undefined;
+  const act = ActsSql.select(sql, row.act);
+  return act.login === null
+    ? undefined
+    : {
+        old: row.old,
+        new: row.new,
+        by: { login: act.login, kind: Acts.kindOf(act) },
+      };
 }
 
 /** GitHub's: a pull request lists at most 250 commits and 3000 files; past them, empty pages. */

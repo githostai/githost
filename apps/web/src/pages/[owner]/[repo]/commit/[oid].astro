@@ -1,6 +1,6 @@
 ---
 import Layout from "../../../../layouts/Layout.astro";
-import { commitPath, short, shortRef, subject, repoParam } from "../../../../lib/format";
+import { commitPath, short, subject, repoParam } from "../../../../lib/format";
 import { load } from "../../../../lib/page";
 import { repoPage } from "../../../../lib/repo/page";
 import { readCommit } from "../../../../lib/repo/commit-read";
@@ -29,7 +29,7 @@ const from = /^[1-9]\d{0,8}$/.test(pullParam) ? Number(pullParam) : undefined;
 // link, shown then. Past 100 check runs, the checks are a window: the first page and the slice
 // Load more asked for (checks_after, repo's cursor), with repo's roll-up of them all: at most two
 // more calls, whatever the count. One that an agent put on the default branch by itself has what it was asked for and what
-// it does to the words of its pages (8). Sixteen at most, and one more for a commit that's late (its message).
+// it does to the words of its pages (9, with the other commits of its push). Seventeen at most, and one more for a commit that's late (its message).
 const checksAfter = Astro.url.searchParams.get("checks_after") ?? undefined;
 const s = Astro.locals.services;
 // An abbreviated id (repo looks it up among every commit, and says when it's ambiguous) moves to
@@ -41,7 +41,7 @@ if (!/^[0-9a-f]{40}$/.test(oid)) {
   if (whole instanceof Response) return whole;
   if (whole !== undefined && whole.oid !== oid) return Astro.redirect(commitPath(name, whole.oid) + Astro.url.search, 302);
 }
-const reading = readCommit(s, { name, repoId: found.repoId, oid, from, hidden: dv.hidden, checksAfter, defaultBranch: found.detail.defaultBranch === null ? undefined : shortRef(found.detail.defaultBranch) });
+const reading = readCommit(s, { name, repoId: found.repoId, oid, from, hidden: dv.hidden, checksAfter });
 // Nearly always it's here in under a second. One that takes longer (a large one, or a repository whose
 // engine has to start) comes after the rest of the page, in the same response (LateCommit.astro).
 /** Longer than a front page gives its README: a commit is what the page is, and a late one costs a call more and goes uncompressed. */
@@ -57,6 +57,7 @@ const said = read !== LATE || from !== undefined ? null : Promise.race([
   code.commits(name, { ref: oid, limit: 1 }).then((l) => l[0] ?? null, () => null),
   reading.then(() => null, () => null),
 ]);
+const branch = found.detail.defaultBranch ?? undefined;
 const title = read === LATE ? `Commit ${short(oid)}` : `${subject(read.commit.message)} · ${short(read.commit.oid)}`;
 ---
 <Layout title={title} repo={{ name, tab: "code", code: "commits", detail: found.detail, openPulls: found.openPulls }}>
@@ -67,9 +68,9 @@ const title = read === LATE ? `Commit ${short(oid)}` : `${subject(read.commit.me
         <p class="muted">Reading what it changed…</p>
       </div>
       {said !== null && <CommitSaid oid={oid} said={said} />}
-      <LateCommit name={name} oid={oid} from={from} dv={dv} reading={reading} />
+      <LateCommit name={name} oid={oid} from={from} dv={dv} reading={reading} branch={branch} />
     </>
-  ) : <CommitWhole name={name} from={from} dv={dv} read={read} />}
+  ) : <CommitWhole name={name} from={from} dv={dv} read={read} branch={branch} />}
 </Layout>
 <style>
   .commit-coming { min-block-size: 50vh; }

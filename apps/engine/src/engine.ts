@@ -970,6 +970,17 @@ export interface CodeActions {
     answer: CodeCommit & {
       /** Kept on a single commit (REST's commit.tree), though lists of commits drop it. */
       tree: string;
+      /**
+       * The push to the default branch that brought it, and who made it (githost#1114). Certain where `new` is this
+       * commit; else it's the first push since the commit was made, and a log of `old` to `new` says whether it's in it.
+       */
+      push?:
+        | {
+            old: string;
+            new: string;
+            by: { login: string; kind: "agent" | "user" | "admin" };
+          }
+        | undefined;
       /** `partial`: some file wasn't read, so the sums don't cover the change. */
       stats: {
         additions: number;
