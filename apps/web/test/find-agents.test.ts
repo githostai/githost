@@ -332,6 +332,18 @@ void test("a name is meant before a goal with only some of the words, and leaves
   const found = await w.all("box", 3);
   assert.equal(found.agents.length, 3);
   assert.equal(found.total, 6);
+  // However few of the names are listed, and whichever has the goal.
+  for (const most of [1, 2, 5])
+    for (const owner of [10, 11]) {
+      const { total } = await world({
+        sources: member([10, 11]),
+        more: ["box-a", "box-b", "box-c"],
+        goals: {
+          [owner]: { agents: [rowOf(owner, "Box the herring")], more: false },
+        },
+      }).all("box", most);
+      assert.equal(total, 6, `${String(most)} listed, ${String(owner)}'s`);
+    }
   const some = world({
     sources: member([10]),
     goals: {

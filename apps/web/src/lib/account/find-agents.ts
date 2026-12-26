@@ -468,7 +468,18 @@ export async function findAgents(
     Math.max(most - others.length, Math.ceil(most / 2)),
   );
   const listed = [...first, ...others.slice(0, most - first.length)];
-  const total = named.total + others.length;
+  // One whose name has it too is in the names' count already, however far down.
+  const part = nameTyped(text)?.replace(/^.*\//, "");
+  const total =
+    named.total +
+    others.filter(
+      (a) =>
+        part === undefined ||
+        !a.login
+          .slice(a.owner.length + 1)
+          .toLowerCase()
+          .includes(part),
+    ).length;
   return {
     ...(await agentsShown(
       s,
