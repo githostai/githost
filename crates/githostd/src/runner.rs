@@ -14640,13 +14640,17 @@ const GH_LINE: &str = "\n`gh` is signed in to githost as you, so a script can ca
 /// Another made a page and told its person to download it, or to put it on somebody else's hosting (#773).
 /// `kept`: its conversation goes to githost. `chrome`: the image has one (browsers/browsers.ts).
 ///
+/// Told only of the conversation, small agents wrote "Screenshots" on a pull request and left the pictures in their
+/// session, where nobody deciding on the work looks (githost#1112).
+///
 /// Told only where Chrome was, an agent wrote a client for its protocol from memory (githost#914). Not told that the
 /// browser can sign in (web_door.rs), one told its person it couldn't open the link it was handing them.
 fn to_show(kept: bool, chrome: bool) -> String {
     let mut p = String::new();
     if kept {
-        p += "\nA picture you open with Read shows in your conversation on githost, where your person \
-              sees it. That's how to show them one.";
+        p += "\nA picture you open with Read shows in your conversation on githost, so that's how to show your person \
+              one while you talk. It doesn't show on a pull request or an issue: where they'll judge your work there, \
+              put the picture there too, with `images`.";
     }
     if chrome {
         p += &format!(
@@ -15128,6 +15132,8 @@ mod tests {
             "{told}"
         );
         assert!(!to_show(true, false).contains("Chrome"));
+        // Where work is judged, a picture in the conversation isn't seen (githost#1112); the plugin says the same.
+        assert!(told.contains("put the picture there too, with `images`"));
         // The image keeps it there: it's installed in that folder, and nothing takes it out.
         let image = include_str!("../Dockerfile");
         assert!(
