@@ -125,6 +125,15 @@ const ADMIN_ROUTES: readonly Route[] = [
   {
     aspect: "admin",
     method: "GET",
+    path: "/api/admin/agents",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "?limit (≤500)&after (an id): every owned agent, retired ones included, by id, from the directory's primary (1), after the caller and auth's site-admin (1). 200 [{name, id, retired}], a full page linking the next.",
+  },
+  {
+    aspect: "admin",
+    method: "GET",
     path: "/api/admin/export/accounts",
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
@@ -410,7 +419,7 @@ const ADMIN_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "Every goal an agent (`owner%2Fname`) was given told to its owner's search again, a page at a time from its queue: how an operator puts right a search that lacks an agent's earlier jobs. Nobody is notified and nothing else changes. After the caller and auth's site-admin (1): the directory (1), the Account's POST /goal/told with S(api, admin) (1). 202 {telling: true}; 404 for no such account, or anyone not a site administrator; 422 for an account that isn't an agent.",
+      "Every goal an agent (`owner%2Fname` or its id, retired or not) was given told to its owner's search again, a page at a time from its queue: how an operator puts right a search that lacks an agent's earlier jobs. Nobody is notified and nothing else changes. After the caller and auth's site-admin (1): the directory (1), the Account's POST /goal/told with S(api, admin) (1). 202 {telling: true}; 404 for no such agent, or anyone not a site administrator.",
   },
   {
     aspect: "admin",
@@ -419,7 +428,7 @@ const ADMIN_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "Whether the agent's goals are still being told. After the caller and auth's site-admin (1): the directory (1), the Account's GET /goal/told with S(api, admin) (1). 200 {telling}, false once its owner's search has taken them all; 404 and 422 as POST.",
+      "Whether the agent's goals are still being told. After the caller and auth's site-admin (1): the directory (1), the Account's GET /goal/told with S(api, admin) (1). 200 {telling}, false once its owner's search has taken them all; 404 as POST.",
   },
   {
     aspect: "admin",

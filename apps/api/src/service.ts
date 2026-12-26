@@ -318,6 +318,8 @@ async function routeAdmin(routing: ApiRouting): Promise<Response> {
       : routing.request.method === "POST"
         ? await postRepo(call)
         : notAllowed();
+  if (s.length === 1 && s[0] === "agents")
+    return get ? await AdminLists.getInstanceAgents(call) : notAllowed();
   // One account, read whole or made (an agent's `owner/name` as one segment, `owner%2Fname`).
   if (s.length === 2 && s[0] === "accounts" && s[1] !== undefined)
     return get

@@ -124,6 +124,8 @@ const PORTED = new Set([
   "PUT /goal",
   "GET /goal/opens",
   "GET /goal/history",
+  "GET /goal/told",
+  "POST /goal/told",
   "POST /goal/claim",
   "POST /goal/calls",
   "POST /goal/turn",

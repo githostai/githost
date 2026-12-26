@@ -90,6 +90,7 @@ git push --force-with-lease https://github.com/githostai/githost.git HEAD:refs/h
   Each Worker should serve this commit. The last answer from an earlier version is usually three or four minutes after the upload. Explain every kind of error that wasn't there before.
 
 - **Use what changed,** as the person it's for would. [Walking a deployed githost](checking-pages.md) says what's not yours to touch.
+- **The first deploy with search over agents' earlier jobs** (githost#1127) needs [the accounts' goals told once](../selfhost/data.md#and-agents-earlier-jobs), after every Worker serves it. Until then search can say that nobody was asked when somebody was. It writes to stored data, so have somebody read the count of agents first and look at one agent's jobs after.
 - **An empty log isn't proof.** Before you say that something doesn't happen, make the same search find a case you know of.
 
 If something people rely on is broken, the way out is a fix on top of the deployed commit: push it to `deploy/<number>`, have it pass, and deploy it. Say what's broken to the people it affects while you work on it.

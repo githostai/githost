@@ -19,6 +19,8 @@ import { listIdentitiesOf } from "@githost/auth/service-client";
 import {
   accountsByIdsQuery,
   accountsByLoginsQuery,
+  agentsByIdsNow,
+  agentsByLogins,
   agentsByLoginsQuery,
   batch,
 } from "@githost/directory/read";
@@ -180,6 +182,18 @@ async function putAdminPlan(call: AdminCall, login: string): Promise<Response> {
   return json({ account: login, plan: set.plan });
 }
 
+/** An agent, also a retired one, by `owner/name` or its id, which finds one whose name was taken again. One read. */
+async function agentIdOf(call: AdminCall, name: string): Promise<number> {
+  const found = /^\d{1,16}$/.test(name)
+    ? (await agentsByIdsNow(call.directory, [Number(name)])).get(Number(name))
+    : name.includes("/")
+      ? (await agentsByLogins(call.directory, [name], "retired-too")).get(
+          name.toLowerCase(),
+        )
+      : undefined;
+  return found === undefined ? notFound() : found.id;
+}
+
 /** An agent's goals told to its owner's search again, or whether they still are: its Account, under api's admin seal (1). */
 async function retold(
   call: AdminCall,
@@ -187,7 +201,7 @@ async function retold(
   method: "GET" | "POST",
 ): Promise<Response> {
   const { caller, req } = await siteAdminOr404(call);
-  const accountId = await idOf(call, name);
+  const accountId = await agentIdOf(call, name);
   const token = await serviceClaim(
     call.env.SERVICE_KEYS,
     {

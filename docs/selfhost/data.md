@@ -103,6 +103,29 @@ done < repos
 
 It's finished when every line of `repos` has a `done:`. Ask again for any that says `not asked:`. For one repository, make the two calls in the second loop with its name, such as `acme%2Fweb`. Each repository does the work from its queue, a page at a time. Nobody is notified and no issue's dates change, so asking twice does no harm.
 
+### And agents' earlier jobs
+
+Search also finds [what agents were asked before](../using/agents.md#find-an-agent-by-what-you-asked-for), from a copy of what each agent's own account keeps. After the upgrade that brought this, the copy has each agent's last job and those set since. Fill in the rest once, after the whole deploy is up:
+
+```sh
+auth="Authorization: Bearer $GITHOST_TOKEN"
+next="/api/admin/agents?limit=500"
+: > agents
+while [ -n "$next" ]; do
+  curl -fsS -D headers -H "$auth" "$GITHOST_URL$next" -o page || { echo "the list stopped at $next"; break; }
+  jq -r '.[].id' page >> agents
+  next=$(tr -d '\r' < headers | sed -n 's/^[Ll]ink: <\([^>]*\)>; rel="next".*/\1/p')
+done
+while read -r agent; do
+  curl -fsS -X POST -H "$auth" "$GITHOST_URL/api/admin/accounts/$agent/retell" > /dev/null \
+    || { echo "not asked: $agent"; continue; }
+  until curl -fsS -H "$auth" "$GITHOST_URL/api/admin/accounts/$agent/retell" | grep -q '"telling":false'; do sleep 2; done
+  echo "done: $agent"
+done < agents
+```
+
+Each agent goes by its id, since the list has retired ones too, whose names may have been taken again. Theirs are often the jobs people look for. As above, nobody is notified, and asking twice does no harm. Until it's run, search finds only the jobs set or changed since the upgrade and each agent's last one, and can say that nobody was asked when somebody was.
+
 ## On a bad day
 
 In order, from the least to the most drastic:

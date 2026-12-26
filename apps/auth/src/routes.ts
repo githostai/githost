@@ -2115,8 +2115,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/goal/history",
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 2,
-    // Measured in auth's own tests (rows-from-units.ts): at most 0 read and 0 written past the floor.
-    rows: { read: 10, written: 0 },
+    // At a goal by when it was set, its acts are read from the first to that one: a few for each goal it has had.
+    rows: { read: 500, written: 0 },
     summary:
       "Who set, claimed and called its goals, newest first, ?before=&limit=, or ?set_at=&limit= for the page that has the goal set then first (whoever may read its sessions, 2).",
   },
