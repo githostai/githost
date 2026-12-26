@@ -192,7 +192,7 @@ const kind = by === "mention" && t.answer_awaited && named === t.actor && named?
 /** An issue template's assignment is the template's, on an issue its sender only filed (githost#711). */
 const template = kind === "assign" ? t.actor?.template : undefined;
 /** The one act the line asks, as a button beside it: it opens what the title opens. */
-const ask = archived ? undefined : asking ? "Answer" : notice ? (t.actor?.owner_deleted === true ? undefined : askOf(t.subject)) : (forYou(t) || waiting) && t.repository !== null ? readyAct(stands !== undefined && t.asks === "review" ? "review" : kind, n) : undefined;
+const ask = archived ? undefined : asking ? "Answer" : notice ? (t.actor?.owner_deleted === true ? undefined : askOf(t.subject)) : (forYou(t) || waiting) && t.repository !== null ? (askOf(t.subject) ?? readyAct(stands !== undefined && t.asks === "review" ? "review" : kind, n)) : undefined;
 ---
 <li class:list={["nt-row", { unread: t.unread }]}>
   <span class="n-kind" aria-hidden="true"><Icon name={icon} /></span>

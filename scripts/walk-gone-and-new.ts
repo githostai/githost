@@ -316,7 +316,8 @@ export default async function walk(w: Walk): Promise<void> {
   const listed = (t: string): boolean =>
     t.includes("Numbers changed on 19 pages") &&
     t.includes("Lark $75 $8 −$67") &&
-    t.includes("Linnet $114 $119 +$5");
+    t.includes("Linnet $114 $119 +$5") &&
+    t.includes("18 went up by $5, Lark down by $67.");
   for (const [name, at, right] of [
     ...views,
     ["prices", priced, listed] as const,
@@ -324,9 +325,7 @@ export default async function walk(w: Walk): Promise<void> {
       "prices-alike",
       evenly,
       (t: string) =>
-        t.includes("All 19 went up by $4.") &&
-        !t.includes("Change ") &&
-        !t.includes("+$4"),
+        t.includes("All 19 went up by $4.") && t.includes("Lark $75 $79 +$4"),
     ] as const,
     [
       "prices-and-lost",

@@ -34,8 +34,8 @@ export interface NumbersAlike {
   readonly sentences: readonly {
     readonly such: readonly Run[] | undefined;
     readonly rows: readonly NumbersRow[];
-    /** What every row moved by, where that's one amount: "went up by $4". */
-    readonly each?: string | undefined;
+    /** By how much they moved, where it's one amount but for a page or a few: "19 went up by $5, Plover up by $15." */
+    readonly inAll?: string | undefined;
   }[];
   /** Sentences that are new, and the same, on each of them. */
   readonly fresh: readonly string[];
@@ -161,10 +161,33 @@ function priceOf(text: string): readonly [string, number] | undefined {
     : [sign, Number(whole.replaceAll(",", "")) * 100 + Number(cents ?? "0")];
 }
 
+/** So few pages that moved by another amount are named; with more, the list says it better than a sentence. */
+const ODD = 3;
+
+/** How all of them moved, in a sentence. It counts, and doesn't say which is right. */
+function inAllOf(
+  rows: readonly { readonly by: number; readonly pages: NumbersRow["pages"] }[],
+  went: (by: number) => string,
+): string | undefined {
+  const names = new Map<number, string[]>();
+  for (const { by, pages } of rows)
+    names.set(by, [...(names.get(by) ?? []), ...pages.map((p) => p.name)]);
+  const [most, ...odd] = [...names].toSorted(
+    (a, b) => b[1].length - a[1].length,
+  );
+  if (most === undefined) return undefined;
+  const [by, { length }] = most;
+  if (odd.length === 0)
+    return `All ${length.toLocaleString("en-US")} went ${went(by)}.`;
+  const named = odd.reduce((n, [, pages]) => n + pages.length, 0);
+  if (named > ODD || named * 2 > length) return undefined;
+  return `${length.toLocaleString("en-US")} went ${went(by)}, ${odd.map(([other, pages]) => `${pages.join(" and ")} ${went(other)}`).join(", ")}.`;
+}
+
 /** The rows with how far each price moved, or as they were where any of them isn't one price in the same money. */
 function moved(rows: readonly NumbersRow[]): {
   readonly rows: readonly NumbersRow[];
-  readonly each?: string | undefined;
+  readonly inAll?: string | undefined;
 } {
   const all = rows.map((r) => {
     const [was, now] = [priceOf(r.was), priceOf(r.now)];
@@ -185,9 +208,10 @@ function moved(rows: readonly NumbersRow[]): {
       const by = all[i]?.by ?? 0;
       return { ...r, by: `${by < 0 ? "−" : "+"}${amount(by)}` };
     }),
-    each: all.every((m) => m?.by === first.by)
-      ? `went ${first.by < 0 ? "down" : "up"} by ${amount(first.by)}`
-      : undefined,
+    inAll: inAllOf(
+      rows.map((r, i) => ({ by: all[i]?.by ?? 0, pages: r.pages })),
+      (by) => `${by < 0 ? "down" : "up"} by ${amount(by)}`,
+    ),
   };
 }
 
