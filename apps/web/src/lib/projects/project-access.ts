@@ -6,7 +6,7 @@
 // Bounds, in subrequests, beside the shell's: the directory's number (1), the Project's access (1),
 // and for an organization's Project, from the organization, its teams' names (1, ≤ 100 ids), which of
 // the people listed are its members (1, ≤ 100 ids), and the teams there are to add (1, its first 100).
-// A write: the directory's number (1), the account by login or the team by slug (1), one PUT (1),
+// A write: the Project (2, `opened`), the account by login or the team by slug (1), one PUT (1),
 // then a redirect.
 
 import { HttpError } from "@githost/lib/http-error";
@@ -20,7 +20,7 @@ import type {
 } from "@githost/repo/projects";
 import type { Services } from "../services/request";
 import { onProject } from "./on-project";
-import { located, type ProjectRoute } from "./project-page";
+import { located, opened, type ProjectRoute } from "./project-page";
 import { projectBase } from "./project-settings";
 import { moreByBase, type Inside } from "./role-held";
 
@@ -247,7 +247,7 @@ export async function accessWrite(
   route: ProjectRoute,
   request: Request,
 ): Promise<string | undefined> {
-  const found = await located(s, route);
+  const found = await opened(s, route);
   if (found === undefined) return undefined;
   const here = `${projectBase(route, found.number)}/settings/access`;
   const form = await request.formData();
@@ -270,7 +270,7 @@ export async function accessWrite(
       return back(
         "done",
         role === undefined
-          ? `Being a member of ${org} no longer gives anyone a role here.`
+          ? `Being a member of ${org} no longer gives anyone a role here.${now.listed ? "" : " Its name and description may still show in members' lists for a few minutes. githost keeps trying until they're gone, so there's nothing you need to do."}`
           : `Every member of ${org} ${role === "read" ? "can read it" : role === "write" ? "can write to it" : "is an admin of it"}.`,
       );
     }

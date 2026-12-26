@@ -504,14 +504,16 @@ function portsOf(
       DirectoryProjects.setCounts(writer, id, counts),
     indexStatus: (id, newest, at) =>
       DirectoryProjects.setStatus(writer, id, newest, at),
-    indexAll: ({ project: p, items, fields, newest, teams }) =>
+    indexAll: ({ project: p, items, fields, newest, teams, people }) =>
       DirectoryProjects.setListing(writer, p.id, p.ownerId, {
         ...factsOf(p),
         ...newest,
+        membersRead: p.baseRole !== "none",
         items,
         fields,
         updatedAt: p.updatedAt,
         teams,
+        people,
       }),
     indexDeleted: (p, d) =>
       DirectoryProjects.setDeleted(writer, p.id, {
@@ -521,8 +523,6 @@ function portsOf(
         makerId: makerOf(p),
       }),
     indexRelease: (id) => DirectoryProjects.releaseProject(writer, id),
-    teamsTold: (id, ownerId, teams) =>
-      DirectoryProjects.setTeams(writer, id, ownerId, teams),
     indexLink: (id, repoId, linked) =>
       DirectoryProjects.setLink(writer, id, repoId, linked),
   };
@@ -1173,6 +1173,10 @@ class ProjectDomain extends DurableObject<Env> {
         return json(await ProjectsOps.access(ctx));
       case "GET /assignable":
         return json(await ProjectsOps.assignable(ctx));
+      case "POST /retell":
+        return json(ProjectsOps.retell(ctx.sql, ctx.now), 202);
+      case "GET /retell":
+        return json(ProjectsOps.telling(ctx.sql));
       case "PUT /base-role":
         return json(
           await ProjectsOps.setBaseRole(

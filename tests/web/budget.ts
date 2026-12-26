@@ -132,7 +132,7 @@ export const CEILINGS: Record<string, number> = {
   [LATE_MOD_TRIAL_FILE]: 11, // an offered mod tried on the repository (1, or for one that runs on what happens, 5 pages of the past at most), what it would write rendered (3), plus the shell's 2
   "[owner]/[repo]/branches.astro": 13, // 6 with the deleted branches (…/archived-refs?deleted=1); what deleting one would close +1; a restore's post +1, and +1 more only when it's refused for a taken name; a new branch's post +2 (the source's tip, the ref), with the lists again when it's refused
   "[owner]/[repo]/queue/[...branch].astro": 7, // repo, GET …/merge-queue?branch= (entries with titles and their merge groups' checks, from the Repo DO), plus the shell's fixed calls
-  "[owner]/[repo]/deployments/index.astro": 9, // the repository (2), the environments with their newest deployments (1), the people (1); plus the shell's fixed calls
+  "[owner]/[repo]/deployments/index.astro": 12, // +3 how many commits of the default branch aren't in what's in production, for at most 3 environments; the repository (2), the environments with their newest deployments (1), the people (1); plus the shell's fixed calls
   "[owner]/[repo]/deployments/activity_log.astro": 9, // the repository (2), a page of deployments (1), the people (1); plus the shell's fixed calls
   "[owner]/[repo]/releases/index.astro": 10, // GET …/releases as html+json (notes rendered in the same call), plus the shell's and page's fixed calls
   "[owner]/[repo]/releases/new.astro": 15, // the repository (2), notes written (5), a preview (3) or a save (1), then the branches and tags (2); plus the shell's fixed calls
@@ -146,7 +146,7 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/tags.astro": 10, // the tags with their dates, authors' accounts and releases, plus the shell's and page's fixed calls
   "[owner]/[repo]/blame.astro": 12, // the repository and its refs (the branch picker), the blob, its blame, its highlighting, the header's open pull request count, plus the shell's fixed calls (was 7, with no picker)
   "[owner]/[repo]/blob.astro": 11, // the repository's refs (the branch picker, +1), the blob, its highlighting, and the latest commit that touched it (one history call, limit 1), the viewer's watches here (Watch), plus the shell's fixed calls
-  "[owner]/[repo]/commit/[oid].astro": 21, // +9 one that an agent put on the default branch with no pull request: the commits of its push (1), what its issues asked for (1), who they name (1) and their words as HTML (3), then which pages it changes and their old and new versions (3, lib/repo/words-changed.ts); +1 a late one's message, counted after its headers so never here; +1 the slice of check runs Load more opened (checks_after), +1 repo's roll-up (…/ci/states) when one page doesn't hold them; the commit, its check runs (…/ci/commits/:oid/checks?order=state) and combined status (…/status), the people they name, the pull request it landed, plus the shell's fixed calls (was 10 before the checks were read: +1, the people)
+  "[owner]/[repo]/commit/[oid].astro": 26, // +5 one on the default branch: its deployments, what stands in each environment, and whether that has it (at most 3, lib/repo/went-out.ts); +9 one that an agent put on the default branch with no pull request: the commits of its push (1), what its issues asked for (1), who they name (1) and their words as HTML (3), then which pages it changes and their old and new versions (3, lib/repo/words-changed.ts); +1 a late one's message, counted after its headers so never here; +1 the slice of check runs Load more opened (checks_after), +1 repo's roll-up (…/ci/states) when one page doesn't hold them; the commit, its check runs (…/ci/commits/:oid/checks?order=state) and combined status (…/status), the people they name, the pull request it landed, plus the shell's fixed calls (was 10 before the checks were read: +1, the people)
   "[owner]/[repo]/commit/[oid]/colors.astro": 4, // the commit alone (1), which checks its reader, plus the shell's fixed calls: a commit's page asks when its colors weren't ready
   "[owner]/[repo]/commits.astro": 10, // refs, the page of history, the listed commits' checks rolled up (…/ci/states, one call), plus the shell's and page's fixed calls (was 8 while the checks were a gap)
   "[owner]/[repo]/compare.astro": 19, // refs, repo, compare, the open pull request for this head and base (branches, writers), plus the shell's and page's fixed calls; a refused "Create pull request" post adds POST /pulls; a head in another repository of the fork network adds its name (1), its branches (1) and the repositories to choose from (the parent 2, the forks 4)
@@ -180,7 +180,7 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/pull/[n]/[...rest].ts": 2, // a redirect: the shell's
   "[owner]/[repo]/pull/[n]/commits.astro": 12, // +1 the names of the teams asked to review it, only where one was; +1 the owner of a fork's head (the header's owner:branch); 5, +1 the last page (the newest), +1 the slice Load more opened
   "[owner]/[repo]/pull/[n]/files.astro": 13, // +1 its merge box, for whoever's approval may count (whether approving merges it); +1 the names of the teams asked to review it, only where one was; +1 the owner of a fork's head (the header's owner:branch); +1 a later page of line comments (comments_page, only then); +1 the head's check-run annotations (…/commits/:sha/check-annotations, ci-runner, collab-lead ok); repo, …/pulls/:n/page (pull, reviews, review comments), …/pulls/:n/files?hl=1, plus the shell's and page's fixed calls (was 8: pull, reviews, review comments each a call)
-  "[owner]/[repo]/pull/[n]/index.astro": 35, // +1 while it's open, where its newest commit has been put online (lib/repo/went-out.ts); +3 while it's open, or once its own agent merged it with no person's review, and it changes a page of words: which files, then the old and the new versions of at most 20, all of each at once (lib/repo/words-changed.ts); +1 once its merge was the viewer's Done, the title of the issue its agent's goal was; +2 once merged, the deployments of the commit its merge made and what stands in each environment, and +3 only where another deployment has taken its place, whether those commits have it (at most 3, lib/repo/went-out.ts); +1 where the viewer left off (their Inbox's read marker); +1 the names of the teams asked to review it, only where one was; +3 merged by a push at another commit than its head: that commit's checks (2, and 1 their roll-up past 100); +1 which of its images the viewer may delete (one read, only when it shows any); at most, however much it holds: the owner of a fork's head (1, the header's owner:branch); the shell's 2, the repository (2), the pull's page (1), its merge box, GET pull (3), its head's checks (2, and 1 their roll-up past 100), the people all of it names (1), its bodies as HTML (3), which other repositories it names (1), who may be assigned (1), and what someone said to it (1, left out beside a roll-up unless the viewer just sent it). run.ts's "where the work stands" drives all of it at once
+  "[owner]/[repo]/pull/[n]/index.astro": 35, // +1 while it's open, where its newest commit has been put online (lib/repo/went-out.ts); +3 while it's open, or once its own agent merged it with no person's review, and it changes a page of words: which files, then the old and the new versions of at most 20, all of each at once (lib/repo/words-changed.ts); +1 once its merge was the viewer's Done, the title of the issue its agent's goal was; +2 once merged, the deployments of the commit its merge made and what stands in each environment, and +3 only where another deployment is there, whether that has it (at most 3, lib/repo/went-out.ts); +1 where the viewer left off (their Inbox's read marker); +1 the names of the teams asked to review it, only where one was; +3 merged by a push at another commit than its head: that commit's checks (2, and 1 their roll-up past 100); +1 which of its images the viewer may delete (one read, only when it shows any); at most, however much it holds: the owner of a fork's head (1, the header's owner:branch); the shell's 2, the repository (2), the pull's page (1), its merge box, GET pull (3), its head's checks (2, and 1 their roll-up past 100), the people all of it names (1), its bodies as HTML (3), which other repositories it names (1), who may be assigned (1), and what someone said to it (1, left out beside a roll-up unless the viewer just sent it). run.ts's "where the work stands" drives all of it at once
   "[owner]/[repo]/pulls/index.astro": 11, // repo, the page, open and closed counts, the names of the teams asked to review (1, inside the organization), and for "Compare & pull request" refs, the ref log (30) and the open pulls (100), plus the shell's fixed calls
   "[owner]/[repo]/runs/[id].astro": 12, // at most: the shell's 2, the repository (2), the check run (1), then its annotations, the person who reported it and its summary and text rendered (at most 5), and the pull requests holding its commit (1)
   "[owner]/[repo]/history.astro": 7, // a thing's kept versions (githost#416): the repository (2), whether the viewer ignores it, for the header (1), its versions (1) and the people who made them (1, however many; none for an empty history), plus the shell's 2; a restore or a delete has a write (1) for those last two, then redirects
@@ -291,8 +291,10 @@ export const CEILINGS: Record<string, number> = {
   // number (1), then the Project's. /projects/:n asks its views (1) for the first, and redirects. A
   // view asks its page (1: the Grid or the roadmap, by the layout applied), which answers the tabs
   // and the caller's role too, and a cell's Load more or a group's Show more its page beside it (+1).
+  // Every form about a Project finds it by its number (1) and as the viewer sees it (1) before looking at what was
+  // sent (`opened`), so what's below counts both.
   // A write posts to the view (lib/projects/project-write.ts): the
-  // shell's 2, the directory's number (1), then one PATCH (1); for a set the fields, which say how
+  // shell's 2, the Project (2), then one PATCH (1); for a set the fields, which say how
   // to read its values, and the PATCH (2); for Add item the draft and its column's values (2); for
   // Check other owners one POST (1), which a page with JavaScript makes by itself, a round at a time. Then
   // it redirects (303) to the view, a request of its own. It redirects rather
@@ -302,13 +304,13 @@ export const CEILINGS: Record<string, number> = {
   // profile 3, a person's login 1), then the page with both counts (1), whatever the number of
   // Projects, and an organization's templates for New project (1). New project makes it at the owner's Tenant (+1), names its first view for its layout (+1) and redirects. An owner of the other
   // kind redirects after one more lookup.
-  "orgs/[org]/projects/index.astro": 8,
+  "orgs/[org]/projects/index.astro": 9, // the one past those above: for whoever is in the organization, which of its private Projects a list shows them
   "users/[user]/projects/index.astro": 5,
   "orgs/[org]/projects/[n]/index.astro": 5, // +1 where there's none: a deleted one's id and the Project, in place of its views
   // A Project's status updates (lib/projects/status-updates.ts): the shell's 2, the Project (1), a page
-  // of its updates (1). A post, an edit or a delete is the Project (1) and the write (1), then redirects.
-  "orgs/[org]/projects/[n]/updates.astro": 4,
-  "users/[user]/projects/[n]/updates.astro": 4,
+  // of its updates (1). A post, an edit or a delete is the Project (2) and the write (1), then redirects.
+  "orgs/[org]/projects/[n]/updates.astro": 5,
+  "users/[user]/projects/[n]/updates.astro": 5,
   // Export view data (lib/projects/view-export.ts): the shell's 2, the Project (1), and the whole view
   // in one read from its object (1), whatever the number of items.
   "orgs/[org]/projects/[n]/views/[v]/export.ts": 4,
@@ -326,48 +328,48 @@ export const CEILINGS: Record<string, number> = {
   "orgs/[org]/projects/[n]/deleted.astro": 5,
   "users/[user]/projects/[n]/deleted.astro": 5,
   // A Project's settings (lib/projects/project-settings.ts): the shell's 2, the directory's number
-  // (1), the Project (1). A form posts one PATCH or DELETE in its place, then redirects.
-  "orgs/[org]/projects/[n]/settings.astro": 6, // +1 its deleted fields; +1 a refused save, which reads the Project again to show it with what was typed
-  "users/[user]/projects/[n]/settings.astro": 6, // +1 its deleted fields; +1 a refused save, which reads the Project again to show it with what was typed
-  // An item's writes from its panel (lib/projects/item-pane.ts): the shell's 2, the directory's
-  // number (1), a draft's PATCH (1, or 2 when only something else about the item changed meanwhile);
-  // a convert saves the draft's unsaved text first (the same), names the repository (1) and converts
+  // (1), the Project (1). A form is the Project (2) and one PATCH or DELETE (1), then redirects.
+  "orgs/[org]/projects/[n]/settings.astro": 7, // +1 its deleted fields; +1 a refused save, which reads the Project again to show it with what was typed
+  "users/[user]/projects/[n]/settings.astro": 7, // +1 its deleted fields; +1 a refused save, which reads the Project again to show it with what was typed
+  // An item's writes from its panel (lib/projects/item-pane.ts): the shell's 2, the Project
+  // (2), a draft's PATCH (1, or 2 when only something else about the item changed meanwhile);
+  // a convert saves the draft's unsaved text first (the same), finds the repository as the viewer may know it (2) and converts
   // (1). Then it redirects. Refused, it draws the view with what was typed instead of redirecting,
   // which would lose it: the number, the page and the item (3), and, when someone else converted the
   // draft meanwhile, its issue's text (1) as HTML (3). A view with the panel open reads the item (1)
   // and, for an issue or pull request, its text the same way, in place of a Load more's cell, with
   // its last comments (1, read beside the text) and who wrote them (1), rendered in the same call as
   // the text; past ten, the issue for how many in all (1, beside the render). Its fields, saved from the panel, are the item (1) and one PATCH (1), then a redirect.
-  "orgs/[org]/projects/[n]/items/[item].astro": 16,
-  "users/[user]/projects/[n]/items/[item].astro": 16,
+  "orgs/[org]/projects/[n]/items/[item].astro": 18,
+  "users/[user]/projects/[n]/items/[item].astro": 18,
   // A Project's workflows (lib/projects/project-workflows.ts): the shell's 2, the directory's number
-  // (1), the workflows (1). A form makes one write in its place, then redirects; a new auto-add also
-  // looks up the repository it names (1).
-  "orgs/[org]/projects/[n]/workflows.astro": 5,
-  "users/[user]/projects/[n]/workflows.astro": 5,
+  // (1), the workflows (1). A form is the Project (2) and one write (1), then redirects; a new auto-add also
+  // finds the repository it names as the viewer may know it (2).
+  "orgs/[org]/projects/[n]/workflows.astro": 7,
+  "users/[user]/projects/[n]/workflows.astro": 7,
   // Who can reach a Project (lib/projects/project-access.ts): the shell's 2, the directory's number
-  // (1), its access (1). A form also names the account in the directory (1), then one PUT.
+  // (1), its access (1). A form is the Project (2), the account by login in the directory (1), then one PUT (1).
   "orgs/[org]/projects/[n]/settings/access.astro": 8, // +1 the teams there are to add (one read, ≤ 100); +1 its teams named by the organization (one read, ≤ 100), or a team named by slug for a write; +1 which of the people listed are its members (one read, ≤ 100)
-  "users/[user]/projects/[n]/settings/access.astro": 5,
+  "users/[user]/projects/[n]/settings/access.astro": 6,
   // A Project's fields (lib/projects/project-fields.ts): the shell's 2, the directory's number (1),
-  // the field and its use, or the Project for a new one (1). A form reads the field and writes it (2);
-  // a new field is one POST, and refused reads the Project (1).
-  "orgs/[org]/projects/[n]/settings/fields/new.astro": 5,
-  "users/[user]/projects/[n]/settings/fields/new.astro": 5,
-  "orgs/[org]/projects/[n]/settings/fields/[field].astro": 5,
-  "users/[user]/projects/[n]/settings/fields/[field].astro": 5,
+  // the field and its use, or the Project for a new one (1). A form is the Project (2), then reads the
+  // field and writes it (2); a new field is one POST, and refused reads the Project (1).
+  "orgs/[org]/projects/[n]/settings/fields/new.astro": 6,
+  "users/[user]/projects/[n]/settings/fields/new.astro": 6,
+  "orgs/[org]/projects/[n]/settings/fields/[field].astro": 6,
+  "users/[user]/projects/[n]/settings/fields/[field].astro": 6,
   // A Project's insights (lib/projects/project-insights.ts): the shell's 2, the directory's number
   // (1), the chart (1), and the chart as saved (1) when the query asks for one that can't be drawn.
   "orgs/[org]/projects/[n]/insights.astro": 5,
   "users/[user]/projects/[n]/insights.astro": 5,
   // A Project's archived items (lib/projects/project-archive.ts): the shell's 2, the directory's
-  // number (1), a page of items (1). A form posts one write in its place, whatever it names.
-  "orgs/[org]/projects/[n]/archive.astro": 4,
-  "users/[user]/projects/[n]/archive.astro": 4,
+  // number (1), a page of items (1). A form is the Project (2) and one write (1), whatever it names.
+  "orgs/[org]/projects/[n]/archive.astro": 5,
+  "users/[user]/projects/[n]/archive.astro": 5,
   // Making a copy (lib/projects/project-copy.ts): the shell's 2, the directory's number (1), the
-  // Project (1). Its post: the number (1), the new owner by login (1), the copy (1), then a redirect.
-  "orgs/[org]/projects/[n]/copy.astro": 5,
-  "users/[user]/projects/[n]/copy.astro": 5,
+  // Project (1). Its post: the Project (2), the new owner by login (1), the copy (1), then a redirect.
+  "orgs/[org]/projects/[n]/copy.astro": 6,
+  "users/[user]/projects/[n]/copy.astro": 6,
   "orgs/[org]/invitation.astro": 5, // the caller's pending memberships (one call); answering is one more, then a redirect
   // An org's settings pages (SettingsLayout's org scope): the org (3), the sign-in info's switches for
   // the nav's Billing entry (1), the shell's 2, then each page's own.
@@ -375,7 +377,7 @@ export const CEILINGS: Record<string, number> = {
   "orgs/[org]/settings/member-privileges.astro": 9, // the org with its base permissions (4); asking to lower them, who has nothing else and their names (2); saving them is one write
   "orgs/[org]/settings/codespaces.astro": 11, // the org (3) and the sign-in switches (1), who may and the names of a page of people chosen (2), a page of the codespaces there and their names (2), the shell's 2; adding one, or stopping a codespace, is 2, then a redirect
   "orgs/[org]/settings/billing.astro": 11, // its plan, its cloud machines' month (1) and the names of who used the most (1), and with billing its subscription; a billing action is Stripe's redirect instead
-  "orgs/[org]/teams/[slug].astro": 12, // the org (3), the team by its slug (1), a page of its members and their names (2), its first page of repositories (1) and of Projects (the directory, 1), the shell's 2; an owner's change finds the team and the account again (2) and writes (1)
+  "orgs/[org]/teams/[slug].astro": 13, // the org (3), the team by its slug (1), a page of its members and their names (2), its first page of repositories (1) and of Projects (which of them a list shows the viewer, 1, and the directory, 1), the shell's 2; an owner's change finds the team and the account again (2) and writes (1)
   "orgs/[org]/teams/index.astro": 7, // the org (directory, account, who you are in it), its teams, plus the shell's fixed calls
   "orgs/index.astro": 6, // the shell's 2, the viewer's organizations and their names (2), the invitations waiting for them and theirs (2)
   "pulls.astro": 5,

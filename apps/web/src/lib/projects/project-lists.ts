@@ -6,7 +6,7 @@
 // (@githost/directory/project-reads listedProjects).
 //
 // An owner's list, in subrequests past the shell's: the owner (an organization's profile, readOrg's
-// 3, or a person's login, 1), then the page (1) and, for someone who may make one of an
+// 3, or a person's login, 1), which of an organization's Projects a list shows them (1), then the page (1) and, for someone who may make one of an
 // organization's, the templates New project offers (1). New project's post makes the Project at the
 // owner's Tenant, or copies the template chosen (1 either way), and redirects to it.
 
@@ -20,6 +20,7 @@ import {
   type DirectoryProject,
   type ListPage,
   type ListSort,
+  type ProjectsSeen,
 } from "@githost/directory/project-reads";
 import { HttpError } from "@githost/lib/http-error";
 import type { ProjectVal, ViewLayout, ViewPatch } from "@githost/repo/projects";
@@ -32,6 +33,7 @@ import { cursorAt, type CursorAt } from "../cursor-trail";
 import { load, loadFound } from "../page";
 import type { Services } from "../services/request";
 import { onProject } from "./on-project";
+import { seenBy } from "./seen";
 
 /** A page of a list: GitHub's is 30. */
 export const PROJECTS_LISTED = 30;
@@ -161,18 +163,6 @@ export const cursorOf = (at: CursorAt): number | undefined =>
   at.cursor !== undefined && CURSOR.test(at.cursor)
     ? Number(at.cursor)
     : undefined;
-
-/** Which private Projects a viewer sees: their own, and an owner's they aren't outside of. */
-export interface Seen {
-  readonly viewerId: number | undefined;
-  readonly insideOf: number | undefined;
-}
-
-/** May `seen` see `p`: public, the viewer's own, or of the owner the viewer is inside. */
-export const visibleTo = (seen: Seen, p: DirectoryProject): boolean =>
-  p.public ||
-  p.ownerId === seen.viewerId ||
-  (seen.insideOf !== undefined && p.ownerId === seen.insideOf);
 
 /** A form's text field, trimmed and cut to `max`; "" when absent. */
 export const field = (form: FormData, key: string, max: number): string => {
@@ -378,19 +368,16 @@ export async function ownerList(
       301,
     );
   const path = ownerProjectsPath(kind, owner.login);
-  // A member of an organization sees its private Projects; a person, their own.
+  // Whoever is in an organization sees its private Projects that are open to them; a person, their own.
   const viewerId = s.viewerId ?? undefined;
-  const seen: Seen = {
-    viewerId,
-    insideOf:
-      owner.org !== undefined && owner.org.viewerRole !== null
-        ? owner.id
-        : undefined,
-  };
+  const seen: ProjectsSeen =
+    owner.org !== undefined && owner.org.viewerRole !== null
+      ? await seenBy(s, owner.id)
+      : { viewerId, insideOf: undefined };
   const canCreate =
     viewerId !== undefined &&
     owner.type !== "Bot" &&
-    (viewerId === owner.id || seen.insideOf === owner.id);
+    (viewerId === owner.id || seen.insideOf?.ownerId === owner.id);
   let refused: OwnerList["refused"];
   if (post) {
     const form = await Astro.request.formData();

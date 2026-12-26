@@ -1051,7 +1051,7 @@ const TENANT_ROUTES: readonly Route[] = [
     // The directory once for an agent's path where neither its row nor this Tenant holds it.
     subrequests: 3 + TOLD_AT_ONCE,
     summary:
-      "Withdraw a direct grant and an invitation waiting here; a non-member's home is told in the request (1), so it's gone at once. From an agent, it's withdrawn from every agent it made too, in the same act: one mark at its path refuses the repository below it from the next request, and the queue deletes their rows a page at a time (docs/contributing/access.md).",
+      "Withdraw a direct grant and an invitation waiting here; a non-member's home is told in the request (1), so it's gone at once. A repository the caller can't see is 404, as one that isn't here, unless an agent of theirs has something here to lose. From an agent, it's withdrawn from every agent it made too, in the same act: one mark at its path refuses the repository below it from the next request, and the queue deletes their rows a page at a time (docs/contributing/access.md).",
     // Measured 47 read and 26 written taking an agent's, 60 and 21 a person's, at 5 and 120 of
     // everything; the system suites' costliest was 47 and 32 whole (2026-12-19). From an agent it's one
     // mark at its path, however many agents are below it; the queue deletes their rows.
@@ -1461,11 +1461,13 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "projects",
     method: "GET",
     path: "/projects/standing",
-    accepts: [principal],
+    // mcp's projects tool, on the caller's seal, as POST's.
+    accepts: [principal, service(["mcp"], "projects")],
     subrequests: 0,
     summary:
-      "{standing: owner | member | outside}: who the caller is to this owner, as its Tenant judges its own people (a person and their agents own theirs; an org's owners own it, its members by isInside). A Project's roles start from it.",
-    rows: { read: 10, written: 0 },
+      "Projects.ListStanding, for a front that lists this owner's Projects: who the caller is to this owner, as its Tenant judges its own people (a person and their agents own theirs; an org's owners own it, its members by isInside), and for a member the teams they're in (≤ 100) and since when a role by name counts. A Project's roles start from it.",
+    // A person's teams, each its place and its team (≤ 100 of each).
+    rows: { read: 220, written: 0 },
   },
   {
     aspect: "projects",

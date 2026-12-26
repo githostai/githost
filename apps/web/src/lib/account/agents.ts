@@ -680,13 +680,17 @@ export function addedWords(
   return `${r.added.length > 0 ? `${nowHas(short, role, r.added)}.` : ""}${lost}`.trim();
 }
 
-/** How taking a repository away went: done, or no repository has that name now. */
-export type TakenAway = "done" | "not-found";
+/**
+ * How taking a repository away went: done, what was sent isn't a repository's name, or there's none of that name the
+ * viewer can take away, which is said alike of one that isn't there and one they can't see.
+ */
+export type TakenAway = "done" | "not-a-name" | "none";
 
 /**
  * Agent `login`'s role on repository `repo` (`owner/name`) taken away, as removing a collaborator does (the
  * repository's Tenant, DELETE /reach/access): it and every agent below it are refused there from their next request,
- * and each is told why. Who may is the Tenant's to decide; removing a role that's gone already changes nothing.
+ * and each is told why. Who may is the Tenant's to decide; removing a role that's gone already changes nothing. One
+ * the viewer can't see is done only where the agent had something there to lose, and is otherwise the Tenant's 404.
  * Bounds, in subrequests: the agent's login (1), the repository's name (1), the removal (1).
  */
 export async function takeRepositoryAway(
@@ -695,21 +699,26 @@ export async function takeRepositoryAway(
   repo: string,
 ): Promise<TakenAway> {
   const parts = repoParts(repo);
-  if (parts === null) return "not-found";
+  if (parts === null) return "not-a-name";
   const agent = await agentNamed(s, login);
   s.budget.spend("directory repos by name");
   const [found] = await reposByNames(await s.directory(), [parts]);
-  if (found === undefined) return "not-found";
+  if (found === undefined) return "none";
   const e = await s.env();
-  await s.withSeal((on) => {
-    s.budget.spend("tenant delete access");
-    return Tenant.deleteAccess(
-      { TenantDomain: e.TenantDomain, token: on ?? undefined },
-      { tenantId: found.ownerId },
-      found.id,
-      agent.id,
-    );
-  });
+  try {
+    await s.withSeal((on) => {
+      s.budget.spend("tenant delete access");
+      return Tenant.deleteAccess(
+        { TenantDomain: e.TenantDomain, token: on ?? undefined },
+        { tenantId: found.ownerId },
+        found.id,
+        agent.id,
+      );
+    });
+  } catch (err) {
+    if (err instanceof HttpError && err.status === 404) return "none";
+    throw err;
+  }
   return "done";
 }
 

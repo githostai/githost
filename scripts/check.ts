@@ -45,6 +45,7 @@ import {
   unrun,
 } from "./bearing.ts";
 import { changedFiles } from "./changed.ts";
+import { migrationsSaid } from "./migrations-said.ts";
 import { quoting } from "./quoted.ts";
 
 const root = join(import.meta.dirname, "..");
@@ -121,8 +122,10 @@ if (
     run.on("close", (c) => done(c ?? 1));
   });
   // That machine said it too, in a log nobody opens after "all 1 passed".
-  const left = leftOut(changedFiles(root, base) ?? []);
+  const its = changedFiles(root, base) ?? [];
+  const left = leftOut(its);
   if (left !== "") console.log(`check: ${left}`);
+  for (const line of migrationsSaid(root, its)) console.log(`check: ${line}`);
   process.exit(code);
 }
 const changed = changedFiles(root, base);
@@ -539,6 +542,11 @@ const wanted = args.includes("--types")
 console.log(
   `check: ${String(changed.length)} changed file(s), ${String(chosen.size)} test file(s) bear on them`,
 );
+// First, so its author can ask while the tests run, and again at the end, where it's read.
+const migrations = args.includes("--types")
+  ? []
+  : migrationsSaid(root, changed);
+for (const line of migrations) console.log(`check: ${line}`);
 if (noTests && changed.some((f) => /^apps\/repo\/migrations\//.test(f)))
   console.log(
     "check: this changes the repo's migrations, and no test runs here: run apps/repo's alarms and export tests yourself before it lands",
@@ -606,4 +614,6 @@ const left =
 console.log(
   `\ncheck: ${failed.length === 0 ? passed : `FAILED: ${failed.join(", ")}`} in ${((performance.now() - began) / 1000).toFixed(0)} s${left === "" ? "" : `; ${left}`}`,
 );
+if (!args.includes("--quick"))
+  for (const line of migrations) console.log(`check: ${line}`);
 process.exit(failed.length === 0 ? 0 : 1);
