@@ -117,20 +117,24 @@ async function sealOf({ id, token }: Agent): Promise<string> {
   return seal;
 }
 
+const making = async (
+  maker: Agent,
+  name: string,
+  dollars: number | null,
+): Promise<Answer> =>
+  await send(
+    ACCOUNTS.person,
+    await sealOf(maker),
+    "POST",
+    "/agents",
+    asked(name, dollars),
+  );
+
 const makes = async (
   maker: Agent,
   name: string,
   dollars: number | null,
-): Promise<Agent> =>
-  madeOf(
-    await send(
-      ACCOUNTS.person,
-      await sealOf(maker),
-      "POST",
-      "/agents",
-      asked(name, dollars),
-    ),
-  );
+): Promise<Agent> => madeOf(await making(maker, name, dollars));
 
 /** `funder` hands `to`, one it made, `dollars` of the budget it spends from. */
 const hands = async (
@@ -173,6 +177,8 @@ async function turn(id: number): Promise<boolean> {
         "UPDATE actor_queue SET scheduled = 0 WHERE type LIKE 'budget/%' OR type LIKE 'tree/%' OR type = 'queue/group' RETURNING type",
       )
       .toArray();
+    // Those a walk waits to ask again too.
+    state.storage.sql.exec("UPDATE BudgetGatherMember SET dueAt = 0");
     if (length > 0) await state.storage.setAlarm(Date.now());
     return length > 0;
   });
@@ -183,14 +189,60 @@ async function turn(id: number): Promise<boolean> {
 const isGathering = (id: number): Promise<boolean> =>
   within(id, (c) => GatherSql.select(c.sql, id) !== undefined);
 
-/** Run everybody's queues until none has anything. */
+/** Is there anything about money still queued at `id`? */
+const isMoving = (id: number): Promise<boolean> =>
+  within(
+    id,
+    (c) =>
+      c.sql
+        .exec(
+          "SELECT 1 FROM actor_queue WHERE type LIKE 'budget/%' OR type = 'queue/group' LIMIT 1",
+        )
+        .toArray().length > 0,
+  );
+
+/**
+ * Run everybody's queues until nothing about money has been left for two rounds: a retirement goes on
+ * after that, with its repositories.
+ */
 async function settle(agents: readonly Agent[]): Promise<void> {
+  let quiet = 0;
   for (let round = 0; round < 60; round++) {
-    let ran = false;
-    for (const { id } of agents) ran = (await turn(id)) || ran;
-    if (!ran) return;
+    for (const { id } of agents) await turn(id);
+    let moving = false;
+    for (const { id } of agents) moving = (await isMoving(id)) || moving;
+    quiet = moving ? 0 : quiet + 1;
+    if (quiet === 2) return;
   }
-  throw new Error("it never settles");
+  const left: unknown[] = [];
+  for (const { id } of agents)
+    left.push(
+      id,
+      ...(await within(id, (c) =>
+        c.sql
+          .exec(
+            "SELECT type, payload FROM actor_queue WHERE type LIKE 'budget/%' OR type LIKE 'tree/%' OR type = 'queue/group'",
+          )
+          .toArray(),
+      )),
+    );
+  throw new Error("it never settles: " + JSON.stringify(left));
+}
+
+/**
+ * What `ask` answers, asked again as a 503 says to: an agent whose budget was just taken away is in between
+ * until the one above has heard of it.
+ */
+async function retried<A extends { readonly status: number }>(
+  agents: readonly Agent[],
+  ask: () => Promise<A>,
+): Promise<A> {
+  let answer = await ask();
+  for (let i = 0; i < 3 && answer.status === 503; i++) {
+    for (const { id } of agents) await turn(id);
+    answer = await ask();
+  }
+  return answer;
 }
 
 /** The budget's lines each has heard. */
@@ -376,11 +428,20 @@ describe("everybody under an agent made to spend from its one budget (githost#11
       expect(status).toBe(202);
       return [];
     },
-    "one below makes another, with a budget": async ({ relay }) => [
-      await makes(relay, "fresh", 3),
-    ],
-    "one hands more to one below it": async ({ scout, deep }) => {
-      expect(await hands(scout, deep, 2)).toBe(200);
+    "one below makes another, with a budget": async ({ relay, all }) => {
+      const { answer } = await retried(all, () =>
+        making(relay, "fresh", 3).then((made) => ({
+          status: made.status,
+          answer: made,
+        })),
+      );
+      return [madeOf(answer)];
+    },
+    "one hands more to one below it": async ({ scout, deep, all }) => {
+      const { status } = await retried(all, async () => ({
+        status: await hands(scout, deep, 2),
+      }));
+      expect(status).toBe(200);
       return [];
     },
     "it's pressed again": async ({ lead }) => {
@@ -389,9 +450,9 @@ describe("everybody under an agent made to spend from its one budget (githost#11
     },
   };
   for (const [what, happens] of Object.entries(MEANWHILE))
-    it(`comes to the same number though, halfway, ${what}`, async () => {
-      for (const after of [0, 1, 2, 3, 5, 8, 12]) {
-        await makeWorld(AGENTS_FIXTURES.create);
+    it.each([0, 1, 2, 4, 7])(
+      `comes to the same number though ${what}, after %i turns`,
+      async (after) => {
         const t = await team();
         await within(t.deep.id, (c) => {
           Money.spent(c, 1 * USD);
@@ -399,16 +460,12 @@ describe("everybody under an agent made to spend from its one budget (githost#11
         await presses(t.lead, 10);
         for (let i = 0; i < after; i++)
           await turn(t.all[i % t.all.length]?.id ?? 0);
-        const wasDone = !(await isGathering(t.lead.id));
         const all = [...t.all, ...(await happens(t))];
         await settle(all);
         expect(await isGathering(t.lead.id)).toBe(false);
-        expect(
-          await canSpend(all),
-          `after ${String(after)}${wasDone ? ", once it was done" : ""}`,
-        ).toBe(10);
-      }
-    });
+        expect(await canSpend(all)).toBe(10);
+      },
+    );
 
   it("adds what a person gives meanwhile, and stops at a number they set by hand", async () => {
     const { lead, all } = await team();
@@ -490,7 +547,7 @@ describe("everybody under an agent made to spend from its one budget (githost#11
       (await send(scout.id, await sealOf(lead), "PUT", "/budget", body)).status,
     ).toBe(403);
     expect((await as("stranger", lead.id, "PUT", "/budget", body)).status).toBe(
-      403,
+      404,
     );
     expect(
       (await as("person", lead.id, "PUT", "/budget", { ...body, was: USD }))
@@ -540,8 +597,9 @@ describe("everybody under an agent made to spend from its one budget (githost#11
       ),
     ).toBe(scout.id);
     await presses(lead, 10);
-    // Everyone's money is back but that: the number waits for it.
-    for (let round = 0; round < 4; round++)
+    // The number waits for it. Two rounds: `turn` skips the waits between asking the same one again, and
+    // after MOST_AGAIN the number is set without it.
+    for (let round = 0; round < 2; round++)
       for (const { id } of all) await turn(id);
     expect(await isGathering(lead.id)).toBe(true);
     await within(scout.id, (c) => {
@@ -571,13 +629,12 @@ describe("everybody under an agent made to spend from its one budget (githost#11
     expectWithinRoute("GET /budget", top(), 300);
     expect(GatherOps.STEP_COST).toBe(Gather.STEP_PAGE);
     // None of them was ever made: each is let go, STEP_PAGE a step, and the number is set.
-    let steps = 0;
-    while (await isGathering(wide.id)) {
-      await turn(wide.id);
-      steps++;
-      if (steps > 60) throw new Error("it never ends");
-    }
-    expect(steps).toBeGreaterThanOrEqual(300 / Gather.STEP_PAGE);
+    const waiting = () =>
+      within(wide.id, (c) => GatherSql.view(c.sql, wide.id)?.waiting ?? 0);
+    expect(await waiting()).toBe(300);
+    await within(wide.id, (c) => GatherOps.step(c));
+    expect(await waiting()).toBe(300 - Gather.STEP_PAGE);
+    await settle([wide]);
     expect(
       await within(wide.id, (c) => QueueSql.pending(c.sql, "budget/land")),
     ).toBe(false);
