@@ -736,7 +736,7 @@ const openPullRequest: Tool = {
         (refused !== undefined
           ? `, but nobody was asked to look at it: ${refused}. Ask with update_pull_request's \`reviewers\``
           : askedIds.length === 0 && !opened.draft
-            ? await nobodyAsked(ctx, site || before !== undefined)
+            ? await nobodyAsked(ctx, before !== undefined)
             : before === undefined && !opened.draft
               ? await dayToCome(ctx, names.repo, title + "\n" + (said ?? ""))
               : "") +

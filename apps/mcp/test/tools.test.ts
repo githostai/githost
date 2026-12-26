@@ -5616,11 +5616,12 @@ describe("the pull request tools", () => {
     expect(asked).toMatch(
       /^opened #7\. Nothing on githost puts this site online.*Can they see it anywhere yet\?.*`after_merge`: \["Nobody else can see this online yet\..*https?:\/\/\S+\/docs\/using\/put-a-site-online$/,
     );
-    // Beside whom to ask, it takes the place of what may have to come before the merge: one call answers both.
+    // Beside whom to ask and what may have to come first: a site's change often waits for a day (githost#1110).
     const both = await says("agent");
     expect(both).toContain("ask @mona, who set your goal");
     expect(both).toContain("Nothing on githost puts this site online");
-    expect(both).not.toContain("before_merge");
+    expect(both).toContain("`before_merge`: [");
+    expect(both).toContain("`after_merge`: [");
     const quiet = "Nothing on githost";
     expect(
       await says("agent", { after_merge: ["Tell the volunteers"] }),
