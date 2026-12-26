@@ -3398,10 +3398,14 @@ jobs:
         version,
       });
       if (done.location !== null) done = await b.get(done.location);
-      // Done ends the goal, not the issue it was set on.
+      // Done ends the goal, not the issue it was set on: whoever may close it does it there.
+      const its = `The issue it was for, ${repo.full_name}#1, is`;
       expect(
-        shows(done.html, `${repo.full_name}#1 is still open.`),
-        "after Done, the page doesn't say the goal's issue is still open",
+        shows(
+          done.html,
+          `${its} still open. Close it, or leave it open if there's more to do.`,
+        ),
+        "after Done, the page doesn't offer to close the goal's issue",
       );
       const holds = must(
         /fetch\("(\/_server-islands\/StillHolds\?[^"]+)"/.exec(done.html)?.[1],
@@ -3420,6 +3424,25 @@ jobs:
       const v = await audit(
         page,
         done.html.replace("</main>", `${said.html}</main>`),
+      );
+      let closed = await b.post(page, {
+        action: "close-issue",
+        issue: `${repo.full_name}#1`,
+      });
+      if (closed.location !== null) closed = await b.get(closed.location);
+      expect(
+        shows(closed.html, `${its} closed.`) &&
+          !closed.html.includes('value="close-issue"'),
+        "Close it, pressed: the page doesn't say that the issue is closed",
+      );
+      const now = await api<{ state: string; state_reason: string }>(
+        "GET",
+        `${at}/issues/1`,
+        ada$,
+      );
+      expect(
+        now.state === "closed" && now.state_reason === "completed",
+        `Close it left the issue ${now.state} (${now.state_reason})`,
       );
       expect(v.length === 0, v.join("\n    "));
     },

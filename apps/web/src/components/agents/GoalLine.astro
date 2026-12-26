@@ -11,11 +11,14 @@
  * and who called it done: "done" is never said without who called it. Where merging the pull request that shows it was
  * the answer, or asking for changes there (githost#1038), it says that, since nobody pressed Done or Not yet.
  *
+ * Done leaves the issue the goal was set on as it is, since more than one agent's work can hang on it. So whoever may
+ * close it has the button here (githost#1109), and nobody is left to work out whether that was theirs to do.
+ *
  * The brief is Markdown, rendered here with no call (lib/projects/readme.ts: raw HTML shown as
  * written, links only to the web or this site, pictures as links). A reader outside its chain is told
  * who reads it instead, since auth gives them none.
  *
- * @example <GoalLine goal={{ sentence: "Radius search ships", body: "", issue: { repository: "ines/maps", number: 12 }, setBy: "ines", setAt: 0, state: "working", version: 1, mayCall: false, claimedAt: null, heard: null }} earlier="/agents/ines/scout/goals" call={null} viewer="ines" />
+ * @example <GoalLine goal={{ sentence: "Radius search ships", body: "", issue: { repository: "ines/maps", number: 12 }, setBy: "ines", setAt: 0, state: "working", version: 1, mayCall: false, claimedAt: null, heard: null }} earlier="/agents/ines/scout/goals" call={null} viewer="ines" action="/agents/ines/scout" />
  */
 import Time from "../Time.astro";
 import type { AgentProfile } from "../../lib/account/profile";
@@ -44,8 +47,10 @@ interface Props {
   earlier: string | null;
   /** What came of a post on this goal just now: the line that says it takes the focus. */
   acted: GoalActed | null;
+  /** The agent's page, where closing the goal's issue posts; null for a reader who doesn't act on it. */
+  action: string | null;
 }
-const { goal, call, viewer, links, shows = null, short, unread, earlier, acted } = Astro.props;
+const { goal, call, viewer, links, shows = null, short, unread, earlier, acted, action } = Astro.props;
 // An answer shows on the line that says who called it; a goal set now, on the goal itself.
 const sent = acted?.called === "sent";
 const setNow = sent && acted.verdict === undefined ? { "data-focus-on-load": "" } : {};
@@ -86,8 +91,9 @@ const claims = goal?.state === "says_done";
 // It has said it's done again since: what was asked for then is history, not how it stands (githost#981).
 const backSince = claims && goal.claimedAt !== null && call !== null && goal.claimedAt > call.at;
 // Done ends the goal alone. The issue it was set on says the work goes on until somebody closes it, and whoever has just
-// called it done may not think of it again.
-const leftOpen = goal === null && issue !== null && issueHref !== null && named?.state === "open" ? { href: issueHref, text: issueText } : null;
+// called it done may not think of it again. Closed, it's said once, to whoever has just called it done or closed it.
+const itsIssue = goal === null && call !== null && issueHref !== null && issueText !== null && named !== null ? { href: issueHref, text: issueText, now: named } : null;
+const saysClosed = itsIssue?.now.state === "closed" && sent && acted.verdict === "done";
 // Who asked for it, as the person coming back reads it (githost#666): "You asked for", or whoever set it.
 const asked = goal === null ? "Asked for" : goal.setBy === viewer ? "You asked for" : `${goal.setBy} asked for`;
 // Where it stands, after what was asked: done (with who called it on the line below), or that it says so.
@@ -137,14 +143,25 @@ const justRead = heard !== null && heard.at !== null && Date.now() - heard.at < 
 {heard !== null && heard.at === null && <p class="goal-line goal-call"><span class="goal-dot" aria-hidden="true"></span>{unread}</p>}
 {justRead && heard !== null && heard.at !== null && <p class="goal-line goal-call">{short} read this goal <Time at={heard.at} format="words" />.</p>}
 {of !== null && call !== null && (call.pull !== null ? (
-  <p class="goal-line goal-call" {...calledNow}>{caller === "You" ? "You" : <a href={profilePath(call.by)}>{call.by}</a>} {call.verdict === "done" ? "merged" : "asked for changes on"} {onPull === null ? "the pull request that shows it" : <a href={pullPath(onPull.repo ?? call.pull.repo, call.pull.number)}>{onPull.title}</a>} <Time at={call.at} format="words" />{call.verdict === "done" ? ", so this is done" : backSince ? "" : ", so this isn't done yet"}.{leftOpen !== null && <> <a href={leftOpen.href}>{leftOpen.text}</a> is still open.</>}</p>
+  <p class="goal-line goal-call" {...calledNow}>{caller === "You" ? "You" : <a href={profilePath(call.by)}>{call.by}</a>} {call.verdict === "done" ? "merged" : "asked for changes on"} {onPull === null ? "the pull request that shows it" : <a href={pullPath(onPull.repo ?? call.pull.repo, call.pull.number)}>{onPull.title}</a>} <Time at={call.at} format="words" />{call.verdict === "done" ? ", so this is done" : backSince ? "" : ", so this isn't done yet"}.</p>
 ) : (
-  <p class="goal-line goal-call" {...calledNow}>{caller === "You" ? "You" : <a href={profilePath(call.by)}>{call.by}</a>} {call.verdict === "done" ? "called it done" : "said not yet"} <Time at={call.at} format="words" />{callLead !== "" && <>: “{callLead}”</>}{leftOpen !== null && <>{stop(callLead)} <a href={leftOpen.href}>{leftOpen.text}</a> is still open.</>}</p>
+  <p class="goal-line goal-call" {...calledNow}>{caller === "You" ? "You" : <a href={profilePath(call.by)}>{call.by}</a>} {call.verdict === "done" ? "called it done" : "said not yet"} <Time at={call.at} format="words" />{callLead !== "" && <>: “{callLead}”</>}</p>
 ))}
 {toCheck !== null && toCheck.length > 0 && (
   <p class="goal-line goal-call goal-shows">{claims ? "To check it, see" : `${short} showed`} <ShownDone shows={toCheck} />.</p>
 )}
 {claims && shows !== null && shows.length === 0 && <p class="goal-line goal-call">{short} gave nothing that shows it.</p>}
+{itsIssue !== null && (itsIssue.now.state === "open" || saysClosed) && (
+  <div class="goal-line goal-call goal-issue">
+    <p>The {itsIssue.now.isPull ? "pull request" : "issue"} it was for, <a href={itsIssue.href}>{itsIssue.text}</a>, is {saysClosed ? "closed" : itsIssue.now.isPull || action === null ? "still open" : itsIssue.now.mayClose === true ? "still open. Close it, or leave it open if there's more to do" : "still open, and isn't yours to close"}.</p>
+    {action !== null && itsIssue.now.mayClose === true && (
+      <form method="post" action={action} data-awaits>
+        <input type="hidden" name="issue" value={itsIssue.text} />
+        <button class="btn btn-sm" type="submit" name="action" value="close-issue">Close it<span class="sr-only"> ({itsIssue.text})</span></button>
+      </form>
+    )}
+  </div>
+)}
 <style>
   .goal-line { padding-inline: var(--head-inset); font-size: var(--text-sm); color: var(--fg-muted); }
   .goal-plain { display: flex; gap: var(--space-inline); align-items: baseline; margin: 0; }
@@ -166,6 +183,8 @@ const justRead = heard !== null && heard.at !== null && Date.now() - heard.at < 
   /* Under its goal, not a section of its own: it takes back the column's gap, as the goal's buttons do. */
   .goal-call { margin: calc(var(--space-inline) - var(--gap-section)) 0 0; }
   .goal-shows { color: var(--fg-default); overflow-wrap: anywhere; }
+  .goal-issue { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-inline); overflow-wrap: anywhere; }
+  .goal-issue > p { margin: 0; }
   .goal-dot { display: inline-block; width: 0.5rem; height: 0.5rem; margin-inline-end: var(--space-inline); border-radius: var(--radius-full); background: var(--fg-attention); }
   .goal-label { flex: none; font-weight: var(--fw-semibold); color: var(--fg-default); }
   /* Only the goal's words are underlined as what opens it: where it stands is after them, not part of them. */
