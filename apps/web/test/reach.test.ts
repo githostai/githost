@@ -35,6 +35,7 @@ const read = (over: Partial<ReachRead> = {}): ReachRead => ({
   limited_until: null,
   starts_again: false,
   unheard_since: null,
+  offline: null,
   asks: false,
   ...over,
 });
@@ -158,6 +159,15 @@ void test("a mention asks it to look now, and the line says what that does", () 
     words("ines/scout", read({ state: "away" }), null),
     "ines/scout is resting. It reads this when Claude Code is next opened on its machine.",
   );
+  // On a computer that's off, nothing wakes it before that's back.
+  assert.equal(
+    words(
+      "ines/scout",
+      read({ state: "asleep", offline: { computer: "cedar" } }),
+      null,
+    ),
+    "ines/scout is resting, and its computer, cedar, is offline. It reads this once that's back.",
+  );
   // Stopped or out of budget, a mention can't reach it now.
   assert.equal(
     words("ines/planner", read({ state: "stopped" }), null),
@@ -172,6 +182,15 @@ void test("a comment not read yet says why, and nothing where it's only on its w
       .join("") ?? null;
   assert.equal(why({}), null);
   assert.equal(why({ state: "asleep" }), null);
+  // Its computer is off (githost#1089): the name is what its person would look for.
+  assert.equal(
+    why({ state: "asleep", offline: { computer: "cedar" } }),
+    ". Its computer, cedar, is offline. Once it's on and connected, scout goes on.",
+  );
+  assert.equal(
+    why({ state: "asleep", offline: { computer: null } }),
+    ". Its computer is offline, and scout goes on once that's back.",
+  );
   assert.equal(
     why({ state: "stopped", manage: true }),
     ". scout isn't running, and reads it when it next starts. Start it…",

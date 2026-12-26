@@ -326,7 +326,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["api", "web"], "reach")],
     subrequests: 0,
     summary:
-      "{reads, works} for ?repoId=&agentId=&chain= (≤8 ids), for a comment box on the viewer's seal: whether the viewer reads the repository, and whether the agent was given a role on it (a public repository's openness is none). `works` is false to a viewer who can't read it, and says no role. 400 chain-too-long.",
+      "{reads, works, writes, offline} for ?repoId=&agentId=&chain= (≤8 ids), for a comment box on the viewer's seal: whether the viewer reads the repository, and whether the agent was given a role on it (a public repository's openness is none). `works` is false to a viewer who can't read it, and says no role. `offline`: the computer it sleeps on is offline, for the front to tell only those who may read its sessions. 400 chain-too-long.",
     // Measured 20 read at 5 and at 120 of everything (reach-rows.test.ts): the viewer's rank and
     // the agent's, over its chain (≤8 ids) as GET /reach/role reads it, which is 22 at the deepest chain.
     rows: { read: 50, written: 0 },

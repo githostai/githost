@@ -88,6 +88,12 @@ interface AgentReach {
    * messages, or the viewer may not read its sessions.
    */
   readonly unheard_since: string | null;
+  /**
+   * It sleeps on a computer that's offline, and goes on once that's back; `computer` is null to whoever isn't told its
+   * name. Null: it doesn't, the viewer may not read its sessions, or the repository is another owner's, whose Tenant
+   * doesn't know.
+   */
+  readonly offline: { readonly computer: string | null } | null;
   /** It waits for an answer to a question of its own, and reads nothing before; false too where that isn't the viewer's to know. */
   readonly asks: boolean;
   /**
@@ -190,7 +196,7 @@ async function agentReach(
     people.find((p) => p.id === id)?.login ??
     owned.filter((g) => g.id === id).map((g) => g.owner + "/" + g.name)[0];
 
-  const { reads, works, writes } = await TenantClient.mentioned(
+  const { reads, works, writes, offline } = await TenantClient.mentioned(
     await access.tenant(),
     { tenantId },
     { repoId: repo.id, agentId: agent.id, chain: agentView.chain },
@@ -275,6 +281,7 @@ async function agentReach(
         : null,
     unheard_since:
       unheardAt === null ? null : new Date(unheardAt).toISOString(),
+    offline: agentView.sees ? offline : null,
     asks: agentView.asks,
     ...(heard === undefined
       ? {}

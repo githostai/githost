@@ -5663,7 +5663,7 @@ const TENANTS: Record<
       return json({ standing: "owner" });
     // A comment box's read of an agent: ada reads atlas, and her agent isn't let in there.
     if (method === "GET" && url.pathname === "/reach/mentioned")
-      return json({ reads: true, works: false, writes: true });
+      return json({ reads: true, works: false, writes: true, offline: null });
     // What deleting the organization stops, for the question before it.
     if (method === "GET" && url.pathname === "/usage/deletion")
       return json({

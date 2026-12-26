@@ -8752,7 +8752,7 @@ describe.each(["api", "web"] as const)("a comment box's %s read", (iss) => {
       expect(
         await mentioned("person", REPOS.personRepo, id, "stranger"),
         String(id),
-      ).toEqual({ reads: true, works: false, writes: false });
+      ).toEqual({ reads: true, works: false, writes: false, offline: null });
     await ok(
       tenantName("person"),
       "PUT",
@@ -8763,7 +8763,7 @@ describe.each(["api", "web"] as const)("a comment box's %s read", (iss) => {
     // Two words, and never its role, even to someone who only reads.
     expect(
       await mentioned("person", REPOS.personRepo, A.agent, "stranger"),
-    ).toEqual({ reads: true, works: true, writes: false });
+    ).toEqual({ reads: true, works: true, writes: false, offline: null });
   });
 
   it("tells a reader of a private repository of an agent there, and an outsider nothing", async () => {
@@ -8780,16 +8780,19 @@ describe.each(["api", "web"] as const)("a comment box's %s read", (iss) => {
       reads: true,
       works: true,
       writes: false,
+      offline: null,
     });
     expect(await at("person")).toEqual({
       reads: true,
       works: true,
       writes: true,
+      offline: null,
     });
     expect(await at("stranger")).toEqual({
       reads: false,
       works: false,
       writes: false,
+      offline: null,
     });
   });
 
@@ -8820,11 +8823,65 @@ describe.each(["api", "web"] as const)("a comment box's %s read", (iss) => {
         name: "worker",
       },
     ]);
-    expect(await now()).toEqual({ reads: true, works: false, writes: false });
+    expect(await now()).toEqual({
+      reads: true,
+      works: false,
+      writes: false,
+      offline: null,
+    });
     await give(A.agent);
-    expect(await now()).toEqual({ reads: true, works: false, writes: false });
+    expect(await now()).toEqual({
+      reads: true,
+      works: false,
+      writes: false,
+      offline: null,
+    });
     await give(made);
-    expect(await now()).toEqual({ reads: true, works: true, writes: false });
+    expect(await now()).toEqual({
+      reads: true,
+      works: true,
+      writes: false,
+      offline: null,
+    });
+  });
+
+  it("says its computer is offline, by name to whose it is and in an organization to every reader", async () => {
+    const off = (owner: Account, agentId: number, whose: number) =>
+      runInDurableObject(
+        env.TenantDomain.getByName(tenantName(owner)),
+        (_, state) => {
+          const wrote = state.storage.sql.exec(
+            "UPDATE agent_listing SET run_state = 'asleep', run_offline = 'cedar', run_offline_of = ?, run_offline_since = 5 WHERE account_id = ?",
+            whose,
+            agentId,
+          );
+          expect(wrote.rowsWritten).toBeGreaterThan(0);
+        },
+      );
+    const heard = (owner: Account, agentId: number, viewer: Account) =>
+      mentioned(
+        owner,
+        owner === "org" ? REPOS.orgRepo : REPOS.personRepo,
+        agentId,
+        viewer,
+      );
+    await off("person", A.agent, A.person);
+    expect(await heard("person", A.agent, "person")).toMatchObject({
+      offline: { computer: "cedar" },
+    });
+    // The front passes it on only to who may read the agent's sessions; the name isn't even said to it.
+    expect(await heard("person", A.agent, "stranger")).toMatchObject({
+      offline: { computer: null },
+    });
+    await off("org", A.orgAgent, A.org);
+    expect(await heard("org", A.orgAgent, "member")).toMatchObject({
+      offline: { computer: "cedar" },
+    });
+    // Who can't read the repository hears nothing of it.
+    expect(await heard("org", A.orgAgent, "stranger")).toMatchObject({
+      reads: false,
+      offline: null,
+    });
   });
 
   it("is a front's on a viewer's seal, never a principal's own", async () => {
