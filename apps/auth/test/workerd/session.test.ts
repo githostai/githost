@@ -13633,6 +13633,7 @@ describe("the owner's list", () => {
         readonly account: number;
         readonly answeredAt?: number;
         readonly merged?: true;
+        readonly closed?: true;
       }[]
     ): Promise<unknown> => {
       await inAccount(AGENT, (c) => {
