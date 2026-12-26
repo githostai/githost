@@ -208,7 +208,13 @@ void test("a goal that's only an issue is said by the issue's title, where the r
     assert.ok(a !== undefined);
     return {
       ...a,
-      goal: { sentence, setAt: 1, state: "open" as const, shows: [], doneBy: null },
+      goal: {
+        sentence,
+        setAt: 1,
+        state: "open" as const,
+        shows: [],
+        doneBy: null,
+      },
     };
   };
   const a = goal("mona/bakery#1");

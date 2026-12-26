@@ -216,7 +216,6 @@ function restsOnThem(r: RowFacts, now: number): boolean {
   const { waits } = ofRow(r, now);
   return (
     waits !== null &&
-    waits !== undefined &&
     waits.started === null &&
     waits.on.every((on) => on === "message" || on === "mention")
   );
