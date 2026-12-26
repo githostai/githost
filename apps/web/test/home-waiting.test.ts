@@ -549,6 +549,18 @@ void test("past six, all but the first three are a line each, by what they were 
   });
 });
 
+void test("a question comes before work that's said to be done, however long that has waited (githost#1124)", () => {
+  assert.deepEqual(
+    keys({
+      needs: needs(
+        asks("mara/hall", { why: "goal", asked_on: null, since: at(0) }),
+        asks("mara/buoys", { why: "session", asked_on: null, since: at(5) }),
+      ),
+    }),
+    ["mara/buoys", "mara/hall"],
+  );
+});
+
 void test("a question its session fell asleep on is quoted, and answered where it stands (githost#1004)", () => {
   const session = needs(
     asks("mara/scout", { why: "session", asked_on: null, since: at(0) }),

@@ -2,7 +2,7 @@
 // list. The agents that asked them something or say their goal is done, whoever started them, then the reviews,
 // invitations and people's questions their Inbox holds. From what Home has read already, so it costs no call. Pure.
 //
-// First come those who said that they can't go on without the reader, then what was asked of them that nobody says has
+// First come those who said that they can't go on without the reader, those with a question before those that say they're done (githost#1124), then what was asked of them that nobody says has
 // stopped anything (a review, an invitation), then work an agent left open with nobody asked to look at it (githost#1113), then a start that waits for an organization's computer, which may come back
 // by itself, then an agent that asked and works on, and last whether a
 // computer is theirs, which nothing waits on (githost#157, #716). In each, the longest waiting first. What the reader has answered isn't here, whether or not the agent has
@@ -741,6 +741,9 @@ export interface Brief {
   readonly says: string;
 }
 
+const saysDone = (r: WaitingRow): boolean =>
+  r.done === true || r.words.endsWith(FOR_DONE);
+
 /** `words` as they go on from a name, with nothing that led on to a title. */
 const goingOn = (words: string): string =>
   words
@@ -754,16 +757,15 @@ export function briefOf(r: WaitingRow): Brief {
   return {
     title: title ?? (r.who === null ? r.words : r.who),
     href: (agent ? r.act?.href : undefined) ?? r.on?.href ?? r.act?.href ?? "",
-    says:
-      r.done === true || r.words.endsWith(FOR_DONE)
-        ? "says it's done"
-        : r.quote !== null
-          ? `asks: “${askShown(statusWords(r.quote))}”`
-          : r.stands === "left"
-            ? "proposes a change, and asked nobody to look"
-            : r.who === null && title === undefined
-              ? ""
-              : goingOn(r.words),
+    says: saysDone(r)
+      ? "says it's done"
+      : r.quote !== null
+        ? `asks: “${askShown(statusWords(r.quote))}”`
+        : r.stands === "left"
+          ? "proposes a change, and asked nobody to look"
+          : r.who === null && title === undefined
+            ? ""
+            : goingOn(r.words),
   };
 }
 
@@ -837,7 +839,8 @@ export function waitingOf(from: WaitingFrom): readonly WaitingRow[] {
       ? STANDS.length + 1
       : r.going
         ? STANDS.length
-        : STANDS.indexOf(r.stands);
+        : // A question holds its agent up; one that says it's done has nothing left to do meanwhile (githost#1124).
+          STANDS.indexOf(r.stands) + (saysDone(r) ? 0.5 : 0);
   const goals = goalsOf(from);
   const rows = [...agents.values(), ...apart]
     .map((r) => ({
