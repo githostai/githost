@@ -3,7 +3,7 @@
 // default one is a read of its own (pages/-/read/where.ts), since a comparison can take a while.
 import type { GitEvent } from "../api";
 import { queueRef } from "../feed.ts";
-import { ZERO } from "../format.ts";
+import { commitPath, comparePath, pullPath, ZERO } from "../format.ts";
 import type { AgentPull } from "./agent-pulls.ts";
 
 /** The newest place its work went, and how many other repositories it lately pushed to. */
@@ -66,6 +66,69 @@ export function whereOf(
   return push === undefined
     ? null
     : { kind: "branch", ...push, elsewhere: others(push.repo) };
+}
+
+/** What it did since it was set its goal, for whoever has to say Done with nothing else to go by (githost#1114). */
+export interface SinceAsked {
+  readonly href: string;
+  readonly at: number;
+  /** Its pull request, or the branch it pushed to: then `href` is all it changed there since. */
+  readonly on:
+    | { readonly pull: string; readonly merged: boolean }
+    | { readonly branch: string };
+}
+
+/**
+ * The newest pull request it opened or saw merged since `asked`, or else all it pushed since then to the branch it
+ * pushed to last. Null where the viewer can see neither. It may have been for something else: only the time says
+ * otherwise, so whoever shows it says when, and not that it's what was asked for.
+ */
+export function sinceAsked(
+  pulls: readonly AgentPull[],
+  events: readonly GitEvent[],
+  asked: number,
+): SinceAsked | null {
+  const where = whereOf(
+    pulls.filter((p) => (p.mergedAt ?? p.createdAt) >= asked),
+    [],
+  );
+  if (where?.kind === "pull") {
+    const { pull } = where;
+    const merged = pull.state === "merged";
+    return {
+      href: pullPath(pull.repo, pull.number),
+      at: merged ? (pull.mergedAt ?? pull.updatedAt) : pull.createdAt,
+      on: { pull: pull.title, merged },
+    };
+  }
+  const since = events.filter((e) => e.at >= asked);
+  const last = whereOf([], since);
+  if (last?.kind !== "branch") return null;
+  const pushes = since
+    .flatMap((e) =>
+      e.type === "ref.updated" &&
+      e.reason === "push" &&
+      e.repo === last.repo &&
+      e.ref === HEADS + last.branch &&
+      e.new !== ZERO
+        ? [e]
+        : [],
+    )
+    .sort((a, b) => a.at - b.at);
+  const first = pushes[0];
+  const newest = pushes.at(-1);
+  // A commit that was taken back is nothing to look at.
+  if (first === undefined || newest === undefined || newest.new === null)
+    return null;
+  // The first push to a new branch has nothing before it to compare with.
+  const often = pushes.length > 1 && first.old !== null && first.old !== ZERO;
+  return {
+    href: often
+      ? comparePath(last.repo, first.old, newest.new)
+      : commitPath(last.repo, newest.new),
+    at: newest.at,
+    on: { branch: last.branch },
+  };
 }
 
 /** What a branch has that the default one lacks, as pages/-/read/where.ts answers it. */
