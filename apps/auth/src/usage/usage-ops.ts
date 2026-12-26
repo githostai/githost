@@ -23,6 +23,7 @@ import * as LedgerSql from "../budget/ledger-sql.ts";
 import * as RunnerOps from "../runner/runner-ops.ts";
 import * as Session from "../session/session.ts";
 import * as SessionOps from "../session/session-ops.ts";
+import { readingOf } from "../session/reading.ts";
 import * as SessionSql from "../session/session-sql.ts";
 import * as TimerOps from "../timer/timer-ops.ts";
 import * as Started from "../session/started.ts";
@@ -654,14 +655,16 @@ async function getGoals(
   // The rest: past the goals a budget names of what it carries, each one said.
   const rest = spent.filter((u) => u.key === Budget.USED_REST);
   const said = spent.filter((u) => u.key !== "" && u.key !== Budget.USED_REST);
+  // What each was on is for a token that reads what's said of its work: another has them all as one sum.
+  const shown = readingOf(access).words ? limit : 0;
   return {
-    goals: said.slice(0, limit).map((u) => ({
+    goals: said.slice(0, shown).map((u) => ({
       goal: u.key,
       microUsd: u.microUsd,
       firstAt: u.firstAt,
       lastAt: u.lastAt,
     })),
-    others: sum(said.slice(limit)) + sum(rest),
+    others: sum(said.slice(shown)) + sum(rest),
     notSaid: sum(spent) - sum(said) - sum(rest),
     total: sum(spent),
   };

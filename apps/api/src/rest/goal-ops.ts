@@ -81,6 +81,8 @@ async function viewOut(
               version: lastCall.version,
             },
       may_call: view.mayCall,
+      // Its words and its last call are left out: this token doesn't read them.
+      ...(view.withheld === true ? { withheld: true } : {}),
     },
     status,
   );

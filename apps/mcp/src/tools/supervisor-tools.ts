@@ -502,6 +502,7 @@ function sessionView(s: Session.View, named: Named): Record<string, unknown> {
     started_by: loginOf(named, s.startedBy),
     runner: s.runner,
     goal: s.goal,
+    ...(s.goalWithheld === true ? { goal_withheld: true } : {}),
     goal_set_by: loginOf(named, s.goalSetBy),
     message: s.message,
     ...(s.unheardAt !== null ? { unheard_since: iso(s.unheardAt) } : {}),
@@ -1116,6 +1117,7 @@ const agent: Tool = {
                 evidence: on.goal.claim?.evidence ?? [],
                 // Whether the answer is the caller's to give now.
                 may_answer: on.mayCall,
+                ...(on.withheld === true ? { withheld: true } : {}),
               },
         waiting_for: waiting,
         // What its starting session waits on a person for, on their machine; null when nothing holds it.
@@ -1307,7 +1309,8 @@ function standsWords(
   suspended: {
     readonly by: string;
     readonly at: string;
-    readonly reason: string;
+    /** Null where the caller's token doesn't read it. */
+    readonly reason: string | null;
   } | null,
   on: Goal.Read,
   waiting: WaitingFor | null,
@@ -1322,7 +1325,9 @@ function standsWords(
         name +
         " " +
         agoWords(Date.parse(suspended.at)) +
-        (suspended.reason === "" ? "." : ": " + suspended.reason + "."),
+        (suspended.reason === null || suspended.reason === ""
+          ? "."
+          : ": " + suspended.reason + "."),
     );
   } else {
     const state =
@@ -1343,8 +1348,9 @@ function standsWords(
   }
   if (on.goal !== null)
     said.push(
-      "Its goal: " +
-        on.goal.sentence +
+      (on.withheld === true
+        ? "It has a goal, which your token doesn't read"
+        : "Its goal: " + (on.goal.sentence ?? "")) +
         (on.goal.state === "says_done"
           ? on.mayCall
             ? ". It says that's done: is it done, or not yet, and why?"
@@ -1410,7 +1416,7 @@ function askOf(
 async function suspensionOf(
   ctx: ToolContext,
   id: number,
-): Promise<{ by: string; at: string; reason: string } | null> {
+): Promise<{ by: string; at: string; reason: string | null } | null> {
   try {
     const tree = await ctx.call(
       "auth",
@@ -1425,7 +1431,7 @@ async function suspensionOf(
       : {
           by: stopped.by,
           at: new Date(stopped.at).toISOString(),
-          reason: stopped.why,
+          reason: stopped.why ?? null,
         };
   } catch (error) {
     if (

@@ -257,6 +257,8 @@ interface SessionView {
   readonly startedAt: number;
   readonly startedBy: number;
   readonly goal: SessionGoal | null;
+  /** It has one, which the reader's token doesn't read (reading.ts): `goal` is null, and so are its cause and what woke it and was kept. */
+  readonly goalWithheld?: boolean | undefined;
   readonly message: string | null;
   /** The session this one renewed (a fresh start). */
   readonly renews: string | null;

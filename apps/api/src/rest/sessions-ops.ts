@@ -293,6 +293,8 @@ function sessionOut(
     started_by: login(s.startedBy),
     ...causeOut(s.cause),
     goal: s.goal,
+    // It has one, which this token doesn't read.
+    ...(s.goalWithheld === true ? { goal_withheld: true } : {}),
     message: s.message,
     goal_set_at: iso(s.goalSetAt),
     goal_set_by: login(s.goalSetBy),
