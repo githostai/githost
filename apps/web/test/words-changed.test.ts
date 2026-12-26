@@ -23,9 +23,16 @@ function host(files: File[], texts: Record<string, string | undefined>) {
       reads++;
       return Promise.resolve({ files, mergeBase: "old" });
     },
-    text: (_r, q) => {
+    texts: (_r, q) => {
       reads++;
-      return Promise.resolve(texts[`${q.ref} ${q.path}`]);
+      return Promise.resolve(
+        new Map(
+          q.paths.flatMap((path) => {
+            const text = texts[`${q.ref} ${path}`];
+            return text === undefined ? [] : [[path, text] as const];
+          }),
+        ),
+      );
     },
   };
   const read = () =>
@@ -136,11 +143,58 @@ void test("however many pages it changes, the reads stay the same, and the rest 
   const h = host(many, {});
   const got = await h.read();
   assert.ok(got !== undefined && got !== "unread");
-  assert.equal(got.more, 37);
+  assert.equal(got.pages.length, 20);
+  assert.equal(got.more, 20);
   assert.equal(got.others.length, 5);
   assert.ok(got.others.every((o) => got.pages.every((p) => p.path !== o)));
   assert.ok(got.pages.every((p) => p.is === "unread"));
-  assert.equal(h.reads(), 7);
+  assert.equal(h.reads(), 3);
+});
+
+void test("a rule lost on the page that changed least stands open, whatever else changed", async () => {
+  const lists = ["a", "b", "c", "d", "e"];
+  const h = host(
+    [
+      ...lists.map((n) => file(`${n}.html`, { deletions: 30 })),
+      file("rates.html"),
+      file("gone.html", { status: "deleted", deletions: 4 }),
+    ],
+    {
+      ...Object.fromEntries(
+        lists.flatMap((n) => [
+          [`old ${n}.html`, "<p>Open. Closed on Monday.</p>"],
+          [`new ${n}.html`, "<ul><li>Open<li>Closed on Monday</ul>"],
+        ]),
+      ),
+      "old rates.html": "<p>Open.</p><p>Wear a jacket.</p>",
+      "new rates.html": "<p>Open.</p>",
+    },
+  );
+  const got = await h.read();
+  assert.ok(got !== undefined && got !== "unread");
+  assert.deepEqual(
+    got.pages.slice(0, 2).map((p) => p.path),
+    ["gone.html", "rates.html"],
+  );
+  assert.deepEqual([got.pages.length, got.more], [7, 0]);
+});
+
+void test("past the most text that's compared, a page is named as not compared", async () => {
+  const long = `<p>${"Wear a jacket on the water. ".repeat(9_000)}</p>`;
+  const names = Array.from({ length: 6 }, (_, i) => `p${String(i)}.html`);
+  const h = host(
+    names.map((n) => file(n)),
+    Object.fromEntries(
+      names.flatMap((n) => [
+        [`old ${n}`, long],
+        [`new ${n}`, long],
+      ]),
+    ),
+  );
+  const got = await h.read();
+  assert.ok(got !== undefined && got !== "unread");
+  assert.equal(got.pages.length, 4);
+  assert.deepEqual([got.more, got.others], [2, ["p4.html", "p5.html"]]);
 });
 
 void test("a read that fails says that it can't be told, and never that nothing is gone", async () => {
@@ -149,7 +203,7 @@ void test("a read that fails says that it can't be told, and never that nothing 
   console.error = () => undefined;
   try {
     const got = await wordsChanged(
-      { ...h.code, text: () => Promise.reject(new Error("engine: gone")) },
+      { ...h.code, texts: () => Promise.reject(new Error("engine: gone")) },
       "harbor/host",
       { number: 3, base: "main", head: "new", paths: ["a.html"] },
     );

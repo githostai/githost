@@ -677,26 +677,29 @@ export function codeReads(d: CodeReadDeps) {
       );
       return { files: out.files, mergeBase: out.mergeBase };
     },
-    /** A file's text at a commit, or undefined for one that's longer than `most` bytes or isn't text. `pull` as raw's. One subrequest. */
-    text: async (
+    /**
+     * Files' text at a commit, by path, at most 100 of them: none for one that isn't there, isn't text, or is past the
+     * engine's 256 KB a file or 4 MB in all. `pull` as raw's. One subrequest, however many.
+     */
+    texts: async (
       r: string,
-      q: { ref: string; path: string; pull: number; most: number },
-    ): Promise<string | undefined> => {
-      const s = await stream(
+      q: { ref: string; paths: readonly string[]; pull: number },
+    ): Promise<ReadonlyMap<string, string>> => {
+      const out = await json(
         d,
         r,
-        "blob",
-        { ref: q.ref, path: q.path, head: q.most + 1 },
+        "blobs",
+        { commit: q.ref, paths: [...q.paths] },
         q.pull,
       );
-      if (s.body === null) return undefined;
-      const { head, size } = await readCapped(s.body, s.size, q.most);
-      if (size > q.most || head.includes(0)) return undefined;
-      try {
-        return new TextDecoder("utf-8", { fatal: true }).decode(head);
-      } catch {
-        return undefined;
-      }
+      return new Map(
+        out.files.flatMap(({ path, text }) =>
+          // The engine puts U+FFFD where the bytes aren't UTF-8.
+          typeof text !== "string" || /[\0\uFFFD]/.test(text)
+            ? []
+            : [[path, text] as const],
+        ),
+      );
     },
     /** Blame, each commit with the account its author's email names (the directory, one batch). */
     blame: async (

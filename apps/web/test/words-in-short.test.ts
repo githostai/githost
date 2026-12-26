@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { changedWords } from "../src/lib/changed-words.ts";
-import { inShort } from "../src/lib/words-in-short.ts";
+import type { PageWords } from "../src/lib/repo/words-changed.ts";
+import { inShort, pagesInShort } from "../src/lib/words-in-short.ts";
 
 const short = (gone: string[], fresh: string[], byLine = false): string =>
   inShort(changedWords(gone, fresh), byLine);
@@ -32,4 +33,30 @@ void test("nothing gone or changed is said, and what differs only in punctuation
     short([OLD], ["Bring the boat back to the pier, by six."]),
     "every sentence still there, none new. 1 more differs only in punctuation or capitals",
   );
+});
+
+void test("several pages in a line: on how many of them something is gone, and never that nothing is", () => {
+  const page = (gone: string[], fresh: string[]): PageWords => ({
+    is: "compared",
+    path: "a.html",
+    was: 9,
+    words: changedWords(gone, fresh),
+    byLine: false,
+  });
+  const right = page([], ["Open all winter."]);
+  const lost = page(["We keep a deposit."], []);
+  const edited = page([OLD], ["Bring the boat back to the pier by five."]);
+  const deleted: PageWords = { is: "deleted", path: "b.html" };
+  const unread: PageWords = { is: "unread", path: "c.html" };
+  for (const [pages, says] of [
+    [[right, right], "every sentence still there"],
+    [[right, lost, edited], "words gone or changed on 2 of them"],
+    [[deleted, lost], "words gone or changed on each of them"],
+    [[right, unread], "githost can't compare 1 of them"],
+    [
+      [right, lost, unread],
+      "words gone or changed on 1 of them, githost can't compare 1 of them",
+    ],
+  ] as const)
+    assert.equal(pagesInShort(pages), says);
 });

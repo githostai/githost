@@ -212,7 +212,7 @@ export default async function walk(w: Walk): Promise<void> {
   );
   check(
     "the line over it says which pull request it's from",
-    /^Not a githost page With pull request #\d+'s changes, not in harbor\/host until merged\. Put here by /.test(
+    /^Not a githost page With pull request #\d+'s changes, not merged yet\. Put here by /.test(
       strip,
     ),
     strip,
