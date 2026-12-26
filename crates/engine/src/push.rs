@@ -15,7 +15,8 @@
 //! - The pack is `write_pack_between`, upload-pack's own: what our tips reach that the remote's
 //!   tips (those we have) don't. It's written to a file first, so its size is known
 //!   and the upload streams from disk.
-//! - Answer: `{refs: [{ref, old, new, ok, message?}], unpack, bytes, ms, status}`.
+//! - Answer: `{refs: [{ref, old, new, ok, message?}], unpack, bytes, ms, status}`, and `said` when the remote refused a
+//!   ref: what it said beside its report, which is where GitHub names the rule.
 
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
@@ -41,6 +42,9 @@ struct PushReq {
 
 /// One command: (ref, remote's old, our new).
 type Command = (String, ObjectId, ObjectId);
+
+/// The most of what a remote says beside a refusal that's kept: GitHub's longest, for a secret in a commit, starts with why.
+const MAX_SAID: usize = 2_000;
 
 const TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
 
@@ -137,13 +141,18 @@ fn push(db: &gix::odb::Handle, dir: &std::path::Path, remote: &str, private: boo
             "message": match st { Some(Some(m)) => m.clone(), Some(None) => String::new(), None => "the remote didn't report it".into() },
         }));
     }
-    Ok(json!({
+    let turned_down = commands.iter().any(|(name, ..)| !matches!(report.refs.get(name), Some(None)));
+    let mut answer = json!({
         "status": 200,
         "refs": refs,
         "unpack": report.unpack,
         "bytes": bytes,
         "ms": started.elapsed().as_millis() as u64,
-    }))
+    });
+    if turned_down && !report.said.is_empty() {
+        answer["said"] = report.said.into();
+    }
+    Ok(answer)
 }
 
 struct Remove(std::path::PathBuf);
@@ -254,6 +263,19 @@ struct Report {
     unpack: String,
     /// ref → None for ok, Some(reason) for ng.
     refs: HashMap<String, Option<String>>,
+    /// What it said meanwhile (side-band 2), as lines of plain text, at most MAX_SAID.
+    said: String,
+}
+
+/// A remote's words as they can be shown: whole lines, with nothing a terminal would act on.
+fn plain(said: &[u8]) -> String {
+    let text = String::from_utf8_lossy(said);
+    let lines: Vec<String> = text
+        .split(['\n', '\r'])
+        .map(|l| l.chars().filter(|c| !c.is_control()).collect::<String>().trim_end().to_owned())
+        .filter(|l| !l.is_empty())
+        .collect();
+    lines.join("\n").chars().take(MAX_SAID).collect()
 }
 
 fn send(agent: &ureq::Agent, remote: &str, stand_in: &str, caps: &[String], commands: &[Command], pack: &std::path::Path, pack_len: u64) -> Res<Report> {
@@ -291,9 +313,10 @@ fn send(agent: &ureq::Agent, remote: &str, stand_in: &str, caps: &[String], comm
     parse_report(&out, sideband)
 }
 
-/// The report-status, out of side-band 1 when it's on (band 2 is progress, band 3 a fatal error).
+/// The report-status, out of side-band 1 when it's on (band 2 is what it says meanwhile, band 3 a fatal error).
 fn parse_report(body: &[u8], sideband: bool) -> Res<Report> {
     let mut data = Vec::new();
+    let mut said = Vec::new();
     if sideband {
         let mut at = 0;
         while at < body.len() {
@@ -302,6 +325,7 @@ fn parse_report(body: &[u8], sideband: bool) -> Res<Report> {
             if let Pkt::Data(d) = p {
                 match d.first() {
                     Some(1) => data.extend_from_slice(&d[1..]),
+                    Some(2) => said.extend_from_slice(&d[1..]),
                     Some(3) => return Err(format!("the remote failed: {}", String::from_utf8_lossy(&d[1..]).trim()).into()),
                     _ => {}
                 }
@@ -310,7 +334,7 @@ fn parse_report(body: &[u8], sideband: bool) -> Res<Report> {
     } else {
         data = body.to_vec();
     }
-    let mut report = Report { unpack: String::new(), refs: HashMap::new() };
+    let mut report = Report { unpack: String::new(), refs: HashMap::new(), said: plain(&said) };
     let mut at = 0;
     while at < data.len() {
         let (p, n) = githost_wire::decode(&data[at..])?;
@@ -381,6 +405,13 @@ mod tests {
         assert_eq!(r.unpack, "ok");
         assert_eq!(r.refs["refs/heads/main"], None);
         assert_eq!(r.refs["refs/tags/v1"], Some("already exists".into()));
+        assert_eq!(r.said, "progress");
+    }
+
+    #[test]
+    fn what_a_remote_says_is_kept_as_plain_lines() {
+        assert_eq!(plain(b"error: GH006: no\x1b[31m.        \n\r\n        \nerror: why\n"), "error: GH006: no[31m.\nerror: why");
+        assert_eq!(plain("\u{e9}".repeat(MAX_SAID + 5).as_bytes()).chars().count(), MAX_SAID);
     }
 
     #[test]
@@ -553,6 +584,24 @@ mod tests {
         assert_eq!(v["refs"][0]["ok"], false, "{v}");
         assert!(v["refs"][0]["message"].as_str().unwrap().contains("never forces"), "{v}");
         assert_eq!(git(&remote_dir, &["rev-parse", "refs/heads/main"]), two);
+
+        // A branch the remote guards, as GitHub's protected ones: refused with its words, and the tag beside it goes.
+        git(&src, &["reset", "-q", "--hard", &two]);
+        std::fs::write(src.join("guarded.txt"), "no").unwrap();
+        git(&src, &["add", "."]);
+        git(&src, &["commit", "-qm", "guarded"]);
+        let guarded = git(&src, &["rev-parse", "HEAD"]);
+        let db = odb_at(&src.join(".git/objects")).unwrap();
+        let hook = remote_dir.join("hooks/update");
+        std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+        std::fs::write(&hook, "#!/bin/sh\ncase $1 in refs/heads/*) echo 'error: GH006: Protected branch update failed.' >&2; exit 1;; esac\n").unwrap();
+        std::fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        let v = push(&db, &t.join("scratch5"), &url, false, stand_in, &[("refs/heads/main".to_owned(), guarded), ("refs/tags/v2".to_owned(), two.clone())]).unwrap();
+        assert_eq!((&v["refs"][0]["ok"], &v["refs"][0]["message"]), (&json!(false), &json!("hook declined")), "{v}");
+        assert_eq!(v["refs"][1]["ok"], true, "{v}");
+        assert!(v["said"].as_str().unwrap().contains("GH006: Protected branch update failed."), "{v}");
+        assert_eq!(git(&remote_dir, &["rev-parse", "refs/heads/main"]), two);
+        std::fs::remove_file(&hook).unwrap();
 
         // A wrong key is refused by the remote, and said so.
         let e = push(&db, &t.join("scratch6"), &url, false, "someone-else", &refs).unwrap_err();

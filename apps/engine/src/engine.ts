@@ -2073,6 +2073,8 @@ export interface MirrorResult {
   }[];
   unpack?: string;
   upToDate?: boolean;
+  /** What the other side said beside a ref it refused, in lines: which rule, say. At most 2,000 characters. */
+  said?: string;
   bytes: number;
   ms: number;
 }
