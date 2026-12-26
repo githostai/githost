@@ -18,10 +18,12 @@ interface Props {
   shown: string;
   /** Its computer, where that's offline: by name to whoever is told it. */
   offline?: { readonly computer: string | null } | null | undefined;
+  /** It runs on githost's own machine. */
+  onGithost?: boolean | undefined;
 }
-const { back, self, shown, offline = null } = Astro.props;
+const { back, self, shown, offline = null, onGithost = false } = Astro.props;
 const next = nextOf(back.at, offline !== null, Date.now());
 ---
 {back.answered === false
   ? <>You closed {shown}'s question <Time at={back.at} format="words" />.</>
-  : <>{back.id === self ? "You" : "Somebody"} wrote back <Time at={back.at} format="words" />{`, and ${shown} ${nextWords(next, computerCalled(offline?.computer ?? null))}`}.</>}
+  : <>{back.id === self ? "You" : "Somebody"} wrote back <Time at={back.at} format="words" />{`, and ${shown} ${nextWords(next, computerCalled(offline?.computer ?? null), onGithost)}`}.</>}

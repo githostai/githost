@@ -171,7 +171,7 @@ const afterThat = (back: { readonly at: number; readonly unread: boolean }): str
   const next = nextOf(back.at, offline !== null, Date.now());
   return next === "late" && back.unread
     ? "hasn't read that yet"
-    : nextWords(next, offline === null || offline.named ? computerCalled(offline?.called ?? null) : offline.called);
+    : nextWords(next, offline === null || offline.named ? computerCalled(offline?.called ?? null) : offline.called, live?.place === "githost");
 };
 const here = agentPath(login);
 const limitSaid = limit === undefined ? null : limitWords(limit, held?.limited === true ? { as: "held", name: held.place?.name ?? "Its codespace" } : { as: "agent" });

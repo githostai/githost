@@ -68,6 +68,8 @@ export interface Spoke {
     readonly at: number;
     readonly answered?: boolean | undefined;
   } | null;
+  /** It runs on githost's own machine: its row has one only then. Undefined where that isn't known. */
+  readonly onGithost?: boolean | undefined;
   readonly retired: boolean;
   /**
    * The Claude Code window it's asleep in, which githost can't open (githost#981): its computer's name, where that's the

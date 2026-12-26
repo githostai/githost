@@ -1164,10 +1164,15 @@ void test("whoever reads only the first line hears who they wrote to last, and w
   );
   // What they wrote is in, and it hasn't gone on: whether there's anything to do, and never that it "isn't working now"
   // (githost#1089).
-  const to = (name: string, next: "offline" | "soon" | "late") => ({
+  const to = (
+    name: string,
+    next: "offline" | "soon" | "late",
+    onGithost = false,
+  ) => ({
     name,
     next,
     computer: "its computer, cedar,",
+    onGithost,
   });
   assert.equal(
     says({ answered: [to("keeper", "soon")], moving: only }),
@@ -1181,7 +1186,24 @@ void test("whoever reads only the first line hears who they wrote to last, and w
     says({ answered: [to("keeper", "late")], moving: only }),
     "You wrote back to keeper, and it hasn't gone on yet. Its computer may be off.|",
   );
+  // On githost's own machine, nobody is sent looking for a computer.
+  assert.equal(
+    says({ answered: [to("keeper", "soon", true)], moving: only }),
+    "You wrote back to keeper, and it goes on by itself.|",
+  );
+  assert.equal(
+    says({ answered: [to("keeper", "late", true)], moving: only }),
+    "You wrote back to keeper, and it hasn't gone on yet. Write to it if it stays that way.|",
+  );
   const others = "None of your other agents is waiting for you.";
+  assert.equal(
+    says({ answered: [to("keeper", "soon", true), to("scout", "soon", true)] }),
+    `You wrote back to 2 of your agents, and they go on by themselves.|${others}`,
+  );
+  assert.equal(
+    says({ answered: [to("keeper", "soon", true), to("scout", "soon")] }),
+    `You wrote back to 2 of your agents, and they go on by themselves, unless a computer one runs on is off.|${others}`,
+  );
   assert.equal(
     says({ answered: [to("keeper", "soon"), to("scout", "soon")] }),
     `You wrote back to 2 of your agents, and they go on by themselves, unless their computers are off.|${others}`,

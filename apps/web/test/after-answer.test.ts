@@ -14,16 +14,24 @@ void test("an answer starts its agent, unless its computer is off; only one that
   // However long ago: nothing there can read it, and nothing is wrong.
   assert.equal(nextOf(1_000, true, 1_000 + 100 * WAKING_MS), "offline");
   assert.equal(
-    nextWords("soon", computerCalled(null)),
+    nextWords("soon", computerCalled(null), false),
     "goes on by itself, unless its computer is off",
   );
-  assert.equal(nextWords("late", computerCalled(null)), "hasn't gone on yet");
   assert.equal(
-    nextWords("offline", computerCalled("cedar")),
+    nextWords("late", computerCalled(null), false),
+    "hasn't gone on yet",
+  );
+  // On githost's own machine there's no computer to look for.
+  assert.equal(
+    nextWords("soon", computerCalled(null), true),
+    "goes on by itself",
+  );
+  assert.equal(
+    nextWords("offline", computerCalled("cedar"), false),
     "goes on once its computer, cedar, is back",
   );
   assert.equal(
-    nextWords("offline", computerCalled(null)),
+    nextWords("offline", computerCalled(null), false),
     "goes on once its computer is back",
   );
 });
