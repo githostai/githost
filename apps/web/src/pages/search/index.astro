@@ -135,13 +135,13 @@ if (moved === null && q.length > MAX_QUERY) {
     loadFound(Astro, "This search", () => searchRepos(s, asRepos, cursor)),
     word === null ? null : ownerNamed(s, word),
     // The repositories stand without them.
-    !forAgents ? NONE_FOUND : findAgents(s, q, Astro.locals.me?.name, AGENTS).catch((e: unknown) => {
+    !forAgents ? NONE_FOUND : findAgents(s, q, Astro.locals.me?.name, AGENTS, AGENTS).catch((e: unknown) => {
       console.error(failureLine("search: agents", e));
       agentsUnread = true;
       return NONE_FOUND;
     }),
   ]);
-  noAgent = forAgents && me !== null && !agentsUnread && theirs.agents.length + theirs.also.length + theirs.unasked.length + theirs.unread.length === 0;
+  noAgent = forAgents && me !== null && !agentsUnread && theirs.agents.length + theirs.earlier.jobs.length + theirs.also.length + theirs.unasked.length + theirs.unread.length === 0;
   if (r instanceof Response) return r;
   repos = r.page;
   next = r.next;
@@ -179,23 +179,24 @@ const ignored = type === "issues" ? leftOut(asIssues, asIssues.repo !== null) : 
     cursor={type === "wikis" ? { newest: wikisPage > 1 ? wikisHref(wikisPage - 1) : undefined, older: more ? wikisHref(wikisPage + 1) : undefined, counted } : { newest: cursor === null ? undefined : ranked && offset > SEARCH_LISTED ? pageHref(`r${offset - SEARCH_LISTED}`, of) : pageHref(null), older: next !== null ? pageHref(next, ranked ? of : undefined) : undefined, counted }}
     ranked={ranked ? { from: offset + 1, of } : type === "wikis" ? { from: (wikisPage - 1) * WIKIS_LISTED + 1, of: wikisTotal } : undefined}
     pages={pages}
-    answered={agents.agents.length > 0 || owner !== null}
+    answered={agents.agents.length > 0 || agents.earlier.jobs.length > 0 || owner !== null}
     repos={repos}
     issues={issues}
-    nothing={noAgent ? { title: `Nothing matched “${q}”`, text: "No agent of yours has it in its name or at the start of the last thing you asked it for, and no repository has it either." } : undefined}
+    nothing={noAgent ? { title: `Nothing matched “${q}”`, text: "No agent of yours was ever asked for that or has it in its name, and no repository has it either." } : undefined}
     error={error}
     scopeLinks={scopeLinks}
     label={type === "issues" ? "Search issues and pull requests that involve you" : type === "wikis" ? "Search wikis" : "Search repositories and agents"}
     start={type === "wikis" ? { title: "Find a wiki page", text: "Type words from the page." } : { title: "Find a repository or an agent", text: "Type part of its name. An agent is found by what you asked it for too, and a repository by its owner's name or a word from its description." }}
   >
-    {(agents.agents.length > 0 || agents.also.length > 0 || agents.unasked.length > 0 || agents.unread.length > 0 || agentsUnread) && (
+    {(agents.agents.length > 0 || agents.earlier.jobs.length > 0 || agents.also.length > 0 || agents.unasked.length > 0 || agents.unread.length > 0 || agentsUnread) && (
       <section slot="first" class="se-agents" aria-labelledby="agents-h">
         <h2 id="agents-h">Agents</h2>
-        {agentsUnread ? <CouldntRead what={`which agents “${q}” finds`} /> : <AgentsFound found={agents} text={q} labelledby="agents-h" brief />}
+        {agentsUnread ? <CouldntRead what={`which agents “${q}” finds`} /> : <AgentsFound found={agents} text={q} labelledby="agents-h" brief level={3} />}
+        {agents.earlier.more && !agents.more && <p class="se-all"><a href={findAgentsPath(q)}>More earlier jobs “{q}” finds</a></p>}
         {agents.more && <p class="se-all"><a href={findAgentsPath(q)}>All {agents.total.toLocaleString("en")} agents “{q}” finds</a></p>}
       </section>
     )}
-    {noAgent && <p slot="none" class="sr-none">An agent may still have the job: only the first line of the last thing you asked each one is looked through, up to 280 characters, and nothing you asked before that. <a href="/agents">See all your agents</a>.</p>}
+    {noAgent && <p slot="none" class="sr-none">Every job your agents were given is looked through, finished ones and those of retired agents too, by the words of the goal. A longer brief beside the goal isn't. <a href="/agents">See all your agents</a>.</p>}
     {secretNamed(q) && (
       <p slot="none" class="sr-none">
         Search doesn't look in keys or secrets. {keysOf === undefined ? "Each is in the settings of the person, organization or repository that keeps it." : (

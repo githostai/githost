@@ -1,0 +1,92 @@
+---
+/**
+ * Jobs that agents had before the one they're on, found by the words they were asked in (lib/account/find-agents.ts,
+ * githost#1127): what was asked and when, what came of it, and whose it was, which may have retired since. Each leads to
+ * that goal among the goals its agent had, and never to what the agent is on now.
+ *
+ * @example <EarlierJobs earlier={found.earlier} text="insurance" level={3} />
+ */
+import type { FoundEarlier, FoundJob } from "../../lib/account/find-agents";
+import { gist } from "../../lib/feedrows";
+import { accountPath, agentShown, goalSetPath, issuePath, profilePath, pullPath } from "../../lib/format";
+import { fromTyped } from "../../lib/people-box/asked-text";
+import { statusInTwo } from "../../lib/status-html";
+import IdentityMark from "../IdentityMark.astro";
+import Time from "../Time.astro";
+
+interface Props {
+  earlier: FoundEarlier;
+  /** What was typed. */
+  text: string;
+  /** Its heading's level. */
+  level: 2 | 3;
+  /** Some agent has a job now with the words, listed before these. */
+  after: boolean;
+}
+const { earlier, text, level, after } = Astro.props;
+const Heading = `h${String(level)}` as "h2" | "h3";
+const { me } = Astro.locals;
+const ownerOf = (login: string): string => login.slice(0, login.indexOf("/"));
+/** It never said it was done, and nobody did. */
+const UNFINISHED = {
+  replaced: "It was given another job before it said this one was done.",
+  "taken-away": "The job was taken back.",
+  retired: "It retired before it said this was done.",
+} as const;
+const openEnd = (j: FoundJob): string | null => (j.ended === "done" ? null : j.claimedAt !== null && j.ended !== "taken-away" ? null : UNFINISHED[j.ended]);
+const saidOf = (j: FoundJob) => (j.said === null ? null : statusInTwo(j.said.text).lead);
+---
+<section class="ej" aria-labelledby="earlier-h">
+  <Heading id="earlier-h" class="ej-h">Earlier jobs</Heading>
+  {!after && <p class="ej-note">No agent is on this now. It was asked before:</p>}
+  <ol class="ej-list">
+    {earlier.jobs.map((j) => {
+      const owner = ownerOf(j.login);
+      const end = openEnd(j);
+      const last = saidOf(j);
+      const { called } = j;
+      return (
+        <li class="ej-row">
+          <div class="ej-who">
+            <IdentityMark name={j.login} kind="agent" size={32} />
+            <div class="ej-id">
+              <a class="ej-name" href={accountPath(j.login, "agent")} title={j.login}>{agentShown(j.login, owner)}</a>
+              <span class="ej-meta">{owner.toLowerCase() === (me?.name ?? "").toLowerCase() ? "Yours" : owner}{j.retired && ", retired since"}</span>
+            </div>
+          </div>
+          <div class="ej-job">
+            <p class="ej-by">{j.yours ? "You asked" : <><a href={profilePath(j.by)}>{j.by}</a> asked</>} <Time at={j.at} format="words" />{j.issue !== null && <> · <a href={issuePath(j.issue.repo, j.issue.number)}>{`${j.issue.repo}#${String(j.issue.number)}`}</a></>}</p>
+            <p class="ej-words"><a href={goalSetPath(j.login, j.at)}>{gist(fromTyped(j.words, text))}</a></p>
+            {called !== null && <p class="ej-end">{called.yours ? "You" : <a href={profilePath(called.by)}>{called.by}</a>} {called.pull !== null ? <>{called.verdict === "done" ? "merged" : "asked for changes on"} <a href={pullPath(called.pull.repo, called.pull.number)}>{`${called.pull.repo}#${String(called.pull.number)}`}</a></> : called.verdict === "done" ? "said it was done" : "said it wasn't done yet"} <Time at={called.at} format="words" />{called.pull === null && called.reason.trim() !== "" ? <>: <q>{called.reason.trim()}</q></> : "."}</p>}
+            {called?.verdict !== "done" && j.claimedAt !== null && <p class="ej-end">It said it was done <Time at={j.claimedAt} format="words" />, and nobody answered.</p>}
+            {end !== null && <p class="ej-end">{end}</p>}
+            {last !== null && last !== "" && <p class="ej-last">What it last said then: <span class="markdown status-md" set:html={last} /></p>}
+          </div>
+        </li>
+      );
+    })}
+  </ol>
+</section>
+<style>
+  .ej { display: flex; flex-direction: column; gap: var(--space-inline); min-width: 0; }
+  .ej-h { margin: 0; font-size: var(--text-sm); font-weight: var(--fw-medium); }
+  .ej-note { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
+  .ej-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); }
+  .ej-row { display: grid; grid-template-columns: 12.25rem minmax(0, 1fr); gap: var(--gap-columns); padding: var(--pad-sheet); }
+  .ej-row + .ej-row { border-top: 1px solid var(--border-muted); }
+  .ej-row p { margin: 0; max-width: 40rem; overflow-wrap: anywhere; text-wrap: pretty; }
+  .ej-who { display: flex; gap: var(--space-inline); align-items: flex-start; min-width: 0; }
+  .ej-id { display: flex; flex-direction: column; min-width: 0; font-size: var(--text-meta); line-height: 1.4; }
+  /* A standalone link: a 24px line, the least target (WCAG 2.5.8). */
+  .ej-name { width: fit-content; max-width: 100%; min-height: 24px; line-height: 24px; margin-top: -3px; font-size: var(--text-sm); font-weight: var(--fw-semibold); color: var(--fg-agent); text-decoration: none; overflow-wrap: anywhere; } /* spacing: gives back the room its target's padding takes */
+  .ej-name:is(:hover, :focus-visible) { text-decoration: underline; }
+  .ej-meta { color: var(--fg-muted); }
+  .ej-job { display: flex; flex-direction: column; gap: var(--space-pair); min-width: 0; }
+  .ej-by { font-size: var(--text-meta); color: var(--fg-muted); }
+  .ej-words { font-size: var(--text-md); line-height: var(--lh-normal); font-weight: var(--fw-semibold); }
+  .ej-words a { color: var(--fg-default); text-decoration: underline; text-decoration-color: var(--link-underline); text-underline-offset: 3px; }
+  .ej-end { font-size: var(--text-body); }
+  .ej-last { font-size: var(--text-body); color: var(--fg-muted); }
+  .ej-last :global(p) { display: inline; }
+  @media (max-width: 48rem) { .ej-row { grid-template-columns: minmax(0, 1fr); gap: var(--space-inline); } }
+</style>

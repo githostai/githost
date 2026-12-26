@@ -29,7 +29,7 @@ export interface GoalsHad {
 }
 
 /**
- * The goals the agent `login` had, before the act `before` (null: the newest). 404 for an agent the viewer can't see
+ * The goals the agent `login` had, before the act `before` (null: the newest), or from the one set at `setAt` back. 404 for an agent the viewer can't see
  * or whose sessions they may not read.
  *
  * Bounds, in subrequests: the directory 1, the agent itself 4 (readAbout), its goals 2, the names 1, and the issues
@@ -39,11 +39,12 @@ export async function goalsHad(
   s: Services,
   login: string,
   before: number | null,
+  setAt: number | null,
   signedIn: boolean,
 ): Promise<GoalsHad> {
   const agent = await agentNamed(s, login, "retired-too");
   return alreadyFound(signedIn, "The goals this agent had", () =>
-    goalsWith(s, agent, before),
+    goalsWith(s, agent, before, setAt),
   );
 }
 
@@ -51,6 +52,7 @@ async function goalsWith(
   s: Services,
   agent: DirectoryAgent,
   before: number | null,
+  setAt: number | null,
 ): Promise<GoalsHad> {
   const [read, history] = await Promise.all([
     readAbout(s, agent),
@@ -58,11 +60,11 @@ async function goalsWith(
       GoalClient.goalHistory(
         a,
         { accountId: agent.id },
-        { before, limit: ACTS },
+        { before, set_at: setAt, limit: ACTS },
       ),
     ),
   ]);
-  const { goals, older } = goalsOf(history.acts, history.next, before === null);
+  const { goals, older } = goalsOf(history.acts, history.next, history.newest);
   const [{ who, personRevoked }, links] = await Promise.all([
     peopleStanding(s, [
       ...aboutIds(read),

@@ -8,7 +8,9 @@
  */
 import type { FoundAgents } from "../../lib/account/find-agents";
 import { findAgentsPath } from "../../lib/format";
+import { fromTyped } from "../../lib/people-box/asked-text";
 import AgentStatus from "./AgentStatus.astro";
+import EarlierJobs from "./EarlierJobs.astro";
 
 interface Props {
   found: FoundAgents;
@@ -17,8 +19,10 @@ interface Props {
   /** The heading that names the list. */
   labelledby: string;
   brief?: boolean;
+  /** The level of the heading over earlier jobs. */
+  level: 2 | 3;
 }
-const { found, text, labelledby, brief = false } = Astro.props;
+const { found, text, labelledby, brief = false, level } = Astro.props;
 const { me, services } = Astro.locals;
 const self = me?.name?.toLowerCase() ?? "";
 const part = text.trim().replace(/^.*\//, "");
@@ -26,15 +30,17 @@ const part = text.trim().replace(/^.*\//, "");
 const words = text.trim().replace(/^[\w-]+\//, "");
 const and = new Intl.ListFormat("en-US").format(found.unread);
 ---
-{found.some && <p class="af-note" role="status">No agent was asked for all of that. These were asked for some of it.</p>}
+{found.some && <p class="af-note" role="status">No agent was ever asked for all of that. {found.agents.length + found.earlier.jobs.length === 1 ? "This one was" : "These were"} asked for some of it.</p>}
 {found.agents.length > 0 && (
   <ol class="said-list" aria-labelledby={labelledby}>
-    {found.agents.map((f) => <AgentStatus agent={f.agent} viewer={self} selfId={services.viewerId} links={found.links} whose={f.owner.toLowerCase() === self ? "Yours" : f.owner} mayAct={f.mayAct} restUnderMore={brief} askedFor={f.asked} />)}
+    {found.agents.map((f) => <AgentStatus agent={f.agent} viewer={self} selfId={services.viewerId} links={found.links} whose={f.owner.toLowerCase() === self ? "Yours" : f.owner} mayAct={f.mayAct} restUnderMore={brief} askedFor={f.asked === null ? null : { ...f.asked, words: fromTyped(f.asked.words, words) }} />)}
   </ol>
 )}
-{((found.more && !brief) || found.also.length > 0 || found.unasked.length > 0 || found.unread.length > 0) && (
+{found.earlier.jobs.length > 0 && <EarlierJobs earlier={found.earlier} text={words} level={level} after={found.agents.length > 0} />}
+{((found.more && !brief) || (found.earlier.more && !brief) || found.also.length > 0 || found.unasked.length > 0 || found.unread.length > 0) && (
   <p class="af-note ink-links" role="status">
     {found.more && !brief && <>There are more. Type another word of what you asked, or more of the name. </>}
+    {found.earlier.more && !found.more && !brief && <>There are more earlier jobs. Type another word of what you asked. </>}
     {found.also.length > 0 && <>Also in {found.also.map((o, i) => <>{i > 0 && (i === found.also.length - 1 ? " and " : ", ")}<a href={findAgentsPath(`${o}/${part}`)}>{o}</a></>)}. </>}
     {found.unasked.length > 0 && <>What you asked agents of {found.unasked.map((o, i) => <>{i > 0 && (i === found.unasked.length - 1 ? " and " : ", ")}<a href={findAgentsPath(`${o}/${words}`)}>{o}</a></>)} for wasn't looked through. </>}
     {found.unread.length > 0 && <>{and}'s agents couldn't be read just now. Reload to try again.</>}

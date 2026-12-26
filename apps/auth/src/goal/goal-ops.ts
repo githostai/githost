@@ -544,16 +544,13 @@ async function history(
   const setAt = url.searchParams.get("set_at");
   if (setAt !== null && (!/^\d{1,15}$/.test(setAt) || before !== null))
     throw invalid("set_at: when a goal was set, in ms, and no before");
-  const rows = GoalSql.selectActs(
-    sql,
-    entity.accountId,
+  const from =
     setAt !== null
       ? GoalSql.selectAfterGoal(sql, entity.accountId, Number(setAt))
       : before === null
         ? null
-        : Number(before),
-    limit + 1,
-  );
+        : Number(before);
+  const rows = GoalSql.selectActs(sql, entity.accountId, from, limit + 1);
   const acts = rows.slice(0, limit);
   return {
     // A goal's body is the brief its session hears first: read as the session's message is.
@@ -564,6 +561,7 @@ async function history(
         ? act
         : { ...act, goal: { ...act.goal, body: null } },
     ),
+    newest: from === null,
     next: rows.length > limit ? (acts.at(-1)?.seq ?? null) : null,
   };
 }

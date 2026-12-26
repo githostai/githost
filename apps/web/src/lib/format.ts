@@ -364,6 +364,9 @@ export const codespacePath = (login: string) => `${agentPath(login)}/codespace`;
 export const messagesPath = (login: string) => `${agentPath(login)}/messages`;
 /** The goals it has had. */
 export const goalsPath = (login: string) => `${agentPath(login)}/goals`;
+/** The goal an agent was given at `setAt`, among those it had. */
+export const goalSetPath = (login: string, setAt: number) =>
+  `${goalsPath(login)}?goal=${String(setAt)}#asked-${String(setAt)}`;
 export const sessionsPath = (login: string, q: Record<string, string> = {}) =>
   `${agentPath(login)}?${new URLSearchParams({ tab: "sessions", ...q })}`;
 /** One session's page: its facts and its transcript. Target: `/agents/<name>/sessions/<id>`. */
