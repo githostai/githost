@@ -18,6 +18,7 @@ import { withParam } from "../../lib/paging";
 import { withView, type DiffChoice } from "../../lib/diff-view";
 import type { CommitRead } from "../../lib/repo/commit-read";
 import { pageAfter } from "../../lib/picture-diff";
+import { goneInShort } from "../../lib/words-in-short";
 import { ownCommit } from "../../lib/repo/own-commit";
 import { agentNamed, issuePath, newIssuePath, pageWhere, plural, shortRef } from "../../lib/format";
 import AskedFor from "../collab/AskedFor.astro";
@@ -82,6 +83,10 @@ const pageAt = (path: string) => (straight === undefined ? undefined : pageAfter
 const PAGES = 3;
 const pages = straight?.pages ?? [];
 const one = pages.length === 1 && straight?.pagesMore === false;
+/** The finished page can't show what's missing from it, and a hurried reader may look at nothing else. */
+const gone = goneInShort(straight?.words);
+/** The longest sentence that's quoted there. */
+const QUOTED = 160;
 const morePages = pages.length - PAGES;
 const fileOf = (path: string): string => path.split("/").at(-1) ?? path;
 /** For one whose agent is gone: an issue that another can take. */
@@ -102,6 +107,7 @@ const loadDiff = parent === undefined || from !== undefined ? undefined : (path:
       <div class="ch-straight">
         <p><Who name={straight.by} kind="agent" showKind link={linked} size={16} /> put this straight on <span class="mono">{shortRef(branch ?? "")}</span>. Nobody else reviewed it first.</p>
         {pages.length > 0 && <p class="ch-see ink-links">{one ? <a href={pageAt(pages[0] ?? "")}>See the page with its changes</a> : <>See the pages with their changes: {pages.slice(0, PAGES).map((path, i) => <>{i > 0 && ", "}<a href={pageAt(path)} title={path}>{fileOf(path)}</a></>)}{straight.pagesMore ? " and others" : morePages > 0 && ` and ${plural(morePages, "other")}`}</>}</p>}
+        {gone !== undefined && <p class="ch-see ink-links"><a href="#words-h">{gone.says}</a>{gone.only !== undefined && <>: <q>{gone.only.length > QUOTED ? `${gone.only.slice(0, QUOTED - 1)}…` : gone.only}</q></>}</p>}
         {straight.job !== undefined && (
           <>
             <p>The work took <a href={comparePath(name, straight.job.old, straight.job.new)}>{straight.job.atLeast ? "at least " : ""}{plural(straight.job.others + 1, "commit")}</a>{straight.words !== undefined && <>. What's gone and what's new is from {straight.job.others === 1 ? "both" : "all of them"}</>}:</p>

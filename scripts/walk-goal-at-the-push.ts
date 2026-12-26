@@ -171,7 +171,7 @@ export default async function walk(w: Walk): Promise<void> {
         said.includes("You asked for") &&
           said.includes(WORDS) &&
           said.includes("Use the winter times.") &&
-          said.includes("Dogs are welcome.") &&
+          said.includes("1 sentence is gone: “Dogs are welcome.”") &&
           said.includes("The work took 2 commits.") &&
           !said.includes("Add a map"),
         said.slice(0, 900),
@@ -246,4 +246,46 @@ export default async function walk(w: Walk): Promise<void> {
       );
       check(`${as}: the page fits`, over <= 0, over);
     }
+
+  // One it merged itself, which nobody has walked by eye: what's gone, and each page, on the merged page.
+  const now2 = pageOf([
+    ...RULES.filter((r) => r !== LOST),
+    "Closed in January.",
+  ]);
+  await tool(team, token, "commit_files", {
+    repo: REPO,
+    branch: "agents/hut-in-winter",
+    from: "main",
+    message: "The hut in winter",
+    edits: [
+      {
+        path: hut,
+        content: now2.replace("Dogs are welcome.", "The hut is heated."),
+        base: blobOf(now2),
+      },
+    ],
+  });
+  const opened = await tool(team, token, "open_pull_request", {
+    repo: REPO,
+    head: "agents/hut-in-winter",
+    base: "main",
+    title: "The hut in winter",
+    body: "Says that the hut is heated.",
+  });
+  const number = Number(opened["number"]);
+  await tool(team, token, "merge_pull_request", { repo: REPO, number });
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto(`${base}/${REPO}/pull/${String(number)}`);
+    await shot(`merged-${String(width)}`, true);
+    check(
+      `merged-${String(width)}: what's gone, and the page itself`,
+      (await page
+        .getByRole("link", { name: "See the page, hut.html" })
+        .isVisible()) &&
+        (await page.locator("section.words").innerText()).includes(
+          "Dogs are welcome.",
+        ),
+    );
+  }
 }
