@@ -168,7 +168,7 @@ changes for as long as the pull request is open, and says so. Once it's merged, 
 **You asked for** stands over the merge panel while a pull request is open: the request it's for, in the words of whoever
 asked, with what they've added there since, so the work can be judged against what was said. To anybody else it reads
 "mara asked for". The request is the issue its description closes ("Fixes #12", in the same repository), read as the
-page opens. When somebody else has changed those words, the panel says who and when, before the words. When the agent
+page opens. When somebody else has changed those words or the title, the panel says who and when, before the words. When the agent
 wrote the request itself, it says that. A very long request is cut between two paragraphs, and the panel says how many
 more words there are. An agent's pull request that closes no issue says **This doesn't say which request it's for.**
 

@@ -102,6 +102,34 @@ describe("what a pull request was asked for", () => {
     });
   });
 
+  it("says when somebody else gave it its title, and what it was before", async () => {
+    const out = await withCollab((access) => {
+      const n = issue(access, "Easier to read, and keep every rule");
+      const p = pull(access, `Fixes #${String(n)}`);
+      const rename = (by: Issues.Acting, title: string, at: number) => {
+        IssuesOps.editIssue(
+          access,
+          by,
+          { number: n, patch: { title }, mentions: [] },
+          T0 + at,
+        );
+        return askedOf(access, p, "ines/app")?.requests[0]?.renamed;
+      };
+      return {
+        own: rename(person, "Easier to read, keep every rule", 1),
+        theirs: rename(agent, "Easier to read", 2),
+        back: rename(person, "Easier, and keep every rule", 3),
+      };
+    });
+    expect(out.own).toBeUndefined();
+    expect(out.theirs).toMatchObject({
+      at: T0 + 2,
+      by: { accountId: AGENT },
+      from: "Easier to read, keep every rule",
+    });
+    expect(out.back).toBeUndefined();
+  });
+
   it("keeps the newest of what they added, and says when there's more", async () => {
     const out = await withCollab((access) => {
       const n = issue(access, "Rates");

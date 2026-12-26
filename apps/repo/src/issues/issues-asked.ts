@@ -9,6 +9,7 @@ import { closesHere, closingReferences } from "./issues-closing.ts";
 import { ownRefsOf } from "./issues-refs.ts";
 import * as IssuesSql from "./issues-sql.ts";
 import type * as Issues from "./issues.ts";
+import { accountOf } from "./outside.ts";
 
 /** How many requests come with their words; any others are named. */
 const MAX_REQUESTS = 3;
@@ -18,6 +19,11 @@ const MAX_LATER = 3;
 const LATER_AMONG = 50;
 /** How many issues are named beside them. */
 const MAX_NAMED = 5;
+
+/** Whether both are one account here, or one person on GitHub. */
+const sameAuthor = (a: Repo.Author, b: Repo.Author): boolean =>
+  accountOf(a).accountId === accountOf(b).accountId &&
+  a.outside?.id === b.outside?.id;
 
 function requestOf(
   { sql, entity }: Repo.Context,
@@ -31,6 +37,7 @@ function requestOf(
     MAX_LATER + 1,
     LATER_AMONG,
   );
+  const renamed = IssuesSql.selectRenamed(sql, entity.repoId, issue.number);
   return {
     number: issue.number,
     title: issue.title,
@@ -38,6 +45,9 @@ function requestOf(
     author: issue.author,
     createdAt: issue.createdAt,
     ...(issue.edited === undefined ? {} : { edited: issue.edited }),
+    ...(renamed === undefined || sameAuthor(renamed.by, issue.author)
+      ? {}
+      : { renamed }),
     later: items.slice(-MAX_LATER),
     earlier: items.length > MAX_LATER || issue.comments > LATER_AMONG,
   };

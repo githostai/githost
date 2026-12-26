@@ -78,6 +78,11 @@ export default async function walk(w: Walk): Promise<void> {
     number: hours,
     markdown: "Put the winter hours up. The prices may change too.",
   });
+  await tool(team, token, "update_issue", {
+    repo: REPO,
+    number: hours,
+    title: "Winter hours and prices",
+  });
   const reworded = await propose(
     "Winter hours",
     `The winter hours are up.\n\nFixes #${String(hours)}`,
@@ -109,6 +114,8 @@ export default async function walk(w: Walk): Promise<void> {
         reworded,
         (t) =>
           t.includes(`${AGENT} changed these words`) &&
+          t.includes(`${AGENT} changed this title`) &&
+          t.includes("Winter hours") &&
           t.includes("See what they said before"),
       ],
       [

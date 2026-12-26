@@ -2,8 +2,8 @@
 /**
  * What a pull request was asked for, above what it changed and its merge box (githost#1095): the request in the words of
  * whoever asked, beside the work that answers it, so somebody judges it against what they said and not against what the
- * agent says it did. Read from the issue as the page opens. When somebody else has changed those words, that's said
- * before them. A pull request that names no request says so.
+ * agent says it did. Read from the issue as the page opens. When somebody else has changed those words or
+ * the title, that's said before them. A pull request that names no request says so.
  *
  * @example <AskedFor asked={data.asked} repo={name} author={pull.user} history={(entry) => historyPath(name, entry, here)} />
  */
@@ -46,9 +46,11 @@ const changed = (w: AskedWords, entry: string, by: string) =>
           <p class="asked-by"><Who name={r.by.login} kind={kindOf(r.by)} showKind />{r.via !== null && <> <Via name={r.via} of={r.by.login === me?.name ? undefined : r.by.login} /></>} · <Time at={r.at} />{r.edited !== undefined && edit === undefined && <> · edited</>}</p>
         </header>
         {r.by.login === author.login && r.by.type === "Bot" && <p class="asked-says">{sentenceName(author, naming)} wrote this request itself.</p>}
+        {r.renamed !== undefined && <p class="asked-says asked-changed">{nameOf(r.renamed.by.login)} changed this title <Time at={r.renamed.at} />. Before, it said <q>{r.renamed.from}</q>.</p>}
         {edit !== undefined && <p class="asked-says asked-changed">{edit.by} changed these words <Time at={edit.at} />.{edit.was !== undefined && <> <a href={edit.was}>See what they said before</a></>}</p>}
         {r.text.trim() === "" ? <p class="asked-says asked-quiet">The title is all it says.</p> : <blockquote><Body text={r.text} html={r.html} /></blockquote>}
         {r.left > 0 && <p class="asked-says">This is only its first part: {plural(r.left, "more word")} on <a href={url}>#{r.number}</a>.</p>}
+        {r.later.length === 0 && r.earlier && <p class="asked-says">{nameOf(r.by.login)} may have added more on <a href={url}>#{r.number}</a>.</p>}
         {r.later.length > 0 && (
           <div class="asked-later">
             <h4 class="asked-k">{r.by.login === me?.name ? "You added" : `${named(r.by.login)} added`}</h4>
@@ -58,7 +60,7 @@ const changed = (w: AskedWords, entry: string, by: string) =>
               const by = changed(c, `comment/${String(c.comment)}`, r.by.login);
               return (
                 <div class="asked-add">
-                  <p class="asked-by"><a href={at}><Time at={c.at} /></a>{c.edited !== undefined && by === undefined && <> · edited</>}</p>
+                  <p class="asked-by"><a href={at}><Time at={c.at} /></a>{c.via !== null && <> <Via name={c.via} of={r.by.login === me?.name ? undefined : r.by.login} /></>}{c.edited !== undefined && by === undefined && <> · edited</>}</p>
                   {by !== undefined && <p class="asked-says asked-changed">{by.by} changed these words <Time at={by.at} />.{by.was !== undefined && <> <a href={by.was}>See what they said before</a></>}</p>}
                   <blockquote><Body text={c.text} html={c.html} /></blockquote>
                   {c.left > 0 && <p class="asked-says">This is only its first part: <a href={at}>{plural(c.left, "more word")}</a>.</p>}

@@ -24,6 +24,7 @@ import migration0035 from "../../migrations/issues/0035-comments-changed.sql";
 import migration0036 from "../../migrations/issues/0036-pinned.sql";
 import migration0037 from "../../migrations/issues/0037-outside.sql";
 import migration0038 from "../../migrations/issues/0038-last-edited.sql";
+import migration0039 from "../../migrations/issues/0039-renamed.sql";
 import issueDependencies0002 from "../../migrations/issue-dependencies/0002-tables.sql";
 import eventTitles0001 from "../../migrations/event-titles/0001-out-of-the-log.sql";
 import issueLinks0002 from "../../migrations/issue-links/0002-tables.sql";
@@ -68,6 +69,7 @@ const issuesMigrations: readonly Migration[] = [
   { aspect: "issues", version: 36, name: "pinned", sql: migration0036 },
   { aspect: "issues", version: 37, name: "outside", sql: migration0037 },
   { aspect: "issues", version: 38, name: "last-edited", sql: migration0038 },
+  { aspect: "issues", version: 39, name: "renamed", sql: migration0039 },
   {
     aspect: "issue-dependencies",
     version: 2,
@@ -3018,6 +3020,27 @@ function selectKeptComment(
       );
 }
 
+/** The newest rename of issue `number`: when, by whom, and what it was called before. 1 row, on issue_events_renamed. */
+function selectRenamed(
+  sql: SqlStorage,
+  repoId: number,
+  number: number,
+): Issues.Renamed | undefined {
+  const row = sql
+    .exec<EventRow>(
+      "SELECT " +
+        EVENT_COLUMNS +
+        " FROM issue_events WHERE number = ? AND event = 'renamed' ORDER BY event_id DESC LIMIT 1",
+      number,
+    )
+    .toArray()[0];
+  if (row === undefined) return undefined;
+  const { data, actor, at } = fromEventRow(sql, repoId, row);
+  return data.event === "renamed" && actor !== null
+    ? { at, by: actor, from: data.from }
+    : undefined;
+}
+
 /**
  * The newest `limit` live comments on issue `number` by `author`, oldest first, among its newest `among`: a seek on
  * issue_comments_timeline, at most `among` rows of it.
@@ -5621,6 +5644,7 @@ export {
   selectKeptComment,
   selectComments,
   selectLatestBy,
+  selectRenamed,
   selectLastComments,
   updateCommentBody,
   markCommentDeleted,

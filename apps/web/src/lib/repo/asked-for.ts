@@ -22,6 +22,12 @@ export interface AskedRequest extends AskedWords {
   readonly number: number;
   readonly title: string;
   readonly by: User;
+  /** When somebody else gave it this title, and what it was before. */
+  readonly renamed?: {
+    readonly by: User;
+    readonly at: number;
+    readonly from: string;
+  };
   /** What they've written there since, oldest first, each with its comment. */
   readonly later: readonly (AskedWords & { readonly comment: number })[];
   readonly earlier: boolean;
@@ -38,6 +44,7 @@ export interface AskedFor {
 export const askedIds = (asked: Issues.Asked | undefined): number[] =>
   (asked?.requests ?? []).flatMap((r) => [
     ...authorIds(r.author),
+    ...(r.renamed === undefined ? [] : authorIds(r.renamed.by)),
     ...[r, ...r.later].flatMap((w) => w.edited?.by ?? []),
   ]);
 
@@ -69,6 +76,9 @@ export function askedOnPage(
       number: r.number,
       title: r.title,
       by: authorOf(r.author, who),
+      ...(r.renamed === undefined
+        ? {}
+        : { renamed: { ...r.renamed, by: authorOf(r.renamed.by, who) } }),
       later: r.later.map((c) => ({ ...words(c), comment: c.commentId })),
       earlier: r.earlier,
     })),

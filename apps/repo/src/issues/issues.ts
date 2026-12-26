@@ -255,6 +255,14 @@ interface IssueClosing {
   readonly pulls: readonly IssueClosingPull[];
 }
 
+/** An issue's newest rename, by somebody else than whoever opened it. */
+interface IssueRenamed {
+  readonly at: Repo.Millis;
+  readonly by: Repo.Author;
+  /** Its title before. */
+  readonly from: string;
+}
+
 /** An issue a pull request says it's for: what whoever opened it asked, and has added since. */
 interface IssueRequest {
   readonly number: number;
@@ -264,6 +272,8 @@ interface IssueRequest {
   readonly createdAt: Repo.Millis;
   /** Absent while its words are as first written. */
   readonly edited?: LastEdit | undefined;
+  /** Present when somebody else gave it the title it has. */
+  readonly renamed?: IssueRenamed | undefined;
   /** The newest comments there by whoever opened it, oldest first. */
   readonly later: readonly CommentVal[];
   /** Whether they may have written more there before those. */
@@ -1468,6 +1478,7 @@ export type {
   IssueFamily as Family,
   IssueAsked as Asked,
   IssueClosing as Closing,
+  IssueRenamed as Renamed,
   IssueRequest as Request,
   IssueClosingPull as ClosingPull,
   SubIssueAdd,
