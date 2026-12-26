@@ -16129,9 +16129,11 @@ export function register(on) {
       // The press answers at once, and the start goes on by itself: the page after it, asked again as a browser asks, has
       // the lead to tell once it's there.
       const minute = `${program}/${start.id}`;
+      // `done` has the browser let go of the words it kept, so the next program's form opens empty.
+      const landed = `${minute}?done=`;
       const began = await b.post(program, { ...start, name: "valley-birds" });
       expect(
-        began.status === 303 && began.location === minute,
+        began.status === 303 && began.location === landed,
         `${program}: ${began.status} ${began.location}`,
       );
       let fresh = await b.get(minute);
@@ -16155,7 +16157,7 @@ export function register(on) {
       );
       expect(
         (await b.post(program, { ...start, name: "valley-birds" })).location ===
-          minute,
+          landed,
         `${program}: pressed again, it doesn't go to the program it started`,
       );
       const told = await b.post(minute, { body: "Only the ones that nest." });

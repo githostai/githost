@@ -594,7 +594,8 @@ void describe("a connected chat on serve:system", () => {
     });
     const why = await start.text();
     strictEqual(start.status, 303, why.replace(/<[^>]*>/g, " ").slice(0, 3000));
-    strictEqual(start.headers.get("location"), "/new/program/" + id);
+    // `done` has the browser let go of the words it kept, so the next program's form opens empty.
+    strictEqual(start.headers.get("location"), `/new/program/${id}?done=`);
 
     // Back in the chat, it's going on by itself, and once it's started the chat carries on from there.
     let started = await tool(chat, "propose_program", {
