@@ -1769,6 +1769,44 @@ function newestOpenedBy(
   );
 }
 
+/** A pull request that waits on reviewers, as SQL answers it: a row type, as exec wants one. */
+type UnaskedRow = {
+  readonly accountId: number;
+  readonly repoId: number;
+  readonly number: number;
+  readonly title: string;
+  readonly since: number;
+};
+
+/** How many of an account's newest open pull requests are looked at for one that nobody was asked to look at. */
+const UNASKED_LOOK = 4;
+
+/**
+ * Of an account's newest open pull requests, the newest that's ready for somebody to look at, with nobody asked and
+ * nobody having looked by themselves (Pulls.waitingOn: it waits on reviewers, and there are none), however long ago
+ * (githost#1113). Never one in a merge queue: it's on its way in.
+ */
+function newestUnasked(
+  sql: SqlStorage,
+  authorId: number,
+): UnaskedRow | undefined {
+  return sql
+    .exec<UnaskedRow>(
+      "SELECT accountId, repoId, number, title, since FROM (" +
+        "SELECT author_id AS accountId, repo_id AS repoId, number, title, waiting_since AS since, updated_at, " +
+        "json_extract(pull, '$.waitingOn') AS waits FROM reviews INDEXED BY reviews_author_open " +
+        "WHERE author_id = ? AND kind = 'pull' AND state = 'open' " +
+        "ORDER BY updated_at DESC LIMIT ?) AS v " +
+        "WHERE json_extract(waits, '$.kind') = 'reviewers' AND json_array_length(waits, '$.accounts') = 0 " +
+        "AND coalesce(json_extract(waits, '$.teams'), 0) = 0 " +
+        "AND NOT EXISTS (SELECT 1 FROM review_queue AS q WHERE q.repo_id = v.repoId AND q.number = v.number) " +
+        "ORDER BY updated_at DESC LIMIT 1",
+      authorId,
+      UNASKED_LOOK,
+    )
+    .toArray()[0];
+}
+
 /** Whether any closed or merged entry is held. */
 function anyClosed(sql: SqlStorage): boolean {
   return (
@@ -1798,6 +1836,7 @@ export {
   reviewsMigrations as migrations,
   anyClosed,
   newestOpenedBy,
+  newestUnasked,
   matchOf,
   pruneClosed,
   pullsOnly,

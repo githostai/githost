@@ -405,7 +405,7 @@ export async function programPage(
     )
       return refuse(
         "name",
-        `There's a repository named ${owner.login}/${draft.name} already. Give this one another name, or choose \u201cOne you have\u201d to start in it.`,
+        `There's a repository named ${owner.login}/${draft.name} already. Give this one another name, or choose \u201cA repository you have\u201d to start in it.`,
       );
   }
   const leadWrong = leadNameWrong(draft.lead);

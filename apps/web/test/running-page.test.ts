@@ -200,10 +200,10 @@ void test('lineOf: "From your agent" stands alone only where all of it is their 
 });
 
 void test("lineOf: in the menu every name is whole, the reader's own agents' too", () => {
-  const said = (changes: readonly Commit[]) => {
+  const said = (changes: readonly Commit[], version = "refs/heads/main") => {
     const l = lineOf({
       repo: "ada/trip",
-      version: "refs/heads/main",
+      version,
       changes,
       all: true,
       me: "ada",
@@ -221,6 +221,11 @@ void test("lineOf: in the menu every name is whole, the reader's own agents' too
   assert.equal(
     said([change("harbor/packer")]),
     `${NOT} | Put here by the agent harbor/packer, in ada/trip.`,
+  );
+  // A pull request's says where it isn't yet, which the line above the page has no room for.
+  assert.equal(
+    said([change(packer)], "refs/pull/9/head"),
+    `${NOT} | With pull request #9's changes, not in ada/trip until merged. Put here by your agent ada/packer.`,
   );
 });
 
@@ -278,7 +283,7 @@ void test("lineOf: a pull request's version says so before who pushed it", () =>
   assert.deepEqual(line([change(packer)], { version: "refs/pull/9/head" }), [
     "",
     NOT,
-    "With pull request #9's changes, not in ada/trip until merged. Put here by your agent packer.",
+    "With pull request #9's changes, not merged yet. Put here by your agent packer.",
   ]);
   assert.equal(line([change("ada")], { version: "refs/pull/9/head" })[1], NOT);
 });
@@ -352,7 +357,7 @@ void test("standing: a pull request's version and a bare commit aren't said to b
   });
   assert.deepEqual(standing("ada/trip", "refs/pull/9/head"), {
     from: "With pull request #9's changes",
-    place: "not in ada/trip until merged",
+    place: "not merged yet",
   });
   assert.deepEqual(standing("ada/trip", "refs/reviews/x"), {
     from: "From refs/reviews/x",

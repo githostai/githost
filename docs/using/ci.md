@@ -136,6 +136,58 @@ Something that deploys outside a job's `environment`, or to several places from 
 [Deployments API](../api/deployments.md) with `permissions: { deployments: write }`. Send `required_contexts[]`
 empty there: without it, a workflow would be waiting for its own checks, and githost would refuse the deployment.
 
+### Put each pull request online
+
+[Put your site online](put-a-site-online.md) has this set up for Cloudflare, Netlify and Vercel, beside the workflow that
+puts the site itself online after a merge. This is how it works.
+
+A site that has to be built can't be opened from its files. When a workflow puts each pull request online, its page leads
+to the site with the changes, so somebody can look before they merge. Have the job deploy to an address of the pull
+request's own, and name an `environment` of its own too:
+
+```yaml
+on: pull_request
+permissions:
+  contents: read
+concurrency:
+  group: preview-${{ github.event.number }}
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    environment:
+      name: preview-${{ github.event.number }}
+      url: ${{ steps.deploy.outputs.url }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm ci && npm run build
+      - id: deploy
+        env:
+          HOST_TOKEN: ${{ secrets.HOST_TOKEN }} # for this step alone, not the whole job
+        run: ./preview.sh "${{ github.event.number }}" # puts the built site online, and writes url=https://… to $GITHUB_OUTPUT
+```
+
+- **Write `preview.sh` for where the site is hosted.** Most hosts have a command that puts a folder at an address of its
+  own and prints that address. On Cloudflare Workers it's
+  `npx wrangler preview --worker-name my-site-previews --name pr-7`. Without `--worker-name`, it goes to the live site's
+  Worker.
+- **Its key is a secret of the repository,** given to this one step. The job runs whatever the pull request holds, so use
+  a key that can do as little as your host allows, and find out what else it reaches. On Cloudflare, a key that can deploy
+  a Worker [can also connect it to what the account stores](https://developers.cloudflare.com/workers/authorization/#bindings),
+  so keep previews out of an account that holds anything private, such as a shop's orders.
+- **Anybody with the address may be able to open it,** even when the repository is private. Before you put a private site
+  online, see [who can open a preview at your host](put-a-site-online.md#each-host). On Cloudflare it's anybody, until you
+  set up [Access](https://developers.cloudflare.com/workers/previews/custom-domains/#protect-preview-content).
+- **It stays online after the merge** until something takes it down. A second workflow can, on `pull_request` with
+  `types: [closed]`: on Cloudflare, `npx wrangler preview delete --worker-name my-site-previews --name pr-7`.
+- **One environment for each pull request.** With one called `preview` for all of them, each success replaces the
+  one before it, and the other pull requests lose their link.
+- **Use `pull_request`,** not `pull_request_target`, which runs at the branch it merges into and never builds the change.
+- **The page goes by the newest commit.** After a push the link is gone until that commit is online too.
+- **A pull request from a fork gets no preview this way,** since its runs get no secrets and record no deployment.
+
+Something other than a workflow can report the address too, through the [Deployments API](../api/deployments.md), for
+the pull request's newest commit.
+
 ## Approve what's deployed
 
 An environment can ask for something before a job deploys there. The repository's administrators choose what, in its
@@ -672,6 +724,8 @@ unless the step sets it itself or points `GH_HOST` elsewhere. A token given insi
   live there), `actions`, `deployments` and `metadata`. GitHub's other scopes (`packages`, `id-token`
   and the rest) grant nothing here; no job token can reach secrets, webhooks or
   administration.
+- `issues` covers issues and their comments, and `pull-requests` covers pull requests and theirs. A job that comments on
+  both needs both.
 - It can't create or change a file in `.github/workflows/`, whatever `permissions:` gives it, as on
   GitHub, nor anything in `.githost/mods/`, the mods that judge pushes and act on events, nor `.githost/config`, the
   repository's own settings (as on GitHub, changing them takes `administration`): not with a push, a commit through the API, or a merge. Merging a branch whose workflow

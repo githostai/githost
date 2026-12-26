@@ -367,12 +367,17 @@ function editedField(row: {
     : { edited: { at: row.editedAt, by: row.editedBy ?? undefined } };
 }
 
-/** A comment's `reach`: present only when it asked an agent to look now. */
+/** A comment's `reach` and `waits`: each present only when it asked an agent to look now, or left one waiting. */
 function reachField(stored: string | null): {
   readonly reach?: readonly Issues.ReachMark[];
+  readonly waits?: readonly Repo.AccountId[];
 } {
   const reach = IssuesReach.marksOf(stored);
-  return reach.length > 0 ? { reach } : {};
+  const waits = IssuesReach.waitingOf(stored);
+  return {
+    ...(reach.length > 0 ? { reach } : {}),
+    ...(waits.length > 0 ? { waits } : {}),
+  };
 }
 
 /** A stored event, with a cross-reference's source read beside it. */
@@ -770,6 +775,7 @@ function selectTitles(
   readonly state: "open" | "closed" | "merged";
   /** When it was merged, or else closed; null while it's open. */
   readonly closedAt: number | null;
+  readonly authorId: number;
 }[] {
   return sql
     .exec<{
@@ -777,10 +783,11 @@ function selectTitles(
       title: string;
       isPull: number;
       state: string;
+      authorId: number;
       mergedAt: number | null;
       closedAt: number | null;
     }>(
-      "SELECT number, title, is_pull AS isPull, state, merged_at AS mergedAt, closed_at AS closedAt FROM issues WHERE number IN (SELECT value FROM json_each(?))",
+      "SELECT number, title, is_pull AS isPull, state, author_id AS authorId, merged_at AS mergedAt, closed_at AS closedAt FROM issues WHERE number IN (SELECT value FROM json_each(?))",
       JSON.stringify(numbers),
     )
     .toArray()
@@ -791,6 +798,7 @@ function selectTitles(
       state:
         r.mergedAt !== null ? "merged" : r.state === "open" ? "open" : "closed",
       closedAt: r.mergedAt ?? (r.state === "open" ? null : r.closedAt),
+      authorId: r.authorId,
     }));
 }
 
@@ -2827,6 +2835,22 @@ function asksStill(
       )
       .toArray().length > 0
   );
+}
+
+/** The agents a comment by `account` here answers (answerAskers), changing nothing. */
+function selectAskers(
+  sql: SqlStorage,
+  number: number,
+  account: Repo.AccountId,
+): Repo.AccountId[] {
+  return sql
+    .exec<{ asker: number }>(
+      "SELECT asker_id AS asker FROM issue_asks WHERE number = ? AND account_id = ?",
+      number,
+      account,
+    )
+    .toArray()
+    .map((r) => r.asker);
 }
 
 /**
@@ -5675,6 +5699,7 @@ export {
   insertMentions,
   setAsked,
   answerAskers,
+  selectAskers,
   asksStill,
   settleAnswered,
   insertComment,

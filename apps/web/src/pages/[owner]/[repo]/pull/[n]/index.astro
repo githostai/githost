@@ -3,10 +3,10 @@ import { answering } from "../../../../../lib/answering";
 import { askedPart } from "../../../../../lib/asked-part";
 import TickForm from "../../../../../components/collab/TickForm.astro";
 import { linksToChanges } from "../../../../../lib/links-to-changes";
-import { approvalsOf, besideOverlaps, saidYes, testedBy } from "../../../../../lib/merge-says";
+import { approvalsOf, toList, saidYes, testedBy } from "../../../../../lib/merge-says";
 import { withTickBoxes } from "../../../../../lib/tick-boxes";
 import { theirsToMerge } from "../../../../../lib/theirs-to-merge";
-import { hearsUnnamed } from "../../../../../lib/hears-unnamed";
+import { hearsHere } from "../../../../../lib/hears";
 import Opened from "../../../../../components/collab/Opened.astro";
 import LeftOff from "../../../../../components/collab/LeftOff.astro";
 import LeftOffLine from "../../../../../components/collab/LeftOffLine.astro";
@@ -47,9 +47,10 @@ import { TICK_FORM, asksFirst } from "../../../../../lib/merge-asks";
 import WentOut from "../../../../../components/collab/WentOut.astro";
 import { isGone } from "../../../../../lib/cant-act";
 import { readGoalOnPull } from "../../../../../lib/repo/goal-on-pull";
-import { readWentOut } from "../../../../../lib/repo/went-out";
+import { readSiteBefore, readWentOut } from "../../../../../lib/repo/went-out";
 import MergeBox from "../../../../../components/collab/MergeBox.astro";
 import AskedFor from "../../../../../components/collab/AskedFor.astro";
+import SiteBefore from "../../../../../components/collab/SiteBefore.astro";
 import WordsChanged from "../../../../../components/collab/WordsChanged.astro";
 import { askedBodies, askedIds, askedOnPage } from "../../../../../lib/repo/asked-for";
 import { wordsChanged } from "../../../../../lib/repo/words-changed";
@@ -78,11 +79,10 @@ import { pushedSince } from "../../../../../lib/earlier-review";
 import { queueAnswerHolds, refusedByQueue } from "../../../../../lib/left-queue";
 import * as IssuesClient from "@githost/repo/issues-client";
 import * as MergeClient from "@githost/repo/merge-client";
-import * as OverlapsClient from "@githost/repo/overlaps-client";
 import * as PullsClient from "@githost/repo/pulls-client";
 import { ASSIGNABLE_LISTED, assignable } from "../../../../../lib/repo/assignable";
 import { askedTeamIds, teamNames } from "../../../../../lib/repo/asked-teams";
-import { approvingOf, bodies, commentOf, editedOf, labelOf, lineCommentOf, milestoneOf, onRepo, overlapIds, overlapOf, pendingOf, people as nameAll, provenanceOf, pullIds, pullOf, pullQueueEntry, headOwners, withHeadOwner, pullViewerOf, queueIds, requiredChecksOf, reactionsOf, readableNames, reviewIds as reviewerIds, reviewOf, linkRepoIds, sourcesNow, timelineIds, windowOf, withMergeBox } from "../../../../../lib/repo/collab";
+import { approvingOf, bodies, commentOf, editedOf, labelOf, lineCommentOf, milestoneOf, onRepo, pendingOf, people as nameAll, provenanceOf, pullIds, pullOf, pullQueueEntry, headOwners, withHeadOwner, pullViewerOf, queueIds, requiredChecksOf, reactionsOf, readableNames, reviewIds as reviewerIds, reviewOf, linkRepoIds, sourcesNow, timelineIds, headsBefore, windowOf, withMergeBox } from "../../../../../lib/repo/collab";
 import { bodyBy } from "@githost/rest/bodies";
 import { authorIds } from "@githost/github-shapes/people";
 import { repoIssueWrites } from "../../../../../lib/repo/collab-writes";
@@ -165,8 +165,9 @@ const since = await leftOff(s, found.repoId, num);
 // and which other repositories its cross-references come from the viewer reads (1, only when
 // there are any). And where the viewer left off, first (1),
 // and its agent's goal, for whoever merges it (1), and once it's merged, whether it's live (lib/repo/went-out.ts: 2, and at most 3 more once something else is there).
-// While it's open, what it does to the words of its pages (lib/repo/words-changed.ts: at most 7, none where it has no such page).
-// At most 33 here, the shell's 2 included; 35 with both menus narrowed.
+// While it's open, what it does to the words of its pages (lib/repo/words-changed.ts: at most 3, none where it has no such page),
+// and where its newest commit has been put online (lib/repo/went-out.ts: 1).
+// At most 30 here, the shell's 2 included; 32 with both menus narrowed.
 const data = await load(Astro, async () => {
   const page = await onRepo(s, "repo pull page", (a) => PullsClient.page(a, found.repoId, num, { timelineAfter, since, askedAs: name })).catch(async (e: unknown) => {
     // An issue's number, as GitHub's own addresses allow: its page, which also says when it was deleted.
@@ -190,13 +191,11 @@ const data = await load(Astro, async () => {
       });
     const landed = page.pull.merged;
     const pushedAt = landed !== null && landed.method === "push" && landed.oid !== page.pull.head.oid ? landed.oid : null;
-    const [box, byLabel, byOther, whole, overlaps, checksRead, baseRead, places, words] = await Promise.all([
+    const [box, byLabel, byOther, whole, checksRead, baseRead, places, words, site] = await Promise.all([
       onRepo(s, "repo merge box", (a) => MergeClient.readMergeBox(a, found.repoId, num)),
       narrowed(menuQ.labels),
       menuQ.milestones === menuQ.labels ? null : narrowed(menuQ.milestones),
       onRepo(s, "repo pull", (a) => PullsClient.get(a, found.repoId, num)),
-      // Who else is changing its files is for people signed in: repo answers no stranger.
-      me === null ? { groups: [], more: false } : onRepo(s, "repo overlaps", (a) => OverlapsClient.overlapsOfPull(a, found.repoId, num)),
       checksAt(page.pull.head.oid),
       // Pushed to its base at another commit: what ran there, beside what ran on its head.
       pushedAt === null ? null : checksAt(pushedAt),
@@ -206,6 +205,8 @@ const data = await load(Astro, async () => {
       landed !== null || page.pull.issue.state !== "open" || page.pull.commitsGone !== undefined
         ? undefined
         : s.code().then((code) => wordsChanged(code, name, { number: num, base: page.pull.base.ref, head: page.pull.head.oid, paths: page.changes })),
+      // Where its newest commit has been put online, so somebody can see a site that has to be built before they merge.
+      landed !== null || page.pull.issue.state !== "open" ? undefined : readSiteBefore(s, found.repoId, page.pull.head.oid, headsBefore(page.timeline)),
     ]);
     const sessions = whole.sessions ?? [];
     const lineComments = page.threads.items.flatMap((t) => t.comments);
@@ -221,6 +222,7 @@ const data = await load(Astro, async () => {
     const [who, html, readable, sources, owners, deletable, teams, goal] = await Promise.all([
       nameAll(s, [
         ...pullIds(page.pull),
+        ...(page.viewer.hears?.asked ?? []),
         ...askedIds(page.asked),
         ...timelineIds(page.timeline),
         ...page.pinned.flatMap((p) => authorIds(p.comment.author)),
@@ -230,8 +232,8 @@ const data = await load(Astro, async () => {
         ...(checksRead?.people ?? []),
         ...(baseRead?.people ?? []),
         ...sessions.map((x) => x.agentId),
+        ...(site?.places ?? []).flatMap((p) => (typeof p.by === "number" ? [p.by] : [])),
         ...page.verdicts.items.flatMap((r) => authorIds(r.author)),
-        ...overlapIds(overlaps),
         ...(whole.queueEntry === null ? [] : queueIds([whole.queueEntry])),
       ]),
       bodies(s, place, [bodyBy(page.pull.issue.author, page.pull.issue.body), ...comments.map((c) => bodyBy(c.author, c.body)), ...page.reviews.map((r) => bodyBy(r.author, r.body)), ...lineComments.map((c) => bodyBy(c.author, c.body)), ...askTexts, ...askedTexts]),
@@ -252,7 +254,6 @@ const data = await load(Astro, async () => {
       headChecks: checksRead?.drawn(who) ?? null,
       baseChecks: baseRead?.drawn(who) ?? null,
       sessions,
-      overlaps,
       sessionsTotal: whole.sessionsTotal ?? sessions.length,
       queue: { required: whole.queueRequired, queued: whole.queue !== null },
       whole,
@@ -265,6 +266,7 @@ const data = await load(Astro, async () => {
       goal,
       places,
       words,
+      site,
       asks,
       labels: byLabel?.labels ?? page.labels,
       milestones: (menuQ.milestones === menuQ.labels ? byLabel : byOther)?.milestones ?? page.milestones,
@@ -316,8 +318,7 @@ const win = windowOf(page.timeline, who, { origin: Astro.url.origin, here: place
 const menuList = <T,>(items: T[], total: number) => ({ items, page: 1, next: total > items.length ? 2 : null, last: 1, total });
 const labels = menuList(data.labels.items.map(labelOf), data.labels.total);
 const milestones = menuList(data.milestones.items.map(milestoneOf), data.milestones.total);
-// Other open work on this pull's files: overlap's groups, one per other branch or pull.
-const overlaps = data.overlaps.groups.map((g) => overlapOf(g, who, name));
+
 // The conversation's window (lib/timeline.ts): its ends, the slice Load more asked for, and what's
 // between as a count and a link. What the page derives comes from the entries it holds.
 const heldEntries = windowEntries(win);
@@ -436,7 +437,7 @@ const notCounting = standing.filter((r) => uncounted.has(r.user.login));
 // The viewer's own review would count: they may write here.
 // Their own agent's, and merging it is their answer: one main button, and the review folded under it (githost#1038).
 /** The comment boxes' page, and who reads what they're given though it names nobody. */
-const commentsReach = { kind: "pull", repo: name, number: pull.number, hears: hearsUnnamed(pull, me ?? null, { name, writes: repo.permissions?.push === true }) } as const;
+const commentsReach = { kind: "pull", repo: name, number: pull.number, hears: hearsHere(page.viewer.hears, who, pull, [pull.user, ...comments.map((c) => c.user), ...reviews.items.map((r) => r.user)], repo.permissions?.push === true) } as const;
 const mergesIt = theirsToMerge(pull, me?.name, { merge: can.can_merge.ok, write: repo.permissions?.push === true });
 const weighs = can.can_review.ok && viewerCan(repo, "pulls:review");
 
@@ -623,15 +624,17 @@ const GITHUB_SAID = { APPROVED: "approved", CHANGES_REQUESTED: "changes requeste
         </section>
         {threadsCut && <div class="gutter-item threads-cut"><span aria-hidden="true"></span><p class="small muted" role="note">The newest {page.threads.items.length} line-comment threads are shown here.{unresolvedCut > 0 && <> <strong>{plural(unresolvedCut, "older thread is", "older threads are")} unresolved.</strong></>} <a href={`${here}/files`}>See every line comment on Files changed</a>.</p></div>}
         {showsAsked && data.asked !== undefined && <div class="gutter-item"><span aria-hidden="true"></span><AskedFor asked={data.asked} repo={name} author={pull.user} history={(entry, by) => (mayChange(by) ? historyPath(name, entry, here) : undefined)} /></div>}
+        {/* The newest commit's even once somebody has pushed and the rest stays as it was read: an address usually stays the same as its site moves on. */}
+        <div class="site-live" data-live-part="site" data-live-newest>{data.site !== undefined && <div class="gutter-item"><span aria-hidden="true"></span><SiteBefore repo={name} head={head} site={data.site} author={pull.user.login} who={who} /></div>}</div>
         {data.words !== undefined && <div class="gutter-item"><span aria-hidden="true"></span><WordsChanged changed={data.words} files={pullFilesPath(name, n)} /></div>}
         <div class="gutter-item station" data-live-part={`merge:${pull.base.ref}:${head}`} data-live-now={head} data-live-gone="This pull request has changed since you opened it: somebody pushed to it, or changed the branch it merges into.">
           <span class:list={["station-icon", `tone-${tone}`]} aria-hidden="true"><Icon name={pull.merged ? "git-merge" : pull.state === "closed" ? "git-pull-request-closed" : tone === "draft" ? "git-pull-request-draft" : tone === "success" ? "check" : tone === "danger" ? "x" : "git-pull-request"} /></span>
           <div class:list={["station-card", { idle: tone === "idle" }]}>
-            <MergeBox framed={false} awaits={answers === undefined} repo={name} pull={pull} asksFirst={asks !== undefined && asks.open > 0 ? asksFirst(asks.open, asker) : undefined} toDefault={toDefault} orChanges={mergesIt} tells={goalSays?.kind === "tells" ? sentenceName(pull.user, naming) : undefined} goesOn={goalSays?.kind === "goes-on" ? { login: pull.user.login, shown: sentenceName(pull.user, naming) } : undefined} bypass={heldEntries.filter(eventOf).findLast((e) => e.event === "merged")?.bypass} putOut={putOut} earlier={mineEarlier?.approved === true ? mineEarlier : undefined} turnedDown={mineEarlier?.approved === false ? mineEarlier : undefined} pusher={pusher !== undefined && pushers.length === 1 && pusher.login !== me?.name ? sentenceName(pusher, naming) : undefined} pusherUnread={pusherUnread} reviews={counting} notCounted={notCounting} can={can.can_merge} note={inBox && !askedNow ? boxNote : null} asked={askedRebase === null ? null : { at: askedRebase.at, href: `#issuecomment-${askedRebase.id}`, now: askedNow }} canComment={can.can_comment.ok} checks={checks?.check_runs ?? []} statuses={status?.statuses ?? []} checksUnread={headChecks === null} counts={reviewAct} overlaps={overlaps} overlapsMore={data.overlaps.more} required={requiredChecks} canDraft={mayDraft} archived={repo.archived === true} canUpdate={mayUpdate} headRuled={mayPush && pull.head.fork !== true && branchProtected(repo, pull.head.ref)}>
+            <MergeBox framed={false} awaits={answers === undefined} repo={name} pull={pull} asksFirst={asks !== undefined && asks.open > 0 ? asksFirst(asks.open, asker) : undefined} toDefault={toDefault} orChanges={mergesIt} tells={goalSays?.kind === "tells" ? sentenceName(pull.user, naming) : undefined} goesOn={goalSays?.kind === "goes-on" ? { login: pull.user.login, shown: sentenceName(pull.user, naming) } : undefined} bypass={heldEntries.filter(eventOf).findLast((e) => e.event === "merged")?.bypass} putOut={putOut} earlier={mineEarlier?.approved === true ? mineEarlier : undefined} turnedDown={mineEarlier?.approved === false ? mineEarlier : undefined} pusher={pusher !== undefined && pushers.length === 1 && pusher.login !== me?.name ? sentenceName(pusher, naming) : undefined} pusherUnread={pusherUnread} reviews={counting} notCounted={notCounting} can={can.can_merge} note={inBox && !askedNow ? boxNote : null} asked={askedRebase === null ? null : { at: askedRebase.at, href: `#issuecomment-${askedRebase.id}`, now: askedNow }} canComment={can.can_comment.ok} checks={checks?.check_runs ?? []} statuses={status?.statuses ?? []} checksUnread={headChecks === null} counts={reviewAct} required={requiredChecks} canDraft={mayDraft} archived={repo.archived === true} canUpdate={mayUpdate} headRuled={mayPush && pull.head.fork !== true && branchProtected(repo, pull.head.ref)}>
               {asks !== undefined && <MergeAsks slot="asks" asks={asks} html={data.html.asks} merged={pull.merged} who={asker} can={can.can_edit.ok} />}
               {data.places.length > 0 && <WentOut slot="out" repo={name} places={data.places} />}
               {goalSays !== null && goalSays.kind !== "tells" && goalSays.kind !== "goes-on" && me !== null && "accountId" in page.pull.issue.author && <GoalTold slot="told" told={goalSays} agent={{ id: page.pull.issue.author.accountId, login: pull.user.login, shown: sentenceName(pull.user, naming) }} viewer={me.name} repo={name} />}
-              {pull.state === "open" && !pull.merged && ((checks?.check_runs.length ?? 0) + (status?.statuses.length ?? 0)) > 0 && <ChecksSummary slot="checks" row repo={name} checks={overlaps.length > 0 ? besideOverlaps(checks?.check_runs ?? [], requiredChecks) : (checks?.check_runs ?? [])} more={checksMore} rollup={checksRollup} fold={{ href: `${pullCommitPath(name, pull, head)}#checks` }} statuses={status?.statuses ?? []} required={requiredChecks} canApprove={!!me && viewerCan(repo, "actions:write")} />}
+              {pull.state === "open" && !pull.merged && ((checks?.check_runs.length ?? 0) + (status?.statuses.length ?? 0)) > 0 && <ChecksSummary slot="checks" row repo={name} checks={toList(checks?.check_runs ?? [], requiredChecks)} more={checksMore} rollup={checksRollup} fold={{ href: `${pullCommitPath(name, pull, head)}#checks` }} statuses={status?.statuses ?? []} required={requiredChecks} canApprove={!!me && viewerCan(repo, "actions:write")} />}
             </MergeBox>
             {asks !== undefined && can.can_edit.ok && <TickForm at="merge" action={here} />}
             {(pull.state !== "open" || pull.merged) && <ChecksSummary repo={name} plain title={headTitle} checks={checks?.check_runs ?? []} more={checksMore} rollup={checksRollup} fold={{ href: `${pullCommitPath(name, pull, head)}#checks` }} statuses={status?.statuses ?? []} canApprove={!!me && viewerCan(repo, "actions:write")} />}
@@ -760,6 +763,7 @@ const GITHUB_SAID = { APPROVED: "approved", CHANGES_REQUESTED: "changes requeste
 </Layout>
 <style>
   .threads-cut p { margin: 0; }
+  .site-live { display: contents; }
   /* A reviewer's state, then its one act (withdraw, or ask again) as a quiet icon button. */
   .rv-state { display: inline-flex; align-items: center; gap: var(--space-pair); }
   .rv-act { display: inline-flex; margin: 0; }

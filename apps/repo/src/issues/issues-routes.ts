@@ -389,9 +389,10 @@ const ISSUES_ROUTES: readonly Route[] = [
     aspect: "issues",
     method: "POST",
     path: "/issues/:number(\\d+)/assignees",
-    accepts: writeMods,
+    accepts: [...writeMods, PROGRAM],
     subrequests: 16,
-    summary: "Add assignees by account id (triage). At most 10.",
+    summary:
+      "Add assignees by account id (triage). At most 10. A program's start gives its lead the issue here, which starts nobody.",
     // Rows: measured at most 136 R / 25 W past the floor (rows, system and api suites, 2026-12-20: api-2 136/25), and a quarter more.
     rows: { read: 180, written: 34 },
   },

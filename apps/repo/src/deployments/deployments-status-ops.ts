@@ -14,6 +14,8 @@ interface Said {
   readonly targetUrl: string;
   readonly logUrl: string;
   readonly environmentUrl: string;
+  /** Whether a workflow's job says it, and not somebody through the API. */
+  readonly byJob: boolean;
   /** Whether a success marks the environment's earlier ones inactive. */
   readonly autoInactive: boolean;
 }
@@ -57,6 +59,7 @@ function addStatus(
         targetUrl: "",
         logUrl: "",
         environmentUrl: before.environmentUrl,
+        byJob: said.byJob,
       });
   return made;
 }

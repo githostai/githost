@@ -20,6 +20,8 @@ They build in parallel. The engine and runner are almost all of the time: about 
 
 `pnpm test` runs every package's own tests, with no cargo. The Rust tests are `pnpm test:rust` (`cargo test --workspace`). Run them when you change `crates/`, `Cargo.toml` or `Cargo.lock`. They compile the whole workspace's test profile, which the bin cache doesn't hold.
 
+Vitest keeps the modules it has transformed in `node_modules/.vitest-cache`, in a folder per day. The first run after a day is over removes that day's folder (`scripts/test-cache.ts`), so the cache doesn't grow, and deleting it by hand only makes the next run slower.
+
 ## Reusing built binaries across checkouts
 
 Most commits don't touch the Rust sources, so a fresh clone would otherwise compile identical binaries again. The build keeps the engine and runner it compiles in a per-user cache, and a later checkout of the same Rust sources copies them instead of running cargo. When several checkouts miss the same sources at once, one compiles and the others wait for it, however long it takes. While building, it rewrites its lock every 30 seconds. A lock that stays silent for five minutes, because its builder was killed or hung, is taken over:

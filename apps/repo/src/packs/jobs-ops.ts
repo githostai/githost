@@ -595,7 +595,7 @@ async function swap(
     else if (result.kind === "index")
       SearchOps.swapIndex(context, job, result.value, now);
     else if (result.kind === "mirror")
-      MirrorOps.swapMirror(sql, job, result.value, now);
+      MirrorOps.swapMirror(context, job, result.value, now);
     else if (result.kind === "scan")
       ReclaimOps.swapScan(sql, context.entity.repoId, job, result.value, now);
     else if (result.kind === "rewrite") {
@@ -790,8 +790,7 @@ function refuse(
   if (job.kind === "index") SearchOps.refused(context.sql, reason, now);
   else if (job.kind === "scan" || job.kind === "rewrite")
     ReclaimOps.refused(context.sql, job.kind, now);
-  else if (job.kind === "mirror")
-    MirrorOps.refused(context.sql, job, reason, now);
+  else if (job.kind === "mirror") MirrorOps.refused(context, job, reason, now);
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>

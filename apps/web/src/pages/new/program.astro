@@ -1,5 +1,5 @@
 ---
-// Start a program (githost/program#191): what somebody wants made, in their words, and one press that makes the
+// Ask for something new, which starts a program (githost/program#191, githost#1107): what somebody wants made, in their words, and one press that makes the
 // repository, its files, and a lead with its budget, and starts it. Everything but the words has an answer already, and
 // the page says exactly what the press will make before it's pressed. What the page reads and refuses is
 // lib/account/start-program-page.ts; what the press makes, auth does (apps/auth/src/proposal/proposal-steps.ts).
@@ -11,7 +11,9 @@ import WhereFields from "../../components/agents/WhereFields.astro";
 import Layout from "../../layouts/Layout.astro";
 import WaysToRun from "../../components/sessions/WaysToRun.astro";
 import { FIRST_WAY, programPage, shownOf, type RefusedAt } from "../../lib/account/start-program-page";
+import { askedAlready } from "../../lib/account/asked-already";
 import { amountWords, dollars } from "../../lib/account/start";
+import { agentShown } from "../../lib/format";
 import { claudeKeyPath, secretPath } from "../../lib/ways";
 import { AGENTS_FILE, LEAD, leadFor, startProgramPath } from "../../lib/start-program";
 import { IN_CODESPACES, ON_GITHOST, startLabel, STOPS, STOPS_EITHER_WAY, usesGithost } from "../../lib/where";
@@ -21,7 +23,11 @@ if (!me) return Astro.redirect(`/signin?${new URLSearchParams({ next: Astro.url.
 if (me.kind !== "user" || services.viewerId === null) return Astro.rewrite("/404");
 
 const form = Astro.request.method === "POST" ? await Astro.request.formData() : null;
-const read = await programPage(services, { id: services.viewerId, login: me.name }, Astro.url, form);
+const [read, already] = await Promise.all([
+  programPage(services, { id: services.viewerId, login: me.name }, Astro.url, form),
+  // Beside the empty form alone: what a chat wrote down, or a press that stopped, is something new already.
+  form === null && !Astro.url.searchParams.has("proposal") ? askedAlready(services, me.name).catch(() => null) : null,
+]);
 if (read === null) return Astro.rewrite("/404");
 if ("redirect" in read) return Astro.redirect(read.redirect, 303);
 const p = read;
@@ -59,10 +65,29 @@ const isPublic = target === null ? d.visibility === "public" : target.visibility
 const partway = settled.repository || settled.words || settled.lead;
 const action = startProgramPath(p.version === null ? undefined : p.id);
 ---
-<Layout title="Start a program">
-  <PageHeader title="Start a program">
-    <Fragment slot="description">Say what you want made. One agent takes the lead, and starts other agents when the work needs them.</Fragment>
+<Layout title="Ask for something new">
+  <PageHeader title="Ask for something new">
+    <Fragment slot="description">Say what you want made. That starts a program: one agent takes the lead, and starts other agents when the work needs them.</Fragment>
   </PageHeader>
+  {/* A change to a thing they have is for the agent that made it: asked for here, it'd cost a second budget, for a lead that doesn't know the first (githost#1107). */}
+  {already !== null && (
+    <section class="sp-already" aria-labelledby="sp-already-h">
+      <h2 id="sp-already-h">Is it for something you already have?</h2>
+      {already.agents.length === 0 ? (
+        <p>For a change, or something to go with it, write to the agent that made it. <a href="/agents">All your agents</a></p>
+      ) : (
+        <>
+          <p>For a change, or something to go with it, write to the agent that made it: it knows what you asked for. What you ask for below starts separately, with a budget of its own.</p>
+          <ul>
+            {already.agents.map((a) => (
+              <li>{a.made !== null && <span class="sp-made">{a.made}</span>}<a href={a.href}>Write to {agentShown(a.login, me.name)}</a></li>
+            ))}
+          </ul>
+          {already.more && <p><a href="/agents">All your agents</a></p>}
+        </>
+      )}
+    </section>
+  )}
   <form method="post" action={action} class="sp" data-start-program data-awaits>
     <input type="hidden" name="id" value={p.id} />
     <input type="hidden" name="version" value={p.version ?? ""} />
@@ -117,7 +142,7 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
             <fieldset class="sp-kind">
               <legend class="sr-only">Repository</legend>
               <label><input type="radio" name="kind" value="new" checked={d.kind === "new"} data-sp-kind /> A new repository</label>
-              <label><input type="radio" name="kind" value="have" checked={d.kind === "have"} data-sp-kind /> One you have</label>
+              <label><input type="radio" name="kind" value="have" checked={d.kind === "have"} data-sp-kind /> A repository you have</label>
             </fieldset>
             <div class="sp-new">
               <div class="sp-name">
@@ -134,10 +159,11 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
                 <span class="sp-slash" aria-hidden="true">/</span>
                 <div class="field">
                   <label for="sp-name">Name</label>
-                  <input id="sp-name" name="name" type="text" class="mono" maxlength="100" autocomplete="off" autocapitalize="none" spellcheck="false" value={d.name} data-sp-name {...wrong("name", "sp-name")} />
+                  <input id="sp-name" name="name" type="text" class="mono" maxlength="100" autocomplete="off" autocapitalize="none" spellcheck="false" value={d.name} data-sp-name {...wrong("name", "sp-name", why("name") === undefined && d.name === "" ? "sp-name-hint" : undefined)} />
                 </div>
               </div>
               {why("name") !== undefined && <span class="sp-why" id="sp-name-why">{why("name")}</span>}
+              {why("name") === undefined && d.name === "" && <span class="hint" id="sp-name-hint">Fills in by itself from what you write above.</span>}
               <fieldset class="sp-kind">
                 <legend class="sr-only">Who can see it</legend>
                 <label><input type="radio" name="visibility" value="private" checked={d.visibility === "private"} data-sp-vis /> <Icon name="lock" /> Private</label>
@@ -168,7 +194,7 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
               <label for="sp-lead">Name</label>
               <input id="sp-lead" name="lead" type="text" class="mono" maxlength="39" autocomplete="off" autocapitalize="none" spellcheck="false" value={d.lead} data-sp-lead {...wrong("lead", "sp-lead")} />
               {why("lead") !== undefined && <span class="sp-why" id="sp-lead-why">{why("lead")}</span>}
-              {why("lead") === undefined && (d.lead === "" || d.lead === leadFor(repoIts, true)) && <span class="hint">Named after its repository, as there's an agent named {LEAD} already.</span>}
+              {why("lead") === undefined && (d.lead === "" || d.lead === leadFor(repoIts, true)) && <span class="hint">Fills in by itself, named after its repository, as there's an agent named {LEAD} already.</span>}
             </div>
             <div class="field">
               <label for="sp-amount">Budget</label>
@@ -384,6 +410,13 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
 </script>
 
 <style>
+  .sp-already { display: grid; gap: var(--space-inline); margin-block-end: var(--gap-section); max-inline-size: var(--measure); }
+  .sp-already h2 { margin: 0; font-size: var(--text-md); }
+  .sp-already p { margin: 0; color: var(--fg-muted); }
+  .sp-already ul { display: grid; gap: var(--space-parts); margin: 0; padding: 0; list-style: none; }
+  .sp-already li { display: grid; min-width: 0; }
+  .sp-already li > a { justify-self: start; overflow-wrap: anywhere; }
+  .sp-made { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; }
   .sp, .sp-main { display: flex; flex-direction: column; gap: var(--gap-rows); min-width: 0; }
   /* What the press makes, beside what's being filled in, so it changes in view (ui.md, "Widths"). */
   .sp-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 25rem); gap: var(--gap-section); align-items: start; }

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   approvalsOf,
-  besideOverlaps,
+  toList,
   mergeSays,
   saidYes,
   testedBy,
@@ -77,13 +77,13 @@ void test("an agent's approval is named as one, and leaves the judging to whoeve
   );
 });
 
-void test("the overlap a row already says is not listed again as a check, unless the rule asks for it", () => {
+void test("githost's own note of an overlap is not listed, unless the rule asks for it", () => {
   const check = (name: string, login: string) => ({ name, creator: { login } });
   const note = check("overlaps", "githost[bot]");
   const theirs = check("overlaps", "mara/rates");
   const gate = check("gate", "mara/rates");
-  assert.deepEqual(besideOverlaps([note, theirs, gate], []), [theirs, gate]);
-  assert.deepEqual(besideOverlaps([note, gate], [{ context: "overlaps" }]), [
+  assert.deepEqual(toList([note, theirs, gate], []), [theirs, gate]);
+  assert.deepEqual(toList([note, gate], [{ context: "overlaps" }]), [
     note,
     gate,
   ]);

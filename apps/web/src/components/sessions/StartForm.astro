@@ -23,7 +23,7 @@ import { ADD_ROLES } from "../../lib/account/may-do";
 import { claudeKeyPath, keysNotThere, orgSecretPath, secretPath, waysFor } from "../../lib/ways";
 import { orgPeoplePath, repoSettingsPath } from "../../lib/format";
 import WhereFields from "../agents/WhereFields.astro";
-import { markedIn, ON_GITHOST, startLabel, STOPS, STOPS_EITHER_WAY, noComputerWords, whereChoices, type ClaudeHere, type WhereCodespace } from "../../lib/where";
+import { FOR_KEYS, markedIn, ON_GITHOST, pickedForKeys, startLabel, STOPS, STOPS_EITHER_WAY, noComputerWords, whereChoices, type ClaudeHere, type WhereCodespace } from "../../lib/where";
 import type { InCodespaces } from "@githost/lib/held-words";
 import type { FirstStart } from "../../lib/first-start";
 import type { RolesHere } from "../../lib/roles";
@@ -58,7 +58,7 @@ interface Props {
   budget: number | null;
   /** Where it runs, and where its next start goes; null where the viewer can't read it. */
   place: Place.View | null;
-  /** Where the page that led here would have it run (`?on=`, a computer just added): chosen unless they chose; null for none. */
+  /** Where the page that led here would have it run (`?on=`): a computer just added, or where its saved keys work (FOR_KEYS). Chosen unless they chose; null for none. */
   on: string | null;
   /** The model and effort it starts on unless the form says otherwise. */
   runsOn: NextRunsOn;
@@ -104,7 +104,7 @@ const whose = owner.mine ? "your" : `${owner.login}'s`;
 const choices = whereChoices({ runners, codespaces, inCodespaces, claude, maySet, whose, starting: true });
 const valid = (v: string | null | undefined) => v !== null && v !== undefined && choices.some((c) => c.value === v);
 // What was sent; else where its next start goes, as its page says it, and nothing in its stead where that can't be had.
-const chosen = valid(values?.where) ? values!.where : valid(on) ? on : markedIn(choices, place);
+const chosen = valid(values?.where) ? values!.where : valid(on) ? on : on === FOR_KEYS ? pickedForKeys(choices, codespaces) : markedIn(choices, place);
 // Nothing it could run on yet: what it needs comes first, and Start waits quietly for it (githost#870).
 const ways = waysFor({ runners, codespaces, inCodespaces, claude, maySet, owner, repo, first: unbegun && place?.holds === null });
 const notThere = keysNotThere(short, keys, { runners, ways }, Date.now());
@@ -263,6 +263,24 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
 <script>
   import { amountWords } from "../../lib/amounts";
   import { startLabel } from "../../lib/where";
+  import * as Draft from "../../lib/write-draft";
+  /** What they'd typed to it and not sent, on its page or beside all their messages, is what it should do (githost#1081). */
+  const carry = (form: HTMLFormElement): void => {
+    const what = form.querySelector<HTMLTextAreaElement>("#start-message");
+    const login = document.querySelector<HTMLElement>("[data-signout]")?.dataset.signout;
+    if (what === null || login === undefined) return;
+    try {
+      for (const at of [location.pathname, `${location.pathname}/messages`]) {
+        const kept = Draft.kept(sessionStorage, at, login);
+        if (what.value !== "" || kept === undefined || kept.tab !== "message" || kept.text.trim() === "") continue;
+        what.value = kept.text;
+        // Sent from here: that box doesn't offer it again.
+        form.addEventListener("submit", () => { Draft.sent(sessionStorage, at); });
+      }
+    } catch {
+      // Storage refused: nothing was kept.
+    }
+  };
   // The button names the amount, as the fields change.
   const follow = (form: HTMLFormElement): void => {
     const go = form.querySelector<HTMLButtonElement>("[data-sf-go]");
@@ -321,6 +339,7 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
   };
   for (const form of document.querySelectorAll<HTMLFormElement>("form[data-start-form]")) {
     follow(form);
+    carry(form);
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible") void look(form);
     });

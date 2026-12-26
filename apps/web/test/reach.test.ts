@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import {
   markWords,
   askedByName,
+  cantLook,
   assignedPieces,
   goalIsHere,
   mentionIds,
@@ -14,11 +15,14 @@ import {
   nowWords,
   readersOf,
   statePieces,
+  unheardPieces,
   unreadPieces,
+  waitersOf,
+  type Hears,
   type ReachHere,
   type ReachRead,
 } from "../src/lib/reach.ts";
-import { hearsUnnamed } from "../src/lib/hears-unnamed.ts";
+import { hearsHere } from "../src/lib/hears.ts";
 import type { User } from "../src/lib/collab.ts";
 import { assignedAgents } from "../src/lib/repo/assigned.ts";
 
@@ -572,7 +576,7 @@ void test("next: an agent that can't go on for now says what gets it going, and 
   // Its person's words have it try sooner (githost#1049).
   assert.equal(
     words("builder-7", read({ state: "asleep", manage: true, ...until }), pull),
-    "builder-7 is waiting for its Claude usage limit, which resets . Once you post this, it tries Claude again. If its usage isn't back yet, it reads this then.",
+    "builder-7 is waiting for its Claude usage limit, which resets . Once you post this, it tries Claude again. If its usage isn't back yet, it reads this once the limit resets.",
   );
   // It can go on, or this reader isn't told: the page's own sentence stands.
   for (const state of ["working", "elsewhere", "asleep", "away"] as const)
@@ -598,74 +602,165 @@ void test("next: an agent that can't go on for now says what gets it going, and 
   );
 });
 
-void test("a comment that names nobody is read by the agent that opened the pull request, for its own person", () => {
-  const agent = (over: Partial<User> = {}): { user: User } => ({
-    user: {
-      login: "ines/builder-7",
-      type: "Bot",
-      agent_owner: { login: "ines", type: "User" },
-      ...over,
-    },
-  });
-  const writer = { name: "Acme/atlas", writes: true };
-  const reader = { name: "Acme/atlas", writes: false };
-  const ines = { name: "ines", kind: "user" };
-  assert.equal(hearsUnnamed(agent(), ines, reader), "ines/builder-7");
-  assert.equal(
-    hearsUnnamed(agent(), { name: "sam", kind: "user" }, writer),
-    undefined,
-  );
-  // An agent's own words never wake another so.
-  assert.equal(
-    hearsUnnamed(agent(), { name: "ines", kind: "agent" }, writer),
-    undefined,
-  );
-  assert.equal(hearsUnnamed(agent(), null, reader), undefined);
-  assert.equal(hearsUnnamed(agent({ type: "User" }), ines, writer), undefined);
-  const org = agent({ agent_owner: { login: "acme", type: "Organization" } });
-  assert.equal(hearsUnnamed(org, ines, writer), "ines/builder-7");
-  assert.equal(hearsUnnamed(org, ines, reader), undefined);
-  // In somebody else's repository, nothing says who its people are.
-  assert.equal(
-    hearsUnnamed(org, ines, { name: "sam/tides", writes: true }),
-    undefined,
-  );
-});
+const HEARS: Hears = {
+  now: ["ines/Builder-7"],
+  asked: [],
+  assigned: [],
+  tookPart: true,
+  writes: true,
+};
+const END = Number.MAX_SAFE_INTEGER;
 
-void test("on an issue the agent opened too, unless it's somebody else's to do", () => {
-  const ines = { name: "ines", kind: "user" };
-  const issue: { user: User } = {
-    user: {
-      login: "ines/builder-7",
-      type: "Bot",
-      agent_owner: { login: "ines", type: "User" },
-    },
-  };
-  const to = (...logins: string[]) =>
-    hearsUnnamed(
-      issue,
-      ines,
-      { name: "ines/tides", writes: true },
-      logins.map((login) => ({ login })),
-    );
-  assert.equal(to(), "ines/builder-7");
-  assert.equal(to("ines"), "ines/builder-7");
-  assert.equal(to("sam"), undefined);
-  assert.equal(to("ines", "sam"), undefined);
-  assert.equal(to("sam", "ines/builder-7"), "ines/builder-7");
-});
-
-void test("and by nobody else once it names somebody", () => {
-  const hears = "ines/Builder-7";
-  const at = Number.MAX_SAFE_INTEGER;
-  assert.deepEqual(readersOf("How do I open it?", at, hears), [
+void test("a comment that names nobody is read by those the repository says, and by nobody else once it names somebody", () => {
+  assert.deepEqual(readersOf("How do I open it?", END, HEARS), [
     "ines/builder-7",
   ]);
-  assert.deepEqual(readersOf("How do I open it?", at, undefined), []);
-  assert.deepEqual(readersOf("  \n", at, hears), []);
-  assert.deepEqual(readersOf("@sam, see this", at, hears), ["sam"]);
+  assert.deepEqual(readersOf("How do I open it?", END, undefined), []);
+  assert.deepEqual(readersOf("  \n", END, HEARS), []);
+  assert.deepEqual(readersOf("@sam, see this", END, HEARS), ["sam"]);
   // The name at the caret isn't finished, and is somebody already.
-  assert.deepEqual(readersOf("Ask @sam", 8, hears), []);
+  assert.deepEqual(readersOf("Ask @sam", 8, HEARS), []);
+  const two = { ...HEARS, now: ["ines/a", "ines/b"], asked: ["ines/b"] };
+  assert.deepEqual(readersOf("3 seats, not 4.", END, two), [
+    "ines/b",
+    "ines/a",
+  ]);
+  // Whoever waits for their answer has it, whomever it names.
+  assert.deepEqual(readersOf("Yes. @sam, fyi", END, two), ["sam", "ines/b"]);
+});
+
+void test("the box says which agents have this and don't read it now", () => {
+  const says = (
+    draft: string,
+    over: Partial<Hears>,
+    read: string[] = [],
+    kind: "issue" | "pull" = "issue",
+    caret = END,
+  ): string | undefined => {
+    const here = {
+      kind,
+      repo: "ines/tides",
+      hears: { ...HEARS, now: [], ...over },
+    };
+    return unheardPieces(
+      draft,
+      here,
+      waitersOf(draft, caret, here, read),
+      read.length,
+    )
+      ?.map((p) => p.text)
+      .join("");
+  };
+  const theirs = { assigned: ["ines/lead"] };
+  const waits =
+    "ines/lead is assigned to this issue, and reads this when it next works. To have it look now, write @ines/lead.";
+  assert.equal(says("It's broken on my phone", theirs), waits);
+  // Somebody whose @name has no agent look isn't told to write one.
+  assert.equal(
+    says("It's broken", { ...theirs, writes: false }, [], "pull"),
+    "ines/lead is assigned to this pull request, and reads this when it next works.",
+  );
+  assert.equal(
+    says("Hm", { assigned: ["ines/a", "ines/b"] }),
+    "ines/a and ines/b are assigned to this issue, and read this when they next work. To have one look now, write its @name.",
+  );
+  assert.equal(
+    says("Hm", { assigned: ["ines/a", "ines/b", "ines/c"], writes: false }),
+    "ines/a and 2 more agents are assigned to this issue, and read this when they next work.",
+  );
+  // One that a plain comment wakes waits once the comment is for somebody else, and not while a name is being typed.
+  const mine = { ...theirs, now: ["ines/lead"] };
+  assert.equal(says("3 seats, not 4.", mine, ["ines/lead"]), undefined);
+  assert.equal(says("3 seats. @kim", mine, [], "issue", 13), undefined);
+  assert.equal(says("3 seats. @kim, fyi", mine), waits);
+  assert.equal(says("@lead, 3 seats", mine, ["ines/lead"]), undefined);
+  // Named, it isn't told to be named, though how it stands couldn't be read.
+  assert.equal(says("@lead, 3 seats", mine), undefined);
+  assert.equal(says("@Ines/Lead, 3 seats", mine), undefined);
+  assert.equal(
+    says("Yes. @kim, fyi", { ...mine, asked: ["ines/lead"] }),
+    undefined,
+  );
+  assert.equal(says("  ", theirs), undefined);
+});
+
+void test("one that couldn't look now, named or not, says how it stands instead", () => {
+  for (const over of [
+    { state: "exhausted" },
+    { state: "away" },
+    { state: "stopped", halted: true },
+    { state: "stopped" },
+    { state: "asleep", offline: { computer: null } },
+  ] satisfies Partial<ReachRead>[])
+    assert.equal(cantLook(read(over)), true, JSON.stringify(over));
+  // Its name wakes these, or starts them.
+  for (const over of [
+    { state: "working" },
+    { state: "asleep" },
+    { state: "stopped", starts_again: true },
+    { state: "stopped", starting: true },
+  ] satisfies Partial<ReachRead>[])
+    assert.equal(cantLook(read(over)), false, JSON.stringify(over));
+  assert.equal(
+    cantLook({ login: "ines/lead", state: "uncertain", owner: "ines" }),
+    false,
+  );
+});
+
+void test("and that no agent reads it now, where one took part and none has it", () => {
+  const says = (over: Partial<Hears>, draft = "Thanks"): string | undefined =>
+    unheardPieces(
+      draft,
+      { kind: "issue", hears: { ...HEARS, now: [], ...over } },
+      [],
+      0,
+    )
+      ?.map((p) => p.text)
+      .join("");
+  assert.equal(
+    says({}),
+    "No agent reads this now. To have one look now, write its @name.",
+  );
+  assert.equal(says({ writes: false }), "No agent reads this now.");
+  assert.equal(says({ tookPart: false }), undefined);
+  assert.equal(says({}, "@kim, thanks"), undefined);
+  assert.equal(says({ now: ["ines/lead"] }), undefined);
+});
+
+void test("the page turns the repository's answer into logins, and keeps who has it", () => {
+  const user = (login: string, type: User["type"]): User => ({ login, type });
+  const lead = user("ines/lead", "Bot");
+  const opener = user("ines/scout", "Bot");
+  const who = new Map([
+    [1, lead],
+    [2, opener],
+    [3, user("ines/other", "Bot")],
+  ]);
+  const here = (hears: Parameters<typeof hearsHere>[0]): Hears | undefined =>
+    hearsHere(
+      hears,
+      (id) => who.get(id) ?? user("ghost", "User"),
+      { assignees: [lead, user("ines", "User")] },
+      [opener],
+      true,
+    );
+  assert.equal(here(undefined), undefined);
+  // The one that opened it reads a plain comment too, and doesn't have it.
+  assert.deepEqual(here({ now: [1, 2], waits: [3], asked: [] }), {
+    now: ["ines/lead", "ines/scout"],
+    asked: [],
+    assigned: ["ines/lead", "ines/other"],
+    tookPart: true,
+    writes: true,
+  });
+  // One that's retired never reads it: nothing is said of it.
+  who.set(3, {
+    ...user("ines/other", "Bot"),
+    waits: { why: "retired", words: "It's retired." },
+  });
+  assert.deepEqual(here({ now: [1], waits: [3], asked: [] })?.assigned, [
+    "ines/lead",
+  ]);
 });
 
 void test("a posted comment asked only whom it names: one that names nobody asked nobody", () => {

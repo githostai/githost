@@ -206,5 +206,36 @@ function wroteTo(r: RowFacts, who: number | null, now: number): WroteIn | null {
       : null;
 }
 
+/** What one that opened a pull request may wait on and still have left it to its person: that, or a word of theirs. */
+const LEAVES_IT: readonly string[] = ["watch", "message", "mention"];
+
+/**
+ * It has done what it could for now, and nothing but its person gets it going: its turn is over and it waits for no
+ * check, review, time, agent or command of its own. What it opened and asked nobody to look at is then theirs to judge,
+ * and nothing else says so (githost#1113). One that something holds, or that somebody stopped, isn't one: that comes first.
+ */
+function leavesTo(r: RowFacts, who: number, now: number): boolean {
+  const s = ofRow(r, now);
+  switch (s.is) {
+    case "goal-not-done":
+    case "resting":
+    case "ended":
+    case "says-done":
+      return true;
+    case "asking":
+      return s.who === who;
+    case "waiting":
+      return (
+        s.waits !== null &&
+        s.until === null &&
+        s.waits.started === null &&
+        (s.who === null || s.who === who) &&
+        s.waits.on.every((on) => LEAVES_IT.includes(on))
+      );
+    default:
+      return false;
+  }
+}
+
 export type { RowFacts as Row, Stands, WroteIn };
-export { factsOf, ofRow, wroteTo };
+export { factsOf, leavesTo, ofRow, wroteTo };

@@ -1369,8 +1369,8 @@ interface Heard {
  * Whom someone's words on an issue or pull request, or their closing it, ask to look now
  * (issues-reach.ts): those they mention, the agents waiting there for their answer, and `also`, whom they
  * answer without having been asked in a comment (a review's author). `wordless`: they closed it, and that by itself
- * answers nobody (githost#1089), so whoever asked and has had nothing from them since hears so. Call it in the write's
- * transaction.
+ * answers nobody (githost#1089), so whoever asked and has had nothing from them since hears so. `waits`: the agents
+ * assigned here whom it's not for, who hear it at their next turn (hearUnnamed). Call it in the write's transaction.
  */
 function heardBy(
   access: Repo.ContextAccess,
@@ -1379,6 +1379,7 @@ function heardBy(
   mentions: readonly Repo.AccountId[],
   also: readonly Repo.AccountId[] = [],
   wordless = false,
+  waits: readonly Repo.AccountId[] = [],
 ): Heard {
   const writes = atLeast(acting, "write");
   if (isAgentId(acting.actor.accountId))
@@ -1397,7 +1398,10 @@ function heardBy(
   const unanswered = wordless
     ? asked.filter((a) => a.first).map((a) => a.asker)
     : [];
-  const reach = IssuesReach.judgeReach(mentions, writes, answers);
+  const reach = IssuesReach.withWaiting(
+    IssuesReach.judgeReach(mentions, writes, answers),
+    waits,
+  );
   const told = IssuesReach.payloadReach(reach);
   return {
     reach,
@@ -1409,53 +1413,158 @@ function heardBy(
   };
 }
 
+/** Which agents a comment here has look now beyond those it names, and which assigned ones it leaves waiting. */
+interface SpokenTo {
+  readonly now: readonly Repo.AccountId[];
+  readonly waits: readonly Repo.AccountId[];
+}
+
+type ItemRow = Pick<
+  IssuesSql.IssueRow,
+  "number" | "isPull" | "authorId" | "authorOwnerId"
+>;
+
 /**
- * The agent that opened issue or pull request `row`, where its own person comments on it without naming anyone
- * (githost#1062, #1074): they're talking to that agent, so it looks now and wakes for it, as for a review
- * (githost#1028). Its person is its owner, whatever their role here. An organization's agent has none this
- * repository knows of, so there it's any person who can write. Naming somebody says who the words are for, and a
- * name wakes whom it names by itself, except from somebody who can't write here (judgeReach). So does assigning an
- * issue: one that's somebody else's to do has its comments for them, unless the agent is assigned to it as well.
+ * Whom a comment by `acting` on issue or pull request `row` has look now, and wakes, though it names nobody, as a
+ * review does (githost#1028). Local reads only: at most MAX_ASSIGNEES assignees, with an act or two of each.
+ *
+ * - Each agent assigned to it that is the writer's own, or that the writer gave it to (gaveIt, githost#1106). Any
+ *   other assigned agent `waits`: it hears the comment at its next turn.
+ * - The agent that opened it, for its own person (githost#1062, #1074), unless an issue is somebody else's to do.
  */
-function ownersWords(
+function hearUnnamed(
   sql: SqlStorage,
   acting: Issues.Acting,
-  row: Pick<
-    IssuesSql.IssueRow,
-    "number" | "isPull" | "authorId" | "authorOwnerId"
-  >,
+  row: ItemRow,
+): SpokenTo {
+  const by = acting.actor.accountId;
+  const assigned = IssuesSql.selectAssigned(sql, row.number);
+  const agents = assigned.filter(
+    (a) => isAgentId(a.accountId) && a.accountId !== by,
+  );
+  const acts = ActsSql.selectMany(
+    sql,
+    agents.map((a) => a.act),
+  );
+  const now = new Set<Repo.AccountId>();
+  // githost's own (a mod, a job) has an id below 1, and gives nobody work.
+  if (by > 0) {
+    const elsewhere =
+      row.isPull === 0 &&
+      !assigned.some((a) => a.accountId === row.authorId) &&
+      assigned.some((a) => a.accountId !== by);
+    if (!elsewhere && isTheirs(acting, row.authorId, row.authorOwnerId))
+      now.add(row.authorId);
+    for (const a of agents)
+      if (
+        isTheirs(acting, a.accountId, ActsSql.ownerOf(sql, a.accountId)) ||
+        gaveIt(acting, acts.get(a.act))
+      )
+        now.add(a.accountId);
+  }
+  return {
+    now: [...now],
+    waits: hearLater(
+      sql,
+      row.number,
+      agents.map((a) => a.accountId).filter((id) => !now.has(id)),
+    ),
+  };
+}
+
+/** What the page says before `acting` comments: hearUnnamed, and the agents waiting here for their answer (heardBy). */
+function hearsBefore(
+  sql: SqlStorage,
+  acting: Issues.Acting,
+  row: ItemRow,
+): NonNullable<Issues.Viewer["hears"]> {
+  const { now, waits } = hearUnnamed(sql, acting, row);
+  const asked = IssuesSql.selectAskers(sql, row.number, acting.actor.accountId);
+  return { now, waits: waits.filter((id) => !asked.includes(id)), asked };
+}
+
+/** Of `agents` assigned to an issue, those that hear a comment not for them: one that unsubscribed never does. */
+function hearLater(
+  sql: SqlStorage,
+  number: number,
+  agents: readonly Repo.AccountId[],
+): readonly Repo.AccountId[] {
+  const quiet = IssuesSql.selectUnsubscribed(sql, number, agents);
+  return agents.filter((id) => !quiet.has(id));
+}
+
+/**
+ * Is agent `agentId`, whose owner is `ownerId`, the writer's own? Its person is its owner, whatever their role
+ * here. An organization's agent has none this repository knows of, so there it's any person who can write. Never
+ * an agent's own words, or two agents would wake each other without end.
+ */
+function isTheirs(
+  acting: Issues.Acting,
+  agentId: Repo.AccountId,
+  ownerId: Repo.AccountId | null,
+): boolean {
+  const by = acting.actor.accountId;
+  return (
+    isAgentId(agentId) &&
+    ownerId !== null &&
+    !isAgentId(by) &&
+    (by === ownerId || (acting.ofOrg === ownerId && atLeast(acting, "write")))
+  );
+}
+
+/**
+ * Did the writer give an agent the work that `act` assigned it? They did it themselves, or an agent of theirs did.
+ * What a template, a mod or a job assigned is anybody's who can write here, except another agent's: assigned
+ * together, two would wake each other without end. Only from somebody who can write here: assigning takes only triage,
+ * which wakes nobody.
+ */
+function gaveIt(acting: Issues.Acting, act: Acts.Def | undefined): boolean {
+  if (!atLeast(acting, "write")) return false;
+  const by = acting.actor.accountId;
+  if (act === undefined || act.accountId === null || act.accountId <= 0)
+    return !isAgentId(by);
+  return act.accountId === by || isTheirs(acting, act.accountId, act.ownerId);
+}
+
+/**
+ * hearUnnamed, for what the comment says. Naming somebody says who the words are for, and a name wakes whom it names
+ * by itself, except from somebody who can't write here (judgeReach). A team's members hear it as named.
+ */
+function spokenTo(
+  sql: SqlStorage,
+  acting: Issues.Acting,
+  row: ItemRow,
   mentions: readonly Repo.AccountId[],
   teamMentions: Notify.TeamMentions | undefined,
-): readonly Repo.AccountId[] {
-  const by = acting.actor.accountId;
-  // githost's own (a mod, a job) has an id below 1, and two agents would wake each other without end.
-  if (
-    !isAgentId(row.authorId) ||
-    row.authorOwnerId === null ||
-    isAgentId(by) ||
-    by <= 0
-  )
-    return [];
-  const writes = atLeast(acting, "write");
-  const theirs =
-    by === row.authorOwnerId || (acting.ofOrg === row.authorOwnerId && writes);
+): SpokenTo {
+  const team = teamMentions?.members ?? [];
+  const more = teamMentions !== undefined && teamMentions.rest !== null;
+  const heard = hearUnnamed(sql, acting, row);
   // A text that names no team has none of either (NotifyTeams.expand).
-  const noTeam =
-    teamMentions === undefined ||
-    (teamMentions.members.length === 0 && teamMentions.rest === null);
-  const toIt =
-    (mentions.length === 0 && noTeam) ||
-    (mentions.includes(row.authorId) && !writes);
-  if (!theirs || !toIt) return [];
-  if (row.isPull === 0 && !mentions.includes(row.authorId)) {
-    const assigned = IssuesSql.selectAssignees(sql, row.number);
-    if (
-      !assigned.includes(row.authorId) &&
-      assigned.some((accountId) => accountId !== by)
-    )
-      return [];
-  }
-  return [row.authorId];
+  if (mentions.length === 0 && team.length === 0 && !more) return heard;
+  const assigned = IssuesSql.selectAssignees(sql, row.number);
+  return {
+    now:
+      mentions.includes(row.authorId) &&
+      !atLeast(acting, "write") &&
+      isTheirs(acting, row.authorId, row.authorOwnerId)
+        ? [row.authorId]
+        : [],
+    // A team with more members than were read here may have one of these: they hear it as they did.
+    waits: more
+      ? []
+      : hearLater(
+          sql,
+          row.number,
+          [...heard.now, ...heard.waits].filter(
+            (id) =>
+              !mentions.includes(id) &&
+              !team.includes(id) &&
+              // The agent that opened it, unassigned, only takes part here: that wakes nobody.
+              assigned.includes(id),
+          ),
+        ),
+  };
 }
 
 /** A mod's comment: those its hook may wake look now, and everyone else hears it at their next pause. */
@@ -1479,6 +1588,13 @@ function commentOn(
     if (row.locked !== 0 && !atLeast(acting, "write"))
       forbidden("this conversation is locked");
     if (post.pin === true) mayPin(acting, row);
+    const spoken = spokenTo(
+      context.sql,
+      acting,
+      row,
+      post.mentions,
+      post.teamMentions,
+    );
     // A mod's comment says whom its hook may wake (waitingReach); anyone else's asks only from a writer.
     const { reach, payload } =
       post.now !== undefined
@@ -1488,13 +1604,9 @@ function commentOn(
             acting,
             post.number,
             post.mentions,
-            ownersWords(
-              context.sql,
-              acting,
-              row,
-              post.mentions,
-              post.teamMentions,
-            ),
+            spoken.now,
+            false,
+            spoken.waits,
           );
     const comment = IssuesSql.insertComment(
       context.sql,
@@ -1720,7 +1832,11 @@ function deleteComment(
       acting,
       "issues.comment_deleted",
       { kind: "issue-comment", id: String(commentId) },
-      { issue: row.number },
+      // It wakes nobody: an assigned agent's unread line would be, for a comment that waited (foldReach).
+      {
+        issue: row.number,
+        reach: IssuesReach.waitingReach(new Map()),
+      },
       now,
     );
   });
@@ -2879,6 +2995,7 @@ function readIssuePage(
               comments,
               acting.actor.accountId,
             ),
+      ...(acting === null ? {} : { hears: hearsBefore(sql, acting, row) }),
     },
     timeline,
     fresh:
@@ -2958,7 +3075,9 @@ export {
   thingSubject,
   atLeast,
   heardBy,
-  ownersWords,
+  hearUnnamed,
+  hearsBefore,
+  spokenTo,
   labelIssue,
   assignIssue,
   lockIssue,

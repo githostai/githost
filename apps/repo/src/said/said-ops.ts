@@ -301,14 +301,14 @@ async function remove(
 }
 
 /**
- * `GET /statuses/issues`, without what's `withheld` from the caller: with `since`, what landed for the first of them since then, and
+ * `GET /statuses/issues`, without what's `withheld` from the caller, and which open issues they may close: with `since`, what landed for the first of them since then, and
  * with `left`, what the first pull requests merged since its `since` still leave for the caller, by what can() answered,
  * and when the caller asked for changes on the first open ones.
  */
 function issues(
   { context: { sql, entity } }: Repo.ContextAccess,
   numbers: readonly number[],
-  withheld: CanAnswer["withheld"],
+  { withheld, role, subject }: Pick<CanAnswer, "withheld" | "role" | "subject">,
   since: number | undefined,
   left:
     | {
@@ -363,9 +363,17 @@ function issues(
           reader,
         ).map((c) => [c.number, { changesByYou: c.at }] as const),
   );
-  return titles.map(({ number, ...now }) => ({
+  // As an edit judges it (issues-ops.ts applyIssueEdit): triage, or its author. An archived repository closes nothing.
+  const closes = (authorId: number): boolean =>
+    subject.accountId !== null &&
+    !entity.settings.archived &&
+    (rank(role) >= rank("triage") || subject.accountId === authorId);
+  return titles.map(({ number, authorId, ...now }) => ({
     issue: { number },
     ...now,
+    ...(!now.isPull && now.state === "open" && closes(authorId)
+      ? { mayClose: true as const }
+      : {}),
     ...lefts.get(number),
     ...changes.get(number),
     ...(since === undefined || now.isPull || !first.has(number)

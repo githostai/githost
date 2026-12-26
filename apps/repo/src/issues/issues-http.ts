@@ -817,9 +817,12 @@ async function routeIssues(
     case "POST /issues/:number(\\d+)/assignees":
     case "DELETE /issues/:number(\\d+)/assignees": {
       const accounts = Parse.parseAccounts(await readBody(request));
-      const acting = await writerOrJob(
+      const acting = actingWithJob(
         access,
-        issueAction("issues:triage", "pulls:triage"),
+        await canOrProgram(
+          access,
+          issueAction("issues:triage", "pulls:triage"),
+        ),
       );
       // Taking someone off needs no check: only adding does.
       if (route.method === "POST")

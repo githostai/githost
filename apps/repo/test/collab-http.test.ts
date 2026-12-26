@@ -76,6 +76,8 @@ interface Fakes {
   readonly calls: string[];
   /** What the fake Inbox was delivered: `<accountId> <reason or look>`, in order. */
   readonly told: string[];
+  /** Of those, whom the line only waits for: no wake, and no turn (`reach` "send"). */
+  readonly waits: string[];
   readonly ports: Repo.Ports;
   /** Set to make the Tenant's team expansion throw. */
   readonly failing: { teams: boolean };
@@ -92,10 +94,12 @@ function fakes(
 ): Fakes {
   const calls: string[] = [];
   const told: string[] = [];
+  const waits: string[] = [];
   const failing = { teams: false };
   return {
     calls,
     told,
+    waits,
     failing,
     ports: {
       beacon: NO_BEACON,
@@ -222,10 +226,11 @@ function fakes(
       inbox: {
         deliver: async (a, b) => {
           for (const { applied } of StreamOps.parse(b).events)
-            if (applied?.kind === "delivery")
-              told.push(
-                `${String(a)} ${applied.delivery.look ? "look" : (applied.delivery.reason ?? "look")}`,
-              );
+            if (applied?.kind === "delivery") {
+              const line = `${String(a)} ${applied.delivery.look ? "look" : (applied.delivery.reason ?? "look")}`;
+              told.push(line);
+              if (applied.delivery.reach === "send") waits.push(line);
+            }
           return { acked: b.events.at(-1)?.seq ?? 0, refused: [] };
         },
       },
@@ -1641,6 +1646,86 @@ describe("team mentions over HTTP", () => {
     },
   );
 
+  it("wakes an agent assigned to an issue for whoever gave it the issue, and for nobody else's comment or one that names another (githost#1106)", async () => {
+    const MINE = AGENT_IDS + 7;
+    const THEIRS = AGENT_IDS + 8;
+    const f = fakes(
+      new Map([
+        [MINE, "write"],
+        [THEIRS, "write"],
+        [MEMBER, "write"],
+      ]),
+    );
+    const { stub } = await repo("public", f);
+    const done = async (
+      who: number,
+      method: string,
+      path: string,
+      body: unknown,
+    ): Promise<string[]> => {
+      f.told.length = 0;
+      f.waits.length = 0;
+      expect((await call(stub, who, method, path, body)).status).toBeLessThan(
+        300,
+      );
+      await drained(stub);
+      return (
+        f.told
+          // Of the agents, and not that a copy is to be read again.
+          .filter((t) => /^\d{8,} (?!look$)/.test(t))
+          .map((t) => (f.waits.includes(t) ? `${t}, waits` : t))
+          .toSorted()
+      );
+    };
+    await done(OWNER, "POST", "/issues", { title: "Seats" });
+    expect(
+      await done(OWNER, "PATCH", "/issues/1", { assignees: [MINE] }),
+    ).toEqual([`${String(MINE)} assign`]);
+    await done(MEMBER, "PATCH", "/issues/1", { assignees: [MINE, THEIRS] });
+    const says = (
+      who: number,
+      body: string,
+      mentions: readonly number[] = [],
+    ) => done(who, "POST", "/issues/1/comments", { body, mentions });
+    expect(await says(OWNER, "Not more than 3.")).toEqual([
+      `${String(MINE)} answered_you`,
+      `${String(THEIRS)} assign, waits`,
+    ]);
+    expect(await says(MEMBER, "Noted.")).toEqual([
+      `${String(MINE)} assign, waits`,
+      `${String(THEIRS)} answered_you`,
+    ]);
+    expect(await says(OWNER, "@theirs Is that so?", [THEIRS])).toEqual([
+      `${String(MINE)} assign, waits`,
+      `${String(THEIRS)} mention`,
+    ]);
+    expect(await says(OTHER, "Me too")).toEqual([
+      `${String(MINE)} assign, waits`,
+      `${String(THEIRS)} assign, waits`,
+    ]);
+    // Taking a comment back wakes nobody: the ones it left waiting go on waiting.
+    const said = await call(stub, MEMBER, "POST", "/issues/1/comments", {
+      body: "Never mind.",
+    });
+    const { commentId } = said.body as { readonly commentId: number };
+    await drained(stub);
+    expect(
+      await done(
+        MEMBER,
+        "DELETE",
+        `/issues/comments/${String(commentId)}`,
+        undefined,
+      ),
+    ).toEqual([
+      `${String(MINE)} assign, waits`,
+      `${String(THEIRS)} assign, waits`,
+    ]);
+    // What it's asked to do changed: heard as before, whoever did it.
+    expect(
+      await done(MEMBER, "PATCH", "/issues/1", { state: "closed" }),
+    ).toEqual([`${String(MINE)} assign`, `${String(THEIRS)} assign`]);
+  });
+
   it("tells an agent that whoever it asked closed the issue without an answer, unless they've written there since (githost#1089)", async () => {
     const AGENT = AGENT_IDS + 7;
     const f = fakes(
@@ -2537,6 +2622,47 @@ describe("a program's start, for the person who pressed it", () => {
     expect((await start(OWNER, "/issues", words)).status).toBe(422);
   });
 
+  it("gives its lead the issue as the person's own act, and starts nobody by it (githost#1106)", async () => {
+    const LEAD = AGENT_IDS + 7;
+    const { stub } = await repo(
+      "private",
+      fakes(
+        new Map([
+          [LEAD, "write"],
+          [OTHER, null],
+        ]),
+      ),
+    );
+    const start = starts(stub);
+    const words = { title: "A bird guide", body: "A bird guide, please." };
+    await start(OWNER, "/issues", { ...words, since: Date.now() });
+    const path = "/issues/1/assignees";
+    const assignees = { assignees: [LEAD] };
+    expect((await start(OTHER, path, assignees)).status).toBe(404);
+    expect(
+      (await start(OWNER, path, assignees, "session")).status,
+    ).toBeGreaterThanOrEqual(401);
+    // Its answer lost, it's asked again: one assignment.
+    for (let i = 0; i < 2; i++)
+      expect(await start(OWNER, path, assignees)).toMatchObject({
+        status: 200,
+        body: { assignees: [LEAD] },
+      });
+    const kept = await runInDurableObject(stub, (_instance, state) => ({
+      by: state.storage.sql
+        .exec(
+          "SELECT a.account_id AS accountId FROM issue_assignees i JOIN acts a ON a.id = i.act WHERE i.number = 1",
+        )
+        .toArray(),
+      starts: state.storage.sql
+        .exec<{ n: number }>(
+          "SELECT count(*) AS n FROM actor_queue WHERE type = 'issues/assign-start'",
+        )
+        .one().n,
+    }));
+    expect(kept).toEqual({ by: [{ accountId: OWNER }], starts: 0 });
+  });
+
   it("does nothing for somebody who couldn't by hand, or on another claim", async () => {
     const { stub } = await repo("private", fakes(new Map([[OTHER, null]])));
     const start = starts(stub);
@@ -2694,8 +2820,13 @@ describe("references over HTTP", () => {
     }
     // What a pull request was asked for is an issue's words (githost#1095).
     const asked = "/pulls/2/page?asked_as=ines/app";
-    expect(await read(pulls, asked)).not.toContain('"asked":');
-    expect(await read({ ...issues, ...pulls }, asked)).toContain('"asked":');
+    // The page's own `asked`: `viewer.hears` has one too, of the agents waiting for the reader's answer.
+    const narrowed = await read(pulls, asked);
+    expect(JSON.parse(narrowed)).not.toHaveProperty("asked");
+    expect(narrowed).not.toContain("It breaks");
+    const whole = await read({ ...issues, ...pulls }, asked);
+    expect(JSON.parse(whole)).toHaveProperty("asked");
+    expect(whole).toContain("It breaks");
     // What closes what: each kind only for a token that reads it.
     for (const [path, narrow, title] of [
       ["/issues/2/closing?as=ines/app", pulls, "It breaks"],
@@ -5216,6 +5347,33 @@ describe("what agents said, over HTTP", () => {
     expect((await call(stub, MEMBER, "GET", "/statuses/issues")).status).toBe(
       400,
     );
+  });
+
+  it("says which open issues the caller may close: by role, or as whoever opened it", async () => {
+    const { stub } = await repo("private", fakes(new Map([[MEMBER, "read"]])));
+    const open = async (by: number): Promise<number> => {
+      const r = await call(stub, by, "POST", "/issues", { title: "Tides" });
+      return Number(Reflect.get(Object(r.body), "number"));
+    };
+    const of = [await open(OWNER), await open(MEMBER)];
+    const q =
+      "/statuses/issues?" + of.map((n) => `number=${String(n)}`).join("&");
+    const may = async (who: number) => {
+      const { body } = await call(stub, who, "GET", q);
+      const { issues } = body as {
+        issues: { issue: { number: number }; mayClose?: true }[];
+      };
+      return issues
+        .filter((i) => i.mayClose === true)
+        .map((i) => i.issue.number);
+    };
+    expect(await may(OWNER)).toEqual(of);
+    expect(await may(MEMBER)).toEqual([of[1]]);
+    await call(stub, OWNER, "PATCH", `/issues/${String(of[1])}`, {
+      state: "closed",
+    });
+    expect(await may(OWNER)).toEqual([of[0]]);
+    expect(await may(MEMBER)).toEqual([]);
   });
 
   it("says what landed for an issue since an instant, within the rows it declares: merged pulls and commits that name it", async () => {

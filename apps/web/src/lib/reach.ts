@@ -88,26 +88,133 @@ export interface ReachHere {
   kind: "issue" | "pull";
   repo: string;
   number: number;
-  /** The agent that reads what's written here and names nobody (lib/hears-unnamed.ts). */
-  hears?: string | undefined;
+  /** Whom a comment here has look now, and whom not (lib/hears.ts); absent on a review, which says its own. */
+  hears?: Hears | undefined;
 }
 
+/** The agents here that a comment reaches or leaves waiting, by login, as the repository decides it (githost#1106). */
+export interface Hears {
+  /** Those a comment that names nobody has look now. */
+  now: readonly string[];
+  /** Those that wait for the reader's answer: any comment of theirs has them look now, whomever it names. */
+  asked: readonly string[];
+  /** Those assigned here. One that a comment isn't for reads it when it next works. */
+  assigned: readonly string[];
+  /** An agent wrote something here, or opened it. */
+  tookPart: boolean;
+  /** The reader can write here, so a name from them has an agent look now. */
+  writes: boolean;
+}
+
+const same = (a: string, b: string): boolean =>
+  a.toLowerCase() === b.toLowerCase();
+const has = (logins: readonly string[], login: string): boolean =>
+  logins.some((l) => same(l, login));
+
 /**
- * Whose rows a draft gets: those it names, and where it names nobody, the agent that reads it anyway. A name still
- * being typed is somebody already, so that agent's row doesn't come and go around it.
+ * Whose rows a draft gets: those it names, those that wait for its writer's answer, and where it names nobody, those
+ * that read it anyway. A name still being typed is somebody already, so their rows don't come and go around it.
  */
 export function readersOf(
   draft: string,
   caret: number,
-  hears: string | undefined,
+  hears: Hears | undefined,
 ): string[] {
   const named = mentions(draft, caret);
-  return named.length === 0 &&
-    hears !== undefined &&
-    draft.trim() !== "" &&
-    mentions(draft, 0).length === 0
-    ? [hears.toLowerCase()]
-    : named;
+  if (hears === undefined || draft.trim() === "") return named;
+  const anyway =
+    named.length === 0 && mentions(draft, 0).length === 0 ? hears.now : [];
+  return [
+    ...new Set([
+      ...named,
+      ...[...hears.asked, ...anyway].map((l) => l.toLowerCase()),
+    ]),
+  ];
+}
+
+/**
+ * The agents assigned here that a draft isn't for, by whole login: they read it when they next work. `read` is whom
+ * its rows name. One the draft names isn't among them, whether or not its row could be read. Null while a name is
+ * being typed, or with nothing written.
+ */
+export function waitersOf(
+  draft: string,
+  caret: number,
+  { hears, repo }: Pick<ReachHere, "hears" | "repo">,
+  read: readonly string[],
+): string[] | null {
+  if (hears === undefined || draft.trim() === "") return null;
+  const names = mentions(draft, caret);
+  if (names.length === 0 && mentions(draft, 0).length > 0) return null;
+  // "@lead" is the agent of whoever the repository belongs to.
+  const owner = fullName(repo).split("/")[0] ?? "";
+  const told = [
+    ...read,
+    ...hears.asked,
+    ...(names.length === 0 ? hears.now : []),
+    ...names.map((n) => (n.includes("/") ? n : `${owner}/${n}`)),
+  ];
+  return hears.assigned.filter((l) => !has(told, l));
+}
+
+/** It can't look now though a comment names it, so where it waits, how it stands is what there is to say. */
+export const cantLook = (r: ReachRead | OutsideRead): boolean =>
+  r.state === "exhausted" ||
+  r.state === "away" ||
+  (r.state === "stopped" && !r.starting && !r.starts_again) ||
+  (r.state === "asleep" && r.offline !== null && r.limited_until === null);
+
+/**
+ * What a draft leaves unheard for now, as pieces: that `waits` read it when they next work, or that no agent looks at
+ * it at all. `rows` is how many agents have a row of their own. Null where there's nothing to say.
+ */
+export function unheardPieces(
+  draft: string,
+  { hears, kind }: Pick<ReachHere, "hears" | "kind">,
+  waits: readonly string[] | null,
+  rows: number,
+): Piece[] | null {
+  if (hears === undefined || waits === null) return null;
+  const [first, ...others] = waits;
+  if (first === undefined)
+    return mentions(draft, 0).length > 0 ||
+      rows > 0 ||
+      hears.now.length > 0 ||
+      !hears.tookPart
+      ? null
+      : [
+          {
+            text: `No agent reads this now.${hears.writes ? " To have one look now, write its @name." : ""}`,
+          },
+        ];
+  const noun = kind === "pull" ? "pull request" : "issue";
+  // Two of them by name, or one and how many more: it stands right under what's being typed.
+  const [second, ...more] = others;
+  const agent = (login: string): Piece => ({
+    text: login,
+    href: agentPath(login),
+    cls: "reach-who",
+  });
+  const who: Piece[] = [
+    agent(first),
+    ...(second === undefined
+      ? []
+      : [
+          { text: " and " },
+          more.length === 0
+            ? agent(second)
+            : { text: `${others.length} more agents` },
+        ]),
+  ];
+  return [
+    ...who,
+    {
+      text:
+        others.length === 0
+          ? ` is assigned to this ${noun}, and reads this when it next works.${hears.writes ? ` To have it look now, write @${first}.` : ""}`
+          : ` are assigned to this ${noun}, and read this when they next work.${hears.writes ? " To have one look now, write its @name." : ""}`,
+    },
+  ];
 }
 
 /** Agents shown with a row; more are counted in one line. */
@@ -266,7 +373,7 @@ export function statePieces(
           {
             // What its person writes has it try once, whatever date Claude gave (auth's personAskedSince).
             text: r.manage
-              ? " Once you post this, it tries Claude again. If its usage isn't back yet, it reads this then."
+              ? " Once you post this, it tries Claude again. If its usage isn't back yet, it reads this once the limit resets."
               : " It reads this then.",
           },
         ];

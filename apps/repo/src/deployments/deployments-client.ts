@@ -21,6 +21,7 @@ async function listDeployments(
     "/deployments" +
     queryString({
       sha: q.sha ?? null,
+      commits: q.commits?.join(",") ?? null,
       ref: q.ref ?? null,
       task: q.task ?? null,
       environment: q.environment ?? null,

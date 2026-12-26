@@ -1213,6 +1213,9 @@ async function named(
                       isPull: x.isPull,
                       state: x.state,
                       closedAt: x.closedAt,
+                      ...(x.mayClose === undefined
+                        ? {}
+                        : { mayClose: x.mayClose }),
                       ...(x.landed === undefined ? {} : { landed: x.landed }),
                       ...(x.mergedByYou === undefined
                         ? {}

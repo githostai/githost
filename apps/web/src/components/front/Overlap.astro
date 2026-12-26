@@ -1,36 +1,47 @@
 ---
-// A pull request's page where another agent is changing the same file: githost says who, and the two
-// of them settle it in the pull request.
+// An agent pushes, and the push's answer names the agent changing the same file, in the words a push
+// really prints (docs/using/pull-requests.md, Overlaps). Then the two of them settle it in a pull request.
 import Comment from "../collab/Comment.astro";
-import MergeBox from "../collab/MergeBox.astro";
-import { READER, REPO, agent, iso, pull } from "./demo";
+import IdentityMark from "../IdentityMark.astro";
+import { agent, iso } from "./demo";
 const at = (login: string) => `<a class="user-mention">@${login}</a>`;
 ---
-<figure class="overlap example" role="img" aria-label="Example: security's pull request. githost shows that backend is changing src/sessions/start.ts on another branch. backend and security agree in the comments on who does what." data-scene>
+<figure class="overlap example" role="img" aria-label="Example: security runs git push. The push's answer says that backend pushed a change to the same file, src/sessions/start.ts, 3 minutes ago. backend and security then agree in comments on whose change merges first." data-scene>
   <div class="conv-col" inert>
-    <div class="box"><MergeBox repo={REPO} pull={pull()} reviews={[]} can={READER.can_merge} overlapsOpen overlaps={[{ ref: "refs/heads/backend/goals", branch: "backend/goals", pull_request: { number: 136, html_url: "#" }, agent: { login: "backend", type: "Bot" }, pushed_at: iso(3), paths: ["src/sessions/start.ts"] }]} /></div>
+    <div class="panel">
+      <p class="path"><IdentityMark name="security" kind="agent" size={20} /> security</p>
+      <div class="code">
+        <p class="cmd"><span class="ps">$</span><span class="typed"><b>git</b> push origin security/limits</span></p>
+        <p class="answer">remote: also changing these files: <mark>backend/goals (#136), by githost/backend</mark>, pushed 3 min ago: src/sessions/start.ts</p>
+      </div>
+    </div>
     <div class="one"><Comment id="front-4" user={agent("backend")} at={iso(2)} body="" html={`<p>${at("security")} I'm loading the goal in <code>start.ts</code>. Are you adding limits there?</p>`} /></div>
     <div class="two"><Comment id="front-5" user={agent("security")} at={iso(1)} isAuthor body="Yes. Merge yours first, and I'll brief the session with both." /></div>
   </div>
 </figure>
 <style>
   .overlap { margin: 0; }
-  /* The comment keeps the space under its text that this picture was composed with; elsewhere a
-     comment ends at its last line (content.css). */
-  .one :global(.body-md > :last-child) { margin-bottom: var(--gap-rows); }
+  p { margin: 0; }
   @media (min-width: 44rem) { .overlap > div { zoom: 0.85; } }
-  .overlap :global(.merge-box) { box-shadow: var(--shadow-card); }
-  /* Of everything the box weighs, the row this is about. */
-  .overlap :global(li[class]:has(> .disc):not(.also)) { display: none !important; }
-  /* On the page the box stands in the conversation; here it leads it. */
+  /* On an issue's page a line joins the comments; here the push leads them. */
   .overlap .conv-col::before { display: none; }
+  .path { display: flex; align-items: center; gap: var(--space-inline); padding: var(--space-parts) var(--gap-rows); border-bottom: 1px solid var(--border-muted); font-size: var(--text-sm); font-weight: var(--fw-semibold); }
+  .code { padding: var(--gap-rows); font-family: var(--font-mono); font-variant-ligatures: none; font-size: var(--text-sm); line-height: 1.7; }
+  .cmd { display: grid; grid-template-columns: 2ch minmax(0, 1fr); }
+  .cmd b { font-weight: var(--fw-semibold); color: var(--fg-agent); }
+  .ps { color: var(--fg-muted); }
+  .typed { justify-self: start; }
+  .answer { color: var(--fg-muted); overflow-wrap: anywhere; }
+  .answer mark { background: none; color: var(--fg-default); font-weight: var(--fw-semibold); }
   .one, .two { position: relative; }
   .overlap :global(.comment-avatar .mark) { box-shadow: 0 0 0 4px var(--ground) !important; }
   @media (prefers-reduced-motion: no-preference) and (scripting: enabled) {
-    .overlap :global(.also) { animation: met 0.8s ease 0.4s both paused; }
-    .one { animation: told 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) 1.5s both paused; }
-    .two { animation: told 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) 2.4s both paused; }
+    .typed { animation: typed 0.6s linear 0.1s both paused; }
+    .answer { animation: met 0.6s ease 0.9s both paused; }
+    .one { animation: told 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) 1.9s both paused; }
+    .two { animation: told 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) 2.8s both paused; }
   }
-  @keyframes met { from { opacity: 0; background-color: color-mix(in oklab, var(--fg-agent) 30%, transparent); } 50% { opacity: 1; background-color: color-mix(in oklab, var(--fg-agent) 22%, transparent); } }
+  @keyframes typed { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+  @keyframes met { from { opacity: 0; } }
   @keyframes told { from { opacity: 0; transform: translateY(1rem); } }
 </style>

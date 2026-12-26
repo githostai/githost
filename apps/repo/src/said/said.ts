@@ -112,6 +112,8 @@ interface SaidIssueNow {
   readonly state: "open" | "closed" | "merged";
   /** When it was merged, or else closed; null while it's open. */
   readonly closedAt: number | null;
+  /** Only of an open issue the caller may close, by their role or as its author. */
+  readonly mayClose?: true | undefined;
   /** Only where it was asked for, of an issue. */
   readonly landed?: SaidLanded | undefined;
   /** Only where it was asked for, of a pull request merged since then: the caller merged it. */

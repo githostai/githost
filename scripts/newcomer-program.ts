@@ -12,6 +12,9 @@
 // waits. githost says it's offline five minutes after that (GRACE_MS in repo's link-actor.ts), so for a computer that's
 // been off a while, make the file more than five minutes before they come back.
 //
+// EARLIER="<words>" starts a program in those words before they get the window, for a round about somebody's second one
+// (githost/githost#1093). Its lead has the usual name, `lead`, if the account has never had an agent of that name.
+//
 // When the window closes, what was made meanwhile goes: agents retired, repositories deleted, the computer taken off.
 import { randomBytes, randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
@@ -206,6 +209,19 @@ export default async function program(w: LiveWalk): Promise<void> {
   try {
     // Making this account's token leaves it a notice, which somebody new would worry about.
     await must("PUT", "/notifications", {});
+    const earlier = env("EARLIER");
+    if (earlier !== undefined) {
+      step("starts the earlier program");
+      await w.page.goto(`${base}/new/program`);
+      await w.page.locator("#sp-words").pressSequentially(earlier);
+      await w.page.waitForTimeout(2_000);
+      await w.page.locator("[data-sp-go]").click();
+      await w.page.getByText(/Your lead:/).waitFor();
+      for (let i = 0; i < 90 && Object.keys(sessions).length === 0; i++)
+        await nap(1_000);
+      const leads = Object.keys(sessions);
+      check("the earlier program's lead runs", leads.length === 1, leads);
+    }
     await newcomer(w);
   } finally {
     now.over = true;

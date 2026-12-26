@@ -692,10 +692,25 @@ async function said(
   );
   const writtenTo = (r: Listing.Row): boolean =>
     (lasts.get(r.accountId)?.at ?? 0) >= now - Listing.QUIET_MS || onWord(r);
+  // Nor is one still while something it opened waits for them to look at, and it asked nobody to (githost#1113).
+  const unasked = readableOf(
+    access,
+    scanned.flatMap((r) =>
+      Standing.leavesTo(r, caller, now)
+        ? (ReviewsSql.newestUnasked(sql, r.accountId) ?? [])
+        : [],
+    ),
+  ).filter(({ accountId, since }) => {
+    // Whoever called its goal done since has judged what it did.
+    const held = scanned.find((r) => r.accountId === accountId)?.held;
+    return held?.state !== "done" || (held.lastCall?.at ?? 0) < since;
+  });
+  const leaves = new Set(unasked.map((u) => u.accountId));
   const quiet = (r: Listing.Row): boolean =>
     !Listing.isLiveRun(r.run.state) &&
     !waitsOnCaller(r) &&
     !onWord(r) &&
+    !leaves.has(r.accountId) &&
     r.changedAt < now - Listing.QUIET_MS;
   // A computer closed overnight is nobody's concern; one gone a day, with something of the caller's on it, may be.
   const away = scanned.flatMap((r): Listing.Away[] => {
@@ -725,10 +740,13 @@ async function said(
             : 4;
   const still = scanned.filter(quiet);
   const current = scanned.filter((r) => !quiet(r));
-  const shown = current
+  const left = current.filter((r) => leaves.has(r.accountId));
+  const others = current.filter((r) => !leaves.has(r.accountId));
+  // What waits to be looked at has places of its own: a few forgotten ones would take every place there is.
+  const shown = [left, others].flatMap((rows) =>
     // Stable: within a rank, the order they last said something in.
-    .toSorted((a, b) => rank(a) - rank(b))
-    .slice(0, led);
+    rows.toSorted((a, b) => rank(a) - rank(b)).slice(0, led),
+  );
   const isShown = new Set(shown.map((r) => r.accountId));
   // By when each was called done, not by when it last spoke: a finished agent says no more, and is soon past the rest.
   // What its merge left is for whoever set the goal or merged it, whichever agent leads it (githost#1084).
@@ -768,24 +786,38 @@ async function said(
       teams: [...shown, ...still].flatMap(
         (r) => ListingSql.teamOf(sql, r) ?? [],
       ),
-      whole: places.length <= Listing.LED_SCAN && current.length <= led,
+      whole:
+        places.length <= Listing.LED_SCAN &&
+        left.length <= led &&
+        others.length <= led,
       away,
       opened: openedBy(
         access,
         shown.filter((r) => r.status === null),
       ),
+      unasked: unasked.filter((u) => isShown.has(u.accountId)),
     },
   };
 }
 
-/** What each of `rows` opened here, where the caller may read it now: a private title never leaves for anyone else. */
+/** What each of `rows` opened here, where the caller may read it now (readableOf): a private title never leaves for anyone else. */
 function openedBy(
   access: Tenant.ContextAccess,
   rows: readonly Listing.Row[],
 ): readonly Listing.Opened[] {
-  const opened = rows.flatMap(
-    (r) => ReviewsSql.newestOpenedBy(access.context.sql, r.accountId) ?? [],
+  return readableOf(
+    access,
+    rows.flatMap(
+      (r) => ReviewsSql.newestOpenedBy(access.context.sql, r.accountId) ?? [],
+    ),
   );
+}
+
+/** Those of `opened` in repositories the caller may read now. */
+function readableOf<T extends { readonly repoId: number }>(
+  access: Tenant.ContextAccess,
+  opened: readonly T[],
+): readonly T[] {
   if (opened.length === 0) return [];
   const repoIds = [...new Set(opened.map((o) => o.repoId))];
   const read = new Set(

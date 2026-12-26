@@ -115,7 +115,7 @@ async function routeSaid(
           issues: SaidOps.issues(
             access,
             numbers,
-            caller.withheld,
+            caller,
             since === null ? undefined : Parse.id(Number(since), "since"),
             left,
           ),

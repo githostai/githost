@@ -1,6 +1,7 @@
 // Why a mirror's push didn't go, in words for whoever set it up: the reasons people meet (the host
 // refused the key, can't be written with it, has no such repository, wasn't found or didn't answer,
 // has commits this one doesn't) said plainly, and the raw text kept for a Details disclosure.
+// Its page says them, and so does the notice that it stopped (mirror-ops.ts, tellStopped).
 // Matched on what the engine (crates/engine/src/push.rs) and Repo's mirror (mirror-ops.ts) record.
 
 /** A failed push as the page says it: one sentence, and what was recorded. */
@@ -37,7 +38,7 @@ export function pushFailure(error: string, host: string): PushFailure {
     if (/has this tag at another commit/.test(details))
       return `A tag on ${host} points at another commit, and a mirror doesn't move tags.`;
     if (/isn't public/.test(details))
-      return "It isn't public, so it isn't mirrored.";
+      return "This repository isn't public, so it isn't mirrored.";
     if (
       /isn't given to the mirror|given to the mirror by someone else/.test(
         details,
