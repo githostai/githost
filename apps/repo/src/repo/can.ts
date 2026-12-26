@@ -905,7 +905,8 @@ function lacking(rule: ActionRule, f: CanFacts): CanLacks | null {
     return {
       code: "token_limit",
       message: `this job's token lacks ${job}`,
-      hint: "the workflow's permissions grant it",
+      // The line to add, as a workflow spells it.
+      hint: `add \`${job.replaceAll("_", "-").replace(":", ": ")}\` to its workflow's \`permissions\``,
     };
   const mod = f.mods === null ? null : missingPermission(rule, f.mods.perms);
   if (f.mods !== null && mod !== null)
