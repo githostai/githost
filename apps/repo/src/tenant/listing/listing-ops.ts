@@ -439,18 +439,25 @@ async function listedOf(
       readsStatus(access, accountId) ? [accountId] : [],
     ),
   );
+  // Whoever answers for an agent reads its words, where their token reads what those may be about.
+  const words =
+    reader !== null && StatusOps.lacksForWords(access).length === 0
+      ? answers
+      : new Set<number>();
   const others =
     reader === null
       ? new Map<number, WordsOps.Words>()
       : await WordsOps.wordsOf(
           access,
-          rows.filter((r) => !answers.has(r.accountId)),
+          rows.filter((r) => !words.has(r.accountId)),
         );
   const organization = entity.kind === "Organization" ? entity.tenantId : null;
   return rows.map((row) => {
     const reads = answers.has(row.accountId);
     // One that never said anything has no words to withhold; it says so only to who reads the agent's.
-    const words = reads ? "shown" : (others.get(row.accountId) ?? "withheld");
+    const status = words.has(row.accountId)
+      ? "shown"
+      : (others.get(row.accountId) ?? "withheld");
     const knows = row.goal === null || readsGoal(row.goal, reads);
     // auth's lists (a service) read it all, and judge their own readers.
     const told = reads || reader === null;
@@ -480,12 +487,12 @@ async function listedOf(
       readyForYou: told && row.readyForYou,
       unavailable,
       machine: machineListed(row.machine, reads, reader),
-      status: words === "shown" ? row.status : null,
+      status: status === "shown" ? row.status : null,
       spend: told ? row.spend : null,
       held: reads ? row.held : null,
       mayCall: reads && mayCallOf(row, reader),
-      statusWithheld: words !== "shown",
-      statusElsewhere: words === "elsewhere",
+      statusWithheld: status !== "shown",
+      statusElsewhere: status === "elsewhere",
       spendWithheld: !reads,
       goal: knows ? row.goal : null,
       goalWithheld: !knows,

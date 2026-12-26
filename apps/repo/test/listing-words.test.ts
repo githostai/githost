@@ -312,6 +312,29 @@ it("goes by the credential: one for other repositories, or without issues and pu
     ).toBe(shown);
 });
 
+it("goes by the credential of whoever answers for it too", async () => {
+  await say("On octo-org/held#4.", held);
+  for (const [scopes, shown] of [
+    [{ issues: "read", pull_requests: "read" }, "On octo-org/held#4."],
+    [{ issues: "read" }, "elsewhere"],
+    [{ metadata: "read" }, null],
+  ] as const)
+    expect(
+      await read(
+        await person(A.person, {
+          id: "t1",
+          repos: "all",
+          scopes,
+          refs: null,
+          paths: null,
+          expiresAt: null,
+          agentsOrg: null,
+        }),
+      ),
+      JSON.stringify(scopes),
+    ).toBe(shown);
+});
+
 it("goes by a status's scope where it has one, and never shows one that has expired", async () => {
   const seal = await person(A.member);
   for (const [scope, shown] of [

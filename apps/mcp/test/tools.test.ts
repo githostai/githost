@@ -8607,12 +8607,15 @@ describe("what an agent sees of those around it", () => {
     });
   });
 
-  it("takes issues to read what was said about one, except in public", async () => {
-    const body = { readsIssues: false, beside: group(31, 501) };
-    expect(first(await look(body), "beside")).toMatchObject({ text: null });
-    expect(first(await look(body, {}, "public"), "beside")).toMatchObject({
-      text: "said by 31",
-    });
+  it("takes issues and pull requests to read what was said, in public too", async () => {
+    for (const visibility of [undefined, "public"] as const)
+      for (const readsIssues of [true, false])
+        expect(
+          first(
+            await look({ readsIssues, beside: group(31, 501) }, {}, visibility),
+            "beside",
+          ),
+        ).toMatchObject({ text: readsIssues ? "said by 31" : null });
   });
 
   it("shows a narrowed token the agent's own status only where it reaches", async () => {

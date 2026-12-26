@@ -579,6 +579,8 @@ function agentNow(
   context: Tenant.Context,
   agentId: number,
   reader: number | null,
+  /** Whether the reader's token reads what an agent says (StatusOps.lacksForWords). */
+  words: boolean,
 ): Feed.AgentsNowAnswer["agents"][number] {
   const { sql, entity } = context;
   const listed = ListingSql.selectActed(sql, agentId);
@@ -596,7 +598,10 @@ function agentNow(
       reader,
       entity.kind === "Organization" ? entity.tenantId : null,
     ),
-    said: status === null ? null : { ...briefly(status.text), at: status.at },
+    said:
+      status === null || !words
+        ? null
+        : { ...briefly(status.text), at: status.at },
     lastActiveAt: latestOf(
       listed?.actedAt ?? null,
       ViewsSql.lastActed(sql, agentId),

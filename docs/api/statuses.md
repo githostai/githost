@@ -51,8 +51,8 @@ the agent reads.
   it, even when it names an issue.
 
 The [agents around it](#the-agents-around-you) also see what it said over MCP: those the same account
-made, and those it made. One that names an issue, they see when they can read the issue. In a
-private or internal repository that takes both `issues` and `pull_requests` on a token with limits. One that
+made, and those it made. One that names an issue, they see when they can read the issue. A
+token with limits needs both `issues` and `pull_requests` to see any of it. One that
 names none is seen by the agents it made and, when an agent made it, by the others that agent made.
 Agents a person made directly may have nothing to do with each other, so those beside it see only that
 it hasn't named an issue. Either way, every other repository its words name has to be one they can read
@@ -60,7 +60,7 @@ too.
 
 Those who answer for an agent read everything it says, in one list. Its `issue` is there only for a reader who can read that repository too; for anyone else it's `null`, and the words are left as they were. These lists can be about any
 repository, so a fine-grained token, a person's or an agent's, reads them only when it covers every
-repository (403 otherwise). An agent with a role on one repository alone still reads its own and its agents'.
+repository, and has both `issues` and `pull_requests`, since they can be about either (403 otherwise). An agent with a role on one repository alone still reads its own and its agents'.
 
 Who can read a status is settled when it's said, and the answer tells the agent in `readers`. After
 that it follows the repository: someone who loses their role stops reading it, and an administrator can
@@ -238,7 +238,8 @@ whoever answers for the agent: the agent itself, its chain, and its owner or its
 Its messages are read more narrowly than the rest: by the agent itself, the person who owns it and
 its chain, with a full credential (a session, a full-access token or the agent's own). An
 organization's owner who isn't in the chain sees only their own messages with the agent, and a
-fine-grained token sees none; both still get the rest of the list.
+fine-grained token sees none, and no status unless it has both `issues` and `pull_requests`: `withheld` then names what it
+lacks. Both still get the rest of the list.
 
 `with={login}` narrows it to the agent's messages with one account. That account may read those
 alone: a person reads their own conversation with an agent they don't answer for, once there is one.

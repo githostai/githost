@@ -13438,18 +13438,37 @@ describe("the feed and reviews, as a reader sees them", () => {
       await cleared.text();
     }
     // An agent's narrowed token too, even for its own; its token for every repository reads them.
-    for (const [repos, status] of [
-      [[REPOS.personRepo], 403],
-      ["all", 200],
-    ] as const) {
-      const own = await send(
-        await sealed({ ...principal("agent"), token: { ...token, repos } }),
-        "GET",
-        "/statuses?accountId=" + String(A.agent),
-      );
-      expect(own.status).toBe(status);
-      await own.text();
-    }
+    // It needs both issues and pull requests, too, which what's said may be about, on every read of it.
+    const both = { issues: "read", pull_requests: "read" } as const;
+    for (const [repos, scopes, status] of [
+      [[REPOS.personRepo], both, 403],
+      ["all", both, 200],
+      ["all", { issues: "read" }, 403],
+      ["all", { pull_requests: "read" }, 403],
+      ["all", { metadata: "read" }, 403],
+    ] as const)
+      for (const who of ["agent", "person"] as const) {
+        const seal = await sealed({
+          ...principal(who),
+          token: { ...token, scopes, repos },
+        });
+        const paths = [
+          "/statuses?accountId=" + String(A.agent),
+          ...(who === "person"
+            ? [
+                "/statuses?all=1",
+                "/statuses/latest?creatorId=" + String(A.person),
+              ]
+            : []),
+        ];
+        for (const path of paths) {
+          const own = await send(seal, "GET", path);
+          const text = await own.text();
+          expect(own.status, `${who} ${path}: ${text}`).toBe(status);
+          if (status === 403 && repos === "all")
+            expect(text).toContain("issues:read and pull_requests:read");
+        }
+      }
   });
 
   it("is removed by the agent or its owner, its place kept; from a repository, only one that named it", async () => {
@@ -14921,31 +14940,42 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect(
       words(await read("person", of + "&with=" + String(A.member))),
     ).toEqual([]);
-    // A fine-grained token for every repository reads the list and none of its messages.
-    const seal = await testSeal({
-      iss: "auth",
-      key: TEST_KEYS.authPrivate,
-      sub: {
-        ...principal("member"),
-        token: {
-          id: "t1",
-          scopes: { metadata: "read" },
-          repos: "all",
-          refs: null,
-          paths: null,
-          expiresAt: null,
-          agentsOrg: null,
+    // A fine-grained token for every repository reads the list and none of its messages; nor any status
+    // without both of what one may be about, and is told which it lacks.
+    for (const [scopes, withheld] of [
+      [{ issues: "read", pull_requests: "read" }, undefined],
+      [{ issues: "read" }, ["pull_requests"]],
+      [{ pull_requests: "read" }, ["issues"]],
+      [{ metadata: "read" }, ["issues", "pull_requests"]],
+    ] as const) {
+      const seal = await testSeal({
+        iss: "auth",
+        key: TEST_KEYS.authPrivate,
+        sub: {
+          ...principal("member"),
+          token: {
+            id: "t1",
+            scopes,
+            repos: "all",
+            refs: null,
+            paths: null,
+            expiresAt: null,
+            agentsOrg: null,
+          },
         },
-      },
-    });
-    const narrow = await env.TenantDomain.getByName(home).fetch(
-      "https://tenant.local" + of,
-      { headers: { Authorization: "Bearer " + seal } },
-    );
-    expect(narrow.status).toBe(200);
-    const page: Timeline.Page = await narrow.json();
-    expect(words(page)).toEqual([]);
-    expect(page.events.map((e) => e.kind)).toContain("status");
+      });
+      const narrow = await env.TenantDomain.getByName(home).fetch(
+        "https://tenant.local" + of,
+        { headers: { Authorization: "Bearer " + seal } },
+      );
+      expect(narrow.status).toBe(200);
+      const page: Timeline.Page = await narrow.json();
+      expect(words(page)).toEqual([]);
+      const shown = withheld === undefined;
+      expect(page.events.some((e) => e.kind === "status")).toBe(shown);
+      expect(page.latest?.text).toBe(shown ? "On it" : undefined);
+      expect(page.withheld).toEqual(withheld);
+    }
   });
 
   it("reads an agent's messages to whoever adopts it from then on, and to its maker no more, but for what each said to it", async () => {
