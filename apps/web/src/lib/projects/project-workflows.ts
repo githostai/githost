@@ -5,16 +5,16 @@
 //
 // Bounds, in subrequests, beside the shell's: the directory's number (1), then the workflows (1). A
 // write: the Project (2, `opened`), then one write (1), then a redirect; a new auto-add also names
-// its repository in the directory (1).
+// its repository, and asks whether the viewer reads it (2).
 
 import { HttpError } from "@githost/lib/http-error";
-import { repoByName } from "@githost/directory/read";
 import * as ProjectsClient from "@githost/repo/projects-client";
 import type { FramedWorkflows } from "@githost/repo/projects";
 import type { Services } from "../services/request";
 import { onProject } from "./on-project";
 import { located, opened, type ProjectRoute } from "./project-page";
 import { projectBase } from "./project-settings";
+import { readableRepo } from "./readable-repo";
 
 export interface WorkflowsPage {
   readonly read: FramedWorkflows;
@@ -98,8 +98,8 @@ async function automation(
     refused: `There's no repository ${name} you can read. Nothing was changed.`,
     at: "auto-add",
   };
-  s.budget.spend("directory repository by name");
-  const target = await repoByName(await s.directory(), owner, repo);
+  // As the viewer may know it, before the Project says anything of the filter or their role.
+  const target = await readableRepo(s, owner, repo);
   if (target === undefined) return gone;
   try {
     await onProject(s, "project auto-add", (a) =>

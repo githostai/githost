@@ -127,6 +127,12 @@ export async function pressWikiLeft(
   if (!isWikiRepo(wiki))
     return { failed: "That isn't a wiki page an agent left." };
   if (action === "discard-wiki" && !isLeft(branch)) return { failed: NOT_LEFT };
+  // What the wiki would refuse unread is refused before its name is looked up.
+  if (
+    action === "publish-wiki" &&
+    (branch === "" || !/^[0-9a-f]{40}$/.test(field("tip")))
+  )
+    return { failed: "That isn't a wiki page an agent left." };
   s.budget.spend("directory repo by name");
   const found = await repoByName(await s.directory(), owner ?? "", name ?? "");
   // In the words of one that refuses them (publishBranch, discardLeft), so a private one's name says nothing.

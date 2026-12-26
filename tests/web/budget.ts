@@ -332,20 +332,20 @@ export const CEILINGS: Record<string, number> = {
   "users/[user]/projects/[n]/settings.astro": 7, // +1 its deleted fields; +1 a refused save, which reads the Project again to show it with what was typed
   // An item's writes from its panel (lib/projects/item-pane.ts): the shell's 2, the Project
   // (2), a draft's PATCH (1, or 2 when only something else about the item changed meanwhile);
-  // a convert saves the draft's unsaved text first (the same), names the repository (1) and converts
+  // a convert saves the draft's unsaved text first (the same), finds the repository as the viewer may know it (2) and converts
   // (1). Then it redirects. Refused, it draws the view with what was typed instead of redirecting,
   // which would lose it: the number, the page and the item (3), and, when someone else converted the
   // draft meanwhile, its issue's text (1) as HTML (3). A view with the panel open reads the item (1)
   // and, for an issue or pull request, its text the same way, in place of a Load more's cell, with
   // its last comments (1, read beside the text) and who wrote them (1), rendered in the same call as
   // the text; past ten, the issue for how many in all (1, beside the render). Its fields, saved from the panel, are the item (1) and one PATCH (1), then a redirect.
-  "orgs/[org]/projects/[n]/items/[item].astro": 17,
-  "users/[user]/projects/[n]/items/[item].astro": 17,
+  "orgs/[org]/projects/[n]/items/[item].astro": 18,
+  "users/[user]/projects/[n]/items/[item].astro": 18,
   // A Project's workflows (lib/projects/project-workflows.ts): the shell's 2, the directory's number
   // (1), the workflows (1). A form is the Project (2) and one write (1), then redirects; a new auto-add also
-  // looks up the repository it names (1).
-  "orgs/[org]/projects/[n]/workflows.astro": 6,
-  "users/[user]/projects/[n]/workflows.astro": 6,
+  // finds the repository it names as the viewer may know it (2).
+  "orgs/[org]/projects/[n]/workflows.astro": 7,
+  "users/[user]/projects/[n]/workflows.astro": 7,
   // Who can reach a Project (lib/projects/project-access.ts): the shell's 2, the directory's number
   // (1), its access (1). A form is the Project (2), the account by login in the directory (1), then one PUT (1).
   "orgs/[org]/projects/[n]/settings/access.astro": 8, // +1 the teams there are to add (one read, ≤ 100); +1 its teams named by the organization (one read, ≤ 100), or a team named by slug for a write; +1 which of the people listed are its members (one read, ≤ 100)

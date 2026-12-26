@@ -14,7 +14,7 @@
 // (1, together), who wrote them (1), all of that as HTML (3 at most, one render) and, past ten
 // comments, the issue for how many in all (1, beside the render); a view with the panel open drops a Load more's cell (its page). A write: the
 // Project (2, `opened`), then one PATCH (1), and one more when only something else about the item
-// changed meanwhile; a convert also names the repository in the directory (1), then the convert (1).
+// changed meanwhile; a convert also finds the repository as the viewer may know it (2), then the convert (1).
 // Refused, the view with its panel is read after it (3, and the text's 4 when the draft has become
 // an issue meanwhile).
 
@@ -24,7 +24,6 @@ import {
   accountsByLogins,
   agentsByLogins,
   assignable as directoryAssignable,
-  repoByName,
   type Assignable,
 } from "@githost/directory/read";
 import type * as Projects from "@githost/repo/projects";
@@ -54,6 +53,7 @@ import { memberIds, orgMemberIds } from "../account/orgs";
 import { onProject } from "./on-project";
 import { opened, type ProjectRoute } from "./project-page";
 import { projectBase } from "./project-settings";
+import { readableRepo } from "./readable-repo";
 import type { ViewHref } from "./view-href";
 
 const ID = /^[1-9]\d{0,15}$/;
@@ -665,8 +665,8 @@ export async function paneWrite(
       rest.length > 0
     )
       return refused(422, `Name the repository as owner/name. ${kept()}`);
-    s.budget.spend("directory repository by name");
-    const target = await repoByName(await s.directory(), owner, repo);
+    // As the viewer may know it, before the Project says anything of the item or their role.
+    const target = await readableRepo(s, owner, repo);
     if (target === undefined) return refused(404, noRepository());
     opening = true;
     const done = await onProject(s, "project draft convert", (a) =>

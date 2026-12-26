@@ -703,15 +703,20 @@ export async function takeRepositoryAway(
   const [found] = await reposByNames(await s.directory(), [parts]);
   if (found === undefined) return "done";
   const e = await s.env();
-  await s.withSeal((on) => {
-    s.budget.spend("tenant delete access");
-    return Tenant.deleteAccess(
-      { TenantDomain: e.TenantDomain, token: on ?? undefined },
-      { tenantId: found.ownerId },
-      found.id,
-      agent.id,
-    );
-  });
+  try {
+    await s.withSeal((on) => {
+      s.budget.spend("tenant delete access");
+      return Tenant.deleteAccess(
+        { TenantDomain: e.TenantDomain, token: on ?? undefined },
+        { tenantId: found.ownerId },
+        found.id,
+        agent.id,
+      );
+    });
+  } catch (err) {
+    // One the viewer can't see, answered as one that isn't there.
+    if (!(err instanceof HttpError) || err.status !== 404) throw err;
+  }
   return "done";
 }
 
