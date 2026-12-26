@@ -313,9 +313,15 @@ export default async function walk(w: LiveWalk): Promise<void> {
     await ask(
       live,
       "A poster for the door",
-      `@${me} The poster is nearly ready.\n\nShall it have the prices?\n\n1. Yes, all of them\n2. Only the children's`,
+      `@${me} The poster is nearly ready.\n\nShall it have the prices?\n\n1. Yes, all of them\n2. Only the children's\n\nAnd shall it say the date?`,
     );
     await until("its question is on Home", (m) => m.includes("Answer there"));
+    const both = await words();
+    check(
+      "Home quotes both of the questions its comment asks",
+      both.includes("Shall it have the prices? … And shall it say the date?"),
+      both.slice(0, 600),
+    );
     await four("asked");
     clearInterval(pinging);
     socket?.close();
@@ -342,6 +348,30 @@ export default async function walk(w: LiveWalk): Promise<void> {
       .getByRole("button", { name: "Answer" })
       .click();
     await page.getByText("Yes, all of them.").last().waitFor();
+    const unread = main.locator(".heard-not").last();
+    await unread
+      .getByText("is offline")
+      .waitFor()
+      .catch(() => undefined);
+    const why = flat(await unread.innerText());
+    check(
+      "the issue says that its computer is off, and what gets it going",
+      why.endsWith(
+        `hasn't read it yet. Its computer, ${COMPUTER}, is offline. Once it's on and connected, ${CHOIR} goes on.`,
+      ),
+      why,
+    );
+    await four("the-issue-says-why");
+    await page.locator("#comment-body").fill("And the door's number.");
+    await nap(3_000);
+    const composer = flat(
+      await page
+        .locator("form", { has: page.locator("#comment-body") })
+        .innerText(),
+    );
+    console.log(`the box, writing again: ${composer}`);
+    await four("writing-again");
+    await page.locator("#comment-body").fill("");
     await page.goto(`${base}/`);
     console.log(`line right after: ${await line()}`);
     console.log(`Home right after: ${await words()}`);

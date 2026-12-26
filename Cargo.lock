@@ -1115,7 +1115,7 @@ dependencies = [
 
 [[package]]
 name = "githostd"
-version = "0.9.8"
+version = "0.9.10"
 dependencies = [
  "alacritty_terminal",
  "base64 0.23.1",

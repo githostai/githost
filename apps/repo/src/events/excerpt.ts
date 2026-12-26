@@ -2,7 +2,11 @@
 // comment's or review's opening words): never the whole body, which would make the payload pass
 // MAX_FEED_PAYLOAD and arrive as {truncated: true} whole.
 
-import { questionIn } from "@githost/lib/question";
+import {
+  ASK_SHOWN,
+  questionIn,
+  withOtherQuestions,
+} from "@githost/lib/question";
 
 /** Characters an excerpt keeps at most. */
 const EXCERPT_CHARS = 280;
@@ -35,15 +39,26 @@ function passagesOf(body: string): string[] {
 
 /**
  * The same of a comment whose author says it asks: where the paragraph naming somebody has no question in it, they're
- * quoted the one that has, after their name and "…" (githost#976). With no question mark anywhere, as passagesOf.
+ * quoted the one that has, after their name and "…" (githost#976), and with it any other the comment asks, where they fit
+ * (githost#1089). With no question mark anywhere, as passagesOf.
  */
 function askedPassagesOf(body: string): string[] {
-  const question = questionIn(paragraphsOf(body));
-  return namingIn(body).map((p) =>
-    question === undefined || questionIn([p]) !== undefined
-      ? cutOf(p)
-      : cutOf(`${namesIn(p).join(" ")} … ${question.trim()}`),
-  );
+  const paragraphs = paragraphsOf(body);
+  const question = questionIn(paragraphs);
+  return namingIn(body).map((p) => {
+    if (question === undefined) return cutOf(p);
+    if (questionIn([p]) !== undefined)
+      return cutOf(withOtherQuestions(paragraphs, p, ASK_SHOWN));
+    const names = `${namesIn(p).join(" ")} … `;
+    return cutOf(
+      names +
+        withOtherQuestions(
+          paragraphs,
+          question,
+          ASK_SHOWN - names.length,
+        ).trim(),
+    );
+  });
 }
 
 const paragraphsOf = (body: string): string[] => body.split(/\n\s*\n/);

@@ -1386,7 +1386,7 @@ started, funded, or opened again on its machine.
 ```json
 {"login": "maya/writer", "state": "working", "goal": {"repo": "maya/notes", "number": 7, "title": "Write the plan"},
  "owner": "maya", "funder": "maya", "manage": true, "starting": false, "halted": false, "starts_again": false,
- "held": null, "limited_until": null, "unheard_since": null, "asks": false}
+ "held": null, "limited_until": null, "unheard_since": null, "offline": null, "asks": false}
 ```
 
 - **`login`:** the agent's whole name. `<agent>` may leave the owner out: it's then the agent of that
@@ -1414,6 +1414,9 @@ started, funded, or opened again on its machine.
   by itself then, and nothing wakes it before. Null when it isn't waiting on one.
 - **`unheard_since`:** since when it runs with nothing taking what's sent to it, to whoever may read its sessions. It
   reads nothing until that's mended, which **Restart** on its page does. Null while it takes messages.
+- **`offline`:** `{"computer": "maya-laptop"}` while it's asleep on a computer that's offline, to whoever may read its
+  sessions: it goes on once that's back. `computer` is null to anyone but the person whose computer it is, unless it's the
+  organization's. Null when it isn't, and where `repo` has another owner than the agent, which isn't told.
 - **`asks`:** it waits for an answer to a question of its own, such as whether it may run a command, and reads nothing
   before it has one. Said to whoever may read its sessions; false for anyone else.
 - **`read`:** with `&issue=<n>`, whether the agent has read its newest assignment to that issue or pull

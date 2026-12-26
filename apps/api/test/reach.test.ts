@@ -76,6 +76,7 @@ describe("GET /api/v3/users/:agent/reach", () => {
       limited_until: null,
       starts_again: false,
       unheard_since: null,
+      offline: null,
       asks: false,
     });
     // Every call but the assignment's.
@@ -169,6 +170,7 @@ describe("GET /api/v3/users/:agent/reach", () => {
         limited_until: null,
         starts_again: false,
         unheard_since: null,
+        offline: null,
         asks: false,
       });
     }
@@ -180,6 +182,24 @@ describe("GET /api/v3/users/:agent/reach", () => {
         })
       ).status,
     ).toBe(404);
+  });
+
+  it("says its computer is offline to who may read its sessions, and not to who only writes there", async () => {
+    const w = world({
+      session: { state: "asleep", goal: null, machine: false },
+      offline: { computer: "cedar" },
+      roles: { [MONA]: "admin", [SCOUT_ID]: "write", [HUBOT]: "write" },
+    });
+    const as = async (token: string) =>
+      (await call(w, "GET", PATH, { auth: "Bearer " + token })).body;
+    expect(await as(w.accounts.admin.token)).toMatchObject({
+      state: "asleep",
+      offline: { computer: "cedar" },
+    });
+    expect(await as(w.accounts.person.token)).toMatchObject({
+      state: "asleep",
+      offline: null,
+    });
   });
 
   it("on a public repository, an agent that doesn't work there answers a stranger as a made-up name does", async () => {

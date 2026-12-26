@@ -573,6 +573,12 @@ interface MentionedAnswer {
   readonly works: boolean;
   /** The viewer writes there, so its words start the turns of an agent that works there. */
   readonly writes: boolean;
+  /**
+   * The agent sleeps on a computer that's offline: by name only to whoever is told it (Listing.offlineHeardBy). For
+   * the front to pass on to those who may read its sessions, which its Account says. Null too for another owner's
+   * agent, whose own Tenant is the one that knows.
+   */
+  readonly offline: { readonly computer: string | null } | null;
 }
 
 /**

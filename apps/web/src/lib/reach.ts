@@ -10,6 +10,7 @@
  * answers 404 (a person, or nobody), no line shows.
  */
 import type * as Session from "@githost/auth/session";
+import { computerCalled } from "./account/after-answer.ts";
 import {
   agentPath,
   issuePath,
@@ -74,6 +75,8 @@ export interface ReachRead {
   limited_until: string | null;
   /** Since when it runs with nothing taking what's sent to it; null: it takes messages, or not the viewer's to know. */
   unheard_since: string | null;
+  /** The computer it sleeps on is offline: by name to whoever is told it. Null: it isn't, or not the viewer's to know. */
+  offline: { computer: string | null } | null;
   /** It waits for an answer to a question of its own, and reads nothing before. */
   asks: boolean;
   /** Whether it has read its assignment, where an issue was asked about; null where that isn't kept. */
@@ -267,6 +270,13 @@ export function statePieces(
               : " It reads this then.",
           },
         ];
+      // Nothing wakes it before then, whoever writes (githost#1089).
+      if (r.offline !== null)
+        return [
+          {
+            text: ` is resting, and ${computerCalled(r.offline.computer)} is offline. It reads this once that's back.`,
+          },
+        ];
       p.push({ text: " is resting." });
       break;
     case "away":
@@ -441,7 +451,8 @@ export function assignedPieces(
       ...limitPieces("", r.limited_until),
       { text: " It reads this then." },
     ];
-  if (r.state === "away") return statePieces(login, r, here, viewer);
+  if (r.state === "away" || (r.state === "asleep" && r.offline !== null))
+    return statePieces(login, r, here, viewer);
   // Assigning it is what wakes or starts it, unless whoever assigned it couldn't: then it soon says so.
   if (r.starting || (!isWorking(r.state) && since < COMING_MS))
     return [{ text: " is waking. It reads this as it starts." }];
@@ -515,6 +526,16 @@ export function unreadPieces(
     ];
   if (r.state === "asleep" && r.limited_until !== null)
     return [{ text: ". " }, ...limitPieces(short, r.limited_until)];
+  // To whoever may be told which computer, what to do about it too: the name is what they'd look for.
+  if (r.state === "asleep" && r.offline !== null)
+    return [
+      {
+        text:
+          r.offline.computer === null
+            ? `. Its computer is offline, and ${short} goes on once that's back.`
+            : `. Its computer, ${r.offline.computer}, is offline. Once it's on and connected, ${short} goes on.`,
+      },
+    ];
   if (isWorking(r.state) && r.asks)
     return [
       { text: `. ${short} is waiting for an answer to a question first.` },

@@ -37,6 +37,8 @@ import type * as Tenant from "../tenant.ts";
 import type * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import * as AuditActs from "../audit-acts.ts";
+import * as Listing from "../listing/listing.ts";
+import * as ListingSql from "../listing/listing-sql.ts";
 import * as ViewsOps from "../views/views-ops.ts";
 import { isCutOff } from "./agent-standing.ts";
 import * as Queue from "@githost/lib/queue";
@@ -656,7 +658,8 @@ function rolesSeen(
  * `GET /reach/mentioned`: what a comment box on a repository may know of an agent its viewer names.
  * What the viewer may do and whether the agent works there, never its role, since a reader may not see who else has access (rolesSeen). The viewer
  * reads a public repository like any other; the agent works there only by a role it was given,
- * or anyone could name any agent on any public repository. No subrequests.
+ * or anyone could name any agent on any public repository. Whether the agent's computer is offline is on its own row
+ * here, for the front to tell those who may know (githost#1089). No subrequests.
  */
 function mentioned(
   access: Tenant.ContextAccess,
@@ -670,8 +673,15 @@ function mentioned(
     MadeOps.rankOn(context, q.repoId, viewer.id, open, viewer.chain),
   );
   const reads = rank > 0;
+  const { sql, entity } = context;
+  const offline = Listing.offlineHeardBy(
+    reads ? (ListingSql.select(sql, q.agentId)?.offline ?? null) : null,
+    viewer.id,
+    entity.kind === "Organization" ? entity.tenantId : null,
+  );
   return {
     reads,
+    offline: offline === null ? null : { computer: offline.computer },
     writes: rank >= ReachSql.rankOf("write"),
     works:
       reads &&

@@ -5752,6 +5752,8 @@ interface FakeReach {
   readonly exhausted: boolean;
   /** Each account's role on acceptance/pin; one not named has none. */
   readonly roles: Readonly<Record<number, Reach.Role>>;
+  /** The computer scout sleeps on is offline. */
+  readonly offline?: Reach.MentionedAnswer["offline"] | undefined;
   /** Who may read scout's sessions besides mona, its person. */
   readonly sees?: readonly number[] | undefined;
   /** acceptance/pin is public: anyone reads it. */
@@ -5983,6 +5985,7 @@ async function fakeTenantMentioned(s: Sent, reach: FakeReach): Promise<Answer> {
       writes: ["write", "maintain", "admin"].includes(
         reach.roles[viewer] ?? "",
       ),
+      offline: reads ? (reach.offline ?? null) : null,
     } satisfies Reach.MentionedAnswer,
   };
 }

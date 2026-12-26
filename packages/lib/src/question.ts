@@ -1,15 +1,43 @@
 // Which paragraph of what an agent wrote holds its question, for a line that quotes one: whoever asks often greets the
 // person first, or leads up to it (githost/githost#976). Whether it asks at all is the agent's to say (`asks`). Pure.
 
+/** A paragraph that ends in a question, whatever closes it. */
+const ENDS_ASKING = /\?["”')*_]*\s*$/;
+
 /**
  * The last of `paragraphs` that ends in a question, else the last with one in it; undefined without a question mark.
  * One inside an address (`?page=2`) isn't one.
  */
 export function questionIn(paragraphs: readonly string[]): string | undefined {
   return (
-    paragraphs.findLast((p) => /\?["”')*_]*\s*$/.test(p)) ??
+    paragraphs.findLast((p) => ENDS_ASKING.test(p)) ??
     paragraphs.findLast((p) => /\?["”')*_]*\s/.test(p))
   );
+}
+
+/**
+ * `paragraph` with every other of `paragraphs` that ends in a question, in their order, as one line that quotes them:
+ * whoever reads one question answers one (githost/githost#1089). "…" stands where something between two was left out,
+ * and at the end where they'd pass `max`, with only `paragraph` kept.
+ */
+export function withOtherQuestions(
+  paragraphs: readonly string[],
+  paragraph: string,
+  max: number,
+): string {
+  const kept = paragraphs.flatMap((p, at) =>
+    p === paragraph || ENDS_ASKING.test(p) ? [{ at, words: p.trim() }] : [],
+  );
+  if (kept.length < 2) return paragraph;
+  const all = kept
+    .map(({ at, words }, i) => {
+      const before = kept[i - 1];
+      return before === undefined
+        ? words
+        : (before.at === at - 1 ? " " : " … ") + words;
+    })
+    .join("");
+  return all.length <= max ? all : `${paragraph.trim()} …`;
 }
 
 /**
@@ -20,7 +48,10 @@ export function askInMessage(text: string): string {
   const whole = text.trim();
   if (whole.length <= ASK_SHOWN) return whole;
   const parts = whole.split(/\n\s*\n/);
-  return questionIn(parts) ?? parts[0] ?? whole;
+  const asks = questionIn(parts);
+  return asks === undefined
+    ? (parts[0] ?? whole)
+    : withOtherQuestions(parts, asks, ASK_SHOWN);
 }
 
 /** About how much of a question a row shows: the rest is where it was asked. */
