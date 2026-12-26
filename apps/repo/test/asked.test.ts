@@ -1,8 +1,10 @@
 // What a pull request was asked for (issues-asked.ts, githost#1095) over real DO SQL: the issues its description closes,
 // in the words of whoever opened each, with what they alone added later.
+import { listVersions } from "@githost/lib/versions";
 import { describe, expect, it } from "vitest";
 import * as IssuesDelete from "../src/issues/issues-delete.ts";
 import * as IssuesOps from "../src/issues/issues-ops.ts";
+import * as IssuesSql from "../src/issues/issues-sql.ts";
 import {
   LATER_AMONG,
   MAX_LATER,
@@ -115,10 +117,30 @@ describe("what a pull request was asked for", () => {
         );
         return askedOf(access, p, "ines/app")?.requests[0]?.renamed;
       };
+      // Restored from its history, the title is theirs again, and that isn't a rename.
+      const restore = () => {
+        const thingId = `issue/${String(n)}/title`;
+        const kept = listVersions(
+          access.context.sql,
+          IssuesSql.VERSIONS_TABLE,
+          thingId,
+          { limit: 10 },
+        );
+        IssuesOps.restoreVersion(
+          access,
+          person,
+          { thingId, version: Math.max(...kept.map((v) => v.version)) },
+          T0 + 5,
+        );
+        const [request] = askedOf(access, p, "ines/app")?.requests ?? [];
+        return [request?.title, request?.renamed];
+      };
       return {
         own: rename(person, "Easier to read, keep every rule", 1),
         theirs: rename(agent, "Easier to read", 2),
         back: rename(person, "Easier, and keep every rule", 3),
+        again: rename(agent, "Easier", 4),
+        restored: restore(),
       };
     });
     expect(out.own).toBeUndefined();
@@ -128,6 +150,8 @@ describe("what a pull request was asked for", () => {
       from: "Easier to read, keep every rule",
     });
     expect(out.back).toBeUndefined();
+    expect(out.again?.by).toMatchObject({ accountId: AGENT });
+    expect(out.restored).toEqual(["Easier, and keep every rule", undefined]);
   });
 
   it("keeps the newest of what they added, and says when there's more", async () => {

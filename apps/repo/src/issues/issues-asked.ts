@@ -37,7 +37,7 @@ function requestOf(
     MAX_LATER + 1,
     LATER_AMONG,
   );
-  const renamed = IssuesSql.selectRenamed(sql, entity.repoId, issue.number);
+  const renamed = IssuesSql.selectRenamed(sql, entity.repoId, issue);
   return {
     number: issue.number,
     title: issue.title,

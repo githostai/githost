@@ -3020,11 +3020,14 @@ function selectKeptComment(
       );
 }
 
-/** The newest rename of issue `number`: when, by whom, and what it was called before. 1 row, on issue_events_renamed. */
+/**
+ * The rename that gave issue `number` its `title`: when, by whom, and what it was called before. Undefined when its
+ * newest rename gave it another, since a title restored from its history isn't a rename. 1 row, on issue_events_renamed.
+ */
 function selectRenamed(
   sql: SqlStorage,
   repoId: number,
-  number: number,
+  { number, title }: Pick<Issues.Val, "number" | "title">,
 ): Issues.Renamed | undefined {
   const row = sql
     .exec<EventRow>(
@@ -3036,7 +3039,7 @@ function selectRenamed(
     .toArray()[0];
   if (row === undefined) return undefined;
   const { data, actor, at } = fromEventRow(sql, repoId, row);
-  return data.event === "renamed" && actor !== null
+  return data.event === "renamed" && data.to === title && actor !== null
     ? { at, by: actor, from: data.from }
     : undefined;
 }
