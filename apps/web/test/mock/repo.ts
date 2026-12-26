@@ -7480,7 +7480,8 @@ export class TenantDomain {
               (a.machine?.state === "Shutdown") === (sort === "machine-off")) &&
             (repo === null || String(a.machine?.repoId) === repo),
         ),
-        next: null,
+        // More went off than one page has.
+        next: sort === "machine-off" ? "more" : null,
         total: null,
       } satisfies Listing.Page);
     }

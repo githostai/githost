@@ -11768,7 +11768,7 @@ void describe("server rendering", () => {
       ).join("\n");
       assert.match(
         lines,
-        /Those named above, and those off since: acceptance\/(?:dozed-off, acceptance\/went-off|went-off, acceptance\/dozed-off)\.\n/,
+        /Those named above, and those off since: acceptance\/(?:dozed-off, acceptance\/went-off|went-off, acceptance\/dozed-off)\.\nThere may be more that went off since\. See all of acceptance's agents\.\n/,
         query,
       );
       assert.doesNotMatch(lines, /night-watch|resting|off-elsewhere/, query);

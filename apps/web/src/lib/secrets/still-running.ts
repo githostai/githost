@@ -14,12 +14,14 @@ import { failureLine } from "@githost/lib/failure-line";
 import * as Tenant from "@githost/repo/tenant";
 import { onTenant } from "../account/on-tenant";
 import type { Services } from "../services/request";
+import {
+  CLOCKS_MS,
+  type Gone,
+  type MachineRow,
+  offOf,
+  offUntold,
+} from "./gone-off";
 import type { Place } from "./secrets";
-
-export type MachineRow = Pick<
-  Tenant.Listing.Listed,
-  "accountId" | "login" | "machine" | "createdAt" | "run"
->;
 
 export interface Running {
   /** Agents, as owner/name: with a machine started for this repository. None at an organization's level. */
@@ -33,12 +35,12 @@ export interface Running {
    * it in comes back as they start.
    */
   readonly off: readonly string[];
+  /** Others may have gone off since that `off` doesn't name. */
+  readonly offMore: boolean;
   /** There were more machines than one read answers. */
   readonly more: boolean;
 }
 
-/** An agent made after a secret was deleted never had it. Two objects' clocks say when, and they may differ a little. */
-const CLOCKS_MS = 60_000;
 /**
  * How long after its session an agent's machine may still be on. With nobody in it, the engine ends it within 20 minutes;
  * somebody in it keeps it on for up to its longest run, a day (container-life.ts). So one whose "off" never arrived
@@ -75,7 +77,7 @@ export function runningOf(
     ended,
   }: Readonly<Record<"here" | "all" | "ended", readonly MachineRow[]>>,
   goneAt: number | undefined,
-): Omit<Running, "more" | "off"> {
+): Omit<Running, "more" | "off" | "offMore"> {
   const forHere = [
     ...here,
     ...ended.filter(
@@ -114,39 +116,6 @@ export function runningOf(
           ),
     ),
   };
-}
-
-/**
- * Of `rows`, those that may have had what was deleted from `gone.first` on and whose machine went off since: at a
- * repository, started for it or for none that's named. Each once, without those still named (`on`).
- */
-export function offOf(
-  org: string,
-  repoId: number | undefined,
-  rows: readonly MachineRow[],
-  gone: Gone,
-  on: readonly string[],
-): readonly string[] {
-  const named = new Set(on);
-  return [
-    ...new Set(
-      rows
-        .filter(
-          (r) =>
-            r.machine?.state === "Shutdown" &&
-            r.machine.since >= gone.first - CLOCKS_MS &&
-            (r.createdAt ?? 0) <= gone.last + CLOCKS_MS &&
-            (repoId === undefined || (r.machine.repoId ?? repoId) === repoId),
-        )
-        .map((r) => `${org}/${r.login}`),
-    ),
-  ].filter((login) => !named.has(login));
-}
-
-/** When the first and the last of the secrets the page speaks of were deleted. */
-export interface Gone {
-  readonly first: number;
-  readonly last: number;
 }
 
 /** Undefined where it isn't the reader's to know, there's no organization, or it couldn't be read: the page leads on instead. */
@@ -235,6 +204,7 @@ export async function stillRunning(
               gone,
               [...on.here, ...on.others],
             ),
+      offMore: offUntold(gone, off),
       more: here.next !== null || all.next !== null || ended.next !== null,
     };
   } catch (error) {
