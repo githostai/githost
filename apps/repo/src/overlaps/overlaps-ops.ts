@@ -928,19 +928,6 @@ const changedBy = (
   return row?.headOid === head ? row.paths : undefined;
 };
 
-/** `GET /overlaps?pull=`: the other open branches changing what pull request `number` changes, at most LISTED. ≤ PAGE + 2 rows read. */
-function forPull(access: Repo.ContextAccess, number: number): Overlaps.Groups {
-  const { context } = access;
-  const me = OverlapsSql.selectByPull(context.sql, number);
-  if (me === undefined) return { groups: [], more: false };
-  const recent = recentOf(context);
-  const found = sharing(recent, me, new Set(me.paths));
-  return {
-    groups: found.slice(0, Overlaps.LISTED).map(groupOf),
-    more: recent.older || found.length > Overlaps.LISTED,
-  };
-}
-
 /**
  * The work a push hook hears of (`e.work`): others' open work (othersWork) changing any of `paths`,
  * which a push to `ref` changed; newest first, at most `refs`. A branch's own line of work is left
@@ -1304,7 +1291,6 @@ export {
   byRef,
   byPath,
   changedBy,
-  forPull,
   workOn,
   sweepStep,
   tallied,

@@ -1,7 +1,7 @@
 ---
 title: "Give a workflow the permission it needs for pull requests"
 date: "2026-12-26"
-order: 3
+order: 7
 added: "2026-12-26T16:00:00Z"
 docs:
   label: "GITHUB_TOKEN"

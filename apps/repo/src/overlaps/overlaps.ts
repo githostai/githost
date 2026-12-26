@@ -103,7 +103,7 @@ interface OverlapsGroup {
   readonly paths: readonly string[];
 }
 
-/** `GET /overlaps?pull=` (the pull page's "Other branches changing these files"), and e.work. */
+/** What a push hook hears of (e.work). */
 interface OverlapsGroups {
   readonly groups: readonly OverlapsGroup[];
   readonly more: boolean;

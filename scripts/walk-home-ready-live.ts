@@ -145,7 +145,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
     );
     check(
       "it's in the list of finished issues too",
-      one.split(OFFERED).length > 1 && one.includes("Issues done today"),
+      one.split(OFFERED).length > 1 && one.includes("Done today"),
       one,
     );
     await four("one");
@@ -157,7 +157,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
       finished.push(title);
       await until(`${title} is on Home`, title);
       const said = await words();
-      const list = said.split("Issues done today")[1] ?? "";
+      const list = said.split("Done today")[1] ?? "";
       const listed = finished.filter((t) => list.includes(t)).length;
       const n = finished.length;
       check(

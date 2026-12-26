@@ -1,7 +1,7 @@
 ---
 title: "See who changed your words"
 date: "2026-12-26"
-order: 2
+order: 5
 added: "2026-12-26T15:00:00Z"
 docs:
   label: "Edit it, or take it back"

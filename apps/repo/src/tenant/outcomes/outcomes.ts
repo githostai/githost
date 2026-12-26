@@ -1,13 +1,27 @@
-// The Tenant's outcomes aspect (githost/githost#218): what a merge got done here, an issue at a time.
+// The Tenant's outcomes aspect (githost/githost#218): what got done here, an issue at a time.
 
-/** One issue a merge closed: the repository, the issue and the pull request whose merge closed it. */
+/** One issue closed as done: by a merge, by a push to the default branch, or by an agent (githost/githost#1114). */
 interface Outcome {
   readonly repoId: number;
   readonly issue: number;
-  readonly pull: number;
+  /** The pull request whose merge closed it; null where none did. */
+  readonly pull: number | null;
+  /**
+   * The commit that closed it, pushed straight to the default branch, or where an agent closed it by itself, one of an
+   * agent's that names it. Absent where a merge closed it, and where nobody can tell.
+   */
+  readonly commit?: string | undefined;
+  /** Where an agent closed it by itself: its last comment there. */
+  readonly comment?: number | undefined;
   /** The issue's title when it closed. */
   readonly title: string;
   readonly closedAt: number;
+}
+
+/** What an agent did of an issue it closed by itself: the commit that names the issue, and its last comment there. */
+interface Did {
+  readonly commit: string | null;
+  readonly comment: number | null;
 }
 
 /** A picture's address, and what it shows. */
@@ -55,4 +69,4 @@ interface Done {
   readonly more: boolean;
 }
 
-export type { Done, Offer, Offered, Outcome, Picture, ToTry };
+export type { Did, Done, Offer, Offered, Outcome, Picture, ToTry };

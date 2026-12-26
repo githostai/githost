@@ -139,11 +139,11 @@ const issuesPolicies: Queue.Policies<IssuesMessage> = {
     // The engine's log and the directory's owner login. At most 15 read past a message's floor in the
     // rows and system suites: the pack list it reads is kept in memory until something writes packs.
     cost: 2,
-    // Its items are the issues the commits name, CLOSES_PER_STEP a step: closing one is 66 read and 15 written, measured with 50.
+    // Its items are the issues the commits name, CLOSES_PER_STEP a step: closing one is at most 73 read (an agent) and 15 written, measured with 50.
     rows: {
       read: 30 + LISTED_MOST,
       written: 6,
-      each: { read: 70, written: 18, most: IssuesClosing.CLOSES_PER_STEP },
+      each: { read: 77, written: 18, most: IssuesClosing.CLOSES_PER_STEP },
     },
   },
   "issues/pull-closes": {
@@ -152,13 +152,13 @@ const issuesPolicies: Queue.Policies<IssuesMessage> = {
     why: "A page of a squash-merged pull's own commits read for closing keywords (issues-closing.ts), which the squash commit doesn't carry: queued by the closing pass in its transaction, a page a step, PULL_COMMITS_MAX in all. A failed read is retried. Lost, the issues those commits name would stay open.",
     // A fork head's loan, the engine's log and the directory's owner login.
     cost: 3,
-    // Its items are the issues the commits name, CLOSES_PER_STEP at most: closing one is 66 read and
-    // 15 written, measured with 50. One of those read is the pull request that closed it, for what it offers to try
+    // Its items are the issues the commits name, CLOSES_PER_STEP at most: closing one is at most 73 read (an
+    // agent) and 15 written, measured with 50. One of those read is the pull request that closed it, for what it offers to try
     // (issues-offers.ts).
     rows: {
       read: 20,
       written: 10,
-      each: { read: 70, written: 18, most: IssuesClosing.CLOSES_PER_STEP },
+      each: { read: 77, written: 18, most: IssuesClosing.CLOSES_PER_STEP },
     },
   },
 };
