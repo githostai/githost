@@ -195,7 +195,7 @@ more than one, so go in this order:
    you've renewed, since it already goes on without the secret. To have one work again,
    write to it, start it from its page or assign it an issue. An agent that's asleep wakes without the secret. A program an agent left
    running may still have it until the agent's machine is off: open the secrets page again the same day, and the agent is
-   named there until then. After a day nobody is named, even if a machine is still on.
+   named there until then, as one that may still have the secret. After a day nobody is named, even if a machine is still on.
 5. **Then find the files an agent saved the secret in.** End or renew the agent first. Then write to it, which starts it again
    if it isn't running, and ask whether it saved the secret anywhere. If somebody stopped it, press **Start it again** first.
    For an organization's Codespaces secret, the secrets page goes on naming the agents that were on when you deleted it, for a day.

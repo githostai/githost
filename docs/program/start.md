@@ -56,7 +56,7 @@ It answers with what's different now, and keeps its first message up to date: th
 it last changed, so there's one place to read the whole of it.
 
 Once you've pressed **Start** you can close the page: everything is made without it. If githost can't make something, such as a lead
-whose name was taken a moment before, the page says why it stopped and how to put it right. **Go on** carries on from there, and
+with a name you chose that was taken a moment before, the page says why it stopped and how to put it right. **Go on** carries on from there, and
 nothing is made twice.
 
 ### Come back to it
