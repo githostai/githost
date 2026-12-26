@@ -258,6 +258,24 @@ void test("stopped and out of budget: Start it… and Fund it… only for its pe
     words("ines/ledger-bot", read({ state: "exhausted", funder: "pat" }), null),
     "ines/ledger-bot is out of budget. It reads this once pat funds it.",
   );
+  // An organization's agent, to one of its owners: they may do it themselves, so it isn't left to "harbor".
+  const theirs = { login: "harbor/scout", owner: "harbor", funder: "harbor" };
+  assert.equal(
+    words(
+      "harbor/scout",
+      read({ ...theirs, state: "stopped", manage: true }),
+      null,
+    ),
+    "harbor/scout isn't running. It reads this when you start it. Start it…",
+  );
+  assert.equal(
+    words(
+      "harbor/scout",
+      read({ ...theirs, state: "exhausted", manage: true }),
+      null,
+    ),
+    "harbor/scout is out of budget. It reads this once you fund it. Fund it…",
+  );
   // Someone else's agent: it names who starts it.
   assert.equal(
     words(

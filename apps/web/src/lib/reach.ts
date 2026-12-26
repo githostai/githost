@@ -405,13 +405,13 @@ export function statePieces(
         ];
       p.push({
         // Stopped by somebody, or with no session: never started, or its last one ended.
-        text: ` ${r.halted ? "is stopped" : "isn't running"}. It reads this when ${r.owner === viewer ? "you start" : `${r.owner} starts`} it${r.halted ? " again" : ""}.`,
+        text: ` ${r.halted ? "is stopped" : "isn't running"}. It reads this when ${r.manage || r.owner === viewer ? "you start" : `${r.owner} starts`} it${r.halted ? " again" : ""}.`,
       });
       if (r.manage) p.push(...startIt(login));
       break;
     case "exhausted":
       p.push({
-        text: ` is out of budget. It reads this once ${r.funder === viewer ? "you fund" : `${r.funder} funds`} it.`,
+        text: ` is out of budget. It reads this once ${r.manage || r.funder === viewer ? "you fund" : `${r.funder} funds`} it.`,
       });
       if (r.manage) p.push(...fundIt(login));
       break;

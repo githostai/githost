@@ -1,8 +1,8 @@
 ---
 /**
- * The reach line: under a comment box's buttons, one row per agent the draft mentions, or, where it names
+ * The reach line: between a comment box and its buttons, one row per agent the draft mentions, or, where it names
  * nobody, for each agent that reads it anyway (`here.hears`, githost#1062, #1106). Then a line for those it leaves
- * waiting: agents assigned here that it isn't for, or that it wakes nobody. It comes in a moment after the words are typed, so it's below them: above, it would move the button from under somebody pressing it. Each
+ * waiting: agents assigned here that it isn't for, or that it wakes nobody. It's above the buttons because below them people nearly missed it (githost#1122). It comes in a moment after the words are typed, and leaving the box finishes a name, so it never changes while something in the form is being pressed: the button would move from under them. Each
  * says what the agent is doing and when it will read the comment: after the step it's on, or woken.
  * There's no choice to make: the comment is the act, the same whoever writes it (docs/api/pulls.md,
  * "Reaching an agent from a comment").
@@ -117,6 +117,20 @@ const viewer = Astro.locals.me?.name ?? "";
       return p;
     };
     let turn = 0;
+    // While something in the form is pressed, and until its click has come, nothing here moves the button from under it.
+    let pressed: Promise<void> | undefined;
+    form.addEventListener("pointerdown", () => {
+      pressed = new Promise((done) => {
+        const over = () => {
+          for (const e of ["pointerup", "pointercancel"]) removeEventListener(e, over);
+          setTimeout(() => {
+            pressed = undefined;
+            done();
+          }, 300);
+        };
+        for (const e of ["pointerup", "pointercancel"]) addEventListener(e, over);
+      });
+    });
     const update = async () => {
       const mine = (turn += 1);
       // Reads only for completed mentions, and only so many a draft. A name is finished once the caret
@@ -132,6 +146,7 @@ const viewer = Astro.locals.me?.name ?? "";
       // Those it leaves waiting: one that couldn't look now either, stopped say, has a row that says how it stands.
       const waits = waitersOf(text.value, caret, here, each.map(([login]) => login));
       const stand = await Promise.all((waits ?? []).filter((l) => reads.has(l.toLowerCase()) || reads.size < MAX_READS).map((l) => read(l.toLowerCase())));
+      await pressed;
       if (mine !== turn) return;
       const stuck = stand.filter((r) => r !== null).filter(cantLook);
       each.push(...stuck.map((r): [string, ReachRead | OutsideRead] => [r.login, r]));
