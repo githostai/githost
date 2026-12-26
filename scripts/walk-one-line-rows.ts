@@ -142,7 +142,7 @@ export default async function walk(w: Walk): Promise<void> {
     check(
       `${as}: a line each`,
       says.includes("2 other branches change the same files") &&
-        says.includes("2 checks passed") &&
+        says.includes("2 checks passed · reported by mara") &&
         says.includes("No conflicts with main"),
       says,
     );
@@ -186,7 +186,7 @@ export default async function walk(w: Walk): Promise<void> {
         !says.includes("checks passed"),
       says,
     );
-    await box.evaluate("(e) => e.scrollIntoView({ block: 'start' })");
+    await toMerge();
     await shot(as);
   });
   await report("prices", { status: "completed", conclusion: "skipped" });
@@ -205,7 +205,7 @@ export default async function walk(w: Walk): Promise<void> {
       says.includes("1 failing") && says.includes("prices"),
       says,
     );
-    await box.evaluate("(e) => e.scrollIntoView({ block: 'start' })");
+    await toMerge();
     await shot(as);
   });
 }

@@ -647,7 +647,7 @@ const landed = note?.kind === "ok" && /^(?:Merged|This was already merged) into 
   .mb-row-t { font-weight: var(--fw-medium); color: var(--fg-default); font-size: var(--text-sm); }
   .mb-row-d { color: var(--fg-muted); font-size: var(--text-meta); overflow-wrap: anywhere; }
   /* A row of one line: its words' middle on the disc's, however tall the line. */
-  .mb-one { padding-block: calc((1.75rem - 1lh) / 2); overflow-wrap: anywhere; }
+  .mb-one { padding-block: calc((1.75rem - 1lh) / 2); overflow-wrap: anywhere; } /* spacing: centers on the disc, whatever the type's size */
   .mb-fold > summary { color: var(--fg-default); }
   .mb-fold[open] > summary { margin-block-end: var(--space-line); }
   /* Each sentence of a row's detail on a line of its own: "By rhea. main is protected: …" ran on. */
