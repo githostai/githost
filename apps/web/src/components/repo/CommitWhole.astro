@@ -24,6 +24,7 @@ import { ownCommit } from "../../lib/repo/own-commit";
 import { agentNamed, issuePath, newIssuePath, pageWhere, plural, shortRef } from "../../lib/format";
 import AskedFor from "../collab/AskedFor.astro";
 import AskedByGoal from "../collab/AskedByGoal.astro";
+import StandingGoal from "../collab/StandingGoal.astro";
 import GoneAgent from "./GoneAgent.astro";
 import WordsChanged from "../collab/WordsChanged.astro";
 
@@ -71,8 +72,9 @@ const request = straight?.asked?.requests[0]?.number;
 const title = subject(c.message) || "(no message)";
 // Where several commits did one job, the page is named by what was asked for: under the title of its tidy-up, readers
 // thought they'd opened the wrong thing. The commit's own title is over what's its own.
+// A goal that had stood for days may be about something else, so it names nothing.
 const goalFor = straight?.goal?.issue?.title ?? straight?.goal?.words;
-const jobFor = straight?.job === undefined ? undefined
+const jobFor = straight?.job === undefined || straight.goalDays !== undefined ? undefined
   : straight.asked?.requests.length === 1 ? straight.asked.requests[0]?.title
   : goalFor !== undefined && goalFor.length <= TITLE_MOST ? goalFor : undefined;
 const tell = straight === undefined || !linked ? undefined
@@ -132,7 +134,11 @@ const loadDiff = parent === undefined || from !== undefined ? undefined : (path:
       </div>
     )}
   </header>
-  {straight?.goal !== undefined ? <AskedByGoal goal={straight.goal} agent={straight.by} many={manyCommits} /> : straight?.asked !== undefined && <AskedFor asked={straight.asked} repo={name} author={{ login: straight.by, type: "Bot" }} history={() => undefined} because={straight.byGoal ? `${straight.job === undefined ? "The commit doesn't" : "The commits don't"} name this request. ${agent} had it as its goal when it pushed.` : undefined} />}
+  {straight !== undefined && (straight.goal !== undefined || straight.asked !== undefined) && (
+    <StandingGoal days={straight.goal !== undefined || straight.byGoal ? straight.goalDays : undefined} agent={agent}>
+      {straight.goal !== undefined ? <AskedByGoal goal={straight.goal} agent={straight.by} many={manyCommits} /> : straight.asked !== undefined && <AskedFor asked={straight.asked} repo={name} author={{ login: straight.by, type: "Bot" }} history={() => undefined} because={straight.byGoal ? `${straight.job === undefined ? "The commit doesn't" : "The commits don't"} name this request. ${agent} had it as its goal when it pushed.` : undefined} />}
+    </StandingGoal>
+  )}
   {straight?.words !== undefined && <WordsChanged changed={straight.words} files={straight.job === undefined ? "#changes-h" : comparePath(name, straight.job.old, straight.job.new)} pageAt={one ? undefined : pageAt} part />}
   <header class="ch">
     {jobFor !== undefined && <h2 class="ch-own">{title}</h2>}

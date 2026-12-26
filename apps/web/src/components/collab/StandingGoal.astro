@@ -1,0 +1,27 @@
+---
+/**
+ * Round what an agent's goal asked for, on the page of a commit that names no request (AskedByGoal.astro, AskedFor.astro).
+ * A goal set for this work stays open to judge it by. One that had stood for days is often about something else, such as a
+ * lead's, or a task the agent had moved on from, and over the change it misleads: that one is a line to press (githost#1130).
+ *
+ * @example <StandingGoal days={straight.goalDays} agent="design-chief"><AskedByGoal … /></StandingGoal>
+ */
+import { plural } from "../../lib/format";
+interface Props {
+  /** How many whole days old the goal was at the push; undefined where it was newer, or the commit names its request. */
+  days: number | undefined;
+  /** The agent, by the name the page has for it. */
+  agent: string;
+}
+const { days, agent } = Astro.props;
+---
+{days === undefined ? <slot /> : (
+  <details class="standing">
+    <summary>What {agent} was asked for, {plural(days, "day")} before this</summary>
+    <slot />
+  </details>
+)}
+<style>
+  .standing > summary { cursor: pointer; font-size: var(--text-sm); color: var(--fg-muted); padding-block: var(--space-pair); }
+  .standing[open] > summary { margin-bottom: var(--space-inline); }
+</style>

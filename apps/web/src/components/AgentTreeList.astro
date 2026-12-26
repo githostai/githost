@@ -72,8 +72,8 @@ function look(a: TeamAgent): { mark: Mark; word: string | null; alarm: boolean |
     case "working": return { mark: "working", word: null, alarm: false };
     case "starting": return { mark: "working", word, alarm: false };
     case "goal-not-done": return { mark: "idle", word, alarm: "attention" };
-    // Running, but nothing takes what's sent to it: attention, not a stop.
-    case "unheard": return s.since !== null && unheardWhy(s.since, Date.now()) === "recent" ? { mark: "working", word, alarm: false } : { mark: "unheard", word, alarm: "attention" };
+    // Running, but nothing takes what's sent to it: attention, not a stop. Newly so, it mostly comes back by itself: no alarm, and not the green of one that's well.
+    case "unheard": return s.since !== null && unheardWhy(s.since, Date.now()) === "recent" ? { mark: "idle", word, alarm: false } : { mark: "unheard", word, alarm: "attention" };
     // What has run out is somebody's to add to, and nothing failed: amber, as on its page.
     case "stuck": return { mark: "stopped", word, alarm: ranOut(s.cause) ? "attention" : true };
     // Somebody's choice, or its person having left, which nobody chose.
