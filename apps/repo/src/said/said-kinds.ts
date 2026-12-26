@@ -8,6 +8,8 @@
 // A name that isn't this repository's may be its old one, which only the directory knows. So a number
 // after such a name counts against the status where this repository has it as the kind that's left out,
 // and says nothing where it doesn't.
+//
+// Only a number written as a reference or an address is seen. "PR 2" in words isn't, as githost links none.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import type { Answer as CanAnswer } from "../repo/can.ts";
@@ -19,7 +21,7 @@ const MAX_NUMBERS = 20;
 
 const REPO = "[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100}";
 
-/** `#12` and `owner/name#12`, wherever they stand: more than githost links, so none is missed. `&#39;` is a character. */
+/** `#12` and `owner/name#12`, wherever they stand: more than githost links, so a reference that it would link is never missed. `&#39;` is a character. */
 const MARKS = new RegExp(`(${REPO})?(?<!&)#([1-9]\\d{0,9})(?!\\d)`, "g");
 
 /** An issue's or a pull request's address or path. */

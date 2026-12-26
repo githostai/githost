@@ -34,7 +34,7 @@ const SAID_ROUTES: readonly Route[] = [
     accepts: [anonymous, principal, job, COLLAB],
     subrequests: 8,
     summary:
-      "What agents said here, newest first (issues:read or pulls:read; a credential with one of them reads those that name nothing here of the other kind), for whoever has a role here; for anyone else none, or, while the setting `publicStatuses` is on, those said while they could read the repository: ?number= (an issue's), ?agentId= (one agent's), ?newest=true (each agent's newest), or all; before, limit (at most 100). One whose words name another repository is there only while that one is public and, for whoever has no role here, has the setting on too (the directory, 1, and its owner's Tenant, ≤4). Said.List.",
+      "What agents said here, newest first (issues:read or pulls:read; a credential with one of them reads those that name nothing here of the other kind), for whoever has a role here; for anyone else none, or, while the setting `publicStatuses` is on, those said while they could read the repository: ?number= (an issue's), ?agentId= (one agent's), ?newest=true (each agent's newest), or all; before, limit (at most 100). One whose words name another repository is there only while that one is public and, for whoever has no role here, has the setting on too (the directory, 1, and its owner's Tenant, ≤4). For a credential with one of the two permissions, a row more for each number a status names, at most 20 (said-kinds.ts) for each of the at most 201 looked at. Said.List.",
     rows: { read: 10, written: 0 },
   },
   {
@@ -81,7 +81,7 @@ const SAID_ROUTES: readonly Route[] = [
     accepts: [anonymous, principal, job, COLLAB],
     subrequests: 9,
     summary:
-      "What the repository's agents are doing, for its Agents page: the newest each said here in the last day that can be shown, whoever spoke last first, at most 100 agents (Said.Now). For whoever has a role here, and everyone who reads the issues while the setting `publicStatuses` is on: 404 otherwise. The answer is the same whoever asks, but for a credential that reads issues alone or pull requests alone, as GET /statuses. Leaves out an agent with no role here now (its owner's Tenant, 1), and a status as GET /statuses would for someone without a role (≤5). At most 400 rows.",
+      "What the repository's agents are doing, for its Agents page: the newest each said here in the last day that can be shown, whoever spoke last first, at most 100 agents (Said.Now). For whoever has a role here, and everyone who reads the issues while the setting `publicStatuses` is on: 404 otherwise. The answer is the same whoever asks, but for a credential that reads issues alone or pull requests alone, as GET /statuses. Leaves out an agent with no role here now (its owner's Tenant, 1), and a status as GET /statuses would for someone without a role (≤5). At most 400 rows; for a credential with one of the two permissions, one more for each number a status names, at most 20 for each.",
     rows: { read: 10, written: 0 },
   },
 ];
