@@ -12210,7 +12210,8 @@ void describe("server rendering", () => {
     // stand-in refuses with a 422 page: this goes to the start's own page.
     const lost = await press({});
     assert.equal(lost.status, 303);
-    assert.equal(lost.headers.get("location"), `/new/program/${id}`);
+    // `done` has the browser let go of the words it kept, so the next program's form opens empty.
+    assert.equal(lost.headers.get("location"), `/new/program/${id}?done=`);
   });
 
   void test("a start being made, or stopped, says how far it got and finishes on its own page (program#191)", async () => {

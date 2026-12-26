@@ -196,6 +196,12 @@ export interface PageRedirect {
   readonly redirect: string;
 }
 
+/**
+ * Its own page, as the answer to a press of Start: `done` lets go of the words this browser kept as they were typed
+ * (lib/box-keep.ts), so the next program's form opens empty.
+ */
+const pressedPath = (id: string): string => `${startedPath(id)}?done=`;
+
 /** Everything the page reads, for a GET or a POST; or where to go instead. */
 export async function programPage(
   s: Services,
@@ -214,7 +220,10 @@ export async function programPage(
   if (asked !== null && proposal === null) return null;
   // Going on or done: there's nothing to press.
   if (proposal?.state === "started" || proposal?.state === "starting")
-    return { redirect: startedPath(proposal.id) };
+    return {
+      redirect:
+        form === null ? startedPath(proposal.id) : pressedPath(proposal.id),
+    };
   if (proposal?.state === "expired" && form === null) return null;
 
   const first =
@@ -479,7 +488,7 @@ export async function programPage(
           ? null
           : seen,
     });
-    return { redirect: startedPath(page.id) };
+    return { redirect: pressedPath(page.id) };
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
     if (e.type === "proposal-changed" && plan === null)
