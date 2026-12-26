@@ -8,6 +8,7 @@
 import { failureLine } from "@githost/lib/failure-line";
 import type * as Inbox from "../inbox.ts";
 import type * as Ctx from "../inbox-context.ts";
+import { openSockets } from "../../sockets.ts";
 import * as WakeSql from "./wake-sql.ts";
 
 /**
@@ -28,26 +29,31 @@ function waiterOf(
   return session === null ? undefined : "session:" + session;
 }
 
-function attached(ws: WebSocket, key: "waiter" | "told"): unknown {
+function attached(ws: WebSocket, key: "waiter" | "over"): unknown {
   const kept: unknown = ws.deserializeAttachment();
   return typeof kept === "object" && kept !== null
     ? Reflect.get(kept, key)
     : undefined;
 }
 
-/** Whether this channel's wait ended with word of an answer: its client is closing it. */
-const told = (ws: WebSocket): boolean => attached(ws, "told") === true;
+/** Whether this channel's wait ended, with a delivery or word of an answer: its client is closing it. */
+const over = (ws: WebSocket): boolean => attached(ws, "over") === true;
+
+/** What ends a channel's wait has been sent: nothing else goes on it. */
+function end(ws: WebSocket): void {
+  const kept: unknown = ws.deserializeAttachment();
+  ws.serializeAttachment({
+    ...(typeof kept === "object" ? kept : {}),
+    over: true,
+  });
+}
 
 /** End a channel's wait with the word. Whether it could be sent. */
 function tell(ws: WebSocket): boolean {
   const frame: Inbox.ChannelFrame = { kind: "answered" };
   try {
     ws.send(JSON.stringify(frame));
-    const kept: unknown = ws.deserializeAttachment();
-    ws.serializeAttachment({
-      ...(typeof kept === "object" ? kept : {}),
-      told: true,
-    });
+    end(ws);
     return true;
   } catch (error) {
     console.warn(
@@ -98,8 +104,8 @@ function answered(
   const { waited } = context;
   const known = waited?.waiter === waiter;
   let sent = false;
-  for (const ws of context.state.getWebSockets())
-    if (attached(ws, "waiter") === waiter && !told(ws))
+  for (const ws of openSockets(context.state))
+    if (attached(ws, "waiter") === waiter && !over(ws))
       sent = until === null || tell(ws) || sent;
   if (!sent) {
     if (
@@ -113,4 +119,4 @@ function answered(
   return { hears: known ? "next" : "unknown" };
 }
 
-export { BACK_WITHIN_MS, answered, closed, hear, tell, told, waiterOf };
+export { BACK_WITHIN_MS, answered, closed, end, hear, over, tell, waiterOf };

@@ -85,6 +85,7 @@ import * as LinkOps from "./link/link-ops.ts";
 import * as OutboxActor from "./outbox/outbox-actor.ts";
 import * as OutboxSql from "./outbox/outbox-sql.ts";
 import type * as Ctx from "./runner-queue-context.ts";
+import { answerClose } from "../sockets.ts";
 import * as Parse from "./runner-queue-parse.ts";
 import { portsFromEnv } from "./runner-queue-ports.ts";
 import { RUNNER_QUEUE_ROUTES } from "./runner-queue-routes.ts";
@@ -1374,6 +1375,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
     code: number,
     reason: string,
   ): Promise<void> {
+    answerClose(ws, code);
     await this.socketGone(ws, code, reason);
   }
 

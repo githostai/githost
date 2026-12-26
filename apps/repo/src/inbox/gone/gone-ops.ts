@@ -16,6 +16,7 @@ import { PRIORITY_IDLE } from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import { countItems } from "@githost/lib/row-meter-part";
 import type * as Ctx from "../inbox-context.ts";
+import { openSockets } from "../../sockets.ts";
 import type * as Inbox from "../inbox.ts";
 import * as InvolvedSql from "../involved/involved-sql.ts";
 import * as MutesSql from "../mutes/mutes-sql.ts";
@@ -192,13 +193,7 @@ function putBack(
   RetentionOps.arm(context, oldest);
   SlotsOps.settleAt(sql, t);
   if (entity.retiredAt === null)
-    WakeOps.settled(
-      context,
-      t,
-      context.state
-        .getWebSockets()
-        .some((s) => s.readyState === WebSocket.OPEN),
-    );
+    WakeOps.settled(context, t, openSockets(context.state).length > 0);
 }
 
 /** gone/prune: a page of the issues that can't come back any more, then the next when it's due. */
