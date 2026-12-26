@@ -895,7 +895,9 @@ table.code tr.note > td {
   .markdown td.prose:not(:first-child) { min-width: 11em; }
   .markdown :is(th, td) { padding-inline: var(--space-pair); }
   /* By tabindex, which Layout.astro gives once to one that's too wide: data-more comes and goes as it scrolls. */
-  .markdown table[tabindex] :is(th, td):first-child { position: sticky; inset-inline-start: 0; z-index: 1; max-width: 9em; background: var(--bg-canvas); box-shadow: inset -1px 0 var(--border-default); }
+  /* A pixel past the edge: where borders collapse, a cell's background starts half a border in, and what scrolls
+     behind it showed there. */
+  .markdown table[tabindex] :is(th, td):first-child { position: sticky; inset-inline-start: -1px; z-index: 1; max-width: 9em; background: var(--bg-canvas); box-shadow: inset -1px 0 var(--border-default); }
   .markdown table[tabindex] :is(th, tr:nth-child(2n) td):first-child { background: var(--bg-subtle); }
   .markdown table[tabindex][data-more="start"]:not(:focus-visible) { mask-image: none; }
   .markdown table[tabindex][data-more="both"]:not(:focus-visible) { mask-image: linear-gradient(to left, transparent, #000 3rem); }
