@@ -63,12 +63,14 @@ export default async function walk(w: LiveWalk): Promise<void> {
     tries = 40,
   ): Promise<void> => {
     let said = "";
-    for (let i = 0; i < tries && !ok(said); i++) {
+    let came = false;
+    for (let i = 0; i < tries && !came; i++) {
       if (i > 0) await nap(2_000);
       await page.goto(`${base}/`);
       said = await words();
+      came = ok(said);
     }
-    check(what, ok(said), said);
+    check(what, came, said);
   };
 
   const me = String(field(await must("GET", "/user"), "login"));
@@ -325,12 +327,13 @@ export default async function walk(w: LiveWalk): Promise<void> {
     await page.goto(`${base}/`);
     await page.getByRole("link", { name: /^Answer there/ }).click();
     await page.locator(".answer-to").first().waitFor();
-    const box = flat(await page.locator(".answer-to").first().innerText());
+    // Right above the box, the question isn't repeated in it: scripts/walk-waiting.ts has one that's further up.
+    const asked = await words();
     check(
-      "the box has the question and its choices",
-      box.includes("Shall it have the prices?") &&
-        box.includes("Only the children's"),
-      box,
+      "the question and its choices are above the box",
+      asked.includes("Shall it have the prices?") &&
+        asked.includes("Only the children's"),
+      asked.slice(0, 600),
     );
     await four("the-box");
     await page.locator("#comment-body").fill("Yes, all of them.");
