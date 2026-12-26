@@ -196,6 +196,58 @@ void describe("a codespace's saved disk", () => {
     }
   });
 
+  void it("doesn't wait to start for a save that was let go of, nor begins the one behind it", async () => {
+    const p = new Platform();
+    // Long enough never to pass here, and short enough that a start that waits for it fails soon.
+    const disk = p.open(10_000);
+    p.disk = "one";
+    await disk.save();
+    p.disk = "two";
+    const held = Promise.withResolvers<void>();
+    p.holdNext = held.promise;
+    const [silent, behind] = [disk.save(), disk.save()];
+    const settled = Promise.allSettled([silent, behind]);
+    await tick();
+    disk.letGo();
+    await p.restart(disk);
+    assert.equal(p.disk, "one");
+    // The next container's own save is under way when the old one is answered: a start still waits for it.
+    p.busy = false;
+    p.disk = "three";
+    const newer = Promise.withResolvers<void>();
+    p.holdNext = newer.promise;
+    const saving = disk.save();
+    await tick();
+    held.resolve();
+    const [first, second] = await settled;
+    assert.match(String(Reflect.get(first, "reason")), /too late/);
+    assert.match(String(Reflect.get(second, "reason")), /was ended/);
+    const restarted = p.restart(disk);
+    await tick();
+    assert.equal(p.disk, "three");
+    assert.equal(p.from, "s1");
+    newer.resolve();
+    await Promise.all([saving, restarted]);
+    assert.equal(p.disk, "three");
+    assert.equal(p.from, "s3");
+    // What was let go of goes on the list, and nothing else was saved.
+    await p.listAll(disk);
+    assert.deepEqual(p.listed, ["s2"]);
+    assert.equal(p.made, 3);
+  });
+
+  void it("doesn't save the next container's disk for a save let go of before it began", async () => {
+    const p = new Platform();
+    const disk = p.open();
+    p.disk = "one";
+    await disk.save();
+    // It waits its turn, a minute after the one before.
+    const saving = disk.save();
+    disk.letGo();
+    await assert.rejects(saving, /was ended/);
+    assert.equal(p.made, 1);
+  });
+
   void it("starts from a save that was under way when the start was asked for", async () => {
     const p = new Platform();
     const disk = p.open();
