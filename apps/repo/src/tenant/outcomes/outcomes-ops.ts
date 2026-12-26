@@ -1,7 +1,8 @@
-// The Tenant's outcomes aspect (githost/githost#218): each issue a merge closed here, written in the
+// The Tenant's outcomes aspect (githost/githost#218): each issue closed as done here, written in the
 // transaction that applies its `issues.closed` feed event (ingest-ops.ts applyEvent), and read for Home
-// inside GET /agents/home. Rows: a write per issue a merge closes, and a read of at most DONE_SCAN closings
+// inside GET /agents/home. Rows: a write per issue closed as done, and a read of at most DONE_SCAN closings
 // and their repositories (at most SCAN each).
+import { isAgentId } from "@githost/directory/read";
 import type * as FeedIngest from "../ingest/ingest.ts";
 import * as DirectoryOps from "../directory/directory-ops.ts";
 import * as MadeOps from "../reach/made-ops.ts";
@@ -23,11 +24,11 @@ const DONE_SCAN = 10;
 /** And of what there is to try, to find SHOWN. */
 const SCAN = 6;
 /**
- * The rows GET /agents/home reads for them, at most: 59 measured where each of the DONE_SCAN closings is
+ * The rows GET /agents/home reads for them, at most: 68 measured where both tables are full and each of the DONE_SCAN closings is
  * in a private repository of its own (reads.test, "reads a few rows"), each ranked for the reader, an
  * owner (the route is the Tenant's owners'), plus a fifth.
  */
-const READ_ROWS = 71;
+const READ_ROWS = 82;
 /**
  * And for what there is to try: the reader's own SCAN and anybody's, at most as many repositories
  * ranked and issues looked up.
@@ -35,8 +36,9 @@ const READ_ROWS = 71;
 const TRY_ROWS = 100;
 
 /**
- * A feed event, as it's applied: an issue closed by a merge (its payload names the pull request) is
- * one outcome; one opened again takes its outcomes away. Anything else, nothing.
+ * A feed event, as it's applied: an issue closed as done is one outcome, where a merge or a push did it (its payload
+ * names the pull request or the commit) or an agent closed it by itself; one opened again takes its outcome away. Anything
+ * else, nothing: a person who closed one by hand knows that they did (githost/githost#1114).
  */
 function applied(context: Tenant.Context, e: FeedIngest.FeedEvent): void {
   if (e.subject.kind !== "issue") return;
@@ -46,26 +48,30 @@ function applied(context: Tenant.Context, e: FeedIngest.FeedEvent): void {
     OutcomesSql.reopened(context.sql, e.repoId, issue);
     return;
   }
-  if (e.kind === "issues.closed" && e.payload["stateReason"] === "not_planned")
+  if (e.kind !== "issues.closed") return;
+  // Closed, but not done: there's nothing to see or to try.
+  const { stateReason } = e.payload;
+  if (stateReason === "not_planned" || stateReason === "duplicate") {
     OutcomesSql.removeOffer(context.sql, e.repoId, issue);
-  const { pull } = e.payload;
-  if (
-    e.kind !== "issues.closed" ||
-    typeof pull !== "number" ||
-    e.payload["stateReason"] === "not_planned"
-  )
+    return;
+  }
+  const { pull, commitOid } = e.payload;
+  const byPull = typeof pull === "number";
+  const byPush = !byPull && typeof commitOid === "string";
+  if (!byPull && !byPush && (e.actorId === null || !isAgentId(e.actorId)))
     return;
   OutcomesSql.insert(context.sql, {
     repoId: e.repoId,
     issue,
-    pull,
+    pull: byPull ? pull : null,
+    ...(byPush ? { commit: commitOid } : {}),
     title: e.title ?? "",
     closedAt: e.at,
   });
 }
 
 /**
- * What a merge got done here since `since`, for the reader: the newest DONE they may read now, by the
+ * What got done here since `since`, for the reader: the newest DONE they may read now, by the
  * Tenant's own roles on its repositories (one moved away or deleted ranks nothing), and whether more
  * closed since. Never a count. A private issue's title never leaves the Tenant for someone who can't read it.
  */

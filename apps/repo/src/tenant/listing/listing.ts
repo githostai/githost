@@ -197,12 +197,12 @@ interface ListingSpending {
   }[];
 }
 
-/** GET /agents/home's answer: what the agents spent, and what a merge got done since, in one call. */
+/** GET /agents/home's answer: what the agents spent, and what got done since, in one call. */
 interface ListingHome {
   readonly spend: ListingSpending;
   /** What they spent on each of the days `?month=` bounds, today's last: a usual day comes from more than a week. */
   readonly month: readonly number[];
-  /** The issues a merge closed since `since`, the newest the caller may read (outcomes-ops.ts). */
+  /** The issues closed as done since `since`, the newest the caller may read (outcomes-ops.ts). */
   readonly done: Outcomes.Done;
   /** What there is to try, from the issues closed as done since `since` (outcomes-ops.ts toTry). */
   readonly toTry: Outcomes.ToTry;
