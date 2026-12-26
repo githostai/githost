@@ -6058,6 +6058,46 @@ jobs:
         (await answer(colleague.as, "scout")).includes(`${org}/scout`),
         "the colleague doesn't find it by its name, so the rest holds for nothing",
       );
+      // A name being spelled: a goal with one word of it isn't whose name it is.
+      expect(
+        (await answer(b, "winter-ferry")) === (await answer(b, "zeppelin")),
+        "a goal with only the second word of a name is offered",
+      );
+      // Found by its name and by its goal, an issue's title, which is the most this read asks for; once, however the
+      // page's address spells the owner.
+      const quay = await agent("quay", "Paint it");
+      await grant(`${org}/times`, quay, "push", ada);
+      const { number } = await api<{ number: number }>(
+        "POST",
+        `/api/v3/repos/${org}/times/issues`,
+        { auth, body: { title: "Mend the quay's lamp" } },
+      );
+      await api("PUT", `/api/v3/users/${encodeURIComponent(quay.name)}/goal`, {
+        auth,
+        body: {
+          sentence: `${org}/times#${String(number)}`,
+          issue: { repository: `${org}/times`, number },
+        },
+      });
+      const lamp = async (at: string, text: string): Promise<string> =>
+        (await b.get(`/-/read/agents?repo=${at}%2Ftimes&people=1&text=${text}`))
+          .html;
+      // The title reaches the owner's index a moment after the goal does.
+      await until(
+        () => lamp(org, "lamp"),
+        (found) => found.includes(quay.name),
+      );
+      for (const at of [org, "Harbor-Crossings"]) {
+        const { people } = JSON.parse(await lamp(at, "quay")) as {
+          people: { login: string; asked?: { words: string } }[];
+        };
+        expect(
+          people.length === 1 &&
+            people[0]?.login === quay.name &&
+            people[0].asked?.words === "Mend the quay's lamp",
+          `at ${at}, quay finds ${JSON.stringify(people)}`,
+        );
+      }
     },
   );
   await check(

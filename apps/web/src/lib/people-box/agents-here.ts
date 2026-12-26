@@ -9,9 +9,10 @@
 // agent has it. That's for the owner's Tenant to answer, which knows whose goals this viewer may read, and it's matched
 // there, so a goal they may not read answers as one nobody has. Who can work here still decides who's offered.
 //
-// Bounds, in subrequests: 3 (the agents, their owner's id, its Tenant's rows for them), and with people 3 more (its Tenant's
+// Bounds, in subrequests: 3 (the agents, their owner's id, its Tenant's rows for them), or with people 6, 3 more (its Tenant's
 // agents asked for that, those of them who have a role here, and the titles of the issues their goals are).
 import { accountByLogin, agentsWithin } from "@githost/directory/read";
+import type { Assignable } from "@githost/directory/read";
 import * as Tenant from "@githost/repo/tenant";
 import type { Listing } from "@githost/repo/tenant";
 import { onTenant } from "../account/on-tenant";
@@ -129,18 +130,29 @@ function nearFirst<T>(
   return [...all].sort((a, b) => at(a) - at(b));
 }
 
-/** `ask` of `owner`'s Tenant; undefined where there's no such account, or it won't answer this viewer. */
+/** Whose Tenant is asked: looked up when something is first asked of it, and only then. */
+type Home = () => ReturnType<typeof accountByLogin>;
+
+function homeOf(s: Services, owner: string): Home {
+  let home: ReturnType<Home> | undefined;
+  const read = async (): ReturnType<Home> => {
+    s.budget.spend("directory account by login");
+    return accountByLogin(await s.directory(), owner);
+  };
+  return () => (home ??= read());
+}
+
+/** `ask` of the owner's Tenant; undefined where there's no such account, or it won't answer this viewer. */
 async function atHome<T>(
   s: Services,
-  owner: string,
+  owner: Home,
   what: string,
   ask: (
     on: Parameters<typeof Tenant.listing>[0],
     home: { readonly tenantId: number },
   ) => Promise<T>,
 ): Promise<T | undefined> {
-  s.budget.spend("directory account by login");
-  const home = await accountByLogin(await s.directory(), owner);
+  const home = await owner();
   if (home === undefined) return undefined;
   return (
     (await onTenant(s, what, (on) => ask(on, { tenantId: home.id }))) ??
@@ -158,7 +170,7 @@ async function latest(
 ): Promise<Suggestion[]> {
   const rows =
     (
-      await atHome(s, owner, "tenant agents by change", (on, home) =>
+      await atHome(s, homeOf(s, owner), "tenant agents by change", (on, home) =>
         Tenant.listing(on, home, {
           sort: "changed",
           incident: null,
@@ -189,42 +201,52 @@ async function latest(
   return withAsked(
     s,
     hearersFirst(all, near).slice(0, MOST),
-    byLogin(owner, rows),
+    byLogin(found, byId),
   );
 }
 
+/** Each of `found`'s rows, by its login as the directory spells it: a page's address may spell the owner otherwise. */
 const byLogin = (
-  owner: string,
-  rows: readonly Row[],
+  found: readonly Assignable[],
+  byId: ReadonlyMap<number, Row>,
 ): ReadonlyMap<string, Row> =>
-  new Map(rows.map((r) => [`${owner}/${r.name}`, r]));
+  new Map(
+    found.flatMap((a) => {
+      const row = byId.get(a.id);
+      return row === undefined ? [] : [[a.login, row] as const];
+    }),
+  );
 
-/** Of `owner`'s agents, those with a role in the repository whose goal, of those this viewer may read, has a word that begins with `typed`. */
+/** Of the owner's agents, those with a role in the repository whose goal, of those this viewer may read, has a word that begins with `typed`; by login. */
 async function askedHere(
   s: Services,
   from: Extract<AgentsFrom, { readonly in: string }>,
-  owner: string,
+  owner: Home,
   typed: string,
-): Promise<readonly Row[]> {
+): Promise<ReadonlyMap<string, Row>> {
   // A name with its owner is a name, and one letter begins a word of nearly every goal.
-  if (typed.includes("/") || typed.length < FEWEST) return [];
+  if (typed.includes("/") || typed.length < FEWEST) return new Map();
   // Every one there may be: who has a role here is decided after this, and could leave none of ten.
   const found = await atHome(s, owner, "tenant agents asked for", (on, home) =>
     Tenant.askedFor(on, home, { q: typed, limit: RANKED }),
   );
-  const rows = found?.agents ?? [];
-  if (rows.length === 0) return [];
-  const here = new Set(
-    (
-      await inRepo(
-        s,
-        from,
-        "",
-        rows.map((r) => r.accountId),
-      )
-    ).map((a) => a.id),
+  // `some`: no goal has every word of `tide-tables`, and one with only "tables" isn't whose name is being spelled.
+  const rows = found?.some === true ? [] : (found?.agents ?? []);
+  if (rows.length === 0) return new Map();
+  const here = await inRepo(
+    s,
+    from,
+    "",
+    rows.map((r) => r.accountId),
   );
-  return rows.filter((r) => here.has(r.accountId));
+  // In the lookup's order, whoever was asked last first.
+  const loginOf = new Map(here.map((a) => [a.id, a.login]));
+  return new Map(
+    rows.flatMap((r) => {
+      const login = loginOf.get(r.accountId);
+      return login === undefined ? [] : [[login, r] as const];
+    }),
+  );
 }
 
 /** `owner`'s agents that `typed` finds, by any part of their name. */
@@ -260,9 +282,12 @@ export async function agentsHere(
     const byId = new Map(rows.map((r) => [r.accountId, r]));
     return agents.map((a) => offered(a.login, byId.get(a.id)));
   }
+  const home = homeOf(s, owner);
   const [named, asked] = await Promise.all([
     inRepo(s, from, typed),
-    from.people === true ? askedHere(s, from, owner, typed) : [],
+    from.people === true
+      ? askedHere(s, from, home, typed)
+      : new Map<string, Row>(),
   ]);
   const all = nearFirst(named, near, (a) => a.login).filter(
     (a) => a.login !== except,
@@ -275,7 +300,7 @@ export async function agentsHere(
   const rows =
     ids.length === 0
       ? undefined
-      : await atHome(s, owner, "tenant agent rows", (on, home) =>
+      : await atHome(s, home, "tenant agent rows", (on, home) =>
           Tenant.listingRows(on, home, ids),
         );
   const byId = new Map((rows?.agents ?? []).map((r) => [r.accountId, r]));
@@ -283,19 +308,18 @@ export async function agentsHere(
     a.type === "Bot" ? offered(a.login, byId.get(a.id)) : person(a.login),
   );
   if (from.people !== true) return suggested.slice(0, MOST);
-  const askedRows = byLogin(owner, asked);
   const already = new Set([...all.map((a) => a.login), except]);
   return withAsked(
     s,
     hearersFirst(
       [
         ...suggested,
-        ...[...askedRows].flatMap(([login, row]) =>
+        ...[...asked].flatMap(([login, row]) =>
           already.has(login) ? [] : [offered(login, row)],
         ),
       ],
       near,
     ).slice(0, MOST),
-    new Map([...askedRows, ...byLogin(owner, rows?.agents ?? [])]),
+    new Map([...asked, ...byLogin(found, byId)]),
   );
 }
