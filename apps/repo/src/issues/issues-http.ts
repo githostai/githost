@@ -162,6 +162,40 @@ function actionFor(
 }
 
 /**
+ * actionFor what the comment `commentId` is on. One that isn't here is judged as an issue's, before the
+ * route says it's not found.
+ */
+function commentActionFor(
+  access: Repo.ContextAccess,
+  commentId: number,
+  issues: Action,
+  pulls: Action,
+): Action {
+  const on = IssuesSql.selectCommentRow(access.context.sql, commentId);
+  return on === undefined
+    ? issues
+    : actionFor(access, on.number, issues, pulls);
+}
+
+/**
+ * actionFor the issue, pull request or comment whose history `thingId` names (`issue/12/body`,
+ * `comment/40`). A label's or milestone's is the issues action.
+ */
+function thingActionFor(
+  access: Repo.ContextAccess,
+  thingId: string,
+  issues: Action,
+  pulls: Action,
+): Action {
+  const [kind, idText] = thingId.split("/");
+  const id = Number(idText);
+  if (!Number.isSafeInteger(id)) return issues;
+  if (kind === "issue") return actionFor(access, id, issues, pulls);
+  if (kind === "comment") return commentActionFor(access, id, issues, pulls);
+  return issues;
+}
+
+/**
  * GET /issues/texts: the text of each of `numbers` that's here, judged as reading that one is: issues
  * by issues:read, pull requests by pulls:read, each asked only when there's one. What the caller may
  * not read is left out; a caller who may read none of them is refused.
@@ -364,6 +398,8 @@ async function routeIssues(
   const commentId = (): number => Parse.numberParam(params, "commentId");
   const issueAction = (issues: Action, pulls: Action): Action =>
     actionFor(access, number(), issues, pulls);
+  const commentAction = (issues: Action, pulls: Action): Action =>
+    commentActionFor(access, commentId(), issues, pulls);
 
   const key = route.method + " " + route.path;
   switch (key) {
@@ -1231,7 +1267,10 @@ async function routeIssues(
       const { body, bodyWas, mentions } = Parse.parseText(
         await readBody(request),
       );
-      const acting = await writerOrJob(access, "issues:write");
+      const acting = await writerOrJob(
+        access,
+        commentAction("issues:write", "pulls:write"),
+      );
       return json(
         IssuesOps.editComment(
           access,
@@ -1242,13 +1281,19 @@ async function routeIssues(
       );
     }
     case "DELETE /issues/comments/:commentId(\\d+)": {
-      const acting = await writerOrJob(access, "issues:write");
+      const acting = await writerOrJob(
+        access,
+        commentAction("issues:write", "pulls:write"),
+      );
       IssuesOps.deleteComment(access, acting, commentId(), now);
       return noContent();
     }
     case "PUT /issues/comments/:commentId(\\d+)/pin":
     case "DELETE /issues/comments/:commentId(\\d+)/pin": {
-      const acting = await writerOrJob(access, "issues:write");
+      const acting = await writerOrJob(
+        access,
+        commentAction("issues:write", "pulls:write"),
+      );
       const pin = request.method === "PUT";
       const comment = IssuesOps.pinComment(
         access,
@@ -1288,7 +1333,12 @@ async function routeIssues(
     case "POST /issues/comments/:commentId(\\d+)/reactions": {
       const content = Parse.parseReaction(await readBody(request));
       const onIssue = route.path.startsWith("/issues/:number");
-      const acting = await writer(access, "issues:write");
+      const acting = await writer(
+        access,
+        onIssue
+          ? issueAction("issues:write", "pulls:write")
+          : commentAction("issues:write", "pulls:write"),
+      );
       const change: IssuesOps.ReactionChange = {
         subject: onIssue ? "issue" : "issue-comment",
         subjectId: onIssue ? number() : commentId(),
@@ -1307,7 +1357,12 @@ async function routeIssues(
     case "DELETE /issues/:number(\\d+)/reactions/:content":
     case "DELETE /issues/comments/:commentId(\\d+)/reactions/:content": {
       const onIssue = route.path.startsWith("/issues/:number");
-      const acting = await writer(access, "issues:write");
+      const acting = await writer(
+        access,
+        onIssue
+          ? issueAction("issues:write", "pulls:write")
+          : commentAction("issues:write", "pulls:write"),
+      );
       IssuesOps.unreact(
         access,
         acting,
@@ -1449,13 +1504,19 @@ async function routeIssues(
     }
     case "POST /issues/versions/restore": {
       const restore = Parse.parseRestore(await readBody(request));
-      const acting = await writer(access, "issues:write");
+      const acting = await writer(
+        access,
+        thingActionFor(access, restore.thingId, "issues:write", "pulls:write"),
+      );
       IssuesOps.restoreVersion(access, acting, restore, now);
       return noContent();
     }
     case "POST /issues/versions/delete": {
       const revision = Parse.parseRestore(await readBody(request));
-      const acting = await writer(access, "issues:write");
+      const acting = await writer(
+        access,
+        thingActionFor(access, revision.thingId, "issues:write", "pulls:write"),
+      );
       IssuesOps.deleteRevision(access, acting, revision, now);
       return noContent();
     }

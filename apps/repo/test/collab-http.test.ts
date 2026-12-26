@@ -2612,6 +2612,27 @@ describe("a program's start, for the person who pressed it", () => {
   });
 });
 
+/** OWNER's seal through a token that has only `scopes`. */
+const narrowed = (
+  scopes: Readonly<Record<string, "read" | "write">>,
+): Promise<string> =>
+  testSeal({
+    iss: "auth",
+    key: TEST_KEYS.authPrivate,
+    sub: {
+      ...user(OWNER),
+      token: {
+        id: "t1",
+        scopes,
+        repos: "all",
+        refs: null,
+        paths: null,
+        expiresAt: null,
+        agentsOrg: null,
+      },
+    },
+  });
+
 describe("references over HTTP", () => {
   it("keeps what a mention's source says from a token that doesn't read its kind, on every read of the timeline", async () => {
     const { stub, repoId } = await repo("private", fakes(new Map()));
@@ -2675,6 +2696,82 @@ describe("references over HTTP", () => {
     ).toBe(200);
     for (const [path, narrow, title] of cases)
       expect(await read(narrow, path), path).toContain(title);
+  });
+
+  it("lets a token write to a comment, by its id, only as it may to what the comment is on", async () => {
+    const { stub, repoId } = await repo("private", fakes(new Map()));
+    const id = async (path: string, body: unknown): Promise<number> => {
+      const { status, body: made } = await call(
+        stub,
+        OWNER,
+        "POST",
+        path,
+        body,
+      );
+      expect(status).toBe(201);
+      return (made as { readonly commentId: number }).commentId;
+    };
+    await call(stub, OWNER, "POST", "/issues", { title: "It breaks" });
+    await call(stub, OWNER, "POST", "/pulls", {
+      title: "Mend it",
+      head: { ref: "wrap", oid: B, repoId },
+      base: { ref: "main", oid: A, repoId },
+    });
+    const as = async (
+      scopes: Readonly<Record<string, "read" | "write">>,
+      method: string,
+      path: string,
+      body?: unknown,
+    ): Promise<number> => {
+      const res = await stub.fetch("https://repo" + path, {
+        method,
+        headers: {
+          Authorization: "Bearer " + (await narrowed(scopes)),
+          "Content-Type": "application/json",
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+      await res.arrayBuffer();
+      return res.status;
+    };
+    const kinds = [
+      [1, { issues: "write" }, { pull_requests: "write" }],
+      [2, { pull_requests: "write" }, { issues: "write" }],
+    ] as const;
+    const out: string[] = [];
+    for (const [number, own, other] of kinds)
+      for (const [scopes, may] of [
+        [other, false],
+        [own, true],
+      ] as const) {
+        const on = await id(`/issues/${String(number)}/comments`, {
+          body: "Said",
+        });
+        const at = "/issues/comments/" + String(on);
+        const thing = `comment/${String(on)}`;
+        await call(stub, OWNER, "PATCH", at, { body: "Said again" });
+        const issue = "/issues/" + String(number);
+        const writes = [
+          ["PATCH", at, { body: "Mine now" }],
+          ["PUT", at + "/pin"],
+          ["DELETE", at + "/pin"],
+          ["POST", at + "/reactions", { content: "+1" }],
+          ["DELETE", at + "/reactions/+1"],
+          ["POST", issue + "/reactions", { content: "+1" }],
+          ["DELETE", issue + "/reactions/+1"],
+          ["POST", "/issues/versions/restore", { thingId: thing, version: 1 }],
+          ["POST", "/issues/versions/delete", { thingId: thing, version: 1 }],
+          ["DELETE", at],
+        ] as const;
+        for (const [method, path, body] of writes) {
+          const status = await as(scopes, method, path, body);
+          if (status < 300 !== may)
+            out.push(
+              `${Object.keys(scopes)[0] ?? ""} on #${String(number)}: ${method} ${path} ${String(status)}`,
+            );
+        }
+      }
+    expect(out).toEqual([]);
   });
 });
 
