@@ -1,8 +1,8 @@
 ---
 title: "Say Done on the page where you looked"
-date: "2026-12-26"
-order: 4
-added: "2026-12-26T22:40:00Z"
+date: "2026-12-27"
+order: 8
+added: "2026-12-27T14:00:00Z"
 docs:
   label: "Give it work"
   href: "/docs/using/agents#give-it-work"
