@@ -446,8 +446,10 @@ describe("the press", () => {
     ]);
     // Their words are in the repository, where the lead reads them.
     expect(at(files, "edits", "0", "content")).toContain(ASK.words.trim());
+    // Their issue, and then the lead has it (githost#1106).
     expect(await sent(REPO, "r7", "POST /issues")).toMatchObject([
       { body: PLAN.words },
+      { assignees: [lead] },
     ]);
     // The lead's role on the repository follows the same press.
     expect(
@@ -747,7 +749,10 @@ describe("the press", () => {
         made: { pull: 12, commit: "c".repeat(40) },
       });
       expect(await sent(REPO, "r7", "POST /starts/pull")).toHaveLength(1);
-      expect(await sent(REPO, "r7", "POST /issues")).toHaveLength(1);
+      expect(await sent(REPO, "r7", "POST /issues")).toMatchObject([
+        { body: PLAN.words },
+        { assignees: await agentsNamed(PLAN.lead) },
+      ]);
       expect(await agentsNamed(PLAN.lead)).toHaveLength(1);
     });
 
@@ -822,7 +827,9 @@ describe("the press", () => {
     });
     await press();
     await drain();
-    const issues = await sent(REPO, "r7", "POST /issues");
+    const issues = (await sent(REPO, "r7", "POST /issues")).filter(
+      (b) => at(b, "assignees") === undefined,
+    );
     expect(issues).toHaveLength(2);
     // With the time it was first asked, so repo can answer the one it made.
     expect(typeof at(issues[0], "since")).toBe("number");

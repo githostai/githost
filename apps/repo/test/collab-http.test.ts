@@ -2620,6 +2620,47 @@ describe("a program's start, for the person who pressed it", () => {
     expect((await start(OWNER, "/issues", words)).status).toBe(422);
   });
 
+  it("gives its lead the issue as the person's own act, and starts nobody by it (githost#1106)", async () => {
+    const LEAD = AGENT_IDS + 7;
+    const { stub } = await repo(
+      "private",
+      fakes(
+        new Map([
+          [LEAD, "write"],
+          [OTHER, null],
+        ]),
+      ),
+    );
+    const start = starts(stub);
+    const words = { title: "A bird guide", body: "A bird guide, please." };
+    await start(OWNER, "/issues", { ...words, since: Date.now() });
+    const path = "/issues/1/assignees";
+    const assignees = { assignees: [LEAD] };
+    expect((await start(OTHER, path, assignees)).status).toBe(404);
+    expect(
+      (await start(OWNER, path, assignees, "session")).status,
+    ).toBeGreaterThanOrEqual(401);
+    // Its answer lost, it's asked again: one assignment.
+    for (let i = 0; i < 2; i++)
+      expect(await start(OWNER, path, assignees)).toMatchObject({
+        status: 200,
+        body: { assignees: [LEAD] },
+      });
+    const kept = await runInDurableObject(stub, (_instance, state) => ({
+      by: state.storage.sql
+        .exec(
+          "SELECT a.account_id AS accountId FROM issue_assignees i JOIN acts a ON a.id = i.act WHERE i.number = 1",
+        )
+        .toArray(),
+      starts: state.storage.sql
+        .exec<{ n: number }>(
+          "SELECT count(*) AS n FROM actor_queue WHERE type = 'issues/assign-start'",
+        )
+        .one().n,
+    }));
+    expect(kept).toEqual({ by: [{ accountId: OWNER }], starts: 0 });
+  });
+
   it("does nothing for somebody who couldn't by hand, or on another claim", async () => {
     const { stub } = await repo("private", fakes(new Map([[OTHER, null]])));
     const start = starts(stub);
@@ -4967,6 +5008,33 @@ describe("what agents said, over HTTP", () => {
     expect((await call(stub, MEMBER, "GET", "/statuses/issues")).status).toBe(
       400,
     );
+  });
+
+  it("says which open issues the caller may close: by role, or as whoever opened it", async () => {
+    const { stub } = await repo("private", fakes(new Map([[MEMBER, "read"]])));
+    const open = async (by: number): Promise<number> => {
+      const r = await call(stub, by, "POST", "/issues", { title: "Tides" });
+      return Number(Reflect.get(Object(r.body), "number"));
+    };
+    const of = [await open(OWNER), await open(MEMBER)];
+    const q =
+      "/statuses/issues?" + of.map((n) => `number=${String(n)}`).join("&");
+    const may = async (who: number) => {
+      const { body } = await call(stub, who, "GET", q);
+      const { issues } = body as {
+        issues: { issue: { number: number }; mayClose?: true }[];
+      };
+      return issues
+        .filter((i) => i.mayClose === true)
+        .map((i) => i.issue.number);
+    };
+    expect(await may(OWNER)).toEqual(of);
+    expect(await may(MEMBER)).toEqual([of[1]]);
+    await call(stub, OWNER, "PATCH", `/issues/${String(of[1])}`, {
+      state: "closed",
+    });
+    expect(await may(OWNER)).toEqual([of[0]]);
+    expect(await may(MEMBER)).toEqual([]);
   });
 
   it("says what landed for an issue since an instant, within the rows it declares: merged pulls and commits that name it", async () => {
