@@ -138,7 +138,7 @@ const loadDiff = parent === undefined || from !== undefined ? undefined : (path:
           </>
         )}
         {straight.apart.length > 0 && <p>It also put {straight.apart.length + straight.apartMore === 1 ? "this" : "these"} on <span class="mono">{shortRef(branch ?? "")}</span> in the same session, not compared here: {straight.apart.map((a, i) => <>{i > 0 && ", "}<a href={commitPath(name, a.oid)}>{a.title ?? short(a.oid)}</a></>)}{straight.apartMore > 0 && <> and {straight.apartMore} more</>}.</p>}
-        {answer !== undefined && <p class="ink-links">{agent} says this is done, and waits for <a href="#answer-h">your answer</a>, after what changed.</p>}
+        {answer !== undefined && <p class="ink-links">{agent} says this is done, and waits for your answer{byWords ? <>, below <a href="#words-h">what changed</a></> : <>: <a href="#answer-h">answer it</a></>}.</p>}
         {tell !== undefined && <p class="ink-links">{straight.gone === undefined ? <a href={tell}>Is something wrong? Tell {agent}</a> : <GoneAgent shown={agent} why={straight.gone} tell={tell} open={elsewhere} />}</p>}
       </div>
     )}

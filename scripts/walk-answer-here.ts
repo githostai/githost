@@ -127,7 +127,7 @@ export default async function walk(w: Walk): Promise<void> {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ colorScheme: "light" });
   await page.goto(`${base}/${REPO}/commit/${oid}`);
-  await page.getByRole("link", { name: "your answer" }).click();
+  await page.getByRole("link", { name: "what changed", exact: true }).click();
   await page.waitForTimeout(500);
   await shot("led-there-390");
   const say = async (what: string, words: string, send: string) => {
@@ -148,8 +148,22 @@ export default async function walk(w: Walk): Promise<void> {
 
   await tool(team, token, "goal_done", { evidence: [] });
   check(
-    "said again, it's asked again",
-    (await seen(oid)).includes("Is this done?"),
+    "said again with nothing pushed since, the work that was sent back isn't asked about",
+    !(await seen(oid)).includes("Is this done?"),
+  );
+  const mended = await commit(
+    "The rule about life jackets is back",
+    "hire/boats.html",
+    pageOf(["We open at 9 and close at 6.", ...RULES]),
+    pageOf([
+      "We open at 9 and close at 6.",
+      ...RULES.filter((r) => r !== LOST),
+    ]),
+  );
+  await tool(team, token, "goal_done", { evidence: [] });
+  check(
+    "mended, what's pushed since is asked about",
+    (await seen(mended)).includes("Is this done?"),
   );
   // Another agent has the same issue as its goal: the box says so, and waits to be ticked. The issue hears it from the
   // agent's account a moment later.
@@ -158,7 +172,7 @@ export default async function walk(w: Walk): Promise<void> {
     name: `Close ${REPO}#${String(wanted)} too`,
   });
   const opened = async (): Promise<boolean> => {
-    await seen(oid);
+    await seen(mended);
     await page.locator("summary", { hasText: "Done…" }).first().click();
     return box.isChecked();
   };
@@ -181,7 +195,7 @@ export default async function walk(w: Walk): Promise<void> {
     ticked = await opened();
   }
   check("alone on it, the box is ticked", ticked);
-  await seen(oid);
+  await seen(mended);
   await say("Done…", "The hours are there.", "Mark the goal met");
   const after = (await page.locator("#goal").innerText()).replace(/\s+/g, " ");
   check(
@@ -192,7 +206,7 @@ export default async function walk(w: Walk): Promise<void> {
   await shot("done-said-390", true);
   check(
     "answered, it's asked no more",
-    !(await seen(oid)).includes("Is this done?"),
+    !(await seen(mended)).includes("Is this done?"),
   );
 
   // Its next goal waits: this page isn't about that one.
@@ -201,7 +215,7 @@ export default async function walk(w: Walk): Promise<void> {
   await tool(team, token, "goal_done", { evidence: [] });
   check(
     "another goal of its waits, and this page says nothing of it",
-    !(await seen(oid)).includes("Is this done?"),
+    !(await seen(mended)).includes("Is this done?"),
   );
 
   // Home's list of agents has the same box; without its tick, the issue stays open.

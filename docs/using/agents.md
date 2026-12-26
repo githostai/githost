@@ -188,7 +188,7 @@ A goal you've just set or changed says "Not read yet", with what it waits for, u
 **The goals it had before**, inside the open goal, lists each one with its brief, who set it, and what came of it.
 
 On the agent's own page, **Done…** also names each step the agent went on without that still waits for your yes or no. Done closes
-those questions and allows none of them. If you press Done on **Agents**, or merge instead, they stay open.
+those questions and allows none of them. If you press Done on **Agents** or on a commit's page, or merge instead, they stay open.
 
 **Done** ends the goal. Where the goal is one issue and nothing more, and you may close that issue, **Done…** has a ticked box that
 closes it too. Take the tick away if there's more to do there. The box starts without its tick when another of your agents

@@ -139,7 +139,10 @@ const BRIEF = 800;
 /** The goals an agent had: which one at a time, and which setting of it waits for an answer (one-job.ts claimed). */
 interface Goals {
   readonly at: (at: number) => GoalThen | undefined;
-  readonly claimed: (then: GoalThen | undefined) => number | undefined;
+  readonly claimed: (
+    then: GoalThen | undefined,
+    pushed: number,
+  ) => number | undefined;
 }
 
 const NO_GOALS: Goals = { at: () => undefined, claimed: () => undefined };
@@ -164,7 +167,7 @@ async function goalsThen(
     );
     return {
       at: (at) => goalAt(acts, at, repo),
-      claimed: (then) => claimed(acts, then),
+      claimed: (then, pushed) => claimed(acts, then, pushed),
     };
   } catch (e) {
     if (e instanceof HttpError) return NO_GOALS;
@@ -285,7 +288,8 @@ async function straightIn(
   const mine =
     job?.steps[job.mine]?.push ?? push.run.find((p) => p.new === push.new);
   const goal = mine === undefined ? undefined : goalThen(mine.at);
-  const waits = goals.claimed(goal);
+  const pushed = job?.steps.at(-1)?.push.at ?? mine?.at;
+  const waits = pushed === undefined ? undefined : goals.claimed(goal, pushed);
   // Alone, it has no job to say it.
   const goalIssue =
     job === undefined && says.length === 0 ? goal?.issue : undefined;

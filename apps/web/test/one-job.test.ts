@@ -260,20 +260,29 @@ void test("which goal waits for an answer: the one it was pushed under, said to 
   const first = set(100, 1, 3);
   const then = goalAt([first], 200, "harbor/host");
   const waits = (...since: Act[]): number | undefined =>
-    claimed([...since, first], then);
+    claimed([...since, first], then, 200);
   assert.equal(waits(), undefined, "it hasn't said so");
   assert.equal(waits(claim(300, 1)), 1);
   assert.equal(waits(call(400, 1, "done"), claim(300, 1)), undefined);
   assert.equal(waits(call(400, 1, "not_yet"), claim(300, 1)), undefined);
   assert.equal(
     waits(claim(600, 1), call(400, 1, "not_yet"), claim(300, 1)),
+    undefined,
+    "sent back, and what waits now was pushed since",
+  );
+  assert.equal(
+    claimed(
+      [claim(600, 1), call(400, 1, "not_yet"), claim(300, 1), first],
+      then,
+      500,
+    ),
     1,
-    "sent back, and it says so again",
+    "sent back, pushed to again, and it says so again",
   );
   assert.equal(
     waits(claim(600, 2), set(500, 2, 4), call(400, 1, "done")),
     undefined,
     "it's another goal that waits",
   );
-  assert.equal(claimed([claim(300, 1), first], undefined), undefined);
+  assert.equal(claimed([claim(300, 1), first], undefined, 200), undefined);
 });
