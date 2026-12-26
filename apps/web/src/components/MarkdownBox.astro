@@ -10,6 +10,8 @@
  * (pages/[owner]/[repo]/images) while a line in the text says so, and its Markdown takes that line's
  * place. A refusal is said in the box in the server's own words, and the text is left as it was.
  *
+ * After an @ it suggests who has a role in the repository (lib/mention-box.ts, githost/githost#1122).
+ *
  * @example <MarkdownBox><textarea name="body" …></textarea></MarkdownBox>
  */
 // Drawn by the preview's answer, so its styles have to be on the page that shows it.
@@ -27,7 +29,7 @@ const { original } = Astro.props;
 // it's the box alone.
 const repo = Astro.params.repo === undefined ? undefined : repoPath(repoParam(Astro.params));
 ---
-<div class="md-box" data-md-box={repo === undefined ? undefined : `${repo}/preview`} data-md-images={repo === undefined ? undefined : `${repo}/images`} data-original={original === undefined ? undefined : encodeURIComponent(original)}>
+<div class="md-box" data-md-box={repo === undefined ? undefined : `${repo}/preview`} data-md-images={repo === undefined ? undefined : `${repo}/images`} data-md-people={repo === undefined || Astro.locals.me === null ? undefined : repo.slice(1)} data-original={original === undefined ? undefined : encodeURIComponent(original)}>
   <div class="view-tabs md-tabs" role="group" aria-label="View" hidden>
     <button type="button" class="view-tab" data-md-view="write" aria-pressed="true">Write</button>
     <button type="button" class="view-tab" data-md-view="preview" aria-pressed="false">Preview</button>
@@ -55,6 +57,7 @@ const repo = Astro.params.repo === undefined ? undefined : repoPath(repoParam(As
   </div>
 </div>
 <style>
+  .md-box { position: relative; }
   .md-tabs { margin-block-end: var(--space-inline); }
   .md-preview { padding: var(--space-parts); border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--bg-canvas); overflow-wrap: anywhere; }
   .md-preview:focus-visible { outline: var(--focus-width) solid var(--focus-color); outline-offset: -1px; }
@@ -71,6 +74,8 @@ const repo = Astro.params.repo === undefined ? undefined : repoPath(repoParam(As
 </style>
 <script>
   import { previewBoxes, imageBoxes } from "../lib/markdown-box";
+  import { mentionBoxes } from "../lib/mention-box";
   previewBoxes(document);
   imageBoxes(document);
+  mentionBoxes(document);
 </script>
