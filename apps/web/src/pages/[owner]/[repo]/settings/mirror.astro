@@ -41,7 +41,9 @@ const refusedWords =
     : `This sign-in can't manage ${name}'s secrets, and its mirror pushes with one. A token made in Settings › Tokens with secrets can, or sign in yourself.`;
 const isPublic = found.detail.visibility === "public";
 
-let remote = "";
+// Filled in where a copy from GitHub links here: only as an address the form would take.
+const to = Astro.url.searchParams.get("to") ?? "";
+let remote = remoteParts(to) === undefined ? "" : to;
 let keyName = "";
 /** A pasted key that was saved, though the mirror wasn't set up. */
 let kept = false;

@@ -23,7 +23,7 @@ const participants = [...new Map(people.map((u) => [u.login, u])).values()];
 const kindName = (u: User): string =>
   isBuiltinLogin(u.login) ? "bot" : kindOf(u) === "agent" ? "agent" : kindOf(u) === "unknown" ? "" : "user";
 ---
-<section class="side-sec" aria-labelledby="side-people">
+<section class="side-sec" aria-labelledby="side-people" data-took-part={JSON.stringify(participants.map((u) => u.login))}>
   <h2 id="side-people" class="side-h">Participants <span class="count-quiet">{participants.length}</span></h2>
   <ul class="people-list">
     {participants.map((u) => <li><span class="people-who"><Who name={u.login} kind={kindOf(u)} size={24} forWhom={owners.get(u.login)} /></span><span class="people-kind">{[kindName(u), u.login === author ? "author" : ""].filter(Boolean).join(" · ")}</span></li>)}

@@ -4,6 +4,7 @@ import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../migrations/github-import/0001-tables.sql";
 import migration0002 from "../../migrations/github-import/0002-pulls.sql";
 import migration0003 from "../../migrations/github-import/0003-releases.sql";
+import migration0004 from "../../migrations/github-import/0004-site.sql";
 import type * as GithubImport from "./github-import.ts";
 import type { List } from "./github-read.ts";
 
@@ -11,6 +12,7 @@ const githubImportMigrations: readonly Migration[] = [
   { aspect: "github-import", version: 1, name: "tables", sql: migration0001 },
   { aspect: "github-import", version: 2, name: "pulls", sql: migration0002 },
   { aspect: "github-import", version: 3, name: "releases", sql: migration0003 },
+  { aspect: "github-import", version: 4, name: "site", sql: migration0004 },
 ];
 
 type Row = {
@@ -33,13 +35,17 @@ type Row = {
   readonly releases: number;
   readonly reviewed: number;
   readonly elsewhere: string;
+  /** 1 or 0: whether it's private on GitHub; null where a copy didn't find out. */
+  readonly therePrivate: number | null;
+  /** GithubImport.Site, as JSON. */
+  readonly site: string | null;
 };
 
 function select(sql: SqlStorage): Row | undefined {
   return sql
     .exec<Row>(
       "SELECT run, repository, act, owner_id AS ownerId, token, state, list, next, wait_until AS waitUntil, failed, " +
-        "stopped, started_at AS startedAt, ended_at AS endedAt, came, missed, pulls, releases, reviewed, elsewhere FROM github_import WHERE id = 1",
+        "stopped, started_at AS startedAt, ended_at AS endedAt, came, missed, pulls, releases, reviewed, elsewhere, there_private AS therePrivate, site FROM github_import WHERE id = 1",
     )
     .toArray()[0];
 }
@@ -119,6 +125,21 @@ function advance(
   );
 }
 
+/** Whether it's private on GitHub, and what puts its website online there, as a page's step found them. */
+function setPrivate(sql: SqlStorage, isPrivate: boolean | undefined): void {
+  sql.exec(
+    "UPDATE github_import SET there_private = ? WHERE id = 1",
+    isPrivate === undefined ? null : Number(isPrivate),
+  );
+}
+
+function setSite(sql: SqlStorage, site: GithubImport.Site | undefined): void {
+  sql.exec(
+    "UPDATE github_import SET site = ? WHERE id = 1",
+    site === undefined ? null : JSON.stringify(site),
+  );
+}
+
 function wait(
   sql: SqlStorage,
   run: string,
@@ -167,5 +188,7 @@ export {
   onToReleases,
   putRun,
   select,
+  setPrivate,
+  setSite,
   wait,
 };

@@ -175,6 +175,9 @@ with what it last said it's doing: whoever's work changed last before anything i
 "bench-14" tells nobody which is the right one, and the wrong one gets a key or a job. The page still refuses an agent who
 isn't one of them, and keeps what was typed.
 
+A box of Markdown on a repository's page suggests after an `@` by itself (`lib/mention-box.ts`): whoever has a role there,
+those assigned here first, then those who took part.
+
 Another box that suggests uses `lib/suggest-list.ts` and `suggest.css`, which hold the parts that are easy to get wrong. Nothing is
 chosen until the arrow keys choose it, so typing a whole answer and pressing Enter sends exactly that. The list changes all at
 once, and a press just after it changed doesn't count, since it was meant for what was there before.

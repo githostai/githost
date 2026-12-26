@@ -120,6 +120,8 @@ interface World {
   readonly latest?: string;
   /** What the repository says it is. */
   readonly about?: object;
+  /** Its newest deployments; without them GitHub refuses, as it does a token that may not read them. */
+  readonly deployments?: readonly object[];
 }
 
 const oid = (n: number): string => n.toString(16).padStart(40, "0");
@@ -316,6 +318,12 @@ function githubOf(world: World, size = 2): Github {
           world.about === undefined
             ? new Response(null, { status: 404 })
             : Response.json(world.about),
+        );
+      if (url.pathname.endsWith("/deployments"))
+        return Promise.resolve(
+          world.deployments === undefined
+            ? new Response(null, { status: 403 })
+            : Response.json(world.deployments),
         );
       const list = listOf(world, url.pathname);
       if (url.searchParams.get("direction") === "desc")
@@ -537,6 +545,59 @@ describe("copying a GitHub repository's issues", () => {
         );
       }),
     ).toEqual({ ...about, description: "Ours" });
+  });
+
+  it("knows what puts its website online on GitHub's side, and says it to whoever may know", async () => {
+    const by = (login: string, environment: string, day: number): object => ({
+      creator: { login },
+      environment,
+      created_at: at(day),
+    });
+    const site = (
+      deployments: readonly object[] | undefined,
+      about: object,
+      visibility: "public" | "private" = "private",
+    ) =>
+      inNew(async (context) => {
+        context.entity = { ...context.entity, visibility };
+        const github = githubOf({
+          ...HELLO,
+          about,
+          ...(deployments === undefined ? {} : { deployments }),
+        });
+        await start(context, github);
+        await finish(context, github);
+        const copy = viewOf(context);
+        expect(copy.state).toBe("done");
+        return copy.site;
+      });
+    const vercel = [
+      by("vercel[bot]", "Preview", 9),
+      by("vercel[bot]", "Production", 8),
+      by("mona", "github-pages", 2),
+    ];
+    const open = { private: false };
+    const closed = { private: true };
+    expect(await site(vercel, open)).toEqual({
+      host: "vercel",
+      at: ms(9),
+      private: false,
+    });
+    expect(
+      await site([by("github-pages[bot]", "github-pages", 3)], closed),
+    ).toEqual({ host: "github-pages", at: ms(3), private: true });
+    // Somebody's own, or a login that only looks like Vercel's, says nothing, and nor does a refusal.
+    expect(
+      await site([by("mona", "production", 5), by("vercel", "x", 6)], open),
+    ).toBeUndefined();
+    expect(await site([], open)).toBeUndefined();
+    expect(await site(undefined, open)).toBeUndefined();
+    // What's private there isn't told to everybody here.
+    expect(await site(vercel, closed, "public")).toBeUndefined();
+    expect(await site(vercel, {}, "public")).toBeUndefined();
+    expect(await site(vercel, open, "public")).toMatchObject({
+      host: "vercel",
+    });
   });
 
   it("tells nobody: no event, mention, subscription, webhook or run", async () => {
