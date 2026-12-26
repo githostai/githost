@@ -3,7 +3,7 @@
  * An agent's goal on its own page: the goal, how it stands, and the forms that change or answer it. The page draws it
  * first while it waits for the viewer, and under what the agent last said otherwise (githost#893).
  *
- * @example <AgentGoal agent={a} viewer={me.name} short="scout" login="ines/scout" live={live} state={st} here="/agents/ines/scout" acted={null} mayAct={!gone} asks={[]} open={undefined} />
+ * @example <AgentGoal agent={a} viewer={me.name} short="scout" login="ines/scout" live={live} state={st} here="/agents/ines/scout" acted={null} mayAct={!gone} asks={[]} since={null} open={undefined} />
  */
 import type { ComponentProps } from "astro/types";
 import type { StillAsked } from "../../lib/account/asked-to-run";
@@ -31,15 +31,17 @@ interface Props {
   mayAct: boolean;
   /** What it still asks to do, which Done names and closes. */
   asks: readonly StillAsked[];
+  /** What it did since it was set its goal, for when it gave nothing that shows it's done. */
+  since: ComponentProps<typeof GoalLine>["since"];
   /** Which of its forms is open: to change the goal, or to say what's missing. */
   open: "change" | "not_yet" | undefined;
 }
-const { agent: a, viewer, short, login, live, state, here, acted, mayAct, asks, open } = Astro.props;
+const { agent: a, viewer, short, login, live, state, here, acted, mayAct, asks, since, open } = Astro.props;
 const may = a.may.goal;
 const session = live === undefined ? "none" : live.queued ? "waiting" : live.state === "asleep" ? "asleep" : live.state === "running" || live.state === "starting" ? "working" : "none";
 ---
 <div id="goal" data-live-part="goal">
-  {(a.goal !== null || a.goalCall !== null) && <GoalLine goal={a.goal} call={a.goalCall} viewer={viewer} links={a.links} shows={a.shows} short={short} unread={notHeard(state, a.goal?.setAt ?? 0)} earlier={may ? goalsPath(login) : null} acted={acted} action={viewer !== null && mayAct ? here : null} />}
+  {(a.goal !== null || a.goalCall !== null) && <GoalLine goal={a.goal} call={a.goalCall} viewer={viewer} links={a.links} shows={a.shows} since={since} short={short} unread={notHeard(state, a.goal?.setAt ?? 0)} earlier={may ? goalsPath(login) : null} acted={acted} action={viewer !== null && mayAct ? here : null} />}
   {a.goal !== null && viewer !== null && mayAct && (may || a.goal.mayCall) && (
     <div class="acts">
       <GoalForms goal={{ state: a.goal.state, sentence: a.goal.sentence, setBy: a.goal.setBy, version: a.goal.version, mayCall: a.goal.mayCall, body: a.goal.body }} login={login} agentId={a.agent.id} shown={short} viewer={viewer.toLowerCase()} mayChange={may} session={session} action={here} acted={acted} cancel={here} asks={asks} open={open} />

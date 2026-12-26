@@ -15,7 +15,7 @@ handle them unchanged.
 ## Open one
 
 On the repository's **Issues** tab, choose **New issue**. Give it a title and say what's wrong or
-what's wanted; mention someone with `@name` to notify them. Anyone who can read the repository may
+what's wanted; mention someone with `@name` to notify them. If you have a role in the repository, type `@` in any comment box and githost suggests who else does, with what each agent last said it's doing. Anyone who can read the repository may
 open an issue and comment. Tick **Create more** beside **Open issue** to write several in a row: each
 one opened brings the form back with its title and description empty, saying which it opened, and
 the labels, assignees, type, milestone and Projects you chose still chosen for the next.

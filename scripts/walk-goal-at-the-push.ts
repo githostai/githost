@@ -1,0 +1,131 @@
+// An agent puts its work straight on main and no commit names the request, as most real ones do (githost#1114): the commit's
+// page finds it from the goal the agent had when it pushed, and leaves out what it pushed under another.
+//
+//   SEED_MORNING=1 node scripts/look.ts --walk scripts/walk-goal-at-the-push.ts
+import { createHash } from "node:crypto";
+import type { Walk } from "./look.ts";
+import { sessionToken, tool, type Team } from "./play-agent.ts";
+
+export const minutes = 8;
+const AGENT = "tide-tables";
+const REPO = "harbor/host";
+const LOST = "Children under 12 wear a life jacket and go with an adult.";
+const RULES = ["Bring the boat back by six.", LOST, "Dogs are welcome."];
+const KEEP = "Every rule has to stay exactly as it is.";
+const TITLE = "The rates page is too long";
+const pageOf = (rules: readonly string[]): string =>
+  `<!doctype html><title>Rates</title>\n<h1>Rates</h1>\n<ul>\n${rules.map((r) => `  <li>${r}</li>\n`).join("")}</ul>\n`;
+/** What git calls these words, which an edit straight to main has to name as what it read. */
+const blobOf = (text: string): string =>
+  createHash("sha1")
+    .update(`blob ${String(Buffer.byteLength(text))}\0${text}`)
+    .digest("hex");
+
+export default async function walk(w: Walk): Promise<void> {
+  const { page, base, seed, shot, check } = w;
+  page.setDefaultTimeout(60_000);
+  const team: Team = {
+    base,
+    runner: seed.runner?.token ?? "",
+    sessions: seed.sessions,
+  };
+  const token = await sessionToken(team, AGENT);
+  const api = async (
+    method: string,
+    path: string,
+    body: object,
+  ): Promise<unknown> => {
+    const r = await fetch(`${base}/api/v3${path}`, {
+      method,
+      headers: {
+        authorization: `Bearer ${seed.token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+    check(`${method} ${path}`, r.ok, r.status);
+    return r.json();
+  };
+  const ask = async (title: string, body: string): Promise<number> => {
+    const made = await api("POST", `/repos/${REPO}/issues`, { title, body });
+    return typeof made === "object" && made !== null
+      ? Number(Reflect.get(made, "number"))
+      : 0;
+  };
+  const start = (number: number): Promise<unknown> =>
+    api("PUT", `/users/${encodeURIComponent(`harbor/${AGENT}`)}/goal`, {
+      sentence: `${REPO}#${String(number)}`,
+      issue: { repository: REPO, number },
+    });
+  const push = async (
+    message: string,
+    path: string,
+    content: string,
+    was: string | null,
+  ): Promise<string> =>
+    String(
+      (
+        await tool(team, token, "commit_files", {
+          repo: REPO,
+          branch: "main",
+          message,
+          edits: [{ path, content, base: was === null ? null : blobOf(was) }],
+        })
+      )["commit"],
+    );
+
+  await push("The rates page", "hire/rates.html", pageOf(RULES), null);
+  const first = await ask(TITLE, `Make it shorter.\n\n- ${KEEP}`);
+  const second = await ask("A map of the harbor", "Add one, please.");
+  await start(first);
+  const work = await push(
+    "Shorten the rates page",
+    "hire/rates.html",
+    pageOf(RULES.filter((r) => r !== LOST)),
+    pageOf(RULES),
+  );
+  const tidy = await push("Notes", "hire/notes.txt", "Done.\n", null);
+  await start(second);
+  const map = await push("Add a map", "hire/map.txt", "A map.\n", null);
+
+  for (const [name, oid] of [
+    ["work", work],
+    ["tidy", tidy],
+  ] as const)
+    for (const width of [390, 1440])
+      for (const colorScheme of ["light", "dark"] as const) {
+        const as = `${name}-${String(width)}-${colorScheme}`;
+        await page.setViewportSize({ width, height: 844 });
+        await page.emulateMedia({ colorScheme });
+        await page.goto(`${base}/${REPO}/commit/${oid}`);
+        const t = (await page.locator("main").innerText()).replace(/\s+/g, " ");
+        await shot(as, true);
+        check(
+          `${as}: the request from its goal, how that's known, and the lost rule`,
+          t.includes("The commits don't name this request.") &&
+            t.includes("had it as its goal when it pushed.") &&
+            t.includes("You asked for") &&
+            t.includes(KEEP) &&
+            t.includes(`Gone ${LOST}`) &&
+            t.includes("The work took 2 commits.") &&
+            !t.includes("Add a map") &&
+            (await page.locator("h1.ch-title").innerText()) === TITLE,
+          t.slice(0, 900),
+        );
+        const over = await page.evaluate<number>(
+          "document.documentElement.scrollWidth - innerWidth",
+        );
+        check(`${as}: the page fits`, over <= 0, over);
+      }
+  await page.goto(`${base}/${REPO}/commit/${map}`);
+  const t = (await page.locator("main").innerText()).replace(/\s+/g, " ");
+  await shot("next-goal", true);
+  check(
+    "what it pushed under the next goal is for that one, alone",
+    t.includes("The commit doesn't name this request.") &&
+      t.includes("A map of the harbor") &&
+      !t.includes(LOST) &&
+      !t.includes("The work took"),
+    t.slice(0, 900),
+  );
+}

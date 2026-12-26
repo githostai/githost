@@ -45,7 +45,7 @@ import PullRows from "../../components/agents/PullRows.astro";
 import SaidToYou from "../../components/agents/SaidToYou.astro";
 import KeepsUp from "../../components/agents/KeepsUp.astro";
 import SinceLooked from "../../components/agents/SinceLooked.astro";
-import { whereOf } from "../../lib/account/work-where";
+import { sinceAsked, whereOf } from "../../lib/account/work-where";
 import { MERGED_SHOWN, pullsShown } from "../../lib/account/agent-pulls";
 import { closeIssue } from "../../lib/account/close-issue";
 import { writeToAgent } from "../../lib/account/write-to";
@@ -1002,6 +1002,8 @@ const answerGoing = asked === null ? null : looksAgainAt(asked, now);
 const pulls = a?.pulls === null || a?.pulls === undefined ? null : pullsShown(a.pulls);
 /** Where its work is now: on the default branch, in a pull request, or on a branch of its own. */
 const where = a === null ? null : whereOf(a.pulls ?? [], events);
+/** It says it's done and gave nothing that shows it: what it did since it was asked, to look at before Done (githost#1114). */
+const sinceGoal = a === null || a.goal?.state !== "says_done" || a.shows?.length !== 0 ? null : sinceAsked(a.pulls ?? [], events, a.goal.setAt);
 // Its open pull requests that ask for the viewer's review: the header says they wait on them.
 const reviewsAsked = (pulls?.open ?? []).filter((p) => !p.draft && p.move === "reviewers" && p.forViewer).map((p) => ({ href: pullPath(p.repo, p.number), title: p.title }));
 const pullHrefs = new Set((a?.pulls ?? []).map((p) => pullPath(p.repo, p.number)));
@@ -1275,7 +1277,7 @@ const haltRunner = live === undefined ? null : (() => {
       <SinceLooked agent={login} />
       {a.sessions !== null && !gone && <AskedHere asked={asked} short={short} on={askedOn} stopped={halt !== null} working={head?.stands?.is === "working"} about={askedFor === null ? null : gist(askedFor)} at={codespace ? `${itsMachine}${itsMachine.includes("?") ? "&" : "?"}view=session` : null} action={here} />}
       {/* A goal that waits for their Done or Not yet, or that they're changing, is what they came for: before all else. */}
-      {goalFirst && <AgentGoal agent={a} viewer={me.name} short={short} login={login} live={live} state={st} here={here} acted={goalActed} mayAct={!gone && !isSelf} asks={asked?.unanswered ?? []} open={goalOpen} />}
+      {goalFirst && <AgentGoal agent={a} viewer={me.name} short={short} login={login} live={live} state={st} here={here} acted={goalActed} mayAct={!gone && !isSelf} asks={asked?.unanswered ?? []} since={sinceGoal} open={goalOpen} />}
       {on !== null && (
         <OnCard status={on.latest} wrote={head?.word?.yours === true ? head.word.at : null} stopped={on.rest.stopped} words={on.rest.last} under={on.rest.under} computers={computers} links={a.links} login={login} short={short} state={st} showState={false} viewer={me.name} canAct={canAct && !revoked} keyOf={canAct && !revoked && startOwner?.org === true && !keyMine ? startOwner.login : undefined} yourLogin={sess?.yourLogin === true} notes={on.notes} comments={a.saidTo ?? []} before={on.before} live={live} afresh={a.afresh}>
           {waitingFor !== null && <WaitingWhy slot="why" {...waitingFor} />}
@@ -1312,7 +1314,7 @@ const haltRunner = live === undefined ? null : (() => {
       {/* What it's for, asked for, made of and running: one set of rows. */}
       <div class="pf-rows">
       <WhatItsFor bio={a.bio} short={short} action={here} mayChange={may.bio && !gone} typed={bioTyped} />
-      {!goalFirst && <AgentGoal agent={a} viewer={me.name} short={short} login={login} live={live} state={st} here={here} acted={goalActed} mayAct={!gone && !isSelf} asks={asked?.unanswered ?? []} open={goalOpen} />}
+      {!goalFirst && <AgentGoal agent={a} viewer={me.name} short={short} login={login} live={live} state={st} here={here} acted={goalActed} mayAct={!gone && !isSelf} asks={asked?.unanswered ?? []} since={sinceGoal} open={goalOpen} />}
       <div class="live-bit" data-live-part="where">
         {where !== null && <WorkWhere where={where} all={tabPath("activity")} />}
       </div>

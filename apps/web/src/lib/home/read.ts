@@ -31,6 +31,7 @@ import {
   LEFT_SHOWN_MS,
   leftOf,
   openedReadable,
+  pushedReadable,
   unaskedReadable,
   type Led,
 } from "./led";
@@ -320,6 +321,8 @@ export async function readHome(
             ...saying.led.agents.flatMap((a) => a.opened?.repoId ?? []),
             // What one left open with nobody asked to look at it.
             ...saying.led.agents.flatMap((a) => a.unasked?.repoId ?? []),
+            // Where one that says it's done, and gave nothing that shows it, last pushed.
+            ...saying.led.agents.flatMap((a) => a.pushed?.repoId ?? []),
             // Where an agent asked them in a comment: its row says where.
             ...saying.led.agents.flatMap((a) => a.ask?.repoId ?? []),
             ...places.map((on) => on.repoId),
@@ -411,6 +414,7 @@ export async function readHome(
       left: leftOf(a, links),
       opened: openedReadable(a.opened, names, links),
       unasked: unaskedReadable(a.unasked, names, links),
+      pushed: pushedReadable(a.pushed, names),
     }));
   const finished = issuesReadable(saying.led.finished, names).map((a) => ({
     ...goalNamed(a, links),

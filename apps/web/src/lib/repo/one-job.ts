@@ -1,6 +1,7 @@
 // Which of an agent's pushes were one job (githost#1114). A person asked for one thing and was told it's done, so what they
 // check is all that was done for it. Agents push in steps, and often tidy up after the push that closes the issue: led to
 // the last push, a reader would see one deleted file, and the rule that's gone would be in the push before it.
+import type * as Goal from "@githost/auth/goal";
 import { closingReferences } from "@githost/lib/closing-words";
 
 export interface Pushed {
@@ -24,8 +25,10 @@ export interface Job<C> {
   readonly steps: readonly Step<C>[];
   /** Which of them the commit is in. */
   readonly mine: number;
-  /** Which of them says what they're for; undefined when none does, and `steps` is then the commit's own push. */
+  /** Which of them says what they're for; undefined when none does. */
   readonly names: number | undefined;
+  /** No commit says what it's for: its issue is the goal the agent had. With neither, `steps` is the commit's own push. */
+  readonly byGoal: boolean;
   /** The issues it's for, as `owner/name#3`. */
   readonly issues: readonly string[];
   /** The pushes beside it that nothing says are for the same thing, oldest first. */
@@ -51,17 +54,67 @@ export function issuesOf(message: string, repo: string): string[] {
   ];
 }
 
+/** The goal an agent had at some time. */
+export interface GoalThen {
+  /** The same for two times when it was at the same thing: its issue, or else which goal it was. */
+  readonly key: string;
+  /**
+   * As `owner/name#3`; undefined where it was set in words, or its issue is in another repository: whoever may read the
+   * agent's goals may not be able to read that one, and mustn't be told its name.
+   */
+  readonly issue: string | undefined;
+}
+
+/**
+ * The goal an agent had at `at`, from the acts on its goals, newest first. Undefined where it had none, it had been called
+ * done, or these acts don't go back that far. `repo`: the one whose page it's for.
+ */
+export function goalAt(
+  acts: readonly Goal.ActShown[],
+  at: number,
+  repo: string,
+): GoalThen | undefined {
+  for (const act of acts) {
+    if (act.at > at) continue;
+    if (act.kind === "call" && act.verdict === "done") return undefined;
+    // Called not yet, whatever was said before, it's still the goal it was set as.
+    if (act.kind === "call") {
+      const set = acts.find(
+        (a) => a.kind === "set" && a.version === act.version,
+      );
+      return set?.kind === "set" ? goalOf(set, repo) : undefined;
+    }
+    if (act.kind === "set") return goalOf(act, repo);
+  }
+  return undefined;
+}
+
+function goalOf(
+  { seq, goal }: Extract<Goal.ActShown, { readonly kind: "set" }>,
+  repo: string,
+): GoalThen | undefined {
+  if (goal === null) return undefined;
+  if (goal.issue === null)
+    return { key: `goal ${String(seq)}`, issue: undefined };
+  const { repository, number } = goal.issue;
+  const key = `${repository.toLowerCase()}#${String(number)}`;
+  const here = repository.toLowerCase() === repo.toLowerCase();
+  return { key, issue: here ? key : undefined };
+}
+
 /**
  * The job that commit `oid` is part of; undefined when `oid` isn't in `commits`. `run`: pushes with nothing between them,
  * oldest first. `commits`: theirs, newest first.
  *
- * A job is the push that names an issue, those before it, and the tidying after it, up to the next that names another.
+ * A job is the push that names an issue, those before it, and the tidying after it, up to the next that names another, or
+ * that names none and was made under another goal. Where none names one, the goal at the time says what it's for.
  */
 export function jobOf<C extends Told>(
   run: readonly Pushed[],
   commits: readonly C[],
   oid: string,
   repo: string,
+  goalThen: (at: number) => GoalThen | undefined = () => undefined,
 ): Job<C> | undefined {
   // The log goes back from the newest, and a push's commits start at its own tip.
   const held: C[][] = run.map(() => []);
@@ -76,33 +129,51 @@ export function jobOf<C extends Told>(
     return {
       push,
       commits: own,
+      goal: goalThen(push.at),
       issues: [...new Set(own.flatMap((c) => issuesOf(c.message, repo)))],
     };
   });
   const mine = all.findIndex((s) => s.commits.some((c) => c.oid === oid));
   if (mine < 0) return undefined;
-  const next = all.findIndex((s, i) => i >= mine && s.issues.length > 0);
-  const names =
+  const goal = all[mine]?.goal;
+  const elsewhere = (s: { readonly goal: GoalThen | undefined }): boolean =>
+    s.goal?.key !== goal?.key;
+  // Under another goal, what a push names says nothing of this one.
+  const start = all.findLastIndex((s, i) => i < mine && elsewhere(s)) + 1;
+  const stop = all.findIndex((s, i) => i > mine && elsewhere(s));
+  const end = stop < 0 ? all.length : stop;
+  const next = all.findIndex(
+    (s, i) => i >= mine && i < end && s.issues.length > 0,
+  );
+  const named =
     next >= 0
       ? next
-      : all.findLastIndex((s, i) => i < mine && s.issues.length > 0);
+      : all.findLastIndex(
+          (s, i) => i >= start && i < mine && s.issues.length > 0,
+        );
+  const byGoal = named < 0 && goal?.issue !== undefined;
+  const names = byGoal ? mine : named;
   if (names < 0)
     return {
       steps: all.slice(mine, mine + 1),
       mine: 0,
       names: undefined,
+      byGoal,
       issues: [],
-      beside: run.filter((_, i) => i !== mine),
+      beside: run.filter((_, i) => i !== mine && i >= start && i < end),
     };
-  const ours = all[names]?.issues ?? [];
-  const another = (s: { readonly issues: readonly string[] }): boolean =>
-    s.issues.length > 0 && !s.issues.some((n) => ours.includes(n));
+  const ours = byGoal ? [goal.issue] : (all[names]?.issues ?? []);
+  const another = (s: (typeof all)[number]): boolean =>
+    s.issues.length > 0
+      ? !s.issues.some((n) => ours.includes(n))
+      : elsewhere(s);
   const from = all.findLastIndex((s, i) => i < names && another(s)) + 1;
   const after = all.findIndex((s, i) => i > names && another(s));
   return {
     steps: all.slice(from, after < 0 ? undefined : after),
     mine: mine - from,
-    names: names - from,
+    names: byGoal ? undefined : names - from,
+    byGoal,
     issues: ours,
     beside: [],
   };

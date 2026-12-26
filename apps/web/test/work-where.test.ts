@@ -2,7 +2,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { AgentPull } from "../src/lib/account/agent-pulls.ts";
-import { aheadWords, whereOf } from "../src/lib/account/work-where.ts";
+import {
+  aheadWords,
+  sinceAsked,
+  whereOf,
+} from "../src/lib/account/work-where.ts";
 
 type Events = Parameters<typeof whereOf>[1];
 const MIN = 60_000;
@@ -113,4 +117,50 @@ void test("how far a branch is, in words that hold however it was merged", () =>
   );
   // Straight to the default branch: the line's lead says so ("Pushed straight to main"), once.
   assert.equal(aheadWords("main", a), "");
+});
+
+void test("with nothing given to show it's done, what it did since it was asked", () => {
+  const tip = "b".repeat(40);
+  const was = "a".repeat(40);
+  const mine = (at: number, over: object = {}) => ({
+    ...push(at, "main", { new: tip }),
+    old: was,
+    ...over,
+  });
+  assert.equal(sinceAsked([], [], 5), null);
+  assert.equal(sinceAsked([], [mine(4)], 5), null, "before it was asked");
+  // One push is its commit, which says what was asked for; more are compared with what was there before the first.
+  assert.deepEqual(sinceAsked([], [mine(4), mine(6)], 5), {
+    href: `/harbor/tides/commit/${tip}`,
+    at: 6,
+    on: { branch: "main" },
+  });
+  const often = [mine(8, { old: "c".repeat(40) }), mine(6, { new: "c" })];
+  assert.deepEqual(sinceAsked([], often, 5), {
+    href: `/harbor/tides/compare?base=${was}&head=${tip}`,
+    at: 8,
+    on: { branch: "main" },
+  });
+  // A new branch has nothing before its first push.
+  assert.equal(
+    sinceAsked([], [mine(6, { old: "0".repeat(40) }), mine(8)], 5)?.href,
+    `/harbor/tides/commit/${tip}`,
+  );
+  assert.equal(sinceAsked([], [mine(6, { new: null })], 5), null, "taken back");
+});
+
+void test("a pull request since it was asked comes before the pushes that made it", () => {
+  const opened = sinceAsked([pull({})], [push(11 * MIN, "fix/x")], 5);
+  assert.deepEqual(opened, {
+    href: "/harbor/tides/pull/12",
+    at: 10 * MIN,
+    on: { pull: "Turn over at midnight", merged: false },
+  });
+  const merged = pull({ state: "merged", createdAt: 1, mergedAt: 20 * MIN });
+  assert.deepEqual(sinceAsked([merged], [], 5)?.on, {
+    pull: "Turn over at midnight",
+    merged: true,
+  });
+  assert.equal(sinceAsked([pull({ createdAt: 1 })], [], 5), null);
+  assert.equal(sinceAsked([pull({ state: "closed" })], [], 5), null);
 });

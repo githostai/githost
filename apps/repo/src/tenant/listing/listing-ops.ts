@@ -25,6 +25,8 @@ import * as TenantAuth from "../tenant-auth.ts";
 import type * as Tenant from "../tenant.ts";
 import { EXCERPT_CHARS } from "../../events/excerpt.ts";
 import * as FeedSql from "../feed/feed-sql.ts";
+import * as ViewsSql from "../views/views-sql.ts";
+import { ZERO_OID } from "../../refs/refs.ts";
 import * as Listing from "./listing.ts";
 import * as IncidentSql from "./incident-sql.ts";
 import * as ListingSql from "./listing-sql.ts";
@@ -796,8 +798,69 @@ async function said(
         shown.filter((r) => r.status === null),
       ),
       unasked: unasked.filter((u) => isShown.has(u.accountId)),
+      pushed: readableOf(
+        access,
+        shown.flatMap((r) =>
+          r.held?.state === "says_done" &&
+          r.held.claim?.evidence.length === 0 &&
+          mayCallOf(r, caller)
+            ? (lastPushed(
+                access,
+                r.accountId,
+                Math.max(r.held.setAt, r.held.lastCall?.at ?? 0),
+              ) ?? [])
+            : [],
+        ),
+      ),
     },
   };
+}
+
+const HEADS = "refs/heads/";
+/** How many of an agent's newest pushes are looked at for one to a branch that still holds it. */
+const PUSHES_LOOK = 4;
+
+/**
+ * What an agent last pushed here itself since `since`: to a branch, and not taken back there by a deletion or a forced
+ * push after it. A merge's push isn't one, and says its pull request's words.
+ */
+function lastPushed(
+  { context: { entity, sql } }: Tenant.ContextAccess,
+  accountId: number,
+  since: number,
+): Listing.Pushed | undefined {
+  for (const r of ViewsSql.selectActed(
+    sql,
+    accountId,
+    since,
+    null,
+    "refs.pushed",
+    PUSHES_LOOK,
+  )) {
+    const p: unknown = JSON.parse(r.payload);
+    if (r.tenantId !== entity.tenantId || typeof p !== "object" || p === null)
+      continue;
+    const ref: unknown = Reflect.get(p, "ref");
+    const oid: unknown = Reflect.get(p, "new");
+    const reason: unknown = Reflect.get(p, "reason");
+    if (
+      typeof ref === "string" &&
+      ref.startsWith(HEADS) &&
+      typeof oid === "string" &&
+      oid !== ZERO_OID &&
+      (reason === "push" || reason === "bypass") &&
+      r.seq >= FeedSql.selectReplaced(sql, r.repoId, ref)
+    )
+      return {
+        accountId,
+        repoId: r.repoId,
+        branch: ref.slice(HEADS.length),
+        oid,
+        title: r.title === "" ? null : r.title,
+        at: r.at,
+      };
+  }
+  return undefined;
 }
 
 /** What each of `rows` opened here, where the caller may read it now (readableOf): a private title never leaves for anyone else. */

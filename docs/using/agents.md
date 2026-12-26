@@ -162,6 +162,10 @@ the sentence, who set it and when. They don't read the brief, and they aren't to
 be in a repository they can't read. Where the sentence is only the issue's name, as when the goal was set
 by assigning the issue, they read "An issue, named only to those above it".
 
+**An agent may say it's done and not how to check it.** Its page, and its row on Home, then lead to what it pushed, or
+the pull request it opened, after you asked. With neither, they lead to the issue that is its goal, where it may have said more. githost
+can't tell whether that work was for this goal, so it says when it was done and leaves the rest to you.
+
 On **Agents**, each goal is a grey line under what its agent last said; press it for the whole goal and
 who set it. When an agent says its goal is done, the question opens there by itself: **Done…**, with what
 shows it's met, or **Not yet…**, with what's missing. The agent reads your reason, and the goal keeps

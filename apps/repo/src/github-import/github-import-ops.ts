@@ -90,6 +90,19 @@ const WHY: Readonly<Record<GithubRead.Refusal, string>> = {
 const countsOf = <K extends string>(text: string): GithubImport.Counts<K> =>
   JSON.parse(text) as GithubImport.Counts<K>;
 
+/** What puts its website online on GitHub's side. Not said where it's private there and anybody may read it here. */
+function siteOf(
+  context: Repo.Context,
+  row: GithubImportSql.Row,
+): GithubImport.Site | undefined {
+  if (row.site === null) return undefined;
+  const isPrivate =
+    row.therePrivate === null ? undefined : row.therePrivate === 1;
+  if (isPrivate !== false && context.entity.visibility === "public")
+    return undefined;
+  return { ...(JSON.parse(row.site) as GithubRead.Site), private: isPrivate };
+}
+
 const elsewhereOf = (text: string): readonly GithubImport.Elsewhere[] =>
   JSON.parse(text) as readonly GithubImport.Elsewhere[];
 
@@ -121,6 +134,7 @@ function standingOf(
     pulls: row.pulls === 1,
     releases: row.releases === 1,
     reviewed: row.reviewed,
+    site: siteOf(context, row),
   };
 }
 
@@ -573,6 +587,12 @@ async function page<L extends GithubRead.List>(
     list === "labels" && row.next === null && read.kind === "page"
       ? await GithubRead.readAbout(send, repository, token, Date.now())
       : undefined;
+  // With the next list's first page, so that no step asks GitHub more than twice.
+  const seesSite =
+    list === "milestones" && row.next === null && read.kind === "page";
+  const site = seesSite
+    ? await GithubRead.readSite(send, repository, token, Date.now())
+    : undefined;
   storage.transactionSync(() => {
     const now = Date.now();
     if (got.kind === "refused") return end(context, row.run, got.why);
@@ -602,7 +622,11 @@ async function page<L extends GithubRead.List>(
       now,
       pull,
     );
-    if (about !== undefined) describe(context, about, now);
+    if (about !== undefined) {
+      describe(context, about, now);
+      GithubImportSql.setPrivate(sql, about.private);
+    }
+    if (seesSite) GithubImportSql.setSite(sql, site);
     if (latest?.kind === "latest" && latest.tag !== undefined)
       ReleasesCopied.markLatest(sql, latest.tag);
     // A pull request's reviews are read; the next one's follow.

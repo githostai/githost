@@ -21,3 +21,7 @@ Push the repository's branches and tags first, and copy before anyone opens an i
 Merged and closed pull requests come without their commits and changed files, so the page links to the diff on GitHub.
 One still open comes if both its branches are here with something to merge. The rest, such as those from forks, are
 listed with links to GitHub. Assignees and reactions don't come, nor which comments on lines were resolved.
+
+Since December 26, if Vercel or GitHub Pages puts a website online from that repository, the page says so, and what to do so that
+your site stays up to date. Vercel may refuse changes you make here when the repository on GitHub is private, so for those the page
+says to go on merging on GitHub.
