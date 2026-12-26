@@ -33,7 +33,7 @@ const viewer = Astro.locals.me?.name ?? "";
     data-here={JSON.stringify(here)}
   >
     <p class="reach-more" hidden></p>
-    <p class="reach-unheard ink-links" hidden></p>
+    <p class="reach-unheard" hidden></p>
     <p class="sr-only" aria-live="polite" data-reach-live></p>
   </div>
 )}
@@ -174,5 +174,6 @@ const viewer = Astro.locals.me?.name ?? "";
   .reach-ref { color: var(--fg-muted); }
   .reach-go { white-space: nowrap; }
   .reach-unheard { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
+  .reach-row ~ .reach-unheard { padding-inline-start: calc(20px + var(--space-inline)); } /* spacing: in line with the words after the marks above */
   .reach-more { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); padding-inline-start: calc(20px + var(--space-inline)); } /* spacing: in line with the words after the mark above */
 </style>

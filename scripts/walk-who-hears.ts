@@ -7,14 +7,21 @@ import { sessionToken, tool, type Team } from "./play-agent.ts";
 
 export const minutes = 10;
 const REPO = "harbor/host";
-const TABLES = "harbor/tide-tables";
 
 export default async function walk(w: Walk): Promise<void> {
   const { page, base, seed, shot, check } = w;
   page.setDefaultTimeout(60_000);
-  const other =
-    Object.keys(seed.agents).find((l) => l !== TABLES && l !== "harbor/lead") ??
-    "";
+  // Resting ones: at work, an agent reads it soon whatever it says.
+  const resting: string[] = [];
+  for (const login of Object.keys(seed.agents)) {
+    if (resting.length === 2) break;
+    const q = new URLSearchParams({ agent: login, repo: REPO });
+    const r = await page.request.get(`${base}/-/read/reach?${q.toString()}`);
+    if (r.ok() && ((await r.json()) as { state: string }).state === "asleep")
+      resting.push(login);
+  }
+  const [first = "", other = ""] = resting;
+  check("two are resting", other !== "", resting);
   const issue = async (title: string, assignees: string[]): Promise<number> => {
     const r = await fetch(`${base}/api/v3/repos/${REPO}/issues`, {
       method: "POST",
@@ -48,7 +55,7 @@ export default async function walk(w: Walk): Promise<void> {
   const flat = async (): Promise<string> =>
     (await page.locator(".composer .reach").innerText()).replace(/\s+/g, " ");
 
-  const both = await issue("At most 4 seats for one person", [TABLES, other]);
+  const both = await issue("At most 4 seats for one person", [first, other]);
   await page.goto(`${base}/${REPO}/issues/${String(both)}`);
   check("an empty box says nothing", !(await unheard.isVisible()));
   await text.fill("Make that 3 seats, not 4.");
@@ -56,12 +63,12 @@ export default async function walk(w: Walk): Promise<void> {
   const now = await flat();
   check(
     "a plain comment: each agent that has it reads it",
-    [TABLES, other].every((l) => now.includes(l)) &&
+    [first, other].every((l) => now.includes(l)) &&
       !(await unheard.isVisible()),
     now,
   );
   await four("both-read-it");
-  await text.fill(`Make that 3 seats, not 4. @${TABLES} knows why. `);
+  await text.fill(`Make that 3 seats, not 4. @${first} knows why. `);
   await unheard.waitFor();
   const one = await flat();
   check(
@@ -73,6 +80,24 @@ export default async function walk(w: Walk): Promise<void> {
     one,
   );
   await four("one-reads-it");
+  const alone = await issue("Neighbors can reserve seats", [first]);
+  await page.goto(`${base}/${REPO}/issues/${String(alone)}`);
+  await text.fill("Nobody may take more than 3 seats, not 4.");
+  await rows.first().waitFor();
+  check(
+    "the one that has it reads it",
+    (await rows.count()) === 1,
+    await flat(),
+  );
+  await four("it-reads-it");
+  await text.fill("Nobody may take more than 3 seats, not 4. @kim, fyi. ");
+  await unheard.waitFor();
+  check(
+    "one for somebody else waits",
+    (await rows.count()) === 0,
+    await flat(),
+  );
+  await four("it-waits");
 
   const none = await issue("What color are the tickets?", []);
   const team: Team = {
