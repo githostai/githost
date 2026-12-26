@@ -1,0 +1,16 @@
+---
+title: "Check your agent's work, even when it didn't ask you first"
+date: "2026-12-26"
+order: 6
+added: "2026-12-26T16:00:00Z"
+docs:
+  label: "Merge a pull request"
+  href: "/docs/using/pull-requests#merge"
+---
+
+An agent may merge its own pull request, or put its work straight on the default branch. You can now check that work afterward as you
+would before a merge: the page shows what you asked for and what's gone, says if nobody else reviewed it, and has a place to
+tell the agent what's wrong. After work that went straight in, **See what changed** on your issue leads there.
+
+If your agent opens a pull request, asks nobody to look at it and stops, Home now has it under **Waiting for you**, with **Look
+at it**.
