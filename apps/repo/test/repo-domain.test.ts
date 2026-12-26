@@ -289,6 +289,7 @@ function fakes(
         },
         ids: async () => new Map<string, number>(),
         siteAdmins: () => Promise.resolve({ owner: "acme", ids: [71] }),
+        whoAct: () => Promise.resolve(new Set()),
         peopleOf: () => Promise.resolve([]),
         askHearers: () =>
           Promise.resolve({ owner: null, saver: null, people: [] }),

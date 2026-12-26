@@ -15,7 +15,7 @@ import * as NetworkClient from "../network/network-client.ts";
 import type { Env } from "../cloudflare.ts";
 import { fromHttpErrorResponse, HttpError } from "@githost/lib/http-error";
 import { Conflict, Refused, type Reads } from "@githost/directory/d1";
-import { peopleOf } from "@githost/directory/org-owners";
+import { ownersWhoAct, peopleOf } from "@githost/directory/org-owners";
 import { commitPeople } from "@githost/directory/people";
 import * as DirectoryRead from "@githost/directory/read";
 import {
@@ -455,6 +455,9 @@ function directoryPort(env: Env, r: Reads): Directory.Port {
           saver === undefined ? null : { id: saver.id, login: saver.login },
         people: people.map((p) => ({ id: p.id, login: p.login })),
       };
+    },
+    whoAct(ids) {
+      return ownersWhoAct(r, ids);
     },
     peopleOf(ownerId) {
       return peopleOf(r, ownerId);

@@ -116,14 +116,11 @@ async function repository(
       },
       directory: {
         ...ports.directory,
-        peopleOf: (id) =>
+        whoAct: (ids) =>
           Promise.resolve(
-            id === OWNER
-              ? standing.owners
-              : standing.revoked.has(id)
-                ? []
-                : [id],
+            new Set(ids.filter((id) => !standing.revoked.has(id))),
           ),
+        peopleOf: () => Promise.resolve(standing.owners),
       },
       engine: {
         ...noEngine,

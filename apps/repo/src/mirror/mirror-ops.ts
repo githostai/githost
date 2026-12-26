@@ -352,9 +352,9 @@ async function setterNow(
         granted: true,
       }),
       // An account revoked on the whole site keeps its roles, and can't sign in to use them.
-      ports.directory.peopleOf(setBy),
+      ports.directory.whoAct([setBy]),
     ]);
-    if (acting.includes(setBy) && roles.some((r) => r.accountId === setBy))
+    if (acting.has(setBy) && roles.some((r) => r.accountId === setBy))
       return { setBy, here: true };
     return {
       setBy,
