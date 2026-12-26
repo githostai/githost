@@ -40,7 +40,7 @@ const viewer = Astro.locals.me?.name ?? "";
 <script>
   import { critter } from "../../lib/critters";
   import { agentPath } from "../../lib/format";
-  import { MAX_READS, MAX_ROWS, moreWords, reachUrl, readersOf, statePieces, unheardPieces, type OutsideRead, type ReachHere, type ReachRead } from "../../lib/reach";
+  import { MAX_READS, MAX_ROWS, moreWords, reachUrl, readersOf, statePieces, cantLook, unheardPieces, waitersOf, type OutsideRead, type ReachHere, type ReachRead } from "../../lib/reach";
   import { localizeAll } from "../../lib/local-times";
   import { draw } from "../../lib/reach-draw";
 
@@ -128,6 +128,12 @@ const viewer = Astro.locals.me?.name ?? "";
       const agents = got.filter((g): g is readonly [string, ReachRead | OutsideRead] => g[1] !== null);
       // "@lead" and "@harbor/lead" are one agent: one row, by its whole name.
       const each = [...new Map(agents.map(([, r]) => [r.login, r] as const))];
+      // Those it leaves waiting: one that couldn't look now either, stopped say, has a row that says how it stands.
+      const waits = waitersOf(text.value, caret, here, each.map(([login]) => login));
+      const stand = await Promise.all((waits ?? []).filter((l) => reads.has(l.toLowerCase()) || reads.size < MAX_READS).map((l) => read(l.toLowerCase())));
+      if (mine !== turn) return;
+      const stuck = stand.filter((r) => r !== null).filter(cantLook);
+      each.push(...stuck.map((r) => [r.login, r] as const));
       const shown = each.slice(0, MAX_ROWS);
       const fresh: HTMLElement[] = [];
       // Rows that leave go.
@@ -144,7 +150,7 @@ const viewer = Astro.locals.me?.name ?? "";
       const rest = each.length - shown.length;
       more.hidden = rest <= 0;
       more.textContent = rest > 0 ? moreWords(rest) : "";
-      const left = unheardPieces(text.value, caret, here, each.map(([login]) => login));
+      const left = unheardPieces(text.value, here, waits?.filter((l) => !stuck.some((r) => r.login === l)) ?? null, each.length);
       const was = unheard.textContent;
       unheard.hidden = left === null;
       unheard.replaceChildren(...(left ?? []).map(draw));

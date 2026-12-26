@@ -1,5 +1,6 @@
 // Beside lib/reach.ts, which is in the comment box's script: this is for the server alone.
 import type * as Issues from "@githost/repo/issues";
+import { isGone } from "./cant-act.ts";
 import type { User } from "./collab.ts";
 import type { Hears } from "./reach.ts";
 
@@ -10,15 +11,19 @@ import type { Hears } from "./reach.ts";
  */
 export function hearsHere(
   hears: Issues.Viewer["hears"],
-  who: (id: number) => Pick<User, "login">,
+  who: (id: number) => Pick<User, "login" | "waits">,
   item: { readonly assignees: readonly Pick<User, "login" | "type">[] },
   /** Whoever wrote something here, and who opened it. */
   wrote: readonly Pick<User, "type">[],
   writes: boolean,
 ): Hears | undefined {
   if (hears === undefined) return undefined;
+  // One that's retired or revoked never reads it, and the repository doesn't know that it is.
   const logins = (ids: readonly number[]): string[] =>
-    ids.map((id) => who(id).login);
+    ids
+      .map(who)
+      .filter((u) => !isGone(u.waits?.why))
+      .map((u) => u.login);
   const now = logins(hears.now);
   const waits = logins(hears.waits);
   return {

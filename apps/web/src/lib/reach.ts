@@ -133,26 +133,54 @@ export function readersOf(
 }
 
 /**
- * What a draft leaves unheard for now, as pieces: the agents assigned here that it isn't for, or that it has no agent
- * look at all. `read` is whom its rows name, by whole login. Null where there's nothing to say, or while a name is
- * being typed.
+ * The agents assigned here that a draft isn't for, by whole login: they read it when they next work. `read` is whom
+ * its rows name. One the draft names isn't among them, whether or not its row could be read. Null while a name is
+ * being typed, or with nothing written.
+ */
+export function waitersOf(
+  draft: string,
+  caret: number,
+  { hears, repo }: Pick<ReachHere, "hears" | "repo">,
+  read: readonly string[],
+): string[] | null {
+  if (hears === undefined || draft.trim() === "") return null;
+  const names = mentions(draft, caret);
+  if (names.length === 0 && mentions(draft, 0).length > 0) return null;
+  // "@lead" is the agent of whoever the repository belongs to.
+  const owner = fullName(repo).split("/")[0] ?? "";
+  const told = [
+    ...read,
+    ...hears.asked,
+    ...(names.length === 0 ? hears.now : []),
+    ...names.map((n) => (n.includes("/") ? n : `${owner}/${n}`)),
+  ];
+  return hears.assigned.filter((l) => !has(told, l));
+}
+
+/** It can't look now though a comment names it, so where it waits, how it stands is what there is to say. */
+export const cantLook = (r: ReachRead | OutsideRead): boolean =>
+  r.state === "exhausted" ||
+  r.state === "away" ||
+  (r.state === "stopped" && !r.starting && !r.starts_again) ||
+  (r.state === "asleep" && r.offline !== null && r.limited_until === null);
+
+/**
+ * What a draft leaves unheard for now, as pieces: that `waits` read it when they next work, or that no agent looks at
+ * it at all. `rows` is how many agents have a row of their own. Null where there's nothing to say.
  */
 export function unheardPieces(
   draft: string,
-  caret: number,
   { hears, kind }: Pick<ReachHere, "hears" | "kind">,
-  read: readonly string[],
+  waits: readonly string[] | null,
+  rows: number,
 ): Piece[] | null {
-  if (hears === undefined || draft.trim() === "") return null;
-  const named = mentions(draft, caret).length > 0;
-  if (!named && mentions(draft, 0).length > 0) return null;
-  const waits = hears.assigned.filter(
-    (l) =>
-      !has(read, l) && !has(hears.asked, l) && (named || !has(hears.now, l)),
-  );
+  if (hears === undefined || waits === null) return null;
   const [first, ...others] = waits;
   if (first === undefined)
-    return named || read.length > 0 || hears.now.length > 0 || !hears.tookPart
+    return mentions(draft, 0).length > 0 ||
+      rows > 0 ||
+      hears.now.length > 0 ||
+      !hears.tookPart
       ? null
       : [
           {

@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import {
   markWords,
   askedByName,
+  cantLook,
   assignedPieces,
   goalIsHere,
   mentionIds,
@@ -16,6 +17,7 @@ import {
   statePieces,
   unheardPieces,
   unreadPieces,
+  waitersOf,
   type Hears,
   type ReachHere,
   type ReachRead,
@@ -634,15 +636,21 @@ void test("the box says which agents have this and don't read it now", () => {
     read: string[] = [],
     kind: "issue" | "pull" = "issue",
     caret = END,
-  ): string | undefined =>
-    unheardPieces(
+  ): string | undefined => {
+    const here = {
+      kind,
+      repo: "ines/tides",
+      hears: { ...HEARS, now: [], ...over },
+    };
+    return unheardPieces(
       draft,
-      caret,
-      { kind, hears: { ...HEARS, now: [], ...over } },
-      read,
+      here,
+      waitersOf(draft, caret, here, read),
+      read.length,
     )
       ?.map((p) => p.text)
       .join("");
+  };
   const theirs = { assigned: ["ines/lead"] };
   const waits =
     "ines/lead is assigned to this issue, and reads this when it next works. To have it look now, write @ines/lead.";
@@ -666,6 +674,9 @@ void test("the box says which agents have this and don't read it now", () => {
   assert.equal(says("3 seats. @kim", mine, [], "issue", 13), undefined);
   assert.equal(says("3 seats. @kim, fyi", mine), waits);
   assert.equal(says("@lead, 3 seats", mine, ["ines/lead"]), undefined);
+  // Named, it isn't told to be named, though how it stands couldn't be read.
+  assert.equal(says("@lead, 3 seats", mine), undefined);
+  assert.equal(says("@Ines/Lead, 3 seats", mine), undefined);
   assert.equal(
     says("Yes. @kim, fyi", { ...mine, asked: ["ines/lead"] }),
     undefined,
@@ -673,13 +684,36 @@ void test("the box says which agents have this and don't read it now", () => {
   assert.equal(says("  ", theirs), undefined);
 });
 
+void test("one that couldn't look now, named or not, says how it stands instead", () => {
+  for (const over of [
+    { state: "exhausted" },
+    { state: "away" },
+    { state: "stopped", halted: true },
+    { state: "stopped" },
+    { state: "asleep", offline: { computer: null } },
+  ] satisfies Partial<ReachRead>[])
+    assert.equal(cantLook(read(over)), true, JSON.stringify(over));
+  // Its name wakes these, or starts them.
+  for (const over of [
+    { state: "working" },
+    { state: "asleep" },
+    { state: "stopped", starts_again: true },
+    { state: "stopped", starting: true },
+  ] satisfies Partial<ReachRead>[])
+    assert.equal(cantLook(read(over)), false, JSON.stringify(over));
+  assert.equal(
+    cantLook({ login: "ines/lead", state: "uncertain", owner: "ines" }),
+    false,
+  );
+});
+
 void test("and that no agent reads it now, where one took part and none has it", () => {
   const says = (over: Partial<Hears>, draft = "Thanks"): string | undefined =>
     unheardPieces(
       draft,
-      END,
       { kind: "issue", hears: { ...HEARS, now: [], ...over } },
       [],
+      0,
     )
       ?.map((p) => p.text)
       .join("");
@@ -719,6 +753,14 @@ void test("the page turns the repository's answer into logins, and keeps who has
     tookPart: true,
     writes: true,
   });
+  // One that's retired never reads it: nothing is said of it.
+  who.set(3, {
+    ...user("ines/other", "Bot"),
+    waits: { why: "retired", words: "It's retired." },
+  });
+  assert.deepEqual(here({ now: [1], waits: [3], asked: [] })?.assigned, [
+    "ines/lead",
+  ]);
 });
 
 void test("a posted comment asked only whom it names: one that names nobody asked nobody", () => {

@@ -98,6 +98,26 @@ export default async function walk(w: Walk): Promise<void> {
     await flat(),
   );
   await four("it-waits");
+  // Naming a stopped one wouldn't have it look, so its row says that it's stopped.
+  const stop = async (method: "PUT" | "DELETE"): Promise<boolean> =>
+    (
+      await fetch(
+        `${base}/api/v3/users/${encodeURIComponent(first)}/suspended`,
+        { method, headers: { authorization: `Bearer ${seed.token}` } },
+      )
+    ).ok;
+  check("it's stopped", await stop("PUT"), first);
+  await page.waitForTimeout(3_000);
+  await page.reload();
+  await text.fill("Nobody may take more than 3 seats, not 4. @kim, fyi. ");
+  await rows.first().waitFor();
+  check(
+    "a stopped one says so, and not to write its name",
+    (await flat()).includes("is stopped") && !(await unheard.isVisible()),
+    await flat(),
+  );
+  await four("it-is-stopped");
+  await stop("DELETE");
 
   const none = await issue("What color are the tickets?", []);
   const team: Team = {
