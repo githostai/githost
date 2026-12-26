@@ -76,6 +76,26 @@ void test("the page that lost a sentence comes first, and a renamed one is read 
   );
 });
 
+void test("a rule that's lost comes before a list whose every line was changed", async () => {
+  const prices = (at: number): string =>
+    Array.from(
+      { length: 20 },
+      (_, i) => `boat ${String(i)},${String(at + i)}.00`,
+    ).join("\n");
+  const h = host([file("prices.csv", { deletions: 20 }), file("rates.html")], {
+    "old prices.csv": prices(80),
+    "new prices.csv": prices(20),
+    "old rates.html": "<p>Open.</p><p>Wear a jacket.</p>",
+    "new rates.html": "<p>Open.</p>",
+  });
+  const got = await h.read();
+  assert.ok(got !== undefined && got !== "unread");
+  assert.deepEqual(
+    got.pages.map((p) => p.path),
+    ["rates.html", "prices.csv"],
+  );
+});
+
 void test("however many pages it changes, the reads stay the same, and the rest are counted", async () => {
   const many = Array.from({ length: 40 }, (_, i) => file(`p${String(i)}.md`));
   const h = host(many, {});

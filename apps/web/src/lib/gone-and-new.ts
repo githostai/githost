@@ -35,8 +35,35 @@ export function goneAndNew(
   return { gone: notIn(old, now), fresh: notIn(now, old), was: old.size };
 }
 
-/** Past this many pairs, a list keeps the order it stands in. */
+/** Past this many pairs, they aren't likened to each other. */
 const PAIRS = 40_000;
+
+/** Of each sentence that's gone, how much of it one new sentence has, from 0 to 1. Undefined where they're too many. */
+function likeness(
+  gone: readonly string[],
+  fresh: readonly string[],
+): readonly number[] | undefined {
+  if (gone.length * fresh.length > PAIRS) return undefined;
+  const wordsOf = (s: string): Set<string> =>
+    new Set(s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
+  const now = fresh.map(wordsOf);
+  return gone.map((s) => {
+    const words = [...wordsOf(s)];
+    const shared = now.map((n) => words.filter((x) => n.has(x)).length);
+    return Math.max(0, ...shared) / Math.max(1, words.length);
+  });
+}
+
+/**
+ * How surely something was lost and not only put another way, from 0 to 1, by the sentence least like anything new. For
+ * the order that files are read in: a rule that went missing matters more than twenty prices that changed. Undefined
+ * where nothing is gone.
+ */
+export function mostLost({ gone, fresh }: GoneAndNew): number | undefined {
+  if (gone.length === 0) return undefined;
+  const like = likeness(gone, fresh);
+  return like === undefined ? 0.5 : 1 - Math.min(...like);
+}
 
 /**
  * `gone` with those least like anything new first: one that was only put another way shares most of its words with a new
@@ -47,16 +74,10 @@ export function leastLikeFirst(
   gone: readonly string[],
   fresh: readonly string[],
 ): readonly string[] {
-  if (gone.length * fresh.length > PAIRS) return gone;
-  const wordsOf = (s: string): Set<string> =>
-    new Set(s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
-  const now = fresh.map(wordsOf);
+  const like = likeness(gone, fresh);
+  if (like === undefined) return gone;
   return gone
-    .map((s) => {
-      const words = [...wordsOf(s)];
-      const shared = now.map((n) => words.filter((x) => n.has(x)).length);
-      return { s, like: Math.max(0, ...shared) / Math.max(1, words.length) };
-    })
+    .map((s, i) => ({ s, like: like[i] ?? 0 }))
     .toSorted((a, b) => a.like - b.like)
     .map((x) => x.s);
 }

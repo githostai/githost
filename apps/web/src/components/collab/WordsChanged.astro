@@ -5,7 +5,8 @@
  *
  * The sentences are the file's own, which anybody may have written, so each stands in quotation marks as plain text and
  * githost's words are apart from them. It never says that nothing is gone from the page: a rule can still be in the
- * file and not be shown.
+ * file and not be shown. Neither list has a color: an old line may be gone because that was asked for, and a new one may
+ * be the mistake.
  *
  * @example <WordsChanged changed={await wordsChanged(code, name, …)} files={pullFilesPath(name, n)} />
  */
@@ -39,8 +40,8 @@ const parts = (p: PageWords & { is: "compared" }) => {
     noun,
     rewritten,
     lists: [
-      { key: "gone", says: "Gone", all: gone.length > open ? leastLikeFirst(gone, fresh) : gone, open },
-      { key: "new", says: "New", all: fresh, open: rewritten ? FIRST : FRESH },
+      { says: "Gone", all: gone.length > open ? leastLikeFirst(gone, fresh) : gone, open },
+      { says: "New", all: fresh, open: rewritten ? FIRST : FRESH },
     ].filter((l) => l.all.length > 0),
   };
 };
@@ -61,7 +62,7 @@ const parts = (p: PageWords & { is: "compared" }) => {
           {x.rewritten && <p class="words-says">Mostly rewritten: {p.words.gone.length.toLocaleString("en-US")} of its {plural(p.words.was, x.noun)} are gone, and {p.words.fresh.length.toLocaleString("en-US")} are new.</p>}
           {p.words.gone.length === 0 && <p class="words-says">Every {x.noun} that was in the file is still in it{p.words.fresh.length === 0 ? ", and none is new" : ""}.</p>}
           {x.lists.map((l) => (
-            <div class={`words-${l.key}`}>
+            <div>
               <h4 class="words-k">{l.says}</h4>
               <ul>{l.all.slice(0, l.open).map((s) => <li><q>{cut(s)}</q></li>)}</ul>
               {l.all.length > l.open && (
@@ -89,11 +90,7 @@ const parts = (p: PageWords & { is: "compared" }) => {
   .words-file { margin: 0; font-family: var(--font-mono); font-size: var(--text-meta); font-weight: var(--fw-medium); color: var(--fg-muted); overflow-wrap: anywhere; }
   .words-says { margin: 0; font-size: var(--text-sm); }
   .words-k { margin: 0 0 var(--space-pair); font-size: var(--text-sm); font-weight: var(--fw-semibold); }
-  .words-gone .words-k { color: var(--fg-danger); }
-  .words-new .words-k { color: var(--fg-success); }
   .words ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-pair); }
   .words li { padding-inline-start: var(--space-parts); border-inline-start: 2px solid var(--border-default); max-inline-size: var(--measure); overflow-wrap: anywhere; }
-  .words-gone li { border-color: var(--fg-danger); }
-  .words-new li { border-color: var(--fg-success); }
   .words summary { margin-block: var(--space-pair); cursor: pointer; font-size: var(--text-sm); color: var(--fg-muted); }
 </style>

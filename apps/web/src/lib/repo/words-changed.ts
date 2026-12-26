@@ -5,7 +5,12 @@
 // (1) and both versions of at most COMPARED of them (2 each), whatever its size.
 import { failureLine } from "@githost/lib/failure-line";
 import type { CodeDiffFile } from "@githost/engine/contract";
-import { type GoneAndNew, goneAndNew, textKind } from "../gone-and-new.ts";
+import {
+  type GoneAndNew,
+  goneAndNew,
+  mostLost,
+  textKind,
+} from "../gone-and-new.ts";
 
 /** How many files are compared: the ones that lose the most lines, since what's gone is what nobody sees. */
 const COMPARED = 3;
@@ -25,7 +30,7 @@ export type PageWords =
   | { readonly is: "unread"; readonly path: string };
 
 export interface WordsChanged {
-  /** Those that lost something first. */
+  /** Those that lost something first, and of them the one whose lost sentence is least like anything new in it. */
   readonly pages: readonly PageWords[];
   /** Other pages of words it changes that weren't compared. */
   readonly more: number;
@@ -107,9 +112,9 @@ export async function wordsChanged(
     );
     const lost = (p: PageWords): number =>
       p.is === "deleted"
-        ? Infinity
+        ? 2
         : p.is === "compared"
-          ? p.words.gone.length
+          ? (mostLost(p.words) ?? -1)
           : 0;
     return {
       pages: pages.toSorted((a, b) => lost(b) - lost(a)),
