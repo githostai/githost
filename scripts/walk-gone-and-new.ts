@@ -40,6 +40,14 @@ const rows = (many: number, day: number): string =>
     (_, i) => `boat ${String(i + 1)},${String(day + i)}.00`,
   ).join("\n");
 
+/** Rooms, each with its own price: one of the new ones has lost its last digit (githost#1108). */
+const ROOMS =
+  "Heron Swan Robin Wren Finch Lark Swift Owl Dove Kite Crane Stork Plover Teal Merlin Jay Rook Martin Linnet".split(
+    " ",
+  );
+const room = (name: string, price: number): string =>
+  `<!doctype html><title>The ${name} room</title>\n<h1>The ${name} room</h1>\n<p>A night in the ${name} room is $${String(price)}.</p>\n<p>Breakfast is from seven to ten.</p>\n`;
+
 export default async function walk(w: Walk): Promise<void> {
   const { page, base, seed, shot, check } = w;
   page.setDefaultTimeout(60_000);
@@ -263,8 +271,51 @@ export default async function walk(w: Walk): Promise<void> {
       },
     ],
   );
+  await page.goto(
+    await propose(
+      "agents/rooms",
+      "The rooms",
+      "A page for each room.",
+      ROOMS.map((r, i) => ({
+        path: `rooms/${r.toLowerCase()}.html`,
+        base: null,
+        content: room(r, 60 + 3 * i),
+      })),
+    ),
+  );
+  await page.locator(".btn-merge").click();
+  await page.locator(".merge-box.merged").waitFor();
+  const dearer = ROOMS.map((r, i) => ({
+    path: `rooms/${r.toLowerCase()}.html`,
+    content: room(r, r === "Lark" ? 8 : 65 + 3 * i),
+  }));
+  const priced = await propose(
+    "agents/prices",
+    "Every room is $5 more",
+    "Every room is now $5 more a night.",
+    dearer,
+  );
+  const pricedAndLost = await propose(
+    "agents/prices-and-rates",
+    "Every room is $5 more, and the rates page is shorter",
+    "Every room is now $5 more a night.",
+    [
+      ...dearer,
+      { path: "hire/rates.html", replace: [{ old: `${LOST} `, new: "" }] },
+    ],
+  );
+  const listed = (t: string): boolean =>
+    t.includes("Numbers changed on 19 pages") &&
+    t.includes("Lark $75 $8 ") &&
+    t.includes("Linnet $114 $119");
   for (const [name, at, right] of [
     ...views,
+    ["prices", priced, listed] as const,
+    [
+      "prices-and-lost",
+      pricedAndLost,
+      (t: string) => listed(t) && t.indexOf(LOST) > t.indexOf("Linnet"),
+    ] as const,
     [
       "many",
       many,

@@ -35,6 +35,23 @@ export function goneAndNew(
   return { gone: notIn(old, now), fresh: notIn(now, old), was: old.size };
 }
 
+/** What a page calls itself, likeliest first: its first heading, then its title. None where it's a list. */
+export function titlesOf(text: string, kind: TextKind): readonly string[] {
+  const found =
+    kind === "html"
+      ? [
+          /<h1[\s>][^]*?<\/h1/i.exec(text)?.[0],
+          /<title[\s>][^]*?<\/title/i.exec(text)?.[0],
+        ].map((el) => el?.replace(/<title[^>]*>|<\/title/gi, "\n"))
+      : kind === "markdown"
+        ? [/^#\s.+$/m.exec(text)?.[0]]
+        : [];
+  return found.flatMap((el) => {
+    const words = el === undefined ? "" : blocks(el, kind).join(" ");
+    return words === "" ? [] : [words];
+  });
+}
+
 /** Past this many pairs, they aren't likened to each other. */
 const PAIRS = 40_000;
 

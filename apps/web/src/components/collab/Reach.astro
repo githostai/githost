@@ -33,7 +33,7 @@ const viewer = Astro.locals.me?.name ?? "";
     data-here={JSON.stringify(here)}
   >
     <p class="reach-more" hidden></p>
-    <p class="reach-unheard" hidden></p>
+    <p class="reach-state reach-unheard" hidden></p>
     <p class="sr-only" aria-live="polite" data-reach-live></p>
   </div>
 )}
@@ -150,12 +150,21 @@ const viewer = Astro.locals.me?.name ?? "";
       const rest = each.length - shown.length;
       more.hidden = rest <= 0;
       more.textContent = rest > 0 ? moreWords(rest) : "";
-      const left = unheardPieces(text.value, here, waits?.filter((l) => !stuck.some((r) => r.login === l)) ?? null, each.length);
-      const was = unheard.textContent;
-      unheard.hidden = left === null;
-      unheard.replaceChildren(...(left ?? []).map(draw));
+      const later = waits?.filter((l) => !stuck.some((r) => r.login === l)) ?? null;
+      const left = unheardPieces(text.value, here, later, each.length);
+      const words = el("span");
+      words.append(...(left ?? []).map(draw));
+      const said = words.textContent;
+      const isNew = said !== unheard.dataset.said;
+      if (isNew) {
+        unheard.dataset.said = said;
+        unheard.hidden = left === null;
+        // It begins with the first one's name, whose mark stands before it as in a row.
+        const [first] = later ?? [];
+        unheard.replaceChildren(...(first === undefined ? [] : [mark(first)]), words);
+      }
       box.classList.toggle("reach-on", rows.size > 0 || left !== null);
-      const news = [...fresh.map(spoken), ...(unheard.textContent === was ? [] : [unheard.textContent])].filter((t) => t !== "");
+      const news = [...fresh.map(spoken), ...(isNew ? [said] : [])].filter((t) => t !== "");
       if (news.length > 0) live.textContent = news.join(" ");
     };
     text.addEventListener("input", () => void update());
@@ -179,7 +188,7 @@ const viewer = Astro.locals.me?.name ?? "";
   .reach-told .reach-state > span { color: var(--fg-muted); }
   .reach-ref { color: var(--fg-muted); }
   .reach-go { white-space: nowrap; }
-  .reach-unheard { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
-  .reach-row ~ .reach-unheard { padding-inline-start: calc(20px + var(--space-inline)); } /* spacing: in line with the words after the marks above */
+  .reach-unheard { font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
+  .reach-unheard[hidden] { display: none; }
   .reach-more { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); padding-inline-start: calc(20px + var(--space-inline)); } /* spacing: in line with the words after the mark above */
 </style>

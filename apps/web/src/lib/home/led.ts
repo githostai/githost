@@ -75,6 +75,15 @@ export interface Opened {
   readonly over?: { readonly at: number; readonly merged: boolean } | undefined;
 }
 
+/** A pull request an agent left open with nobody asked to look at it; `repo` is its name where the viewer reads it. */
+export interface Unasked {
+  readonly repoId: number;
+  readonly repo: string | null;
+  readonly number: number;
+  readonly title: string;
+  readonly since: number;
+}
+
 /** The goal an agent was set, in the words it was set in. */
 export interface LedGoal {
   readonly sentence: string;
@@ -338,6 +347,11 @@ export interface LedAgent extends AgentSaid {
   readonly since: readonly DoneSince[];
   /** Where it has said nothing: what it opened, which is what there is to see of it (githost/program#474). */
   readonly opened: Opened | null;
+  /**
+   * It has done what it could for now, and left this open with nobody asked to look at it: the viewer's to judge, since it
+   * answers to them (githost#1113). Null for none.
+   */
+  readonly unasked: Unasked | null;
   /** What a merge of its work still leaves the viewer to do; null for nothing, or nothing said (leftOf). */
   readonly left: Left | null;
   /** When it last spoke, or was made where it never has: the order they're shown in. */
@@ -506,6 +520,21 @@ export function openedReadable(
         repo,
         over: { at: now.closedAt, merged: now.state === "merged" },
       };
+}
+
+/** What it left open, by the name its repository has now; null where the viewer doesn't read that one, or it's over or theirs to answer no more. */
+export function unaskedReadable(
+  u: Unasked | null,
+  names: ReadonlyMap<number, string>,
+  /** What the page's references are now: a merge or a review of the viewer's shows there first (githost#1098). */
+  links: RefsNow,
+): (Unasked & { readonly repo: string }) | null {
+  const repo = u === null ? undefined : names.get(u.repoId);
+  if (u === null || repo === undefined) return null;
+  const now = links.get(refKey({ repo, number: u.number }));
+  return now?.closedAt !== undefined || (now?.changesByYou ?? 0) > u.since
+    ? null
+    : { ...u, repo };
 }
 
 /** Since when it has waited for the viewer: for their answer, or their Done or Not yet. Null where it doesn't, or was stopped. */
@@ -1041,6 +1070,11 @@ export function ledOf(
       p.opened.map(({ accountId, ...o }) => [accountId, o] as const),
     ),
   );
+  const unasked = new Map(
+    pages.flatMap((p) =>
+      (p.unasked ?? []).map(({ accountId, ...u }) => [accountId, u] as const),
+    ),
+  );
   const teams = new Map(
     pages.flatMap((p) => p.teams.map((t) => [t.accountId, t] as const)),
   );
@@ -1048,6 +1082,7 @@ export function ledOf(
   const agentOf = (a: Listing.Led["agents"][number]): LedAgent => {
     const st = a.status;
     const o = opened.get(a.accountId);
+    const u = unasked.get(a.accountId);
     const rests = notAtWork(a, viewerId, now);
     return {
       heardYou: heardYouOf(a, rests?.wrote != null, viewerId, now),
@@ -1087,6 +1122,7 @@ export function ledOf(
       stopped: stoppedOf(a, viewer),
       rests,
       since: [],
+      unasked: u === undefined ? null : { ...u, repo: null },
       left: null,
       team: teamOf(teams.get(a.accountId)),
       working:
@@ -1137,13 +1173,16 @@ export function ledOf(
                 ? b.agentId - a.agentId
                 : b.saidAt - a.saidAt,
     );
+  // One with something to look at takes no place from the others (githost#1113).
+  const others = all.filter((a) => a.unasked === null);
+  const places = new Set(others.slice(0, shown));
   return {
-    agents: all.slice(0, shown),
-    more: all.length > shown || pages.some((p) => p.more),
+    agents: all.filter((a) => a.unasked !== null || places.has(a)),
+    more: others.length > shown || pages.some((p) => p.more),
     quiet: pages.reduce((n, p) => n + p.quiet, 0),
     quietIds,
     quietTeam: teamOfAll(quietIds.map((id) => teamOf(teams.get(id)))),
-    whole: all.length <= shown && pages.every((p) => p.whole),
+    whole: others.length <= shown && pages.every((p) => p.whole),
     finished: pages
       .flatMap((p) => p.finished)
       .map(agentOf)
