@@ -304,6 +304,11 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
   a branch here, wasn't a merge, and hasn't been taken back (`lastPushed` in `listing-ops.ts`). Nothing knows what either was for, so Home says only
   that the agent did it after it was asked. **Look at it** comes before **Answer**, since a hurried person presses the button there is. What the agent did give, or a pull request it left open, goes before it. With no push either, Home
   leads to the issue it was set on, where real ones write what they found.
+- **With more than six waiting, Home gives the first three a whole row and the rest a line each, by what they were asked for**
+  ([#1124](https://githost.ai/githost/githost/issues/1124)). People remember what they asked for, and not which agent has it: a reader never found
+  theirs in a list of names. `led.askedFor` has the goals of those that wait past the places, from rows `GET /agents/said` reads anyway, and an
+  issue goes by its title. Those that have waited longest take the places, since they lead on the page. An agent past the `LED_SCAN` newest, or one
+  that another agent leads, goes by the goal in its message, or else by its name.
 - **What got done is an issue closed as done, whoever closed it but a person by hand** ([#1114](https://githost.ai/githost/githost/issues/1114)):
   a merge, a commit pushed straight to the default branch, or an agent with neither, kept 9 days (`outcomes`, and `outcomes_direct` where there's no pull request). Only merges
   counted before, so the work of an agent that pushes to `main` never reached Home. **See what changed** leads to the pull
