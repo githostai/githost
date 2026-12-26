@@ -4,7 +4,7 @@
 // (logins, with commas) come first. A
 // repository this viewer can't see has none. Signed out, 401 (the middleware).
 //
-// Bounds, in subrequests: 3 (lib/people-box/agents-here.ts).
+// Bounds, in subrequests: 3, or with `people=1` 6 (lib/people-box/agents-here.ts).
 import type { APIRoute } from "astro";
 import {
   typedLogin,

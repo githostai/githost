@@ -640,6 +640,9 @@ const idp = await claimIdp(BASE, [
   "on-the-quay",
   "second-key",
   "at-the-door",
+  "on-the-pier",
+  "over-the-water",
+  "by-the-gate",
 ]);
 const child = process.argv.includes("--serve") ? await serve() : null;
 // The cross-repository index (feeds, repo list, "Overview") is fed by queues after a write
@@ -5964,6 +5967,137 @@ jobs:
           inside.every((p) => p.doing === undefined),
         `somebody with triage is told ${JSON.stringify(inside)}`,
       );
+    },
+  );
+  await check(
+    "whom a comment is for, by a word of what an agent was asked for: whoever answers for it finds it; to anybody else the word is one nobody wrote",
+    async () => {
+      const auth = `Bearer ${ada.token}`;
+      // Not a word of the goals below: a login is found by its start, whoever may read the goal.
+      const org = "harbor-crossings";
+      await api("POST", "/api/v3/admin/organizations", {
+        auth,
+        body: { login: org },
+      });
+      const person = async (name: string) => {
+        const who = await principal(adaClaimed.session, { kind: "user", name });
+        const as = browser();
+        await as.post("/signin", { name: who.name, token: who.token });
+        return { who, as };
+      };
+      const colleague = await person("on-the-pier");
+      await api(
+        "PUT",
+        `/api/v3/orgs/${org}/memberships/${colleague.who.name}`,
+        { auth, body: { role: "member" } },
+      );
+      await joinOrg(org, colleague.who);
+      const outside = await person("over-the-water");
+      await api("POST", `/api/v3/orgs/${org}/repos`, {
+        auth,
+        body: { name: "times", private: false },
+      });
+      const agent = async (name: string, sentence: string) => {
+        const made = await api<{ login: string; token: string }>(
+          "POST",
+          `/api/v3/orgs/${org}/agents`,
+          { auth, body: { name } },
+        );
+        await api(
+          "PUT",
+          `/api/v3/users/${encodeURIComponent(made.login)}/goal`,
+          {
+            auth,
+            body: { sentence },
+          },
+        );
+        return { name: made.login, token: made.token };
+      };
+      const scout = await agent("scout", "Say when the last **ferry** leaves");
+      await grant(`${org}/times`, scout, "push", ada);
+      // Asked for the same, with no role in the repository: a comment there isn't for it.
+      await agent("elsewhere", "Paint the ferry");
+      await grant(`${org}/times`, outside.who, "triage", ada);
+      const answer = async (as: typeof b, text: string): Promise<string> => {
+        const r = await as.get(
+          `/-/read/agents?repo=${org}%2Ftimes&people=1&text=${text}`,
+        );
+        expect(r.status === 200, `${text}: ${String(r.status)}`);
+        return r.html;
+      };
+      for (const text of ["ferry", "ferr", "FERRY"]) {
+        const { people } = JSON.parse(await answer(b, text)) as {
+          people: {
+            login: string;
+            asked?: { words: string; yours: boolean };
+          }[];
+        };
+        expect(
+          people.map((p) => p.login).join(" ") === `${org}/scout` &&
+            people[0]?.asked?.words === "Say when the last ferry leaves" &&
+            people[0].asked.yours,
+          `ada, typing ${text}, is told ${JSON.stringify(people)}`,
+        );
+      }
+      for (const [who, as] of [
+        ["a colleague who doesn't answer for it", colleague.as],
+        ["somebody from outside with triage", outside.as],
+        ["a passer-by", (await person("by-the-gate")).as],
+      ] as const) {
+        const [told, nobody] = [
+          await answer(as, "ferry"),
+          await answer(as, "zeppelin"),
+        ];
+        expect(told === nobody, `${who} is told ${told}, and not ${nobody}`);
+        for (const text of ["", "scout"]) {
+          const all = await answer(as, text);
+          expect(!/ferry leaves|asked/.test(all), `${who} reads ${all}`);
+        }
+      }
+      expect(
+        (await answer(colleague.as, "scout")).includes(`${org}/scout`),
+        "the colleague doesn't find it by its name, so the rest holds for nothing",
+      );
+      // A name being spelled: a goal with one word of it isn't whose name it is.
+      expect(
+        (await answer(b, "winter-ferry")) === (await answer(b, "zeppelin")),
+        "a goal with only the second word of a name is offered",
+      );
+      // Found by its name and by its goal, an issue's title, which is the most this read asks for; once, however the
+      // page's address spells the owner.
+      const quay = await agent("quay", "Paint it");
+      await grant(`${org}/times`, quay, "push", ada);
+      const { number } = await api<{ number: number }>(
+        "POST",
+        `/api/v3/repos/${org}/times/issues`,
+        { auth, body: { title: "Mend the quay's lamp" } },
+      );
+      await api("PUT", `/api/v3/users/${encodeURIComponent(quay.name)}/goal`, {
+        auth,
+        body: {
+          sentence: `${org}/times#${String(number)}`,
+          issue: { repository: `${org}/times`, number },
+        },
+      });
+      const lamp = async (at: string, text: string): Promise<string> =>
+        (await b.get(`/-/read/agents?repo=${at}%2Ftimes&people=1&text=${text}`))
+          .html;
+      // The title reaches the owner's index a moment after the goal does.
+      await until(
+        () => lamp(org, "lamp"),
+        (found) => found.includes(quay.name),
+      );
+      for (const at of [org, "Harbor-Crossings"]) {
+        const { people } = JSON.parse(await lamp(at, "quay")) as {
+          people: { login: string; asked?: { words: string } }[];
+        };
+        expect(
+          people.length === 1 &&
+            people[0]?.login === quay.name &&
+            people[0].asked?.words === "Mend the quay's lamp",
+          `at ${at}, quay finds ${JSON.stringify(people)}`,
+        );
+      }
     },
   );
   await check(
