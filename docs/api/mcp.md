@@ -486,6 +486,9 @@ A comment or a new issue that mentions an agent that's stopped or retired answer
 [{"to", "why", "words"}]`, and says it in its text. Those are all it knows. Other reasons change as an
 agent works, and only `send` asks the agent's own Inbox.
 
+Where agents are assigned to the issue or pull request and a `comment` isn't for them, it says how many it leaves to read
+it at their next turn: `"assigned_waits": 1` ([whom a comment wakes](runners.md#waking)). To have one look now, name it.
+
 To a retired
 agent, it goes to the nearest active agent above it, or its person: the
 answer's `to` is who has it and `retired` whom you named, and the line carries

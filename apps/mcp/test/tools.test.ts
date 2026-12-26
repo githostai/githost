@@ -4716,6 +4716,36 @@ describe("the issue tools", () => {
       ).toBe(false);
   });
 
+  it("comment says when it leaves an agent assigned there for its next turn, and nothing when it doesn't (githost#1106)", async () => {
+    const says = async (waits?: readonly number[]) => {
+      const w = fakeWorld({
+        repo: (s) =>
+          s.path === "/issues/7/comments"
+            ? {
+                status: 201,
+                body: {
+                  ...COMMENT,
+                  ...(waits === undefined ? {} : { waits }),
+                } satisfies Issues.CommentVal,
+              }
+            : repoAnswer(s),
+      });
+      const r = await callTool(w, w.accounts.person.token, "comment", {
+        repo: "mona/kiosk",
+        number: 7,
+        markdown: "It's broken on my phone.",
+      });
+      return JSON.stringify(r.body);
+    };
+    expect(await says([SCOUT])).toContain(
+      "The agent assigned here isn't woken by this",
+    );
+    expect(await says([SCOUT, SCOUT + 1])).toContain(
+      "2 agents assigned here aren't woken by this",
+    );
+    expect(await says()).not.toContain("woken");
+  });
+
   it("comment refuses an image given as a path without the plugin, and more than four", async () => {
     const w = fakeWorld({ repo: repoAnswer });
     const at7 = { repo: "mona/kiosk", number: 7, markdown: "look" };

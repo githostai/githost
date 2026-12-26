@@ -562,6 +562,8 @@ interface CommentVal extends CommentRef, CommentDef, Repo.Versioned {
   readonly pin?: CommentPin;
   /** The agents it asked to look now; absent when it asked none. */
   readonly reach?: readonly ReachMark[];
+  /** The agents assigned here that it wasn't for, who read it at their next turn (githost#1106). Absent: none. */
+  readonly waits?: readonly Repo.AccountId[];
   /**
    * The agents it mentions, in mention order, and when each heard it (program#379); absent when it
    * mentions none. The API shows them to the comment's author, and each to its agent's owner.
@@ -1070,6 +1072,14 @@ interface IssueViewer {
    * not, and what subscribed it; null for an anonymous caller or one who never was.
    */
   readonly subscription: Subscription | null;
+  /**
+   * The agents a comment by the caller that names nobody has look now, and those assigned here that it leaves for
+   * their next turn: the rule itself (issues-ops.ts hearUnnamed), so the line under the box can't promise otherwise.
+   */
+  readonly hears?: {
+    readonly now: readonly Repo.AccountId[];
+    readonly waits: readonly Repo.AccountId[];
+  };
 }
 
 /** A picker's first page and how many there are in all (filter with the list route's `q`). */

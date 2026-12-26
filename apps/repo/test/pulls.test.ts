@@ -1306,6 +1306,158 @@ describe("pulls: reviews", () => {
     });
   });
 
+  it("a comment that names nobody asks an assigned agent to look now only when it's from whoever gave it the work (githost#1106)", async () => {
+    const MINE = AGENT_IDS + 7;
+    const LEAD = AGENT_IDS + 8;
+    const THEIRS = AGENT_IDS + 9;
+    // Has done nothing here yet, so the repository doesn't know whose it is.
+    const NEW = AGENT_IDS + 10;
+    const mine = acting(MINE, "write", OWNER);
+    const lead = acting(LEAD, "write", OWNER);
+    const member = acting(OTHER, "write");
+    const out = await withCollab((access) => {
+      const { sql } = access.context;
+      let at = T0;
+      const rowOf = (number: number): IssuesSql.IssueRow => {
+        const row = IssuesSql.selectRow(sql, number);
+        if (row === undefined) throw new Error("no such issue");
+        return row;
+      };
+      /** An issue or pull request `by` opened, each of `given` assigned by whom it says. */
+      const item = (
+        by: Issues.Acting,
+        given: readonly (readonly [Issues.Acting | null, number])[],
+        pull = false,
+      ): number => {
+        const { number } = pull
+          ? open(access, `b${String((at += 1))}`, false, by)
+          : IssuesOps.openIssue(
+              access,
+              by,
+              { create: { title: "Seats" }, mentions: [] },
+              (at += 1),
+            );
+        const row = rowOf(number);
+        const have: number[] = [];
+        for (const [who, to] of given) {
+          have.push(to);
+          IssuesOps.setAssignees(access, who, row, have, (at += 1));
+        }
+        return number;
+      };
+      /** Whom `by`'s comment there asks to look now, and that the page says the same beforehand. */
+      const says = (
+        n: number,
+        by: Issues.Acting,
+        mentions: readonly number[] = [],
+      ): readonly number[] => {
+        const { commentId } = IssuesOps.commentOn(
+          access,
+          by,
+          { number: n, body: "Not more than 3.", mentions },
+          (at += 1),
+        );
+        const heard = IssuesSql.selectMentionsHeard(sql, "issue-comment", [
+          commentId,
+        ]);
+        const told = (heard.get(commentId) ?? []).map((h) => h.accountId);
+        if (mentions.length === 0)
+          expect(
+            IssuesOps.hearUnnamed(sql, by, rowOf(n)).now.toSorted(),
+          ).toEqual(told.toSorted());
+        return told.toSorted();
+      };
+      const program = item(owner, [[owner, MINE]]);
+      const byLead = item(owner, [[lead, NEW]]);
+      const taken = item(owner, [[mine, MINE]]);
+      const two = item(owner, [
+        [owner, MINE],
+        [owner, THEIRS],
+      ]);
+      const split = item(owner, [
+        [owner, MINE],
+        [member, THEIRS],
+      ]);
+      const shared = item(owner, [
+        [owner, MINE],
+        [owner, OWNER],
+      ]);
+      const triager = acting(PERSON, "triage");
+      const byTriage = item(owner, [[triager, MINE]]);
+      const byTemplate = item(owner, [[null, NEW]]);
+      const byColleague = item(owner, [[member, MINE]]);
+      const byColleagueNew = item(owner, [[member, NEW]]);
+      const opened = item(mine, [[member, MINE]]);
+      const pull = item(owner, [[owner, MINE]], true);
+      return {
+        giver: says(program, owner),
+        colleague: says(program, member),
+        stranger: says(program, reader),
+        itself: says(program, mine),
+        anotherAgent: says(program, lead),
+        namingAnother: says(program, owner, [THEIRS]),
+        namingAPerson: says(program, owner, [OTHER]),
+        lead: says(byLead, lead),
+        leadsPerson: says(byLead, owner),
+        // An organization's own, in its repository: anyone who can write.
+        leadsMember: says(byLead, { ...member, ofOrg: OWNER }),
+        leadsVisitor: says(byLead, { ...reader, ofOrg: OWNER }),
+        leadsPersonReads: says(byLead, { ...owner, role: "read" }),
+        takenItself: says(taken, owner),
+        takenItselfReads: says(taken, { ...owner, role: "read" }),
+        takenItselfColleague: says(taken, member),
+        several: says(two, owner),
+        severalSplit: says(split, owner),
+        severalSplitOther: says(split, member),
+        besideTheWriter: says(shared, owner),
+        triage: says(byTriage, triager),
+        triageNowWrites: says(byTriage, acting(PERSON, "write")),
+        giverNowReads: says(split, { ...member, role: "read" }),
+        template: says(byTemplate, member),
+        templateReader: says(byTemplate, reader),
+        templateAgent: says(byTemplate, lead),
+        // Somebody else assigned it: its own person is heard all the same, once it has done anything here.
+        ownPerson: says(byColleague, owner),
+        ownPersonNew: says(byColleagueNew, owner),
+        openedAndAssigned: says(opened, owner),
+        pull: says(pull, owner),
+        pullColleague: says(pull, member),
+      };
+    });
+    expect(out).toEqual({
+      giver: [MINE],
+      colleague: [],
+      stranger: [],
+      itself: [],
+      anotherAgent: [],
+      namingAnother: [THEIRS],
+      namingAPerson: [],
+      lead: [NEW],
+      leadsPerson: [NEW],
+      leadsMember: [NEW],
+      leadsVisitor: [],
+      leadsPersonReads: [],
+      takenItself: [MINE],
+      takenItselfReads: [MINE],
+      takenItselfColleague: [],
+      several: [MINE, THEIRS],
+      severalSplit: [MINE],
+      severalSplitOther: [THEIRS],
+      besideTheWriter: [MINE],
+      triage: [],
+      triageNowWrites: [MINE],
+      giverNowReads: [],
+      template: [NEW],
+      templateReader: [],
+      templateAgent: [],
+      ownPerson: [MINE],
+      ownPersonNew: [],
+      openedAndAssigned: [MINE],
+      pull: [MINE],
+      pullColleague: [],
+    });
+  });
+
   it("tells an agent's Account who merged its pull request, or asked for changes in a review that wakes it, and nothing else (githost#1038)", async () => {
     const BOT = AGENT_IDS + 7;
     const bot = acting(BOT, "write", OWNER);

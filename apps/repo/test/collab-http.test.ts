@@ -74,6 +74,8 @@ interface Fakes {
   readonly calls: string[];
   /** What the fake Inbox was delivered: `<accountId> <reason or look>`, in order. */
   readonly told: string[];
+  /** Of those, whom the line only waits for: no wake, and no turn (`reach` "send"). */
+  readonly waits: string[];
   readonly ports: Repo.Ports;
   /** Set to make the Tenant's team expansion throw. */
   readonly failing: { teams: boolean };
@@ -90,10 +92,12 @@ function fakes(
 ): Fakes {
   const calls: string[] = [];
   const told: string[] = [];
+  const waits: string[] = [];
   const failing = { teams: false };
   return {
     calls,
     told,
+    waits,
     failing,
     ports: {
       beacon: NO_BEACON,
@@ -220,10 +224,11 @@ function fakes(
       inbox: {
         deliver: async (a, b) => {
           for (const { applied } of StreamOps.parse(b).events)
-            if (applied?.kind === "delivery")
-              told.push(
-                `${String(a)} ${applied.delivery.look ? "look" : (applied.delivery.reason ?? "look")}`,
-              );
+            if (applied?.kind === "delivery") {
+              const line = `${String(a)} ${applied.delivery.look ? "look" : (applied.delivery.reason ?? "look")}`;
+              told.push(line);
+              if (applied.delivery.reach === "send") waits.push(line);
+            }
           return { acked: b.events.at(-1)?.seq ?? 0, refused: [] };
         },
       },
@@ -1638,6 +1643,86 @@ describe("team mentions over HTTP", () => {
       expect(asks).toEqual(expected.flatMap((a) => [a, a]));
     },
   );
+
+  it("wakes an agent assigned to an issue for whoever gave it the issue, and for nobody else's comment or one that names another (githost#1106)", async () => {
+    const MINE = AGENT_IDS + 7;
+    const THEIRS = AGENT_IDS + 8;
+    const f = fakes(
+      new Map([
+        [MINE, "write"],
+        [THEIRS, "write"],
+        [MEMBER, "write"],
+      ]),
+    );
+    const { stub } = await repo("public", f);
+    const done = async (
+      who: number,
+      method: string,
+      path: string,
+      body: unknown,
+    ): Promise<string[]> => {
+      f.told.length = 0;
+      f.waits.length = 0;
+      expect((await call(stub, who, method, path, body)).status).toBeLessThan(
+        300,
+      );
+      await drained(stub);
+      return (
+        f.told
+          // Of the agents, and not that a copy is to be read again.
+          .filter((t) => /^\d{8,} (?!look$)/.test(t))
+          .map((t) => (f.waits.includes(t) ? `${t}, waits` : t))
+          .toSorted()
+      );
+    };
+    await done(OWNER, "POST", "/issues", { title: "Seats" });
+    expect(
+      await done(OWNER, "PATCH", "/issues/1", { assignees: [MINE] }),
+    ).toEqual([`${String(MINE)} assign`]);
+    await done(MEMBER, "PATCH", "/issues/1", { assignees: [MINE, THEIRS] });
+    const says = (
+      who: number,
+      body: string,
+      mentions: readonly number[] = [],
+    ) => done(who, "POST", "/issues/1/comments", { body, mentions });
+    expect(await says(OWNER, "Not more than 3.")).toEqual([
+      `${String(MINE)} answered_you`,
+      `${String(THEIRS)} assign, waits`,
+    ]);
+    expect(await says(MEMBER, "Noted.")).toEqual([
+      `${String(MINE)} assign, waits`,
+      `${String(THEIRS)} answered_you`,
+    ]);
+    expect(await says(OWNER, "@theirs Is that so?", [THEIRS])).toEqual([
+      `${String(MINE)} assign, waits`,
+      `${String(THEIRS)} mention`,
+    ]);
+    expect(await says(OTHER, "Me too")).toEqual([
+      `${String(MINE)} assign, waits`,
+      `${String(THEIRS)} assign, waits`,
+    ]);
+    // Taking a comment back wakes nobody: the ones it left waiting go on waiting.
+    const said = await call(stub, MEMBER, "POST", "/issues/1/comments", {
+      body: "Never mind.",
+    });
+    const { commentId } = said.body as { readonly commentId: number };
+    await drained(stub);
+    expect(
+      await done(
+        MEMBER,
+        "DELETE",
+        `/issues/comments/${String(commentId)}`,
+        undefined,
+      ),
+    ).toEqual([
+      `${String(MINE)} assign, waits`,
+      `${String(THEIRS)} assign, waits`,
+    ]);
+    // What it's asked to do changed: heard as before, whoever did it.
+    expect(
+      await done(MEMBER, "PATCH", "/issues/1", { state: "closed" }),
+    ).toEqual([`${String(MINE)} assign`, `${String(THEIRS)} assign`]);
+  });
 
   it("tells an agent that whoever it asked closed the issue without an answer, unless they've written there since (githost#1089)", async () => {
     const AGENT = AGENT_IDS + 7;
