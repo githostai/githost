@@ -149,7 +149,7 @@ const loadDiff = parent === undefined || from !== undefined ? undefined : (path:
     </StandingGoal>
   )}
   {straight?.words !== undefined && <WordsChanged changed={straight.words} files={straight.job === undefined ? "#changes-h" : comparePath(name, straight.job.old, straight.job.new)} pageAt={one ? undefined : pageAt} part />}
-  {byWords && answer !== undefined && me !== null && <AnswerHere answer={answer} login={straight.by} shown={agent} viewer={me.login} />}
+  {byWords && answer !== undefined && me !== null && <AnswerHere answer={answer} login={straight.by} shown={agent} viewer={me.name} />}
   <header class="ch">
     {jobFor !== undefined && <h2 class="ch-own">{title}</h2>}
     <div class="ch-card">
@@ -180,7 +180,7 @@ const loadDiff = parent === undefined || from !== undefined ? undefined : (path:
         rather than a loose line and list of its own. */}
     {c.files.length === 0 ? <p class="empty">No file changes.</p> : <Diff split={dv.split} spacesHidden={dv.hidden} files={c.files} tree total={c.totalFiles} load={loadDiff} sides={sides} colors={c.hlLate === true ? withView(commitColorsPath(name, c.oid, from), dv) : undefined} />}
   </section>
-  {!byWords && straight !== undefined && answer !== undefined && me !== null && <AnswerHere answer={answer} login={straight.by} shown={agent} viewer={me.login} />}
+  {!byWords && straight !== undefined && answer !== undefined && me !== null && <AnswerHere answer={answer} login={straight.by} shown={agent} viewer={me.name} />}
 </div>
 <style>
   /* Over the files' sheets, the head is on their inset (section-head.css). */
