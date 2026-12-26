@@ -7,6 +7,7 @@
 //   issue       their words, as they said them (whom they name 1, the issue 1)
 //   lead        the agent, its budget and place, at the repository's owner (1; and 1 to find a free name, as above)
 //   role        the lead's, on the repository (1)
+//   assigned    the issue, to the lead, by its person: what they write there is for the lead (1)
 //   session     its first, at the lead (1)
 //
 // Each is asked on S(auth, "program") acting for the person, at the object that decides it, which judges them
@@ -18,7 +19,7 @@
 // - the files: each only where none is, and the same commit again is answered as made;
 // - the issue: the Repo answers the one with the same words by the same person since the step was first asked;
 // - the lead: its owner's object answers the one with the same maker, role and budget since then;
-// - its role and place are puts, and its session is kept at the lead by this start's id.
+// - its role, its place and the issue being its own are puts, and its session is kept at the lead by this start's id.
 //
 // A refusal stops the start, with why, for its person to put right and press again. Anything else is tried
 // again, further apart each time, and stops it too once it has failed for a few minutes.
@@ -288,6 +289,10 @@ async function next(
   if (made.role === undefined) {
     await giveRole(context, going, repoId, made.agentId);
     return { role: true };
+  }
+  if (made.assigned === undefined) {
+    await assignLead(context, repoId, made.issue, made.agentId);
+    return { assigned: true };
   }
   return {
     sessionId: await startLead(context, going, {
@@ -669,6 +674,25 @@ async function giveRole(
     repoId,
     agentId,
     start.cause,
+  );
+}
+
+/**
+ * Their issue, given to the lead as they'd assign it by hand (githost#1106). It starts nobody: this claim isn't
+ * a credential that could start an agent (issues-assign-start.ts), and the next step starts the lead.
+ */
+async function assignLead(
+  context: Account.Context,
+  repoId: number,
+  issue: number,
+  agentId: number,
+): Promise<void> {
+  await IssuesClient.assign(
+    { RepoDomain: context.env.RepoDomain, token: await seal(context, "repo") },
+    repoId,
+    issue,
+    [agentId],
+    "add",
   );
 }
 

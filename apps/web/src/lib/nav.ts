@@ -77,7 +77,7 @@ export interface MenuLink {
 export function createMenu(me: Me): MenuLink[] {
   const all: MenuLink[] = [
     {
-      label: "Start a program",
+      label: "Ask for something new",
       href: startProgramPath(),
       icon: "rocket",
       enabled: me.kind === "user",

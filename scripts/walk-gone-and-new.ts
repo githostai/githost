@@ -221,7 +221,8 @@ export default async function walk(w: Walk): Promise<void> {
       },
     ],
   );
-  // Eight pages put into lists, and a rule lost on the one that changed least (githost#1108).
+  // Seven pages put into lists with one new line each, one of which lost a rule too, and an eighth that changed least and
+  // lost another (githost#1108).
   const PLACES = ["pier", "hut", "slipway", "cafe", "shop", "beach", "harbor"];
   const about = (place: string): readonly string[] => [
     `The ${place} opens at nine.`,
@@ -249,9 +250,10 @@ export default async function walk(w: Walk): Promise<void> {
     [
       ...PLACES.map((p) => ({
         path: `places/${p}.html`,
-        content: `<!doctype html><title>Guide</title>\n<h1>Guide</h1>\n<ul>\n${about(
-          p,
-        )
+        content: `<!doctype html><title>Guide</title>\n<h1>Guide</h1>\n<ul>\n${[
+          ...about(p).filter((x) => x !== "Dogs are welcome at the hut."),
+          "Call us before five.",
+        ]
           .map((x) => `  <li>${x}</li>\n`)
           .join("")}</ul>\n`,
       })),
@@ -268,7 +270,10 @@ export default async function walk(w: Walk): Promise<void> {
       many,
       (t: string) =>
         t.includes(`rates.html Gone ${LOST}`) &&
-        t.includes("5 more pages, every sentence still there") &&
+        t.includes("hut.html 1 sentence gone, 1 new") &&
+        t.includes(
+          "beach.html and 5 more pages: every sentence still there, 1 new",
+        ) &&
         !t.includes("not compared"),
     ] as const,
     [
@@ -309,11 +314,14 @@ export default async function walk(w: Walk): Promise<void> {
         );
         await shot(as);
         if (name === "many") {
-          await page.locator(".words-rest > summary").click();
+          await page.locator(".words-short > summary").last().click();
+          await page.locator(".words-short .same > summary").click();
           const opened = (await words.innerText()).replace(/\s+/g, " ");
           check(
-            `${as}: the rest open to a line each`,
-            opened.includes("harbor.html every sentence still there"),
+            `${as}: those that changed alike are named, with what's new on each`,
+            opened.includes("The same on 5 more pages") &&
+              opened.includes("harbor.html") &&
+              opened.includes("Call us before five."),
             opened,
           );
         }

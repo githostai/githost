@@ -34,13 +34,18 @@ export type PageWords =
       readonly words: ChangedWords;
       /** It's a list of lines, such as prices: its lines are compared and not its sentences. */
       readonly byLine: boolean;
+      /** The other pages where the very same words are gone, changed and new. */
+      readonly also: readonly string[];
     }
   | { readonly is: "deleted"; readonly path: string }
   /** Too long, or not text: nothing can be said of it. */
   | { readonly is: "unread"; readonly path: string };
 
 export interface WordsChanged {
-  /** Those that lost something first, and of them the one whose lost sentence is least like anything new in it. */
+  /**
+   * Those that lost something first, and of them the one whose lost sentence is least like anything new in it. Pages that
+   * changed in the very same way are one entry; of entries alike in what they lost, the one with fewer pages is first.
+   */
   readonly pages: readonly PageWords[];
   /** Other pages of words it changes that weren't compared. */
   readonly more: number;
@@ -62,6 +67,35 @@ const likelyLost = (p: PageWords & { is: "compared" }): number =>
     mostLost(p.words) ?? -1,
     p.words.telling > 0 && !p.byLine ? TURNED : -1,
   );
+
+/** Past this many sentences gone, what's said of a page has its own length in it (WordsOfPage's "Mostly rewritten"). */
+const ITS_OWN = 8;
+
+/**
+ * Pages that changed in the very same way are one, so a new footer on twenty pages doesn't hide the page where something
+ * else changed too. Only the same words are the same: "a price changed" on each would hide the one price that's wrong.
+ */
+function together(pages: readonly PageWords[]): readonly PageWords[] {
+  const by = new Map<string, PageWords & { is: "compared" }>();
+  const out: PageWords[] = [];
+  for (const p of pages) {
+    if (p.is !== "compared" || p.words.gone.length > ITS_OWN) {
+      out.push(p);
+      continue;
+    }
+    const key = JSON.stringify([p.byLine, p.words]);
+    const first = by.get(key);
+    by.set(
+      key,
+      first === undefined ? p : { ...first, also: [...first.also, p.path] },
+    );
+  }
+  return [...out, ...by.values()];
+}
+
+/** How many pages an entry speaks for. */
+export const pagesIn = (p: PageWords): number =>
+  p.is === "compared" ? 1 + p.also.length : 1;
 
 /** What it asks of the code reads (lib/code/reads.ts). */
 export interface Reads {
@@ -163,13 +197,17 @@ export async function wordsChanged(
           path,
           ...marked(goneAndNew(before, after, kind)),
           byLine: kind === "lines",
+          also: [],
         });
       }
     }
     const lost = (p: PageWords): number =>
       p.is === "deleted" ? 2 : p.is === "compared" ? likelyLost(p) : 0;
     return {
-      pages: pages.toSorted((a, b) => lost(b) - lost(a)),
+      // Sorting keeps the order of equals, so the fewest pages come first of those alike in what they lost.
+      pages: together(pages)
+        .toSorted((a, b) => pagesIn(a) - pagesIn(b))
+        .toSorted((a, b) => lost(b) - lost(a)),
       more: all.length - pages.length,
       others: [...left, ...all.slice(COMPARED).map((f) => f.path)].slice(
         0,

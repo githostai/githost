@@ -47,6 +47,7 @@ import KeepsUp from "../../components/agents/KeepsUp.astro";
 import SinceLooked from "../../components/agents/SinceLooked.astro";
 import { whereOf } from "../../lib/account/work-where";
 import { MERGED_SHOWN, pullsShown } from "../../lib/account/agent-pulls";
+import { closeIssue } from "../../lib/account/close-issue";
 import { writeToAgent } from "../../lib/account/write-to";
 import { answeredFor, looksAgainAt, mayHaveAsked, readBefore } from "../../lib/account/asked-to-run";
 import { answerAsked, askedOf } from "../../lib/account/questions";
@@ -191,6 +192,11 @@ if (Astro.request.method === "POST") {
   const onGoal = await goalAnswer(s, form, Astro.url, goalBack, (agent) => (agent.toLowerCase() === name.toLowerCase() ? "#goal" : `#a-${agentShown(agent, agent.slice(0, agent.indexOf("/")))}`));
   if (onGoal !== null && "redirect" in onGoal) return Astro.redirect(onGoal.redirect, 303);
   goalActed = onGoal;
+  // The issue a goal called done was set on (components/agents/GoalLine.astro): closed, the page is as it was after Done.
+  if (action === "close-issue") {
+    const failed = await closeIssue(s, field("issue"));
+    return Astro.redirect(`${here}?${new URLSearchParams(failed === null ? { answered: name, verdict: "done", closed: "1" } : { failed })}#goal`, 303);
+  }
   // Words to it (components/agents/WriteBox.astro, lib/account/write-to.ts): 3 calls, then a
   // redirect with how it went. The box puts back what was typed after a refusal.
   const written = await writeToAgent(s, name, form);
