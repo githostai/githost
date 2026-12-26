@@ -17,6 +17,7 @@ import migration0014 from "../../migrations/transcript/0014-tasks.sql";
 import migration0015 from "../../migrations/transcript/0015-kept-back.sql";
 import migration0016 from "../../migrations/transcript/0016-last-words.sql";
 import migration0017 from "../../migrations/transcript/0017-given.sql";
+import migration0018 from "../../migrations/transcript/0018-answer-pictures.sql";
 import goes0001 from "../../migrations/transcript-goes/0001-goes-at.sql";
 import * as Transcript from "./transcript.ts";
 import type { LastSaid } from "./transcript-answers.ts";
@@ -46,6 +47,12 @@ const transcriptMigrations: readonly Migration[] = [
   { aspect: "transcript", version: 15, name: "kept-back", sql: migration0015 },
   { aspect: "transcript", version: 16, name: "last-words", sql: migration0016 },
   { aspect: "transcript", version: 17, name: "given", sql: migration0017 },
+  {
+    aspect: "transcript",
+    version: 18,
+    name: "answer-pictures",
+    sql: migration0018,
+  },
   // When one is let go, if ever (githost#765): a column of Transcript, an aspect of its own.
   { aspect: "transcript-goes", version: 1, name: "goes-at", sql: goes0001 },
 ];

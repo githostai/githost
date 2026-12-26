@@ -144,6 +144,9 @@ pub struct Session {
     pub agent: Agent,
     pub native: Native,
     pub nonce: String,
+    /// Its `nonce` was made for a launch that other agents here can't read it from (`Runner::apart`).
+    #[serde(default)]
+    pub apart: bool,
     pub workdir: PathBuf,
     /// `running` or `asleep`.
     pub state: String,
@@ -2380,6 +2383,9 @@ const LOGIN_GONE: &str = "the owner removed their Claude login from githost, so 
 /// Where githostd keeps the sandboxed sessions' helper address (`sandbox_helper`).
 const SANDBOX_HELPER_FILE: &str = "helper-tcp";
 
+/// The files in githost-runner's home that a session, or this computer, is known to githost by.
+const KEYS: [&str; 3] = ["sessions/*/settings.json", "state.json", "runner-token"];
+
 /// What the session's sandbox may reach: githost (git over HTTP to it, from any shell), and the
 /// runner's helper socket. Claude Code's sandbox refuses every other connection by default, and git
 /// to githost fails at connect without this (the first real run). A githost on loopback needs
@@ -3844,8 +3850,8 @@ impl Runner {
     /// The helpers again on loopback TCP, for sandboxed sessions' git on Linux (`sandbox_helper`),
     /// on the port it had before if it can, so sessions started before a restart still reach it.
     /// Over TCP the peer's user isn't checked; the nonce is what answers. No sandboxed session can read
-    /// another's, and no other account on the computer can read any: it's only in files and
-    /// environments that are this user's, never on a command line. Failing is a warning: those sessions' git then can't fetch.
+    /// another's, since the files that have them are closed to it (`apart`), and no other account on the computer can
+    /// read any: it's only in files and environments that are this user's, never on a command line. Failing is a warning: those sessions' git then can't fetch.
     fn bind_sandbox_helper(self: &Arc<Self>) {
         let saved = self.home.join(SANDBOX_HELPER_FILE);
         let mut tries = vec!["tcp:127.0.0.1:0".to_string()];
@@ -3876,6 +3882,21 @@ impl Runner {
         } else {
             tcp
         }
+    }
+
+    /// A new key for a session about to be launched whose own could have been read by another agent here: one from
+    /// before keys were closed to them. Once, since a terminal open on it goes on with the key it has.
+    fn key_apart(&self, s: &mut Session) {
+        if s.apart || !self.cfg.persons() {
+            return;
+        }
+        s.apart = true;
+        s.nonce = crate::util::hex(&crate::util::rand_bytes::<24>());
+        self.with_state(|st| {
+            if let Some(x) = st.sessions.get_mut(&s.session) {
+                (x.apart, x.nonce) = (true, s.nonce.clone());
+            }
+        });
     }
 
     /// Whether this runner opens the web sign-in door (web_door.rs): only in githost's container,
@@ -4792,6 +4813,7 @@ impl Runner {
             true => crate::agents_settings::read(&self.home)?,
             false => None,
         };
+        let limited = theirs.is_some() || crate::agents_settings::sandboxed(&claude_dir());
         // The platform's settings (handover §1): no worktree isolation (E28), no auto-memory (E30),
         // a sandbox writing only the agent's folder that can reach the runner's socket. Chrome is
         // off by flag (E29); plugins are only the one passed by flag (E27).
@@ -4880,6 +4902,17 @@ impl Runner {
         {
             sandbox.as_object_mut().unwrap().remove("network");
         }
+        // What's closed to it of the other agents here, and of githost-runner's own (apart.rs).
+        let apart = self
+            .cfg
+            .persons()
+            .then(|| self.apart(s, cwd, &dir, &tmp, &secrets, limited));
+        if self.cfg.persons() {
+            // For its commands always as where they're limited: a sandbox can be turned on in more places than are
+            // read here, an organization's settings among them, and where it's off this is nothing.
+            let commands = self.apart(s, cwd, &dir, &tmp, &secrets, true);
+            crate::kit::add(&mut sandbox["filesystem"], commands.sandbox());
+        }
         // githost's own tools are allowed, as a program's servers are (kit.rs): githost gives them for
         // the agent's work. Everything else is Claude Code's to decide.
         let mut settings = json!({
@@ -4900,6 +4933,15 @@ impl Runner {
                 quote(&self.home.join(UNSAVED_WORD).display().to_string())
             ),
             None => String::new(),
+        };
+        let word = match &apart {
+            Some(apart) => {
+                let f = dir.join(crate::apart::FILE);
+                crate::util::write_private(&f, &serde_json::to_vec_pretty(apart).unwrap())
+                    .map_err(|e| format!("{}: {e}", f.display()))?;
+                format!("{word} --apart {}", quote(&f.display().to_string()))
+            }
+            None => word,
         };
         settings["hooks"] = json!({ "PreToolUse": [{ "hooks": [{
             "type": "command",
@@ -4996,11 +5038,17 @@ impl Runner {
         let container = self.cfg.container.is_some();
         let mut settings = match theirs {
             Some(theirs) => {
-                let closed = self.closed_settings(&dir);
+                let closed = self.closed_settings(&dir, &s.workdir);
                 crate::agents_settings::under(settings, theirs, &closed)
             }
             None => crate::kit::settings(settings, &s.kit, !self.cfg.persons()),
         };
+        if self.cfg.persons() {
+            crate::kit::add(
+                &mut settings,
+                json!({ "permissions": { "deny": self.closed_keys() } }),
+            );
+        }
         if let Some(rules) = &s.rules {
             crate::kit::add(&mut settings, rules.now());
         }
@@ -5051,18 +5099,118 @@ impl Runner {
     /// The rules that keep an agent from changing what limits it, where its person set limits for agents: their
     /// settings, what a session is given in `dir`, and the files Claude Code adds from the person's own folder
     /// and the agent's, whose lists would add to these. Its commands' sandbox keeps to the same rules.
-    fn closed_settings(&self, dir: &Path) -> Vec<String> {
+    /// Of its own folder `workdir`, all that Claude Code would run outside the sandbox at its next start: the hooks
+    /// that settings, skills and subagents name, and servers. Its repositories' are in their clones, for it to work on.
+    fn closed_settings(&self, dir: &Path, workdir: &Path) -> Vec<String> {
         let mut closed: Vec<String> = [
             crate::agents_settings::file(&self.home).unwrap_or_default(),
             self.home.join("config.json"),
             dir.join("settings.json"),
             claude_dir().join("settings.json"),
+            workdir.join(".mcp.json"),
+            workdir.join(".claude/**"),
         ]
         .iter()
         .map(|p| crate::agents_settings::no_edit(p))
         .collect();
         closed.push("Edit(.claude/settings*.json)".into());
         closed
+    }
+
+    /// The rules against reading what one agent could act as another with, or as this computer: each session's key and
+    /// the computer's credential. No agent's work needs them, whoever limits it or not. The sandbox and the hook
+    /// before each tool hold the same (`apart`); these are for the commands Claude Code reads the paths of, where
+    /// there's no sandbox.
+    fn closed_keys(&self) -> Vec<String> {
+        let all = crate::config::everyones(&self.home);
+        // A project joined after this session began has a home of its own too.
+        [self.home.clone(), all.to_path_buf(), all.join("projects/*")]
+            .iter()
+            .flat_map(|h| KEYS.map(|k| h.join(k)))
+            .map(|p| crate::agents_settings::no_read(&p))
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect()
+    }
+
+    /// Whether the folder agents' folders are in can be closed to them but for their own.
+    fn root_closes(&self) -> bool {
+        let person = crate::util::person_home();
+        crate::apart::closable(&self.root(), Some(&person), &[&self.exe])
+    }
+
+    /// What to say where a person limits their agents and has their folders somewhere that can't be closed: they're
+    /// open to each other.
+    pub fn agents_open(&self) -> Option<String> {
+        let limited = matches!(crate::agents_settings::read(&self.home), Ok(Some(_)));
+        (self.cfg.persons() && self.cfg.container.is_none() && limited && !self.root_closes()).then(|| {
+            format!(
+                "Your settings for agents don't keep them out of each other's folders here, because those are in {}, \
+                 which has other things of yours too. Set `root` in {} to a folder with nothing else in it",
+                self.root().display(),
+                self.home.join("config.json").display()
+            )
+        })
+    }
+
+    /// What's closed to `s` of the other agents here and of githost-runner's own, and what of it is the session's and
+    /// open. Where its person limits agents (`limited`), that's githost-runner's whole folder, wherever agents' folders
+    /// are, and the files with agents' secrets; else what has keys alone, since an agent reaches what its person can.
+    fn apart(
+        &self,
+        s: &Session,
+        cwd: &Path,
+        dir: &Path,
+        tmp: &Path,
+        secrets: &Path,
+        limited: bool,
+    ) -> crate::apart::Apart {
+        let mut closed = if limited {
+            let mut all = vec![crate::config::everyones(&self.home).to_path_buf()];
+            if self.root_closes() {
+                all.push(self.root());
+            }
+            all
+        } else {
+            crate::apart::keys(&self.home)
+        };
+        if self.cfg.container.is_some() && on_tmpfs(Path::new(SHM)) {
+            closed.push(shm_root(&self.home));
+        }
+        let mut open = vec![s.workdir.clone(), cwd.to_path_buf(), tmp.to_path_buf()];
+        // Its shell's and its git's, which its commands read.
+        let mut readable = ["env.sh", "gitconfig", "gitignore"]
+            .map(|f| dir.join(f))
+            .to_vec();
+        if self.cfg.container.is_some() {
+            readable.push(secrets.to_path_buf());
+        }
+        // githost's plugin, which a session goes on with as it was at its launch: every version's is in one folder.
+        readable.push(self.home.join("plugin"));
+        readable.extend(self.cfg.plugin_dir.clone());
+        // To tell its person what holds it.
+        readable.extend(crate::agents_settings::file(&self.home));
+        readable.push(self.exe.clone());
+        // Where its git asks for the agent's sign-in; on Linux that's over TCP (`sandbox_helper`).
+        if cfg!(target_os = "macos") {
+            readable.push(self.helper_addr().into());
+        }
+        // Each folder once, and only what's closed around it needs opening.
+        let all = closed.clone();
+        closed.retain(|c| !all.iter().any(|a| a != c && c.starts_with(a)));
+        closed.sort();
+        closed.dedup();
+        for list in [&mut open, &mut readable] {
+            list.retain(|o| closed.iter().any(|c| o.starts_with(c)));
+            list.sort();
+            list.dedup();
+        }
+        crate::apart::Apart {
+            closed,
+            open,
+            readable,
+            home: self.home.clone(),
+        }
     }
 
     /// In a container, the files in `dir` that have the agent's secrets, and which of them is the settings it's
@@ -6611,6 +6759,7 @@ impl Runner {
             return Err("it has a budget, and nothing would count what it spends".into());
         }
         let secrets = self.ready_to_launch(&s, SECRETS_WAIT_TICK)?;
+        self.key_apart(&mut s);
         let mut l = self.launch(&s, told, &secrets)?;
         l.rechosen = flags;
         // Again, as it's launched: what its last process wrote as it ended isn't this one's.
@@ -7772,6 +7921,7 @@ impl Runner {
                 session_id: crate::util::uuid(),
             },
             nonce: crate::util::hex(&crate::util::rand_bytes::<24>()),
+            apart: true,
             workdir: workdir.clone(),
             state: "running".into(),
             cut: false,
@@ -9845,6 +9995,7 @@ impl Runner {
                 session_id: native_id.clone(),
             },
             nonce: crate::util::hex(&crate::util::rand_bytes::<24>()),
+            apart: true,
             workdir: workdir.clone(),
             state: "running".into(),
             cut: false,
@@ -10134,6 +10285,7 @@ impl Runner {
         if never_spoke {
             s.native.session_id = crate::util::uuid();
         }
+        self.key_apart(&mut s);
         let l = self.launch(&s, told.trim_start().to_string(), &secrets)?;
         let began = now();
         let native = if never_spoke {
@@ -12455,6 +12607,7 @@ impl Runner {
         let (mstate, since) = *self.machine.lock().unwrap();
         let signed_in = self.sign_in.lock().unwrap().signed_in;
         let mut conditions = self.conditions.lock().unwrap().clone();
+        conditions.extend(self.agents_open().map(|w| homeless(&w)));
         // A codespace says it in its own way, and holds its agents until somebody signs in.
         // Without a Claude Code there's nobody to ask, and that's said already. While its sign-in is open in
         // the terminal, that's what's waited for.
@@ -13523,6 +13676,7 @@ impl Runner {
                     session_id: native,
                 },
                 nonce: crate::util::hex(&crate::util::rand_bytes::<24>()),
+                apart: true,
                 workdir,
                 state: if row.map(|r| r.alive()).unwrap_or(false) {
                     "running".into()
@@ -16556,6 +16710,155 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
+    /// What one agent could act as another with is closed to it, limited by its person or not; where it's limited, so
+    /// is all of githost-runner's folder but its own part.
+    #[cfg(unix)]
+    #[test]
+    fn a_session_is_given_what_closes_the_other_agents_here_to_it() {
+        let d = crate::util::TestDir::new("githostd-apart");
+        let d = d.canonicalize().unwrap();
+        let home = d.join("home");
+        let work = home.join("agents/o-a");
+        std::fs::create_dir_all(&work).unwrap();
+        let project = home.join("projects/0011223344556677-web");
+        std::fs::create_dir_all(&project).unwrap();
+        std::fs::write(project.join("runner-token"), "t").unwrap();
+        let r = Runner::new(home.clone(), Config::default(), "t", None);
+        *r.mcp.lock().unwrap() = Some("http://127.0.0.1:9/mcp".into());
+        let s: Session = serde_json::from_value(json!({
+            "session": "s1", "agent": { "login": "o/a" },
+            "native": { "id": "", "session_id": "n1" }, "nonce": "n",
+            "workdir": work, "state": "running", "started": 0, "plugin": true
+        }))
+        .unwrap();
+        let given = || {
+            let (sp, _) = r.files(&s, &s.cwd()).unwrap();
+            let v: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(&sp).unwrap()).unwrap();
+            let kept: crate::apart::Apart =
+                serde_json::from_slice(&std::fs::read(sp.with_file_name("apart.json")).unwrap())
+                    .unwrap();
+            // Commands are held to all of it wherever there's a sandbox, whoever turned it on.
+            let files = &v["sandbox"]["filesystem"];
+            assert_eq!(files["denyRead"], json!([home]), "{v}");
+            assert!(
+                files["allowRead"]
+                    .as_array()
+                    .unwrap()
+                    .contains(&json!(work)),
+                "{v}"
+            );
+            assert!(
+                v["hooks"]["PreToolUse"].to_string().contains("--apart"),
+                "{v}"
+            );
+            (v, kept)
+        };
+        let denies = |v: &serde_json::Value, rule: String| {
+            v["permissions"]["deny"]
+                .as_array()
+                .unwrap()
+                .contains(&json!(rule))
+        };
+        let reads = |kept: &crate::apart::Apart, p: &Path| {
+            kept.refusal(
+                &json!({ "tool_name": "Read", "tool_input": { "file_path": p }, "cwd": work }),
+            )
+            .is_none()
+        };
+        let keys = [
+            home.join("state.json"),
+            home.join("runner-token"),
+            home.join("sessions/s1/settings.json"),
+            home.join("sessions/s2/settings.json"),
+            project.join("state.json"),
+            project.join("runner-token"),
+            project.join("sessions/s3/settings.json"),
+        ];
+        let theirs = home.join("agents/o-b/.claude/settings.json");
+        let own = [
+            work.join("a.txt"),
+            home.join("sessions/s1/env.sh"),
+            home.join("sessions/s1/gitconfig"),
+            home.join("tmp/s1/x"),
+            home.join("plugin/an-older-one/skills/x/SKILL.md"),
+        ];
+        // Whatever their person set, or nothing.
+        let (v, kept) = given();
+        for h in [&home, &home.join("projects/*")] {
+            for k in ["sessions/*/settings.json", "state.json", "runner-token"] {
+                assert!(
+                    denies(&v, crate::agents_settings::no_read(&h.join(k))),
+                    "{v}"
+                );
+            }
+        }
+        assert!(keys.iter().all(|k| !reads(&kept, k)), "{kept:?}");
+        assert!(own.iter().all(|k| reads(&kept, k)), "{kept:?}");
+        // An agent nothing limits reaches what its person can.
+        assert!(reads(&kept, &theirs), "{kept:?}");
+        std::fs::write(
+            home.join("settings.json"),
+            r#"{"sandbox":{"enabled":true}}"#,
+        )
+        .unwrap();
+        let (v, kept) = given();
+        assert!(keys.iter().all(|k| !reads(&kept, k)), "{kept:?}");
+        assert!(own.iter().all(|k| reads(&kept, k)), "{kept:?}");
+        assert!(!reads(&kept, &theirs), "{kept:?}");
+        assert!(!reads(&kept, &home.join("tmp/s2/x")), "{kept:?}");
+        assert!(reads(&kept, &home.join("settings.json")), "{kept:?}");
+        for p in [".mcp.json", ".claude/**"] {
+            assert!(
+                denies(&v, crate::agents_settings::no_edit(&work.join(p))),
+                "{v}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_person_who_limits_agents_hears_where_their_folders_cant_be_closed() {
+        let d = crate::util::TestDir::new("githostd-open-root");
+        let home = d.join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        let with = |root: PathBuf| {
+            let cfg = Config {
+                root: Some(root),
+                ..Config::default()
+            };
+            Runner::new(home.clone(), cfg, "t", None).agents_open()
+        };
+        let person = crate::util::person_home();
+        // Nobody limited them, so nothing's promised.
+        assert_eq!(with(person.clone()), None);
+        std::fs::write(home.join("settings.json"), "{}").unwrap();
+        assert!(with(person).is_some_and(|w| w.contains("`root`")));
+        assert_eq!(with(d.join("agents")), None);
+    }
+
+    #[test]
+    fn a_session_from_before_keys_were_closed_gets_a_new_one_once() {
+        let d = crate::util::TestDir::new("githostd-key-apart");
+        let r = Runner::new(d.join("home"), Config::default(), "t", None);
+        let mut s: Session = serde_json::from_value(json!({
+            "session": "s1", "agent": { "login": "o/a" },
+            "native": { "id": "", "session_id": "n1" }, "nonce": "old",
+            "workdir": d.join("work"), "state": "asleep", "started": 0
+        }))
+        .unwrap();
+        r.with_state(|st| st.sessions.insert("s1".into(), s.clone()));
+        r.key_apart(&mut s);
+        let new = s.nonce.clone();
+        assert!(new.len() == 48, "{new}");
+        // The old one opens nothing, and the new one does.
+        let kept = r.state.lock().unwrap().sessions["s1"].clone();
+        assert!(kept.nonce == new && kept.apart);
+        assert!(r.creds.read().unwrap().get("old").is_none());
+        assert!(r.creds.read().unwrap().contains_key(&new));
+        r.key_apart(&mut s);
+        assert_eq!(s.nonce, new);
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_session_in_a_persons_codespace_runs_claude_code_as_it_is() {
@@ -16583,20 +16886,22 @@ mod tests {
         .unwrap();
         let (sp, _) = r.files(&s, &s.cwd()).unwrap();
         let v: serde_json::Value = serde_json::from_slice(&std::fs::read(&sp).unwrap()).unwrap();
-        // The person's own sandbox setting, their permissions and Claude Code's classifier: nothing of githost's
-        // hidden or denied, and no hook but the one that stops it once githostd is gone.
+        // The person's own sandbox setting, their permissions and Claude Code's classifier: nothing hidden or denied
+        // but githostd's own keys, and no hook but the one that stops it once githostd is gone and holds the same.
         let sandbox = &v["sandbox"];
         for k in ["enabled", "allowUnsandboxedCommands", "failIfUnavailable"] {
             assert!(sandbox.get(k).is_none(), "{sandbox}");
         }
-        for k in ["denyRead", "allowRead", "denyWrite"] {
-            assert!(sandbox["filesystem"].get(k).is_none(), "{sandbox}");
-        }
-        assert_eq!(
-            v["permissions"],
-            json!({ "allow": ["mcp__githost"] }),
-            "{v}"
+        assert!(
+            sandbox["filesystem"].get("denyWrite").is_none(),
+            "{sandbox}"
         );
+        let home = d.join("person/.githostd").canonicalize().unwrap();
+        let hidden = sandbox["filesystem"]["denyRead"].as_array().unwrap();
+        assert!(hidden.contains(&json!(home)), "{sandbox}");
+        assert!(!hidden.contains(&json!(d.join("person"))), "{sandbox}");
+        assert_eq!(v["permissions"]["allow"], json!(["mcp__githost"]), "{v}");
+        assert_eq!(v["permissions"]["deny"], json!(r.closed_keys()), "{v}");
         assert!(v.get("claudeMdExcludes").is_none(), "{v}");
         let hooks = v["hooks"]["PreToolUse"].to_string();
         assert!(

@@ -181,6 +181,9 @@ describe("a browser let into a port of an agent's machine", () => {
     const agent = await principalSeal("agent", "full");
     expect((await code(session, {}, "agent", agent)).status).toBe(403);
     expect((await code(session, {}, "person", agent)).status).toBe(403);
+    // Another person, at this one's Account with the session this one signed in with.
+    const other = await principalSeal("stranger", "session");
+    expect((await code(session, {}, "person", other)).status).toBe(403);
     // Another person's session, and one that isn't a session at all.
     const theirs = await rawToken("stranger", "session", "stranger");
     expect((await code(theirs)).status).toBe(404);
@@ -221,6 +224,14 @@ describe("a browser let into a port of an agent's machine", () => {
       storage.sql.exec("DELETE FROM Token WHERE tokenId = 't-session'");
     });
     expect((await grant(pass)).status).toBe(404);
+  });
+
+  it("trades no code once its person has signed out of the browser that asked", async () => {
+    const minted = await code(await world());
+    await runInDurableObject(stubOf("person"), (_i, { storage }) => {
+      storage.sql.exec("DELETE FROM Token WHERE tokenId = 't-session'");
+    });
+    expect((await trade(field(minted.body, "code"))).status).toBe(404);
   });
 
   it("grants nothing to a person who may not open the machine, whatever pass they hold", async () => {

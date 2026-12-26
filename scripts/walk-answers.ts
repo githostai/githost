@@ -6,9 +6,23 @@ import { parseDelivery, render } from "../plugins/githost/hooks/register.ts";
 import { session as agentSession } from "../plugins/githost/test/live.ts";
 import { joinComputer } from "../tests/runner/join.ts";
 import { stated } from "../tests/runner/stated.ts";
+import type { Page } from "playwright-core";
 import type { Walk } from "./look.ts";
 
+// tests/ui is checked under its own config, with the DOM lib: imported by a name tsc doesn't follow, as look.ts does.
+interface Capture {
+  capture: (page: Page) => Promise<Buffer>;
+}
+const captureModule = "../tests/ui/capture.ts";
+const { capture } = (await import(captureModule)) as Capture;
+
 type J = Record<string, unknown>;
+/** A picture as a line of the conversation names it. */
+interface Drawn {
+  readonly picture: string;
+  readonly width: number;
+  readonly height: number;
+}
 
 const LONG = [
   "The beds changed more than I expected, so here is each of them.",
@@ -267,7 +281,135 @@ export default async function walk(w: Walk): Promise<void> {
     first,
   );
 
-  // 5. A turn that ends with nothing said.
+  // 5. "Show me": the pictures it looked at come with its answer (githost/githost#1145).
+  const drawn = async (path: string, width: number): Promise<Drawn> => {
+    const other = await w.context.newPage();
+    await other.setViewportSize({ width, height: width < 500 ? 844 : 900 });
+    await other.goto(`${base}${path}`);
+    const bytes = new Uint8Array(await capture(other));
+    await other.close();
+    const hash = await crypto.subtle.digest("SHA-256", bytes);
+    const picture = Buffer.from(hash).toString("hex");
+    const r = await fetch(
+      `${base}/api/runner/sessions/${id}/transcript/pictures/${picture}`,
+      {
+        method: "PUT",
+        headers: { authorization: `Bearer ${joined.token}`, ...stated(bytes) },
+        body: bytes,
+      },
+    );
+    check("its picture goes up", r.status < 300, r.status);
+    return { picture, width, height: width < 500 ? 844 : 900 };
+  };
+  const looks = (n: string, p: Drawn) => [
+    line("assistant", [
+      {
+        type: "tool_use",
+        id: n,
+        name: "Read",
+        input: { file_path: `/srv/${n}.png` },
+      },
+    ]),
+    line("user", [
+      {
+        type: "tool_result",
+        tool_use_id: n,
+        content: [{ type: "image", media_type: "image/png", bytes: 1, ...p }],
+      },
+    ]),
+  ];
+  /** The pictures under a note's answer, by the widths they really have: 0 for one that didn't load. */
+  const pics = (text: string) => under(text).locator("a[data-picture] img");
+  const loaded = async (text: string, n: number): Promise<void> => {
+    let widths: number[] = [];
+    for (let i = 0; i < 40; i++) {
+      for (const p of await pics(text).all())
+        await p.scrollIntoViewIfNeeded().catch(() => undefined);
+      widths = await pics(text).evaluateAll((all) =>
+        all.map((p) => Number(Reflect.get(p, "naturalWidth"))),
+      );
+      if (widths.length === n && widths.every((x) => x > 0)) break;
+      await page.waitForTimeout(500);
+    }
+    check(
+      `${String(n)} under "${text}", on the same load`,
+      widths.length === n && widths.every((x) => x > 0) && (await same()),
+      widths,
+    );
+  };
+  const phone = await drawn("/agents", 390);
+  await write("Show me the list, on a phone.");
+  d = await take("Show me the list, on a phone.");
+  await turn("working");
+  await upload([...d, ...looks("p1", phone)]);
+  await shows(
+    "a picture it's looked at isn't its answer yet",
+    "Show me the list, on a phone.",
+    /working on it/,
+  );
+  check("so none is shown", (await pics("on a phone.").count()) === 0);
+  await upload([says("That's the list. Your agents are in it by name.")]);
+  await turn("idle");
+  await shows(
+    "it says what it shows",
+    "Show me the list, on a phone.",
+    /That's the list/,
+  );
+  await loaded("Show me the list, on a phone.", 1);
+  await four("answers-show-1-one");
+  await pics("Show me the list, on a phone.").click();
+  const over = page.locator("dialog.pic-over");
+  await over.waitFor().catch(() => undefined);
+  await page.waitForTimeout(500);
+  check("pressed, it opens over the page", await over.isVisible());
+  await shot("answers-show-2-open-390");
+  await page.getByRole("button", { name: "Close the picture" }).click();
+  await over.waitFor({ state: "detached" }).catch(() => undefined);
+  check(
+    "and closing it leaves her where she was",
+    (await over.count()) === 0 && (await same()),
+  );
+
+  await write("Show me all of the pages you changed.");
+  const many = [
+    phone,
+    await drawn("/", 390),
+    await drawn("/settings/profile", 390),
+    await drawn("/settings/runners", 390),
+    await drawn("/", 1440),
+    await drawn("/agents/mara/tidewater/messages", 390),
+    await drawn("/agents", 1440),
+  ];
+  d = await take("Show me all of the pages you changed.");
+  await turn("working");
+  await upload([
+    ...d,
+    ...many.flatMap((p, i) => looks(`m${String(i)}`, p)),
+    says("Those are all of them, the list last."),
+  ]);
+  await turn("idle");
+  await shows(
+    "more than three say how many more",
+    "Show me all of the pages you changed.",
+    /and 4 more in its session/,
+  );
+  await loaded("Show me all of the pages you changed.", 3);
+  await four("answers-show-3-many");
+
+  // Asked from a phone, for pages as a phone has them: the most usual three.
+  await write("And the three you changed most, on a phone.");
+  d = await take("And the three you changed most, on a phone.");
+  await turn("working");
+  await upload([
+    ...d,
+    ...many.slice(0, 3).flatMap((p, i) => looks(`o${String(i)}`, p)),
+    says("The list, Home and your profile."),
+  ]);
+  await turn("idle");
+  await loaded("And the three you changed most, on a phone.", 3);
+  await four("answers-show-4-phones");
+
+  // 6. A turn that ends with nothing said.
   await write("Thanks. Nothing more for now.");
   d = await take("Thanks. Nothing more for now.");
   await turn("working");
@@ -292,10 +434,34 @@ export default async function walk(w: Walk): Promise<void> {
   const all = (await page.locator(".ex-list").innerText()).replace(/\s+/g, " ");
   check(
     "her messages page has the answers too",
-    /Goodbye, Mara/.test(all) && /next Tuesday/.test(all),
+    // The newest eight's (answers.ts ANSWERS_ASKED): the first of hers here is the ninth.
+    /here is each of them/.test(all) && /next Tuesday/.test(all),
     all.slice(0, 600),
   );
+  await mark();
+  check(
+    "and the pictures with them",
+    (await page.locator(".ex-list a[data-picture]").count()) === 7,
+  );
   await four("answers-5-messages");
+  for (const p of await page.locator(".ex-list a[data-picture] img").all()) {
+    await p.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(300);
+  }
+  await shot("answers-5-messages-pictures-390");
+  await page.locator(".ex-list a[data-picture]").last().click();
+  await page
+    .locator("dialog.pic-over")
+    .waitFor()
+    .catch(() => undefined);
+  check(
+    "a press opens one there too",
+    await page.locator("dialog.pic-over").isVisible(),
+  );
+  await page.keyboard.press("Escape");
+  const spot = await page
+    .getByRole("link", { name: "and 4 more in its session" })
+    .getAttribute("href");
   await page.getByRole("link", { name: "Read the rest" }).click();
   await page.waitForURL(/\/sessions\//);
   const there = page.getByText("The last line: count bed 4 again in a week.");
@@ -306,4 +472,12 @@ export default async function walk(w: Walk): Promise<void> {
     page.url().replace(base, ""),
   );
   await shot("answers-6-rest-390-light");
+  await page.goto(`${base}${spot ?? ""}`);
+  await page
+    .locator('main img[src*="/-/read/picture"]')
+    .first()
+    .waitFor()
+    .catch(() => undefined);
+  await page.waitForTimeout(1500);
+  await shot("answers-7-more-390-light");
 }
