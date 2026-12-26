@@ -9552,6 +9552,37 @@ describe("who's asking", () => {
     }
   });
 
+  it("wakes an agent once for its messages that couldn't start one of its own, and hands it the latest reason (githost#1117)", async () => {
+    const name = await gone();
+    // As auth's deliverAbout sends them, one for each thing it wrote (its session.test.ts holds the same shape).
+    const refused = (at: number, title: string): Inbox.Delivery => ({
+      ...delivery(1, { event: `not-started:7:${String(at)}`, at }),
+      repo: null,
+      subject: { type: "Session", title, url: "/agents/mona/scout" },
+      reason: "delegated",
+      involved: null,
+      state: {
+        v: at,
+        now: { wake: `not-started@${String(at)}` },
+        was: { wake: "" },
+      },
+    });
+    const at = 1_700_000_000_000;
+    await deliver(name, refused(at, "mona/scout didn't start again: fund it"));
+    await deliver(
+      name,
+      refused(at + 5, "mona/scout didn't start again: it has no computer"),
+    );
+    await settle(name);
+    expect(wakes()).toHaveLength(1);
+    const res = await call(name, "POST", "/deliveries/take", as("agent"));
+    const answer: unknown = await res.json();
+    const taken = takenOf(Reflect.get(Object(answer), "delivery"));
+    expect(taken?.threads.map((t) => [t.reason, t.subject.title])).toEqual([
+      ["delegated", "mona/scout didn't start again: it has no computer"],
+    ]);
+  });
+
   it("wakes for what's ready for the agent, never for what it's only in, until that's ready too", async () => {
     const name = await gone();
     // A comment on an issue it's in: it waits for the agent's next turn.

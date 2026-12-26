@@ -12186,6 +12186,16 @@ describe("an agent whose session was canceled", () => {
         },
       },
     ]);
+    // What's put right wakes nobody again: an agent has no line to settle.
+    await inAccount(AGENT, (c) => {
+      Money.given(c, 5_000_000);
+    });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(await asking(ACCOUNTS.person, Date.now())).toEqual({
+      wake: false,
+      why: "started",
+    });
+    expect(await lines()).toHaveLength(1);
   });
 
   it("tells whoever wrote what else is in the way once it's funded, for the same words (#902)", async () => {
