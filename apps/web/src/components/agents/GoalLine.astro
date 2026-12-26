@@ -22,6 +22,7 @@
  */
 import Time from "../Time.astro";
 import type { AgentProfile } from "../../lib/account/profile";
+import type { SinceAsked } from "../../lib/account/work-where";
 import type { GoalActed } from "../../lib/account/goal-row";
 import { issuePath, profilePath, pullPath } from "../../lib/format";
 import { refKey, type RefsNow } from "../../lib/status-refs";
@@ -39,6 +40,8 @@ interface Props {
   links: RefsNow;
   /** What it gave as showing it's done; null while it doesn't say so, and for a reader who isn't told. */
   shows?: AgentProfile["shows"] | undefined;
+  /** What it did since it was set the goal, said where it gave nothing that shows it's done. */
+  since?: SinceAsked | null | undefined;
   /** How the agent goes by in sentences. */
   short: string;
   /** Why it hasn't read the goal yet, and when it does. */
@@ -50,7 +53,7 @@ interface Props {
   /** The agent's page, where closing the goal's issue posts; null for a reader who doesn't act on it. */
   action: string | null;
 }
-const { goal, call, viewer, links, shows = null, short, unread, earlier, acted, action } = Astro.props;
+const { goal, call, viewer, links, shows = null, since = null, short, unread, earlier, acted, action } = Astro.props;
 // An answer shows on the line that says who called it; a goal set now, on the goal itself.
 const sent = acted?.called === "sent";
 const setNow = sent && acted.verdict === undefined ? { "data-focus-on-load": "" } : {};
@@ -151,7 +154,7 @@ const justRead = heard !== null && heard.at !== null && Date.now() - heard.at < 
 {toCheck !== null && toCheck.length > 0 && (
   <p class="goal-line goal-call goal-shows">{claims ? "To check it, see" : `${short} showed`} <ShownDone shows={toCheck} />.</p>
 )}
-{claims && shows !== null && shows.length === 0 && <p class="goal-line goal-call">{short} gave nothing that shows it.</p>}
+{claims && shows !== null && shows.length === 0 && <p class="goal-line goal-call">{short} didn't say how to check it.{since !== null && <>{" "}Since {goal.setBy === viewer ? "you asked" : "it was asked"}, {"branch" in since.on ? <>it pushed to <span class="mono">{since.on.branch}</span> <Time at={since.at} format="words" />. <a href={since.href}>See what it changed</a>.</> : since.on.merged ? <>its pull request <a href={since.href}>{since.on.pull}</a> was merged <Time at={since.at} format="words" />.</> : <>it opened <a href={since.href}>{since.on.pull}</a> <Time at={since.at} format="words" />. It isn't merged yet.</>}</>}</p>}
 {itsIssue !== null && (itsIssue.now.state === "open" || saysClosed) && (
   <div class="goal-line goal-call goal-issue">
     <p {...(saysClosed && closedNow ? { tabindex: "-1", "data-focus-on-load": "" } : {})}>The {itsIssue.now.isPull ? "pull request" : "issue"} it was for, <a href={itsIssue.href}>{itsIssue.text}</a>, is {saysClosed ? "closed" : itsIssue.now.isPull || action === null ? "still open" : itsIssue.now.mayClose === true ? "still open. Close it, or leave it open if there's more to do" : "still open, and isn't yours to close"}.</p>
