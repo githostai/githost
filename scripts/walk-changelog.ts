@@ -266,29 +266,10 @@ export default async function walk(w: Walk): Promise<void> {
       "Give requests back a little at a time",
       "Someone who ran out waited a whole minute. Requests come back as time goes by, so the wait is a fraction of a second.",
     );
-    await propose(
-      "harbor/architect",
-      "limits/agents",
-      LIMITS.replace("600", "1_200"),
-      "Let an agent make 1,200 requests a minute",
-      "An agent reading a large repository ran out twice today.",
-    );
     const pull = `/harbor/host/pull/${String(refill)}`;
     await cut("diff-split", `${pull}/files?diff=split`, {
       el: "section.file",
       window: 780,
-    });
-    await cut("pull-overlap", pull, {
-      el: "#merge .mb-head, #merge [data-overlaps]",
-      goesOn: true,
-      // Worked out after the push, so the page is asked again until it has it.
-      ready: async (p: Page) => {
-        for (let i = 0; i < 20; i++) {
-          if ((await p.locator("[data-overlaps]").count()) > 0) return;
-          await p.waitForTimeout(1000);
-          await p.reload({ waitUntil: "load" });
-        }
-      },
     });
   });
 

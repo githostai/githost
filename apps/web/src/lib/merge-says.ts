@@ -11,10 +11,10 @@ export type Tested = "passed" | "none" | "quiet" | "unread";
 const NOT_A_TEST = "overlaps";
 
 /**
- * The checks to list under a row that already says who else changes the same files: without githost's own note of it, which
- * would say it again, unless the base's rule asks for it by name (githost#1104).
+ * The checks the merge box lists: without githost's own note of who else changes the same files, which asks nothing of
+ * whoever merges, unless the base's rule asks for it by name (githost#1104). Agents hear of it when they push.
  */
-export const besideOverlaps = <
+export const toList = <
   C extends {
     readonly name: string;
     readonly creator: { readonly login: string };

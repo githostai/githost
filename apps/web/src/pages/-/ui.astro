@@ -527,7 +527,7 @@ const iconNames = Object.keys(ICONS) as IconName[];
       </Specimen>
       {merges().map((m, i) => (
         <Specimen title={`MergeBox: ${m.title}`} note={m.note} scope={`m${i}`}>
-          <div class="ui-merge"><MergeBox repo={repo} pull={m.pull} reviews={m.reviews} can={m.can} canComment overlaps={m.overlaps ?? []} headRuled={m.headRuled ?? false} /></div>
+          <div class="ui-merge"><MergeBox repo={repo} pull={m.pull} reviews={m.reviews} can={m.can} canComment headRuled={m.headRuled ?? false} /></div>
         </Specimen>
       ))}
       <Specimen title="In a card that frames them" note="MergeBox framed={false} and ChecksSummary plain: a closed pull request's station draws one frame, and what it holds gives up its own" wide scope="fr">

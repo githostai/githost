@@ -29,7 +29,6 @@ import * as ReadsClient from "@githost/repo/reads";
 import * as Pulls from "@githost/repo/pulls";
 import type * as Merge from "@githost/repo/merge";
 import type * as MergeQueue from "@githost/repo/merge-queue";
-import type * as Overlaps from "@githost/repo/overlaps";
 import type * as Repo from "@githost/repo/repo";
 import {
   type Approving,
@@ -49,7 +48,6 @@ import {
   type PendingReview,
   type Pull,
   type PullFile,
-  type PullOverlap,
   type PullProvenance,
   type Mentioned,
   type PullReview,
@@ -72,7 +70,7 @@ import { alreadyFound } from "../already-found";
 import type * as Acted from "@githost/repo/acted";
 import { awayFrom, type Away } from "./away.ts";
 import type { CheckRun, CommitStatus, DiffFile } from "../api";
-import { pullPath, repoPath, runPath, sessionPath } from "../format";
+import { repoPath, runPath, sessionPath } from "../format";
 import { webUrl } from "../web-url.ts";
 import type { ReachMark } from "../reach";
 import type { Commented, TimelineEntry, TimelineWindow } from "../timeline";
@@ -1797,36 +1795,4 @@ export function provenanceOf(
     agents,
     truncated: total > sessions.length,
   };
-}
-
-/**
- * One other branch or pull request changing this pull's files (GET /overlaps?pull=), as the merge
- * box's "Other branches changing these files" draws it: who pushed there last, and whom they act for.
- */
-export function overlapOf(
-  g: Overlaps.Group,
-  who: People,
-  repo: string,
-): PullOverlap {
-  const agent = g.agentId === null ? null : who(g.agentId);
-  return {
-    ref: g.ref,
-    branch: g.branch,
-    pull_request:
-      g.pull === null
-        ? null
-        : { number: g.pull, html_url: pullPath(repo, g.pull) },
-    agent: agent === null ? null : { login: agent.login, type: agent.type },
-    on_behalf_of: g.ownerId === null ? null : { login: who(g.ownerId).login },
-    pushed_at: iso(g.pushedAt),
-    paths: [...g.paths],
-  };
-}
-
-/** The account ids an overlap read names: each group's pusher and whom they act for. */
-export function overlapIds(o: Overlaps.Groups): number[] {
-  return o.groups.flatMap((g) => [
-    ...(g.agentId === null ? [] : [g.agentId]),
-    ...(g.ownerId === null ? [] : [g.ownerId]),
-  ]);
 }

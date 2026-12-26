@@ -65,9 +65,8 @@ review, you're told so until you give it, even if you've left a comment meanwhil
   From the keyboard, a diff's lines are one Tab stop: the arrow keys move between them, and Home and End go
   to the first and the last.
 - The merge panel: what the base's rule asks for, what's satisfied, and what's missing. What needs nothing from you
-  takes one line, so **Merge** shares the screen with what does: how many other branches change the same files (see
-  below), and the checks once every one of them has passed. Press the line to see which. A check that's running, failed or was
-  skipped is always listed.
+  takes one line, so **Merge** shares the screen with what does. The checks are one line once every one of them has passed,
+  and pressing it lists them. A check that's running, failed or was skipped is always listed.
 
 ## Review: approve, request changes, or ask
 
@@ -308,8 +307,9 @@ remote: also changing these files: fix/diacritics (#11), by ana/fixer, pushed 12
 
 The pull request then has a check named `overlaps`, whose title names the other open work on its
 files. It's always neutral, and it's kept current: when the other pull request merges, it stops
-naming it. A pull request that overlaps nothing has no such check. The page says how many in the merge panel, and lists them when you press that line, in place of the check. Nothing is refused: it's
-information, so the two authors can talk in the pull request before a reviewer finds out at merge.
+naming it. A pull request that overlaps nothing has no such check. The merge panel doesn't list that
+check, since it asks nothing of whoever merges, unless the base's rule requires it. Nothing is refused: it's information,
+so the two authors can talk before one of them has a conflict to solve.
 Ask who else is changing this file before you start, too: `GET /api/v3/repos/<owner>/<repo>/overlaps?path=src/geocode.ts`, or the
 MCP server's `overlaps` tool.
 

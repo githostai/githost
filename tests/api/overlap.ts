@@ -230,7 +230,7 @@ export async function overlap(t: Helpers) {
   );
 
   await check(
-    'overlap: the pull request\'s "Other branches changing these files" is GET …/overlaps?ref=<its head>',
+    "overlap: who else changes a pull request's files is GET …/overlaps?ref=<its head>",
     async () => {
       const rows = await ok<Hit[]>("GET", `${V}/overlaps?ref=pia/fix`, as(pia));
       eq(
