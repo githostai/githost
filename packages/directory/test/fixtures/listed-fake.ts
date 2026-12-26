@@ -23,11 +23,35 @@ export interface ListedRow {
   readonly created_at: number;
   readonly updated_at: number;
   readonly repos: readonly number[];
+  /** Whether its base role lets members read it; null or absent where the directory was never told. */
+  readonly members_read?: number | null | undefined;
+  /** The owner's teams it gives a role. */
+  readonly teams?: readonly number[] | undefined;
+  /** Whom it gives a role by name, and when. */
+  readonly people?:
+    | readonly { readonly id: number; readonly at: number }[]
+    | undefined;
 }
 
 /** The scope and the caller's filter both statements open with. */
 const WHERE =
-  /WHERE (l\.repo_id|p\.owner_id) = \? AND p\.title_lc LIKE \? ESCAPE '\\' AND \(p\.public = 1 OR p\.owner_id = \? OR p\.owner_id = \?\)/;
+  /WHERE (l\.repo_id|p\.owner_id) = \? AND p\.title_lc LIKE \? ESCAPE '\\' AND \(p\.public = 1 OR p\.owner_id = \? OR \(p\.owner_id = \? AND \(\? = 1 OR p\.members_read = 1 OR p\.id IN \(/;
+
+/** Whether a member was given a role on it, by the five parameters project-reads.ts givenParams makes. */
+const given = (r: ListedRow, params: readonly unknown[]): boolean => {
+  const [owner, teams, account, , since] = params;
+  const inTeams = JSON.parse(String(teams)) as readonly number[];
+  return (
+    r.owner_id === owner &&
+    ((r.teams ?? []).some((t) => inTeams.includes(t)) ||
+      (typeof since === "number" &&
+        (r.people ?? []).some((p) => p.id === account && p.at > since)))
+  );
+};
+
+/** What keptCounts reads for a member: the counts kept for every member, and those only they were given. */
+const MEMBERS =
+  /^SELECT c\.members \+ g\.n( - c\.public)? AS n, .+ FROM project_counts c, /;
 
 /** An owner's kept counts (project_counts, directory 0018), as keptCounts reads them. */
 const KEPT =
@@ -56,6 +80,22 @@ export function listedAnswer(
   params: readonly unknown[],
   rows: readonly ListedRow[],
 ): unknown[] | undefined {
+  const members = MEMBERS.exec(sql);
+  if (members !== null) {
+    const own = rows.filter((r) => r.owner_id === params.at(-1));
+    if (own.length === 0) return [];
+    const shown = own.filter(
+      (r) =>
+        (members[1] === undefined && r.public === 1) ||
+        (r.public === 0 && (r.members_read === 1 || given(r, params))),
+    );
+    return [
+      {
+        n: shown.length,
+        closed: shown.filter((r) => r.closed === 1).length,
+      },
+    ];
+  }
   const kept = KEPT.exec(sql);
   if (kept !== null) {
     const own = rows.filter((r) => r.owner_id === params[0]);
@@ -76,14 +116,19 @@ export function listedAnswer(
   }
   const where = WHERE.exec(sql);
   if (where === null) return undefined;
-  const [key, like, viewer, inside, ...rest] = params;
+  const [key, like, viewer, inside, all, ...more] = params;
+  const byName = more.slice(0, 5);
+  const rest = more.slice(5);
   const repo = where[1] === "l.repo_id";
   const words = wordsOf(like);
   const matched = rows.filter(
     (r) =>
       (repo ? r.repos.includes(Number(key)) : r.owner_id === key) &&
       r.title.toLowerCase().includes(words) &&
-      (r.public === 1 || r.owner_id === viewer || r.owner_id === inside) &&
+      (r.public === 1 ||
+        r.owner_id === viewer ||
+        (r.owner_id === inside &&
+          (all === 1 || r.members_read === 1 || given(r, byName)))) &&
       (!sql.includes(" AND p.public = 1") || r.public === 1) &&
       (!sql.includes(" AND p.public = 0") || r.public === 0),
   );
@@ -117,5 +162,13 @@ export function listedAnswer(
     .filter((r) => cursor === undefined || cmp(r, cursor) > 0)
     .sort(cmp)
     .slice(0, limit)
-    .map(({ repos: _repos, ...row }) => row);
+    .map(
+      ({
+        repos: _repos,
+        members_read: _members,
+        teams: _teams,
+        people: _people,
+        ...row
+      }) => row,
+    );
 }

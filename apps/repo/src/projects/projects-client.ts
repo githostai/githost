@@ -6,6 +6,7 @@ import {
   type DomainResponse,
 } from "@githost/lib/domain-fetch";
 import { fromHttpErrorResponse } from "@githost/lib/http-error";
+import type { Older } from "@githost/lib/older";
 import { pathSegment as seg } from "../client-url.ts";
 import { gridParams, roadmapParams } from "./projects-params.ts";
 import * as Projects from "./projects.ts";
@@ -909,15 +910,33 @@ async function assignableOf(
   ).json<Projects.AssignableAnswer>();
 }
 
-/** PUT /base-role: what every member of the organization may do here. */
+/**
+ * PUT /base-role: what every member of the organization may do here. A Project on the version before told nobody whether
+ * the lists have it: `listed` is false there, since they may not.
+ */
 async function setBaseRole(
   access: Projects.ProjectAccess,
   projectId: number,
   role: Projects.ProjectRole | "none",
-): Promise<Projects.FramedAccess> {
-  return (
+): Promise<Projects.BaseRoleSet> {
+  const set = await (
     await callProject(access, projectId, "PUT", "/base-role", { role })
-  ).json<Projects.FramedAccess>();
+  ).json<Older<Projects.BaseRoleSet, "listed">>();
+  return { ...set, listed: set.listed ?? false };
+}
+
+/**
+ * `POST /retell`: the directory told the whole Project again, by its alarm; `GET /retell`: whether it's still to be.
+ * `access` carries api's `retell` seal, made once auth has said the caller is a site administrator.
+ */
+async function retell(
+  access: Projects.ProjectAccess,
+  projectId: number,
+  method: "GET" | "POST",
+): Promise<Projects.Telling> {
+  return (
+    await callProject(access, projectId, method, "/retell")
+  ).json<Projects.Telling>();
 }
 
 /** updateProjectV2Collaborators (PUT /collaborators): every collaborator after it. */
@@ -1100,6 +1119,7 @@ export {
   accessOf as access,
   assignableOf as assignable,
   setBaseRole,
+  retell,
   updateCollaborators,
   updateTeamCollaborators,
   roadmapOf as roadmap,

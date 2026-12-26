@@ -67,7 +67,7 @@ Tests usually start from an empty object, or from old rows written by hand, whic
 
 What it stores is made up, small and new. It shows nothing about how long a migration takes on a large repository, about an object whose recorded migrations aren't the ones the code lists, or about a kind of data it doesn't make, so when you add one, add it to `tests/upgrade/seed-more.ts`.
 
-Ask someone else to read a migration that drops or rebuilds a table. Can a row be lost? Does a trigger or a reference go? What happens to a message waiting in the queue, or to an object that slept through ten releases?
+Have someone else read every migration before it lands, since it can't be edited once it has run. In the program that builds githost, `check.ts` names who, when a change touches one. The questions that matter most are for one that drops or rebuilds a table. Can a row be lost? Does a trigger or a reference go? What happens to a message waiting in the queue, or to an object that slept through ten releases?
 
 ### Numbers after a recovery
 
