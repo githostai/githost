@@ -160,7 +160,7 @@ const idleMine = idle !== null && idleForYou(a, viewer) !== null;
       {(whose !== null || a.working || a.waiting || asksMe || inboxAsk !== undefined || asksOther || heldOther || a.retired || trouble?.kind === "unavailable") && (
         <span class="sr-meta">
           {whose !== null && <span>{whose}</span>}
-          {a.working && restarted === undefined && <span class="sr-on">{a.starting ? "starting" : "working"}</span>}
+          {a.working && restarted === undefined && askedFor?.done == null && <span class="sr-on">{a.starting ? "starting" : "working"}</span>}
           {heldOther && restarted === undefined && <span>waiting to start</span>}
           {a.waiting && restarted === undefined && <span>waiting for a place</span>}
           {(asksMe || inboxAsk !== undefined) && !goesOn && <span class="sr-asks"><StateLabel kind="session" state="asking" size="sm" /></span>}
@@ -175,7 +175,7 @@ const idleMine = idle !== null && idleForYou(a, viewer) !== null;
     {writable && <a class="sr-write" href={steer.href} data-write-open={a.login} aria-expanded={box !== null ? "true" : "false"} role="button" title={`Write to ${shown}`}><Icon name="comment" /><span class="sr-only">Write to {shown}</span></a>}
     {askedFor !== null && (
       <div class="sr-for">
-        <p class="sr-for-by">{askedFor.yours ? "You asked" : "Asked"} <Time at={askedFor.at} format="words" />{askedFor.done === "done" ? ", and it's done" : askedFor.done === "says_done" ? ", and it says it's done" : ""}</p>
+        <p class="sr-for-by">{askedFor.yours ? "You asked" : "Asked"} <Time at={askedFor.at} format="words" />{askedFor.done === "done" ? ", and it's done" : askedFor.done === "says_done" ? <>, and it <a href={`${agentPath(a.login)}#goal`}>says it's done</a></> : ""}</p>
         <p class="sr-lead">{askedFor.issue === null ? gist(askedFor.words) : <a href={issuePath(askedFor.issue.repo, askedFor.issue.number)}>{askedFor.words}</a>}</p>
       </div>
     )}

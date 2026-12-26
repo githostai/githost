@@ -108,6 +108,8 @@ let owner: string | null = null;
 let agents: FoundAgents = NONE_FOUND;
 /** Whether any has it couldn't be read: said, or no results would read as none (githost#135). */
 let agentsUnread = false;
+/** Agents were looked through, all that the reader may, and none has it: said, or somebody after an agent reads only of repositories. */
+let noAgent = false;
 /** As many of them as show here. */
 const AGENTS = 3;
 let issues: SearchPage<SearchIssue> | null = null;
@@ -139,6 +141,7 @@ if (moved === null && q.length > MAX_QUERY) {
       return NONE_FOUND;
     }),
   ]);
+  noAgent = forAgents && !agentsUnread && theirs.agents.length + theirs.also.length + theirs.unasked.length + theirs.unread.length === 0;
   if (r instanceof Response) return r;
   repos = r.page;
   next = r.next;
@@ -191,6 +194,7 @@ const ignored = type === "issues" ? leftOut(asIssues, asIssues.repo !== null) : 
         {agents.more && <p class="se-all"><a href={findAgentsPath(q)}>All {agents.total.toLocaleString("en")} agents “{q}” finds</a></p>}
       </section>
     )}
+    {noAgent && <p slot="none" class="sr-none">None of the agents you can look through has that in its name or in what it was last asked for.</p>}
     {secretNamed(q) && (
       <p slot="none" class="sr-none">
         Search doesn't look in keys or secrets. {keysOf === undefined ? "Each is in the settings of the person, organization or repository that keeps it." : (
