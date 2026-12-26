@@ -6,6 +6,7 @@ import {
   type HeldBack,
   heldWords,
   keptPlace,
+  keepNewest,
   leadToNewest,
   LIVE_MS,
   movedOn,
@@ -270,7 +271,12 @@ export function keepAsking(saying: (state: string) => string): void {
         if (read === null) {
           wait = refusedMs(res.headers.get("retry-after"));
           if (res.status === 429) until = Date.now() + wait;
-        } else if (leadToNewest(page, past, read)) moved = Date.now();
+        } else {
+          const inPlace = holdPlace();
+          keepNewest(page, read);
+          inPlace();
+          if (leadToNewest(page, past, read)) moved = Date.now();
+        }
         // Closed, merged, or not this page anymore: nothing more comes.
         if (
           read !== null &&
@@ -297,7 +303,10 @@ export function keepAsking(saying: (state: string) => string): void {
           "[data-live-gone-too]",
         ))
           sayToo(too);
-        if (read !== null) leadToNewest(page, gone, read);
+        if (read !== null) {
+          leadToNewest(page, gone, read);
+          keepNewest(page, read);
+        }
         for (const b of gone.querySelectorAll<HTMLButtonElement>(
           "button[type=submit]",
         )) {
