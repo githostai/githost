@@ -103,7 +103,7 @@ export default async function walk(w: Walk): Promise<void> {
   const at = "/api/repos/harbor/host/keys/DEPLOY_TOKEN/agents/";
   await put(at + encodeURIComponent(LEAD), seed.token, "lead is given one");
   await put(
-    at + encodeURIComponent("harbor/team-pages"),
+    `/api/keys/DEPLOY_TOKEN/agents/${encodeURIComponent("harbor/team-pages")}`,
     seed.agents[LEAD],
     "and passes it on",
   );
