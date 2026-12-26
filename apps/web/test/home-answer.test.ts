@@ -757,6 +757,11 @@ void test("one that waits for the reader leads, and none is said to be free of i
     says(["scout", "tide"], { yours: false }),
     "2 agents are waiting for you.|",
   );
+  // Only the first of many are named to Home, and the line counts the rest too (githost#1124).
+  assert.equal(
+    says(["scout", "lead"], { unnamed: 19 }),
+    "21 of your agents are waiting for you.|",
+  );
   assert.equal(says(["scout"], { whole: false }), "scout is waiting for you.|");
   assert.equal(
     say(needs([group("budget", 2)]), null, waiting(["scout"])),
