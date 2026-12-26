@@ -94,6 +94,37 @@ void test("words of its own stay under an earlier message, and the shared ones g
   });
 });
 
+const seen = (more: number, ...ids: readonly string[]) => ({
+  newest: ids.map((id) => ({ id })),
+  more,
+});
+
+void test("the pictures it looked at come with the turn's last words, once", () => {
+  const first = words("I'll look.", 10);
+  const last = words("There.", 900);
+  const all = seen(2, "b", "c", "d");
+  // Asked for in the first, and the second came as it worked: its last words are under that.
+  const under = placed(
+    [note("2"), note("1")],
+    [
+      answer("2", { last, pictures: seen(0, "d") }),
+      answer("1", { first, last, pictures: all }),
+    ],
+  );
+  const [newer, older] = [under.get("2"), under.get("1")];
+  assert.deepEqual(newer?.kind === "said" && newer.pictures, all);
+  assert.equal(older?.kind === "said" && older.pictures, undefined);
+  // Another person's has its own.
+  const two = placed(
+    [note("2", 8), note("1")],
+    [answer("2", { last }), answer("1", { last, pictures: all })],
+  );
+  const theirs = two.get("2");
+  assert.equal(theirs?.kind === "said" && theirs.pictures, undefined);
+  const mine = two.get("1");
+  assert.deepEqual(mine?.kind === "said" && mine.pictures, all);
+});
+
 void test("nothing said: working on it while the turn goes on, silent once it's over, and neither where auth says nothing", () => {
   const one = (a: readonly Answer[]) => placed([note("1")], a).get("1");
   assert.equal(one([answer("1", { over: false })])?.kind, "working");

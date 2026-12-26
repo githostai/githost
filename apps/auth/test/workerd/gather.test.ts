@@ -879,6 +879,10 @@ describe("everybody under an agent made to spend from its one budget (githost#11
     const { lead, scout, all } = await team();
     await setsAside(scout);
     await presses(lead, 10);
+    // They've heard that it takes long. The next one says so again.
+    await within(lead.id, (c) => {
+      GatherSql.setLate(c.sql, lead.id, true);
+    });
     // Nobody makes it, and nobody says it wasn't made.
     expect(await walks(lead, all, 40)).toBe(true);
     await settle(all);
@@ -890,6 +894,9 @@ describe("everybody under an agent made to spend from its one budget (githost#11
     ).toContain(
       "mona/lead and everyone under it may spend $10.00 more, and up to $4.00 on top: it was handed to one of them and couldn't be taken back",
     );
+    expect(
+      await within(lead.id, (c) => GatherSql.select(c.sql, lead.id)),
+    ).toMatchObject({ phase: "short", late: false });
     // It can be read until the budget is set again.
     const without = async () =>
       field(
@@ -966,5 +973,94 @@ describe("everybody under an agent made to spend from its one budget (githost#11
       await within(wide.id, (c) => QueueSql.pending(c.sql, "budget/land")),
     ).toBe(false);
     expect(await canSpend([wide])).toBe(1);
+  });
+
+  it("forgets what the number was set without when a person sets the budget while they're still being told", async () => {
+    const { lead, scout, all } = await team();
+    await setsAside(scout);
+    await presses(lead, 10);
+    const phase = () =>
+      within(lead.id, (c) => GatherSql.select(c.sql, lead.id)?.phase);
+    for (let i = 0; i < 60 && (await phase()) === "take"; i++) {
+      for (const { id } of all) if (id !== lead.id) await turn(id);
+      // One step at a time: a run of the queue would go on to the end.
+      await within(lead.id, async (c) => {
+        c.sql.exec("UPDATE BudgetGatherMember SET dueAt = 0");
+        await GatherOps.step(c);
+      });
+    }
+    expect(
+      await within(lead.id, (c) => GatherSql.select(c.sql, lead.id)?.phase),
+    ).toBe("tell");
+    const r = await as("person", lead.id, "PUT", "/budget", {
+      budget: 200 * USD,
+      was: (await stateOf(lead.id)).budget,
+    });
+    expect(r.body).toMatchObject({ set: true });
+    await settle(all);
+    expect(
+      await within(lead.id, (c) =>
+        c.sql.exec("SELECT phase, short FROM BudgetGather").toArray(),
+      ),
+    ).toEqual([]);
+  });
+
+  it("says that it's taking long at the next press too, though the last one was late", async () => {
+    const { lead, scout, all } = await team();
+    await setsAside(scout);
+    await presses(lead, 10);
+    await within(lead.id, (c) => {
+      GatherSql.setLate(c.sql, lead.id, true);
+    });
+    expect(await walks(lead, all, 40)).toBe(true);
+    await settle(all);
+    await presses(lead, 7);
+    expect(
+      await within(lead.id, (c) => GatherSql.select(c.sql, lead.id)?.late),
+    ).toBe(false);
+  });
+
+  it("sets one number, the lead's, though one under it was asked for its own and is still at it", async () => {
+    const { lead, scout, all } = await team();
+    await presses(scout, 10);
+    await presses(lead, 10);
+    expect(await walks(lead, all, 40)).toBe(true);
+    await settle(all);
+    expect([
+      await canSpend(all),
+      await within(scout.id, (c) => LedgerSql.booksOf(c).limited),
+    ]).toEqual([10, false]);
+  });
+
+  it("ends the walk of one whose budget the lead's has just taken, late or not", async () => {
+    const { lead, scout, all } = await team();
+    await presses(scout, 10);
+    await within(scout.id, (c) => {
+      GatherSql.setLate(c.sql, scout.id, true);
+    });
+    await presses(lead, 10);
+    await turn(lead.id);
+    expect(
+      await within(scout.id, (c) => [
+        GatherSql.isTaking(c.sql, scout.id),
+        LedgerSql.from(c),
+      ]),
+    ).toEqual([false, lead.id]);
+    await settle(all);
+    expect(await canSpend(all)).toBe(10);
+  });
+
+  it("ends the walk of one that had no budget of its own when it was asked for", async () => {
+    const { lead, scout, all } = await team();
+    await as("person", scout.id, "PUT", "/budget", {
+      budget: null,
+      was: (await stateOf(scout.id)).budget,
+    });
+    await settle(all);
+    expect(await presses(scout, 10)).toMatchObject({ body: { set: true } });
+    await presses(lead, 10);
+    await turn(lead.id);
+    await settle(all);
+    expect(await canSpend(all)).toBe(10);
   });
 });

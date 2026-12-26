@@ -3252,8 +3252,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "At an agent, from the queue of one above it whose team is to spend from its one budget (auth `budget`, for that one; githost#1139): this agent's own budget is taken away as PUT /budget with null does it, and it names a page of the agents it made (Gather.TakeBody), and which of them its books still count as holding some it gave. Asked again, it says whether what it gave back has landed. 404 once it's out from under that one with nothing on the way. With another owner than that one's, it judges whoever asked itself (its organization's Tenant, 1), and keeps its budget if they may not take it.",
-    // PUT /budget's, and a page of 50 agents; and one for each agent its books count as holding some.
-    rows: { read: 110, written: 22, each: { read: 1, written: 0, most: 1000 } },
+    // PUT /budget's, and a page of 50 agents; and one for each agent its books count as holding some. Calling off
+    // a walk of its own takes 15 read and 4 written more.
+    rows: { read: 125, written: 26, each: { read: 1, written: 0, most: 1000 } },
   },
   {
     aspect: "budget",
