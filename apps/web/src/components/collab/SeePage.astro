@@ -1,0 +1,18 @@
+---
+/**
+ * A changed web page itself, running with the changes, beside its name (WordsChanged): what somebody who doesn't read code
+ * looks at (githost#1114). Nothing for a file that isn't a web page.
+ *
+ * @example <SeePage name="rates.html" href={pageAt(p.path)} />
+ */
+interface Props {
+  name: string;
+  href: string | undefined;
+}
+const { name, href } = Astro.props;
+---
+{href !== undefined && <p class="see ink-links"><a href={href} aria-label={`See the page, ${name}`}>See the page</a></p>}
+<style>
+  .see { margin: 0; font-size: var(--text-sm); }
+  .see a { display: inline-flex; align-items: center; min-height: 24px; }
+</style>

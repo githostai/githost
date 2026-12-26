@@ -17,6 +17,7 @@ import type {
   RoadmapGroup,
   ProjectRole,
   ProjectVal,
+  ProjectView,
   ViewTab,
   ViewVal,
 } from "@githost/repo/projects";
@@ -126,11 +127,20 @@ const NUMBER = /^[1-9]\d{0,9}$/;
 const is404 = (e: unknown): boolean =>
   e instanceof HttpError && e.status === 404;
 
-/** The Project a route names, from the directory; undefined for none (or one of another kind of owner). */
+/** Which Project a route names: enough to ask it, and nothing it says of itself. */
+export type Located = Pick<
+  DirectoryProject,
+  "id" | "number" | "ownerId" | "ownerLogin" | "ownerType"
+>;
+
+/**
+ * The Project a route names, from the directory; undefined for none (or one of another kind of owner). The
+ * directory doesn't know who may see it, so what it's called comes from the Project itself (`readable`).
+ */
 export async function located(
   s: Services,
   route: ProjectRoute,
-): Promise<DirectoryProject | undefined> {
+): Promise<Located | undefined> {
   if (!NUMBER.test(route.number)) return undefined;
   s.budget.spend("directory project by number");
   const found = await projectByNumber(
@@ -142,7 +152,30 @@ export async function located(
   if (found?.ownerType !== ownerType) return undefined;
   // Signed out, a private one is answered here, after the same one call as a number that names
   // none, so nothing about the answer tells them apart. The Project itself refuses it too.
-  return found.public || s.viewerId !== null ? found : undefined;
+  if (!found.public && s.viewerId === null) return undefined;
+  const { id, number, ownerId, ownerLogin } = found;
+  return { id, number, ownerId, ownerLogin, ownerType };
+}
+
+/**
+ * The Project a route names, as it answers this reader (`located`'s read, and 1 more): undefined where there's
+ * none, or none they may see. For a page that shows a Project it doesn't otherwise read.
+ */
+export async function readable(
+  s: Services,
+  route: ProjectRoute,
+): Promise<ProjectView | undefined> {
+  const found = await located(s, route);
+  if (found === undefined) return undefined;
+  try {
+    return await onProject(s, "project", (a) =>
+      ProjectsClient.get(a, found.id),
+    );
+  } catch (e) {
+    if (e instanceof HttpError && (e.status === 404 || e.status === 403))
+      return undefined;
+    throw e;
+  }
 }
 
 /** The views in their order (the Domain answers them so; sorted again, as the tabs depend on it). */

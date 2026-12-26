@@ -684,7 +684,9 @@ function claim(
       now,
       Inbound.goalSaidDone(agent.login, goal.sentence) +
         (body.evidence.length === 0
-          ? "\n\nIt named no evidence."
+          ? isAgentId(goal.setBy)
+            ? "\n\nIt named no evidence."
+            : "\n\nIt didn't say how to check it. Its goal, on its page, says what it did after you asked."
           : "\n\nWhat it says shows it:\n" +
             body.evidence
               .map((e) => "- " + e.kind.replace("_", " ") + ": " + e.ref)
