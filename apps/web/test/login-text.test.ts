@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  hearersFirst,
   namedAgent,
   noAgent,
   othersFor,
@@ -110,4 +111,18 @@ void test("an agent nobody has is said by where it was looked for", () => {
     noAgent({ of: "harbor" }, "zed", false),
     "harbor has no agent called zed.",
   );
+});
+
+void test("an agent that's stopped comes after those that would hear, unless it took part here", () => {
+  const one = (login: string, held?: string) => ({
+    login,
+    agent: true,
+    here: false,
+    held,
+  });
+  const all = [one("h/a", "stopped"), one("h/b"), one("h/c", "no budget")];
+  const of = (near: string[]): string[] =>
+    hearersFirst(all, near).map((s) => s.login);
+  assert.deepEqual(of([]), ["h/b", "h/a", "h/c"]);
+  assert.deepEqual(of(["H/A"]), ["h/a", "h/b", "h/c"]);
 });
