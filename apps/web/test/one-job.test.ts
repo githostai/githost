@@ -7,7 +7,7 @@ import { issuesOf, jobOf, since } from "../src/lib/repo/one-job.ts";
 const made = (
   ...pushes: string[][]
 ): {
-  run: { old: string; new: string; at: number }[];
+  run: { old: string; new: string; at: number; title: null }[];
   commits: { oid: string; message: string }[];
 } => {
   let n = 0;
@@ -18,7 +18,7 @@ const made = (
       n += 1;
       commits.unshift({ oid: String(n), message });
     }
-    return { old, new: String(n), at: (i + 1) * 100 };
+    return { old, new: String(n), at: (i + 1) * 100, title: null };
   });
   return { run, commits };
 };

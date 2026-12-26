@@ -12,6 +12,7 @@ import {
   askedIds,
   askedOnPage,
 } from "./asked-for.ts";
+import { subject } from "../format.ts";
 import { bodies, onRepo, people } from "./collab.ts";
 import { issuesOf, jobOf, since } from "./one-job.ts";
 import { commitPulls } from "./read.ts";
@@ -33,13 +34,21 @@ export interface StraightIn {
         readonly atLeast: boolean;
         readonly old: string;
         readonly new: string;
+        /** Its commits, oldest first: the first NAMED of them. */
+        readonly commits: readonly {
+          readonly oid: string;
+          readonly title: string;
+        }[];
       }
     | undefined;
   /**
-   * Its other pushes in that session, by the commit each left there, and how many more: other work stands between, or
+   * Its other pushes in that session, by the commit each ended at, and how many more: other work stands between, or
    * nothing says they were for the same thing, so they aren't compared.
    */
-  readonly apart: readonly string[];
+  readonly apart: readonly {
+    readonly oid: string;
+    readonly title: string | null;
+  }[];
   readonly apartMore: number;
   /** Undefined where its reader may not read issues, or they can't be read now. */
   readonly asked: AskedFor | undefined;
@@ -56,6 +65,8 @@ export interface CommitRead {
 
 /** The commits of a job that are read. */
 const PUSHED = 50;
+/** The commits of a job that the page names. */
+const NAMED = 5;
 /** The pushes named beside it. */
 const APART = 5;
 /** How much of what their messages say is sent to ask what they're for, and how many issues they name. */
@@ -138,7 +149,7 @@ async function straightIn(
   // Before the issue was opened, it was at something else.
   const apart = [...push.apart, ...(job?.beside ?? [])]
     .filter((p) => asking === undefined || p.at >= asking)
-    .map((p) => p.new);
+    .map((p) => ({ oid: p.new, title: p.title }));
   return {
     by: push.by.login,
     gone: read?.gone,
@@ -153,6 +164,10 @@ async function straightIn(
             others: count - 1,
             atLeast: together.length === PUSHED && whole.old === first?.old,
             ...whole,
+            commits: steps
+              .flatMap((step) => step.commits.toReversed())
+              .slice(0, NAMED)
+              .map((c) => ({ oid: c.oid, title: subject(c.message) })),
           },
   };
 }

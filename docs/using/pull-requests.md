@@ -194,7 +194,8 @@ file and not be shown on the page.
 reviewed it, the merged page keeps what you asked for and what's gone, and says "Nobody else reviewed it first." If it put its
 work straight on the default branch, **See what changed** on the closed issue leads to the commit's page, which starts with
 them. That page covers the job, not only the one commit: what the agent pushed one after another in that session, from
-when you opened the issue until one for another. Where somebody else's work stands between, or no commit names an issue,
+when you opened the issue until one for another. When the job took several commits, the page has your request as its title
+and names each of them. Where somebody else's work stands between, or no commit names an issue,
 the page names the agent's other pushes and doesn't compare them. **Is something wrong? Tell tide-tables** opens the box to
 write to the agent, on your issue where there is one.
 

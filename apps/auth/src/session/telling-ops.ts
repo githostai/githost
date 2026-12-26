@@ -613,6 +613,9 @@ const ACT_NEEDED: ReadonlySet<string> = new Set([
   "ended",
   "wake-refused",
   "lost",
+  // What that agent wrote or assigned was to start one of its own, and couldn't: it may be resting, sure it was heard
+  // (githost#1117).
+  "not-started",
   "unheard",
   "machine-limit",
   "repo-deleted",

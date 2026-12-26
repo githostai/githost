@@ -1,7 +1,8 @@
 // Somebody judges their agent's finished work on its pull request, on a deployed githost: what they asked for, what's
 // gone from a page (githost#1095), a link that opens the work with its changes (githost#1097), a merge box that hands
 // the judging over (githost#1099) in a line each (githost#1104), a table read whole (githost#1100), and who changed
-// their request's words (githost#1101). Its agent is played and no model runs, so nobody pays for it.
+// their request's words (githost#1101), new prices on many pages (githost#1108), and work that went straight to main
+// (githost#1114). Its agent is played and no model runs, so nobody pays for it.
 //
 //   LOOK_OUT=<folder> node scripts/live-here.ts scripts/walk-judge-the-work-live.ts
 //   LOOK_OUT=<folder> GITHOST_WALK_TOKEN=… node scripts/live.ts --stand-in <login> scripts/walk-judge-the-work-live.ts
@@ -10,7 +11,7 @@
 import type { LiveWalk } from "./live.ts";
 import { tool, type Team } from "./play-agent.ts";
 
-export const minutes = 15;
+export const minutes = 25;
 
 const TAG = `walk-judge-${Date.now().toString(36).slice(-5)}`;
 const AGENT = `${TAG}-tide`;
@@ -21,6 +22,9 @@ const ASKED =
 const HEIGHT = 844;
 const rates = (...says: readonly string[]): string =>
   `<!doctype html><title>Rates</title><h1>Rates</h1>${says.map((s) => `<p>${s}</p>`).join("")}\n`;
+const ROOMS = ["Heron", "Swan", "Robin", "Wren", "Owl", "Lark"];
+const room = (name: string, price: number): string =>
+  `<!doctype html><title>The ${name} room</title><h1>The ${name} room</h1><p>A night in the ${name} room is $${String(price)}.</p>\n`;
 const TABLE = `
 | Boat | September | October | November | December | January | Total |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -122,6 +126,13 @@ export default async function walk(w: LiveWalk): Promise<void> {
         ),
       },
       { path: "hours.html", base: null, content: rates("Open 9 to 6.") },
+      { path: "notes.txt", base: null, content: "to do\n" },
+      { path: "jetty.html", base: null, content: rates("Open all day.", LOST) },
+      ...ROOMS.map((name, i) => ({
+        path: `rooms/${name.toLowerCase()}.html`,
+        base: null,
+        content: room(name, 60 + 3 * i),
+      })),
     ]);
     await page.goto(at(first));
     await page.locator("#merge .btn-merge").click();
@@ -291,6 +302,96 @@ export default async function walk(w: LiveWalk): Promise<void> {
         note,
       );
       await shot(`landed-${as}`);
+    });
+
+    step("new prices, one of them wrong");
+    const dearer = await propose("prices", "Every room is $5 more", "Done.", [
+      ...ROOMS.map((name, i) => ({
+        path: `rooms/${name.toLowerCase()}.html`,
+        content: room(name, name === "Lark" ? 8 : 65 + 3 * i),
+      })),
+    ]);
+    await four(async (as) => {
+      await page.goto(at(dearer));
+      await box.getByText("Nothing blocks merging").waitFor();
+      const words = flat(await page.locator(".words").innerText());
+      check(
+        `${as}: the prices are one list, with how far each moved`,
+        words.includes("Numbers changed on 6 pages") &&
+          words.includes("Lark $75 $8 −$67") &&
+          words.includes("5 went up by $5, Lark down by $67."),
+        words,
+      );
+      await page.evaluate(
+        `document.querySelector("#merge .mb-go").scrollIntoView({ block: "end" })`,
+      );
+      await shot(`prices-${as}`);
+    });
+
+    step("work that goes straight to main, and a tidy-up after it");
+    const jetty = Number(
+      field(
+        await must("POST", `/repos/${repo}/issues`, {
+          title: "The jetty page on a phone",
+          body: "Make it easy to read. Keep every rule.",
+        }),
+        "number",
+      ),
+    );
+    const blob = async (path: string): Promise<string> =>
+      String(
+        field(await must("GET", `/repos/${repo}/contents/${path}`), "sha"),
+      );
+    const straight = async (
+      message: string,
+      path: string,
+      content: string,
+    ): Promise<string> => {
+      const base = await blob(path);
+      const done = await tool(playing, token, "commit_files", {
+        repo,
+        branch: "main",
+        message,
+        edits: [{ path, content, base }],
+      });
+      return String(done["commit"]);
+    };
+    const work = await straight(
+      `Larger type on the jetty page\n\nRefs ${repo}#${String(jetty)}`,
+      "jetty.html",
+      rates("Open all day."),
+    );
+    const tidy = await straight("Empty the notes", "notes.txt", "\n");
+    // The issue names the commit once the push has been read, a moment later.
+    const leads = page.getByRole("link", { name: "See what changed" });
+    for (let i = 0; i < 20; i++) {
+      await page.goto(`${base}/${repo}/issues/${String(jetty)}`);
+      if ((await leads.count()) > 0) break;
+      await page.waitForTimeout(2_000);
+    }
+    check(
+      "the issue leads to what changed",
+      (await leads.count()) === 1 &&
+        (await leads.getAttribute("href")) === `/${repo}/commit/${work}`,
+    );
+    await shot("jetty-issue");
+    await four(async (as) => {
+      for (const [name, oid] of [
+        ["work", work],
+        ["tidy", tidy],
+      ] as const) {
+        await page.goto(`${base}/${repo}/commit/${oid}`);
+        const says = flat(await page.locator("main").innerText());
+        check(
+          `${as}: ${name}: what they asked for, the lost rule, and whom to tell`,
+          says.includes("You asked for") &&
+            says.includes(LOST) &&
+            says.includes("Nobody else reviewed it first.") &&
+            says.includes("Is something wrong? Tell"),
+          says,
+        );
+        await shot(`straight-${name}-${as}`, true);
+      }
     });
   } finally {
     step("takes away what it made");
