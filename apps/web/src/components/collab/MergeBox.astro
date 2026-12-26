@@ -14,7 +14,7 @@ import type { Blocker, Can, Pull, PullOverlap, PullReview, RequiredCheck } from 
 import { pushedSinceAsked, yoursAgain } from "../../lib/changes-asked";
 import { checkingMerge } from "../../lib/checking-merge";
 import { LOOK_REST } from "../../lib/theirs-to-merge";
-import { mergeSays, saidYes, testedBy } from "../../lib/merge-says";
+import { approvalsOf, mergeSays, saidYes, testedBy } from "../../lib/merge-says";
 import { readyMerges } from "../../lib/ready-merges";
 import GroupCheckNames from "./GroupCheckNames.astro";
 import type { PutOut } from "../../lib/left-queue";
@@ -194,6 +194,7 @@ const stopped = held || unstarted === undefined ? [] : others.filter((b) => b.ru
 const besides = others.filter((b) => !stopped.includes(b));
 const heldWords = [stopped.length > 0 ? unstarted : "", besides.length > 0 ? `${heldBy(besides)}.` : ""].filter(Boolean).join(" ");
 const approved = reviews.filter((r) => r.state === "APPROVED");
+const approvals = approvalsOf(reviews);
 const changes = reviews.filter((r) => r.state === "CHANGES_REQUESTED");
 // Pushed to since every one of them: it's the reviewers' turn to look again, so nothing here says no in red.
 const askers = changes.map((r) => ({ by: r.user.login === naming.me?.name ? "you" : sentenceName(r.user, naming), commit: r.commit_id }));
@@ -263,8 +264,8 @@ const tested = testedBy(checksUnread ? null : checks, statuses);
 const headline = caveat !== null ? caveat.headline : met ? (again ?? "Nothing blocks merging") : free ? "Nothing blocks merging" : pull.draft ? "This pull request is still a draft" : conflict ? `Conflicts with ${REF}` : failing ? "Required checks are failing" : changesHold ? (since?.headline ?? "Changes requested") : needMore || reviewBlock.length ? "Review required" : looking ? "Checking whether it can merge" : "Merging is blocked";
 /** Not their turn yet: the box asks nothing, its list's count left out too, and takes no color while what they asked for is still to come. */
 const idle = again !== undefined && caveat === null ? pusherUnread : undefined;
-const tone = caveat !== null ? "wait" : idle !== undefined ? "idle" : met || free ? (saidYes(tested, approved.length > 0) ? "ok" : "idle") : pull.draft ? "wait" : conflict || failing || (changesHold && since === undefined) ? "bad" : "wait";
-const sub = caveat !== null ? caveat.sub : met ? `${again === undefined ? mergeSays(tested, approved.length > 0) : (idle ?? LOOK_REST)}${asksFirst === undefined || idle !== undefined ? "" : ` ${asksFirst}`}` : free ? `Only people with write access to ${REF} can merge.` : pull.draft ? "It can't merge until it's marked ready for review." : conflict ? `Rebase onto ${REF} to resolve them.` : failing ? "Merging waits for them to pass at this head." : changesHold ? (since?.waits ?? "Merging waits for new commits, and for whoever asked to review them.") : needMore || reviewBlock.length ? "An approving review of this head is required." : looking ? "It takes a few seconds." : others.length > 0 ? heldWords : "You can't merge this pull request.";
+const tone = caveat !== null ? "wait" : idle !== undefined ? "idle" : met || free ? (saidYes(tested, approvals) ? "ok" : "idle") : pull.draft ? "wait" : conflict || failing || (changesHold && since === undefined) ? "bad" : "wait";
+const sub = caveat !== null ? caveat.sub : met ? `${again === undefined ? mergeSays(tested, approvals) : (idle ?? LOOK_REST)}${asksFirst === undefined || idle !== undefined ? "" : ` ${asksFirst}`}` : free ? `Only people with write access to ${REF} can merge.` : pull.draft ? "It can't merge until it's marked ready for review." : conflict ? `Rebase onto ${REF} to resolve them.` : failing ? "Merging waits for them to pass at this head." : changesHold ? (since?.waits ?? "Merging waits for new commits, and for whoever asked to review them.") : needMore || reviewBlock.length ? "An approving review of this head is required." : looking ? "It takes a few seconds." : others.length > 0 ? heldWords : "You can't merge this pull request.";
 const branch = headBranch(pull);
 // "Update branch", on the row that says it's behind, for a branch that merges cleanly: one in this
 // repository, to whoever may push it; one in a fork, to the author, whose branch it is, and to whoever

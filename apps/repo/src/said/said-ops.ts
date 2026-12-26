@@ -23,6 +23,7 @@ import { rank } from "../repo/actions.ts";
 import * as RepoSql from "../repo/repo-sql.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
+import * as PullsSql from "../pulls/pulls-sql.ts";
 import * as Status from "../tenant/status/status.ts";
 import { reposNamedIn } from "./said-names.ts";
 import * as SaidNamesOps from "./said-names-ops.ts";
@@ -259,7 +260,8 @@ async function remove(
 
 /**
  * `GET /statuses/issues`, once the caller may read them: with `since`, what landed for the first of them since then, and
- * with `left`, what the first pull requests merged since its `since` still leave for the caller, by what can() answered.
+ * with `left`, what the first pull requests merged since its `since` still leave for the caller, by what can() answered,
+ * and when the caller asked for changes on the first open ones.
  */
 function issues(
   { context: { sql, entity } }: Repo.ContextAccess,
@@ -305,10 +307,27 @@ function issues(
             ] as const,
         ),
   );
+  const open = new Set(
+    titles.flatMap((t) => (t.isPull && t.state === "open" ? [t.number] : [])),
+  );
+  const reader = left?.caller.subject.accountId ?? null;
+  const changes = new Map(
+    left === undefined ||
+      reader === null ||
+      open.size === 0 ||
+      left.caller.withheld.includes("pulls")
+      ? []
+      : PullsSql.selectChangesAsked(
+          sql,
+          numbers.filter((n) => open.has(n)).slice(0, Said.MAX_LEFT),
+          reader,
+        ).map((c) => [c.number, { changesByYou: c.at }] as const),
+  );
   return titles.map(({ number, ...now }) => ({
     issue: { number },
     ...now,
     ...lefts.get(number),
+    ...changes.get(number),
     ...(since === undefined || now.isPull || !first.has(number)
       ? {}
       : {

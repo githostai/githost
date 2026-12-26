@@ -294,13 +294,48 @@ function tell(context: Tenant.Context, person: number, now: number): void {
   });
 }
 
+/**
+ * What was last told of agents listed here, without those whose goal has been answered since: they're told of again a
+ * moment later, and somebody who has just said Done would be asked for it again (githost#1098). A point read each.
+ */
+function withoutAnswered(
+  sql: SqlStorage,
+  stands: Needs.Standing,
+): Needs.Standing {
+  const waits = (a: Needs.Agent): boolean =>
+    a.need === "asks" && a.why === Needs.GOAL;
+  const asks = new Set(
+    NeedsSql.selectActing(
+      sql,
+      stands.agents.filter(waits).map((a) => a.agentId),
+    ).flatMap((r) => (r.needs === "asks" ? [r.accountId] : [])),
+  );
+  const over = stands.agents.filter((a) => waits(a) && !asks.has(a.agentId));
+  return over.length === 0
+    ? stands
+    : {
+        ...stands,
+        agents: stands.agents.filter((a) => !over.includes(a)),
+        groups: stands.groups.flatMap((g) => {
+          const count =
+            g.need === "asks"
+              ? g.count - over.filter((a) => a.lead === g.lead).length
+              : g.count;
+          return count <= 0 ? [] : [{ ...g, count }];
+        }),
+      };
+}
+
 /** The last word of each Tenant about `accountId`'s agents, at that person's own. */
 function told(sql: SqlStorage, accountId: number): Needs.Answer {
   return {
     standings: NeedsSql.selectTold(sql, accountId).map((r) => {
       const stands = Needs.standingOf(JSON.parse(r.body));
       if (stands === null) throw new Error("needs_told: a body that isn't one");
-      return { sourceId: r.sourceId, ...stands };
+      return {
+        sourceId: r.sourceId,
+        ...(r.sourceId === accountId ? withoutAnswered(sql, stands) : stands),
+      };
     }),
   };
 }

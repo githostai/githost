@@ -5,6 +5,7 @@ import { test } from "node:test";
 import type { Listing } from "@githost/repo/tenant";
 import {
   doneSince,
+  goalAnswered,
   goalNamed,
   goalRefs,
   goesOn,
@@ -20,6 +21,7 @@ import {
   openedIsDone,
   answeredYet,
   openedReadable,
+  TELLS_MS,
   waitsSince,
   withLeft,
 } from "../src/lib/home/led.ts";
@@ -1469,5 +1471,98 @@ void test("what a merge left to do is said by the pull request as it reads now, 
       ],
     ).map((x) => x.agentId),
     [7, 1],
+  );
+});
+
+void test("what the viewer did on the pull request that shows a goal done answers it at once, before its record has heard (githost#1098)", () => {
+  const HERE = "https://githost.test";
+  const NOW = 10_000_000;
+  const says = (
+    more: Partial<Listing.HeldGoal> = {},
+    evidence: Listing.Evidence[] = [
+      { kind: "pull_request", ref: "geo/orbit#12" },
+    ],
+  ) =>
+    ledOf(
+      [
+        {
+          agents: [
+            row(1, 5, {
+              ...held("says_done"),
+              mayCall: true,
+              held: {
+                ...held("says_done").held!,
+                claim: { at: NOW - 1_000, evidence },
+                ...more,
+              },
+            }),
+          ],
+          more: false,
+          quiet: 0,
+          quietIds: [],
+          whole: true,
+          teams: [],
+          away: [],
+          finished: [],
+          opened: [],
+        },
+      ],
+      null,
+      1,
+    ).agents[0]!;
+  const now = (more: Partial<RefNow>) =>
+    new Map<string, RefNow | null>([
+      [
+        "geo/orbit#12",
+        {
+          repo: "geo/orbit",
+          title: "Retry a lost order",
+          isPull: true,
+          state: "open",
+          ...more,
+        },
+      ],
+    ]);
+  const after = (a: ReturnType<typeof says>, more: Partial<RefNow>) =>
+    goalAnswered(a, now(more), 1, HERE, NOW);
+
+  const changed = after(says(), { changesByYou: NOW - 10 });
+  assert.equal(waitsSince(changed), null);
+  assert.equal(changed.goal?.state, "open");
+  assert.deepEqual(changed.wroteBack, { id: 1, at: NOW - 10, answered: true });
+  const merged = after(says(), {
+    state: "merged",
+    closedAt: NOW - 10,
+    mergedByYou: true,
+  });
+  assert.equal(waitsSince(merged), null);
+  assert.equal(merged.goal?.state, "done");
+  assert.equal(merged.goal.doneBy?.number, 12);
+  assert.equal(merged.goal.merged?.mayTakeBack, false);
+
+  // It has said that it's done again since, or it's long enough ago that its record would have heard: it waits.
+  const still = (a: ReturnType<typeof says>, more: Partial<RefNow>) => {
+    assert.equal(after(a, more), a);
+    assert.notEqual(waitsSince(a), null);
+  };
+  still(says(), { changesByYou: NOW - 2_000 });
+  still(says({ claim: { at: 5, evidence: says().goal!.shows } }), {
+    changesByYou: NOW - TELLS_MS,
+  });
+  // Somebody else merged it, somebody else set the goal, or it gave more than that one: only Done or Not yet answers.
+  still(says(), { state: "merged", closedAt: NOW - 10, mergedByYou: false });
+  still(says({ setBy: 2 }), { changesByYou: NOW - 10 });
+  still(
+    says({}, [
+      { kind: "pull_request", ref: "geo/orbit#12" },
+      { kind: "commit", ref: "geo/orbit@6e998f1" },
+    ]),
+    { changesByYou: NOW - 10 },
+  );
+  still(
+    says({}, [
+      { kind: "pull_request", ref: `${HERE}/geo/orbit/pull/12#issuecomment-4` },
+    ]),
+    { changesByYou: NOW - 10 },
   );
 });

@@ -25,18 +25,48 @@ export function testedBy(
   return tests.length + statuses.length === 0 ? "none" : "quiet";
 }
 
-/** Whether somebody or something has said yes to it, so the box may be green. */
-export const saidYes = (tested: Tested, approved: boolean): boolean =>
-  approved || tested === "passed";
+/** Who has approved it as it stands: whether a person has, and the agents that have, by name. */
+export interface Approvals {
+  readonly person: boolean;
+  readonly agents: readonly string[];
+}
+
+export function approvalsOf(
+  reviews: readonly {
+    readonly state: string;
+    readonly user: { readonly login: string; readonly type: string };
+  }[],
+): Approvals {
+  const by = reviews.filter((r) => r.state === "APPROVED").map((r) => r.user);
+  return {
+    person: by.some((u) => u.type !== "Bot"),
+    agents: by
+      .filter((u) => u.type === "Bot")
+      .map((u) => u.login.slice(u.login.indexOf("/") + 1)),
+  };
+}
+
+/** Whether a check or a person has said yes to it, so the box may be green. An agent's yes leaves the judging to whoever merges. */
+export const saidYes = (tested: Tested, approvals: Approvals): boolean =>
+  approvals.person || tested === "passed";
+
+const JUDGE = "Whether the work is right is for you to judge.";
+
+const agentsSay = ([one, ...more]: readonly string[]): string[] =>
+  one === undefined
+    ? []
+    : more.length === 0
+      ? [`${one}, an agent, approved it.`]
+      : [`${String(more.length + 1)} agents approved it.`];
 
 /** The line under "Nothing blocks merging", for whoever may merge it. That it has no conflicts is a row of its own below. */
-export function mergeSays(tested: Tested, approved: boolean): string {
+export function mergeSays(tested: Tested, approvals: Approvals): string {
   return [
     ...(tested === "passed"
       ? ["Its checks passed."]
       : tested === "none"
         ? ["No checks ran, so nothing has tested it."]
         : []),
-    ...(approved ? [] : ["Whether the work is right is for you to judge."]),
+    ...(approvals.person ? [] : [...agentsSay(approvals.agents), JUDGE]),
   ].join(" ");
 }

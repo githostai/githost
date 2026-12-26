@@ -28,7 +28,7 @@ import {
 } from "../account/ask-words.ts";
 import { statusWords } from "../status-html.ts";
 import { dollars } from "../spend/spent.ts";
-import { shownRefs } from "../account/shows-done.ts";
+import { onlyPull, shownRefs } from "../account/shows-done.ts";
 import {
   goalWords,
   onlyRef,
@@ -90,6 +90,8 @@ export interface LedGoal {
   readonly merged?: Merged | undefined;
   /** Whoever merged it: the pull request that made it done, and when. Null where no merge did. */
   readonly doneBy: DoneBy | null;
+  /** The viewer set it: what they do on the pull request that shows it's done answers it (githost#1038). */
+  readonly byYou?: true | undefined;
   /** When it was last asked for: as it was set, or as somebody said that it isn't done yet. */
   readonly askedAt?: number | undefined;
   /**
@@ -406,6 +408,59 @@ export function ledAsLeft(
 }
 
 /**
+ * How long what the viewer did on a pull request is taken as heard by the agent's record. It takes seconds. Past this,
+ * something didn't count it, and the agent is still waiting: asked again is better than never.
+ */
+export const TELLS_MS = 5 * 60_000;
+
+/**
+ * What the viewer did on the one pull request that shows its goal done is their answer (githost#1038), and the agent's
+ * record hears so by way of two queues. The pull request itself says it at once, so nobody is asked what they've just
+ * answered (githost#1098). The rule is auth's `answeredOn`: merged is Done, and changes asked for since it said so, Not yet.
+ */
+export function goalAnswered(
+  a: LedAgent,
+  links: RefsNow,
+  self: number | null,
+  origin: string,
+  now = Date.now(),
+): LedAgent {
+  const { goal, saysDone } = a;
+  if (goal === null || saysDone === null || self === null) return a;
+  const pull = goal.byYou === true ? onlyPull(goal.shows, origin) : null;
+  const is = pull === null ? null : links.get(refKey(pull));
+  if (pull === null || is == null) return a;
+  const fresh = (at: number | undefined): at is number =>
+    at !== undefined && at > (goal.askedAt ?? 0) && now - at < TELLS_MS;
+  if (is.mergedByYou === true && fresh(is.closedAt)) {
+    const by = { ...pull, at: is.closedAt };
+    return {
+      ...a,
+      saysDone: null,
+      goal: {
+        ...goal,
+        state: "done",
+        shows: [],
+        doneBy: { ...by, yours: true },
+        // Not yet is offered once its record has the Done it would take back.
+        merged: { ...by, title: null, mayTakeBack: false },
+      },
+    };
+  }
+  const { changesByYou: at } = is;
+  return fresh(at) && at > saysDone
+    ? {
+        ...a,
+        saysDone: null,
+        goal: { ...goal, state: "open", shows: [], askedAt: at },
+        // What it asked besides, elsewhere, is still asked.
+        wroteBack:
+          a.asksYou === null ? { id: self, at, answered: true } : a.wroteBack,
+      }
+    : a;
+}
+
+/**
  * What comes of what the viewer wrote back to it, until it's in a turn again; null where they haven't, or closed its
  * question. Its own record says so as well as their Inbox: that has it only until the agent's record does.
  */
@@ -557,6 +612,7 @@ function goalOf(
         sentence: h.sentence,
         state: h.state === "says_done" || h.state === "done" ? h.state : "open",
         shows: h.state === "says_done" ? (h.claim?.evidence ?? []) : [],
+        ...(h.setBy === viewerId ? { byYou: true as const } : {}),
         askedAt: Math.max(h.setAt, h.lastCall?.at ?? 0),
         doneBy:
           call === null || pull === undefined

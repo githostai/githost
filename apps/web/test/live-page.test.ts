@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { test } from "node:test";
 import {
+  keptPlace,
   type HeldBack,
   heldWords,
   leadToNewest,
@@ -440,4 +441,14 @@ void test("one that already waited under the rows isn't said to begin when it mo
   assert.deepEqual(read(d), ["asks", "asks too", "Also waiting"]);
   update(d, doc(list("", row("d", "new", true) + moved)), hold);
   assert.deepEqual(said, ["2 changed", "d is waiting for you"]);
+});
+
+void test("a list to press stays put as what's above it changes, at the top of the page too (githost#1098)", () => {
+  // Scrolled down, the page scrolls with it; at the top there's nothing to scroll, so room is kept.
+  assert.deepEqual(keptPlace(-28, 0, 300), { room: 0, scroll: -28 });
+  assert.deepEqual(keptPlace(-28, 0, 0), { room: 28, scroll: 0 });
+  assert.deepEqual(keptPlace(-28, 0, 10), { room: 18, scroll: -10 });
+  // Taller again, it takes that room first.
+  assert.deepEqual(keptPlace(28, 28, 0), { room: 0, scroll: 0 });
+  assert.deepEqual(keptPlace(40, 28, 0), { room: 0, scroll: 12 });
 });

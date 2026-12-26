@@ -26,6 +26,8 @@ export async function playComputer(
   { base, api, check }: Pick<LiveWalk, "base" | "api" | "check">,
   me: string,
   name: string,
+  /** How many of them it runs at once. */
+  capacity = 4,
 ): Promise<PlayedComputer> {
   const must = async (path: string, body: unknown): Promise<unknown> => {
     const r = await api("POST", path, body);
@@ -57,7 +59,7 @@ export async function playComputer(
     secret,
     name,
     system: "macOS 26",
-    capacity: 4,
+    capacity,
   });
   const joining = { join: field(offer, "join"), secret };
   await computer("/join/answer", { ...joining, yes: true });

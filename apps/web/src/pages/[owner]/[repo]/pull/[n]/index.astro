@@ -3,7 +3,7 @@ import { answering } from "../../../../../lib/answering";
 import { askedPart } from "../../../../../lib/asked-part";
 import TickForm from "../../../../../components/collab/TickForm.astro";
 import { linksToChanges } from "../../../../../lib/links-to-changes";
-import { saidYes, testedBy } from "../../../../../lib/merge-says";
+import { approvalsOf, saidYes, testedBy } from "../../../../../lib/merge-says";
 import { withTickBoxes } from "../../../../../lib/tick-boxes";
 import { theirsToMerge } from "../../../../../lib/theirs-to-merge";
 import { hearsUnnamed } from "../../../../../lib/hears-unnamed";
@@ -512,7 +512,7 @@ const askedUnread = askedIn?.state === "CHANGES_REQUESTED" && answered?.reply ==
 const authorUnread = askedUnread === undefined ? undefined : notReadYet(sentenceName(pull.user, naming), askedUnread.waits?.why);
 const pusherUnread = pushers.length === 1 && pusher?.login === pull.user.login ? authorUnread : undefined;
 // Nothing holds it, and no check or person has said yes to it either: the box isn't green, nor is its icon (lib/merge-says.ts).
-const unsaid = !qe && pull.merge_queue_required !== true && clear && !running && !failed && !saidYes(testedBy(checks?.check_runs ?? null, status?.statuses ?? []), counting.some((r) => r.state === "APPROVED"));
+const unsaid = !qe && pull.merge_queue_required !== true && clear && !running && !failed && !saidYes(testedBy(checks?.check_runs ?? null, status?.statuses ?? []), approvalsOf(counting));
 const tone = pull.merged ? "done" : pull.state === "closed" ? "danger" : pull.draft ? "draft" : turnedDown || pull.mergeable === false || checksFailing(pull) || qe?.checks?.state === "failure" ? "danger" : lookAgain && !theirTurn ? "attention" : (theirTurn && pusherUnread !== undefined && clear && !running && !failed) || unsaid ? "idle" : putOut === undefined && ((clear && !running && !failed) || (qe ? qe.state === "MERGEABLE" || qe.state === "LOCKED" : queueReady && !pull.auto_merge)) ? "success" : "attention";
 // The merge station leads to the act: a reviewer who could unblock it is sent to the review form.
 const reviewAct = !!me && pull.state === "open" && !pull.merged && !met && weighs;
