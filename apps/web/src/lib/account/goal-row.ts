@@ -41,11 +41,17 @@ export interface GoalActed {
   readonly typedBody?: string | undefined;
   /** An answer: which one went, or which said no why. A goal set has none. */
   readonly verdict?: "done" | "not_yet" | undefined;
-  /** When an answer went; undefined for a goal set. */
+  /** When an answer went, just now; undefined for a goal set, and where that's longer ago or isn't known. */
   readonly at?: number | undefined;
   /** Done closed the goal's issue too, as its form's box said. */
   readonly closed?: true | undefined;
 }
+
+/**
+ * How near to now an address may say an answer went, in ms, either way since two machines' clocks differ. The list is
+ * only a moment behind, and a link believed for longer could tell its reader they'd said Done when nobody had.
+ */
+const JUST_NOW = 60_000;
 
 /** How long a goal's sentence may be (auth's Goal.MAX_SENTENCE, a session's goal text). */
 export const GOAL_SENTENCE_MAX = 2_000;
@@ -250,11 +256,7 @@ export async function goalAnswer(
           called: "sent",
           verdict:
             verdict === "done" || verdict === "not_yet" ? verdict : undefined,
-          // Never from later than now.
-          at:
-            Number.isSafeInteger(at) && at > 0
-              ? Math.min(at, Date.now())
-              : undefined,
+          at: Math.abs(Date.now() - at) <= JUST_NOW ? at : undefined,
         };
   }
   const action = formText(form, "action");

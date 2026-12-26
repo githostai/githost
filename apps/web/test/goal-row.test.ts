@@ -94,7 +94,7 @@ void test("a list that hasn't heard of an answer just sent counts it, and not on
   assert.equal(goalAnsweredNow(heard, "done", "ada", 300), heard);
 });
 
-void test("an answer's address says when it went, never later than now", async () => {
+void test("an answer's address is believed only just after it went", async () => {
   const none: Partial<Services> = {};
   const read = async (at: string) => {
     const url = new URL(
@@ -104,7 +104,9 @@ void test("an answer's address says when it went, never later than now", async (
     assert.ok(came !== null && "agent" in came);
     return came.at;
   };
-  assert.equal(await read("300"), 300);
-  assert.ok(((await read("9000000000000000")) ?? Infinity) <= Date.now());
+  const now = Date.now();
+  assert.equal(await read(String(now)), now);
+  assert.equal(await read(String(now - 600_000)), undefined);
+  assert.equal(await read(String(now + 600_000)), undefined);
   assert.equal(await read("soon"), undefined);
 });
