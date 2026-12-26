@@ -359,7 +359,6 @@ const factsOf = (p: Projects.ProjectVal): DirectoryProjects.ProjectFacts => ({
   readme: p.readme ?? undefined,
   template: p.template,
   makerId: makerOf(p),
-  membersRead: p.baseRole !== "none",
 });
 
 /**
@@ -509,6 +508,7 @@ function portsOf(
       DirectoryProjects.setListing(writer, p.id, p.ownerId, {
         ...factsOf(p),
         ...newest,
+        membersRead: p.baseRole !== "none",
         items,
         fields,
         updatedAt: p.updatedAt,
@@ -842,7 +842,6 @@ class ProjectDomain extends DurableObject<Env> {
             readme: project.readme ?? undefined,
             template: false,
             makerId: makerOf(project),
-            membersRead: project.baseRole !== "none",
           },
         );
       return json(project, 201);

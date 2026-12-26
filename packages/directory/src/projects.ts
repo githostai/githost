@@ -17,7 +17,7 @@ export async function claimProject(
     readonly title: string;
     /** The agent making it; undefined for a person. */
     readonly makerId: number | undefined;
-    /** Its organization's members read it from the start (ProjectFacts). */
+    /** Its organization's members read it from the start (ProjectListing). */
     readonly membersRead: boolean;
   },
   at = Date.now(),
@@ -60,11 +60,13 @@ export interface ProjectFacts {
   readonly template: boolean;
   /** The agent that made it, by account id; undefined where a person did. */
   readonly makerId: number | undefined;
-  /** Its base role lets its organization's members read it: with none, a list shows it only to whom it's given. */
-  readonly membersRead: boolean;
 }
 
-/** The Project's title, visibility and state, as its object has them now. One subrequest. */
+/**
+ * The Project's title, visibility and state, as its object has them now. Never whether members read it: that's said
+ * with whom it's given to, by setListing, so a row with none says the Project has yet to tell the whole. One
+ * subrequest.
+ */
 export async function setProject(
   w: Writer,
   id: number,
@@ -73,7 +75,7 @@ export async function setProject(
 ): Promise<void> {
   await write(w, [
     statement<{ id: number }[]>({
-      sql: "UPDATE projects SET title = ?, title_lc = ?, public = ?, closed = ?, short_description = ?, readme = ?, template = ?, maker_id = ?, members_read = ?, updated_at = ? WHERE id = ? RETURNING id",
+      sql: "UPDATE projects SET title = ?, title_lc = ?, public = ?, closed = ?, short_description = ?, readme = ?, template = ?, maker_id = ?, updated_at = ? WHERE id = ? RETURNING id",
       params: [
         f.title,
         f.title.toLowerCase(),
@@ -83,7 +85,6 @@ export async function setProject(
         f.readme ?? null,
         f.template ? 1 : 0,
         f.makerId ?? null,
-        f.membersRead ? 1 : 0,
         at,
         id,
       ],
@@ -267,6 +268,8 @@ const peopleStatements = (
 
 /** Everything the index keeps of a Project but its links, as its object has it at `updatedAt`. */
 export interface ProjectListing extends ProjectFacts, StatusFacts {
+  /** Its base role lets its organization's members read it: with none, a list shows it only to whom it's given. */
+  readonly membersRead: boolean;
   readonly items: number;
   readonly fields: number;
   readonly updatedAt: number;

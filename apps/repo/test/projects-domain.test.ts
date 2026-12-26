@@ -1449,6 +1449,59 @@ describe("a Project", () => {
       await remove();
     });
 
+    it("shows whoever is blocked none in a list, and an organization's own agent what it may open", async () => {
+      const OWN = AGENT + 4;
+      await homed(ORG, OWN, "own", { role: "write", repos: "all" });
+      await join(ORG, LEAVER);
+      const owner = await sealOf(OWNER);
+      const open = await makeProject(ORG, "projorg", OWNER, "Listed for all");
+      const named = await makeProject(ORG, "projorg", OWNER, "Listed for two");
+      const shut = await makeProject(ORG, "projorg", OWNER, "Listed for none");
+      const ids = [open.id, named.id, shut.id];
+      for (const id of [named.id, shut.id])
+        await ok(
+          call(projectOf(id), owner, "PUT", "/base-role", { role: "none" }),
+        );
+      await give(projectOf(named.id), LEAVER, "read");
+      await give(projectOf(named.id), OWN, "read");
+      const own = await testSeal({
+        iss: "auth",
+        key: TEST_KEYS.authPrivate,
+        sub: {
+          ...person(OWN),
+          kind: "agent",
+          login: "projorg/own",
+          owner: ORG,
+          chain: [OWNER],
+          credential: { kind: "signed-in" },
+          grantVersion: 0,
+        },
+      });
+      const both = async (seal: string) => {
+        const opens = await Promise.all(
+          ids.map(
+            async (id) =>
+              (await call(projectOf(id), seal, "GET", "/")).status === 200,
+          ),
+        );
+        expect(await listsShow(seal, ids)).toEqual(opens);
+        return opens;
+      };
+      const leaver = await sealOf(LEAVER);
+      expect(await both(leaver)).toEqual([true, true, false]);
+      expect(await both(own)).toEqual([true, true, false]);
+      // Only somebody who's no longer a member can be blocked. Named on it again since, they'd open it.
+      await remove();
+      await give(projectOf(named.id), LEAVER, "read");
+      const opens = async () =>
+        (await call(projectOf(named.id), leaver, "GET", "/")).status;
+      expect(await opens()).toBe(200);
+      await org("PUT", "/blocks/" + String(LEAVER));
+      expect(await both(leaver)).toEqual([false, false, false]);
+      await org("DELETE", "/blocks/" + String(LEAVER));
+      expect(await opens()).toBe(200);
+    });
+
     it("tells the directory of a base role and of people when it can't be reached, and when an administrator asks", async () => {
       const owner = await sealOf(OWNER);
       const p = await makeProject(ORG, "projorg", OWNER, "Listed late");
@@ -1487,6 +1540,13 @@ describe("a Project", () => {
         .prepare("UPDATE projects SET members_read = NULL WHERE id = ?")
         .bind(p.id)
         .run();
+      await env.directory
+        .prepare("DELETE FROM project_people WHERE project_id = ?")
+        .bind(p.id)
+        .run();
+      // Renamed meanwhile, it still has the whole to tell.
+      await ok(call(P, owner, "PATCH", "/", { title: "Listed later" }));
+      expect(await row()).toEqual({ open: null, people: "[]" });
       expect((await call(P, owner, "POST", "/retell")).status).toBe(401);
       const retell = await testSeal({
         iss: "api",
@@ -1500,7 +1560,9 @@ describe("a Project", () => {
         telling: true,
       });
       await runDurableObjectAlarm(P);
-      expect((await row())?.["open"]).toBe(0);
+      const whole = await row();
+      expect(whole?.["open"]).toBe(0);
+      expect(JSON.parse(String(whole?.["people"]))).toEqual([OWNER, MEMBER]);
       expect(await ok(call(P, retell, "GET", "/retell"))).toEqual({
         telling: false,
       });

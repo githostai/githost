@@ -25,7 +25,11 @@ import {
   type ProjectsSeen,
 } from "../src/project-reads.ts";
 import { DIRECTORY_MIGRATIONS } from "../src/schema.ts";
-import { setListing, type ProjectListing } from "../src/projects.ts";
+import {
+  setListing,
+  setProject,
+  type ProjectListing,
+} from "../src/projects.ts";
 import { listedAnswer, type ListedRow } from "./fixtures/listed-fake.ts";
 import { SqliteD1 } from "./sqlite-d1.ts";
 
@@ -811,7 +815,20 @@ void describe("a private Project with no access for members", () => {
       (await shown(d1, { viewerId: 5, insideOf: OWNS })).owner,
       true,
     );
+    // Renamed before it told the whole, it still hasn't.
+    await setProject(w, 3, { ...bare, title: "Secret aims" });
+    const told = () =>
+      d1.db
+        .prepare("SELECT title, members_read FROM projects WHERE id = 3")
+        .get();
+    assert.deepEqual(
+      { ...told() },
+      { title: "Secret aims", members_read: null },
+    );
     await setListing(w, 3, 3, { ...bare, membersRead: true });
+    assert.equal(told()?.["members_read"], 1);
+    await setProject(w, 3, bare);
+    assert.equal(told()?.["members_read"], 1);
     assert.deepEqual(await shown(d1, member(8)), {
       ...everywhere(true),
       team: false,
