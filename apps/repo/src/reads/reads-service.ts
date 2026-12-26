@@ -46,6 +46,7 @@ import * as ReviewsNarrow from "../tenant/reviews/reviews-narrow.ts";
 import * as WikiTextQuery from "../tenant/wiki-text/wiki-text-query.ts";
 import type * as WikiText from "../tenant/wiki-text/wiki-text.ts";
 import * as TenantClient from "../tenant/tenant-client.ts";
+import type * as Said from "../said/said.ts";
 import * as SaidClient from "../said/said-client.ts";
 import * as RankClient from "../rank/rank-client.ts";
 import type { FactStores } from "../fact-stores.ts";
@@ -1184,7 +1185,7 @@ async function named(
     return r === undefined ? [] : [{ number: r.number }];
   };
   const answers = await Promise.all(
-    [...asks].map(async ([repoId, ask], n): Promise<Reads.NamedAnswer> => {
+    [...asks].map(async ([repoId, ask], n): Promise<NamedById> => {
       const unread = ask.refs.map((ref) => ({ ref, repo: ask.repo }));
       if (n >= MAX_NAMED_REPOS) return { found: [], unread };
       try {
@@ -1216,6 +1217,7 @@ async function named(
                       ...(x.mayClose === undefined
                         ? {}
                         : { mayClose: x.mayClose }),
+                      ...(x.goalOf === undefined ? {} : { goalOf: x.goalOf }),
                       ...(x.landed === undefined ? {} : { landed: x.landed }),
                       ...(x.mergedByYou === undefined
                         ? {}
@@ -1245,9 +1247,52 @@ async function named(
     }),
   );
   return {
-    found: answers.flatMap((a) => a.found),
+    found: await goalsNamed(
+      directory,
+      answers.flatMap((a) => a.found),
+    ),
     unread: answers.flatMap((a) => a.unread),
   };
+}
+
+/** What `named` found, with the agents whose goal an issue is by id, as its repository keeps them. */
+interface NamedById {
+  readonly found: readonly (Omit<Reads.NamedAnswer["found"][number], "goalOf"> &
+    Pick<Said.IssueNow, "goalOf">)[];
+  readonly unread: Reads.NamedAnswer["unread"];
+}
+
+/**
+ * Those agents by login (1 call to the directory, and none where there are none), without any retired since. Where their
+ * names can't be read, the issue isn't offered for closing: it would be closed under an agent nobody was told of.
+ */
+async function goalsNamed(
+  directory: DirectoryRead.Reads,
+  found: NamedById["found"],
+): Promise<Reads.NamedAnswer["found"]> {
+  const ids = [...new Set(found.flatMap((f) => f.goalOf ?? []))].slice(
+    0,
+    MAX_NAMED,
+  );
+  const agents = await DirectoryRead.agentsByIdsNow(directory, ids).catch(
+    (error: unknown) => {
+      console.error(failureLine("reads: whose goals", error));
+      return undefined;
+    },
+  );
+  return found.map(({ goalOf, mayClose, ...f }) => {
+    const may = mayClose === undefined ? {} : { mayClose };
+    if (goalOf === undefined) return { ...f, ...may };
+    if (agents === undefined || !goalOf.every((id) => ids.includes(id)))
+      return f;
+    const logins = goalOf.flatMap((id) => {
+      const a = agents.get(id);
+      return a === undefined || a.retiredAt !== undefined || a.revoked
+        ? []
+        : [a.login];
+    });
+    return { ...f, ...may, ...(logins.length === 0 ? {} : { goalOf: logins }) };
+  });
 }
 
 const idOf = (v: unknown): number | undefined =>

@@ -19,6 +19,7 @@
 import { GOAL_SENTENCE_MAX, type GoalActed } from "../../lib/account/goal-row";
 import type { StillAsked } from "../../lib/account/asked-to-run";
 import { agentShown } from "../../lib/format";
+import type { Closing } from "../../lib/status-refs";
 import StillHolds from "./StillHolds.astro";
 
 interface Props {
@@ -58,6 +59,8 @@ interface Props {
   reads?: string | undefined;
   /** Done also closes the issue the program was started on. */
   closes?: boolean | undefined;
+  /** The goal's issue, which Done closes too unless the reader takes the tick away (githost#1142); absent where it can't. */
+  closing?: Closing | undefined;
   /** It was called done by what the reader did elsewhere, as by merging the pull request that shows it (githost#1038):
    * Not yet alone is offered, to take that back. */
   takeBack?: boolean | undefined;
@@ -66,7 +69,7 @@ interface Props {
   /** Open from the start: "change", the change (or next goal) form, as a page's own ?goal=1 asks; "not_yet", the box for what's missing (?goal=not-yet). */
   open?: "change" | "not_yet" | undefined;
 }
-const { goal: g, login, agentId, shown, viewer, mayChange, session, action, acted, cancel, open, of = "goal", reads, closes = false, takeBack = false, asks: stillAsks = [] } = Astro.props;
+const { goal: g, login, agentId, shown, viewer, mayChange, session, action, acted, cancel, open, of = "goal", reads, closes = false, closing, takeBack = false, asks: stillAsks = [] } = Astro.props;
 const called = acted?.called ?? null;
 const owner = login.slice(0, login.indexOf("/"));
 const nameOf = (who: string) => (who.includes("/") ? agentShown(who, owner) : who);
@@ -93,6 +96,11 @@ const words = of === "program" ? {
   kept: "it's kept with the goal",
   refused: "That answer didn't go through: the goal may have changed, or it isn't yours to answer now.",
   whose: `${shown}'s goal`,
+};
+/** Whoever else has the goal's issue as their goal. */
+const also = (logins: readonly string[]): string => {
+  const [first = "", second] = logins.map(nameOf);
+  return second === undefined ? `${first} has` : logins.length === 2 ? `${first} and ${second} have` : `${first}, ${second} and others have`;
 };
 const size = of === "program" ? "btn" : "btn btn-sm";
 const id = (part: string) => `goal-${part}-${String(agentId)}`;
@@ -125,6 +133,12 @@ const id = (part: string) => `goal-${part}-${String(agentId)}`;
                   ? <p>{shown} still waits for a yes or a no to <code>{stillAsks[0]?.what}</code>. Done closes that question too, and allows nothing.</p>
                   : <><p>{shown} still waits for a yes or a no to each of these. Done closes them too, and allows none.</p><ul>{stillAsks.map((q) => <li><code>{q.what}</code></li>)}</ul></>}
                 {stillAsks.map((q) => <input type="hidden" name="ends" value={q.id} />)}
+              </div>
+            )}
+            {verdict === "done" && closing !== undefined && (
+              <div class="gf-closes">
+                <label><input type="checkbox" name="closes" value={closing.issue} checked={closing.alsoOf.length === 0} aria-describedby={closing.alsoOf.length === 0 ? undefined : `${field}-c`} /> <span>Close {closing.issue} too</span></label>
+                {closing.alsoOf.length > 0 && <p class="gf-quiet" id={`${field}-c`}>It's also what {also(closing.alsoOf)} to finish, so it stays open unless you tick this.</p>}
               </div>
             )}
             {reads !== undefined && <p class="gf-quiet" id={`${field}-r`}>{reads}</p>}
@@ -191,6 +205,9 @@ const id = (part: string) => `goal-${part}-${String(agentId)}`;
   .gf-asks { min-width: 0; color: var(--fg-default); overflow-wrap: anywhere; }
   .gf-asks p, .gf-asks ul { margin: 0; }
   .gf-asks ul { margin-top: var(--space-pair); padding-inline-start: 1.25rem; } /* spacing: the bullets' own room */
+  .gf-closes { min-width: 0; overflow-wrap: anywhere; }
+  .gf-closes label { display: flex; gap: var(--space-pair); align-items: center; min-height: 24px; }
+  .gf-closes input { flex: none; margin: 0; }
   .gf-acts { display: flex; flex-wrap: wrap; gap: var(--space-inline); align-items: flex-start; margin-top: var(--space-pair); }
   .gf-other { flex-basis: 100%; margin: 0; color: var(--fg-muted); font-size: var(--text-sm); }
   .gf-open > summary { list-style: none; }

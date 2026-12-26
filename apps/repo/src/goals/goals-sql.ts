@@ -35,13 +35,14 @@ const ANSWERS_TO = ["owner_id", "set_by", "set_by_person"] as const;
 
 /**
  * The agents whose goal issue or pull request `number` is and that answer to one of `to` (the writer, and the
- * organization they're in): the newest told first, at most MAX_HELD for each of `to` in each column. Only those are
+ * organization they're in): the newest told first, at most `most` for each of `to` in each column. Only those are
  * read, so strangers' agents on a public issue never take the place of the writer's own.
  */
 function selectOn(
   sql: SqlStorage,
   number: number,
   to: readonly number[],
+  most: number,
 ): Goals.Held[] {
   const held = new Map<number, Goals.Held & { readonly at: number }>();
   for (const column of ANSWERS_TO)
@@ -57,7 +58,7 @@ function selectOn(
           `FROM agent_goals WHERE number = ? AND ${column} = ? ORDER BY at DESC LIMIT ?`,
         number,
         id,
-        MAX_HELD,
+        most,
       ))
         held.set(row.agentId, row);
   return [...held.values()].toSorted((a, b) => b.at - a.at);

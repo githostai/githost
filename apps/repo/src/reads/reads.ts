@@ -318,6 +318,8 @@ interface NamedAnswer {
     readonly closedAt: number | null;
     /** Of an open issue the reader may close. */
     readonly mayClose?: true | undefined;
+    /** With it: agents that answer to the reader and have the issue as their goal, by login (Said.IssueNow's `goalOf`). */
+    readonly goalOf?: readonly string[] | undefined;
     readonly landed?: Said.Landed | undefined;
     readonly mergedByYou?: boolean | undefined;
     readonly changesByYou?: number | undefined;

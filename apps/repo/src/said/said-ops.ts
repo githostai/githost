@@ -17,6 +17,7 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { HttpError } from "@githost/lib/http-error";
 import { mergeLeft } from "@githost/lib/merge-list";
+import * as GoalsHeld from "../goals/goals-held.ts";
 import * as ActedSql from "../acted/acted-sql.ts";
 import type { Answer as CanAnswer } from "../repo/can.ts";
 import { can, canEither, withheldBy } from "../repo/can.ts";
@@ -348,7 +349,10 @@ function landedOf(
 function issues(
   { context }: Repo.ContextAccess,
   numbers: readonly number[],
-  caller: Pick<CanAnswer, "withheld" | "role" | "subject" | "inside" | "lacks">,
+  caller: Pick<
+    CanAnswer,
+    "withheld" | "role" | "subject" | "inside" | "lacks" | "byOrg"
+  >,
   since: number | undefined,
   left:
     | {
@@ -410,11 +414,26 @@ function issues(
     subject.accountId !== null &&
     !entity.settings.archived &&
     (rank(role) >= rank("triage") || subject.accountId === authorId);
+  // Whoever is about to close it hears which of their agents it would be closed under (githost#1142).
+  const goalOf = (number: number): Pick<Said.IssueNow, "goalOf"> => {
+    if (subject.accountId === null || !first.has(number)) return {};
+    const held = GoalsHeld.answering(
+      sql,
+      number,
+      {
+        accountId: subject.accountId,
+        ofOrg: caller.byOrg ? entity.ownerId : undefined,
+        writes: rank(role) >= rank("write"),
+      },
+      Said.MAX_GOAL_OF,
+    );
+    return held.length === 0 ? {} : { goalOf: held.map((h) => h.agentId) };
+  };
   return titles.map(({ number, authorId, ...now }) => ({
     issue: { number },
     ...now,
     ...(!now.isPull && now.state === "open" && closes(authorId)
-      ? { mayClose: true as const }
+      ? { mayClose: true as const, ...goalOf(number) }
       : {}),
     ...lefts.get(number),
     ...changes.get(number),

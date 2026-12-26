@@ -19,7 +19,7 @@ import { opening } from "../opening.ts";
 import { bodies, onRepo, people, type People } from "./collab.ts";
 import { onAccount } from "../account/sessions.ts";
 import { readStatusLinks } from "../status-links.ts";
-import { refKey } from "../status-refs.ts";
+import { type Closing, closingOf, onlyRef, refKey } from "../status-refs.ts";
 import {
   claimed,
   daysStanding,
@@ -94,6 +94,8 @@ export interface Answer {
   readonly setBy: string;
   /** Which setting of it, so that one set since isn't answered in its place. */
   readonly version: number;
+  /** The goal's issue, where Done can close it too. */
+  readonly closing: Closing | undefined;
 }
 
 /** A goal set in words, or as another repository's issue, as somebody who may read it sees it. */
@@ -171,19 +173,33 @@ async function goalsThen(
   }
 }
 
-/** Whether the viewer may answer agent `id`'s goal, still set as `version` (1 call): undefined where they may not, or it can't be read now. */
+/**
+ * Whether the viewer may answer agent `id`'s goal, still set as `version` (1 call), and what Done can close with it (1
+ * more, where the goal is only an issue): undefined where they may not, or it can't be read now.
+ */
 async function mayAnswer(
   s: Services,
   id: number,
+  login: string,
   version: number,
-): Promise<{ readonly sentence: string } | undefined> {
+): Promise<Pick<Answer, "sentence" | "closing"> | undefined> {
   try {
     const { goal, mayCall } = await onAccount(s, "auth goal", (a) =>
       GoalClient.getGoal(a, { accountId: id }),
     );
-    return mayCall && goal?.state === "says_done" && goal.version === version
-      ? { sentence: goal.sentence ?? "" }
-      : undefined;
+    if (!mayCall || goal?.state !== "says_done" || goal.version !== version)
+      return undefined;
+    const sentence = goal.sentence ?? "";
+    const issue =
+      goal.issue === null
+        ? undefined
+        : { repo: goal.issue.repository, number: goal.issue.number };
+    const only = sentence.trim() === "" ? issue : onlyRef(sentence);
+    const links =
+      only == null
+        ? new Map<string, never>()
+        : await readStatusLinks(s, [{ text: "", issue: only }]);
+    return { sentence, closing: closingOf({ sentence, issue }, links, login) };
   } catch (e) {
     if (e instanceof HttpError) return undefined;
     throw e;
@@ -221,7 +237,7 @@ async function byItsGoal(
 /** A job's changed files that are read, as `changedFiles` asks for them: with this many there may be more. */
 const FILES = 100;
 
-/** At most 11 calls, and none for a commit that a person pushed, or a pull request brought. */
+/** At most 12 calls, and none for a commit that a person pushed, or a pull request brought. */
 async function straightIn(
   s: Services,
   at: { readonly name: string; readonly repoId: number },
@@ -338,7 +354,7 @@ async function straightIn(
       : undefined,
     waits === undefined || push.by.id === null
       ? undefined
-      : mayAnswer(s, push.by.id, waits),
+      : mayAnswer(s, push.by.id, push.by.login, waits),
   ]);
   // Before the issue was opened, or under another goal, it was at something else.
   const apart = [...push.apart, ...(job?.beside ?? [])]
@@ -374,7 +390,7 @@ async function straightIn(
         ? undefined
         : {
             agentId: push.by.id,
-            sentence: may.sentence,
+            ...may,
             setBy: read.who(goal.said.by).login,
             version: waits,
           },

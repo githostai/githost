@@ -7,13 +7,16 @@
 //   issue the goal had, and its brief unless the form edits it, so it reads them first (GET /goal,
 //   two calls in all). A next goal is its sentence alone.
 //
-// auth decides who may do either. The page redirects back to the agent's row, opened.
+// Done closes the goal's issue too where its form's box is ticked (githost#1142), as whoever pressed it: repo decides
+// whether they may. auth decides who may do either. The page redirects back to the agent's row, opened.
 import * as GoalClient from "@githost/auth/goal-client";
+import { failureLine } from "@githost/lib/failure-line";
 import { HttpError } from "@githost/lib/http-error";
 import { agentShown } from "../format";
 import { wasOf } from "../edit-conflict";
 import { formText } from "../form";
 import type { Services } from "../services/request";
+import { closeIssue } from "./close-issue";
 
 /**
  * What came of an act on a goal, for its row to say: it went, it was refused, an answer said no why,
@@ -37,6 +40,8 @@ export interface GoalActed {
   readonly typedBody?: string | undefined;
   /** An answer: which one went, or which said no why. A goal set has none. */
   readonly verdict?: "done" | "not_yet" | undefined;
+  /** Done closed the goal's issue too, as its form's box said. */
+  readonly closed?: true | undefined;
 }
 
 /** How long a goal's sentence may be (auth's Goal.MAX_SENTENCE, a session's goal text). */
@@ -98,7 +103,26 @@ async function callGoal(s: Services, form: FormData): Promise<GoalActed> {
       }),
     () => ({ agent, called: "refused" }),
   );
-  return refused ?? { agent, called: "sent", verdict };
+  if (refused !== null) return refused;
+  const issue = formText(form, "closes");
+  const closed =
+    verdict === "done" && issue !== "" && (await closedToo(s, issue));
+  return {
+    agent,
+    called: "sent",
+    verdict,
+    ...(closed ? { closed: true as const } : {}),
+  };
+}
+
+/** Closes `issue` after a Done that went (2 calls). Whatever stops it, the answer stands, and the page says that the issue is still open. */
+async function closedToo(s: Services, issue: string): Promise<boolean> {
+  try {
+    return (await closeIssue(s, issue)) === null;
+  } catch (e) {
+    console.error(failureLine("goal's issue not closed", e));
+    return false;
+  }
 }
 
 /** A goal's sentence as it's kept: one line, with its spaces evened. */
@@ -222,6 +246,10 @@ export async function goalAnswer(
   if (c.called !== "sent") return c;
   const gone = { ...paged, answered: c.agent };
   return {
-    redirect: `${back(c.verdict === undefined ? gone : { ...gone, verdict: c.verdict })}${at(c.agent)}`,
+    redirect: `${back({
+      ...gone,
+      ...(c.verdict === undefined ? {} : { verdict: c.verdict }),
+      ...(c.closed === true ? { closed: "1" } : {}),
+    })}${at(c.agent)}`,
   };
 }

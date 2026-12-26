@@ -22,7 +22,7 @@ const { answer, login, shown, viewer } = Astro.props;
 <section class="ah-here" aria-labelledby="answer-h">
   <h2 id="answer-h">Is this done?</h2>
   <p>{shown} says it is, and waits for your answer.</p>
-  <GoalForms goal={{ state: "says_done", sentence: answer.sentence, setBy: answer.setBy, version: answer.version, mayCall: true }} login={login} agentId={answer.agentId} shown={shown} viewer={viewer.toLowerCase()} mayChange={false} session="none" action={agentPath(login)} acted={null} />
+  <GoalForms goal={{ state: "says_done", sentence: answer.sentence, setBy: answer.setBy, version: answer.version, mayCall: true }} login={login} agentId={answer.agentId} shown={shown} viewer={viewer.toLowerCase()} mayChange={false} session="none" action={agentPath(login)} acted={null} closing={answer.closing} />
 </section>
 <style>
   .ah-here { padding-inline: var(--head-inset); }

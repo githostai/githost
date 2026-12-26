@@ -35,6 +35,8 @@ export interface RefNow {
   readonly closedAt?: number | undefined;
   /** An open issue the reader may close. */
   readonly mayClose?: true | undefined;
+  /** With it, the reader's agents that have the issue as their goal, by login. */
+  readonly goalOf?: readonly string[] | undefined;
   /** What landed for an issue, where the page asked. */
   readonly landed?: Said.Landed | undefined;
   /** Whether the reader merged this pull request, where the page asked. */
@@ -98,6 +100,35 @@ export function onlyRef(text: string): StatusRef | null {
 export function goalWords(sentence: string, links: RefsNow): string {
   const ref = onlyRef(sentence);
   return (ref === null ? null : links.get(refKey(ref))?.title) ?? sentence;
+}
+
+/** The issue that Done on a goal can close too, where the goal is that one issue and nothing more (githost#1142). */
+export interface Closing {
+  /** `owner/name#12`. */
+  readonly issue: string;
+  /** The reader's other agents that have it as their goal, by login: closed, it's closed under them. */
+  readonly alsoOf: readonly string[];
+}
+
+/**
+ * What Done on agent `login`'s goal can close: the goal is only an issue's name, or was set on `issue` with no words of
+ * its own, that issue is open, and the reader may close it. A goal in other words may be one part of its issue.
+ */
+export function closingOf(
+  goal: { readonly sentence: string; readonly issue?: StatusRef | undefined },
+  links: RefsNow,
+  login: string,
+): Closing | undefined {
+  const ref = goal.sentence.trim() === "" ? goal.issue : onlyRef(goal.sentence);
+  if (ref == null) return undefined;
+  const now = links.get(refKey(ref));
+  if (now?.mayClose !== true) return undefined;
+  return {
+    issue: `${now.repo}#${String(ref.number)}`,
+    alsoOf: (now.goalOf ?? []).filter(
+      (l) => l.toLowerCase() !== login.toLowerCase(),
+    ),
+  };
 }
 
 /**

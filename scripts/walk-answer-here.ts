@@ -10,6 +10,8 @@ export const minutes = 12;
 const AGENT = "tide-tables";
 const LOGIN = `harbor/${AGENT}`;
 const REPO = "harbor/host";
+/** Another of the harbor's, given the same issue. */
+const OTHER = "harbor/keys-web";
 const LOST = "Children under 12 wear a life jacket for the whole trip.";
 const RULES = ["Bring the boat back by six.", LOST, "Dogs are welcome."];
 const pageOf = (rules: readonly string[]): string =>
@@ -51,8 +53,8 @@ export default async function walk(w: Walk): Promise<void> {
         "number",
       ),
     );
-  const setGoal = (number: number): Promise<unknown> =>
-    api("PUT", `/users/${LOGIN}/goal`, {
+  const setGoal = (number: number, login: string = LOGIN): Promise<unknown> =>
+    api("PUT", `/users/${login}/goal`, {
       sentence: `${REPO}#${String(number)}`,
       issue: { repository: REPO, number },
     });
@@ -149,7 +151,44 @@ export default async function walk(w: Walk): Promise<void> {
     "said again, it's asked again",
     (await seen(oid)).includes("Is this done?"),
   );
+  // Another agent has the same issue as its goal: the box says so, and waits to be ticked. The issue hears it from the
+  // agent's account a moment later.
+  await setGoal(wanted, OTHER);
+  const box = page.getByRole("checkbox", {
+    name: `Close ${REPO}#${String(wanted)} too`,
+  });
+  const opened = async (): Promise<boolean> => {
+    await seen(oid);
+    await page.locator("summary", { hasText: "Done…" }).first().click();
+    return box.isChecked();
+  };
+  let ticked = await opened();
+  for (let i = 0; ticked && i < 20; i++) {
+    await page.waitForTimeout(500);
+    ticked = await opened();
+  }
+  check(
+    "another agent has the issue as its goal: the box isn't ticked, and says which",
+    !ticked &&
+      (await page.locator(".gf-closes").first().innerText()).includes(
+        "It's also what keys-web has to finish",
+      ),
+  );
+  await shot("box-other-390");
+  await setGoal(await ask("Read the ferry page", "For typos."), OTHER);
+  for (let i = 0; !ticked && i < 20; i++) {
+    await page.waitForTimeout(500);
+    ticked = await opened();
+  }
+  check("alone on it, the box is ticked", ticked);
+  await seen(oid);
   await say("Done…", "The hours are there.", "Mark the goal met");
+  const after = (await page.locator("#goal").innerText()).replace(/\s+/g, " ");
+  check(
+    "Done closed the issue too, and its agent's page says so",
+    after.includes(`${REPO}#${String(wanted)}, is closed.`),
+    after,
+  );
   await shot("done-said-390", true);
   check(
     "answered, it's asked no more",
@@ -164,4 +203,27 @@ export default async function walk(w: Walk): Promise<void> {
     "another goal of its waits, and this page says nothing of it",
     !(await seen(oid)).includes("Is this done?"),
   );
+
+  // Home's list of agents has the same box; without its tick, the issue stays open.
+  await page.goto(`${base}/agents`);
+  const row = page.locator("details.gl", {
+    hasText: "Put the prices on the boats page",
+  });
+  await row.locator("summary", { hasText: "Done…" }).click();
+  const rowBox = row.getByRole("checkbox", {
+    name: `Close ${REPO}#${String(next)} too`,
+  });
+  check("the list of agents has the box, ticked", await rowBox.isChecked());
+  await shot("list-open-390");
+  await rowBox.uncheck();
+  await row.locator("textarea").first().fill("They're there.");
+  await row.getByRole("button", { name: "Mark the goal met" }).click();
+  await page.waitForURL(/answered=/);
+  const said = (await row.innerText()).replace(/\s+/g, " ");
+  check(
+    "without the tick, its issue is still open, and the row says so",
+    said.includes(`${REPO}#${String(next)} is still open.`),
+    said,
+  );
+  await shot("list-said-390");
 }

@@ -5379,6 +5379,56 @@ describe("what agents said, over HTTP", () => {
     expect(await may(MEMBER)).toEqual([]);
   });
 
+  it("says to whoever may close an issue which of their own agents have it as their goal, and to nobody else (githost#1142)", async () => {
+    const { stub } = await repo(
+      "public",
+      fakes(
+        new Map([
+          [MEMBER, "read"],
+          [OTHER, "triage"],
+        ]),
+      ),
+    );
+    for (let i = 0; i < 2; i++)
+      await call(stub, OWNER, "POST", "/issues", { title: "Tides" });
+    await runInDurableObject(stub, (_i: unknown, state: DurableObjectState) => {
+      // The owner's, somebody else's, one the owner set a stranger's agent, and a goal that has ended.
+      for (const [agent, owner, number, setBy, at] of [
+        [AGENT_IDS + 1, OWNER, 1, OWNER, 1],
+        [AGENT_IDS + 2, MEMBER, 1, MEMBER, 2],
+        [AGENT_IDS + 3, 99, 1, OWNER, 3],
+        [AGENT_IDS + 4, OWNER, null, null, 4],
+        [AGENT_IDS + 5, MEMBER, 2, MEMBER, 5],
+      ] as const)
+        state.storage.sql.exec(
+          "INSERT INTO agent_goals (agent_id, owner_id, number, set_by, at) VALUES (?, ?, ?, ?, ?)",
+          agent,
+          owner,
+          number,
+          setBy,
+          at,
+        );
+    });
+    const told = async (who: number) => {
+      const { body } = await call(
+        stub,
+        who,
+        "GET",
+        "/statuses/issues?number=1&number=2",
+      );
+      const { issues } = body as { issues: { goalOf?: number[] }[] };
+      return issues.map((i) => i.goalOf);
+    };
+    expect(await told(OWNER)).toEqual([
+      [AGENT_IDS + 3, AGENT_IDS + 1],
+      undefined,
+    ]);
+    // Triage may close both, and hears nothing of agents that aren't theirs.
+    expect(await told(OTHER)).toEqual([undefined, undefined]);
+    // Their own agent has it, and they may not close it: there's nothing to say.
+    expect(await told(MEMBER)).toEqual([undefined, undefined]);
+  });
+
   it("says what an agent last said of an issue that nothing merged for, to those with a role here alone, and only words that name no other repository (githost#1133)", async () => {
     const { stub, repoId } = await repo(
       "public",
