@@ -2160,10 +2160,10 @@ const TENANT_ROUTES: readonly Route[] = [
     path: "/agents/home",
     accepts: [principal],
     subrequests: 1,
-    // GET /agents/spend's 25, the team's month (1), what got done (githost#218): OutcomesOps.READ_ROWS, 82, and what
+    // GET /agents/spend's 127, the team's month (1), what got done (githost#218): OutcomesOps.READ_ROWS, 82, and what
     // there is to try (githost#716): OutcomesOps.TRY_ROWS, 100. And the month's machines: the limits,
     // what was charged and what runs now by size, at most 8. And the failing default branches (githost#157): 10.
-    rows: { read: 226, written: 0 },
+    rows: { read: 328, written: 0 },
     summary:
       "Home's read 2, what got done since and what there is to try since, in one call: {spend, month, done, toTry, machines, failing}, `spend` as GET /agents/spend?at= answers it, `month` what was spent on each day between ?month= bounds (2 to 31; none asked for, none told) and `machines` what cloud machines cost this month, {period, usedMicros}, and `failing` the repositories whose default branch is failing, by id. The Tenant's owners.",
   },
@@ -2229,10 +2229,11 @@ const TENANT_ROUTES: readonly Route[] = [
     path: "/agents/spend",
     accepts: [principal],
     subrequests: 1,
-    // 21 read with 300 leads spending on all nine days (listing.test): 17 for the spend itself.
-    rows: { read: 25, written: 0 },
+    // 21 read with 300 leads spending on all nine days (listing.test): 17 for the spend itself. And up to 51 with no
+    // limit, and one under each that's stopped.
+    rows: { read: 127, written: 0 },
     summary:
-      "Home, read 2: ?at=<2 to 9 rising instants on quarter hours>: the team's spend in each day between them, its last hour, the money left of its agents' budgets and how many made by a person have none, since when it's counted, and the leads (the agents a person made that spent most in the nine days kept, or where only one of them spent, those right below it; ≤15), each with its days. One row for the team and one for each lead, its listing row, whatever the team's size. Whoever reads the Tenant's people.",
+      "Home, read 2: ?at=<2 to 9 rising instants on quarter hours>: the team's spend in each day between them, its last hour, the money left of its agents' budgets, how many made by a person have none and who (≤50 counted, 3 named), since when it's counted, and the leads (the agents a person made that spent most in the nine days kept, or where only one of them spent, those right below it; ≤15), each with its days. One row for the team and one for each lead, its listing row, whatever the team's size. Whoever reads the Tenant's people.",
   },
   {
     aspect: "spent",
@@ -2241,9 +2242,9 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 1,
     // SpentOps.READ_ROWS, where 25 agents each spent on more goals than are looked at (spent.test.ts).
-    rows: { read: 1195, written: 0 },
+    rows: { read: 1298, written: 0 },
     summary:
-      "Where the money went: ?at=<2 to 32 rising instants on quarter hours, within the last 32 days>: the team's spend in each day between them, since when it's counted, the 25 agents that spent most themselves, each with its days, the 3 things it spent most on, what those below it spent, when it last did and whether it is now, how many agents are spending now and who (≤50), and the 25 things most was spent on over the whole team. What the rest spent is the team's less theirs. &of=<which of those days, the first 0>: the agents and the things are of that day alone. The Tenant's owners.",
+      "Where the money went: ?at=<2 to 32 rising instants on quarter hours, within the last 32 days>: the team's spend in each day between them, since when it's counted, the 25 agents that spent most themselves, each with its days, the 3 things it spent most on, what those below it spent, when it last did and whether it is now, how many agents are spending now and who (≤50), what's left of their budgets and who has none as GET /agents/spend answers them, and the 25 things most was spent on over the whole team. What the rest spent is the team's less theirs. &of=<which of those days, the first 0>: the agents and the things are of that day alone. The Tenant's owners.",
   },
   {
     aspect: "listing",

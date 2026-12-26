@@ -250,9 +250,16 @@ Where a workflow or anything else [reports what it deploys](ci.md#report-a-deplo
 whether the change is live yet: waiting, going out, live with a link to open it, or failed with a link to what went
 wrong. An open page follows along. When another change goes out after yours, it still says yours is live as long as what's
 there now has your change in it, and it says so if that's no longer the case, as after going back to an older version. When
-two merges come close together and only the second one is deployed to production, the first says that it's live too. With
-no record of a deployment that has your change, it says nothing, and the change may still have to be put on your website
-some other way.
+two merges come close together and only the second one is deployed to production, the first says that it's live too.
+
+A change that's merged isn't always out: many websites are put online some time later, with whatever else has been merged
+by then. Until githost sees production get something that has your change, the merged pull request says **githost hasn't
+seen this go out**, and when it last saw anything go out there. githost sees only what's reported to it, so open the
+website before you ask what's keeping it: somebody may have put your change there by hand. Where something did go out
+since, but from a branch with a history of its own, such as one kept for releases, githost can't tell whether your change
+was in it, and says so. With no deployment to production on record at all, it says nothing. A commit that was pushed or
+merged straight to the default branch says the same on its own page. For one that came with a pull request, the pull
+request says it.
 
 Once it's merged, **Delete branch** removes the branch it came from, for anyone who can write to the repository.
 It's offered while nothing would be lost: not after a newer push to the branch, nor while another open pull request
