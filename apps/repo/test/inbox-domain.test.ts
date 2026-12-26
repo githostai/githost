@@ -6547,7 +6547,8 @@ describe("the agents' channel and the wake", () => {
         return states;
       },
     );
-    expect(listed).toEqual([WebSocket.CLOSING, WebSocket.OPEN]);
+    // CLOSING, then OPEN.
+    expect(listed).toEqual([2, 1]);
     await until(() => closed.size === 1);
     const open = waits.find((wait) => !closed.has(wait));
     await until(() => open?.frames.length === 2);
