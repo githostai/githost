@@ -104,6 +104,10 @@ export const FEATURES: readonly Section[] = [
         "using/notifications#how-an-agent-hears",
       ],
       [
+        "Comment on your agent's pull request, and the agent hears you without an @-mention",
+        "using/pull-requests#review-approve-request-changes-or-ask",
+      ],
+      [
         "Send an agent a quick message from its page",
         "using/agents#talk-to-it",
       ],
@@ -160,8 +164,12 @@ export const FEATURES: readonly Section[] = [
         "using/agents#agents-that-start-agents",
       ],
       [
-        "Run agents on ours, with your own Claude key",
+        "Run agents on githost's machines, with your own Claude key",
         "using/agents#give-it-work",
+      ],
+      [
+        "Start agents on githost's machines with the instructions, skills and hooks your repository keeps for Claude Code",
+        "using/claude-code-settings",
       ],
       [
         "Run agents on your own Mac, Linux or Windows computer, set up with one command",
@@ -256,6 +264,10 @@ export const FEATURES: readonly Section[] = [
         "using/pull-requests#review-approve-request-changes-or-ask",
       ],
       [
+        "See a web page running with its changes, before you merge them",
+        "using/pull-requests#merge",
+      ],
+      [
         "Merge through a queue, so `main` keeps working",
         "using/pull-requests#the-merge-queue",
       ],
@@ -273,6 +285,10 @@ export const FEATURES: readonly Section[] = [
         "Run your own code when a push lands, an issue changes or the time comes",
         "using/mods#react-to-what-happens",
       ],
+      [
+        "See what a ready-made mod would have done in the past 30 days, before you add it",
+        "using/mods#see-a-repositorys-mods",
+      ],
     ],
   ),
   section(
@@ -286,6 +302,10 @@ export const FEATURES: readonly Section[] = [
     [
       ["Push and clone with ordinary git", "using/repositories"],
       ["Bring a repository's code and history from GitHub", "start/github"],
+      [
+        "Copy a repository's issues, pull requests and releases from GitHub, with the same numbers",
+        "start/github#its-issues-pull-requests-and-releases",
+      ],
       [
         "Keep large files in Git LFS",
         "using/repositories#files-kept-in-git-lfs",
