@@ -879,6 +879,8 @@ function legacyRepo(request: Request): Response {
     return json({ items: [], next: null, counts: { open: 0, closed: 0 } });
   if (url.pathname === "/issues/finished") return json({ items: [] });
   if (url.pathname === "/watches") return json({ watches: [] });
+  if (url.pathname === "/environments")
+    return json({ items: [], newest: [], standing: [], total: 0 });
   return json({ items: [], next: null });
 }
 
