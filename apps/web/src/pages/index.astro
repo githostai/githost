@@ -29,7 +29,7 @@ import { answerOf, troublesOf, SEE_TEAM, SEE_TEAMS } from "../lib/home/answer";
 import { backOf, sinceWhen } from "../lib/home/back";
 import { readMine } from "../lib/home/mine";
 import { computerCalled } from "../lib/account/after-answer";
-import { answeredYet, LEFT_SAID_MS, movingOf, onceDone, onYourWord, saidAbove, stillWithYou, waitsSince, withLeft } from "../lib/home/led";
+import { answeredYet, LEFT_SAID_MS, movingOf, onceDone, onYourWord, wroteAndRests, saidAbove, stillWithYou, waitsSince, withLeft } from "../lib/home/led";
 import { mineAnswer } from "../lib/home/mine-words";
 import { orUnread, readHome, UNREAD } from "../lib/home/read";
 import type { AgentSaid } from "../lib/home/agents";
@@ -163,6 +163,12 @@ const failing = home.failing === UNREAD ? [] : home.failing;
 const nameOf = (a: { agentId: number }): string => { const { login } = home.who(a.agentId); return agentShown(login, ownerOfLogin(login)); };
 /** Who they wrote back to, and what comes of it, until each goes on (githost#1089). */
 const replied = new Map(led.flatMap((a) => { const next = answeredYet(a, Astro.locals.services.viewerId, Date.now()); return next === null || waits.has(home.who(a.agentId).login) ? [] : [[a.agentId, { name: nameOf(a), next, computer: computerCalled(a.offline?.computer ?? null), onGithost: a.onGithost }] as const]; }));
+/** Who rests until they write: on their word, or, lately, on what it wrote to them (githost#1129). */
+const rested = withYou.flatMap((a): NonNullable<Parameters<typeof answerOf>[0]["written"]>[number][] => {
+  if (replied.has(a.agentId)) return [];
+  if (onYourWord(a)) return [{ name: nameOf(a), then: a.rests?.word?.then ?? null }];
+  return wroteAndRests(a) && a.rests !== null && a.rests.since > Date.now() - LEFT_SAID_MS ? [{ name: nameOf(a), then: "wrote" }] : [];
+});
 /** Every agent they have is one they lead directly, and Home read them all: `agents` has only those that ever said something, so a silent team shows by its lead's `team`. */
 const readAll = home.led.whole && led.every((a) => a.team === null) && home.led.quietTeam === null && home.readBackTo === null && !home.agentsUnread && home.agents.every((a) => led.some((l) => l.agentId === a.agentId) || home.led.quietIds.includes(a.agentId));
 const unstarted = readAll && home.led.quiet === 0 && led.every((a) => a.unstarted) ? led.map(nameOf) : [];
@@ -174,7 +180,7 @@ const newAgent = `/settings/agents?${new URLSearchParams({ new: "1", ...(only !=
 const mineSays = mine === null || mine === UNREAD ? null : mineAnswer({ ready: waiting.length, readyUnread: home.waitingUnread, pulls: mine.pulls, morePulls: mine.morePulls });
 const answer = mine !== null && troubles.length + failing.length === 0 && needs !== null && needs.groups.length === 0
   ? mineSays === null ? null : { lead: mineSays, rest: "", waits: "", tries: "", written: "", left: "", spends: "" }
-  : home.needs === null ? null : answerOf({ needs, spend: totals?.spend ?? null, troubles, failing, anyAgents, unstarted, tries: home.toTry.filter((t) => !t.yours).length, written: withYou.filter((a) => onYourWord(a) && !replied.has(a.agentId)).map((a) => ({ name: nameOf(a), then: a.rests?.word?.then ?? null })), answered: [...replied.values()], left: withYou.filter((a) => a.left !== null && a.left.at > Date.now() - LEFT_SAID_MS).map(nameOf), moving: asking.length < waiting.length ? undefined : moving, waiting: {
+  : home.needs === null ? null : answerOf({ needs, spend: totals?.spend ?? null, troubles, failing, anyAgents, unstarted, tries: home.toTry.filter((t) => !t.yours).length, written: rested, answered: [...replied.values()], left: withYou.filter((a) => a.left !== null && a.left.at > Date.now() - LEFT_SAID_MS).map(nameOf), moving: asking.length < waiting.length ? undefined : moving, waiting: {
     names: asking.map((w) => (w.who === null ? null : agentShown(w.who, ownerOfLogin(w.who)))),
     agents: asking.every((w) => w.who === w.key),
     yours: asking.every((w) => w.who !== null && (home.owners.includes(ownerOfLogin(w.who) ?? "") || agentRows.some((r) => r.login === w.who) || led.some((a) => home.who(a.agentId).login === w.who))),
@@ -294,7 +300,7 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
           <AwayComputers computers={home.led.away} who={home.who} />
           {quiet > 0 && <p class="hint ink-links">{plural(quiet, "more agent")} stopped or done a while ago. <a href="/agents">Agents</a> has them.</p>}
           {home.led.more && quiet === 0 && <p class="hint ink-links"><a href="/agents">More on the Agents page</a></p>}
-          {noOrder?.why === "no-project" && <p class="hint ink-links">Their issues aren't in a Project yet. Once they are, the top of it shows here. <a href={projectsPath(noOrder.repo)}>Open Projects</a></p>}
+          {noOrder?.why === "no-project" && led.length > 1 && <p class="hint ink-links">What your agents are on isn't in a Project yet. Once it is, the top of it shows here. <a href={projectsPath(noOrder.repo)}>Open Projects</a></p>}
         </section>
       )) : orders.length === 0 ? (
         <section aria-labelledby="order-none" class="hm-sec">

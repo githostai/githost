@@ -34,6 +34,7 @@ void test("a question, a goal said to be done, and a stop wait on the reader", (
       saysDone: 4,
       goal: {
         sentence: "Radius search ships",
+        setAt: 1,
         state: "says_done",
         shows: [],
         doneBy: null,

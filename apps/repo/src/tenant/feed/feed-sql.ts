@@ -259,6 +259,66 @@ function selectPostedAt(
     : (excerptIn(JSON.parse(row.excerpt)) ?? undefined);
 }
 
+/** Something posted: its words, when, and which issue or pull request it's on; `comment`, its id where it's in the conversation. */
+interface Posted extends Excerpt {
+  readonly at: number;
+  readonly number: number;
+  readonly isPull: boolean;
+  readonly comment: number | null;
+}
+
+/**
+ * What `actorId` last posted in a repository since `since` that names `login`, among the `scan`
+ * things they did there last. One that names them only past its excerpt isn't found.
+ */
+function selectLastNaming(
+  sql: SqlStorage,
+  actorId: number,
+  repoId: number,
+  login: string,
+  since: number,
+  scan: number,
+): Posted | undefined {
+  const rows = sql
+    .exec<{
+      readonly at: number;
+      readonly excerpt: string | null;
+      readonly issue: number | null;
+      readonly pull: number | null;
+      readonly isPull: number | null;
+      readonly comment: string | null;
+    }>(
+      "SELECT at, json_extract(payload, '$.excerpt') AS excerpt, json_extract(payload, '$.issue') AS issue, " +
+        "json_extract(payload, '$.pull') AS pull, json_extract(payload, '$.isPull') AS isPull, " +
+        "CASE subject_kind WHEN 'issue-comment' THEN subject_id END AS comment " +
+        "FROM (SELECT seq, at, kind, payload, subject_kind, subject_id FROM feed_events " +
+        "INDEXED BY feed_events_actor_repo WHERE actor_id = ? AND repo_id = ? ORDER BY seq DESC LIMIT ?) " +
+        "WHERE at >= ? AND " +
+        POSTED_SQL +
+        " ORDER BY seq DESC",
+      actorId,
+      repoId,
+      scan,
+      since,
+    )
+    .toArray();
+  // Not the start of a longer name, nor of an agent's of theirs: @mona, and never @mona-lisa or @mona/quill.
+  const names = new RegExp(`(^|[^\\w/-])@${login}(?![\\w/-])`, "i");
+  for (const { at, excerpt, issue, pull, isPull, comment } of rows) {
+    const posted = excerpt === null ? null : excerptIn(JSON.parse(excerpt));
+    const number = issue ?? pull;
+    if (posted !== null && number !== null && names.test(posted.text))
+      return {
+        ...posted,
+        at,
+        number,
+        isPull: pull !== null || isPull === 1,
+        comment: comment === null ? null : Number(comment),
+      };
+  }
+  return undefined;
+}
+
 /** The repositories an actor (null: anybody) has events in here, newest made first, at most `limit`: a seek each. */
 function actorRepos(
   sql: SqlStorage,
@@ -474,6 +534,7 @@ function anyEvents(sql: SqlStorage): boolean {
 
 export type { EventRow, FeedRow, RepoRank, Way };
 export {
+  selectLastNaming,
   selectPostedAt,
   ALL_TAGS,
   feedMigrations as migrations,
