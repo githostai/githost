@@ -351,7 +351,9 @@ doesn't hear. So whoever reads `goal.rest` during a turn says only what was aske
 that window ends the question only when the agent takes it back (`asks: false`), as the answer to its own `asks: true` tells
 it to (`standsWords`). An agent whose message or comment to a person ends in a question it didn't mark is told, in the same
 answer, that it's off their list once they've read it, and to ask with `asks: true` only if it can't go on
-([#157](https://githost.ai/githost/githost/issues/157)): whether it stays on that list follows `asks` alone, never its words. `turn_end` names its 3 newest questions to people (`questions`), and the plugin says each once beside what
+([#157](https://githost.ai/githost/githost/issues/157)): whether it stays on that list follows `asks` alone, never its words.
+One whose goal is already done is told so whatever its words end in, since the reminder as it stops is only for an open goal
+([#1129](https://githost.ai/githost/githost/issues/1129)). `turn_end` names its 3 newest questions to people (`questions`), and the plugin says each once beside what
 somebody types in that window, so the agent can judge whether it was answered (`GoalCheck.typed`). One found by reading the issue before it's delivered counts once the turn ends. With `with_me`, a row asking the reader also carries `asked`, its oldest open question
 to them and never what it sent them since (looked for among its questions alone, for those rows only), so a list shows what it asked. An answer
 written under it on the row carries that message's id, so the person's Inbox reads that one and leaves a newer one
