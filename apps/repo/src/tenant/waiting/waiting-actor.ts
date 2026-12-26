@@ -229,10 +229,12 @@ async function tell(
     readonly actor: Inbox.ActorRef;
     /** The one question of its own that this is about, asked in a message. */
     readonly answers?: string | undefined;
+    /** Its person closed what it asked, and wrote nothing. */
+    readonly closed?: true | undefined;
     readonly at: number;
   },
 ): Promise<void> {
-  const { event, id, text, url, actor, answers, at } = said;
+  const { event, id, text, url, actor, answers, closed, at } = said;
   try {
     await within(
       InboxClient.deliver(
@@ -253,6 +255,7 @@ async function tell(
             title: text,
             url,
             ...(answers === undefined ? {} : { answers }),
+            ...(closed === undefined ? {} : { closed }),
           },
           reason: "message",
           involved: null,
@@ -389,6 +392,7 @@ async function close(
           : "/" + issue.path + "/issues/" + issue.number,
       actor: { accountId: personId, kind: "User", ownerId: null },
       answers: question ?? undefined,
+      closed: true,
       at,
     });
     if (on === null) {

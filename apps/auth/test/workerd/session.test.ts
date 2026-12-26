@@ -10145,9 +10145,9 @@ describe("the wake check", () => {
         const live = SessionSql.selectLive(c.sql, AGENT);
         return live === undefined ? null : GoalSql.selectRest(c.sql, live);
       });
-    const answer = (number: number, at: number) =>
+    const answer = (number: number, at: number, closed?: true) =>
       post("/goal/answered", {
-        wrote: [{ by: ACCOUNTS.person, at, on: { repoId: 7, number } }],
+        wrote: [{ by: ACCOUNTS.person, at, on: { repoId: 7, number }, closed }],
       });
 
     // What a turn's end is told of it: its home may not have heard of a comment by then (githost#1026).
@@ -10227,6 +10227,17 @@ describe("the wake check", () => {
     expect(await told()).toMatchObject({ asksThing: "issue/13" });
     await post("/goal/asked", { what: [on(13)], asks: false, at: now + 50 });
     expect(await told()).toMatchObject({ asks: null });
+    // Closed without an answer, it waits no more, and what's kept says that nobody wrote (githost#1089).
+    await post("/goal/asked", { what: [on(14)], asks: true, at: now + 52 });
+    await answer(14, now + 54, true);
+    expect(await told()).toMatchObject({ asks: null });
+    expect((await rest())?.what).toContainEqual(
+      expect.objectContaining({
+        thing: "issue/14",
+        answeredAt: now + 54,
+        closed: true,
+      }),
+    );
     // Its home has heard of one asked two minutes ago, or never will.
     const before = now - 2 * 60_000;
     await post("/goal/asked", { what: [on(11)], asks: true, at: before });
@@ -13622,6 +13633,7 @@ describe("the owner's list", () => {
         readonly account: number;
         readonly answeredAt?: number;
         readonly merged?: true;
+        readonly closed?: true;
       }[]
     ): Promise<unknown> => {
       await inAccount(AGENT, (c) => {
@@ -13667,6 +13679,11 @@ describe("the owner's list", () => {
     // Whoever merged it ended that wait too, and needn't have written anything (githost#981).
     expect(
       await restsOn({ account: person, answeredAt: 6, merged: true }),
+    ).toMatchObject({ on: [] });
+    expect(await lastRun()).toMatchObject({ answered: null });
+    // Nor has whoever closed its question without answering (githost#1089).
+    expect(
+      await restsOn({ account: person, answeredAt: 7, closed: true }),
     ).toMatchObject({ on: [] });
     expect(await lastRun()).toMatchObject({ answered: null });
     // Its home hears of that as it's merged: nothing else would tell it that the wait is over.

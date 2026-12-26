@@ -263,11 +263,17 @@ function wroteOn(
   const actor = stored(r.actor, actorOf);
   if (actor !== undefined && (r.reason === "message" || closed))
     says(actor.accountId, r.newestAt);
+  // Closing what the agent had asked is no word to it, whether on the issue or with Close without answering.
+  const wordless =
+    r.reason === "closed_without_answer" || subject?.closed === true;
   return [...last].map(([by, at]) => ({
     by,
     at,
     on,
     ...Inbound.answersIn(subject),
+    ...(wordless && by === actor?.accountId && at === r.newestAt
+      ? { closed: true as const }
+      : {}),
   }));
 }
 

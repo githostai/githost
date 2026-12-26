@@ -1405,7 +1405,10 @@ function asksOf(
   return null;
 }
 
-/** Whom it asked has written back, and it hasn't gone on: the newest, where it waits for no one else. A merge is no word to it (githost#981). */
+/**
+ * Whom it asked has written back, and it hasn't gone on: the newest, where it waits for no one else. A merge is no word to
+ * it (githost#981), and neither is closing its question unanswered (githost#1089).
+ */
 function answeredOf(
   rest: Session.Rest | null,
 ): { readonly account: number; readonly at: number } | null {
@@ -1416,6 +1419,7 @@ function answeredOf(
       w.account !== null &&
       w.answeredAt !== undefined &&
       w.merged !== true &&
+      w.closed !== true &&
       w.answeredAt > (last?.at ?? 0)
         ? { account: w.account, at: w.answeredAt }
         : last,
@@ -1444,7 +1448,7 @@ function takeAnswers(
     const rest =
       live === undefined ? null : GoalSql.selectRest(context.sql, live);
     if (live === undefined || rest === null || rest.as !== "waiting") return;
-    const answer = (w: Session.RestOn): number | undefined =>
+    const answer = (w: Session.RestOn): Inbound.WakeWrote | undefined =>
       (w.on === "review" || (w.asks === true && w.on !== "key")) &&
       w.answeredAt === undefined
         ? wrote.find(
@@ -1455,11 +1459,17 @@ function takeAnswers(
                 ? w.on !== "review"
                 : x.on.repoId === w.repoId &&
                   String(x.on.number) === w.thing?.split("/")[1]),
-          )?.at
+          )
         : undefined;
     const what = rest.what.map((w) => {
-      const answeredAt = answer(w);
-      return answeredAt === undefined ? w : { ...w, answeredAt };
+      const by = answer(w);
+      return by === undefined
+        ? w
+        : {
+            ...w,
+            answeredAt: by.at,
+            ...(by.closed === true ? { closed: true as const } : {}),
+          };
     });
     if (what.some((w, i) => w !== rest.what[i]))
       setRest(context, live, { ...rest, what });

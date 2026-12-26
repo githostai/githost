@@ -113,6 +113,7 @@ function subjectOf(v: unknown): Inbox.Subject | undefined {
     ...(folded.value === undefined ? {} : { folded: folded.value }),
     ...(answers.value === undefined ? {} : { answers: answers.value }),
     ...(covers.value === undefined ? {} : { covers: covers.value }),
+    ...(v.closed === true ? { closed: true } : {}),
   };
 }
 

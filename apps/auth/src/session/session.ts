@@ -117,6 +117,8 @@ interface SessionRestOn {
   readonly answeredAt?: number | undefined;
   /** What answered it was the pull request's merge (session-ops takeMerge), by `account`, who may have written nothing. */
   readonly merged?: true | undefined;
+  /** What ended it was `account` closing the question, who wrote nothing (session-ops takeAnswers). */
+  readonly closed?: true | undefined;
 }
 
 /**

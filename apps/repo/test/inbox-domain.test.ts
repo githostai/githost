@@ -6762,10 +6762,21 @@ describe("the agents' channel and the wake", () => {
         state: { v: 1, now: { state: "closed" }, was: { state: "open" } },
       }),
     );
+    // #4 held a question of the agent's, which nobody answered (githost#1089).
+    await deliver(
+      name,
+      delivery(4, {
+        event: "w5",
+        reason: "closed_without_answer",
+        actor,
+        state: { v: 1, now: { state: "closed" }, was: { state: "open" } },
+      }),
+    );
     await settle(name);
     const wake = said().at(-1);
     const on = (number: number) => ({ repoId: REPOS.personRepo, number });
     expect(wake?.kind === "wake" ? wake.wrote : undefined).toEqual([
+      { by: A.member, at: 1_700_000_000_004, on: on(4), closed: true },
       { by: A.member, at: 1_700_000_000_003, on: on(3) },
       { by: A.stranger, at: 5_000, on: on(2) },
     ]);

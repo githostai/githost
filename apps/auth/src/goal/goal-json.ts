@@ -133,6 +133,7 @@ function restOn(w: unknown): Session.RestOn {
       ? {}
       : { answeredAt: int(w.answeredAt, "rest") }),
     ...(w.merged === true ? { merged: true } : {}),
+    ...(w.closed === true ? { closed: true } : {}),
   };
 }
 
