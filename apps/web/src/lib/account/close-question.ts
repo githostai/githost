@@ -32,15 +32,14 @@ export async function closeQuestion(
     place === null ? null : repoByName(dir, place.owner, place.name),
   ]);
   const agent = agents.get(login.toLowerCase());
-  if (agent === undefined || repo === undefined)
+  if (agent === undefined)
     throw new HttpError({
       status: 404,
       type: "not-found",
-      message:
-        agent === undefined
-          ? `There's no agent called ${login}`
-          : "That repository isn't there any more",
+      message: `There's no agent called ${login}`,
     });
+  // Nothing was asked there, which is what a repository they can't read answers too: neither says which it was.
+  if (repo === undefined) return;
   await s.withSeal(async (seal) => {
     s.budget.spend("tenant close question");
     return Tenant.closeQuestions(

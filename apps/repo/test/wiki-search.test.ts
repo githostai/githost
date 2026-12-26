@@ -14,6 +14,7 @@ import * as RefsSql from "../src/refs/refs-sql.ts";
 import type * as Engine from "../src/repo/engine-port.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import * as WikiIndexOps from "../src/wiki/wiki-index-ops.ts";
+import { STEP_MERGE_ROWS, STEP_PAGE_ROWS } from "../src/wiki/wiki-routes.ts";
 import type * as Wiki from "../src/wiki/wiki.ts";
 import { linesOf, matchOf, showing } from "../src/wiki/wiki-query.ts";
 import { noEngine } from "./fixtures/engine-fake.ts";
@@ -273,6 +274,42 @@ const stored = (w: World, q: string): Promise<number> =>
         .one().n,
   );
 
+/** One step's rows, read and written, and whether it finished. */
+const measured = (
+  w: World,
+): Promise<{
+  read: number;
+  written: number;
+  changed: number;
+  done: boolean;
+}> =>
+  runInDurableObject(domain(w), async (instance: RepoDomain) => {
+    const c = instance.initContext(reads(env.directory));
+    if (c === undefined) throw new Error("not constructed");
+    const cursors: { rowsRead: number; rowsWritten: number }[] = [];
+    const sql = new Proxy(c.sql, {
+      get(target, key) {
+        if (key !== "exec") return Reflect.get(target, key) as unknown;
+        return (query: string, ...bindings: unknown[]) => {
+          const cursor = target.exec(query, ...bindings);
+          cursors.push(cursor);
+          return cursor;
+        };
+      },
+    });
+    // FTS5's own writes to its tables are in no cursor's count: total_changes() has them.
+    const changes = (): number =>
+      c.sql.exec<{ n: number }>("SELECT total_changes() AS n").one().n;
+    const before = changes();
+    const done = await WikiIndexOps.step({ ...c, sql });
+    return {
+      read: cursors.reduce((n, k) => n + k.rowsRead, 0),
+      written: cursors.reduce((n, k) => n + k.rowsWritten, 0),
+      changed: changes() - before,
+      done,
+    };
+  });
+
 describe("a wiki, as a start hears of it (GET /starts/wiki)", () => {
   const AGENT = 44;
   /** Asked by auth for an agent of the wiki's owner. */
@@ -515,45 +552,12 @@ describe("a wiki's search", () => {
             "\n",
         ]),
       );
-    /** One step's rows, read and written, and whether it finished. */
-    const measured = (): Promise<{
-      read: number;
-      written: number;
-      changed: number;
-      done: boolean;
-    }> =>
-      runInDurableObject(domain(w), async (instance: RepoDomain) => {
-        const c = instance.initContext(reads(env.directory));
-        if (c === undefined) throw new Error("not constructed");
-        const cursors: { rowsRead: number; rowsWritten: number }[] = [];
-        const sql = new Proxy(c.sql, {
-          get(target, key) {
-            if (key !== "exec") return Reflect.get(target, key) as unknown;
-            return (query: string, ...bindings: unknown[]) => {
-              const cursor = target.exec(query, ...bindings);
-              cursors.push(cursor);
-              return cursor;
-            };
-          },
-        });
-        // FTS5's own writes to its tables are in no cursor's count: total_changes() has them.
-        const changes = (): number =>
-          c.sql.exec<{ n: number }>("SELECT total_changes() AS n").one().n;
-        const before = changes();
-        const done = await WikiIndexOps.step({ ...c, sql });
-        return {
-          read: cursors.reduce((n, k) => n + k.rowsRead, 0),
-          written: cursors.reduce((n, k) => n + k.rowsWritten, 0),
-          changed: changes() - before,
-          done,
-        };
-      });
     await commit(w, pages(0));
-    const first = await measured();
-    const rest = [await measured(), await measured(), await measured()];
+    const first = await measured(w);
+    const rest = [await measured(w), await measured(w), await measured(w)];
     await commit(w, pages(2));
-    const two = await measured();
-    const idle = await measured();
+    const two = await measured(w);
+    const idle = await measured(w);
     console.log(
       "wiki index rows, 400 pages: " +
         JSON.stringify({ first, rest, two, idle }),
@@ -571,6 +575,26 @@ describe("a wiki's search", () => {
     expect(two.written).toBeLessThan(400);
     // Nothing moved: the tip and the index's own row, and nothing written.
     expect(idle).toEqual({ read: 3, written: 0, changed: 0, done: true });
+  });
+
+  it("keeps a page saved again and again to what a step declares, FTS5's merges included", async () => {
+    const w = await wiki();
+    const steps: number[] = [];
+    for (let i = 0; i < 80; i++) {
+      await commit(w, {
+        "Home.md": `Save ${String(i)} of the walrus's page, word${String(i)}.\n`,
+        "Other.md": "heron\n",
+      });
+      const { written, changed } = await measured(w);
+      steps.push(Math.max(written, changed));
+    }
+    console.log("wiki index rows, one page saved 80 times: " + steps.join(" "));
+    // 17 most times and 51 when FTS5 merges, 22 a save over the 80, on GitHub's machines.
+    expect(Math.max(...steps)).toBeGreaterThan(STEP_PAGE_ROWS.written);
+    expect(Math.max(...steps)).toBeLessThanOrEqual(
+      STEP_PAGE_ROWS.written + STEP_MERGE_ROWS,
+    );
+    expect(steps.reduce((n, k) => n + k, 0) / steps.length).toBeLessThan(30);
   });
 
   it("writes a long page's words in few rows: 100 pages of 16 KiB in one step", async () => {

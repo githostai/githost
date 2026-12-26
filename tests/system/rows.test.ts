@@ -147,7 +147,10 @@ function refused(found: readonly string[]): void {
 
 /** A round: each action once. */
 async function round(w: World): Promise<void> {
-  for (const { act } of w.actions(LONG_POLL_S)) await act();
+  for (const { act } of w.actions(LONG_POLL_S)) {
+    await w.renewTokens();
+    await act();
+  }
 }
 
 /**
@@ -296,6 +299,7 @@ void describe("rows read and written per use", () => {
       LONG_POLL_S,
     )) {
       if (rows === undefined) continue;
+      await w.renewTokens();
       // Warm first, as rows-actions.ts does: the design's figure is a use's, not a machine's start.
       await act();
       const runs: Share[][] = [];

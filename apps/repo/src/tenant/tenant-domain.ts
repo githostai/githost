@@ -1239,7 +1239,7 @@ class TenantDomain extends DurableObject<Env> {
             ),
           );
         return key === "GET /projects/standing"
-          ? json({ standing: TenantProjectsOps.standing(access) })
+          ? json(TenantProjectsOps.listStanding(access))
           : json(
               await TenantProjectsOps.create(
                 access,

@@ -291,8 +291,10 @@ export const CEILINGS: Record<string, number> = {
   // number (1), then the Project's. /projects/:n asks its views (1) for the first, and redirects. A
   // view asks its page (1: the Grid or the roadmap, by the layout applied), which answers the tabs
   // and the caller's role too, and a cell's Load more or a group's Show more its page beside it (+1).
+  // Every form about a Project finds it by its number (1) and as the viewer sees it (1) before looking at what was
+  // sent (`opened`), so what's below counts both.
   // A write posts to the view (lib/projects/project-write.ts): the
-  // shell's 2, the directory's number (1), then one PATCH (1); for a set the fields, which say how
+  // shell's 2, the Project (2), then one PATCH (1); for a set the fields, which say how
   // to read its values, and the PATCH (2); for Add item the draft and its column's values (2); for
   // Check other owners one POST (1), which a page with JavaScript makes by itself, a round at a time. Then
   // it redirects (303) to the view, a request of its own. It redirects rather
@@ -302,13 +304,13 @@ export const CEILINGS: Record<string, number> = {
   // profile 3, a person's login 1), then the page with both counts (1), whatever the number of
   // Projects, and an organization's templates for New project (1). New project makes it at the owner's Tenant (+1), names its first view for its layout (+1) and redirects. An owner of the other
   // kind redirects after one more lookup.
-  "orgs/[org]/projects/index.astro": 8,
+  "orgs/[org]/projects/index.astro": 9, // the one past those above: for whoever is in the organization, which of its private Projects a list shows them
   "users/[user]/projects/index.astro": 5,
   "orgs/[org]/projects/[n]/index.astro": 5, // +1 where there's none: a deleted one's id and the Project, in place of its views
   // A Project's status updates (lib/projects/status-updates.ts): the shell's 2, the Project (1), a page
-  // of its updates (1). A post, an edit or a delete is the Project (1) and the write (1), then redirects.
-  "orgs/[org]/projects/[n]/updates.astro": 4,
-  "users/[user]/projects/[n]/updates.astro": 4,
+  // of its updates (1). A post, an edit or a delete is the Project (2) and the write (1), then redirects.
+  "orgs/[org]/projects/[n]/updates.astro": 5,
+  "users/[user]/projects/[n]/updates.astro": 5,
   // Export view data (lib/projects/view-export.ts): the shell's 2, the Project (1), and the whole view
   // in one read from its object (1), whatever the number of items.
   "orgs/[org]/projects/[n]/views/[v]/export.ts": 4,
@@ -326,48 +328,48 @@ export const CEILINGS: Record<string, number> = {
   "orgs/[org]/projects/[n]/deleted.astro": 5,
   "users/[user]/projects/[n]/deleted.astro": 5,
   // A Project's settings (lib/projects/project-settings.ts): the shell's 2, the directory's number
-  // (1), the Project (1). A form posts one PATCH or DELETE in its place, then redirects.
-  "orgs/[org]/projects/[n]/settings.astro": 6, // +1 its deleted fields; +1 a refused save, which reads the Project again to show it with what was typed
-  "users/[user]/projects/[n]/settings.astro": 6, // +1 its deleted fields; +1 a refused save, which reads the Project again to show it with what was typed
-  // An item's writes from its panel (lib/projects/item-pane.ts): the shell's 2, the directory's
-  // number (1), a draft's PATCH (1, or 2 when only something else about the item changed meanwhile);
-  // a convert saves the draft's unsaved text first (the same), names the repository (1) and converts
+  // (1), the Project (1). A form is the Project (2) and one PATCH or DELETE (1), then redirects.
+  "orgs/[org]/projects/[n]/settings.astro": 7, // +1 its deleted fields; +1 a refused save, which reads the Project again to show it with what was typed
+  "users/[user]/projects/[n]/settings.astro": 7, // +1 its deleted fields; +1 a refused save, which reads the Project again to show it with what was typed
+  // An item's writes from its panel (lib/projects/item-pane.ts): the shell's 2, the Project
+  // (2), a draft's PATCH (1, or 2 when only something else about the item changed meanwhile);
+  // a convert saves the draft's unsaved text first (the same), finds the repository as the viewer may know it (2) and converts
   // (1). Then it redirects. Refused, it draws the view with what was typed instead of redirecting,
   // which would lose it: the number, the page and the item (3), and, when someone else converted the
   // draft meanwhile, its issue's text (1) as HTML (3). A view with the panel open reads the item (1)
   // and, for an issue or pull request, its text the same way, in place of a Load more's cell, with
   // its last comments (1, read beside the text) and who wrote them (1), rendered in the same call as
   // the text; past ten, the issue for how many in all (1, beside the render). Its fields, saved from the panel, are the item (1) and one PATCH (1), then a redirect.
-  "orgs/[org]/projects/[n]/items/[item].astro": 16,
-  "users/[user]/projects/[n]/items/[item].astro": 16,
+  "orgs/[org]/projects/[n]/items/[item].astro": 18,
+  "users/[user]/projects/[n]/items/[item].astro": 18,
   // A Project's workflows (lib/projects/project-workflows.ts): the shell's 2, the directory's number
-  // (1), the workflows (1). A form makes one write in its place, then redirects; a new auto-add also
-  // looks up the repository it names (1).
-  "orgs/[org]/projects/[n]/workflows.astro": 5,
-  "users/[user]/projects/[n]/workflows.astro": 5,
+  // (1), the workflows (1). A form is the Project (2) and one write (1), then redirects; a new auto-add also
+  // finds the repository it names as the viewer may know it (2).
+  "orgs/[org]/projects/[n]/workflows.astro": 7,
+  "users/[user]/projects/[n]/workflows.astro": 7,
   // Who can reach a Project (lib/projects/project-access.ts): the shell's 2, the directory's number
-  // (1), its access (1). A form also names the account in the directory (1), then one PUT.
+  // (1), its access (1). A form is the Project (2), the account by login in the directory (1), then one PUT (1).
   "orgs/[org]/projects/[n]/settings/access.astro": 8, // +1 the teams there are to add (one read, ≤ 100); +1 its teams named by the organization (one read, ≤ 100), or a team named by slug for a write; +1 which of the people listed are its members (one read, ≤ 100)
-  "users/[user]/projects/[n]/settings/access.astro": 5,
+  "users/[user]/projects/[n]/settings/access.astro": 6,
   // A Project's fields (lib/projects/project-fields.ts): the shell's 2, the directory's number (1),
-  // the field and its use, or the Project for a new one (1). A form reads the field and writes it (2);
-  // a new field is one POST, and refused reads the Project (1).
-  "orgs/[org]/projects/[n]/settings/fields/new.astro": 5,
-  "users/[user]/projects/[n]/settings/fields/new.astro": 5,
-  "orgs/[org]/projects/[n]/settings/fields/[field].astro": 5,
-  "users/[user]/projects/[n]/settings/fields/[field].astro": 5,
+  // the field and its use, or the Project for a new one (1). A form is the Project (2), then reads the
+  // field and writes it (2); a new field is one POST, and refused reads the Project (1).
+  "orgs/[org]/projects/[n]/settings/fields/new.astro": 6,
+  "users/[user]/projects/[n]/settings/fields/new.astro": 6,
+  "orgs/[org]/projects/[n]/settings/fields/[field].astro": 6,
+  "users/[user]/projects/[n]/settings/fields/[field].astro": 6,
   // A Project's insights (lib/projects/project-insights.ts): the shell's 2, the directory's number
   // (1), the chart (1), and the chart as saved (1) when the query asks for one that can't be drawn.
   "orgs/[org]/projects/[n]/insights.astro": 5,
   "users/[user]/projects/[n]/insights.astro": 5,
   // A Project's archived items (lib/projects/project-archive.ts): the shell's 2, the directory's
-  // number (1), a page of items (1). A form posts one write in its place, whatever it names.
-  "orgs/[org]/projects/[n]/archive.astro": 4,
-  "users/[user]/projects/[n]/archive.astro": 4,
+  // number (1), a page of items (1). A form is the Project (2) and one write (1), whatever it names.
+  "orgs/[org]/projects/[n]/archive.astro": 5,
+  "users/[user]/projects/[n]/archive.astro": 5,
   // Making a copy (lib/projects/project-copy.ts): the shell's 2, the directory's number (1), the
-  // Project (1). Its post: the number (1), the new owner by login (1), the copy (1), then a redirect.
-  "orgs/[org]/projects/[n]/copy.astro": 5,
-  "users/[user]/projects/[n]/copy.astro": 5,
+  // Project (1). Its post: the Project (2), the new owner by login (1), the copy (1), then a redirect.
+  "orgs/[org]/projects/[n]/copy.astro": 6,
+  "users/[user]/projects/[n]/copy.astro": 6,
   "orgs/[org]/invitation.astro": 5, // the caller's pending memberships (one call); answering is one more, then a redirect
   // An org's settings pages (SettingsLayout's org scope): the org (3), the sign-in info's switches for
   // the nav's Billing entry (1), the shell's 2, then each page's own.
@@ -375,7 +377,7 @@ export const CEILINGS: Record<string, number> = {
   "orgs/[org]/settings/member-privileges.astro": 9, // the org with its base permissions (4); asking to lower them, who has nothing else and their names (2); saving them is one write
   "orgs/[org]/settings/codespaces.astro": 11, // the org (3) and the sign-in switches (1), who may and the names of a page of people chosen (2), a page of the codespaces there and their names (2), the shell's 2; adding one, or stopping a codespace, is 2, then a redirect
   "orgs/[org]/settings/billing.astro": 11, // its plan, its cloud machines' month (1) and the names of who used the most (1), and with billing its subscription; a billing action is Stripe's redirect instead
-  "orgs/[org]/teams/[slug].astro": 12, // the org (3), the team by its slug (1), a page of its members and their names (2), its first page of repositories (1) and of Projects (the directory, 1), the shell's 2; an owner's change finds the team and the account again (2) and writes (1)
+  "orgs/[org]/teams/[slug].astro": 13, // the org (3), the team by its slug (1), a page of its members and their names (2), its first page of repositories (1) and of Projects (which of them a list shows the viewer, 1, and the directory, 1), the shell's 2; an owner's change finds the team and the account again (2) and writes (1)
   "orgs/[org]/teams/index.astro": 7, // the org (directory, account, who you are in it), its teams, plus the shell's fixed calls
   "orgs/index.astro": 6, // the shell's 2, the viewer's organizations and their names (2), the invitations waiting for them and theirs (2)
   "pulls.astro": 5,

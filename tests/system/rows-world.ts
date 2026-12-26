@@ -69,6 +69,12 @@ export interface Action {
   readonly idle?: true;
 }
 
+/**
+ * How long a session's token is used before renewTokens takes another: well inside the hour one lasts
+ * (session.ts SESSION_TOKEN_MS), since a run on a slow machine takes longer than that.
+ */
+const RENEW_MS = 20 * 60_000;
+
 /** Long enough here that a Durable Object with nothing to do is put out of memory (workerd: 10 s). */
 export const IDLE_MS = 30_000;
 
@@ -94,6 +100,8 @@ export interface World {
   readonly agent: (name: string) => Promise<Agent>;
   /** Each action, with the receiver's long-poll waiting `longPollS` seconds for nothing. */
   readonly actions: (longPollS: number) => readonly Action[];
+  /** Take the running sessions' tokens again once they're old, as a runner does: before an action, never in one's window. */
+  readonly renewTokens: () => Promise<void>;
   readonly stop: () => Promise<void>;
 }
 
@@ -537,6 +545,19 @@ export async function startWorld(): Promise<World> {
           "token",
         ),
       );
+    /** The agents in running sessions, each one's token written over as it's renewed. */
+    const sessions: { name: string; session: string; token: string }[] = [];
+    let renewed = Date.now();
+    const renewTokens = async (): Promise<void> => {
+      if (Date.now() - renewed < RENEW_MS) return;
+      renewed = Date.now();
+      for (const s of sessions) s.token = await tokenOf(s.session);
+    };
+    const running = async (name: string, session: string): Promise<Running> => {
+      const agent = { name, session, token: await tokenOf(session) };
+      sessions.push(agent);
+      return agent;
+    };
     const started = async (
       name: string,
       repositories: readonly string[] = [shop],
@@ -556,7 +577,7 @@ export async function startWorld(): Promise<World> {
         message: "work",
       });
       const session = await takenUp(name);
-      return { name: login, token: await tokenOf(session), session };
+      return running(login, session);
     };
     const lead = await started("lead");
     const worker = await started("worker");
@@ -655,7 +676,7 @@ export async function startWorld(): Promise<World> {
       rest,
       tool,
       takenUp,
-      tokenOf,
+      running,
     });
 
     const makeRepo = async (name: string): Promise<string> =>
@@ -1117,6 +1138,7 @@ export async function startWorld(): Promise<World> {
       tool,
       agent,
       actions,
+      renewTokens,
       stop,
     };
   } catch (error) {
