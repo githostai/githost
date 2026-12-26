@@ -184,6 +184,11 @@ export default async function walk(w: LiveWalk): Promise<void> {
           `"${text}" on ${at} says what each was asked for`,
           found.every((j) => says.includes(j.words)),
         );
+        check(
+          `"${text}" on ${at} has the badge on each that says it's done`,
+          (says.match(/Waiting for you/g) ?? []).length >=
+            found.filter((j) => j.now === "done").length,
+        );
         await four(`${at}-${name}`);
       }
 
