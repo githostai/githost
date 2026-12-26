@@ -22,10 +22,10 @@ const HEIGHT = 844;
 const rates = (...says: readonly string[]): string =>
   `<!doctype html><title>Rates</title><h1>Rates</h1>${says.map((s) => `<p>${s}</p>`).join("")}\n`;
 const TABLE = `
-| Boat | Half day | Day | Member half day | Member day |
-| --- | ---: | ---: | ---: | ---: |
-| Marigold | $49.50 | $88.00 | $44.50 | $79.00 |
-| Kittiwake | $62.00 | $110.00 | $56.00 | $99.00 |
+| Boat | September | October | November | December | January | Total |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Marigold | $1,204.00 | $1,846.50 | $1,310.00 | $1,120.00 | $1,095.50 | $6,576.00 |
+| Kittiwake | $1,870.00 | $1,122.00 | $1,496.00 | $1,210.00 | $1,180.00 | $6,878.00 |
 `;
 
 const field = (v: unknown, name: string): unknown =>
@@ -258,8 +258,8 @@ export default async function walk(w: LiveWalk): Promise<void> {
       const more = page.locator("#issue-body .table-goes-on:visible").first();
       const goesOn = (await more.count()) === 1;
       check(
-        `${as}: the table is whole, or says what's past its edge`,
-        width > 640 || past <= 1 || goesOn,
+        `${as}: a table wider than a phone says what's past its edge`,
+        width > 640 || (past > 1 && goesOn),
         past,
       );
       if (goesOn) {
