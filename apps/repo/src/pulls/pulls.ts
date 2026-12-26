@@ -293,6 +293,12 @@ interface PullStored extends PullDef, Repo.Versioned {
   readonly sessionsTotal: number | null;
 }
 
+/** A pull as `POST /pulls` answers it. */
+interface PullOpened extends PullStored {
+  /** It changes a website, and nothing on githost puts that online (pulls-site.ts). */
+  readonly siteNotOnline: boolean;
+}
+
 /** A pull as GET /pulls lists it: its stored part, and where it stands in its base's queue. */
 interface PullListed extends PullStored {
   /** Null when it isn't queued. */
@@ -778,6 +784,7 @@ export type {
   PullRef as Ref,
   PullDef as Def,
   PullStored as Stored,
+  PullOpened as Opened,
   PullBaseSince as BaseSince,
   PullListed as Listed,
   PullApprovedChecks as ApprovedChecks,

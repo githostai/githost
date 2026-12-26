@@ -550,6 +550,15 @@ async function nobodyAsked(ctx: ToolContext, listed: boolean): Promise<string> {
 }
 
 /**
+ * Said to an agent whose pull request changes a website that nothing on githost puts online (the repository says so as
+ * it opens: pulls-site.ts), and that listed nothing for after the merge (githost#1111). A small agent never tells its
+ * person that a merged page isn't one others can see, and never finds the guide. A host may still be watching from
+ * outside githost, so it's asked, and what it's to list is something a person can answer.
+ */
+const siteToAsk = (ctx: ToolContext): string =>
+  `. Nothing on githost puts this site online, so after the merge people may still not see it. Can they see it anywhere yet? If you don't know, ask your person. If they can't, tell your person so, and list it with update_pull_request, \`after_merge\`: ["Nobody else can see this online yet. If you'd like them to, ask me"]. How to put it online: ${ctx.links}/docs/using/put-a-site-online`;
+
+/**
  * Said to an agent that asked somebody to look and listed nothing to do first, where the pull request or its goal's issue
  * names a day to come: that day may be when it's to go in, and whoever merges it would do so today (githost#1110). Said to
  * every agent, they'd learn to skip it. 2 calls at most: its goal, and that goal's issue where it's in this repository.
@@ -693,6 +702,10 @@ const openPullRequest: Tool = {
         ...mentionsAmong(names, body, full),
       }),
     );
+    const site =
+      ctx.principal.kind === "agent" &&
+      after === undefined &&
+      opened.siteNotOnline === true;
     // Refused, it's open all the same: said, so nobody opens it again.
     let refused: string | undefined;
     if (askedIds.length > 0)
@@ -723,10 +736,11 @@ const openPullRequest: Tool = {
         (refused !== undefined
           ? `, but nobody was asked to look at it: ${refused}. Ask with update_pull_request's \`reviewers\``
           : askedIds.length === 0 && !opened.draft
-            ? await nobodyAsked(ctx, before !== undefined)
+            ? await nobodyAsked(ctx, site || before !== undefined)
             : before === undefined && !opened.draft
               ? await dayToCome(ctx, names.repo, title + "\n" + (said ?? ""))
-              : ""),
+              : "") +
+        (site ? siteToAsk(ctx) : ""),
     );
   },
 };
