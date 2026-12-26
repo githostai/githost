@@ -300,7 +300,7 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
           <AwayComputers computers={home.led.away} who={home.who} />
           {quiet > 0 && <p class="hint ink-links">{plural(quiet, "more agent")} stopped or done a while ago. <a href="/agents">Agents</a> has them.</p>}
           {home.led.more && quiet === 0 && <p class="hint ink-links"><a href="/agents">More on the Agents page</a></p>}
-          {noOrder?.why === "no-project" && <p class="hint ink-links">Their issues aren't in a Project yet. Once they are, the top of it shows here. <a href={projectsPath(noOrder.repo)}>Open Projects</a></p>}
+          {noOrder?.why === "no-project" && led.length > 1 && <p class="hint ink-links">What your agents are on isn't in a Project yet. Once it is, the top of it shows here. <a href={projectsPath(noOrder.repo)}>Open Projects</a></p>}
         </section>
       )) : orders.length === 0 ? (
         <section aria-labelledby="order-none" class="hm-sec">

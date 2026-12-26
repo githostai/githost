@@ -3038,13 +3038,18 @@ describe("the owner's listing row", () => {
       kind = "issues.comment_created",
     ) =>
       sql.exec(
-        "INSERT INTO feed_events (seq, at, repo_id, actor_id, kind, payload, involved, subject_kind, subject_id) VALUES (?, ?, ?, ?, ?, ?, '[]', 'issue', '4')",
+        "INSERT INTO feed_events (seq, at, repo_id, actor_id, kind, payload, involved, subject_kind, subject_id) VALUES (?, ?, ?, ?, ?, ?, '[]', 'issue-comment', ?)",
         seq,
         when,
         REPO + i,
         id(i),
         kind,
-        JSON.stringify({ excerpt: { text, truncated: false } }),
+        JSON.stringify({
+          issue: 4,
+          isPull: false,
+          excerpt: { text, truncated: false },
+        }),
+        String(seq),
       );
     await within((sql) => {
       for (let i = 0; i < Listing.MAX_LED; i++) {
@@ -3097,11 +3102,22 @@ describe("the owner's listing row", () => {
       );
     const said = await wrote();
     expect(said.size).toBe(Listing.MAX_LED);
-    expect(said.get(0)).toEqual({ text: "@Mona pick a host?", cut: false, at });
+    expect(said.get(0)).toEqual({
+      text: "@Mona pick a host?",
+      cut: false,
+      at,
+      on: {
+        repo: "mona/wrote-0",
+        number: 4,
+        isPull: false,
+        comment: 900_201,
+      },
+    });
     expect(said.get(2)).toEqual({
       text: "Which host?",
       cut: false,
       at: at + 2,
+      on: null,
     });
     for (const i of [1, 3, 4, 5]) expect(said.get(i)).toBeUndefined();
     const used = await routeRows(env.TenantDomain.getByName(T), ask);

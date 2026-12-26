@@ -433,7 +433,12 @@ function wroteYouOf(
     if (on === "message") {
       const sent = TimelineSql.selectLastTo(sql, id, p.id, EXCERPT_CHARS);
       if (sent !== undefined && sent.at >= held.setAt)
-        said.set(id, { text: sent.text, cut: sent.cut === 1, at: sent.at });
+        said.set(id, {
+          text: sent.text,
+          cut: sent.cut === 1,
+          at: sent.at,
+          on: null,
+        });
       return [];
     }
     const name = repoOf(held.sentence)?.name;
@@ -447,23 +452,23 @@ function wroteYouOf(
   ).repos.filter((r) => r.ownerId === access.context.entity.tenantId);
   for (const { id, name, since } of left) {
     const repo = repos.find((r) => r.name === name);
-    const posted =
-      repo === undefined
-        ? undefined
-        : FeedSql.selectLastNaming(
-            sql,
-            id,
-            repo.repoId,
-            p.login,
-            since,
-            Listing.WORDS_SCAN,
-          );
-    if (posted !== undefined)
-      said.set(id, {
-        text: posted.text,
-        cut: posted.truncated,
-        at: posted.at,
-      });
+    if (repo === undefined) continue;
+    const posted = FeedSql.selectLastNaming(
+      sql,
+      id,
+      repo.repoId,
+      p.login,
+      since,
+      Listing.WORDS_SCAN,
+    );
+    if (posted === undefined) continue;
+    const { text, truncated: cut, at, number, isPull, comment } = posted;
+    said.set(id, {
+      text,
+      cut,
+      at,
+      on: { repo: `${repo.ownerLogin}/${repo.name}`, number, isPull, comment },
+    });
   }
   return said;
 }

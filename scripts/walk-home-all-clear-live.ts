@@ -204,6 +204,15 @@ export default async function walk(w: LiveWalk): Promise<void> {
       return;
     }
     await four("unmarked");
+    await page.goto(base);
+    await page.getByRole("link", { name: `Write to ${contact.name}` }).click();
+    await page.waitForURL(/#comment-body$/);
+    check(
+      "and its button leads to the box under what it wrote",
+      new URL(page.url()).pathname ===
+        `/${repo}/issues/${String(contact.issue)}`,
+      page.url(),
+    );
 
     step("one asks for a review, and names its person beside it");
     const hours = await setOn("hours", "The opening hours are wrong");

@@ -1043,16 +1043,25 @@ void test("one that wrote to the reader and ended its turn with its goal open sa
   // Asked for their review too, it waits for them, and has that row alone (githost#1129).
   const review = said({ on: ["mention", "review"] });
   assert.deepEqual([review?.words, review?.wrote], ["Resting", null]);
+  // Only while nothing else would wake it: a build it watches, or a command it left running, may.
+  assert.equal(said({})?.untilThem, true);
+  assert.equal(said({ on: ["mention", "message"] })?.untilThem, true);
+  const watches = said({ on: ["mention", "watch"] });
+  assert.deepEqual(
+    [watches?.wrote, watches?.untilThem],
+    ["comment", undefined],
+  );
   // To somebody else, with a time it wakes at, or with no goal to be held to: only how it stands.
   assert.equal(said({ who: 2 })?.words, "Waiting");
   assert.equal(said({ until: 900_000 })?.wrote, null);
   assert.equal(said({}, null)?.words, "Resting");
   // Its own words tell best whether it needs them (githost#1129): on one line, without their name, and cut where they were.
   const words = (text: string, cut = false) =>
-    said({}, "working", { text, cut, at: 50_000 })?.itsWords;
+    said({}, "working", { text, cut, at: 50_000, on: null })?.itsWords;
   assert.deepEqual(words("@ada The page is ready.\n\n1. Pick a host"), {
     text: "The page is ready. Pick a host",
     at: 50_000,
+    on: null,
   });
   assert.equal(words("@ada pick a host and", true)?.text, "Pick a host and…");
   assert.equal(words("  "), null);
@@ -1068,6 +1077,7 @@ void test("one that wrote to the reader and rests is left with them, unless agen
     ended: true,
     wrote: "comment" as const,
     itsWords: null,
+    untilThem: true as const,
     word: null,
   };
   const of = (over: Partial<Parameters<typeof stillWithYou>[0]>) =>
@@ -1084,6 +1094,7 @@ void test("one that wrote to the reader and rests is left with them, unless agen
   assert.equal(of({ team: "working" }), false);
   assert.equal(of({ team: "unknown" }), false);
   assert.equal(of({ rests: { ...rests, wrote: null } }), false);
+  assert.equal(of({ rests: { ...rests, untilThem: undefined } }), false);
 });
 
 void test("one that wrote to the reader and stopped comes before those at work, after one that waits for them (githost#1041)", () => {

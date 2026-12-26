@@ -8,7 +8,7 @@
  *
  * @example <LedAgents agents={atWork} goals={orders.length === 0} me={me} who={home.who} />
  */
-import { answeredYet, leadWords, openedIsDone, saidBeforeDone, saidNotYet, type LedAgent } from "../../lib/home/led";
+import { answeredYet, leadWords, openedIsDone, saidBeforeDone, saidNotYet, wroteAndRests, type LedAgent } from "../../lib/home/led";
 import { heldAsk } from "../../lib/account/spoke-words";
 import type { People } from "../../lib/repo/collab";
 import { refKey, statusParts, statusRefs } from "../../lib/status-refs";
@@ -47,6 +47,19 @@ const quoted = (r: Parameters<typeof word>[0]): string | null => word(r)?.words 
 /** What it wrote to the reader before it stopped: whether it needs them is quickest told by its own words, so what it said before stays on its page (githost#1129). */
 const itsWords = (r: Pick<LedAgent, "rests" | "wroteBack"> & { readonly held: object | null }) =>
   r.held === null && r.wroteBack === null ? (r.rests?.itsWords ?? null) : null;
+
+/** Where what it wrote is. */
+const wroteAt = (r: Parameters<typeof itsWords>[0] & { readonly login: string }): string => {
+  const on = itsWords(r)?.on ?? null;
+  if (on !== null) return `${(on.isPull ? pullPath : issuePath)(on.repo, on.number)}${on.comment === null ? "" : `#issuecomment-${String(on.comment)}`}`;
+  return r.rests?.wrote === "message" ? messagesPath(r.login) : accountPath(r.login, "agent");
+};
+
+/** Where to write to it: under what it wrote on an issue, which else would keep its question without the answer (githost#1129). */
+const writeAt = (r: Parameters<typeof wroteAt>[0]): string => {
+  const on = itsWords(r)?.on ?? null;
+  return on === null ? messagesPath(r.login) : `${(on.isPull ? pullPath : issuePath)(on.repo, on.number)}#comment-body`;
+};
 
 /** Its goal is done, and the row's first line says so: how long it has stopped since is no news (githost#1084). */
 const isDone = (r: Pick<LedAgent, "goal">): boolean => r.goal !== null && r.goal.state === "done" && (goals || r.goal.doneBy !== null);
@@ -89,7 +102,7 @@ const rows = agents.flatMap((a) => {
           {r.for !== undefined && <span class="hl-for ink-links">for <a href={`/${r.for}`}>{r.for}</a></span>}
         </p>
         {r.goal !== null && (goals || r.goal.doneBy !== null) && (
-          <p class:list={["hl-goal", { "hl-asks": asksStill(r.goal) }]}>{asksStill(r.goal) && <span class="hl-goal-state">Asked for </span>}<a href={r.goal.on !== undefined ? issuePath(r.goal.on.repo, r.goal.on.number) : accountPath(r.login, "agent")}>{r.goal.sentence}</a>{r.goal.state !== "open" && r.goal.merged === undefined && <span class="hl-goal-state">{" "}{r.goal.state === "done" ? "Done" : "It says it's done"}</span>}</p>
+          <p class:list={["hl-goal", { "hl-asks": asksStill(r.goal) }]}>{asksStill(r.goal) && <span class="hl-goal-state">{r.goal.byYou === true ? "You asked for" : "Asked for"} </span>}<a href={r.goal.on !== undefined ? issuePath(r.goal.on.repo, r.goal.on.number) : accountPath(r.login, "agent")}>{r.goal.sentence}</a>{r.goal.state !== "open" && r.goal.merged === undefined && <span class="hl-goal-state">{" "}{r.goal.state === "done" ? "Done" : "It says it's done"}</span>}</p>
         )}
         {r.goal?.merged !== undefined && <p class="hl-merged ink-links">You merged {r.goal.merged.title === null ? "the pull request that shows it" : <a href={pullPath(r.goal.merged.repo, r.goal.merged.number)}>{r.goal.merged.title}</a>} <Time at={r.goal.merged.at} format="words" />, so this is done.{r.goal.merged.mayTakeBack && <> Something still missing? <a href={`${accountPath(r.login, "agent")}?goal=not-yet#goal`}>Not yet…<span class="sr-only"> {r.shown}</span></a></>}</p>}
         {r.notYet !== null && r.stopped === null && <p class="hl-merged ink-links">{r.notYet.on === null ? "You said “Not yet”" : <>You asked for changes on <a href={pullPath(r.notYet.on.repo, r.notYet.on.number)}>{r.notYet.on.title ?? `#${String(r.notYet.on.number)}`}</a></>} <Time at={r.notYet.at} format="words" />.</p>}
@@ -104,7 +117,7 @@ const rows = agents.flatMap((a) => {
           : isDone(r) && r.rests !== null && r.team !== "working" ? /* What's left to do is what this row is for. */ r.rests.ended && r.said === null && r.left === null && <p class="hl-none"><a href={accountPath(r.login, "agent")}>See how it ended<span class="sr-only">: {r.shown}</span></a></p>
           : r.rests !== null && r.rests.wrote !== null && r.held === null && r.wroteBack === null ? <>
             {itsWords(r) !== null && <p class="hl-said hl-yours">Wrote to you <Time at={itsWords(r)?.at ?? 0} format="words" />: <q>{itsWords(r)?.text}</q></p>}
-            <p class="hl-none">{itsWords(r) !== null ? "It rests until you write to it" : <>{r.rests.words} <Time at={r.rests.since} format="words" />, and rests until you write to it</>}{r.team === "working" && ", while agents it started work"}. <a href={r.rests.wrote === "message" ? messagesPath(r.login) : accountPath(r.login, "agent")}>Read what it wrote<span class="sr-only">: {r.shown}</span></a>.{itsWords(r) === null && r.said !== null && r.said.at <= r.rests.since && " Before that, it said:"}</p>
+            <p class="hl-none">{itsWords(r) === null && <>{r.rests.words} <Time at={r.rests.since} format="words" />. </>}{wroteAndRests(r) ? "It rests until you write to it" : <>It has stopped for now{r.team === "working" && ", while agents it started work"}</>}. <a href={wroteAt(r)}>Read what it wrote<span class="sr-only">: {r.shown}</span></a>.{itsWords(r) === null && r.said !== null && r.said.at <= r.rests.since && " Before that, it said:"}</p>
           </>
           : r.rests !== null && r.held === null && r.wroteBack === null && <p class="hl-none">{word(r) !== null && quoted(r) === null && <>{word(r)?.yours === true ? "You wrote to it" : "It was written to"} <Time at={word(r)?.at ?? 0} format="words" />. </>}{r.rests.words} <Time at={r.rests.since} format={r.rests.happened ? "words" : "lasting"} />{r.team === "working" && ", while agents it started work"}.{r.rests.ended && (r.heardYou === null || (word(r) !== null && r.heardYou.wroteAt === null)) && (r.said === null || r.said.at <= r.rests.since) && <> <a href={accountPath(r.login, "agent")}>See what it said last<span class="sr-only">: {r.shown}</span></a>.</>}{r.said !== null && r.said.at <= r.rests.since && ` ${saidWhen(r, r.said.at)}, it said:`}</p>}
           {r.over || itsWords(r) !== null ? null : r.said === null ? (
@@ -138,7 +151,7 @@ const rows = agents.flatMap((a) => {
               {r.left.more > 0 && <p class="hl-left-more ink-links"><a href={`${pullPath(r.left.repo, r.left.number)}#merge`}>and {r.left.more} more<span class="sr-only"> in {r.left.title}</span></a></p>}
             </div>
           )}
-          {(word(r) !== null || (r.held === null && r.wroteBack === null && r.rests !== null && r.rests.wrote !== null) || (r.held === null && answeredYet(r, self, Date.now()) === "late")) && <p class="hl-write"><a class="btn btn-sm" data-live-key="write" href={messagesPath(r.login)}>Write to {r.shown}</a></p>}
+          {(word(r) !== null || (r.held === null && r.wroteBack === null && r.rests !== null && r.rests.wrote !== null) || (r.held === null && answeredYet(r, self, Date.now()) === "late")) && <p class="hl-write"><a class="btn btn-sm" data-live-key="write" href={writeAt(r)}>Write to {r.shown}</a></p>}
         </>}
       </div>
     </li>

@@ -184,7 +184,11 @@ export interface NotAtWork {
   /** `words` say that it wrote to the reader, in one of these; null where it didn't. */
   readonly wrote: Standing.WroteIn | null;
   /** What it wrote to them there, on one line and cut to fit, and when: null where it didn't, or the words aren't here (githost#1129). */
-  readonly itsWords: { readonly text: string; readonly at: number } | null;
+  readonly itsWords:
+    | (Pick<Listing.WroteYou, "at" | "on"> & { readonly text: string })
+    | null;
+  /** It wrote to them, and nothing but a word from them gets it going: it waits for no build or command of its own as well. */
+  readonly untilThem?: true | undefined;
   /**
    * When it was last written to by whom it answers to, where it read that and stopped with its goal not done, so a word
    * is all that gets it going (githost#1067); `yours` where the viewer wrote. Null for any other.
@@ -268,6 +272,7 @@ function notAtWork(
       ended: true,
       wrote,
       itsWords: itsWordsOf(a, viewer),
+      ...(Standing.restsOnThem(a, now) ? { untilThem: true as const } : {}),
       word: null,
     };
   const happened = stands.is === "goal-not-done" || stands.is === "ended";
@@ -325,7 +330,7 @@ function itsWordsOf(
     viewer === null ? wroteYou.text : withoutMention(wroteYou.text, viewer),
     wroteYou.cut,
   );
-  return text === null ? null : { text, at: wroteYou.at };
+  return text === null ? null : { text, at: wroteYou.at, on: wroteYou.on };
 }
 
 /** The start of what somebody wrote, on one line, saying where it was `cut`; null for no words. */
@@ -862,7 +867,11 @@ export const onYourWord = (
  */
 export const wroteAndRests = (
   a: Pick<LedAgent, "rests" | "stopped" | "team">,
-): boolean => wroteFirst(a) && a.team !== "working" && a.team !== "unknown";
+): boolean =>
+  wroteFirst(a) &&
+  a.rests?.untilThem === true &&
+  a.team !== "working" &&
+  a.team !== "unknown";
 
 /**
  * What's still between it and the viewer, with nobody held up: it rests on their word (onYourWord) or wrote to them and

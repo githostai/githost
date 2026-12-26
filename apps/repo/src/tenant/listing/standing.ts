@@ -208,6 +208,20 @@ function wroteTo(r: RowFacts, who: number | null, now: number): WroteIn | null {
       : null;
 }
 
+/**
+ * Whether one that wrote to somebody (wroteTo) goes on only once they write to it. One that also watches a build, or left a
+ * command running, may wake by itself, so it can't be said of it (githost#1129).
+ */
+function restsOnThem(r: RowFacts, now: number): boolean {
+  const { waits } = ofRow(r, now);
+  return (
+    waits !== null &&
+    waits !== undefined &&
+    waits.started === null &&
+    waits.on.every((on) => on === "message" || on === "mention")
+  );
+}
+
 /** What one that opened a pull request may wait on and still have left it to its person: that, or a word of theirs. */
 const LEAVES_IT: readonly string[] = ["watch", "message", "mention"];
 
@@ -240,4 +254,4 @@ function leavesTo(r: RowFacts, who: number, now: number): boolean {
 }
 
 export type { RowFacts as Row, Stands, WroteIn };
-export { factsOf, leavesTo, ofRow, wroteTo };
+export { factsOf, leavesTo, ofRow, restsOnThem, wroteTo };

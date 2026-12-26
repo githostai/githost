@@ -774,6 +774,14 @@ interface ListingYouWrote {
 
 interface ListingWroteYou extends ListingYouWrote {
   readonly at: number;
+  /** The issue or pull request it wrote that on, and which comment; null for a message. */
+  readonly on: {
+    /** `owner/name`. */
+    readonly repo: string;
+    readonly number: number;
+    readonly isPull: boolean;
+    readonly comment: number | null;
+  } | null;
 }
 
 /** `wroteAt`: null where it hasn't sent them anything since. It may still have answered as its turn ended. */

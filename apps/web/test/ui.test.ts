@@ -505,7 +505,7 @@ void describe("server rendering", () => {
     // Its goal leads to the job: its issue, or for one in words, its page from the top (githost#267, githost#1087).
     assert.match(
       section("agents-h"),
-      /class="hl-goal hl-asks"[^>]*><span class="hl-goal-state"[^>]*>Asked for <\/span><a href="(?:[^"]*\/issues\/\d+|\/agents\/ada\/ledger-bot)"/,
+      /class="hl-goal hl-asks"[^>]*><span class="hl-goal-state"[^>]*>(?:You asked|Asked) for <\/span><a href="(?:[^"]*\/issues\/\d+|\/agents\/ada\/ledger-bot)"/,
     );
     // One that waits for her is in that list alone.
     assert.doesNotMatch(section("agents-h"), />builder-1</);
