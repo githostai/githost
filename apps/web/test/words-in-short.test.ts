@@ -36,12 +36,17 @@ void test("nothing gone or changed is said, and what differs only in punctuation
 });
 
 void test("several pages in a line: on how many of them something is gone, and never that nothing is", () => {
-  const page = (gone: string[], fresh: string[]): PageWords => ({
+  const page = (
+    gone: string[],
+    fresh: string[],
+    also: string[] = [],
+  ): PageWords => ({
     is: "compared",
     path: "a.html",
     was: 9,
     words: changedWords(gone, fresh),
     byLine: false,
+    also,
   });
   const right = page([], ["Open all winter."]);
   const lost = page(["We keep a deposit."], []);
@@ -53,6 +58,10 @@ void test("several pages in a line: on how many of them something is gone, and n
     [[right, lost, edited], "words gone or changed on 2 of them"],
     [[deleted, lost], "words gone or changed on each of them"],
     [[right, unread], "githost can't compare 1 of them"],
+    [
+      [right, page([OLD], [], ["d.html", "e.html"])],
+      "words gone or changed on 3 of them",
+    ],
     [
       [right, lost, unread],
       "words gone or changed on 1 of them, githost can't compare 1 of them",

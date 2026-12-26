@@ -271,6 +271,7 @@ A program's start goes on from its person's own queue after they press (`apps/au
 
 - **The person is judged as they stand then,** as if they asked by hand (`canOrProgram` in `apps/repo/src/repo/program.ts`; `putAccessByProgram` for the lead's role). Someone who lost their access since the press gets no further.
 - **It's narrower than the person:** a role goes only to an agent of the repository's own owner, and only as write.
+- **It gives the lead its issue as the person's own assignment** ([#1106](https://githost.ai/githost/githost/issues/1106)), before the lead's first session. That starts nobody, since a claim of auth's isn't a credential that could start an agent by hand; the start's last step does.
 - **It carries the press's act,** refused unless the press is that person's own, so every audit entry joins it. It never says administrator.
 
 ## What each check costs

@@ -176,7 +176,43 @@ void test("a rule lost on the page that changed least stands open, whatever else
     got.pages.slice(0, 2).map((p) => p.path),
     ["gone.html", "rates.html"],
   );
-  assert.deepEqual([got.pages.length, got.more], [7, 0]);
+  // The lists changed alike, though their words weren't the same: nothing is gone from any.
+  const alike = got.pages[2];
+  assert.ok(alike?.is === "compared");
+  assert.deepEqual(alike.also, ["b.html", "c.html", "d.html", "e.html"]);
+  assert.deepEqual([got.pages.length, got.more], [3, 0]);
+});
+
+void test("a footer changed on many pages is one entry, and a page where something else changed too stands before it", async () => {
+  const names = Array.from({ length: 12 }, (_, i) => `p${String(i)}.html`);
+  const own = (n: string, price: string, foot: string): string =>
+    `<p>${n} costs ${price} for a day on the water.</p><p>Call us before ${foot} at the hut.</p>`;
+  const h = host(
+    names.map((n) => file(n)),
+    Object.fromEntries(
+      names.flatMap((n) => [
+        [`old ${n}`, own(n, "$80", "six")],
+        [
+          `new ${n}`,
+          own(
+            n,
+            n === "p7.html" ? "$undefined" : n === "p9.html" ? "$8" : "$80",
+            "five",
+          ),
+        ],
+      ]),
+    ),
+  );
+  const got = await h.read();
+  assert.ok(got !== undefined && got !== "unread");
+  assert.deepEqual(
+    got.pages.map((p) => [p.path, p.is === "compared" ? p.also.length : -1]),
+    [
+      ["p7.html", 0],
+      ["p9.html", 0],
+      ["p0.html", 9],
+    ],
+  );
 });
 
 void test("past the most text that's compared, a page is named as not compared", async () => {
@@ -193,7 +229,9 @@ void test("past the most text that's compared, a page is named as not compared",
   );
   const got = await h.read();
   assert.ok(got !== undefined && got !== "unread");
-  assert.equal(got.pages.length, 4);
+  const [same] = got.pages;
+  assert.ok(got.pages.length === 1 && same?.is === "compared");
+  assert.deepEqual(same.also, ["p1.html", "p2.html", "p3.html"]);
   assert.deepEqual([got.more, got.others], [2, ["p4.html", "p5.html"]]);
 });
 

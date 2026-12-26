@@ -184,7 +184,8 @@ and the ones that weren't there before, so a rule that went missing shows, thoug
 changed stands once, with the old words struck through and the new ones in bold. Those where a number, or a word such as
 "not" or "only", changed come last, nearest the button, and so does what's gone and least resembles anything new. githost compares the files itself and doesn't go by what the agent says. It compares up to 20
 files, those that lose the most. The one likeliest to have lost something stands open, the next two are a line each, and
-any others share a line that says on how many of them words are gone or changed. All of these open. Past the 20, or past
+any others share a line that says on how many of them words are gone or changed. All of these open. Pages where the very same
+words are gone, changed and new, such as a new footer, count as one, so the page unlike the others isn't lost among them. Past the 20, or past
 about 2 MB of text, it names files that it hasn't compared. It compares what the files say, not how a page looks, so a sentence can still be in the
 file and not be shown on the page.
 
