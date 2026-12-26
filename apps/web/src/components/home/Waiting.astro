@@ -82,7 +82,7 @@ const joined = (k: number) => (k === 0 ? "" : k < also.length - 1 ? ", " : also.
                 {r.who !== null ? <><a class="wt-name" href={pageOf(r.who)} title={r.who}>{name}</a>{isAgent(r.who) && <span class="sr-only"> (agent)</span>}</> : r.on !== null && <a class="wt-name" href={r.on.href}>{r.on.title}</a>}
                 {r.startedBy !== null && <span class="ink-links">started by <a href={pageOf(r.startedBy)}>{agentShown(r.startedBy, r.who?.split("/").at(0))}</a></span>}
                 {r.since !== null && <span class="wt-since">{r.computer === "several" ? "the newest first used " : r.computer === "one" ? "first used " : r.going ? "working, asked " : "waiting "}<Time at={r.since} format={r.going || r.computer !== undefined ? "words" : "lasting"} /></span>}
-                <span class="wt-over">not waiting for you anymore</span>
+                {r.act === null && <span class="wt-over">not waiting for you anymore</span>}
               </p>
               {r.quote !== null && <p class="wt-quote">“{askShown(statusWords(r.quote))}”</p>}
               {(r.words !== "" || (r.who !== null && r.on !== null)) && (
@@ -95,6 +95,7 @@ const joined = (k: number) => (k === 0 ? "" : k < also.length - 1 ? ", " : also.
               {r.heardYou !== undefined && r.who !== null && name !== null && <p class="wt-words ink-links"><HeardYou heard={r.heardYou} login={r.who} shown={name} /></p>}
               {r.act !== null && (
                 <div class="wt-act">
+                  <span class="wt-over">Not waiting for you anymore</span>
                   {r.closes !== undefined && r.who !== null && name !== null
                     ? <QuestionActs login={r.who} shown={name} on={r.closes} since={r.since}><a class="btn btn-sm" data-live-key="act" href={r.act.href}>{r.act.label}<span class="sr-only"> {name}{about}</span></a></QuestionActs>
                     : <a class="btn btn-sm" data-live-key="act" href={r.act.href}>{r.act.label}<span class="sr-only">{name !== null && ` ${name}`}{about}</span></a>}
@@ -144,9 +145,12 @@ const joined = (k: number) => (k === 0 ? "" : k < also.length - 1 ? ", " : also.
   .wt .wt-on { margin-top: var(--space-pair); font-size: var(--text-sm); color: var(--fg-muted); }
   .wt-act { margin-top: var(--space-inline); }
   /* Seen to while the page is open: it keeps its room, so nothing moves under a hand, and offers nothing (live-page.ts). */
-  .wt-over, .wt-row[data-live-over] .wt-since { display: none; }
+  .wt-over { display: none; }
   .wt-row[data-live-over] .wt-over { display: inline; }
-  .wt-row[data-live-over] .wt-act { visibility: hidden; }
+  .wt-row[data-live-over] :is(.wt-act, .wt-since) { visibility: hidden; }
+  /* In the room its button had: on a line of its own on a phone, it would push the rows below (githost#1098). */
+  .wt-act { position: relative; }
+  .wt-row[data-live-over] .wt-act .wt-over { visibility: visible; position: absolute; inset-block-start: 0; inset-inline-start: 0; font-size: var(--text-sm); color: var(--fg-muted); }
   .wt-row[data-live-over] :is(.wt-quote, .wt-words) { color: var(--fg-muted); }
   .wt-more { margin-top: var(--space-parts); }
   .wt-also p { font-size: var(--text-body); line-height: 1.5; }

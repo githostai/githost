@@ -62,7 +62,7 @@ export default async function walk(w: Walk): Promise<void> {
       check(
         "it isn't called ready while its check runs",
         !(await page.locator("main").innerText()).includes(
-          "All requirements are met",
+          "Nothing blocks merging",
         ),
       );
     });

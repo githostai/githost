@@ -221,7 +221,7 @@ API errors follow the same voice.
 | Not                                                                 | But                                                                                             |
 | ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
 | Waiting on builder-7, the author: required checks are failing       | Required checks are failing                                                                     |
-| Ready for you to merge (on a pull request)                          | Ready to merge                                                                                  |
+| Ready to merge. All requirements are met (in a merge box)           | Nothing blocks merging. Its checks passed. Whether the work is right is for you to judge        |
 | The author needs to rebase onto main and push                       | Has conflicts with main in x                                                                    |
 | You're all caught up                                                | No unread notifications                                                                         |
 | It's yours. builder-7 is on it in #12                               | Assigned to you. Linked pull request: #12 by builder-7                                          |
@@ -382,7 +382,9 @@ have to reload to learn what became of it, or meet a page still saying what was 
   first who has begun to wait for the reader ("pack-upkeep is waiting for you"), else "3 changed", and puts the list in
   order when it's pressed, at the row it spoke of. So does coming back to the tab after a minute away.
 - **Nothing slides under the reader.** What they're writing in, or what's mid-screen, stays where it is while what's above
-  it grows, in every browser (`holdPlace` in `lib/live-ask.ts`).
+  it grows, in every browser (`holdPlace` in `lib/live-ask.ts`). At the top of the page there's nothing to scroll back when what's above gets
+  shorter, so a page can mark what stands under it `data-live-room`: the list to press in there stays where it is, and the room above it is
+  kept until the list is put in order ([#1098](https://githost.ai/githost/githost/issues/1098)).
 - **Going back offers nothing that was sent.** A browser puts a page back as it was left, so a box that posts something new
   is emptied once its words were posted, and takes a new id. Only words known to be sent or canceled go (`lib/let-go.ts`).
   Any others stay (`lib/box-keep.ts`), since words offered twice are a nuisance and words lost are gone.

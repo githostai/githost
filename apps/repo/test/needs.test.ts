@@ -482,6 +482,37 @@ describe("how a person's agents stand", () => {
     expect(await stands()).toEqual([[WORKER, false, LEAD]]);
   });
 
+  it("says no more that a goal waits once its row has the answer, before the person is told again (githost#1098)", async () => {
+    const goal = (state: "says_done" | "done"): Said => ({
+      type: "account/goal",
+      state,
+      sentence: "Mend the jetty",
+      setBy: ADA,
+      setAt: 11,
+      claim: { at: 12, evidence: [] },
+      lastCall: null,
+      version: 1,
+    });
+    await made(ADA, WORKER, ADA);
+    await made(ADA, LEAD, ADA);
+    await say(ADA, WORKER, goal("says_done"));
+    await say(ADA, LEAD, goal("says_done"));
+    expect(new Set((await brief(ADA)).map(([, id]) => id))).toEqual(
+      new Set([WORKER, LEAD]),
+    );
+    await say(ADA, WORKER, goal("done"));
+    // Not told again yet: nothing has drained since.
+    const now = (await call(
+      ADA,
+      "GET",
+      "/views/needs",
+      await seal(ADA),
+    )) as Needs.Answer;
+    const [own] = now.standings;
+    expect(own?.agents.map((a) => a.agentId)).toEqual([LEAD]);
+    expect(own?.groups.map((g) => [g.need, g.count])).toEqual([["asks", 1]]);
+  });
+
   it("reads a word told before that was said, and says neither", () => {
     const old = {
       agentId: WORKER,

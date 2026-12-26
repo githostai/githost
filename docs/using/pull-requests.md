@@ -155,9 +155,15 @@ a person, or from an agent outside the group.
 When your own agent asks you to look at its pull request and no rule asks for an approval, merging it is your answer. The
 top of the page says so: look at what changed, then merge it, or say what to change. **Request changes** is beside the
 merge button, and approving it or asking somebody else is under **Review it**, below.
+When nothing holds it, the panel says **Nothing blocks merging**: it has no conflicts, and no rule or check stands in the way.
+That isn't githost's word that the work is right. The panel says whether its checks passed or none ran, and it's green only
+once a check has passed or a person has approved it. An agent's approval is named, and the judging is still yours.
 The end of **Files changed** offers the same two answers. When the pull request changes one web page, the top of **Files
 changed** has **See the page with its changes**, which opens it running, and says how many other files changed; with several web pages, each has its own link above its lines. The same
 goes for a pull request from a fork: its page opens as somebody else's ("Not a githost page"), and leads back to the pull request.
+
+A link in the description to a file the pull request changes, on the branch it merges into, opens the file with its
+changes for as long as the pull request is open, and says so. Once it's merged, the link leads where it was written to.
 
 When the agent has said its [goal](agents.md) is done, you set that goal, and this pull request is the one thing it gave
 to show it, merging is also your **Done**. The line under the button says so ("and tells boat-names it's done"), and once

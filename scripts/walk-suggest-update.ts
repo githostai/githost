@@ -98,7 +98,7 @@ export default async function walk(w: Walk): Promise<void> {
   );
   check(
     "it's offered, and the merge isn't held",
-    box.includes("Behind main") && box.includes("Ready to merge"),
+    box.includes("Behind main") && box.includes("Nothing blocks merging"),
     box,
   );
   await four("behind", at, "#merge");

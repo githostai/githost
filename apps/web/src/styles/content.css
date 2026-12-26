@@ -887,10 +887,24 @@ table.code tr.note > td {
    characters a line: rather than squeezing it to a word a line beside unbreakable names, the table
    scrolls sideways in its frame. A wider page has room, so it's left alone there. Which cells are
    prose is marked as they're rendered (crates/engine/src/markdown.rs prose_cells, lib/docs/html.ts):
-   a column of numbers, short words or pictures takes only what it needs. */
+   a column of numbers, short words or pictures takes only what it needs.
+   The answer is often in the last column (githost#1100). So cells sit closer there, which lets four or five short
+   columns fit; and where a table still goes on past the edge, its first column stays, so a number read at the
+   far end still has its row's name, and a line above says which columns are out of sight (Layout.astro). */
 @media (max-width: 39.99rem) {
-  .markdown td.prose:not(:first-child) { min-width: 17em; }
+  .markdown td.prose:not(:first-child) { min-width: 11em; }
+  .markdown :is(th, td) { padding-inline: var(--space-pair); }
+  /* By tabindex, which Layout.astro gives once to one that's too wide: data-more comes and goes as it scrolls. */
+  .markdown table[tabindex] :is(th, td):first-child { position: sticky; inset-inline-start: 0; z-index: 1; max-width: 9em; background: var(--bg-canvas); box-shadow: inset -1px 0 var(--border-default); }
+  .markdown table[tabindex] :is(th, tr:nth-child(2n) td):first-child { background: var(--bg-subtle); }
+  .markdown table[tabindex][data-more="start"]:not(:focus-visible) { mask-image: none; }
+  .markdown table[tabindex][data-more="both"]:not(:focus-visible) { mask-image: linear-gradient(to left, transparent, #000 3rem); }
 }
+/* Which columns are past the edge (lib/table-goes-on.ts), said above the table; a wider page's fade is enough. */
+.table-goes-on { display: block; margin: 0 0 var(--space-pair); padding: 0; border: 0; background: none; color: var(--fg-accent); font: inherit; font-size: var(--text-meta); text-align: start; cursor: pointer; }
+.table-goes-on:hover { text-decoration: underline; }
+.table-goes-on[hidden] { display: none; }
+@media (min-width: 40rem) { .table-goes-on { display: none; } }
 .markdown th { font-weight: var(--fw-semibold); background: var(--bg-subtle); text-align: start; } /* as GitHub: left unless the column asks (:---: writes align="center", below) */
 .markdown tr:nth-child(2n) td { background: var(--bg-subtle); }
 .markdown img { max-width: 100%; height: auto; box-sizing: content-box; }

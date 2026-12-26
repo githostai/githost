@@ -28,7 +28,7 @@ import {
 } from "../account/ask-words.ts";
 import { statusWords } from "../status-html.ts";
 import { dollars } from "../spend/spent.ts";
-import { shownRefs } from "../account/shows-done.ts";
+import { onlyPull, shownRefs } from "../account/shows-done.ts";
 import {
   goalWords,
   onlyRef,
@@ -90,6 +90,10 @@ export interface LedGoal {
   readonly merged?: Merged | undefined;
   /** Whoever merged it: the pull request that made it done, and when. Null where no merge did. */
   readonly doneBy: DoneBy | null;
+  /** The viewer said last that it isn't done yet: when, and the pull request they asked for changes on, where that said it (githost#1098). */
+  readonly notYet?: NotYet | undefined;
+  /** The viewer set it: what they do on the pull request that shows it's done answers it (githost#1038). */
+  readonly byYou?: true | undefined;
   /** When it was last asked for: as it was set, or as somebody said that it isn't done yet. */
   readonly askedAt?: number | undefined;
   /**
@@ -103,6 +107,13 @@ export interface LedGoal {
         readonly merged: boolean;
       }
     | undefined;
+}
+
+/** The viewer's own word that a goal isn't done yet. */
+export interface NotYet {
+  readonly at: number;
+  /** Null where they pressed Not yet. */
+  readonly on: (StatusRef & { readonly title: string | null }) | null;
 }
 
 /** The merge that made a goal done. */
@@ -406,6 +417,62 @@ export function ledAsLeft(
 }
 
 /**
+ * How long what the viewer did on a pull request is taken as heard by the agent's record. It takes seconds. Past this,
+ * something didn't count it, and the agent is still waiting: asked again is better than never.
+ */
+export const TELLS_MS = 5 * 60_000;
+
+/**
+ * What the viewer did on the one pull request that shows its goal done is their answer (githost#1038), and the agent's
+ * record hears so by way of two queues. The pull request itself says it at once, so nobody is asked what they've just
+ * answered (githost#1098). The rule is auth's `answeredOn`: merged is Done, and changes asked for since it said so, Not yet.
+ */
+export function goalAnswered(
+  a: LedAgent,
+  links: RefsNow,
+  self: number | null,
+  origin: string,
+  now = Date.now(),
+): LedAgent {
+  const { goal, saysDone } = a;
+  if (goal === null || saysDone === null || self === null) return a;
+  const pull = goal.byYou === true ? onlyPull(goal.shows, origin) : null;
+  const is = pull === null ? null : links.get(refKey(pull));
+  if (pull === null || is == null) return a;
+  const fresh = (at: number | undefined): at is number =>
+    at !== undefined && at > (goal.askedAt ?? 0) && now - at < TELLS_MS;
+  if (is.mergedByYou === true && fresh(is.closedAt)) {
+    const by = { ...pull, at: is.closedAt };
+    return {
+      ...a,
+      saysDone: null,
+      goal: {
+        ...goal,
+        state: "done",
+        shows: [],
+        doneBy: { ...by, yours: true },
+        // Not yet is offered once its record has the Done it would take back.
+        merged: { ...by, title: null, mayTakeBack: false },
+      },
+    };
+  }
+  const { changesByYou: at } = is;
+  return fresh(at) && at > saysDone
+    ? {
+        ...a,
+        saysDone: null,
+        goal: {
+          ...goal,
+          state: "open",
+          shows: [],
+          askedAt: at,
+          notYet: { at, on: { ...pull, title: null } },
+        },
+      }
+    : a;
+}
+
+/**
  * What comes of what the viewer wrote back to it, until it's in a turn again; null where they haven't, or closed its
  * question. Its own record says so as well as their Inbox: that has it only until the agent's record does.
  */
@@ -551,12 +618,26 @@ function goalOf(
 ): LedGoal | null {
   const call = h?.state === "done" ? h.lastCall : null;
   const pull = call?.verdict === "done" ? call.pull : undefined;
+  const last =
+    h?.state === "says_done" || h?.state === "done" ? null : h?.lastCall;
   return h === null || h.state === "cleared"
     ? null
     : {
         sentence: h.sentence,
         state: h.state === "says_done" || h.state === "done" ? h.state : "open",
         shows: h.state === "says_done" ? (h.claim?.evidence ?? []) : [],
+        ...(h.setBy === viewerId ? { byYou: true as const } : {}),
+        ...(last?.verdict === "not_yet" && last.by === viewerId
+          ? {
+              notYet: {
+                at: last.at,
+                on:
+                  last.pull === undefined
+                    ? null
+                    : { ...last.pull, title: null },
+              },
+            }
+          : {}),
         askedAt: Math.max(h.setAt, h.lastCall?.at ?? 0),
         doneBy:
           call === null || pull === undefined
@@ -597,6 +678,7 @@ export const goalRefs = (agents: readonly LedAgent[]): StatusRef[] =>
           goal.doneBy === null
             ? []
             : { repo: goal.doneBy.repo, number: goal.doneBy.number },
+          goal.notYet?.on ?? [],
         ].flat(),
   );
 
@@ -714,6 +796,16 @@ export const saidBeforeDone = (a: Pick<LedAgent, "goal" | "said">): boolean => {
   return a.said !== null && at !== undefined && a.said.at <= at;
 };
 
+/** The viewer's own Not yet, while nothing the agent said is newer: how the row says that they've answered (githost#1098). */
+export const saidNotYet = (
+  a: Pick<LedAgent, "goal" | "said">,
+): NotYet | null => {
+  const word = a.goal?.notYet;
+  return word === undefined || (a.said !== null && a.said.at > word.at)
+    ? null
+    : word;
+};
+
 /** It has said nothing, and what it opened is the pull request whose merge its row says finished its goal: once is enough. */
 export const openedIsDone = (
   a: Pick<LedAgent, "goal" | "said" | "opened">,
@@ -751,17 +843,23 @@ export function withLeft(
 /** With its goal in words, and what was merged for it, by the titles that lookup found. */
 export function goalNamed(a: LedAgent, links: RefsNow): LedAgent {
   if (a.goal === null) return a;
-  const { merged } = a.goal;
-  const goal =
-    merged === undefined
-      ? a.goal
+  const { merged, notYet } = a.goal;
+  const titleOf = (r: StatusRef): string | null =>
+    links.get(refKey(r))?.title ?? null;
+  const goal: LedGoal = {
+    ...a.goal,
+    ...(merged === undefined
+      ? {}
+      : { merged: { ...merged, title: titleOf(merged) } }),
+    ...(notYet === undefined || notYet.on === null
+      ? {}
       : {
-          ...a.goal,
-          merged: {
-            ...merged,
-            title: links.get(refKey(merged))?.title ?? null,
+          notYet: {
+            ...notYet,
+            on: { ...notYet.on, title: titleOf(notYet.on) },
           },
-        };
+        }),
+  };
   const sentence = goalWords(goal.sentence, links);
   const on = onlyRef(goal.sentence);
   const over = overNow(a, on === null ? null : links.get(refKey(on)));

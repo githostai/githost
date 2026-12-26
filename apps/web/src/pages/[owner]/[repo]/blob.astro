@@ -19,7 +19,7 @@ import { indentStyle } from "../../../lib/diff";
 import { markedHtml } from "../../../lib/unseen-in-code";
 import Hl from "../../../components/Hl.astro";
 import HiddenNote from "../../../components/HiddenNote.astro";
-import { blobPath, branchesPath, bytes, commitsPath, rawPath, refName, treePath, repoParam } from "../../../lib/format";
+import { blobPath, branchesPath, bytes, commitsPath, pullPath, rawPath, refName, treePath, repoParam } from "../../../lib/format";
 import { frontMatter, outline, splitTitle } from "../../../lib/doc";
 import { lfsPointer } from "@githost/lib/lfs";
 import { alreadyFound } from "../../../lib/already-found";
@@ -142,11 +142,15 @@ const label = shortRef(current);
 const defaultLabel = repo.defaultBranch === null ? null : shortRef(repo.defaultBranch);
 const onDefault = defaultLabel !== null && label === defaultLabel;
 const note = flash(Astro.url);
+// Opened from a pull request's own words, which say the work is done: nobody else has this yet (githost#1097). A running
+// page says so in its own line.
+const ofPull = /^refs\/pull\/(\d+)\/head$/.exec(current)?.[1];
 ---
 <Layout title={`${parts.at(-1)} · ${name}`} repo={{ name, tab: "code", code: "files", detail: repo, openPulls: found.openPulls }}>
   <div class="stack">
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} focus>{note.text}<AfterCommit repo={name} ref={at} path={path} url={Astro.url} /></Flash>}
     <RefBar create={current.startsWith("refs/heads/") && viewerCan(repo, "contents:write") ? newBranchPath(name, refName(current)) : undefined} repo={name} current={current} ref={at} branches={refs.filter((r) => r.name.startsWith("refs/heads/")).map((r) => refName(r.name))} tags={refs.filter((r) => r.name.startsWith("refs/tags/")).map((r) => shortRef(r.name))} defaultBranch={repo.defaultBranch} href={(r) => blobPath(name, r, path)} all={branchesPath(name)} allTags={tagsPath(name)} capped={capped} path={path} title={!titled} />
+    {ofPull !== undefined && !runs && <Flash>With <a href={pullPath(name, ofPull)}>pull request #{ofPull}</a>'s changes, not in {name} until merged.</Flash>}
     {blob === null ? (
       <Blankslate icon="file" level={2} title={`${label} has no ${path}`}>
         The repository and the {listed?.name.startsWith("refs/tags/") === true ? "tag" : "branch"} are both here, but this version doesn't have that path. <a href={treePath(name, at)}>Browse {label}'s files</a>{!onDefault && defaultLabel !== null && <>, or <a href={blobPath(name, "", path)}>see it on {defaultLabel}</a></>}.

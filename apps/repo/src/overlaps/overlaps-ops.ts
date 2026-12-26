@@ -918,6 +918,13 @@ function byPath(access: Repo.ContextAccess, path: string): Overlaps.Page {
   return pageOf(recent, sharing(recent, null, new Set([path])));
 }
 
+/** The files open pull request `number` changes, as last measured; undefined where it has no row. 1 row read. */
+const changedBy = (
+  context: Repo.Context,
+  number: number,
+): readonly string[] | undefined =>
+  OverlapsSql.selectByPull(context.sql, number)?.paths;
+
 /** `GET /overlaps?pull=`: the other open branches changing what pull request `number` changes, at most LISTED. ≤ PAGE + 2 rows read. */
 function forPull(access: Repo.ContextAccess, number: number): Overlaps.Groups {
   const { context } = access;
@@ -1293,6 +1300,7 @@ export {
   pushLines,
   byRef,
   byPath,
+  changedBy,
   forPull,
   workOn,
   sweepStep,

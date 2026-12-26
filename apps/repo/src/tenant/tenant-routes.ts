@@ -2412,8 +2412,9 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "How the reader's agents stand wherever they are (githost#157): the last word of each Tenant that lists some that need somebody, {standings: [{sourceId, agents, counts, more}]}. None for a Tenant with nothing to say.",
-    // One row a Tenant that has something to say, by its key's range.
-    rows: { read: 40, written: 0 },
+    // One row a Tenant that has something to say, by its key's range, and one for each agent here told of as asking
+    // whether its goal is met.
+    rows: { read: 40 + 20, written: 0 },
   },
   {
     aspect: "views",

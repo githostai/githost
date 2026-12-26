@@ -715,6 +715,11 @@ interface PullPageRead {
   readonly freshLines: number;
   /** Every unresolved thread, shown or not, so a reader learns of those left out. */
   readonly unresolved: number;
+  /**
+   * The files it changes, a renamed one by both names, at most Overlaps.CAP_PATHS. Undefined once it isn't open, until
+   * its first push is measured, and in an answer from the version before (githost#931).
+   */
+  readonly changes?: readonly string[] | undefined;
   /** The caller's own pending review, if they have one. */
   readonly pending: PendingReviewVal | null;
   readonly labels: Issues.Picker<Issues.LabelVal>;

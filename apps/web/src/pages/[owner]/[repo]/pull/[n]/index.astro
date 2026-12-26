@@ -2,6 +2,8 @@
 import { answering } from "../../../../../lib/answering";
 import { askedPart } from "../../../../../lib/asked-part";
 import TickForm from "../../../../../components/collab/TickForm.astro";
+import { linksToChanges } from "../../../../../lib/links-to-changes";
+import { approvalsOf, saidYes, testedBy } from "../../../../../lib/merge-says";
 import { withTickBoxes } from "../../../../../lib/tick-boxes";
 import { theirsToMerge } from "../../../../../lib/theirs-to-merge";
 import { hearsUnnamed } from "../../../../../lib/hears-unnamed";
@@ -86,7 +88,7 @@ import Session from "../../../../../components/Session.astro";
 import { after, COMMENT_POSTED, failure, issueAction, MERGE_BOX, mergeFailure, pullAction } from "../../../../../lib/collab-forms";
 import { inOneLine, modRefused } from "../../../../../lib/repo/mods-here";
 import { lineSays, sentenceName } from "../../../../../lib/collab";
-import { ordinal, agentNamed, pageWhere, historyPath, commitPath, comparePath, pullCommitPath, pullCommitsPath, pullFilesPath, pullPath, githubImportPath, issuePath, plural, short, repoParam } from "../../../../../lib/format";
+import { ordinal, agentNamed, pageWhere, historyPath, commitPath, comparePath, pullCommitPath, pullCommitsPath, pullFilesPath, pullPath, githubImportPath, issuePath, plural, short, shortRef, repoParam } from "../../../../../lib/format";
 import { editConflict } from "../../../../../lib/edit-conflict";
 import { storedTexts } from "../../../../../lib/repo/stored-texts";
 import { alreadyFound } from "../../../../../lib/already-found";
@@ -324,6 +326,11 @@ const reviewersQ = menuFilter(Astro.url, "reviewers");
 const assignees = can.can_label.ok || mayRequest ? await load(Astro, () => assignable(s, me !== null, repo.full_name ?? name, menuQ.assignees, mayRequest ? reviewersQ : undefined)) : { items: [], reviewers: [], teams: [], more: false };
 if (assignees instanceof Response) return assignees;
 const people = menuList<User>(assignees.items, assignees.items.length + (assignees.more ? 1 : 0));
+// While it's open, a link in its description to a file it changes opens the file with its changes (githost#1097).
+const toDefault = repo.defaultBranch !== null && shortRef(repo.defaultBranch) === pull.base.ref;
+const bodyHtml = pull.body_html === undefined || pull.state !== "open" || pull.merged || page.changes === undefined
+  ? pull.body_html
+  : linksToChanges(pull.body_html, { repo: name, number: pull.number, origin: Astro.url.origin, base: pull.base.ref, toDefault, paths: page.changes, forkHead: pull.head.fork === true ? pull.head.sha : undefined });
 // A comment's ⋯ menu (Edit, Delete): its author's, or anyone's who may triage, as on the issue page.
 const mayChange = (login: string) => me !== null && (me.name === login || can.can_label.ok);
 const editComment = Astro.url.searchParams.get("edit-comment");
@@ -496,7 +503,9 @@ const askedIn = reviews.items.find((r) => r.id === mine?.id);
 const askedUnread = askedIn?.state === "CHANGES_REQUESTED" && answered?.reply === undefined ? heardBy(askedIn, me?.name ?? null).find((m) => m.agent === pull.user.login && m.at === null) : undefined;
 const authorUnread = askedUnread === undefined ? undefined : notReadYet(sentenceName(pull.user, naming), askedUnread.waits?.why);
 const pusherUnread = pushers.length === 1 && pusher?.login === pull.user.login ? authorUnread : undefined;
-const tone = pull.merged ? "done" : pull.state === "closed" ? "danger" : pull.draft ? "draft" : turnedDown || pull.mergeable === false || checksFailing(pull) || qe?.checks?.state === "failure" ? "danger" : lookAgain && !theirTurn ? "attention" : theirTurn && pusherUnread !== undefined && clear && !running && !failed ? "idle" : putOut === undefined && ((clear && !running && !failed) || (qe ? qe.state === "MERGEABLE" || qe.state === "LOCKED" : queueReady && !pull.auto_merge)) ? "success" : "attention";
+// Nothing holds it, and no check or person has said yes to it either: the box isn't green, nor is its icon (lib/merge-says.ts).
+const unsaid = !qe && pull.merge_queue_required !== true && clear && !running && !failed && !saidYes(testedBy(checks?.check_runs ?? null, status?.statuses ?? []), approvalsOf(counting));
+const tone = pull.merged ? "done" : pull.state === "closed" ? "danger" : pull.draft ? "draft" : turnedDown || pull.mergeable === false || checksFailing(pull) || qe?.checks?.state === "failure" ? "danger" : lookAgain && !theirTurn ? "attention" : (theirTurn && pusherUnread !== undefined && clear && !running && !failed) || unsaid ? "idle" : putOut === undefined && ((clear && !running && !failed) || (qe ? qe.state === "MERGEABLE" || qe.state === "LOCKED" : queueReady && !pull.auto_merge)) ? "success" : "attention";
 // The merge station leads to the act: a reviewer who could unblock it is sent to the review form.
 const reviewAct = !!me && pull.state === "open" && !pull.merged && !met && weighs;
 // Everyone who has spoken here, agents and people, in order of first appearance.
@@ -564,7 +573,7 @@ const GITHUB_SAID = { APPROVED: "approved", CHANGES_REQUESTED: "changes requeste
           <h2 id="conv-h" class="sr-only">Conversation</h2>
           {pull.user.outside !== undefined && found.view.copied !== undefined && <p class="small muted">Copied from <a href={githubImportPath(name)}>{found.view.copied.repository} on GitHub</a> <Time at={found.view.copied.startedAt} />.</p>}
           <LeftOff repoId={found.repoId} number={num} at={readAt} news={news} href={lineAt === undefined ? `${here}#left-off` : undefined} linesHref={firstNewLine === undefined ? `${here}/files` : `#discussion_r${firstNewLine}`} pinned={pins.length} />
-          <Comment id="issue-body" user={pull.user} block={blockFrom(me, repo, pull.user.login)} images={me !== null ? { here, deleting: deleteImage, deletable: data.deletable } : undefined} forWhom={owners.get(pull.user.login)} via={pull.via ?? undefined} session={pull.session} at={pull.created_at} edited={issue.edited?.at} editedBy={issue.edited?.by} verb="opened this" body={pull.body} html={can.can_edit.ok && pull.body_html !== undefined ? withTickBoxes(pull.body_html, pull.body ?? "", TICK_FORM.body) : pull.body_html} reactions={issue.reactions} target={`issue:${pull.number}`} canReact={can.can_comment.ok} isAuthor actions={can.can_edit.ok ? { edit: `${here}?edit=1`, history: historyPath(name, `issue/${pull.number}/body`, here) } : undefined} />
+          <Comment id="issue-body" user={pull.user} block={blockFrom(me, repo, pull.user.login)} images={me !== null ? { here, deleting: deleteImage, deletable: data.deletable } : undefined} forWhom={owners.get(pull.user.login)} via={pull.via ?? undefined} session={pull.session} at={pull.created_at} edited={issue.edited?.at} editedBy={issue.edited?.by} verb="opened this" body={pull.body} html={can.can_edit.ok && bodyHtml !== undefined ? withTickBoxes(bodyHtml, pull.body ?? "", TICK_FORM.body) : bodyHtml} reactions={issue.reactions} target={`issue:${pull.number}`} canReact={can.can_comment.ok} isAuthor actions={can.can_edit.ok ? { edit: `${here}?edit=1`, history: historyPath(name, `issue/${pull.number}/body`, here) } : undefined} />
           {can.can_edit.ok && <TickForm at="body" action={here} />}
           <Pinned rows={pins} owners={owners} />
           <ol class="conv-list" data-more-list="timeline" data-live-adds="timeline">
@@ -599,7 +608,7 @@ const GITHUB_SAID = { APPROVED: "approved", CHANGES_REQUESTED: "changes requeste
         <div class="gutter-item station" data-live-part={`merge:${pull.base.ref}:${head}`} data-live-now={head} data-live-gone="This pull request has changed since you opened it: somebody pushed to it, or changed the branch it merges into.">
           <span class:list={["station-icon", `tone-${tone}`]} aria-hidden="true"><Icon name={pull.merged ? "git-merge" : pull.state === "closed" ? "git-pull-request-closed" : tone === "draft" ? "git-pull-request-draft" : tone === "success" ? "check" : tone === "danger" ? "x" : "git-pull-request"} /></span>
           <div class:list={["station-card", { idle: tone === "idle" }]}>
-            <MergeBox framed={false} awaits={answers === undefined} repo={name} pull={pull} asksFirst={asks !== undefined && asks.open > 0 ? asksFirst(asks.open, asker) : undefined} toDefault={repo.defaultBranch !== null && repo.defaultBranch.replace(/^refs\/heads\//, "") === pull.base.ref} orChanges={mergesIt} tells={goalSays?.kind === "tells" ? sentenceName(pull.user, naming) : undefined} goesOn={goalSays?.kind === "goes-on" ? { login: pull.user.login, shown: sentenceName(pull.user, naming) } : undefined} bypass={heldEntries.filter(eventOf).findLast((e) => e.event === "merged")?.bypass} putOut={putOut} earlier={mineEarlier?.approved === true ? mineEarlier : undefined} turnedDown={mineEarlier?.approved === false ? mineEarlier : undefined} pusher={pusher !== undefined && pushers.length === 1 && pusher.login !== me?.name ? sentenceName(pusher, naming) : undefined} pusherUnread={pusherUnread} reviews={counting} notCounted={notCounting} can={can.can_merge} note={inBox && !askedNow ? boxNote : null} asked={askedRebase === null ? null : { at: askedRebase.at, href: `#issuecomment-${askedRebase.id}`, now: askedNow }} canComment={can.can_comment.ok} checks={checks?.check_runs ?? []} statuses={status?.statuses ?? []} counts={reviewAct} overlaps={overlaps} overlapsMore={data.overlaps.more} required={requiredChecks} canDraft={mayDraft} archived={repo.archived === true} canUpdate={mayUpdate} headRuled={mayPush && pull.head.fork !== true && branchProtected(repo, pull.head.ref)}>
+            <MergeBox framed={false} awaits={answers === undefined} repo={name} pull={pull} asksFirst={asks !== undefined && asks.open > 0 ? asksFirst(asks.open, asker) : undefined} toDefault={toDefault} orChanges={mergesIt} tells={goalSays?.kind === "tells" ? sentenceName(pull.user, naming) : undefined} goesOn={goalSays?.kind === "goes-on" ? { login: pull.user.login, shown: sentenceName(pull.user, naming) } : undefined} bypass={heldEntries.filter(eventOf).findLast((e) => e.event === "merged")?.bypass} putOut={putOut} earlier={mineEarlier?.approved === true ? mineEarlier : undefined} turnedDown={mineEarlier?.approved === false ? mineEarlier : undefined} pusher={pusher !== undefined && pushers.length === 1 && pusher.login !== me?.name ? sentenceName(pusher, naming) : undefined} pusherUnread={pusherUnread} reviews={counting} notCounted={notCounting} can={can.can_merge} note={inBox && !askedNow ? boxNote : null} asked={askedRebase === null ? null : { at: askedRebase.at, href: `#issuecomment-${askedRebase.id}`, now: askedNow }} canComment={can.can_comment.ok} checks={checks?.check_runs ?? []} statuses={status?.statuses ?? []} checksUnread={headChecks === null} counts={reviewAct} overlaps={overlaps} overlapsMore={data.overlaps.more} required={requiredChecks} canDraft={mayDraft} archived={repo.archived === true} canUpdate={mayUpdate} headRuled={mayPush && pull.head.fork !== true && branchProtected(repo, pull.head.ref)}>
               {asks !== undefined && <MergeAsks slot="asks" asks={asks} html={data.html.asks} merged={pull.merged} who={asker} can={can.can_edit.ok} />}
               {data.places.length > 0 && <WentOut slot="out" repo={name} places={data.places} />}
               {goalSays !== null && goalSays.kind !== "tells" && goalSays.kind !== "goes-on" && me !== null && "accountId" in page.pull.issue.author && <GoalTold slot="told" told={goalSays} agent={{ id: page.pull.issue.author.accountId, login: pull.user.login, shown: sentenceName(pull.user, naming) }} viewer={me.name} repo={name} />}

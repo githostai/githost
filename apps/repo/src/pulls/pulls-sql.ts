@@ -1611,6 +1611,23 @@ function keepVerdict(
     .toArray();
 }
 
+/** When `authorId` asked for changes on each of `numbers`, where that's their standing review there. */
+function selectChangesAsked(
+  sql: SqlStorage,
+  numbers: readonly number[],
+  authorId: number,
+): { readonly number: number; readonly at: number }[] {
+  return sql
+    .exec<{ number: number; at: number }>(
+      "SELECT v.number, r.submitted_at AS at FROM json_each(?) AS n " +
+        "JOIN review_verdicts AS v ON v.number = n.value AND v.author_id = ? " +
+        "JOIN reviews AS r ON r.review_id = v.review_id WHERE r.state = 'CHANGES_REQUESTED'",
+      JSON.stringify(numbers),
+      authorId,
+    )
+    .toArray();
+}
+
 /**
  * Each reviewer's standing review on pull `number` (review_verdicts), the most recent first, at
  * most `limit`, and how many reviewers have one.
@@ -3650,6 +3667,7 @@ export {
   selectReviewRow,
   selectReviews,
   selectOpenedHereAt,
+  selectChangesAsked,
   selectReviewerVerdicts,
   selectReview,
   selectDraft,
