@@ -50,9 +50,11 @@ const HEALTH_TRIES = HEALTH_WAITS_MS.length;
 /**
  * One call to the Container (engine-domain.ts send): the call, after a start's three control calls
  * (interceptOutboundHttp, start, setInactivityTimeout; counted, though Cloudflare may not) and its
- * health checks. Locally the native stand-in takes 1.
+ * health checks. Or, where a Container that was already running answers none of those, its end in place of
+ * the call and the start: whether it's busy, asked again until it's drained, and the end (container-start.ts
+ * `end`). Locally the native stand-in takes 1.
  */
-const SEND = 1 + 3 + HEALTH_TRIES;
+const SEND = HEALTH_TRIES + Math.max(1 + 3, BUSY_WAITS_MS.length + 1);
 
 /** A forwarded call (engine-domain.ts forward): the packs to forget, when any, then the call. */
 const FORWARD = 2 * SEND;
@@ -311,7 +313,7 @@ const CONTAINER_ROUTES: readonly Route[] = [
     accepts: [service(["repo"], "container.boot")],
     subrequests: 6,
     summary:
-      "Have an agent's Container up: the last one's end told to githost if it wasn't (1), whether the agent may call Claude (1), and the start's control calls (4). Its alarm makes 2 at most: whether there's still work, or an end told, and the Container's signal or end; and what's stuck sent to githost-stuck (1), when something is. A person's own codespace (`kind: codespace`, sealed for them) starts with no key or secret and asks nothing about Claude.",
+      "Have an agent's Container up: the last one's end told to githost if it wasn't (1), whether the agent may call Claude (1), and the start's control calls (4). One that's up but was never heard from in ten minutes is ended in place of a start: whether it was (1), a codespace's disk saved and its door asked (2), its end (1), and that told (1). Its alarm makes 2 at most: whether there's still work, or an end told, and the Container's signal or end; and what's stuck sent to githost-stuck (1), when something is. A person's own codespace (`kind: codespace`, sealed for them) starts with no key or secret and asks nothing about Claude.",
   },
   {
     aspect: "container",

@@ -415,6 +415,9 @@ async function start(
   }
   switch (sent.kind) {
     case "taken":
+      // The next try is under way, and the job's page says why the last one failed (Ci.Wait).
+      if (sent.failed !== undefined)
+        CiPlansSql.setRetry(sql, job.jobId, now + RESEND_MS, sent.failed);
       if (sent.handed && now - (job.sentAt ?? now) > MUTE_MS)
         storage.transactionSync(() => {
           // Not one that reported while this was asked.

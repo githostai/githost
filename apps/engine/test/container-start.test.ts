@@ -337,6 +337,30 @@ void describe("a Container's start (container-start.ts)", () => {
     );
   });
 
+  void it("shares the start that follows an end with every later call", async () => {
+    const c = new FakeContainer();
+    await assert.rejects(new StartOnce().ready(c, plan(c, false)));
+    const starts = new StartOnce();
+    // As the engine's object ends one: a call that waited for the stop starts another as soon as it's done,
+    // before the wait that ended it has failed (githost/githost#1125).
+    let waited: Promise<void> | undefined;
+    const ended = starts.ready(c, {
+      ...plan(c, false),
+      end: async () => {
+        c.exit();
+        starts.forget();
+        waited = starts.ready(c, plan(c));
+        await Promise.resolve();
+      },
+    });
+    await assert.rejects(ended);
+    assert.ok(waited !== undefined);
+    const runs = starts.runs;
+    await Promise.all([waited, starts.ready(c, plan(c))]);
+    assert.equal(starts.runs, runs);
+    assert.equal(c.starts, 1);
+  });
+
   void it("starts once when two calls race to start it", async () => {
     const c = new FakeContainer();
     const starts = new StartOnce();
@@ -378,9 +402,37 @@ void describe("a Container's start (container-start.ts)", () => {
   void it("refuses when it never answers, and the next call tries again", async () => {
     const c = new FakeContainer();
     const starts = new StartOnce();
-    await assert.rejects(starts.ready(c, plan(c, false)), {
-      message: "Engine: container did not become healthy",
-    });
+    await assert.rejects(
+      starts.ready(c, plan(c, false)),
+      /^Error: Engine: container did not become healthy/,
+    );
     await starts.ready(c, plan(c));
+    assert.equal(c.starts, 1); // slow, not dead: the second wait finds the same one up
+  });
+
+  void it("ends one that never answered a second whole wait, and the next call starts another", async () => {
+    const c = new FakeContainer();
+    let ends = 0;
+    const silent = {
+      ...plan(c, false),
+      end: async () => {
+        ends++;
+        await tick();
+        c.exit();
+      },
+    };
+    // A new object each time, as when it's been evicted between two tries (githost/githost#1125).
+    await assert.rejects(new StartOnce().ready(c, silent));
+    assert.equal(ends, 0);
+    assert.equal(c.running, true);
+    // Two calls share the wait, so neither can end what the other just found up.
+    const again = new StartOnce();
+    const two = [again.ready(c, silent), again.ready(c, silent)];
+    for (const asked of await Promise.allSettled(two))
+      assert.equal(asked.status, "rejected");
+    assert.equal(ends, 1);
+    assert.equal(c.running, false);
+    await again.ready(c, plan(c));
+    assert.equal(c.intercepts, 2); // a start of its own
   });
 });

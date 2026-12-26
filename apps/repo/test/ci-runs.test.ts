@@ -6,6 +6,7 @@ import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it, vi } from "vitest";
 import * as CiActor from "../src/ci/ci-actor.ts";
 import * as CiCancelOps from "../src/ci/ci-cancel-ops.ts";
+import * as CiPlansSql from "../src/ci/ci-plans-sql.ts";
 import * as CiPumpOps from "../src/ci/ci-pump-ops.ts";
 import * as CiChargeOps from "../src/ci/ci-charge-ops.ts";
 import * as CiSecretsOps from "../src/ci/ci-secrets-ops.ts";
@@ -1017,6 +1018,26 @@ describe("containers that don't come", () => {
     await drive(w, now + CiPumpOps.MUTE_MS + 3 * MINUTE);
     expect((await conclusions(w))["build"]).toBe("failure");
     expect(w.stopped).toEqual([w.started[0]?.jobId]);
+  });
+
+  it("says on a queued job why its machine didn't come up, and how often, and goes on asking", async () => {
+    const w = await world();
+    w.start = () => Promise.resolve({ kind: "taken", handed: false });
+    await pushed(w, "refs/heads/main", ZERO, A);
+    const now = Date.now();
+    await drive(w, now);
+    const plan = () =>
+      runInDurableObject(w.stub, (_i, state) =>
+        CiPlansSql.selectJob(state.storage.sql, Number(w.started[0]?.jobId)),
+      );
+    expect(await plan()).toMatchObject({ tries: 0, error: null });
+    const failed = "its machine didn't come up.";
+    w.start = () => Promise.resolve({ kind: "taken", handed: false, failed });
+    await drive(w, now + CiPumpOps.RESEND_MS + 1000);
+    expect(await plan()).toMatchObject({ tries: 1, error: failed });
+    await drive(w, now + 2 * CiPumpOps.RESEND_MS + 2000);
+    expect(await plan()).toMatchObject({ tries: 2, error: failed });
+    expect(w.started).toHaveLength(3);
   });
 
   it("never sends a job that ended while its start was on the way, and stops the one that was sent", async () => {
