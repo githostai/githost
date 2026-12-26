@@ -27,6 +27,25 @@ const form = (fields: Record<string, string>): FormData => {
 };
 const bearer = { header: "authorization", how: "bearer" } as const;
 
+void test("a GitHub key is saved for git's Basic sign-in as well as its API's bearer token, and any other as typed", () => {
+  const sent = (hosts: string, how: "bearer" | "basic"): unknown => {
+    const read = readWhere({ ...EMPTY_KEY, hosts, how, any: true });
+    return "place" in read ? read.place.headers.map((h) => h.how) : read;
+  };
+  for (const hosts of [
+    "github.com",
+    "https://GitHub.com/a/b",
+    "api.github.com",
+    "github.com\napi.github.com",
+  ])
+    for (const how of ["bearer", "basic"] as const)
+      deepStrictEqual(sent(hosts, how), ["basic", "bearer"]);
+  // Not one githost knows takes both, and not beside another address.
+  deepStrictEqual(sent("api.example.com", "bearer"), ["bearer"]);
+  deepStrictEqual(sent("api.example.com", "basic"), ["basic"]);
+  deepStrictEqual(sent("github.com\napi.example.com", "bearer"), ["bearer"]);
+});
+
 void test("a place as typed: the address from a pasted URL, the header, and each request", () => {
   const typed = {
     ...EMPTY_KEY,
