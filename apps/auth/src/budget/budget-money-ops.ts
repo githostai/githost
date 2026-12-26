@@ -13,7 +13,8 @@
 //   budget it came from. It's never below what's spent and handed on: asked for less, it's set to that,
 //   and it stops.
 // - Taken away, what's left goes back the same way, and the agent spends from the budget of the agent
-//   that made it, as if it had never had one; one a person made has no limit.
+//   that made it, as if it had never had one; one a person made has no limit. What an agent it gave some
+//   sends back later goes on to the budget it spends from now (noteWentOn).
 // - Retired, what's left goes to the budget of the agent that made it, even below nothing. One a person
 //   made keeps it.
 import { failureLine } from "@githost/lib/failure-line";
@@ -198,14 +199,25 @@ function landHere(
   const self = context.entity.accountId;
   const from = LedgerSql.from(context);
   const replayed = replayOf(context, entry);
-  if (replayed !== undefined) return replayed;
+  // One that went on from here goes on again: whoever brings it may not have got there.
+  const wentOn =
+    entry.microUsd === 0 ||
+    LedgerSql.selectEntry(context, wentOnId(entry)) !== undefined;
+  if (replayed !== undefined && (from === self || !wentOn)) return replayed;
   // Another agent's share comes back to the budget this one spends from; and so does its own, once it
   // has retired.
   if (
     from !== self &&
     (entry.agentId !== self || context.entity.retiredAt !== null)
-  )
+  ) {
+    if (
+      replayed === undefined &&
+      undoes === undefined &&
+      context.entity.retiredAt === null
+    )
+      noteWentOn(context, entry, from, now);
     return { ask: from };
+  }
   // In the act that moved it, where it came with one: its audit entry joins it (audited).
   const landing = (change: () => Budget.Landed): Budget.Landed =>
     cause === undefined
@@ -236,6 +248,44 @@ function landHere(
       state: Ledger.stateOf(LedgerSql.booksOf(context)),
       resumed: false,
     };
+  });
+}
+
+/** At an agent whose own budget was taken away: its entry for a share's money that came back and went on. */
+const wentOnId = (entry: Ledger.Entry): string => Ledger.WENT_ON + entry.id;
+
+/**
+ * A share this agent handed on comes back after its own budget was taken away: the money goes on to `from`,
+ * and its books say so. Left as handed on, it would send the agent back to a share that's over once this one
+ * has a budget again (githost#1140). Whoever brought it lands it at `from` next, and so does this one's
+ * queue, should they not get to: it counts there once, by its id.
+ */
+function noteWentOn(
+  context: Account.Context,
+  entry: Ledger.Entry,
+  from: number,
+  now: number,
+): void {
+  const { self, shares } = LedgerSql.booksOf(context);
+  const share = shares.get(entry.agentId);
+  if (share === undefined || (share.open === null && share.net === 0)) return;
+  context.storage.transactionSync(() => {
+    LedgerSql.append(context, { ...entry, at: now });
+    if (entry.microUsd !== 0)
+      LedgerSql.append(
+        context,
+        Ledger.moneyEntry({
+          id: wentOnId(entry),
+          kind: "close",
+          at: now,
+          microUsd: -entry.microUsd,
+          agentId: self,
+          otherId: from,
+          byId: entry.byId,
+        }),
+      );
+    queueLand(context, from, entry);
+    BudgetToldOps.moved(context);
   });
 }
 

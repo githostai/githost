@@ -195,6 +195,8 @@ interface LedgerBooks {
 const CLOSED = "day:";
 /** The entry that takes an agent's own budget away while it works on: its id starts so. */
 const REMOVED = "removed:";
+/** The same, later, for what came back from an agent it had given some, and went on: its id starts so. */
+const WENT_ON = REMOVED + "on:";
 
 /** Whether an entry of this agent's own takes its budget away, where a retirement's close ends it. */
 const isRemoval = (self: number, e: LedgerEntry): boolean =>
@@ -566,6 +568,7 @@ function linesOf(books: LedgerBooks): Budget.Line[] {
 function kindOf(self: number, e: LedgerEntry): Budget.Kind {
   if (e.kind === "spend") return "spend";
   if (e.agentId === self) {
+    if (e.id.startsWith(WENT_ON)) return "return";
     if (isRemoval(self, e)) return "removed";
     if (e.kind === "open") return "set";
     if (e.kind === "close") return "return";
@@ -679,6 +682,7 @@ export {
   SPEND_EVERY_MS,
   CLOSED,
   REMOVED,
+  WENT_ON,
   DAY_MS,
   SLOT_MS,
   add,

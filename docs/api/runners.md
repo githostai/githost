@@ -1354,7 +1354,8 @@ or lower its roles.
   cost, at its latest use; `agent` names who spent it when it's another that spends from this budget. A change that isn't a
   spend also carries `before`, the state before it, so it reads on its own: a `set`'s `amount_usd` is
   the new number and `before.budget_usd` the old one ("Lowered to $2.00 by ines" on its page); a
-  `removed`'s is what was left when its budget was taken away, and its `budget_usd` is null; a
+  `removed`'s is what was left when its budget was taken away, and its `budget_usd` is null, and what an
+  agent it had given some sends back after that goes on to the budget it spends from now, as a `return`; a
   `returned`'s `amount_usd` is what came back to this agent, and its `spent_usd` less `before`'s is
   what the retired agent spent of what this one gave it. `before` is null for a spend and for the
   first row. The agent's own `whoami`, over MCP, shows its budget too.
