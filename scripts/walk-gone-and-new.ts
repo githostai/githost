@@ -237,7 +237,7 @@ export default async function walk(w: Walk): Promise<void> {
       retold,
       (t: string) =>
         t.includes("Mostly rewritten: 9 of its 13 sentences are gone") &&
-        t.indexOf(LONG.at(-1) ?? "") < t.indexOf(" more"),
+        t.indexOf(LONG.at(-1) ?? "") < t.lastIndexOf(" more"),
     ] as const,
   ])
     for (const width of [390, 1440])

@@ -94,5 +94,7 @@ const spaced = (r: Run): string => (/\s$/.test(r.text) ? " " : "");
   .words-list li { padding-inline-start: var(--space-parts); border-inline-start: 2px solid var(--border-default); max-inline-size: var(--measure); overflow-wrap: anywhere; }
   .words-list del { color: var(--fg-muted); text-decoration: line-through; }
   .words-list ins { font-weight: var(--fw-semibold); text-decoration: none; }
+  /* It only lost words, such as a "not": those are what to see, and nothing else in it is bold. */
+  .words-list li:not(:has(ins)) del { color: var(--fg-default); font-weight: var(--fw-semibold); }
   .words-list summary { margin-block: var(--space-pair); cursor: pointer; font-size: var(--text-sm); color: var(--fg-muted); }
 </style>
