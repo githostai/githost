@@ -186,7 +186,7 @@ changed stands once, with the old words struck through and the new ones in bold.
 files, those that lose the most. The one likeliest to have lost something stands open, the next two are a line each, and
 any others share a line that says on how many of them words are gone or changed. All of these open. Pages where the very same
 words are gone, changed and new, such as a new footer, count as one, so the page unlike the others isn't lost among them. Where only the numbers in a
-sentence changed, such as a new price on every page, those pages are one open list, each with what its number was and is now, and for a price, how far it moved. When all of them moved by the same amount, a line says so. Past the 20, or past
+sentence changed, such as a new price on every page, those pages are one open list, each with what its number was and is now, and for a price, how far it moved. A line under the list says when all of them moved by the same amount, and names the few that didn't. Past the 20, or past
 about 2 MB of text, it names files that it hasn't compared. It compares what the files say, not how a page looks, so a sentence can still be in the
 file and not be shown on the page.
 
