@@ -13,6 +13,7 @@ import { agentNamed, goalsPath, issuePath, pageWhere, plural } from "../../lib/f
 import type { AskedByGoal } from "../../lib/repo/commit-read";
 import Time from "../Time.astro";
 import Who from "../Who.astro";
+import Body from "./Body.astro";
 interface Props {
   goal: AskedByGoal;
   /** The agent whose goal it was, as `owner/name`. */
@@ -32,7 +33,7 @@ const whole = `${goalsPath(agent)}#goal-${String(goal.seq)}`;
     {goal.issue !== undefined && <h3 class="asked-title"><a href={issuePath(goal.issue.repo, goal.issue.number)}>{goal.issue.title} <span class="asked-n">{goal.issue.repo}#{goal.issue.number}</span></a></h3>}
     <p class="asked-by"><Who name={goal.by.login} kind={kindOf(goal.by)} showKind /> · <Time at={goal.at} /></p>
     {goal.words !== undefined && <blockquote class="asked-words">{goal.words}</blockquote>}
-    {goal.brief !== undefined && <blockquote><div class="markdown" set:html={readmeHtml(goal.brief.text)} /></blockquote>}
+    {goal.brief !== undefined && <blockquote><Body text={goal.brief.text} html={readmeHtml(goal.brief.text)} /></blockquote>}
     {goal.brief !== undefined && goal.brief.left > 0 && <p class="asked-says">This is only its first part: <a href={whole}>{plural(goal.brief.left, "more word")}</a>.</p>}
   </div>
 </section>
