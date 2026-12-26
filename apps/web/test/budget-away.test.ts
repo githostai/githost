@@ -220,7 +220,7 @@ void test("while it's under way: how far it has got, and what holds until then",
   const g = { more: 1_000, agents: 40, waiting: 12, kept: 0, silent: [] };
   assert.deepEqual(gatheringSaid("lead", g), {
     now: "28 of 40 agents have given back what they had.",
-    rest: "Until all have, each can spend what it could before. Then everyone under lead can spend $1,000 more in all.",
+    rest: "Until all have, each can spend what it could before. Then everyone under lead can spend $1,000 more in all. You can close this page: it goes on without you.",
   });
   assert.equal(
     gatheringSaid("lead", { ...g, agents: 0, waiting: 0 }).now,
