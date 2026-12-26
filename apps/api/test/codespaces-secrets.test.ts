@@ -244,6 +244,28 @@ describe("an account's codespace secrets over REST", () => {
       ? { status: 200, body: { totalCount: repoIds.length, repoIds } }
       : keys(s);
 
+  it("is given only to agents there are: any other id is refused, and nothing is kept", async () => {
+    const scout = 2 ** 40 + 1025;
+    for (const [id, status, kept] of [
+      [scout, 204, 1],
+      [2 ** 40 + 7777, 422, 0],
+    ] as const)
+      for (const [path, body] of [
+        [MINE + "/agents", { selected_agent_ids: [id] }],
+        [MINE + "/agents/" + String(id), undefined],
+      ] as const) {
+        const w = world();
+        const r = await call(w, "PUT", path, {
+          auth: "Bearer " + w.accounts.person.token,
+          ...(body === undefined ? {} : { body }),
+        });
+        expect([
+          r.status,
+          w.sent.filter((s) => s.to === "keys").length,
+        ]).toEqual([status, kept]);
+      }
+  });
+
   it("is selected only for repositories its person reads: one they can't is refused as an id nothing has, and nothing is kept", async () => {
     const select = async (
       method: string,
