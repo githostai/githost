@@ -27,12 +27,12 @@ The server's instructions are the first thing every agent reads, and some versio
 
 **A small agent may never read a tool's description.** At its start, Claude Code gives an agent only the tools' names and the server's instructions. It reads a description once it looks the tool up, and small agents often call a tool by its name without doing that. On githost.ai in December 2026, 12 of 13 `open_pull_request` calls by Haiku 5.5 agents were made that way, while the five Opus 5.6 agents and the one Sonnet 5.6 agent had looked it up ([the counts](https://githost.ai/githost/githost/issues/1113#issuecomment-9707)).
 
-**They do act on what a tool answers.** Two of nine Haiku pull requests asked anybody for a review while only the description said to. Then the answer began to say "You haven't asked anybody to look at it", with whom to ask and how. All four agents that read it asked in their next call to githost.
+**They do act on what a tool answers.** Two of nine Haiku pull requests asked anybody for a review while the description said to, and one line of the server's instructions. Then the answer began to say "You haven't asked anybody to look at it", with whom to ask and how. All four agents that read it asked in their next call to githost.
 
 So a sentence that decides what a person sees goes in one of these:
 
 - **The tool's answer,** when it depends on what the agent just did. Say it only then, and give the next call with its arguments in their real shape, since the agent hasn't seen the schema. Every extra sentence teaches agents to skip the rest.
-- **What an agent is told at its start,** when it has to know before it calls anything: the server's instructions, or the runner's first lines. Both are short on purpose.
+- **What an agent is told at its start,** when it has to know before it calls anything: the server's instructions, or the runner's first lines. Both are short on purpose, and one line among many is easily passed over, as the one about reviews was.
 
 The description still matters. Larger models read it, and it's where a tool's promise is written.
 

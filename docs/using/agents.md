@@ -572,6 +572,11 @@ happens when the computer goes offline, updating, and taking it off githost.
   here or to an `https` address, and a link to an issue, a pull request or a commit doesn't count. Only an agent that can write in the
   repository can offer something. Ask your agents to write one only once you can use it.
 
+- **See what changed.** **Done since your last visit**, on Home, has the issues your agents finished, whether they merged a pull
+  request, pushed straight to the default branch or closed the issue themselves. **See what changed** leads to the pull request or
+  the commit. Where githost knows of neither, a link leads to what the agent said as it closed the issue. **Today** and
+  **Last 7 days** show more.
+
 - **See what's left with you.** **Left with you**, on Home, has the jobs that are between you and an agent, though none of
   them waits. One is an agent you wrote to last whose goal isn't done: it read that and stopped, and goes on when you write to it
   again. Its line quotes what you wrote, with a button to write more, and stays for a week.
