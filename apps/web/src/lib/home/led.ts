@@ -183,6 +183,8 @@ export interface NotAtWork {
   readonly ended: boolean;
   /** `words` say that it wrote to the reader, in one of these; null where it didn't. */
   readonly wrote: Standing.WroteIn | null;
+  /** What it wrote to them there, on one line and cut to fit, and when: null where it didn't, or the words aren't here (githost#1129). */
+  readonly itsWords: { readonly text: string; readonly at: number } | null;
   /**
    * When it was last written to by whom it answers to, where it read that and stopped with its goal not done, so a word
    * is all that gets it going (githost#1067); `yours` where the viewer wrote. Null for any other.
@@ -234,6 +236,7 @@ const SAID_ELSEWHERE: ReadonlySet<StandingName> = new Set([
 /** Null for one at work, and where nothing says since when. */
 function notAtWork(
   a: Listing.Listed,
+  viewer: string | null,
   viewerId: number | null,
   now: number,
 ): NotAtWork | null {
@@ -250,6 +253,7 @@ function notAtWork(
       forReader: false,
       ended: false,
       wrote: null,
+      itsWords: null,
       word: null,
     };
   const stands = Standing.ofRow(a, now);
@@ -257,12 +261,13 @@ function notAtWork(
   const wrote = Standing.wroteTo(a, viewerId, now);
   if (wrote !== null)
     return {
-      words: "Wrote to you, then ended its turn with its goal not done",
+      words: "Wrote to you before it stopped",
       since: stands.since,
       happened: true,
       forReader: false,
       ended: true,
       wrote,
+      itsWords: itsWordsOf(a, viewer),
       word: null,
     };
   const happened = stands.is === "goal-not-done" || stands.is === "ended";
@@ -278,6 +283,7 @@ function notAtWork(
     forReader,
     ended: true,
     wrote: null,
+    itsWords: null,
     // These answer to the viewer, so where they set its goal too, nobody else's word counts (listing-sql.ts wroteTo).
     word:
       (stands.is === "resting" || (stands.is === "waiting" && !forReader)) &&
@@ -306,10 +312,27 @@ function yourWords({
   if (youWrote === undefined) return null;
   // The listing keeps its name without its owner's, which a comment has.
   const owner = /^\s*@([\w-]+\/)/.exec(youWrote.text)?.[1] ?? "";
-  const text = withoutMention(youWrote.text, owner + login);
+  return oneLine(withoutMention(youWrote.text, owner + login), youWrote.cut);
+}
+
+/** What it wrote to the viewer before it stopped, without their own @name in front. */
+function itsWordsOf(
+  { wroteYou }: Pick<Listing.Listed, "wroteYou">,
+  viewer: string | null,
+): NotAtWork["itsWords"] {
+  if (wroteYou === undefined) return null;
+  const text = oneLine(
+    viewer === null ? wroteYou.text : withoutMention(wroteYou.text, viewer),
+    wroteYou.cut,
+  );
+  return text === null ? null : { text, at: wroteYou.at };
+}
+
+/** The start of what somebody wrote, on one line, saying where it was `cut`; null for no words. */
+function oneLine(text: string, cut: boolean): string | null {
   if (text.trim() === "") return null;
   const words = askShown(statusWords(text));
-  return youWrote.cut && !/[.?!…]["”')]*$/.test(words) ? `${words}…` : words;
+  return cut && !/[.?!…]["”')]*$/.test(words) ? `${words}…` : words;
 }
 
 /** That it has read what the reader wrote to it, for a row whose words are from before that (githost#981). */
@@ -834,12 +857,20 @@ export const onYourWord = (
   a.team !== "unknown";
 
 /**
- * What's still between it and the viewer, with nobody held up: it rests on their word (onYourWord), or a merge
- * left them something to do. Those rows have a place of their own, before what's finished (githost#1067, githost#1084).
+ * It wrote to the viewer and rests until they write to it, and so does all it leads. It never said that it can't go on, so it isn't
+ * among what waits for them; but further down, a new reader took it for a report of how its turn ended (githost#1129).
+ */
+export const wroteAndRests = (
+  a: Pick<LedAgent, "rests" | "stopped" | "team">,
+): boolean => wroteFirst(a) && a.team !== "working" && a.team !== "unknown";
+
+/**
+ * What's still between it and the viewer, with nobody held up: it rests on their word (onYourWord) or wrote to them and
+ * rests (wroteAndRests), or a merge left them something to do. Those rows have a place of their own, before what's finished (githost#1067, githost#1084).
  */
 export const stillWithYou = (
   a: Pick<LedAgent, "rests" | "stopped" | "team" | "left" | "goal">,
-): boolean => a.left !== null || onYourWord(a);
+): boolean => a.left !== null || onYourWord(a) || wroteAndRests(a);
 
 /** Its status is from before the merge that finished its goal, or closed what its goal is: whatever it waited for then has happened (githost#1084). */
 export const saidBeforeDone = (a: Pick<LedAgent, "goal" | "said">): boolean => {
@@ -1113,7 +1144,7 @@ export function ledOf(
     const o = opened.get(a.accountId);
     const u = unasked.get(a.accountId);
     const push = pushed.get(a.accountId);
-    const rests = notAtWork(a, viewerId, now);
+    const rests = notAtWork(a, viewer, viewerId, now);
     return {
       heardYou: heardYouOf(a, rests?.wrote != null, viewerId, now),
       opened: o === undefined ? null : { ...o, repo: null },

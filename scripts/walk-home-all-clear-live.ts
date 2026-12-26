@@ -176,12 +176,28 @@ export default async function walk(w: LiveWalk): Promise<void> {
       markdown: `@${me} The contact page is ready. What I need from you:\n\n1. Pick a host for the mail: Postbox or Mailpit.\n2. Make a key there.\n3. Add it to this repository as MAIL_KEY.`,
     });
     await turn(team, contact.token, contact.name, "over");
-    const WROTE = "Wrote to you, then ended its turn with its goal not done";
+    const WROTE = "It rests until you write to it";
     // Opened, it's read, and its row stays.
     await page.goto(`${base}/${repo}/issues/${String(contact.issue)}`);
     await nap(3_000);
-    await until("read and not answered, its row still says so", (m) =>
-      m.includes(WROTE),
+    const still = await until(
+      "read and not answered, its row still says so",
+      (m) => m.includes(WROTE),
+    );
+    check(
+      "in its own words, without the reader's name",
+      still.includes("The contact page is ready. What I need from you:") &&
+        !still.includes(`@${me}`),
+      still,
+    );
+    check(
+      "and the first line says it before what's left to do",
+      still
+        .trimStart()
+        .startsWith(
+          `${contact.name} wrote to you, and rests until you write to it.`,
+        ),
+      still,
     );
     if (STANDS === "unmarked") {
       await newcomer(w);

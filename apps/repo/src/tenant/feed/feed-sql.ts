@@ -259,6 +259,40 @@ function selectPostedAt(
     : (excerptIn(JSON.parse(row.excerpt)) ?? undefined);
 }
 
+/**
+ * What `actorId` last posted in a repository since `since` that names `login`, as an excerpt and when, among the `scan`
+ * things they did there last. One that names them only past its excerpt isn't found.
+ */
+function selectLastNaming(
+  sql: SqlStorage,
+  actorId: number,
+  repoId: number,
+  login: string,
+  since: number,
+  scan: number,
+): (Excerpt & { readonly at: number }) | undefined {
+  const rows = sql
+    .exec<{ readonly at: number; readonly excerpt: string | null }>(
+      "SELECT at, json_extract(payload, '$.excerpt') AS excerpt FROM (SELECT seq, at, kind, payload FROM feed_events " +
+        "INDEXED BY feed_events_actor_repo WHERE actor_id = ? AND repo_id = ? ORDER BY seq DESC LIMIT ?) " +
+        "WHERE at >= ? AND " +
+        POSTED_SQL +
+        " ORDER BY seq DESC",
+      actorId,
+      repoId,
+      scan,
+      since,
+    )
+    .toArray();
+  // Not the start of a longer name, nor of an agent's of theirs: @mona, and never @mona-lisa or @mona/quill.
+  const names = new RegExp(`(^|[^\\w/-])@${login}(?![\\w/-])`, "i");
+  for (const { at, excerpt } of rows) {
+    const posted = excerpt === null ? null : excerptIn(JSON.parse(excerpt));
+    if (posted !== null && names.test(posted.text)) return { ...posted, at };
+  }
+  return undefined;
+}
+
 /** The repositories an actor (null: anybody) has events in here, newest made first, at most `limit`: a seek each. */
 function actorRepos(
   sql: SqlStorage,
@@ -474,6 +508,7 @@ function anyEvents(sql: SqlStorage): boolean {
 
 export type { EventRow, FeedRow, RepoRank, Way };
 export {
+  selectLastNaming,
   selectPostedAt,
   ALL_TAGS,
   feedMigrations as migrations,

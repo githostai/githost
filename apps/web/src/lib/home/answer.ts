@@ -1041,7 +1041,8 @@ function othersMoving(m: Moving | undefined): string {
 /** One that rests on the reader's word, and what comes of it (led.ts YourWord). */
 interface Written {
   readonly name: string;
-  readonly then: "but" | "read" | null;
+  /** `wrote`: it wrote to the reader, and rests until they write to it (led.ts wroteAndRests). */
+  readonly then: "wrote" | "but" | "read" | null;
 }
 
 /**
@@ -1050,13 +1051,17 @@ interface Written {
  */
 function writtenWords(all: readonly Written[]): string {
   // Beside one that's the reader's turn, the others are left to their rows: said together, they'd hide it.
-  const turns = all.filter((w) => w.then === "but");
+  const turns = all.filter((w) => w.then === "but" || w.then === "wrote");
   const written = turns.length > 0 ? turns : all;
   const n = written.length;
   const [first] = written;
   if (first === undefined) return "";
   const who = n === 1 ? first.name : `${String(n)} of your agents`;
   // Never that it "stopped": that reads as if it had given up, or broken.
+  if (turns.length > 0 && turns.every((w) => w.then === "wrote"))
+    return `${who} wrote to you, and ${n === 1 ? "rests until you write to it" : "rest until you write to them"}.`;
+  if (turns.some((w) => w.then === "wrote"))
+    return `${who} rest until you write to them.`;
   if (turns.length > 0)
     return `${who} read what you wrote, and ${n === 1 ? "rests until you write to it" : "rest until you write to them"} again.`;
   if (written.every((w) => w.then === "read"))
@@ -1126,7 +1131,7 @@ export function answerOf(i: {
   readonly moving?: Moving | undefined;
   /** How many things their agents finished stand under Ready to use, but for what they merged themselves (githost#1085). */
   readonly tries?: number | undefined;
-  /** Who rests on the reader's word with its goal not done (led.ts `word`). */
+  /** Who rests on the reader's word with its goal not done (led.ts `word`), or wrote to them lately and rests. */
   readonly written?: readonly Written[] | undefined;
   /** Who they wrote back to, where it hasn't gone on since (led.ts `answeredYet`). */
   readonly answered?: readonly Replied[] | undefined;

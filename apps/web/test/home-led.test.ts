@@ -931,6 +931,7 @@ void test("one that isn't at work says so, and since when: its status is from be
     forReader: false,
     ended: true,
     wrote: null,
+    itsWords: null,
     word: null,
   };
   assert.deepEqual(at({ resting: 60_000 }), rests);
@@ -942,6 +943,7 @@ void test("one that isn't at work says so, and since when: its status is from be
     forReader: false,
     ended: true,
     wrote: null,
+    itsWords: null,
     word: null,
   });
   // Never started by githost, it may be at work with a token of its own.
@@ -962,6 +964,7 @@ void test("one that isn't at work says so, and since when: its status is from be
     forReader: false,
     ended: false,
     wrote: null,
+    itsWords: null,
     word: null,
   });
   assert.equal(
@@ -1002,8 +1005,9 @@ void test("one that wrote to the reader and ended its turn with its goal open sa
   const said = (
     over: Partial<NonNullable<Listing.Listed["run"]["rests"]>>,
     state: "working" | "done" | null = "working",
+    wroteYou?: Listing.Listed["wroteYou"],
   ) => {
-    const a = row(1, 5);
+    const a = { ...row(1, 5), wroteYou };
     const goal = state === null ? {} : held(state);
     const rests = { on: ["message"], until: null, started: null, who: 1 };
     const run = { ...a.run, resting: 60_000, rests: { ...rests, ...over } };
@@ -1028,7 +1032,7 @@ void test("one that wrote to the reader and ended its turn with its goal open sa
     ).agents;
     return it === undefined ? null : onceDone(it).rests;
   };
-  const wrote = "Wrote to you, then ended its turn with its goal not done";
+  const wrote = "Wrote to you before it stopped";
   assert.deepEqual(
     [said({})?.words, said({})?.wrote, said({})?.forReader],
     [wrote, "message", false],
@@ -1043,6 +1047,43 @@ void test("one that wrote to the reader and ended its turn with its goal open sa
   assert.equal(said({ who: 2 })?.words, "Waiting");
   assert.equal(said({ until: 900_000 })?.wrote, null);
   assert.equal(said({}, null)?.words, "Resting");
+  // Its own words tell best whether it needs them (githost#1129): on one line, without their name, and cut where they were.
+  const words = (text: string, cut = false) =>
+    said({}, "working", { text, cut, at: 50_000 })?.itsWords;
+  assert.deepEqual(words("@ada The page is ready.\n\n1. Pick a host"), {
+    text: "The page is ready. Pick a host",
+    at: 50_000,
+  });
+  assert.equal(words("@ada pick a host and", true)?.text, "Pick a host and…");
+  assert.equal(words("  "), null);
+  assert.equal(said({})?.itsWords, null);
+});
+
+void test("one that wrote to the reader and rests is left with them, unless agents it started work (githost#1129)", () => {
+  const rests = {
+    words: "",
+    since: 1,
+    happened: true,
+    forReader: false,
+    ended: true,
+    wrote: "comment" as const,
+    itsWords: null,
+    word: null,
+  };
+  const of = (over: Partial<Parameters<typeof stillWithYou>[0]>) =>
+    stillWithYou({
+      rests,
+      stopped: null,
+      team: null,
+      left: null,
+      goal: null,
+      ...over,
+    });
+  assert.equal(of({}), true);
+  assert.equal(of({ team: "still" }), true);
+  assert.equal(of({ team: "working" }), false);
+  assert.equal(of({ team: "unknown" }), false);
+  assert.equal(of({ rests: { ...rests, wrote: null } }), false);
 });
 
 void test("one that wrote to the reader and stopped comes before those at work, after one that waits for them (githost#1041)", () => {
@@ -1255,6 +1296,7 @@ void test("an agent waiting for a review has no second row that says only what i
     forReader: true,
     ended: true,
     wrote: null,
+    itsWords: null,
     word: null,
   };
   const said = { text: "On the harbor page", at: 1, issue: null };

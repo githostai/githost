@@ -416,6 +416,58 @@ function youWroteTo(
   return said;
 }
 
+/**
+ * What each of `wrote` last wrote to the reader, since its goal was set, by agent: its newest message to them, or the
+ * newest of its comments that names them. A comment is looked for as youWroteTo looks.
+ */
+function wroteYouOf(
+  access: Tenant.ContextAccess,
+  wrote: ReadonlyMap<Listing.Row, Standing.WroteIn>,
+): ReadonlyMap<number, Listing.WroteYou> {
+  const { sql } = access.context;
+  const p = TenantAuth.principalOf(access);
+  const said = new Map<number, Listing.WroteYou>();
+  if (p.token !== null) return said;
+  const left = [...wrote].flatMap(([{ accountId: id, held }, on]) => {
+    if (held === null) return [];
+    if (on === "message") {
+      const sent = TimelineSql.selectLastTo(sql, id, p.id, EXCERPT_CHARS);
+      if (sent !== undefined && sent.at >= held.setAt)
+        said.set(id, { text: sent.text, cut: sent.cut === 1, at: sent.at });
+      return [];
+    }
+    const name = repoOf(held.sentence)?.name;
+    return name === undefined ? [] : [{ id, name, since: held.setAt }];
+  });
+  if (left.length === 0) return said;
+  const repos = DirectoryOps.byName(
+    access.context,
+    TenantAuth.readerOf(access),
+    [...new Set(left.map((x) => x.name))],
+  ).repos.filter((r) => r.ownerId === access.context.entity.tenantId);
+  for (const { id, name, since } of left) {
+    const repo = repos.find((r) => r.name === name);
+    const posted =
+      repo === undefined
+        ? undefined
+        : FeedSql.selectLastNaming(
+            sql,
+            id,
+            repo.repoId,
+            p.login,
+            since,
+            Listing.WORDS_SCAN,
+          );
+    if (posted !== undefined)
+      said.set(id, {
+        text: posted.text,
+        cut: posted.truncated,
+        at: posted.at,
+      });
+  }
+  return said;
+}
+
 /** Whether the caller's token reads the words of an agent they answer for. */
 const readsWords = (access: Tenant.ContextAccess): boolean =>
   TenantAuth.actsAsPrincipal(access) &&
@@ -695,8 +747,11 @@ async function said(
     Listing.asksOf(r.asks, caller) ||
     (r.held?.state === "says_done" && mayCallOf(r, caller));
   // One that wrote to them and stopped has only them to go on by, however long ago that was (githost#1041).
-  const wrote = new Set(
-    scanned.filter((r) => Standing.wroteTo(r, caller, now) !== null),
+  const wrote = new Map(
+    scanned.flatMap((r) => {
+      const on = Standing.wroteTo(r, caller, now);
+      return on === null ? [] : [[r, on] as const];
+    }),
   );
   // One they wrote to today is one they're waiting to hear from, however many others are at work (githost#981).
   const lasts = new Map(
@@ -793,6 +848,10 @@ async function said(
     access,
     shown.filter((r) => r.held?.setBy === caller),
   );
+  const wroteYou = wroteYouOf(
+    access,
+    new Map([...wrote].filter(([r]) => isShown.has(r.accountId))),
+  );
   return {
     said: page,
     led: {
@@ -802,6 +861,7 @@ async function said(
           ...a,
           heardYou: heardFrom(access, a.accountId, lasts.get(a.accountId)),
           youWrote: youWrote.get(a.accountId),
+          wroteYou: wroteYou.get(a.accountId),
         })),
       finished: listed.filter((a) => !isShown.has(a.accountId)),
       more: places.length > led,
