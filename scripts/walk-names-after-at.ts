@@ -148,6 +148,23 @@ export default async function walk(w: Walk): Promise<void> {
         [job, row],
       );
       await fits(page, "phone, a word of a goal");
+      // Whoever sees no word of theirs in the row takes it for a wrong match, so the row starts near it.
+      await text.fill("");
+      await text.pressSequentially("@quay");
+      await page.waitForTimeout(700);
+      await settled(page);
+      const late = flat(
+        await page
+          .locator(".suggest:visible .suggest-asked")
+          .first()
+          .innerText(),
+      );
+      check(
+        "phone: a word late in the goal is in its row",
+        late === "You asked: …in winter, and which quay it leaves from",
+        late,
+      );
+      await shot("phone-late");
       await shot("phone-asked");
       await page.emulateMedia({ colorScheme: "dark" });
       await shot("phone-asked-dark");
