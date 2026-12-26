@@ -75,7 +75,7 @@ export const FOLLOW_SUBREQUESTS =
 /**
  * Subrequests a cover's follow can make before its pack's first byte (RepoService's coverFollowed,
  * `once`): its opens, its reader's checks, its R2 looks once the engine forgets the flight, part
- * 0's GET and the part fetched ahead of it. A follow that ends there is planned again, and the clone's pack is the
+ * 0's GET (kept back when it's short and its end isn't known yet) and the end object's. A follow that ends there is planned again, and the clone's pack is the
  * plan's (FOLLOW_SUBREQUESTS at most), so the two together stay fixed.
  */
 export const COVER_UNFOLLOWED =

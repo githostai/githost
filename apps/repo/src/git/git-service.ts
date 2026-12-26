@@ -82,7 +82,15 @@ import type * as PushHooks from "../pushhooks/pushhooks.ts";
 import * as PushHooksJudge from "../pushhooks/pushhooks-judge.ts";
 import { SKIP_OPTION } from "../pushhooks/pushhooks.ts";
 import { RECEIVE_HEADER } from "./git-receive.ts";
-import { answer, answerAfter, type Part } from "./git-answer.ts";
+import {
+  answer,
+  answerAfter,
+  type Into,
+  type Part,
+  pipe,
+  type Piped,
+  put,
+} from "./git-answer.ts";
 import { flightPrefix, followAnswer, orElse } from "./follow.ts";
 import { HEAD_CALLS } from "@githost/engine/flights";
 import { Lines, LINES } from "./git-lines.ts";
@@ -214,7 +222,7 @@ async function postFetch(
     // A follow that ends before the pack's first byte (the cover failed, the engine never knew its
     // flight, or lost it) asks RepoDomain again, without lines: its plan now is the cover if it's
     // ready, or the engine's pack for this clone, served under the negotiation already sent.
-    const replanned = async (): Promise<ReadableStream<Uint8Array>> => {
+    const replanned = async (): Promise<Piped> => {
       const again = await env.RepoDomain.getByName(storageKey(repoId)).fetch(
         "https://repo/git/fetch",
         {
@@ -264,7 +272,7 @@ async function postFetch(
         streamed,
         rest,
       );
-      return ["error" in pack ? line({ error: pack.error }) : pack];
+      return "error" in pack ? [line({ error: pack.error })] : pack;
     });
   }
   // The keys the engine says it forgot stay on the forget list until a write's transaction drops
@@ -354,13 +362,13 @@ async function storedPack(
   repo: string,
   plan: StoredPlan,
   rest: ReadableStream<Uint8Array>,
-): Promise<ReadableStream<Uint8Array> | { error: string }> {
+): Promise<readonly Part[] | { error: string }> {
   const service = { EngineService: env.EngineService };
   if (plan.tail === undefined)
-    return prefixed(
+    return [
       packLine(plan.bytes),
       (await engine.service.concat(service, plan.concat)).pack,
-    );
+    ];
   let concatenated: Concatenated;
   try {
     concatenated = await engine.service.concat(service, {
@@ -381,14 +389,14 @@ async function storedPack(
     );
     return await builtPack(env, engine, repo, plan.tail.fallback, rest);
   }
-  return prefixed(
+  return [
     packLine(
       plan.bytes === undefined
         ? undefined
         : plan.bytes + concatenated.tailBytes,
     ),
     concatenated.pack,
-  );
+  ];
 }
 
 /** A plan for the engine's build, with the follow grant its flight's follow opens with, if any. */
@@ -448,7 +456,7 @@ function flightPack(
   served: string | null,
   flight: FlightPlan,
   reader: Acts.Def | null,
-): ReadableStream<Uint8Array> {
+): Piped {
   const open = (from: number) =>
     served === null
       ? engine.domain.follow({ EngineDomain: env.EngineDomain }, head, {
@@ -476,23 +484,6 @@ function flightPack(
   );
 }
 
-/** `first`, then `rest`; a failure in `rest` aborts the whole. */
-function prefixed(
-  first: Uint8Array,
-  rest: ReadableStream<Uint8Array>,
-): ReadableStream<Uint8Array> {
-  const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
-  const w = writable.getWriter();
-  void w
-    .write(first)
-    .then(() => {
-      w.releaseLock();
-      return rest.pipeTo(writable);
-    })
-    .catch(() => undefined);
-  return readable;
-}
-
 /**
  * The engine's pack for a clone that waited for a cover none could serve (the cover failed, or the
  * repository moved on past the builds one clone waits for): its pack line and pack, since the
@@ -507,22 +498,24 @@ async function builtPack(
   repo: string,
   plan: EnginePlan,
   rest: ReadableStream<Uint8Array>,
-): Promise<ReadableStream<Uint8Array> | { error: string }> {
+): Promise<readonly Part[] | { error: string }> {
   const head: UploadPackHead = { ...plan.engine, follow: true };
   const b = await build(env, engine, { ...plan, engine: head }, rest);
   if (b === "busy") return { error: READERS_FULL };
   const r = b.result;
   if (r.kind === "whole") return { error: await wholeError(r.body) };
-  if (r.kind === "stream") return prefixed(packLine(undefined), r.pack);
-  return flightPack(
-    env,
-    engine,
-    repo,
-    followHead(head, plan),
-    b.served,
-    r.flight,
-    plan.follow?.reader ?? null,
-  );
+  if (r.kind === "stream") return [packLine(undefined), r.pack];
+  return [
+    flightPack(
+      env,
+      engine,
+      repo,
+      followHead(head, plan),
+      b.served,
+      r.flight,
+      plan.follow?.reader ?? null,
+    ),
+  ];
 }
 
 /** Most of a whole answer read for its refusal: an ERR line is short. */
@@ -686,7 +679,7 @@ export function coverFollowed(
   domain: Pick<EnginePort["domain"], "follow">,
   repo: string,
   cover: CoverFollow,
-): ReadableStream<Uint8Array> {
+): Piped {
   return followAnswer(
     {
       bucket: env.packs,
@@ -719,66 +712,42 @@ export function coverFollowed(
  */
 function waited(
   lines: Lines,
-  stored: (
-    plan: StoredPlan,
-  ) => Promise<ReadableStream<Uint8Array> | { error: string }>,
+  stored: (plan: StoredPlan) => Promise<readonly Part[] | { error: string }>,
   build: (
     plan: Extract<FetchPlan, { engine: unknown }>,
-  ) => Promise<ReadableStream<Uint8Array> | { error: string }>,
-): ReadableStream<Uint8Array> {
-  const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
-  // Held until the pack is piped: a failure before then aborts through it (the writable itself
-  // can't be aborted while locked), so git's answer ends in an error, never stays open.
-  let writer: WritableStreamDefaultWriter<Uint8Array> | null =
-    writable.getWriter();
-  const relay = async (w: WritableStreamDefaultWriter<Uint8Array>) => {
+  ) => Promise<readonly Part[] | { error: string }>,
+): Piped {
+  const relay = async (into: Into): Promise<void> => {
     for (;;) {
       const next = await lines.next();
       if (next === null)
         throw new Error("repo's fetch answer ended while the clone waited");
       if (isObject(next) && typeof next.progress === "string") {
-        await w.write(line({ progress: next.progress }));
+        await put(into, line({ progress: next.progress }));
         continue;
       }
-      if (isPlan(next) && "error" in next) {
-        await w.write(line({ error: next.error }));
-        await w.close();
-        return;
-      }
-      if (isPlan(next) && "engine" in next) {
-        const built = await build(next);
-        if ("error" in built) {
-          await w.write(line({ error: built.error }));
-          await w.close();
-          return;
-        }
-        // Its pack line comes with it (builtPack).
-        w.releaseLock();
-        writer = null;
-        await built.pipeTo(writable);
-        return;
-      }
-      if (!isPlan(next) || !("stream" in next) || next.concat === null)
-        throw new Error("repo's fetch answer after the wait isn't a pack");
-      const pack = await stored({ ...next, concat: next.concat });
-      if ("error" in pack) {
-        await w.write(line({ error: pack.error }));
-        await w.close();
-        return;
-      }
-      // Its pack line comes with it (storedPack).
-      w.releaseLock();
-      writer = null;
-      // pipeTo aborts the writable itself when the pack fails.
-      await pack.pipeTo(writable);
-      return;
+      if (isPlan(next) && "error" in next)
+        return await put(into, line({ error: next.error }));
+      let pack: readonly Part[] | { error: string };
+      if (isPlan(next) && "engine" in next) pack = await build(next);
+      else if (isPlan(next) && "stream" in next && next.concat !== null)
+        pack = await stored({ ...next, concat: next.concat });
+      else throw new Error("repo's fetch answer after the wait isn't a pack");
+      // A pack's own line comes with it (storedPack, builtPack).
+      return await pipe(
+        "error" in pack ? [line({ error: pack.error })] : pack,
+        into,
+      );
     }
   };
-  relay(writer).catch(async (error: unknown) => {
-    await lines.cancel(error).catch(() => undefined);
-    await writer?.abort(error).catch(() => undefined);
-  });
-  return readable;
+  return async (into) => {
+    try {
+      await relay(into);
+    } catch (error) {
+      await lines.cancel(error).catch(() => undefined);
+      throw error;
+    }
+  };
 }
 
 /** What commit is asked, with what the release before reads of it. */
