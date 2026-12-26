@@ -1239,7 +1239,7 @@ class TenantDomain extends DurableObject<Env> {
             ),
           );
         return key === "GET /projects/standing"
-          ? json({ standing: TenantProjectsOps.standing(access) })
+          ? json(TenantProjectsOps.listStanding(access))
           : json(
               await TenantProjectsOps.create(
                 access,
@@ -1542,7 +1542,10 @@ class TenantDomain extends DurableObject<Env> {
         if (!isStrs(body.names))
           return contract("names must be a list of names");
         countItems(body.names.length);
-        return json(DirectoryOps.byName(context, reader, body.names));
+        {
+          const { repos } = DirectoryOps.byName(context, reader, body.names);
+          return json({ repos: AskedForOps.withWorking(access, repos) });
+        }
       }
       case "GET /directory/repos/shown":
         return json(DirectoryOps.shownRepos(context, url.searchParams));

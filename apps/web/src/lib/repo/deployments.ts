@@ -3,12 +3,15 @@
 // creator named.
 //
 // Bounds, in subrequests, after the repository (2):
-// - readEnvironments: the environments with their newest deployments (1), then the people (1): 2.
+// - readEnvironments: the environments with their newest deployments (1), then the people (1) and, for at most COUNTED
+//   production environments, how far the default branch is past what's there (1 each): 5.
 // - readActivity: the page (1), then the people (1): 2.
 
 import * as DeploymentsClient from "@githost/repo/deployments-client";
 import type * as Deployments from "@githost/repo/deployments";
-import type { Kind } from "../api";
+import { HttpError } from "@githost/lib/http-error";
+import { ApiError, type Kind } from "../api";
+import { shortRef } from "../format";
 import type { Services } from "../services/request";
 import { onRepo, people, type People } from "./collab";
 import type { FoundRepo } from "./page";
@@ -47,6 +50,11 @@ export interface EnvironmentRow {
   readonly newest: DeploymentRow | null;
   /** What's still there, where the newest didn't succeed; null elsewhere, or when nothing is. */
   readonly standing: DeploymentRow | null;
+  /**
+   * How many of the default branch's commits aren't in what's there now, for production (githost#1136). It's said of that
+   * deployment, by git's history: a copy of one may be in it. Undefined elsewhere, or where they can't be compared now.
+   */
+  readonly without: number | undefined;
 }
 
 const shownState = (d: Deployments.Val): ShownState =>
@@ -91,6 +99,31 @@ function rowOf(d: Deployments.Val, who: People): DeploymentRow {
   };
 }
 
+/** Production environments whose distance from the default branch the page works out, one read each. */
+const COUNTED = 3;
+
+/** How many of `branch`'s commits `sha` is without. */
+async function commitsWithout(
+  s: Services,
+  repo: string,
+  sha: string,
+  branch: string,
+): Promise<number | undefined> {
+  const code = await s.code();
+  try {
+    const c = await code.compare(repo, {
+      base: sha,
+      head: shortRef(branch),
+      files: false,
+    });
+    return c.aheadBy;
+  } catch (e) {
+    // Too far apart to walk here, a commit that's gone, or githost can't read them now: the rest of the page is still so.
+    if (e instanceof ApiError || e instanceof HttpError) return undefined;
+    throw e;
+  }
+}
+
 /** The repository's environments by name, each with its newest deployment, and how many there are. */
 export async function readEnvironments(
   s: Services,
@@ -105,12 +138,33 @@ export async function readEnvironments(
     }),
   );
   const newest = list.items.map((_e, i) => list.newest[i] ?? null);
-  const who = await people(
-    s,
-    [...newest, ...list.standing].flatMap((d) =>
-      d === null ? [] : [d.creator.accountId],
+  const branch = found.detail.defaultBranch;
+  const there = newest
+    .map((d, i) =>
+      d?.state === "success" ? d : (list.standing[i] ?? undefined),
+    )
+    .filter((d) => d?.production === true)
+    .slice(0, COUNTED)
+    .flatMap((d) => d ?? []);
+  const [who, without] = await Promise.all([
+    people(
+      s,
+      [...newest, ...list.standing].flatMap((d) =>
+        d === null ? [] : [d.creator.accountId],
+      ),
     ),
-  );
+    Promise.all(
+      branch === null
+        ? []
+        : there.map(
+            async (d) =>
+              [
+                d.deploymentId,
+                await commitsWithout(s, found.detail.name, d.sha, branch),
+              ] as const,
+          ),
+    ).then((each) => new Map(each)),
+  ]);
   return {
     items: list.items.map((e, i) => {
       const d = newest[i] ?? null;
@@ -119,6 +173,7 @@ export async function readEnvironments(
         name: e.name,
         newest: d === null ? null : rowOf(d, who),
         standing: stands === null ? null : rowOf(stands, who),
+        without: without.get((stands ?? d)?.deploymentId ?? 0),
       };
     }),
     total: list.total,

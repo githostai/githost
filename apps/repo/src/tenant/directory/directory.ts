@@ -178,6 +178,18 @@ interface NamedEntry extends OwnedEntry {
    * checks, issues and pull requests.
    */
   readonly checks?: DefaultChecks.Val | null;
+  /**
+   * While it's failing and an open issue or pull request is about it: which of the owner's agents have that as their goal
+   * and are at work on it, of those whose goals the reader may read. Absent where none is, or where the reader may not
+   * know of one: the two answer alike, so nobody learns that there's an agent they can't see (githost#1132).
+   */
+  readonly working?: readonly NamedWorker[];
+}
+
+/** An agent at work: its id, and its login within its owner's, `scout` of `ada/scout`. */
+interface NamedWorker {
+  readonly accountId: number;
+  readonly login: string;
 }
 
 interface ByNameAnswer {
@@ -271,6 +283,7 @@ export type {
   ByNameBody,
   ByNameAnswer,
   NamedEntry,
+  NamedWorker,
   ShownAnswer,
   WithRoleAnswer,
   SearchQuery,

@@ -17,6 +17,7 @@ import agentStopped from "../../../packages/directory/migrations/directory/0025-
 import stuckSteps from "../../../packages/directory/migrations/directory/0026-stuck-steps.sql";
 import deletedProjects from "../../../packages/directory/migrations/directory/0027-deleted-projects.sql";
 import projectMaker from "../../../packages/directory/migrations/directory/0028-project-maker.sql";
+import projectReaders from "../../../packages/directory/migrations/directory/0029-project-readers.sql";
 
 /** The fact store's schema (schema.ts FACTS_MIGRATIONS). */
 const facts = [factsTables, factsTopics, factsEpoch, wikiPages].join("\n");
@@ -32,6 +33,7 @@ const schema = [
   stuckSteps,
   deletedProjects,
   projectMaker,
+  projectReaders,
 ].join("\n");
 
 let applied: Promise<void> | undefined;

@@ -1,8 +1,8 @@
 ---
 title: "Read on Home what an agent wrote to you before it stopped"
-date: "2026-12-26"
-order: 9
-added: "2026-12-26T20:30:00Z"
+date: "2026-12-27"
+order: 3
+added: "2026-12-27T14:00:00Z"
 docs:
   label: "How you hear of it"
   href: "/docs/using/when-an-agent-asks-you#how-you-hear-of-it"

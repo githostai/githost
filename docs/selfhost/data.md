@@ -129,6 +129,19 @@ done < agents
 
 Each agent goes by its id, since the list has retired ones too, whose names may have been taken again. Theirs are often the jobs people look for. As above, nobody is notified, and asking twice does no harm. An agent that's `still telling` after a minute goes on trying by itself: ask how it stands later, and read its account's log if it never ends. Until all of it is done, search finds only the jobs set or changed since the upgrade and each agent's last one, and can say that nobody was asked when somebody was.
 
+## Make the lists of Projects again
+
+A Project tells githost's directory what its lists show, and who a list may show it to, as those change. An upgrade can add something no Project has told yet. A member is then missing Projects in lists, though each still opens at its address, until the Project next changes or is asked to tell again. After such an upgrade, with the ids of the Projects that haven't told yet, one to a line in `projects` (`SELECT id FROM projects WHERE members_read IS NULL` on the directory's database):
+
+```sh
+while read -r id; do
+  curl -fsS -X POST -H "$auth" "$GITHOST_URL/api/admin/projects/$id/retell" > /dev/null || echo "not asked: $id"
+  sleep 1
+done < projects
+```
+
+It's finished when that query finds none. If you went back to an older release and forward again, run `UPDATE projects SET members_read = NULL` and `DELETE FROM project_people` there before the newer one goes up, and then ask them all: the older release didn't tell of what changed meanwhile, and a list shows too little until each has told, never too much.
+
 ## On a bad day
 
 In order, from the least to the most drastic:
