@@ -2673,6 +2673,14 @@ describe("references over HTTP", () => {
     const asked = "/pulls/2/page?asked_as=ines/app";
     expect(await read(pulls, asked)).not.toContain('"asked":');
     expect(await read({ ...issues, ...pulls }, asked)).toContain('"asked":');
+    // What closes what: each kind only for a token that reads it.
+    for (const [path, narrow, title] of [
+      ["/issues/2/closing?as=ines/app", pulls, "It breaks"],
+      ["/issues/1/closing?as=ines/app", issues, "The secret fix"],
+    ] as const) {
+      expect(await read(narrow, path), path).not.toContain(title);
+      expect(await read({ ...issues, ...pulls }, path), path).toContain(title);
+    }
     // Public, it's what a visitor with no token reads.
     expect(
       (await call(stub, OWNER, "PATCH", "/", { visibility: "public" })).status,
