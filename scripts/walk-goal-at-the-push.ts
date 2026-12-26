@@ -214,13 +214,12 @@ export default async function walk(w: Walk): Promise<void> {
       await page.goto(`${base}/${REPO}/commit/${both}`);
       const words = page.locator("section.words");
       check(
-        `${as}: the page that lost a rule is open with its link, and nothing at the top chooses for them`,
+        `${as}: the top names both pages, the one that lost a rule first, and it has its link below too`,
         (await words
           .getByRole("link", { name: "See the page, hut.html" })
           .isVisible()) &&
-          (await page
-            .getByRole("link", { name: "See the page with its changes" })
-            .count()) === 0,
+          (await page.locator(".ch-see").innerText()) ===
+            "See the pages with their changes: hut.html, rates.html",
         (await words.innerText()).slice(0, 600),
       );
       check(
