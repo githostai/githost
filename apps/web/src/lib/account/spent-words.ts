@@ -277,13 +277,12 @@ export function mergedFor(
 }
 
 /**
- * With nothing merged to name, what an agent last said it was doing for the issue in the days asked, on one line, and who:
- * undefined where it isn't among `agents`, those the page names.
+ * With nothing merged to name, what an agent last said it was doing for the issue in the days asked, on one line, and who,
+ * where that could be read.
  */
 export function lastSaidOf(
   on: SpentOn,
   links: RefsNow,
-  agents: Spent["agents"],
 ):
   | {
       readonly at: number;
@@ -299,9 +298,7 @@ export function lastSaidOf(
     : {
         at: said.at,
         text: said.text.replace(/\s+/g, " ").trim(),
-        login:
-          agents.find(({ agent }) => agent.id === said.by)?.agent.login ??
-          undefined,
+        login: said.login,
       };
 }
 

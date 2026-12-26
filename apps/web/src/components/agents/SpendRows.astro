@@ -51,6 +51,11 @@ const [top, more] = [await Astro.slots.render("default", [0, first]), first < ro
   .sp-rows .sp-name { font-weight: var(--fw-semibold); color: var(--fg-default); overflow-wrap: anywhere; }
   .sp-rows .sp-when { font-size: var(--text-sm); color: var(--fg-muted); }
   .sp-rows .sp-amt { flex: none; min-width: 6.5rem; display: flex; justify-content: flex-end; gap: var(--space-inline); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
+  /* What a goal came to runs under its amount on a phone (SpentOn's `full`): beside it, it would have half the width. */
+  @media (max-width: 640px) {
+    .sp-rows .sp-line:has(> .so.full) { display: grid; grid-template-columns: minmax(0, 1fr) auto; row-gap: 0; }
+    .sp-rows .sp-line:has(> .so.full) > .sp-amt { grid-area: 1 / 2; }
+  }
   .sp-rows .sp-amt span { width: 2.5rem; text-align: right; font-weight: var(--fw-normal); color: var(--fg-muted); }
   /* The amount below an agent stands under the agent's own: beside its one goal where there's room, else over its goals. */
   .sp-rows .sp-went { display: flex; flex-wrap: wrap-reverse; justify-content: flex-end; gap: var(--space-pair) var(--gap-rows); min-width: 0; }

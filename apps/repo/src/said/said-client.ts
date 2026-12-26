@@ -224,12 +224,14 @@ async function issuesSaid(
   issues: readonly Said.Issue[],
   since: number | undefined,
   leftSince: number | undefined,
+  closing: boolean,
 ): Promise<readonly Said.IssueNow[]> {
   const q = new URLSearchParams(
     issues.map(({ number }) => ["number", String(number)]),
   );
   if (since !== undefined) q.set("since", String(since));
   if (leftSince !== undefined) q.set("leftSince", String(leftSince));
+  if (closing) q.set("closing", "1");
   const path = "/statuses/issues?" + q.toString();
   const { issues: now } = await (
     await callRepo(access, repoId, "GET", path)

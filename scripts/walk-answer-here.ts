@@ -1,0 +1,244 @@
+// Judging what an agent put straight on main, and saying so on the page it's judged on (githost/githost#1142): Done… and
+// Not yet… come after what changed, only while the agent waits for an answer to the goal it pushed under.
+//
+//   SEED_MORNING=1 node scripts/look.ts --walk scripts/walk-answer-here.ts
+import { createHash } from "node:crypto";
+import type { Walk } from "./look.ts";
+import { sessionToken, tool, type Team } from "./play-agent.ts";
+
+export const minutes = 12;
+const AGENT = "tide-tables";
+const LOGIN = `harbor/${AGENT}`;
+const REPO = "harbor/host";
+/** Another of the harbor's, given the same issue. */
+const OTHER = "harbor/docs-lead";
+const LOST = "Children under 12 wear a life jacket for the whole trip.";
+const RULES = ["Bring the boat back by six.", LOST, "Dogs are welcome."];
+const pageOf = (rules: readonly string[]): string =>
+  `<!doctype html><title>Boats</title>\n<h1>Boats</h1>\n<ul>\n${rules.map((r) => `  <li>${r}</li>\n`).join("")}</ul>\n`;
+const blobOf = (text: string): string =>
+  createHash("sha1")
+    .update(`blob ${String(Buffer.byteLength(text))}\0${text}`)
+    .digest("hex");
+
+export default async function walk(w: Walk): Promise<void> {
+  const { page, base, seed, shot, check } = w;
+  page.setDefaultTimeout(60_000);
+  const team: Team = {
+    base,
+    runner: seed.runner?.token ?? "",
+    sessions: seed.sessions,
+  };
+  const token = await sessionToken(team, AGENT);
+  const api = async (
+    method: string,
+    path: string,
+    body: object,
+  ): Promise<unknown> => {
+    const r = await fetch(`${base}/api/v3${path}`, {
+      method,
+      headers: {
+        authorization: `Bearer ${seed.token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+    check(`${method} ${path}`, r.ok, r.status);
+    return r.json();
+  };
+  const ask = async (title: string, body: string): Promise<number> =>
+    Number(
+      Reflect.get(
+        Object(await api("POST", `/repos/${REPO}/issues`, { title, body })),
+        "number",
+      ),
+    );
+  const setGoal = (number: number, login: string = LOGIN): Promise<unknown> =>
+    api("PUT", `/users/${login}/goal`, {
+      sentence: `${REPO}#${String(number)}`,
+      issue: { repository: REPO, number },
+    });
+  const commit = async (
+    message: string,
+    path: string,
+    content: string,
+    was: string | null,
+  ): Promise<string> => {
+    const made = await tool(team, token, "commit_files", {
+      repo: REPO,
+      branch: "main",
+      message,
+      edits: [{ path, content, base: was === null ? null : blobOf(was) }],
+    });
+    return String(made["commit"]);
+  };
+  const seen = async (oid: string): Promise<string> => {
+    await page.goto(`${base}/${REPO}/commit/${oid}`);
+    return (await page.locator("main").innerText()).replace(/\s+/g, " ");
+  };
+
+  await commit("The boats page", "hire/boats.html", pageOf(RULES), null);
+  const wanted = await ask(
+    "Put the opening hours on the boats page",
+    "People keep ringing to ask when we're open. We open at 9 and close at 6.",
+  );
+  await setGoal(wanted);
+  const oid = await commit(
+    "Opening hours on the boats page",
+    "hire/boats.html",
+    pageOf([
+      "We open at 9 and close at 6.",
+      ...RULES.filter((r) => r !== LOST),
+    ]),
+    pageOf(RULES),
+  );
+  const working = await seen(oid);
+  check(
+    "while it works, nothing asks for an answer, and a word to it is offered",
+    !working.includes("Is this done?") &&
+      working.includes(`Is something wrong? Tell ${AGENT}`),
+    working.slice(0, 1_200),
+  );
+
+  await tool(team, token, "goal_done", { evidence: [] });
+  const waits = await seen(oid);
+  check(
+    "once it says it's done, Done and Not yet are the only ways to answer",
+    waits.includes("Is this done?") && !waits.includes("Is something wrong?"),
+    waits.slice(0, 1_200),
+  );
+  check(
+    "and they come after what's gone, and before the files",
+    // The sentence stands in the changed file too, further down.
+    waits.indexOf("What's gone") < waits.indexOf("Is this done?") &&
+      waits.indexOf("Is this done?") < waits.indexOf("Authored by"),
+  );
+  for (const width of [390, 1440])
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.emulateMedia({ colorScheme });
+      await page.goto(`${base}/${REPO}/commit/${oid}`);
+      const over = await page.evaluate<number>(
+        "document.documentElement.scrollWidth - innerWidth",
+      );
+      check(`fits ${String(width)}`, over <= 0, over);
+      await shot(`top-${String(width)}-${colorScheme}`);
+      await shot(`whole-${String(width)}-${colorScheme}`, true);
+    }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto(`${base}/${REPO}/commit/${oid}`);
+  await page.getByRole("link", { name: "what changed", exact: true }).click();
+  await page.waitForTimeout(500);
+  await shot("led-there-390");
+  const say = async (what: string, words: string, send: string) => {
+    const form = page.locator("details.gf-open", { hasText: what }).first();
+    await form.locator("summary").click();
+    await form.locator("textarea").fill(words);
+    await shot(`${what === "Done…" ? "done" : "not-yet"}-open-390`);
+    await form.getByRole("button", { name: send }).click();
+    await page.waitForURL(/answered=/);
+  };
+  await say("Not yet…", "The rule about life jackets is gone.", "Send it back");
+  await shot("not-yet-said-390", true);
+  const back = await seen(oid);
+  check(
+    "sent back, nothing waits, and a word to it is offered again",
+    !back.includes("Is this done?") && back.includes("Is something wrong?"),
+  );
+
+  await tool(team, token, "goal_done", { evidence: [] });
+  check(
+    "said again with nothing pushed since, the work that was sent back isn't asked about",
+    !(await seen(oid)).includes("Is this done?"),
+  );
+  const mended = await commit(
+    "The rule about life jackets is back",
+    "hire/boats.html",
+    pageOf(["We open at 9 and close at 6.", ...RULES]),
+    pageOf([
+      "We open at 9 and close at 6.",
+      ...RULES.filter((r) => r !== LOST),
+    ]),
+  );
+  await tool(team, token, "goal_done", { evidence: [] });
+  check(
+    "mended, what's pushed since is asked about",
+    (await seen(mended)).includes("Is this done?"),
+  );
+  // Another agent has the same issue as its goal: the box says so, and waits to be ticked. The issue hears it from the
+  // agent's account a moment later.
+  await setGoal(wanted, OTHER);
+  const box = page.getByRole("checkbox", {
+    name: `Close ${REPO}#${String(wanted)} too`,
+  });
+  const opened = async (): Promise<boolean> => {
+    await seen(mended);
+    await page.locator("summary", { hasText: "Done…" }).first().click();
+    return box.isChecked();
+  };
+  let ticked = await opened();
+  for (let i = 0; ticked && i < 20; i++) {
+    await page.waitForTimeout(500);
+    ticked = await opened();
+  }
+  check(
+    "another agent has the issue as its goal: the box isn't ticked, and says which",
+    !ticked &&
+      (await page.locator(".gf-closes").first().innerText()).includes(
+        "It's also what docs-lead has to finish",
+      ),
+  );
+  await shot("box-other-390");
+  await setGoal(await ask("Read the ferry page", "For typos."), OTHER);
+  for (let i = 0; !ticked && i < 20; i++) {
+    await page.waitForTimeout(500);
+    ticked = await opened();
+  }
+  check("alone on it, the box is ticked", ticked);
+  await seen(mended);
+  await say("Done…", "The hours are there.", "Mark the goal met");
+  const after = (await page.locator("#goal").innerText()).replace(/\s+/g, " ");
+  check(
+    "Done closed the issue too, and its agent's page says so",
+    after.includes(`${REPO}#${String(wanted)}, is closed.`),
+    after,
+  );
+  await shot("done-said-390", true);
+  check(
+    "answered, it's asked no more",
+    !(await seen(mended)).includes("Is this done?"),
+  );
+
+  // Its next goal waits: this page isn't about that one.
+  const next = await ask("Put the prices on the boats page", "Per hour.");
+  await setGoal(next);
+  await tool(team, token, "goal_done", { evidence: [] });
+  check(
+    "another goal of its waits, and this page says nothing of it",
+    !(await seen(mended)).includes("Is this done?"),
+  );
+
+  // Home's list of agents has the same box; without its tick, the issue stays open.
+  await page.goto(`${base}/agents`);
+  const row = page.locator("details.gl", {
+    hasText: "Put the prices on the boats page",
+  });
+  await row.locator("summary", { hasText: "Done…" }).click();
+  const rowBox = row.getByRole("checkbox", {
+    name: `Close ${REPO}#${String(next)} too`,
+  });
+  check("the list of agents has the box, ticked", await rowBox.isChecked());
+  await shot("list-open-390");
+  await rowBox.uncheck();
+  await row.locator("textarea").first().fill("They're there.");
+  await row.getByRole("button", { name: "Mark the goal met" }).click();
+  await page.waitForURL(/answered=/);
+  const said = (await row.innerText()).replace(/\s+/g, " ");
+  check(
+    "without the tick, its issue is still open, and the row says so",
+    said.includes(`${REPO}#${String(next)} is still open.`),
+    said,
+  );
+  await shot("list-said-390");
+}
