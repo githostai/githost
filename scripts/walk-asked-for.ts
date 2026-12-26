@@ -63,8 +63,8 @@ export default async function walk(w: Walk): Promise<void> {
   };
 
   const rates = await ask("The rates are hard to read on a phone", ASKED);
-  await page.locator('textarea[name="markdown"]').last().fill(LATER);
-  await page.locator('button[value="comment"]').last().click();
+  await page.locator("#comment-body").fill(LATER);
+  await page.locator('form:has(#comment-body) button[value="comment"]').click();
   await page.getByText(LATER).first().waitFor();
   const said =
     "You can now read the rates on a phone. Every price and rule is still there.";
