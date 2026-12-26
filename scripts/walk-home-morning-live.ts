@@ -313,9 +313,15 @@ export default async function walk(w: LiveWalk): Promise<void> {
     await ask(
       live,
       "A poster for the door",
-      `@${me} The poster is nearly ready.\n\nShall it have the prices?\n\n1. Yes, all of them\n2. Only the children's`,
+      `@${me} The poster is nearly ready.\n\nShall it have the prices?\n\n1. Yes, all of them\n2. Only the children's\n\nAnd shall it say the date?`,
     );
     await until("its question is on Home", (m) => m.includes("Answer there"));
+    const both = await words();
+    check(
+      "Home quotes both of the questions its comment asks",
+      both.includes("Shall it have the prices? … And shall it say the date?"),
+      both.slice(0, 600),
+    );
     await four("asked");
     clearInterval(pinging);
     socket?.close();

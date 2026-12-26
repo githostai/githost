@@ -823,9 +823,22 @@ describe("notify at ingest: the recorder", () => {
     ]);
     // Only a mention; asked where the name is; and asked without a question mark.
     expect(await quoted(body)).toEqual([greeting]);
+    // All it asks, or whoever reads one answers one (githost#1089): "…" where something between was left out.
     expect(await quoted("@person which shop?\n\nOr both?", true)).toEqual([
-      "@person which shop?",
+      "@person which shop? Or both?",
     ]);
+    expect(
+      await quoted(`${body}\n\nAnd shall it say the prices?`, true),
+    ).toEqual([
+      "@person … One question: which shop? … And shall it say the prices?",
+    ]);
+    // Too much for a row: one of them, and a sign that there's more.
+    expect(
+      await quoted(
+        `@person which shop?\n\n${"And the far one ".repeat(20)}too?`,
+        true,
+      ),
+    ).toEqual(["@person which shop? …"]);
     expect(await quoted(`${greeting}\n\nPick a shop.`, true)).toEqual([
       greeting,
     ]);
