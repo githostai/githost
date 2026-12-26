@@ -1,7 +1,7 @@
 ---
 title: "See your built site with its changes before you merge"
 date: "2026-12-26"
-order: 4
+order: 2
 added: "2026-12-26T16:00:00Z"
 docs:
   label: "Put your site online"
