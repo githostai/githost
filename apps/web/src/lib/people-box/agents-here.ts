@@ -14,7 +14,12 @@ import { assignableAgents, withRole } from "../repo/assignable";
 import type { Services } from "../services/request";
 import { statusWords } from "../status-html";
 import { tellable } from "./suggest-people";
-import { MOST, type AgentsFrom, type Suggestion } from "./login-text";
+import {
+  hearersFirst,
+  MOST,
+  type AgentsFrom,
+  type Suggestion,
+} from "./login-text";
 
 /** Of an owner's agents, how many are put in order by when their work last changed. */
 const RANKED = 100;
@@ -79,17 +84,6 @@ function nearFirst<T>(
   const at = (one: T): number =>
     place.get(loginOf(one).toLowerCase()) ?? near.length;
   return [...all].sort((a, b) => at(a) - at(b));
-}
-
-/** `all`, an agent that's stopped or out of budget after the rest, unless `near` names it. */
-function hearersFirst(
-  all: readonly Suggestion[],
-  near: readonly string[],
-): Suggestion[] {
-  const close = new Set(near.map((l) => l.toLowerCase()));
-  const hears = (one: Suggestion): boolean =>
-    one.held === undefined || close.has(one.login.toLowerCase());
-  return [...all.filter(hears), ...all.filter((one) => !hears(one))];
 }
 
 /** `ask` of `owner`'s Tenant; undefined where there's no such account, or it won't answer this viewer. */

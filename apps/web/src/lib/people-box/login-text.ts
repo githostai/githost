@@ -137,3 +137,14 @@ export function standingWords(
   ].filter((x) => x !== "");
   return said.length === 0 ? undefined : said.join(" ");
 }
+
+/** `all`, an agent that's stopped or out of budget after the rest, unless `near` names it. */
+export function hearersFirst(
+  all: readonly Suggestion[],
+  near: readonly string[],
+): Suggestion[] {
+  const close = new Set(near.map((l) => l.toLowerCase()));
+  const hears = (one: Suggestion): boolean =>
+    one.held === undefined || close.has(one.login.toLowerCase());
+  return [...all.filter(hears), ...all.filter((one) => !hears(one))];
+}
