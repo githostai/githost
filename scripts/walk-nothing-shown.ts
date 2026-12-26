@@ -159,7 +159,16 @@ export default async function walk(w: Walk): Promise<void> {
     title: "The ferry's delays are said",
     body: "They stand above the times.",
   });
-  const pull = await says();
+  // Its pull requests are listed a moment after they're opened: until then it's the push that made this one.
+  const began = Date.now();
+  let pull = await says();
+  while (!pull.includes("it opened") && Date.now() - began < 20_000) {
+    await page.waitForTimeout(500);
+    pull = await says();
+  }
+  console.log(
+    `the pull request is named after ${String(Date.now() - began)} ms`,
+  );
   check(
     "a pull request",
     /it opened The ferry's delays are said .*It isn't merged yet\.$/.test(pull),
