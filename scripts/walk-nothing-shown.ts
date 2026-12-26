@@ -25,14 +25,17 @@ export default async function walk(w: Walk): Promise<void> {
     await line.waitFor();
     return (await line.innerText()).replace(/\s+/g, " ");
   };
-  const ask = async (sentence: string): Promise<void> => {
+  const ask = async (sentence: string, issue?: object): Promise<void> => {
     const r = await fetch(`${base}/api/v3/users/${LOGIN}/goal`, {
       method: "PUT",
       headers: {
         authorization: `Bearer ${seed.token}`,
         "content-type": "application/json",
       },
-      body: JSON.stringify({ sentence }),
+      body: JSON.stringify({
+        sentence,
+        ...(issue === undefined ? {} : { issue }),
+      }),
     });
     check(`asked: ${sentence}`, r.ok, r.status);
   };
@@ -63,6 +66,25 @@ export default async function walk(w: Walk): Promise<void> {
       }
   };
 
+  // Asked only to find something out, on an issue, it has pushed nothing: its answer may be there.
+  const TITLE = "Which berths flood at spring tide?";
+  const { number } = await tool(team, token, "open_issue", {
+    repo: REPO,
+    title: TITLE,
+    body: "Go by last winter's log.",
+  });
+  await ask(`${REPO}#${String(number)}`, {
+    repository: REPO,
+    number: Number(number),
+  });
+  await done();
+  const found = await says();
+  check(
+    "nothing pushed, on an issue: it leads there",
+    found.endsWith(`It may have said more on ${TITLE}`),
+    found,
+  );
+  await four("on-an-issue");
   await ask("Make our tide page shorter.");
   await done();
   const nothing = await says();
@@ -75,7 +97,7 @@ export default async function walk(w: Walk): Promise<void> {
   const one = await says();
   check(
     "one push",
-    /Since you asked, it pushed to main .* what it/.test(one),
+    /After you asked, it pushed to main .* what it/.test(one),
     one,
   );
   const link = line.getByRole("link", { name: "See what it changed" });
