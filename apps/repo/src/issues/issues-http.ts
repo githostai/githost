@@ -954,10 +954,20 @@ async function routeIssues(
       return json(IssuesSql.selectFamily(sql, repoId, number()));
     }
     case "GET /issues/:number(\\d+)/closing": {
-      await can(access, issueAction("issues:read", "pulls:read"));
-      return json(
-        IssuesClosing.closing(access, number(), url.searchParams.get("as")),
+      const { withheld } = await can(
+        access,
+        issueAction("issues:read", "pulls:read"),
       );
+      const { issues, pulls } = IssuesClosing.closing(
+        access,
+        number(),
+        url.searchParams.get("as"),
+      );
+      // Their titles are for who may read them: a token for pull requests alone hears of no issue, nor the reverse.
+      return json({
+        issues: withheld.includes("issues") ? [] : issues,
+        pulls: withheld.includes("pulls") ? [] : pulls,
+      } satisfies Issues.Closing);
     }
     case "GET /issues/:number(\\d+)/parent": {
       await can(access, issueAction("issues:read", "pulls:read"));
