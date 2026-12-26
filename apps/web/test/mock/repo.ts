@@ -6407,6 +6407,8 @@ const TENANTS: Record<
         },
       });
     // The agents with a session in her codespace, by id (/codespaces/<name>), and a program's lead: builder-1, at work, which says its goal is met.
+    if (method === "GET" && url.pathname === "/agents/asked-for")
+      return Response.json({ agents: [], more: false });
     if (method === "GET" && url.pathname === "/agents/listing/rows") {
       const ids = new Set((url.searchParams.get("ids") ?? "").split(","));
       return json({

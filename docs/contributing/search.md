@@ -10,15 +10,16 @@ Read this before you change what a search finds, or how it ranks. [Search](../us
 
 **There's no index of all of githost.** Each search asks the place that already owns what it searches, as the reader. One search object was tried: every push and every search waited on it. Asking the owner also means that who may read is decided where it always is.
 
-| Search                   | Where it reads                                                          | Code                                            |
-| ------------------------ | ----------------------------------------------------------------------- | ----------------------------------------------- |
-| Code                     | The repository's own index, in R2, through the engine                   | `apps/repo/src/search/search-ops.ts`            |
-| Commits                  | A table in the repository's object                                      | `apps/repo/src/search/commits-ops.ts`           |
-| Issues and pull requests | The entries the owner's Tenant keeps                                    | `apps/repo/src/tenant/reviews/`                 |
-| Repositories             | The fact stores (D1) for public ones, the reader's Tenants for the rest | `packages/directory/src/rank.ts`                |
-| Agents, by name          | The directory, then the Tenants of the owners found                     | `apps/web/src/lib/account/find-agents.ts`       |
-| A wiki's pages           | The wiki's own object                                                   | [How wikis work](wikis.md#search)               |
-| Every wiki's pages       | The fact stores (D1) for public ones, the reader's Tenants for the rest | [How wikis work](wikis.md#searching-every-wiki) |
+| Search                              | Where it reads                                                          | Code                                            |
+| ----------------------------------- | ----------------------------------------------------------------------- | ----------------------------------------------- |
+| Code                                | The repository's own index, in R2, through the engine                   | `apps/repo/src/search/search-ops.ts`            |
+| Commits                             | A table in the repository's object                                      | `apps/repo/src/search/commits-ops.ts`           |
+| Issues and pull requests            | The entries the owner's Tenant keeps                                    | `apps/repo/src/tenant/reviews/`                 |
+| Repositories                        | The fact stores (D1) for public ones, the reader's Tenants for the rest | `packages/directory/src/rank.ts`                |
+| Agents, by name                     | The directory, then the Tenants of the owners found                     | `apps/web/src/lib/account/find-agents.ts`       |
+| Agents, by what they were asked for | Each owner's Tenant                                                     | `apps/repo/src/tenant/asked-for/`               |
+| A wiki's pages                      | The wiki's own object                                                   | [How wikis work](wikis.md#search)               |
+| Every wiki's pages                  | The fact stores (D1) for public ones, the reader's Tenants for the rest | [How wikis work](wikis.md#searching-every-wiki) |
 
 Each makes a fixed number of calls however much there is to search, so a query names at most a few repositories. `apps/api/src/routes.ts` declares the number for each route.
 
@@ -91,3 +92,15 @@ A name often says what the work is, so part of one finds an agent only for whoev
   of. So no match is missed, however many organizations there are.
 - **Then each owner's own Tenant decides,** as it answers what its agents are doing. At most four are asked, the reader's own first.
 - **An organization past the four is named, and nothing it has is,** with a link that asks it alone.
+
+**People remember what they asked for, and seldom which agent has it** ([#1126](https://githost.ai/githost/githost/issues/1126)). So the
+words of a goal find its agent too, whether it's under way, waiting or done (`GET /agents/asked-for`). The names after a comment's `@` ask the same.
+
+- **Each owner's Tenant keeps an entry an agent** (`asked_for`): its goal's words, or the title of the issue here that the goal is.
+  Whoever is above the agent is a word in the entry too, so a member's own are found in the index, however many others match.
+- **Every match is judged for the reader before anything is counted, cut or put in order:** a goal is for whoever answers for the agent,
+  and an issue's title for whoever reads its repository as well. That includes deciding that no goal has every word. A goal they may not
+  read changes nothing in the answer, and `asked-for.test.ts` compares whole answers to hold it.
+  That's exact up to 500 matches. Past those, the 500 newest made are judged, so a readable one may be left out.
+- **SQLite's own rank isn't used.** It weighs a word by how many entries have it, other people's goals included. The last asked comes first.
+- **Not found:** a goal that an agent had before the one it has, a retired agent's, and an issue in another owner's repository by its title.

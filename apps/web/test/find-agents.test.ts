@@ -23,11 +23,19 @@ interface World {
   /** A Tenant's answer to anything asked of it; its rows, unless said. */
   readonly refuse?: (tenant: number) => number | undefined;
   readonly viewer?: number;
+  /** What a Tenant answers a search of its goals with: its agents that match, as rows. */
+  readonly goals?: Readonly<Record<number, object>>;
   /** More agents of org-10's, by name. */
   readonly more?: readonly string[];
 }
 
-function world({ sources = [], refuse, viewer = INES, more = [] }: World) {
+function world({
+  sources = [],
+  refuse,
+  viewer = INES,
+  more = [],
+  goals = {},
+}: World) {
   const d1 = new SqliteD1();
   d1.migrate(
     join(
@@ -55,6 +63,7 @@ function world({ sources = [], refuse, viewer = INES, more = [] }: World) {
       ].join(", "),
   );
   const asked: string[] = [];
+  const sought: string[] = [];
   let calls = 0;
   // Only what this read takes of a request's services.
   const s: Partial<Record<keyof Services, unknown>> = {
@@ -81,8 +90,19 @@ function world({ sources = [], refuse, viewer = INES, more = [] }: World) {
                     }),
                   ),
                 );
-              asked.push(`${String(tenant)} ${pathname}`);
               const status = refuse?.(tenant);
+              if (pathname === "/agents/asked-for") {
+                sought.push(`${String(tenant)} ${url.split("?")[1] ?? ""}`);
+                if (status === undefined)
+                  return Promise.resolve(
+                    answered(
+                      Response.json(
+                        goals[tenant] ?? { agents: [], more: false },
+                      ),
+                    ),
+                  );
+              }
+              asked.push(`${String(tenant)} ${pathname}`);
               return Promise.resolve(
                 answered(
                   status === undefined
@@ -102,6 +122,9 @@ function world({ sources = [], refuse, viewer = INES, more = [] }: World) {
   };
   return {
     asked,
+    sought,
+    all: (text: string, most?: number) =>
+      findAgents(s as Services, text, "ines", most),
     calls: () => calls,
     /** How many are listed of how many, with at most two listed. */
     counts: async (text: string) => {
@@ -174,7 +197,7 @@ void test("four owners are asked at most, the reader's own among them, and the r
   });
   assert.equal(w.asked.length, 4);
   assert.ok(w.asked.some((a) => a.startsWith(`${String(INES)} `)));
-  assert.ok(w.calls() <= 9, String(w.calls()));
+  assert.ok(w.calls() <= 15, String(w.calls()));
   // Asked for by its name, that one alone answers.
   assert.deepEqual((await w.find("org-15/box")).logins, ["org-15/box-15"]);
 });
@@ -202,4 +225,159 @@ void test("an owner that can't be reached is said, and a whole login still finds
   const { logins, unread } = await w.find("org-10/box-10");
   assert.deepEqual([logins, unread], [["org-10/box-10"], ["org-10"]]);
   assert.deepEqual((await w.find("box")).logins, ["ines/my-box"]);
+});
+
+/** A row as an owner's Tenant has it, of its box, asked for `sentence` at `setAt`. */
+const rowOf = (
+  owner: number,
+  sentence: string,
+  { setAt = 5, setBy = INES, state = "working" } = {},
+): object => ({
+  accountId: boxOf(owner),
+  login: `box-${String(owner)}`,
+  name: `box-${String(owner)}`,
+  createdAt: 1,
+  path: "",
+  depth: 0,
+  creatorId: INES,
+  headId: INES,
+  created: 0,
+  revokedAt: null,
+  run: {
+    state: "none",
+    since: null,
+    session: null,
+    resting: null,
+    cause: null,
+    last: null,
+  },
+  asks: null,
+  wroteBack: null,
+  goal: null,
+  goalWithheld: false,
+  held: {
+    state,
+    sentence,
+    setBy,
+    setAt,
+    claim: null,
+    lastCall: null,
+    version: 1,
+    idleSince: null,
+  },
+  mayCall: true,
+  stop: null,
+  incident: null,
+  offline: null,
+  spend: null,
+  spendWithheld: false,
+  choice: { model: null, effort: null, modelsAllowed: null, effortMax: null },
+  machine: null,
+  status: null,
+  statusWithheld: false,
+  statusElsewhere: false,
+  changedAt: 1,
+  saidAt: 1,
+  readyForYou: false,
+  unavailable: false,
+  creatorLeft: false,
+});
+
+void test("what an agent was asked for finds it, whoever's it is, and the last asked comes first", async () => {
+  const w = world({
+    sources: member([10, 11]),
+    goals: {
+      [INES]: { agents: [rowOf(INES, "Say when the ferry goes")], more: false },
+      10: {
+        agents: [
+          rowOf(10, "Paint the ferry", { setAt: 9, setBy: 8, state: "done" }),
+        ],
+        more: false,
+      },
+      // With only some of the words, where others have them all.
+      11: { agents: [rowOf(11, "Paint")], more: false, some: true },
+    },
+  });
+  const found = await w.all("the ferry's paint?");
+  assert.deepEqual(
+    found.agents.map((a) => [
+      a.agent.login,
+      a.asked?.words,
+      a.asked?.yours,
+      a.asked?.done,
+    ]),
+    [
+      ["org-10/box-10", "Paint the ferry", false, "done"],
+      ["ines/box-3", "Say when the ferry goes", true, null],
+    ],
+  );
+  assert.deepEqual([found.some, found.total, found.more], [false, 2, false]);
+  assert.equal(
+    new URLSearchParams(w.sought[0]?.split(" ")[1]).get("q"),
+    "the ferry's paint?",
+  );
+  assert.ok(w.calls() <= 15, String(w.calls()));
+});
+
+void test("a name is meant before a goal with only some of the words, and leaves room for one with them all", async () => {
+  const goals = {
+    11: { agents: [rowOf(11, "Box the herring")], more: false },
+  };
+  const w = world({
+    sources: member([10, 11]),
+    more: ["box-a", "box-b", "box-c"],
+    goals,
+  });
+  // Its own name has it too: once.
+  const found = await w.all("box", 3);
+  assert.equal(found.agents.length, 3);
+  assert.equal(found.total, 6);
+  // However few of the names are listed, and whichever has the goal.
+  for (const most of [1, 2, 5])
+    for (const owner of [10, 11]) {
+      const { total } = await world({
+        sources: member([10, 11]),
+        more: ["box-a", "box-b", "box-c"],
+        goals: {
+          [owner]: { agents: [rowOf(owner, "Box the herring")], more: false },
+        },
+      }).all("box", most);
+      assert.equal(total, 6, `${String(most)} listed, ${String(owner)}'s`);
+    }
+  const some = world({
+    sources: member([10]),
+    goals: {
+      [INES]: { agents: [rowOf(INES, "Box")], more: false, some: true },
+    },
+  });
+  assert.deepEqual((await some.find("box 10")).logins, ["org-10/box-10"]);
+  const only = await some.all("box marzipan");
+  assert.deepEqual([only.some, only.agents.length], [true, 1]);
+});
+
+void test("four owners' goals are looked through at most, the reader's own first, and the rest are named", async () => {
+  const w = world({ sources: member(ORGS) });
+  const found = await w.all("say when the ferry goes");
+  assert.deepEqual(
+    w.sought.map((a) => a.split(" ")[0]),
+    [String(INES), "10", "11", "12"],
+  );
+  assert.deepEqual(found.unasked, ["org-13", "org-14", "org-15"]);
+  // One named asks that one alone.
+  const one = world({ sources: member(ORGS) });
+  assert.deepEqual((await one.all("org-15/when the ferry goes")).unasked, []);
+  assert.deepEqual(one.sought, ["15 q=when+the+ferry+goes&limit=50"]);
+});
+
+void test("an owner whose goals couldn't be read is said, and one that won't tell this reader isn't", async () => {
+  for (const [status, unread] of [
+    [500, ["org-10"]],
+    [403, []],
+  ] as const) {
+    const w = world({
+      sources: member([10]),
+      refuse: (t) => (t === 10 ? status : undefined),
+    });
+    assert.deepEqual((await w.all("when the ferry goes")).unread, unread);
+  }
 });

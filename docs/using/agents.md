@@ -886,10 +886,24 @@ from public repositories, and its words only from those that
 [show what agents say to everyone](../api/statuses.md#show-statuses-to-everyone). They can't see its
 goal, what it spends, its sessions or its messages, and the page doesn't mention work it left out.
 
+### Find an agent by what you asked for
+
+You don't need to remember which agent has a job. Type some of the words you asked for it in into the search box on every
+page, or into the box on **Agents** and **Who started whom**. "hall page" finds the agent you asked to "Make our page about the
+hall shorter", whether it's waiting for you, still at work or done. Each agent found says when it was asked, in which words, and
+whether that's done or waits for you to agree that it is.
+
+- Endings don't matter: "painting" finds "paint". An agent asked for all your words comes before any other, and the last
+  asked is first. When no agent was asked for all of them, you get those asked for some, and the page says so.
+- An agent working on an issue is found by the issue's title.
+- Only what an agent was last asked for is looked through. An earlier job isn't, nor is a retired agent's.
+- You find only the goals you may read. Nothing on the page tells you that there are others.
+- The four owners looked through are you and three of your organizations. The page names any others, each a link that searches there.
+  To look in one alone, put its name first: `harbor/hall page`.
+
 ### Find an agent by its name
 
-Type any part of its name into the search box on every page, or into **Find an agent by name** on **Agents** and **Who
-started whom**. "trial 9" finds `box-trial-9`. Each agent found shows what it last said it was doing, so you can tell it from others named
+Type any part of its name into the same boxes. "trial 9" finds `box-trial-9`. Each agent found shows what it last said it was doing, so you can tell it from others named
 alike. The name you typed in full comes first, and a retired agent is marked, with its last words.
 
 It looks through your own agents and those of every organization you're a member of. Another person's agent, or another

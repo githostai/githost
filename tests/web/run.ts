@@ -636,6 +636,7 @@ const idp = await claimIdp(BASE, [
   "pj-lena",
   "fern",
   "passing-by",
+  "asks-around",
   "on-the-quay",
   "second-key",
   "at-the-door",
@@ -6049,6 +6050,55 @@ jobs:
       ]) {
         const v = await audit(path, (await b.get(path)).html);
         expect(v.length === 0, v.join("\n    "));
+      }
+    },
+  );
+  await check(
+    "an agent is found by the words of what it was asked for, by whoever may read its goals: nobody else learns that there's one",
+    async () => {
+      const agent = await principal(adaClaimed.session, {
+        kind: "agent",
+        name: "asked-for",
+        ownerToken: ada.token,
+      });
+      const outsider = await principal(adaClaimed.session, {
+        kind: "user",
+        name: "asks-around",
+      });
+      const them = browser();
+      await them.post("/signin", {
+        name: outsider.name,
+        token: outsider.token,
+      });
+      await api("PUT", "/api/v3/users/ada%2Fasked-for/goal", {
+        auth: `Bearer ${ada.token}`,
+        body: { sentence: "Varnish the quince ladder before spring" },
+      });
+      const link = `href="/agents/${agent.name}"`;
+      for (const at of ["/search?q=", "/agents/find?name="]) {
+        for (const words of ["the+quince+ladder", "varnishing"]) {
+          const hers = await b.get(at + words);
+          expect(
+            hers.status === 200 &&
+              hers.html.includes(link) &&
+              hers.html.includes("Varnish the quince ladder before spring"),
+            `${at}${words}: ada doesn't find hers (${hers.status})`,
+          );
+          const v = await audit(at + words, hers.html);
+          expect(v.length === 0, v.join("\n    "));
+        }
+        // Its owner named or not, an outsider's page has nothing of it.
+        for (const words of ["quince+ladder", "ada%2Fquince+ladder"]) {
+          const told = await them.get(at + words);
+          expect(
+            told.status === 200 &&
+              !told.html.includes(link) &&
+              !/varnish|wasn't looked through|couldn't be read|There are more/i.test(
+                told.html,
+              ),
+            `${at}${words} tells an outsider of it (${told.status})`,
+          );
+        }
       }
     },
   );
@@ -20317,6 +20367,17 @@ export function register(on) {
           (await b.get(waits)).status === 200,
           "Notifications, before there's more to show",
         );
+      // So was Search, before ada had organizations and agents: which of up to four owners' goals have the words, and
+      // who has them, are a fixed few reads more.
+      if (pageChecks === undefined || forPages.includes("search/index.astro"))
+        for (const url of [
+          "/search?q=atlas&type=repositories",
+          "/search?q=ada",
+        ])
+          expect(
+            (await b.get(url)).status === 200,
+            `${url}, before there's more to find`,
+          );
       // The worst case: more repositories than a page lists, many issues, a long pull request
       // timeline that notifies ada, a branch with a long history, then every URL again.
       for (let i = 0; i < 105; i++)
