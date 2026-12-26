@@ -221,8 +221,56 @@ export default async function walk(w: Walk): Promise<void> {
       },
     ],
   );
+  // Eight pages put into lists, and a rule lost on the one that changed least (githost#1108).
+  const PLACES = ["pier", "hut", "slipway", "cafe", "shop", "beach", "harbor"];
+  const about = (place: string): readonly string[] => [
+    `The ${place} opens at nine.`,
+    `Ask at the ${place} for a map.`,
+    `Dogs are welcome at the ${place}.`,
+  ];
+  await page.goto(
+    await propose(
+      "agents/places",
+      "The places' pages",
+      "The pages.",
+      PLACES.map((p) => ({
+        path: `places/${p}.html`,
+        base: null,
+        content: guide(about(p)),
+      })),
+    ),
+  );
+  await page.locator(".btn-merge").click();
+  await page.locator(".merge-box.merged").waitFor();
+  const many = await propose(
+    "agents/lists",
+    "Every page is easier to read on a phone",
+    "You can now read every page on a phone. Every rule is still there.",
+    [
+      ...PLACES.map((p) => ({
+        path: `places/${p}.html`,
+        content: `<!doctype html><title>Guide</title>\n<h1>Guide</h1>\n<ul>\n${about(
+          p,
+        )
+          .map((x) => `  <li>${x}</li>\n`)
+          .join("")}</ul>\n`,
+      })),
+      {
+        path: "hire/rates.html",
+        replace: [{ old: `${LOST} `, new: "" }],
+      },
+    ],
+  );
   for (const [name, at, right] of [
     ...views,
+    [
+      "many",
+      many,
+      (t: string) =>
+        t.includes(`rates.html Gone ${LOST}`) &&
+        t.includes("5 more pages, every sentence still there") &&
+        !t.includes("not compared"),
+    ] as const,
     [
       "marked",
       winter,
@@ -260,7 +308,16 @@ export default async function walk(w: Walk): Promise<void> {
           `document.querySelector(".words").scrollIntoView({ block: "start" })`,
         );
         await shot(as);
-        if (name !== "marked" && name !== "rewritten") continue;
+        if (name === "many") {
+          await page.locator(".words-rest > summary").click();
+          const opened = (await words.innerText()).replace(/\s+/g, " ");
+          check(
+            `${as}: the rest open to a line each`,
+            opened.includes("harbor.html every sentence still there"),
+            opened,
+          );
+        }
+        if (!["many", "marked", "rewritten"].includes(name)) continue;
         await page.evaluate(
           `document.querySelector(".words").scrollIntoView({ block: "end" })`,
         );
