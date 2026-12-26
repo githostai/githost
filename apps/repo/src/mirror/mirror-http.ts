@@ -1,6 +1,6 @@
 // Repo's `/mirror` (mirror-routes.ts): a repository's mirror, for its admins. Setting one up takes a
 // person (signed in, or on a token of their own), as giving a key does: it
-// publishes the repository with someone's key.
+// sends the repository somewhere else with someone's key.
 import { HttpError } from "@githost/lib/http-error";
 import type { Routing } from "@githost/lib/routing";
 import type { Env } from "../cloudflare.ts";

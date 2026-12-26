@@ -342,17 +342,7 @@ describe("mirror", () => {
     expect(started).toHaveLength(0);
   });
 
-  it("is refused for a private repository, and for a key not given to the mirror or not for the host", async () => {
-    await repository(9604, "private", []);
-    await expect(
-      inRepo(9604, (c) =>
-        MirrorOps.put(
-          c,
-          { remote: "github.com/c9r/x", key: "GITHUB_MIRROR" },
-          11,
-        ),
-      ),
-    ).rejects.toMatchObject({ status: 409, type: "not-public" });
+  it("is refused for a key not given to the mirror or not for the host", async () => {
     await repository(9605, "public", []);
     for (const [remote, key] of [
       ["github.com/c9r/x", "NOT_GIVEN"],
@@ -493,6 +483,68 @@ describe("mirror", () => {
     expect(await told(9609)).toHaveLength(1);
   });
 
+  it("pushes a private repository only where the engine finds it private too, and stops at once where it doesn't", async () => {
+    const started: JobRequest[] = [];
+    await repository(9604, "private", started);
+    await inRepo(9604, (c) =>
+      MirrorOps.put(c, { remote: "github.com/b/x", key: "GITHUB_MIRROR" }, 11),
+    );
+    await pushNow(9604);
+    const [req] = started;
+    if (req === undefined) throw new Error("not started");
+    expect(req.job).toMatchObject({
+      kind: "mirror",
+      privateRemote: { host: "github.com", path: "b/x" },
+    });
+    // An engine a release behind reads only this one, and finds nowhere to push.
+    expect(req.job).not.toHaveProperty("remote");
+    const report: PackJobReport = {
+      repo: "r9604",
+      job_id: req.job_id,
+      kind: "mirror",
+      result: {
+        ok: false,
+        error:
+          "the remote is public, and this repository isn't: nothing was sent",
+      },
+    };
+    expect((await post(9604, req.job_id, report)).status).toBe(200);
+    await inRepo(9604, async (c) => {
+      await JobsOps.swap(c, { type: "packs/swap", jobId: req.job_id });
+    });
+    const row = await inRepo(9604, (c) => MirrorSql.select(c.sql));
+    expect(row?.lastPush?.ok).toBe(false);
+    // Only somebody there can change it, so nothing tries again, and whoever set it up is told.
+    expect(row?.dueAt).toBe(null);
+    expect((await told(9604)).map((d) => d.subject.title)).toEqual([
+      "Changes in mirror9604 aren't reaching github.com/b/x: Anybody can read that repository on github.com, and this one is private. Nothing was sent. Make it private there, then press Push now on the mirror's page",
+    ]);
+  });
+
+  it("doesn't go on by itself once a public repository is private, until somebody asks for a push", async () => {
+    const started: JobRequest[] = [];
+    await repository(9614, "public", started);
+    await inRepo(9614, (c) =>
+      MirrorOps.put(c, { remote: "github.com/b/x", key: "GITHUB_MIRROR" }, 11),
+    );
+    const asPrivate = (c: Repo.Context): Repo.Context => ({
+      ...c,
+      entity: { ...c.entity, visibility: "private" },
+    });
+    await inRepo(9614, async (c) => {
+      c.sql.exec("UPDATE mirror SET due_at = 0");
+      await MirrorOps.start(asPrivate(c));
+    });
+    expect(started).toHaveLength(0);
+    await inRepo(9614, async (c) => {
+      MirrorOps.pushNow(asPrivate(c));
+      c.sql.exec("UPDATE mirror SET due_at = 0");
+      await MirrorOps.start(asPrivate(c));
+    });
+    expect(started[0]?.job).toHaveProperty("privateRemote");
+    expect(started[0]?.job).not.toHaveProperty("remote");
+  });
+
   it("tells whoever set it up when the repository stops being public", async () => {
     await repository(9610, "public", []);
     await inRepo(9610, (c) =>
@@ -507,7 +559,7 @@ describe("mirror", () => {
     });
     const [notice] = await told(9610);
     expect(notice?.subject.title).toBe(
-      "Changes in mirror9610 aren't reaching github.com/b/x: This repository isn't public, so it isn't mirrored",
+      "Changes in mirror9610 aren't reaching github.com/b/x: This repository is private now, and the mirror was set up when it was public. To go on, press Push now on the mirror's page",
     );
   });
 

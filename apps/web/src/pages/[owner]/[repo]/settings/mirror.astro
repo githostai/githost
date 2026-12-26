@@ -100,7 +100,7 @@ const mirror = shut || refused ? null : await readMirror(services, found).catch(
   return null;
 });
 // Choosing a key: this repository's saved keys given to the mirror (Repo takes only one the setter gave it).
-const saved = !refused && !shut && mirror === null && isPublic ? await keysList(services, found).then((l) => l.keys, (e: unknown) => {
+const saved = !refused && !shut && mirror === null ? await keysList(services, found).then((l) => l.keys, (e: unknown) => {
   if (!refusedBy(e)) throw e;
   refused = true;
   return [];
@@ -147,16 +147,14 @@ const reached = mirror === null ? "" : mirror.refs.map((r) => r.replace(/^refs\/
       {did === "removed" && <Flash variant="success" title="Stopped." focus>Nothing more is pushed there. What's there already stays.</Flash>}
 
       {mirror === null ? (
-        !isPublic ? (
-          <div class="set-sheet"><p class="set-empty">A mirror publishes {name}, so it has to be public first. <a href={repoSettingsPath(name)}>General settings</a></p></div>
-        ) : (
+        (
           <form method="post" action={here} class="set-sheet mi-form">
             <div class="set-body">
               <div class="field">
                 <label for="mi-remote">Where it pushes</label>
                 <input id="mi-remote" name="remote" type="text" class="mono" required autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="github.com/owner/name" value={remote} aria-describedby={why.remote === undefined ? "mi-remote-hint" : "mi-remote-why mi-remote-hint"} aria-invalid={why.remote === undefined ? undefined : "true"} {...(why.remote !== undefined ? { "data-focus-on-load": "" } : {})} />
                 <KeyWhy id="mi-remote-why" why={why.remote} />
-                <span class="hint" id="mi-remote-hint">A repository there, by its host and path. It gets {name}'s default branch and its tags starting with v, and never a forced push.</span>
+                <span class="hint" id="mi-remote-hint">A repository there, by its host and path. It gets {name}'s default branch and its tags starting with v, and never a forced push.{!isPublic && <> {name} is private, so nothing goes while anybody can read the one there: githost asks before each push.</>}</span>
               </div>
               <div class="field">
                 <label for="mi-key">The key it pushes with</label>

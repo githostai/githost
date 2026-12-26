@@ -4,11 +4,13 @@ import type { MirrorResult } from "@githost/engine/contract";
 import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../migrations/mirror/0001-mirror.sql";
 import migration0002 from "../../migrations/mirror/0002-told.sql";
+import migration0003 from "../../migrations/mirror/0003-private.sql";
 import type * as Mirror from "./mirror.ts";
 
 const mirrorMigrations: readonly Migration[] = [
   { aspect: "mirror", version: 1, name: "mirror", sql: migration0001 },
   { aspect: "mirror", version: 2, name: "told", sql: migration0002 },
+  { aspect: "mirror", version: 3, name: "private", sql: migration0003 },
 ];
 
 /** The row, as the ops read it. */
@@ -23,6 +25,8 @@ interface Val {
   readonly failingSince: number | null;
   /** When whoever set it up was told that it stopped; null when they haven't been, this time. */
   readonly toldAt: number | null;
+  /** Whether somebody set it up, or asked for a push, while the repository wasn't public. */
+  readonly forPrivate: boolean;
 }
 
 type Row = {
@@ -41,6 +45,7 @@ type Row = {
   last_refs: string | null;
   failing_since: number | null;
   told_at: number | null;
+  for_private: number;
 };
 
 /** Our own JSON, written by recordPush: read back as written. */
@@ -53,7 +58,7 @@ const listOf = <T>(text: string | null): T[] => {
 function select(sql: SqlStorage): Val | undefined {
   const row = sql
     .exec<Row>(
-      "SELECT host, path, key_name, set_by, set_at, due_at, last_at, last_sha, last_ok, last_bytes, last_ms, last_error, last_refs, failing_since, told_at FROM mirror WHERE id = 1",
+      "SELECT host, path, key_name, set_by, set_at, due_at, last_at, last_sha, last_ok, last_bytes, last_ms, last_error, last_refs, failing_since, told_at, for_private FROM mirror WHERE id = 1",
     )
     .toArray()[0];
   if (row === undefined) return undefined;
@@ -77,6 +82,7 @@ function select(sql: SqlStorage): Val | undefined {
           },
     failingSince: row.failing_since,
     toldAt: row.told_at,
+    forPrivate: row.for_private === 1,
   };
 }
 
@@ -158,6 +164,11 @@ function recordPush(sql: SqlStorage, push: Mirror.LastPush): void {
   );
 }
 
+/** Somebody had it push while the repository wasn't public, so it goes on when private. */
+function markForPrivate(sql: SqlStorage): void {
+  sql.exec("UPDATE mirror SET for_private = 1 WHERE id = 1");
+}
+
 /** Whoever set it up has been told that it stopped. */
 function markTold(sql: SqlStorage, now: number): void {
   sql.exec("UPDATE mirror SET told_at = ? WHERE id = 1", now);
@@ -166,6 +177,7 @@ function markTold(sql: SqlStorage, now: number): void {
 export type { Val };
 export {
   clearDue,
+  markForPrivate,
   markTold,
   mirrorMigrations as migrations,
   put,

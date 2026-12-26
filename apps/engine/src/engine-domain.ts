@@ -559,7 +559,11 @@ function jobOf(raw: unknown, v: Verified): Job {
     }
     case "mirror": {
       const repoId = get("repoId");
-      const remote = get("remote");
+      const privateRemote = get("privateRemote");
+      const isPrivate = privateRemote !== undefined;
+      if (isPrivate && get("remote") !== undefined)
+        return bad("A mirror has one remote, public or private");
+      const remote = isPrivate ? privateRemote : get("remote");
       const refs = get("refs");
       const key = get("key");
       if (
@@ -610,7 +614,9 @@ function jobOf(raw: unknown, v: Verified): Job {
       return {
         kind,
         repoId,
-        remote: { host: host.toLowerCase(), path },
+        ...(isPrivate
+          ? { privateRemote: { host: host.toLowerCase(), path } }
+          : { remote: { host: host.toLowerCase(), path } }),
         refs: refs as [string, string][],
         key: { ...one, shape: { ...one.shape }, hosts: [...one.hosts] },
       };
@@ -1649,7 +1655,9 @@ export class EngineDomain extends DurableObject<EngineEnv> {
       );
     if (opens === undefined || opens.trim() === "")
       throw new Error("no keys can be opened here, so the mirror can't push");
-    const { host, path } = job.remote;
+    const to = job.privateRemote ?? job.remote;
+    if (to === undefined) throw new Error("the mirror has nowhere to push");
+    const { host, path } = to;
     const caller = { kind: "mirror", repoId: job.repoId } as const;
     const keys = await AgentKeys.keysFor(
       opens,
@@ -1674,7 +1682,11 @@ export class EngineDomain extends DurableObject<EngineEnv> {
         upgrade: true,
       }),
     );
-    return { remote: `http://${host}/${path}.git`, standIn };
+    const address = `http://${host}/${path}.git`;
+    // Named as the job names it: a Container a release behind finds no remote, and fails.
+    return job.privateRemote === undefined
+      ? { remote: address, standIn }
+      : { privateRemote: address, standIn };
   }
 
   /** A mirror's door closed: the host's calls refused from now on (an intercept can't be removed). */

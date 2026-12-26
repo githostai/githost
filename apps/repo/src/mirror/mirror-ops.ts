@@ -1,4 +1,4 @@
-// The mirror (the wiki's How-an-agent-uses-a-key-it-never-sees): githost's own push of a public repository's
+// The mirror (the wiki's How-an-agent-uses-a-key-it-never-sees): githost's own push of a repository's
 // default branch and v* tags to a remote, from the engine's Container, with a saved key given to the
 // mirror that only the key door ever holds.
 //
@@ -10,8 +10,13 @@
 // 3. The engine pushes fast-forwards only (push.rs: a mirror never forces, nor moves a tag); its
 //    report comes back by queue as every job's, and its swap records how the push ended (recordPush).
 //
+// **A private repository goes only where strangers can't read it.** Before each of its pushes the engine asks the
+// other side for it with no key, at the address it's about to push to, and sends nothing unless a stranger is turned
+// away (push.rs, `closed_to_strangers`). A mirror set up while the repository was public doesn't go on by itself once
+// it's private: somebody sets it up again, or presses Push now (for_private).
+//
 // A start that fails is recorded and tried again RETRY_MS on, unless nothing would change by then
-// (the key not given, the repository not public). Whoever set the mirror up is told when it stops, once each
+// (the key not given, the repository private since it was set up). Whoever set the mirror up is told when it stops, once each
 // time (tellStopped): the other side may be what puts their site online, and nobody looks at this page.
 import { failureLine } from "@githost/lib/failure-line";
 import { countItems } from "@githost/lib/row-meter-part";
@@ -160,8 +165,7 @@ function view(
  * PUT /mirror: set up by `setBy`, a person, who must be the one who gave the key to the mirror: one act,
  * "mirror this repository to that remote with my key". A key given to the mirror goes to a host, not a
  * remote, so another admin pointing it elsewhere would write with someone's key where they never said;
- * so only its giver says where it goes, and each push checks its giver still is (start). 409 for a repository that isn't public (v1: a mirror publishes,
- * so it publishes only what's public already); 422 when the key isn't given to the mirror, or doesn't go
+ * so only its giver says where it goes, and each push checks its giver still is (start). 422 when the key isn't given to the mirror, or doesn't go
  * to the remote's host; 403 not-giver for anyone but its giver. One call.
  */
 async function put(
@@ -176,12 +180,6 @@ async function put(
       status: 422,
       type: "validation",
       message: "key: the name of a saved key given to the mirror",
-    });
-  if (context.entity.visibility !== "public")
-    throw new HttpError({
-      status: 409,
-      type: "not-public",
-      message: "Only a public repository is mirrored: a mirror publishes it",
     });
   const given = await mirrorKeyOf(context, name);
   if (
@@ -206,6 +204,7 @@ async function put(
   const { sql } = context;
   return context.storage.transactionSync(() => {
     const created = MirrorSql.put(sql, remote, name, setBy, now);
+    if (context.entity.visibility !== "public") MirrorSql.markForPrivate(sql);
     wantAt(sql, now);
     const v = view(sql, context.entity.defaultBranch, now);
     if (v === null) throw new Error("mirror: not kept");
@@ -228,6 +227,7 @@ function pushNow(context: Repo.Context): Mirror.View {
   const { sql } = context;
   return context.storage.transactionSync(() => {
     const now = Date.now();
+    if (context.entity.visibility !== "public") MirrorSql.markForPrivate(sql);
     wantAt(sql, now);
     const v = view(sql, context.entity.defaultBranch, now);
     if (v === null)
@@ -317,11 +317,11 @@ async function start(context: Repo.Context): Promise<void> {
     if (entity.state !== "live" || PacksSql.selectJobRunning(sql))
       return undefined;
     MirrorSql.clearDue(sql);
-    if (entity.visibility !== "public") {
+    if (entity.visibility !== "public" && !row.forPrivate) {
       failed(
         context,
         null,
-        "the repository isn't public, so it isn't mirrored",
+        "the repository isn't public, and was when the mirror was set up",
         now,
         false,
       );
@@ -374,7 +374,10 @@ async function start(context: Repo.Context): Promise<void> {
       job: {
         kind: "mirror",
         repoId: entity.repoId,
-        remote: row.remote,
+        // As it stands now: one made private since the push was wanted is asked about.
+        ...(entity.visibility === "public"
+          ? { remote: row.remote }
+          : { privateRemote: row.remote }),
         refs,
         key,
       },
@@ -455,14 +458,20 @@ function swapMirror(
   if (bad.length > 0) tellStopped(context, now, false);
 }
 
-/** A mirror job refused (no report by its deadline, or the engine's failure): tried again later. */
+/** What the engine says (push.rs) when a stranger can read the other side, and this repository is private. */
+const OPEN_THERE = /the remote is public/;
+
+/**
+ * A mirror job refused (no report by its deadline, or the engine's failure): tried again later, unless the other
+ * side is public, which only somebody there can change.
+ */
 function refused(
   context: Repo.Context,
   job: PacksSql.JobVal,
   reason: string,
   now: number,
 ): void {
-  failed(context, shaOf(job.inputs[0]), reason, now, true);
+  failed(context, shaOf(job.inputs[0]), reason, now, !OPEN_THERE.test(reason));
 }
 
 export {

@@ -1,10 +1,14 @@
 //! The mirror's push (`POST /repos/<repo>/mirror`, a job): githost's own `git push` of a repository's
 //! mirrored refs to a remote over git's smart HTTP, from this container.
 //!
-//! - Body: `{packs: [key], remote: "http://github.com/owner/name.git", standIn, refs: [[name, oid]]}`.
+//! - Body: `{packs: [key], remote: "http://github.com/owner/name.git", standIn, refs: [[name, oid]]}`,
+//!   with `privateRemote` in place of `remote` where the repository here is private.
 //!   `remote` is plain HTTP on purpose: EngineDomain intercepts the host
 //!   on this machine and the key door sends it on as HTTPS, putting the real key in place of `standIn`
 //!   (never in this container).
+//! - To a `privateRemote` nothing goes where a stranger could read it. It's asked with no key, at the same address, first
+//!   and again just before the pack goes (`closed_to_strangers`).
+//! - No redirect is followed: what was asked about is what's pushed to.
 //! - Discovery (`GET info/refs?service=git-receive-pack`), then each ref whose remote tip differs is
 //!   a command. A remote tip that isn't an ancestor of ours is refused here (`not a fast-forward`):
 //!   a mirror never forces, so it can't remove history from the remote.
@@ -29,7 +33,8 @@ use super::{Cfg, Res, View};
 #[serde(rename_all = "camelCase")]
 struct PushReq {
     packs: Vec<String>,
-    remote: String,
+    remote: Option<String>,
+    private_remote: Option<String>,
     stand_in: String,
     refs: Vec<(String, String)>,
 }
@@ -45,6 +50,8 @@ fn http() -> ureq::Agent {
         .timeout_per_read(Some(TIMEOUT))
         .timeout_per_write(Some(TIMEOUT))
         .http_status_as_error(false)
+        .max_redirects(0)
+        .max_redirects_will_error(false)
         .build()
         .new_agent()
 }
@@ -55,20 +62,44 @@ fn basic(stand_in: &str) -> String {
 
 pub(crate) fn job(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<Value> {
     let r: PushReq = serde_json::from_slice(body)?;
-    if !r.remote.starts_with("http://") || !r.remote.ends_with(".git") {
+    let (remote, private) = match (&r.remote, &r.private_remote) {
+        (Some(to), None) => (to, false),
+        (None, Some(to)) => (to, true),
+        _ => return Err("one remote, public or private".into()),
+    };
+    if !remote.starts_with("http://") || !remote.ends_with(".git") {
         return Err("remote must be http://host/path.git (the key door sends it on as HTTPS)".into());
     }
     let view = View::of(cfg, repo, &r.packs)?;
     let db = view.odb()?;
     let dir = cfg.data.join("tmp").join(format!("push-{}", super::unique_id()));
-    push(&db, &dir, &r.remote, &r.stand_in, &r.refs)
+    push(&db, &dir, remote, private, &r.stand_in, &r.refs)
+}
+
+/// Ok only when the remote turns away somebody with no key who asks to read it: 401 or 404. Anything unclear is an
+/// error, so nothing goes: a redirect, a limit, its own trouble, and 403, which a host also gives a caller it limits, and our key door a call it refuses.
+/// It asks to read (`git-upload-pack`): asked to push, GitHub answers a stranger 401 for a public repository too.
+fn closed_to_strangers(remote: &str) -> Res<()> {
+    let url = format!("{remote}/info/refs?service=git-upload-pack");
+    let status = match http().get(&url).header("user-agent", "git/githost-mirror").call() {
+        Ok(r) => r.status().as_u16(),
+        Err(e) => return Err(format!("couldn't tell whether the remote is private: {e}").into()),
+    };
+    match status {
+        401 | 404 => Ok(()),
+        200 => Err("the remote is public, and this repository isn't: nothing was sent".into()),
+        _ => Err(format!("couldn't tell whether the remote is private: it answered {status}").into()),
+    }
 }
 
 /// The push itself, from `db`, with scratch space at `dir` (removed after).
-fn push(db: &gix::odb::Handle, dir: &std::path::Path, remote: &str, stand_in: &str, refs_in: &[(String, String)]) -> Res<Value> {
+fn push(db: &gix::odb::Handle, dir: &std::path::Path, remote: &str, private: bool, stand_in: &str, refs_in: &[(String, String)]) -> Res<Value> {
     let started = std::time::Instant::now();
     let agent = http();
 
+    if private {
+        closed_to_strangers(remote)?;
+    }
     let advertised = discover(&agent, remote, stand_in)?;
     let ours: Vec<(String, ObjectId)> = refs_in
         .iter()
@@ -93,6 +124,10 @@ fn push(db: &gix::odb::Handle, dir: &std::path::Path, remote: &str, stand_in: &s
     }
     let bytes = std::fs::metadata(&pack_path)?.len();
 
+    // Asked again now: writing a large pack takes a while, and somebody may have opened the remote meanwhile.
+    if private {
+        closed_to_strangers(remote)?;
+    }
     let report = send(&agent, remote, stand_in, &advertised.caps, &commands, &pack_path, bytes)?;
     for (name, old, new) in &commands {
         let st = report.refs.get(name);
@@ -367,7 +402,8 @@ mod tests {
     }
 
     /// A smart-HTTP receive-pack for `bare`, on a local port; every request must carry `auth`.
-    fn serve(bare: std::path::PathBuf, auth: String) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+    /// `open_after`: how many more strangers it turns away before it's open to them.
+    fn serve(bare: std::path::PathBuf, auth: String, open_after: std::sync::Arc<std::sync::atomic::AtomicUsize>) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
         let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
         let port = server.server_addr().to_ip().unwrap().port();
         let denied = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -376,6 +412,12 @@ mod tests {
             for mut req in server.incoming_requests() {
                 let ok = req.headers().iter().any(|h| h.field.equiv("authorization") && h.value.as_str() == auth);
                 if !ok {
+                    let left = open_after.load(std::sync::atomic::Ordering::SeqCst);
+                    if left == 0 && req.url().ends_with("git-upload-pack") {
+                        req.respond(tiny_http::Response::empty(200)).ok();
+                        continue;
+                    }
+                    open_after.store(left.saturating_sub(1), std::sync::atomic::Ordering::SeqCst);
                     d.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                     req.respond(tiny_http::Response::empty(401)).ok();
                     continue;
@@ -401,6 +443,59 @@ mod tests {
         (format!("http://127.0.0.1:{port}/x.git"), denied)
     }
 
+    /// A host that answers every request with `status`, and says what each asked: its address, and whether it had a key.
+    fn answers(status: std::sync::Arc<std::sync::atomic::AtomicU16>) -> (String, std::sync::Arc<std::sync::Mutex<Vec<(String, bool)>>>) {
+        let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+        let port = server.server_addr().to_ip().unwrap().port();
+        let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen = asked.clone();
+        std::thread::spawn(move || {
+            for req in server.incoming_requests() {
+                let keyed = req.headers().iter().any(|h| h.field.equiv("authorization"));
+                seen.lock().unwrap().push((req.url().to_owned(), keyed));
+                let code = status.load(std::sync::atomic::Ordering::SeqCst);
+                let mut r = tiny_http::Response::empty(code);
+                if (300..400).contains(&code) {
+                    r.add_header(tiny_http::Header::from_bytes(&b"location"[..], &b"/moved.git/info/refs?service=git-upload-pack"[..]).unwrap());
+                }
+                req.respond(r).ok();
+            }
+        });
+        (format!("http://127.0.0.1:{port}/x.git"), asked)
+    }
+
+    #[test]
+    fn a_private_repository_goes_only_where_a_stranger_is_turned_away() {
+        let status = std::sync::Arc::new(std::sync::atomic::AtomicU16::new(401));
+        let (url, asked) = answers(status.clone());
+        let ask = |code: u16| {
+            status.store(code, std::sync::atomic::Ordering::SeqCst);
+            closed_to_strangers(&url).map_err(|e| e.to_string())
+        };
+        assert!(ask(401).is_ok());
+        assert!(ask(404).is_ok());
+        assert!(ask(200).unwrap_err().contains("the remote is public"));
+        // It turned public, or can't be told: never a yes.
+        for code in [204, 301, 302, 307, 308, 400, 403, 410, 429, 500, 502, 503] {
+            assert!(ask(code).unwrap_err().contains("couldn't tell"), "{code}");
+        }
+        let asked = asked.lock().unwrap();
+        // Once each, so no redirect was followed; asked to read, and never with the key.
+        assert_eq!(asked.len(), 15, "{asked:?}");
+        assert!(asked.iter().all(|(url, keyed)| url == "/x.git/info/refs?service=git-upload-pack" && !keyed), "{asked:?}");
+        // Nobody there: not a yes either.
+        assert!(closed_to_strangers("http://127.0.0.1:1/x.git").unwrap_err().to_string().contains("couldn't tell"));
+    }
+
+    #[test]
+    fn a_push_follows_no_redirect() {
+        let status = std::sync::Arc::new(std::sync::atomic::AtomicU16::new(301));
+        let (url, asked) = answers(status);
+        let e = discover(&http(), &url, "githostStandInTEST").err().unwrap();
+        assert!(e.to_string().contains("301"), "{e}");
+        assert_eq!(asked.lock().unwrap().len(), 1);
+    }
+
     #[test]
     fn pushes_to_an_empty_remote_then_fast_forwards_and_never_forces() {
         let t = std::env::temp_dir().join(format!("push-test-{}", super::super::unique_id()));
@@ -416,11 +511,12 @@ mod tests {
         let tag = git(&src, &["rev-parse", "v1"]);
         let db = odb_at(&src.join(".git/objects")).unwrap();
         let stand_in = "githostStandInTEST";
-        let (url, denied) = serve(remote_dir.clone(), basic(stand_in));
+        let open_after = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(usize::MAX));
+        let (url, denied) = serve(remote_dir.clone(), basic(stand_in), open_after.clone());
 
         // Everything, into an empty remote.
         let refs = vec![("refs/heads/main".to_owned(), one.clone()), ("refs/tags/v1".to_owned(), tag.clone())];
-        let v = push(&db, &t.join("scratch1"), &url, stand_in, &refs).unwrap();
+        let v = push(&db, &t.join("scratch1"), &url, false, stand_in, &refs).unwrap();
         assert_eq!(v["status"], 200, "{v}");
         assert!(v["refs"].as_array().unwrap().iter().all(|r| r["ok"] == true), "{v}");
         assert!(v["bytes"].as_u64().unwrap() > 0);
@@ -429,7 +525,7 @@ mod tests {
         git(&remote_dir, &["fsck", "--no-progress"]);
 
         // Nothing new: nothing sent.
-        let v = push(&db, &t.join("scratch2"), &url, stand_in, &refs).unwrap();
+        let v = push(&db, &t.join("scratch2"), &url, false, stand_in, &refs).unwrap();
         assert_eq!(v["upToDate"], true, "{v}");
 
         // A fast-forward sends only the new commit.
@@ -438,7 +534,7 @@ mod tests {
         git(&src, &["commit", "-qm", "two"]);
         let two = git(&src, &["rev-parse", "HEAD"]);
         let db = odb_at(&src.join(".git/objects")).unwrap();
-        let v = push(&db, &t.join("scratch3"), &url, stand_in, &[("refs/heads/main".to_owned(), two.clone())]).unwrap();
+        let v = push(&db, &t.join("scratch3"), &url, false, stand_in, &[("refs/heads/main".to_owned(), two.clone())]).unwrap();
         assert_eq!(v["refs"][0]["ok"], true, "{v}");
         assert!(v["bytes"].as_u64().unwrap() < 1000, "only what's new: {v}");
         assert_eq!(git(&remote_dir, &["rev-parse", "refs/heads/main"]), two);
@@ -450,15 +546,40 @@ mod tests {
         git(&src, &["commit", "-qm", "other"]);
         let other = git(&src, &["rev-parse", "HEAD"]);
         let db = odb_at(&src.join(".git/objects")).unwrap();
-        let v = push(&db, &t.join("scratch4"), &url, stand_in, &[("refs/heads/main".to_owned(), other)]).unwrap();
+        let v = push(&db, &t.join("scratch4"), &url, false, stand_in, &[("refs/heads/main".to_owned(), other)]).unwrap();
         assert_eq!(v["refs"][0]["ok"], false, "{v}");
         assert!(v["refs"][0]["message"].as_str().unwrap().contains("never forces"), "{v}");
         assert_eq!(git(&remote_dir, &["rev-parse", "refs/heads/main"]), two);
 
         // A wrong key is refused by the remote, and said so.
-        let e = push(&db, &t.join("scratch6"), &url, "someone-else", &refs).unwrap_err();
+        let e = push(&db, &t.join("scratch6"), &url, false, "someone-else", &refs).unwrap_err();
         assert!(e.to_string().contains("401"), "{e}");
         assert_eq!(denied.load(std::sync::atomic::Ordering::SeqCst), 1);
+
+        // A private repository goes there while strangers are turned away: asked at the start, and before the pack.
+        git(&src, &["reset", "-q", "--hard", &two]);
+        std::fs::write(src.join("d.txt"), "three").unwrap();
+        git(&src, &["add", "."]);
+        git(&src, &["commit", "-qm", "three"]);
+        let three = git(&src, &["rev-parse", "HEAD"]);
+        let db = odb_at(&src.join(".git/objects")).unwrap();
+        let v = push(&db, &t.join("scratch7"), &url, true, stand_in, &[("refs/heads/main".to_owned(), three.clone())]).unwrap();
+        assert_eq!(v["refs"][0]["ok"], true, "{v}");
+        assert_eq!(denied.load(std::sync::atomic::Ordering::SeqCst), 3);
+        assert_eq!(git(&remote_dir, &["rev-parse", "refs/heads/main"]), three);
+
+        // Somebody opens it: the next push sends nothing. Opened while the pack was written: the same.
+        std::fs::write(src.join("e.txt"), "four").unwrap();
+        git(&src, &["add", "."]);
+        git(&src, &["commit", "-qm", "four"]);
+        let four = git(&src, &["rev-parse", "HEAD"]);
+        let db = odb_at(&src.join(".git/objects")).unwrap();
+        for (n, turned_away) in [(8, 0), (9, 1)] {
+            open_after.store(turned_away, std::sync::atomic::Ordering::SeqCst);
+            let e = push(&db, &t.join(format!("scratch{n}")), &url, true, stand_in, &[("refs/heads/main".to_owned(), four.clone())]).unwrap_err();
+            assert!(e.to_string().contains("the remote is public"), "{e}");
+            assert_eq!(git(&remote_dir, &["rev-parse", "refs/heads/main"]), three);
+        }
         std::fs::remove_dir_all(&t).ok();
     }
 }

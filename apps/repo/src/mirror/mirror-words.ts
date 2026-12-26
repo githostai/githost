@@ -20,6 +20,12 @@ export function pushFailure(error: string, host: string): PushFailure {
   const details = bare(error);
   const status = /the remote answered (\d{3}) to/.exec(details)?.[1];
   const said = ((): string => {
+    if (/the remote is public/.test(details))
+      return `Anybody can read that repository on ${host}, and this one is private. Nothing was sent. Make it private there, then press Push now on the mirror's page.`;
+    if (/couldn't tell whether the remote is private/.test(details))
+      return `githost couldn't tell whether that repository on ${host} is private, so nothing was sent.`;
+    if (status?.startsWith("3") === true)
+      return `${host} says that repository has moved. Set the mirror up again with its new address.`;
     if (/pushes only from a Container|no keys can be opened here/.test(details))
       return "This githost doesn't push to other hosts: a mirror pushes from its engine's Container, and it runs without one.";
     if (status === "401")
@@ -37,8 +43,8 @@ export function pushFailure(error: string, host: string): PushFailure {
       return `${host} has commits this one doesn't, and a mirror never overwrites them. Bring them here, or remove them there.`;
     if (/has this tag at another commit/.test(details))
       return `A tag on ${host} points at another commit, and a mirror doesn't move tags.`;
-    if (/isn't public/.test(details))
-      return "This repository isn't public, so it isn't mirrored.";
+    if (/isn't public, and was/.test(details))
+      return "This repository is private now, and the mirror was set up when it was public. To go on, press Push now on the mirror's page.";
     if (
       /isn't given to the mirror|given to the mirror by someone else/.test(
         details,
