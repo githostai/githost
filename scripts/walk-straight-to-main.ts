@@ -2,6 +2,7 @@
 // (githost#1114): Home, the issue they opened, and the page each leads to.
 //
 //   SEED_MORNING=1 node scripts/look.ts --walk scripts/walk-straight-to-main.ts
+import { createHash } from "node:crypto";
 import type { Walk } from "./look.ts";
 import { sessionToken, tool, type Team } from "./play-agent.ts";
 
@@ -17,6 +18,12 @@ const RULES = [
 ];
 const pageOf = (title: string, rules: readonly string[]): string =>
   `<!doctype html><title>${title}</title>\n<h1>${title}</h1>\n<ul>\n${rules.map((r) => `  <li>${r}</li>\n`).join("")}</ul>\n`;
+
+/** What git calls these words, which an edit straight to main has to name as what it read. */
+const blobOf = (text: string): string =>
+  createHash("sha1")
+    .update(`blob ${String(Buffer.byteLength(text))}\0${text}`)
+    .digest("hex");
 
 export default async function walk(w: Walk): Promise<void> {
   const { page, base, seed, shot, check } = w;
@@ -47,13 +54,14 @@ export default async function walk(w: Walk): Promise<void> {
     message: string,
     path: string,
     content: string,
+    was: string | null,
   ): Promise<Record<string, unknown>> =>
     tool(team, token, "commit_files", {
       repo: REPO,
       branch,
       ...(branch === "main" ? {} : { from: "main" }),
       message,
-      edits: [{ path, content }],
+      edits: [{ path, content, base: was === null ? null : blobOf(was) }],
     });
   const merge = async (
     branch: string,
@@ -82,12 +90,14 @@ export default async function walk(w: Walk): Promise<void> {
     "The boat hire's pages",
     "hire/rates.html",
     pageOf("Rates", RULES),
+    null,
   );
   await commit(
     "main",
     "The mooring page",
     "hire/mooring.html",
     pageOf("Mooring", RULES),
+    null,
   );
   const KEEP = "Every price and every rule has to stay exactly as it is.";
   const pushed = await ask(
@@ -104,6 +114,7 @@ export default async function walk(w: Walk): Promise<void> {
     `Make the rates readable on a phone\n\nFixes #${String(pushed)}`,
     "hire/rates.html",
     pageOf("Rates", without),
+    pageOf("Rates", RULES),
   );
   console.log(`pushed ${JSON.stringify(straight)}`);
   await tool(team, token, "comment", {
@@ -117,6 +128,7 @@ export default async function walk(w: Walk): Promise<void> {
     "Make the mooring page readable on a phone",
     "hire/mooring.html",
     pageOf("Mooring", without),
+    pageOf("Mooring", RULES),
   );
   const pull = await merge(
     "agents/mooring",
