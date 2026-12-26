@@ -2670,6 +2670,12 @@ export class EngineDomain extends DurableObject<EngineEnv> {
         (await c.getTcpPort(PORT).fetch("http://engine/health")).ok,
       // A fixed number of asks, so the subrequests are bounded whatever the start takes.
       waitsMs: HEALTH_WAITS_MS,
+      // As any stop: calls that arrive wait for it, and pushes a deploy's old object left streaming
+      // through it are waited for, if it can still say it has any (stop, busy).
+      end: async () => {
+        this.stop(c, "never answering");
+        await this.stopping;
+      },
       // What a slow read waited for (repo's code-ops.ts logs the read, by the same repository).
       up: (ms, ask) => {
         const before =

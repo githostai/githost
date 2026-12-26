@@ -44,6 +44,12 @@ export interface StartPlan<Egress> {
    * have worked is recorded and its Container watched.
    */
   started?: () => void;
+  /**
+   * Ends a Container that was already running when this began to wait, and answered none of its asks: one that
+   * had a whole wait before, or outlived its object. Left up, every later start would wait for the same one
+   * (githost/githost#1125). One that this start began is left for the next to find: it may only be slow.
+   */
+  end?: () => Promise<void>;
   /** Told once a Container this start began answers: how long it took from `start()`, and on which ask. */
   up?: (ms: number, ask: number) => void;
 }
@@ -142,7 +148,16 @@ export async function startContainer<Egress>(
     }
     await new Promise((r) => setTimeout(r, wait));
   }
-  throw new Error(`${plan.name}: container did not become healthy`);
+  const { end } = plan;
+  if (began === undefined && end !== undefined && running()) {
+    await end();
+    throw new Error(
+      `${plan.name}: container did not become healthy, though it was running before, so it was ended`,
+    );
+  }
+  throw new Error(
+    `${plan.name}: container did not become healthy (${running() ? "still running" : "not running"})`,
+  );
 }
 
 /** How long a start that failed waits to hear from the Container itself why. */

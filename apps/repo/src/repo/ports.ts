@@ -808,8 +808,11 @@ function jobsPort(env: Env): JobsPort.Port {
       try {
         const res = await call(Number(job.repoId), job.jobId, "/job", job);
         if (res.status === 202) {
-          const { handed } = await res.json<{ handed: boolean }>();
-          return { kind: "taken", handed };
+          const { handed, failed } = await res.json<{
+            handed: boolean;
+            failed?: string;
+          }>();
+          return { kind: "taken", handed, failed };
         }
         const { message } = await fromHttpErrorResponse(res);
         return {
