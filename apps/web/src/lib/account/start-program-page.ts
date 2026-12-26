@@ -196,6 +196,12 @@ export interface PageRedirect {
   readonly redirect: string;
 }
 
+/**
+ * Its own page, as the answer to a press of Start: `done` lets go of the words this browser kept as they were typed
+ * (lib/box-keep.ts), so the next program's form opens empty.
+ */
+const pressedPath = (id: string): string => `${startedPath(id)}?done=`;
+
 /** Everything the page reads, for a GET or a POST; or where to go instead. */
 export async function programPage(
   s: Services,
@@ -214,7 +220,10 @@ export async function programPage(
   if (asked !== null && proposal === null) return null;
   // Going on or done: there's nothing to press.
   if (proposal?.state === "started" || proposal?.state === "starting")
-    return { redirect: startedPath(proposal.id) };
+    return {
+      redirect:
+        form === null ? startedPath(proposal.id) : pressedPath(proposal.id),
+    };
   if (proposal?.state === "expired" && form === null) return null;
 
   const first =
@@ -387,8 +396,10 @@ export async function programPage(
     if (wrong !== null) return refuse("name", wrong);
     // The name an earlier press asked for may be held by this start's own repository: its steps tell which.
     const asked = plan?.repository;
+    // One githost made up is its own to settle: the start takes the next that's free (githost#1093).
     if (
       !settled.repository &&
+      draft.name !== nameFrom(draft.words) &&
       (asked?.ownerId !== owner.id || asked.name !== draft.name) &&
       (await repoTaken(s, owner.login, draft.name))
     )
@@ -399,15 +410,12 @@ export async function programPage(
   }
   const leadWrong = leadNameWrong(draft.lead);
   if (leadWrong !== null) return refuse("lead", leadWrong);
-  if (nameTaken && first.lead !== "")
+  // One named after its repository is githost's own to settle, as the repository's name is. "lead" they typed themselves
+  // stays theirs to change: that's whom they'd look for (githost#1093).
+  if (nameTaken && first.lead !== "" && first.lead !== leadFor(repoName, true))
     return refuse(
       "lead",
       `There's an agent named ${owner.login}/${draft.lead} already. Give this one another name.`,
-    );
-  if (nameTaken)
-    return refuse(
-      "lead",
-      `You have an agent named ${LEAD} already, so this one would be ${draft.lead}. Change that if you like, then press Start.`,
     );
   const amount = dollars(draft.amount);
   if (!Number.isFinite(amount) || amount <= 0)
@@ -480,7 +488,7 @@ export async function programPage(
           ? null
           : seen,
     });
-    return { redirect: startedPath(page.id) };
+    return { redirect: pressedPath(page.id) };
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
     if (e.type === "proposal-changed" && plan === null)

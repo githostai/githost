@@ -197,7 +197,9 @@ more than one, so go in this order:
    running may still have it until the agent's machine is off: open the secrets page again the same day, and the agent is
    named there until then. After a day nobody is named, even if a machine is still on.
 5. **Then find the files an agent saved the secret in.** End or renew the agent first. Then write to it, which starts it again
-   if it isn't running, and ask whether it saved the secret anywhere. Where the file is
+   if it isn't running, and ask whether it saved the secret anywhere. If somebody stopped it, press **Start it again** first.
+   For an organization's Codespaces secret, the secrets page goes on naming the agents that were on when you deleted it, for a day.
+   One that worked there earlier could have such a file too. Where the file is
    decides what to do:
    - **In its home folder, in no repository:** the file comes back each time the agent starts, even after **Renew…**, **End
      session** or **Stop…**. Tell the agent to delete the file.

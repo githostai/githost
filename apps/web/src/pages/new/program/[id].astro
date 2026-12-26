@@ -177,7 +177,7 @@ const progress =
 <Layout title={title}>
   <div class="fm" data-live-page data-live={moving ? "" : undefined}>
     <PageHeader title={title}>
-      <Fragment slot="description">{there ? <a href={repoPath(full)}>{full}</a> : full}</Fragment>
+      <span slot="description" data-live-part="where">{there ? <a href={repoPath(full)}>{full}</a> : full}{plan.repository.insteadOf !== undefined && <> (the name {plan.repository.insteadOf} was taken)</>}. Your lead: {now === null ? lead : <a href={agentPath(now.lead)}>{lead}</a>}</span>
     </PageHeader>
     {Astro.url.searchParams.has("unkept") && <Flash variant="attention" focus>Your answer counted, but what you wrote couldn't be added to your issue.</Flash>}
 
@@ -231,7 +231,8 @@ const progress =
               {naming !== null && (
                 <div class="field">
                   <label for="fm-name">{naming.label}</label>
-                  <input id="fm-name" name="name" type="text" value={typed ?? naming.free} maxlength={naming.max} required autocomplete="off" autocapitalize="none" spellcheck="false" />
+                  <input id="fm-name" name="name" type="text" value={typed ?? naming.free} maxlength={naming.max} required autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby={typed === null ? "fm-name-hint" : undefined} />
+                  {typed === null && <p class="hint" id="fm-name-hint">githost filled in another name. Go on with it, or type your own.</p>}
                 </div>
               )}
               <p class="hint">The start goes on from here and makes nothing twice. You can also <a href={startProgramPath(id)}>change how your program starts</a>.</p>
@@ -395,6 +396,9 @@ const progress =
   .fm textarea { width: 100%; field-sizing: content; min-height: 3.5rem; }
   .fm-why { color: var(--fg-danger); font-size: var(--text-sm); }
   .fm-go-on { display: grid; justify-items: start; gap: var(--space-parts); }
+  /* As wide as there's room for: what sets the filled-in name apart is at its end. */
+  .fm-go-on .field { inline-size: min(100%, 30rem); }
+  .fm-go-on .field input { inline-size: 100%; }
   .fm h3 { margin: 0; font-size: var(--text-md); }
   .fm-needs { display: grid; gap: var(--space-inline); }
   .fm-needs ul { margin: 0; padding-inline-start: var(--gap-rows); display: grid; gap: var(--space-inline); overflow-wrap: anywhere; }

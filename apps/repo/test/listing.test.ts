@@ -31,6 +31,7 @@ import * as StatusSql from "../src/tenant/status/status-sql.ts";
 import * as IncidentSql from "../src/tenant/listing/incident-sql.ts";
 import * as ListingOps from "../src/tenant/listing/listing-ops.ts";
 import listingMachineEnded0001 from "../migrations/listing-machine-ended/0001-index.sql";
+import listingMachineOff0001 from "../migrations/listing-machine-off/0001-index.sql";
 import * as ListingSql from "../src/tenant/listing/listing-sql.ts";
 import * as RetiredSql from "../src/tenant/listing/retired-sql.ts";
 import * as SpendOps from "../src/tenant/listing/spend-ops.ts";
@@ -4481,7 +4482,31 @@ describe("the owner's listing row", () => {
       await tell(state);
       expect([state, await ended()]).toEqual([state, named]);
     }
+    // Once it's off, it's named by when it went off: somebody may still ask it about files (githost#1072).
+    const off = async (since: number) =>
+      (
+        (await ok(
+          "GET",
+          "/agents/listing?sort=machine-off&limit=10&off_since=" +
+            String(since),
+          await personSeal(),
+        )) as Listing.Page
+      ).agents.map((a) => a.accountId);
+    expect(await off(now - HOUR)).toEqual([]);
+    await deliver(AGENT, [
+      machine(AGENT, ++seq, { ...up, state: "Shutdown", since: now }),
+    ]);
+    expect([await off(now), await off(now + 1), await ended()]).toEqual([
+      [AGENT],
+      [],
+      [],
+    ]);
     for (const query of [
+      "sort=machine-off",
+      "sort=machine-off&ended_since=" + String(now),
+      "sort=machine-ended&off_since=" + String(now),
+      "sort=machine-off&off_since=" + String(now - 26 * HOUR),
+      "sort=machine-off&after=x&off_since=" + String(now),
       "sort=machine-ended",
       "sort=machine&ended_since=" + String(now),
       "sort=machine-ended&ended_since=" + String(now - 26 * HOUR),
@@ -4492,7 +4517,7 @@ describe("the owner's listing row", () => {
         query,
       ).toBe(422);
     await deliver(AGENT, [run(AGENT, ++seq, "asleep")]);
-    expect(await ended()).toEqual([]);
+    expect([await ended(), await off(now)]).toEqual([[], []]);
     expect([await ids(""), await ids("&repo=77")]).toEqual([
       [AGENT, CHILD],
       [AGENT],
@@ -4595,6 +4620,49 @@ describe("the owner's listing row", () => {
       });
     const [small, large] = [await rowsAt(30), await rowsAt(1_500)];
     console.info("machines still on after their sessions, rows", large);
+    expect(large).toEqual(small);
+    expect(large.read).toBeLessThanOrEqual(10);
+    expect(large.written).toBe(0);
+  });
+
+  it("finds the machines that went off since, those before the index was made too, in rows that follow what's found", async () => {
+    const now = 10_000_000;
+    const rowsAt = (team: number) =>
+      within((raw) => {
+        raw.exec("DELETE FROM agent_listing");
+        raw.exec("DROP INDEX agent_listing_machine_off");
+        for (let i = 0; i < team; i++)
+          raw.exec(
+            "INSERT INTO agent_listing (account_id, login, name, created_at, path, changed_at, said_at, " +
+              "machine_size, machine_state, machine_since, run_state, run_since) VALUES (?, ?, '', 0, ?, 0, 0, 'standard-1', ?, ?, ?, 5)",
+            2 ** 40 + 30_000 + i,
+            "o" + String(i),
+            CreatorPath.segment(A.person) +
+              CreatorPath.segment(2 ** 40 + 30_000 + i),
+            // The first three went off since. After them: still on, asleep, or off long ago.
+            i < 3 || i % 3 !== 0 ? "Shutdown" : "Available",
+            i < 3 ? now + i : i % 3 === 2 ? 5 : now,
+            i >= 3 && i % 3 === 1 ? "asleep" : "none",
+          );
+        raw.exec(listingMachineOff0001);
+        const m = metered(raw);
+        expect(
+          ListingSql.page(m.sql, {
+            sort: "machine-off",
+            incident: null,
+            below: null,
+            ready: false,
+            creator: null,
+            repo: null,
+            offSince: now,
+            after: null,
+            limit: 10,
+          }).map((r) => r.login),
+        ).toEqual(["o2", "o1", "o0"]);
+        return m.rows();
+      });
+    const [small, large] = [await rowsAt(30), await rowsAt(1_500)];
+    console.info("machines gone off after their sessions, rows", large);
     expect(large).toEqual(small);
     expect(large.read).toBeLessThanOrEqual(10);
     expect(large.written).toBe(0);

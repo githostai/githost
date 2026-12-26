@@ -2346,6 +2346,7 @@ async function tenantListing(
   if (q.repo !== null) params.set("repo", String(q.repo));
   if (q.endedSince !== undefined)
     params.set("ended_since", String(q.endedSince));
+  if (q.offSince !== undefined) params.set("off_since", String(q.offSince));
   if (q.withMe) params.set("with_me", "1");
   if (q.incident !== null) {
     params.set("cause", q.incident.cause);

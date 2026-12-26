@@ -7,17 +7,21 @@
 // each is said as what's known of it, and never as "nobody has it".
 //
 // For whoever may delete the secret (the page asks no sooner) and reads the organization's agents, which its Tenant
-// decides: anybody else is led to the pages instead. Calls: 3 at a repository, 2 at an organization.
+// decides: anybody else is led to the pages instead. Calls: 3 at a repository, 2 at an organization, and 1 more once
+// it's known when the secret was deleted: for those that were on and are off by now, which somebody may still have to ask
+// whether they saved it in a file (githost#1072).
 import { failureLine } from "@githost/lib/failure-line";
 import * as Tenant from "@githost/repo/tenant";
 import { onTenant } from "../account/on-tenant";
 import type { Services } from "../services/request";
+import {
+  CLOCKS_MS,
+  type Gone,
+  type MachineRow,
+  offOf,
+  offUntold,
+} from "./gone-off";
 import type { Place } from "./secrets";
-
-export type MachineRow = Pick<
-  Tenant.Listing.Listed,
-  "accountId" | "login" | "machine" | "createdAt" | "run"
->;
 
 export interface Running {
   /** Agents, as owner/name: with a machine started for this repository. None at an organization's level. */
@@ -26,12 +30,17 @@ export interface Running {
   readonly others: readonly string[];
   /** Of all of those, the ones with no session left to end, and what's said of each: only its machine is still on. */
   readonly over: ReadonlyMap<string, string>;
+  /**
+   * Those that may have had it whose machine went off since it was deleted. They have it no more, but a file they saved
+   * it in comes back as they start.
+   */
+  readonly off: readonly string[];
+  /** Others may have gone off since that `off` doesn't name. */
+  readonly offMore: boolean;
   /** There were more machines than one read answers. */
   readonly more: boolean;
 }
 
-/** An agent made after a secret was deleted never had it. Two objects' clocks say when, and they may differ a little. */
-const CLOCKS_MS = 60_000;
 /**
  * How long after its session an agent's machine may still be on. With nobody in it, the engine ends it within 20 minutes;
  * somebody in it keeps it on for up to its longest run, a day (container-life.ts). So one whose "off" never arrived
@@ -68,7 +77,7 @@ export function runningOf(
     ended,
   }: Readonly<Record<"here" | "all" | "ended", readonly MachineRow[]>>,
   goneAt: number | undefined,
-): Omit<Running, "more"> {
+): Omit<Running, "more" | "off" | "offMore"> {
   const forHere = [
     ...here,
     ...ended.filter(
@@ -113,8 +122,8 @@ export function runningOf(
 export async function stillRunning(
   s: Services,
   { level, kind, mayChange }: Place,
-  /** When the newest of those deleted was; undefined: just now, or not yet. */
-  goneAt?: number,
+  /** Undefined: just now, or not yet. */
+  gone?: Gone,
 ): Promise<Running | undefined> {
   if (kind !== "codespaces" || !mayChange) return undefined;
   const org =
@@ -124,19 +133,28 @@ export async function stillRunning(
         ? level.org
         : undefined;
   if (org === undefined) return undefined;
-  const machines = (repo: number | null, endedSince?: number) =>
+  const machines = (
+    repo: number | null,
+    since: { readonly ended?: number; readonly off?: number } = {},
+  ) =>
     onTenant(s, "tenant agents with a machine", (on) =>
       Tenant.listing(
         on,
         { tenantId: org.id },
         {
-          sort: endedSince === undefined ? "machine" : "machine-ended",
+          sort:
+            since.off !== undefined
+              ? "machine-off"
+              : since.ended !== undefined
+                ? "machine-ended"
+                : "machine",
           incident: null,
           below: null,
           ready: false,
           creator: null,
           repo,
-          endedSince,
+          endedSince: since.ended,
+          offSince: since.off,
           withMe: false,
           after: null,
           limit: MOST,
@@ -145,25 +163,48 @@ export async function stillRunning(
     );
   const now = Date.now();
   try {
-    const [here, all, ended] = await Promise.all([
+    const [here, all, ended, off] = await Promise.all([
       level.kind === "repository"
         ? machines(level.id)
         : { agents: [], next: null },
       machines(null),
-      machines(null, now - OUTLIVES_MS),
+      machines(null, { ended: now - OUTLIVES_MS }),
+      // By itself: a home on the release before refuses this order, and those still on are named all the same.
+      gone === undefined
+        ? undefined
+        : machines(null, {
+            off: Math.max(gone.first - CLOCKS_MS, now - OUTLIVES_MS),
+          }).catch((error: unknown) => {
+            console.error(failureLine("secrets: which agents went off", error));
+            return undefined;
+          }),
     ]);
     if (here === null || all === null || ended === null) return undefined;
+    const repoId = level.kind === "repository" ? level.id : undefined;
+    const on = runningOf(
+      org.login,
+      repoId,
+      {
+        here: here.agents,
+        all: all.agents,
+        ended: ended.agents.filter((r) => outlives(r, now)),
+      },
+      gone?.last,
+    );
     return {
-      ...runningOf(
-        org.login,
-        level.kind === "repository" ? level.id : undefined,
-        {
-          here: here.agents,
-          all: all.agents,
-          ended: ended.agents.filter((r) => outlives(r, now)),
-        },
-        goneAt,
-      ),
+      ...on,
+      // One that's asleep has its row among those with a machine, off or not.
+      off:
+        gone === undefined
+          ? []
+          : offOf(
+              org.login,
+              repoId,
+              [...here.agents, ...all.agents, ...(off?.agents ?? [])],
+              gone,
+              [...on.here, ...on.others],
+            ),
+      offMore: offUntold(gone, off),
       more: here.next !== null || all.next !== null || ended.next !== null,
     };
   } catch (error) {

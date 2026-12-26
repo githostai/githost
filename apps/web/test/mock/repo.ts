@@ -4917,33 +4917,38 @@ const withMachines = (): readonly Listing.Listed[] =>
       ["long-failed", "Failed", 7],
       // Made since LEAKED_TOKEN was deleted (DELETED_SECRETS, by the real clock too), so it never had it.
       ["made-since", "Available", 7, Date.now() - 2 * 60_000],
+      // On when LEAKED_TOKEN was deleted, and off since: its session ended, or it fell asleep. One of them elsewhere.
+      ["went-off", "Shutdown", 7],
+      ["dozed-off", "Shutdown", null],
+      ["off-elsewhere", "Shutdown", 8],
     ] as const
   ).map(([login, state, repoId, made], i) =>
     teamRow(2 ** 40 + 9020 + i, login, 0, {
       createdAt: made ?? now - 90 * H,
       name: `The ${login}`,
-      run:
-        login === "just-ended" || login === "long-failed"
-          ? {
-              state: "none",
-              since: now,
-              session: null,
-              resting: null,
-              cause: "ended",
-              last: "s1",
-            }
-          : {
-              state: "running",
-              since: now - H,
-              session: "s1",
-              resting: null,
-              cause: null,
-              last: null,
-            },
+      run: ["just-ended", "long-failed", "went-off", "off-elsewhere"].includes(
+        login,
+      )
+        ? {
+            state: "none",
+            since: now,
+            session: null,
+            resting: null,
+            cause: "ended",
+            last: "s1",
+          }
+        : {
+            state: "running",
+            since: now - H,
+            session: "s1",
+            resting: null,
+            cause: null,
+            last: null,
+          },
       machine: {
         size: "standard-1",
         state,
-        since: now - H,
+        since: login.includes("-off") ? Date.now() - 60_000 : now - H,
         idleMinutes: 30,
         repoId,
         mayOpen: true,
@@ -7460,19 +7465,23 @@ export class TenantDomain {
     if (
       request.method === "GET" &&
       url.pathname === "/agents/listing" &&
-      /^machine(?:-ended)?$/.test(url.searchParams.get("sort") ?? "") &&
+      /^machine(?:-ended|-off)?$/.test(url.searchParams.get("sort") ?? "") &&
       request.headers.get("authorization") !== null &&
       this.name === "t1"
     ) {
       const repo = url.searchParams.get("repo");
-      const ended = url.searchParams.get("sort") === "machine-ended";
+      const sort = url.searchParams.get("sort");
+      const ended = sort !== "machine";
       return json({
         agents: withMachines().filter(
           (a) =>
             (a.run.state === "none") === ended &&
+            (!ended ||
+              (a.machine?.state === "Shutdown") === (sort === "machine-off")) &&
             (repo === null || String(a.machine?.repoId) === repo),
         ),
-        next: null,
+        // More went off than one page has.
+        next: sort === "machine-off" ? "more" : null,
         total: null,
       } satisfies Listing.Page);
     }
