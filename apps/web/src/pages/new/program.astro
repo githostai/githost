@@ -410,7 +410,8 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
 </script>
 
 <style>
-  .sp-already { display: grid; gap: var(--space-inline); margin-block-end: var(--gap-section); max-inline-size: var(--measure); }
+  /* Over the cards, its words start where theirs do. */
+  .sp-already { display: grid; gap: var(--space-inline); margin-block-end: var(--gap-section); padding-inline: var(--head-inset); max-inline-size: var(--measure); }
   .sp-already h2 { margin: 0; font-size: var(--text-md); }
   .sp-already p { margin: 0; color: var(--fg-muted); }
   .sp-already ul { display: grid; gap: var(--space-parts); margin: 0; padding: 0; list-style: none; }
