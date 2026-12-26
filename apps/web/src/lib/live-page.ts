@@ -23,6 +23,23 @@ export const heldWords = (held: HeldBack): string => {
 /** What the document hears each time a page that keeps up by itself has been written afresh. */
 export const WRITTEN = "githost:written";
 
+/**
+ * How a list to press keeps its place as what's above it becomes `moved` px taller, or shorter where that's below 0
+ * (githost#1098): by scrolling, and at the top of the page, where nothing's left to scroll, by the `room` kept empty above it.
+ */
+export function keptPlace(
+  moved: number,
+  room: number,
+  scrolled: number,
+): { readonly room: number; readonly scroll: number } {
+  if (moved >= 0) {
+    const back = Math.min(room, moved);
+    return { room: room - back, scroll: moved - back };
+  }
+  const up = Math.min(-moved, Math.max(0, scrolled));
+  return { room: room - moved - up, scroll: up === 0 ? 0 : -up };
+}
+
 /** How often an open page asks for itself, and how long after it was refused or unreachable. */
 export const LIVE_MS = 5_000;
 export const REFUSED_MS = 30_000;

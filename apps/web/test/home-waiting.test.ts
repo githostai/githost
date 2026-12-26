@@ -122,6 +122,7 @@ const from = (over: Partial<WaitingFrom> = {}): WaitingFrom => ({
   asked: [],
   messages: new Map(),
   answered: new Map(),
+  called: new Set(),
   names: new Map([[5, "mara/tides"]]),
   links: new Map(),
   origin: "https://githost.test",
@@ -320,6 +321,17 @@ void test("a question answered in a message leaves Home before the agent has rea
   assert.equal(shown("message", ["another"]).length, 1);
   assert.deepEqual(shown("message", ["m1"]), []);
   assert.equal(shown("goal", ["m1"]).length, 1);
+  // Answered on its pull request, it's over too, whichever of its records says that it's done (githost#1098).
+  const goal = asks("mara/ebb", {
+    why: "goal",
+    message_id: null,
+    asked_on: null,
+  });
+  assert.equal(keys({ needs: needs(goal) }).length, 1);
+  assert.deepEqual(
+    keys({ needs: needs(goal), called: new Set([goal.agent.id]) }),
+    [],
+  );
 });
 
 void test("an agent that asked more than one thing has one row, which says how many more wait", () => {

@@ -4587,7 +4587,7 @@ describe("what agents said, over HTTP", () => {
         );
       }
     });
-    const ask = async (who: number, since = "&leftSince=1000") => {
+    const issuesOf = async (who: number, since = "&leftSince=1000") => {
       const { body } = await call(
         stub,
         who,
@@ -4599,10 +4599,15 @@ describe("what agents said, over HTTP", () => {
           since,
       );
       const { issues } = body as { readonly issues: readonly Said.IssueNow[] };
-      return (n: number) => {
-        const x = issues.find((i) => i.issue.number === n);
-        return [x?.mergedByYou, x?.left];
-      };
+      return (n: number) => issues.find((i) => i.issue.number === n);
+    };
+    const ask = async (who: number, since?: string) => {
+      const of = await issuesOf(who, since);
+      return (n: number) => [of(n)?.mergedByYou, of(n)?.left];
+    };
+    const changesOf = async (who: number, since?: string) => {
+      const of = await issuesOf(who, since);
+      return (n: number) => of(n)?.changesByYou;
     };
     const left = {
       first: { line: 2, text: "Print it", done: false },
@@ -4622,6 +4627,40 @@ describe("what agents said, over HTTP", () => {
     // Unasked, nothing is said; nor to one who can't merge, of what's left.
     expect((await ask(WRITER, ""))(1)).toEqual([undefined, undefined]);
     expect((await ask(READER))(1)).toEqual([false, undefined]);
+    // Of an open one, when the caller asked for changes there, while that's their review of it (githost#1098).
+    await runInDurableObject(stub, (_i: unknown, state: DurableObjectState) => {
+      const { sql } = state.storage;
+      sql.exec(
+        "UPDATE issues SET state = 'open', merged_at = NULL WHERE number IN (5, 6, 7)",
+      );
+      for (const [id, n, who, verdict] of [
+        [1, 5, WRITER, "CHANGES_REQUESTED"],
+        [2, 6, OWNER, "CHANGES_REQUESTED"],
+        [3, 7, WRITER, "APPROVED"],
+      ] as const) {
+        sql.exec(
+          "INSERT INTO reviews (review_id, number, author_id, author_relation, act, state, revision, commit_oid, submitted_at, updated_at) VALUES (?, ?, ?, 'MEMBER', 0, ?, 1, ?, 3000, 3000)",
+          id,
+          n,
+          who,
+          verdict,
+          "a".repeat(40),
+        );
+        sql.exec(
+          "INSERT INTO review_verdicts (number, author_id, review_id) VALUES (?, ?, ?)",
+          n,
+          who,
+          id,
+        );
+      }
+    });
+    const asked = await changesOf(WRITER);
+    expect([asked(5), asked(6), asked(7)]).toEqual([
+      3000,
+      undefined,
+      undefined,
+    ]);
+    expect((await changesOf(WRITER, ""))(5)).toBeUndefined();
     const most = declared(SAID_ROUTES, "GET", "/statuses/issues");
     const plain = await ownRowsOf(stub, () => ask(WRITER, ""));
     console.log("LEFT ROWS", JSON.stringify({ used, plain, most }));
