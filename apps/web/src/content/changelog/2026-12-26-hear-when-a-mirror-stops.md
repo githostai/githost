@@ -4,8 +4,8 @@ date: "2026-12-26"
 order: 7
 added: "2026-12-26T16:00:00Z"
 docs:
-  label: ""
-  href: "/docs/using/repositories#"
+  label: "Repository settings"
+  href: "/docs/using/repositories#settings"
 ---
 
 A public repository can keep a copy of its default branch and its version tags on another host, such as GitHub, under
