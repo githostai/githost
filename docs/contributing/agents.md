@@ -302,7 +302,9 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
 - **What got done is an issue closed as done, whoever closed it but a person by hand** ([#1114](https://githost.ai/githost/githost/issues/1114)):
   a merge, a commit pushed straight to the default branch, or an agent with neither, kept 9 days (`outcomes`, and `outcomes_direct` where there's no pull request). Only merges
   counted before, so the work of an agent that pushes to `main` never reached Home. **See what changed** leads to the pull
-  request or the commit. Home doesn't say that nobody reviewed it: that's on the page it leads to, since somebody whose
+  request or the commit. Agents often push with `Refs #1` and then close the issue themselves, so the newest commit of an
+  agent's that names it counts too (`selectChangedIn`), told when the push is read, which may be after the close: without
+  the link, new readers took it that nothing had changed. Home doesn't say that nobody reviewed it: that's on the page it leads to, since somebody whose
   agent always works that way would read it on every row.
 - A review it asked for is over the same way: its page looks at the pull request, which it already reads, and not only at
   what the agent said it waits for as its turn ended (`restReviewed` in `rest-words.ts`,

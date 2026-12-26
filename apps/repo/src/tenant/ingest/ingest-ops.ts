@@ -39,6 +39,7 @@ import * as ReviewsSql from "../reviews/reviews-sql.ts";
 import * as WikiTextSql from "../wiki-text/wiki-text-sql.ts";
 import { ADDRESS_MAX } from "@githost/lib/offer";
 import * as OutcomesOps from "../outcomes/outcomes-ops.ts";
+import * as OutcomesSql from "../outcomes/outcomes-sql.ts";
 import type * as Outcomes from "../outcomes/outcomes.ts";
 import * as OrgStandsActor from "../org-stands/org-stands-actor.ts";
 import * as RepoStandsActor from "../repo-stands/repo-stands-actor.ts";
@@ -989,6 +990,9 @@ function parseEvent(v: unknown): StreamEvent | null {
         added,
         text,
         ...(offers === undefined ? {} : { offers }),
+        ...(isStr(v.changedIn) && /^[0-9a-f]{40,64}$/.test(v.changedIn)
+          ? { changedIn: v.changedIn }
+          : {}),
       };
     }
     case "review/people":
@@ -1613,6 +1617,8 @@ function applyEvent(
       // In the entry's own savepoint: were this to throw, as a CHECK on `offers` could, the entry would go too.
       if (e.offers !== undefined)
         OutcomesOps.offered(context, e.entry, e.offers);
+      if (e.changedIn !== undefined)
+        OutcomesSql.changedIn(sql, e.entry.repoId, e.entry.number, e.changedIn);
       RetentionOps.written(context, Date.now());
       return true;
     case "review/people":

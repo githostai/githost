@@ -6,7 +6,10 @@ interface Outcome {
   readonly issue: number;
   /** The pull request whose merge closed it; null where none did. */
   readonly pull: number | null;
-  /** The commit that closed it, pushed straight to the default branch: absent where a merge did, or an agent by itself. */
+  /**
+   * The commit that closed it, pushed straight to the default branch, or where an agent closed it by itself, one of an
+   * agent's that names it. Absent where a merge closed it, and where nobody can tell.
+   */
   readonly commit?: string | undefined;
   /** The issue's title when it closed. */
   readonly title: string;

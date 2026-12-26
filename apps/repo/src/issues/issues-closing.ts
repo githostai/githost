@@ -35,6 +35,7 @@ import { codeGrant } from "../code/code-ops.ts";
 import * as ProvenanceSql from "../provenance/provenance-sql.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
 import { recorded } from "../repo/acting.ts";
+import * as ReplicationOps from "../replication/replication-ops.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as IssuesOps from "./issues-ops.ts";
 import * as IssuesSql from "./issues-sql.ts";
@@ -264,14 +265,16 @@ function closeOne(
  * for what the commit itself closed (that event names it), or for the pull request it merged.
  */
 function reference(
-  sql: Repo.Context["sql"],
+  context: Repo.Context,
   by: Repo.Actor | null,
   number: number,
   commitOid: Repo.Oid,
   now: number,
 ): void {
+  const { sql } = context;
+  const row = IssuesSql.selectRow(sql, number);
   if (
-    IssuesSql.selectRow(sql, number) === undefined ||
+    row === undefined ||
     IssuesSql.closedByCommit(sql, number, commitOid) ||
     IssuesSql.referencedByCommit(sql, number, commitOid)
   )
@@ -283,6 +286,9 @@ function reference(
     { event: "referenced", commitOid },
     now,
   );
+  // Closed before this was read, it says now which commit its work is in (githost/githost#1114).
+  if (row.isPull === 0 && row.state === "closed")
+    ReplicationOps.recordReview(context, number, now);
 }
 
 /** A failed read: tried again later, backing off, or the range dropped once it has failed too long. */
@@ -488,7 +494,7 @@ async function closesStep(
         );
       for (const ref of n.mentions)
         if (isLocal(ref, context, ownerLogin) && ref.number !== n.pull?.number)
-          reference(sql, by, ref.number, n.commit.oid, now);
+          reference(context, by, ref.number, n.commit.oid, now);
       // A squash merge: the pull's own commits never reach the branch, so their words are read apart.
       const onto = n.commit.parents[0];
       if (n.pull?.mergeMethod === "squash" && by !== null && onto !== undefined)

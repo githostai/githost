@@ -564,6 +564,8 @@ interface ReviewUpsertEvent extends StreamEventBase {
    * what it offered, and absent says nothing of it (outcomes-ops.ts offered).
    */
   readonly offers?: readonly Outcomes.Offered[] | undefined;
+  /** The commit an agent did it in, of an issue the agent closed without one: absent says nothing of it (outcomes-sql.ts changedIn). */
+  readonly changedIn?: string | undefined;
 }
 
 /** The characters of an issue's or pull request's body and comments the Tenant's search indexes. */

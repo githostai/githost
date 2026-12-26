@@ -56,14 +56,29 @@ function insert(sql: SqlStorage, o: Outcome): void {
       .toArray();
 }
 
+/** The commit the work is in, of an issue an agent closed without naming one: nothing where it isn't held as that. */
+function changedIn(
+  sql: SqlStorage,
+  repoId: number,
+  issue: number,
+  commit: string,
+): void {
+  sql
+    .exec(
+      "UPDATE outcomes_direct SET commit_oid = ?1 WHERE repo_id = ?2 AND issue = ?3 AND commit_oid IS NOT ?1 RETURNING repo_id",
+      commit,
+      repoId,
+      issue,
+    )
+    .toArray();
+}
+
 /** An issue opened again: nothing it was closed by counts as done any more, nor what it offered. */
 function reopened(sql: SqlStorage, repoId: number, issue: number): void {
-  for (const table of ["outcomes", "outcomes_direct"])
+  for (const from of ["DELETE FROM outcomes", "DELETE FROM outcomes_direct"])
     sql
       .exec(
-        "DELETE FROM " +
-          table +
-          " WHERE repo_id = ? AND issue = ? RETURNING repo_id",
+        from + " WHERE repo_id = ? AND issue = ? RETURNING repo_id",
         repoId,
         issue,
       )
@@ -277,17 +292,14 @@ function toTry(
 
 /** A page of each table's closed before `cutoff`, oldest first: how many went of whichever had more. */
 function prune(sql: SqlStorage, cutoff: number, limit: number): number {
-  const gone = ["outcomes", "outcomes_direct", "offers"].map(
-    (table) =>
-      sql
-        .exec(
-          `DELETE FROM ${table} WHERE rowid IN (SELECT rowid FROM ${table} INDEXED BY ${table}_closed ` +
-            "WHERE closed_at < ? ORDER BY closed_at LIMIT ?) RETURNING 1",
-          cutoff,
-          limit,
-        )
-        .toArray().length,
-  );
+  const gone = [
+    "DELETE FROM outcomes WHERE rowid IN (SELECT rowid FROM outcomes INDEXED BY outcomes_closed " +
+      "WHERE closed_at < ? ORDER BY closed_at LIMIT ?) RETURNING 1",
+    "DELETE FROM outcomes_direct WHERE rowid IN (SELECT rowid FROM outcomes_direct INDEXED BY outcomes_direct_closed " +
+      "WHERE closed_at < ? ORDER BY closed_at LIMIT ?) RETURNING 1",
+    "DELETE FROM offers WHERE rowid IN (SELECT rowid FROM offers INDEXED BY offers_closed " +
+      "WHERE closed_at < ? ORDER BY closed_at LIMIT ?) RETURNING 1",
+  ].map((page) => sql.exec(page, cutoff, limit).toArray().length);
   return Math.max(...gone);
 }
 
@@ -304,6 +316,7 @@ function any(sql: SqlStorage): boolean {
 
 export {
   any,
+  changedIn,
   insert,
   newest,
   outcomesMigrations as migrations,

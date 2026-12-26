@@ -3411,11 +3411,53 @@ describe("what a merge got done, for Home (githost#218)", () => {
       [7, null, oid],
       [1, 5, undefined],
     ]);
+    // The commit the agent's work is in, told once its push is read; one that a merge closed keeps its pull request.
+    const said = (seq: number, n: number): Ingest.StreamEvent => ({
+      type: "review/upsert",
+      seq: seq + 10,
+      at: now,
+      entry: {
+        repoId: REPOS.orgRepo,
+        number: n,
+        kind: "issue",
+        state: "closed",
+        title: "Closed",
+        authorId: A.person,
+        authorRelation: "none",
+        blocked: false,
+        blocking: false,
+        involved: [],
+        assignees: [],
+        requested: [],
+        labelIds: [],
+        parent: null,
+        typeId: null,
+        milestone: null,
+        createdAt: 0,
+        closedAt: now,
+        mergedAt: null,
+        queue: null,
+        updatedAt: now,
+        comments: 0,
+        pull: null,
+      },
+      added: { mentioned: [], commenter: null },
+      text: { body: "", comments: "" },
+      changedIn: "b".repeat(40),
+    });
+    await deliver(A.org, ledger, [said(10, 8), said(11, 1)]);
+    expect(
+      (await doneFor("person")).closed.map((o) => [o.issue, o.pull, o.commit]),
+    ).toEqual([
+      [8, null, "b".repeat(40)],
+      [7, null, oid],
+      [1, 5, undefined],
+    ]);
     // Opened again, those go too; and one that a merge closed later is there once, as it was last closed, even if its
     // opening was never heard (the release before this one doesn't know of them).
     await deliver(A.org, ledger, [
-      issue(10, REPOS.orgRepo, 8, "issues.reopened", { event: "reopened" }),
-      closed(11, REPOS.orgRepo, 7, 12),
+      issue(12, REPOS.orgRepo, 8, "issues.reopened", { event: "reopened" }),
+      closed(13, REPOS.orgRepo, 7, 12),
     ]);
     expect(
       (await doneFor("person")).closed.map((o) => [o.issue, o.pull]),

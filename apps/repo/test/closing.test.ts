@@ -20,6 +20,8 @@ import * as PullsOps from "../src/pulls/pulls-ops.ts";
 import * as PullsSql from "../src/pulls/pulls-sql.ts";
 import * as PushHooksSql from "../src/pushhooks/pushhooks-sql.ts";
 import * as RefsOps from "../src/refs/refs-ops.ts";
+import * as ReplicationOps from "../src/replication/replication-ops.ts";
+import { parseEvent } from "../src/tenant/ingest/ingest-ops.ts";
 import type * as Engine from "../src/repo/engine-port.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import { noEngine } from "./fixtures/engine-fake.ts";
@@ -681,6 +683,77 @@ describe("closes #n", () => {
       [],
       [],
     ]);
+  });
+
+  it("tells its owner's Tenant which commit the work is in, of an issue an agent closed before its push was read (githost#1114)", async () => {
+    const AGENT = 2 ** 40 + 1;
+    const out = await withCollab(async (plain) => {
+      const [work, before, byPerson, again] = [
+        "Agent's",
+        "Read before it's closed",
+        "Person's",
+        "Reopened",
+      ].map((title) => issue(plain, title)) as [number, number, number, number];
+      const access = withLog(
+        plain,
+        chain([
+          commitOf(C, "Empty the notes"),
+          commitOf(
+            B,
+            `Bigger words\n\nRefs #${String(work)}, #${String(byPerson)} and #${String(again)}`,
+          ),
+          commitOf(D, `Refs #${String(before)}`),
+        ]),
+        [],
+      );
+      const set = (
+        n: number,
+        state: "open" | "closed",
+        by: number,
+        at: number,
+      ) =>
+        IssuesOps.editIssue(
+          access,
+          acting(by, "write", by === AGENT ? OWNER : null),
+          {
+            number: n,
+            patch: {
+              state,
+              stateReason: state === "closed" ? "completed" : null,
+            },
+            mentions: [],
+          },
+          at,
+        );
+      /** What the Tenant is told last of where each issue's work is. */
+      const told = () => {
+        const last = new Map<number, string | undefined>();
+        for (const p of ReplicationOps.pending(access.context)) {
+          const e = parseEvent(JSON.parse(p.event));
+          if (e?.type === "review/upsert")
+            last.set(e.entry.number, e.changedIn);
+        }
+        return [work, before, byPerson, again].map((n) => last.get(n));
+      };
+      move(access, AGENT, "refs/heads/main", ZERO, A, OWNER);
+      move(access, AGENT, "refs/heads/main", A, D, OWNER);
+      await drain(access);
+      for (const n of [work, before, again]) set(n, "closed", AGENT, T0 + 5);
+      set(byPerson, "closed", PERSON, T0 + 5);
+      const closed = told();
+      move(access, AGENT, "refs/heads/main", D, C, OWNER);
+      await drain(access);
+      const read = told();
+      // Opened again, the old work isn't what closes it next.
+      set(again, "open", OWNER, T0 + 20);
+      set(again, "closed", AGENT, T0 + 30);
+      return { closed, read, reopened: told() };
+    });
+    expect(out).toEqual({
+      closed: [undefined, D, undefined, undefined],
+      read: [B, D, undefined, B],
+      reopened: [B, D, undefined, undefined],
+    });
   });
 
   it("closes at most fifty references a message names, and at most a hundred a step, carrying the rest", async () => {

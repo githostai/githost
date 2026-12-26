@@ -1,6 +1,7 @@
 // The issues aspect's tables (migrations/issues). Only this module writes them. Every cursor is
 // read (`.one()` / `.toArray()`), so no RETURNING is left unread to break the next transaction.
 // Tables hold no repo_id: the Domain is the repository, so reads fill `repoId` from the caller.
+import { isAgentId } from "@githost/directory/read";
 import { AGENT_IDS } from "@githost/directory/read";
 import { errorText } from "@githost/lib/failure-line";
 import * as ActedSql from "../acted/acted-sql.ts";
@@ -5294,6 +5295,42 @@ function selectReopenedAt(
     .toArray()[0]?.at;
 }
 
+/** An issue's newest events looked through for the commit its work is in. */
+const CHANGED_AMONG = 20;
+
+/**
+ * The newest commit an agent named closed issue `number` in, since it was last opened, where an agent closed it with neither a
+ * commit nor a pull request: the work, as far as anybody can tell (githost/githost#1114). A push is read a moment after it, so
+ * the commit may well come after the close.
+ */
+function selectChangedIn(sql: SqlStorage, number: number): string | undefined {
+  let commit: string | undefined;
+  let closed = false;
+  for (const e of sql
+    .exec<{
+      event: string;
+      actorId: number | null;
+      commitOid: string | null;
+      pull: number | null;
+    }>(
+      "SELECT event, actor_id AS actorId, json_extract(data, '$.commitOid') AS commitOid, json_extract(data, '$.pull') AS pull " +
+        "FROM issue_events INDEXED BY issue_events_timeline WHERE number = ? ORDER BY at DESC, event_id DESC LIMIT ?",
+      number,
+      CHANGED_AMONG,
+    )
+    .toArray()) {
+    if (e.event === "reopened") break;
+    const byAgent = e.actorId !== null && isAgentId(e.actorId);
+    if (e.event === "closed") {
+      if (!byAgent || e.commitOid !== null || e.pull !== null) return undefined;
+      closed = true;
+    }
+    if (e.event === "referenced" && byAgent && e.commitOid !== null)
+      commit ??= e.commitOid;
+  }
+  return closed ? commit : undefined;
+}
+
 /** The first `length` characters of what `author` wrote on `number` nearest to `at`, no more than `within` from it. */
 function selectWordsAt(
   sql: SqlStorage,
@@ -5620,6 +5657,7 @@ export {
   deleteClosing,
   closedByCommit,
   selectLastClosed,
+  selectChangedIn,
   selectClosedWith,
   selectReopenedAt,
   selectWordsAt,
