@@ -3972,7 +3972,7 @@ jobs:
             "the approval hold counted as a failing check",
           );
           expect(
-            !r.html.includes("All requirements are met"),
+            !r.html.includes("Nothing blocks merging"),
             "a pull request whose checks haven't run is called ready",
           );
         }
@@ -7659,11 +7659,11 @@ export function register(on) {
         expect(n !== undefined, "the lint pull request");
         const pr = await b.get(`/acceptance/atlas/pull/${n}`);
         expect(
-          pr.html.includes("Ready to merge") &&
+          pr.html.includes("Nothing blocks merging") &&
             !/needs one|approving review of this head is required|Review required/.test(
               pr.html,
             ),
-          `a rule without reviews: merge box ${pr.html.includes("Ready to merge") ? "ready" : "not ready"}, and no approval asked for (${/needs one|needs an approving review|Review required/.exec(pr.html)?.[0] ?? "none"})`,
+          `a rule without reviews: merge box ${pr.html.includes("Nothing blocks merging") ? "ready" : "not ready"}, and no approval asked for (${/needs one|needs an approving review|Review required/.exec(pr.html)?.[0] ?? "none"})`,
         );
       } finally {
         await api("DELETE", `${A}/branches/main/protection`).catch(() => {});
@@ -10397,8 +10397,7 @@ export function register(on) {
         may.includes('data-blocker="strict"') &&
           may.includes('data-blocker="required_status_checks"') &&
           may.includes(offers) &&
-          !may.includes("Ready to merge") &&
-          !may.includes("All requirements are met") &&
+          !may.includes("Nothing blocks merging") &&
           may.includes('name="bypass"') &&
           may.includes("Bypass the rule and merge") &&
           !may.includes("Merge into "),

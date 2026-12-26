@@ -453,7 +453,7 @@ void describe("access taken away holds on the next request", () => {
         )?.[1],
       ];
     };
-    const READY = ["clean", "APPROVED", "CLEAN", "Ready to merge"];
+    const READY = ["clean", "APPROVED", "CLEAN", "Nothing blocks merging"];
     const WAITS = ["blocked", "REVIEW_REQUIRED", "BLOCKED", "Review required"];
 
     await did(cal, "POST", `${pull}/reviews`, { event: "APPROVE" });

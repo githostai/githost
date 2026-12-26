@@ -142,8 +142,9 @@ export function standing(
   const pull = /^refs\/pull\/(\d+)\//.exec(version)?.[1];
   if (pull !== undefined)
     return {
-      from: `From pull request #${pull}`,
-      place: `not part of ${repo}`,
+      // Somebody comes here from a link that says the work is done, so it says the rest: nobody else has it yet (githost#1097).
+      from: `With pull request #${pull}'s changes`,
+      place: `not in ${repo} until merged`,
     };
   if (/^[0-9a-f]{4,64}$/i.test(version))
     return {

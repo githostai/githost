@@ -3685,6 +3685,7 @@ function readPullPage(
             acting.actor.accountId,
           ),
     unresolved: PullsSql.countUnresolvedThreads(access.context.sql, number),
+    changes: OverlapsOps.changedBy(access.context, number),
     pending: own ?? null,
     labels: page.labels,
     milestones: page.milestones,

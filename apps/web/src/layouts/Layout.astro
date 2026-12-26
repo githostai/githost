@@ -137,6 +137,7 @@ const version = Astro.isPrerendered ? undefined : webVersion(await Astro.locals.
     )}
     <script>
       import { passSent } from "../lib/pass-over.ts";
+      import { sayGoesOn } from "../lib/table-goes-on.ts";
       import { keepCurrent } from "../lib/tab-strip.ts";
       import { sayTyped } from "../lib/typed-fields.ts";
       import { freshWhenBack } from "../lib/went-back.ts";
@@ -299,7 +300,10 @@ const version = Astro.isPrerendered ? undefined : webVersion(await Astro.locals.
       // Rendered Markdown: a code block, table or formula that scrolls sideways takes focus, so
       // keyboard users can scroll it (axe scrollable-region-focusable). Engine HTML carries no tabindex.
       for (const el of document.querySelectorAll<HTMLElement | MathMLElement>(".markdown pre, .markdown table, .markdown math[display=block], .markdown .math-inline")) {
-        if (el.scrollWidth > el.clientWidth) el.tabIndex = 0;
+        if (el.scrollWidth > el.clientWidth) {
+          el.tabIndex = 0;
+          if (el instanceof HTMLTableElement && el.closest(".status-md, .docs") === null) sayGoesOn(el);
+        }
         // Which side hides more, for content.css's fade; kept as it scrolls and as the page resizes.
         const more = () => {
           const start = el.scrollLeft > 1;

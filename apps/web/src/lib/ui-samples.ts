@@ -206,8 +206,8 @@ export const merges = (): {
     can: no("main needs 1 approving review of this head."),
   },
   {
-    title: "Ready to merge",
-    note: "success: everything the base asks for is in place",
+    title: "Nothing blocks merging",
+    note: "success: approved, and nothing the base asks for is missing; with no approval and no check that passed, the head is neutral",
     pull: pull({ waiting_on: { kind: "merger", logins: ["rhea"] } }),
     reviews: [review(rhea, "APPROVED")],
     can: yes,

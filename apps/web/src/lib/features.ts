@@ -244,7 +244,7 @@ export const FEATURES: readonly Section[] = [
     "git-merge",
     {
       name: "features-merge",
-      alt: "Ready to merge: approved by mara at the current head, no conflicts with main, and two checks passed, each reported by the agent agents-routes.",
+      alt: "Nothing blocks merging: approved by mara at the current head, no conflicts with main, and two checks passed, each reported by the agent agents-routes.",
     },
     [
       [
