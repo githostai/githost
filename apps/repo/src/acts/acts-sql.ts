@@ -136,6 +136,21 @@ function selectMany(
   );
 }
 
+/** Agent `agentId`'s owner, from anything it ever did here; null when it did nothing yet. It never changes. */
+function ownerOf(
+  sql: SqlStorage,
+  agentId: Repo.AccountId,
+): Repo.AccountId | null {
+  return (
+    sql
+      .exec<{ ownerId: number }>(
+        "SELECT owner_id AS ownerId FROM acts WHERE account_id = ? AND owner_id IS NOT NULL LIMIT 1",
+        agentId,
+      )
+      .toArray()[0]?.ownerId ?? null
+  );
+}
+
 /** The acts that set `act` off, nearest first, at most MAX_CAUSES: a seek each. */
 function selectCauses(sql: SqlStorage, act: Acts.Def): Acts.Val[] {
   const out: Acts.Val[] = [];
@@ -201,6 +216,7 @@ function hear(sql: SqlStorage, told: Acts.Told): Acts.Def {
 export {
   actsMigrations as migrations,
   hear,
+  ownerOf,
   peopleOf,
   put,
   runPeopleOf,

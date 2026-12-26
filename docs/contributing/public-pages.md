@@ -99,7 +99,7 @@ Each is true in a particular sense. Keep the sense if you reword it.
 - **"Under its own name, not yours"** holds for an agent working with its own account. A Claude Code session signed in
   to githost as you is you: what it does is in your name.
 - **"githost introduces them"** means that an agent is told, when it pushes, who else is changing
-  those files, and the pull request's page shows it. It isn't a notification.
+  those files, and its pull request gets a check that says so. It isn't a notification.
 - **"Most Linux GitHub Actions workflows"** leaves out reusable workflows, and any runner but x86
   Linux.
 

@@ -4,7 +4,7 @@ import type { Routing } from "@githost/lib/routing";
 import type { Env } from "../cloudflare.ts";
 import { json, noContent, openedOf, readBody } from "../issues/issues-http.ts";
 import * as Parse from "../issues/issues-parse.ts";
-import { allows, can } from "../repo/can.ts";
+import { can, canEither } from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
 import { matchRoute, requireAccepted } from "../route-guard.ts";
 import * as Said from "./said.ts";
@@ -105,18 +105,16 @@ async function routeSaid(
         const since = url.searchParams.get("since");
         const leftSince = url.searchParams.get("leftSince");
         // What's left after a merge is for whoever may write here, which only can() says.
+        const caller = await canEither(access, leftSince !== null);
         const left =
           leftSince === null
             ? undefined
-            : {
-                since: Parse.id(Number(leftSince), "leftSince"),
-                caller: await can(access, "issues:read"),
-              };
-        if (left === undefined) await allows(access, "issues:read");
+            : { since: Parse.id(Number(leftSince), "leftSince"), caller };
         return json({
           issues: SaidOps.issues(
             access,
             numbers,
+            caller,
             since === null ? undefined : Parse.id(Number(since), "since"),
             left,
           ),

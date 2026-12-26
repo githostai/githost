@@ -259,32 +259,33 @@ async function remove(
 }
 
 /**
- * `GET /statuses/issues`, once the caller may read them: with `since`, what landed for the first of them since then, and
+ * `GET /statuses/issues`, without what's `withheld` from the caller, and which open issues they may close: with `since`, what landed for the first of them since then, and
  * with `left`, what the first pull requests merged since its `since` still leave for the caller, by what can() answered,
  * and when the caller asked for changes on the first open ones.
  */
 function issues(
   { context: { sql, entity } }: Repo.ContextAccess,
   numbers: readonly number[],
+  { withheld, role, subject }: Pick<CanAnswer, "withheld" | "role" | "subject">,
   since: number | undefined,
   left:
     | {
         readonly since: number;
-        readonly caller: Pick<CanAnswer, "pushes" | "withheld" | "subject">;
+        readonly caller: Pick<CanAnswer, "pushes" | "subject">;
       }
     | undefined,
 ): Said.IssueNow[] {
   const first = new Set(numbers.slice(0, Said.MAX_LANDED));
-  const titles = IssuesSql.selectTitles(sql, numbers);
+  const titles = IssuesSql.selectTitles(sql, numbers).filter(
+    (t) => !withheld.includes(t.isPull ? "pulls" : "issues"),
+  );
   // In the order asked for: the first are the ones that matter most.
   const merged = new Set(
     titles.flatMap((t) => (t.state === "merged" ? [t.number] : [])),
   );
   const isPublic = RepoSql.select(sql)?.visibility === "public";
   const lefts = new Map(
-    left === undefined ||
-      merged.size === 0 ||
-      left.caller.withheld.includes("pulls")
+    left === undefined || merged.size === 0
       ? []
       : IssuesSql.selectMergedBodies(
           sql,
@@ -312,10 +313,7 @@ function issues(
   );
   const reader = left?.caller.subject.accountId ?? null;
   const changes = new Map(
-    left === undefined ||
-      reader === null ||
-      open.size === 0 ||
-      left.caller.withheld.includes("pulls")
+    left === undefined || reader === null || open.size === 0
       ? []
       : PullsSql.selectChangesAsked(
           sql,
@@ -323,9 +321,17 @@ function issues(
           reader,
         ).map((c) => [c.number, { changesByYou: c.at }] as const),
   );
-  return titles.map(({ number, ...now }) => ({
+  // As an edit judges it (issues-ops.ts applyIssueEdit): triage, or its author. An archived repository closes nothing.
+  const closes = (authorId: number): boolean =>
+    subject.accountId !== null &&
+    !entity.settings.archived &&
+    (rank(role) >= rank("triage") || subject.accountId === authorId);
+  return titles.map(({ number, authorId, ...now }) => ({
     issue: { number },
     ...now,
+    ...(!now.isPull && now.state === "open" && closes(authorId)
+      ? { mayClose: true as const }
+      : {}),
     ...lefts.get(number),
     ...changes.get(number),
     ...(since === undefined || now.isPull || !first.has(number)

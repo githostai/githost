@@ -195,6 +195,8 @@ A new fact about an agent is a row, unless somebody has to act on it.
   anyone else (`GoalLine.astro`). Where it stands comes after it: "scout says it's done." while it waits for an
   answer; who said not yet, when and why, kept until it's answered again or the goal is changed; and, once it's done,
   "Asked for: … It's done.", with who called it done on the line under it. "Done" never stands without who called it.
+  Done leaves the goal's issue open, since other work may hang on it. So while it's open, a line says so, with **Close it** for
+  whoever may (`mayClose`, which comes with the title) and "isn't yours to close" for anyone else.
   Colleagues see none of this but that it says it's done, and nothing once it is; a stranger sees no goal at all.
 - **Whether the agent has read its goal** is on a line under it while it hasn't, in the words a message waits with
   (`notHeard`), and for 15 minutes after it has. Whoever changed it wants to know that it arrived. The goals it had are on a
@@ -393,6 +395,9 @@ suggested over the other.
   somebody it doesn't answer to wait for its next turn where it has no budget, and the box says that. New
   readers knew who could read a message and asked, every one of them, when the agent would
   ([#599](https://githost.ai/githost/githost/issues/599)).
+- **A start that would leave its saved keys behind says so above Send,** since none works on somebody's own computer, and links
+  to a start that has them. The form it opens (`?on=keys`) never has a computer picked: githost or a codespace where only
+  one is there to choose, and nothing where both are. What was typed in the box comes along, there and by **What should it do?**
 - **Sending never starts an agent that someone stopped.** The words wait, and Start is its own button.
 - **"Not read yet" becomes "Read"** once the agent has taken them. Nothing links what an agent sent to what it was told,
   so the page claims only the order: the first thing it said after it read yours.
@@ -403,7 +408,7 @@ suggested over the other.
 **An agent's goal** is one quiet line under its words in a list, and nothing goes in front of the words. An agent never
 changes its own goal. When it says the goal is done, the question opens on its line, **Done** or **Not yet** with a reason,
 which goes to the agent as words it can act on. Once Done has counted,
-`StillHolds.astro` says under it what the agent still has and offers **Retire…**. It's a server island, so Done waits for none of
+`StillHolds.astro` says under it that the agent can still be asked for more, what it still has, and **retire it…**, in that order and in one quiet line. It's a server island, so Done waits for none of
 its reads, and it stays as it was read while the page keeps up.
 
 ## Checking a change

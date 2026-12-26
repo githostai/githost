@@ -78,7 +78,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     accepts: readMods,
     subrequests: 6,
     summary:
-      "A page of issues (and pull requests with `pulls=true`), with open and closed counts under the same filters (Issues.List): state, labels, assignee, author, mentioned, milestone, since, numbers (these alone, at most 100), sort, direction, cursor, limit (at most 100). A filter more than LIST_WALK match may answer a short page, or an empty one, with `next` to look on from, and counts that say which are lower bounds (`atLeast`).",
+      "A page of issues (and pull requests with `pulls=true`), without the pull requests for a caller who may not read them, with open and closed counts under the same filters (Issues.List): state, labels, assignee, author, mentioned, milestone, since, numbers (these alone, at most 100), sort, direction, cursor, limit (at most 100). A filter more than LIST_WALK match may answer a short page, or an empty one, with `next` to look on from, and counts that say which are lower bounds (`atLeast`).",
     rows: { read: 30, written: 0, each: LIST_ROWS },
   },
   {
@@ -88,7 +88,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     accepts: read,
     subrequests: 4,
     summary:
-      "Possible duplicates (?title=&except=): {items}, at most 5 of the newest 500 open issues and pull requests, those whose titles share the most telling words with `title`, best match first, leaving out number `except`.",
+      "Possible duplicates (?title=&except=): {items}, at most 5 of the newest 500 open issues and pull requests, those whose titles share the most telling words with `title`, best match first, leaving out number `except` and what the caller may not read (issues:read or pulls:read).",
     rows: { read: 20, written: 0 },
   },
   {
@@ -389,9 +389,10 @@ const ISSUES_ROUTES: readonly Route[] = [
     aspect: "issues",
     method: "POST",
     path: "/issues/:number(\\d+)/assignees",
-    accepts: writeMods,
+    accepts: [...writeMods, PROGRAM],
     subrequests: 16,
-    summary: "Add assignees by account id (triage). At most 10.",
+    summary:
+      "Add assignees by account id (triage). At most 10. A program's start gives its lead the issue here, which starts nobody.",
     // Rows: measured at most 136 R / 25 W past the floor (rows, system and api suites, 2026-12-20: api-2 136/25), and a quarter more.
     rows: { read: 180, written: 34 },
   },
@@ -672,7 +673,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     // One more than its own for whose sessions the reader may open (acts-sessions.ts).
     subrequests: 3,
     summary:
-      "A page of the repository's live comments on every issue and pull request, in the order they were made, or with `sort=updated` last changed, `direction=asc|desc` (cursor, limit, since: changed at or after, epoch ms): GitHub's repository comment list (issues:read).",
+      "A page of the repository's live comments on every issue and pull request, in the order they were made, or with `sort=updated` last changed, `direction=asc|desc` (cursor, limit, since: changed at or after, epoch ms): GitHub's repository comment list (issues:read or pulls:read; the comments on what the caller may not read are left out).",
     rows: { read: 10, written: 0 },
   },
   {

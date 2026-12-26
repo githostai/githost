@@ -332,11 +332,7 @@ const session: Tool = {
       const read = await goalIssue(ctx, goal, COLLAB_PURPOSE);
       if (read !== undefined) view.goal = { ...goal, ...read };
     }
-    return sessionResult(
-      true,
-      view,
-      s.guide === null ? null : s.guide.text.length,
-    );
+    return sessionResult(true, view, s.guide?.text?.length ?? null);
   },
 };
 

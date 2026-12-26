@@ -64,10 +64,11 @@ const PROJECT_ITEMS_ROUTES: readonly Route[] = [
     accepts: READ,
     // can() 2.
     subrequests: 2,
-    // The numbers (≤ 20) and the memberships they find, at most PROJECTS_OF_ROWS (40), by key.
-    rows: { read: 80, written: 0 },
+    // The numbers (≤ 20), which kind each is where one is withheld, and the memberships they find, at most
+    // PROJECTS_OF_ROWS (40), by key.
+    rows: { read: 100, written: 0 },
     summary:
-      "Which Projects the issues ?numbers= (comma-separated, at most 20) are items of (issues:read): each Project id with the numbers it holds, most first (ProjectItemsSql.ProjectsOf). One read for Home's \"What comes first\", whatever the number of Projects; which of them the caller may see is the Projects' to say.",
+      "Which Projects the issues and pull requests ?numbers= (comma-separated, at most 20) are items of (issues:read or pulls:read, those the caller may not read left out): each Project id with the numbers it holds, most first (ProjectItemsSql.ProjectsOf). One read for Home's \"What comes first\", whatever the number of Projects; which of them the caller may see is the Projects' to say.",
   },
   {
     aspect: "project-items",

@@ -6,7 +6,6 @@ import type {
   Can,
   IssueEvent,
   Pull,
-  PullOverlap,
   PullReview,
   Reactions,
   User,
@@ -136,32 +135,6 @@ export const review = (user: User, state: PullReview["state"]): PullReview => ({
 });
 
 /** MergeBox in each of its verdicts, with what it says and why. */
-/** Other work on a pull request's files (V3 overlap), as …/pulls/:n/page gives it. */
-const overlap = (
-  agent: string,
-  owner: string | null,
-  branch: string | null,
-  pr: number | null,
-  agoMs: number,
-  paths: string[],
-): PullOverlap => ({
-  ref:
-    branch !== null && branch !== ""
-      ? `refs/heads/${branch}`
-      : `refs/pull/${pr}/head`,
-  branch,
-  pull_request:
-    pr === null
-      ? null
-      : { number: pr, html_url: `/acceptance/atlas/pull/${pr}` },
-  agent: {
-    login: agent,
-    type: owner !== null && owner !== "" ? "Bot" : "User",
-  },
-  on_behalf_of: owner !== null && owner !== "" ? { login: owner } : null,
-  pushed_at: iso(agoMs),
-  paths,
-});
 
 const UNMET: Blocker[] = [
   {
@@ -185,7 +158,6 @@ export const merges = (): {
   pull: Pull;
   reviews: PullReview[];
   can: Can;
-  overlaps?: PullOverlap[];
   /** Its own branch has a rule that takes no update from here. */
   headRuled?: boolean;
 }[] => [
@@ -295,57 +267,6 @@ export const merges = (): {
     }),
     reviews: [review(rhea, "APPROVED")],
     can: no("Has conflicts with main."),
-  },
-  {
-    title: "Other branches changing these files",
-    note: "neutral: another branch changes some of the same files (V3 overlap); informational, never a blocker",
-    pull: pull({ waiting_on: { kind: "merger", logins: ["rhea"] } }),
-    reviews: [review(rhea, "APPROVED")],
-    can: yes,
-    // Getters: the times are taken when the page renders, on its clock (as the page's own samples).
-    get overlaps() {
-      return [
-        overlap(
-          "intern-bot",
-          "ines",
-          "agents/intern-bot/tiles",
-          null,
-          47 * 60_000,
-          ["src/geocode.ts"],
-        ),
-      ];
-    },
-  },
-  {
-    title: "Other branches changing these files, many",
-    note: "at most 3 groups, then “and N more”; at most 3 paths, then +N",
-    pull: pull({ waiting_on: { kind: "merger", logins: ["rhea"] } }),
-    reviews: [review(rhea, "APPROVED")],
-    can: yes,
-    get overlaps() {
-      return [
-        overlap("planner", "ines", "docs/geocoding", 14, 20 * 60_000, [
-          "docs/api.md",
-          "src/geocode.ts",
-          "src/index.ts",
-          "src/places.ts",
-          "test/geocode.test.ts",
-        ]),
-        overlap(
-          "intern-bot",
-          "ines",
-          "agents/intern-bot/tiles",
-          null,
-          47 * 60_000,
-          ["src/geocode.ts"],
-        ),
-        overlap("rhea", null, null, 12, 3 * H, ["src/index.ts", "README.md"]),
-        overlap("builder-9", "sam", "fix/unicode-names", null, 26 * H, [
-          "src/geocode.ts",
-        ]),
-        overlap("scout", "ines", "spike/fts", null, 30 * H, ["src/index.ts"]),
-      ];
-    },
   },
   {
     title: "Merged",

@@ -117,6 +117,7 @@ async function routeDeployments(
       return json(
         await DeploymentsOps.listDeployments(access, {
           sha: filter(url, "sha"),
+          commits: filter(url, "commits")?.split(","),
           ref: filter(url, "ref"),
           task: filter(url, "task"),
           environment: filter(url, "environment"),

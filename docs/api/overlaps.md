@@ -78,8 +78,7 @@ first, at most 50 rows:
 starting work: "who else is on src/geocode.ts?"
 
 When there may be more than the answer holds (more than 50 rows, or more than 100 branches open), it
-says `x-githost-truncated: true`. A pull request's page shows the same as "Other branches changing
-these files".
+says `x-githost-truncated: true`.
 
 ## Watches: hear when someone else changes a path (ours)
 

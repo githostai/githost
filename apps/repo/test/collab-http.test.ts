@@ -12,10 +12,10 @@ import type {
   DurableObjectState,
   DurableObjectStub,
 } from "@cloudflare/workers-types";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { reads } from "@githost/directory/d1";
 import { AGENT_IDS } from "@githost/directory/read";
-import type { Principal } from "@githost/lib/claims";
+import { TOKEN_PERMISSIONS, type Principal } from "@githost/lib/claims";
 import type * as Inbox from "../src/inbox/inbox.ts";
 import * as StreamOps from "../src/inbox/stream/stream-ops.ts";
 import * as Issues from "../src/issues/issues.ts";
@@ -74,6 +74,8 @@ interface Fakes {
   readonly calls: string[];
   /** What the fake Inbox was delivered: `<accountId> <reason or look>`, in order. */
   readonly told: string[];
+  /** Of those, whom the line only waits for: no wake, and no turn (`reach` "send"). */
+  readonly waits: string[];
   readonly ports: Repo.Ports;
   /** Set to make the Tenant's team expansion throw. */
   readonly failing: { teams: boolean };
@@ -90,10 +92,12 @@ function fakes(
 ): Fakes {
   const calls: string[] = [];
   const told: string[] = [];
+  const waits: string[] = [];
   const failing = { teams: false };
   return {
     calls,
     told,
+    waits,
     failing,
     ports: {
       beacon: NO_BEACON,
@@ -220,10 +224,11 @@ function fakes(
       inbox: {
         deliver: async (a, b) => {
           for (const { applied } of StreamOps.parse(b).events)
-            if (applied?.kind === "delivery")
-              told.push(
-                `${String(a)} ${applied.delivery.look ? "look" : (applied.delivery.reason ?? "look")}`,
-              );
+            if (applied?.kind === "delivery") {
+              const line = `${String(a)} ${applied.delivery.look ? "look" : (applied.delivery.reason ?? "look")}`;
+              told.push(line);
+              if (applied.delivery.reach === "send") waits.push(line);
+            }
           return { acked: b.events.at(-1)?.seq ?? 0, refused: [] };
         },
       },
@@ -1639,6 +1644,86 @@ describe("team mentions over HTTP", () => {
     },
   );
 
+  it("wakes an agent assigned to an issue for whoever gave it the issue, and for nobody else's comment or one that names another (githost#1106)", async () => {
+    const MINE = AGENT_IDS + 7;
+    const THEIRS = AGENT_IDS + 8;
+    const f = fakes(
+      new Map([
+        [MINE, "write"],
+        [THEIRS, "write"],
+        [MEMBER, "write"],
+      ]),
+    );
+    const { stub } = await repo("public", f);
+    const done = async (
+      who: number,
+      method: string,
+      path: string,
+      body: unknown,
+    ): Promise<string[]> => {
+      f.told.length = 0;
+      f.waits.length = 0;
+      expect((await call(stub, who, method, path, body)).status).toBeLessThan(
+        300,
+      );
+      await drained(stub);
+      return (
+        f.told
+          // Of the agents, and not that a copy is to be read again.
+          .filter((t) => /^\d{8,} (?!look$)/.test(t))
+          .map((t) => (f.waits.includes(t) ? `${t}, waits` : t))
+          .toSorted()
+      );
+    };
+    await done(OWNER, "POST", "/issues", { title: "Seats" });
+    expect(
+      await done(OWNER, "PATCH", "/issues/1", { assignees: [MINE] }),
+    ).toEqual([`${String(MINE)} assign`]);
+    await done(MEMBER, "PATCH", "/issues/1", { assignees: [MINE, THEIRS] });
+    const says = (
+      who: number,
+      body: string,
+      mentions: readonly number[] = [],
+    ) => done(who, "POST", "/issues/1/comments", { body, mentions });
+    expect(await says(OWNER, "Not more than 3.")).toEqual([
+      `${String(MINE)} answered_you`,
+      `${String(THEIRS)} assign, waits`,
+    ]);
+    expect(await says(MEMBER, "Noted.")).toEqual([
+      `${String(MINE)} assign, waits`,
+      `${String(THEIRS)} answered_you`,
+    ]);
+    expect(await says(OWNER, "@theirs Is that so?", [THEIRS])).toEqual([
+      `${String(MINE)} assign, waits`,
+      `${String(THEIRS)} mention`,
+    ]);
+    expect(await says(OTHER, "Me too")).toEqual([
+      `${String(MINE)} assign, waits`,
+      `${String(THEIRS)} assign, waits`,
+    ]);
+    // Taking a comment back wakes nobody: the ones it left waiting go on waiting.
+    const said = await call(stub, MEMBER, "POST", "/issues/1/comments", {
+      body: "Never mind.",
+    });
+    const { commentId } = said.body as { readonly commentId: number };
+    await drained(stub);
+    expect(
+      await done(
+        MEMBER,
+        "DELETE",
+        `/issues/comments/${String(commentId)}`,
+        undefined,
+      ),
+    ).toEqual([
+      `${String(MINE)} assign, waits`,
+      `${String(THEIRS)} assign, waits`,
+    ]);
+    // What it's asked to do changed: heard as before, whoever did it.
+    expect(
+      await done(MEMBER, "PATCH", "/issues/1", { state: "closed" }),
+    ).toEqual([`${String(MINE)} assign`, `${String(THEIRS)} assign`]);
+  });
+
   it("tells an agent that whoever it asked closed the issue without an answer, unless they've written there since (githost#1089)", async () => {
     const AGENT = AGENT_IDS + 7;
     const f = fakes(
@@ -2535,6 +2620,47 @@ describe("a program's start, for the person who pressed it", () => {
     expect((await start(OWNER, "/issues", words)).status).toBe(422);
   });
 
+  it("gives its lead the issue as the person's own act, and starts nobody by it (githost#1106)", async () => {
+    const LEAD = AGENT_IDS + 7;
+    const { stub } = await repo(
+      "private",
+      fakes(
+        new Map([
+          [LEAD, "write"],
+          [OTHER, null],
+        ]),
+      ),
+    );
+    const start = starts(stub);
+    const words = { title: "A bird guide", body: "A bird guide, please." };
+    await start(OWNER, "/issues", { ...words, since: Date.now() });
+    const path = "/issues/1/assignees";
+    const assignees = { assignees: [LEAD] };
+    expect((await start(OTHER, path, assignees)).status).toBe(404);
+    expect(
+      (await start(OWNER, path, assignees, "session")).status,
+    ).toBeGreaterThanOrEqual(401);
+    // Its answer lost, it's asked again: one assignment.
+    for (let i = 0; i < 2; i++)
+      expect(await start(OWNER, path, assignees)).toMatchObject({
+        status: 200,
+        body: { assignees: [LEAD] },
+      });
+    const kept = await runInDurableObject(stub, (_instance, state) => ({
+      by: state.storage.sql
+        .exec(
+          "SELECT a.account_id AS accountId FROM issue_assignees i JOIN acts a ON a.id = i.act WHERE i.number = 1",
+        )
+        .toArray(),
+      starts: state.storage.sql
+        .exec<{ n: number }>(
+          "SELECT count(*) AS n FROM actor_queue WHERE type = 'issues/assign-start'",
+        )
+        .one().n,
+    }));
+    expect(kept).toEqual({ by: [{ accountId: OWNER }], starts: 0 });
+  });
+
   it("does nothing for somebody who couldn't by hand, or on another claim", async () => {
     const { stub } = await repo("private", fakes(new Map([[OTHER, null]])));
     const start = starts(stub);
@@ -2612,6 +2738,27 @@ describe("a program's start, for the person who pressed it", () => {
   });
 });
 
+/** OWNER's seal through a token that has only `scopes`. */
+const narrowed = (
+  scopes: Readonly<Record<string, "read" | "write">>,
+): Promise<string> =>
+  testSeal({
+    iss: "auth",
+    key: TEST_KEYS.authPrivate,
+    sub: {
+      ...user(OWNER),
+      token: {
+        id: "t1",
+        scopes,
+        repos: "all",
+        refs: null,
+        paths: null,
+        expiresAt: null,
+        agentsOrg: null,
+      },
+    },
+  });
+
 describe("references over HTTP", () => {
   it("keeps what a mention's source says from a token that doesn't read its kind, on every read of the timeline", async () => {
     const { stub, repoId } = await repo("private", fakes(new Map()));
@@ -2671,8 +2818,13 @@ describe("references over HTTP", () => {
     }
     // What a pull request was asked for is an issue's words (githost#1095).
     const asked = "/pulls/2/page?asked_as=ines/app";
-    expect(await read(pulls, asked)).not.toContain('"asked":');
-    expect(await read({ ...issues, ...pulls }, asked)).toContain('"asked":');
+    // The page's own `asked`: `viewer.hears` has one too, of the agents waiting for the reader's answer.
+    const narrowed = await read(pulls, asked);
+    expect(JSON.parse(narrowed)).not.toHaveProperty("asked");
+    expect(narrowed).not.toContain("It breaks");
+    const whole = await read({ ...issues, ...pulls }, asked);
+    expect(JSON.parse(whole)).toHaveProperty("asked");
+    expect(whole).toContain("It breaks");
     // What closes what: each kind only for a token that reads it.
     for (const [path, narrow, title] of [
       ["/issues/2/closing?as=ines/app", pulls, "It breaks"],
@@ -2687,6 +2839,395 @@ describe("references over HTTP", () => {
     ).toBe(200);
     for (const [path, narrow, title] of cases)
       expect(await read(narrow, path), path).toContain(title);
+  });
+
+  it("lets a token write to a comment, by its id, only as it may to what the comment is on", async () => {
+    const { stub, repoId } = await repo("private", fakes(new Map()));
+    const id = async (path: string, body: unknown): Promise<number> => {
+      const { status, body: made } = await call(
+        stub,
+        OWNER,
+        "POST",
+        path,
+        body,
+      );
+      expect(status).toBe(201);
+      return (made as { readonly commentId: number }).commentId;
+    };
+    await call(stub, OWNER, "POST", "/issues", { title: "It breaks" });
+    await call(stub, OWNER, "POST", "/pulls", {
+      title: "Mend it",
+      head: { ref: "wrap", oid: B, repoId },
+      base: { ref: "main", oid: A, repoId },
+    });
+    const as = async (
+      scopes: Readonly<Record<string, "read" | "write">>,
+      method: string,
+      path: string,
+      body?: unknown,
+    ): Promise<number> => {
+      const res = await stub.fetch("https://repo" + path, {
+        method,
+        headers: {
+          Authorization: "Bearer " + (await narrowed(scopes)),
+          "Content-Type": "application/json",
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+      await res.arrayBuffer();
+      return res.status;
+    };
+    const kinds = [
+      [1, { issues: "write" }, { pull_requests: "write" }],
+      [2, { pull_requests: "write" }, { issues: "write" }],
+    ] as const;
+    const out: string[] = [];
+    for (const [number, own, other] of kinds)
+      for (const [scopes, may] of [
+        [other, false],
+        [own, true],
+      ] as const) {
+        const on = await id(`/issues/${String(number)}/comments`, {
+          body: "Said",
+        });
+        const at = "/issues/comments/" + String(on);
+        const thing = `comment/${String(on)}`;
+        await call(stub, OWNER, "PATCH", at, { body: "Said again" });
+        const issue = "/issues/" + String(number);
+        const writes = [
+          ["PATCH", at, { body: "Mine now" }],
+          ["PUT", at + "/pin"],
+          ["DELETE", at + "/pin"],
+          ["POST", at + "/reactions", { content: "+1" }],
+          ["DELETE", at + "/reactions/+1"],
+          ["POST", issue + "/reactions", { content: "+1" }],
+          ["DELETE", issue + "/reactions/+1"],
+          ["POST", "/issues/versions/restore", { thingId: thing, version: 1 }],
+          ["POST", "/issues/versions/delete", { thingId: thing, version: 1 }],
+          ["DELETE", at],
+        ] as const;
+        for (const [method, path, body] of writes) {
+          const status = await as(scopes, method, path, body);
+          if (status < 300 !== may)
+            out.push(
+              `${Object.keys(scopes)[0] ?? ""} on #${String(number)}: ${method} ${path} ${String(status)}`,
+            );
+        }
+      }
+    expect(out).toEqual([]);
+  });
+
+  // Every GET a person's token may ask of a repository, with each query of ASKED. A new read is tried by
+  // itself. It fails here until it's told how to ask one that needs a query, what a new parameter of a path
+  // names, and whether a new option can change which kind is answered.
+  it("answers a token without issues, or without pull requests, nothing of that kind, on any read", async () => {
+    const { stub, repoId } = await repo("private", fakes(new Map()));
+    const send = async (method: string, path: string, body: unknown) => {
+      const done = await call(stub, OWNER, method, path, body);
+      expect(done.status, path).toBeLessThan(300);
+    };
+    await send("POST", "/issues", { title: "issueword", body: "issueword" });
+    await send("POST", "/pulls", {
+      title: "pullword",
+      body: "pullword, fixes #1",
+      head: { ref: "wrap", oid: B, repoId },
+      base: { ref: "main", oid: A, repoId },
+    });
+    for (const [n, word] of [
+      ["1", "issueword"],
+      ["2", "pullword"],
+    ] as const) {
+      // Each names the other kind, and each text has an earlier version.
+      const beside = `beside #${n === "1" ? "2" : "1"}`;
+      await send("POST", `/issues/${n}/comments`, {
+        body: `${word} ${beside}`,
+      });
+      await send("PATCH", "/issues/comments/" + n, { body: `${word}, mended` });
+      await send("PATCH", "/issues/" + n, {
+        title: word + " x",
+        body: n === "1" ? word : word + " still fixes #1",
+      });
+      await send("POST", `/issues/${n}/reactions`, { content: "heart" });
+    }
+    await send("POST", "/pulls/2/reviews", {
+      event: "COMMENT",
+      body: "pullword",
+    });
+    // A Project for each, whose id stands for the kind of its item, as the words do.
+    const PROJECTS = { issues: 770_001, pulls: 770_002 };
+    await runInDurableObject(stub, (_i, state: DurableObjectState) => {
+      for (const [number, project] of [
+        [1, PROJECTS.issues],
+        [2, PROJECTS.pulls],
+      ] as const)
+        state.storage.sql.exec(
+          "INSERT INTO project_items (number, project_id, item_id, joined_at) VALUES (?, ?, 1, 1)",
+          number,
+          project,
+        );
+    });
+
+    /** What the reads that need a query, or whose options can change which kind is answered, are asked. */
+    const ASKED: Readonly<Record<string, readonly string[]>> = {
+      "/issues": [
+        "",
+        "?pulls=true",
+        "?pulls=true&state=all",
+        "?numbers=1,2",
+        "?numbers=1,2&pulls=true",
+      ],
+      "/issues/similar": ["?title=issueword+pullword+x"],
+      "/issues/comments": ["", "?sort=updated&direction=desc", "?since=1"],
+      "/issues/link-facts": ["?numbers=1,2"],
+      "/issues/texts": ["?numbers=1,2"],
+      "/issues/reactors": ["?issues=1,2&comments=1,2&most=5"],
+      "/issues/versions": [
+        "?thing=issue/1/title",
+        "?thing=issue/1/body",
+        "?thing=comment/1",
+        "?thing=issue/2/title",
+        "?thing=issue/2/body",
+        "?thing=comment/2",
+      ],
+      "/project-items/projects": ["?numbers=1,2"],
+      "/statuses": ["", "?number=1", "?number=2"],
+      "/statuses/issues": [
+        "?number=1&number=2",
+        "?number=1&number=2&since=1&leftSince=1",
+      ],
+      "/pulls": ["", "?numbers=1,2", "?status=all"],
+      "/overlaps": ["?ref=wrap", "?path=README.md", "?pull=2"],
+      "/merge-queue": ["?branch=main"],
+      "/issues/:number(\\d+)/sub-issue-of": ["?repo_id=1&number=2"],
+      "/ci/states": ["?oids=" + B],
+      "/pulls/:number(\\d+)/page": ["", "?placed=1", "?asked_as=acme/web"],
+    };
+    /** What needs more than this repository holds: it has no words of either kind to give away. */
+    const NEITHER: ReadonlySet<string> = new Set([
+      "/starts/setup", // a commit's files
+      "/lfs/files/:oid", // a file's bytes
+      "/forks/upstream", // a fork's commits, and this isn't one
+      "/wiki/pages", // a wiki's repository, and this isn't one
+      "/wiki/search",
+      "/pulls/versions", // a pull request's alone: pulls:read whatever it's asked
+    ]);
+    /** Options that page, order or narrow what's answered, and never add the other kind. */
+    const NARROWS: ReadonlySet<string> = new Set(
+      (
+        "limit skip after before cursor since page per_page sort direction order state states status type q " +
+        "assignee milestone labels author mentioned head_ref base refs content last first most by except " +
+        "agentId newest review repo_id timeline_after timeline_from checks_cursor placed_at as"
+      ).split(" "),
+    );
+    /** What a parameter of a path names, when it's no issue, pull request or comment on one. */
+    const OTHERS: ReadonlySet<string> = new Set(
+      (
+        "id accountId homeId statusId reviewId threadId name oid file tag placeholder pattern secret attempt " +
+        "releaseId assetId deploymentId watchId webhook_id delivery_id"
+      ).split(" "),
+    );
+
+    const every = Object.fromEntries(
+      TOKEN_PERMISSIONS.map((p) => [p, "read"] as const),
+    );
+    const without = (p: string) =>
+      Object.fromEntries(Object.entries(every).filter(([k]) => k !== p));
+    const both = await narrowed(every);
+    const narrow = [
+      {
+        seal: await narrowed(without("pull_requests")),
+        lacks: "pull requests",
+        words: ["pullword", String(PROJECTS.pulls)],
+        number: "2",
+      },
+      {
+        seal: await narrowed(without("issues")),
+        lacks: "issues",
+        words: ["issueword", String(PROJECTS.issues)],
+        number: "1",
+      },
+    ];
+    // What each read looks for in its query, so an option nobody tried shows.
+    const looked = new Set<string>();
+    const query = URLSearchParams.prototype;
+    const valuesOf = (asked: URLSearchParams, name: string): string[] => {
+      looked.add(name);
+      return [...asked].flatMap(([k, v]) => (k === name ? [v] : []));
+    };
+    vi.spyOn(query, "get").mockImplementation(function (
+      this: URLSearchParams,
+      name: string,
+    ) {
+      return valuesOf(this, name)[0] ?? null;
+    });
+    vi.spyOn(query, "getAll").mockImplementation(function (
+      this: URLSearchParams,
+      name: string,
+    ) {
+      return valuesOf(this, name);
+    });
+    vi.spyOn(query, "has").mockImplementation(function (
+      this: URLSearchParams,
+      name: string,
+    ) {
+      return valuesOf(this, name).length > 0;
+    });
+    const get = async (seal: string, path: string) => {
+      const res = await stub.fetch("https://repo" + path, {
+        headers: { Authorization: "Bearer " + seal },
+      });
+      return { status: res.status, text: await res.text() };
+    };
+
+    const wrong: string[] = [];
+    const told = new Set<string>();
+    try {
+      for (const route of OBJECT_ROUTES["RepoDomain"] ?? []) {
+        if (
+          route.method !== "GET" ||
+          !route.accepts.some((a) => a.kind === "principal") ||
+          NEITHER.has(route.path)
+        )
+          continue;
+        const named = [...route.path.matchAll(/:(\w+)/g)].map(
+          (m) => m[1] ?? "",
+        );
+        for (const name of named)
+          if (name !== "number" && name !== "commentId" && !OTHERS.has(name))
+            wrong.push(`${route.path}: what does :${name} name?`);
+        // Milestones have numbers of their own, and a review comment's id is a pull request's.
+        const kinds =
+          /^\/(issues|pulls|project-items)\b/.test(route.path) &&
+          !route.path.startsWith("/pulls/comments") &&
+          named.some((n) => n === "number" || n === "commentId");
+        const tries = ASKED[route.path] ?? [""];
+        looked.clear();
+        let holds = false;
+        for (const n of kinds ? ["1", "2"] : ["1"])
+          for (const query of tries) {
+            const path =
+              route.path
+                .replace(/:(number|commentId)\(\\d\+\)/, n)
+                .replace(/:\w+\(\\d\+\)/g, "1")
+                .replace(/:oid\b/g, A)
+                .replace(/:\w+/g, "x") + query;
+            const whole = await get(both, path);
+            if (whole.status === 400 || whole.status === 422)
+              wrong.push(`${path}: say in ASKED how to ask it. ${whole.text}`);
+            for (const t of narrow) {
+              if (t.words.some((w) => whole.text.includes(w))) {
+                told.add(`${route.path} ${t.lacks}`);
+              }
+              const got = await get(t.seal, path);
+              if (got.status !== whole.status || got.text !== whole.text)
+                holds = true;
+              const said = t.words.filter((w) => got.text.includes(w));
+              if (said.length > 0)
+                wrong.push(`${path}: without ${t.lacks}, told ${said.join()}`);
+              if (kinds && n === t.number && got.status < 400)
+                wrong.push(`${path}: without ${t.lacks}, answered`);
+            }
+          }
+        if (holds)
+          for (const name of looked)
+            if (
+              !NARROWS.has(name) &&
+              !tries.some((q) => new URLSearchParams(q).has(name))
+            )
+              wrong.push(`${route.path}: try ?${name}=, or say it narrows`);
+      }
+    } finally {
+      vi.restoreAllMocks();
+    }
+    expect(wrong).toEqual([]);
+    // The words were there to be told: each read of both kinds tells them to a token with both.
+    for (const path of [
+      "/issues",
+      "/issues/similar",
+      "/issues/comments",
+      "/issues/comments/:commentId(\\d+)",
+      "/issues/:number(\\d+)/closing",
+      "/issues/versions",
+      "/issues/texts",
+      "/project-items/projects",
+      "/statuses/issues",
+    ])
+      for (const { lacks } of narrow)
+        expect([...told], path).toContain(`${path} ${lacks}`);
+  });
+
+  it("fills a page, and says what follows it, as if what a token doesn't read weren't there", async () => {
+    const { stub, repoId } = await repo("private", fakes(new Map()));
+    await call(stub, OWNER, "POST", "/issues", { title: "It breaks" });
+    await call(stub, OWNER, "POST", "/pulls", {
+      title: "Mend it",
+      head: { ref: "wrap", oid: B, repoId },
+      base: { ref: "main", oid: A, repoId },
+    });
+    for (const n of [2, 1, 2, 2, 1, 2, 1, 2])
+      await call(stub, OWNER, "POST", `/issues/${String(n)}/comments`, {
+        body: "On " + String(n),
+      });
+    const get = async (
+      scopes: Readonly<Record<string, "read" | "write">>,
+      path: string,
+    ) => {
+      const res = await stub.fetch("https://repo" + path, {
+        headers: { Authorization: "Bearer " + (await narrowed(scopes)) },
+      });
+      return { status: res.status, body: await res.json() };
+    };
+    /** Each page's comments, following `next`. */
+    const pages = async (
+      scopes: Readonly<Record<string, "read" | "write">>,
+      query: string,
+    ): Promise<number[][]> => {
+      const out: number[][] = [];
+      let next: string | null = "";
+      while (next !== null) {
+        const { body } = await get(
+          scopes,
+          `/issues/comments?limit=2${query}${next === "" ? "" : "&cursor=" + next}`,
+        );
+        const page = body as Repo.Page<Issues.CommentVal>;
+        out.push(page.items.map((c) => c.commentId));
+        next = page.next;
+      }
+      return out;
+    };
+    const issues = { issues: "read" } as const;
+    const pulls = { pull_requests: "read" } as const;
+    expect(await pages(issues, "")).toEqual([[2, 5], [7]]);
+    expect(await pages(issues, "&direction=desc")).toEqual([[7, 5], [2]]);
+    expect(await pages(issues, "&skip=1")).toEqual([[5, 7]]);
+    expect(await pages(pulls, "")).toEqual([[1, 3], [4, 6], [8]]);
+    expect(await pages({ ...issues, ...pulls }, "")).toEqual([
+      [1, 2],
+      [3, 4],
+      [5, 6],
+      [7, 8],
+    ]);
+    // The list's counts are of what it lists; asking for it takes issues.
+    const listed = async (scopes: Readonly<Record<string, "read">>) => {
+      const { body } = await get(scopes, "/issues?pulls=true&limit=1");
+      const { items, next, counts } = body as Issues.Listed;
+      return { items: items.map((i) => i.number), next: next !== null, counts };
+    };
+    expect(await listed(issues)).toMatchObject({
+      items: [1],
+      next: false,
+      counts: { open: 1, closed: 0 },
+    });
+    expect(await listed({ ...issues, ...pulls })).toMatchObject({
+      items: [2],
+      next: true,
+      counts: { open: 2, closed: 0 },
+    });
+    for (const [scopes, path] of [
+      [pulls, "/issues?pulls=true"],
+      [{ contents: "read" }, "/issues/comments"],
+    ] as const)
+      expect((await get(scopes, path)).status, path).toBe(403);
   });
 });
 
@@ -4472,6 +5013,33 @@ describe("what agents said, over HTTP", () => {
     expect((await call(stub, MEMBER, "GET", "/statuses/issues")).status).toBe(
       400,
     );
+  });
+
+  it("says which open issues the caller may close: by role, or as whoever opened it", async () => {
+    const { stub } = await repo("private", fakes(new Map([[MEMBER, "read"]])));
+    const open = async (by: number): Promise<number> => {
+      const r = await call(stub, by, "POST", "/issues", { title: "Tides" });
+      return Number(Reflect.get(Object(r.body), "number"));
+    };
+    const of = [await open(OWNER), await open(MEMBER)];
+    const q =
+      "/statuses/issues?" + of.map((n) => `number=${String(n)}`).join("&");
+    const may = async (who: number) => {
+      const { body } = await call(stub, who, "GET", q);
+      const { issues } = body as {
+        issues: { issue: { number: number }; mayClose?: true }[];
+      };
+      return issues
+        .filter((i) => i.mayClose === true)
+        .map((i) => i.issue.number);
+    };
+    expect(await may(OWNER)).toEqual(of);
+    expect(await may(MEMBER)).toEqual([of[1]]);
+    await call(stub, OWNER, "PATCH", `/issues/${String(of[1])}`, {
+      state: "closed",
+    });
+    expect(await may(OWNER)).toEqual([of[0]]);
+    expect(await may(MEMBER)).toEqual([]);
   });
 
   it("says what landed for an issue since an instant, within the rows it declares: merged pulls and commits that name it", async () => {

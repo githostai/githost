@@ -11,7 +11,8 @@
 //    report comes back by queue as every job's, and its swap records how the push ended (recordPush).
 //
 // A start that fails is recorded and tried again RETRY_MS on, unless nothing would change by then
-// (the key not given, the repository not public).
+// (the key not given, the repository not public). Whoever set the mirror up is told when it stops, once each
+// time (tellStopped): the other side may be what puts their site online, and nobody looks at this page.
 import { failureLine } from "@githost/lib/failure-line";
 import { countItems } from "@githost/lib/row-meter-part";
 import type { SqlStorage } from "@cloudflare/workers-types";
@@ -20,14 +21,18 @@ import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import { grantFor } from "../git/git-fetch.ts";
+import * as AccountNotice from "../notify/account-notice.ts";
+import * as Notify from "../notify/notify.ts";
 import { JOB_DEADLINE_MS, type SwapMessage } from "../packs/jobs.ts";
 import * as PacksSql from "../packs/packs-sql.ts";
 import { objectsOf } from "../packs/plan.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
+import * as ReplicationOps from "../replication/replication-ops.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Mirror from "./mirror.ts";
 import * as MirrorSql from "./mirror-sql.ts";
 import { mirrorKeyOf } from "./mirror-seams.ts";
+import { pushFailure } from "./mirror-words.ts";
 
 const HEADS = "refs/heads/";
 /** The tags a mirror carries: releases, by the usual name. */
@@ -36,6 +41,8 @@ const TAGS = "refs/tags/v";
 const DELAY_MS = 10_000;
 /** A push that couldn't start: tried again after this. */
 const RETRY_MS = 15 * 60_000;
+/** A failure that's tried again is told once it has lasted this long: a host that's down for minutes isn't news. */
+const TELL_AFTER_MS = 60 * 60_000;
 /** The most tags one push carries (the engine's MAX_MIRROR_REFS, less the branch). */
 const MAX_TAGS = 999;
 
@@ -233,14 +240,53 @@ function pushNow(context: Repo.Context): Mirror.View {
   });
 }
 
+/**
+ * Tell whoever set the mirror up that its pushes don't go, once for each time it stops: at once when nothing
+ * tries again by itself, or after TELL_AFTER_MS of trying. After recordPush, in its transaction.
+ */
+function tellStopped(context: Repo.Context, now: number, again: boolean): void {
+  const { sql, entity } = context;
+  const row = MirrorSql.select(sql);
+  if (row === undefined || row.failingSince === null) return;
+  // Told since it was set up as it is now: whoever sets it up again hasn't been.
+  if (row.toldAt !== null && row.toldAt >= row.setAt) return;
+  if (again && now - row.failingSince < TELL_AFTER_MS) return;
+  const { host, path } = row.remote;
+  const why = pushFailure(row.lastPush?.error ?? "", host).said;
+  const repoId = String(entity.repoId);
+  MirrorSql.markTold(sql, now);
+  ReplicationOps.inboxOutbox(context, entity, now).put(
+    Notify.inboxDest(row.setBy),
+    {
+      type: "inbox/delivery",
+      at: now,
+      delivery: AccountNotice.delivery(
+        {
+          event: `mirror-stopped:r${repoId}.${String(row.failingSince)}`,
+          id: `mirror:r${repoId}`,
+          title: `Changes in ${entity.name} aren't reaching ${host}/${path}: ${why.replace(/\.$/, "")}`,
+          repo: {
+            repoId: entity.repoId,
+            tenantId: entity.tenantId,
+            visibility: entity.visibility,
+          },
+          url: `/repos/${repoId}/settings/mirror`,
+        },
+        now,
+      ),
+    },
+  );
+}
+
 /** A push that ended without going: recorded, and tried again later when that could change it. */
 function failed(
-  sql: SqlStorage,
+  context: Repo.Context,
   sha: string | null,
   error: string,
   now: number,
   again: boolean,
 ): void {
+  const { sql } = context;
   MirrorSql.recordPush(sql, {
     at: now,
     sha,
@@ -251,6 +297,7 @@ function failed(
     refs: [],
   });
   if (again) wantAt(sql, now + RETRY_MS);
+  tellStopped(context, now, again);
 }
 
 /**
@@ -272,7 +319,7 @@ async function start(context: Repo.Context): Promise<void> {
     MirrorSql.clearDue(sql);
     if (entity.visibility !== "public") {
       failed(
-        sql,
+        context,
         null,
         "the repository isn't public, so it isn't mirrored",
         now,
@@ -342,7 +389,7 @@ async function start(context: Repo.Context): Promise<void> {
     context.storage.transactionSync(() => {
       const t = Date.now();
       PacksSql.endJob(sql, job.jobId, "refused", reason);
-      failed(sql, sha, reason, t, again);
+      failed(context, sha, reason, t, again);
     });
   }
 }
@@ -384,11 +431,12 @@ function resultOf(v: Record<string, unknown>): MirrorResult {
 
 /** A mirror job's swap: how its push ended. In the swap's transaction. */
 function swapMirror(
-  sql: SqlStorage,
+  context: Repo.Context,
   job: PacksSql.JobVal,
   value: MirrorResult,
   now: number,
 ): void {
+  const { sql } = context;
   const bad = value.refs.filter((r) => !r.ok);
   MirrorSql.recordPush(sql, {
     at: now,
@@ -403,16 +451,18 @@ function swapMirror(
     refs: value.refs,
   });
   PacksSql.endJob(sql, job.jobId, "swapped", null);
+  // What the other side refused stays refused: nothing goes until the next push here, or somebody asks.
+  if (bad.length > 0) tellStopped(context, now, false);
 }
 
 /** A mirror job refused (no report by its deadline, or the engine's failure): tried again later. */
 function refused(
-  sql: SqlStorage,
+  context: Repo.Context,
   job: PacksSql.JobVal,
   reason: string,
   now: number,
 ): void {
-  failed(sql, shaOf(job.inputs[0]), reason, now, true);
+  failed(context, shaOf(job.inputs[0]), reason, now, true);
 }
 
 export {
@@ -429,5 +479,6 @@ export {
   RETRY_MS,
   start,
   swapMirror,
+  TELL_AFTER_MS,
   view,
 };

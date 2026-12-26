@@ -175,7 +175,7 @@ export default async function walk(w: Walk): Promise<void> {
       check(
         `${as}: and says so`,
         (await page.locator(".rp-in").first().innerText()).includes(
-          `With pull request #${String(opened["number"])}'s changes, not in ${REPO} until merged`,
+          `With pull request #${String(opened["number"])}'s changes, not merged yet`,
         ),
       );
       await shot(`landed-${as}`);

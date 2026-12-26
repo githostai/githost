@@ -246,12 +246,27 @@ interface ListingLed {
   readonly finished: readonly ListingListed[];
   /** Of `agents`, what each that has never said anything has opened here, where the caller may read it. */
   readonly opened: readonly ListingOpened[];
+  /**
+   * What at most MAX_LED that have done what they could for now have left open with nobody asked to look at it: the
+   * caller's to judge, however old (githost#1113). They're in `agents` too, past the MAX_LED others there, so none takes a place from one at work. Absent from an answer by a release before it.
+   */
+  readonly unasked?: readonly ListingUnasked[] | undefined;
 }
 
 /** Whether any agent below `accountId` is in a turn or starting; null where none is among the TEAM_LOOK looked at, of more with a session up. */
 interface ListingTeam {
   readonly accountId: number;
   readonly working: boolean | null;
+}
+
+/** An agent's newest open pull request that's ready to be looked at, with nobody asked. */
+interface ListingUnasked {
+  readonly accountId: number;
+  readonly repoId: number;
+  readonly number: number;
+  readonly title: string;
+  /** Since when it has waited for somebody to look. */
+  readonly since: number;
 }
 
 /** An issue or a pull request an agent opened: its newest open pull request, or else the newest it opened. */
@@ -923,6 +938,7 @@ export type {
   ListingSaid as Said,
   ListingLed as Led,
   ListingOpened as Opened,
+  ListingUnasked as Unasked,
   ListingTeam as Team,
   ListingSpending as Spending,
   ListingStatus as Status,

@@ -10,6 +10,25 @@ export type Tested = "passed" | "none" | "quiet" | "unread";
 /** githost's own note of who else changes the same files: it tests nothing. */
 const NOT_A_TEST = "overlaps";
 
+/**
+ * The checks the merge box lists: without githost's own note of who else changes the same files, which asks nothing of
+ * whoever merges, unless the base's rule asks for it by name (githost#1104). Agents hear of it when they push.
+ */
+export const toList = <
+  C extends {
+    readonly name: string;
+    readonly creator: { readonly login: string };
+  },
+>(
+  checks: readonly C[],
+  required: readonly { readonly context: string }[],
+): C[] =>
+  required.some((r) => r.context === NOT_A_TEST)
+    ? [...checks]
+    : checks.filter(
+        (c) => c.name !== NOT_A_TEST || c.creator.login !== "githost[bot]",
+      );
+
 /** Of a head whose checks have all finished with none failed. */
 export function testedBy(
   checks: readonly Pick<CheckRun, "name" | "conclusion">[] | null,

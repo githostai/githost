@@ -200,6 +200,8 @@ const EXPORTED: Readonly<Record<string, Readonly<Record<string, IdKind>>>> = {
     repo_id: "repo",
     creator_id: "account",
     creator_owner_id: "account",
+    said_by_id: "account",
+    said_by_owner_id: "account",
   },
   deployment_statuses: {
     repo_id: "repo",

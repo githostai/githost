@@ -31,6 +31,7 @@ import {
   LEFT_SHOWN_MS,
   leftOf,
   openedReadable,
+  unaskedReadable,
   type Led,
 } from "./led";
 import { orderRepos, readOrders, type Orders } from "./order";
@@ -300,6 +301,8 @@ export async function readHome(
             ...told.flatMap((a) => a.said?.issue?.repoId ?? []),
             // What one that has said nothing opened: its row says so in place of words.
             ...saying.led.agents.flatMap((a) => a.opened?.repoId ?? []),
+            // What one left open with nobody asked to look at it.
+            ...saying.led.agents.flatMap((a) => a.unasked?.repoId ?? []),
             // Where an agent asked them in a comment: its row says where.
             ...saying.led.agents.flatMap((a) => a.ask?.repoId ?? []),
             ...places.map((on) => on.repoId),
@@ -336,6 +339,12 @@ export async function readHome(
               a.said !== null || a.opened === null
                 ? []
                 : [{ repoId: a.opened.repoId, number: a.opened.number }],
+            ),
+            // And what one left open may be merged or answered since.
+            ...saying.led.agents.flatMap((a) =>
+              a.unasked === null
+                ? []
+                : [{ repoId: a.unasked.repoId, number: a.unasked.number }],
             ),
           ],
         },
@@ -384,6 +393,7 @@ export async function readHome(
       since: doneSince(a.said, links),
       left: leftOf(a, links),
       opened: openedReadable(a.opened, names, links),
+      unasked: unaskedReadable(a.unasked, names, links),
     }));
   const finished = issuesReadable(saying.led.finished, names).map((a) => ({
     ...goalNamed(a, links),
@@ -395,7 +405,12 @@ export async function readHome(
       : lessOver(
           needs,
           new Set(
-            led.flatMap((a) => (a.goal?.over === undefined ? [] : [a.agentId])),
+            // Nor is anything wrong with one that left its work for them to look at: that's what it waits for.
+            led.flatMap((a) =>
+              a.goal?.over === undefined && a.unasked === null
+                ? []
+                : [a.agentId],
+            ),
           ),
         );
   return {

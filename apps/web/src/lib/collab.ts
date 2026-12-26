@@ -440,19 +440,6 @@ export type WaitingOn = {
   /** The teams it waits on too, as a sentence names them (teamsSaid); absent for none. */
   teams?: readonly string[] | undefined;
 } | null;
-/** Another branch or pull request changing some of a pull request's files (V3 overlap; …/pulls/:n/page). */
-export interface PullOverlap {
-  ref: string;
-  branch: string | null;
-  pull_request: { number: number; html_url: string } | null;
-  /** Who pushed there last; null when no one by account. */
-  agent: { login: string; type: string } | null;
-  /** Absent in a stranger's answer (whom an agent acts for is people's business). */
-  on_behalf_of?: { login: string } | null | undefined;
-  pushed_at: string;
-  paths: string[];
-}
-
 export interface Pull {
   number: number;
   state: "open" | "closed";

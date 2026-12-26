@@ -35,6 +35,23 @@ export function goneAndNew(
   return { gone: notIn(old, now), fresh: notIn(now, old), was: old.size };
 }
 
+/** What a page calls itself, likeliest first: its first heading, then its title. None where it's a list. */
+export function titlesOf(text: string, kind: TextKind): readonly string[] {
+  const found =
+    kind === "html"
+      ? [
+          /<h1[\s>][^]*?<\/h1/i.exec(text)?.[0],
+          /<title[\s>][^]*?<\/title/i.exec(text)?.[0],
+        ].map((el) => el?.replace(/<title[^>]*>|<\/title/gi, "\n"))
+      : kind === "markdown"
+        ? [/^#\s.+$/m.exec(text)?.[0]]
+        : [];
+  return found.flatMap((el) => {
+    const words = el === undefined ? "" : blocks(el, kind).join(" ");
+    return words === "" ? [] : [words];
+  });
+}
+
 /** Past this many pairs, they aren't likened to each other. */
 const PAIRS = 40_000;
 
@@ -61,18 +78,21 @@ function likeness(
  * the order that files are read in: a rule that went missing matters more than twenty prices that changed. Undefined
  * where nothing is gone.
  */
-export function mostLost({ gone, fresh }: GoneAndNew): number | undefined {
+export function mostLost({
+  gone,
+  fresh,
+}: Pick<GoneAndNew, "gone" | "fresh">): number | undefined {
   if (gone.length === 0) return undefined;
   const like = likeness(gone, fresh);
   return like === undefined ? 0.5 : 1 - Math.min(...like);
 }
 
 /**
- * `gone` with those least like anything new first: one that was only put another way shares most of its words with a new
- * sentence, and one that was lost shares few. It's a guess at which to read first where they aren't all shown, so it
- * only orders them. Those alike in this stay in the order they stand.
+ * `gone` with those least like anything new last, next to Merge: one that was only put another way shares most of its words with a new
+ * sentence, and one that was lost shares few. It's a guess, so it only orders
+ * them. Those alike in this stay in the order they stand.
  */
-export function leastLikeFirst(
+export function leastLikeLast(
   gone: readonly string[],
   fresh: readonly string[],
 ): readonly string[] {
@@ -80,7 +100,7 @@ export function leastLikeFirst(
   if (like === undefined) return gone;
   return gone
     .map((s, i) => ({ s, like: like[i] ?? 0 }))
-    .toSorted((a, b) => a.like - b.like)
+    .toSorted((a, b) => b.like - a.like)
     .map((x) => x.s);
 }
 

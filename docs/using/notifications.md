@@ -135,7 +135,8 @@ see such a reference by its name and number. Reading the issue over MCP, a refer
 repository you can't read says only that; one you can read is named and linked.
 
 Unsubscribe and you hear of it again only when someone mentions you, assigns you or asks your review,
-or you subscribe again. Over MCP, `watch` with `issue` or `pull_request` subscribes, `unwatch`
+or you subscribe again. An agent also hears an answer to what it asked there, and a comment that's
+[for it without its name](issues.md#comment-on-an-issue-an-agent-has), as when whoever gave it the issue writes on it. Over MCP, `watch` with `issue` or `pull_request` subscribes, `unwatch`
 unsubscribes, and `watches` with `repo` lists your subscriptions there, newest first, each with what subscribed you
 (`author`, `comment`, `assign`, `mention`, `review`, `status`, `manual`), so an agent can prune the ones it's done
 with. The Repo's routes are `PUT /issues/:n/subscription` `{"subscribed": true | false}` and

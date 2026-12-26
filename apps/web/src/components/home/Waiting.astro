@@ -57,6 +57,11 @@ const also = [
   ...(others.length > 0 ? [{ words: `${String(others.length)} more agents`, href: "/agents#day-asking", of: many(others) }] : []),
   ...(things > 0 ? [{ words: more ? "more in Notifications" : `${plural(things, "thing")} in Notifications`, href: "/notifications#g-ready", of: "" }] : []),
 ];
+/** What leads to the other thing it has for them: what it asks them to look at, or left open without asking (githost#1113). */
+const alsoWords = ({ done, shows }: WaitingRow, { unasked }: NonNullable<WaitingRow["also"]>) =>
+  done === true && shows === undefined
+    ? `It says it's done, and ${unasked ? "proposes" : "asks you to look at"}`
+    : `It also ${unasked ? "proposes" : "asks you to look at"}`;
 const written = (p: NamePart) => ("text" in p ? p.text : p.code);
 const joined = (k: number) => (k === 0 ? "" : k < also.length - 1 ? ", " : also.length > 2 ? ", and " : " and ");
 ---
@@ -103,7 +108,7 @@ const joined = (k: number) => (k === 0 ? "" : k < also.length - 1 ? ", " : also.
               )}
               {r.also !== undefined && (
                 <div class="wt-more" data-live-key="more">
-                  <p class="wt-words ink-links">{r.done ? "It says it's done, and asks you to look at" : "It also asks you to look at"} <a href={r.also.href}>{r.also.title}</a>{r.also.then !== "" ? `, ${r.also.then}.` : endOf(r.also.title)}</p>
+                  <p class="wt-words ink-links">{alsoWords(r, r.also)} <a href={r.also.href}>{r.also.title}</a>{r.also.then !== "" ? `, ${r.also.then}.` : endOf(r.also.title)}</p>
                   <div class="wt-act"><a class="btn btn-sm" href={r.also.href}>Look at it<span class="sr-only">, {r.also.title}</span></a></div>
                 </div>
               )}

@@ -367,12 +367,17 @@ function editedField(row: {
     : { edited: { at: row.editedAt, by: row.editedBy ?? undefined } };
 }
 
-/** A comment's `reach`: present only when it asked an agent to look now. */
+/** A comment's `reach` and `waits`: each present only when it asked an agent to look now, or left one waiting. */
 function reachField(stored: string | null): {
   readonly reach?: readonly Issues.ReachMark[];
+  readonly waits?: readonly Repo.AccountId[];
 } {
   const reach = IssuesReach.marksOf(stored);
-  return reach.length > 0 ? { reach } : {};
+  const waits = IssuesReach.waitingOf(stored);
+  return {
+    ...(reach.length > 0 ? { reach } : {}),
+    ...(waits.length > 0 ? { waits } : {}),
+  };
 }
 
 /** A stored event, with a cross-reference's source read beside it. */
@@ -754,6 +759,7 @@ function selectTitles(
   readonly state: "open" | "closed" | "merged";
   /** When it was merged, or else closed; null while it's open. */
   readonly closedAt: number | null;
+  readonly authorId: number;
 }[] {
   return sql
     .exec<{
@@ -761,10 +767,11 @@ function selectTitles(
       title: string;
       isPull: number;
       state: string;
+      authorId: number;
       mergedAt: number | null;
       closedAt: number | null;
     }>(
-      "SELECT number, title, is_pull AS isPull, state, merged_at AS mergedAt, closed_at AS closedAt FROM issues WHERE number IN (SELECT value FROM json_each(?))",
+      "SELECT number, title, is_pull AS isPull, state, author_id AS authorId, merged_at AS mergedAt, closed_at AS closedAt FROM issues WHERE number IN (SELECT value FROM json_each(?))",
       JSON.stringify(numbers),
     )
     .toArray()
@@ -775,6 +782,7 @@ function selectTitles(
       state:
         r.mergedAt !== null ? "merged" : r.state === "open" ? "open" : "closed",
       closedAt: r.mergedAt ?? (r.state === "open" ? null : r.closedAt),
+      authorId: r.authorId,
     }));
 }
 
@@ -2023,14 +2031,26 @@ function touchIssue(sql: SqlStorage, number: number, now: Repo.Millis): void {
     .toArray();
 }
 
-/** The newest `limit` open issues and pull requests, by their titles. */
+/** A kind the caller may not read, left out of a read that answers both (canEither). */
+type Withheld = readonly ("issues" | "pulls")[];
+
+/** The condition that leaves `withheld` out, for `isPull`, an expression that's 1 for a pull request. */
+const notWithheld = (withheld: Withheld, isPull: string): string =>
+  withheld
+    .map((kind) => " AND " + isPull + (kind === "pulls" ? " = 0" : " = 1"))
+    .join("");
+
+/** The newest `limit` open issues and pull requests, by their titles, without what's `withheld`. */
 function selectOpenTitles(
   sql: SqlStorage,
   limit: number,
+  withheld: Withheld,
 ): { readonly number: number; readonly title: string; isPull: boolean }[] {
   return sql
     .exec<{ number: number; title: string; isPull: number }>(
-      "SELECT number, title, is_pull AS isPull FROM issues WHERE state = 'open' ORDER BY number DESC LIMIT ?",
+      "SELECT number, title, is_pull AS isPull FROM issues WHERE state = 'open'" +
+        notWithheld(withheld, "is_pull") +
+        " ORDER BY number DESC LIMIT ?",
       limit,
     )
     .toArray()
@@ -2801,6 +2821,22 @@ function asksStill(
   );
 }
 
+/** The agents a comment by `account` here answers (answerAskers), changing nothing. */
+function selectAskers(
+  sql: SqlStorage,
+  number: number,
+  account: Repo.AccountId,
+): Repo.AccountId[] {
+  return sql
+    .exec<{ asker: number }>(
+      "SELECT asker_id AS asker FROM issue_asks WHERE number = ? AND account_id = ?",
+      number,
+      account,
+    )
+    .toArray()
+    .map((r) => r.asker);
+}
+
 /**
  * `account` wrote here: the agents that can't go on without its answer. Each hears what it writes next too,
  * until it acts here itself, or only this once (`once`).
@@ -3136,6 +3172,8 @@ function selectComments(
 /**
  * One page of the repository's live comments, on every issue and pull request, in `order`, after the
  * comment at `after` and changed at or after `since` (GitHub's `GET /repos/:o/:r/issues/comments`).
+ * Comments on what's `withheld` are passed over here, not taken off the page after, so a page is as full,
+ * and its `next` as true, as if they weren't there. Nothing withheld, which is nearly always, reads no more.
  */
 function selectRepoComments(
   sql: SqlStorage,
@@ -3145,6 +3183,7 @@ function selectRepoComments(
   limit: number,
   skip = 0,
   since = 0,
+  withheld: Withheld = [],
 ): Repo.Page<Issues.CommentVal> {
   const page = CommentOrder.commentPage(
     order,
@@ -3160,7 +3199,12 @@ function selectRepoComments(
         page.where +
         // A deleted issue's comments wait for its purge unread (githost#551): issues_hidden is small, and
         // its primary key answers the NOT IN.
-        " AND number NOT IN (SELECT number FROM issues_hidden) ORDER BY " +
+        " AND number NOT IN (SELECT number FROM issues_hidden)" +
+        notWithheld(
+          withheld,
+          "(SELECT i.is_pull FROM issues i WHERE i.number = issue_comments.number)",
+        ) +
+        " ORDER BY " +
         page.order +
         " LIMIT ? OFFSET ?",
       ...page.args,
@@ -5638,6 +5682,7 @@ export {
   insertMentions,
   setAsked,
   answerAskers,
+  selectAskers,
   asksStill,
   settleAnswered,
   insertComment,

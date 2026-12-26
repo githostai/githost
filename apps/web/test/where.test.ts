@@ -4,10 +4,13 @@ import { describe, it } from "node:test";
 import type * as Place from "@githost/auth/place";
 import {
   choiceOf,
+  EITHER_PLACE,
   heldIn,
   mayGoElsewhere,
   markedIn,
+  ON_GITHOST,
   overflowWords,
+  pickedForKeys,
   placeWords,
   ranWhere,
   startsOnComputer,
@@ -930,6 +933,28 @@ void describe("where an agent's first words start it, and where its session is (
     );
     assert.equal(told([trial], null), undefined);
     assert.equal(told([{ name: "old", until: now }], "surely"), undefined);
+  });
+  void it("picks the one place an agent's keys work, never a computer, and nothing where there's a choice (githost#1081)", () => {
+    const at = (value: string) => ({
+      value,
+      label: value,
+      detail: "",
+      link: null,
+      spend: STOPS,
+      onlyNamed: false,
+    });
+    const own = [
+      at("computer"),
+      at(`${EITHER_PLACE}:${laptop.id}`),
+      at(laptop.id),
+    ];
+    assert.equal(pickedForKeys([...own, at(ON_GITHOST)], [wren]), ON_GITHOST);
+    assert.equal(pickedForKeys([...own, at(wren.id)], [wren]), wren.id);
+    assert.equal(
+      pickedForKeys([...own, at(ON_GITHOST), at(wren.id)], [wren]),
+      null,
+    );
+    assert.equal(pickedForKeys(own, [wren]), null);
   });
   void it("names where a session is only to whoever is told of the computer", () => {
     const on = { runner: laptop.id, place: "computer" };

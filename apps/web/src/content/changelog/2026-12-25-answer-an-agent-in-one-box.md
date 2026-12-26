@@ -14,5 +14,5 @@ answered. Home then says what comes next.
 
 If you close the issue without writing anything, the agent hears that you didn't answer, and that closing it isn't a yes.
 
-Since December 26, Home shows every question the agent asked in that comment, or ends with "…" if they don't all fit. If the
+Since December 26, Home shows every question an agent asks in one comment, or ends with "…" if they don't all fit. If the
 agent's computer is offline, the issue says so, and that the agent goes on once it's back.

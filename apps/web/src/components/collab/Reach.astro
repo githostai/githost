@@ -1,7 +1,8 @@
 ---
 /**
  * The reach line: under a comment box's buttons, one row per agent the draft mentions, or, where it names
- * nobody, for the agent that reads it anyway (`here.hears`, githost#1062). It comes in a moment after the words are typed, so it's below them: above, it would move the button from under somebody pressing it. Each
+ * nobody, for each agent that reads it anyway (`here.hears`, githost#1062, #1106). Then a line for those it leaves
+ * waiting: agents assigned here that it isn't for, or that it wakes nobody. It comes in a moment after the words are typed, so it's below them: above, it would move the button from under somebody pressing it. Each
  * says what the agent is doing and when it will read the comment: after the step it's on, or woken.
  * There's no choice to make: the comment is the act, the same whoever writes it (docs/api/pulls.md,
  * "Reaching an agent from a comment").
@@ -32,13 +33,14 @@ const viewer = Astro.locals.me?.name ?? "";
     data-here={JSON.stringify(here)}
   >
     <p class="reach-more" hidden></p>
+    <p class="reach-state reach-unheard" hidden></p>
     <p class="sr-only" aria-live="polite" data-reach-live></p>
   </div>
 )}
 <script>
   import { critter } from "../../lib/critters";
   import { agentPath } from "../../lib/format";
-  import { MAX_READS, MAX_ROWS, moreWords, reachUrl, readersOf, statePieces, type OutsideRead, type ReachHere, type ReachRead } from "../../lib/reach";
+  import { MAX_READS, MAX_ROWS, moreWords, reachUrl, readersOf, statePieces, cantLook, unheardPieces, waitersOf, type OutsideRead, type ReachHere, type ReachRead } from "../../lib/reach";
   import { localizeAll } from "../../lib/local-times";
   import { draw } from "../../lib/reach-draw";
 
@@ -97,6 +99,7 @@ const viewer = Astro.locals.me?.name ?? "";
     };
     const here = JSON.parse(box.dataset.here ?? "null") as ReachHere;
     const more = box.querySelector<HTMLElement>(".reach-more")!;
+    const unheard = box.querySelector<HTMLElement>(".reach-unheard")!;
     const live = box.querySelector<HTMLElement>("[data-reach-live]")!;
     // Each login is read once for the page; a person (or anyone without a read) is null.
     const reads = new Map<string, Promise<ReachRead | OutsideRead | null>>();
@@ -125,6 +128,12 @@ const viewer = Astro.locals.me?.name ?? "";
       const agents = got.filter((g): g is readonly [string, ReachRead | OutsideRead] => g[1] !== null);
       // "@lead" and "@harbor/lead" are one agent: one row, by its whole name.
       const each = [...new Map(agents.map(([, r]) => [r.login, r] as const))];
+      // Those it leaves waiting: one that couldn't look now either, stopped say, has a row that says how it stands.
+      const waits = waitersOf(text.value, caret, here, each.map(([login]) => login));
+      const stand = await Promise.all((waits ?? []).filter((l) => reads.has(l.toLowerCase()) || reads.size < MAX_READS).map((l) => read(l.toLowerCase())));
+      if (mine !== turn) return;
+      const stuck = stand.filter((r) => r !== null).filter(cantLook);
+      each.push(...stuck.map((r): [string, ReachRead | OutsideRead] => [r.login, r]));
       const shown = each.slice(0, MAX_ROWS);
       const fresh: HTMLElement[] = [];
       // Rows that leave go.
@@ -141,9 +150,22 @@ const viewer = Astro.locals.me?.name ?? "";
       const rest = each.length - shown.length;
       more.hidden = rest <= 0;
       more.textContent = rest > 0 ? moreWords(rest) : "";
-      box.classList.toggle("reach-on", rows.size > 0);
-      if (fresh.length > 0)
-        live.textContent = fresh.map(spoken).join(" ");
+      const later = waits?.filter((l) => !stuck.some((r) => r.login === l)) ?? null;
+      const left = unheardPieces(text.value, here, later, each.length);
+      const words = el("span");
+      words.append(...(left ?? []).map(draw));
+      const said = words.textContent;
+      const isNew = said !== unheard.dataset.said;
+      if (isNew) {
+        unheard.dataset.said = said;
+        unheard.hidden = left === null;
+        // It begins with the first one's name, whose mark stands before it as in a row.
+        const [first] = later ?? [];
+        unheard.replaceChildren(...(first === undefined ? [] : [mark(first)]), words);
+      }
+      box.classList.toggle("reach-on", rows.size > 0 || left !== null);
+      const news = [...fresh.map(spoken), ...(isNew ? [said] : [])].filter((t) => t !== "");
+      if (news.length > 0) live.textContent = news.join(" ");
     };
     text.addEventListener("input", () => void update());
     // The caret leaving a name finishes it, by arrow, click or leaving the box: nothing typed.
@@ -166,5 +188,7 @@ const viewer = Astro.locals.me?.name ?? "";
   .reach-told .reach-state > span { color: var(--fg-muted); }
   .reach-ref { color: var(--fg-muted); }
   .reach-go { white-space: nowrap; }
+  .reach-unheard { font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
+  .reach-unheard[hidden] { display: none; }
   .reach-more { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); padding-inline-start: calc(20px + var(--space-inline)); } /* spacing: in line with the words after the mark above */
 </style>
