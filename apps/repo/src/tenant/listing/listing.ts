@@ -258,6 +258,17 @@ interface ListingLed {
    * nothing that shows it, and the caller may call it done: made since it was last asked, whatever it was for (githost#1114). Absent from an answer by a release before it.
    */
   readonly pushed?: readonly ListingPushed[] | undefined;
+  /**
+   * What each of those looked at that waits for the caller, and isn't in `agents`, was asked for: a page names it by that,
+   * since people remember what they asked for and not which agent has it (githost#1124). Absent from an answer by a release before it.
+   */
+  readonly askedFor?: readonly ListingAskedFor[] | undefined;
+}
+
+/** The goal an agent was set, in the words it was set in. */
+interface ListingAskedFor {
+  readonly accountId: number;
+  readonly sentence: string;
 }
 
 /** Whether any agent below `accountId` is in a turn or starting; null where none is among the TEAM_LOOK looked at, of more with a session up. */
@@ -972,6 +983,7 @@ export type {
   ListingSaid as Said,
   ListingLed as Led,
   ListingOpened as Opened,
+  ListingAskedFor as AskedFor,
   ListingPushed as Pushed,
   ListingUnasked as Unasked,
   ListingTeam as Team,

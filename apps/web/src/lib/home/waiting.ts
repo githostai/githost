@@ -11,8 +11,10 @@ import { goalInMessage } from "@githost/lib/inbound";
 import type { Needs } from "@githost/rest/home";
 import { showsDone, type ShowsDone } from "../account/shows-done.ts";
 import type { RefsNow } from "../status-refs.ts";
+import { statusWords } from "../status-html.ts";
 import {
   askInMessage,
+  askShown,
   askWords,
   atWrote,
   onOf,
@@ -42,8 +44,14 @@ import {
 } from "./led.ts";
 import type { ReadyLine } from "./ready.ts";
 
-/** As many as have a row; the rest are named, or counted, under them. */
-export const WAITING_SHOWN = 5;
+/** So many each have a whole row. */
+const WAITING_WHOLE = 6;
+/** Of more than that, so many: the rest are a line each, by what they were asked for, so all of them can be looked through on a phone (githost#1124). */
+export const WAITING_SHOWN = 3;
+
+/** How many of `waiting` have a whole row. */
+export const wholeRows = (waiting: number): number =>
+  waiting > WAITING_WHOLE ? WAITING_SHOWN : waiting;
 
 /** Stopped until the reader answers or acts; asked, and nobody says that anything has stopped; left for them, with nobody asked (githost#1113); or its computer may come back by itself. */
 export type Stands = "until-you" | "asked" | "left" | "may-pass";
@@ -74,6 +82,8 @@ export interface PushedSince {
 /** One thing that waits for the reader. */
 export interface WaitingRow {
   readonly key: string;
+  /** What an agent was asked for, in the words it was asked in: what the reader remembers it by (githost#1124). Undefined where that isn't known. */
+  readonly askedFor?: string | undefined;
   /** Who waits, by login; null where nobody is known to, as with a computer's question. */
   readonly who: string | null;
   /** The agent that started it, by login, where that isn't the reader; null where a person did, or for a person. */
@@ -196,6 +206,8 @@ export interface WaitingFrom {
   readonly messages: ReadonlyMap<string, string>;
   /** When the reader answered those messages, by id: only those they have. */
   readonly answered: ReadonlyMap<string, number>;
+  /** What the reader's agents were asked for, by id. */
+  readonly askedFor: ReadonlyMap<number, Pick<LedGoal, "sentence" | "titled">>;
   /** The repositories the reader reads, by id. */
   readonly names: ReadonlyMap<number, string>;
   /** The titles of what their goals name. */
@@ -240,14 +252,17 @@ function onIts(
   goal: Pick<LedGoal, "sentence" | "titled"> | null = null,
 ): Pick<WaitingRow, "quote" | "words" | "on" | "act" | "closes"> {
   const { words, label, at } = onItsPage(why);
-  const id = from.needs?.agents.find(
+  const need = from.needs?.agents.find(
     (a) => a.agent.login === login && a.need === "asks" && a.why === why,
-  )?.message_id;
+  );
+  const id = need?.message_id;
   const text = id == null ? undefined : from.messages.get(id);
   const told = text === undefined ? null : goalInMessage(text);
   const done =
     why === "goal"
-      ? (goal ?? (told === null ? null : { sentence: told }))
+      ? (goal ??
+        (need === undefined ? undefined : from.askedFor.get(need.agent.id)) ??
+        (told === null ? null : { sentence: told }))
       : null;
   const quote =
     why === "message" && text !== undefined ? askInMessage(text) : null;
@@ -699,6 +714,59 @@ function stepRow(l: ReadyLine, step: NonNullable<ReadyLine["step"]>) {
 
 const LAST = Number.MAX_SAFE_INTEGER;
 
+/** What each agent was asked for, by login: from its goal, or else from the message in which it said that's done. */
+const goalsOf = (from: WaitingFrom): ReadonlyMap<string, string> =>
+  new Map([
+    ...(from.needs?.agents ?? []).flatMap(({ agent, message_id: id }) => {
+      const text = id === null ? undefined : from.messages.get(id);
+      const sentence =
+        from.askedFor.get(agent.id)?.sentence ??
+        (text === undefined ? null : goalInMessage(text));
+      return agent.login === null || sentence === null
+        ? []
+        : [[agent.login, sentence] as const];
+    }),
+    ...from.led.flatMap((a) =>
+      a.goal === null || a.goal.sentence === ""
+        ? []
+        : [[a.login, a.goal.sentence] as const],
+    ),
+  ]);
+
+/** A row in one line: what it's about, by which it's found, then who waits and for what. */
+export interface Brief {
+  readonly title: string;
+  readonly href: string;
+  /** After who waits: "says it's done". "" where the title says it all. */
+  readonly says: string;
+}
+
+/** `words` as they go on from a name, with nothing that led on to a title. */
+const goingOn = (words: string): string =>
+  words
+    .replace(/^It /, "")
+    .replace(/(?: of| on|:|\.)$/, "")
+    .replace(/^./, (c) => c.toLowerCase());
+
+export function briefOf(r: WaitingRow): Brief {
+  const agent = r.who?.includes("/") === true;
+  const title = (agent ? r.askedFor : undefined) ?? r.on?.title;
+  return {
+    title: title ?? (r.who === null ? r.words : r.who),
+    href: (agent ? r.act?.href : undefined) ?? r.on?.href ?? r.act?.href ?? "",
+    says:
+      r.done === true || r.words.endsWith(FOR_DONE)
+        ? "says it's done"
+        : r.quote !== null
+          ? `asks: “${askShown(statusWords(r.quote))}”`
+          : r.stands === "left"
+            ? "proposes a change, and asked nobody to look"
+            : r.who === null && title === undefined
+              ? ""
+              : goingOn(r.words),
+  };
+}
+
 /** Everything that waits for the reader, in the order Home says it. An agent has one row, however much it asked. */
 export function waitingOf(from: WaitingFrom): readonly WaitingRow[] {
   const agents = new Map<string, WaitingRow>();
@@ -770,14 +838,20 @@ export function waitingOf(from: WaitingFrom): readonly WaitingRow[] {
       : r.going
         ? STANDS.length
         : STANDS.indexOf(r.stands);
-  const rows = [...agents.values(), ...apart].sort((a, b) =>
-    place(a) === place(b)
-      ? (a.since ?? LAST) - (b.since ?? LAST)
-      : place(a) - place(b),
-  );
+  const goals = goalsOf(from);
+  const rows = [...agents.values(), ...apart]
+    .map((r) => ({
+      ...r,
+      askedFor: r.who === null ? undefined : goals.get(r.who),
+    }))
+    .sort((a, b) =>
+      place(a) === place(b)
+        ? (a.since ?? LAST) - (b.since ?? LAST)
+        : place(a) - place(b),
+    );
   // One they don't recognize can matter more than any question: it keeps a row, however many ask.
   const computer = rows.findIndex((r) => r.computer !== undefined);
-  return computer < WAITING_SHOWN
+  return computer < wholeRows(rows.length)
     ? rows
     : rows
         .toSpliced(computer, 1)

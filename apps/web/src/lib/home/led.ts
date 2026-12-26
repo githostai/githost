@@ -1077,6 +1077,8 @@ export interface Led {
   readonly away: readonly AwayComputer[];
   /** Those not in `agents` whose goal a merge made done in the last week, the latest first: shown where it left something to do. */
   readonly finished: readonly LedAgent[];
+  /** What each of those looked at was asked for, `agents` or not, by the agent's id (githost#1124). */
+  readonly askedFor: ReadonlyMap<number, string>;
 }
 
 /** Each owner's, as one list: whoever spoke last first, at most `shown`, and whether there are more. */
@@ -1218,6 +1220,16 @@ export function ledOf(
       .toSorted(
         (a, b) => (b.goal?.doneBy?.at ?? 0) - (a.goal?.doneBy?.at ?? 0),
       ),
+    askedFor: new Map([
+      ...pages.flatMap((p) =>
+        (p.askedFor ?? []).map((a) => [a.accountId, a.sentence] as const),
+      ),
+      ...all.flatMap((a) =>
+        a.goal === null || a.goal.sentence === ""
+          ? []
+          : [[a.agentId, a.goal.sentence] as const],
+      ),
+    ]),
     away: awayOf(
       pages.flatMap((p) => p.away),
       new Set(

@@ -414,6 +414,11 @@ function youWroteTo(
   return said;
 }
 
+/** Whether the caller's token reads the words of an agent they answer for. */
+const readsWords = (access: Tenant.ContextAccess): boolean =>
+  TenantAuth.actsAsPrincipal(access) &&
+  StatusOps.lacksForWords(access).length === 0;
+
 /**
  * A page's rows as their reader sees them: what each is on (goalReader), each status
  * where they may read it (words-ops.ts), what it spends and the goal it was given only where they read the agent's, and for an organization, whether the person each chain starts from left it (one members
@@ -443,10 +448,7 @@ async function listedOf(
   );
   // Whoever answers for an agent reads what was said of its work (by it, the goal it was set, why it was
   // stopped), where their token reads what those may be about. Numbers, times and states ask for no more.
-  const words =
-    reader !== null && StatusOps.lacksForWords(access).length === 0
-      ? answers
-      : new Set<number>();
+  const words = readsWords(access) ? answers : new Set<number>();
   const others =
     reader === null
       ? new Map<number, WordsOps.Words>()
@@ -740,14 +742,27 @@ async function said(
           : Listing.isLiveRun(r.run.state)
             ? 3
             : 4;
+  const waited = (r: Listing.Row): number =>
+    !waitsOnCaller(r)
+      ? 0
+      : Listing.asksOf(r.asks, caller)
+        ? Listing.isLiveRun(r.run.state)
+          ? Number.MAX_SAFE_INTEGER
+          : (r.asks?.at ?? 0)
+        : (r.held?.claim?.at ?? r.held?.setAt ?? 0);
   const still = scanned.filter(quiet);
   const current = scanned.filter((r) => !quiet(r));
   const left = current.filter((r) => leaves.has(r.accountId));
   const others = current.filter((r) => !leaves.has(r.accountId));
   // What waits to be looked at has places of its own: a few forgotten ones would take every place there is.
   const shown = [left, others].flatMap((rows) =>
-    // Stable: within a rank, the order they last said something in.
-    rows.toSorted((a, b) => rank(a) - rank(b)).slice(0, led),
+    // Stable: within a rank, the order they last said something in. Of those that wait for the caller, whoever has waited
+    // longest leads, as on Home, and one that works on meanwhile comes after (githost#1124).
+    rows
+      .toSorted((a, b) =>
+        rank(a) === rank(b) ? waited(a) - waited(b) : rank(a) - rank(b),
+      )
+      .slice(0, led),
   );
   const isShown = new Set(shown.map((r) => r.accountId));
   // By when each was called done, not by when it last spoke: a finished agent says no more, and is soon past the rest.
@@ -798,6 +813,18 @@ async function said(
         shown.filter((r) => r.status === null),
       ),
       unasked: unasked.filter((u) => isShown.has(u.accountId)),
+      askedFor: readsWords(access)
+        ? scanned.flatMap((r) =>
+            !isShown.has(r.accountId) &&
+            waitsOnCaller(r) &&
+            r.held !== null &&
+            r.held.state !== "cleared" &&
+            r.held.sentence !== "" &&
+            readsStatus(access, r.accountId)
+              ? [{ accountId: r.accountId, sentence: r.held.sentence }]
+              : [],
+          )
+        : [],
       pushed: readableOf(
         access,
         shown.flatMap((r) =>

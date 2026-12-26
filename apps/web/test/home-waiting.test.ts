@@ -12,7 +12,9 @@ import {
   endOf,
   placesAsked,
   stillWaiting,
+  briefOf,
   WAITING_SHOWN,
+  wholeRows,
   waitingOf,
   type WaitingFrom,
 } from "../src/lib/home/waiting.ts";
@@ -126,6 +128,7 @@ const from = (over: Partial<WaitingFrom> = {}): WaitingFrom => ({
   asked: [],
   messages: new Map(),
   answered: new Map(),
+  askedFor: new Map(),
   names: new Map([[5, "mara/tides"]]),
   links: new Map(),
   origin: "https://githost.test",
@@ -495,6 +498,55 @@ void test("a computer's question comes after every agent's, one that works on to
   const many = keys({ ready, needs: asking(8) });
   assert.equal(many.length, 9);
   assert.equal(many.indexOf("transcripts /c"), WAITING_SHOWN - 1);
+});
+
+void test("past six, all but the first three are a line each, by what they were asked for (githost#1124)", () => {
+  assert.deepEqual([1, 6, 7, 20].map(wholeRows), [1, 6, 3, 3]);
+  const waiting = needs(
+    asks("mara/hall", {
+      agent: { ...bot("mara/hall"), id: 91 },
+      why: "goal",
+      asked_on: null,
+    }),
+    asks("mara/buoys", {
+      agent: { ...bot("mara/buoys"), id: 92 },
+      why: "session",
+      asked_on: null,
+    }),
+    asks("mara/unknown", { why: "session", asked_on: null }),
+  );
+  const brief = Object.fromEntries(
+    waitingOf(
+      from({
+        needs: waiting,
+        askedFor: new Map([
+          [91, { sentence: "Make the hall's page shorter" }],
+          [92, { sentence: "Choose the buoys' color" }],
+        ]),
+        ready: [
+          line("review", {
+            who: "nora",
+            title: "Tomorrow's tides",
+            href: "/mara/tides/pull/2",
+          }),
+        ],
+      }),
+    ).map((r) => [r.who ?? "", briefOf(r)] as const),
+  );
+  assert.equal(brief["mara/hall"]?.title, "Make the hall's page shorter");
+  assert.equal(brief["mara/hall"].says, "says it's done");
+  assert.equal(brief["mara/buoys"]?.title, "Choose the buoys' color");
+  assert.equal(
+    brief["mara/buoys"].says,
+    "has a question open for you in its session",
+  );
+  // Where nobody knows what it was asked for, its name is what there is.
+  assert.equal(brief["mara/unknown"]?.title, "mara/unknown");
+  assert.deepEqual(brief["nora"], {
+    title: "Tomorrow's tides",
+    href: "/mara/tides/pull/2",
+    says: "asks for your review",
+  });
 });
 
 void test("a question its session fell asleep on is quoted, and answered where it stands (githost#1004)", () => {

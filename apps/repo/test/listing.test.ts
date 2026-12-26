@@ -2714,6 +2714,49 @@ describe("the owner's listing row", () => {
     );
   });
 
+  it("says what each that waits past the places was asked for, to whoever reads its words (githost#1124)", async () => {
+    const id = (i: number): number => AGENT + 1 + i;
+    const LEADS = Listing.MAX_LED + 2;
+    for (let i = 0; i < LEADS; i++) {
+      await deliver(id(i), [
+        {
+          type: "account/created",
+          seq: 1,
+          at: Date.now(),
+          accountId: id(i),
+          login: "mona/many-" + String(i),
+          kind: "Bot",
+          ownerId: A.person,
+          name: "",
+        },
+        {
+          type: "account/chain",
+          seq: 2,
+          at: 2,
+          accountId: id(i),
+          chain: [A.person],
+        },
+      ]);
+      await within((sql) => {
+        sql.exec(
+          "UPDATE agent_listing SET goal_state = 'says_done', goal_sentence = ?, goal_set_by = ?, goal_set_at = 1, claimed_at = 2 WHERE account_id = ?",
+          "Job " + String(i),
+          A.person,
+          id(i),
+        );
+      });
+    }
+    const res = await call("GET", "/agents/said?limit=3", await personSeal());
+    const { led } = await res.json<Listing.Said>();
+    const shown = new Set(led.agents.map((a) => a.accountId));
+    expect(shown.size).toBe(Listing.MAX_LED);
+    expect(led.askedFor).toHaveLength(2);
+    for (const { accountId, sentence } of led.askedFor ?? []) {
+      expect(shown.has(accountId)).toBe(false);
+      expect(sentence).toBe("Job " + String(accountId - id(0)));
+    }
+  });
+
   it("keeps a place for one that rests on the caller's word, however many newer agents they lead (githost#1088)", async () => {
     const DAY = 24 * 3_600_000;
     const now = Date.now();

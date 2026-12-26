@@ -47,7 +47,7 @@ import { askedWords, NOTHING_ASKED } from "../account/asked-there.ts";
 import { commitPath, issuePath, currentZone, pullPath } from "../format";
 import type { StuckTold } from "@githost/lib/stuck-words";
 import { readStatusLinks } from "../status-links.ts";
-import { refKey } from "../status-refs.ts";
+import { goalWords, onlyRef, refKey } from "../status-refs.ts";
 import { readVersion } from "../instance-version";
 import * as HomeRest from "@githost/rest/home";
 import { toTryOf, type ToTry } from "./to-try.ts";
@@ -344,6 +344,10 @@ export async function readHome(
         [
           ...goalRefs([...saying.led.agents, ...saying.led.finished]),
           ...saidRefs(saying.led.agents),
+          // What the rest that wait were asked for may be an issue, which its title says.
+          ...[...saying.led.askedFor.values()].flatMap(
+            (sentence) => onlyRef(sentence) ?? [],
+          ),
         ].map((issue) => ({ text: "", issue })),
         {
           leftSince: Date.now() - LEFT_SHOWN_MS,
@@ -444,6 +448,18 @@ export async function readHome(
       asked,
       messages,
       answered,
+      askedFor: new Map(
+        [...saying.led.askedFor].map(([id, sentence]) => {
+          const words = goalWords(sentence, links);
+          return [
+            id,
+            {
+              sentence: words,
+              ...(words === sentence ? {} : { titled: true as const }),
+            },
+          ] as const;
+        }),
+      ),
       names,
       links,
       origin,
