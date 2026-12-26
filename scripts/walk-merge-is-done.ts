@@ -143,6 +143,66 @@ export default async function walk(w: Walk): Promise<void> {
     );
     await four(name, ".mb-out");
   };
+  const { parents } = await api<{ parents: { sha: string }[] }>(
+    `commits/${merge_commit_sha}`,
+  );
+  const deployAt = async (ref: string): Promise<number> =>
+    (
+      await api<{ id: number }>("deployments", {
+        ref,
+        environment: "production",
+        required_contexts: [],
+        auto_merge: false,
+      })
+    ).id;
+  const commitFile = async (
+    path: string,
+    message: string,
+    branch: string,
+  ): Promise<string> => {
+    const r = await fetch(`${base}/api/v3/repos/harbor/host/contents/${path}`, {
+      method: "PUT",
+      headers: {
+        authorization: `Bearer ${seed.token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        message,
+        branch,
+        content: Buffer.from(`${message}.\n`).toString("base64"),
+      }),
+    });
+    check(`${message}: committed`, r.ok, r.status);
+    return ((await r.json()) as { commit: { sha: string } }).commit.sha;
+  };
+  // Something from before it is in production, then a release cut from there (githost#1136), for it and its commit.
+  const was = parents[0]?.sha ?? "";
+  const both = async (name: string, words: string): Promise<void> => {
+    await hears(name, words);
+    const began = Date.now();
+    await page.goto(`${base}/harbor/host/commit/${merge_commit_sha}`);
+    const said = flat(await out.innerText());
+    check(
+      `${name}: its commit says so too`,
+      said.includes(words),
+      `${said} (${String(Date.now() - began)} ms)`,
+    );
+    await four(`${name}-commit`, ".mb-out");
+    await page.goto(at);
+  };
+  await stands(await deployAt(was), "success");
+  await page.goto(at);
+  await both(
+    "unseen",
+    "githost hasn't seen this go out to production yet. The last time it saw anything go out there was",
+  );
+  await api("git/refs", { ref: "refs/heads/release", sha: was });
+  await stands(
+    await deployAt(await commitFile("fix.md", "A fix", "release")),
+    "success",
+  );
+  await page.goto(at);
+  await both("unsure", "and githost can't tell whether this was in it.");
   const first = await deploy("production");
   await stands(first, "in_progress");
   await hears("going", "It's going out to production now.");
@@ -167,39 +227,11 @@ export default async function walk(w: Walk): Promise<void> {
   );
 
   // The next merge goes out in its place, and brings it along. Then somebody goes back to how it was before both.
-  const main = await fetch(
-    `${base}/api/v3/repos/harbor/host/contents/next.md`,
-    {
-      method: "PUT",
-      headers: {
-        authorization: `Bearer ${seed.token}`,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({
-        message: "The next change",
-        branch: "main",
-        content: Buffer.from("Next.\n").toString("base64"),
-      }),
-    },
-  );
-  const next = (await main.json()) as { commit: { sha: string } };
-  check("something newer is on main", main.ok, main.status);
-  const { parents } = await api<{ parents: { sha: string }[] }>(
-    `commits/${merge_commit_sha}`,
-  );
-  const deployAt = async (ref: string): Promise<number> =>
-    (
-      await api<{ id: number }>("deployments", {
-        ref,
-        environment: "production",
-        required_contexts: [],
-        auto_merge: false,
-      })
-    ).id;
-  await stands(await deployAt(next.commit.sha), "success");
+  const next = await commitFile("next.md", "The next change", "main");
+  await stands(await deployAt(next), "success");
   await page.goto(at);
   await hears("still-live", "It's live on production. Open tides.example");
-  await stands(await deployAt(parents[0]?.sha ?? ""), "success");
+  await stands(await deployAt(was), "success");
   await hears(
     "gone-back",
     "It went out to production, and isn't what's there now.",

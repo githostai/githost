@@ -1,6 +1,8 @@
 // Whether a merged change is on its website yet (githost#1056): what became of the deployments of the commit its merge
 // made, each place once, and whether what's there now has it, since the next merge's deployment takes its place and
-// brings it along. Only what githost has a record of: with none, the page says nothing.
+// brings it along. Only what githost has a record of: with none, the page says nothing. Where production has a record and
+// the change isn't in it, the page says that githost hasn't seen it go out, never that it isn't out (githost#1136): it may
+// have been put there by hand, or as a copy.
 import type * as Deployments from "@githost/repo/deployments";
 
 /** Where it stands in one place. */
@@ -8,14 +10,23 @@ export interface WentOut {
   readonly environment: string;
   /**
    * `live`: it's what's there, or in it. `over`: it was there, and what's there now is without it, or nothing is.
-   * `replaced`: it was there, and nobody can say whether what's there now has it.
+   * `replaced`: it was there, and nobody can say whether what's there now has it. `unseen`: githost saw something else go
+   * out there last, from before this. `unsure`: something went out there since, and nobody can say whether it has this.
    */
-  readonly now: "waits" | "going" | "live" | "failed" | "over" | "replaced";
+  readonly now:
+    | "waits"
+    | "going"
+    | "live"
+    | "failed"
+    | "over"
+    | "replaced"
+    | "unseen"
+    | "unsure";
   /** Where to open it, only while it's what's there. */
   readonly open: { readonly href: string; readonly host: string } | undefined;
   /** What the deployment wrote as it went, where it said. */
   readonly log: string | undefined;
-  /** When its deployment began. */
+  /** When its deployment began; for `unseen` and `unsure`, the one that's there. */
   readonly at: number;
 }
 
@@ -100,6 +111,23 @@ export function wentOut(deployed: readonly Deployed[]): readonly WentOut[] {
 const placeOf = (d: { readonly environment: string }): string =>
   d.environment.toLowerCase();
 
+/** A change that was put on a branch. */
+export interface Landed {
+  /** The commit that did, and when. */
+  readonly oid: string;
+  readonly at: number;
+  /** The change's own newest commit before that: some put it in production first, and merge it once it's fine there. */
+  readonly head: string;
+  /** Whether that's the default branch: one merged into another isn't expected to go out yet. */
+  readonly onDefault: boolean;
+}
+
+/** What stands in a place, and the commit to look for in it. */
+export interface Asked {
+  readonly there: Standing;
+  readonly commit: string;
+}
+
 /**
  * What stands in a place and may have the change, though the change's own deployment doesn't say it's live there: it was
  * replaced, or it failed and a later one didn't, or the next merge went out with it. The last is said of production
@@ -108,41 +136,61 @@ const placeOf = (d: { readonly environment: string }): string =>
 export function mayHaveIt(
   own: readonly WentOut[],
   standing: readonly Standing[],
-  mergedAt: number,
-): readonly Standing[] {
+  landed: Landed,
+): readonly Asked[] {
   const mine = new Map(own.map((w) => [placeOf(w), w.now]));
   return standing
     .filter((d) => {
       const now = mine.get(placeOf(d));
-      return now === "over"
-        ? true
-        : (now === "failed" || (now === undefined && d.production)) &&
-            d.createdAt >= mergedAt;
+      return now === undefined
+        ? d.production
+        : now === "over" || (now === "failed" && d.createdAt >= landed.at);
     })
     .toSorted((a, b) => Number(b.production) - Number(a.production))
-    .slice(0, PLACES_SHOWN);
+    .slice(0, PLACES_SHOWN)
+    .map((there) => ({
+      there,
+      commit:
+        !mine.has(placeOf(there)) && there.createdAt < landed.at
+          ? landed.head
+          : landed.oid,
+    }));
 }
 
 /**
- * Each place as it stands, once it's known which of `maybe` have the change: `has` answers for a commit, undefined where
- * nobody can say.
+ * Each place as it stands, once it's known which of `maybe` have the change: `has` answers for one, undefined where it
+ * couldn't be looked up.
  */
 export function stillThere(
   own: readonly WentOut[],
-  maybe: readonly Standing[],
-  has: (sha: string) => boolean | undefined,
+  maybe: readonly Asked[],
+  landed: Pick<Landed, "at" | "onDefault">,
+  has: (asked: Asked) => Deployments.Has | undefined,
 ): readonly WentOut[] {
-  const there = new Map(maybe.map((d) => [placeOf(d), d]));
+  const there = new Map(maybe.map((a) => [placeOf(a.there), a]));
   const asIs = (w: WentOut): WentOut => {
-    const d = there.get(placeOf(w));
-    if (d === undefined) return w;
-    const it = has(d.sha);
-    if (it === true) return liveIn(d);
-    return it === undefined && w.now === "over" ? { ...w, now: "replaced" } : w;
+    const a = there.get(placeOf(w));
+    if (a === undefined) return w;
+    const it = has(a);
+    if (it === "has") return liveIn(a.there);
+    return it !== "before" && w.now === "over" ? { ...w, now: "replaced" } : w;
   };
   const mine = new Set(own.map(placeOf));
-  const along = maybe.filter(
-    (d) => !mine.has(placeOf(d)) && has(d.sha) === true,
-  );
-  return [...along.map(liveIn), ...own.map(asIs)];
+  const other = maybe.flatMap((a): WentOut[] => {
+    if (mine.has(placeOf(a.there))) return [];
+    const it = has(a);
+    if (it === "has") return [liveIn(a.there)];
+    if (it === undefined || !landed.onDefault) return [];
+    const { environment, createdAt } = a.there;
+    return [
+      {
+        environment,
+        now: it === "parted" && createdAt >= landed.at ? "unsure" : "unseen",
+        open: undefined,
+        log: undefined,
+        at: createdAt,
+      },
+    ];
+  });
+  return [...other, ...own.map(asIs)];
 }
