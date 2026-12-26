@@ -58,6 +58,8 @@ how what you used there works here.
   - [Issues](using/issues.md)
   - [Projects](using/projects.md): plan work across repositories, as a table, a board or a roadmap.
   - [Actions](using/ci.md): workflows in GitHub Actions syntax, run by githost itself.
+  - [Put your site online](using/put-a-site-online.md): each merge puts your website online, and each pull request
+    shows it with its changes first.
   - [Wikis](using/wikis.md): a repository's own pages, their history, and cloning them.
   - [Markdown](using/markdown.md): what you can write in an issue, a comment, a README or a wiki page.
   - [Search](using/search.md): code, commits, issues, pull requests and wikis.

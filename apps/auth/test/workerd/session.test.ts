@@ -5627,6 +5627,40 @@ describe("goal and role", () => {
     expect(await guideText()).toBe("Lead it better.");
   });
 
+  it("a guide's text goes to a full credential, and to the agent itself on any of its own", async () => {
+    await world();
+    const id = await started({ role: role("lead") });
+    for (const [who, token, shown] of [
+      ["person", "full", "Lead it."],
+      ["person", "fine-grained", null],
+      ["agent", "full", "Lead it."],
+      ["agent", "fine-grained", "Lead it."],
+    ] as const) {
+      const as = await principalSeal(who, token);
+      const guide = {
+        role: "lead",
+        program: "mona/program",
+        text: shown,
+      };
+      const at = who + " " + token + " ";
+      for (const path of ["/session", "/session/" + id])
+        expect(
+          await call(AGENT, as, "GET", path, null),
+          at + path,
+        ).toMatchObject({
+          status: 200,
+          body: { guide },
+        });
+      expect(
+        await call(AGENT, as, "GET", "/session/list", null),
+        at,
+      ).toMatchObject({
+        status: 200,
+        body: { sessions: [{ guide }] },
+      });
+    }
+  });
+
   it("a start keeps its last session's goal unless given one, resumed or afresh", async () => {
     await world();
     const stopped = async (): Promise<void> => {

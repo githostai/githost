@@ -343,6 +343,26 @@ function waitsIn(
       };
 }
 
+/**
+ * What a comment's answer says of the agents assigned there that it wasn't for (githost#1106). They read it at their
+ * next turn, which for one that rests may be days away, and a page's writer sees that under the box; an agent sees
+ * only this. By number: naming them would take another call.
+ */
+function assignedWaits(made: { readonly waits?: readonly number[] }): {
+  readonly fields: { readonly assigned_waits?: number };
+  readonly words: string;
+} {
+  const n = made.waits?.length ?? 0;
+  if (n === 0) return { fields: {}, words: "" };
+  return {
+    fields: { assigned_waits: n },
+    words:
+      n === 1
+        ? ". The agent assigned here isn't woken by this: it reads it at its next turn. If it should look now, comment again with its @name"
+        : `. ${String(n)} agents assigned here aren't woken by this: they read it at their next turn. If one should look now, comment again with its @name`,
+  };
+}
+
 /** The logins a text might mention, for the directory batch: rest's candidates. */
 function mentionLogins(
   text: string | undefined,
@@ -492,6 +512,7 @@ export {
   SENT_ID,
   sendOnce,
   sentAgain,
+  assignedWaits,
   agentWords,
   agoWords,
   viaField,
