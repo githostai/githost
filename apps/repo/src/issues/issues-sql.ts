@@ -1,6 +1,7 @@
 // The issues aspect's tables (migrations/issues). Only this module writes them. Every cursor is
 // read (`.one()` / `.toArray()`), so no RETURNING is left unread to break the next transaction.
 // Tables hold no repo_id: the Domain is the repository, so reads fill `repoId` from the caller.
+import { AGENT_IDS } from "@githost/directory/read";
 import { errorText } from "@githost/lib/failure-line";
 import * as ActedSql from "../acted/acted-sql.ts";
 import * as ActsSql from "../acts/acts-sql.ts";
@@ -3475,22 +3476,56 @@ function selectLastCommentAt(
   );
 }
 
-/** Who other than `author` commented on an issue in (since, until]. */
+/**
+ * Whose comments on a pull request are a turn in its conversation (PullsOps.waitingOn): a person's here, and those of
+ * the agents in `asked`. Not a mod's (its id is below 0, as every built-in bot's), nor a remark of an agent that nobody
+ * asked, such as a site host's with its preview link: neither is a word on the work, and an author that has stopped never
+ * answers one, so nobody would be waited on any more (githost#1113). Nor one brought from GitHub, as with reviews.
+ */
+const TAKES_TURN =
+  "author_outside IS NULL AND author_id >= 0 AND (author_id < " +
+  String(AGENT_IDS) +
+  " OR author_id IN (SELECT value FROM json_each(?)))";
+
+/** When anyone but `author` last commented on a pull request and took a turn with it; 0 if nobody has. */
+function selectLastTurnAt(
+  sql: SqlStorage,
+  number: number,
+  author: Repo.AccountId,
+  asked: readonly Repo.AccountId[],
+): number {
+  return (
+    sql
+      .exec<{ at: number | null }>(
+        "SELECT MAX(created_at) AS at FROM issue_comments WHERE number = ? AND deleted_at IS NULL AND author_id <> ? AND " +
+          TAKES_TURN,
+        number,
+        author,
+        JSON.stringify(asked),
+      )
+      .one().at ?? 0
+  );
+}
+
+/** Who other than `author` commented on a pull request in (since, until], and took a turn with it. */
 function selectCommenters(
   sql: SqlStorage,
   number: number,
   author: Repo.AccountId,
+  asked: readonly Repo.AccountId[],
   since: number,
   until: number,
 ): number[] {
   return sql
     .exec<{ accountId: number }>(
       "SELECT DISTINCT author_id AS accountId FROM issue_comments WHERE number = ? AND deleted_at IS NULL " +
-        "AND author_id <> ? AND created_at > ? AND created_at <= ?",
+        "AND author_id <> ? AND created_at > ? AND created_at <= ? AND " +
+        TAKES_TURN,
       number,
       author,
       since,
       until,
+      JSON.stringify(asked),
     )
     .toArray()
     .map((r) => r.accountId);
@@ -5702,6 +5737,7 @@ export {
   purgeComments,
   purgeReactions,
   selectLastCommentAt,
+  selectLastTurnAt,
   selectAuthorHistory,
   selectOpenedSince,
   selectCommenters,

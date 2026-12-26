@@ -4,6 +4,7 @@
  * with what the number was and what it is now, so somebody can run down twenty prices and see the one that's wrong.
  *
  * Beside each price is how far it moved, since nobody in a hurry does twenty sums (six of six readers asked for it).
+ * Under the list, where the eye is on its way to Merge, a line counts them: "19 went up by $5, Plover up by $15."
  * It says what changed in that sentence and never that nothing else did. Nothing is marked as odd: githost doesn't know
  * which price is right.
  *
@@ -19,12 +20,11 @@ const { list } = Astro.props;
 ---
 <h3 class="nums-h">Numbers changed on {plural(list.pages, "page")}</h3>
 {list.sentences.map((s) => {
-  // Where all of them moved by one amount, a line says so, and a column of it would only be more to read.
-  const by = s.each === undefined && s.rows.some((r) => r.by !== undefined);
+  const by = s.rows.some((r) => r.by !== undefined);
   return (
+  <>
   <table class="nums">
-    {s.such !== undefined && <caption>In {s.rows.length > 1 && "sentences such as "}<q><MarkedWords runs={s.such} /></q>{s.each !== undefined && <span class="nums-each">All {list.pages.toLocaleString("en-US")} {s.each}.</span>}</caption>}
-    {s.such === undefined && s.each !== undefined && <caption>All {list.pages.toLocaleString("en-US")} {s.each}.</caption>}
+    {s.such !== undefined && <caption>In {s.rows.length > 1 && "sentences such as "}<q><MarkedWords runs={s.such} /></q></caption>}
     <thead><tr><th scope="col">Page</th><th scope="col" class="nums-n">Was</th><th scope="col" class="nums-n">Now</th>{by && <th scope="col" class="nums-n">Change</th>}</tr></thead>
     <tbody>
       {s.rows.map((r) => (
@@ -37,6 +37,8 @@ const { list } = Astro.props;
       ))}
     </tbody>
   </table>
+  {s.inAll !== undefined && <p class="nums-all">{s.inAll}</p>}
+  </>
   );
 })}
 {list.fresh.length > 0 && (
@@ -55,10 +57,12 @@ const { list } = Astro.props;
   .nums thead th { color: var(--fg-muted); font-size: var(--text-meta); }
   /* The numbers end on one line down the list, so one with a digit too few or too many stands out. */
   .nums .nums-n { padding-inline-start: var(--gap-columns); text-align: end; font-variant-numeric: tabular-nums; }
+  /* A name can take three lines, so there's more between two rows than between a name's lines. */
+  .nums tbody :is(th, td) { padding-block-end: var(--space-line); }
   .nums td { color: var(--fg-muted); }
   .nums .nums-now { color: var(--fg-default); font-weight: var(--fw-semibold); }
   .nums .nums-by { color: var(--fg-default); }
-  .nums-each { display: block; }
+  .nums-all { margin: 0; font-size: var(--text-sm); }
   .nums-also { color: var(--fg-muted); }
   .nums-new, .nums-new p { margin: 0; font-size: var(--text-sm); }
   .nums-new ul { list-style: none; margin: 0; padding: 0; }

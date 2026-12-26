@@ -720,6 +720,34 @@ void describe("the message", () => {
     );
   });
 
+  void test("a comment for the agent that doesn't name it says so, and not that it was answered (githost#1106)", () => {
+    const d = parseDelivery({
+      delivery: {
+        id: "f",
+        lines: [
+          {
+            thread: "9",
+            reason: "answered_you",
+            subject: {
+              type: "issue",
+              repo: "acme/web",
+              number: 7,
+              title: "Tabs",
+              url: "https://git.example.com/acme/web/issues/7",
+            },
+            change: "1 comment",
+          },
+        ],
+        more: 0,
+      },
+    });
+    assert.ok(d !== null && d !== undefined);
+    assert.equal(
+      render(d).split("\n")[1],
+      `- acme/web#7 "Tabs": written for you; 1 comment. Read: https://git.example.com/acme/web/issues/7`,
+    );
+  });
+
   void test("a goal closed says so", () => {
     const d = parseDelivery({
       delivery: {
