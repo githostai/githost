@@ -1482,7 +1482,7 @@ describe("opening its machine", () => {
       await set(queueOf(c.id), { portsRefuse: status });
       expect(await ask()).toMatchObject({ type: "status-" + String(status) });
     }
-    for (const type of ["not-running", "service-refused"]) {
+    for (const type of ["not-running", "door-unanswered", "service-refused"]) {
       await set(queueOf(c.id), { portsRefuse: type });
       expect(await ask()).toEqual({
         status: 409,

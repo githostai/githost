@@ -719,12 +719,12 @@ class FakeRepoDomainBase extends DurableObject<Env> {
       (url.pathname === "/machine/ports" || url.pathname === "/machine/tunnel")
     ) {
       const status = await this.ctx.storage.get<
-        number | "not-running" | "service-refused"
+        number | keyof typeof NOTHING_THERE
       >("portsRefuse");
       if (typeof status === "string")
         return Response.json(
           { type: status, message: "Nothing runs there" },
-          { status: status === "not-running" ? 409 : 403 },
+          { status: NOTHING_THERE[status] },
         );
       if (status !== undefined)
         return Response.json(
@@ -815,6 +815,12 @@ class FakeInboxDomain extends FakeRepoDomainBase {
 }
 class FakeRepoDomain extends FakeRepoDomainBase {}
 class FakeProjectDomain extends FakeRepoDomainBase {}
+/** How the engine says nothing answers in a machine, by its type. */
+const NOTHING_THERE = {
+  "not-running": 409,
+  "service-refused": 403,
+  "door-unanswered": 503,
+} as const;
 /** A runner's queue: a retired agent's downloads (GET and DELETE /left…) too, or 503 while a test set `leftDown`. */
 class FakeRunnerQueueDomain extends FakeRepoDomainBase {
   override async fetch(request: Request): Promise<Response> {
