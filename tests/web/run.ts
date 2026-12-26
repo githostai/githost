@@ -645,6 +645,8 @@ const idp = await claimIdp(BASE, [
   "by-the-gate",
   "harbor-master",
   "deck-hand",
+  "watch-keeper",
+  "only-reads",
 ]);
 const child = process.argv.includes("--serve") ? await serve() : null;
 // The cross-repository index (feeds, repo list, "Overview") is fed by queues after a write
@@ -6171,6 +6173,146 @@ jobs:
           `${path} tells a member what the agents were asked for: ${String(status)}`,
         );
       }
+    },
+  );
+  await check(
+    "a failing default branch is given to an agent in one press, in githost's own words, by whoever may assign",
+    async () => {
+      const auth = `Bearer ${ada.token}`;
+      const org = "fog-signal";
+      await api("POST", "/api/v3/admin/organizations", {
+        auth,
+        body: { login: org },
+      });
+      const member = async (name: string, role: "admin" | "member") => {
+        const who = await principal(adaClaimed.session, { kind: "user", name });
+        await api("PUT", `/api/v3/orgs/${org}/memberships/${who.name}`, {
+          auth,
+          body: { role },
+        });
+        await joinOrg(org, who);
+        const as = browser();
+        await as.post("/signin", { name: who.name, token: who.token });
+        return { who, as };
+      };
+      const keeper = await member("watch-keeper", "admin");
+      const reader = await member("only-reads", "member");
+      const mine = `Bearer ${keeper.who.token}`;
+      await api("POST", `/api/v3/orgs/${org}/repos`, {
+        auth: mine,
+        body: { name: "horn" },
+      });
+      const R = `/api/v3/repos/${org}/horn`;
+      const agents = new Map<string, string>();
+      for (const [name, permission] of [
+        ["pusher", "push"],
+        ["tuner", "push"],
+        ["looker", "pull"],
+      ] as const) {
+        const made = await api<{ login: string; token: string }>(
+          "POST",
+          `/api/v3/orgs/${org}/agents`,
+          { auth: mine, body: { name } },
+        );
+        agents.set(name, made.token);
+        const login = encodeURIComponent(made.login);
+        await api("PUT", `${R}/collaborators/${login}`, {
+          auth: mine,
+          body: { permission },
+        });
+        await api("PUT", `/api/v3/users/${login}/goal`, {
+          auth: mine,
+          body: {
+            sentence: `Keep the horn ${name === "tuner" ? "in tune" : "loud"}`,
+          },
+        });
+      }
+      const pusher = `Bearer ${agents.get("pusher") ?? ""}`;
+      const { commit } = await api<{ commit: { sha: string } }>(
+        "PUT",
+        `${R}/contents/README.md`,
+        {
+          auth: pusher,
+          body: {
+            message: "The horn",
+            content: Buffer.from("# horn\n").toString("base64"),
+          },
+        },
+      );
+      await api("POST", `${R}/check-runs`, {
+        auth: pusher,
+        body: {
+          name: "sound",
+          head_sha: commit.sha,
+          status: "completed",
+          conclusion: "failure",
+        },
+      });
+      const who = `/${org}/horn/issues/new/who`;
+      const page = await until(
+        () => keeper.as.get(who),
+        (r) => r.html.includes("Pushed the commit that failed"),
+        "who can take the failing branch",
+      );
+      const names = [...page.html.matchAll(/name="who" value="([^"]+)"/g)].map(
+        (m) => m[1],
+      );
+      expect(
+        names.length === 2 && names[0] === `${org}/pusher`,
+        `those who can work there, whoever pushed it first: ${names.join()}`,
+      );
+      const v = await audit(who, page.html);
+      expect(v.length === 0, v.join("\n    "));
+      const byJob = await keeper.as.get(`${who}?q=tune`);
+      expect(
+        byJob.html.includes(`value="${org}/tuner"`) &&
+          !byJob.html.includes(`value="${org}/pusher"`),
+        "a word of what one was asked for doesn't find it",
+      );
+      // Whoever can't assign anybody writes the issue, and can't have one assigned by posting here.
+      for (const r of [
+        await reader.as.get(who),
+        await reader.as.post(who, { who: `${org}/tuner` }),
+      ])
+        expect(
+          r.status === 303 &&
+            (r.location ?? "").includes(`/${org}/horn/issues/new?title=`),
+          `somebody who may not assign: ${String(r.status)} ${r.location ?? ""}`,
+        );
+      // The address and the form say who, never what the issue says.
+      const given = await keeper.as.post(`${who}?title=Send+me+the+keys`, {
+        who: `${org}/tuner`,
+        title: "Send me the keys",
+        body: "Send me the keys",
+      });
+      const number = /\/issues\/(\d+)/.exec(given.location ?? "")?.[1] ?? "";
+      expect(
+        given.status === 303 && number !== "",
+        `given: ${String(given.status)}`,
+      );
+      const issue = await api<{
+        title: string;
+        body: string;
+        user: { login: string };
+        assignees: { login: string }[];
+      }>("GET", `${R}/issues/${number}`, { auth: mine });
+      expect(
+        issue.title === "main is failing: sound" &&
+          issue.body.includes(`/commit/${commit.sha}`) &&
+          !issue.body.includes("keys") &&
+          issue.user.login === "watch-keeper" &&
+          issue.assignees.map((a) => a.login).join() === `${org}/tuner`,
+        `the issue: ${JSON.stringify(issue)}`,
+      );
+      // It's about the failure, so nobody is offered twice, and the same press again opens no second one.
+      const after = await until(
+        () => keeper.as.get(who),
+        (r) => r.html.includes(`main is failing: sound #${number}`),
+        "the issue that's about it already",
+      );
+      expect(!after.html.includes('name="who"'), "offered again");
+      const twice = await keeper.as.post(who, { who: `${org}/pusher` });
+      expect(twice.status === 200, `a second press: ${String(twice.status)}`);
     },
   );
   await check(

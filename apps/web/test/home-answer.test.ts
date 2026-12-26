@@ -113,6 +113,7 @@ const spend = (
   left_usd: null,
   runs_out_at: null,
   unlimited_agents_count: 0,
+  unlimited_agents_more: false,
   leads: [],
   left_out: [],
 });
@@ -675,14 +676,14 @@ void test("only a failing branch is news: passing and not known yet show nothing
   );
   // The issue it offers names the commit, which is what says afterward that somebody's on it.
   const issue = new URL(
-    issueAbout(found[0]!, "https://githost.ai/harbor/later/commit/b"),
+    issueAbout(found[0]!, "https://githost.ai"),
     "https://githost.ai",
   );
   assert.equal(issue.pathname, "/harbor/later/issues/new");
   assert.equal(issue.searchParams.get("title"), "trunk is failing: lint");
   assert.equal(
     issue.searchParams.get("body"),
-    "`lint` failed on `trunk`, at b: https://githost.ai/harbor/later/commit/b",
+    "`lint` failed on `trunk`, at [b](https://githost.ai/harbor/later/commit/b). [What it said](https://githost.ai/harbor/later/commit/b).\n\nFind out why, and get `trunk` passing again.",
   );
 });
 

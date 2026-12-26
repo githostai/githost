@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   besideDay,
+  endsOf,
   onWords,
   landedWords,
   mostOf,
@@ -41,6 +42,68 @@ void describe("where the money went, in words", () => {
     assert.equal(periodOf("month", "2026-12-01").days, 1);
     assert.equal(shareWords(5, 12), "42%");
     assert.equal(shareWords(0.01, 12), "<1%");
+  });
+
+  void it("says how it ends: what's left, and whom nothing limits", () => {
+    const of = (
+      left_usd: number | null,
+      agents_count = 0,
+      named = 0,
+      more = false,
+      stopped = false,
+      all = true,
+    ) =>
+      endsOf(
+        {
+          left_usd,
+          no_limit: {
+            agents_count,
+            more,
+            agents: Array.from({ length: named }, (_, i) => ({
+              login: `ada/a${String(i)}`,
+              id: i,
+              type: "Bot" as const,
+              html_url: null,
+              stopped,
+            })),
+          },
+        },
+        all,
+      );
+    assert.equal(endsOf(null, true), undefined);
+    assert.equal(of(null), undefined);
+    assert.equal(
+      of(418.97)?.left,
+      "They can spend about $418 more before their budgets stop them.",
+    );
+    assert.equal(
+      of(1.239)?.left,
+      "They can spend about $1.23 more before their budgets stop them.",
+    );
+    assert.equal(
+      of(0)?.left,
+      "Their budgets are all spent, so they can't spend more.",
+    );
+    assert.deepEqual(of(null, 1, 1), {
+      logins: ["ada/a0"],
+      others: undefined,
+      one: "up",
+      left: undefined,
+    });
+    assert.equal(of(null, 1, 1, false, true)?.one, "stopped");
+    // What's left never reads as the most there can be, where somebody has no limit.
+    assert.deepEqual(of(20, 5, 3), {
+      logins: ["ada/a0", "ada/a1", "ada/a2"],
+      others: "2 others",
+      one: undefined,
+      left: "The others can spend about $20 more before their budgets stop them.",
+    });
+    assert.equal(of(null, 50, 3, true)?.others, "at least 47 others");
+    // Some weren't read, or weren't counted: nothing is said of them all, and who has no limit still is.
+    assert.equal(of(0, 0, 0, false, false, false), undefined);
+    assert.equal(of(20, 1, 1, false, false, false)?.left, undefined);
+    assert.equal(of(20, 1, 1, false, false, false)?.one, "up");
+    assert.equal(of(0, 0, 0, true), undefined);
   });
 
   void it("says who most of it is, where a few are", () => {

@@ -424,7 +424,7 @@ describe("the owner's listing row", () => {
     });
   });
 
-  it("reads a page in one index range, flat as the team grows; a spend tick writes the row and its place among those to add up", async () => {
+  it("reads a page in one index range, flat as the team grows; a spend tick writes the row and its places among those to add up and those with no budget", async () => {
     const pagesAt = (size: number) =>
       within((raw) => {
         raw.exec("DELETE FROM agent_listing");
@@ -561,11 +561,12 @@ describe("the owner's listing row", () => {
       };
     });
     console.log("LISTING WRITES", JSON.stringify(writes));
-    // The row (1); for a spend, its entry among those with some to add up (1); for a change the page orders by,
+    // The row (1); for a spend, its entry among those with some to add up (1), and among those with no budget that are
+    // up (1); for a change the page orders by,
     // its entry in the changed index out and in (2);
     // for a session that starts, its entry among those with one up, too (1);
     // for a status, its entries among the team's and among its maker's (4).
-    expect(writes.spendTick).toBe(2);
+    expect(writes.spendTick).toBe(3);
     expect(writes.runTransition).toBeLessThanOrEqual(4);
     expect(writes.statusSet).toBeLessThanOrEqual(5);
   });
@@ -877,7 +878,7 @@ describe("the owner's listing row", () => {
       days: [0, 3_000_000],
       lastHour: 3_000_000,
       left: 9_000_000,
-      unlimited: 0,
+      noLimit: { agents: 0, more: false, who: [] },
       // One made by a person spent today: the leads are those right below it.
       leads: [{ accountId: below, login: "below", days: [0, 2_000_000] }],
     });
