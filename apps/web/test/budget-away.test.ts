@@ -163,7 +163,7 @@ void test("changed: what's gone counts, what its agents were given stays theirs,
   );
   assert.equal(
     says(222.2, 4_976),
-    "The most lead may spend in all, counting what's gone: $222.20 it spent and $4,976.00 it gave its agents. At $5,198.20 or less, it has nothing left to spend. Its agents keep what it gave them: change theirs on their own pages.",
+    "The most lead may spend in all, counting what's gone: $222.20 it spent and $4,976 it gave its agents. At $5,198.20 or less, it has nothing left to spend. Its agents keep what it gave them: change theirs on their own pages.",
   );
   assert.equal(
     gaveItOne("ada/scout", { budget: 10, left: 4, back: 15, resumed: false }),
