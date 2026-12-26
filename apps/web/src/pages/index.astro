@@ -384,7 +384,15 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
         <section aria-labelledby="done-h" class="hm-sec">
           <div class="sec-head"><h2 id="done-h">{doneHeading}</h2>{home.doneMore && <span class="sec-acts">{doneIn.map((o) => <a class="see-all" href={searchPath(`is:issue is:closed user:${o}`, "issues")}>All closed in {o}</a>)}</span>}</div>
           <ul class="sheet hm-done">
-              {home.done.map((d) => (
+              {/* What was done leads, by its pull request's title, and the issue it closed says what was wanted. */}
+              {home.done.map((d) => d.pull !== null ? (
+                <li class="item-row">
+                  <div class="item-main">
+                    <a class="item-title" href={d.pull.href}>{d.pull.title}</a>
+                    <p class="meta-line facts-line"><span>Closed <a href={issuePath(d.repo, d.number)}>{d.title !== "" ? d.title : `issue #${String(d.number)}`}</a></span><span><a href={repoPath(d.repo)}>{d.repo}</a></span><span><Time at={d.at} format="words" /></span></p>
+                  </div>
+                </li>
+              ) : (
                 <li class="item-row">
                   <div class="item-main">
                     <a class="item-title" href={issuePath(d.repo, d.number)}>{d.title !== "" ? d.title : `Issue #${String(d.number)}`}</a>

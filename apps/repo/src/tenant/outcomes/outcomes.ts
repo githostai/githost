@@ -63,10 +63,16 @@ interface ToTry {
   readonly more: boolean;
 }
 
+/** One of them as Home shows it. */
+interface DoneNow extends Outcome {
+  /** The title of the pull request whose merge closed it, as it stands now; absent where none did. */
+  readonly pullTitle?: string | undefined;
+}
+
 /** What Home shows of them: the newest the reader may see, and whether more closed in the window. */
 interface Done {
-  readonly closed: readonly Outcome[];
+  readonly closed: readonly DoneNow[];
   readonly more: boolean;
 }
 
-export type { Did, Done, Offer, Offered, Outcome, Picture, ToTry };
+export type { Did, Done, DoneNow, Offer, Offered, Outcome, Picture, ToTry };

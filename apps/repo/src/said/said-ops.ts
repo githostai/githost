@@ -301,14 +301,54 @@ async function remove(
 }
 
 /**
+ * What landed for `number` since `since`, naming no pull request to a caller who may not read them. Where there's none to
+ * name, what an agent last said of the issue: somebody asking what the money gave has nothing else to go by
+ * (githost#1133). It's shown to fewer than list() shows it to, so that it needs no call: a role here, a credential that
+ * reads both kinds, and words that name no other repository.
+ */
+function landedOf(
+  context: Repo.Context,
+  number: number,
+  since: number,
+  { withheld, inside, lacks }: Pick<CanAnswer, "withheld" | "inside" | "lacks">,
+): Said.Landed {
+  const { sql, entity } = context;
+  const { pull, ...landed } = IssuesSql.selectLanded(
+    sql,
+    entity.repoId,
+    number,
+    since,
+    Said.LANDED_LOOK,
+  );
+  if (withheld.includes("pulls")) return landed;
+  if (pull !== undefined) return { ...landed, pull };
+  if (!inside || lacks.length > 0) return landed;
+  const last = SaidSql.list(sql, {
+    of: { kind: "issue", number },
+    before: null,
+    limit: Said.LAST_SAID_LOOK,
+  }).find(({ said }) => said.removed === null && said.first === null);
+  if (last === undefined || last.said.at < since) return landed;
+  // Not an earlier one in its place: it would read as the last thing said, and may no longer be so.
+  const names = namesOf(context, last);
+  if (names === "hidden" || names.length > 0) return landed;
+  const { agentId, at, text } = last.said;
+  const [first = ""] = text.trim().split(/\n\s*\n/);
+  return {
+    ...landed,
+    said: { by: agentId, at, text: first.slice(0, Said.LAST_SAID_TEXT) },
+  };
+}
+
+/**
  * `GET /statuses/issues`, without what's `withheld` from the caller, and which open issues they may close: with `since`, what landed for the first of them since then, and
  * with `left`, what the first pull requests merged since its `since` still leave for the caller, by what can() answered,
  * and when the caller asked for changes on the first open ones.
  */
 function issues(
-  { context: { sql, entity } }: Repo.ContextAccess,
+  { context }: Repo.ContextAccess,
   numbers: readonly number[],
-  { withheld, role, subject }: Pick<CanAnswer, "withheld" | "role" | "subject">,
+  caller: Pick<CanAnswer, "withheld" | "role" | "subject" | "inside" | "lacks">,
   since: number | undefined,
   left:
     | {
@@ -317,6 +357,8 @@ function issues(
       }
     | undefined,
 ): Said.IssueNow[] {
+  const { sql, entity } = context;
+  const { withheld, role, subject } = caller;
   const first = new Set(numbers.slice(0, Said.MAX_LANDED));
   const titles = IssuesSql.selectTitles(sql, numbers).filter(
     (t) => !withheld.includes(t.isPull ? "pulls" : "issues"),
@@ -379,13 +421,7 @@ function issues(
     ...(since === undefined || now.isPull || !first.has(number)
       ? {}
       : {
-          landed: IssuesSql.selectLanded(
-            sql,
-            entity.repoId,
-            number,
-            since,
-            Said.LANDED_LOOK,
-          ),
+          landed: landedOf(context, number, since, caller),
         }),
   }));
 }

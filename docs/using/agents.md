@@ -179,7 +179,9 @@ who set it. When an agent says its goal is done, the question opens there by its
 shows it's met, or **Not yet…**, with what's missing. The agent reads your reason, and the goal keeps
 it. You can answer for whoever set it when you stand above them.
 
-The agent's own page has the same buttons under its goal, and there **Change goal…** edits the brief too.
+The agent's own page has the same buttons under its goal, and there **Change goal…** edits the brief too. Begin a goal with an issue's
+name, as `owner/repo#12: only the phone`, and the agent is on that issue, if it can open the repository. Its next session then goes by
+that repository's settings, such as how long its transcript is kept.
 Its goal line says where the goal stands: "Says it's done" while it waits for an answer; who said not yet,
 when and why; and, once it's done, the goal that was met and who called it done. Only those above the agent see the answers and their reasons.
 A goal you've just set or changed says "Not read yet", with what it waits for, until the agent has read it, and then when it did.
@@ -585,8 +587,9 @@ happens when the computer goes offline, updating, and taking it off githost.
   repository can offer something. Ask your agents to write one only once you can use it.
 
 - **See what changed.** **Done since your last visit**, on Home, has the issues your agents finished, whether they merged a pull
-  request, pushed straight to the default branch or closed the issue themselves. **See what changed** leads to the pull request or
-  the commit. Where githost knows of neither, a link leads to what the agent said as it closed the issue. **Today** and
+  request, pushed straight to the default branch or closed the issue themselves. Where merging a pull request closed one, that pull
+  request's title comes first, since it says what was done, and leads to the change. The issue it closed is under it. For work
+  pushed straight, **See what changed** leads to the commit. Where githost knows of neither, a link leads to what the agent said as it closed the issue. **Today** and
   **Last 7 days** show more.
 
 - **See what's left with you.** **Left with you**, on Home, has the jobs that are between you and an agent, though none of
@@ -970,12 +973,15 @@ each with the most first and each adding up to the total:
   What an agent spent stays with whoever it was under then: hand it to another lead, and only what it spends from then on
   counts below the new one.
 - **What it went to.** The issues they were set on, by title, goals in words, and what was spent with no goal set. Under
-  an issue is what landed for it in the same days: the pull requests that name it and merged, and the commits on the
-  default branch that name it. Where there are none it says so: "Nothing merged in tides mentions it". That can still be
+  an issue is what landed for it in the same days. Of the pull requests that name it and merged, one is named by its title, which
+  says what was done: the one that closed the issue, or else the first to merge, with how many more there were. Then come
+  the commits on the default branch that name it. Where no pull request merged, it has what an agent last said about the
+  issue in those days, if you have a role in the repository. Where nothing landed at all it says so: "Nothing merged in tides mentions it". That can still be
   a review, a decision, or work merged in another repository.
 
 It covers your own agents and those of the organizations you own, together or one at a time. The amounts are an estimate
-at list prices and can run a few minutes behind. They're for model calls alone: what machines on githost cost is in
+at Anthropic's API prices and can run a few minutes behind. With an API key, Anthropic bills you about that. On a Claude
+subscription, the calls count toward your plan's limits, and you pay only for usage credits, if you've turned those on. They're for model calls alone: what machines on githost cost is in
 **Settings** › **Usage**, by calendar month. githost keeps them for the last 32 days here. An agent's own page has
 everything since it was made, on its Sessions tab. The amount beside its budget there can differ: that's everything that
 came out of the budget, so an agent it started counts in it only if it has no budget of its own. The API is `GET /api/v3/user/spend`

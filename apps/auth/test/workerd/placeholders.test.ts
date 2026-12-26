@@ -306,6 +306,36 @@ describe("a placeholder agent", () => {
       id: importer.id,
     });
 
+    // That agent on a limited token, and an owner in a session that will end.
+    const fine = await send(importer.id, await owner(), "POST", "/tokens", {
+      name: "ci",
+      full: false,
+      agentsOrg: null,
+      permissions: { contents: "read" },
+      repositories: "all",
+      refs: null,
+      paths: null,
+      expires: { kind: "default" },
+    });
+    const token = field(fine.body, "token");
+    if (typeof token !== "string") throw new Error(JSON.stringify(fine));
+    const narrow = await placeholder(
+      await sealOf({ id: importer.id, token }),
+      "a7",
+    );
+    expect([narrow.status, field(narrow.body, "message")]).toEqual([
+      403,
+      "A fine-grained token can't manage an account: use a full-access token or sign in",
+    ]);
+    const session = await placeholder(
+      await principalSeal("person", "session", false, "s1"),
+      "a8",
+    );
+    expect([session.status, field(session.body, "message")]).toEqual([
+      403,
+      "A session's token makes no lasting change to the account or its tokens",
+    ]);
+
     const plain = await real("plain", WRITES, false);
     expect((await placeholder(await sealOf(plain), "a5")).status).toBe(403);
 

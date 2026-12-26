@@ -26,10 +26,11 @@ const CALLER_CALLS = 1 + 1 + FOUND_RETRIES;
 
 /**
  * What a refusal under a repository's path costs past its route's number: rest/unseen.ts's two (the
- * directory's repoByName, and the Repo's GET / as the caller); and where that or the route got no answer,
+ * directory's repoByName, and the Repo's GET / as the caller), and two more to find the caller again
+ * when the request outlasted their seal (rest-ops.ts renewed); and where that or the route got no answer,
  * rest/silent-http.ts silenceFor's three (the directory's two reads of the name, and the facts or the owner's Tenant).
  */
-const REFUSAL_CALLS = 2 + 3;
+const REFUSAL_CALLS = 2 + 2 + 3;
 
 /**
  * What a request under a repository's path costs past its route's number (rest/silent-http.ts): the

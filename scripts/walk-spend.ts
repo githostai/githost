@@ -46,6 +46,39 @@ export default async function walk({ page, base, shot, check }: Walk) {
     await shot(`machines-${String(i)}`, true);
     await page.goto(base);
   }
+  // What got done starts with what the merged pull request is called, and that leads to it (githost#1133).
+  const done = page.locator(".hm-done .item-row", { hasText: "Closed " });
+  check("Home's Done has work that a merge closed", (await done.count()) > 0);
+  if ((await done.count()) > 0) {
+    const title = done.first().locator(".item-title");
+    const words = (await title.innerText()).trim();
+    await title.click();
+    await page.waitForURL("**/pull/*");
+    check(
+      "a Done row's title is the pull request it leads to",
+      (await page.locator("h1").first().innerText()).includes(words),
+      words,
+    );
+    await page.goto(base);
+  }
+  // Whether anybody is charged is one press from the amount.
+  await page.getByRole("link", { name: "at Anthropic's API prices" }).click();
+  await page.waitForURL("**/agents/spend#charged");
+  const note = await page.evaluate<{ top: number; bottom: number }>(
+    "(() => { const { top, bottom } = document.querySelector('#charged').getBoundingClientRect(); return { top, bottom }; })()",
+  );
+  check(
+    "the page says who pays, on the screen with the days above it",
+    note.top > 200 && note.bottom <= 900,
+    note,
+  );
+  const merged = page.locator(".so-merged a");
+  check(
+    "a job names the pull request that was merged for it",
+    (await merged.count()) > 0,
+    await page.locator(".so-merged").allInnerTexts(),
+  );
+  await page.goto(base);
   const high = page.locator("h1 a", { hasText: "the usual" });
   check("the heading's words on spending are a link", (await high.count()) > 0);
   if ((await high.count()) > 0) {
