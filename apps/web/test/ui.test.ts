@@ -219,7 +219,7 @@ const PAGES: readonly (readonly [
   ["/orgs", "Your organizations"],
   ["/organizations/new", "Create a new organization"],
   ["/new", "Create a new repository"],
-  ["/new/program", "Start a program"],
+  ["/new/program", "Ask for something new"],
   ["/pulls", "Pull requests"],
   ["/issues", "Issues"],
   ["/issues?filter=created&state=closed", "Issues"],
@@ -12173,7 +12173,7 @@ void describe("server rendering", () => {
     assert.equal(kept.status, 303);
   });
 
-  void test("Start a program: what's missing is said with everything kept, and a press that loses its hold leaves the steps to the one that has it", async () => {
+  void test("Ask for something new: what's missing is said with everything kept, and a press that loses its hold leaves the steps to the one that has it", async () => {
     const id = "ab".repeat(16);
     const press = (over: Record<string, string>) =>
       fetch(`${base}/new/program`, {

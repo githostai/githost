@@ -5,7 +5,8 @@
  *
  * What's read is what shares the screen with Merge, so one page stands open, the one likeliest to have lost something, and
  * each of the others is a line that opens: with three open, readers in a hurry saw only the end of the last. Past the
- * first few lines the rest share one, which says whether anything is gone from them (githost#1108).
+ * first few lines the rest share one, which says whether anything is gone from them (githost#1108). Pages that changed in
+ * the very same way are one entry, so the page unlike the others isn't lost among them.
  *
  * The sentences are the file's own, which anybody may have written, so each stands in quotation marks as plain text and
  * githost's words are apart from them. It never says that nothing is gone from the page: a rule can still be in the
@@ -13,10 +14,11 @@
  *
  * @example <WordsChanged changed={await wordsChanged(code, name, …)} files={pullFilesPath(name, n)} />
  */
-import type { WordsChanged } from "../../lib/repo/words-changed";
+import { pagesIn, type WordsChanged } from "../../lib/repo/words-changed";
 import { plural } from "../../lib/format";
 import { inShort, pagesInShort } from "../../lib/words-in-short";
 import WordsOfPage from "./WordsOfPage.astro";
+import Same from "./SameOnPages.astro";
 interface Props {
   changed: WordsChanged | "unread";
   /** The Files changed tab. */
@@ -40,11 +42,11 @@ const uncompared = changed === "unread" ? { named: [], unnamed: 0 } : { named: c
     const Wrap = x.fold ? "details" : Fragment;
     return (
       <Wrap {...(x.fold ? { class: "words-rest" } : {})}>
-        {x.fold && <summary>{plural(x.all.length, "more page")}, {pagesInShort(x.all)}</summary>}
+        {x.fold && <summary>{plural(x.all.reduce((n, p) => n + pagesIn(p), 0), "more page")}, {pagesInShort(x.all)}</summary>}
         {x.all.map((p) => p.is === "compared" && p !== open ? (
           <details class="words-page words-short">
-            <summary><h3 class="words-file" title={p.path}>{file(p.path)}</h3> <span>{inShort(p.words, p.byLine)}</span></summary>
-            <div class="words-in"><WordsOfPage page={p} files={files} /></div>
+            <summary><h3 class="words-file" title={p.path}>{file(p.path)}</h3> <span>{p.also.length > 0 && <>and {plural(p.also.length, "more page")}: </>}{inShort(p.words, p.byLine)}</span></summary>
+            <div class="words-in"><Same also={p.also} /><WordsOfPage page={p} files={files} /></div>
           </details>
         ) : (
           <div class="words-page">
@@ -53,7 +55,7 @@ const uncompared = changed === "unread" ? { named: [], unnamed: 0 } : { named: c
               <p class="words-says">This deletes the whole file.</p>
             ) : p.is === "unread" ? (
               <p class="words-says">githost can't tell: the file is too long to compare, or isn't text.</p>
-            ) : <WordsOfPage page={p} files={files} />}
+            ) : <><Same also={p.also} /><WordsOfPage page={p} files={files} /></>}
           </div>
         ))}
       </Wrap>

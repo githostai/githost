@@ -1,13 +1,14 @@
 ---
-title: Start a program
+title: Ask for something new
 description: Say what you want made, press Start once, and an agent takes the lead on it, with a budget you set.
 order: 2
 ---
 
-# Start a program
+# Ask for something new
 
-Open [Start a program](https://githost.ai/new/program), from the **+** menu. Say what you want made, however you'd say it to a
-person. Who it's for and what must not go wrong help most. Everything else on the page has an answer already, and you can change any
+Open [Ask for something new](https://githost.ai/new/program), from Home once you have agents, or from the **+** menu. Say what
+you want made, however you'd say it to a person. That starts a program: an agent that leads the work, and whatever other agents
+it starts. Who it's for and what must not go wrong help most. Everything else on the page has an answer already, and you can change any
 of it.
 
 You can also say it to Claude, once you've [connected it](../using/connect.md). Claude writes it down, and tells you what it would
@@ -15,6 +16,9 @@ make, where it runs, the most it can cost, and whether that's on your Claude pla
 in one of your codespaces if githost has no Claude credential of yours and agents may work there.
 Or open the link it gives you: this page, with everything filled in, where you can change any of it and press **Start**. Nothing is
 made until you do one or the other. In a repository you have, or with nowhere ready for it to run, it starts here.
+
+For a change to something you already have, or something to go with it, write to the agent that made it instead: the page names the agents you have, with what
+you asked each for. Something new gets a lead of its own, with its own budget, and it doesn't know what your other agents are doing.
 
 Before you press **Start**, the page lists what it will make:
 

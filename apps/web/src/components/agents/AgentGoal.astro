@@ -39,7 +39,7 @@ const may = a.may.goal;
 const session = live === undefined ? "none" : live.queued ? "waiting" : live.state === "asleep" ? "asleep" : live.state === "running" || live.state === "starting" ? "working" : "none";
 ---
 <div id="goal" data-live-part="goal">
-  {(a.goal !== null || a.goalCall !== null) && <GoalLine goal={a.goal} call={a.goalCall} viewer={viewer} links={a.links} shows={a.shows} short={short} unread={notHeard(state, a.goal?.setAt ?? 0)} earlier={may ? goalsPath(login) : null} acted={acted} />}
+  {(a.goal !== null || a.goalCall !== null) && <GoalLine goal={a.goal} call={a.goalCall} viewer={viewer} links={a.links} shows={a.shows} short={short} unread={notHeard(state, a.goal?.setAt ?? 0)} earlier={may ? goalsPath(login) : null} acted={acted} action={viewer !== null && mayAct ? here : null} />}
   {a.goal !== null && viewer !== null && mayAct && (may || a.goal.mayCall) && (
     <div class="acts">
       <GoalForms goal={{ state: a.goal.state, sentence: a.goal.sentence, setBy: a.goal.setBy, version: a.goal.version, mayCall: a.goal.mayCall, body: a.goal.body }} login={login} agentId={a.agent.id} shown={short} viewer={viewer.toLowerCase()} mayChange={may} session={session} action={here} acted={acted} cancel={here} asks={asks} open={open} />

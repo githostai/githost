@@ -1045,7 +1045,7 @@ export function shots(s: Seed): Shot[] {
         ]
       : []),
     { id: "new-repo", title: "New repository", path: "/new" },
-    { id: "new-program", title: "Start a program", path: "/new/program" },
+    { id: "new-program", title: "Ask for something new", path: "/new/program" },
     {
       id: "org-teams",
       title: "An organization's teams",
