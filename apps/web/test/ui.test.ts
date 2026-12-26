@@ -7024,7 +7024,7 @@ void describe("server rendering", () => {
       /not receiving notifications from this pull request\./,
     );
     // Other work on these files: overlap's group, its branch linked.
-    assert.match(page, /Other branches changing these files/);
+    assert.match(page, /\d+ or more other\s+branches change\s+the same files/);
     assert.match(page, /agents\/builder-1\/quote-docs/);
     assert.match(page, /<span[^>]*>Someone<\/span>/);
     assert.match(page, /and others/);

@@ -211,7 +211,7 @@ const skips = can.ok ? (pull.merge_bypass ?? []) : [];
 const met = can.ok && skips.length === 0;
 // Nothing about the pull request holds it: only this viewer can't merge. It's said as it is, never as blocked.
 const free = !can.ok && !archived && pull.merge_blockers?.length === 0 && !pull.draft && pull.mergeable === true;
-// "Other branches changing these files" (V3 overlap): at most 3 groups, then "and N more"; 3 paths each, then "+N".
+// "2 other branches change the same files" (V3 overlap), opened: at most 3 groups, then "and N more"; 3 paths each, then "+N".
 const alsoShown = overlaps.slice(0, 3);
 const alsoRest = overlaps.length - alsoShown.length;
 const clean = pull.mergeable === true;
@@ -436,17 +436,19 @@ const landed = note?.kind === "ok" && /^(?:Merged|This was already merged) into 
       )}
       {(approved.length > 0 || changes.length > 0 || reviewBlock.length > 0) && <li class={reviewCls}>
         <span class="disc" aria-hidden="true"><Icon name={changes.length ? (since === undefined ? "x" : again !== undefined ? "comment" : "clock") : approved.length > 0 && reviewsOk ? "check" : "clock"} /></span>
-        <div class="mb-row">
+        {approved.length > 0 && reviewsOk ? (
+          <div class="mb-row"><span class="mb-row-t mb-one">Approved by {approved.map((r, i) => <>{i > 0 && ", "}<Who name={r.user.login} kind={kindOf(r.user)} size={16} /></>)} at the current head</span></div>
+        ) : <div class="mb-row">
           {/* With changes requested the box's heading says so (and the next-step band says whose move
               it is): the row names who asked, and the rule's need is a sentence of its own. */}
-          <span class="mb-row-t">{changes.length ? <>{changes.length === 1 ? "Review from" : "Reviews from"} {changes.map((r, i) => <>{i > 0 && ", "}<Who name={r.user.login} kind={kindOf(r.user)} size={16} /></>)}</> : approved.length > 0 && reviewsOk ? "Approved" : needMore ? "Approval needed" : "No approval yet"}</span>
+          <span class="mb-row-t">{changes.length ? <>{changes.length === 1 ? "Review from" : "Reviews from"} {changes.map((r, i) => <>{i > 0 && ", "}<Who name={r.user.login} kind={kindOf(r.user)} size={16} /></>)}</> : needMore ? "Approval needed" : "No approval yet"}</span>
           <span class="mb-row-d">
             {since !== undefined && (turnedDown !== undefined ? <span class="mb-line ink-links">You asked for changes at <span class="mono">{short(turnedDown.at)}</span>: {turnedDown.since}.{leads === undefined && <> <a href={turnedDown.href}>See what's new</a></>}</span> : <span class="mb-line">Asked for changes at an earlier commit.</span>)}
-            {approved.length > 0 && <span class="mb-line">{changes.length > 0 || !reviewsOk ? "Approved by" : "By"} {approved.map((r, i) => <>{i > 0 && ", "}<Who name={r.user.login} kind={kindOf(r.user)} size={16} /></>)} at the current head.</span>}
+            {approved.length > 0 && <span class="mb-line">Approved by {approved.map((r, i) => <>{i > 0 && ", "}<Who name={r.user.login} kind={kindOf(r.user)} size={16} /></>)} at the current head.</span>}
             {approved.length === 0 && changes.length === 0 && !needMore && <>No approval at the current head{reviewBlock.length ? <>; <span class="ref"><span class="ref-t">{pull.base.ref}</span></span> needs one</> : ""}.</>}
             {needMore && <span class="mb-line">{needMore.hint}.</span>}
           </span>
-        </div>
+        </div>}
       </li>}
       {aside.map(({ asks, all, shown, more }) => (
         <li data-not-counted={asks ? "changes" : "approvals"}>
@@ -490,7 +492,7 @@ const landed = note?.kind === "ok" && /^(?:Merged|This was already merged) into 
       {conflict ? (
         <li class="bad"><span class="disc" aria-hidden="true"><Icon name="alert" /></span><div class="mb-row"><span class="mb-row-t">Conflicts</span><span class="mb-row-d">Has conflicts with <span class="ref"><span class="ref-t">{pull.base.ref}</span></span>{pull.conflicts?.length ? <> in <span class="mono">{pull.conflicts.join(", ")}</span></> : ""}.</span></div></li>
       ) : clean ? (
-        <li class="ok"><span class="disc" aria-hidden="true"><Icon name="check" /></span><div class="mb-row"><span class="mb-row-t">No conflicts</span><span class="mb-row-d">Merges cleanly into <span class="ref"><span class="ref-t">{pull.base.ref}</span></span>.</span></div></li>
+        <li class="ok"><span class="disc" aria-hidden="true"><Icon name="check" /></span><div class="mb-row"><span class="mb-row-t mb-one">No conflicts with <span class="ref"><span class="ref-t">{pull.base.ref}</span></span></span></div></li>
       ) : null}
       {/* A fork's head this repository couldn't copy: not a blocker, but its author has to know. */}
       {pull.head_not_copied && (
@@ -499,13 +501,14 @@ const landed = note?.kind === "ok" && /^(?:Merged|This was already merged) into 
           <div class="mb-row"><span class="mb-row-t">{pull.head.gone ? "Gone with the fork" : "Only in the fork"}</span><span class="mb-row-d">{pull.head_not_copied}</span></div>
         </li>
       )}
-      {/* Informational, the same kind of fact as a conflict (what else touches this before it
-          lands): a neutral disc, never a state color. One MetaLine per group, its paths below. */}
+      {/* What else touches this before it lands: a neutral disc, never a state color, and a line that opens, since it
+          holds nothing and Merge has to share the screen with what does matter (githost#1104). The `overlaps` check
+          says the same, so the page leaves that out of the checks below. One MetaLine per group, its paths below. */}
       {overlaps.length > 0 && (
         <li class="also" data-overlaps={overlaps.length}>
           <span class="disc" aria-hidden="true"><Icon name="people" /></span>
-          <div class="mb-row">
-            <span class="mb-row-t">Other branches changing these files</span>
+          <details class="mb-row mb-fold">
+            <summary class="mb-row-t mb-one">{overlaps.length}{overlapsMore && " or more"} other {overlaps.length === 1 && !overlapsMore ? "branch changes" : "branches change"} the same files</summary>
             <ul class="also-list">
               {alsoShown.map((o) => (
                 <li>
@@ -523,7 +526,7 @@ const landed = note?.kind === "ok" && /^(?:Merged|This was already merged) into 
               ))}
             </ul>
             {(alsoRest > 0 || overlapsMore) && <span class="mb-row-d">{alsoRest > 0 ? `and ${alsoRest} more${overlapsMore ? ", and others" : ""}` : "and others"}</span>}
-          </div>
+          </details>
         </li>
       )}
       {checkRows !== "" && <li class="mb-checkrow" set:html={checkRows} />}
@@ -643,6 +646,10 @@ const landed = note?.kind === "ok" && /^(?:Merged|This was already merged) into 
   .mb-subh-t { font-weight: var(--fw-medium); color: var(--fg-default); }
   .mb-row-t { font-weight: var(--fw-medium); color: var(--fg-default); font-size: var(--text-sm); }
   .mb-row-d { color: var(--fg-muted); font-size: var(--text-meta); overflow-wrap: anywhere; }
+  /* A row of one line: its words' middle on the disc's, however tall the line. */
+  .mb-one { padding-block: calc((1.75rem - 1lh) / 2); overflow-wrap: anywhere; }
+  .mb-fold > summary { color: var(--fg-default); }
+  .mb-fold[open] > summary { margin-block-end: var(--space-line); }
   /* Each sentence of a row's detail on a line of its own: "By rhea. main is protected: …" ran on. */
   .mb-line { display: block; }
   .also-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-pair); }
