@@ -77,7 +77,7 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
         <p>For a change, or something to go with it, write to the agent that made it. <a href="/agents">All your agents</a></p>
       ) : (
         <>
-          <p>For a change, or something to go with it, write to the agent that made it: that agent knows what you asked for. What you ask for below starts separately, with a new lead and a budget of its own.</p>
+          <p>For a change, or something to go with it, write to the agent that made it: it knows what you asked for. What you ask for below starts separately, with a budget of its own.</p>
           <ul>
             {already.agents.map((a) => (
               <li>{a.made !== null && <span class="sp-made">{a.made}</span>}<a href={a.href}>Write to {agentShown(a.login, me.name)}</a></li>
@@ -142,7 +142,7 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
             <fieldset class="sp-kind">
               <legend class="sr-only">Repository</legend>
               <label><input type="radio" name="kind" value="new" checked={d.kind === "new"} data-sp-kind /> A new repository</label>
-              <label><input type="radio" name="kind" value="have" checked={d.kind === "have"} data-sp-kind /> One you have</label>
+              <label><input type="radio" name="kind" value="have" checked={d.kind === "have"} data-sp-kind /> A repository you have</label>
             </fieldset>
             <div class="sp-new">
               <div class="sp-name">

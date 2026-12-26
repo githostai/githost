@@ -1,19 +1,20 @@
 // Whom somebody asked already, for the page where they ask for something new (githost#1107): a change to a thing
 // they have goes to the agent that made it, and asked for as something new it would cost a second budget, for a
-// lead that doesn't know the first. It's Home's own read (../home/agents.ts), so both pages name the same agents.
+// lead that doesn't know the first. Home's own read (../home/agents.ts), and those it only counts: one that's done and
+// has said nothing since yesterday is as likely to be whom a change is for as one at work.
 //
-// Bounds, in subrequests: 6 (whose agents 1, their words HOME_OWNERS at most, the names 1, what they were asked for 1).
+// Bounds, in subrequests: 9 (whose agents 1, their words HOME_OWNERS at most, the still ones' rows as many again, the
+// names 1, what they were asked for 1).
 
+import * as Tenant from "@githost/repo/tenant";
 import { messagesPath } from "../format";
 import { agentsSaid, readsOf } from "../home/agents";
-import { goalNamed, goalRefs } from "../home/led";
 import { people } from "../repo/collab";
 import type { Services } from "../services/request";
 import { readStatusLinks } from "../status-links";
-import { onlyRef } from "../status-refs";
-
-/** The most of them named: past it, the Agents page has them all. */
-const SHOWN = 3;
+import { goalWords, onlyRef } from "../status-refs";
+import { askedOf } from "./asked-of";
+import { onTenant } from "./on-tenant";
 
 export interface AskedAlready {
   /** Those who spoke last first, each with where to write to it. */
@@ -32,31 +33,47 @@ export async function askedAlready(
   s: Services,
   viewer: string,
 ): Promise<AskedAlready | null> {
-  const { led } = await agentsSaid(s, await readsOf(s), viewer, SHOWN);
-  const more = led.more || led.quiet > 0;
-  if (led.agents.length === 0) return more ? { agents: [], more } : null;
+  const on = await readsOf(s);
+  const { led } = await agentsSaid(s, on, viewer);
+  const still = led.quietIds;
+  const rows =
+    still.length === 0
+      ? []
+      : await Promise.all(
+          // Each owner answers for its own of them, and leaves the others out.
+          on.reads.map(({ tenantId }) =>
+            onTenant(s, "tenant agent rows", (a) =>
+              Tenant.listingRows(a, { tenantId }, still),
+            ).catch(() => null),
+          ),
+        );
+  const { shown, more } = askedOf(
+    led,
+    rows.flatMap((r) => r?.agents ?? []),
+  );
+  if (shown.length === 0) return more ? { agents: [], more } : null;
   const [who, links] = await Promise.all([
     people(
       s,
-      led.agents.map((a) => a.agentId),
+      shown.map((a) => a.agentId),
     ),
     readStatusLinks(
       s,
-      goalRefs(led.agents).map((issue) => ({ text: "", issue })),
+      shown.flatMap(({ goal }) => {
+        const issue = goal === null ? null : onlyRef(goal);
+        return issue === null ? [] : [{ text: "", issue }];
+      }),
     ),
   ]);
   return {
-    agents: led.agents.flatMap((a) => {
-      const u = who(a.agentId);
+    agents: shown.flatMap(({ agentId, goal }) => {
+      const u = who(agentId);
       if (u.type !== "Bot") return [];
-      const { goal } = goalNamed(a, links);
+      const made = goal === null ? null : goalWords(goal, links);
       return [
         {
           login: u.login,
-          made:
-            goal === null || onlyRef(goal.sentence) !== null
-              ? null
-              : goal.sentence,
+          made: made === null || onlyRef(made) !== null ? null : made,
           href: messagesPath(u.login),
         },
       ];
