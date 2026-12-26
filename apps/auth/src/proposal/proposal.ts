@@ -85,6 +85,8 @@ interface ProposalMade {
   readonly agentId?: number | undefined;
   /** The lead has its role on the repository. */
   readonly role?: true | undefined;
+  /** The issue is assigned to the lead, so what its person writes there is for the lead (githost#1106). */
+  readonly assigned?: true | undefined;
   /** Its lead's first; null: that start waits for somewhere to run, and the lead begins by itself (githost#870). */
   readonly sessionId?: string | null | undefined;
 }

@@ -34,6 +34,7 @@ const MAKING: Readonly<Record<string, Answer>> = {
   "POST /repos": { status: 201, body: { repoId: 7 } },
   "POST /commits": { status: 201, body: { commit: "c".repeat(40) } },
   "POST /issues": { status: 201, body: { number: 1 } },
+  "POST /issues/1/assignees": { status: 200, body: { number: 1 } },
 };
 
 class FakeRepoDomainBase extends DurableObject<Env> {

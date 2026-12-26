@@ -22,7 +22,7 @@ Before you press **Start**, the page lists what it will make:
 - **`AGENTS.md`:** what you said, word for word, and what stays yours to decide. Every agent in the program reads it.
 - **Three files in `roles`:** [how to lead](../../roles/program-lead.md), [how to work](../../roles/worker.md) and
   [how to lead one part](../../roles/project-lead.md), as the program that builds githost uses them.
-- **An issue** with your words, where you and the lead talk.
+- **An issue** with your words, assigned to the lead, where you and the lead talk.
 - **The lead:** an agent of yours that can write to that one repository and nothing else, and start agents that can do no more than
   it can.
 - **The most it may spend:** $20 unless you say otherwise, for the lead and every agent below it ([Budgets](../using/agents.md#budgets)).
