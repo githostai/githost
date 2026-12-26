@@ -48,16 +48,17 @@ function applied(context: Tenant.Context, e: FeedIngest.FeedEvent): void {
     OutcomesSql.reopened(context.sql, e.repoId, issue);
     return;
   }
-  if (e.kind === "issues.closed" && e.payload["stateReason"] === "not_planned")
+  if (e.kind !== "issues.closed") return;
+  // Closed, but not done: there's nothing to see or to try.
+  const { stateReason } = e.payload;
+  if (stateReason === "not_planned" || stateReason === "duplicate") {
     OutcomesSql.removeOffer(context.sql, e.repoId, issue);
+    return;
+  }
   const { pull, commitOid } = e.payload;
   const byPull = typeof pull === "number";
   const byPush = !byPull && typeof commitOid === "string";
-  if (
-    e.kind !== "issues.closed" ||
-    e.payload["stateReason"] === "not_planned" ||
-    !(byPull || byPush || (e.actorId !== null && isAgentId(e.actorId)))
-  )
+  if (!byPull && !byPush && (e.actorId === null || !isAgentId(e.actorId)))
     return;
   OutcomesSql.insert(context.sql, {
     repoId: e.repoId,

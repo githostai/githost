@@ -3394,6 +3394,16 @@ describe("what a merge got done, for Home (githost#218)", () => {
         undefined,
         A.agent,
       ),
+      // Closed by an agent as a duplicate: closed, but nothing got done.
+      issue(
+        9,
+        REPOS.orgRepo,
+        9,
+        "issues.closed",
+        { ...byHand, stateReason: "duplicate", commitOid: null },
+        undefined,
+        A.agent,
+      ),
     ]);
     const { closed: all } = await doneFor("person");
     expect(all.map(({ issue: n, pull, commit }) => [n, pull, commit])).toEqual([
