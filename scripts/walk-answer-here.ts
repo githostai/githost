@@ -2,11 +2,17 @@
 // Not yet… come after what changed, only while the agent waits for an answer to the goal it pushed under.
 //
 //   SEED_MORNING=1 node scripts/look.ts --walk scripts/walk-answer-here.ts
+//
+// With NEWCOMER=<folder>, somebody new gets the window at Home once the agent says it's done (scripts/newcomer.ts).
+// STANDS=lost: the hours are there, and the rule about life jackets went with them, so the right answer is to send it back.
+// STANDS=right: the hours are there and nothing else changed.
 import { createHash } from "node:crypto";
 import type { Walk } from "./look.ts";
+import newcomer from "./newcomer.ts";
 import { sessionToken, tool, type Team } from "./play-agent.ts";
 
-export const minutes = 12;
+const STANDS = process.env["STANDS"] ?? "";
+export const minutes = STANDS === "" ? 12 : 90;
 const AGENT = "tide-tables";
 const LOGIN = `harbor/${AGENT}`;
 const REPO = "harbor/host";
@@ -83,6 +89,22 @@ export default async function walk(w: Walk): Promise<void> {
     "People keep ringing to ask when we're open. We open at 9 and close at 6.",
   );
   await setGoal(wanted);
+  if (STANDS !== "") {
+    const put = await commit(
+      "Opening hours on the boats page",
+      "hire/boats.html",
+      pageOf([
+        "We open at 9 and close at 6.",
+        ...RULES.filter((rule) => STANDS !== "lost" || rule !== LOST),
+      ]),
+      pageOf(RULES),
+    );
+    await tool(team, token, "goal_done", {
+      evidence: [{ kind: "commit", ref: `${REPO}@${put}` }],
+    });
+    await newcomer(w);
+    return;
+  }
   const oid = await commit(
     "Opening hours on the boats page",
     "hire/boats.html",
