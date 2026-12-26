@@ -91,6 +91,20 @@ pull requests and releases, with their reviews, comments, labels and milestones.
 A copy made before githost brought pull requests or releases can go on for them from the same page. Assignments and reactions aren't copied, and the page says how many of each thing didn't come. It's
 a copy from one moment: what changes on GitHub afterward isn't brought over.
 
+### If it puts a website online
+
+**Your site stays online as it was, and may stop updating once you work here.** What puts it online on GitHub doesn't
+follow the repository to githost:
+
+- **A host that watches your repository on GitHub,** such as Vercel, Netlify or Cloudflare, goes on watching it there. It
+  doesn't hear of what you push or merge here.
+- **GitHub Pages** serves what's on GitHub. githost has nothing like it yet.
+- **A workflow that deploys** comes along with your files, and its secrets don't, since GitHub gives them to nobody. Add
+  them here, or the workflow runs without them. One that deploys to GitHub Pages has no Pages here to deploy to.
+
+To have each merge here update the site, ask your agent to [put it online from githost](../using/put-a-site-online.md).
+Keep the repository on GitHub until that works: until then, it's what your site is made from.
+
 ## What works
 
 | Part                  | What works here                                                                                                                                  |

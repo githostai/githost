@@ -577,6 +577,10 @@ async function run(
 
 if (import.meta.main) {
   maskOutput();
+  // Whoever read what this prints may have gone, as `| head` does. Unheard, each line's failure came back here to be
+  // printed, which failed again, and the walk never got to its end.
+  for (const stream of [process.stdout, process.stderr])
+    stream.on("error", () => undefined);
   hideProxies();
   setGlobalProxyFromEnv();
   await main().catch((error: unknown) => {
