@@ -24,10 +24,8 @@ it.each([
     const r = await call(w, "GET", path, {
       auth: "Bearer " + w.accounts[who].token,
     });
-    expect([r.status, r.body], who).toMatchObject([
-      403,
-      { message: expect.stringContaining("can't list deleted " + what) },
-    ]);
+    expect(r.status, who).toBe(403);
+    expect(JSON.stringify(r.body), who).toContain("can't list deleted " + what);
     expect(askedOf(w), who).toEqual([]);
   }
 });
