@@ -2939,6 +2939,26 @@ describe("labels, milestones and assignees (gh issue create and edit)", () => {
     ).toEqual([{ type: 2 }, { type: null }]);
   });
 
+  it("refuses a label or a milestone of another repository the viewer reads, before any write", async () => {
+    const other = { id: 777, owner_id: 1, name: "other" };
+    const at = { ...PIN, id: other.id, name: other.name };
+    for (const i of [
+      { id: ISSUE_ID, labelIds: [nodeId("Label", at, LABEL.name)] },
+      { id: ISSUE_ID, milestoneId: nodeId("Milestone", at, MILESTONE.number) },
+    ]) {
+      const w = fakeWorld({ repo: graphqlRepo, repos: [other] });
+      const r = await gql(
+        w,
+        "mutation($i:UpdateIssueInput!){ updateIssue(input:$i){ clientMutationId } }",
+        { i },
+      );
+      expect(JSON.stringify(answerOf(r).errors)).toContain("NOT_FOUND");
+      expect(
+        w.sent.filter((s) => s.to === "repo" && s.method === "PATCH"),
+      ).toEqual([]);
+    }
+  });
+
   it("refuses another repository's label, and an id that names no account, before any write", async () => {
     const w = world();
     const other = nodeId("Label", { ...PIN, id: 777, name: "other" }, "bug");
