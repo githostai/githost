@@ -1,7 +1,7 @@
 // Before a merge, a pull request leads to the site with its changes, where its host or a workflow put the newest commit
 // online (githost#1110): who reported it, which site opens, and never an older commit's. The open page follows by itself.
 //
-//   SEED_TRIALS=0 SEED_TAIL=0 SEED_TRANSCRIPT=20 node scripts/look.ts --walk scripts/walk-site-before.ts
+//   SEED_MORNING=1 SEED_TRIALS=0 SEED_TAIL=0 SEED_TRANSCRIPT=20 node scripts/look.ts --walk scripts/walk-site-before.ts
 import type { Walk } from "./look.ts";
 import { sessionToken, tool, type Team } from "./play-agent.ts";
 
