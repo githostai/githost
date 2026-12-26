@@ -27,12 +27,14 @@ async function call(
     headers?: Record<string, string>;
     body?: ReadableStream<Uint8Array> | string;
   },
+  /** Refusals that are the answer, passed on with their body; any other is thrown. */
+  answers: readonly number[] = [],
 ): Promise<WorkersResponse> {
   const res = await fetchDomainStream(access.RepoService, url, {
     ...init,
     headers: { ...formatAuthorization(access.token), ...init.headers },
   });
-  if (!res.ok && res.status !== 409 && res.status !== 422)
+  if (!res.ok && !answers.includes(res.status))
     throw await fromHttpErrorResponse(res);
   return res;
 }
@@ -101,11 +103,16 @@ async function complete(
   id: string,
   body: string,
 ): Promise<WorkersResponse> {
-  return await call(access, base(owner, name) + "/" + seg(id) + "/complete", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body,
-  });
+  return await call(
+    access,
+    base(owner, name) + "/" + seg(id) + "/complete",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body,
+    },
+    [409, 422],
+  );
 }
 
 export type { ImportsAccess };
