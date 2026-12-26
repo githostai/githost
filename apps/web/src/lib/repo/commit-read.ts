@@ -21,6 +21,7 @@ import { onAccount } from "../account/sessions.ts";
 import { readStatusLinks } from "../status-links.ts";
 import { refKey } from "../status-refs.ts";
 import {
+  daysStanding,
   goalAt,
   type GoalSaid,
   type GoalThen,
@@ -70,6 +71,8 @@ export interface StraightIn {
   readonly byGoal: boolean;
   /** That goal, where it wasn't an issue here. Undefined for whoever may not read the agent's goals. */
   readonly goal: AskedByGoal | undefined;
+  /** How many whole days old that goal was at the push, where it was a day or more: likely not what this commit is about. */
+  readonly goalDays: number | undefined;
   readonly words: WordsChanged | "unread" | undefined;
   /** The commit its pages are seen at: the last of the job. */
   readonly head: string;
@@ -299,6 +302,10 @@ async function straightIn(
     asked,
     byGoal: byGoal && opened.length > 0,
     goal: itsGoal,
+    goalDays:
+      byGoal && goal !== undefined && mine !== undefined
+        ? daysStanding(goal.said.at, mine.at)
+        : undefined,
     words,
     head: whole?.new ?? commit.oid,
     pages: pagesLeft(files, words),

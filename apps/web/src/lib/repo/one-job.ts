@@ -110,6 +110,17 @@ export function goalAt(
   return undefined;
 }
 
+const DAY_MS = 86_400_000;
+
+/**
+ * How many whole days a goal had stood at a push, where it was one or more. Of the last 300 commits on githost's own
+ * main, 46 named no request. Some 18 of them were pushed under a goal about something else, each over a day old (#1130).
+ */
+export function daysStanding(set: number, pushed: number): number | undefined {
+  const days = Math.floor((pushed - set) / DAY_MS);
+  return days >= 1 ? days : undefined;
+}
+
 function goalOf(
   { seq, by, at, goal }: Extract<Goal.ActShown, { readonly kind: "set" }>,
   repo: string,
