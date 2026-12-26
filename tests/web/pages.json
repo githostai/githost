@@ -226,8 +226,8 @@
   "[owner]/[repo]/commit/[oid].astro": [
     "URLs: every html_url the API gives (repo, pull, issue, commit, run, job, workflow) opens a page",
     "compare highlights a diff as escaped text: markup in a blob stays text",
-    "page /acceptance/atlas/commit/b1c50bb05fa8a614bc403121418b9ac1835f0b64 renders CI and is axe-clean",
-    "page /acceptance/atlas/commit/b1c50bb05fa8a614bc403121418b9ac1835f0b64 renders real data and is axe-clean",
+    "page /acceptance/atlas/commit/620d875a37d815d6c09c77b7bc25c21c35f37f50 renders CI and is axe-clean",
+    "page /acceptance/atlas/commit/620d875a37d815d6c09c77b7bc25c21c35f37f50 renders real data and is axe-clean",
     "search: Repositories, Commits and Issues tabs show results, axe-clean",
     "signed out: a public repository's pages read, with nothing about the viewer or its people; private reads as missing; writes and people sign in; page views are limited per client"
   ],
