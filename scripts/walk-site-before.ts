@@ -2,6 +2,9 @@
 // online (githost#1110): who reported it, which site opens, and never an older commit's. The open page follows by itself.
 //
 //   SEED_MORNING=1 SEED_TRIALS=0 SEED_TAIL=0 SEED_TRANSCRIPT=20 node scripts/look.ts --walk scripts/walk-site-before.ts
+//
+// It runs a workflow. Inside another sandbox, as an agent's session is, the runner's own can't start and it refuses jobs:
+// add GITHOST_RUNNER_ALLOW_UNISOLATED=1 there, since the only workflow run is the one below.
 import type { Walk } from "./look.ts";
 import { sessionToken, tool, type Team } from "./play-agent.ts";
 
