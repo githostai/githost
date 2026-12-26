@@ -1414,18 +1414,22 @@ function selectJobRunning(sql: SqlStorage, except?: string): boolean {
   );
 }
 
-/** The job under way (selectJobRunning), and how far it is. */
-function selectJobUnderWay(
-  sql: SqlStorage,
-): { readonly jobId: string; readonly state: string } | undefined {
+/** The job under way (selectJobRunning), what it is and how far. */
+function selectJobUnderWay(sql: SqlStorage):
+  | {
+      readonly jobId: string;
+      readonly kind: Job["kind"];
+      readonly state: string;
+    }
+  | undefined {
   const [row] = sql
-    .exec<{ job_id: string; state: string }>(
-      "SELECT job_id, state FROM pack_jobs WHERE state IN ('running', 'reported') LIMIT 1",
+    .exec<{ job_id: string; kind: Job["kind"]; state: string }>(
+      "SELECT job_id, kind, state FROM pack_jobs WHERE state IN ('running', 'reported') LIMIT 1",
     )
     .toArray();
   return row === undefined
     ? undefined
-    : { jobId: row.job_id, state: row.state };
+    : { jobId: row.job_id, kind: row.kind, state: row.state };
 }
 
 /** Record a running job's report: whether it was running (a repeat, or a late report, changes nothing). */
