@@ -57,6 +57,9 @@ const OID = /^[0-9a-f]{40}$/;
 
 /** The refusal a release's tag or an asset's name that's taken gets (GitHub's code). */
 const ALREADY_EXISTS = "already_exists";
+/** The same for a name held by an upload that hasn't ended, which may have been cut off. */
+const STILL_UPLOADING =
+  "an earlier upload of this name hasn't finished (already_exists). If nothing is sending it now, delete it and upload the file again, or try again in an hour";
 const BAD_TARGET = "target_commitish must be a branch, a tag or a commit here";
 
 const invalid = (message: string): never => {
@@ -909,8 +912,8 @@ async function reserveAsset(
       reserve.name,
     );
     if (same !== undefined) {
-      if (same.state !== "uploading" || same.updatedAt + STALE_UPLOAD_MS > now)
-        invalid(ALREADY_EXISTS);
+      if (same.state !== "uploading") invalid(ALREADY_EXISTS);
+      if (same.updatedAt + STALE_UPLOAD_MS > now) invalid(STILL_UPLOADING);
       ReleasesSql.deleteAsset(context.sql, same.assetId);
       replaced.push(assetKey(same.repoId, same.assetId));
       StoredSql.addStoredBytes(context.sql, -same.bytes);
@@ -939,6 +942,15 @@ async function reserveAsset(
   });
 }
 
+/** Whether `uploader` sent it: that account, or null for a sender that's no account, as a job is (JOB_ID). */
+const uploadedBy = (
+  asset: Releases.AssetVal,
+  uploader: Repo.AccountId | null,
+): boolean =>
+  uploader === null
+    ? asset.uploader.accountId <= 0
+    : asset.uploader.accountId === uploader;
+
 /**
  * `POST /releases/assets/:id/complete` (RepoService, for the uploader): the bytes are in R2, so the
  * asset is `uploaded`. 422 when R2 holds another size than was reserved; completing twice answers
@@ -948,14 +960,14 @@ function completeAsset(
   access: Repo.ContextAccess,
   assetId: number,
   complete: Releases.AssetComplete,
-  uploader: Repo.AccountId,
+  uploader: Repo.AccountId | null,
   now: number,
 ): Releases.AssetVal {
   const { context } = access;
   return context.storage.transactionSync(() => {
     const asset =
       ReleasesSql.selectAsset(context.sql, assetId) ?? notFound("Asset");
-    if (asset.uploader.accountId !== uploader) notFound("Asset");
+    if (!uploadedBy(asset, uploader)) notFound("Asset");
     if (complete.bytes !== asset.bytes)
       invalid(
         "the upload has " +
@@ -984,14 +996,14 @@ function completeAsset(
 function abortAsset(
   access: Repo.ContextAccess,
   assetId: number,
-  uploader: Repo.AccountId,
+  uploader: Repo.AccountId | null,
   now: number,
 ): void {
   const { context } = access;
   context.storage.transactionSync(() => {
     const asset = ReleasesSql.selectAsset(context.sql, assetId);
     if (asset === undefined || asset.state !== "uploading") return;
-    if (asset.uploader.accountId !== uploader) notFound("Asset");
+    if (!uploadedBy(asset, uploader)) notFound("Asset");
     removeUpload(context, asset, now);
   });
 }
@@ -1072,7 +1084,7 @@ function partsTarget(
 ): Releases.AssetPartTarget & { readonly asset: Releases.AssetVal } {
   const asset =
     ReleasesSql.selectAsset(context.sql, assetId) ?? notFound("Asset");
-  if (asset.uploader.accountId !== uploader)
+  if (!uploadedBy(asset, uploader))
     forbidden("only the asset's uploader sends its parts or completes it");
   if (asset.state !== "uploading") conflict("the asset's upload is complete");
   const uploadId =

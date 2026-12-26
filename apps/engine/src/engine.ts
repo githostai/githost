@@ -948,6 +948,8 @@ export interface CodeActions {
       next: string | null;
       scanned: number;
       skipped?: number;
+      /** Asked with `whose`: the version read has been the default branch's tip, which still holds it (code-ops.ts `hasLanded`). */
+      landed?: true | undefined;
     };
   };
   /** A commit against its first parent. 404 "commit not found". */

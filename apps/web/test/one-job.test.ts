@@ -215,6 +215,21 @@ void test("a goal that is another repository's issue is never named: its reader 
   assert.deepEqual(there.said.elsewhere, { repo: "Harbor/host", number: 3 });
 });
 
+void test("a goal set as an issue's name alone, with no issue beside it, is that issue", () => {
+  const named: Act = {
+    ...act(50, 1),
+    kind: "set",
+    goal: { sentence: "Harbor/host#3", body: null, issue: null },
+  };
+  const here = goalAt([named], 100, "harbor/host");
+  assert.equal(here?.issue, "harbor/host#3");
+  assert.equal(here.key, goalAt([set(50, 1, 3)], 100, "harbor/host")?.key);
+  const there = goalAt([named], 100, "harbor/site");
+  assert.equal(there?.issue, undefined);
+  assert.equal(there?.said.words, undefined);
+  assert.deepEqual(there?.said.elsewhere, { repo: "Harbor/host", number: 3 });
+});
+
 void test("a goal set in words: what was pushed under it is the job, and its words are said", () => {
   const all = made(["Before"], ["Shorter"], ["Tidy"], ["The next thing"]);
   const history = [set(350, 3), set(150, 2), set(50, 1)];
