@@ -191,6 +191,13 @@ export default async function walk(w: LiveWalk): Promise<void> {
       .getByRole("link", { name: /^Look at it/ })
       .click();
     await page.waitForURL(/\/commit\//);
+    const commitPage = flat(await page.locator("main").innerText());
+    check(
+      "the commit's page has the request that the agent had as its goal",
+      commitPage.includes("Our page is too long to read") &&
+        !commitPage.includes("doesn't say which request"),
+      commitPage.slice(0, 600),
+    );
     await shot("commit", true);
     await page.goto(`${base}/`);
     await rowOf(hall)

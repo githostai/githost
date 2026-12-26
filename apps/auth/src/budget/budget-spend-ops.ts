@@ -919,8 +919,57 @@ async function ask(
   if (ended.stoppedAt !== null) return { kind: "ended", by: "stop" };
   const beyond = beyondLimit(access.context, asks);
   if (beyond !== undefined) return { kind: "beyond", message: beyond };
-  const { budgetId, spentAt } = await standing(access.context, access.rid);
+  const { budgetId, spentAt } = await standing(
+    access.context,
+    access.rid,
+  ).catch((error: unknown) => {
+    noteAsked(access.context, false, Date.now());
+    throw error;
+  });
+  noteAsked(access.context, true, Date.now());
   return spentAt === null ? { kind: "go", budgetId } : { kind: "spent" };
+}
+
+/** Refused this long because its budget couldn't be read, it's logged: longer than a budget's change takes to be heard. */
+const UNREAD_MS = 60_000;
+/** And again this often while it lasts. */
+const UNREAD_AGAIN_MS = 10 * 60_000;
+
+/** Since when each agent's calls have been refused for that, and when it was last logged, while it's awake. */
+const unread = new WeakMap<
+  object,
+  { readonly since: number; readonly said: number | null }
+>();
+
+/**
+ * Whether its budget could be read for a call. An agent whose every call is refused looks stopped for no reason, so one
+ * that goes on being refused is logged, for whoever runs githost to find before its person has to say (githost#1140).
+ */
+function noteAsked(
+  context: Account.Context,
+  answered: boolean,
+  now: number,
+): void {
+  if (answered) {
+    unread.delete(context.storage);
+    return;
+  }
+  const { since, said } = unread.get(context.storage) ?? {
+    since: now,
+    said: null,
+  };
+  const says =
+    now - since >= UNREAD_MS &&
+    (said === null || now - said >= UNREAD_AGAIN_MS);
+  unread.set(context.storage, { since, said: says ? now : said });
+  if (says)
+    console.error(
+      JSON.stringify({
+        event: "budget-unread",
+        agent: context.entity.accountId,
+        refusedFor: now - since,
+      }),
+    );
 }
 
 /**
@@ -1334,6 +1383,7 @@ export {
   follow,
   getUsed,
   nearer,
+  noteAsked,
   noteRaised,
   passesOn,
   spendLater,
