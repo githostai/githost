@@ -1,7 +1,7 @@
 // A mirror's failed push in words: each reason people meet said plainly, the rest kept as recorded.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { pushFailure } from "../src/lib/repo/mirror-words.ts";
+import { pushFailure } from "@githost/repo/mirror-words";
 
 const H = "github.com";
 const said = (error: string): string => pushFailure(error, H).said;

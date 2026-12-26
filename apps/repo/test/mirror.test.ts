@@ -19,6 +19,8 @@ import type * as KeysClient from "../src/keys/keys-client.ts";
 import * as JobsOps from "../src/packs/jobs-ops.ts";
 import * as MirrorOps from "../src/mirror/mirror-ops.ts";
 import * as MirrorSql from "../src/mirror/mirror-sql.ts";
+import type * as Inbox from "../src/inbox/inbox.ts";
+import * as ReplicationOps from "../src/replication/replication-ops.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import { listPack } from "./fixtures/packs.ts";
@@ -189,6 +191,22 @@ async function pushNow(repoId: number): Promise<void> {
     await MirrorOps.start(c);
   });
 }
+
+/** What the person who set the mirror up (11) was told, as the Inbox's outbox holds it. */
+const told = (repoId: number): Promise<Inbox.Delivery[]> =>
+  inRepo(repoId, (c) =>
+    ReplicationOps.pending(c)
+      .filter((r) => r.dest === "inbox:11")
+      .flatMap((r) => {
+        const v = JSON.parse(r.event) as {
+          type: string;
+          delivery?: Inbox.Delivery;
+        };
+        return v.type === "inbox/delivery" && v.delivery !== undefined
+          ? [v.delivery]
+          : [];
+      }),
+  );
 
 const ok = (refs: [string, string][], bytes: number): MirrorResult => ({
   refs: refs.map(([ref, sha]) => ({
@@ -388,6 +406,91 @@ describe("mirror", () => {
     expect(taken?.lastPush?.error).toMatch(/isn't given to the mirror/);
     expect(taken?.dueAt).toBe(null);
     seams.given.add("GITHUB_MIRROR");
+  });
+
+  it("tells whoever set it up that it stopped, at once when nothing tries again, and once each time", async () => {
+    const started: JobRequest[] = [];
+    await repository(9608, "public", started);
+    await inRepo(9608, (c) =>
+      MirrorOps.put(c, { remote: "github.com/b/x", key: "GITHUB_MIRROR" }, 11),
+    );
+    /** A push here, and what the other side made of it. */
+    const pushed = async (message: string): Promise<void> => {
+      await inRepo(9608, (c) => {
+        MirrorOps.pushNow(c);
+      });
+      await pushNow(9608);
+      const req = started.at(-1);
+      if (req === undefined) throw new Error("not started");
+      const [ref] = ok([["refs/heads/main", oid(1)]], 10).refs;
+      if (ref === undefined) throw new Error("no ref");
+      await reportAndSwap(9608, req, {
+        refs: [{ ...ref, ok: message === "", message }],
+        bytes: 10,
+        ms: 5,
+      });
+    };
+    await pushed("");
+    expect(await told(9608)).toEqual([]);
+    await pushed("not a fast-forward; a mirror never forces");
+    const first = await told(9608);
+    expect(first).toHaveLength(1);
+    expect(first[0]).toMatchObject({
+      reason: "account",
+      repo: { repoId: 9608 },
+      subject: {
+        type: "AccountNotice",
+        title:
+          "Changes in mirror9608 aren't reaching github.com/b/x: github.com has commits this one doesn't, and a mirror never overwrites them. Bring them here, or remove them there",
+        url: "/repos/9608/settings/mirror",
+      },
+    });
+    // The next pushes fail the same way, and say nothing more.
+    await pushed("not a fast-forward; a mirror never forces");
+    expect(await told(9608)).toHaveLength(1);
+    // Mended, then stopped again: that's news.
+    await pushed("");
+    await pushed("not a fast-forward; a mirror never forces");
+    const again = await told(9608);
+    expect(again).toHaveLength(2);
+    expect(new Set(again.map((d) => d.event)).size).toBe(2);
+  });
+
+  it("tells of a failure it tries again only once that has lasted an hour", async () => {
+    await repository(9609, "public", [], { down: true });
+    await inRepo(9609, (c) =>
+      MirrorOps.put(c, { remote: "github.com/b/x", key: "GITHUB_MIRROR" }, 11),
+    );
+    await pushNow(9609);
+    await pushNow(9609);
+    expect(await told(9609)).toEqual([]);
+    await inRepo(9609, (c) => {
+      c.sql.exec(
+        "UPDATE mirror SET failing_since = failing_since - ?",
+        MirrorOps.TELL_AFTER_MS,
+      );
+    });
+    await pushNow(9609);
+    await pushNow(9609);
+    expect(await told(9609)).toHaveLength(1);
+  });
+
+  it("tells whoever set it up when the repository stops being public", async () => {
+    await repository(9610, "public", []);
+    await inRepo(9610, (c) =>
+      MirrorOps.put(c, { remote: "github.com/b/x", key: "GITHUB_MIRROR" }, 11),
+    );
+    await inRepo(9610, async (c) => {
+      c.sql.exec("UPDATE mirror SET due_at = 0");
+      await MirrorOps.start({
+        ...c,
+        entity: { ...c.entity, visibility: "private" },
+      });
+    });
+    const [notice] = await told(9610);
+    expect(notice?.subject.title).toBe(
+      "Changes in mirror9610 aren't reaching github.com/b/x: This repository isn't public, so it isn't mirrored",
+    );
   });
 
   it("stays within its rows for each ref it pushes, at 2 tags and at 200", async () => {

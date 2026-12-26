@@ -3,10 +3,12 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import type { MirrorResult } from "@githost/engine/contract";
 import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../migrations/mirror/0001-mirror.sql";
+import migration0002 from "../../migrations/mirror/0002-told.sql";
 import type * as Mirror from "./mirror.ts";
 
 const mirrorMigrations: readonly Migration[] = [
   { aspect: "mirror", version: 1, name: "mirror", sql: migration0001 },
+  { aspect: "mirror", version: 2, name: "told", sql: migration0002 },
 ];
 
 /** The row, as the ops read it. */
@@ -17,6 +19,10 @@ interface Val {
   readonly setAt: number;
   readonly dueAt: number | null;
   readonly lastPush: Mirror.LastPush | null;
+  /** The first push that failed since one went; null when the last one went. */
+  readonly failingSince: number | null;
+  /** When whoever set it up was told that it stopped; null when they haven't been, this time. */
+  readonly toldAt: number | null;
 }
 
 type Row = {
@@ -33,6 +39,8 @@ type Row = {
   last_ms: number | null;
   last_error: string | null;
   last_refs: string | null;
+  failing_since: number | null;
+  told_at: number | null;
 };
 
 /** Our own JSON, written by recordPush: read back as written. */
@@ -45,7 +53,7 @@ const listOf = <T>(text: string | null): T[] => {
 function select(sql: SqlStorage): Val | undefined {
   const row = sql
     .exec<Row>(
-      "SELECT host, path, key_name, set_by, set_at, due_at, last_at, last_sha, last_ok, last_bytes, last_ms, last_error, last_refs FROM mirror WHERE id = 1",
+      "SELECT host, path, key_name, set_by, set_at, due_at, last_at, last_sha, last_ok, last_bytes, last_ms, last_error, last_refs, failing_since, told_at FROM mirror WHERE id = 1",
     )
     .toArray()[0];
   if (row === undefined) return undefined;
@@ -67,10 +75,12 @@ function select(sql: SqlStorage): Val | undefined {
             error: row.last_error,
             refs: listOf<MirrorResult["refs"][number]>(row.last_refs),
           },
+    failingSince: row.failing_since,
+    toldAt: row.told_at,
   };
 }
 
-/** Set up, or set again: a new remote or key starts over, with no last push. → whether it's new. */
+/** Set up, or set again: a new remote or key starts over, with no last push, and a failure is news again. → whether it's new. */
 function put(
   sql: SqlStorage,
   remote: Mirror.Remote,
@@ -86,7 +96,7 @@ function put(
   sql.exec(
     "INSERT INTO mirror (id, host, path, key_name, set_by, set_at) VALUES (1, ?, ?, ?, ?, ?) " +
       "ON CONFLICT (id) DO UPDATE SET host = excluded.host, path = excluded.path, key_name = excluded.key_name, " +
-      "set_by = excluded.set_by, set_at = excluded.set_at",
+      "set_by = excluded.set_by, set_at = excluded.set_at, failing_since = NULL, told_at = NULL",
     remote.host,
     remote.path,
     keyName,
@@ -125,10 +135,15 @@ function clearDue(sql: SqlStorage): void {
   sql.exec("UPDATE mirror SET due_at = NULL WHERE id = 1");
 }
 
-/** A push's end: what it did, or why it didn't. */
+/**
+ * A push's end: what it did, or why it didn't. The first failure after one that went begins a new time it
+ * stopped, by the row's own `last_ok`.
+ */
 function recordPush(sql: SqlStorage, push: Mirror.LastPush): void {
   sql.exec(
-    "UPDATE mirror SET last_at = ?, last_sha = ?, last_ok = ?, last_bytes = ?, last_ms = ?, last_error = ?, last_refs = ? WHERE id = 1",
+    "UPDATE mirror SET last_at = ?, last_sha = ?, last_ok = ?, last_bytes = ?, last_ms = ?, last_error = ?, last_refs = ?, " +
+      "failing_since = CASE WHEN ? = 1 THEN NULL WHEN last_ok = 0 THEN COALESCE(failing_since, ?) ELSE ? END, " +
+      "told_at = CASE WHEN ? = 0 AND last_ok = 0 THEN told_at END WHERE id = 1",
     push.at,
     push.sha,
     push.ok ? 1 : 0,
@@ -136,12 +151,22 @@ function recordPush(sql: SqlStorage, push: Mirror.LastPush): void {
     push.ms,
     push.error,
     JSON.stringify(push.refs),
+    push.ok ? 1 : 0,
+    push.at,
+    push.at,
+    push.ok ? 1 : 0,
   );
+}
+
+/** Whoever set it up has been told that it stopped. */
+function markTold(sql: SqlStorage, now: number): void {
+  sql.exec("UPDATE mirror SET told_at = ? WHERE id = 1", now);
 }
 
 export type { Val };
 export {
   clearDue,
+  markTold,
   mirrorMigrations as migrations,
   put,
   recordPush,
