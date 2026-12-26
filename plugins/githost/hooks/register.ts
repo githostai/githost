@@ -10259,9 +10259,12 @@ async function hearAnswer(
     .catch(() => undefined);
 }
 
-/** Beside a prompt, once: how the agent shows its person something, where they've agreed to pictures (githost#764). */
+/**
+ * Beside a prompt, once: how the agent shows its person something, where they've agreed to pictures (githost#764), and
+ * that work is judged where those don't show (githost#1112). The runner says the same (runner.rs `to_show`).
+ */
 export const PICTURES_GO =
-  "githost: a picture you open with Read shows in your conversation on githost, where your person sees it. That's how to show them one.";
+  "githost: a picture you open with Read shows in your conversation on githost, so that's how to show your person one while you talk. It doesn't show on a pull request or an issue: where they'll judge your work there, put the picture there too, with `images`.";
 export const PICTURES_STAY =
   "githost: pictures you open with Read no longer show in your conversation on githost.";
 /** The conversation the agent was last told that in. */

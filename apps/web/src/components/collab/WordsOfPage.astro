@@ -10,7 +10,7 @@
  * @example <WordsOfPage page={p} files={files} />
  */
 import type { PageWords } from "../../lib/repo/words-changed";
-import type { Run } from "../../lib/changed-words";
+import MarkedWords from "./MarkedWords.astro";
 import { counted } from "../../lib/format";
 import { leastLikeLast } from "../../lib/gone-and-new";
 import { inShort } from "../../lib/words-in-short";
@@ -33,10 +33,7 @@ const REWRITTEN = 8;
 /** The most of the rest that a fold holds. */
 const FOLD = 60;
 const LONGEST = 280;
-/** A stretch of words that stayed, in a changed sentence, shows this much of each end. */
-const STAYED = 60;
 const cut = (s: string): string => (s.length > LONGEST ? `${s.slice(0, LONGEST - 1)}…` : s);
-const short = (s: string): string => (s.length > STAYED * 3 ? `${s.slice(0, STAYED)}… …${s.slice(-STAYED)}` : s);
 const { gone, fresh, changed } = page.words;
 const noun = page.byLine ? "line" : "sentence";
 const rewritten = gone.length > REWRITTEN && gone.length * 2 > page.was;
@@ -50,7 +47,6 @@ const plain = [
 ];
 const folded = changed.slice(0, past(changed));
 const nothing = gone.length + changed.length === 0;
-const spaced = (r: Run): string => (/\s$/.test(r.text) ? " " : "");
 ---
 {rewritten && <p class="words-says">Mostly rewritten: {gone.length.toLocaleString("en-US")} of its {counted(page.was, noun)} are gone, and {fresh.length.toLocaleString("en-US")} are new.</p>}
 {nothing && <p class="words-says">Every {noun} that was in the file is still in it{fresh.length === 0 ? ", and none is new" : ""}.</p>}
@@ -65,9 +61,7 @@ const spaced = (r: Run): string => (/\s$/.test(r.text) ? " " : "");
             <Wrap>
               {x.fold && <summary>{x.all.length.toLocaleString("en-US")} more</summary>}
               <ul>{x.all.slice(-FOLD).map((runs) => (
-                <li><q>{runs.map((r) => r.is === "same" ? short(r.text) : r.is === "gone"
-                  ? <><del><span class="sr-only">(was: </span>{r.text.trimEnd()}<span class="sr-only">)</span></del>{spaced(r)}</>
-                  : <><ins><span class="sr-only">(now: </span>{r.text.trimEnd()}<span class="sr-only">)</span></ins>{spaced(r)}</>)}</q></li>
+                <li><q><MarkedWords runs={runs} /></q></li>
               ))}</ul>
               {x.all.length > FOLD && <p class="words-says"><a href={files}>See the rest on Files changed</a></p>}
             </Wrap>
@@ -98,9 +92,5 @@ const spaced = (r: Run): string => (/\s$/.test(r.text) ? " " : "");
   .words-k { margin: 0 0 var(--space-pair); font-size: var(--text-sm); font-weight: var(--fw-semibold); }
   .words-list ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-pair); }
   .words-list li { padding-inline-start: var(--space-parts); border-inline-start: 2px solid var(--border-default); max-inline-size: var(--measure); overflow-wrap: anywhere; }
-  .words-list del { color: var(--fg-muted); text-decoration: line-through; }
-  .words-list ins { font-weight: var(--fw-semibold); text-decoration: none; }
-  /* It only lost words, such as a "not": those are what to see, and nothing else in it is bold. */
-  .words-list li:not(:has(ins)) del { color: var(--fg-default); font-weight: var(--fw-semibold); }
   .words-list summary { margin-block: var(--space-pair); cursor: pointer; font-size: var(--text-sm); color: var(--fg-muted); }
 </style>
