@@ -31,7 +31,7 @@ FROM (
     CAST(substr(goal_sentence, instr(goal_sentence, '#') + 1) AS INTEGER) AS number
   FROM agent_listing
   WHERE goal_state <> 'cleared' AND goal_sentence GLOB '?*/?*#[0-9]*'
-    AND goal_sentence NOT GLOB '*#*[^0-9]*' AND goal_sentence NOT GLOB '*[^A-Za-z0-9_./#-]*'
+    AND goal_sentence NOT GLOB '*#*[^0-9]*' AND goal_sentence NOT GLOB '*[^A-Za-z0-9_./#-]*' AND goal_sentence NOT GLOB '*/*/*'
 ) g
 CROSS JOIN tenant t
 JOIN accounts o ON o.account_id = t.tenant_id AND lower(o.login) = g.owner
@@ -46,5 +46,6 @@ FROM agent_listing l
 LEFT JOIN asked_for_issue i ON i.account_id = l.account_id
 WHERE l.goal_state <> 'cleared' AND l.goal_sentence <> ''
   AND (i.account_id IS NOT NULL OR NOT (l.goal_sentence GLOB '?*/?*#[0-9]*'
-    AND l.goal_sentence NOT GLOB '*#*[^0-9]*' AND l.goal_sentence NOT GLOB '*[^A-Za-z0-9_./#-]*'))
+    AND l.goal_sentence NOT GLOB '*#*[^0-9]*' AND l.goal_sentence NOT GLOB '*[^A-Za-z0-9_./#-]*'
+    AND l.goal_sentence NOT GLOB '*/*/*'))
 ORDER BY l.account_id;

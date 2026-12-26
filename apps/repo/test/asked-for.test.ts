@@ -10,6 +10,7 @@ import type { Principal } from "@githost/lib/claims";
 import { beforeAll, expect, it } from "vitest";
 import tables from "../migrations/asked-for/0001-tables.sql";
 import type * as AskedFor from "../src/tenant/asked-for/asked-for.ts";
+import * as AskedForSql from "../src/tenant/asked-for/asked-for-sql.ts";
 import type { TenantDomain } from "../src/tenant/tenant-domain.ts";
 import { TENANT_ROUTES } from "../src/tenant/tenant-routes.ts";
 import { addRepo } from "./directory.ts";
@@ -355,6 +356,79 @@ it("finds a goal that's an issue by its title, only for whoever reads the reposi
   expect(await ids(owner, "elsewhere")).toEqual([]);
 });
 
+it("forgets a deleted issue's title, purged or not, until it's restored", async () => {
+  await deliver("repo", HELD, titled(HELD, 20, "Oil the astrolabe"));
+  const id = await agentOf([MINE], "octo-org/held#20");
+  for (const purged of [false, true]) {
+    expect(await ids(mine, "astrolabe")).toEqual([id]);
+    await deliver("repo", HELD, {
+      type: "review/removed",
+      repoId: HELD,
+      number: 20,
+      purged,
+    });
+    for (const seal of [mine, owner])
+      expect(await said(seal, "astrolabe")).toBe(
+        await said(seal, "wordnobodywrote"),
+      );
+    // Nor does its goal being told again bring it back.
+    await deliver("account", id, goalOf(id, "octo-org/held#20", "says_done"));
+    expect(await ids(mine, "astrolabe")).toEqual([]);
+    await deliver("repo", HELD, titled(HELD, 20, "Oil the astrolabe"));
+  }
+});
+
+it("answers a token for one repository no more of another's than of a word nobody wrote", async () => {
+  await deliver("repo", SHUT, titled(SHUT, 21, "Wind the clepsydra"));
+  await agentOf([A.person], "octo-org/shut#21");
+  expect(await ids(owner, "clepsydra")).toHaveLength(1);
+  const one = await person(A.person, {
+    id: "t2",
+    repos: [HELD],
+    scopes: { issues: "read", pull_requests: "read" },
+    refs: null,
+    paths: null,
+    expiresAt: null,
+    agentsOrg: null,
+  });
+  expect(await answer("GET", pathOf("clepsydra"), one)).toEqual(
+    await answer("GET", pathOf("wordnobodywrote"), one),
+  );
+});
+
+it("goes by the title an issue has, whatever order it's told in, and by none once its repository has gone", async () => {
+  await deliver("repo", HELD, titled(HELD, 22, "Tune the theorbo"));
+  const id = await agentOf([MINE], "octo-org/held#22");
+  const older = titled(HELD, 22, "Tune the sackbut");
+  await deliver("repo", HELD, {
+    ...older,
+    entry: { ...older.entry, updatedAt: 0 },
+  });
+  expect(await ids(mine, "theorbo")).toEqual([id]);
+  expect(await ids(mine, "sackbut")).toEqual([]);
+  await inOrg((sql) => {
+    sql.exec("DELETE FROM reviews WHERE repo_id = ? AND number = 22", HELD);
+    AskedForSql.retitle(sql, HELD, null);
+    const held = (from: string): number =>
+      sql.exec(from + " LIKE '%theorbo%'").toArray().length;
+    expect(held("SELECT 1 FROM asked_for WHERE asked")).toBe(0);
+    expect(held("SELECT 1 FROM asked_for_issue WHERE title")).toBe(0);
+  });
+});
+
+it("puts the best first before it cuts: the most words, then whoever was asked last", async () => {
+  const two = await agentOf([MINE], "Weave a baldric and a gonfalon");
+  const news = [];
+  for (let i = 0; i < 4; i++)
+    news.unshift(await agentOf([MINE], "Weave a gonfalon"));
+  expect(await ids(mine, "baldric gonfalon marzipan", 3)).toEqual([
+    two,
+    ...news.slice(0, 2),
+  ]);
+  await deliver("account", two, goalOf(two, "Weave a gonfalon again"));
+  expect(await ids(mine, "gonfalon", 3)).toEqual([two, ...news.slice(0, 2)]);
+});
+
 it("says that goals have only some of the words by those the reader may read, and hidden ones change no order", async () => {
   const one = await agentOf([MINE], "Count the narwhals");
   const two = await agentOf([MINE], "Count the narwhals and the obelisks");
@@ -401,6 +475,7 @@ it("fills itself from the goals an owner's agents have as it writes them after",
   await agentOf([MINE, A.person], "Fill the cistern");
   await agentOf([MINE], "octo-org/held#99");
   await agentOf([MINE], "octo-org/held#7: only the ricasso's half");
+  await agentOf([MINE], "docs/how/to#3");
   const kept = (sql: DurableObjectState["storage"]["sql"]) => ({
     entries: sql
       .exec("SELECT rowid AS id, asked, chain FROM asked_for ORDER BY rowid")
@@ -420,12 +495,12 @@ it("fills itself from the goals an owner's agents have as it writes them after",
 });
 
 it("costs what it declares, however many agents have the words", async () => {
-  for (let i = 0; i < 130; i++)
-    await agentOf([MINE], "Weigh the tungsten and the feldspar, again");
-  const route = TENANT_ROUTES.find((r) => r.path === "/agents/asked-for")?.rows;
-  const most =
-    declared(TENANT_ROUTES, "GET", "/agents/asked-for").read +
-    100 * (route?.each?.read ?? 0);
+  for (let i = 0; i < 540; i++)
+    await agentOf(
+      [MINE],
+      "Weigh tungsten, feldspar, gypsum, basalt, jasper, onyx and beryl",
+    );
+  const most = declared(TENANT_ROUTES, "GET", "/agents/asked-for").read;
   for (const [who, seal] of [
     ["owner", owner],
     ["member", mine],
@@ -433,7 +508,11 @@ it("costs what it declares, however many agents have the words", async () => {
   ] as const) {
     const all = await ownRowsOf(org, () => said(seal, "tungsten", 100));
     const some = await ownRowsOf(org, () =>
-      said(seal, "tungsten feldspar marzipan zinc", 100),
+      said(
+        seal,
+        "tungsten feldspar gypsum basalt jasper onyx beryl marzipan",
+        100,
+      ),
     );
     const none = await ownRowsOf(org, () => said(seal, "wordnobodywrote"));
     console.log("ASKED FOR", who, JSON.stringify({ all, some, none }));

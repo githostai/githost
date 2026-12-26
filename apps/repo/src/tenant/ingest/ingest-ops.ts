@@ -1545,6 +1545,7 @@ function applyEvent(
       FeedTitles.cleared(context, e.repoId);
       FeedSql.removeRepoEvents(sql, e.repoId);
       ReviewsSql.removeRepoReviews(sql, e.repoId);
+      AskedForSql.retitle(sql, e.repoId, null);
       ReviewsActor.removed(sql);
       WikiTextSql.removeRepoPages(sql, e.repoId);
       // One that moved keeps them: an agent's activity here still has rows about its deleted issues.
@@ -1624,7 +1625,7 @@ function applyEvent(
       return true;
     case "review/upsert":
       ReviewsSql.upsertReview(sql, e.entry, e.text, e.at);
-      AskedForSql.retitle(sql, e.entry.repoId, e.entry.number, e.entry.title);
+      AskedForSql.retitle(sql, e.entry.repoId, e.entry.number);
       ReviewsSql.addedPeople(sql, e.entry.repoId, e.entry.number, e.added);
       DeletedIssuesOps.changed(context, e.entry, "restored");
       if (e.entry.state !== "open")
@@ -1644,6 +1645,7 @@ function applyEvent(
       return true;
     case "review/removed":
       ReviewsSql.removeReview(sql, e.repoId, e.number);
+      AskedForSql.retitle(sql, e.repoId, e.number);
       ReviewsActor.removed(sql);
       WaitingOps.closed(context, e.repoId, e.number);
       DeletedIssuesOps.changed(context, e, e.purged ? "purged" : "deleted");
@@ -2008,6 +2010,7 @@ function applyBatch(
         // Refused before: applied later, one would set back what's told again now.
         IngestSql.clearRejected(context.sql, batch.stream);
         ReviewsSql.removeRepoReviews(context.sql, batch.stream.id);
+        AskedForSql.retitle(context.sql, batch.stream.id, null);
         ReviewsActor.removed(context.sql);
         // Its secrets are as they were at that moment, so what it told since may not be so.
         NamesKeptSql.untold(context.sql, batch.stream.id);

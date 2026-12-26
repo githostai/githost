@@ -18,10 +18,8 @@ import type * as AskedFor from "./asked-for.ts";
 import { chainWord, matchOf, wordsOf } from "./asked-for-query.ts";
 import * as AskedForSql from "./asked-for-sql.ts";
 
-/** The most matches one search judges, the newest agents'. A member's are among their own alone. */
-const JUDGED = 1_010;
-/** How many are read at a time: where the reader may read them all, one time is enough. */
-const PAGE = Listing.MAX_PAGE + 1;
+/** The most matches one search puts in order and judges, the newest agents'. A member's are among their own alone. */
+const JUDGED = 500;
 /** The longest `q` read. */
 const MAX_QUERY = 256;
 
@@ -55,28 +53,44 @@ function readsRepo(access: Tenant.ContextAccess): (id: number) => boolean {
   };
 }
 
-/** The first `most` agents that `match` finds of those whose goal the reader may read. */
+/**
+ * The first `most` agents whose goal has the words, of those whose goal the reader may read: every word, or (`any`) those
+ * with the most of them first, and then whoever was asked last. All that match are put in order before they're judged, so
+ * the best isn't cut off, and each one's place rests on its own goal alone.
+ */
 function readable(
   access: Tenant.ContextAccess,
-  match: string,
+  words: readonly string[],
+  any: boolean,
+  above: number | undefined,
   most: number,
   repo: (id: number) => boolean,
 ): number[] {
+  const { sql } = access.context;
+  const matched = AskedForSql.matching(sql, matchOf(words, any, above), JUDGED);
+  const has = new Map(matched.map((m) => [m.accountId, 0]));
+  if (any && matched.length > 0)
+    for (const word of words)
+      for (const id of AskedForSql.matchingOf(
+        sql,
+        matchOf([word], false, above),
+        [...has.keys()],
+      ))
+        has.set(id, (has.get(id) ?? 0) + 1);
   const found: number[] = [];
-  let before = Number.MAX_SAFE_INTEGER;
-  for (let judged = 0; judged < JUDGED; judged += PAGE) {
-    const page = AskedForSql.matching(access.context.sql, match, before, PAGE);
-    for (const m of page) {
-      if (
-        !ListingOps.readsStatus(access, m.accountId) ||
-        (m.repoId !== null && !repo(m.repoId))
-      )
-        continue;
-      found.push(m.accountId);
-      if (found.length === most) return found;
-    }
-    before = page.at(-1)?.accountId ?? 0;
-    if (page.length < PAGE) break;
+  const inOrder = matched.toSorted((a, b) => {
+    const more = (has.get(b.accountId) ?? 0) - (has.get(a.accountId) ?? 0);
+    if (more !== 0) return more;
+    return a.at === b.at ? b.accountId - a.accountId : b.at - a.at;
+  });
+  for (const m of inOrder) {
+    if (
+      !ListingOps.readsStatus(access, m.accountId) ||
+      (m.repoId !== null && !repo(m.repoId))
+    )
+      continue;
+    found.push(m.accountId);
+    if (found.length === most) break;
   }
   return found;
 }
@@ -97,22 +111,14 @@ async function find(
   const p = TenantAuth.principalOf(access);
   const above = TenantAuth.isOwner(access, p) ? undefined : p.id;
   const repo = readsRepo(access);
-  const all = readable(access, matchOf(words, false, above), limit + 1, repo);
+  const all = readable(access, words, false, above, limit + 1, repo);
   const some =
     all.length > 0 || words.length === 1
       ? []
-      : readable(access, matchOf(words, true, above), limit + 1, repo);
+      : readable(access, words, true, above, limit + 1, repo);
   const found = all.length > 0 ? all : some;
   if (found.length === 0) return { agents: [], more: false };
-  const has = new Map(found.map((id) => [id, 0]));
-  if (some.length > 0)
-    for (const word of words)
-      for (const id of AskedForSql.matchingOf(
-        access.context.sql,
-        matchOf([word], false, above),
-        found,
-      ))
-        has.set(id, (has.get(id) ?? 0) + 1);
+  // In the order asked for.
   const { agents } = await ListingOps.rows(
     access,
     found.slice(0, limit),
@@ -120,12 +126,7 @@ async function find(
     false,
   );
   return {
-    agents: agents.toSorted(
-      (a, b) =>
-        (has.get(b.accountId) ?? 0) - (has.get(a.accountId) ?? 0) ||
-        (b.held?.setAt ?? 0) - (a.held?.setAt ?? 0) ||
-        b.accountId - a.accountId,
-    ),
+    agents,
     more: found.length > limit,
     ...(some.length > 0 ? { some: true } : {}),
   };

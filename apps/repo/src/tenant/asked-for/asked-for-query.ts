@@ -14,13 +14,13 @@ const COMMON = new Set(
 /** The words to look for in what was typed, each once: `the hall's page` is hall and page. None for no word at all. */
 function wordsOf(typed: string): readonly string[] {
   const all = [...new Set(tokenize(typed))];
-  const telling = all.filter((w) => !COMMON.has(w) && [...w].length > 1);
+  const telling = all.filter((w) => !COMMON.has(w) && w.length > 1);
   return (telling.length === 0 ? all : telling).slice(0, MAX_WORDS);
 }
 
 /** A word as the index finds it: by its start, once it's long enough to say something. */
 const termOf = (word: string): string =>
-  '"' + word + '"' + ([...word].length > 2 ? "*" : "");
+  '"' + word + '"' + (word.length > 2 ? "*" : "");
 
 /** An account as the index's word for it, in its own column. */
 const chainWord = (accountId: number): string => "c" + String(accountId);

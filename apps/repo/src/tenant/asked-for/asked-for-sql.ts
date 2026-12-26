@@ -94,47 +94,53 @@ function remove(sql: SqlStorage, accountId: number): void {
   sql.exec("DELETE FROM asked_for_issue WHERE account_id = ?", accountId);
 }
 
-/** The issue's title is `title` now: so are the words of each agent whose goal is that issue. */
-function retitle(
-  sql: SqlStorage,
-  repoId: number,
-  number: number,
-  title: string,
-): void {
+/**
+ * The issue `number` of `repoId`, or every one of its issues (null), changed, went or came back: the words of each agent
+ * whose goal it is are its title as `reviews` holds it now, and none while it's gone. What's held there decides, never
+ * the delivery, which may be an older one.
+ */
+function retitle(sql: SqlStorage, repoId: number, number: number | null): void {
   const stale = sql
-    .exec<{ id: number }>(
-      "UPDATE asked_for_issue SET title = ?1 WHERE repo_id = ?2 AND number = ?3 AND title <> ?1 " +
-        "RETURNING account_id AS id",
-      title,
+    .exec<{ id: number; title: string }>(
+      "SELECT i.account_id AS id, COALESCE(v.title, '') AS title FROM asked_for_issue i " +
+        "LEFT JOIN reviews v ON v.repo_id = i.repo_id AND v.number = i.number WHERE i.repo_id = ? " +
+        (number === null ? "" : "AND i.number = ? ") +
+        "AND i.title <> COALESCE(v.title, '')",
       repoId,
-      number,
+      ...(number === null ? [] : [number]),
     )
     .toArray();
-  for (const { id } of stale)
+  for (const { id, title } of stale) {
+    sql.exec(
+      "UPDATE asked_for_issue SET title = ? WHERE account_id = ?",
+      title,
+      id,
+    );
     sql.exec("UPDATE asked_for SET asked = ? WHERE rowid = ?", title, id);
+  }
 }
 
 type Matched = {
   readonly accountId: number;
   /** The repository of the issue whose title matched; null where the goal's own words did. */
   readonly repoId: number | null;
+  /** When it was asked. */
+  readonly at: number;
 };
 
-/** The agents before `before` whose entry matches, the newest made first: at most `limit`. */
+/** The agents whose entry matches: at most `limit`, the newest made. */
 const matching = (
   sql: SqlStorage,
   match: string,
-  before: number,
   limit: number,
 ): readonly Matched[] =>
   sql
     .exec<Matched>(
-      "SELECT asked_for.rowid AS accountId, i.repo_id AS repoId FROM asked_for " +
+      "SELECT asked_for.rowid AS accountId, i.repo_id AS repoId, COALESCE(l.goal_set_at, 0) AS at FROM asked_for " +
+        "CROSS JOIN agent_listing l ON l.account_id = asked_for.rowid " +
         "LEFT JOIN asked_for_issue i ON i.account_id = asked_for.rowid " +
-        // The cast: a number is bound as REAL, which FTS5 takes for no bound at all.
-        "WHERE asked_for MATCH ? AND asked_for.rowid < CAST(? AS INTEGER) ORDER BY asked_for.rowid DESC LIMIT ?",
+        "WHERE asked_for MATCH ? ORDER BY asked_for.rowid DESC LIMIT ?",
       match,
-      before,
       limit,
     )
     .toArray();
