@@ -6894,10 +6894,16 @@ describe("the supervisor tools", () => {
       waits_for: "budget",
     });
     expect(spent.words).toMatch(
-      /What you wrote or assigned .* couldn't start it: /,
+      /What you wrote or assigned [^:]* couldn't start it: it has nothing left of its \$1\.00 budget: fund it first\. It starts by itself on that once it's funded\./,
     );
-    expect(spent.words).toContain(
-      why + ". It starts by itself on that once it's funded.",
+    // An assignment's names its issue; anything worded otherwise is said whole.
+    const words = async (line: string): Promise<string> =>
+      (await said({ at: Date.UTC(2026, 11, 3), said: line })).words;
+    expect(
+      await words("mona/scout wasn't started on mona/kiosk#4: it was stopped."),
+    ).toContain("couldn't start it: it was stopped.");
+    expect(await words("mona/scout can't run yet: no computer")).toContain(
+      "couldn't start it: it can't run yet: no computer.",
     );
     // A token that doesn't read why still hears that it didn't start.
     const narrow = await said({ at: Date.UTC(2026, 11, 3), said: null });
