@@ -389,7 +389,7 @@ protect them ([Access control](access.md)).
 link under the description; an address typed without `https://` gets it. Topics are
 what the repository is about, such as `parser` or `tide-tables`: lowercase words, numbers and
 hyphens, separated by spaces, 20 at most. They show under its description, each linking to the
-search `topic:` that finds every public repository with it. Only an administrator sets them, here or
+search `topic:` that finds every public repository with it. Somebody with Maintain or Admin sets them, here or
 with `PUT /repos/:owner/:repo/topics`.
 
 To rename a repository, change its name under **General**. Only an administrator

@@ -240,7 +240,7 @@ A squash keeps the squashed commits' sessions as `Agent-Session:` trailers.
 
 `gh pr merge <n> --auto --squash` asks githost to merge as soon as nothing blocks it.
 Unlike GitHub, it accepts a pull request that could merge now, and merges it at once.
-To wait for something, such as a check or a conflict, a repository has to allow auto-merge. It's off until an admin checks
+To wait for something, such as a check or a conflict, a repository has to allow auto-merge. It's off until somebody with Maintain or Admin checks
 **Auto-merge** in the repository's settings, or turns it
 on with `PATCH /api/v3/repos/<owner>/<repo>` and `{"allow_auto_merge": true}`.
 The merge panel then says **Merging is on**, who turned it on, and what the pull request waits for, such as being marked

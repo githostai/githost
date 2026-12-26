@@ -111,9 +111,10 @@ void describe("what a credential reaches of a private repository", () => {
   let bob: Who = { name: MEMBER, token: null };
   let bobSession: Who = { name: MEMBER, token: null };
   const outsiders: Who[] = [];
-  /** The stranger and the owner signed in, for pages. */
+  /** The stranger, the owner and the member signed in, for pages. */
   let strangerPage: Who = { name: STRANGER, token: null };
   let adaPage: Who = { name: OWNER, token: null };
+  let bobPage: Who = { name: MEMBER, token: null };
   /** What's in the repository, by the route parameter that names it. */
   const ids = new Map<string, string>();
   let rexToken = "";
@@ -360,6 +361,7 @@ void describe("what a credential reaches of a private repository", () => {
     const member = await person(MEMBER);
     bob = { name: MEMBER, token: member.token };
     bobSession = { name: MEMBER, token: member.session };
+    bobPage = { name: MEMBER, token: null, cookie: member.session };
     const rex = await person(STRANGER);
     rexToken = rex.token;
     strangerPage = { name: "a stranger", token: null, cookie: rex.session };
@@ -1323,6 +1325,73 @@ void describe("what a credential reaches of a private repository", () => {
     // Each is done by somebody here, or the list says more than this has seen.
     strictEqual([...given].filter((r) => !did_.has(r)).join("\n"), "");
   });
+
+  void it("shows Maintain its own part of a repository's settings, and saves no more than that", async () => {
+    const den = `/api/v3/repos/${OWNER}/${DEN}`;
+    await did(ada, "PUT", `${den}/collaborators/${MEMBER}`, {
+      permission: "maintain",
+    });
+    const invited = field(
+      await did(bob, "GET", "/api/v3/user/repository_invitations"),
+      "0",
+      "id",
+    );
+    if (invited !== undefined)
+      await did(
+        bob,
+        "PATCH",
+        `/api/v3/user/repository_invitations/${String(Number(invited))}`,
+      );
+    const at = `/${OWNER}/${DEN}/settings`;
+    const page = await ask(bobPage, "GET", at);
+    strictEqual(page.status, 200);
+    const has = (what: string): boolean => page.text.includes(what);
+    for (const theirs of ["about-description", "about-topics", "pulls-h"])
+      ok(has(`id="${theirs}"`), `${theirs} isn't there`);
+    for (const admins of ["repo-name", "about-branch", "wiki-h", "danger"])
+      ok(!has(`id="${admins}"`), `${admins} is there`);
+    /** A form of the page, sent as a browser sends it. */
+    const send = async (
+      fields: Readonly<Record<string, string>>,
+    ): Promise<string> => {
+      const res = await fetch(base + at, {
+        method: "POST",
+        redirect: "manual",
+        headers: {
+          cookie: "githost_session=" + (bobPage.cookie ?? ""),
+          origin: base,
+        },
+        body: new URLSearchParams(fields),
+      });
+      await res.arrayBuffer();
+      return res.headers.get("location") ?? "";
+    };
+    ok(
+      (await send({ action: "about", description: "Kept by Bob" })).includes(
+        "done=Saved",
+      ),
+    );
+    const now = async (): Promise<unknown> => did(ada, "GET", den);
+    strictEqual(field(await now(), "description"), "Kept by Bob");
+    for (const more of [
+      { action: "wiki", has_wiki_was: "on" },
+      { action: "rename", name: "bobs" },
+      { action: "archive" },
+      { action: "visibility", public: "true", verify: `${OWNER}/${DEN}` },
+      { action: "delete", verify: `${OWNER}/${DEN}` },
+    ])
+      strictEqual(await send(more), "", JSON.stringify(more));
+    const after = await now();
+    strictEqual(
+      [
+        field(after, "has_wiki"),
+        field(after, "archived"),
+        field(after, "private"),
+        field(after, "name"),
+      ].join(),
+      ["true", "false", "true", DEN].join(),
+    );
+  });
 });
 
 /** A body with what the other write routes ask for, so each gets as far as asking who may. */
@@ -1570,7 +1639,13 @@ const ROLES: readonly (readonly [string, readonly string[]])[] = [
   ],
   [
     "maintain",
-    ["PATCH /actions/cache/usage-policy", "PUT /pulls/:number/update-branch"],
+    [
+      "PATCH /actions/cache/usage-policy",
+      "PUT /pulls/:number/update-branch",
+      // Its description here: which fields take Admin is apps/repo's to test (collab-http.test.ts).
+      "PATCH ",
+      "PUT /topics",
+    ],
   ],
 ];
 
