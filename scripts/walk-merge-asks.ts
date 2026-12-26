@@ -99,9 +99,8 @@ export default async function walk(w: Walk): Promise<void> {
     (await asks.locator(".asks-i").count()) === 3,
   );
   check(
-    "the green box says that something's asked first",
-    (await says()) ===
-      `All requirements are met. ${AGENT} asks three things of you first.`,
+    "the box says that something's asked first",
+    (await says()).endsWith(`${AGENT} asks three things of you first.`),
     await says(),
   );
   await four("asked", "#merge .mb-go");

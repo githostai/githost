@@ -22,15 +22,21 @@ export function goesOn(past: readonly string[]): string | undefined {
   return `More to the right: ${shown.length === 1 ? last : `${shown.slice(0, -1).join(", ")} and ${last}`}`;
 }
 
-/** Puts that line above `table`, kept as the page is resized. Pressed, the table moves to its end. */
+/** What the line says once the table has been moved to its end. It stays, so nothing below it jumps. */
+const AT_END = "Back to the left";
+
+/** Puts that line above `table`, kept as the page is resized. Pressed, the table moves to its end, and from there back. */
 export function sayGoesOn(table: HTMLTableElement): void {
   const says = document.createElement("button");
   says.type = "button";
   says.className = "table-goes-on";
   says.hidden = true;
+  const atEnd = (): boolean =>
+    table.scrollLeft > 0 &&
+    table.scrollLeft + table.clientWidth >= table.scrollWidth - 1;
   says.addEventListener("click", () => {
     table.scrollTo({
-      left: table.scrollWidth,
+      left: atEnd() ? 0 : table.scrollWidth,
       behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
         ? "auto"
         : "smooth",
@@ -50,9 +56,12 @@ export function sayGoesOn(table: HTMLTableElement): void {
       ),
     );
     says.hidden = text === undefined;
-    says.textContent = text ?? "";
+    const line = text !== undefined && atEnd() ? AT_END : (text ?? "");
+    // Written only when it changes: this runs as the table scrolls.
+    if (says.textContent !== line) says.textContent = line;
   };
   table.before(says);
   look();
   new ResizeObserver(look).observe(table);
+  table.addEventListener("scroll", look, { passive: true });
 }

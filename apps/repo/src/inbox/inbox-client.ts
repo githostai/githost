@@ -374,13 +374,21 @@ const withheldOf = (v: unknown): Inbox.Withheld =>
     ? { withheld: v.withheld.filter((p) => typeof p === "string") }
     : {};
 
+/**
+ * How long a wait whose time ran out goes on for the Inbox's answer to its close: one round trip, and no
+ * answer comes from an Inbox that a deploy or a fault has just stopped.
+ */
+const CLOSE_ANSWER_MS = 2_000;
+
 /** The Inbox's close code for a channel whose window the agent moved from (githost#315). */
 const MOVED_CODE = 4001;
 
 /**
  * What's ready, or the first to be within `ms`: one subrequest, `GET /channel` (the owner). The
  * Inbox sends what's ready as the channel opens, else when something settles, leased as a take's is,
- * and hibernates meanwhile, so the wait is held here and not in the object. Null when `ms` pass, or
+ * and hibernates meanwhile, so the wait is held here and not in the object. A delivery may be on its
+ * way when `ms` pass, so the wait closes its half and ends at the Inbox's answer: whatever was sent before that
+ * has come by then, and nothing is sent after it. Null when nothing came, or
  * the Inbox closes the channel (the agent's session went to sleep). `waiter.live`: the generation of the
  * window waiting (githost#315); `moved` when the agent went on in a later one, before or during the wait.
  * One that carries questions also ends, `answered`, when somebody answers one (githost#841).
@@ -416,7 +424,10 @@ async function waitForInboxDelivery(
         clearTimeout(timer);
         resolve({ delivery, ...held, ...why });
       };
-      const timer = setTimeout(() => done(null), ms);
+      let timer = setTimeout(() => {
+        timer = setTimeout(() => done(null), CLOSE_ANSWER_MS);
+        socket.close(1000, "done");
+      }, ms);
       socket.addEventListener("message", (event) => {
         if (typeof event.data !== "string") return;
         const frame: unknown = JSON.parse(event.data);
