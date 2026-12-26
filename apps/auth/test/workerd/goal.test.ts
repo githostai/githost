@@ -19,6 +19,7 @@ import { AccountDomain } from "../../src/account/account-domain.ts";
 import * as Goal from "../../src/goal/goal.ts";
 import * as GoalOps from "../../src/goal/goal-ops.ts";
 import * as GoalSql from "../../src/goal/goal-sql.ts";
+import * as GoalToldOps from "../../src/goal/goal-told-ops.ts";
 import * as MachineSql from "../../src/machine/machine-sql.ts";
 import * as SessionSql from "../../src/session/session-sql.ts";
 import { SESSION_FIXTURES } from "../fixtures/session.ts";
@@ -1938,12 +1939,11 @@ describe("an agent's goal", () => {
         .filter((s) => s.path === "/replication/deliver")
         .flatMap((s) => (s.body as { events: { type: string }[] }).events)
         .filter((e) => e.type === "account/goal");
-      const told = events.at(-1) as unknown as {
-        sentence: string;
-        words: string;
-      };
-      expect(told.words).toBe(long);
-      expect(told.sentence.length).toBeLessThanOrEqual(280);
+      const told = Object(events.at(-1)) as object;
+      expect(Reflect.get(told, "words")).toBe(long);
+      expect(String(Reflect.get(told, "sentence")).length).toBeLessThanOrEqual(
+        280,
+      );
       expect(JSON.stringify(events)).not.toContain(WORDS.body);
     });
 
@@ -2018,6 +2018,94 @@ describe("an agent's goal", () => {
           expect(g.setAt).toBeLessThanOrEqual(page.until);
         }
       }
+    });
+
+    it("of two goals given at one moment it tells the later, also where a page ends between them or a clock stepped back", async () => {
+      await inAgent((c) => {
+        const give = (sentence: string, now: number) =>
+          GoalSql.set(c.sql, AGENT, named(sentence), {
+            by: ACCOUNTS.person,
+            now,
+          });
+        give("Oldest", 5);
+        give("Before the clock was put right", 5_000);
+        give("First at 10", 10);
+        give("Second at 10", 10);
+        for (let n = 2; n <= MAX_TOLD; n++) give(`Job ${String(n)}`, n * 10);
+        give("First at 9,000", 9_000);
+        give("Second at 9,000", 9_000);
+      });
+      await asAdmin("POST");
+      await drain();
+      const told = await pages();
+      const goals = told.flatMap((p) => p.goals);
+      expect(goals).toHaveLength(MAX_TOLD + 2);
+      expect(goals[0]?.words).toBe("Second at 9,000");
+      expect(goals.slice(-2).map((g) => g.words)).toEqual([
+        "Second at 10",
+        "Oldest",
+      ]);
+      // As its home takes them: each inside its page's stretch, and no moment twice.
+      for (const page of told)
+        for (const g of page.goals)
+          expect(g.setAt > page.after && g.setAt <= page.until).toBe(true);
+      expect(new Set(goals.map((g) => g.setAt)).size).toBe(goals.length);
+    });
+
+    it("a page overtaken by an answer is told again, as things stand then", async () => {
+      await set(named("Shine the bell"));
+      await claim();
+      const heard: string[] = [];
+      await runInDurableObject(stubOf("agent"), async (instance) => {
+        if (!(instance instanceof AccountDomain)) throw new Error("no context");
+        const context = instance.view(reads(env.directory), reads(env.signin));
+        if (context === undefined) throw new Error("no context");
+        const home = context.env.TenantDomain;
+        // While the page is on its way, the goal is called done.
+        const slow = new Proxy(home, {
+          get: (target, name) =>
+            name === "getByName"
+              ? () => ({
+                  fetch: () => {
+                    const goal = GoalSql.select(context.sql, AGENT);
+                    if (goal === undefined) throw new Error("no goal");
+                    context.storage.transactionSync(() => {
+                      GoalSql.call(
+                        context.sql,
+                        AGENT,
+                        goal,
+                        {
+                          verdict: "done",
+                          reason: "Shiny.",
+                          evidence: [],
+                          overrules: null,
+                        },
+                        { by: ACCOUNTS.person, now: Date.now() },
+                      );
+                    });
+                    heard.push("the page");
+                    return Promise.resolve(new Response(null, { status: 204 }));
+                  },
+                })
+              : (Reflect.get(target, name) as unknown),
+        });
+        await GoalToldOps.tellAgain(
+          { ...context, env: { ...context.env, TenantDomain: slow } },
+          { type: "goal/tell-again", before: null, until: null },
+        );
+      });
+      expect(heard).toEqual(["the page"]);
+      expect((await asAdmin("GET")).body).toEqual({ telling: true });
+      await drain();
+      const again = await pages();
+      expect(again).toHaveLength(1);
+      expect(again[0]?.goals).toMatchObject([
+        {
+          words: "Shine the bell",
+          state: "done",
+          called: { reason: "Shiny." },
+        },
+      ]);
     });
 
     it("an account that isn't an agent has none to tell, and nobody but githost's own API asks", async () => {

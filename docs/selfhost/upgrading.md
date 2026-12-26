@@ -43,6 +43,7 @@ Three things can:
   [make the search index again](data.md#make-the-search-index-again).
 - **Search learned to find agents' earlier jobs.** It knows only each agent's last job, and those set since the upgrade, until you
   [have the agents' accounts tell theirs](data.md#and-agents-earlier-jobs). Run it once the whole deploy is up. If you go back to an
-  earlier version and forward again, run it again.
+  earlier version and forward again, run it again: until then search can take an old job for the one an agent has now. An
+  agent deleted while the earlier version ran leaves the words of its jobs stored, where nobody can find them.
 
 **Next:** [Your data](data.md): what keeps it safe, taking a copy, and what to do on a bad day.

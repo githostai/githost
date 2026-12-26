@@ -172,9 +172,10 @@ function readable(
     return known;
   };
   const found: AskedFor.Kept[] = [];
-  for (const m of matched.toSorted(
-    (a, b) => (has.get(b.id) ?? 0) - (has.get(a.id) ?? 0) || b.id - a.id,
-  )) {
+  for (const m of matched.toSorted((a, b) => {
+    const more = (has.get(b.id) ?? 0) - (has.get(a.id) ?? 0);
+    return more === 0 ? b.id - a.id : more;
+  })) {
     if (
       !readsAgent(m.accountId) ||
       (m.repoId !== null && !repo(m.repoId)) ||
@@ -351,12 +352,15 @@ function toldOne(
   const { sql, entity } = context;
   const { setAt, setBy, words, state } = told;
   const named = namedIn(words);
-  // A repository renamed since is still the one it named.
+  // A repository renamed since is still the one it named; the title is as it's held now.
   const on =
-    held !== undefined && held.words === words
-      ? held
-      : named === undefined
-        ? undefined
+    named === undefined
+      ? undefined
+      : held !== undefined &&
+          held.words === words &&
+          held.repoId !== null &&
+          held.number !== null
+        ? AskedForSql.issueNow(sql, held.repoId, held.number)
         : AskedForSql.selectNamed(sql, entity.tenantId, named);
   keep(
     context,
@@ -459,10 +463,24 @@ function toldAgain(
   const theirs = new Set(goals.map((g) => g.setAt));
   for (const job of held.values())
     if (!theirs.has(job.setAt)) AskedForSql.remove(sql, job.id);
-  // Which one it has now is the stream's to say.
+  // Which one it has now is the stream's to say, and its row in the list has what that said last. An instance that went
+  // back to a release without these and forward again has others marked so.
+  const listed = ListingSql.select(sql, accountId)?.held;
+  for (const job of AskedForSql.selectNow(sql, accountId))
+    if (job.setAt !== listed?.setAt) AskedForSql.setPast(sql, job.id);
   for (const goal of goals) {
     const was = held.get(goal.setAt);
-    toldOne(context, accountId, goal, was, was?.now === true, chain);
+    toldOne(
+      context,
+      accountId,
+      goal,
+      // What it last said during it is found below.
+      was === undefined ? undefined : { ...was, now: false },
+      listed != null &&
+        listed.setAt === goal.setAt &&
+        listed.state !== "cleared",
+      chain,
+    );
   }
   // What it last said during each: the newest before the next one was set.
   const statuses = AskedForSql.saidSince(sql, accountId, after);

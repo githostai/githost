@@ -529,6 +529,11 @@ it("fills itself from the goals an owner's agents have as it writes them after",
     for (const table of ["asked_for", "asked_for_issue", "job", "job_words"])
       sql.exec("DROP TABLE " + table);
     sql.exec(tables);
+    // Left from a goal before, where a release that didn't write this ran in between.
+    sql.exec(
+      "INSERT INTO asked_for_issue (account_id, repo_id, number, title, named) SELECT account_id, 1, 1, 'Another goal', 'octo-org/held#1' " +
+        "FROM agent_listing WHERE goal_sentence = 'Fill the cistern'",
+    );
     sql.exec(jobs);
     expect(kept(sql)).toEqual(written);
   });
@@ -646,6 +651,69 @@ it("finds an earlier job for whoever answers for its agent now, and no more for 
     ])
       expect(sql.exec(from + " LIKE '%binnacle%'").toArray()).toEqual([]);
   });
+});
+
+it("answers a lead for the agents below it, and for no other", async () => {
+  const lead = await agentOf([MINE], "Lead the refit");
+  await deliver("account", lead, {
+    type: "account/standing",
+    accountId: lead,
+    version: 1,
+    state: "live",
+    stopped: null,
+    given: null,
+  });
+  const { id } = await movedOn([MINE, lead], "Varnish the transom", "Rest");
+  await movedOn([MINE], "Varnish the taffrail", "Rest");
+  const seal = await testSeal({
+    iss: "auth",
+    key: TEST_KEYS.authPrivate,
+    sub: {
+      kind: "agent",
+      id: lead,
+      login: "octo-org/a" + String(lead),
+      owner: A.org,
+      chain: [MINE],
+      token: null,
+      credential: { kind: "signed-in" },
+      session: null,
+      grantVersion: 1,
+    },
+  });
+  expect(await earlierOf(seal, "varnish")).toEqual([
+    [id, "Varnish the transom"],
+  ]);
+  expect(await saidAll(seal, "taffrail")).toBe(
+    await saidAll(seal, "wordnobodywrote"),
+  );
+});
+
+it("answers a token for one repository no more of an earlier job in another", async () => {
+  await deliver("repo", SHUT, titled(SHUT, 44, "Caulk the garboard"));
+  await movedOn([A.person], "octo-org/shut#44", "Rest");
+  expect(await earlierOf(owner, "garboard")).toHaveLength(1);
+  const one = await person(A.person, {
+    id: "t4",
+    repos: [HELD],
+    scopes: { issues: "read", pull_requests: "read" },
+    refs: null,
+    paths: null,
+    expiresAt: null,
+    agentsOrg: null,
+  });
+  expect(await answer("GET", pathOf("garboard", 30, 10), one)).toEqual(
+    await answer("GET", pathOf("wordnobodywrote", 30, 10), one),
+  );
+});
+
+it("finds a goal that begins with an issue by its own words, and its row says them", async () => {
+  const id = await agentOf([MINE], "octo-org/shut#12 mend the fairlead");
+  expect(foundIn(await said(mine, "fairlead")).agents).toMatchObject([
+    {
+      accountId: id,
+      held: { sentence: "octo-org/shut#12 mend the fairlead" },
+    },
+  ]);
 });
 
 it("lets a hidden earlier job change nothing: not what's found, its order, how many, or whether it's only some", async () => {
@@ -798,6 +866,70 @@ it("takes an agent's goals told again: the ones it lacked, the same twice, and n
   ).toBe(404);
 });
 
+it("mends a goal's issue as it's told again, where it was cleared or its repository wasn't known", async () => {
+  await deliver("repo", HELD, titled(HELD, 71, "Reseat the thole pins"));
+  const id = await agentOf([MINE], "Stand by");
+  const goal = goalOf(id, "octo-org/held#71", "cleared");
+  await deliver("account", id, goal);
+  const setAt = Number(goal["setAt"]);
+  // As the migration has it, from a list that kept no issue for a goal that was cleared.
+  await inOrg((sql) => {
+    sql.exec(
+      "UPDATE job SET repo_id = NULL, number = NULL, title = NULL WHERE account_id = ? AND set_at = ?",
+      id,
+      setAt,
+    );
+    sql.exec(
+      "DELETE FROM job_words WHERE rowid = (SELECT id FROM job WHERE account_id = ? AND set_at = ?)",
+      id,
+      setAt,
+    );
+  });
+  expect(await earlierOf(mine, "thole")).toEqual([]);
+  await toldAgain(id, [[setAt, "octo-org/held#71"]], [setAt - 1, 1e12]);
+  expect(await earlierOf(mine, "thole")).toEqual([
+    [id, "Reseat the thole pins"],
+  ]);
+});
+
+it("told again after a release that kept none of it, an agent has the goal it has, and each issue its title", async () => {
+  await deliver("repo", HELD, titled(HELD, 72, "Reeve the topping lift"));
+  const id = await agentOf([MINE], "octo-org/held#72");
+  const first = asked;
+  await deliver("account", id, goalOf(id, "Swig the halyard"));
+  const second = asked;
+  // What that release did, which wrote the list and not this: another goal, and the issue's title.
+  await inOrg((sql) => {
+    sql.exec(
+      "DELETE FROM job_words WHERE rowid = (SELECT id FROM job WHERE account_id = ? AND set_at = ?)",
+      id,
+      second,
+    );
+    sql.exec("DELETE FROM job WHERE account_id = ? AND set_at = ?", id, second);
+    sql.exec(
+      "UPDATE job SET now = 1, title = 'An old title' WHERE account_id = ?",
+      id,
+    );
+    sql.exec(
+      "UPDATE job_words SET asked = 'An old title', who = 'xnow' || substr(who, 5) WHERE rowid = (SELECT id FROM job WHERE account_id = ?)",
+      id,
+    );
+  });
+  await toldAgain(id, [
+    [second, "Swig the halyard"],
+    [first, "octo-org/held#72"],
+  ]);
+  expect(await ids(mine, "halyard")).toEqual([id]);
+  expect(await earlierOf(mine, "halyard")).toEqual([]);
+  expect(await ids(mine, "topping lift")).toEqual([]);
+  expect(await earlierOf(mine, "topping lift")).toEqual([
+    [id, "Reeve the topping lift"],
+  ]);
+  expect(await saidAll(mine, "old title")).toBe(
+    await saidAll(mine, "wordnobodywrote"),
+  );
+});
+
 it("says what the agent last said while it had the job, until that's taken back", async () => {
   const id = await agentOf([MINE], "Stand by");
   const goal = goalOf(id, "Count the oars");
@@ -877,9 +1009,9 @@ it("costs what it declares with thousands of earlier jobs, and a handover what i
       );
       expect(cost.read, who + " " + q).toBeLessThanOrEqual(most);
     }
-  expect((await earlierOf(mine, "tungsten")).map(([id]) => id).sort()).toEqual(
-    few.map((f) => f.id).sort(),
-  );
+  expect(
+    new Set((await earlierOf(mine, "tungsten")).map(([id]) => id)),
+  ).toEqual(new Set(few.map((f) => f.id)));
   // 1,000 jobs of one agent, handed on.
   const at = performance.now();
   const handed = await ownRowsOf(org, () =>

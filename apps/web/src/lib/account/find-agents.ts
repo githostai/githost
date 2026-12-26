@@ -97,10 +97,8 @@ export interface FoundJob {
     | (Pick<Listing.GoalCall, "verdict" | "reason" | "at"> & {
         readonly by: string;
         readonly yours: boolean;
-        readonly pull: {
-          readonly repo: string;
-          readonly number: number;
-        } | null;
+        /** By merging its pull request, or asking for changes there. Which one, the page of its goals says to whoever may open it. */
+        readonly onPull: boolean;
       })
     | null;
   /** What the agent last said while it had it. */
@@ -489,7 +487,7 @@ function jobShown(
               at: called.at,
               by: nameOf(called.by),
               yours: called.by === viewer,
-              pull: called.pull ?? null,
+              onPull: called.pull != null,
             },
       said: job.said,
     },

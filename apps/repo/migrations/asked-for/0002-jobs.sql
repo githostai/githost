@@ -10,8 +10,8 @@
 -- are as last told: called is the answer to this goal, never to one before it. said_id: the agent's last status as it
 -- stopped being its goal, where it said one since it was set.
 --
--- asked_for and asked_for_issue (0001) are read and written no more. They stay for one release, so that going back to the
--- one before still finds them there.
+-- asked_for and asked_for_issue (0001) are read and written no more. They stay for one release, so that the one before
+-- runs again if it must: its search then has the goals as they were here, and each goal set since once that changes next.
 CREATE TABLE job (
   id INTEGER PRIMARY KEY,
   account_id INTEGER NOT NULL,
@@ -46,7 +46,7 @@ SELECT l.goal_set_at * 512 + row_number() OVER (PARTITION BY l.goal_set_at ORDER
   CASE WHEN l.claimed_at IS NOT NULL
     THEN json_object('at', l.claimed_at, 'evidence', json(COALESCE(l.goal_said ->> '$.claimed', '[]'))) END,
   CASE WHEN l.goal_said ->> '$.call.at' >= l.goal_set_at THEN l.goal_said ->> '$.call' END
-FROM agent_listing l LEFT JOIN asked_for_issue i ON i.account_id = l.account_id
+FROM agent_listing l LEFT JOIN asked_for_issue i ON i.account_id = l.account_id AND i.named = l.goal_sentence
 WHERE l.goal_sentence <> '' AND l.goal_state IS NOT NULL AND l.goal_set_at IS NOT NULL AND l.goal_set_by IS NOT NULL;
 
 INSERT INTO job_words (rowid, asked, who)

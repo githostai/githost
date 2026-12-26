@@ -2491,7 +2491,7 @@ async function tenantAskedFor(
   }: Pick<AskedFor.Query, "q" | "limit"> &
     Partial<Pick<AskedFor.Query, "earlier">>,
 ): Promise<AskedFor.Found> {
-  return (
+  const found = await (
     await callTenant(
       access,
       ref,
@@ -2503,7 +2503,8 @@ async function tenantAskedFor(
           earlier: String(earlier),
         }).toString(),
     )
-  ).json<AskedFor.Found>();
+  ).json<Older<AskedFor.Found, "whole">>();
+  return { ...found, whole: found.whole ?? {} };
 }
 
 /** An agent's account tells the goals it was given between two moments again, as auth's replication seal. */

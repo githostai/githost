@@ -8,7 +8,7 @@
  */
 import type { FoundEarlier, FoundJob } from "../../lib/account/find-agents";
 import { gist } from "../../lib/feedrows";
-import { accountPath, agentShown, goalSetPath, issuePath, profilePath, pullPath } from "../../lib/format";
+import { accountPath, agentShown, goalSetPath, issuePath, profilePath } from "../../lib/format";
 import { fromTyped } from "../../lib/people-box/asked-text";
 import { statusInTwo } from "../../lib/status-html";
 import IdentityMark from "../IdentityMark.astro";
@@ -57,7 +57,7 @@ const saidOf = (j: FoundJob) => (j.said === null ? null : statusInTwo(j.said.tex
           <div class="ej-job">
             <p class="ej-by">{j.yours ? "You asked" : <><a href={profilePath(j.by)}>{j.by}</a> asked</>} <Time at={j.at} format="words" />{j.issue !== null && <> · <a href={issuePath(j.issue.repo, j.issue.number)}>{`${j.issue.repo}#${String(j.issue.number)}`}</a></>}</p>
             <p class="ej-words"><a href={goalSetPath(j.login, j.at)}>{gist(fromTyped(j.words, text))}</a></p>
-            {called !== null && <p class="ej-end">{called.yours ? "You" : <a href={profilePath(called.by)}>{called.by}</a>} {called.pull !== null ? <>{called.verdict === "done" ? "merged" : "asked for changes on"} <a href={pullPath(called.pull.repo, called.pull.number)}>{`${called.pull.repo}#${String(called.pull.number)}`}</a></> : called.verdict === "done" ? "said it was done" : "said it wasn't done yet"} <Time at={called.at} format="words" />{called.pull === null && called.reason.trim() !== "" ? <>: <q>{called.reason.trim()}</q></> : "."}</p>}
+            {called !== null && <p class="ej-end">{called.yours ? "You" : <a href={profilePath(called.by)}>{called.by}</a>} {called.onPull ? (called.verdict === "done" ? "merged its pull request" : "asked for changes on its pull request") : called.verdict === "done" ? "said it was done" : "said it wasn't done yet"} <Time at={called.at} format="words" />{!called.onPull && called.reason.trim() !== "" ? <>: <q>{called.reason.trim()}</q></> : "."}</p>}
             {called?.verdict !== "done" && j.claimedAt !== null && <p class="ej-end">It said it was done <Time at={j.claimedAt} format="words" />, and nobody answered.</p>}
             {end !== null && <p class="ej-end">{end}</p>}
             {last !== null && last !== "" && <p class="ej-last">What it last said then: <span class="markdown status-md" set:html={last} /></p>}

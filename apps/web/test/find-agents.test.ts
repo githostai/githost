@@ -449,7 +449,7 @@ void test("earlier jobs come beside the agents that have one now, the last asked
     at: 8,
     by: "ines",
     yours: true,
-    pull: null,
+    onPull: false,
   });
   // Somebody the directory no longer names is never a number.
   assert.equal(found.earlier.jobs[1]?.by, "somebody");

@@ -110,6 +110,33 @@ function selectNamed(
     .toArray()[0];
 }
 
+/** The issue a goal is, its title as it's held now: '' while it isn't there. */
+const issueNow = (
+  sql: SqlStorage,
+  repoId: number,
+  number: number,
+): AskedFor.OnIssue => ({
+  repoId,
+  number,
+  title:
+    sql
+      .exec<{ title: string }>(
+        "SELECT title FROM reviews WHERE repo_id = ? AND number = ?",
+        repoId,
+        number,
+      )
+      .toArray()[0]?.title ?? "",
+});
+
+/** It isn't its agent's present goal. Its entry in the index is written with the rest of it, as that's told. */
+function setPast(sql: SqlStorage, id: number): void {
+  sql.exec("UPDATE job SET now = 0 WHERE id = ?", id);
+  sql.exec(
+    "UPDATE job_words SET who = 'xwas' || substr(who, 5) WHERE rowid = ? AND who LIKE 'xnow %'",
+    id,
+  );
+}
+
 /** The goal as it stands now, in place of what was kept of it. */
 function put(sql: SqlStorage, job: AskedFor.Kept): void {
   sql.exec(
@@ -271,6 +298,7 @@ export {
   askedForMigrations as migrations,
   hadLater,
   index,
+  issueNow,
   lastSaid,
   matching,
   matchingFrom,
@@ -284,5 +312,6 @@ export {
   saidSince,
   selectNextAt,
   selectNow,
+  setPast,
   setSaid,
 };

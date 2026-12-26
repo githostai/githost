@@ -22,7 +22,7 @@ export interface GoalsHad {
   readonly about: HeaderFacts;
   readonly goals: readonly GoalHad[];
   readonly nameOf: (id: number) => string;
-  /** What the goals name: an issue the viewer can't read isn't in it. */
+  /** What the goals and the answers to them name: what the viewer can't read isn't in it. */
   readonly links: RefsNow;
   /** The next page's `before`; null at the first goal it had. */
   readonly older: number | null;
@@ -72,16 +72,19 @@ async function goalsWith(
     ]),
     readStatusLinks(
       s,
-      goals.flatMap(({ issue }) =>
-        issue === null
+      goals.flatMap(({ issue, answers }) => [
+        ...(issue === null
           ? []
           : [
               {
                 text: "",
                 issue: { repo: issue.repository, number: issue.number },
               },
-            ],
-      ),
+            ]),
+        ...answers.flatMap(({ pull }) =>
+          pull === null ? [] : [{ text: "", issue: pull }],
+        ),
+      ]),
     ),
   ]);
   const nameOf = (id: number): string => namedOf(who(id)).name;

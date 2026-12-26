@@ -118,15 +118,20 @@ async function tellAgain(
     message.before,
     TenantClient.AskedFor.MAX_TOLD,
   );
+  const lastAct = GoalSql.select(sql, accountId)?.acts;
   const goals: TenantClient.AskedFor.Told[] = [];
   let since: Goal.Act[] = [];
   for (const act of acts) {
-    if (isGiven(act)) {
+    if (!isGiven(act)) {
+      since.push(act);
+      continue;
+    }
+    // One for each moment, the later of two, and none past what the page covers, as where a clock stepped back.
+    if (act.at < (goals.at(-1)?.setAt ?? until + 1))
       goals.push(toldOf(act, since));
-      since = [];
-    } else since.push(act);
+    since = [];
   }
-  const after = more ? (acts.at(-1)?.at ?? 0) - 1 : 0;
+  const after = more ? (goals.at(-1)?.setAt ?? until + 1) - 1 : 0;
   const attempt = message.attempt ?? 0;
   try {
     const token = await signService({
@@ -156,12 +161,21 @@ async function tellAgain(
     });
     return;
   }
-  const last = acts.at(-1);
-  if (!more || last === undefined) return;
+  // Its present goal is on the first page. Answered or claimed while that was on its way, it may have reached its home
+  // before the page did, which then put back what it was: the same page again.
+  const moved =
+    message.before === null && GoalSql.select(sql, accountId)?.acts !== lastAct;
+  const oldest = acts.at(-1);
+  if (!moved && (!more || oldest === undefined)) return;
   context.storage.transactionSync(() => {
     QueueSql.enqueue<GoalActor.GoalTellAgain>(
       sql,
-      { type: "goal/tell-again", before: last.seq, until: after },
+      {
+        type: "goal/tell-again",
+        ...(moved || oldest === undefined
+          ? { before: null, until: null }
+          : { before: oldest.seq, until: after }),
+      },
       { priority: Queue.PRIORITY_BACKGROUND },
     );
   });

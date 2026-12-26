@@ -502,7 +502,7 @@ describe("an administrator has an agent's earlier jobs told to search again (/ap
       const page = await call(w, "GET", next, { auth });
       expect(page.status).toBe(200);
       if (!Array.isArray(page.body)) throw new Error("no list");
-      listed.push(...page.body);
+      for (const row of page.body) listed.push(row);
       next = /^<([^>]+)>/.exec(page.headers.get("link") ?? "")?.[1];
     }
     expect(listed).toContainEqual({

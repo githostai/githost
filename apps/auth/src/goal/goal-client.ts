@@ -65,7 +65,8 @@ async function goalHistory(
       query({ before: q.before, set_at: q.set_at ?? null, limit: q.limit }),
     null,
   );
-  return response.json<Goal.History>();
+  const history = await response.json<Older<Goal.History, "newest">>();
+  return { ...history, newest: history.newest ?? q.before === null };
 }
 
 /** `GET /goal/told` and `POST /goal/told` (S(api, admin)): whether its home is still being told its goals again, or tell it. */

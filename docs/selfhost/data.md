@@ -119,12 +119,15 @@ done
 while read -r agent; do
   curl -fsS -X POST -H "$auth" "$GITHOST_URL/api/admin/accounts/$agent/retell" > /dev/null \
     || { echo "not asked: $agent"; continue; }
-  until curl -fsS -H "$auth" "$GITHOST_URL/api/admin/accounts/$agent/retell" | grep -q '"telling":false'; do sleep 2; done
-  echo "done: $agent"
+  left=30
+  until curl -fsS -H "$auth" "$GITHOST_URL/api/admin/accounts/$agent/retell" | grep -q '"telling":false'; do
+    left=$((left - 1)); [ "$left" -gt 0 ] || break; sleep 2
+  done
+  [ "$left" -gt 0 ] && echo "done: $agent" || echo "still telling: $agent"
 done < agents
 ```
 
-Each agent goes by its id, since the list has retired ones too, whose names may have been taken again. Theirs are often the jobs people look for. As above, nobody is notified, and asking twice does no harm. Until it's run, search finds only the jobs set or changed since the upgrade and each agent's last one, and can say that nobody was asked when somebody was.
+Each agent goes by its id, since the list has retired ones too, whose names may have been taken again. Theirs are often the jobs people look for. As above, nobody is notified, and asking twice does no harm. An agent that's `still telling` after a minute goes on trying by itself: ask how it stands later, and read its account's log if it never ends. Until all of it is done, search finds only the jobs set or changed since the upgrade and each agent's last one, and can say that nobody was asked when somebody was.
 
 ## On a bad day
 
