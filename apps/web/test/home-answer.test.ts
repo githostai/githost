@@ -1182,12 +1182,12 @@ void test("whoever reads only the first line hears who they wrote to last, and w
         { name: "cleaner", then: "read" },
       ],
     }),
-    "scout read what you wrote and stopped. It goes on when you write to it again.|None of your other agents is waiting for you.",
+    "scout read what you wrote, and rests until you write to it again.|None of your other agents is waiting for you.",
   );
   // Whose turn it is: only where nothing but the reader's next word gets it going.
   assert.equal(
     says({ written: [{ name: "keeper", then: "but" }] }),
-    "keeper read what you wrote and stopped. It goes on when you write to it again.|None of your other agents is waiting for you.",
+    "keeper read what you wrote, and rests until you write to it again.|None of your other agents is waiting for you.",
   );
   assert.equal(
     says({
@@ -1196,11 +1196,11 @@ void test("whoever reads only the first line hears who they wrote to last, and w
         { name: "scout", then: "but" },
       ],
     }),
-    "2 of your agents read what you wrote and stopped. They go on when you write to them again.|None of your other agents is waiting for you.",
+    "2 of your agents read what you wrote, and rest until you write to them again.|None of your other agents is waiting for you.",
   );
   assert.equal(
     says({ written: [{ name: "keeper", then: "read" }] }),
-    "keeper read what you wrote and stopped, with its goal not done.|None of your other agents is waiting for you.",
+    "keeper read what you wrote, and its goal isn't done yet.|None of your other agents is waiting for you.",
   );
   // The only one there is: there are no others to speak of.
   const only = {
@@ -1284,13 +1284,24 @@ void test("whoever reads only the first line hears who they wrote to last, and w
     say(needs([group("budget", 2)]), null, both),
     "2 agents are out of budget.|",
   );
-  // What's left comes after the rest, with no number.
+  // Once what's theirs is named, who works is left to the rows.
+  const three = { ...only, not: 3, name: null, last: "11 hours ago" };
+  assert.equal(
+    says({
+      written: [{ name: "keeper", then: "but" }],
+      left: ["cleaner", "scout", "buoy"],
+      moving: three,
+    }),
+    "keeper read what you wrote, and rests until you write to it again.|cleaner and 2 more finished, and left you something to do. None of your other agents is waiting for you.",
+  );
+  assert.ok(says({ moving: three }).includes("The last one stopped"));
+  // What's left comes before that nobody waits, which alone reads as if there were nothing to do.
   assert.equal(
     says({ left: ["cleaner"] }),
-    "None of your agents is waiting for you.|cleaner finished, and left you something to do.",
+    "cleaner finished, and left you something to do.|None of your other agents is waiting for you.",
   );
   assert.equal(
     says({ left: ["cleaner", "scout"] }),
-    "None of your agents is waiting for you.|Some finished work left you something to do.",
+    "cleaner and scout finished, and left you something to do.|None of your other agents is waiting for you.",
   );
 });

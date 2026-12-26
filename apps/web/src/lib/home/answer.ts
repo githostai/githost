@@ -926,6 +926,8 @@ function movingWords(
   m: Moving | undefined,
   /** Those said to have been answered or written to last, right before this: the rest are "the others". */
   written: readonly string[],
+  /** What's theirs to do has been named: who works is left to the rows, as the line is all a phone's first screen holds. */
+  brief: boolean,
 ): readonly string[] {
   const none = `None of your ${written.length > 0 ? "other " : ""}agents is waiting for you`;
   if (m === undefined) return [`${none}.`];
@@ -934,6 +936,7 @@ function movingWords(
   // It's the only one the count has, and it has been spoken of.
   if (n === 1 && name !== null && written.includes(name))
     return m.all && !m.quiet ? [] : [`${none}.`];
+  if (brief) return [`${none}.`];
   if (!m.all)
     return [
       `${none}.`,
@@ -1040,44 +1043,37 @@ interface Written {
  * Of those that rest on the reader's word with their goals not done (githost#1067): the first line is often all that's
  * read, so it can't leave out a job that's still open between the two of them. It says only what githost knows.
  */
-function writtenWords(all: readonly Written[]): {
-  readonly line: string;
-  /** Whose turn it is, where only another word from the reader does anything. */
-  readonly turn: string;
-} {
+function writtenWords(all: readonly Written[]): string {
   // Beside one that's the reader's turn, the others are left to their rows: said together, they'd hide it.
   const turns = all.filter((w) => w.then === "but");
   const written = turns.length > 0 ? turns : all;
   const n = written.length;
   const [first] = written;
-  if (first === undefined) return { line: "", turn: "" };
+  if (first === undefined) return "";
   const who = n === 1 ? first.name : `${String(n)} of your agents`;
-  const read = `${who} read what you wrote and stopped`;
+  // Never that it "stopped": that reads as if it had given up, or broken.
   if (turns.length > 0)
-    return {
-      line: `${read}.`,
-      turn:
-        n === 1
-          ? "It goes on when you write to it again."
-          : "They go on when you write to them again.",
-    };
-  return {
-    line: written.every((w) => w.then === "read")
-      ? `${read}, with ${n === 1 ? "its goal" : "their goals"} not done.`
-      : n === 1
-        ? `${who} hasn't finished, and you wrote to it last.`
-        : `${who} haven't finished, and you wrote to them last.`,
-    turn: "",
-  };
+    return `${who} read what you wrote, and ${n === 1 ? "rests until you write to it" : "rest until you write to them"} again.`;
+  if (written.every((w) => w.then === "read"))
+    return `${who} read what you wrote, and ${n === 1 ? "its goal isn't" : "their goals aren't"} done yet.`;
+  return n === 1
+    ? `${who} hasn't finished, and you wrote to it last.`
+    : `${who} haven't finished, and you wrote to them last.`;
 }
 
-/** That a merge left the reader something to do (githost#1084): no agent waits for it, so it's neither a wait nor counted. */
-const leftWords = (names: readonly string[]): string =>
-  names.length === 0
-    ? ""
-    : names.length === 1
-      ? `${names[0] ?? "An agent"} finished, and left you something to do.`
-      : "Some finished work left you something to do.";
+/**
+ * That a merge left the reader something to do (githost#1084), and whose: no agent waits for it, so it's neither a wait
+ * nor counted. It comes before whether anybody waits, which read alone says that nothing's left (githost#1067).
+ */
+function leftWords(names: readonly string[]): string {
+  const [first, second] = names;
+  if (first === undefined) return "";
+  const who =
+    second === undefined
+      ? first
+      : `${first} and ${names.length === 2 ? second : `${String(names.length - 1)} more`}`;
+  return `${who} finished, and left you something to do.`;
+}
 
 /** Who waits for the reader, or how much: the page's list under it holds as many. */
 function waitsWords(w: Parameters<typeof answerOf>[0]["waiting"]): string {
@@ -1092,8 +1088,8 @@ function waitsWords(w: Parameters<typeof answerOf>[0]["waiting"]): string {
 
 /**
  * The opening line. What's the reader's to put right is the answer, its cause first; then who waits for the reader;
- * then who they wrote to last and hasn't finished; then what goes on by itself, with when, or else whether anything is
- * moving; then what a merge left them to do. Spend joins it when it's far past usual.
+ * then who they wrote to last and hasn't finished; then what a merge left them to do; then what goes on by itself, with when, or else whether anything is
+ * moving. Spend joins it when it's far past usual.
  * It says how many work only where every agent of theirs was read, and each says whether it does (githost#157).
  */
 export function answerOf(i: {
@@ -1179,15 +1175,16 @@ export function answerOf(i: {
     failing.length === 0 &&
     stuck.length === 0;
   const wrote = calm ? (i.written ?? []) : [];
-  const { line: written, turn } = writtenWords(wrote);
+  const written = writtenWords(wrote);
   // Right after a yes, that it "isn't working now" reads as if the yes were lost (githost#1089).
   const replied = calm ? (i.answered ?? []) : [];
-  const left = leftWords(calm ? (i.left ?? []) : []);
+  const lefts = calm ? (i.left ?? []) : [];
+  const left = leftWords(lefts);
   const news = [
     waits === "" ? "" : theirs,
     repliedWords(replied),
-    // In one breath: whose turn it is, is the answer.
-    turn === "" ? written : `${written} ${turn}`,
+    written,
+    left,
     unheard,
     goesOn,
   ].filter((x) => x !== "");
@@ -1233,14 +1230,14 @@ export function answerOf(i: {
             ? [begun]
             : movingWords(
                 i.moving,
-                [...replied, ...wrote].map((r) => r.name),
+                [...[...replied, ...wrote].map((r) => r.name), ...lefts],
+                wrote.length > 0 || lefts.length > 0,
               );
   const said = [
     spends,
     ...news,
     ...fine,
     ...(waits === "" ? [theirs] : []),
-    left,
     ...(spends === "" &&
     tries === "" &&
     written === "" &&

@@ -128,6 +128,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
       token: string,
       issue: number,
       title: string,
+      left: readonly string[] = [],
     ): Promise<number> => {
       const branch = `work-${String(issue)}`;
       await tool(team, token, "commit_files", {
@@ -143,6 +144,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
         base: "main",
         title,
         body: `Closes #${String(issue)}.`,
+        ...(left.length === 0 ? {} : { after_merge: left }),
       });
       return Number(opened["number"]);
     };
@@ -192,7 +194,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
     await nap(4_000);
     await turn(team, contact.token, CONTACT, "working");
     await stops(CONTACT, contact.token);
-    const TURN = "It goes on when you write to it again.";
+    const TURN = "rests until you write to it again.";
     await until("the first line says whose turn it is", (m) =>
       m.includes(TURN),
     );
@@ -207,7 +209,9 @@ export default async function walk(w: LiveWalk): Promise<void> {
 
     step("one is done, and another stops at a message");
     const prices = await setOn(PRICES, "Print the prices");
-    const second = await opens(prices.token, prices.issue, "Print the prices");
+    const second = await opens(prices.token, prices.issue, "Print the prices", [
+      "Hang the list by the door",
+    ]);
     await tool(team, prices.token, "goal_done", {
       evidence: [{ kind: "pull_request", ref: `${repo}#${String(second)}` }],
     });
@@ -228,12 +232,19 @@ export default async function walk(w: LiveWalk): Promise<void> {
     await turn(team, hours.token, HOURS, "working");
     await stops(HOURS, hours.token);
     await until("two rest on their word", (m) =>
-      m.includes("They go on when you write to them again."),
+      m.includes("rest until you write to them again."),
     );
     check(
       "and the message is quoted",
       (await words()).includes("Not tonight, I'm at the harbor."),
       await words(),
+    );
+    const first = await line();
+    check(
+      "what a merge left comes before that nobody else waits",
+      first.indexOf("left you something to do") > 0 &&
+        first.endsWith("None of your other agents is waiting for you."),
+      first,
     );
     await four("two");
     const job = main.locator(".hl-goal a").first();
