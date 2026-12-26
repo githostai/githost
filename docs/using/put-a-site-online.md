@@ -80,8 +80,8 @@ If you only want to show somebody today, open [the page](<its address on githost
 ```markdown
 @<person> Thank you. Now a safe place here for the key you'll make next, so that only finished work can use it.
 
-1. Open [Environments](https://<githost>/<owner>/<repository>/settings/environments). Write `production` as the name, and press **Add environment**. Open `production` if it doesn't open by itself.
-2. Under **Which branches and tags**, choose **Only the branches and tags I name**. Write `main` in the box that appears, and save. If there's no box yet, press **Save** first.
+1. Open [Environments](https://<githost>/<owner>/<repository>/settings/environments). The name is `production`: write it if it isn't filled in. Press **Add environment**.
+2. Under **Which branches and tags**, choose **Only the branches and tags I name**. Write `main` in the box that appears, and press **Save**.
 
 From then on, whatever is merged goes online by itself. If you'd rather say yes each time, add yourself there under **Who approves**.
 
