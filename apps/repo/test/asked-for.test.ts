@@ -649,6 +649,22 @@ it("says what an agent last said during each goal it had, to whoever may read wh
   expect(await heard(mine)).toEqual(all);
   expect(await heard(owner)).toEqual(all);
   expect(await heard(mine, during(id, second))).toEqual({ said: [] });
+  // Nor through a token that doesn't read an agent's words, whoever holds it.
+  for (const [repos, scopes] of [
+    ["all", { issues: "read" }],
+    [[HELD], { issues: "read", pull_requests: "read" }],
+  ] as const) {
+    const token = await person(MINE, {
+      id: "t5",
+      repos,
+      scopes,
+      refs: null,
+      paths: null,
+      expiresAt: null,
+      agentsOrg: null,
+    });
+    expect(await heard(token)).toEqual({ said: [] });
+  }
   // An agent of somebody else's answers as one that isn't here does.
   expect(await heard(theirs)).toEqual({ said: [] });
   expect(await heard(theirs, during(987_654))).toEqual({ said: [] });
