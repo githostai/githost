@@ -631,6 +631,8 @@ export const repoIssuesPath = (repo: string, f: ListFilter = {}) =>
   `${repoPath(repo)}/issues${query({ ...f })}`;
 /** Target: `/<owner>/<repo>/issues/new`. */
 export const newIssuePath = (repo: string) => `${repoPath(repo)}/issues/new`;
+/** Target: `/<owner>/<repo>/issues/new/who`: who takes the default branch's failure. */
+export const whoFixesPath = (repo: string) => `${newIssuePath(repo)}/who`;
 /** Target: `/<owner>/<repo>/labels`: its labels, to make, change and delete. */
 export const labelsPath = (repo: string) => `${repoPath(repo)}/labels`;
 /** Target: `/<owner>/<repo>/milestones`: its milestones, to make, change, close and delete. */

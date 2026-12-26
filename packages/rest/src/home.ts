@@ -699,10 +699,22 @@ function daysIn(timeZone: string | null, count = DAYS): Days {
   };
 }
 
+/**
+ * Since when the owners' spending is counted: from the first of theirs. One whose first agent came later spent nothing
+ * before it, so the days from before are whole all the same, and a person's first agent of their own never makes their
+ * organization's days read as uncounted (githost#1134). Null before anything was heard.
+ */
+export const countedSince = (
+  read: readonly { readonly a: { readonly since: number | null } }[],
+): number | null => {
+  const heard = read.flatMap(({ a }) => a.since ?? []);
+  return heard.length === 0 ? null : Math.min(...heard);
+};
+
 function spendShape(
   origin: string,
   { zone, now, bounds }: Days,
-  r: OwnersRead<Tenant.Listing.Spending>,
+  r: OwnersRead<Awaited<ReturnType<typeof Tenant.spend>>>,
 ) {
   const { read, leftOut } = r;
   const login = loginIn(r);
@@ -716,13 +728,7 @@ function spendShape(
   const left =
     held.length === 0 ? null : held.reduce((n, { a }) => n + (a.left ?? 0), 0);
   const lastHour = read.reduce((n, { a }) => n + a.lastHour, 0);
-  const since = read.reduce<number | null>(
-    (latest, { a }) =>
-      a.since === null || latest === null
-        ? (latest ?? a.since)
-        : Math.max(latest, a.since),
-    null,
-  );
+  const since = countedSince(read);
   const leads = read
     .flatMap(({ owner, a }) => a.leads.map((l) => ({ owner, l })))
     .sort((x, y) => (y.l.days.at(-1) ?? 0) - (x.l.days.at(-1) ?? 0))
@@ -730,7 +736,6 @@ function spendShape(
   return {
     as_of: whenOf(now),
     time_zone: zone,
-    // When counting began: spend before it isn't here. Null before anything was heard.
     since: iso(since),
     basis: "estimate" as const,
     today_usd: usd(days.at(-1) ?? 0),
@@ -740,7 +745,13 @@ function spendShape(
       left === null || lastHour <= 0
         ? null
         : iso(now + (left / lastHour) * 3_600_000),
-    unlimited_agents_count: read.reduce((n, { a }) => n + a.unlimited, 0),
+    // Null for a few minutes after a deploy, while somebody's Tenant can't say yet; and whether there are more.
+    unlimited_agents_count: read.reduce<number | null>(
+      (n, { a }) =>
+        n === null || a.noLimit === undefined ? null : n + a.noLimit.agents,
+      0,
+    ),
+    unlimited_agents_more: read.some(({ a }) => a.noLimit?.more === true),
     leads: leads.map(({ owner, l }) => ({
       agent: {
         login: login(owner) + "/" + l.login,

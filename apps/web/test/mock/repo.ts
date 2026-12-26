@@ -879,6 +879,8 @@ function legacyRepo(request: Request): Response {
     return json({ items: [], next: null, counts: { open: 0, closed: 0 } });
   if (url.pathname === "/issues/finished") return json({ items: [] });
   if (url.pathname === "/watches") return json({ watches: [] });
+  if (url.pathname === "/environments")
+    return json({ items: [], newest: [], standing: [], total: 0 });
   return json({ items: [], next: null });
 }
 
@@ -7259,7 +7261,7 @@ function agentsHome(url: URL, org: boolean): Response {
       days: org ? days.map(() => 0) : days,
       lastHour: 0,
       left: org ? 0 : 12_500_000,
-      unlimited: 0,
+      noLimit: { agents: 0, more: false, who: [] },
       since: Date.now() - 20 * 86_400_000,
       leads: [],
     },
@@ -7294,6 +7296,14 @@ function agentsSpent(url: URL): Response {
         },
       ],
       agentsCount: 1,
+      budgets: {
+        left: 12_500_000,
+        noLimit: {
+          agents: 1,
+          more: false,
+          who: [{ accountId: 201, login: "ledger-bot", stopped: false }],
+        },
+      },
       spendingNow: { agents: 0, more: false, who: [] },
       goals: [{ goal: "", ...one }],
     });
@@ -7339,6 +7349,14 @@ function agentsSpent(url: URL): Response {
     ],
     agentsCount: 4,
     // Those not in the list are, too.
+    budgets: {
+      left: 12_500_000,
+      noLimit: {
+        agents: 1,
+        more: false,
+        who: [{ accountId: 201, login: "ledger-bot", stopped: false }],
+      },
+    },
     spendingNow: {
       agents: 6,
       more: false,

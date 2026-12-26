@@ -369,6 +369,14 @@ describe("GET /api/v3/user/home/stops", () => {
         agents: [{ login: "mona/scout" }, { login: "mona/tern" }],
       },
       agents_count: 4,
+      budgets: {
+        left_usd: 2,
+        no_limit: {
+          agents_count: 1,
+          more: false,
+          agents: [{ login: "mona/scout", stopped: false }],
+        },
+      },
       agents_rest_usd: 1,
       goals: [
         { usd: 2 },

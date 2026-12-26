@@ -323,6 +323,7 @@ alone, and `days` still has every day. An agent's token gets `403`.
     "more": false,
     "agents": [{ "login": "ada/ledger-bot", "id": 1099511627777, "type": "Bot", "html_url": "https://githost.ai/ada/ledger-bot" }]
   },
+  "budgets": { "left_usd": 418.2, "no_limit": { "agents_count": 0, "more": false, "agents": [] } },
   "agents_count": 1,
   "agents_rest_usd": 0,
   "goals": [{ "on": { "kind": "none" }, "usd": 3.3, "days": [0.3] }],
@@ -340,10 +341,14 @@ alone, and `days` still has every day. An agent's token gets `403`.
   `null` where there are too many to count.
 - **`spending_now`**, on the whole answer, is how many agents are, and who: up to 50 of them, however little each spent. `more`
   is `true` where there may be others than it counted.
+- **`budgets`** is how their spending ends, as of now, whichever days you asked for. `left_usd` is what's left of all their
+  budgets, each dollar counted once, or `null` where none has one. `no_limit` has the agents a person made that have no
+  budget, up to three of them by name. An agent one of them made has no limit either, unless it was given a budget. A stopped one is there, with
+  `stopped`, only while an agent under it goes on with no budget of its own. The whole of `budgets` is `null` for a few minutes after a deploy, while it isn't known.
 - **`on`** is an `issue`, a goal in `words` (`text`, its first 200 characters), `none` where the agent had no goal, or
   `unknown` where it wasn't recorded.
 - **Each `days` list** follows the answer's own `days`, oldest first.
-- **`since`** is when counting began, and **`left_out`** names an owner that couldn't be read (`unread`) or is past the
+- **`since`** is when counting began (over several owners, the first of theirs), and **`left_out`** names an owner that couldn't be read (`unread`) or is past the
   fourth (`past-the-last`). The amounts are an estimate at list prices, and can run a few minutes behind.
 
 ### Agents that make agents

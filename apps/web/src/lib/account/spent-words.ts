@@ -1,6 +1,7 @@
 // The words of where the money went (pages/agents/spend.astro): the days it was, and what for.
 import type { Spent, SpentOn } from "@githost/rest/spent";
 import { issuePath, plural, pullPath } from "../format.ts";
+import { usd, usdDown } from "../money.ts";
 import { refKey, type RefsNow, type StatusRef } from "../status-refs.ts";
 
 /** Names shown of who spent an amount, or is spending now. */
@@ -154,6 +155,64 @@ export function mostOf(
   return n === 0 || logins.length < n
     ? undefined
     : { logins, share: shareWords(of(n) * total, total) };
+}
+
+/** Dollars left, no more exact than an estimate is: rounded down to a whole one from $10. */
+const aboutLeft = (n: number): string =>
+  n >= 10 ? usd(Math.floor(n)).replace(/\.00$/, "") : usdDown(n);
+
+/**
+ * How their spending ends (githost#1134): what's left of all their budgets, and who has none. Undefined where there's
+ * neither to say. What's left is said of them all, so it isn't where some weren't read (`all` false), or where there may
+ * be somebody with no limit whom nobody counted.
+ */
+export function endsOf(
+  budgets: Spent["budgets"],
+  all: boolean,
+):
+  | {
+      /** Whom nothing limits, to name. */
+      readonly logins: readonly string[];
+      /** How many more there are: "2 others"; undefined for none. */
+      readonly others: string | undefined;
+      /** One alone, named, and whether it's stopped while those it made go on. */
+      readonly one: "up" | "stopped" | undefined;
+      /** What's left, as a sentence; undefined where nobody has a budget. */
+      readonly left: string | undefined;
+    }
+  | undefined {
+  if (budgets === null) return undefined;
+  const none = budgets.no_limit;
+  const left =
+    all && (none.agents_count > 0 || !none.more) ? budgets.left_usd : null;
+  const logins = none.agents.flatMap((a) => a.login ?? []);
+  const more = none.agents_count - logins.length;
+  const free = none.agents_count > 0;
+  if (!free && left === null) return undefined;
+  const others =
+    more <= 0
+      ? undefined
+      : `${none.more ? "at least " : ""}${plural(more, logins.length === 0 ? "agent" : "other")}`;
+  return {
+    logins,
+    others,
+    one:
+      none.agents_count !== 1 || logins.length !== 1
+        ? undefined
+        : none.agents[0]?.stopped === true
+          ? "stopped"
+          : "up",
+    left:
+      left === null
+        ? undefined
+        : left < 0.01
+          ? free
+            ? "The other budgets are all spent."
+            : "Their budgets are all spent, so they can't spend more."
+          : free
+            ? `The others can spend about ${aboutLeft(left)} more before their budgets stop them.`
+            : `They can spend about ${aboutLeft(left)} more before their budgets stop them.`,
+  };
 }
 
 /** What it was spent on, to show: an issue with its title where the viewer may see it. */

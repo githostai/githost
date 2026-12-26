@@ -20,9 +20,9 @@ import Layout from "../../layouts/Layout.astro";
 import { myOrgs } from "../../lib/account/orgs";
 import { switches } from "../../lib/account/billing";
 import { readSpent, today } from "../../lib/account/spent";
-import { type Period, besideDay, dateWords, mostOf, overWords, ownerOf, periodOf, periodsOn, shareWords, shows, spendingNow, spentBy, whenWords } from "../../lib/account/spent-words.ts";
+import { type Period, besideDay, dateWords, endsOf, mostOf, overWords, ownerOf, periodOf, periodsOn, shareWords, shows, spendingNow, spentBy, whenWords } from "../../lib/account/spent-words.ts";
 import { usualWords } from "../../lib/account/usual-day.ts";
-import { agentPath, agentShown, plural } from "../../lib/format";
+import { agentPath, agentShown, plural, sessionsPath } from "../../lib/format";
 import { orUnread, UNREAD } from "../../lib/home/read";
 import { usd, usdRow } from "../../lib/money";
 
@@ -53,6 +53,9 @@ const links = read?.links ?? new Map();
 const usual = read?.usual ?? null;
 /** Who a day that's high is mostly of: the reason, beside the amount. */
 const most = s === null || usual?.high !== true ? undefined : mostOf(s);
+/** How it ends, as of now: not beside a day that's over. */
+const ends = s === null || (s.day !== null && s.day !== now) ? undefined : endsOf(s.budgets, s.left_out.length === 0);
+const budgetForm = (login: string) => `${sessionsPath(login, { give: "1" })}#give`;
 const dates = s?.days.map((d) => d.date) ?? [];
 const from = dates[0] === undefined ? "" : dateWords(dates[0]);
 /** The one day the lists are of: today, or one the reader pressed. */
@@ -120,6 +123,13 @@ const since = s === null || s.since === null || dates[0] === undefined || s.sinc
             )}
             {usual !== null && <p class:list={["sp-usual", (usual.high || usual.since !== null) && "high"]}>{usualWords(usual)}</p>}
             {most !== undefined && <p class="sp-most ink-links">{most.share} of today is <AgentLinks logins={most.logins} beside={nameOwner} ends />.</p>}
+            {ends !== undefined && (
+              <p class="sp-most sp-ends ink-links">{ends.one !== undefined ? (
+                <><strong>{ends.one === "stopped" ? <>{agentShown(ends.logins[0] ?? "", nameOwner)} is stopped, but nothing limits the agents it started</> : <>Nothing limits what {agentShown(ends.logins[0] ?? "", nameOwner)} spends, or the agents it starts</>}</strong>. <a href={budgetForm(ends.logins[0] ?? "")}>Give it a budget</a>. </>
+              ) : (ends.logins.length > 0 || ends.others !== undefined) && (
+                <><strong>Nothing limits what {ends.logins.map((l, i) => <>{i > 0 && (ends.others === undefined && i === ends.logins.length - 1 ? " and " : ", ")}<a href={budgetForm(l)} aria-label={`${agentShown(l, nameOwner)}: give it a budget`}>{agentShown(l, nameOwner)}</a></>)}{ends.others !== undefined && `${ends.logins.length > 0 ? " and " : ""}${ends.others}`} spend, or the agents they start</strong>. {ends.logins.length > 0 && "Press one to give it a budget. "}</>
+              )}{ends.left}</p>
+            )}
             <SpendDays days={s.days} day={day} href={(d) => href(whose, span, d)} />
             {beside !== null && (
               <nav class="sp-days ink-links" aria-label="Another day">

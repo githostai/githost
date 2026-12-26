@@ -27,7 +27,8 @@
     "choosing an agent: part of a name finds it for whoever may read its owner's list; anybody else signed in types the whole of it",
     "keys: save one, let an agent use it, change where it goes, take it away and remove it; each refusal beside its field, a stale change saves nothing, a session on its person's own token gives, and no page ever has a key; axe-clean",
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data",
-    "whom a comment is for, after an @: whoever has a role finds the others by name; a passer-by finds nobody, and `near` adds nobody"
+    "whom a comment is for, after an @: whoever has a role finds the others by name; a passer-by finds nobody, and `near` adds nobody",
+    "whom a comment is for, by a word of what an agent was asked for: whoever answers for it finds it; to anybody else the word is one nobody wrote"
   ],
   "-/read/base-since.ts": [
     "a new base: whoever approved it on the old one is told who changed it and what merging it does now, with See what's new; axe-clean"
@@ -84,7 +85,9 @@
   "-/read/who.ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
-  "-/ui.astro": ["page /-/ui renders real data and is axe-clean"],
+  "-/ui.astro": [
+    "page /-/ui renders real data and is axe-clean"
+  ],
   "-/zone.ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
@@ -202,7 +205,8 @@
     "page /acceptance/atlas/blob?ref=main&path=README.md renders real data and is axe-clean",
     "search: Repositories, Commits and Issues tabs show results, axe-clean",
     "signed out: a public repository's pages read, with nothing about the viewer or its people; private reads as missing; writes and people sign in; page views are limited per client",
-    "what follows a change: the file's page leads to the pull request its commit went to; once merged, the pull request's page deletes its branch, once"
+    "what follows a change: the file's page leads to the pull request its commit went to; once merged, the pull request's page deletes its branch, once",
+    "work an agent put on main by itself leads to the page it changed: a commit at its top, and a pull request it merged itself by each page's name"
   ],
   "[owner]/[repo]/blob/[...path].ts": [
     "search: Repositories, Commits and Issues tabs show results, axe-clean",
@@ -227,10 +231,11 @@
     "a commit its agent put on main says what its goal was, in the words it was set in, to whoever may read its goals: signed out or passing by, there's not a word of them",
     "an agent's goal that's an issue in a private repository is named on its commit's page only to whoever can read that one: its organization's other owner reads neither the name nor the brief",
     "compare highlights a diff as escaped text: markup in a blob stays text",
-    "page /acceptance/atlas/commit/b4823b93deb0323c6286ee473f7621de18923ebf renders CI and is axe-clean",
-    "page /acceptance/atlas/commit/b4823b93deb0323c6286ee473f7621de18923ebf renders real data and is axe-clean",
+    "page /acceptance/atlas/commit/1bfaeb74f537d5701c7be9684a80f156d00760af renders CI and is axe-clean",
+    "page /acceptance/atlas/commit/1bfaeb74f537d5701c7be9684a80f156d00760af renders real data and is axe-clean",
     "search: Repositories, Commits and Issues tabs show results, axe-clean",
-    "signed out: a public repository's pages read, with nothing about the viewer or its people; private reads as missing; writes and people sign in; page views are limited per client"
+    "signed out: a public repository's pages read, with nothing about the viewer or its people; private reads as missing; writes and people sign in; page views are limited per client",
+    "work an agent put on main by itself leads to the page it changed: a commit at its top, and a pull request it merged itself by each page's name"
   ],
   "[owner]/[repo]/commit/[oid]/colors.astro": [
     "compare highlights a diff as escaped text: markup in a blob stays text"
@@ -473,7 +478,8 @@
     "reject, then approve, through the UI",
     "signed out: a public repository's pages read, with nothing about the viewer or its people; private reads as missing; writes and people sign in; page views are limited per client",
     "what follows a change: the file's page leads to the pull request its commit went to; once merged, the pull request's page deletes its branch, once",
-    "what the agents say on /agents, in their own words; nobody signed out reads a word of it"
+    "what the agents say on /agents, in their own words; nobody signed out reads a word of it",
+    "work an agent put on main by itself leads to the page it changed: a commit at its top, and a pull request it merged itself by each page's name"
   ],
   "[owner]/[repo]/pulls/index.astro": [
     "a person goes from a branch their agent pushed to an open pull request: the prompt, compare's form, the new PR; readers get no form",
@@ -736,8 +742,8 @@
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
   "agents/find.astro": [
-    "choosing an agent: part of a name finds it for whoever may read its owner's list; anybody else signed in types the whole of it",
-    "an agent is found by the words of what it was asked for, by whoever may read its goals: nobody else learns that there's one"
+    "an agent is found by the words of what it was asked for, by whoever may read its goals: nobody else learns that there's one",
+    "choosing an agent: part of a name finds it for whoever may read its owner's list; anybody else signed in types the whole of it"
   ],
   "agents/index.astro": [
     "Danger zone: an admin sees it on General, an acceptance repository can't be deleted, a writer sees no settings",
@@ -768,7 +774,8 @@
   ],
   "agents/tree.astro": [
     "runners and sessions: register a runner (credential once), start an agent on it, its Sessions tab and session page (transcript, acts), stop it, the runner's page, remove it; an org's runners; axe-clean",
-    "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
+    "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data",
+    "who started whom opens on whoever has most of the reader's agents, and tells what each was asked for only to who may know"
   ],
   "changelog.astro": [
     "signed out, the docs and the changelog are readable, and their header asks only whether joining is open"
@@ -1038,10 +1045,12 @@
     "signed out: a public repository's pages read, with nothing about the viewer or its people; private reads as missing; writes and people sign in; page views are limited per client"
   ],
   "search/index.astro": [
+    "an agent is found by the words of what it was asked for, by whoever may read its goals: nobody else learns that there's one",
     "choosing an agent: part of a name finds it for whoever may read its owner's list; anybody else signed in types the whole of it",
     "search: Code results with highlighted matches once the default branch is indexed, axe-clean",
     "search: Repositories, Commits and Issues tabs show results, axe-clean",
-    "signed out: a public repository's pages read, with nothing about the viewer or its people; private reads as missing; writes and people sign in; page views are limited per client"
+    "signed out: a public repository's pages read, with nothing about the viewer or its people; private reads as missing; writes and people sign in; page views are limited per client",
+    "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
   "settings/agents.astro": [
     "runners and sessions: register a runner (credential once), start an agent on it, its Sessions tab and session page (transcript, acts), stop it, the runner's page, remove it; an org's runners; axe-clean",
@@ -1152,6 +1161,7 @@
     "a repository with no README: the Overview shows its files, and offers a writer one; an empty repository's About is its description",
     "accounts: a bot's profile shows its owner; /<login> serves orgs and users, and sends agents to their page",
     "accounts: an org lists its members to members, and to anyone else only those who made it public; Your organizations is in the avatar menu",
+    "an agent is found by the words of what it was asked for, by whoever may read its goals: nobody else learns that there's one",
     "an agent is stopped with everyone under it, and all of a person's at once, and started again (githost#428)",
     "an agent's goal that's an issue in a private repository is named on its commit's page only to whoever can read that one: its organization's other owner reads neither the name nor the brief",
     "an org's agents: everyone in it reads what they said on its Agents tab; its owner creates, revokes and restores one in its settings; a member can't; an outsider is told the tab is its members'; axe-clean",
@@ -1174,7 +1184,9 @@
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data",
     "webhooks: an admin sees where the repository's events go and how each delivery went, opens one to read what was sent and what came back; anyone else is told it isn't theirs; axe-clean",
     "webhooks: an organization's owner adds one that hears a repository made after it, and each delivery names its repository; nobody else finds the page; axe-clean",
+    "who started whom opens on whoever has most of the reader's agents, and tells what each was asked for only to who may know",
     "whom a comment is for, after an @: whoever has a role finds the others by name; a passer-by finds nobody, and `near` adds nobody",
+    "whom a comment is for, by a word of what an agent was asked for: whoever answers for it finds it; to anybody else the word is one nobody wrote",
     "wiki: whoever can publish what an agent left is told on Home and Recent edits, and nobody else; discarded, it isn't there"
   ],
   "users/[user]/projects/[n]/archive.astro": [

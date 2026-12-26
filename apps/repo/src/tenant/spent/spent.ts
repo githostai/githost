@@ -1,6 +1,8 @@
 // The Tenant's spent aspect (githost/githost#388): where the money went. What each agent spent itself, and
 // on what, over the last days, beside what Home's listing rows keep (each agent with everyone below it).
 
+import type * as Listing from "../listing/listing.ts";
+
 /** Micro-dollars, and what they went to. */
 interface On {
   /**
@@ -67,6 +69,8 @@ interface Spent {
   /** How many agents spent something; null where there may be more than one read looks at. */
   readonly agentsCount: number | null;
   readonly spendingNow: SpendingNow;
+  /** How it ends, as of now, whichever days were asked for. */
+  readonly budgets: Listing.Budgets;
   /** What most was spent on, over the whole team, the most first; the rest is the team's less theirs. */
   readonly goals: readonly SpentGoal[];
 }
