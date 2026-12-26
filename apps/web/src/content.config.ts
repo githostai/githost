@@ -60,7 +60,13 @@ const changelog = defineCollection({
     /** When this entry was written, UTC, and never changed after. "Since you last looked" counts by it: an
      * entry can join a day already read, and renumbering a day moves `order`. `date -u +%FT%TZ` says it. */
     added: z.iso.datetime(),
-    docs: z.object({ href: z.string(), label: z.string() }).optional(),
+    /** Where the guide says how. A heading's anchor is never empty: such a link leads to the top of the page. */
+    docs: z
+      .object({
+        href: z.string().regex(/^\/docs(\/[^#]+(#[^#]+)?)?$/),
+        label: z.string().min(1),
+      })
+      .optional(),
     /** A picture in assets/cuts/, by its name (components/Cut.astro). */
     shot: z
       .object({
