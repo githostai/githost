@@ -1,7 +1,7 @@
 // Typing an @ in a comment suggests whoever has a role in the repository (githost#1122): by touch in Safari's engine at a
 // phone's size, where $PROGRAM_WEBKIT is set, and by keyboard in Chrome at a desk. Then the other boxes Markdown is written in.
 //
-//   SEED_TRIALS=0 SEED_TAIL=0 SEED_TRANSCRIPT=20 node scripts/look.ts --walk scripts/walk-names-after-at.ts
+//   SEED_MORNING=1 SEED_TRIALS=0 SEED_TAIL=0 SEED_TRANSCRIPT=20 node scripts/look.ts --walk scripts/walk-names-after-at.ts
 import { type Page, webkit } from "playwright-core";
 import type { Walk } from "./look.ts";
 import { sessionToken, tool, type Team } from "./play-agent.ts";
@@ -20,9 +20,23 @@ export default async function walk(w: Walk): Promise<void> {
     sessions: seed.sessions,
   };
   const token = await sessionToken(team, AGENT);
+  const branch = `agents/zone-${String(Date.now())}`;
+  await tool(team, token, "commit_files", {
+    repo: REPO,
+    branch,
+    from: "main",
+    message: "Say high water in the harbor's own zone",
+    edits: [
+      {
+        path: `${branch}.md`,
+        base: null,
+        content: "High water is said in the harbor's time.\n",
+      },
+    ],
+  });
   const opened = await tool(team, token, "open_pull_request", {
     repo: REPO,
-    head: "agents/tide-tables",
+    head: branch,
     base: "main",
     title: "The tide table reads in the harbor's own zone",
     body: "High water is said in the harbor's time, wherever it's read.",
@@ -150,20 +164,17 @@ export default async function walk(w: Walk): Promise<void> {
   await settled(page);
   await fits(page, "desk");
   await w.shot("desk-some");
-  await page.keyboard.press("Enter");
-  check(
-    "desk: Enter with nobody chosen is a new line, as always",
-    (await text.inputValue()) === "Hello @tide\n",
-    await text.inputValue(),
-  );
-  await page.keyboard.press("Backspace");
-  await settled(page);
+  const chosen = page.locator('.suggest:visible > li[aria-selected="true"]');
+  const firstOf = flat(await chosen.locator(".suggest-l").innerText());
   await page.keyboard.press("ArrowDown");
+  const second = flat(await chosen.locator(".suggest-l").innerText());
+  check("desk: the arrows choose the next", second !== firstOf, second);
+  await page.keyboard.press("ArrowUp");
   await page.keyboard.press("Enter");
   const took = await text.inputValue();
   check(
-    "desk: the arrows and Enter take one",
-    /^Hello @harbor\/\S*tide\S* $/.test(took),
+    "desk: Enter takes the first",
+    took === `Hello @${firstOf} ` && firstOf.includes("tide"),
     took,
   );
   await page.keyboard.type("and mara@har");
@@ -172,13 +183,15 @@ export default async function walk(w: Walk): Promise<void> {
   await page.keyboard.type(" @ti");
   await settled(page);
   await page.keyboard.press("Escape");
+  await page.keyboard.press("Enter");
   check(
-    "desk: Escape closes the list and keeps the words",
+    "desk: Escape closes the list and keeps the words, and Enter is a new line again",
     (await names(page)).length === 0 &&
-      (await text.inputValue()).endsWith(" @ti"),
+      (await text.inputValue()).endsWith(" @ti\n"),
+    await text.inputValue(),
   );
 
-  // The other boxes: a line's comment, in the diff's table, and a new issue's description.
+  // The other boxes keep a draft from one width to the next, so each name starts after a space: a line's comment, in the diff's table, and a new issue's description.
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 844 });
     await page.goto(`${base}/${REPO}/issues/new`);
@@ -201,7 +214,10 @@ export default async function walk(w: Walk): Promise<void> {
       .locator(".line-form textarea[name=body]:visible")
       .first()
       .click();
-    await page.keyboard.type("@ti");
+    // It starts with a suggested change, and nobody is offered inside that.
+    await page.keyboard.press("ControlOrMeta+End");
+    await page.keyboard.press("ControlOrMeta+ArrowDown");
+    await page.keyboard.type(" @ti");
     const inDiff = await settled(page);
     check(`a line at ${String(width)}: it suggests`, inDiff.length > 0, inDiff);
     await fits(page, `a line at ${String(width)}`);
@@ -237,22 +253,25 @@ export default async function walk(w: Walk): Promise<void> {
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 844 });
     await page.goto(pull);
-    await page.locator(".thread-reply > summary").first().click();
+    // Open already where a draft was kept in it.
+    if ((await page.locator(".thread-reply[open]").count()) === 0)
+      await page.locator(".thread-reply > summary").first().click();
     await page.locator(".thread-reply textarea:visible").first().click();
-    await page.keyboard.type("@ti");
+    await page.keyboard.type(" @ti");
     const reply = await settled(page);
     check(`a reply at ${String(width)}: it suggests`, reply.length > 0, reply);
     await fits(page, `a reply at ${String(width)}`);
     await w.shot(`reply-${String(width)}`);
     await page.goto(`${pull}/files`);
     const review = page.locator(".review-form textarea[name=body]").first();
-    if (!(await review.isVisible()))
-      await page.locator(".review-form").first().click();
+    await page.locator("[data-request-changes]:visible").first().click();
     await review.click();
-    await page.keyboard.type("@ti");
+    await page.keyboard.type(" @ti");
     const said = await settled(page);
     check(`a review at ${String(width)}: it suggests`, said.length > 0, said);
     await fits(page, `a review at ${String(width)}`);
-    await w.shot(`review-${String(width)}`);
+    await page.emulateMedia({ colorScheme: "dark" });
+    await w.shot(`review-${String(width)}-dark`);
+    await page.emulateMedia({ colorScheme: "light" });
   }
 }

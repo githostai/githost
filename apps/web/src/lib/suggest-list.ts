@@ -2,7 +2,8 @@
 // press counts. What to suggest, and what taking one does, are the caller's. Used by LoginBox.astro, a comment's
 // @ (lib/mention-box.ts) and a Project's filter (projects/ViewBar.astro); the look is styles/components/suggest.css.
 //
-// - Nothing is chosen until the arrows choose it, so Enter still sends the form with what was typed.
+// - Nothing is chosen until the arrows choose it, so Enter still sends the form with what was typed. In a box of many lines
+//   (`first`) Enter sends nothing, and the first is chosen at once, as people know it from other boxes.
 // - The list changes all at once, and a press just after it changed is passed over: it was meant for
 //   whatever was there a moment ago.
 // - Once somebody is choosing, by the arrows or a finger, `choosing` stops what would change the list.
@@ -28,6 +29,8 @@ export interface SuggestParts<T> {
   /** The down arrow in a closed list: show what suits the text, if there's any. */
   readonly open: () => void;
   readonly choosing?: (() => void) | undefined;
+  /** The first is chosen as they're shown, so Enter or Tab takes it. */
+  readonly first?: boolean | undefined;
   /** In a tall box, the top of the line it's about, in the window: kept in sight in place of the box's own. */
   readonly line?: (() => number) | undefined;
 }
@@ -57,18 +60,21 @@ export function suggestList<T>(p: SuggestParts<T>): SuggestList<T> {
     input.removeAttribute("aria-activedescendant");
   };
 
-  const mark = (k: number): void => {
-    if (items.length === 0) return;
-    p.choosing?.();
-    active = (k + items.length) % items.length;
+  const choose = (k: number): Element | undefined => {
+    active = k;
     [...list.children].forEach((li, j) => {
       li.setAttribute("aria-selected", String(j === active));
     });
     const li = list.children[active];
-    if (li instanceof HTMLElement) {
-      li.scrollIntoView({ block: "nearest" });
-      input.setAttribute("aria-activedescendant", li.id);
-    }
+    if (li !== undefined) input.setAttribute("aria-activedescendant", li.id);
+    return li;
+  };
+  const mark = (k: number): void => {
+    if (items.length === 0) return;
+    p.choosing?.();
+    choose((k + items.length) % items.length)?.scrollIntoView({
+      block: "nearest",
+    });
   };
 
   /** On a phone the keyboard covers the page's foot: bring the list into what's left, never the box out of it. */
@@ -105,6 +111,7 @@ export function suggestList<T>(p: SuggestParts<T>): SuggestList<T> {
     );
     list.hidden = false;
     list.scrollTop = 0;
+    if (p.first === true) choose(0);
     expanded(true);
     said.textContent =
       next.length === 1 ? "1 suggestion" : `${String(next.length)} suggestions`;
@@ -154,6 +161,14 @@ export function suggestList<T>(p: SuggestParts<T>): SuggestList<T> {
     pressed = performance.now() - changedAt < SETTLES_MS ? null : rowOf(e);
     if (pressed !== null) p.choosing?.();
   });
+  // With one chosen already, the mouse moves the choice, or two would look chosen. At rest where the list opens, it doesn't.
+  if (p.first === true)
+    list.addEventListener("mousemove", (e) => {
+      const li = rowOf(e);
+      if (li === null || (e.movementX === 0 && e.movementY === 0)) return;
+      const k = [...list.children].indexOf(li);
+      if (k !== active) choose(k);
+    });
   // Taken as the press ends, on the row it began on: a finger that scrolls the list takes nothing.
   list.addEventListener("click", (e) => {
     const li = rowOf(e);

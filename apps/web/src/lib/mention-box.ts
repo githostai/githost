@@ -1,6 +1,6 @@
 // The names suggested after an @ in a box of Markdown (components/MarkdownBox.astro, githost#1122): whoever has a role in
-// the repository, agents with what each last said it's doing. Those assigned here come first, then who took part. Nobody
-// is chosen until the arrows or a finger choose them, so a name typed whole is sent as it's typed.
+// the repository, agents with what each last said it's doing. Those assigned here come first, then who took part. The
+// first is chosen as the list opens, so Enter or Tab writes it; Escape closes the list, and Enter is then a new line.
 import {
   type Answered,
   begun,
@@ -44,7 +44,7 @@ function mentionBox(box: HTMLElement, id: string): void {
   if (text === null || repo === undefined) return;
   const list = document.createElement("ul");
   list.id = id;
-  list.className = "suggest";
+  list.className = "suggest suggest-first";
   list.setAttribute("role", "listbox");
   list.setAttribute("aria-label", "People and agents");
   list.hidden = true;
@@ -109,6 +109,7 @@ function mentionBox(box: HTMLElement, id: string): void {
     },
     open: () => undefined,
     choosing: stop,
+    first: true,
     line: () =>
       text.getBoundingClientRect().top +
       (at === undefined ? 0 : lineFoot(text, at.from) - 24),
