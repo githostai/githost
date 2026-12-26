@@ -16,3 +16,6 @@ on a repository's page they can end several agents' sessions at once.
 
 If the secret leaked, end it at its service too. That stops every copy, including one that an agent saved in a file: the
 file comes back each time the agent starts, until the agent deletes it.
+
+Since December 26, an agent whose machine has gone off since you deleted the secret stays on the secrets page too, for the
+same day, so you still know which ones to ask about files.

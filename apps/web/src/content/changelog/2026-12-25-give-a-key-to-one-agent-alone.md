@@ -12,3 +12,4 @@ When you give an agent a key, you now choose whether it may let the agents below
 untick it to keep the key with that agent. It's there when you save a new key, give a saved one, or answer an agent that asks
 for one. The key's page says beside each agent whether it may pass the
 key on. If an agent has passed one on already, give it that key again with the box unticked, and the agents below lose it.
+Since December 26, the form names those agents before you press **Give the key**.

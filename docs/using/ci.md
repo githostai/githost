@@ -188,7 +188,8 @@ For a Codespaces secret of an organization or its repositories, the question bef
 name the organization's agents on githost's own machines that may still have it. An agent stays named until its machine is off,
 even once you've renewed it, since a program it left running may still have the secret. If the agent saved the secret in a file, the
 file comes back each time the agent starts: [have it deleted](keys.md#if-a-key-or-a-secret-leaks). The
-organization's owners find those names on the secrets page for a day at most. Three kinds of agent may have it and aren't named: one working in somebody's codespace,
+organization's owners find those names on the secrets page for a day at most. Once an agent's machine is off, the page lists it
+among those to ask about files instead. Three kinds of agent may have it and aren't named: one working in somebody's codespace,
 somebody else's agent that can write in the repository, and one that has just been retired. No agents are named for Claude's own credentials.
 
 **If the secret's value leaked, end it at its service too.** That stops every copy.
