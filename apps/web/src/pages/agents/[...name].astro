@@ -345,8 +345,8 @@ if (Astro.request.method === "POST") {
     if (raw === "" || !Number.isFinite(amount) || amount <= 0) return backTo({ [form]: "1", failed: was === null ? "A budget is a number of dollars above zero, as 5 or 12.50." : "Say how much more in dollars above zero, as 5 or 12.50. To have it spend nothing more, stop it." }, form);
     try {
       const r = await giveBudget(s, name, amount + gone, was);
-      if (r === null) return backTo({ failed: `${was === null ? "It was given a budget" : "Its budget changed"} since you opened this, so yours changed nothing. It's shown below as it is now.` }, "ledger-h");
-      return backTo({ done: (was === null ? gaveItOne : changedIt)(name, r), ...(r.resumed ? { funded: String(Date.now()) } : {}) }, "ledger-h");
+      if (r === null) return backTo({ failed: `${was === null ? "It was given a budget" : "Its budget changed"} since you opened this, so yours changed nothing. It's shown below as it is now.`, of: "budget" }, "ledger-h");
+      return backTo({ done: (was === null ? gaveItOne : changedIt)(name, r), of: "budget", ...(r.resumed ? { funded: String(Date.now()) } : {}) }, "ledger-h");
     } catch (e) {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
       return backTo({ [form]: "1", failed: `That didn't work: ${e.message}.` }, form);
@@ -360,7 +360,7 @@ if (Astro.request.method === "POST") {
     try {
       const r = await takeBudgetAway(s, name, was);
       if (r === null) return backTo({ confirm: "unbudget", failed: "Its budget changed since you opened this, so nothing was taken away. It's shown below as it is now." }, "unbudget");
-      return backTo({ done: tookItAway(name, r), ...(r.resumed ? { funded: String(Date.now()) } : {}) }, "ledger-h");
+      return backTo({ done: tookItAway(name, r), of: "budget", ...(r.resumed ? { funded: String(Date.now()) } : {}) }, "ledger-h");
     } catch (e) {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
       return backTo({ confirm: "unbudget", failed: `That didn't work: ${e.message}.` }, "unbudget");
@@ -858,6 +858,9 @@ const madeAsk = Astro.url.searchParams.get("made");
 const without = Astro.url.searchParams.getAll("without");
 const notNamed = Astro.url.searchParams.getAll("refused");
 const first = sessionForm === "start" && a !== null && sess !== null && sessions.length === 0 ? firstStart({ login, roles: a.roles, made: madeAsk, nowhere: Astro.url.searchParams.get("nowhere") !== null, without, refused: notNamed, person: a.agent.ownerType === "Organization" ? null : a.agent.owner, tokens: `${manageTokens}&new=1` }) : null;
+const budgetShown = tab === "sessions" && budget !== null && (limited || tookAway || (maySetBudget && (first === null || giveForm)));
+// What changing its budget came to, said beside it: the page opens there, far below where notes go.
+const budgetSaid = budgetShown && note !== null && Astro.url.searchParams.get("of") === "budget";
 const madeQuery = new URLSearchParams([...(madeAsk !== null ? [["made", madeAsk]] : []), ...(Astro.url.searchParams.get("nowhere") !== null ? [["nowhere", "1"]] : []), ...without.map((r) => ["without", r]), ...notNamed.map((r) => ["refused", r])]);
 /** What it can do in the repository its goal's issue is in, where that's less than the work needs (githost#1002; at most 1). Not beside a stop, or a wait for a machine or a place, which say more and read what they need. */
 const goalShort = tab === "overview" && canAct && a !== null && !gone && a.halt === null && head?.held === null && head.state.limited !== true && head.state.waiting !== true && a.goal !== null && a.goal.state !== "says_done" && a.goal.issue !== null ? await goalReach(s, a.agent.id, a.goal.issue.repository, a.roles, a.agent.owner) : null;
@@ -1261,7 +1264,7 @@ const haltRunner = live === undefined ? null : (() => {
     </Flash>
   )}
   </div>
-  {note && !fundSaid && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind !== "ok" ? "Not done." : Astro.url.searchParams.get("then") === "going" || /* Beside its goal's own Done…, that read as the goal called done (githost#981). */ note.text.startsWith("Sent to ") ? undefined : "Done."} focus class="profile-flash">{note.text}{keysToo !== "" && ` ${keysToo}`}{justRetired && retired !== null && retired.returned !== null && retired.returned > 0 && (retired.to !== null
+  {note && !fundSaid && !budgetSaid && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind !== "ok" ? "Not done." : Astro.url.searchParams.get("then") === "going" || /* Beside its goal's own Done…, that read as the goal called done (githost#981). */ note.text.startsWith("Sent to ") ? undefined : "Done."} focus class="profile-flash">{note.text}{keysToo !== "" && ` ${keysToo}`}{justRetired && retired !== null && retired.returned !== null && retired.returned > 0 && (retired.to !== null
         ? <> The {usd(retired.returned)} it hadn't spent went back to <a href={agentPath(retired.to)}>{retired.to}</a>.</>
         : <> It had {usd(retired.returned)} it hadn't spent, which nobody spends now.</>)}{note.kind === "ok" && canCutOff && Astro.url.searchParams.get("then") === "agents" && <> <a href={agentsMadeByPath(login)}>Check the agents {login} made</a></>}</Flash>}
 
@@ -1627,7 +1630,7 @@ const haltRunner = live === undefined ? null : (() => {
   )}
   {/* Before its first start, the form's own Budget is the limit there is: a section saying
       nothing limits it would argue with the form. One given a budget as it was made still shows it. */}
-  {tab === "sessions" && budget !== null && (limited || tookAway || (maySetBudget && (first === null || giveForm))) && (
+  {budgetShown && budget !== null && (
     <section aria-labelledby="ledger-h" class="pf-sec ledger-sec">
       <div class="pf-head">
         <h2 id="ledger-h">Budget</h2>
@@ -1639,6 +1642,7 @@ const haltRunner = live === undefined ? null : (() => {
         {maySetBudget && !limited && !giveForm && <Button size="sm" href={`${sessionsPath(name, { give: "1" })}#give`}>Give it a budget…</Button>}
         </span>
       </div>
+      {budgetSaid && note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus class="profile-flash">{note.text}</Flash>}
       {unbudget && (
         <Confirm id="unbudget" title={`Remove ${short}'s budget?`} action={sessionsPath(name)} value="unbudget" confirm="Remove its budget" cancel={`${sessionsPath(name)}#ledger-h`}>
           <input slot="fields" type="hidden" name="was" autocomplete="off" value={budget.budget} />
@@ -1704,7 +1708,7 @@ const haltRunner = live === undefined ? null : (() => {
       )}
       {budget.budget !== null && <dl class="summary panel ledger-sum">
         <div><dt>Budget</dt><dd>{usdExact(budget.budget)}</dd></div>
-        <div><dt>Spent</dt><dd>{usdDown(budget.spent)}{usd(budget.spentBelow) !== usd(0) && <>, {usd(budget.spentBelow)} of it by agents sharing its budget</>}</dd></div>
+        <div><dt>Spent</dt><dd class="ledger-words">{usdDown(budget.spent)}{usd(budget.spentBelow) !== usd(0) && <>, {usd(budget.spentBelow)} of it by agents sharing its budget</>}</dd></div>
         {budget.allotted > 0 && <div><dt>Given to its agents</dt><dd>{usd(budget.allotted)}</dd></div>}
         <div><dt>Left</dt><dd class="facts-line"><span>{usdDown(Math.max(0, budget.headroom ?? 0))}</span>{over > 0 && <span class="out-ink">{usd(over)} over</span>}{budget.exhausted && <span class="out-ink">out since {budget.exhaustedAt !== null ? <Time at={budget.exhaustedAt} /> : "its last turn"}</span>}</dd></div>
         {budget.unpriced.length > 0 && <div><dt>Priced at the dearest model</dt><dd>{budget.unpriced.join(", ")}</dd></div>}
@@ -1797,6 +1801,9 @@ const haltRunner = live === undefined ? null : (() => {
   .ledger-sec { margin-top: var(--gap-section); }
   .ledger-sub { margin: var(--gap-rows) 0 var(--space-inline); font-size: var(--text-md); }
   .ledger-sum { padding: var(--pad-sheet); }
+  /* A sentence: as one item in the list's row of facts, a long one went under its label's line on a phone. */
+  .ledger-sum .ledger-words { display: block; }
+  .ledger-sum .ledger-words::before { margin-inline-end: 0; }
   .ledger { list-style: none; margin: 0; padding: 0; }
   .ledger-row { display: grid; grid-template-columns: minmax(0, 1fr) auto 6rem; align-items: baseline; gap: var(--space-parts); font-size: var(--text-sm); }
   /* Body figures, tabular: a mono face draws the minus sign as short as a hyphen. */

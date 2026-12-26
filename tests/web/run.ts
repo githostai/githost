@@ -16629,6 +16629,17 @@ export function register(on) {
             stands.test((await b.get(tab)).html),
           `${amount} more, from a budget of ${was}: ${set.status} ${set.location}`,
         );
+        if (says === "done=") {
+          // It lands at Budget, and what came of it is said there, once.
+          const landed = (await b.get(set.location ?? tab)).html;
+          expect(
+            (set.location ?? "").endsWith("#ledger-h") &&
+              landed.split("ada-runs may spend").length === 2 &&
+              landed.indexOf("ada-runs may spend") >
+                landed.indexOf('id="ledger-h"'),
+            `${amount} more: not said beside its budget`,
+          );
+        }
       }
       // What it's for, written on its page and read there by anyone.
       const about = await b.post("/agents/ada/ada-runs", {
