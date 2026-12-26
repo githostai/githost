@@ -83,9 +83,7 @@
   "-/read/who.ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
-  "-/ui.astro": [
-    "page /-/ui renders real data and is axe-clean"
-  ],
+  "-/ui.astro": ["page /-/ui renders real data and is axe-clean"],
   "-/zone.ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],

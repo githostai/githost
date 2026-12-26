@@ -53,10 +53,13 @@ function requestOf(
   };
 }
 
-/** What `body`, pull request `pull`'s description, says it's for. `as`: this repository, as `owner/name`. */
+/**
+ * What `body` says it's for: pull request `pull`'s description, or the message of a commit that no pull request brought.
+ * `as`: this repository, as `owner/name`.
+ */
 function askedFor(
   { context }: Pick<Repo.ContextAccess, "context">,
-  pull: number,
+  pull: number | undefined,
   body: string,
   as: string,
 ): Issues.Asked {

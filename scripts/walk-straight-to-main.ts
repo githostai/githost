@@ -152,20 +152,54 @@ export default async function walk(w: Walk): Promise<void> {
   await said("notifications");
   await page.goto(`${base}/${REPO}/issues/${String(pushed)}`);
   await said("issue-pushed");
-  // Where the issue leads, for a push: the commit that closed it.
-  const toCommit = page.locator('main a[href*="/commit/"]').first();
-  const leads = await toCommit.count();
-  check("the issue leads to the commit", leads > 0);
-  if (leads > 0) {
-    await page.goto(
-      new URL((await toCommit.getAttribute("href")) ?? "", base).href,
-    );
-    await page.waitForTimeout(1_500);
-    const t = await said("commit");
-    check("the commit's page has the lost rule", t.includes(LOST));
-  }
+  await page.getByRole("link", { name: "See what changed" }).click();
+  await page.waitForURL(/\/commit\//);
+  const at = page.url();
+  for (const width of [390, 1440])
+    for (const colorScheme of ["light", "dark"] as const) {
+      const as = `commit-${String(width)}-${colorScheme}`;
+      await page.setViewportSize({ width, height: 844 });
+      await page.emulateMedia({ colorScheme });
+      await page.goto(at);
+      const t = await said(as);
+      check(
+        `${as}: what they asked for, the lost rule, that nobody reviewed it, and where to say so`,
+        t.includes("put this on main itself. Nobody else reviewed it first.") &&
+          t.includes("You asked for") &&
+          t.includes(KEEP) &&
+          t.includes(`Gone ${LOST}`),
+      );
+      const over = await page.evaluate<number>(
+        "document.documentElement.scrollWidth - innerWidth",
+      );
+      check(`${as}: the page fits`, over <= 0, over);
+    }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: "light" });
+  await page
+    .getByRole("link", { name: `Is something wrong? Tell ${AGENT}` })
+    .click();
+  await page.waitForURL(/\/issues\/\d+/);
+  const starts = await page.locator("#comment-body").inputValue();
+  check(
+    "the request's box starts with the agent's name",
+    starts === `@harbor/${AGENT} `,
+    starts,
+  );
+  await page
+    .locator("#comment-body")
+    .fill(`${starts}The rule about children is gone.`);
+  await page.locator(".reach-row").first().waitFor();
+  await page.locator(".composer").scrollIntoViewIfNeeded();
+  await shot("telling-on-issue-390");
   await page.goto(`${base}/${REPO}/issues/${String(own)}`);
   await said("issue-merged");
+  check(
+    "a merge's issue leads to its pull request in words",
+    (await page
+      .getByRole("link", { name: "See what changed" })
+      .getAttribute("href")) === `/${REPO}/pull/${String(pull)}`,
+  );
   for (const width of [390, 1440])
     for (const colorScheme of ["light", "dark"] as const) {
       const as = `merged-${String(width)}-${colorScheme}`;
@@ -177,7 +211,7 @@ export default async function walk(w: Walk): Promise<void> {
         `${as}: what they asked for, the lost rule, that nobody reviewed it, and where to say so`,
         t.includes("You asked for") &&
           t.includes(KEEP) &&
-          t.includes(`Gone “${LOST}”`) &&
+          t.includes(`Gone ${LOST}`) &&
           t.includes("Nobody else reviewed it first.") &&
           t.includes(`Is something wrong? Tell ${AGENT}`),
       );

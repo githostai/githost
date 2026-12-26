@@ -87,6 +87,8 @@ const APPROVALS_MOVED: Record<NonNullable<IssueEvent["approvals"]>, string> = {
   unknown: "Its approvals were dismissed: githost couldn't tell whether merging it there changes only what was approved",
   limited: "Its approvals were dismissed: nobody who gave one may approve changes to that branch",
 };
+/** Where the work that closed it is, for somebody to whom an id says nothing (githost#1114). */
+const changes = e.pull_request ? pullPath(repo, e.pull_request.number) : e.commit_id ? commitPath(repo, e.commit_id) : undefined;
 const ev = e.event === "edited" && e.rename ? "renamed" : pull && e.event === "closed" && e.commit_id ? "merged" : e.event;
 const msTitle = e.milestone ? (e.milestone.title ?? milestones?.get(e.milestone.number) ?? `milestone ${e.milestone.number}`) : "";
 // A kind not listed says only that something changed; a mention whose source can't be read says nothing.
@@ -135,7 +137,7 @@ const icon: IconName | undefined = ev === "cross-referenced" ? (src?.pull_reques
       {ev === "unlabeled" && <>removed the <IssueLabel label={e.label!} /> label</>}
       {ev === "assigned" && e.assignee && (self(e.assignee) ? (from !== undefined ? <>took this on</> : mine ? <>assigned yourself</> : <>self-assigned this</>) : from !== undefined ? <>handed this to <Who name={e.assignee.login} kind={kindOf(e.assignee)} size={16} /></> : <>assigned <Who name={e.assignee.login} kind={kindOf(e.assignee)} size={16} /></>)}
       {ev === "unassigned" && e.assignee && <>unassigned <Who name={e.assignee.login} kind={kindOf(e.assignee)} size={16} /></>}
-      {ev === "closed" && <>closed this{e.state_reason === "not_planned" ? " as not planned" : e.state_reason === "completed" ? " as completed" : ""}{e.pull_request ? <> in <a href={pullPath(repo, e.pull_request.number)}>#{e.pull_request.number}</a>{e.commit_id && <>, merged as <Oid oid={e.commit_id} href={commitPath(repo, e.commit_id)} /></>}</> : e.commit_id && <> in <Oid oid={e.commit_id} href={commitPath(repo, e.commit_id)} /></>}</>}
+      {ev === "closed" && <>closed this{e.state_reason === "not_planned" ? " as not planned" : e.state_reason === "completed" ? " as completed" : ""}{e.pull_request ? <> in <a href={pullPath(repo, e.pull_request.number)}>#{e.pull_request.number}</a>{e.commit_id && <>, merged as <Oid oid={e.commit_id} href={commitPath(repo, e.commit_id)} /></>}</> : e.commit_id && <> in <Oid oid={e.commit_id} href={commitPath(repo, e.commit_id)} /></>}{!pull && e.state_reason === "completed" && changes !== undefined && <>. <a href={changes}>See what changed</a></>}</>}
       {ev === "cross-referenced" && src && <>{crossed ? "Mentioned" : "mentioned this"} in {src.pull_request ? "pull request" : "issue"} <a href={srcHref}><span class="ev-ref-title">{src.title}</span> <span class="muted">{srcRef}</span></a></>}
       {ev === "referenced" && <>referenced this{e.commit_id && <> in commit <Oid oid={e.commit_id} href={commitPath(repo, e.commit_id)} /></>}</>}
       {ev === "reopened" && <>reopened this</>}

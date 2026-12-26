@@ -45,8 +45,10 @@ interface Props {
   asked?: { html: string | undefined; href: string } | undefined;
   /** The agent that landed this by itself, as the page names it: a comment here is how somebody has it put right (githost#1114). */
   tells?: string | undefined;
+  /** What the box has in it already. */
+  starts?: string | undefined;
 }
-const { noun, state, merged = false, reopens = true, can, gutter = true, answers, asked, tells } = Astro.props;
+const { noun, state, merged = false, reopens = true, can, gutter = true, answers, asked, tells, starts } = Astro.props;
 const issue = noun === "issue";
 const { me } = Astro.locals;
 const Wrap = gutter ? "div" : Fragment;
@@ -68,7 +70,7 @@ const Wrap = gutter ? "div" : Fragment;
       <slot />
       <div class="field">
         <label for="comment-body" class="sr-only">{answers === undefined ? "Comment" : `Your answer to ${answers}`}</label>
-        <MarkdownBox><textarea id="comment-body" name="body" data-keep="comment" rows="5" aria-describedby="comment-hint" placeholder={answers !== undefined ? "Your answer" : tells !== undefined ? "Say what to put right" : "Leave a comment"}></textarea></MarkdownBox>
+        <MarkdownBox><textarea id="comment-body" name="body" data-keep="comment" rows="5" aria-describedby="comment-hint" placeholder={answers !== undefined ? "Your answer" : tells !== undefined ? "Say what to put right" : "Leave a comment"}>{starts}</textarea></MarkdownBox>
         <span class="hint" id="comment-hint">Markdown; @name notifies a user or an agent.</span>
       </div>
       <div class="composer-actions" data-live-part="composer-acts">

@@ -28,6 +28,8 @@ const MAX_LABEL_NAME = 100;
 const MAX_ASSIGNEES = 10;
 /** Longest title and body (GitHub's 65536), in characters. */
 const MAX_TITLE = 1024;
+/** Of a commit's message, the most that is read for what it was asked for (GET /issues/asked). */
+const MAX_ASKED_TEXT = 2_000;
 const MAX_BODY = 65_536;
 /** Possible duplicates: how many open issues, newest first, are looked through, and how many answered. */
 const SIMILAR_READ = 500;
@@ -1576,6 +1578,7 @@ export {
   MAX_LOOP_WALK,
   NO_DEPENDENCIES,
   MAX_TITLE,
+  MAX_ASKED_TEXT,
   FRESH_MOST,
   MAX_PINNED,
   REACTIONS,
