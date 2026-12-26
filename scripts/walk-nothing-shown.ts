@@ -87,6 +87,31 @@ export default async function walk(w: Walk): Promise<void> {
   await four("on-an-issue");
   await ask("Make our tide page shorter.");
   await done();
+  // Its message in Notifications, a moment later, leads to the goal, where there's something to look at.
+  const see = page.locator(
+    'a[aria-label^="See its goal"][aria-label*="tide page shorter"]',
+  );
+  for (let i = 0; i < 20; i++) {
+    await page.goto(`${base}/notifications`);
+    if ((await see.count()) > 0) break;
+    await page.waitForTimeout(1_000);
+  }
+  // Folded under its sender's name.
+  await page
+    .locator(".nt-sender > details", { has: see })
+    .locator("> summary")
+    .click();
+  await see.waitFor();
+  for (const width of [1440, 390])
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.emulateMedia({ colorScheme });
+      await see.scrollIntoViewIfNeeded();
+      await shot(`message-${String(width)}-${colorScheme}`);
+    }
+  await see.click();
+  await page.waitForURL((u) => u.pathname === `/agents/${LOGIN}`);
+  check("its message leads to its goal", new URL(page.url()).hash === "#goal");
   const nothing = await says();
   check(
     "nothing since: it says no more",
@@ -134,7 +159,16 @@ export default async function walk(w: Walk): Promise<void> {
     title: "The ferry's delays are said",
     body: "They stand above the times.",
   });
-  const pull = await says();
+  // Its pull requests are listed a moment after they're opened: until then it's the push that made this one.
+  const began = Date.now();
+  let pull = await says();
+  while (!pull.includes("it opened") && Date.now() - began < 20_000) {
+    await page.waitForTimeout(500);
+    pull = await says();
+  }
+  console.log(
+    `the pull request is named after ${String(Date.now() - began)} ms`,
+  );
   check(
     "a pull request",
     /it opened The ferry's delays are said .*It isn't merged yet\.$/.test(pull),
