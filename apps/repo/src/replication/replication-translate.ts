@@ -1,6 +1,7 @@
 // What a Repo event means to the payer's Tenant: Repo's own event,
 // translated in the transaction that records it, into the Tenant's shapes (tenant/ingest/ingest.ts).
 // It reads only this repository's rows (the repository, an issue or pull request), never a call.
+import { isAgentId } from "@githost/directory/read";
 import type * as DefaultChecks from "../default-checks/default-checks.ts";
 import * as DefaultChecksSql from "../default-checks/default-checks-sql.ts";
 import * as IssuesOffers from "../issues/issues-offers.ts";
@@ -272,7 +273,9 @@ function review(
   const did =
     row.isPull === 0 &&
     row.state === "closed" &&
-    row.stateReason === "completed"
+    row.stateReason === "completed" &&
+    row.closedById !== null &&
+    isAgentId(row.closedById)
       ? IssuesSql.selectDid(sql, number)
       : undefined;
   return {

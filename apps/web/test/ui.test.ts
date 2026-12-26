@@ -580,7 +580,7 @@ void describe("server rendering", () => {
         headers: { cookie: `githost_session=${SESSION}` },
       })
     ).text();
-    assert.match(week, /In the last 7 days, 2 things were finished\./);
+    assert.match(week, /In the last 7 days, 3 things were finished\./);
     // The opening line is the answer: the cause first, and spend far past usual with it. One entry a
     // cause, with the one thing a person could do, never a name it can't back.
     const text = (s: string) => s.replace(/<[^>]+>/g, "").replace(/\s+/g, " ");

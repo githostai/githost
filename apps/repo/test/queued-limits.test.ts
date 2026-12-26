@@ -410,8 +410,13 @@ it("pulls/lines: a full page of comments, all moved, all outdated or none found,
   }
 });
 
+/** A person's push or merge, and an agent's, whose closings cost a little more: its owner's Tenant is told what it did. */
+const CLOSERS = [0, 5, 50].flatMap((n) =>
+  [owner, acting(2 ** 40 + 1, "admin", OWNER)].map((by) => [n, by] as const),
+);
+
 it("issues/pull-closes: by the issues its commits name", async () => {
-  for (const n of [0, 5, 50]) {
+  for (const [n, by] of CLOSERS) {
     const cost = await withCollab(async (access) => {
       const issues = openIssues(access, n);
       const commit: CodeEngineCommit = {
@@ -444,7 +449,7 @@ it("issues/pull-closes: by the issues its commits name", async () => {
             oid: "b".repeat(40),
             onto: "c".repeat(40),
             head: A,
-            act: ActsSql.put(access.context.sql, owner.act),
+            act: ActsSql.put(access.context.sql, by.act),
             start: null,
             read: 0,
             done: 0,
@@ -467,7 +472,7 @@ it("issues/pull-closes: by the issues its commits name", async () => {
 });
 
 it("issues/closes: by the issues a push's commits name", async () => {
-  for (const n of [0, 5, 50]) {
+  for (const [n, by] of CLOSERS) {
     const cost = await withCollab(async (access) => {
       const issues = openIssues(access, n);
       const commit: CodeEngineCommit = {
@@ -496,7 +501,7 @@ it("issues/closes: by the issues a push's commits name", async () => {
           },
           {
             type: "issues/closes",
-            act: ActsSql.put(access.context.sql, owner.act),
+            act: ActsSql.put(access.context.sql, by.act),
             old: "b".repeat(40),
             new: A,
           },

@@ -5329,20 +5329,19 @@ function selectDid(
   let commit: string | null = null;
   let closedBy: number | undefined;
   let since = 0;
-  for (const e of sql
-    .exec<{
-      event: string;
-      actorId: number | null;
-      at: number;
-      commitOid: string | null;
-      pull: number | null;
-    }>(
-      "SELECT event, actor_id AS actorId, at, json_extract(data, '$.commitOid') AS commitOid, json_extract(data, '$.pull') AS pull " +
-        "FROM issue_events INDEXED BY issue_events_timeline WHERE number = ? ORDER BY at DESC, event_id DESC LIMIT ?",
-      number,
-      DID_EVENTS,
-    )
-    .toArray()) {
+  // A row at a time, so an issue that a commit or a pull request closed costs its newest event or two, not all of them.
+  for (const e of sql.exec<{
+    event: string;
+    actorId: number | null;
+    at: number;
+    commitOid: string | null;
+    pull: number | null;
+  }>(
+    "SELECT event, actor_id AS actorId, at, json_extract(data, '$.commitOid') AS commitOid, json_extract(data, '$.pull') AS pull " +
+      "FROM issue_events INDEXED BY issue_events_timeline WHERE number = ? ORDER BY at DESC, event_id DESC LIMIT ?",
+    number,
+    DID_EVENTS,
+  )) {
     if (e.event === "reopened") {
       since = e.at;
       break;
