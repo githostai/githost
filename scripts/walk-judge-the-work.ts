@@ -84,10 +84,11 @@ export default async function walk(w: Walk): Promise<void> {
     edits: [
       {
         path: "hire/index.html",
-        old: "Summer hours: 9 to 6",
-        new: "Winter hours: 10 to 4",
+        replace: [
+          { old: "Summer hours: 9 to 6", new: "Winter hours: 10 to 4" },
+        ],
       },
-      { path: "hire/prices.csv", old: "88.00", new: "79.00" },
+      { path: "hire/prices.csv", replace: [{ old: "88.00", new: "79.00" }] },
     ],
   });
   const opened = await tool(team, token, "open_pull_request", {
@@ -131,27 +132,21 @@ export default async function walk(w: Walk): Promise<void> {
       const tables = page.locator("#issue-body table");
       for (let i = 0; i < 3; i++) {
         const t = tables.nth(i);
-        const wide = await t.evaluate((e) => ({
-          all: e.scrollWidth,
-          seen: e.clientWidth,
-        }));
-        const line = await t.evaluate((e) => {
-          const p = e.previousElementSibling;
-          return p?.className === "table-goes-on"
-            ? {
-                text: p.textContent,
-                shown: getComputedStyle(p).display !== "none",
-              }
-            : null;
-        });
+        const table = `document.querySelectorAll("#issue-body table")[${String(i)}]`;
+        const past = await page.evaluate<number>(
+          `${table}.scrollWidth - ${table}.clientWidth`,
+        );
+        const line = await page.evaluate<string>(
+          `[${table}.previousElementSibling].filter((p) => p?.className === "table-goes-on" && getComputedStyle(p).display !== "none").map((p) => p.textContent).join("")`,
+        );
         check(
           `${as}: table ${String(i)} is whole, or says what's past its edge`,
-          width > 640 || wide.all <= wide.seen + 1 || line?.shown === true,
-          { ...wide, line },
+          width > 640 || past <= 1 || line !== "",
+          { past, line },
         );
-        if (line?.shown === true) {
+        if (line !== "") {
           await page
-            .locator("#issue-body .table-goes-on:visible")
+            .locator("#issue-body .table-goes-on:visible", { hasText: line })
             .first()
             .click();
           await page.waitForTimeout(700);
