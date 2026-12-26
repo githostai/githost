@@ -273,6 +273,12 @@ export default async function walk(w: LiveWalk): Promise<void> {
       .click();
     await page.waitForLoadState();
     console.log(`right after: ${flat(await page.locator("main").innerText())}`);
+    const line = flat(await page.locator("main h1").first().innerText());
+    check(
+      "the first line doesn't wait for it",
+      !line.includes(lamp.name),
+      line,
+    );
     await shot("closed-on-home", false);
     await never([lamp]);
     const lampRow = await agentsOf(lamp.name);
