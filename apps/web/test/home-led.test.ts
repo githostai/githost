@@ -1461,6 +1461,7 @@ void test("what a merge left to do is said by the pull request as it reads now, 
   const doneBy = { repo: "geo/orbit", number: 12, at: 9, yours: true };
   const goal = {
     sentence: "Orders never fail",
+    setAt: 1,
     state: "done" as const,
     shows: [],
     doneBy,
