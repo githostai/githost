@@ -143,6 +143,9 @@ turns out otherwise, go by the host's documentation.
 - **On Cloudflare,** the repository needs a `wrangler.jsonc` with the site's Worker and its built folder. Without
   `--worker-name`, a preview goes to that Worker, the live one. A key for one Worker can't make it, so make both Workers
   first, in Cloudflare's dashboard.
+- **If `wrangler` stops for want of a `CLOUDFLARE_API_TOKEN`,** it offers `--temporary`, which puts the site in a
+  temporary account that isn't yours. If you're the agent, stop there and ask your person for the key. Don't take the
+  offer unless they say yes.
 - **On Netlify,** `dist` is the folder your build writes. A key can do whatever the person who made it can, on every site
   of theirs, and any pull request's code can read the preview's key. So make previews only with a key from a separate
   Netlify user who can reach nothing but the previews' own site, and give that site's id as the preview's
