@@ -68,7 +68,7 @@ const note = flash(Astro.url);
     <h1 class="ex-title" id="ex-h">Your messages with {short}</h1>
     {older !== null && <p class="ex-page"><a href={`${here}?${new URLSearchParams({ before: older })}`}>Older messages</a></p>}
     {said.length === 0 ? (
-      <p class="empty">{before !== null ? "Nothing older than this." : `You and ${short} haven't written to each other yet.`}</p>
+      <p class="empty">{before !== null ? "Nothing older than this." : `You and ${short} haven't written to each other here yet.`}</p>
     ) : (
       <ol class="ex-list" aria-labelledby="ex-h">
         {said.map((m) => (

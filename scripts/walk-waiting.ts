@@ -516,8 +516,9 @@ export default async function walk(w: Walk): Promise<void> {
   const says = (await row.innerText()).replace(/\s+/g, " ");
   check(
     "Agents says that she answered, and what comes next",
-    /You wrote back .*, and kelp-reader goes on by itself\./.test(says) &&
-      !says.includes("Waiting for you"),
+    /You wrote back .*, and kelp-reader goes on by itself, unless its computer is off\./.test(
+      says,
+    ) && !says.includes("Waiting for you"),
     says,
   );
   await row.scrollIntoViewIfNeeded();

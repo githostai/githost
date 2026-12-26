@@ -256,7 +256,7 @@ export default async function walk(w: Walk): Promise<void> {
   check(
     "right after her answer, the first line says it's in",
     (await line()).includes(
-      "You wrote back to choir, and it goes on by itself.",
+      "You wrote back to choir, and it goes on by itself, unless its computer is off.",
     ) && !after.includes("isn't working now"),
     after,
   );
@@ -273,7 +273,7 @@ export default async function walk(w: Walk): Promise<void> {
   check(
     "and still says so once its own record has it",
     (await line()).includes(
-      "You wrote back to choir, and it goes on by itself.",
+      "You wrote back to choir, and it goes on by itself, unless its computer is off.",
     ),
     await line(),
   );
@@ -281,7 +281,9 @@ export default async function walk(w: Walk): Promise<void> {
   const own = flat(await page.locator("main").innerText());
   check(
     "its own page says the same",
-    /You wrote back .*, and it goes on by itself\./.test(own),
+    /You wrote back .*, and it goes on by itself, unless its computer is off\./.test(
+      own,
+    ),
     own.slice(0, 500),
   );
   await shot("its-page");
@@ -290,7 +292,7 @@ export default async function walk(w: Walk): Promise<void> {
   check(
     "one that should have begun says so, with a way to write to it",
     late.includes(
-      "You wrote back to choir, and it hasn't gone on yet. Write to it if it stays that way.",
+      "You wrote back to choir, and it hasn't gone on yet. Its computer may be off.",
     ) && late.includes("Write to choir"),
     late,
   );

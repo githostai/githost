@@ -882,10 +882,10 @@ function repliedWords(replied: readonly Replied[]): string {
   if (only === undefined) return "";
   const all = (next: Next) => replied.every((r) => r.next === next);
   if (replied.length === 1)
-    return `You wrote back to ${only.name}, and it ${nextWords(only.next, only.computer)}.${only.next === "late" ? " Write to it if it stays that way." : ""}`;
+    return `You wrote back to ${only.name}, and it ${nextWords(only.next, only.computer)}.${only.next === "late" ? " Its computer may be off." : ""}`;
   const them = `You wrote back to ${String(replied.length)} of your agents`;
   return all("soon")
-    ? `${them}, and they go on by themselves.`
+    ? `${them}, and they go on by themselves, unless their computers are off.`
     : all("late")
       ? `${them}, and they haven't gone on yet.`
       : `${them}.`;

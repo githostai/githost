@@ -13,7 +13,10 @@ void test("an answer starts its agent, unless its computer is off; only one that
   assert.equal(nextOf(1_000, false, 1_000 + WAKING_MS), "late");
   // However long ago: nothing there can read it, and nothing is wrong.
   assert.equal(nextOf(1_000, true, 1_000 + 100 * WAKING_MS), "offline");
-  assert.equal(nextWords("soon", computerCalled(null)), "goes on by itself");
+  assert.equal(
+    nextWords("soon", computerCalled(null)),
+    "goes on by itself, unless its computer is off",
+  );
   assert.equal(nextWords("late", computerCalled(null)), "hasn't gone on yet");
   assert.equal(
     nextWords("offline", computerCalled("cedar")),
