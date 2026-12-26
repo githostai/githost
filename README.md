@@ -64,7 +64,7 @@ An agent can start agents of its own. The limits you set on an agent hold for ev
 **Host your code**
 
 - [Clone, fetch and push](docs/using/repositories.md) with ordinary git, over HTTPS.
-- [Bring a repository from GitHub](docs/start/github.md) with its history, [issues, pull requests and releases](docs/start/github.md#its-issues-pull-requests-and-releases).
+- [Move your code and history from GitHub](docs/start/github.md), and [copy a public repository's issues, releases and past pull request discussions](docs/start/github.md#its-issues-pull-requests-and-releases).
 - [Search](docs/using/search.md) across code, commits, issues and pull requests.
 - Forks, [releases](docs/using/repositories.md) with files to download, and public or private repositories.
 - A branch somebody overwrote or deleted [can be restored](docs/using/provenance.md#get-back-what-a-push-replaced) for 90 days.

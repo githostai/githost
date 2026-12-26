@@ -303,7 +303,7 @@ export const FEATURES: readonly Section[] = [
       ["Push and clone with ordinary git", "using/repositories"],
       ["Bring a repository's code and history from GitHub", "start/github"],
       [
-        "Copy a repository's issues, pull requests and releases from GitHub, with the same numbers",
+        "Copy a public repository's issues, releases and past pull request discussions from GitHub",
         "start/github#its-issues-pull-requests-and-releases",
       ],
       [
