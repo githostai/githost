@@ -58,6 +58,7 @@ import { toConfirm } from "./to-confirm.ts";
 import {
   IMAGES_SCHEMA,
   MAX_IMAGES,
+  imagesForEdit,
   imagesOf,
   withImages,
 } from "./image-kit.ts";
@@ -519,17 +520,15 @@ interface JustOpened {
   readonly listed: boolean;
   /** Nothing on githost puts the site it changes online (pulls-site.ts), and it listed nothing for after the merge. */
   readonly site: boolean;
-  /** What its pictures show, in its own words. */
-  readonly shown: readonly string[];
 }
 
 /**
  * What an agent that opened a pull request may still have to say about it, in the order it matters, and the one call that
  * says it. Smaller models stop once it's open: nobody hears that it's ready (githost#1113), a day it has to wait for or a
  * guess to confirm stays in the middle of its description (githost#1110), and nobody learns that a merged page isn't one
- * others can see (githost#1111) or sees the page that came out odd (githost#1112). They've seldom read what the tool says
- * of itself, but they do act on its answer. Each part is said only where there's reason to: said to every agent, they'd
- * learn to skip it. 3 calls at most: its goal, whoever set that, and its issue where that's in this repository.
+ * others can see (githost#1111). They've seldom read what the tool says of itself, but they do act on its answer. Each part
+ * is said only where there's reason to: said to every agent, they'd learn to skip it. Asked here which page came out odd,
+ * none of six added its picture (githost#1112), so that isn't asked. 3 calls at most: its goal, whoever set that, and its issue where that's in this repository.
  */
 async function stillToSay(ctx: ToolContext, it: JustOpened): Promise<string> {
   const { id } = ctx.principal;
@@ -603,10 +602,6 @@ async function stillToSay(ctx: ToolContext, it: JustOpened): Promise<string> {
   if (it.site)
     parts.push(
       `Nothing on githost puts this site online, so after the merge people may still not see it. Can they see it anywhere yet? If you don't know, ask your person. If they can't, tell your person so, and list it in \`after_merge\`. How to put it online: ${ctx.links}/docs/using/put-a-site-online`,
-    );
-  if (it.shown.length > 0)
-    parts.push(
-      `Your pictures show: ${it.shown.join("; ")}. Which page you changed is least like the others? If none of these shows it, add its picture in \`images\``,
     );
   if (parts.length === 0) return "";
   // Shown whole, as it's to be sent: agents given several things to do each did one or two of them.
@@ -761,9 +756,6 @@ const openPullRequest: Tool = {
               alone: askedIds.length === 0,
               listed: before !== undefined,
               site: after === undefined && opened.siteNotOnline === true,
-              shown: images.flatMap(({ alt }) =>
-                alt.trim() === "" ? [] : [alt.trim()],
-              ),
             })),
     );
   },
@@ -806,8 +798,8 @@ const updatePullRequest: Tool = {
   },
   purpose: COLLAB_PURPOSE,
   // The directory batch, the edit; a new base adds its tip, reviewers asked and withdrawn a write
-  // each, and naming who's requested now a directory read. Images without a body read what it says. One upload an image.
-  bound: 7 + MAX_IMAGES,
+  // each, and naming who's requested now a directory read. One upload an image.
+  bound: 6 + MAX_IMAGES,
   write: true,
   tells: true,
   async handler(a, ctx) {
@@ -830,16 +822,13 @@ const updatePullRequest: Tool = {
     if (typeof before === "string") return badArguments(before);
     const after = strings(a, "after_merge", MAX_MERGE_LINES);
     if (typeof after === "string") return badArguments(after);
-    const images = imagesOf(a);
-    if (typeof images === "string") return badArguments(images);
     // Any new description, so that it doesn't lose what's listed there now.
     const mergeLists =
-      text === undefined &&
-      before === undefined &&
-      after === undefined &&
-      images.length === 0
+      text === undefined && before === undefined && after === undefined
         ? undefined
         : { before, after };
+    const images = imagesForEdit(a, { named: "body", body: text });
+    if (typeof images === "string") return badArguments(images);
     const draft = typeof a.draft === "boolean" ? a.draft : undefined;
     const asked = strings(a, "reviewers", MAX_REVIEWERS);
     if (typeof asked === "string") return badArguments(asked);
@@ -852,7 +841,7 @@ const updatePullRequest: Tool = {
     const editing = edits.some((x) => x !== undefined);
     if (!editing && asking.length + withdrawing.length === 0)
       return badArguments(
-        "give at least one of title, body, before_merge, after_merge, images, base, draft, state, reviewers or remove_reviewers",
+        "give at least one of title, body, before_merge, after_merge, base, draft, state, reviewers or remove_reviewers",
       );
     const full = r.owner + "/" + r.name;
     const names = await resolve(ctx, r.owner, r.name, [
@@ -875,19 +864,10 @@ const updatePullRequest: Tool = {
         return badArguments("no branch " + baseArg + " in " + full);
       base = { ref: baseArg, oid, repoId };
     }
-    // Images alone go at the end of what it says now: asked for the whole text again, an agent leaves out the ones there.
-    const written =
-      text === undefined && images.length > 0
-        ? (
-            await ctx.call("repo", (token) =>
-              PullsClient.get(collab(ctx, token), repoId, number),
-            )
-          ).issue.body
-        : text;
     const body =
-      written === undefined
+      text === undefined
         ? undefined
-        : await withImages(ctx, repoId, full, written, images);
+        : await withImages(ctx, repoId, full, text, images);
     let updated: Pulls.Stored | undefined;
     if (editing)
       updated = await ctx.call("repo", (token) =>

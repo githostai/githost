@@ -15,9 +15,9 @@ const NOT_THEIRS =
 const ASKS =
   /\bplease (?:\w+ )?(?:confirm|double-check|verify|check(?! out\b))\b|\b(?:confirm|double-check|verify|check)\b.*\bbefore (?:merging|you merge|(?:it|this)(?:'s| is) merged|the merge)\b/iu;
 
-/** A line over a list that asks the same of each: "Choices to confirm:", "Judgment calls, for review:". */
+/** A line over a list that asks the same of each: "Choices to check:", "Judgment calls, for review:". */
 const HEADS =
-  /^(?!.*\b(?:how|steps)\b)[^.!?]{0,60}\b(?:to confirm|for (?:your )?review)\b[^.!?]{0,20}$/iu;
+  /^(?!.*\b(?:how|steps)\b)[^.!?]{0,60}\b(?:to (?:confirm|check)|for (?:your )?review)\b[^.!?]{0,20}$/iu;
 
 const MARKS = /^[\s>]*(?:[-*+] |\d+[.)] |#{1,6} )?(?:\[[ xX]\] )?/u;
 

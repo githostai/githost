@@ -4752,40 +4752,6 @@ describe("the issue tools", () => {
     }
   });
 
-  it("open_pull_request lists an agent's pictures back once, and update_pull_request adds one to what's there (githost#1112)", async () => {
-    const image = (alt: string) => ({ content_base64: PNG_BASE64, alt });
-    const { w } = withImageStore();
-    const says = async (who: "agent" | "person", alts: readonly string[]) => {
-      const r = await callTool(w, w.accounts[who].token, "open_pull_request", {
-        ...PULL,
-        reviewers: ["mona"],
-        images: alts.map(image),
-      });
-      return String(at(r.body, "result", "structuredContent", "says"));
-    };
-    expect(await says("agent", ["Bean seeds", "", "Wheelbarrow"])).toContain(
-      "Your pictures show: Bean seeds; Wheelbarrow. Which page you changed is least like the others? If none of these shows it, add its picture in `images`. ",
-    );
-    expect(await says("agent", [""])).not.toContain("pictures");
-    expect(await says("person", ["Bean seeds"])).toBe("opened #7");
-    const added = withImageStore();
-    const r = await callTool(
-      added.w,
-      added.w.accounts.agent.token,
-      "update_pull_request",
-      { ...REPO, number: 7, images: [image("Gift card")] },
-    );
-    expect(at(r.body, "result", "isError")).toBeUndefined();
-    const [written] = repoWork(added.w).flatMap((c) => {
-      const body = at(c.body, "body");
-      return typeof body === "string" ? [body] : [];
-    });
-    // At the end of what it says already.
-    expect(written).toMatch(
-      /^It fails on Tuesdays\.\n\n!\[Gift card\]\(https?:\/\/\S+\)$/,
-    );
-  });
-
   it("refuses an image the call doesn't give, whichever tool it is, and posts nothing (githost/githost#980)", async () => {
     const { w, ids } = withImageStore();
     const call = async (tool: string, args: Record<string, unknown>) => {
@@ -4833,10 +4799,11 @@ describe("the issue tools", () => {
       expect(said.refused, markdown).toBe(true);
       expect(said.text, markdown).toContain("gives one image, image:1");
     }
-    // An edit replaces the whole text, so images alone would take its place. A pull request's are added to it instead.
+    // An edit replaces the whole text, so images alone would take its place.
     for (const [tool, args, named] of [
       ["update_issue", { ...REPO, number: 7, state: "closed" }, "markdown"],
       ["edit_comment", { ...REPO, comment: 9, pin: true }, "markdown"],
+      ["update_pull_request", { ...REPO, number: 8, draft: true }, "body"],
     ] as const) {
       const said = await call(tool, { ...args, images });
       expect(said.refused, tool).toBe(true);

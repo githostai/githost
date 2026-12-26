@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { toConfirm } from "../src/tools/to-confirm.ts";
 
-// The first five are what small agents wrote on githost.ai (githost#1110).
+// The first six are what small agents wrote (githost#1110).
 it("finds the sentence that asks for something to be confirmed, as it was written", () => {
   for (const [text, said] of [
     [
@@ -23,6 +23,10 @@ it("finds the sentence that asks for something to be confirmed, as it was writte
     [
       "### Choices to confirm:\n- The currency sign is `$`.",
       "Choices to confirm: The currency sign is `$`.",
+    ],
+    [
+      "Choices to check:\n- The gift card (kind `gift`) gets 19%.",
+      "Choices to check: The gift card (kind `gift`) gets 19%.",
     ],
     [
       "Prices are $29.75 incl. 19% tax, please double-check them.",
@@ -49,6 +53,8 @@ it("passes over what's quoted, code, what was already checked and a heading over
     "I checked every page before merging main.",
     "Please check out the new page.",
     "How to confirm:\n- Open the page",
+    "To check: `node build.js`, then open the page.",
+    "Steps to check:\n- Open the page",
     "Nothing to confirm.\n\n- One",
     "",
   ])
