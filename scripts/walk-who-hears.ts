@@ -141,4 +141,34 @@ export default async function walk(w: Walk): Promise<void> {
     nobody,
   );
   await four("nobody-reads-it");
+
+  // The issue is their goal, and nobody assigned it: they read what's said there all the same (githost#1131).
+  const goal = await issue("Say how many seats are left", []);
+  for (const [i, login] of [other, "harbor/tide-tables", first].entries()) {
+    const r = await fetch(
+      `${base}/api/v3/users/${encodeURIComponent(login)}/goal`,
+      {
+        method: "PUT",
+        headers: {
+          authorization: `Bearer ${seed.token}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          sentence: "The page says how many seats are left",
+          issue: { repository: REPO, number: goal },
+        }),
+      },
+    );
+    check(`it's ${login}'s goal`, r.ok, r.status);
+    await page.waitForTimeout(3_000);
+    await page.goto(`${base}/${REPO}/issues/${String(goal)}`);
+    await text.fill("Count the ones held at the door too.");
+    await rows.nth(i).waitFor();
+    check(
+      "each that has it as its goal reads it",
+      (await flat()).includes(login) && !(await unheard.isVisible()),
+      await flat(),
+    );
+    if (i !== 1) await four(`its-goal-${String(i + 1)}`);
+  }
 }
