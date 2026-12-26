@@ -387,8 +387,10 @@ export async function programPage(
     if (wrong !== null) return refuse("name", wrong);
     // The name an earlier press asked for may be held by this start's own repository: its steps tell which.
     const asked = plan?.repository;
+    // One githost made up is its own to settle: the start takes the next that's free (githost#1093).
     if (
       !settled.repository &&
+      draft.name !== nameFrom(draft.words) &&
       (asked?.ownerId !== owner.id || asked.name !== draft.name) &&
       (await repoTaken(s, owner.login, draft.name))
     )
