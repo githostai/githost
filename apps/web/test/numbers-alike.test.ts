@@ -131,3 +131,56 @@ void test("a name in the sentence that the page doesn't go by is said", () => {
     ["Heron: $60 → $65", "Kite (Dove): $87 → $92"],
   ]);
 });
+
+void test("a price says how far it moved, and a line says so where all of them moved alike but a few", () => {
+  const moves = (
+    was: readonly string[],
+    now: readonly string[],
+  ): [string | undefined, (string | undefined)[]] => {
+    const of = (n: string): string => `<p>It's ${n} here.</p>`;
+    const s = numbersAlike(
+      was.map((w, i) => page(`${String(i)}.html`, of(w), of(now[i] ?? ""))),
+    ).lists[0]?.sentences[0];
+    return [s?.inAll, (s?.rows ?? []).map((r) => r.by)];
+  };
+  assert.deepEqual(moves(["$60", "$75", "$1,200"], ["$65", "$8", "$1,215"]), [
+    undefined,
+    ["+$5", "−$67", "+$15"],
+  ]);
+  assert.deepEqual(moves(["$60", "$75.50"], ["$64", "$79.50"]), [
+    "All 2 went up by $4.",
+    ["+$4", "+$4"],
+  ]);
+  assert.deepEqual(moves(["£9", "£8"], ["£8.50", "£7.50"]), [
+    "All 2 went down by £0.50.",
+    ["−£0.50", "−£0.50"],
+  ]);
+  // The few that moved otherwise are named, and with more of them the list has to do.
+  const by = (...ups: number[]): string | undefined =>
+    moves(
+      ups.map((_, i) => `$${String(50 + i)}`),
+      ups.map((up, i) => `$${String(50 + i + up)}`),
+    )[0];
+  assert.equal(by(5, 5, 15, 5), "3 went up by $5, 2.html up by $15.");
+  assert.equal(
+    by(5, 5, 15, 5, 5, 5, -40, 15, 5),
+    "6 went up by $5, 2.html and 7.html up by $15, 6.html down by $40.",
+  );
+  assert.equal(by(5, 6, 5, 6), undefined);
+  // A year, a time, a telephone number, or another money: only what it was and is.
+  for (const [was, now] of [
+    [
+      ["2026", "2025"],
+      ["2027", "2027"],
+    ],
+    [
+      ["9:00", "9:30"],
+      ["10:30", "10:00"],
+    ],
+    [
+      ["$5", "$6"],
+      ["$7", "€8"],
+    ],
+  ] as const)
+    assert.deepEqual(moves(was, now), [undefined, [undefined, undefined]]);
+});

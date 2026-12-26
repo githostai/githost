@@ -295,6 +295,15 @@ export default async function walk(w: Walk): Promise<void> {
     "Every room is now $5 more a night.",
     dearer,
   );
+  const evenly = await propose(
+    "agents/prices-alike",
+    "Every room is $4 more",
+    "Every room is now $4 more a night.",
+    ROOMS.map((r, i) => ({
+      path: `rooms/${r.toLowerCase()}.html`,
+      content: room(r, 64 + 3 * i),
+    })),
+  );
   const pricedAndLost = await propose(
     "agents/prices-and-rates",
     "Every room is $5 more, and the rates page is shorter",
@@ -306,11 +315,18 @@ export default async function walk(w: Walk): Promise<void> {
   );
   const listed = (t: string): boolean =>
     t.includes("Numbers changed on 19 pages") &&
-    t.includes("Lark $75 $8 ") &&
-    t.includes("Linnet $114 $119");
+    t.includes("Lark $75 $8 −$67") &&
+    t.includes("Linnet $114 $119 +$5") &&
+    t.includes("18 went up by $5, Lark down by $67.");
   for (const [name, at, right] of [
     ...views,
     ["prices", priced, listed] as const,
+    [
+      "prices-alike",
+      evenly,
+      (t: string) =>
+        t.includes("All 19 went up by $4.") && t.includes("Lark $75 $79 +$4"),
+    ] as const,
     [
       "prices-and-lost",
       pricedAndLost,
