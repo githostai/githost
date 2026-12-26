@@ -138,7 +138,9 @@ const since = s === null || s.since === null || dates[0] === undefined || s.sinc
                 {beside.after !== undefined && <a href={href(whose, span, beside.after)}><span class="sr-only">The day after, </span>{dayName(beside.after)}<span aria-hidden="true"> →</span></a>}
               </nav>
             )}
-            <p class="sp-note">{day === null && "Press a day to see it alone. "}An estimate at list prices, as of <Time at={Date.parse(s.as_of)} format="words" />. It can run a few minutes behind.{usage !== null && <>{" "}Model calls only: what cloud machines cost is in <a href={usage}>{on.plans ? "Billing" : "Usage"}</a>.</>}{since !== null && <>{" "}Counted since <Time at={since} format="date" />.</>}</p>
+            {/* New readers took the amount for a bill, or couldn't tell whether it was one (githost#1133). */}
+            <p class="sp-note" id="charged">This is what these model calls cost at Anthropic's API prices. With an API key, Anthropic bills you about this. On a Claude subscription, they count toward your plan's limits, and you pay only for usage credits, if you've turned those on.</p>
+            <p class="sp-note">{day === null && "Press a day to see it alone. "}An estimate as of <Time at={Date.parse(s.as_of)} format="words" />, which can run a few minutes behind.{usage !== null && <>{" "}Model calls only: what cloud machines cost is in <a href={usage}>{on.plans ? "Billing" : "Usage"}</a>.</>}{since !== null && <>{" "}Counted since <Time at={since} format="date" />.</>}</p>
           </section>
           {/* A day with nothing keeps its bars and the days beside it, so there's a way on from it. */}
           {shows(s.total_usd) && <div class="sp-two">
@@ -186,7 +188,7 @@ const since = s === null || s.since === null || dates[0] === undefined || s.sinc
                   return (
                     <li class="item-row sp-row">
                       <div class="sp-line">
-                        <SpentOn on={g.on} links={links} full />
+                        <SpentOn on={g.on} links={links} full agents={s.agents} nameOwner={nameOwner} />
                         <span class="sp-amt">{usdRow(g.usd)} <span>{shareWords(g.usd, s.total_usd)}</span></span>
                       </div>
                       {first !== undefined && (
@@ -226,6 +228,7 @@ const since = s === null || s.since === null || dates[0] === undefined || s.sinc
   .sp-most { margin: calc(var(--space-pair) - var(--gap-rows)) 0 0; font-size: var(--text-sm); overflow-wrap: anywhere; }
   .sp-days { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 var(--gap-columns); font-size: var(--text-sm); line-height: 24px; }
   .sp-big span { font-size: var(--text-sm); font-weight: var(--fw-normal); letter-spacing: 0; color: var(--fg-muted); }
+  #charged { scroll-margin-top: 45vh; } /* reached from Home, it's read with the amount and the days above it */
   .sp-note { margin: 0; font-size: var(--text-meta); color: var(--fg-muted); }
   .sp-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap-section) var(--gap-columns); align-items: start; }
   .sp-two > section { display: flex; flex-direction: column; gap: var(--space-parts); min-width: 0; }
