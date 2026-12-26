@@ -68,6 +68,7 @@ import {
   insetRule,
   marginsRule,
   touchRule,
+  zoomRule,
   loudRule,
   overflowRule,
   squareRule,
@@ -583,6 +584,7 @@ try {
     overflows: string[] = [],
     baselines: string[] = [],
     unseen: string[] = [],
+    zoomed: string[] = [],
     loud: string[] = [],
     axeFound: AxeHit[] = [],
     // Content-Security-Policy violations (apps/web/astro.config.ts): a page whose own scripts,
@@ -704,11 +706,14 @@ try {
                     if (o !== null) overflows.push(overflowed(p, view, o));
                   }
                   // Before details open: a closed one's controls aren't on the page yet.
-                  if (RULE !== "overflow" && width < 600)
+                  if (RULE !== "overflow" && width < 600) {
                     for (const v of await page.evaluate(touchRule))
                       unseen.push(
                         `${p.id} (${p.path}) ${view}: ${v.selector} "${v.text}"`,
                       );
+                    for (const v of await page.evaluate(zoomRule))
+                      zoomed.push(`${p.id} (${p.path}) ${view}: ${v}`);
+                  }
                   if (AXE) {
                     // Through DevTools, not an inline <script>: the page's CSP refuses those.
                     const axeAt = performance.now();
@@ -1027,6 +1032,13 @@ try {
     say(
       `baseline rule: every name, ref and label in running text on its line's baseline, on ${shots} page views`,
     );
+  if (zoomed.length > 0) {
+    console.log(
+      `\nFAIL zoom: ${zoomed.length} fields an iPhone zooms the page into, their letters smaller than 16px (docs/contributing/ui.md):`,
+    );
+    for (const z of zoomed) console.log(`  ${z}`);
+  } else if (RULE !== "overflow")
+    say("zoom: no field at 390 has letters under 16px");
   if (unseen.length > 0) {
     console.log(
       `\nFAIL touch: ${unseen.length} controls a phone never shows, drawn only on hover (show them under (hover: none); docs/contributing/ui.md):`,
@@ -1080,6 +1092,7 @@ try {
     overflows.length +
     baselines.length +
     unseen.length +
+    zoomed.length +
     loud.length +
     refused.length +
     axeFound.length;

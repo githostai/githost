@@ -577,10 +577,11 @@ function swapMirror(
 /**
  * What the engine says (push.rs) when only a person can change it: a stranger can read the other side, and this
  * repository is private; or the other side refused the key (401), has no repository there that the key sees (404),
- * or says it moved. Not 403, which is also how a host turns away a caller it limits, and the key door a call.
+ * or says it moved; or the key isn't one for this push (403 from our own key door, which says it's githost). Not the
+ * host's own 403, which is also how one turns away a caller it limits.
  */
 const FOR_A_PERSON =
-  /the remote is public|the remote answered (?:401|404|3\d\d) to/;
+  /the remote is public|the remote answered (?:(?:401|404|3\d\d) to|403 to [^{]*\{"message":"githost: )/;
 
 /**
  * A mirror job refused (no report by its deadline, or the engine's failure): tried again later, unless only a person

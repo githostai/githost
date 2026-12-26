@@ -3,6 +3,7 @@
 // and goes to repo; it's never in what a form is filled with again (KeyTyped has no place for one).
 import { refusedName } from "@githost/lib/key-names";
 import * as KeyPlace from "@githost/lib/key-place";
+import { KNOWN_KEYS } from "@githost/lib/known-keys";
 import { formText } from "./form.ts";
 import { momentOn } from "./format.ts";
 
@@ -202,6 +203,26 @@ function readRequests(
     : { calls };
 }
 
+/**
+ * How a key goes that's typed as a bearer token or a Basic sign-in: that one way, or every way in Authorization that a
+ * service githost knows takes it, when that's one of them. GitHub's API is sent a bearer token and git a Basic sign-in,
+ * with the same key, so one way alone would stop its pushes (githost#1115).
+ */
+export function signInHeaders(
+  hosts: readonly string[],
+  how: "bearer" | "basic",
+): readonly KeyPlace.Header[] {
+  const known = KNOWN_KEYS.find((k) =>
+    hosts.every((h) => k.where.hosts.includes(h)),
+  );
+  const taken = (known?.where.headers ?? []).filter(
+    (h) => h.header === "authorization",
+  );
+  return taken.some((h) => h.how === how)
+    ? taken
+    : [{ header: "authorization", how }];
+}
+
 /** Where the key may go, as typed; or what's wrong, by field. `held`: the place it has now. */
 export function readWhere(
   typed: KeyTyped,
@@ -219,12 +240,7 @@ export function readWhere(
       ? held.headers
       : typed.how === "header"
         ? [{ header: typed.header.toLowerCase(), how: "bare" }]
-        : [
-            {
-              header: "authorization",
-              how: typed.how === "basic" ? "basic" : "bearer",
-            },
-          ];
+        : signInHeaders(hosts, typed.how === "basic" ? "basic" : "bearer");
   if (typed.how === "header" && typed.header === "")
     problems.header = "Name the header, such as X-Api-Key.";
   const requests =
