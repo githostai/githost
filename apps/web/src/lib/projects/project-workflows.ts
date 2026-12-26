@@ -4,7 +4,7 @@
 // admin's); anyone who reads the Project sees them.
 //
 // Bounds, in subrequests, beside the shell's: the directory's number (1), then the workflows (1). A
-// write: the directory's number (1), then one write (1), then a redirect; a new auto-add also names
+// write: the Project (2, `opened`), then one write (1), then a redirect; a new auto-add also names
 // its repository in the directory (1).
 
 import { HttpError } from "@githost/lib/http-error";
@@ -13,7 +13,7 @@ import * as ProjectsClient from "@githost/repo/projects-client";
 import type { FramedWorkflows } from "@githost/repo/projects";
 import type { Services } from "../services/request";
 import { onProject } from "./on-project";
-import { located, type ProjectRoute } from "./project-page";
+import { located, opened, type ProjectRoute } from "./project-page";
 import { projectBase } from "./project-settings";
 
 export interface WorkflowsPage {
@@ -127,7 +127,7 @@ export async function workflowsWrite(
   route: ProjectRoute,
   request: Request,
 ): Promise<string | undefined> {
-  const found = await located(s, route);
+  const found = await opened(s, route);
   if (found === undefined) return undefined;
   const here = `${projectBase(route, found.number)}/workflows`;
   const form = await request.formData();

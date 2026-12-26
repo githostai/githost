@@ -8,8 +8,8 @@
 // A refused form comes back with what was typed (FieldRefused).
 //
 // Bounds, in subrequests, beside the shell's: the directory's number (1), the field and how many
-// items use it, or the Project for a new one (1). A write: the number (1), the field (1), one PATCH
-// or DELETE (1), then a redirect; a new field the number (1), one POST (1), and refused the Project (1).
+// items use it, or the Project for a new one (1). A write: the Project (2, `opened`), the field (1), one
+// PATCH or DELETE (1), then a redirect; a new field the Project (2), one POST (1), and refused the Project (1).
 
 import { HttpError } from "@githost/lib/http-error";
 import * as ProjectsClient from "@githost/repo/projects-client";
@@ -33,7 +33,7 @@ import { dateValue, longDate } from "../format";
 import type { Services } from "../services/request";
 import { outcomeParam, OUTCOME_KEY } from "./moves";
 import { onProject } from "./on-project";
-import { located, type ProjectRoute } from "./project-page";
+import { located, opened, type ProjectRoute } from "./project-page";
 import { projectBase } from "./project-settings";
 
 /** GitHub's names for the kinds, and what each is for. */
@@ -291,7 +291,7 @@ export async function newFieldWrite(
   route: ProjectRoute,
   request: Request,
 ): Promise<string | FieldRefused | undefined> {
-  const found = await located(s, route);
+  const found = await opened(s, route);
   if (found === undefined) return undefined;
   const base = projectBase(route, found.number);
   const form = await request.formData();
@@ -540,7 +540,7 @@ export async function fieldWrite(
   request: Request,
 ): Promise<string | (FieldRefused & { readonly page: FieldPage }) | undefined> {
   if (!FIELD.test(fieldId)) return undefined;
-  const found = await located(s, route);
+  const found = await opened(s, route);
   if (found === undefined) return undefined;
   const id = Number(fieldId);
   const base = projectBase(route, found.number);

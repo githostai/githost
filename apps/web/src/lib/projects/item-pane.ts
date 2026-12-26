@@ -13,7 +13,7 @@
 // pull request, what it says now (1: the Project keeps no copy of its text) with its last comments
 // (1, together), who wrote them (1), all of that as HTML (3 at most, one render) and, past ten
 // comments, the issue for how many in all (1, beside the render); a view with the panel open drops a Load more's cell (its page). A write: the
-// directory's number (1), then one PATCH (1), and one more when only something else about the item
+// Project (2, `opened`), then one PATCH (1), and one more when only something else about the item
 // changed meanwhile; a convert also names the repository in the directory (1), then the convert (1).
 // Refused, the view with its panel is read after it (3, and the text's 4 when the draft has become
 // an issue meanwhile).
@@ -52,7 +52,7 @@ import {
 } from "./item-fields";
 import { memberIds, orgMemberIds } from "../account/orgs";
 import { onProject } from "./on-project";
-import { located, type ProjectRoute } from "./project-page";
+import { opened, type ProjectRoute } from "./project-page";
 import { projectBase } from "./project-settings";
 import type { ViewHref } from "./view-href";
 
@@ -433,7 +433,7 @@ export async function paneWrite(
 ): Promise<PaneOutcome | undefined> {
   if (!ID.test(rawItem)) return undefined;
   const itemId = Number(rawItem);
-  const found = await located(s, route);
+  const found = await opened(s, route);
   if (found === undefined) return undefined;
   const base = projectBase(route, found.number);
   const form = await request.formData();
@@ -475,6 +475,9 @@ export async function paneWrite(
   // Said of a convert whose draft was saved first.
   const kept = () =>
     saved ? "Your draft is saved, but not converted." : "Nothing was changed.";
+  // One they can't read is said as one that isn't there.
+  const noRepository = () =>
+    `There's no repository ${typed.repo.replace(/^\/+|\/+$/g, "")} you can open issues in. ${kept()}`;
   try {
     // The item's own fields, set together (components/projects/ItemFields.astro).
     if (op === "fields") {
@@ -664,11 +667,7 @@ export async function paneWrite(
       return refused(422, `Name the repository as owner/name. ${kept()}`);
     s.budget.spend("directory repository by name");
     const target = await repoByName(await s.directory(), owner, repo);
-    if (target === undefined)
-      return refused(
-        422,
-        `There's no repository ${name} you can read. ${kept()}`,
-      );
+    if (target === undefined) return refused(404, noRepository());
     opening = true;
     const done = await onProject(s, "project draft convert", (a) =>
       ProjectsClient.convertDraft(a, found.id, itemId, {
@@ -699,7 +698,7 @@ export async function paneWrite(
           ? `You can't open issues in that repository. ${kept()}`
           : "Only the Project's writers can change its items. What you typed isn't saved: copy it to keep it."
         : e.status === 404
-          ? `That repository isn't one you can open issues in. ${kept()}`
+          ? noRepository()
           : `That didn't work: ${e.message}. ${kept()}`;
     return refused(e.status, why);
   }

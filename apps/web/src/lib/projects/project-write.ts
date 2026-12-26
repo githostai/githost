@@ -24,7 +24,7 @@
 // A 409 (someone changed the item since the page was drawn) changes nothing, and says what the item
 // is now; the redirect's page draws it as it is.
 //
-// Bounds, in subrequests, beside the shell's: the directory's number (1), then one write (1); for
+// Bounds, in subrequests, beside the shell's: the Project (2, `opened`), then one write (1); for
 // `op=set` the fields and the write (2); for `op=add` the draft and its values (2), or the repository, the item and its values (3); for `op=field`
 // the field (1); for `op=archive` and `op=restore` the write (1), whatever the count; for `op=paste` the fields and the write (2), whatever the cells, and the title of one it left (1); for a view's write at most 3 (the view, then a create and its settings, or a delete
 // and the views left). The page the redirect lands on is a request of its own.
@@ -50,7 +50,7 @@ import {
 import type { Services } from "../services/request";
 import type { ViewBack } from "./view-back";
 import { onProject } from "./on-project";
-import { located, type ProjectRoute } from "./project-page";
+import { opened, type ProjectRoute } from "./project-page";
 import { viewHref } from "./view-href";
 import {
   dayName,
@@ -681,14 +681,14 @@ async function add(
   let made: Awaited<ReturnType<typeof ProjectsClient.addDraft>>;
   if ("ref" in what) {
     // An issue or pull request it names: its repository from the directory, then the Project adds it
-    // (and answers 404 for one the viewer can't read).
+    // (and answers 404 for one the viewer can't read). Not there and not readable are said in the same words.
     const { owner, repo, number } = what.ref;
+    const none = refused(
+      `Nothing was added: there's no issue or pull request ${owner}/${repo}#${String(number)} you can see.`,
+    );
     s.budget.spend("directory repo by name");
     const found = await repoByName(await s.directory(), owner, repo);
-    if (found === undefined)
-      return refused(
-        `Nothing was added: there's no repository ${owner}/${repo} you can see.`,
-      );
+    if (found === undefined) return none;
     try {
       made = await onProject(s, "project item add", (a) =>
         ProjectsClient.addItem(a, projectId, {
@@ -700,9 +700,7 @@ async function add(
       );
     } catch (e) {
       if (!(e instanceof HttpError) || e.status !== 404) throw e;
-      return refused(
-        `Nothing was added: there's no issue or pull request ${owner}/${repo}#${String(number)} you can see.`,
-      );
+      return none;
     }
   } else {
     made = await onProject(s, "project draft add", (a) =>
@@ -1350,7 +1348,7 @@ export async function projectWrite(
   url: URL,
   request: Request,
 ): Promise<string | undefined> {
-  const found = await located(s, route);
+  const found = await opened(s, route);
   if (found === undefined) return undefined;
   const form = writeFormOf(
     await request.formData().catch(() => new FormData()),

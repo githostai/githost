@@ -680,13 +680,15 @@ export function addedWords(
   return `${r.added.length > 0 ? `${nowHas(short, role, r.added)}.` : ""}${lost}`.trim();
 }
 
-/** How taking a repository away went: done, or no repository has that name now. */
+/** How taking a repository away went: done, or what was sent isn't a repository's name. */
 export type TakenAway = "done" | "not-found";
 
 /**
  * Agent `login`'s role on repository `repo` (`owner/name`) taken away, as removing a collaborator does (the
  * repository's Tenant, DELETE /reach/access): it and every agent below it are refused there from their next request,
- * and each is told why. Who may is the Tenant's to decide; removing a role that's gone already changes nothing.
+ * and each is told why. Who may is the Tenant's to decide; removing a role that's gone already changes nothing, and nor
+ * does naming a repository that isn't there: the agent has no role in either, which is all the answer says, so it never
+ * tells whether somebody else has one of that name.
  * Bounds, in subrequests: the agent's login (1), the repository's name (1), the removal (1).
  */
 export async function takeRepositoryAway(
@@ -699,7 +701,7 @@ export async function takeRepositoryAway(
   const agent = await agentNamed(s, login);
   s.budget.spend("directory repos by name");
   const [found] = await reposByNames(await s.directory(), [parts]);
-  if (found === undefined) return "not-found";
+  if (found === undefined) return "done";
   const e = await s.env();
   await s.withSeal((on) => {
     s.budget.spend("tenant delete access");
