@@ -142,14 +142,14 @@ const groups = [entered.slice(0, SHOWN), entered.slice(SHOWN)];
   .tr-more > summary { cursor: pointer; font-size: var(--text-sm); color: var(--fg-muted); padding-block: var(--space-pair); }
   .tr-more > .tr-list { margin-top: var(--space-inline); }
   /* On a phone each is one line with its button in it, the button its verb alone (its name, to a screen
-     reader, still the whole act): the answer above has named them, and the rest is on the page each button opens. One alone keeps its words, since it's the page's one thing to do. An issue about a failing branch is named under its title, in a line. */
+     reader, still the whole act): the answer above has named them, and the rest is on the page each button opens. One alone keeps its words, since it's the page's one thing to do. An issue about a failing branch is named under its title, in two lines at most: its last words often say what fails. */
   @media (max-width: 47.99rem) {
     .tr:not(.tr-alone) .tr-one { align-items: center; padding: var(--pad-row); }
     .tr:not(.tr-alone) .tr-main { flex: 1; flex-direction: row; align-items: center; justify-content: space-between; gap: var(--space-parts); }
     .tr:not(.tr-alone) .tr-main :is(.tr-why, .tr-said) { display: none; }
     .tr:not(.tr-alone) .tr-main .tr-act { margin-top: 0; flex: none; }
     .tr:not(.tr-alone) .tr-on .tr-main { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-pair) var(--space-parts); }
-    .tr:not(.tr-alone) .tr-on .tr-said { display: block; grid-column: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .tr:not(.tr-alone) .tr-on .tr-said { display: -webkit-box; grid-column: 1; -webkit-line-clamp: 2; line-clamp: 2; }
     .tr:not(.tr-alone) .tr-on .tr-act { grid-column: 2; grid-row: 1 / span 2; }
     /* Two buttons leave no room for a title beside them. */
     .tr:not(.tr-alone) .tr-two { align-items: flex-start; }
