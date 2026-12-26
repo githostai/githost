@@ -190,10 +190,10 @@ export default async function walk(w: Walk): Promise<void> {
   let read = "";
   for (let i = 0; i < 20 && !read.includes("read that"); i++) {
     const { delivery } = await tool(team, token, "take_delivery", { wait: 5 });
-    if (typeof delivery === "object" && delivery !== null)
-      await tool(team, token, "ack_delivery", {
-        id: Reflect.get(delivery, "id"),
-      });
+    if (typeof delivery === "object" && delivery !== null) {
+      const id: unknown = Reflect.get(delivery, "id");
+      await tool(team, token, "ack_delivery", { id });
+    }
     await page.goto(`${base}/agents/${LOGIN}`);
     read = await goalSays();
   }
