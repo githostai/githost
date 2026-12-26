@@ -59,6 +59,7 @@ import {
   collab,
   sendOnce,
   sentAgain,
+  assignedWaits,
   idsOf,
   isResult,
   iso,
@@ -1870,6 +1871,7 @@ const comment: Tool = {
     const again = sentAgain(made, images.length > 0);
     const gone = retiredIn(names, body, full);
     const waiting = waitsIn(names, body, full);
+    const assigned = assignedWaits(made);
     if (asks !== undefined) {
       const retired = new Set([...names.retired.values()].map((g) => g.id));
       await tellAsked(
@@ -1897,11 +1899,13 @@ const comment: Tool = {
         ...again.fields,
         ...gone.fields,
         ...waiting.fields,
+        ...assigned.fields,
       },
       (pin ? "commented, and pinned it" : "commented") +
         again.words +
         gone.words +
         waiting.words +
+        assigned.words +
         standsWords(ctx, asks, mentioned.mentions ?? [], said),
     );
   },
