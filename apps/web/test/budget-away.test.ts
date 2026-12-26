@@ -224,6 +224,10 @@ void test("while it's under way: how far it has got, and what holds until then",
     rest: "Until all have, each can spend what it could before. Then everyone under lead can spend $1,000 more in all. You can close this page: it goes on without you.",
   });
   assert.equal(
+    gatheringSaid("lead", { ...g, waiting: 39 }).now,
+    "1 of 40 agents has given back what it had.",
+  );
+  assert.equal(
     gatheringSaid("lead", { ...g, agents: 0, waiting: 0 }).now,
     "Asking its agents.",
   );

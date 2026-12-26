@@ -227,7 +227,7 @@ export function gatheringSaid(
     now:
       g.agents === 0
         ? "Asking its agents."
-        : `${String(done)} of ${String(g.agents)} ${g.agents === 1 ? "agent has" : "agents have"} given back what they had.`,
+        : `${String(done)} of ${String(g.agents)} ${g.agents === 1 ? "agent" : "agents"} ${done === 1 ? "has" : "have"} given back what ${done === 1 ? "it" : "they"} had.`,
     rest: [
       `Until all have, each can spend what it could before. Then everyone under ${short} can spend ${usdDown(g.more)} more in all.`,
       "You can close this page: it goes on without you.",
