@@ -32,6 +32,11 @@ export default async function walk(w: Walk): Promise<void> {
     const box = page.locator("#comment-body");
     await box.click();
     await box.fill("");
+    // The page before this one kept its words, and brought their row back.
+    await page
+      .locator("#new-comment .reach-row")
+      .first()
+      .waitFor({ state: "detached" });
     // The name is finished by leaving the box, which here is the press itself.
     await box.pressSequentially("Could you look at this, @harbor/lead");
     await button.scrollIntoViewIfNeeded();

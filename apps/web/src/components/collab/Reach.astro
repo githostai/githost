@@ -147,7 +147,7 @@ const viewer = Astro.locals.me?.name ?? "";
       // Those it leaves waiting: one that couldn't look now either, stopped say, has a row that says how it stands.
       const waits = waitersOf(text.value, caret, here, each.map(([login]) => login));
       const stand = await Promise.all((waits ?? []).filter((l) => reads.has(l.toLowerCase()) || reads.size < MAX_READS).map((l) => read(l.toLowerCase())));
-      await pressed;
+      while (pressed !== undefined) await pressed; // another press may have begun as the first ended
       if (mine !== turn) return;
       const stuck = stand.filter((r) => r !== null).filter(cantLook);
       each.push(...stuck.map((r): [string, ReachRead | OutsideRead] => [r.login, r]));
