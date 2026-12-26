@@ -62,6 +62,10 @@ const opensNotYet = (a: LedAgent): boolean => {
   return a.said === null && on != null && a.opened?.repo === on.repo && a.opened.number === on.number;
 };
 
+/** The row says what happened to it already, so that it has given no status is no news: "No status yet" is for one with nothing else to say. */
+const saysWhatHappened = (r: Pick<LedAgent, "rests" | "wroteBack" | "heardYou" | "goal"> & { readonly notYet: object | null }): boolean =>
+  r.rests !== null || r.wroteBack !== null || r.heardYou !== null || r.notYet !== null || r.goal?.merged !== undefined;
+
 const rows = agents.flatMap((a) => {
   const u = who(a.agentId);
   if (u.type !== "Bot") return [];
@@ -107,7 +111,7 @@ const rows = agents.flatMap((a) => {
               <p class="hl-said ink-links">Opened <a href={(r.opened.kind === "pull" ? pullPath : issuePath)(r.opened.repo, r.opened.number)}>#{r.opened.number}, {r.opened.title}</a></p>
               <p class="meta-line facts-line"><span><Time at={r.opened.at} /></span><span>{r.opened.kind === "pull" ? "a pull request" : "an issue"} in {r.opened.repo}</span>{r.opened.over !== undefined && <span>{r.opened.over.merged ? "merged" : "closed"} <Time at={r.opened.over.at} format="words" /></span>}</p>
             </div>
-          ) : /* It has a session, where it may have said plenty: the line above leads there. */ r.rests?.ended === true && r.wroteBack === null ? null : <p class="hl-none">No status yet.</p>)
+          ) : saysWhatHappened(r) ? null : <p class="hl-none">No status yet.</p>)
           ) : (
           <>
             <div class="hl-said ink-links"><StatusText text={leadWords(r.said.text)} home={r.said.issue?.repo ?? null} /></div>
