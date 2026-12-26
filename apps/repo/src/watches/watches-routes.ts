@@ -57,12 +57,13 @@ const WATCHES_ROUTES: readonly Route[] = [
     method: "PUT",
     path: "/watches/:watchId/once",
     accepts: mine,
-    subrequests: 1,
+    // can() (2 for a commit to go out, whose answer is read as a commit's), and the engine's comparison for that one.
+    subrequests: 3,
     summary:
-      "Create or replace the caller's watch on one thing: {thing: run/41, commit/<sha>, issue/12 or pull/7; why: their reason, ≤500 characters}. They're told once when it's done, or after 30 days, and the watch is gone. Takes the thing's own read permission (builds: actions and checks). ≤50 an account (422). Watches.OnceAnswer: 201 with the watch, or 200 with what happened when it's done already.",
+      "Create or replace the caller's watch on one thing: {thing: run/41, commit/<sha>, issue/12, pull/7, or live/<environment, percent-encoded; empty for production>/<sha>; why: their reason, ≤500 characters}. They're told once when it's done, or after 30 days, and the watch is gone. Takes the thing's own read permission (builds: actions and checks; a commit to go out: deployments too, and 422 where nothing was ever deployed there). ≤50 an account (422). Watches.OnceAnswer: 201 with the watch, or 200 with what happened when it's done already.",
     // Measured 20 R / 8 W beside 5 watchers and 150: the repository's cap is one counted row. The
     // caller's own cap counts their watches, at most ONES_MOST.
-    rows: { read: 30 + ONES_MOST, written: 10 },
+    rows: { read: 230 + ONES_MOST, written: 10 },
   },
   {
     aspect: "watches",

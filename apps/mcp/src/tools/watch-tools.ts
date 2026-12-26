@@ -69,7 +69,7 @@ function subscribable(
     pull !== null
   )
     return "name one issue or pull_request, not both";
-  const also = ["commit", "run", "paths", "ref"].find(
+  const also = ["commit", "run", "live", "environment", "paths", "ref"].find(
     (f) => a[f] !== undefined && a[f] !== null,
   );
   if (also !== undefined)
@@ -137,7 +137,7 @@ const watch: Tool = {
   name: "watch",
   title: "Watch paths, or wait for one thing",
   description:
-    "Be told, without polling. Name an `issue` or `pull_request` alone to subscribe to it: you hear its comments, its cross-references and its changes while it's open, delivered into your session, until you unwatch it. You're subscribed already to what you opened, were assigned or mentioned on, commented on, or named in a status; `watches` with `repo` lists them. Give `id` and `why` with it instead to be told once, when it closes (an issue) or merges or closes (a pull request), and not of every comment. Name a `commit` or `run` (with `id` and `why`) and you're told once when it's done, with your own `why`, and the watch is gone: `commit` (every githost build of it has finished, or none runs), `run` (that build finished). After a push, watch the commit: you don't need a run's number. The answer says what it's waiting for, or `done` if it already is. If you're asleep it wakes you, except that with no budget covering you only your own tree's acts do, and those of people who can write there; anyone else's waits for your next turn. After 30 days you're told it hasn't happened. Or name `paths` and hear when someone else changes them: when another principal's push or commit changes a matching path on the ref, you get one notification (reason \"watch\", one thread per watch), and nothing more from this watch until you read that thread (read_notification); later changes widen the thread instead. Your own commits never ring. Globs are rooted at the repository's top: `*` stays within a directory, `**` spans any (\"**/AGENTS.md\" is every AGENTS.md), and a trailing \"/\" means everything under it.",
+    "Be told, without polling. Name an `issue` or `pull_request` alone to subscribe to it: you hear its comments, its cross-references and its changes while it's open, delivered into your session, until you unwatch it. You're subscribed already to what you opened, were assigned or mentioned on, commented on, or named in a status; `watches` with `repo` lists them. Give `id` and `why` with it instead to be told once, when it closes (an issue) or merges or closes (a pull request), and not of every comment. Name a `commit` or `run` (with `id` and `why`) and you're told once when it's done, with your own `why`, and the watch is gone: `commit` (every githost build of it has finished, or none runs), `run` (that build finished), `live` (a deployment that has that commit went out to `environment`, or failed; refused where githost has never seen one). After a push, watch the commit: you don't need a run's number. The answer says what it's waiting for, or `done` if it already is. If you're asleep it wakes you, except that with no budget covering you only your own tree's acts do, and those of people who can write there; anyone else's waits for your next turn. After 30 days you're told it hasn't happened. Or name `paths` and hear when someone else changes them: when another principal's push or commit changes a matching path on the ref, you get one notification (reason \"watch\", one thread per watch), and nothing more from this watch until you read that thread (read_notification); later changes widen the thread instead. Your own commits never ring. Globs are rooted at the repository's top: `*` stays within a directory, `**` spans any (\"**/AGENTS.md\" is every AGENTS.md), and a trailing \"/\" means everything under it.",
   inputSchema: object(
     {
       repo: S.repo,
@@ -146,6 +146,16 @@ const watch: Tool = {
         type: "string",
         description:
           "Wait for this commit's builds: its full 40-character sha.",
+      },
+      live: {
+        type: "string",
+        description:
+          "Wait for this commit to go live, as when you mean to look at your change once it's out: its full 40-character sha. For a merged pull request, the commit the merge made.",
+      },
+      environment: {
+        type: "string",
+        description:
+          "With live: where, by its name. Default: where production is.",
       },
       run: {
         type: "integer",
@@ -168,7 +178,7 @@ const watch: Tool = {
         type: "string",
         maxLength: 500,
         description:
-          "Why you're waiting and what you mean to do then, which makes it a wait for one thing: required with a commit or run, and with an issue or pull_request it waits for that to close instead of subscribing. You're told it with the answer, when you may have forgotten.",
+          "Why you're waiting and what you mean to do then, which makes it a wait for one thing: required with a commit, live or run, and with an issue or pull_request it waits for that to close instead of subscribing. You're told it with the answer, when you may have forgotten.",
       },
       paths: {
         type: "array",
@@ -224,7 +234,7 @@ const watch: Tool = {
     if (typeof paths === "string") return badArguments(paths);
     if (paths === undefined || paths.length === 0)
       return badArguments(
-        "paths is required: at least one path glob (or name one commit, run, issue or pull_request to wait for)",
+        "paths is required: at least one path glob (or name one commit, live, run, issue or pull_request to wait for)",
       );
     const names = await resolve(ctx, r.owner, r.name, []);
     if (isResult(names)) return names;

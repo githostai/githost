@@ -427,6 +427,22 @@ function newestIn(
   return row === undefined ? undefined : fromDeploymentRow(row);
 }
 
+/** Environments looked through for the one that's production, the first made first. */
+const PLACES_ASKED = 50;
+
+/** The environment the newest production deployment went to, among the first PLACES_ASKED made; undefined for none. */
+function production(sql: SqlStorage): string | undefined {
+  return sql
+    .exec<{ name: string }>(
+      "SELECT name FROM environments ORDER BY environment_id LIMIT ?",
+      PLACES_ASKED,
+    )
+    .toArray()
+    .flatMap(({ name }) => newestIn(sql, name) ?? [])
+    .filter((d) => d.production)
+    .toSorted((a, b) => b.deploymentId - a.deploymentId)[0]?.environment;
+}
+
 /** Whether `environment` holds more than one deployment: two rows of its index at most. */
 function severalIn(sql: SqlStorage, environment: string): boolean {
   return (
@@ -643,6 +659,7 @@ function unmetContexts(
 
 export type { DeploymentInsert, StatusInsert, DeploymentPage };
 export {
+  production,
   deploymentsMigrations as migrations,
   selectEnvironment,
   ensureEnvironment,

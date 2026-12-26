@@ -5114,6 +5114,61 @@ describe("the watch tools", () => {
     });
   });
 
+  it("watch waits for a commit to go live, on production or where it's told", async () => {
+    const w = fakeWorld({ repo: repoAnswer });
+    const live = "b".repeat(40);
+    const ask = (more: Record<string, unknown>) =>
+      callTool(w, w.accounts.agent.token, "watch", {
+        repo: "mona/kiosk",
+        id: "fix",
+        why: "then look at the page",
+        ...more,
+      });
+    await ask({ live });
+    await ask({ live, environment: "east/blue" });
+    expect(repoWork(w).map((s) => at(s.body, "thing"))).toEqual([
+      "live//" + live,
+      "live/east%2Fblue/" + live,
+    ]);
+    for (const wrong of [
+      { live: "bbbbbbb" },
+      { live, commit: live },
+      { commit: live, environment: "production" },
+    ])
+      expect(at((await ask(wrong)).body, "result", "isError")).toBe(true);
+  });
+
+  it("merge_pull_request says how to wait until it's live, where something has gone out before", async () => {
+    const w = fakeWorld({
+      repo: (s) =>
+        s.path === "/pulls/7/merge"
+          ? {
+              status: 200,
+              body: {
+                ok: true,
+                oid: MERGED,
+                method: "merge",
+                merged: true,
+                bypass: null,
+                production: "shop",
+              } satisfies Merge.Done,
+            }
+          : repoAnswer(s),
+    });
+    const r = await callTool(w, w.accounts.person.token, "merge_pull_request", {
+      repo: "mona/kiosk",
+      number: 7,
+    });
+    const answer = at(r.body, "result", "structuredContent");
+    expect(at(answer, "watch_until_live")).toEqual({
+      repo: "mona/kiosk",
+      id: "live-7",
+      live: MERGED,
+      environment: "shop",
+    });
+    expect(at(answer, "says")).toContain("Merged isn't live yet");
+  });
+
   it("watch on an issue or pull request with a why waits for it once instead of subscribing, and unwatch by id removes that", async () => {
     const w = fakeWorld({ repo: repoAnswer });
     const done = await callTool(w, w.accounts.agent.token, "watch", {
