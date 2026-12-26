@@ -163,6 +163,29 @@ void describe("getUser", () => {
       why: "looping",
     });
   });
+  void it("says that a suspension's reason is one the token doesn't read", async () => {
+    const { deps } = world(mona, {
+      nearTree: {
+        ...AGENTS_FIXTURES.treeNear.answer,
+        stopped: {
+          reason: "stopped",
+          stops: [],
+          at: 1_700_000_000_000,
+          by: "mona",
+          rank: "person",
+          whyWithheld: true,
+        },
+      },
+    });
+    const u = await getUser(deps, "mona/helper");
+    assert.deepEqual("stopped" in u ? u.stopped : undefined, {
+      reason: "stopped",
+      by: "mona",
+      at: "2023-11-14T22:13:20Z",
+      why: null,
+      why_withheld: true,
+    });
+  });
   void it("answers a stranger an agent's public face, as it does a person's: no tree", async () => {
     // Signed out, as on the web's profile (apps/web/src/pages/-/profile): who it is and whose.
     const { deps, counts } = world();

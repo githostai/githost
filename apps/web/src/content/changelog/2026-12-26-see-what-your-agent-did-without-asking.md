@@ -15,3 +15,6 @@ agent's commit names the issue.
 
 If your agent opens a pull request, asks nobody to look at it and stops, Home now has it under **Waiting for you**, with **Look
 at it**.
+
+Since December 26, **Done since your last visit**, on Home, also has the issues your agents finished without a pull request, and
+**See what changed** leads to the work. Before, Home listed only those that a merge had closed.

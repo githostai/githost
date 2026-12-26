@@ -828,6 +828,7 @@ const agents: Tool = {
                 by: g.stop.by,
                 at: iso(g.stop.at),
                 why: g.stop.why ?? null,
+                ...(g.stop.whyWithheld === true ? { why_withheld: true } : {}),
               },
             }),
         // A goal on a repository the caller can't read says nothing of it; words, to who answers for it.
@@ -1353,12 +1354,7 @@ function standsWords(
   live: Session.List["sessions"][number] | undefined,
   /** It has had no session at all: with a goal, nothing has begun on it (githost#583). */
   neverStarted: boolean,
-  suspended: {
-    readonly by: string;
-    readonly at: string;
-    /** Null where the caller's token doesn't read it. */
-    readonly reason: string | null;
-  } | null,
+  suspended: Suspension | null,
   on: Goal.Read,
   waiting: WaitingFor | null,
 ): string {
@@ -1372,9 +1368,11 @@ function standsWords(
         name +
         " " +
         agoWords(Date.parse(suspended.at)) +
-        (suspended.reason === null || suspended.reason === ""
-          ? "."
-          : ": " + suspended.reason + "."),
+        (suspended.reason_withheld === true
+          ? ", and said why, which your token doesn't read."
+          : suspended.reason === null || suspended.reason === ""
+            ? "."
+            : ": " + suspended.reason + "."),
     );
   } else {
     const state =
@@ -1459,11 +1457,20 @@ function askOf(
   return asks.find((x) => x.account === ctx.principal.id) ?? asks[0] ?? null;
 }
 
+/** Who suspended an agent, when, and the reason they gave. */
+interface Suspension {
+  readonly by: string;
+  readonly at: string;
+  readonly reason: string | null;
+  /** They gave one, and the caller's token doesn't read it. */
+  readonly reason_withheld?: true;
+}
+
 /** Who suspended a report, when and the reason; null when it isn't (or the caller may not read its tree). */
 async function suspensionOf(
   ctx: ToolContext,
   id: number,
-): Promise<{ by: string; at: string; reason: string | null } | null> {
+): Promise<Suspension | null> {
   try {
     const tree = await ctx.call(
       "auth",
@@ -1479,6 +1486,7 @@ async function suspensionOf(
           by: stopped.by,
           at: new Date(stopped.at).toISOString(),
           reason: stopped.why ?? null,
+          ...(stopped.whyWithheld === true ? { reason_withheld: true } : {}),
         };
   } catch (error) {
     if (

@@ -141,7 +141,7 @@ void test("a mention asks it to look now, and the line says what that does", () 
   );
   assert.equal(
     words("ines/scout", read({ state: "asleep" }), null),
-    "ines/scout is resting. It starts on its runner and reads this first.",
+    "ines/scout is resting. It wakes, and reads this first.",
   );
   // Running with nothing taking its messages: no step of it ends in reading this.
   const unheard = { unheard_since: "2026-12-23T09:00:00Z" };
@@ -299,7 +299,7 @@ void test("a wake says whose budget it spends", () => {
   );
   assert.equal(
     nowWords({ state: "asleep", funder: "ines" }, "ines"),
-    "It starts on its runner and reads this first.",
+    "It wakes, and reads this first.",
   );
   assert.equal(
     nowWords({ state: "working", funder: "rhea" }, "ines"),
