@@ -14,10 +14,8 @@ import { assignableAgents, withRole } from "../repo/assignable";
 import type { Services } from "../services/request";
 import { statusWords } from "../status-html";
 import { tellable } from "./suggest-people";
-import type { AgentsFrom, Suggestion } from "./login-text";
+import { MOST, type AgentsFrom, type Suggestion } from "./login-text";
 
-/** The most suggested at once. */
-const MOST = 10;
 /** Of an owner's agents, how many are put in order by when their work last changed. */
 const RANKED = 100;
 /** As much of what one said as a row shows. */
@@ -108,6 +106,7 @@ async function latest(
   from: AgentsFrom,
   owner: string,
   near: readonly string[],
+  except: string | undefined,
 ): Promise<Suggestion[]> {
   const rows =
     (
@@ -134,6 +133,7 @@ async function latest(
   );
   const byId = new Map(rows.map((r) => [r.accountId, r]));
   return nearFirst(found, near, (a) => a.login)
+    .filter((a) => a.login !== except)
     .slice(0, MOST)
     .map((a) =>
       a.type === "Bot" ? offered(a.login, byId.get(a.id)) : person(a.login),
@@ -150,16 +150,19 @@ async function agentsOf(s: Services, owner: string, typed: string) {
 
 /**
  * The agents of `from` that `typed` finds: by the start of a login or any part of a name, those that start so first.
- * In a repository, any `near` names come before the rest, such as who took part where a comment is being written.
+ * In a repository, any `near` names come before the rest, such as who took part where a comment is being written: it only
+ * puts those who are found in order, so a name that this viewer can't be told of isn't. With `people`, an agent that would
+ * hear comes before one that's stopped or out of budget. `except` is left out, so fewer than MOST is everybody.
  */
 export async function agentsHere(
   s: Services,
   from: AgentsFrom,
   typed: string,
   near: readonly string[] = [],
+  except?: string,
 ): Promise<Suggestion[]> {
   const owner = "of" in from ? from.of : (from.in.split("/")[0] ?? "");
-  if (typed === "") return latest(s, from, owner, near);
+  if (typed === "") return latest(s, from, owner, near, except);
   if ("of" in from) {
     const { agents, rows } = await tellable(
       s,
@@ -169,11 +172,13 @@ export async function agentsHere(
     const byId = new Map(rows.map((r) => [r.accountId, r]));
     return agents.map((a) => offered(a.login, byId.get(a.id)));
   }
-  const found = nearFirst(
+  const all = nearFirst(
     await inRepo(s, from, typed),
     near,
     (a) => a.login,
-  ).slice(0, MOST);
+  ).filter((a) => a.login !== except);
+  // Among people, which agents would hear decides who's offered, so more rows are read than are shown.
+  const found = all.slice(0, from.people === true ? RANKED : MOST);
   const ids = found
     .filter((a) => a.login.toLowerCase().startsWith(`${owner.toLowerCase()}/`))
     .map((a) => a.id);
@@ -184,7 +189,15 @@ export async function agentsHere(
           Tenant.listingRows(on, home, ids),
         );
   const byId = new Map((rows?.agents ?? []).map((r) => [r.accountId, r]));
-  return found.map((a) =>
+  const suggested = found.map((a) =>
     a.type === "Bot" ? offered(a.login, byId.get(a.id)) : person(a.login),
   );
+  if (from.people !== true) return suggested;
+  const close = new Set(near.map((l) => l.toLowerCase()));
+  const hears = (one: Suggestion): boolean =>
+    one.held === undefined || close.has(one.login.toLowerCase());
+  return [
+    ...suggested.filter(hears),
+    ...suggested.filter((one) => !hears(one)),
+  ].slice(0, MOST);
 }

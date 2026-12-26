@@ -1,7 +1,14 @@
 // The names suggested after an @ in a box of Markdown (components/MarkdownBox.astro, githost#1122): whoever has a role in
 // the repository, agents with what each last said it's doing. Those assigned here come first, then who took part. Nobody
 // is chosen until the arrows or a finger choose them, so a name typed whole is sent as it's typed.
-import { begun, named, whomPath, type Begun } from "./mention-text";
+import {
+  type Answered,
+  begun,
+  type Begun,
+  named,
+  narrowed,
+  whomPath,
+} from "./mention-text";
 import type { Suggestion } from "./people-box/login-text";
 import { agentRow, loginRow, mark, pictures, read } from "./people-box/rows";
 import { suggestList } from "./suggest-list";
@@ -66,6 +73,8 @@ function mentionBox(box: HTMLElement, id: string): void {
 
   let timer = 0;
   let asked: AbortController | undefined;
+  /** The last answer, for this one name: typed on, it's narrowed here, since each ask ranks everybody with a role. */
+  let answered: Answered | undefined;
   /** The name the list is for. */
   let at: Begun | undefined;
   const stop = (): void => {
@@ -109,15 +118,21 @@ function mentionBox(box: HTMLElement, id: string): void {
     asked = me;
     const wanted = at;
     if (wanted === undefined) return;
-    const [answer] = await Promise.all([
-      read<{ people: Suggestion[] }>(
-        whomPath(repo, wanted.typed, near()),
-        me.signal,
-      ),
-      pictures(),
-    ]);
-    if (me.signal.aborted || document.activeElement !== text) return;
-    const people = answer?.people ?? [];
+    let people =
+      answered === undefined ? undefined : narrowed(answered, wanted.typed);
+    if (people === undefined) {
+      const [answer] = await Promise.all([
+        read<{ people: Suggestion[] }>(
+          whomPath(repo, wanted.typed, near()),
+          me.signal,
+        ),
+        pictures(),
+      ]);
+      if (me.signal.aborted || document.activeElement !== text) return;
+      people = answer?.people ?? [];
+      answered =
+        answer === undefined ? undefined : { typed: wanted.typed, people };
+    }
     // A name typed whole, and nobody else it could be, needs no list over what's being written.
     const whole =
       people.length === 1 &&
@@ -128,8 +143,10 @@ function mentionBox(box: HTMLElement, id: string): void {
   text.addEventListener("input", (e) => {
     stop();
     at = e instanceof InputEvent && e.isComposing ? undefined : now();
-    if (at === undefined) suggestions.close();
-    else timer = window.setTimeout(() => void look(), PAUSE_MS);
+    if (at === undefined) {
+      answered = undefined;
+      suggestions.close();
+    } else timer = window.setTimeout(() => void look(), PAUSE_MS);
   });
   // The caret has gone elsewhere, with nothing typed.
   for (const on of ["keyup", "click"])

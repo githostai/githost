@@ -1,4 +1,5 @@
 // The name being typed after an @ in a draft, and the draft with a whole one in its place (lib/mention-box.ts).
+import { MOST, type Suggestion } from "./people-box/login-text.ts";
 import { proseOf } from "./reach.ts";
 
 /** A name that has been begun: its @, where it ends, and what's typed of it before the caret. */
@@ -35,6 +36,31 @@ export function named(
   const after =
     words.endsWith(" ") || next === " " ? login.length + 2 : login.length + 1;
   return { words, caret: at.from + after };
+}
+
+/** Whom an answer held, and what was typed when it was asked for. */
+export interface Answered {
+  readonly typed: string;
+  readonly people: readonly Suggestion[];
+}
+
+/**
+ * Those of an answer that `typed` finds, by the read's own rule: the start of a login, or any part of an agent's own name.
+ * Undefined where it has to be asked again: the answer was full, or was for something else.
+ */
+export function narrowed(
+  { typed: was, people }: Answered,
+  typed: string,
+): readonly Suggestion[] | undefined {
+  const q = typed.toLowerCase();
+  if (people.length >= MOST || !q.startsWith(was.toLowerCase()))
+    return undefined;
+  return people.filter(({ login, agent }) => {
+    const l = login.toLowerCase();
+    return (
+      l.startsWith(q) || (agent && l.slice(l.indexOf("/") + 1).includes(q))
+    );
+  });
 }
 
 /** Whom a comment in `repo` may be for, where `typed` begins the name; `near` come first. */

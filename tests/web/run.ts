@@ -828,7 +828,7 @@ jobs:
   const grant = async (
     repo: string,
     who: Principal,
-    permission: "pull" | "push" | "admin",
+    permission: "pull" | "triage" | "push" | "admin",
     by: Principal = keeper,
   ): Promise<void> => {
     const full = repo.includes("/") ? repo : `acceptance/${repo}`;
@@ -5627,6 +5627,73 @@ jobs:
       ownerToken: ada.token,
     });
   });
+  await check(
+    "whom a comment is for, after an @: whoever has a role finds the others by name; a passer-by finds nobody, and `near` adds nobody",
+    async () => {
+      const agent = await principal(adaClaimed.session, {
+        kind: "agent",
+        name: "door-bot",
+        ownerToken: ada.token,
+      });
+      const auth = `Bearer ${ada.token}`;
+      const R = "/api/v3/repos/ada/whom-for";
+      await api("POST", "/api/v3/user/repos", {
+        auth,
+        body: { name: "whom-for", private: false },
+      });
+      await api("PUT", `${R}/collaborators/ada%2Fdoor-bot`, {
+        auth,
+        body: { permission: "push" },
+      });
+      const visitor = await principal(adaClaimed.session, {
+        kind: "user",
+        name: "at-the-door",
+      });
+      const them = browser();
+      await them.post("/signin", {
+        name: visitor.name,
+        token: visitor.token,
+      });
+      const found = async (
+        as: typeof them,
+        rest: string,
+      ): Promise<{ login: string; doing?: string }[]> => {
+        const path = `/-/read/agents?repo=ada%2Fwhom-for&people=1&${rest}`;
+        const r = await as.get(path);
+        expect(r.status === 200, `${path}: ${String(r.status)}`);
+        return (
+          JSON.parse(r.html) as { people: { login: string; doing?: string }[] }
+        ).people;
+      };
+      const logins = async (as: typeof them, rest: string): Promise<string> =>
+        (await found(as, rest)).map((p) => p.login).join(" ");
+      const near = "near=ada%2Fdoor-bot%2Cacceptance-agents%2Fidle&text=";
+      expect(
+        (await logins(b, near)) === "ada/door-bot",
+        `ada is offered "${await logins(b, near)}", not her agent alone`,
+      );
+      for (const rest of ["text=", "text=bot", "text=ada%2Fdoor-bot", near]) {
+        const told = await logins(them, rest);
+        expect(told === "", `${rest} tells a passer-by of ${told}`);
+      }
+      // Asked in, with triage: names, and not what the agent last said, which is for whoever may read its account's list.
+      await api("POST", "/api/v3/user/statuses", {
+        auth: `Bearer ${agent.token}`,
+        body: { text: "Counting the boats." },
+      });
+      expect(
+        (await found(b, near))[0]?.doing === "Counting the boats.",
+        "ada isn't told what her agent says it's doing",
+      );
+      await grant("ada/whom-for", visitor, "triage", ada);
+      const inside = await found(them, near);
+      expect(
+        inside.map((p) => p.login).join(" ") === "ada/door-bot ada" &&
+          inside.every((p) => p.doing === undefined),
+        `somebody with triage is told ${JSON.stringify(inside)}`,
+      );
+    },
+  );
   await check(
     "choosing an agent: part of a name finds it for whoever may read its owner's list; anybody else signed in types the whole of it",
     async () => {

@@ -42,7 +42,7 @@ export const GET: APIRoute = ({ url, locals }) => {
     const people =
       typed === undefined || from === undefined
         ? []
-        : await agentsHere(locals.services, from, typed, near);
-    return { people: people.filter((p) => p.login !== locals.me?.name) };
+        : await agentsHere(locals.services, from, typed, near, locals.me?.name);
+    return { people };
   });
 };

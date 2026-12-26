@@ -246,6 +246,8 @@ const movedFrom = !t.file && !t.outdated && wrote !== null && wrote !== t.line ?
 </div>
 <style>
   .thread { border: 1px solid var(--border-surface); border-radius: var(--radius-container); font-size: var(--text-sm); background: var(--bg-canvas); overflow: hidden; min-width: 0; }
+  /* The names suggested after an @ reach past its foot (lib/mention-box.ts). */
+  .thread:has(:global(.suggest:not([hidden]))) { overflow: visible; } /* global: the list is made by a script */
   .thread-where { display: flex; flex-wrap: wrap; gap: var(--space-inline); align-items: baseline; margin: 0; padding: var(--space-inline) var(--space-parts); background: var(--bg-subtle); color: var(--fg-muted); border-bottom: 1px solid var(--border-default); font-size: var(--text-xs); overflow-wrap: anywhere; }
   .thread-hunk { overflow-x: auto; border-bottom: 1px solid var(--border-default); }
   .thread-hunk table.code { width: 100%; }

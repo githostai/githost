@@ -1,7 +1,7 @@
 // The name being typed after an @, and what taking a suggestion leaves in the draft (lib/mention-text.ts, githost#1122).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { begun, named, whomPath } from "../src/lib/mention-text.ts";
+import { begun, named, narrowed, whomPath } from "../src/lib/mention-text.ts";
 
 /** `draft` with its caret at the `|`. */
 const at = (draft: string) => {
@@ -56,5 +56,31 @@ void test("the read is asked for people too, and whom to put first", () => {
   assert.equal(
     whomPath("harbor/host", "", []),
     "/-/read/agents?repo=harbor%2Fhost&people=1&text=",
+  );
+});
+
+void test("typed on, an answer that held everybody is narrowed without asking again", () => {
+  const one = (login: string) => ({
+    login,
+    agent: login.includes("/"),
+    here: false,
+  });
+  const people = ["tim", "harbor/tide-tables", "harbor/chart-tidy"].map(one);
+  const of = (typed: string): string[] | undefined =>
+    narrowed({ typed: "ti", people }, typed)?.map((p) => p.login);
+  assert.deepEqual(of("tid"), ["harbor/tide-tables", "harbor/chart-tidy"]);
+  assert.deepEqual(of("TIM"), ["tim"]);
+  assert.deepEqual(of("tix"), []);
+  assert.equal(of("t"), undefined, "fewer letters may find others");
+  const full = Array.from({ length: 10 }, (_, i) =>
+    one(`harbor/ti${String(i)}`),
+  );
+  assert.equal(narrowed({ typed: "ti", people: full }, "ti1"), undefined);
+});
+
+void test("taking a name writes the name, and nothing of what the agent said", () => {
+  assert.equal(
+    taken("Ask @ti|", "harbor/tide-tables"),
+    "Ask @harbor/tide-tables |",
   );
 });

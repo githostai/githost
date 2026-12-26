@@ -207,4 +207,52 @@ export default async function walk(w: Walk): Promise<void> {
     await fits(page, `a line at ${String(width)}`);
     await w.shot(`line-${String(width)}`);
   }
+
+  // A review's own words, and a reply in a thread, whose card cuts off what's past its edge.
+  const api = async (method: string, path: string, body?: object) => {
+    const r = await fetch(`${base}/api/v3/repos/${REPO}${path}`, {
+      method,
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    check(`${method} ${path}`, r.ok, r.status);
+    return r.json();
+  };
+  const number = String(opened["number"]);
+  const files = (await api("GET", `/pulls/${number}/files`)) as {
+    filename: string;
+  }[];
+  const { head } = (await api("GET", `/pulls/${number}`)) as {
+    head: { sha: string };
+  };
+  await api("POST", `/pulls/${number}/comments`, {
+    body: "Is this the right file?",
+    commit_id: head.sha,
+    path: files[0]?.filename,
+    subject_type: "file",
+  });
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto(pull);
+    await page.locator(".thread-reply > summary").first().click();
+    await page.locator(".thread-reply textarea:visible").first().click();
+    await page.keyboard.type("@ti");
+    const reply = await settled(page);
+    check(`a reply at ${String(width)}: it suggests`, reply.length > 0, reply);
+    await fits(page, `a reply at ${String(width)}`);
+    await w.shot(`reply-${String(width)}`);
+    await page.goto(`${pull}/files`);
+    const review = page.locator(".review-form textarea[name=body]").first();
+    if (!(await review.isVisible()))
+      await page.locator(".review-form").first().click();
+    await review.click();
+    await page.keyboard.type("@ti");
+    const said = await settled(page);
+    check(`a review at ${String(width)}: it suggests`, said.length > 0, said);
+    await fits(page, `a review at ${String(width)}`);
+    await w.shot(`review-${String(width)}`);
+  }
 }

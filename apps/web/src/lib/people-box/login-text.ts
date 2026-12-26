@@ -24,6 +24,9 @@ export const ownedBy = (owner: string, typed: string): string => {
   return t === "" || t.includes("/") ? t : `${owner}/${t}`;
 };
 
+/** The most suggested at once: fewer is everybody there is. */
+export const MOST = 10;
+
 /** Which agents a box offers, where it asks for an agent alone. */
 export type AgentsFrom =
   /**
