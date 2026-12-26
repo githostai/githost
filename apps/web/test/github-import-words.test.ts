@@ -7,6 +7,7 @@ import {
   missingLine,
   moreElsewhere,
   readingWords,
+  siteLeftThere,
   siteThere,
   unreadYet,
 } from "../src/lib/repo/github-import-words.ts";
@@ -75,6 +76,7 @@ void test("what puts the website online there, and when it may refuse what's mad
     host: "Vercel",
     at,
     mayRefuse: false,
+    mirrored: undefined,
   });
   assert.equal(of("vercel", true)?.mayRefuse, true);
   // Not known to be public: the careful words.
@@ -83,6 +85,7 @@ void test("what puts the website online there, and when it may refuse what's mad
     host: "GitHub Pages",
     at,
     mayRefuse: false,
+    mirrored: undefined,
   });
   // Nothing for over a year: it may be somewhere else by now.
   assert.equal(
@@ -90,4 +93,33 @@ void test("what puts the website online there, and when it may refuse what's mad
     undefined,
   );
   assert.equal(siteThere({}, now), undefined);
+});
+
+void test("a change merged here says the website is put online from GitHub, until that's sorted out", () => {
+  const now = Date.UTC(2026, 11, 26);
+  const day = 24 * 60 * 60_000;
+  const copied = {
+    startedAt: now - 2 * day,
+    site: {
+      host: "vercel",
+      at: now - 3 * day,
+      private: false,
+      mirrored: false,
+    },
+  } as const;
+  const change = { mergedAt: now - day, wentOut: false, siteHere: false };
+  assert.equal(siteLeftThere(copied, change, now)?.host, "Vercel");
+  const quiet = [
+    [undefined, change],
+    // Passed on already, or the reader may not know whether it is.
+    [{ ...copied, site: { ...copied.site, mirrored: true } }, change],
+    [{ ...copied, site: { ...copied.site, mirrored: undefined } }, change],
+    // Merged on GitHub, before it came here.
+    [copied, { ...change, mergedAt: now - 5 * day }],
+    // Something here puts it online, or githost can't tell.
+    [copied, { ...change, wentOut: true }],
+    [copied, { ...change, siteHere: true }],
+    [copied, { ...change, siteHere: undefined }],
+  ] as const;
+  for (const [c, m] of quiet) assert.equal(siteLeftThere(c, m, now), undefined);
 });

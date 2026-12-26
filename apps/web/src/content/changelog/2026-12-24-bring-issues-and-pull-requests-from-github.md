@@ -24,4 +24,5 @@ listed with links to GitHub. Assignees and reactions don't come, nor which comme
 
 Since December 26, if Vercel or GitHub Pages puts a website online from that repository, the page says so, and what to do so that
 your site stays up to date. Vercel may refuse changes you make here when the repository on GitHub is private, so for those the page
-says to go on merging on GitHub.
+says to go on merging on GitHub. After a merge here, the pull request tells the repository's administrators if the change hasn't been passed
+on to GitHub, with a link to set that up.
