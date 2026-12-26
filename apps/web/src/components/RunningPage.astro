@@ -8,7 +8,7 @@
  * It names who pushed the file's newest change, or whose pull request it came of, and says "Not a githost page" for
  * all but a page wholly the reader's own agents' (lib/code/whose-page.ts `lineOf`). A commit that came in within a push
  * of others has nobody recorded, and then it says only where the page is. A pull request's version, or a bare
- * commit's, isn't said to be the repository's.
+ * commit's, isn't said to be the repository's, unless githost recorded that commit on the default branch.
  *
  * Nothing in it moves the page as it's used: what shows only once the page has saved something ("Saved in this browser,
  * not on githost", for the neighbor who fills in a list and thinks everybody sees it) has its room from the start, or on
@@ -48,15 +48,17 @@ interface Props {
   changes: readonly Commit[];
   /** Those are all its changes. */
   allChanges: boolean;
+  /** The default branch holds this version, by githost's own record. */
+  landed: boolean;
   fills?: boolean;
   /** What was just done, as the file's page says above this: on a phone this covers it, so it's said here. */
   note?: Note | null;
 }
-const { repo, repoId, open, ref, version, commit = ref, pull, path, changes, allChanges, fills = false, note = null } = Astro.props;
+const { repo, repoId, open, ref, version, commit = ref, pull, path, changes, allChanges, landed, fills = false, note = null } = Astro.props;
 const me = Astro.locals.me;
 // What they're called, one read, only where the commit's name is weighed against it. Unread, it's said as another's.
 const called = pushedByMe(changes, me?.name ?? null) && changes[0]?.author.name !== me?.name ? await viewerAccount(Astro.locals.services).then((u) => [u.name], () => []) : [];
-const about = { repo, version, changes, all: allChanges, me: me?.name ?? null, called, shown: (login: string) => agentNamed(login, undefined, undefined, me).shown };
+const about = { repo, version, changes, all: allChanges, landed, me: me?.name ?? null, called, shown: (login: string) => agentNamed(login, undefined, undefined, me).shown };
 const line = lineOf(about);
 const named = lineOf({ ...about, whole: true });
 const file = path.split("/").at(-1) ?? path;

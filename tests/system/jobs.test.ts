@@ -104,6 +104,14 @@ jobs:
           script: |
             const i = await github.rest.issues.create({ ...context.repo, title: "From an action" });
             core.info("made issue " + i.data.number);
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const { data: r } = await github.rest.repos.createRelease({ ...context.repo, tag_name: "v1" });
+            const { data: a } = await github.rest.repos.uploadReleaseAsset({ ...context.repo, release_id: r.id, url: r.upload_url, name: "built.txt", headers: { "content-type": "text/plain" }, data: "from a job" });
+            core.info("attached " + a.name + " " + a.state + " by " + a.uploader.login);
+            const { data: back } = await github.request("GET " + a.url, { headers: { accept: "application/octet-stream" } });
+            core.info("came back: " + Buffer.from(back).toString());
       - {run: 'gh api "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/issues/2" --jq .title', env: {GH_TOKEN: "\${{ github.token }}"}}
       - {run: 'echo "one=$(gh api "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/pulls/1" --jq .title)"', env: {GH_TOKEN: "\${{ github.token }}"}}
       - {run: 'echo "all=$(gh api "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/pulls" --jq length)"', env: {GH_TOKEN: "\${{ github.token }}"}}
@@ -435,6 +443,9 @@ void describe("a run's jobs on serve:system", () => {
     const l = await r.log("write");
     strictEqual(r.conclusion, "success", l);
     match(l, /made issue 2/);
+    // A release with a file attached, as a workflow publishes one (githost#1141).
+    match(l, /attached built\.txt uploaded by github-actions\[bot\]/);
+    match(l, /came back: from a job/);
     match(l, /Z From an action/);
     match(l, /Z one=From the side/);
     match(l, /Z all=1/);
