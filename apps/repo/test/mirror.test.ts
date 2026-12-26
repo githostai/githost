@@ -456,6 +456,24 @@ describe("mirror", () => {
     expect(new Set(again.map((d) => d.event)).size).toBe(2);
   });
 
+  it("tells whoever set it up again, though the last one was told", async () => {
+    await repository(9613, "public", []);
+    await inRepo(9613, (c) =>
+      MirrorOps.put(c, { remote: "github.com/b/x", key: "GITHUB_MIRROR" }, 11),
+    );
+    seams.given.delete("GITHUB_MIRROR");
+    await pushNow(9613);
+    expect(await told(9613)).toHaveLength(1);
+    // Set up again by the release before this one, which leaves told_at as it was.
+    await inRepo(9613, (c) => {
+      c.sql.exec("UPDATE mirror SET set_at = told_at + 1");
+      MirrorOps.pushNow(c);
+    });
+    await pushNow(9613);
+    seams.given.add("GITHUB_MIRROR");
+    expect(await told(9613)).toHaveLength(2);
+  });
+
   it("tells of a failure it tries again only once that has lasted an hour", async () => {
     await repository(9609, "public", [], { down: true });
     await inRepo(9609, (c) =>

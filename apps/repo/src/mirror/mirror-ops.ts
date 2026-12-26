@@ -247,8 +247,9 @@ function pushNow(context: Repo.Context): Mirror.View {
 function tellStopped(context: Repo.Context, now: number, again: boolean): void {
   const { sql, entity } = context;
   const row = MirrorSql.select(sql);
-  if (row === undefined || row.failingSince === null || row.toldAt !== null)
-    return;
+  if (row === undefined || row.failingSince === null) return;
+  // Told since it was set up as it is now: whoever sets it up again hasn't been.
+  if (row.toldAt !== null && row.toldAt >= row.setAt) return;
   if (again && now - row.failingSince < TELL_AFTER_MS) return;
   const { host, path } = row.remote;
   const why = pushFailure(row.lastPush?.error ?? "", host).said;
