@@ -1979,7 +1979,7 @@ describe("RepoService POST /git/receive", () => {
     ).toEqual({
       refused: "forbidden",
       message:
-        "this job's token lacks contents:write (the workflow's permissions grant it)",
+        "this job's token lacks contents:write (add `contents: write` to its workflow's `permissions`)",
     });
     // A re-run is the run's next attempt: the first attempt's seal holds nothing here.
     await sql(r.repoId, (s) => {
