@@ -345,8 +345,8 @@ with one table of what each action needs: roles are
 `read < triage < write < maintain < admin`, and `reader` is `read` and `writer` is `write`. What each allows:
 
 - **Outsider** (no role): every repo endpoint answers 404; git answers 403/404.
-- **Reader**: reads everything in the repo; can comment on pull requests; cannot push,
-  approve or request changes.
+- **Reader**: reads everything in the repo; can open and comment on issues and pull requests, and review; cannot push,
+  and their approval doesn't count toward a merge.
 - **Writer**: also pushes. A writer with `refs` may only create, update or delete refs
   matching one of its patterns; refs outside are refused per ref (`[remote rejected] … (not
   permitted)`). Any writer may open pull requests (`refs/for/*`) against any branch.
