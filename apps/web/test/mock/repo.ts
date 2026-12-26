@@ -7217,9 +7217,18 @@ function agentsHome(url: URL, org: boolean): Response {
             {
               repoId: 7,
               issue: 6,
-              pull: 11,
+              pull: null,
+              commit: "e".repeat(40),
               title: "Read a header row",
               closedAt: Date.now() - 26 * 3_600_000,
+            },
+            {
+              repoId: 7,
+              issue: 5,
+              pull: null,
+              comment: 77,
+              title: "Find the slowest file",
+              closedAt: Date.now() - 27 * 3_600_000,
             },
           ]
         : [],

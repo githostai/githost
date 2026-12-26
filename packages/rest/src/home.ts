@@ -582,7 +582,7 @@ export async function homeSpend(deps: Deps, timeZone: string | null) {
 }
 
 /**
- * homeSpend, what a merge got done and what there is to try (githost#716), both
+ * homeSpend, what got done and what there is to try (githost#716), both
  * since `since` (ms; 0 for as far back as it's kept), for githost's own Home. Calls: those of one of
  * them (BOUNDS.home), or one fewer with the `owners` already read.
  */
@@ -640,6 +640,8 @@ export async function home(
         repository_id: o.repoId,
         issue: { number: o.issue, title: o.title },
         pull_number: o.pull,
+        commit_id: o.commit ?? null,
+        comment_id: o.comment ?? null,
         closed_at: whenOf(o.closedAt),
       })),
       more: r.read.some(({ a }) => a.done.more),
