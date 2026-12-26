@@ -899,7 +899,7 @@ async function tenantMentioned(
   ref: Tenant.Ref,
   q: Reach.MentionedQuery,
 ): Promise<Reach.MentionedAnswer> {
-  return (
+  const answer = await (
     await callTenant(
       access,
       ref,
@@ -911,7 +911,8 @@ async function tenantMentioned(
           chain: q.chain.join(","),
         }),
     )
-  ).json<Reach.MentionedAnswer>();
+  ).json<Older<Reach.MentionedAnswer, "offline">>();
+  return { ...answer, offline: answer.offline ?? null };
 }
 
 /** `POST /reach/teams/which` (repo `teams`): slugs to the org's team ids. 422 `too-many-slugs`. */
