@@ -50,6 +50,7 @@ void describe("where the money went, in words", () => {
       agents_count = 0,
       named = 0,
       more = false,
+      stopped = false,
     ) =>
       endsOf({
         left_usd,
@@ -61,9 +62,11 @@ void describe("where the money went, in words", () => {
             id: i,
             type: "Bot" as const,
             html_url: null,
+            stopped,
           })),
         },
       });
+    assert.equal(endsOf(null), undefined);
     assert.equal(of(null), undefined);
     assert.equal(
       of(418.97)?.left,
@@ -80,14 +83,15 @@ void describe("where the money went, in words", () => {
     assert.deepEqual(of(null, 1, 1), {
       logins: ["ada/a0"],
       others: undefined,
-      one: true,
+      one: "up",
       left: undefined,
     });
+    assert.equal(of(null, 1, 1, false, true)?.one, "stopped");
     // What's left never reads as the most there can be, where somebody has no limit.
     assert.deepEqual(of(20, 5, 3), {
       logins: ["ada/a0", "ada/a1", "ada/a2"],
       others: "2 others",
-      one: false,
+      one: undefined,
       left: "The others can spend about $20 more before their budgets stop them.",
     });
     assert.equal(of(null, 50, 3, true)?.others, "at least 47 others");

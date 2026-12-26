@@ -113,6 +113,7 @@ const spend = (
   left_usd: null,
   runs_out_at: null,
   unlimited_agents_count: 0,
+  unlimited_agents_more: false,
   leads: [],
   left_out: [],
 });

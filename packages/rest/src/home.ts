@@ -701,7 +701,7 @@ function daysIn(timeZone: string | null, count = DAYS): Days {
 function spendShape(
   origin: string,
   { zone, now, bounds }: Days,
-  r: OwnersRead<Tenant.Listing.Spending>,
+  r: OwnersRead<Awaited<ReturnType<typeof Tenant.spend>>>,
 ) {
   const { read, leftOut } = r;
   const login = loginIn(r);
@@ -739,7 +739,13 @@ function spendShape(
       left === null || lastHour <= 0
         ? null
         : iso(now + (left / lastHour) * 3_600_000),
-    unlimited_agents_count: read.reduce((n, { a }) => n + a.noLimit.agents, 0),
+    // Null for a few minutes after a deploy, while somebody's Tenant can't say yet; and whether there are more.
+    unlimited_agents_count: read.reduce<number | null>(
+      (n, { a }) =>
+        n === null || a.noLimit === undefined ? null : n + a.noLimit.agents,
+      0,
+    ),
+    unlimited_agents_more: read.some(({ a }) => a.noLimit?.more === true),
     leads: leads.map(({ owner, l }) => ({
       agent: {
         login: login(owner) + "/" + l.login,

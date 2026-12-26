@@ -2454,7 +2454,7 @@ async function fakeTenant(
         noLimit: {
           agents: 1,
           more: false,
-          who: [{ accountId: 2 ** 40 + 77, login: "scout" }],
+          who: [{ accountId: 2 ** 40 + 77, login: "scout", stopped: false }],
         },
         since: Date.UTC(2026, 11, 10),
         leads: [
@@ -2521,7 +2521,7 @@ async function fakeTenant(
           noLimit: {
             agents: 1,
             more: false,
-            who: [{ accountId: 2 ** 40 + 77, login: "scout" }],
+            who: [{ accountId: 2 ** 40 + 77, login: "scout", stopped: false }],
           },
         },
         spendingNow: {

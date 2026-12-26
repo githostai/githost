@@ -165,18 +165,20 @@ const aboutLeft = (n: number): string =>
  * How their spending ends (githost#1134): what's left of all their budgets, and who has none. Undefined where there's
  * neither to say.
  */
-export function endsOf({ left_usd: left, no_limit: none }: Spent["budgets"]):
+export function endsOf(budgets: Spent["budgets"]):
   | {
       /** Whom nothing limits, to name. */
       readonly logins: readonly string[];
       /** How many more there are: "2 others"; undefined for none. */
       readonly others: string | undefined;
-      /** One alone, named. */
-      readonly one: boolean;
+      /** One alone, named, and whether it's stopped while those it made go on. */
+      readonly one: "up" | "stopped" | undefined;
       /** What's left, as a sentence; undefined where nobody has a budget. */
       readonly left: string | undefined;
     }
   | undefined {
+  if (budgets === null) return undefined;
+  const { left_usd: left, no_limit: none } = budgets;
   const logins = none.agents.flatMap((a) => a.login ?? []);
   const more = none.agents_count - logins.length;
   const free = none.agents_count > 0;
@@ -188,7 +190,12 @@ export function endsOf({ left_usd: left, no_limit: none }: Spent["budgets"]):
   return {
     logins,
     others,
-    one: none.agents_count === 1 && logins.length === 1,
+    one:
+      none.agents_count !== 1 || logins.length !== 1
+        ? undefined
+        : none.agents[0]?.stopped === true
+          ? "stopped"
+          : "up",
     left:
       left === null
         ? undefined

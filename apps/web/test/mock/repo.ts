@@ -7291,7 +7291,7 @@ function agentsSpent(url: URL): Response {
         noLimit: {
           agents: 1,
           more: false,
-          who: [{ accountId: 201, login: "ledger-bot" }],
+          who: [{ accountId: 201, login: "ledger-bot", stopped: false }],
         },
       },
       spendingNow: { agents: 0, more: false, who: [] },
@@ -7344,7 +7344,7 @@ function agentsSpent(url: URL): Response {
       noLimit: {
         agents: 1,
         more: false,
-        who: [{ accountId: 201, login: "ledger-bot" }],
+        who: [{ accountId: 201, login: "ledger-bot", stopped: false }],
       },
     },
     spendingNow: {

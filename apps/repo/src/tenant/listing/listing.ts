@@ -180,8 +180,8 @@ interface ListingIncidents {
 }
 
 /**
- * The agents nothing limits (githost#1134): made by a person, with no budget, and nobody stopped them. Those they made
- * spend without a limit too, unless they have a budget of their own.
+ * The agents nothing limits (githost#1134): made by a person, with no budget. Those they made spend without a limit
+ * too, unless they have a budget of their own.
  */
 interface ListingNoLimit {
   readonly agents: number;
@@ -191,6 +191,8 @@ interface ListingNoLimit {
   readonly who: readonly {
     readonly accountId: number;
     readonly login: string;
+    /** It's stopped, and those it made weren't stopped with it. */
+    readonly stopped: boolean;
   }[];
 }
 

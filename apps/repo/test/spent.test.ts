@@ -178,7 +178,7 @@ describe("where the money went", () => {
           ownSince: null,
         },
       ]);
-    const lead = { accountId: LEAD, login: "lead" };
+    const lead = { accountId: LEAD, login: "lead", stopped: false };
     // Neither has a budget: the lead is named though it never spent, and the one it made is limited by nothing but the lead.
     expect(await read()).toEqual({
       left: null,
@@ -191,18 +191,29 @@ describe("where the money went", () => {
       left: 75,
       noLimit: { agents: 0, more: false, who: [] },
     });
-    // The lead's is taken away: the helper's still stands. And a stopped one spends nothing.
+    // The lead's is taken away: the helper's still stands.
     await money(LEAD, 4, 10, null, 0);
     expect(await read()).toEqual({
       left: 25,
       noLimit: { agents: 1, more: false, who: [lead] },
     });
-    await within((sql) =>
-      sql.exec(
-        "UPDATE agent_listing SET stopped_at = 5 WHERE account_id = ?",
-        LEAD,
-      ),
-    );
+    // Stopped by itself, it leaves the helper running, which nothing limits once its budget goes too.
+    const stop = (top: string | null) =>
+      within((sql) =>
+        sql.exec(
+          "UPDATE agent_listing SET stopped_at = 5, stopped_top = ? WHERE account_id = ?",
+          top,
+          LEAD,
+        ),
+      );
+    await stop(null);
+    await money(HELPER, 4, 15, null, 0);
+    expect(await read()).toEqual({
+      left: null,
+      noLimit: { agents: 1, more: false, who: [{ ...lead, stopped: true }] },
+    });
+    // With everyone under it, nobody spends.
+    await stop("mona/lead");
     expect((await read()).noLimit.agents).toBe(0);
   });
 

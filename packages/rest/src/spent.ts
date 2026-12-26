@@ -80,6 +80,35 @@ export function dayAsked(raw: string | null): string | undefined {
   return raw;
 }
 
+/**
+ * What's left of all their budgets as of now, each dollar once: null where none has one. And who has no limit: made by a
+ * person, with no budget. Those it made have none either, unless given one; `stopped`, it's those that go on.
+ */
+function budgetsShape<Agent>(
+  told: readonly (Tenant.Listing.Budgets & { readonly owner: number })[],
+  named: (
+    owner: number,
+    agent: { readonly accountId: number; readonly login: string },
+  ) => Agent,
+) {
+  const held = told.flatMap(({ left }) => left ?? []);
+  return {
+    left_usd: held.length === 0 ? null : usd(held.reduce((n, x) => n + x, 0)),
+    no_limit: {
+      agents_count: told.reduce((n, { noLimit }) => n + noLimit.agents, 0),
+      more: told.some(({ noLimit }) => noLimit.more),
+      agents: told
+        .flatMap(({ owner, noLimit }) =>
+          noLimit.who.map((w) => ({
+            ...named(owner, w),
+            stopped: w.stopped,
+          })),
+        )
+        .slice(0, NO_LIMIT_NAMED),
+    },
+  };
+}
+
 /** What `spent` answers. */
 export type Spent = Awaited<ReturnType<typeof spent>>;
 
@@ -174,7 +203,11 @@ export async function spent(
     usd: usd(g.microUsd),
     days: g.days.map(usd),
   });
-  const held = r.read.flatMap(({ a }) => a.budgets.left ?? []);
+  // Null for a few minutes after a deploy, while somebody's Tenant can't say yet: never read as nobody without a limit.
+  const told = r.read.flatMap(({ owner, a }) =>
+    a.budgets === undefined ? [] : [{ owner, ...a.budgets }],
+  );
+  const budgets = told.length < r.read.length ? null : told;
   const placed = new Map(agents.map((x, i) => [x.agent.accountId, i]));
   /** Where it is in `agents`; after them all where it isn't. */
   const place = (id: number) => placed.get(id) ?? SHOWN;
@@ -216,23 +249,7 @@ export async function spent(
         .toSorted((x, y) => place(x.id) - place(y.id))
         .slice(0, NAMED),
     },
-    // What's left of all their budgets as of now, each dollar once: null where none has one. And who has no limit: made
-    // by a person, with no budget, and not stopped. Those it made have none either, unless given one.
-    budgets: {
-      left_usd: held.length === 0 ? null : usd(held.reduce((n, x) => n + x, 0)),
-      no_limit: {
-        agents_count: r.read.reduce(
-          (n, { a }) => n + a.budgets.noLimit.agents,
-          0,
-        ),
-        more: r.read.some(({ a }) => a.budgets.noLimit.more),
-        agents: r.read
-          .flatMap(({ owner, a }) =>
-            a.budgets.noLimit.who.map((w) => agentShape(owner, w)),
-          )
-          .slice(0, NO_LIMIT_NAMED),
-      },
-    },
+    budgets: budgets === null ? null : budgetsShape(budgets, agentShape),
     // How many agents spent something, those not named included; null where that isn't counted.
     agents_count: r.read.reduce<number | null>(
       (n, { a }) =>

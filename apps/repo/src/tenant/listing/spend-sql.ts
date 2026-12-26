@@ -294,8 +294,9 @@ function total(sql: SqlStorage): Total {
 }
 
 /**
- * The agents nothing limits: a person made each, and neither gave it a budget nor stopped it, whether or not it has
- * spent anything yet. The first `named` by what they spent in the days kept. At most `look` + 1 rows.
+ * The agents nothing limits: a person made each and gave it no budget, whether or not it has spent anything yet. A
+ * stopped one is there only where it made others and they weren't stopped with it. Named are the `named` that spent most
+ * in the days kept, of the `look` counted. At most `look` + 1 rows.
  */
 function noLimit(
   sql: SqlStorage,
@@ -303,9 +304,10 @@ function noLimit(
   named: number,
 ): Listing.NoLimit {
   const rows = sql
-    .exec<{ id: number; login: string; spent: number }>(
-      "SELECT account_id AS id, login, spend_total AS spent FROM agent_listing INDEXED BY agent_listing_no_limit " +
-        "WHERE budget IS NULL AND revoked_at IS NULL AND stopped_at IS NULL AND length(path) <= 32 LIMIT ?",
+    .exec<{ id: number; login: string; spent: number; stopped: number }>(
+      "SELECT account_id AS id, login, spend_total AS spent, stopped_at IS NOT NULL AS stopped FROM agent_listing INDEXED BY agent_listing_no_limit " +
+        "WHERE budget IS NULL AND revoked_at IS NULL AND length(path) <= 32 " +
+        "AND (stopped_at IS NULL OR (stopped_top IS NULL AND created > 0)) LIMIT ?",
       look + 1,
     )
     .toArray();
@@ -317,7 +319,11 @@ function noLimit(
         a.spent === b.spent ? b.id - a.id : b.spent - a.spent,
       )
       .slice(0, named)
-      .map((r) => ({ accountId: r.id, login: r.login })),
+      .map((r) => ({
+        accountId: r.id,
+        login: r.login,
+        stopped: r.stopped === 1,
+      })),
   };
 }
 

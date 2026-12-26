@@ -343,7 +343,8 @@ alone, and `days` still has every day. An agent's token gets `403`.
   is `true` where there may be others than it counted.
 - **`budgets`** is how their spending ends, as of now, whichever days you asked for. `left_usd` is what's left of all their
   budgets, each dollar counted once, or `null` where none has one. `no_limit` has the agents a person made that have no
-  budget and aren't stopped, up to three of them by name. An agent one of them made has no limit either, unless it was given a budget.
+  budget, up to three of them by name. An agent one of them made has no limit either, unless it was given a budget. A stopped one is there, with
+  `stopped`, only where it made others that weren't stopped with it. The whole of `budgets` is `null` for a few minutes after a deploy, while it isn't known.
 - **`on`** is an `issue`, a goal in `words` (`text`, its first 200 characters), `none` where the agent had no goal, or
   `unknown` where it wasn't recorded.
 - **Each `days` list** follows the answer's own `days`, oldest first.

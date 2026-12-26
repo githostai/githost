@@ -374,7 +374,7 @@ describe("GET /api/v3/user/home/stops", () => {
         no_limit: {
           agents_count: 1,
           more: false,
-          agents: [{ login: "mona/scout" }],
+          agents: [{ login: "mona/scout", stopped: false }],
         },
       },
       agents_rest_usd: 1,
