@@ -83,9 +83,10 @@ say that visits are free. I couldn't find out whether they ask for a card. If th
 ```markdown
 @<person> Thank you. Now a safe place here for the key you'll make next, so that only finished work can use it.
 
-1. Open [Environments](https://<githost>/<owner>/<repository>/settings/environments), type `production` and press
-   **Add environment**.
-2. Open it. Under **Which branches and tags**, choose **Only the branches and tags I name**, and add `main`.
+1. Open [Environments](https://<githost>/<owner>/<repository>/settings/environments). Write `production` as the name, and
+   press **Add environment**. Open `production` if it doesn't open by itself.
+2. Under **Which branches and tags**, choose **Only the branches and tags I name**. Write `main` in the box that appears,
+   and save. If there's no box yet, press **Save** first.
 
 From then on, whatever is merged goes online by itself. If you'd rather say yes each time, add yourself there under
 **Who approves**.
@@ -100,8 +101,8 @@ From then on, whatever is merged goes online by itself. If you'd rather say yes 
 
 1. Open [a new key at Cloudflare](https://dash.cloudflare.com/?to=/:account/api-tokens&permissionGroupKeys=%5B%7B%22key%22%3A%22workers_scripts%22%2C%22type%22%3A%22edit%22%7D%5D&name=My%20site%20from%20githost).
    It's filled in already. Press **Review token**, then **Create token**, and copy what it shows.
-2. Open [a new secret here](https://<githost>/<owner>/<repository>/settings/environments/production/secrets/new). For its
-   name, type `CLOUDFLARE_API_TOKEN`. Paste the key as its value, and save.
+2. Open [its place here](https://<githost>/<owner>/<repository>/settings/environments/production/secrets/new?name=CLOUDFLARE_API_TOKEN).
+   Its name is filled in. Paste the key as the value, and save.
 
 Don't send me the key: I don't need to see it.
 
@@ -116,7 +117,8 @@ Don't send me the key: I don't need to see it.
   enough of a limit: with it, a deploy can still [reach what the account
   stores](https://developers.cloudflare.com/workers/authorization/).
 - **The Account ID isn't a key,** and goes in the workflow as it is. Cloudflare doesn't say whether to keep it private. In a
-  public repository, your person can save it beside the key instead, and send you nothing.
+  public repository, your person can save it beside the key instead, and send you nothing: the same link, ending in
+  `CLOUDFLARE_ACCOUNT_ID`.
 
 ## Put the site online after a merge
 
