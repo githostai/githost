@@ -251,8 +251,10 @@ export default async function walk(w: LiveWalk): Promise<void> {
       );
       await shot(`merge-${as}`);
 
-      const table = page.locator("#issue-body table").first();
-      const past = await table.evaluate((t) => t.scrollWidth - t.clientWidth);
+      const table = `document.querySelector("#issue-body table")`;
+      const past = await page.evaluate<number>(
+        `${table}.scrollWidth - ${table}.clientWidth`,
+      );
       const more = page.locator("#issue-body .table-goes-on:visible").first();
       const goesOn = (await more.count()) === 1;
       check(
@@ -263,11 +265,11 @@ export default async function walk(w: LiveWalk): Promise<void> {
       if (goesOn) {
         await more.click();
         await page.waitForTimeout(700);
-        const left = await table.evaluate(
-          (t) => t.scrollWidth - t.clientWidth - t.scrollLeft,
+        const left = await page.evaluate<number>(
+          `${table}.scrollWidth - ${table}.clientWidth - ${table}.scrollLeft`,
         );
         check(`${as}: a press shows its last column`, left <= 1, left);
-        await table.scrollIntoViewIfNeeded();
+        await page.evaluate(`${table}.scrollIntoView({ block: "center" })`);
         await shot(`table-${as}`);
       }
 
