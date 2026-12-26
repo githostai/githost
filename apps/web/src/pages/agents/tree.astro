@@ -18,7 +18,8 @@ import type { AgentsOwner } from "../../lib/account/agents";
 import { myOrgs } from "../../lib/account/orgs";
 import { viewerOwner } from "../../lib/account/people-index";
 import { agentNamed } from "../../lib/account/sessions";
-import { SPENT_DAYS, hasAgents, nestTeam, readMembers, tallyOf } from "../../lib/account/team";
+import { SPENT_DAYS, mostAgents, nestTeam, readMembers, tallyOf } from "../../lib/account/team";
+import { FOLD_TEAMS_PAST } from "../../lib/account/tree-fold";
 import { usdDown, usdRow } from "../../lib/money";
 import { plural } from "../../lib/format";
 import { agentShown, agentPath, loginParam } from "../../lib/format";
@@ -33,9 +34,9 @@ if (services.viewerId === null) return Astro.redirect(`/signin?${new URLSearchPa
 const orgs = await myOrgs(services);
 const asked = Astro.url.searchParams.get("org");
 const self = await viewerOwner(services, Astro.locals.me?.name);
-// As /agents: a person whose team is all in an organization meets it, not an empty "Yours".
+// A person most of whose agents are in an organization meets those, not the one or none of their own.
 const viewerId = services.viewerId;
-const fallback = asked === null && Astro.url.searchParams.get("under") === null && Astro.url.searchParams.get("mine") !== "1" && self !== null && orgs.length > 0 && viewerId !== null && !isAgentId(viewerId) && !(await hasAgents(services, self)) ? orgs[0]! : null;
+const fallback = asked === null && Astro.url.searchParams.get("under") === null && Astro.url.searchParams.get("mine") !== "1" && self !== null && orgs.length > 0 && viewerId !== null && !isAgentId(viewerId) ? await mostAgents(services, self, orgs) : null;
 const org = asked !== null ? (orgs.find((o) => o.org.toLowerCase() === asked.toLowerCase()) ?? null) : fallback;
 // Below one agent: its owner's tree, from it. auth decides whether the viewer may read it.
 const belowName = Astro.url.searchParams.get("under");
@@ -94,8 +95,8 @@ const description = belowShort !== null ? `The agents ${belowShort} started, and
         <p class="tr-note">Nobody on this page.</p>
       ) : (
         <div class="tr-sheet">
-          <p class="tr-sum">{page.next !== null && "On this page: "}{plural(page.agents.length, "agent")}{all !== null ? all.usd > 0 && <> · {usdRow(all.usd)} spent {all.since === null ? `in the last ${SPENT_DAYS} days` : <>since <Time at={all.since} format="date" /></>}{(page.next !== null || at.after !== null) && " by the whole team"}, retired agents included</> : spent > 0 && <> · {usdDown(spent)} spent{hidden && <> by the {seen} whose spend you can see</>}</>}{unheard > 0 && <> · <span class="tr-unheard">{unheard} {unheard === 1 ? "hasn't" : "haven't"} heard you</span></>}{stopped > 0 && <> · <span class="tr-stopped">{stopped} stopped</span></>}{chosen > 0 && <> · {chosen} stopped by choice</>}</p>
-          <AgentTreeList nodes={nestTeam(page.agents)} owner={owner.login} full teams top />
+          <p class="tr-sum">{page.next !== null && "On this page: "}{plural(page.agents.length, "agent")}{all !== null ? all.usd > 0 && <> · {usdRow(all.usd)} spent {all.since === null ? `in the last ${SPENT_DAYS} days` : <>since <Time at={all.since} format="date" /></>}{(page.next !== null || at.after !== null) && " by the whole team"}, retired agents included</> : spent > 0 && <> · {usdDown(spent)} spent{hidden && <> by the {seen} whose spend you can see</>}</>}{unheard > 0 && <> · <span class="tr-unheard">{unheard} not getting messages</span></>}{stopped > 0 && <> · <span class="tr-stopped">{stopped} stopped</span></>}{chosen > 0 && <> · {chosen} stopped by choice</>}</p>
+          <AgentTreeList nodes={nestTeam(page.agents)} owner={owner.login} full teams top foldTeams={page.agents.length > FOLD_TEAMS_PAST} />
         </div>
       )}
     </Pagination>

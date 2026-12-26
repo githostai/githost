@@ -108,6 +108,8 @@
     "./said-named": "./src/said/said-named.ts",
     "./said-client": "./src/said/said-client.ts",
     "./runner-queue": "./src/runner-queue/index.ts",
+    "./goals-client": "./src/goals/goals-client.ts",
+    "./goals": "./src/goals/goals.ts",
     "./spend-client": "./src/spend/spend-client.ts",
     "./spend": "./src/spend/spend.ts",
     "./tenant": "./src/tenant/index.ts",

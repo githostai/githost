@@ -901,8 +901,8 @@ while it had it. Its words lead to that job on the agent's page.
 - Endings don't matter: "painting" finds "paint". An agent asked for all your words comes before any other, and the last
   asked is first. When no agent was asked for all of them, you get those asked for some, and the page says so.
 - An agent working on an issue is found by the issue's title.
-- The whole of what an agent was asked is looked through, and not the longer brief beside it. When nothing is found, no agent whose
-  goals you may read was asked in those words. You may have used others, so try one or two that you'd have been sure to write.
+- The whole of what an agent was asked is looked through, but not what it answered, nor the longer brief beside it. When nothing is found,
+  no agent whose goals you may read was asked in those words. You may have used others, so try one or two that you'd have been sure to write.
 - You find only the goals you may read. Nothing on the page tells you that there are others.
 - The four owners looked through are you and three of your organizations. The page names any others, each a link that searches there.
   To look in one alone, put its name first: `harbor/hall page`.

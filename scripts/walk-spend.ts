@@ -50,7 +50,7 @@ export default async function walk({ page, base, shot, check }: Walk) {
   check("the heading's words on spending are a link", (await high.count()) > 0);
   if ((await high.count()) > 0) {
     await high.click();
-    await page.waitForURL("**/agents/spend");
+    await page.waitForURL("**/agents/spend\\?days=1");
     await page.goto(base);
   }
   // "Three times the usual, about $80 a day", "A usual day is about $80" or "was": it moves with nothing but midnight.

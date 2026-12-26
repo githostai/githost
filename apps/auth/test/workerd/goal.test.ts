@@ -17,6 +17,7 @@ import { beforeEach, describe, expect, inject, it, vi } from "vitest";
 import * as Account from "../../src/account/account.ts";
 import { AccountDomain } from "../../src/account/account-domain.ts";
 import * as Goal from "../../src/goal/goal.ts";
+import * as GoalIssueOps from "../../src/goal/goal-issue-ops.ts";
 import * as GoalOps from "../../src/goal/goal-ops.ts";
 import * as GoalSql from "../../src/goal/goal-sql.ts";
 import * as GoalToldOps from "../../src/goal/goal-told-ops.ts";
@@ -36,6 +37,8 @@ import {
 
 const AGENT = ACCOUNTS.agent;
 const { MAX_TOLD } = AskedFor;
+/** mona/notes, where a goal's issue is. */
+const NOTES = 4343;
 /** An agent of the person's, above AGENT in its chain where a test puts it there. */
 const LEAD = 2 ** 40 + 77;
 type As = Who | "lead";
@@ -186,6 +189,141 @@ describe("an agent's goal", () => {
     expect((await call("person", "GET", "/goal")).body).toMatchObject({
       goal: { started: true },
     });
+  });
+
+  it("tells an issue's repository that the issue is its goal, who set it, and when it ends, and no more (githost#1131)", async () => {
+    const queued = () =>
+      inAgent(
+        (c) =>
+          c.sql
+            .exec("SELECT 1 FROM actor_queue WHERE type = 'goal/issue'")
+            .toArray().length,
+      );
+    /** What notes hears once what's queued has run. */
+    const told = async (now?: number): Promise<unknown[]> => {
+      const heard = async () =>
+        (await sentTo(env.RepoDomain, "r" + String(NOTES)))
+          .filter((s) => s.path === "/goals")
+          .map((s) => s.body);
+      const before = (await heard()).length;
+      await runInDurableObject(stubOf("agent"), async (instance) => {
+        if (!(instance instanceof AccountDomain)) throw new Error("no context");
+        const context = instance.view(reads(env.directory), reads(env.signin));
+        if (context === undefined) throw new Error("no context");
+        context.sql.exec("DELETE FROM actor_queue WHERE type = 'goal/issue'");
+        await GoalIssueOps.tell(context, now);
+      });
+      return (await heard()).slice(before);
+    };
+    const on = (number: number, repository = "mona/notes"): Goal.Words => ({
+      ...WORDS,
+      issue: { repository, number },
+    });
+    const says = (goal: object | null) => ({
+      ownerId: ACCOUNTS.person,
+      chain: [ACCOUNTS.person],
+      goal,
+      at: expect.any(Number) as number,
+    });
+    const byPerson = (number: number) =>
+      says({ number, setBy: ACCOUNTS.person, setByPerson: null });
+
+    await env.directory
+      .prepare(
+        "INSERT INTO repos (id, owner_id, name, name_lc, created_at, state, at) VALUES (?, ?, 'notes', 'notes', 1, 'ready', 1) ON CONFLICT DO NOTHING",
+      )
+      .bind(NOTES, ACCOUNTS.person)
+      .run();
+    // Words alone are nobody's issue.
+    await set();
+    expect(await queued()).toBe(0);
+    await set(on(7));
+    expect(await queued()).toBe(1);
+    expect(await told()).toEqual([byPerson(7)]);
+    // It says it's done, and is told not yet: the goal stands, and its repository has heard.
+    await claim();
+    await judge("not_yet");
+    await claim();
+    expect(await queued()).toBe(0);
+    expect(await told()).toEqual([]);
+    // Called done, it ends there. Taken up again, it's told again.
+    await judge("done");
+    expect(await told()).toEqual([says(null)]);
+    // Another issue in the same repository takes its place, in one telling.
+    await set(on(7));
+    expect(await told()).toEqual([byPerson(7)]);
+    await set(on(8));
+    expect(await told()).toEqual([byPerson(8)]);
+    // Moved to a repository that isn't there: it ends here, and nothing says why.
+    await inAgent((c) => {
+      GoalSql.set(c.sql, AGENT, on(1, "mona/gone"), {
+        by: ACCOUNTS.person,
+        now: Date.now(),
+      });
+      GoalIssueOps.changed(c);
+    });
+    expect(await queued()).toBe(1);
+    expect(await told()).toEqual([says(null)]);
+    // Set by an agent above it: the person above that one is named too.
+    await inAgent((c) => {
+      GoalSql.set(c.sql, AGENT, on(9), { by: LEAD, now: Date.now() });
+      GoalIssueOps.changed(c);
+    });
+    expect(await told()).toEqual([
+      says({ number: 9, setBy: LEAD, setByPerson: ACCOUNTS.person }),
+    ]);
+    // Refused there, as while the roles of an agent just made are still being copied: it's told again, further and
+    // further apart, for longer than that may take, and no more once it's kept.
+    const refuse = async (refuses: boolean) => {
+      await runInDurableObject(
+        env.RepoDomain.getByName("r" + String(NOTES)),
+        async (_, state) => {
+          await state.storage.put("refuseGoals", refuses);
+        },
+      );
+    };
+    const next = () =>
+      inAgent(
+        (c) =>
+          c.sql
+            .exec<{ scheduled: number }>(
+              "SELECT scheduled FROM actor_queue WHERE type = 'goal/issue'",
+            )
+            .toArray()[0]?.scheduled,
+      );
+    /** Told each time it's due until it waits for no more: how long it went on. */
+    const untilQuiet = async (): Promise<{ times: number; ms: number }> => {
+      const began = Date.now();
+      let times = 0;
+      for (let at = await next(); at !== undefined; at = await next()) {
+        // Before it's due, it only waits on.
+        if (at > began) expect(await told(at - 1)).toEqual([]);
+        expect(await next()).toBe(at);
+        expect(await told(at)).toHaveLength(1);
+        times += 1;
+        if (times > 20) throw new Error("told without end");
+        if ((await next()) === undefined) return { times, ms: at - began };
+      }
+      return { times, ms: 0 };
+    };
+    await refuse(true);
+    await set(on(10));
+    const refused = await untilQuiet();
+    expect(refused.times).toBe(6);
+    expect(refused.ms).toBeGreaterThan(31 * 60_000);
+    await set(on(11));
+    expect(await told()).toEqual([byPerson(11)]);
+    await refuse(false);
+    const again = await next();
+    expect(await told(again)).toEqual([byPerson(11)]);
+    expect(await queued()).toBe(0);
+    // Retired with its goal standing: nothing written there is for it any more.
+    await inAgent((c) => {
+      c.sql.exec("UPDATE Account SET retiredAt = 5");
+      GoalOps.retired(c, Date.now());
+    });
+    expect(await queued()).toBe(1);
+    expect(await told()).toEqual([says(null)]);
   });
 
   it("says when the agent read it, once for each time it's set", async () => {
@@ -1984,6 +2122,25 @@ describe("an agent's goal", () => {
       expect(JSON.stringify(page)).not.toContain(WORDS.body);
     });
 
+    // One set before its account told repositories so (githost#1131).
+    it("asked to, it tells the repository of the issue it has as a goal too, where that never heard", async () => {
+      const queued = () =>
+        inAgent(
+          (c) =>
+            c.sql
+              .exec("SELECT 1 FROM actor_queue WHERE type = 'goal/issue'")
+              .toArray().length,
+        );
+      await set({ ...WORDS, issue: { repository: "mona/notes", number: 7 } });
+      await inAgent((c) => {
+        c.sql.exec("DELETE FROM actor_queue WHERE type = 'goal/issue'");
+        c.sql.exec("DELETE FROM GoalIssueTold");
+      });
+      expect(await queued()).toBe(0);
+      expect((await asAdmin("POST")).status).toBe(202);
+      expect(await queued()).toBe(1);
+    });
+
     it("a retired agent's account tells its too", async () => {
       await set(named("The insurance"));
       expect((await call("person", "POST", "/retire", {})).status).toBe(202);
@@ -2270,12 +2427,13 @@ describe("an agent's goal", () => {
     // An act's own rows are two, and telling its home is one more, its event: the agent's compact
     // state is read from its sessions, not written (session-state/0001). A set and a call are audited
     // too (10), and a claim queues the word to whoever set the goal (2). Each answers with the goal, which says
-    // whether the agent ever ran: its newest session, one read once it has any (githost#583).
+    // whether the agent ever ran: its newest session, one read once it has any (githost#583). Each that tells its home reads the goal and
+    // what its issue's repository was told of it (2), and writes only where that's news (githost#1131).
     expect(past).toEqual({
-      set: [25, 13],
-      claim: [13, 5],
+      set: [27, 13],
+      claim: [15, 5],
       // And the word to the Inbox of the person who called it, queued (githost#895).
-      call: [26, 15],
+      call: [28, 15],
       plain: [0, 0],
       rest: [0, 1],
       again: [0, 0],
@@ -2285,9 +2443,9 @@ describe("an agent's goal", () => {
       relook: [5, 4],
       // Its state, its rest (the one before it read, as above, and once more for whether its person had just answered, #1067),
       // the look taken back, its home told, and the word to whoever set the goal.
-      idle: [17, 8],
+      idle: [19, 8],
       // Its state, its home told, and once that it read the Not yet its session began with.
-      takenUp: [14, 3],
+      takenUp: [16, 3],
     });
   });
 

@@ -8769,6 +8769,28 @@ describe("who's asking", () => {
     }
   });
 
+  it("doesn't wake an agent for a private repository it can't read any more, though it's asked to look there now (githost#1131)", async () => {
+    for (const role of ["read", null] as const) {
+      fake.wakes = [];
+      const name = await gone();
+      fake.roles.set(String(REPOS.personRepo) + ":" + String(A.agent), role);
+      await deliver(
+        name,
+        delivery(1, {
+          event: "a1",
+          actor: member,
+          repo: {
+            repoId: REPOS.personRepo,
+            tenantId: A.person,
+            visibility: "private",
+          },
+        }),
+      );
+      await settle(name);
+      expect(wakes(), String(role)).toEqual(role === null ? [] : [[A.member]]);
+    }
+  });
+
   it("wakes an agent a workflow job mentions, in a message the wake queue takes", async () => {
     const job: Inbox.ActorRef = {
       accountId: JOB_ID,

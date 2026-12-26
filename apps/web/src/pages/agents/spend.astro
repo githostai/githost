@@ -20,7 +20,7 @@ import Layout from "../../layouts/Layout.astro";
 import { myOrgs } from "../../lib/account/orgs";
 import { switches } from "../../lib/account/billing";
 import { readSpent, today } from "../../lib/account/spent";
-import { type Period, besideDay, dateWords, overWords, ownerOf, periodOf, periodsOn, shareWords, shows, spendingNow, spentBy, whenWords } from "../../lib/account/spent-words.ts";
+import { type Period, besideDay, dateWords, mostOf, overWords, ownerOf, periodOf, periodsOn, shareWords, shows, spendingNow, spentBy, whenWords } from "../../lib/account/spent-words.ts";
 import { usualWords } from "../../lib/account/usual-day.ts";
 import { agentPath, agentShown, plural } from "../../lib/format";
 import { orUnread, UNREAD } from "../../lib/home/read";
@@ -51,6 +51,8 @@ const read = asks === UNREAD ? null : asks;
 const s = read?.spent ?? null;
 const links = read?.links ?? new Map();
 const usual = read?.usual ?? null;
+/** Who a day that's high is mostly of: the reason, beside the amount. */
+const most = s === null || usual?.high !== true ? undefined : mostOf(s);
 const dates = s?.days.map((d) => d.date) ?? [];
 const from = dates[0] === undefined ? "" : dateWords(dates[0]);
 /** The one day the lists are of: today, or one the reader pressed. */
@@ -117,6 +119,7 @@ const since = s === null || s.since === null || dates[0] === undefined || s.sinc
                 : <>{" "}<details><summary>and {plural(spending.folded.length + spending.unnamed, "other")}</summary><p><AgentLinks logins={spending.folded} beside={nameOwner} ends={spending.unnamed === 0} />{spending.unnamed > 0 && ` and ${String(spending.unnamed)} more`}</p></details></>}</div>
             )}
             {usual !== null && <p class:list={["sp-usual", (usual.high || usual.since !== null) && "high"]}>{usualWords(usual)}</p>}
+            {most !== undefined && <p class="sp-most ink-links">{most.share} of today is <AgentLinks logins={most.logins} beside={nameOwner} ends />.</p>}
             <SpendDays days={s.days} day={day} href={(d) => href(whose, span, d)} />
             {beside !== null && (
               <nav class="sp-days ink-links" aria-label="Another day">
@@ -210,6 +213,7 @@ const since = s === null || s.since === null || dates[0] === undefined || s.sinc
   .sp-still { color: var(--fg-success); }
   .sp-usual { margin: calc(var(--space-pair) - var(--gap-rows)) 0 0; font-size: var(--text-sm); color: var(--fg-muted); }
   .sp-usual.high { color: var(--fg-attention); font-weight: var(--fw-medium); }
+  .sp-most { margin: calc(var(--space-pair) - var(--gap-rows)) 0 0; font-size: var(--text-sm); overflow-wrap: anywhere; }
   .sp-days { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 var(--gap-columns); font-size: var(--text-sm); line-height: 24px; }
   .sp-big span { font-size: var(--text-sm); font-weight: var(--fw-normal); letter-spacing: 0; color: var(--fg-muted); }
   .sp-note { margin: 0; font-size: var(--text-meta); color: var(--fg-muted); }

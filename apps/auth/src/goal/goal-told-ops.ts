@@ -13,6 +13,7 @@ import * as Session from "../session/session.ts";
 import { signService } from "../sign.ts";
 import * as StreamOps from "../stream/stream-ops.ts";
 import type * as GoalActor from "./goal-actor.ts";
+import * as GoalIssueOps from "./goal-issue-ops.ts";
 import * as Goal from "./goal.ts";
 import * as GoalSql from "./goal-sql.ts";
 
@@ -30,11 +31,12 @@ const callTold = (
     : { pull: { repo: call.pull.repo, number: call.pull.number } }),
 });
 
-/** Its goal changed: its home hears it as it stands. In the transaction of the change; never set, nothing. */
+/** Its goal changed: its home hears it as it stands, and its issue's repository where that's new (goal-issue-ops.ts). In the transaction of the change; never set, nothing. */
 function changed(context: Account.Context, now: number): void {
   const { accountId, type } = context.entity;
   const goal = GoalSql.select(context.sql, accountId);
   if (type !== "Bot" || goal === undefined) return;
+  GoalIssueOps.changed(context);
   const call = goal.lastCall;
   StreamOps.record(
     context,
@@ -85,9 +87,13 @@ const isGiven = (
 ): act is Goal.Act & { readonly kind: "set"; readonly goal: Goal.Words } =>
   act.kind === "set" && act.goal !== null;
 
-/** Tell its home every goal it was given again, from its queue. One under way starts over. */
+/**
+ * Tell its home every goal it was given again, from its queue, and the repository of the issue it has as a goal, where
+ * that never heard (githost#1131). One under way starts over.
+ */
 function askTellAgain(context: Account.Context): void {
   if (context.entity.type !== "Bot") return;
+  GoalIssueOps.changed(context);
   QueueSql.enqueue<GoalActor.GoalTellAgain>(
     context.sql,
     { type: "goal/tell-again", before: null, until: null },

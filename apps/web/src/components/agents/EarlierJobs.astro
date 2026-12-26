@@ -36,7 +36,7 @@ const UNFINISHED = {
   retired: "It retired before it said this was done.",
 } as const;
 const openEnd = (j: FoundJob): string | null => (j.ended === "done" ? null : j.claimedAt !== null && j.ended !== "taken-away" ? null : UNFINISHED[j.ended]);
-const saidOf = (j: FoundJob) => (j.said === null ? null : statusInTwo(j.said.text).lead);
+const saidOf = (j: FoundJob) => (j.said === null ? null : statusInTwo(j.said.text));
 ---
 <section class:list={["ej", { "ej-after": after }]} aria-labelledby={level === null ? labelledby : "earlier-h"}>
   {level !== null && <Heading id="earlier-h" class="ej-h">Earlier jobs</Heading>}
@@ -62,7 +62,8 @@ const saidOf = (j: FoundJob) => (j.said === null ? null : statusInTwo(j.said.tex
             {called !== null && <p class="ej-end">{called.yours ? "You" : <a href={profilePath(called.by)}>{called.by}</a>} {called.onPull ? (called.verdict === "done" ? "merged its pull request" : "asked for changes on its pull request") : called.verdict === "done" ? "said it was done" : "said it wasn't done yet"} <Time at={called.at} format="words" />{!called.onPull && called.reason.trim() !== "" ? <>: <q>{called.reason.trim()}</q></> : "."}</p>}
             {called?.verdict !== "done" && j.claimedAt !== null && <p class="ej-end">It said it was done <Time at={j.claimedAt} format="words" />, and nobody answered.</p>}
             {end !== null && <p class="ej-end">{end}</p>}
-            {last !== null && last !== "" && <p class="ej-last">What it last said then: <span class="markdown status-md" set:html={last} /></p>}
+            {last !== null && last.lead !== "" && <p class="ej-last">What it last said then: <span class="markdown status-md" set:html={last.lead} /></p>}
+            {last !== null && last.lead !== "" && last.rest !== "" && <details class="ej-later"><summary>More<span class="sr-only"> of what {agentShown(j.login, owner)} said</span></summary><div class="ej-rest markdown status-md" set:html={last.rest} /></details>}
           </div>
         </li>
       );
@@ -91,6 +92,8 @@ const saidOf = (j: FoundJob) => (j.said === null ? null : statusInTwo(j.said.tex
   .ej-end { font-size: var(--text-body); }
   .ej-last { font-size: var(--text-body); color: var(--fg-muted); }
   .ej-last :global(p) { display: inline; }
+  .ej-later > summary { width: fit-content; min-height: 24px; cursor: pointer; color: var(--fg-muted); font-size: var(--text-sm); }
+  .ej-rest { max-width: 40rem; font-size: var(--text-body); color: var(--fg-muted); overflow-wrap: anywhere; }
   @media (max-width: 48rem) { .ej-row { grid-template-columns: minmax(0, 1fr); gap: var(--space-inline); } }
   /* As .said-list, which these stand under: the words get the whole screen's width. */
   @media (max-width: 40rem) { .ej-list { margin-inline: calc(var(--page-pad) * -1); border-radius: 0; border-inline: 0; } .ej-row { padding: var(--gap-rows); } }

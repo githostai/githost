@@ -319,6 +319,8 @@ function listRules(access: Repo.ContextAccess, limit: number): Spend.RuleRows {
 
 export type { ListQuery };
 export {
+  agentOf,
+  told as readsIssue,
   listRules,
   listSpend,
   MAX_ROWS,

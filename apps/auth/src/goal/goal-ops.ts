@@ -32,6 +32,7 @@ import * as StopOps from "../stop/stop-ops.ts";
 import { signService } from "../sign.ts";
 import type * as GoalActor from "./goal-actor.ts";
 import * as Goal from "./goal.ts";
+import * as GoalIssueOps from "./goal-issue-ops.ts";
 import * as GoalSql from "./goal-sql.ts";
 import * as GoalToldOps from "./goal-told-ops.ts";
 
@@ -1371,11 +1372,13 @@ function enqueueNews(
 }
 
 /**
- * The agent is retired while it says its goal is done: nobody can call that goal any more, so what whoever set it
+ * The agent is retired, so nothing written on its goal's issue is for it any more (githost#1131). Where it says its
+ * goal is done, nobody can call that goal any more, so what whoever set it
  * was told of it is read (githost#730). What it wrote on the goal's issue is still theirs to read. In the
  * transaction that retires it.
  */
 function retired(context: Account.Context, now: number): void {
+  GoalIssueOps.changed(context);
   const goal = GoalSql.select(context.sql, context.entity.accountId);
   if (goal?.state !== "says_done" || isAgentId(goal.setBy)) return;
   QueueSql.enqueue<GoalActor.GoalAnswered>(

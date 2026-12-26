@@ -4,6 +4,7 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0002 from "../../migrations/goal/0002-tables.sql";
 import heard0001 from "../../migrations/goal-heard/0001-heard.sql";
+import issueTold0001 from "../../migrations/goal-issue-told/0001-told.sql";
 import pulls0001 from "../../migrations/goal-pulls/0001-pulls.sql";
 import type * as Session from "../session/session.ts";
 import * as Goal from "./goal.ts";
@@ -14,6 +15,7 @@ const goalMigrations: readonly Migration[] = [
   { aspect: "goal", version: 2, name: "tables", sql: migration0002 },
   { aspect: "goal-heard", version: 1, name: "heard", sql: heard0001 },
   { aspect: "goal-pulls", version: 1, name: "pulls", sql: pulls0001 },
+  { aspect: "goal-issue-told", version: 1, name: "told", sql: issueTold0001 },
 ];
 
 type GoalRow = {
@@ -382,8 +384,59 @@ function selectAfterGoal(
   );
 }
 
+/** What the repository of the issue that's its goal was told last. */
+interface IssueTold {
+  /** Null where there was no such repository. */
+  readonly repoId: number | null;
+  readonly version: number;
+  /** How often this version wasn't kept there. */
+  readonly refused: number;
+  /** When it's told again, where it wasn't kept; null once it was, or was refused too often. */
+  readonly again: number | null;
+}
+
+/** What was told last of an issue being its goal; undefined where nothing stands told. */
+function selectIssueTold(
+  sql: SqlStorage,
+  accountId: number,
+): IssueTold | undefined {
+  return sql
+    .exec<{
+      repoId: number | null;
+      version: number;
+      refused: number;
+      again: number | null;
+    }>(
+      "SELECT repoId, version, refused, again FROM GoalIssueTold WHERE accountId = ?",
+      accountId,
+    )
+    .toArray()[0];
+}
+
+/** Keep what was told; undefined once it was told that the goal ended. */
+function setIssueTold(
+  sql: SqlStorage,
+  accountId: number,
+  told: IssueTold | undefined,
+): void {
+  if (told === undefined)
+    sql.exec("DELETE FROM GoalIssueTold WHERE accountId = ?", accountId);
+  else
+    sql.exec(
+      "INSERT INTO GoalIssueTold (accountId, repoId, version, refused, again) VALUES (?, ?, ?, ?, ?) " +
+        "ON CONFLICT (accountId) DO UPDATE SET repoId = excluded.repoId, version = excluded.version, refused = excluded.refused, again = excluded.again",
+      accountId,
+      told.repoId,
+      told.version,
+      told.refused,
+      told.again,
+    );
+}
+
 export {
   goalMigrations as migrations,
+  selectIssueTold,
+  setIssueTold,
   call,
   claim,
   clear,
@@ -400,3 +453,4 @@ export {
   selectRest,
   setRest,
 };
+export type { IssueTold };
