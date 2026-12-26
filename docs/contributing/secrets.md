@@ -107,7 +107,7 @@ An agent under Remote Control on githost's own machine has a real Claude sign-in
 
 ## The mirror
 
-githost can push a public repository on to GitHub, with a saved key given to "the mirror" (`apps/repo/src/mirror/`).
+githost can push a repository on to GitHub, with a saved key given to "the mirror" (`apps/repo/src/mirror/`).
 
 - **Naming the remote and giving the key are one act by one person.** A key goes to a host and not to one repository there, so an administrator who could change the remote could write with someone else's key.
 - **It only fast-forwards,** the default branch and `v*` tags, so it can't destroy history on the other side.

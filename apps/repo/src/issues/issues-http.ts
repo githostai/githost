@@ -17,7 +17,14 @@ import * as PullsOps from "../pulls/pulls-ops.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
 import { actingOf, actingWithJob, readerOf } from "../repo/acting.ts";
 import type { Action } from "../repo/actions.ts";
-import { allows, allowsList, can, canEither, canNow } from "../repo/can.ts";
+import {
+  allows,
+  allowsList,
+  can,
+  canEither,
+  canNow,
+  withheldBy,
+} from "../repo/can.ts";
 import { canOrProgram, programPerson } from "../repo/program.ts";
 import { MAX_PAGE } from "../repo/repo.ts";
 import type * as Repo from "../repo/repo.ts";
@@ -411,8 +418,8 @@ async function routeIssues(
       const query = withheld.includes("pulls")
         ? { ...asked, pulls: false }
         : asked;
-      return json(
-        IssuesSql.list(
+      return json({
+        ...IssuesSql.list(
           sql,
           repoId,
           query,
@@ -420,7 +427,9 @@ async function routeIssues(
           Parse.queryLimit(url, DEFAULT_LIMIT),
           skipParam(url),
         ),
-      );
+        // Only for whoever asked for pull requests too: the list is of issues otherwise.
+        ...withheldBy(asked.pulls === true ? withheld : []),
+      });
     }
     case "GET /issues/asked": {
       await can(access, "issues:read");
@@ -461,6 +470,7 @@ async function routeIssues(
       ).filter((i) => i.number !== except);
       return json({
         items: IssuesSimilar.closest(title, newest, Issues.SIMILAR_MAX),
+        ...withheldBy(withheld),
       } satisfies Issues.Similar);
     }
     case "GET /issues/templates": {
@@ -1269,6 +1279,7 @@ async function routeIssues(
       return json({
         ...page,
         items: await commentsShown(access, page.items),
+        ...withheldBy(withheld),
       });
     }
     case "GET /issues/:number(\\d+)/events": {

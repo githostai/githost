@@ -272,9 +272,12 @@ type TreeStopped =
       readonly by: string;
       /** What they stopped it as, which says who may start it again. */
       readonly rank: Stop.Rank;
-      readonly why: string;
+      /** Absent where the reader's token doesn't read what's said of an agent's work (session/reading.ts), here and in `stops`. */
+      readonly why?: string | undefined;
       /** Every stop that stands on it: its own first, then each it's under with others (githost#428). */
-      readonly stops: readonly Stop.Said[];
+      readonly stops: readonly (Omit<Stop.Said, "why"> & {
+        readonly why?: string | undefined;
+      })[];
     }
   | {
       readonly reason: "creator_left";

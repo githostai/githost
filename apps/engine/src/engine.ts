@@ -1907,7 +1907,13 @@ export type Job =
   | {
       kind: "mirror";
       repoId: number;
-      remote: MirrorRemote;
+      /** Where a public repository goes. */
+      remote?: MirrorRemote;
+      /**
+       * Where a private one goes, in place of `remote`: nothing is sent unless it turns away a stranger, asked just
+       * before. A field of its own, so an engine a release behind finds no remote and fails, and never pushes unasked.
+       */
+      privateRemote?: MirrorRemote;
       refs: [string, string][];
       key: MirrorKey;
     };

@@ -43,6 +43,42 @@ void test("the reasons people meet, in plain words", () => {
   );
 });
 
+void test("a private repository's mirror says why nothing was sent", () => {
+  assert.match(
+    said(
+      "engine: the remote is public, and this repository isn't: nothing was sent",
+    ),
+    /^Anybody can read that repository on github\.com, and this one is private\. Nothing was sent\./,
+  );
+  for (const why of ["it answered 503", "it answered 301", "timeout: connect"])
+    assert.equal(
+      said(`couldn't tell whether the remote is private: ${why}`),
+      "githost couldn't tell whether that repository on github.com is private, so nothing was sent.",
+    );
+  // The second is as releases before githost#1115 recorded it.
+  for (const stored of [
+    "the repository isn't public, and was when the mirror was set up: a person has to ask for a push",
+    "the repository isn't public, so it isn't mirrored",
+  ])
+    assert.match(said(stored), /^This repository is private now/);
+  assert.match(
+    said(
+      "whoever set the mirror up can't reach this repository now, and it isn't public: nothing was sent",
+    ),
+    /^Whoever set the mirror up can't reach this repository now/,
+  );
+  assert.match(
+    said(
+      "not started: couldn't tell whether whoever set the mirror up can still reach this repository",
+    ),
+    /^githost couldn't tell whether whoever set the mirror up can still reach/,
+  );
+  assert.match(
+    said("the remote answered 301 to discovery: "),
+    /has moved\. Set the mirror up again/,
+  );
+});
+
 void test("anything else is said as not taken, with what was recorded behind Details", () => {
   const f = pushFailure(
     "not started: engine: refs/heads/main: protected branch hook declined",

@@ -3993,6 +3993,37 @@ describe("the issue tools", () => {
     expect(at(blank.body, "result", "isError")).toBe(true);
   });
 
+  it("says which permission a token lacks where that shortens an answer", async () => {
+    const withheld = ["pull_requests"];
+    for (const lacks of [true, false]) {
+      const w = fakeWorld({
+        repo: (s) => {
+          const answer = repoAnswer(s);
+          return lacks &&
+            s.method === "GET" &&
+            /^\/(statuses|issues\/similar)\?/.test(s.path)
+            ? { ...answer, body: { ...Object(answer.body), withheld } }
+            : answer;
+        },
+      });
+      for (const [tool, args] of [
+        ["issues", { similar: "Flaky login" }],
+        ["issue", { number: 7 }],
+        ["open_issue", { title: "Flaky" }],
+        ["statuses", {}],
+      ] as const) {
+        const r = await callTool(w, w.accounts.agent.token, tool, {
+          repo: "mona/kiosk",
+          ...args,
+        });
+        expect(
+          at(r.body, "result", "structuredContent", "withheld"),
+          tool,
+        ).toEqual(lacks ? withheld : undefined);
+      }
+    }
+  });
+
   it("issues with query searches the repository's issues and pull requests by what they say, open and closed (#360)", async () => {
     const w = fakeWorld({ repo: repoAnswer, reads: answerFor });
     const r = await callTool(w, w.accounts.agent.token, "issues", {
@@ -8656,12 +8687,15 @@ describe("what an agent sees of those around it", () => {
     });
   });
 
-  it("takes issues to read what was said about one, except in public", async () => {
-    const body = { readsIssues: false, beside: group(31, 501) };
-    expect(first(await look(body), "beside")).toMatchObject({ text: null });
-    expect(first(await look(body, {}, "public"), "beside")).toMatchObject({
-      text: "said by 31",
-    });
+  it("takes issues and pull requests to read what was said, in public too", async () => {
+    for (const visibility of [undefined, "public"] as const)
+      for (const readsIssues of [true, false])
+        expect(
+          first(
+            await look({ readsIssues, beside: group(31, 501) }, {}, visibility),
+            "beside",
+          ),
+        ).toMatchObject({ text: readsIssues ? "said by 31" : null });
   });
 
   it("shows a narrowed token the agent's own status only where it reaches", async () => {

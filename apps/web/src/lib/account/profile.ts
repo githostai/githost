@@ -1764,7 +1764,7 @@ async function profileOf(
         : {
             at: halted.at,
             by: halted.by,
-            why: halted.why,
+            why: halted.why ?? "",
             stops: halted.stops.map(({ at, by, top }) => ({ at, by, top })),
             left:
               left === null

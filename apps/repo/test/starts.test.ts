@@ -83,6 +83,7 @@ const READER: CanAnswer = {
   },
   pushes: false,
   withheld: [],
+  lacks: [],
   through: null,
   byOrg: false,
   bypass: null,

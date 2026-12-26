@@ -51,8 +51,8 @@ const MAX_JUDGED = 100;
 /**
  * Which of these statuses the caller may read, and why not the others. It reads one about a repository
  * it reads, or about none, for a credential that isn't narrowed, when its words name no repository it
- * can't read. What's said about an issue takes `issues`, as the repository's own list does, unless the
- * repository is public. One readable read, when any names one; the names besides the issue's are found
+ * can't read. Any of it takes both issues and pull requests, in public too: what's said may be about either, which
+ * isn't known here as it is in the repository's own list, and being public doesn't show it. One readable read, when any names one; the names besides the issue's are found
  * first (AROUND_NAMES).
  */
 async function readerOf(
@@ -60,6 +60,7 @@ async function readerOf(
   readsIssues: boolean,
   statuses: readonly (Val | null)[],
 ): Promise<Hidden> {
+  if (!readsIssues) return () => UNREADABLE;
   const said = statuses.filter((s) => s !== null);
   const named = new Map(
     (
@@ -91,11 +92,6 @@ async function readerOf(
             READS_PURPOSE,
           )
         ).found;
-  const reads = new Set(
-    found.flatMap(({ repo }) =>
-      readsIssues || repo.visibility === "public" ? [repo.repoId] : [],
-    ),
-  );
   const seen = new Set(found.map(({ repo }) => repo.repoId));
   return (s) => {
     const others = named.get(s);
@@ -106,7 +102,7 @@ async function readerOf(
     )
       return UNREADABLE;
     if (s.issue === null) return whole ? null : NO_ISSUE;
-    return reads.has(s.issue.repoId) ? null : UNREADABLE;
+    return seen.has(s.issue.repoId) ? null : UNREADABLE;
   };
 }
 
@@ -190,9 +186,10 @@ async function around(ctx: ToolContext): Promise<Near | null> {
       STATUS_PURPOSE,
     );
     const { maker } = a;
+    // Its own words are its own, wherever they're about; a narrowed token reads only its part.
+    const part = isNarrowed(ctx) || !a.readsIssues;
     const reads = await readerOf(ctx, a.readsIssues, [
-      // Its own words are its own, wherever they're about; a narrowed token reads only its part.
-      ...(isNarrowed(ctx) ? [a.own] : []),
+      ...(part ? [a.own] : []),
       maker?.status ?? null,
       ...a.beside.agents.map((x) => x.status),
       ...a.made.agents.map((x) => x.status),
@@ -200,7 +197,7 @@ async function around(ctx: ToolContext): Promise<Near | null> {
     const above =
       maker === null ? null : seen(maker.accountId, maker.status, reads);
     const beside = group(a.beside, besideReader(ctx, reads));
-    const readsOwn = isNarrowed(ctx) ? reads : (): null => null;
+    const readsOwn = part ? reads : (): null => null;
     const made = group(a.made, reads);
     return {
       own: seen(p.id, a.own, readsOwn),

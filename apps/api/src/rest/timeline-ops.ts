@@ -252,6 +252,7 @@ async function page(
   return json({
     events,
     next: answer.next,
+    ...(answer.withheld === undefined ? {} : { withheld: answer.withheld }),
     ...(answer.unheard === null
       ? {}
       : {

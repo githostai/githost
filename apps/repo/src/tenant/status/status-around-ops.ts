@@ -36,7 +36,11 @@ function requireSelf(access: Tenant.ContextAccess): {
   return {
     id: p.id,
     makerId: DirectorySql.selectChain(sql, p.id)?.[0] ?? null,
-    readsIssues: p.token === null || p.token.scopes["issues"] !== undefined,
+    // Which kind a status names isn't known here, so its credential has to read both.
+    readsIssues:
+      p.token === null ||
+      (p.token.scopes["issues"] !== undefined &&
+        p.token.scopes["pull_requests"] !== undefined),
   };
 }
 

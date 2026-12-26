@@ -20,6 +20,12 @@ export function pushFailure(error: string, host: string): PushFailure {
   const details = bare(error);
   const status = /the remote answered (\d{3}) to/.exec(details)?.[1];
   const said = ((): string => {
+    if (/the remote is public/.test(details))
+      return `Anybody can read that repository on ${host}, and this one is private. Nothing was sent. Make it private there, then press Push now on the mirror's page.`;
+    if (/couldn't tell whether the remote is private/.test(details))
+      return `githost couldn't tell whether that repository on ${host} is private, so nothing was sent.`;
+    if (status?.startsWith("3") === true)
+      return `${host} says that repository has moved. Set the mirror up again with its new address.`;
     if (/pushes only from a Container|no keys can be opened here/.test(details))
       return "This githost doesn't push to other hosts: a mirror pushes from its engine's Container, and it runs without one.";
     if (status === "401")
@@ -37,14 +43,18 @@ export function pushFailure(error: string, host: string): PushFailure {
       return `${host} has commits this one doesn't, and a mirror never overwrites them. Bring them here, or remove them there.`;
     if (/has this tag at another commit/.test(details))
       return `A tag on ${host} points at another commit, and a mirror doesn't move tags.`;
-    if (/isn't public/.test(details))
-      return "This repository isn't public, so it isn't mirrored.";
+    if (/can't reach this repository now/.test(details))
+      return "Whoever set the mirror up can't reach this repository now, and it's private, so nothing was sent. To go on, stop mirroring, then set it up again with a key of your own.";
+    if (/couldn't tell whether whoever set the mirror up/.test(details))
+      return "githost couldn't tell whether whoever set the mirror up can still reach this repository, so nothing was sent.";
+    if (/isn't public/.test(details) && !/nothing was sent/.test(details))
+      return "This repository is private now, and the mirror was set up when it was public. To go on, press Push now on the mirror's page.";
     if (
       /isn't given to the mirror|given to the mirror by someone else/.test(
         details,
       )
     )
-      return "Its key isn't given to the mirror now.";
+      return "The key it pushes with isn't given to the mirror now.";
     return `${host} didn't take the push.`;
   })();
   return { said, details };

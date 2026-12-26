@@ -409,7 +409,8 @@ try {
     assert.equal(made("phone-allowed"), false, "it waits");
     await card.getByRole("button", { name: "Allow once" }).tap();
     await until("the command ran", () => made("phone-allowed"));
-    await says(/Allowed\./);
+    // "Allowed. scout has started it." until its command has ended.
+    await says(/ran it\./);
     await shot("2-allowed");
     await printed("phone");
 

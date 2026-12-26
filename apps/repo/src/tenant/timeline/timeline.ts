@@ -266,6 +266,8 @@ interface TimelinePage {
    * MADE_SAID). Empty otherwise.
    */
   readonly made: readonly Status.Val[];
+  /** The permissions the caller's token lacks, by GitHub's names, without which no status is here. Absent when none. */
+  readonly withheld?: readonly string[] | undefined;
 }
 
 /**

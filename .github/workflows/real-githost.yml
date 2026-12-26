@@ -19,6 +19,8 @@ on:
       - apps/auth/src/question/**
       - apps/mcp/src/tools/question-tools.ts
       - apps/web/src/lib/account/questions.ts
+      - apps/web/src/lib/account/asked-to-run.ts
+      - apps/web/src/components/agents/AskToRun.astro
       - tests/ui/real-question.ts
       - .github/workflows/real-githost.yml
   workflow_dispatch:

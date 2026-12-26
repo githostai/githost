@@ -596,6 +596,7 @@ export async function listIssues(
   return {
     items: list.items.map((i) => issueShape(s, i)),
     next: list.next === null ? null : cursorOf("pulls", list.next),
+    withheld: list.withheld,
   };
 }
 
@@ -627,6 +628,7 @@ export async function listRepoComments(
   return {
     items: page.items.map((c) => commentFor(deps, s, c)),
     next: page.next === null ? null : cursorOf("pulls", page.next),
+    withheld: page.withheld,
   };
 }
 
