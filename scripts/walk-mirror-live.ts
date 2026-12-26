@@ -1,6 +1,7 @@
 // Whether a private repository's mirror asks first, on a deployed githost, where the push leaves from a real Container
 // (githost#1115): to a public repository of ours, where nothing may go, and to one that isn't there, where the key is
-// refused. The key is made up, so nothing can be pushed anywhere. What the pages say at each step is printed.
+// refused, by that host and not by githost's own door for keys. The key is made up, so nothing can be pushed anywhere.
+// What the pages say at each step is printed.
 //
 //   LOOK_OUT=<folder> node scripts/live-here.ts scripts/walk-mirror-live.ts      (its forms; nothing leaves from there)
 //   LOOK_OUT=<folder> GITHOST_WALK_TOKEN=… node scripts/live.ts --stand-in <login> scripts/walk-mirror-live.ts
@@ -45,6 +46,11 @@ export default async function walk(w: LiveWalk): Promise<void> {
     const [name, at] = [await key.innerText(), await key.getAttribute("href")];
     await page.goto(`${settings}/mirror?confirm=remove`);
     await press(/^Stop mirroring/);
+    const stopped = main.locator(".flash", { hasText: "Stopped." });
+    check(
+      "stopped: it names the key that's still saved",
+      (await stopped.locator("a").allInnerTexts()).includes(name),
+    );
     await page.goto(`${settings}/mirror`);
     left.mirror = (await main.locator("#mi-remote").count()) === 0;
     check("the mirror is off", !left.mirror);
@@ -74,6 +80,9 @@ export default async function walk(w: LiveWalk): Promise<void> {
       said = await says();
     }
     await shot(as, true);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await shot(`${as}-390`, true);
+    await page.setViewportSize({ width: 1280, height: 900 });
     console.log(`${as}: ${said.slice(said.indexOf("githost pushes"))}`);
     return said;
   };
@@ -111,6 +120,11 @@ export default async function walk(w: LiveWalk): Promise<void> {
 
     step("mirrors to a repository that isn't there");
     const missing = await mirror(MISSING, "missing");
+    check(
+      "missing: the host itself refused the key",
+      /github\.com refused the key/.test(missing) &&
+        !/githost stopped the push/.test(missing),
+    );
     check("missing: nothing tries again", !/tries again/i.test(missing));
     await told(MISSING, "missing");
     await stop();
