@@ -17,7 +17,7 @@ import * as PullsOps from "../pulls/pulls-ops.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
 import { actingOf, actingWithJob, readerOf } from "../repo/acting.ts";
 import type { Action } from "../repo/actions.ts";
-import { allows, can, canNow } from "../repo/can.ts";
+import { allows, allowsList, can, canEither, canNow } from "../repo/can.ts";
 import { canOrProgram, programPerson } from "../repo/program.ts";
 import { MAX_PAGE } from "../repo/repo.ts";
 import type * as Repo from "../repo/repo.ts";
@@ -404,9 +404,12 @@ async function routeIssues(
   const key = route.method + " " + route.path;
   switch (key) {
     case "GET /issues": {
-      await allows(access, "issues:read");
+      const withheld = await allowsList(access, "issues:read");
       await IssuesTypes.freshTypes(access, now);
-      const query = Parse.parseIssueQuery(url);
+      const asked = Parse.parseIssueQuery(url);
+      const query = withheld.includes("pulls")
+        ? { ...asked, pulls: false }
+        : asked;
       return json(
         IssuesSql.list(
           sql,
@@ -419,7 +422,7 @@ async function routeIssues(
       );
     }
     case "GET /issues/similar": {
-      await allows(access, "issues:read");
+      const { withheld } = await canEither(access, false);
       const title = url.searchParams.get("title") ?? "";
       if (title.trim() === "" || title.length > Issues.MAX_TITLE)
         throw new HttpError({
@@ -432,6 +435,7 @@ async function routeIssues(
       const newest = IssuesSql.selectOpenTitles(
         sql,
         Issues.SIMILAR_READ,
+        withheld,
       ).filter((i) => i.number !== except);
       return json({
         items: IssuesSimilar.closest(title, newest, Issues.SIMILAR_MAX),
@@ -1215,7 +1219,7 @@ async function routeIssues(
       return noContent();
     }
     case "GET /issues/comments": {
-      await allows(access, "issues:read");
+      const { withheld } = await canEither(access, false);
       const { order, after } = CommentOrder.commentOrderOf(url);
       const page = IssuesSql.selectRepoComments(
         sql,
@@ -1225,6 +1229,7 @@ async function routeIssues(
         Parse.queryLimit(url, DEFAULT_LIMIT),
         skipParam(url),
         Parse.queryInt(url, "since") ?? 0,
+        withheld,
       );
       return json({
         ...page,
@@ -1251,7 +1256,7 @@ async function routeIssues(
       });
     }
     case "GET /issues/comments/:commentId(\\d+)": {
-      await allows(access, "issues:read");
+      await allows(access, commentAction("issues:read", "pulls:read"));
       return json(
         (
           await commentsShown(access, [
@@ -1306,8 +1311,13 @@ async function routeIssues(
     }
     case "GET /issues/:number(\\d+)/reactions":
     case "GET /issues/comments/:commentId(\\d+)/reactions": {
-      await allows(access, "issues:read");
       const onIssue = route.path.startsWith("/issues/:number");
+      await allows(
+        access,
+        onIssue
+          ? issueAction("issues:read", "pulls:read")
+          : commentAction("issues:read", "pulls:read"),
+      );
       const subjectId = onIssue ? number() : commentId();
       if (onIssue) IssuesOps.mustIssue(access, subjectId);
       else if (
@@ -1495,9 +1505,12 @@ async function routeIssues(
       return json(await reactorsOf(access, Parse.parseReactors(url)));
     }
     case "GET /issues/versions": {
-      const acting = await writer(access, "issues:read");
       const thing = url.searchParams.get("thing");
       if (thing === null) return Parse.contract("thing is required");
+      const acting = await writer(
+        access,
+        thingActionFor(access, thing, "issues:read", "pulls:read"),
+      );
       if (!IssuesOps.mayReadHistory(access, acting, thing))
         return IssuesOps.notFound("no such thing " + thing);
       return versionsOf(access, IssuesSql.VERSIONS_TABLE, url);

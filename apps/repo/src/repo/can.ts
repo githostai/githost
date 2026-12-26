@@ -1556,6 +1556,39 @@ async function allows(
     .subject;
 }
 
+/** allows(), for a list that may hold both kinds: the kind to leave out of it, if any. */
+async function allowsList(
+  access: Repo.ContextAccess,
+  action: Action,
+): Promise<CanAnswer["withheld"]> {
+  return (await canAs(access, subjectOf(access), action, {}, false)).withheld;
+}
+
+/**
+ * can(), or allows() unless `exact`, for a read that answers issues and pull requests together: whoever may
+ * read either is let in, and the answer's `withheld` is what the route leaves out. Whoever may read neither
+ * is refused as issues:read refuses them.
+ */
+async function canEither(
+  access: Repo.ContextAccess,
+  exact: boolean,
+): Promise<CanAnswer> {
+  const refused = (e: unknown): boolean =>
+    e instanceof HttpError && e.status === 403;
+  const may = (action: Action): Promise<CanAnswer> =>
+    canAs(access, subjectOf(access), action, {}, exact);
+  try {
+    return await may("issues:read");
+  } catch (error) {
+    if (!refused(error)) throw error;
+    try {
+      return await may("pulls:read");
+    } catch (second) {
+      throw refused(second) ? error : second;
+    }
+  }
+}
+
 /** allows(), answering the act the caller reads as: what canStill() judges it by later. */
 async function allowsAs(
   access: Repo.ContextAccess,
@@ -2049,11 +2082,13 @@ export {
   BRANCH_LOCKED,
   allows,
   allowsAs,
+  allowsList,
   forgetRoles,
   forgetStanding,
   callerOf,
   can,
   canAsCaller,
+  canEither,
   canNow,
   canStill,
   canMods,
