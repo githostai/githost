@@ -951,7 +951,8 @@ each with the most first and each adding up to the total:
 - **What it went to.** The issues they were set on, by title, goals in words, and what was spent with no goal set. Under
   an issue is what landed for it in the same days. Of the pull requests that name it and merged, one is named by its title, which
   says what was done: the one that closed the issue, or else the first to merge, with how many more there were. Then come
-  the commits on the default branch that name it. Where there are none it says so: "Nothing merged in tides mentions it". That can still be
+  the commits on the default branch that name it. Where no pull request merged, it has what an agent last said about the
+  issue in those days, if you have a role in the repository. Where there are none it says so: "Nothing merged in tides mentions it". That can still be
   a review, a decision, or work merged in another repository.
 
 It covers your own agents and those of the organizations you own, together or one at a time. The amounts are an estimate

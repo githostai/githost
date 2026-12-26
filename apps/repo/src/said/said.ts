@@ -93,6 +93,11 @@ const MAX_LANDED = 30;
 /** Pull requests, and commits, one of them looks at. */
 const LANDED_LOOK = 50;
 
+/** Of an issue's statuses, the newest looked at for one that anybody with a role here may read. */
+const LAST_SAID_LOOK = 5;
+/** Characters of it answered, at most. */
+const LAST_SAID_TEXT = 400;
+
 /** What landed for an issue since an instant: work on the default branch that names it. */
 interface SaidLanded {
   readonly pulls: number;
@@ -106,6 +111,11 @@ interface SaidLanded {
   readonly pull?:
     | { readonly number: number; readonly title: string }
     | undefined;
+  /**
+   * With no such pull request: what an agent last said it was doing for the issue since then, its start (LAST_SAID_TEXT).
+   * Only for a caller with a role here who reads issues and pull requests, and only words that name no other repository.
+   */
+  readonly said?: { readonly at: number; readonly text: string } | undefined;
 }
 
 /** Of the pull requests a `GET /statuses/issues?leftSince=` names, how many say what's left to do, or that the caller asked for changes: the first of each. */
@@ -147,4 +157,13 @@ export type {
   SaidList as List,
   SaidNow as Now,
 };
-export { LANDED_LOOK, MAX_ISSUES, MAX_LANDED, MAX_LEFT, MAX_PAGE, NOW_AGENTS };
+export {
+  LANDED_LOOK,
+  LAST_SAID_LOOK,
+  LAST_SAID_TEXT,
+  MAX_ISSUES,
+  MAX_LANDED,
+  MAX_LEFT,
+  MAX_PAGE,
+  NOW_AGENTS,
+};

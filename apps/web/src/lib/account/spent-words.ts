@@ -217,6 +217,19 @@ export function mergedFor(
   };
 }
 
+/** With nothing merged to name, what an agent last said it was doing for the issue in the days asked, on one line. */
+export function lastSaidOf(
+  on: SpentOn,
+  links: RefsNow,
+): { readonly at: number; readonly text: string } | undefined {
+  if (on.kind !== "issue") return undefined;
+  const said = links.get(refKey({ repo: on.repository, number: on.number }))
+    ?.landed?.said;
+  return said === undefined
+    ? undefined
+    : { at: said.at, text: said.text.replace(/\s+/g, " ").trim() };
+}
+
 /**
  * What landed for an issue in the days asked, to judge the amount beside it by: "3 pull requests merged, 12 commits on
  * the default branch", without the pull requests where mergedFor names one. Where nothing did it says so, as a costly goal with nothing to show is what somebody most needs to

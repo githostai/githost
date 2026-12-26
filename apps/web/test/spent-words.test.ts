@@ -5,6 +5,7 @@ import {
   besideDay,
   onWords,
   landedWords,
+  lastSaidOf,
   mergedFor,
   mostOf,
   overWords,
@@ -161,6 +162,32 @@ void describe("where the money went, in words", () => {
     );
     assert.equal(mergedFor(on, new Map()), undefined);
     assert.equal(mergedFor({ kind: "none" }, links(1, 0)), undefined);
+  });
+
+  void it("gives an agent's last words, on one line, where it has them", () => {
+    const on = { kind: "issue", repository: "ada/tides", number: 4 } as const;
+    const links = new Map([
+      [
+        "ada/tides#4",
+        {
+          repo: "ada/tides",
+          title: "Tides",
+          isPull: false,
+          state: "open",
+          landed: {
+            pulls: 0,
+            commits: 0,
+            more: false,
+            said: { at: 5, text: "Read the tables.\n\nThe map is next." },
+          },
+        } as const,
+      ],
+    ]);
+    assert.deepEqual(lastSaidOf(on, links), {
+      at: 5,
+      text: "Read the tables. The map is next.",
+    });
+    assert.equal(lastSaidOf(on, new Map()), undefined);
   });
 
   void it("says who spent what went to a goal, and that others did too", () => {

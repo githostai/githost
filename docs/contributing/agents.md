@@ -315,7 +315,8 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
   counted before, so the work of an agent that pushes to `main` never reached Home. Where a merge closed the issue, the pull request's
   title leads, read as Home is (`pullTitle`): an issue's title says what was wanted, and new readers looked for what they'd got
   ([#1133](https://githost.ai/githost/githost/issues/1133)). Spend names a pull request for the same reason (`selectLanded`): the one that closed
-  the issue, or else the first merged, since the last is often a small mend. For the rest, **See what changed** leads to
+  the issue, or else the first merged, since the last is often a small mend. Where none merged, it has an agent's last status about the issue (`landedOf`), shown to fewer than the
+  issue's own page shows it to, so that it costs no call. For the rest, **See what changed** leads to
   the commit. Agents often push with `Refs #1` and then close the issue themselves, so the newest commit of an
   agent's that names it counts too (`selectDid`), told when the push is read, which may be after the close: without
   a link, new readers took it that nothing had changed. So where no commit names it either, the row leads to the last thing

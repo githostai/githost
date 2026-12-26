@@ -5379,6 +5379,76 @@ describe("what agents said, over HTTP", () => {
     expect(await may(MEMBER)).toEqual([]);
   });
 
+  it("says what an agent last said of an issue that nothing merged for, to those with a role here alone, and only words that name no other repository (githost#1133)", async () => {
+    const { stub, repoId } = await repo(
+      "public",
+      fakes(new Map([[MEMBER, "read"]])),
+    );
+    for (let i = 0; i < 5; i++)
+      await call(stub, OWNER, "POST", "/issues", { title: String(i + 1) });
+    await runInDurableObject(stub, (_i: unknown, state: DurableObjectState) => {
+      const { sql } = state.storage;
+      // Newest last. Of 1, the newest names another repository, and one before it was taken back.
+      for (const [id, number, at, text, names, removed] of [
+        [1, 1, 2_000, "Read the tables", "[]", null],
+        [2, 1, 3_000, "", "[]", 3_500],
+        [3, 1, 4_000, "Waits for acme/vault#2", "[99]", null],
+        // Before the days asked.
+        [4, 2, 500, "Began", "[]", null],
+        // One that a pull request merged for: its title says it.
+        [5, 3, 2_000, "Opened it", "[]", null],
+        // What it names can't be told.
+        [6, 5, 2_000, "On something", "", null],
+      ] as const)
+        sql.exec(
+          "INSERT INTO said (home_id, status_id, agent_id, at, text, issue_number, names, visibility, removed_by, removed_at) " +
+            "VALUES (1, ?1, 9, ?2, ?3, ?4, ?5, 'public', iif(?6 IS NULL, NULL, 9), ?6)",
+          id,
+          at,
+          text,
+          number,
+          names,
+          removed,
+        );
+      sql.exec(
+        "UPDATE issues SET is_pull = 1, merged_at = 2000 WHERE number = 4",
+      );
+      sql.exec(
+        "INSERT INTO issue_events (number, event, actor_id, at, data) VALUES (3, 'cross-referenced', NULL, 1500, ?)",
+        JSON.stringify({ sourceRepoId: repoId, sourceNumber: 4 }),
+      );
+    });
+    const landed = async (who: number | null) => {
+      const { body } = await call(
+        stub,
+        who,
+        "GET",
+        "/statuses/issues?since=1000&number=1&number=2&number=3&number=5",
+      );
+      const { issues } = body as { readonly issues: readonly Said.IssueNow[] };
+      return issues.map((i) => [
+        i.issue.number,
+        i.landed?.said,
+        i.landed?.pull?.title,
+      ]);
+    };
+    for (const who of [OWNER, MEMBER])
+      expect(await landed(who)).toEqual([
+        [1, { at: 2_000, text: "Read the tables" }, undefined],
+        [2, undefined, undefined],
+        [3, undefined, "4"],
+        [5, undefined, undefined],
+      ]);
+    // Being public gives no role.
+    for (const who of [null, OTHER])
+      expect(await landed(who)).toEqual([
+        [1, undefined, undefined],
+        [2, undefined, undefined],
+        [3, undefined, "4"],
+        [5, undefined, undefined],
+      ]);
+  });
+
   it("says what landed for an issue since an instant, within the rows it declares: merged pulls and commits that name it", async () => {
     const { stub, repoId } = await repo(
       "private",
