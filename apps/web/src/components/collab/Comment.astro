@@ -55,7 +55,7 @@ interface Props {
   note?: string | undefined;
   /** When it was last edited, if after it was written: a muted "· edited" after the time. */
   edited?: string | null | undefined;
-  /** Who last edited it, when that isn't `user`: "· edited by ines". */
+  /** Who last edited it, when that isn't `user`: "· edited by ines 2 hours ago", leading to its history for who may open it. */
   editedBy?: string | undefined;
   /** The ⋯ menu's links (the page with `editing` or `deleting` set), for someone who may change it.
       An issue's opening body has Edit only: it goes with its issue, never on its own. */
@@ -91,6 +91,8 @@ const imageName = (alt: string, i: number) => (alt === "" ? `image ${String(i + 
 const asked = markWords(askedByName({ body, reach }));
 const joinOf = (i: number, n: number) => (i === 0 ? "" : i === n - 1 ? " and " : ", ");
 const editedAt = edited !== null ? ms(edited) : NaN;
+// Somebody else's change to words under this name is said with who and when; the author's own, only that there was one.
+const editedSays = editedBy === undefined ? "edited" : `edited by ${editedBy === Astro.locals.me?.name ? "you" : editedBy}`;
 // A review that is only its verdict (no body, nothing below it) is a row, not a card with an empty
 // body: it gets a row's padding and centers its line, whether or not it has a border.
 // Who has heard it, and who hasn't yet (program#393, journeys 2 and 8), each agent named as Who names it here.
@@ -105,7 +107,7 @@ const bare = !body?.trim() && empty === "" && below === "" && !target;
   <span class="comment-avatar"><IdentityMark name={user.login} kind={kindOf(user)} size={32} /></span>
   <article class="comment" id={id} aria-labelledby={`${id}-h`}>
     <header class="comment-head">
-      <div class="comment-who" id={`${id}-h`}><Who name={user.login} kind={kindOf(user)} showKind forWhom={forWhom} via={via} /> <span class="comment-verb">{verb}{asked !== null && <>{asked.lead}{asked.names.map((a, i) => <>{joinOf(i, asked.names.length)}<AgentName class="comment-reached" login={a} /></>)}{asked.tail}</>}{at !== null && <>{asked === null ? " " : " · "}<a href={`#${id}`}><Time at={ms(at)} /></a></>}{Number.isFinite(editedAt) && <span class="comment-edited" title={`Edited ${moment(editedAt)}`}> · edited{editedBy !== undefined && <> by {editedBy}</>}</span>}{session !== undefined && <> · <a href={sessionPath(user.login, session)} title="Open the session this was written in">its session</a></>}{hidden.length > 0 && editing === undefined && <> · <HiddenText words={hidden} /></>}</span></div>
+      <div class="comment-who" id={`${id}-h`}><Who name={user.login} kind={kindOf(user)} showKind forWhom={forWhom} via={via} /> <span class="comment-verb">{verb}{asked !== null && <>{asked.lead}{asked.names.map((a, i) => <>{joinOf(i, asked.names.length)}<AgentName class="comment-reached" login={a} /></>)}{asked.tail}</>}{at !== null && <>{asked === null ? " " : " · "}<a href={`#${id}`}><Time at={ms(at)} /></a></>}{Number.isFinite(editedAt) && <span class="comment-edited" title={`Edited ${moment(editedAt)}`}> · {actions?.history !== undefined ? <a href={actions.history}>{editedSays}</a> : editedSays}{editedBy !== undefined && <> <Time at={editedAt} /></>}</span>}{session !== undefined && <> · <a href={sessionPath(user.login, session)} title="Open the session this was written in">its session</a></>}{hidden.length > 0 && editing === undefined && <> · <HiddenText words={hidden} /></>}</span></div>
       {/* A review's verb says its verdict ("requested changes at 62409087") and its card's edge
           carries the tone: a "changes requested" badge beside the verb said it again. */}
       {isAuthor && <Label size="sm">Author</Label>}

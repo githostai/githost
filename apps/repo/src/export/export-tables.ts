@@ -56,6 +56,7 @@ const EXPORTED: Readonly<Record<string, Readonly<Record<string, IdKind>>>> = {
     author_owner_id: "account",
     closed_by_id: "account",
     closed_by_owner_id: "account",
+    edited_by: "account",
     // type_id is the owner org's issue type's number, kept as it is.
   },
   labels: {},
@@ -81,6 +82,7 @@ const EXPORTED: Readonly<Record<string, Readonly<Record<string, IdKind>>>> = {
     author_owner_id: "account",
     deleted_by: "account",
     pinned_by: "account",
+    edited_by: "account",
   },
   reactions: { account_id: "account" },
   issue_events: { actor_id: "account", actor_owner_id: "account" },
@@ -578,7 +580,7 @@ const JSON_IDS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
       'object keyed by account id: {"<account id>": "now" | "send"}, or null',
   },
   issues_hidden: {
-    row: "a deleted issue's issues row as json_object, by column name: author_id, author_owner_id, closed_by_id and closed_by_owner_id are accounts; null once purged",
+    row: "a deleted issue's issues row as json_object, by column name: author_id, author_owner_id, closed_by_id, closed_by_owner_id and edited_by are accounts; null once purged",
   },
   issues_versions: {
     prior:

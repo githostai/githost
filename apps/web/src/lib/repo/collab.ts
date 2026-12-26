@@ -61,8 +61,13 @@ import {
   type Viewer,
   type WaitingOn,
   teamsSaid,
+  type Edited,
 } from "../collab";
-import { authorIds, outsideName } from "@githost/github-shapes/people";
+import {
+  authorIds,
+  editorIds,
+  outsideName,
+} from "@githost/github-shapes/people";
 import { alreadyFound } from "../already-found";
 import type * as Acted from "@githost/repo/acted";
 import { awayFrom, type Away } from "./away.ts";
@@ -252,6 +257,7 @@ export function milestoneOf(m: Issues.MilestoneVal): Milestone {
 export function pullIds(p: Pulls.Stored): number[] {
   return [
     ...authorIds(p.issue.author),
+    ...editorIds(p.issue.edited),
     ...p.issue.assignees,
     ...p.requestedReviewers,
     ...p.waitingOn.accounts,
@@ -261,7 +267,7 @@ export function pullIds(p: Pulls.Stored): number[] {
 
 /** The ids an issue names. */
 export function issueIds(i: Issues.Val): number[] {
-  return [...authorIds(i.author), ...i.assignees];
+  return [...authorIds(i.author), ...editorIds(i.edited), ...i.assignees];
 }
 
 /** Whose move a pull request is, by login, with the agents among them that can't act. */
@@ -578,6 +584,7 @@ export function timelineIds(w: Issues.TimelineWindow): number[] {
     if (t.kind === "comment")
       return [
         ...authorIds(t.comment.author),
+        ...editorIds(t.comment.edited),
         ...(t.comment.reach ?? []).map((m) => m.accountId),
         ...(t.comment.mentioned ?? []).map((m) => m.accountId),
       ];
@@ -755,6 +762,22 @@ export function reactionsOf(
   };
 }
 
+/** Who changed the words of what `author` wrote, and when: named only where it's somebody else. */
+function editedOf(
+  edited: Issues.LastEdit | undefined,
+  author: User,
+  who: People,
+): { edited?: Edited } {
+  if (edited === undefined) return {};
+  const by = edited.by === undefined ? undefined : who(edited.by).login;
+  return {
+    edited: {
+      at: iso(edited.at),
+      ...(by === undefined || by === author.login ? {} : { by }),
+    },
+  };
+}
+
 export function commentOf(
   c: Issues.CommentVal,
   who: People,
@@ -775,6 +798,7 @@ export function commentOf(
     reactions: reactionsOf(c.reactions, mine),
     event: "commented",
     ...(c.pin === undefined ? {} : { pinned: true }),
+    ...editedOf(c.edited, user, who),
     ...(c.reach === undefined || c.reach.length === 0
       ? {}
       : {
@@ -1145,14 +1169,16 @@ export function issueOf(
   viewer: Issues.Viewer,
   html: string | undefined,
 ): Issue {
+  const user = authorOf(i.author, who);
   return {
+    ...editedOf(i.edited, user, who),
     number: i.number,
     state: i.state,
     state_reason: i.stateReason === "duplicate" ? "not_planned" : i.stateReason,
     title: i.title,
     body: i.body,
     ...(html === undefined ? {} : { body_html: html }),
-    user: authorOf(i.author, who),
+    user,
     via: viaOf(i.author),
     session: i.session,
     labels: i.labels.map(labelOf),

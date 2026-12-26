@@ -86,3 +86,20 @@ export function withTick(
   lines[at] = (lines[at] ?? "").replace(/\[[ \txX]\]/, done ? "[x]" : "[ ]");
   return lines.join("\n");
 }
+
+/** Whether `now` says what `was` did, but for which of its boxes are ticked. */
+export function onlyTicked(was: string, now: string): boolean {
+  const before = was.split("\n");
+  const after = now.split("\n");
+  return (
+    before.length === after.length &&
+    before.every((line, i) => {
+      const then = after[i] ?? "";
+      return (
+        line === then ||
+        (boxOn(line) !== undefined && bare(line) === bare(then))
+      );
+    })
+  );
+}
+const bare = (line: string): string => line.replace(/\[[ xX]\]/, "[ ]");

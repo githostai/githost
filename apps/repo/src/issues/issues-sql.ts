@@ -23,6 +23,7 @@ import migration0034 from "../../migrations/issues/0034-acts.sql";
 import migration0035 from "../../migrations/issues/0035-comments-changed.sql";
 import migration0036 from "../../migrations/issues/0036-pinned.sql";
 import migration0037 from "../../migrations/issues/0037-outside.sql";
+import migration0038 from "../../migrations/issues/0038-last-edited.sql";
 import issueDependencies0002 from "../../migrations/issue-dependencies/0002-tables.sql";
 import eventTitles0001 from "../../migrations/event-titles/0001-out-of-the-log.sql";
 import issueLinks0002 from "../../migrations/issue-links/0002-tables.sql";
@@ -66,6 +67,7 @@ const issuesMigrations: readonly Migration[] = [
   },
   { aspect: "issues", version: 36, name: "pinned", sql: migration0036 },
   { aspect: "issues", version: 37, name: "outside", sql: migration0037 },
+  { aspect: "issues", version: 38, name: "last-edited", sql: migration0038 },
   {
     aspect: "issue-dependencies",
     version: 2,
@@ -108,6 +110,8 @@ type IssueRow = {
   readonly closedByOwnerId: number | null;
   readonly authorOutside: string | null;
   readonly closedByOutside: string | null;
+  readonly editedAt: number | null;
+  readonly editedBy: number | null;
   readonly mergedAt: number | null;
   readonly version: number;
   readonly comments: number;
@@ -134,7 +138,7 @@ const ISSUE_COLUMNS =
   "i.created_at AS createdAt, i.updated_at AS updatedAt, i.closed_at AS closedAt, " +
   "i.closed_by_id AS closedById, i.closed_by_owner_id AS closedByOwnerId, " +
   "i.author_outside AS authorOutside, i.closed_by_outside AS closedByOutside, " +
-  "i.merged_at AS mergedAt, i.version, i.board_state AS boardState, i.board_rank AS boardRank, " +
+  "i.merged_at AS mergedAt, i.edited_at AS editedAt, i.edited_by AS editedBy, i.version, i.board_state AS boardState, i.board_rank AS boardRank, " +
   // Kept on the row: a read counts nothing.
   "i.comments, i.parent, i.sub_total AS subTotal, i.sub_closed AS subClosed, " +
   "i.blocked_by_open AS blockedByOpen, i.blocked_by_total AS blockedByTotal, " +
@@ -198,12 +202,15 @@ type CommentRow = {
   readonly act: number | null;
   readonly pinnedAt: number | null;
   readonly pinnedBy: number | null;
+  readonly editedAt: number | null;
+  readonly editedBy: number | null;
 };
 
 const COMMENT_COLUMNS =
   "comment_id AS commentId, number, author_id AS authorId, author_owner_id AS authorOwnerId, " +
   "author_via AS authorVia, author_via_app AS authorViaApp, author_outside AS authorOutside, author_relation AS authorRelation, body, created_at AS createdAt, updated_at AS updatedAt, " +
-  "deleted_at AS deletedAt, version, reach, act, pinned_at AS pinnedAt, pinned_by AS pinnedBy";
+  "deleted_at AS deletedAt, version, reach, act, pinned_at AS pinnedAt, pinned_by AS pinnedBy, " +
+  "edited_at AS editedAt, edited_by AS editedBy";
 
 const EVENT_COLUMNS =
   "event_id AS eventId, number, actor_id AS actorId, actor_owner_id AS actorOwnerId, " +
@@ -339,12 +346,23 @@ function fromCommentRow(
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     version: String(row.version),
+    ...editedField(row),
     ...(row.pinnedAt === null || row.pinnedBy === null
       ? {}
       : { pin: { at: row.pinnedAt, by: row.pinnedBy } }),
     ...reachField(row.reach),
     ...(row.act === null ? {} : { act: row.act }),
   };
+}
+
+/** Who last changed its words: present only once somebody has. */
+function editedField(row: {
+  readonly editedAt: number | null;
+  readonly editedBy: number | null;
+}): { readonly edited?: Issues.LastEdit } {
+  return row.editedAt === null
+    ? {}
+    : { edited: { at: row.editedAt, by: row.editedBy ?? undefined } };
 }
 
 /** A comment's `reach`: present only when it asked an agent to look now. */
@@ -563,7 +581,10 @@ type IssueUpdate = IssueRowKey & {
   /** How its author stands, when they rewrote its title or body themselves. */
   readonly authorRelation?: Issues.AuthorRelation | undefined;
   readonly title?: string | undefined;
-  readonly body?: string | undefined;
+  /** Its new words, with who changed them; `edited` undefined where only ticks differ, which leaves the last as it was. */
+  readonly body?:
+    | { readonly text: string; readonly edited: Issues.LastEdit | undefined }
+    | undefined;
   readonly state?: Issues.State | undefined;
   readonly stateReason?: Issues.StateReason | null | undefined;
   readonly locked?: boolean | undefined;
@@ -611,7 +632,12 @@ function updateIssue(sql: SqlStorage, update: IssueUpdate): readonly number[] {
   }
   if (update.body !== undefined) {
     columns.push("body = ?");
-    values.push(update.body);
+    values.push(update.body.text);
+    const { edited } = update.body;
+    if (edited !== undefined) {
+      columns.push("edited_at = ?", "edited_by = ?");
+      values.push(edited.at, edited.by ?? null);
+    }
   }
   if (update.authorRelation !== undefined) {
     columns.push("author_relation = ?");
@@ -866,6 +892,7 @@ function fromIssueRow(
     author:
       outsiderOf(row.authorOutside) ??
       actorOf(row.authorId, row.authorOwnerId, row.authorVia, row.authorViaApp),
+    ...editedField(row),
     isPull: row.isPull !== 0,
     authorRelation: oneOf(RELATIONS, row.authorRelation, "none"),
     state: oneOf(STATES, row.state, "open"),
@@ -3123,20 +3150,29 @@ function selectLastComments(
     );
 }
 
-/** `relation`: how its author stands, when they're the one rewriting it; else it stays as it was. */
+/**
+ * `relation`: how its author stands, when they're the one rewriting it; else it stays as it was. `edited`: who changed
+ * its words; undefined where only ticks differ.
+ */
 function updateCommentBody(
   sql: SqlStorage,
   commentId: number,
   body: string,
+  edited: Issues.LastEdit | undefined,
   relation: Issues.AuthorRelation | undefined,
   now: Repo.Millis,
 ): void {
   sql
     .exec(
-      "UPDATE issue_comments SET body = ?, author_relation = COALESCE(?, author_relation), updated_at = ?, version = version + 1 WHERE comment_id = ? RETURNING comment_id",
+      "UPDATE issue_comments SET body = ?1, author_relation = COALESCE(?2, author_relation), updated_at = ?3, version = version + 1, " +
+        // Both or neither: an editor nobody kept isn't the one before.
+        "edited_at = COALESCE(?4, edited_at), edited_by = CASE WHEN ?4 IS NULL THEN edited_by ELSE ?5 END " +
+        "WHERE comment_id = ?6 RETURNING comment_id",
       body,
       relation ?? null,
       now,
+      edited?.at ?? null,
+      edited?.by ?? null,
       commentId,
     )
     .toArray();

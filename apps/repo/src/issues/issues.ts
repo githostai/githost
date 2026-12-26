@@ -137,6 +137,8 @@ interface IssueDef extends IssueRef {
 const NOBODY: Repo.AccountId = 0;
 
 interface IssueVal extends IssueDef, Repo.Versioned {
+  /** Absent while its description is as first written. */
+  readonly edited?: LastEdit | undefined;
   /** True for a pull request's issue part. Its pull fields come from the pulls aspect. */
   readonly isPull: boolean;
   readonly authorRelation: IssueAuthorRelation;
@@ -485,6 +487,15 @@ interface MentionHeard {
   } | null;
 }
 
+/**
+ * Who last changed the words of a description or a comment, and when (githost#1101). Ticking a box in it isn't a change
+ * of its words. `by` is undefined where nobody kept who it was, as for one edited on GitHub before it was copied here.
+ */
+interface LastEdit {
+  readonly at: Repo.Millis;
+  readonly by?: Repo.AccountId | undefined;
+}
+
 /** Who pinned a comment to the top of its conversation, and when. */
 interface CommentPin {
   readonly at: Repo.Millis;
@@ -505,6 +516,8 @@ interface CommentVal extends CommentRef, CommentDef, Repo.Versioned {
   readonly reactions: IssueReactionCounts;
   readonly createdAt: Repo.Millis;
   readonly updatedAt: Repo.Millis | null;
+  /** Absent while it's as first written. */
+  readonly edited?: LastEdit | undefined;
   /** Absent unless it's pinned. */
   readonly pin?: CommentPin;
   /** The agents it asked to look now; absent when it asked none. */
@@ -1447,6 +1460,7 @@ export type {
   CommentDef,
   CommentVal,
   CommentPin,
+  LastEdit,
   LabelRef,
   LabelDef,
   LabelVal,

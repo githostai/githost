@@ -16,7 +16,7 @@ import {
   imagesOf,
   withImages,
 } from "./image-kit.ts";
-import { authorIds } from "@githost/github-shapes/people";
+import { authorIds, editorIds } from "@githost/github-shapes/people";
 import { HttpError } from "@githost/lib/http-error";
 import { namedByIds, repoAndLogins, type Named } from "@githost/directory/read";
 import * as InboxClient from "@githost/repo/inbox";
@@ -77,6 +77,7 @@ import {
   strings,
   viaField,
   type Resolved,
+  editedField,
 } from "./collab-kit.ts";
 import {
   READ,
@@ -96,6 +97,7 @@ import {
 function issueIds(issue: Issues.Val): number[] {
   return [
     ...authorIds(issue.author),
+    ...editorIds(issue.edited),
     ...issue.assignees,
     ...authorIds(issue.closedBy),
   ];
@@ -153,6 +155,7 @@ function issueView(
     comments: issue.comments,
     created_at: iso(issue.createdAt),
     updated_at: iso(issue.updatedAt),
+    ...editedField(named, issue.edited),
     closed_at: iso(issue.closedAt),
     closed_by: issue.closedBy === null ? null : nameOf(named, issue.closedBy),
     url: page,
@@ -264,6 +267,7 @@ function commentView(
     body: c.body,
     created_at: iso(c.createdAt),
     updated_at: iso(c.updatedAt),
+    ...editedField(named, c.edited),
     ...(c.pin === undefined ? {} : { pinned: true }),
     ...mentionedView(c, named, viewer),
   };
@@ -489,6 +493,7 @@ function itemIds(item: Issues.TimelineItem): number[] {
   return item.kind === "comment"
     ? [
         ...authorIds(item.comment.author),
+        ...editorIds(item.comment.edited),
         ...(item.comment.mentioned ?? []).map((m) => m.accountId),
       ]
     : authorIds(item.event.actor);

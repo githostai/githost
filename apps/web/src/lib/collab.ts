@@ -246,6 +246,8 @@ export interface Issue {
   via?: string | null | undefined;
   /** Ours: the session its author wrote it in, only where the viewer may open it (githost#127). */
   session?: string | undefined;
+  /** Its description, not its title. */
+  edited?: Edited | undefined;
   labels: Label[];
   assignees: User[];
   milestone: Milestone | null;
@@ -301,6 +303,11 @@ export interface IssueDependencies {
    */
   hidden: boolean;
 }
+/** That its words were changed since it was written, and by whom when that isn't its author; absent `by` where nobody kept who. */
+export interface Edited {
+  at: string;
+  by?: string | undefined;
+}
 export interface IssueComment {
   id: number;
   body: string;
@@ -323,6 +330,7 @@ export interface IssueComment {
   mentioned?: Mentioned[] | undefined;
   /** Pinned to the top of its conversation. */
   pinned?: boolean | undefined;
+  edited?: Edited | undefined;
 }
 /** An agent a comment mentioned or a review told, and when and in which session it heard it; null `at` until it has. */
 export interface Mentioned {

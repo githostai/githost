@@ -227,8 +227,8 @@ function putComments(
   for (const c of comments) {
     const [row] = sql
       .exec(
-        "INSERT INTO issue_comments (number, author_id, author_outside, author_relation, body, created_at, updated_at, github_id) " +
-          "VALUES (?, ?, ?, 'none', ?, ?, ?, ?) ON CONFLICT (github_id) WHERE github_id IS NOT NULL DO NOTHING RETURNING comment_id",
+        "INSERT INTO issue_comments (number, author_id, author_outside, author_relation, body, created_at, updated_at, edited_at, github_id) " +
+          "VALUES (?1, ?2, ?3, 'none', ?4, ?5, ?6, ?6, ?7) ON CONFLICT (github_id) WHERE github_id IS NOT NULL DO NOTHING RETURNING comment_id",
         c.number,
         Issues.NOBODY,
         outside(c.author ?? GHOST),
