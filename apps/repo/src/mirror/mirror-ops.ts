@@ -18,8 +18,9 @@
 // only while whoever set it up can still reach it here (setterNow): the other side is theirs, and somebody who left
 // mustn't go on receiving private code. Then nothing is sent, and the repository's owner hears instead of them.
 //
-// A start that fails is recorded and tried again RETRY_MS on, unless nothing would change by then
-// (the key not given, the repository private since it was set up). Whoever set the mirror up is told when it stops, once each
+// A push that fails is recorded and tried again RETRY_MS on, then further and further apart (retryAfter), unless
+// nothing would change by then (the key not given or refused, the repository private since it was set up): another
+// host isn't asked the same thing over and over. Whoever set the mirror up is told when it stops, once each
 // time (tellStopped): the other side may be what puts their site online, and nobody looks at this page.
 import { failureLine } from "@githost/lib/failure-line";
 import { countItems } from "@githost/lib/row-meter-part";
@@ -47,8 +48,10 @@ const HEADS = "refs/heads/";
 const TAGS = "refs/tags/v";
 /** A push's mirror waits this long, so a burst of pushes mirrors once. */
 const DELAY_MS = 10_000;
-/** A push that couldn't start: tried again after this. */
+/** A push that didn't go, and may later: tried again after this, then each time after as long again as it has failed. */
 const RETRY_MS = 15 * 60_000;
+/** And never further apart than this. */
+const RETRY_MOST_MS = 24 * 60 * 60_000;
 /** A failure that's tried again is told once it has lasted this long: a host that's down for minutes isn't news. */
 const TELL_AFTER_MS = 60 * 60_000;
 /** Recorded when whoever set the mirror up has left a repository that isn't public (mirror-words.ts matches it). */
@@ -144,7 +147,7 @@ function afterJob(sql: SqlStorage, now: number): void {
 
 /**
  * GET /mirror's answer at `now`. A push is pending while it runs or is wanted within DELAY_MS; a try
- * again after a failure, RETRY_MS on, isn't pending but `retryAt`, so the failure is what it shows.
+ * again after a failure isn't pending but `retryAt`, so the failure is what it shows.
  */
 function view(
   sql: SqlStorage,
@@ -295,6 +298,11 @@ function tellStopped(
     });
 }
 
+/** How long until the next try of a push that has failed since `since`: RETRY_MS at first, doubling, a day at most. */
+function retryAfter(now: number, since: number | null): number {
+  return Math.min(Math.max(RETRY_MS, now - (since ?? now)), RETRY_MOST_MS);
+}
+
 /** A push that ended without going: recorded, and tried again later when that could change it. */
 function failed(
   context: Repo.Context,
@@ -318,7 +326,11 @@ function failed(
     error,
     refs: [],
   });
-  if (again) wantAt(sql, now + RETRY_MS);
+  if (again)
+    wantAt(
+      sql,
+      now + retryAfter(now, MirrorSql.select(sql)?.failingSince ?? null),
+    );
   if (handedOver) MirrorSql.clearTold(sql);
   tellStopped(context, now, again, instead);
 }
@@ -562,12 +574,17 @@ function swapMirror(
   if (bad.length > 0) tellStopped(context, now, false);
 }
 
-/** What the engine says (push.rs) when a stranger can read the other side, and this repository is private. */
-const OPEN_THERE = /the remote is public/;
+/**
+ * What the engine says (push.rs) when only a person can change it: a stranger can read the other side, and this
+ * repository is private; or the other side refused the key (401), has no repository there that the key sees (404),
+ * or says it moved. Not 403, which is also how a host turns away a caller it limits, and the key door a call.
+ */
+const FOR_A_PERSON =
+  /the remote is public|the remote answered (?:401|404|3\d\d) to/;
 
 /**
- * A mirror job refused (no report by its deadline, or the engine's failure): tried again later, unless the other
- * side is public, which only somebody there can change.
+ * A mirror job refused (no report by its deadline, or the engine's failure): tried again later, unless only a person
+ * can change what stopped it.
  */
 function refused(
   context: Repo.Context,
@@ -575,7 +592,13 @@ function refused(
   reason: string,
   now: number,
 ): void {
-  failed(context, shaOf(job.inputs[0]), reason, now, !OPEN_THERE.test(reason));
+  failed(
+    context,
+    shaOf(job.inputs[0]),
+    reason,
+    now,
+    !FOR_A_PERSON.test(reason),
+  );
 }
 
 export {

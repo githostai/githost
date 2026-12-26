@@ -501,6 +501,58 @@ describe("mirror", () => {
     expect(await told(9613)).toHaveLength(2);
   });
 
+  it("doesn't try a refused key again by itself, and tries what may pass further and further apart", async () => {
+    const started: JobRequest[] = [];
+    await repository(9620, "public", started);
+    await inRepo(9620, (c) =>
+      MirrorOps.put(c, { remote: "github.com/b/x", key: "GITHUB_MIRROR" }, 11),
+    );
+    /** A push the engine couldn't make, for `error`, `failingFor` after the first: how long until the next try. */
+    const wait = async (
+      error: string,
+      failingFor: number,
+    ): Promise<number | null> => {
+      await inRepo(9620, (c) => {
+        MirrorOps.pushNow(c, true);
+        c.sql.exec(
+          "UPDATE mirror SET failing_since = ?",
+          Date.now() - failingFor,
+        );
+      });
+      await pushNow(9620);
+      const req = started.at(-1);
+      if (req === undefined) throw new Error("not started");
+      const report: PackJobReport = {
+        repo: "r9620",
+        job_id: req.job_id,
+        kind: "mirror",
+        result: { ok: false, error },
+      };
+      expect((await post(9620, req.job_id, report)).status).toBe(200);
+      await inRepo(9620, (c) =>
+        JobsOps.swap(c, { type: "packs/swap", jobId: req.job_id }),
+      );
+      const row = await inRepo(9620, (c) => MirrorSql.select(c.sql));
+      expect(row?.lastPush?.error).toContain(error);
+      return row?.dueAt === null || row?.dueAt === undefined
+        ? null
+        : row.dueAt - (row.lastPush?.at ?? 0);
+    };
+    for (const status of ["401", "404", "301"])
+      expect(
+        await wait(`the remote answered ${status} to discovery: `, 0),
+      ).toBe(null);
+    // Told at once, since nothing more happens by itself, and once.
+    expect(await told(9620)).toHaveLength(1);
+    const hour = 60 * 60_000;
+    const busy = "the remote answered 403 to discovery: ";
+    expect(await wait(busy, 0)).toBe(MirrorOps.RETRY_MS);
+    const later = await wait(busy, 3 * hour);
+    expect(later).toBeGreaterThanOrEqual(3 * hour);
+    expect(later).toBeLessThan(3 * hour + 60_000);
+    expect(await wait(busy, 90 * hour)).toBe(24 * hour);
+  });
+
   it("tells of a failure it tries again only once that has lasted an hour", async () => {
     await repository(9609, "public", [], { down: true });
     await inRepo(9609, (c) =>
