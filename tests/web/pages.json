@@ -26,7 +26,8 @@
   "-/read/agents.ts": [
     "choosing an agent: part of a name finds it for whoever may read its owner's list; anybody else signed in types the whole of it",
     "keys: save one, let an agent use it, change where it goes, take it away and remove it; each refusal beside its field, a stale change saves nothing, a session on its person's own token gives, and no page ever has a key; axe-clean",
-    "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
+    "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data",
+    "whom a comment is for, after an @: whoever has a role finds the others by name; a passer-by finds nobody, and `near` adds nobody"
   ],
   "-/read/base-since.ts": [
     "a new base: whoever approved it on the old one is told who changed it and what merging it does now, with See what's new; axe-clean"
@@ -83,9 +84,7 @@
   "-/read/who.ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
-  "-/ui.astro": [
-    "page /-/ui renders real data and is axe-clean"
-  ],
+  "-/ui.astro": ["page /-/ui renders real data and is axe-clean"],
   "-/zone.ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
@@ -225,9 +224,11 @@
   ],
   "[owner]/[repo]/commit/[oid].astro": [
     "URLs: every html_url the API gives (repo, pull, issue, commit, run, job, workflow) opens a page",
+    "a commit its agent put on main says what its goal was, in the words it was set in, to whoever may read its goals: signed out or passing by, there's not a word of them",
+    "an agent's goal that's an issue in a private repository is named on its commit's page only to whoever can read that one: its organization's other owner reads neither the name nor the brief",
     "compare highlights a diff as escaped text: markup in a blob stays text",
-    "page /acceptance/atlas/commit/80f07e57db63f6dc27c5769f19efafcf4e304dc7 renders CI and is axe-clean",
-    "page /acceptance/atlas/commit/80f07e57db63f6dc27c5769f19efafcf4e304dc7 renders real data and is axe-clean",
+    "page /acceptance/atlas/commit/b4823b93deb0323c6286ee473f7621de18923ebf renders CI and is axe-clean",
+    "page /acceptance/atlas/commit/b4823b93deb0323c6286ee473f7621de18923ebf renders real data and is axe-clean",
     "search: Repositories, Commits and Issues tabs show results, axe-clean",
     "signed out: a public repository's pages read, with nothing about the viewer or its people; private reads as missing; writes and people sign in; page views are limited per client"
   ],
@@ -735,7 +736,8 @@
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
   "agents/find.astro": [
-    "choosing an agent: part of a name finds it for whoever may read its owner's list; anybody else signed in types the whole of it"
+    "choosing an agent: part of a name finds it for whoever may read its owner's list; anybody else signed in types the whole of it",
+    "an agent is found by the words of what it was asked for, by whoever may read its goals: nobody else learns that there's one"
   ],
   "agents/index.astro": [
     "Danger zone: an admin sees it on General, an acceptance repository can't be deleted, a writer sees no settings",
@@ -1138,6 +1140,7 @@
     "Convert to draft and Ready for review, for whoever may edit it; a reader sees neither",
     "Danger zone: an admin sees it on General, an acceptance repository can't be deleted, a writer sees no settings",
     "Lock conversation from the sidebar: triage locks with a reason, the page says it, a reader isn't offered it, and Unlock opens it again",
+    "a commit its agent put on main says what its goal was, in the words it was set in, to whoever may read its goals: signed out or passing by, there's not a word of them",
     "a full-access token: made on the Tokens page from a session signed in through the provider, shown once, makes an org's agent where a fine-grained one gets 403; it makes another, a fine-grained one doesn't; another site's form is refused",
     "a locked issue or pull request says so once, where the composer would be, and a reader gets nothing to compose",
     "a new repository's first commit is a README written in the browser; only a writer is offered it",
@@ -1150,6 +1153,7 @@
     "accounts: a bot's profile shows its owner; /<login> serves orgs and users, and sends agents to their page",
     "accounts: an org lists its members to members, and to anyone else only those who made it public; Your organizations is in the avatar menu",
     "an agent is stopped with everyone under it, and all of a person's at once, and started again (githost#428)",
+    "an agent's goal that's an issue in a private repository is named on its commit's page only to whoever can read that one: its organization's other owner reads neither the name nor the brief",
     "an org's agents: everyone in it reads what they said on its Agents tab; its owner creates, revokes and restores one in its settings; a member can't; an outsider is told the tab is its members'; axe-clean",
     "an org, as on GitHub (owners): Settings' Member privileges sets base permissions; People invites, makes owner, removes via Confirm; Teams makes a team, whose page adds a member and a repository and deletes it; axe-clean",
     "choosing an agent: part of a name finds it for whoever may read its owner's list; anybody else signed in types the whole of it",
@@ -1170,6 +1174,7 @@
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data",
     "webhooks: an admin sees where the repository's events go and how each delivery went, opens one to read what was sent and what came back; anyone else is told it isn't theirs; axe-clean",
     "webhooks: an organization's owner adds one that hears a repository made after it, and each delivery names its repository; nobody else finds the page; axe-clean",
+    "whom a comment is for, after an @: whoever has a role finds the others by name; a passer-by finds nobody, and `near` adds nobody",
     "wiki: whoever can publish what an agent left is told on Home and Recent edits, and nobody else; discarded, it isn't there"
   ],
   "users/[user]/projects/[n]/archive.astro": [

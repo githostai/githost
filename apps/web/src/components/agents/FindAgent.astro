@@ -1,6 +1,6 @@
 ---
 /**
- * The box that finds an agent by any part of its name: on Agents, on Who started whom, on an organization's Agents tab,
+ * The box that finds an agent by any part of its name, or by what it was asked for: on Agents, on Who started whom, on an organization's Agents tab,
  * and over what it found (pages/agents/find.astro). Over one owner's list, where its agents are managed (AgentsPanel), it
  * looks in that list alone.
  *
@@ -17,13 +17,15 @@ interface Props {
   /** The page that looks: every list the reader may see, or one owner's. */
   action?: string;
 }
-const { name = "", focus = false, action = "/agents/find" } = Astro.props;
+const { name = "", focus = false, action } = Astro.props;
+/** One owner's list where agents are managed is looked through by name alone. */
+const what = action === undefined ? "A name, or what you asked for" : "Find an agent by name";
 ---
-<form class="fa" role="search" aria-label="Agents" method="get" action={action}>
-  <label for="find-agent" class="sr-only">Find an agent by name</label>
+<form class="fa" role="search" aria-label="Agents" method="get" action={action ?? "/agents/find"}>
+  <label for="find-agent" class="sr-only">{action === undefined ? "Find an agent by name, or by what you asked it for" : what}</label>
   <span class="fa-field">
     <Icon name="search" />
-    <input id="find-agent" type="search" name="name" value={name} placeholder="Find an agent by name" maxlength="200" autocomplete="off" autocapitalize="none" spellcheck="false" autofocus={focus} />
+    <input id="find-agent" type="search" name="name" value={name} placeholder={what} maxlength="200" autocomplete="off" autocapitalize="none" spellcheck="false" autofocus={focus} />
   </span>
   <Button type="submit">Find</Button>
 </form>

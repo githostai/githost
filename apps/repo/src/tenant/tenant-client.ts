@@ -18,6 +18,7 @@ import {
 import { fromHttpErrorResponse } from "@githost/lib/http-error";
 import { reasonHeader } from "@githost/lib/reason";
 import type * as Audit from "@githost/lib/audit";
+import type * as AskedFor from "./asked-for/asked-for.ts";
 import type * as Restores from "./stepped-in/restores.ts";
 import type * as Directory from "./directory/directory.ts";
 import type * as Feed from "./feed/feed.ts";
@@ -2479,6 +2480,23 @@ async function tenantListingRows(
   ).json<Listing.Rows>();
 }
 
+/** `GET /agents/asked-for`: the agents whose goal, of those the caller may read, has the words typed; ≤100. */
+async function tenantAskedFor(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  { q, limit }: AskedFor.Query,
+): Promise<AskedFor.Found> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/agents/asked-for?" +
+        new URLSearchParams({ q, limit: String(limit) }).toString(),
+    )
+  ).json<AskedFor.Found>();
+}
+
 /** Where each of `ids` stands now, for the agents the caller reads statuses of; the rest refused. */
 async function tenantFeedAgentsNow(
   access: Tenant.DomainAccess,
@@ -3255,6 +3273,7 @@ export {
   tenantSpend as spend,
   tenantSpent as spent,
   tenantListingRows as listingRows,
+  tenantAskedFor as askedFor,
   tenantFeedAgentsNow as feedAgentsNow,
   tenantFeedEvents as feedEvents,
   tenantFeedHead as head,

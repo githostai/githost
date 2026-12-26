@@ -20,6 +20,7 @@ import Flash from "../../components/Flash.astro";
 import PageHeader from "../../components/PageHeader.astro";
 import Layout from "../../layouts/Layout.astro";
 import { HttpError } from "@githost/lib/http-error";
+import { goalInMessage } from "@githost/lib/inbound";
 import { ApiError } from "../../lib/api-error";
 import * as Inbox from "../../lib/inbox/read";
 import { sendIdOf } from "../../lib/sent";
@@ -51,6 +52,8 @@ if (got.subject.type !== "Message") {
 const t = got;
 const from = t.actor ?? null;
 const text = t.message?.text ?? "";
+/** An agent says its goal is done: its Done is at the goal, so this one says Put away (NoticeRow.astro). */
+const ofGoal = goalInMessage(text) !== null;
 /** A message's Markdown, drawn as the agent's own page draws it (Steer.astro), with no request. */
 const drawn = (words: string): string => statusHtml(unwrap(words));
 
@@ -116,7 +119,7 @@ const forWhom = othersAgent && !orgs.some((o) => o.org.toLowerCase() === from?.o
   <PageHeader title={`Message from ${fromWords}`}>
     <form slot="actions" method="post">
       <input type="hidden" name="action" value="done" />
-      <Button type="submit" icon="check">Done</Button>
+      <Button type="submit" icon={ofGoal ? "x" : "check"}>{ofGoal ? "Put away" : "Done"}</Button>
     </form>
   </PageHeader>
   {note && <div class="note"><Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Sent." : "Not sent."} focus>{note.text}</Flash></div>}

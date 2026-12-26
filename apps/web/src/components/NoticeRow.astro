@@ -196,7 +196,8 @@ const template = kind === "assign" ? t.actor?.template : undefined;
 const ask = archived ? undefined : asking ? "Answer" : notice ? (t.actor?.owner_deleted === true ? undefined : askOf(t.subject)) : (forYou(t) || waiting) && t.repository !== null ? (askOf(t.subject) ?? readyAct(stands !== undefined && t.asks === "review" ? "review" : kind, n)) : undefined;
 /**
  * An agent says its goal is done: what there is to look at, and Done or Not yet, are at its goal, not among its messages.
- * This row's own Done only puts the message away. True once it's answered too, which the thread doesn't say.
+ * So this row's own Done, which only clears the message, says Put away: beside "its goal is done", Done could be
+ * taken for the answer. True once it's answered too, which the thread doesn't say.
  */
 const goalAt = t.subject.type === "Message" && t.actor !== null && goalInMessage(t.message?.text ?? "") !== null ? `${accountPath(t.actor.login, "agent")}#goal` : undefined;
 ---
@@ -241,7 +242,7 @@ const goalAt = t.subject.type === "Message" && t.actor !== null && goalInMessage
       <input type="hidden" name="action" value="done" />
       <input type="hidden" name="id" value={ids} />
       <input type="hidden" name="title" value={label} />
-      <Button type="submit" size="sm" variant="invisible" icon="check" aria-label={`Done with “${label}”${times > 1 ? `, all ${times}` : ""}`}><span class="n-act-words">Done</span></Button>
+      <Button type="submit" size="sm" variant="invisible" icon={goalAt === undefined ? "check" : "x"} aria-label={`${goalAt === undefined ? "Done with" : "Put away"} “${label}”${times > 1 ? `, all ${times}` : ""}`}><span class="n-act-words">{goalAt === undefined ? "Done" : "Put away"}</span></Button>
     </form>
     {mutable && (
       <form method="post" action={back}>
