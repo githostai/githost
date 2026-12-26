@@ -3,10 +3,11 @@
 import type { WebSocket as Kept } from "@cloudflare/workers-types";
 
 /**
- * Answer the other side's close with the object's own, first thing in webSocketClose. The runtime leaves it
- * to the object (developers.cloudflare.com/workers/runtime-apis/websockets), and without it the other side's
- * socket stays half open: a Worker that waited on one is kept running after it has answered, until
- * Cloudflare cuts it off. 1005 and 1006 say a close had no code, and can't be sent.
+ * Answer the other side's close with the object's own, first thing in webSocketClose. The runtime's automatic
+ * answer (web_socket_auto_reply_to_close, on from 2026-04-07) doesn't cover a socket that hibernates:
+ * "State and error behavior" in developers.cloudflare.com/workers/runtime-apis/websockets says so, and
+ * without this call the other side hears of the end ten seconds later, as 1006, in the local runtime.
+ * A code that only says how a socket ended (1005, 1006, 1015) can't be sent.
  */
 function answerClose(ws: Kept, code: number): void {
   try {
