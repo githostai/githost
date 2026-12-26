@@ -165,8 +165,10 @@ jobs:
 
 - **Write `preview.sh` for where the site is hosted.** Most hosts have a command that puts a folder at an address of its
   own and prints that address. On Cloudflare Workers it's `npx wrangler preview --name pr-7`.
-- **Its key is a secret of the repository,** given to this one step. One that can only make previews is safest, because
-  the job runs whatever the pull request holds.
+- **Its key is a secret of the repository,** given to this one step. The job runs whatever the pull request holds, so use
+  a key that can do as little as your host allows, and find out what else it reaches. On Cloudflare, a key that can deploy
+  a Worker [can also connect it to what the account stores](https://developers.cloudflare.com/workers/authorization/#bindings),
+  so keep previews out of an account that holds anything private, such as a shop's orders.
 - **Anybody with the address can usually open it,** even when the repository is private. Before you put a private site
   online, see how your host asks for a sign-in: on Cloudflare it's
   [Access](https://developers.cloudflare.com/workers/previews/custom-domains/#protect-preview-content).
