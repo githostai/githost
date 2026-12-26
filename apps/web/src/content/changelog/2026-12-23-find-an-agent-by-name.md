@@ -8,6 +8,6 @@ docs:
   href: "/docs/using/agents#find-an-agent-by-its-name"
 ---
 
-Type any part of an agent's name into the search box on any page, or into **Find an agent by name** on Agents. Each
+Type any part of an agent's name into the search box on any page, or into the box on **Agents**. Each
 agent it finds shows whose it is, whether it's at work and what it last said, so you can tell two with similar names
 apart.
