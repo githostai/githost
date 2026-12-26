@@ -16455,6 +16455,31 @@ export function register(on) {
           / of \$25\.00/.test((await b.get(tab)).html),
         `a budget it was given meanwhile, set again: ${second.status} ${second.location}`,
       );
+      // Change it: the form has the budget as it is, and says what a lower one can't take back. One that changed since
+      // stands.
+      const changing = await b.get(`${tab}&change=1`);
+      v = await audit(`${tab}&change=1`, changing.html);
+      expect(
+        (await b.get(tab)).html.includes("Change it…") &&
+          v.length === 0 &&
+          /name="was"[^>]*value="25"/.test(changing.html) &&
+          plain(changing.html).includes("it gave its agents"),
+        `${tab}&change=1: ${changing.status} ${v.join("\n    ")}`,
+      );
+      for (const [was, amount, says, stands] of [
+        ["40", "20", "failed=", / of \$25\.00/],
+        ["25", "20", "done=", / of \$20\.00/],
+        ["20", "$1,025", "done=", / of \$1,025\.00/],
+        ["1025", "25", "done=", / of \$25\.00/],
+      ] as const) {
+        const set = await b.post(tab, { action: "budget", was, amount });
+        expect(
+          set.status === 303 &&
+            (set.location ?? "").includes(says) &&
+            stands.test((await b.get(tab)).html),
+          `its budget changed from ${was} to ${amount}: ${set.status} ${set.location}`,
+        );
+      }
       // What it's for, written on its page and read there by anyone.
       const about = await b.post("/agents/ada/ada-runs", {
         action: "bio",

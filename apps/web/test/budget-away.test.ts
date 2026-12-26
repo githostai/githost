@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  changingIt,
   gaveItOne,
   givingItOne,
   takingItAway,
@@ -136,7 +137,7 @@ void test("giving it one: what it spends from now, and what already counts", () 
 
 void test("given one: what's left, and that a total already used leaves nothing", () => {
   const said = (budget: number, left: number, resumed = false): string =>
-    gaveItOne("ada/scout", { budget, left, resumed });
+    gaveItOne("ada/scout", { budget, left, back: 0, resumed });
   assert.equal(said(25, 25), "ada/scout has a budget of $25.00.");
   assert.equal(
     said(25, 22),
@@ -149,5 +150,23 @@ void test("given one: what's left, and that a total already used leaves nothing"
   assert.equal(
     said(25, 22, true),
     "ada/scout has a budget of $25.00. $22.00 of it is left. It had run out: it's going on in the same session, with its memory.",
+  );
+});
+
+void test("changed: what's gone counts, what its agents were given stays theirs, and what a lower one gave back", () => {
+  const says = (spent: number, gave: number): string =>
+    changingIt({ short: "lead", spent, gave });
+  assert.equal(says(0, 0), "The most lead may spend.");
+  assert.equal(
+    says(3, 0),
+    "The most lead may spend in all, counting what's gone: $3.00 it spent. At $3.00 or less, it has nothing left to spend.",
+  );
+  assert.equal(
+    says(222.2, 4_976),
+    "The most lead may spend in all, counting what's gone: $222.20 it spent and $4,976.00 it gave its agents. At $5,198.20 or less, it has nothing left to spend. Its agents keep what it gave them: change theirs on their own pages.",
+  );
+  assert.equal(
+    gaveItOne("ada/scout", { budget: 10, left: 4, back: 15, resumed: false }),
+    "ada/scout has a budget of $10.00. $4.00 of it is left. $15.00 went back to the budgets it came from.",
   );
 });

@@ -52,7 +52,7 @@ import { writeToAgent } from "../../lib/account/write-to";
 import { answeredFor, looksAgainAt, mayHaveAsked, readBefore } from "../../lib/account/asked-to-run";
 import { answerAsked, askedOf } from "../../lib/account/questions";
 import { longer } from "../../lib/account/ending";
-import { gaveItOne, givingItOne, leftOf, takingItAway, tookItAway } from "../../lib/account/budget-away";
+import { changingIt, gaveItOne, givingItOne, leftOf, takingItAway, tookItAway } from "../../lib/account/budget-away";
 import Blankslate from "../../components/Blankslate.astro";
 import CouldntRead from "../../components/CouldntRead.astro";
 import Box from "../../components/Box.astro";
@@ -331,20 +331,23 @@ if (Astro.request.method === "POST") {
       return backTo({ fund: "1", failed: `That didn't work: ${e.message}.` });
     }
   }
-  // Give it a budget, having none: a total. One somebody gave it meanwhile stands.
+  // Set its budget, a total, from the one the form showed: none, or an amount. One somebody set meanwhile stands.
   if (action === "budget") {
     const backTo = (q: Record<string, string>, at: string) => Astro.redirect(`${sessionsPath(name, q)}#${at}`, 303);
-    const raw = field("amount").replace(/^\$/, "");
+    const raw = field("amount").replace(/^\$/, "").replaceAll(",", "");
+    const was = field("was") === "" ? null : Number(field("was"));
+    const form = was === null ? "give" : "change";
+    if (was !== null && !Number.isFinite(was)) return backTo({ change: "1", failed: "Nothing changed: open this again." }, "change");
     // To the cent first, so an amount under half a cent is refused, never sent as nothing.
     const amount = Math.round(Number(raw) * 100) / 100;
-    if (raw === "" || !Number.isFinite(amount) || amount <= 0) return backTo({ give: "1", failed: "A budget is a number of dollars above zero, as 5 or 12.50." }, "give");
+    if (raw === "" || !Number.isFinite(amount) || amount <= 0) return backTo({ [form]: "1", failed: "A budget is a number of dollars above zero, as 5 or 12.50." }, form);
     try {
-      const r = await giveBudget(s, name, amount);
-      if (r === null) return backTo({ failed: "It was given a budget since you opened this, so yours changed nothing. It's shown below as it is now." }, "ledger-h");
+      const r = await giveBudget(s, name, amount, was);
+      if (r === null) return backTo({ failed: `${was === null ? "It was given a budget" : "Its budget changed"} since you opened this, so yours changed nothing. It's shown below as it is now.` }, "ledger-h");
       return backTo({ done: gaveItOne(name, r), ...(r.resumed ? { funded: String(Date.now()) } : {}) }, "ledger-h");
     } catch (e) {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
-      return backTo({ give: "1", failed: `That didn't work: ${e.message}.` }, "give");
+      return backTo({ [form]: "1", failed: `That didn't work: ${e.message}.` }, form);
     }
   }
   // Take its budget away, confirmed with what it spends from then: from the one the form showed.
@@ -678,10 +681,11 @@ const sessionLabel = (id: string) => {
 };
 const unbudget = tab === "sessions" && maySetBudget && limited && confirm === "unbudget";
 const giveForm = tab === "sessions" && maySetBudget && budget !== null && !limited && Astro.url.searchParams.get("give") !== null;
+const changeForm = !unbudget && tab === "sessions" && maySetBudget && limited && Astro.url.searchParams.get("change") !== null;
 // The one budget it spends from with none of its own, for whoever may change that (1 call, only where it's said).
 const next = tab === "sessions" && maySetBudget && maker !== null && a !== null && (unbudget || !limited) ? await nextBudget(s, a) : null;
 const nextShown = next === null ? null : { whose: nearBy(next.login), left: next.left };
-const fundForm = !unbudget && tab === "sessions" && canFund && limited && Astro.url.searchParams.get("fund") !== null;
+const fundForm = !unbudget && !changeForm && tab === "sessions" && canFund && limited && Astro.url.searchParams.get("fund") !== null;
 // What the form's last sending came to, said inside the fresh form: refused, or already added once.
 const fundSaid = fundForm && note !== null;
 // An agent funds it out of the budget it spends from: the form says so, with what its own has left (1, only with the form open).
@@ -1627,8 +1631,9 @@ const haltRunner = live === undefined ? null : (() => {
         <h2 id="ledger-h">Budget</h2>
         {/* Its acts together at the right, so Fund doesn't float between the heading and the rest. */}
         <span class="pf-acts">
-        {canFund && limited && !fundForm && <Button size="sm" variant={budget.exhausted ? "primary" : "default"} href={`${sessionsPath(name, { fund: "1" })}#fund`}>Fund…</Button>}
-        {maySetBudget && limited && !fundForm && !unbudget && <Button size="sm" href={`${sessionsPath(name, { confirm: "unbudget" })}#unbudget`}>Remove its budget…</Button>}
+        {canFund && limited && !fundForm && !changeForm && <Button size="sm" variant={budget.exhausted ? "primary" : "default"} href={`${sessionsPath(name, { fund: "1" })}#fund`}>Fund…</Button>}
+        {maySetBudget && limited && !fundForm && !unbudget && !changeForm && <Button size="sm" href={`${sessionsPath(name, { change: "1" })}#change`}>Change it…</Button>}
+        {maySetBudget && limited && !fundForm && !unbudget && !changeForm && <Button size="sm" href={`${sessionsPath(name, { confirm: "unbudget" })}#unbudget`}>Remove its budget…</Button>}
         {maySetBudget && !limited && !giveForm && <Button size="sm" href={`${sessionsPath(name, { give: "1" })}#give`}>Give it a budget…</Button>}
         </span>
       </div>
@@ -1655,6 +1660,23 @@ const haltRunner = live === undefined ? null : (() => {
           <div class="set-foot">
             <Button href={`${sessionsPath(name)}#ledger-h`}>Cancel</Button>
             <Button type="submit" variant="primary" name="action" value="fund">Fund</Button>
+          </div>
+        </form>
+      )}
+      {changeForm && budget.budget !== null && (
+        <form id="change" method="post" action={sessionsPath(name)} class="set-sheet" aria-labelledby="change-h" data-awaits>
+          <input type="hidden" name="was" autocomplete="off" value={budget.budget} />
+          <div class="set-body stack">
+            <h3 id="change-h" class="sess-form-h">Change {name}'s budget</h3>
+            <div class="field">
+              <label for="change-amount">Budget, in dollars</label>
+              <span class="fund-field"><span class="fund-cur" aria-hidden="true">$</span><input id="change-amount" name="amount" type="text" inputmode="decimal" class="fund-amount" required autocomplete="off" aria-describedby="change-hint" value={budget.budget.toFixed(2)} /></span>
+              <span class="hint" id="change-hint">{changingIt({ short, spent: budget.spent, gave: budget.allotted })}</span>
+            </div>
+          </div>
+          <div class="set-foot">
+            <Button href={`${sessionsPath(name)}#ledger-h`}>Cancel</Button>
+            <Button type="submit" variant="primary" name="action" value="budget">Set this budget</Button>
           </div>
         </form>
       )}
