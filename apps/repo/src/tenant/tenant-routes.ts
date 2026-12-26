@@ -1459,11 +1459,13 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "projects",
     method: "GET",
     path: "/projects/standing",
-    accepts: [principal],
+    // mcp's projects tool, on the caller's seal, as POST's.
+    accepts: [principal, service(["mcp"], "projects")],
     subrequests: 0,
     summary:
-      "{standing: owner | member | outside}: who the caller is to this owner, as its Tenant judges its own people (a person and their agents own theirs; an org's owners own it, its members by isInside). A Project's roles start from it.",
-    rows: { read: 10, written: 0 },
+      "Projects.ListStanding, for a front that lists this owner's Projects: who the caller is to this owner, as its Tenant judges its own people (a person and their agents own theirs; an org's owners own it, its members by isInside), and for a member the teams they're in (≤ 100) and since when a role by name counts. A Project's roles start from it.",
+    // A person's teams, each its place and its team (≤ 100 of each).
+    rows: { read: 220, written: 0 },
   },
   {
     aspect: "projects",

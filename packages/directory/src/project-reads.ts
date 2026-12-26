@@ -128,10 +128,11 @@ export interface ProjectName {
 /** The most Projects one projectsNamed asks for. */
 const MAX_NAMED = 20;
 
-/** The Projects `names` name, in that order; one not there is left out. One subrequest. */
+/** The Projects `names` name that a list may show `seen`, in that order; one not there is left out. One subrequest. */
 export async function projectsNamed(
   r: Reads,
   names: readonly ProjectName[],
+  seen: ProjectsSeen,
 ): Promise<readonly DirectoryProject[]> {
   if (names.length === 0) return [];
   if (names.length > MAX_NAMED)
@@ -140,9 +141,14 @@ export async function projectsNamed(
     sql:
       "SELECT " +
       COLUMNS +
-      " FROM accounts a JOIN projects p ON p.owner_id = a.id WHERE " +
-      names.map(() => "(a.login_lc = ? AND p.number = ?)").join(" OR "),
-    params: names.flatMap((n) => [n.owner.toLowerCase(), n.number]),
+      " FROM accounts a JOIN projects p ON p.owner_id = a.id WHERE (" +
+      names.map(() => "(a.login_lc = ? AND p.number = ?)").join(" OR ") +
+      ") AND " +
+      VISIBLE,
+    params: [
+      ...names.flatMap((n) => [n.owner.toLowerCase(), n.number]),
+      ...visibleParams(seen),
+    ],
   });
   const at = (owner: string, number: number): string =>
     owner.toLowerCase() + "/" + String(number);
@@ -303,10 +309,11 @@ export function projectTitlesQuery(
   };
 }
 
-/** Projects by id, at most MAX_PROJECTS_PAGE; one not there is left out. One subrequest. */
+/** Of `ids` (at most MAX_PROJECTS_PAGE), the Projects a list may show `seen`, by id. One subrequest. */
 export async function projectsByIds(
   r: Reads,
   ids: readonly number[],
+  seen: ProjectsSeen,
 ): Promise<ReadonlyMap<number, DirectoryProject>> {
   if (ids.length === 0) return new Map();
   if (ids.length > MAX_PROJECTS_PAGE)
@@ -315,10 +322,10 @@ export async function projectsByIds(
     sql:
       "SELECT " +
       COLUMNS +
-      " FROM projects p JOIN accounts a ON a.id = p.owner_id WHERE p.id IN (" +
-      ids.map(() => "?").join(", ") +
-      ")",
-    params: [...ids],
+      " FROM projects p JOIN accounts a ON a.id = p.owner_id" +
+      " WHERE p.id IN (SELECT value FROM json_each(?)) AND " +
+      VISIBLE,
+    params: [JSON.stringify(ids), ...visibleParams(seen)],
   });
   return new Map(rows.map((row) => [row.id, project(row)]));
 }
@@ -330,7 +337,7 @@ export interface TeamProject {
 }
 
 /**
- * The Projects an organization's team is given a role on (project_teams), oldest first, a page of at
+ * The Projects an organization's team is given a role on (project_teams) that a list may show `seen`, oldest first, a page of at
  * most `limit` (≤ MAX_PROJECTS_PAGE) after the Project id `after`. Read along the key, so a page
  * reads its own rows however many Projects the team has. One subrequest.
  */
@@ -338,6 +345,7 @@ export async function teamProjects(
   r: Reads,
   ownerId: number,
   teamId: number,
+  seen: ProjectsSeen,
   page: { readonly after: number; readonly limit: number },
 ): Promise<{ readonly rows: readonly TeamProject[]; readonly more: boolean }> {
   const limit = Math.min(Math.max(page.limit, 1), MAX_PROJECTS_PAGE);
@@ -347,9 +355,10 @@ export async function teamProjects(
       COLUMNS +
       ", t.role AS team_role FROM project_teams t JOIN projects p ON p.id = t.project_id" +
       " JOIN accounts a ON a.id = p.owner_id" +
-      " WHERE t.owner_id = ? AND t.team_id = ? AND t.project_id > ?" +
+      " WHERE t.owner_id = ? AND t.team_id = ? AND t.project_id > ? AND " +
+      VISIBLE +
       " ORDER BY t.project_id LIMIT ?",
-    params: [ownerId, teamId, page.after, limit + 1],
+    params: [ownerId, teamId, page.after, ...visibleParams(seen), limit + 1],
   });
   return {
     rows: rows
@@ -378,9 +387,82 @@ const like = (q: string): string =>
 export interface ProjectsSeen {
   /** The viewer's account; undefined for a stranger. Their own private Projects show. */
   readonly viewerId: number | undefined;
-  /** An owner whose private Projects show too (the viewer isn't outside it); undefined for none. */
-  readonly insideOf: number | undefined;
+  /** The owner whose list it is, where the viewer isn't outside it; undefined where they are, or for a stranger. */
+  readonly insideOf: InsideOwner | undefined;
 }
+
+/** What an owner's private Projects a list shows somebody inside it, by what its Tenant says of them. */
+export interface InsideOwner {
+  readonly ownerId: number;
+  /** Every one: they own it, or read all of it. A member sees those open to members, and those they're given. */
+  readonly all: boolean;
+  /** The organization's teams they're in: a Project that gives one of these a role shows. */
+  readonly teams: readonly number[];
+  /** Whom a Project may name, and since when: a role given then or before counts no more. Undefined where none counts. */
+  readonly named:
+    | { readonly accountId: number; readonly since: number }
+    | undefined;
+}
+
+/** An owner's Tenant's answer about the caller (apps/repo's GET /projects/standing), as a list reads it. */
+export interface StandingWord {
+  readonly standing: string;
+  /** Absent from a Tenant on older code, which says nothing of teams or names: they show nothing then. */
+  readonly teams?: readonly number[] | undefined;
+  readonly named?:
+    | { readonly accountId: number; readonly since: number }
+    | null
+    | undefined;
+}
+
+/** Who the caller is inside `ownerId`, by its Tenant's `word`; undefined for somebody outside. */
+export const insideOwner = (
+  ownerId: number,
+  word: StandingWord,
+): InsideOwner | undefined =>
+  word.standing === "outside"
+    ? undefined
+    : {
+        ownerId,
+        all: word.standing === "owner" || word.standing === "owner-reader",
+        teams: word.teams ?? [],
+        named: word.named ?? undefined,
+      };
+
+/** The Projects a member was given a role on, themselves or through a team: for an IN, which takes one named twice once. */
+const GIVEN =
+  "SELECT project_id FROM project_teams WHERE owner_id = ? AND team_id IN (SELECT value FROM json_each(?))" +
+  " UNION ALL SELECT project_id FROM project_people WHERE account_id = ? AND owner_id = ? AND given_at > ?";
+
+const givenParams = (
+  inside: InsideOwner | undefined,
+): readonly (string | number | null)[] => [
+  inside?.ownerId ?? null,
+  JSON.stringify(inside?.teams ?? []),
+  inside?.named?.accountId ?? null,
+  inside?.ownerId ?? null,
+  inside?.named?.since ?? null,
+];
+
+/**
+ * The Projects `p` a list may show `seen`, for every list there is: public ones, the viewer's own, and of the
+ * owner they're inside, all of them to its owners, and to a member those its members read and those they're
+ * given. One the directory was never told about (members_read NULL) isn't shown to a member. The Project
+ * decides who opens it; this only lists.
+ */
+const VISIBLE =
+  "(p.public = 1 OR p.owner_id = ? OR (p.owner_id = ? AND (? = 1 OR p.members_read = 1 OR p.id IN (" +
+  GIVEN +
+  "))))";
+
+const visibleParams = (
+  seen: ProjectsSeen,
+): readonly (string | number | null)[] => [
+  seen.viewerId ?? null,
+  seen.insideOf?.ownerId ?? null,
+  seen.insideOf?.all === true ? 1 : 0,
+  ...givenParams(seen.insideOf),
+];
 
 /**
  * Which way a list of Projects goes: GitHub's `sort:` qualifiers (`title-asc`, `updated-desc`, …),
@@ -473,7 +555,7 @@ const SORT_COLUMN = {
  * A list of Projects as GitHub's lists have them (an organization's or a person's Projects, a
  * repository's Projects tab, and the API's `projectsV2`): open, closed or both with both counts, a
  * search by title, sorted by update, creation, title or number, only those the caller may see
- * (public ones, the caller's own, and `seen.insideOf`'s). The page and the counts in one batch: one
+ * (VISIBLE). The page and the counts in one batch: one
  * subrequest, however many there are.
  *
  * Rows read: an owner's counts are one kept row (project_counts) unless the list searches titles or
@@ -506,14 +588,14 @@ export async function listedProjects(
   const templates = q.template === true ? " AND p.template = 1" : "";
   const where =
     (scope.repo !== undefined ? "l.repo_id = ?" : "p.owner_id = ?") +
-    " AND p.title_lc LIKE ? ESCAPE '\\' AND (p.public = 1 OR p.owner_id = ? OR p.owner_id = ?)" +
+    " AND p.title_lc LIKE ? ESCAPE '\\' AND " +
+    VISIBLE +
     visible +
     templates;
   const params = [
     scope.repo ?? scope.owner,
     like(q.query),
-    seen.viewerId ?? null,
-    seen.insideOf ?? null,
+    ...visibleParams(seen),
   ];
   const counted: Query<{ n: number; closed: number }[]> =
     scope.owner !== undefined && q.query === "" && q.template !== true
@@ -584,41 +666,52 @@ export async function ownerTemplates(
       COLUMNS +
       " FROM projects p JOIN accounts a ON a.id = p.owner_id" +
       " WHERE p.owner_id = ? AND p.template = 1 AND p.closed = 0" +
-      " AND (p.public = 1 OR p.owner_id = ? OR p.owner_id = ?)" +
+      " AND " +
+      VISIBLE +
       " ORDER BY p.title_lc, p.id LIMIT ?",
-    params: [
-      ownerId,
-      seen.viewerId ?? null,
-      seen.insideOf ?? null,
-      MAX_TEMPLATES,
-    ],
+    params: [ownerId, ...visibleParams(seen), MAX_TEMPLATES],
   });
   return rows.map(project);
 }
 
 /**
- * An owner's counts, kept on its project_counts row (directory 0018): all of them for a caller who
- * sees its private Projects (the owner, or one inside it), the public ones for anyone else. One row.
+ * An owner's counts, kept on its project_counts row (directory 0020, 0029), so a list needn't count its rows:
+ * all of them for whoever sees every private Project, the public ones for a stranger, and for a member
+ * those its members see and, counted beside them, the ones only they are given.
  */
 function keptCounts(
   owner: number,
   seen: ProjectsSeen,
   visibility: ListQuery["visibility"],
 ): Query<{ n: number; closed: number }[]> {
-  const whole = seen.viewerId === owner || seen.insideOf === owner;
-  const [n, closed] =
-    visibility === "public"
-      ? ["public", "public_closed"]
-      : !whole
-        ? visibility === "private"
-          ? ["0", "0"]
-          : ["public", "public_closed"]
-        : visibility === "private"
-          ? ["n - public", "closed - public_closed"]
-          : ["n", "closed"];
-  return {
+  const inside = seen.insideOf?.ownerId === owner ? seen.insideOf : undefined;
+  const of = (
+    n: string,
+    closed: string,
+  ): Query<{ n: number; closed: number }[]> => ({
     sql: `SELECT ${n} AS n, ${closed} AS closed FROM project_counts WHERE owner_id = ?`,
     params: [owner],
+  });
+  if (visibility === "public") return of("public", "public_closed");
+  const isPrivate = visibility === "private";
+  if (seen.viewerId === owner || inside?.all === true)
+    return isPrivate
+      ? of("n - public", "closed - public_closed")
+      : of("n", "closed");
+  if (inside === undefined)
+    return isPrivate ? of("0", "0") : of("public", "public_closed");
+  return {
+    sql:
+      "SELECT c.members + g.n" +
+      (isPrivate ? " - c.public" : "") +
+      " AS n, c.members_closed + g.closed" +
+      (isPrivate ? " - c.public_closed" : "") +
+      " AS closed FROM project_counts c, (SELECT count(*) AS n, coalesce(sum(p.closed), 0) AS closed FROM projects p WHERE p.id IN (" +
+      GIVEN +
+      // `+`: by the ids given, few, and not by the owner's index, which is every Project of theirs.
+      ") AND +p.owner_id = ? AND p.public = 0 AND p.members_read IS NOT 1) g" +
+      " WHERE c.owner_id = ?",
+    params: [...givenParams(inside), owner, owner],
   };
 }
 
@@ -672,13 +765,14 @@ export async function linkChoices(
       ", l.project_id IS NOT NULL AS linked FROM projects p JOIN accounts a ON a.id = p.owner_id" +
       " LEFT JOIN project_links l ON l.project_id = p.id AND l.repo_id = ?" +
       " WHERE (l.project_id IS NOT NULL OR (p.owner_id = ? AND p.closed = 0))" +
-      " AND (p.public = 1 OR p.owner_id = ? OR p.owner_id = ?) AND p.title_lc LIKE ? ESCAPE '\\'" +
+      " AND " +
+      VISIBLE +
+      " AND p.title_lc LIKE ? ESCAPE '\\'" +
       " ORDER BY linked DESC, p.updated_at DESC, p.id DESC LIMIT ?",
     params: [
       repo.id,
       repo.ownerId,
-      seen.viewerId ?? null,
-      seen.insideOf ?? null,
+      ...visibleParams(seen),
       like(q.query),
       first + 1,
     ],

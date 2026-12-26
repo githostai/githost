@@ -6,6 +6,7 @@ import {
   deletedProjectId,
   deletedProjects,
   listedProjects,
+  type InsideOwner,
   projectByNumber,
   projectsOwnedAfter,
 } from "../src/project-reads.ts";
@@ -51,15 +52,24 @@ const ROADMAP: ProjectListing = {
   readme: undefined,
   template: false,
   makerId: undefined,
+  membersRead: true,
   items: 4,
   fields: 12,
   status: undefined,
   targetDate: undefined,
   updatedAt: 500,
   teams: [{ teamId: 7, role: "write" }],
+  people: [{ accountId: 4, givenAt: 50 }],
 };
 
-const seen = { viewerId: 4, insideOf: 3 };
+/** An owner of acme, who sees all of its Projects. */
+const OWNS: InsideOwner = {
+  ownerId: 3,
+  all: true,
+  teams: [],
+  named: undefined,
+};
+const seen = { viewerId: 4, insideOf: OWNS };
 const all = {
   query: "",
   closed: false,
@@ -177,6 +187,7 @@ void describe("a deleted Project in the directory (githost/githost#885)", () => 
       ownerId: 3,
       title: "Scratch",
       makerId: maker,
+      membersRead: true,
     });
     assert.equal(
       (await projectByNumber(w.reads, "acme", made.number))?.makerLogin,

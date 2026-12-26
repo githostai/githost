@@ -186,13 +186,7 @@ interface ProjectPorts {
     newest: StatusFacts,
     at: number,
   ) => Promise<void>;
-  /** The directory's copy of the teams it gives a role, for each team's page. */
-  readonly teamsTold: (
-    id: number,
-    ownerId: number,
-    teams: readonly Projects.TeamCollaborator[],
-  ) => Promise<void>;
-  /** The directory's whole row and its teams, as the Project is now. */
+  /** The directory's whole row, its teams and its people, as the Project is now. */
   readonly indexAll: (p: Listing) => Promise<void>;
   /** The directory's row out of its lists, kept for a restore. */
   readonly indexDeleted: (
@@ -216,6 +210,11 @@ interface Listing {
   readonly fields: number;
   readonly newest: StatusFacts;
   readonly teams: readonly Projects.TeamCollaborator[];
+  readonly people: readonly {
+    readonly accountId: number;
+    /** When its role was last given: the directory's lists judge it as roleOf does. */
+    readonly givenAt: number;
+  }[];
 }
 
 /** Who asks: a principal by its claims, or no one (a signed-out reader). */
@@ -694,6 +693,9 @@ const tellAll = (sql: SqlStorage, ports: WholePorts): Promise<boolean> =>
           fields: ProjectsSql.countFields(sql),
           newest: ProjectsSql.newestStatus(sql),
           teams: ProjectsSql.selectTeamCollaborators(sql),
+          people: [...ProjectsSql.selectRolesGiven(sql)].map(
+            ([accountId, givenAt]) => ({ accountId, givenAt }),
+          ),
         });
     },
     true,
@@ -724,6 +726,20 @@ function relistLater(sql: SqlStorage, now: number): number {
   ProjectsSql.setListFailed(sql, at);
   return at;
 }
+
+/**
+ * POST /retell, an administrator's: the directory told the whole Project again by the alarm, as it is then. For a
+ * fact an upgrade added to the directory's lists, or one it lost: a Project tells nothing that hasn't changed.
+ */
+function retell(sql: SqlStorage, now: number): Projects.Telling {
+  ProjectsSql.setUnlisted(sql, now);
+  return telling(sql);
+}
+
+/** GET /retell: whether the directory may still not have what's here. */
+const telling = (sql: SqlStorage): Projects.Telling => ({
+  telling: relistNext(sql) !== null,
+});
 
 /** Whether the alarm's last try to tell the directory failed. */
 const relistFailing = (sql: SqlStorage): boolean =>
@@ -4456,6 +4472,8 @@ function sweepRetired(
   for (const c of had) {
     const why = gone.get(c.person.id);
     if (why !== "retired" && why !== "left") continue;
+    // Marked with the first of them, as the change that follows may be refused and tell nobody.
+    ProjectsSql.setUnlisted(ctx.sql, ctx.now + relistIn(0));
     ProjectsAudit.act(
       ctx.storage,
       {
@@ -4579,6 +4597,7 @@ async function updateCollaborators(
           ? `${x.person.login} can't be given a role here: an owner can say why`
           : `${x.person.login} is ${String(gone.get(x.person.id))}, so it can't be given a role`,
       );
+  await alarmFirst(ctx);
   sweepRetired(ctx, project, had, gone);
   // Counted before the change is written: a refusal leaves the collaborators as the sweep left them.
   const after = new Map(
@@ -4605,6 +4624,7 @@ async function updateCollaborators(
       ProjectsSql.setCollaborators(ctx.sql, sets, ctx.now);
     },
   );
+  await tellAll(ctx.sql, ctx.ports);
   return {
     ...framed(ctx),
     collaborators: collaboratorsBut(ctx, gone),
@@ -4650,9 +4670,7 @@ async function updateTeamCollaborators(
     },
   );
   const teams = ProjectsSql.selectTeamCollaborators(ctx.sql);
-  await tell(ctx.sql, () =>
-    ctx.ports.teamsTold(project.id, project.ownerId, teams),
-  );
+  await tellAll(ctx.sql, ctx.ports);
   return {
     ...framed(ctx),
     collaborators: collaboratorsBut(ctx, gone),
@@ -4694,12 +4712,12 @@ async function assignable(
 /**
  * PUT /base-role: an admin's, on an organization's Project (422 else: a person has no members).
  * What every member may do here; a collaborator's own role holds when it's higher. The Tenant
- * (1), and the directory for its agents (1).
+ * (1), the directory for its agents (1), then the directory's lists, which show a member the Project by it (1).
  */
 async function setBaseRole(
   ctx: ProjectContext,
   base: Projects.ProjectRole | "none",
-): Promise<Projects.FramedAccess> {
+): Promise<Projects.BaseRoleSet> {
   const { project, role } = await allowed(ctx, "admin");
   if (project.ownerType !== "Organization")
     invalid("only an organization's Project has a base role");
@@ -4707,6 +4725,7 @@ async function setBaseRole(
     ctx,
     ProjectsSql.selectCollaborators(ctx.sql).map((c) => c.person),
   );
+  await alarmFirst(ctx);
   ProjectsAudit.act(
     ctx.storage,
     { actor: ctx.actor, ownerId: project.ownerId, now: ctx.now },
@@ -4714,8 +4733,10 @@ async function setBaseRole(
       ProjectsSql.setBaseRole(ctx.sql, base, ctx.now);
     },
   );
+  const listed = await tellAll(ctx.sql, ctx.ports);
   return {
     ...framed(ctx),
+    listed,
     role,
     collaborators: collaboratorsBut(ctx, gone),
     teams: ProjectsSql.selectTeamCollaborators(ctx.sql),
@@ -5883,6 +5904,8 @@ export {
   archiveNext,
   tellAll,
   relistLater,
+  retell,
+  telling,
   deleted,
   restore,
   endNow,

@@ -103,6 +103,19 @@ done < repos
 
 It's finished when every line of `repos` has a `done:`. Ask again for any that says `not asked:`. For one repository, make the two calls in the second loop with its name, such as `acme%2Fweb`. Each repository does the work from its queue, a page at a time. Nobody is notified and no issue's dates change, so asking twice does no harm.
 
+## Make the lists of Projects again
+
+A Project tells githost's directory what its lists show, and who a list may show it to, as those change. An upgrade can add something no Project has told yet. A member is then missing Projects in lists, though each still opens at its address, until the Project next changes or is asked to tell again. After such an upgrade, with the ids of the Projects that haven't told yet, one to a line in `projects` (`SELECT id FROM projects WHERE members_read IS NULL` on the directory's database):
+
+```sh
+while read -r id; do
+  curl -fsS -X POST -H "$auth" "$GITHOST_URL/api/admin/projects/$id/retell" > /dev/null || echo "not asked: $id"
+  sleep 1
+done < projects
+```
+
+It's finished when that query finds none. If you went back to an older release and forward again, run `UPDATE projects SET members_read = NULL` and `DELETE FROM project_people` there before the newer one goes up, and then ask them all: the older release didn't tell of what changed meanwhile, and a list shows too little until each has told, never too much.
+
 ## On a bad day
 
 In order, from the least to the most drastic:

@@ -1888,6 +1888,20 @@ function teamsAmong(
     .map((r) => r.teamId);
 }
 
+/** The teams the account is in here, as teamsAmong has it, with none named: at most 100. */
+function teamsStanding(sql: SqlStorage, accountId: number): number[] {
+  return sql
+    .exec<{ readonly teamId: number }>(
+      "SELECT tm.team_id AS teamId FROM team_members tm JOIN teams t ON t.team_id = tm.team_id" +
+        " WHERE tm.account_id = ? AND " +
+        placeStands("tm") +
+        " LIMIT 100",
+      accountId,
+    )
+    .toArray()
+    .map((r) => r.teamId);
+}
+
 /** The account's teams in this org (for protection's team bypass); empty for a non-member. */
 function teamsOf(sql: SqlStorage, accountId: number): number[] {
   return sql
@@ -3950,6 +3964,7 @@ export {
   slugWasAnotherTeams,
   teamsOf,
   teamsAmong,
+  teamsStanding,
   ownsHere,
   hasAccess,
   selectAccessName,

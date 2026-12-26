@@ -914,10 +914,24 @@ async function setBaseRole(
   access: Projects.ProjectAccess,
   projectId: number,
   role: Projects.ProjectRole | "none",
-): Promise<Projects.FramedAccess> {
+): Promise<Projects.BaseRoleSet> {
   return (
     await callProject(access, projectId, "PUT", "/base-role", { role })
-  ).json<Projects.FramedAccess>();
+  ).json<Projects.BaseRoleSet>();
+}
+
+/**
+ * `POST /retell`: the directory told the whole Project again, by its alarm; `GET /retell`: whether it's still to be.
+ * `access` carries api's `retell` seal, made once auth has said the caller is a site administrator.
+ */
+async function retell(
+  access: Projects.ProjectAccess,
+  projectId: number,
+  method: "GET" | "POST",
+): Promise<Projects.Telling> {
+  return (
+    await callProject(access, projectId, method, "/retell")
+  ).json<Projects.Telling>();
 }
 
 /** updateProjectV2Collaborators (PUT /collaborators): every collaborator after it. */
@@ -1100,6 +1114,7 @@ export {
   accessOf as access,
   assignableOf as assignable,
   setBaseRole,
+  retell,
   updateCollaborators,
   updateTeamCollaborators,
   roadmapOf as roadmap,

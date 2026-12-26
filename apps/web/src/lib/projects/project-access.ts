@@ -270,7 +270,7 @@ export async function accessWrite(
       return back(
         "done",
         role === undefined
-          ? `Being a member of ${org} no longer gives anyone a role here.`
+          ? `Being a member of ${org} no longer gives anyone a role here.${now.listed ? "" : " Its name and description may still show in members' lists for a few minutes. githost keeps trying until they're gone, so there's nothing you need to do."}`
           : `Every member of ${org} ${role === "read" ? "can read it" : role === "write" ? "can write to it" : "is an admin of it"}.`,
       );
     }

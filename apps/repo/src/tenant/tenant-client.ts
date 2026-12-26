@@ -2608,14 +2608,14 @@ async function putTenantViewSource(
   await callTenant(access, ref, "PUT", "/views/sources/" + seg(sourceId), body);
 }
 
-/** `GET /projects/standing` (a principal's seal): who the caller is to this owner. */
+/** `GET /projects/standing` (a principal's seal, or mcp's for one): who the caller is to this owner, for a list. */
 async function getStanding(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
-): Promise<{ readonly standing: Projects.ProjectStanding }> {
-  return (await callTenant(access, ref, "GET", "/projects/standing")).json<{
-    readonly standing: Projects.ProjectStanding;
-  }>();
+): Promise<Projects.ListStanding> {
+  return (
+    await callTenant(access, ref, "GET", "/projects/standing")
+  ).json<Projects.ListStanding>();
 }
 
 /**

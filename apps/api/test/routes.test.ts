@@ -3355,6 +3355,32 @@ const CASES: readonly Case[] = [
   },
   {
     method: "POST",
+    route: "/api/admin/projects/:project_id/retell",
+    name: "a site administrator not yet verified",
+    exact: false,
+    async run() {
+      const w = fakeWorld();
+      await call(w, "POST", "/api/admin/projects/9001/retell", {
+        auth: "Bearer " + w.accounts.admin.token,
+      });
+      return w;
+    },
+  },
+  {
+    method: "GET",
+    route: "/api/admin/projects/:project_id/retell",
+    name: "a site administrator not yet verified",
+    exact: false,
+    async run() {
+      const w = fakeWorld();
+      await call(w, "GET", "/api/admin/projects/9001/retell", {
+        auth: "Bearer " + w.accounts.admin.token,
+      });
+      return w;
+    },
+  },
+  {
+    method: "POST",
     route: "/api/admin/repos/:repo/retell",
     name: "a site administrator not yet verified",
     exact: false,
@@ -6818,6 +6844,8 @@ describe("each route's subrequest bound", () => {
       "POST /api/admin/repos": 5 + FOUND_RETRIES,
       "GET /api/admin/export/accounts": 4 + FOUND_RETRIES,
       "POST /api/admin/repos/:repo/kept/expire": 5 + FOUND_RETRIES,
+      "POST /api/admin/projects/:project_id/retell": 5,
+      "GET /api/admin/projects/:project_id/retell": 5,
       "POST /api/admin/repos/:repo/retell": 5 + FOUND_RETRIES,
       "GET /api/admin/repos/:repo/retell": 5 + FOUND_RETRIES,
       "GET /api/admin/repos/:repo/reclaim": 5 + FOUND_RETRIES,
