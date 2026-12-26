@@ -7960,8 +7960,19 @@ function readsBrief(
 }
 
 /**
- * A session as this caller reads it: without its brief for one who may not read that. Whoever last set
- * its goal wrote it: the start, or a goal set since, which replaces it (followGoal).
+ * Whether the caller, who may read its sessions, reads their guide's text too: files of the program's repository,
+ * which a fine-grained token may not reach or read, and which isn't asked here. So a full credential, or the agent
+ * itself on any of its own: it was said to it.
+ */
+function readsGuide(access: Account.ContextAccess): boolean {
+  return (
+    AccountOps.isSelf(access) || AccountOps.principalOf(access)?.token === null
+  );
+}
+
+/**
+ * A session as this caller reads it: without its brief, or its guide's text, for one who may not read that.
+ * Whoever last set its goal wrote the brief: the start, or a goal set since, which replaces it (followGoal).
  */
 function viewFor(
   access: Account.ContextAccess,
@@ -7982,9 +7993,16 @@ function viewFor(
     ),
     ...(queued ? { queued } : {}),
   };
-  return readsBrief(access, session.goalSetBy, session.goalSetAt)
-    ? view
-    : { ...view, message: null };
+  return {
+    ...view,
+    message: readsBrief(access, session.goalSetBy, session.goalSetAt)
+      ? view.message
+      : null,
+    guide:
+      view.guide === null || readsGuide(access)
+        ? view.guide
+        : { ...view.guide, text: null },
+  };
 }
 
 /** GET /session: its newest session; 404 when it has none. */
