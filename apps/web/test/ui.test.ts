@@ -9719,7 +9719,7 @@ void describe("server rendering", () => {
       if (path.endsWith("/s4"))
         assert.match(
           waiting,
-          /Most agents get them again by themselves within minutes\. Restarting ends this session and starts another that goes on with the same conversation\.[\s\S]*Restart it from its page/,
+          /Its githost plugin is usually missing or has stopped\. Restarting ends this session and starts another that goes on with the same conversation\.[\s\S]*Restart it from its page/,
         );
       // s3's page was cut mid-line: its whole first line shows, and the cut one waits for the tail.
       if (path.endsWith("/s3")) {
