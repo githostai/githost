@@ -4,6 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { waited, wholeError } from "../src/git/git-service.ts";
 import { Lines } from "../src/git/git-lines.ts";
+import type { Part, Piped } from "../src/git/git-answer.ts";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -26,6 +27,9 @@ function linesOf(...lines: readonly unknown[]): Lines {
   );
 }
 
+/** A pack's pieces: its line and its bytes, here one stream. */
+const pieces = (...parts: Part[]): readonly Part[] => parts;
+
 function streamOf(text: string): ReadableStream<Uint8Array> {
   return new ReadableStream<Uint8Array>({
     start(c) {
@@ -37,9 +41,16 @@ function streamOf(text: string): ReadableStream<Uint8Array> {
 
 /** What git reads of the relay: its text, or the error it ends in. */
 async function read(
-  s: ReadableStream<Uint8Array>,
+  piped: Piped,
 ): Promise<{ text: string } | { error: string }> {
-  const reader = s.getReader();
+  const { readable, writable } = new IdentityTransformStream();
+  piped(writable)
+    .then(
+      () => writable.close(),
+      (e: unknown) => writable.abort(e),
+    )
+    .catch(() => undefined);
+  const reader = readable.getReader();
   let text = "";
   try {
     for (;;) {
@@ -130,8 +141,10 @@ describe("RepoService's relay of a clone's wait", () => {
         (plan) => {
           plans.push(plan);
           return Promise.resolve(
-            streamOf(
-              JSON.stringify({ pack: true, bytes: 14 }) + "\nPACK the cover",
+            pieces(
+              streamOf(
+                JSON.stringify({ pack: true, bytes: 14 }) + "\nPACK the cover",
+              ),
             ),
           );
         },
@@ -179,7 +192,9 @@ describe("RepoService's relay of a clone's wait", () => {
         // builtPack's answer carries its pack line: a flight's follow says it after its count.
         () =>
           Promise.resolve(
-            streamOf(JSON.stringify({ pack: true }) + "\nPACK this clone's"),
+            pieces(
+              streamOf(JSON.stringify({ pack: true }) + "\nPACK this clone's"),
+            ),
           ),
       ),
     );
@@ -213,7 +228,7 @@ describe("RepoService's relay of a clone's wait", () => {
       },
     });
     const got = await read(
-      waited(linesOf(ENGINE), noConcat, () => Promise.resolve(cut)),
+      waited(linesOf(ENGINE), noConcat, () => Promise.resolve(pieces(cut))),
     );
     expect(got).toEqual({ error: "the engine's stream was cut" });
   });

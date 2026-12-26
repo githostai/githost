@@ -4366,6 +4366,81 @@ describe("the issue tools", () => {
     );
   });
 
+  it("comment and send tell an agent whose goal is done how to ask, whatever its words end in, and one still at work nothing (githost#1129)", async () => {
+    const NEEDS = "@mona, what I need from you:\n\n1. Pick a host.";
+    const open = goalAnswer({ path: "/goal" } as Sent);
+    const { goal } = open;
+    if (goal === null) throw new Error("no goal");
+    const says_done = { ...open, goal: { ...goal, state: "says_done" } };
+    const done = {
+      ...open,
+      goal: null,
+      met: { sentence: goal.sentence, issue: null },
+    };
+    const says = async (
+      answer: object | undefined,
+      tool: "comment" | "send",
+      more: Record<string, unknown> = {},
+      who: "agent" | "person" = "agent",
+    ) => {
+      const w = fakeWorld({
+        repo: repoAnswer,
+        inbox: answerFor,
+        account: (s) =>
+          s.path !== "/goal"
+            ? accountAnswer(s)
+            : answer === undefined
+              ? { status: 503, body: { type: "unavailable", message: "no" } }
+              : { status: 200, body: answer },
+      });
+      const r = await callTool(w, w.accounts[who].token, tool, {
+        ...(tool === "comment"
+          ? { repo: "mona/kiosk", number: 7, markdown: NEEDS }
+          : { to: "mona", text: NEEDS }),
+        ...more,
+      });
+      expect(at(r.body, "result", "isError")).toBeUndefined();
+      return {
+        says: String(at(r.body, "result", "structuredContent", "says")),
+        read: w.repoCalls().filter((c) => c.path === "/goal").length,
+      };
+    };
+    const told = {
+      says: expect.stringContaining(
+        ". If you only told them something, there's nothing to do. If you need them to do or decide something, ask for that again with asks: true",
+      ) as unknown,
+      read: 1,
+    };
+    for (const tool of ["comment", "send"] as const) {
+      const plain = tool === "comment" ? "commented" : "sent to mona";
+      expect(await says(says_done, tool)).toEqual(told);
+      expect(await says(done, tool)).toEqual(told);
+      // At work, or never given a goal, it hears nothing; nor when its goal can't be read, and its words are there.
+      expect(await says(open, tool)).toEqual({ says: plain, read: 1 });
+      expect(await says({ ...open, goal: null }, tool)).toEqual({
+        says: plain,
+        read: 1,
+      });
+      expect((await says(undefined, tool)).says).toBe(plain);
+      // Its goal isn't read for a person's words, for a question it marked, or for one it's told of anyway.
+      expect((await says(says_done, tool, {}, "person")).read).toBe(0);
+      expect((await says(says_done, tool, { asks: true })).read).toBe(0);
+      const asked = { markdown: "@mona, which host?", text: "Which host?" };
+      const { [tool === "comment" ? "markdown" : "text"]: words } = asked;
+      const question = await says(says_done, tool, {
+        [tool === "comment" ? "markdown" : "text"]: words,
+      });
+      expect(question.read).toBe(0);
+      expect(question.says).toContain("If you can go on without their answer");
+    }
+    // Nobody named, or only an agent: nobody's list is in question.
+    for (const more of [{ markdown: "Done." }, { markdown: "@mona/scout, go" }])
+      expect(await says(says_done, "comment", more)).toEqual({
+        says: "commented",
+        read: 0,
+      });
+  });
+
   it("comment, open_issue and review_pull_request send again with the same id when the repository doesn't answer, and say how to try later without posting twice (githost#787)", async () => {
     const at7 = { repo: "mona/kiosk", number: 7 };
     for (const [tool, args, path] of [
