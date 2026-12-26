@@ -108,6 +108,11 @@ const person = (login: string): Suggestion => ({
   here: false,
 });
 
+/** Whether those offered say what they were asked for, and those who'd hear come first. */
+const saysAsked = (
+  from: Extract<AgentsFrom, { readonly in: string }>,
+): boolean => from.people === true || from.asked === true;
+
 /** Who `typed` finds in the repository: its agents, and with `people` whoever else has a role there. */
 const inRepo = async (
   s: Services,
@@ -199,7 +204,7 @@ async function latest(
     .map((a) =>
       a.type === "Bot" ? offered(a.login, byId.get(a.id)) : person(a.login),
     );
-  if (from.people !== true) return all.slice(0, MOST);
+  if (!saysAsked(from)) return all.slice(0, MOST);
   return withAsked(
     s,
     hearersFirst(all, near).slice(0, MOST),
@@ -262,7 +267,7 @@ async function agentsOf(s: Services, owner: string, typed: string) {
 /**
  * The agents of `from` that `typed` finds: by the start of a login or any part of a name, those that start so first.
  * In a repository, any `near` names come before the rest, such as who took part where a comment is being written: it only
- * puts those who are found in order, so a name that this viewer can't be told of isn't. With `people`, an agent that would
+ * puts those who are found in order, so a name that this viewer can't be told of isn't. With `people` or `asked`, an agent that would
  * hear comes before one that's stopped or out of budget, and after those found by name come those found by what they were
  * asked for. `except` is left out, so fewer than MOST is everybody.
  */
@@ -287,15 +292,13 @@ export async function agentsHere(
   const home = homeOf(s, owner);
   const [named, asked] = await Promise.all([
     inRepo(s, from, typed),
-    from.people === true
-      ? askedHere(s, from, home, typed)
-      : new Map<string, Row>(),
+    saysAsked(from) ? askedHere(s, from, home, typed) : new Map<string, Row>(),
   ]);
   const all = nearFirst(named, near, (a) => a.login).filter(
     (a) => a.login !== except,
   );
-  // Among people, which agents would hear decides who's offered, so more rows are read than are shown.
-  const found = all.slice(0, from.people === true ? RANKED : MOST);
+  // Which agents would hear decides who's offered, so more rows are read than are shown.
+  const found = all.slice(0, saysAsked(from) ? RANKED : MOST);
   const ids = found
     .filter((a) => a.login.toLowerCase().startsWith(`${owner.toLowerCase()}/`))
     .map((a) => a.id);
@@ -309,7 +312,7 @@ export async function agentsHere(
   const suggested = found.map((a) =>
     a.type === "Bot" ? offered(a.login, byId.get(a.id)) : person(a.login),
   );
-  if (from.people !== true) return suggested.slice(0, MOST);
+  if (!saysAsked(from)) return suggested.slice(0, MOST);
   const already = new Set([...all.map((a) => a.login), except]);
   return withAsked(
     s,
