@@ -663,6 +663,13 @@ it("answers a lead for the agents below it, and for no other", async () => {
     stopped: null,
     given: null,
   });
+  // An agent of an org is inside it while an owner has made it a member (tenant-auth.ts, isInside).
+  await inOrg((sql) => {
+    sql.exec(
+      "INSERT OR REPLACE INTO members (account_id, role) VALUES (?, 'member')",
+      lead,
+    );
+  });
   const { id } = await movedOn([MINE, lead], "Varnish the transom", "Rest");
   await movedOn([MINE], "Varnish the taffrail", "Rest");
   const seal = await testSeal({
