@@ -2064,6 +2064,9 @@ const CLAUDES: &[&str] = &[
     ".local/share/applications",
     // The Linux desktop's own cache, which any program that asks for one of its settings makes.
     ".cache/dconf",
+    // GitHub's `gh` keeps an id of the computer here, and Claude Code runs `gh` now and then by itself, where it's
+    // installed (`gh auth token`, and `gh issue list` for its own repository). githost-runner never runs it.
+    ".local/state/gh",
 ];
 
 /// A person's computer, with Claude Code as its own installer puts it there, and its updater on: their

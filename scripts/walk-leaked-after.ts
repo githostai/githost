@@ -69,6 +69,13 @@ export default async function walk(w: Walk): Promise<void> {
     t.includes("Deleted in the last day") && !page.url().includes("?"),
     page.url(),
   );
+  await four("still-named");
+  await page.getByText("Why is an agent still named?").click();
+  check(
+    "and says why one still is",
+    (await text()).includes("A renewed agent's machine stays on"),
+  );
+  await shot("why-named", true);
   await w.whileDown((state) => {
     let n = 0;
     for (const file of databases(join(state, "workers", "do"))) {
@@ -93,7 +100,7 @@ export default async function walk(w: Walk): Promise<void> {
   t = await text();
   check(
     "nobody is left",
-    /No agent is left to end here\. None of harbor's agents that could have it has a machine on/.test(
+    /and you're finished\..*No agent is left to end\. None of harbor's agents that could have it is on one of githost's machines now/.test(
       t,
     ),
     t.slice(400, 1800),

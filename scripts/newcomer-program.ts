@@ -8,9 +8,13 @@
 // name with scripts/play-agent.ts (its header says how), in the words of a real lead given the same: githost/githost#1083 has some.
 // `turn <lead> working` is sent as it starts, so what's left is its comment, with `asks`, and then `turn <lead> over`.
 //
+// While there's a file <folder>/off, the computer is off: its socket closes, it says nothing, and what its agents are sent
+// waits. githost says it's offline five minutes after that (GRACE_MS in repo's link-actor.ts), so for a computer that's
+// been off a while, make the file more than five minutes before they come back.
+//
 // When the window closes, what was made meanwhile goes: agents retired, repositories deleted, the computer taken off.
 import { randomBytes, randomUUID } from "node:crypto";
-import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { env } from "./env.ts";
 import type { LiveWalk } from "./live.ts";
@@ -115,45 +119,88 @@ export default async function program(w: LiveWalk): Promise<void> {
 
   // The newcomer has finished, and then the computer has nothing left to do.
   const now = { over: false, gone: false };
+  // Off only while they're at it: what was made is taken away by a computer that's on.
+  const off = (): boolean => !now.over && existsSync(join(folder, "off"));
+  const nap = (ms: number): Promise<void> =>
+    new Promise((done) => setTimeout(done, ms));
   const failed = (what: string) => (): void => {
     console.log(`the made-up computer: ${what} failed, and it goes on`);
   };
+  const taken = new Set<string>();
+  const take = async (job: Job): Promise<void> => {
+    // A socket that connects anew is handed again what it hadn't answered.
+    if (taken.has(job.id)) return;
+    taken.add(job.id);
+    appendFileSync(join(folder, "jobs.txt"), `${JSON.stringify(job)}\n`);
+    const name = job.agent.login.replace(/^.*\//, "");
+    const starts = ["start", "resume", "fresh"].includes(job.kind);
+    await computer(
+      `/jobs/${job.id}/ack`,
+      starts
+        ? { ok: true, native_id: randomUUID(), workdir: `/agents/${name}` }
+        : { ok: true, kept: [] },
+      runner,
+    ).catch(failed(job.kind));
+    if (!starts || job.session === null) return;
+    sessions[name] = job.session;
+    writeFileSync(join(folder, "team.json"), JSON.stringify(team), {
+      mode: 0o600,
+    });
+    void (async () => {
+      await turn(team, await sessionToken(team, name), name, "working");
+      while (!now.over) {
+        if (!off()) await listen(team, folder, name, () => now.over || off());
+        await nap(1_000);
+      }
+    })().catch(failed(`playing ${name}`));
+    console.log(`${name} has started: its message is in jobs.txt`);
+  };
+  // Its socket, as githostd keeps it open: its jobs come down it, and githost knows that the computer has gone by its
+  // closing. A computer that never had one is never said to be offline (githost/githost#1089).
+  const connected = (): Promise<void> =>
+    new Promise((done) => {
+      const ws = new WebSocket(
+        `${base.replace(/^http/, "ws")}/api/runner/channel`,
+        { headers: { authorization: `Bearer ${runner}` } },
+      );
+      let pinged = Date.now();
+      const look = setInterval(() => {
+        // Closed without githostd's "shutdown", as a computer that lost its network is.
+        if (now.gone || off()) ws.close();
+        else if (Date.now() - pinged > 60_000 && ws.readyState === 1) {
+          pinged = Date.now();
+          ws.send("ping");
+        }
+      }, 1_000);
+      ws.addEventListener("message", (e) => {
+        const said = String(e.data);
+        if (said === "pong") return;
+        const frame: unknown = JSON.parse(said);
+        if (field(frame, "kind") === "job")
+          void take(field(frame, "job") as Job).catch(failed("a job"));
+        else if (field(frame, "kind") === "report")
+          void report().catch(failed("its report"));
+      });
+      const closed = (): void => {
+        clearInterval(look);
+        done();
+      };
+      ws.addEventListener("error", closed);
+      ws.addEventListener("close", closed);
+    });
   const jobs = (async () => {
     while (!now.gone) {
-      const job = field(
-        await computer("/jobs/take", { wait: 10 }, runner).catch(
-          failed("asking for work"),
-        ),
-        "job",
-      ) as Job | null | undefined;
-      if (job === null || job === undefined) {
-        await new Promise((done) => setTimeout(done, 1_000));
-        continue;
+      if (!off()) {
+        await connected();
+        console.log(
+          `the made-up computer's socket closed at ${new Date().toISOString()}`,
+        );
       }
-      appendFileSync(join(folder, "jobs.txt"), `${JSON.stringify(job)}\n`);
-      const name = job.agent.login.replace(/^.*\//, "");
-      const starts = ["start", "resume", "fresh"].includes(job.kind);
-      await computer(
-        `/jobs/${job.id}/ack`,
-        starts
-          ? { ok: true, native_id: randomUUID(), workdir: `/agents/${name}` }
-          : { ok: true, kept: [] },
-        runner,
-      ).catch(failed(job.kind));
-      if (!starts || job.session === null) continue;
-      sessions[name] = job.session;
-      writeFileSync(join(folder, "team.json"), JSON.stringify(team), {
-        mode: 0o600,
-      });
-      void (async () => {
-        await turn(team, await sessionToken(team, name), name, "working");
-        await listen(team, folder, name, () => now.over);
-      })().catch(failed(`playing ${name}`));
-      console.log(`${name} has started: its message is in jobs.txt`);
+      await nap(1_000);
     }
   })();
   const beat = setInterval(() => {
-    void report().catch(failed("its report"));
+    if (!off()) void report().catch(failed("its report"));
   }, 60_000);
 
   try {
@@ -176,7 +223,7 @@ export default async function program(w: LiveWalk): Promise<void> {
           (await api("DELETE", `/repos/${repo}`)).status < 300,
         );
     // The computer does what it was told as they were retired, and then it goes.
-    await new Promise((done) => setTimeout(done, 12_000));
+    await nap(12_000);
     now.gone = true;
     clearInterval(beat);
     await jobs;
