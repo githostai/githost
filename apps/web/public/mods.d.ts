@@ -460,6 +460,8 @@ export interface Changes {
 export type Issue =
   | {
       session?: never;
+      last_edited_at?: string | null;
+      editor?: Person | null;
       id: number;
       node_id: string;
       url: string;
@@ -541,6 +543,8 @@ export type Issue =
     }
   | {
       session: string;
+      last_edited_at?: string | null;
+      editor?: Person | null;
       id: number;
       node_id: string;
       url: string;
@@ -652,6 +656,8 @@ export type Comment =
       reach?: never;
       mentioned?: never;
       session?: never;
+      last_edited_at?: string | null;
+      editor?: Person | null;
       id: number;
       node_id: string;
       url: string;
@@ -695,6 +701,8 @@ export type Comment =
       reach?: never;
       mentioned?: never;
       session: string;
+      last_edited_at?: string | null;
+      editor?: Person | null;
       id: number;
       node_id: string;
       url: string;
@@ -744,6 +752,8 @@ export type Comment =
         waits?: AgentWaits;
       }[];
       session?: never;
+      last_edited_at?: string | null;
+      editor?: Person | null;
       id: number;
       node_id: string;
       url: string;
@@ -793,6 +803,8 @@ export type Comment =
         waits?: AgentWaits;
       }[];
       session: string;
+      last_edited_at?: string | null;
+      editor?: Person | null;
       id: number;
       node_id: string;
       url: string;
@@ -836,6 +848,8 @@ export type Comment =
       reach: { agent: string; act: "now" }[];
       mentioned?: never;
       session?: never;
+      last_edited_at?: string | null;
+      editor?: Person | null;
       id: number;
       node_id: string;
       url: string;
@@ -879,6 +893,8 @@ export type Comment =
       reach: { agent: string; act: "now" }[];
       mentioned?: never;
       session: string;
+      last_edited_at?: string | null;
+      editor?: Person | null;
       id: number;
       node_id: string;
       url: string;
@@ -928,6 +944,8 @@ export type Comment =
         waits?: AgentWaits;
       }[];
       session?: never;
+      last_edited_at?: string | null;
+      editor?: Person | null;
       id: number;
       node_id: string;
       url: string;
@@ -977,6 +995,8 @@ export type Comment =
         waits?: AgentWaits;
       }[];
       session: string;
+      last_edited_at?: string | null;
+      editor?: Person | null;
       id: number;
       node_id: string;
       url: string;

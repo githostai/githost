@@ -32,6 +32,7 @@ import * as ProjectItemsOps from "../project-items/project-items-ops.ts";
 import type * as Events from "../events/events.ts";
 import { isAgentId } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
+import { onlyTicked } from "@githost/lib/task-boxes";
 import { rank, type Role } from "../repo/actions.ts";
 import type { Answer as CanAnswer } from "../repo/can.ts";
 import type * as Notify from "../notify/notify.ts";
@@ -137,6 +138,19 @@ function rewriting(
   author: Repo.AccountId,
 ): Issues.AuthorRelation | undefined {
   return isAuthor(acting, author) ? acting.relation : undefined;
+}
+
+/**
+ * Who changed the words `was` to `body` (githost#1101). Undefined where the only difference is which boxes are ticked: an
+ * agent ticks off the request it works from, and "edited by" over that would say nothing when the words did change.
+ */
+function lastEdit(
+  acting: Issues.Acting,
+  was: string,
+  body: string,
+  at: Repo.Millis,
+): Issues.LastEdit | undefined {
+  return onlyTicked(was, body) ? undefined : { at, by: acting.actor.accountId };
 }
 
 function checkTitle(title: string): string {
@@ -1114,7 +1128,7 @@ function applyIssueEdit(
       );
       IssuesSql.update(context.sql, {
         number: row.number,
-        body,
+        body: { text: body, edited: lastEdit(acting, row.body, body, now) },
         authorRelation: rewriting(acting, row.authorId),
         updatedAt: now,
       });
@@ -1602,6 +1616,7 @@ function editComment(
         context.sql,
         row.commentId,
         body,
+        lastEdit(acting, row.body, body, now),
         rewriting(acting, row.authorId),
         Math.max(now, row.createdAt + 1),
       );
@@ -2346,7 +2361,14 @@ function restoreVersion(
         );
         IssuesSql.update(sql, {
           number: id,
-          ...(part === "title" ? { title: value } : { body: value }),
+          ...(part === "title"
+            ? { title: value }
+            : {
+                body: {
+                  text: value,
+                  edited: lastEdit(acting, row.body, value, now),
+                },
+              }),
           authorRelation: rewriting(acting, row.authorId),
           updatedAt: now,
         });
@@ -2445,6 +2467,7 @@ function restoreVersion(
         sql,
         id,
         body,
+        lastEdit(acting, row.body, body, now),
         rewriting(acting, row.authorId),
         now,
       );

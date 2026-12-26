@@ -1932,6 +1932,13 @@ class CommentNode {
   updatedAt(): string | null {
     return iso(this.c.updatedAt ?? this.c.createdAt);
   }
+  lastEditedAt(): string | null {
+    return iso(this.c.edited?.at ?? null);
+  }
+  /** Null too where it was edited and nobody kept by whom. */
+  editor(): ActorNode | OutsiderNode | null {
+    return editorOf(this.ctx, this.names, this.c.edited);
+  }
   includesCreatedEdit(): boolean {
     return false;
   }
@@ -1979,6 +1986,17 @@ class CommentNode {
     return isViewer(this.ctx, this.c.author);
   }
 }
+
+const editorOf = (
+  ctx: GraphqlContext,
+  names: Names,
+  edited: Issues.LastEdit | undefined,
+): ActorNode | OutsiderNode | null =>
+  actorOf(
+    ctx,
+    names,
+    edited?.by === undefined ? null : { accountId: edited.by, ownerId: null },
+  );
 
 /** One edit of a body, as UserContentEditNode answers it. */
 interface ContentEdit {
@@ -2131,6 +2149,14 @@ abstract class Conversation {
   }
   async body(): Promise<string> {
     return (await this.shared()).value.body;
+  }
+  /** When its description last changed; null while it's as first written. */
+  async lastEditedAt(): Promise<string | null> {
+    return iso((await this.shared()).value.edited?.at ?? null);
+  }
+  async editor(): Promise<ActorNode | OutsiderNode | null> {
+    const { value, names } = await this.shared();
+    return editorOf(this.ctx, names, value.edited);
   }
   url(): string {
     return (

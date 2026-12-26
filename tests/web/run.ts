@@ -3509,8 +3509,8 @@ jobs:
       expect(
         saved.status === 303 &&
           afterEdit.html.includes("a third pass") &&
-          afterEdit.html.includes("· edited"),
-        `an edited comment reads its new text, marked edited: ${saved.status} ${saved.location}`,
+          />edited by you<\/a>/.test(afterEdit.html),
+        `somebody else's comment reads its new text, marked edited by you: ${saved.status} ${saved.location}`,
       );
       // Edited from a copy opened before that: refused, both versions shown, and theirs kept.
       const late = await b.post(pr, {
@@ -10530,7 +10530,7 @@ export function register(on) {
   );
 
   await check(
-    "an issue fixed by a pull request: the issue's timeline says where it was mentioned and that the merge closed it, with links",
+    "an issue fixed by a pull request: the pull request shows what it asked, and the issue's timeline says where it was mentioned and that the merge closed it, with links",
     async () => {
       const { url: furl } = await api<{ url: string }>(
         "POST",
@@ -10569,6 +10569,17 @@ export function register(on) {
           body: `Fixes #${issue.number}.`,
         },
       });
+      // Beside its merge box, while it's open: the request, by whoever asked (githost#1095).
+      const open = await b.get(`/acceptance/fixes/pull/${pr.number}`);
+      const asked =
+        open.html.split('class="asked"')[1]?.split("</section>")[0] ?? "";
+      expect(
+        asked.includes("The README doesn&#39;t say what this is") &&
+          asked.includes(`/acceptance/fixes/issues/${issue.number}"`),
+        `the pull request doesn't show what it was asked for: ${asked.slice(0, 600)}`,
+      );
+      const av = await audit(`/acceptance/fixes/pull/${pr.number}`, open.html);
+      expect(av.length === 0, av.join("\n    "));
       const merged = await api<{ sha: string }>(
         "PUT",
         `${F}/pulls/${pr.number}/merge`,

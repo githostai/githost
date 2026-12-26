@@ -435,6 +435,10 @@ async function routePulls(
               : (url.searchParams.get("timeline_after") ?? undefined),
           timelineFrom: Parse.queryInt(url, "timeline_from"),
           since: Parse.queryInt(url, "since"),
+          // An issue's words are for who may read issues: a token for pull requests alone gets none.
+          askedAs: answer.withheld.includes("issues")
+            ? undefined
+            : (url.searchParams.get("asked_as") ?? undefined),
         },
       );
       const known = {

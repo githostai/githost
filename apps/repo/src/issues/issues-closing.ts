@@ -686,6 +686,7 @@ export {
   CLOSING_GIVE_UP_MS,
   armClosing,
   closing,
+  closesHere,
   pullClosesStep,
   PULL_COMMITS_MAX,
   closesStep,

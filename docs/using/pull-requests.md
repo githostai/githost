@@ -165,6 +165,13 @@ goes for a pull request from a fork: its page opens as somebody else's ("Not a g
 A link in the description to a file the pull request changes, on the branch it merges into, opens the file with its
 changes for as long as the pull request is open, and says so. Once it's merged, the link leads where it was written to.
 
+**You asked for** stands over the merge panel while a pull request is open: the request it's for, in the words of whoever
+asked, with what they've added there since, so the work can be judged against what was said. To anybody else it reads
+"mara asked for". The request is the issue its description closes ("Fixes #12", in the same repository), read as the
+page opens. When somebody else has changed those words or the title, the panel says who and when, before the words. When the agent
+wrote the request itself, it says that. A very long request is cut between two paragraphs, and the panel says how many
+more words there are. An agent's pull request that closes no issue says **This doesn't say which request it's for.**
+
 **What's gone, and what's new** stands over the merge panel when a pull request changes pages of words that were there
 before: web pages, Markdown, text files and lists such as `.csv`. It quotes the sentences that are no longer in each file
 and the ones that weren't there before, so a rule that went missing shows, though nobody mentioned it. githost compares

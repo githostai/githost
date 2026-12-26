@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { leftOutOf } from "../src/left-out.ts";
-import { boxLines, boxOn, withTick } from "../src/task-boxes.ts";
+import { boxLines, boxOn, onlyTicked, withTick } from "../src/task-boxes.ts";
 
 void test("a box is one in a list, a list's list or a quote", () => {
   const paint = { text: "Paint it", done: false };
@@ -97,4 +97,23 @@ void test("a long line anybody may write takes no time to speak of", () => {
   const from = performance.now();
   assert.equal(withTick(body, { line: 0, text: "none" }, true), undefined);
   assert.ok(performance.now() - from < 1_000);
+});
+
+void test("a text that differs only in its ticks isn't one whose words changed", () => {
+  const was = "Before:\n\n- [ ] Paint it\n- [x] Sand it\n";
+  assert.ok(onlyTicked(was, was));
+  assert.ok(onlyTicked(was, "Before:\n\n- [X] Paint it\n- [ ] Sand it\n"));
+  for (const now of [
+    "Before:\n\n- [x] Paint it red\n- [x] Sand it\n",
+    "Before:\n\n- [x] Paint it\n- [x] Sand it\n- [ ] Oil it\n",
+    "After:\n\n- [ ] Paint it\n- [x] Sand it\n",
+    "",
+  ])
+    assert.ok(!onlyTicked(was, now), now);
+  // As a form sends it, and an agent sends it back.
+  assert.ok(
+    onlyTicked("Do:\r\n\r\n- [ ] a\r\n- [ ] b\r\n", "Do:\n\n- [x] a\n- [ ] b"),
+  );
+  // Brackets in a sentence are its words.
+  assert.ok(!onlyTicked("Mark it [ ] here", "Mark it [x] here"));
 });

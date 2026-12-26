@@ -49,6 +49,8 @@ function likeness(
   const now = fresh.map(wordsOf);
   return gone.map((s) => {
     const words = [...wordsOf(s)];
+    // One word, such as a heading's "Questions?", is no rule: it goes after every sentence.
+    if (words.length < 2) return 1;
     const shared = now.map((n) => words.filter((x) => n.has(x)).length);
     return Math.max(0, ...shared) / Math.max(1, words.length);
   });

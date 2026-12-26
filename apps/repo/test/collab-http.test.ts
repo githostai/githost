@@ -2692,6 +2692,10 @@ describe("references over HTTP", () => {
       expect(said, path).toContain(`"number":${String(number)},"title":null`);
       expect(await read({ ...issues, ...pulls }, path), path).toContain(title);
     }
+    // What a pull request was asked for is an issue's words (githost#1095).
+    const asked = "/pulls/2/page?asked_as=ines/app";
+    expect(await read(pulls, asked)).not.toContain('"asked":');
+    expect(await read({ ...issues, ...pulls }, asked)).toContain('"asked":');
     // What closes what: each kind only for a token that reads it.
     for (const [path, narrow, title] of [
       ["/issues/2/closing?as=ines/app", pulls, "It breaks"],
@@ -2882,7 +2886,7 @@ describe("references over HTTP", () => {
       "/merge-queue": ["?branch=main"],
       "/issues/:number(\\d+)/sub-issue-of": ["?repo_id=1&number=2"],
       "/ci/states": ["?oids=" + B],
-      "/pulls/:number(\\d+)/page": ["", "?placed=1"],
+      "/pulls/:number(\\d+)/page": ["", "?placed=1", "?asked_as=acme/web"],
     };
     /** What needs more than this repository holds: it has no words of either kind to give away. */
     const NEITHER: ReadonlySet<string> = new Set([

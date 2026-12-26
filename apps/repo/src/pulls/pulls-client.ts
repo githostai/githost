@@ -80,12 +80,18 @@ async function getPull(
   >();
 }
 
-/** `GET /pulls/:n/page`: the conversation tab's one read. `placed`: for a page that draws its threads on the diff at its head. */
+/**
+ * `GET /pulls/:n/page`: the conversation tab's one read. `placed`: for a page that draws its threads on the diff at its
+ * head. `askedAs`: the repository as `owner/name`, for a page that shows what it was asked for.
+ */
 async function readPullPage(
   access: CollabAccess,
   repoId: number,
   number: number,
-  params: Issues.PageParams & { readonly placed?: boolean | undefined } = {},
+  params: Issues.PageParams & {
+    readonly placed?: boolean | undefined;
+    readonly askedAs?: string | undefined;
+  } = {},
 ): Promise<Pulls.PageRead> {
   return (
     await callRepo(
@@ -99,6 +105,7 @@ async function readPullPage(
           timeline_from: params.timelineFrom ?? null,
           since: params.since ?? null,
           placed: params.placed === true ? "1" : null,
+          asked_as: params.askedAs ?? null,
         }),
     )
   ).json<Pulls.PageRead>();

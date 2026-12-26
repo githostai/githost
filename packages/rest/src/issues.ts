@@ -26,6 +26,7 @@ import {
 } from "@githost/github-shapes/issues";
 import {
   authorIds,
+  editorIds,
   actor,
   repoApiUrl,
   type Shaping,
@@ -181,13 +182,15 @@ function shapingWith(deps: Deps, repo: DirectoryRepo, names: Names): Shaping {
 const issueIds = (i: Issues.Val): number[] => [
   ...authorIds(i.author),
   ...authorIds(i.closedBy),
+  ...editorIds(i.edited),
   ...i.assignees,
   ...(i.milestone === null ? [] : authorIds(i.milestone.creator)),
 ];
 
-/** A comment's author, who pinned it, and the agents it asked to look now. */
+/** A comment's author, who last edited it, who pinned it, and the agents it asked to look now. */
 const commentIds = (c: Issues.CommentVal): number[] => [
   ...authorIds(c.author),
+  ...editorIds(c.edited),
   ...(c.pin === undefined ? [] : [c.pin.by]),
   ...(c.reach ?? []).map((m) => m.accountId),
   ...(c.mentioned ?? []).map((m) => m.accountId),

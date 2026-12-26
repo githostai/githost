@@ -811,6 +811,10 @@ type IssueComment implements Node {
   createdAt: DateTime!
   updatedAt: DateTime!
   includesCreatedEdit: Boolean!
+  "When its words were last changed; null while they're as first written. Ticking a box in it doesn't count."
+  lastEditedAt: DateTime
+  "Who last changed its words; null too where nobody kept who it was."
+  editor: Actor
   userContentEdits(first: Int, after: String, last: Int, before: String): UserContentEditConnection
   isMinimized: Boolean!
   minimizedReason: String
@@ -842,6 +846,10 @@ type Issue implements Node & UniformResourceLocatable & Lockable {
   number: Int!
   title: String!
   body: String!
+  "When its words were last changed; null while they're as first written. Ticking a box in it doesn't count."
+  lastEditedAt: DateTime
+  "Who last changed its words; null too where nobody kept who it was."
+  editor: Actor
   userContentEdits(first: Int, after: String, last: Int, before: String): UserContentEditConnection
   url: URI!
   state: IssueState!
@@ -1087,6 +1095,10 @@ type PullRequest implements Node & UniformResourceLocatable & Lockable {
   body: String!
   "The issues here its description closes when it merges into the default branch (Fixes #n)."
   closingIssuesReferences(first: Int, after: String, last: Int, before: String): IssueConnection
+  "When its words were last changed; null while they're as first written. Ticking a box in it doesn't count."
+  lastEditedAt: DateTime
+  "Who last changed its words; null too where nobody kept who it was."
+  editor: Actor
   userContentEdits(first: Int, after: String, last: Int, before: String): UserContentEditConnection
   url: URI!
   state: PullRequestState!
