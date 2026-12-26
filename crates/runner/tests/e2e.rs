@@ -1903,7 +1903,7 @@ fn a_persons_computer_runs_a_job_as_them() {
         "acme/p",
         &[(
             ".github/workflows/p.yml",
-            "on: push\njobs:\n  p:\n    runs-on: ubuntu-latest\n    steps:\n      - run: |\n          echo \"mark=$(cat \"$HOME/mark\") path=$PATH files=$(ulimit -f)\"\n",
+            "on: push\njobs:\n  p:\n    runs-on: ubuntu-latest\n    steps:\n      - run: |\n          echo \"mark=$(cat \"$HOME/mark\") path=$PATH files=$(sh -c 'ulimit -f')\"\n",
         )],
     );
     let mut sh = Arc::into_inner(with_sandbox(
@@ -1923,7 +1923,8 @@ fn a_persons_computer_runs_a_job_as_them() {
         "{l}"
     );
     // The limit is this test's own, passed on: "unlimited" on most computers, and githost's in a
-    // job on githost.
+    // job on githost. Both ask `sh`: a step's own shell is bash, which counts in 1,024 bytes where
+    // Ubuntu's `sh` counts in 512.
     let own = Command::new("sh")
         .args(["-c", "ulimit -f"])
         .output()
