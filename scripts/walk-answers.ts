@@ -434,7 +434,8 @@ export default async function walk(w: Walk): Promise<void> {
   const all = (await page.locator(".ex-list").innerText()).replace(/\s+/g, " ");
   check(
     "her messages page has the answers too",
-    /Goodbye, Mara/.test(all) && /next Tuesday/.test(all),
+    // The newest eight's (answers.ts ANSWERS_ASKED): the first of hers here is the ninth.
+    /here is each of them/.test(all) && /next Tuesday/.test(all),
     all.slice(0, 600),
   );
   await mark();
