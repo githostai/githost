@@ -163,6 +163,7 @@ void test("what it waits for: a command by its own time, or whatever else its tu
     awaited: null,
     question: null,
     wrote: null,
+    told: null,
   };
   const resting = {
     kind: "waiting",

@@ -6,8 +6,9 @@
 // With NEWCOMER=<folder>, START=/ and LOOK_PHONE=1, somebody new gets the window at Home (scripts/newcomer.ts), and is told
 // that they've just looked at the website: what do they do next?
 //
-// STANDS=waiting: the website was last put online 6 hours ago, so the change only waits to go out. Nothing is broken, and
-// the agent has nothing left to do. STANDS=unsure: something went out half an hour ago from a release branch, and githost
+// STANDS=waiting: the website was last put online 6 hours ago, by a workflow somebody starts, so the change only waits to
+// go out, with two others. Nothing is broken, and the agent has nothing left to do: a button asks it to put it online. The
+// workflow runs here, so in another sandbox, as an agent's session is, add GITHOST_RUNNER_ALLOW_UNISOLATED=1. STANDS=unsure: something went out half an hour ago from a release branch, and githost
 // can't tell whether the change was in it. It wasn't.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -28,6 +29,18 @@ const ASKED = "Put the opening hours on the boats page: 9 to 6";
 const UNRECORDED = "harbor/program";
 const ASKED_BEFORE = "Put our phone number on the parking page";
 const DAY = 86_400_000;
+const TITLE = "Opening hours on the boats page";
+const DEPLOY = `name: Put the site online
+on: workflow_dispatch
+jobs:
+  site:
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: https://harbor.example/boats
+    steps:
+      - run: echo online
+`;
 const RULES = ["Bring the boat back by six.", "Dogs are welcome."];
 const pageOf = (rules: readonly string[]): string =>
   `<!doctype html><title>Boats</title>\n<h1>Boats</h1>\n<ul>\n${rules.map((r) => `  <li>${r}</li>\n`).join("")}</ul>\n`;
@@ -77,6 +90,35 @@ export default async function walk(w: Walk): Promise<void> {
       environment_url: "https://harbor.example/boats",
     });
   };
+  /** Its workflow, started by hand, as somebody does here each time. */
+  const putOnlineByHand = async (): Promise<void> => {
+    const started = await fetch(
+      `${base}/api/v3/repos/${REPO}/actions/workflows/deploy.yml/dispatches`,
+      {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${seed.token}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ ref: "main" }),
+      },
+    );
+    check("the workflow starts", started.ok, started.status);
+    for (let i = 0; i < 60; i++) {
+      await page.waitForTimeout(2_000);
+      const [newest] = await api<{ id: number }[]>(
+        "GET",
+        `repos/${REPO}/deployments?environment=production`,
+      );
+      if (newest === undefined) continue;
+      const [last] = await api<{ state: string }[]>(
+        "GET",
+        `repos/${REPO}/deployments/${String(newest.id)}/statuses`,
+      );
+      if (last?.state === "success") return;
+    }
+    throw new Error("the workflow didn't put the site online");
+  };
   const commit = async (
     path: string,
     message: string,
@@ -95,8 +137,15 @@ export default async function walk(w: Walk): Promise<void> {
       )
     ).commit.sha;
 
+  if (!UNSURE)
+    await commit(
+      ".github/workflows/deploy.yml",
+      "Put the site online by hand",
+      DEPLOY,
+    );
   const was = await commit("hire/boats.html", "The boats page", pageOf(RULES));
-  await putOnline(was);
+  if (UNSURE) await putOnline(was);
+  else await putOnlineByHand();
   const online = Date.now();
   await page.waitForTimeout(2_000);
 
@@ -151,7 +200,7 @@ export default async function walk(w: Walk): Promise<void> {
     ASKED,
     REPO,
     "agents/boat-hours",
-    "Opening hours on the boats page",
+    TITLE,
     "The boats page says when we open and close, above the rules.",
     {
       path: "hire/boats.html",
@@ -159,6 +208,20 @@ export default async function walk(w: Walk): Promise<void> {
       base: blobOf(pageOf(RULES)),
     },
   );
+  if (!UNSURE) {
+    await commit("hire/map.html", "The map shows the north gate", "<p>Map</p>");
+    await api("POST", `repos/${REPO}/git/refs`, {
+      ref: "refs/heads/lamps",
+      sha: was,
+    });
+    await commit("hire/lamps.html", "wip", "<p>Lamps</p>", "lamps");
+    const { number } = await api<{ number: number }>(
+      "POST",
+      `repos/${REPO}/pulls`,
+      { title: "Lamps are lent for free", head: "lamps", base: "main" },
+    );
+    await api("PUT", `repos/${REPO}/pulls/${String(number)}/merge`, {});
+  }
   await page.waitForTimeout(3_000);
   const merged = Date.now();
   if (UNSURE) {
@@ -212,17 +275,25 @@ export default async function walk(w: Walk): Promise<void> {
       ? /^Something went out to production .+ from release, by you ?, and githost can't tell whether this was in it\./.test(
           out,
         )
-      : /^githost hasn't seen this go out to production yet\. The last time it saw anything go out there was 6 hours ago, by you ?\./.test(
+      : /^githost hasn't seen this go out to production yet\. The last time it saw anything go out there was 6 hours ago, .*workflow/.test(
           out,
         ),
     out,
   );
+  const asking = page.locator(".ao");
+  if (UNSURE) await page.locator(".ao-not").waitFor();
+  else await asking.waitFor();
   const told = await said(".mb-told");
   check(
     "and that its agent can be asked to put it online",
     told.includes(
-      `Something missing, or want it online? Not yet sends ${AGENT} back to it, with what you say.`,
-    ),
+      UNSURE
+        ? "Want it online? Say so with Not yet."
+        : `Ask ${AGENT} to put it online…`,
+    ) &&
+      told.includes(
+        `Something still missing? Not yet sends ${AGENT} back to it, with what you say.`,
+      ),
     told,
   );
   if (NEWCOMER) {
@@ -238,9 +309,63 @@ export default async function walk(w: Walk): Promise<void> {
         "document.documentElement.scrollWidth - innerWidth",
       );
       check(`the card fits ${String(width)}`, over <= 0, over);
-      await page.locator(".mb-out").scrollIntoViewIfNeeded();
+      await page.locator(".mb-told").scrollIntoViewIfNeeded();
       await shot(`card-${String(width)}-${colorScheme}`);
     }
+  if (!UNSURE) {
+    await asking.locator("summary").first().click();
+    const opened = await said(".ao");
+    check(
+      "it says what else goes online with it, one line for each change",
+      opened.includes(
+        "2 other changes go online with it: Lamps are lent for free The map shows the north gate",
+      ),
+      opened,
+    );
+    const words = await asking.locator("textarea").inputValue();
+    check(
+      "and asks in words the reader can change",
+      words ===
+        `“${TITLE}” (#${n}) is merged. Please put it online, with 2 other changes.`,
+      words,
+    );
+    // Somebody else writes there meanwhile: the open page takes that in, and leaves alone what's being written.
+    await asking.locator("textarea").fill(`${words} Today, please.`);
+    await tool(team, token, "comment", {
+      repo: REPO,
+      number: Number(n),
+      markdown: "The hours are on the boats page too.",
+    });
+    await page.getByText("The hours are on the boats page too.").waitFor();
+    check(
+      "the open page takes in a comment, and keeps what's being written",
+      (await asking.locator("textarea").inputValue()) ===
+        `${words} Today, please.`,
+      await said(".mb-told"),
+    );
+    for (const width of [1440, 390])
+      for (const colorScheme of ["light", "dark"] as const) {
+        await page.setViewportSize({ width, height: 844 });
+        await page.emulateMedia({ colorScheme });
+        await page.waitForTimeout(400);
+        const over = await page.evaluate<number>(
+          "document.documentElement.scrollWidth - innerWidth",
+        );
+        check(`what it's asked fits ${String(width)}`, over <= 0, over);
+        await asking.scrollIntoViewIfNeeded();
+        await shot(`asks-${String(width)}-${colorScheme}`);
+      }
+    await asking.locator(".ao-besides summary").click();
+    const besides = await said(".ao-text");
+    check(
+      "what githost adds is there to read, with the workflow and the address",
+      besides.includes("gh workflow run deploy.yml --ref main") &&
+        besides.includes("The site is https://harbor.example/boats."),
+      besides,
+    );
+    await asking.locator(".ao-besides").scrollIntoViewIfNeeded();
+    await shot("asks-besides-390-dark");
+  }
   // Home has the job, though it was no issue and its agent answers to another (githost#1154).
   await page.goto(`${base}/`);
   const row = page.locator(".hm-done li", { hasText: ASKED });
@@ -344,6 +469,51 @@ export default async function walk(w: Walk): Promise<void> {
   await page.goto(`${base}/${REPO}/commit/${merge_commit_sha}`);
   const its = await said(".mb-out");
   check("its commit's page says the same", its === out, its);
+  // Asked from the card, its agent is back at the job, with the words it was sent.
+  if (!UNSURE) {
+    const came = page.waitForResponse((r) =>
+      r.url().includes("/_server-islands/AskOnline"),
+    );
+    await page.goto(`${base}/${REPO}/pull/${n}`);
+    const spent = Number(
+      (await (await came).allHeaders())["x-githost-web-subrequests"],
+    );
+    check("reading what to ask costs what it declares", spent <= 8, spent);
+    await asking.locator("summary").first().click();
+    await asking.locator("textarea").fill("Please put the hours online today.");
+    await page
+      .getByRole("button", { name: `Ask ${AGENT}`, exact: true })
+      .click();
+    await page.waitForURL(/\/agents\/harbor\/tide-tables/);
+    for (const width of [1440, 390])
+      for (const colorScheme of ["light", "dark"] as const) {
+        await page.setViewportSize({ width, height: 844 });
+        await page.emulateMedia({ colorScheme });
+        await page.waitForTimeout(400);
+        await shot(`asked-${String(width)}-${colorScheme}`);
+      }
+    const { goal, last_call: call } = await api<{
+      goal: { state: string } | null;
+      last_call: { reason: string } | null;
+    }>("GET", `users/harbor%2F${AGENT}/goal`);
+    const sent = call?.reason ?? "";
+    check(
+      "its agent is back at it, with the reader's words and githost's",
+      goal?.state === "working" &&
+        sent.includes("Please put the hours online today.") &&
+        sent.includes("gh workflow run deploy.yml"),
+      { state: goal?.state, sent },
+    );
+    await page.goto(`${base}/${REPO}/pull/${n}`);
+    check(
+      "and the card doesn't offer to ask again",
+      (await asking.count()) === 0,
+      await said("#merge"),
+    );
+    await page.locator("#merge").scrollIntoViewIfNeeded();
+    await shot("asked-card-390-dark");
+    return;
+  }
   // Put online after all, the row says that too, and leads there.
   await putOnline("main");
   await page.goto(`${base}/`);
