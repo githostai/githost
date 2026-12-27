@@ -1119,7 +1119,13 @@ it("tells Home what the reader asked for themselves that's done, whichever agent
       { kind: "pull_request", ref: "octo-org/held#9" },
     ],
   ]);
-  expect((await homeOf(owner, before + 1)).jobs).toHaveLength(1);
+  // Read again since, a week's are still there, and none from before that (githost#1130).
+  expect((await homeOf(owner, Date.now())).jobs).toHaveLength(2);
+  await finish("Tar the hull", {
+    ...doneBy(""),
+    at: Date.now() - 8 * 86_400_000,
+  });
+  expect((await homeOf(owner, Date.now())).jobs).toHaveLength(2);
   // One that's an issue goes by its title. A token for some of the repositories is told nothing of any of it.
   await deliver("repo", SHUT, titled(SHUT, 61, "Wind the orrery"));
   await finish("octo-org/shut#61", called(6));
@@ -1184,7 +1190,7 @@ it("reads a few rows for that, by its index, however many they've asked for (git
   });
   const { jobs, more } = await homeOf(owner, before);
   expect(jobs.map((j) => j.words)).toEqual(
-    Array.from({ length: 8 }, (_, i) => "Job " + String(many - i)),
+    Array.from({ length: 30 }, (_, i) => "Job " + String(many - i)),
   );
   expect(more).toBe(true);
   const all = await cost();

@@ -1,6 +1,8 @@
 // A request about a repository that isn't answering (rest/silent-http.ts, githost#787).
 import { describe, expect, it } from "vitest";
 import { nodeId } from "@githost/github-shapes/ids";
+import { API_ROUTES } from "../src/routes.ts";
+import { handleApiRequest } from "../src/service.ts";
 import { type Answer, fakeWorld, field } from "./fakes.ts";
 import { call } from "./http.ts";
 
@@ -368,3 +370,84 @@ describe("a request that ends what its own caller may know (githost#853)", () =>
     expect(r.text).toContain("look before you send it again");
   });
 });
+
+/** The answer to `method path` by somebody who reads nothing private here, its body arriving over `over` ms. */
+async function sentSlowly(method: string, path: string, over: number) {
+  const missing: Answer = {
+    status: 404,
+    body: { type: "not-found", message: "Not Found" },
+  };
+  const w = fakeWorld({
+    repo: () => missing,
+    tenant: (s) =>
+      s.path === "/projects/standing"
+        ? {
+            status: 200,
+            body: {
+              standing: "outside",
+              cap: null,
+              membersOnly: null,
+              unasked: [],
+              teams: [],
+              readable: [],
+            },
+          }
+        : missing,
+  });
+  const [open, close] = ["{", "}"].map((c) => new TextEncoder().encode(c));
+  const body = new ReadableStream<Uint8Array>({
+    async start(c) {
+      c.enqueue(open);
+      await new Promise((r) => setTimeout(r, over));
+      c.enqueue(close);
+      c.close();
+    },
+  });
+  const began = Date.now();
+  const r = await handleApiRequest(
+    new Request("http://localhost:7800" + path, {
+      method,
+      headers: {
+        authorization: "Bearer " + w.accounts.person.token,
+        "cf-connecting-ip": "203.0.113.7",
+        "content-type": "application/json",
+      },
+      body,
+    }),
+    w.bindings,
+    () => undefined,
+  );
+  return {
+    said: String(r.status) + " " + (await r.text()),
+    waited: Date.now() - began >= over,
+  };
+}
+
+it("a body sent slowly gets one answer, as soon, for a repository its sender can't read and a name nothing has", async () => {
+  const OVER = 2_500;
+  const routes = API_ROUTES.filter(
+    (r) =>
+      r.path.startsWith("/api/v3/repos/:owner/:repo") && r.method !== "GET",
+  );
+  expect(routes.length).toBeGreaterThan(150);
+  const differ: string[] = [];
+  const compare = async (r: (typeof routes)[number]): Promise<void> => {
+    const at = (name: string): string =>
+      r.path
+        .replace(":owner/:repo", "acceptance/" + name)
+        .replace(/[:*](\w+)/g, (_, param: string) =>
+          /number|_id$/.test(param) ? "5" : "x",
+        );
+    const [hidden, none] = await Promise.all([
+      sentSlowly(r.method, at("pin"), OVER),
+      sentSlowly(r.method, at("nowhere"), OVER),
+    ]);
+    if (hidden.said !== none.said || hidden.waited !== none.waited)
+      differ.push(
+        `${r.method} ${r.path}: ${JSON.stringify(hidden)}, ${JSON.stringify(none)}`,
+      );
+  };
+  for (let i = 0; i < routes.length; i += 40)
+    await Promise.all(routes.slice(i, i + 40).map(compare));
+  expect(differ).toEqual([]);
+}, 60_000);

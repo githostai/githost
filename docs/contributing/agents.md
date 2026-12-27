@@ -75,7 +75,7 @@ As a turn ends, the plugin asks githost what's pending, and decides. The rule is
 1. No goal: nothing to keep it at.
 2. It said it's done, or something it's waiting on can move by itself: it rests. That's a review, a check, the merge queue, a watch, an unanswered word, a live Remote Control link (its person may pick it up in the Claude app), an agent at work on a goal it set, its own background task or a wake-up it set.
 3. Otherwise it gets one more turn, with its goal quoted.
-4. It ends its turn again with nothing pending: it's idle, whoever set its goal hears once ("ended its turn with its goal unmet and nothing it's waiting on"), but not a person whose answer to its question came less than ten minutes before ("tomorrow, I'll tell you then"). Only work taken up again brings another nudge: work of its own to wait on, or one turn of ten minutes (`TAKEN_UP_MS`, a first guess). A "thanks" doesn't, or the nudge would come back after every message.
+4. It ends its turn again with nothing pending: it's idle, whoever set its goal hears once ("ended its turn with its goal unmet and nothing it's waiting on", with the agent's last status, since it mostly says there what it lacks, [#1157](https://githost.ai/githost/githost/issues/1157)), but not a person whose answer to its question came less than ten minutes before ("tomorrow, I'll tell you then"). Only work taken up again brings another nudge: work of its own to wait on, or one turn of ten minutes (`TAKEN_UP_MS`, a first guess). A "thanks" doesn't, or the nudge would come back after every message.
 5. All it waits on is a command its person was asked about, in this conversation: it rests as waiting, and is asked once for each such question whether its goal is met without the command ([#1075](https://githost.ai/githost/githost/issues/1075)). While that question is open nothing else asks it, so an agent that had finished read "working" until somebody looked.
 6. Three nudges in a row that start no tool use: it's stalled, and whoever set its goal hears that instead.
 
@@ -322,6 +322,11 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
   directly are among `led.agents` already. Without it nothing on Home said what had become of a "not yet".
   `led.pushed` has what each has merged or pushed since, whether or not it has said anything. One that has stopped can't read what was written to it, so its row says
   that, what has to happen first (`goesOnOnce`), and leads to its page, where that's done.
+- **What a person asked for has a row until it's done, whichever agent leads the one they asked**
+  ([#1130](https://githost.ai/githost/githost/issues/1130)): of seven things asked for in one evening, Home said "You asked" on three and one had no
+  row at all, since `led.agents` holds only agents that answer to the reader directly. `led.asked` has the rest, by an index of their own
+  (`listing-asked`), over people's goals alone, for as long as their agent is live and a week after it last changed.
+  Every row that stands for something the reader asked says so (`byYou`), and of those that wait alike theirs comes first.
 - **With more than six waiting, Home gives the first three a whole row and the rest a line each, by what they were asked for**
   ([#1124](https://githost.ai/githost/githost/issues/1124)). People remember what they asked for, and not which agent has it: a reader never found
   theirs in a list of names. `led.askedFor` has the goals of those that wait past the places, from rows `GET /agents/said` reads anyway, and an

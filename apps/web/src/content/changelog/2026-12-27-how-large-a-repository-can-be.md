@@ -10,3 +10,6 @@ docs:
 
 githost opens repositories of up to about 15 GB of git history. An import that would go past that is now refused when you start it, with
 the sizes, before anything is uploaded. A push that goes past it is still taken, and git prints a warning. Files in Git LFS don't count.
+
+Since December 28, githost says so when a repository is too large for something, such as opening a folder, and says what still works. You can also bring an earlier
+import up to date with [a bundle of only what's new](/docs/using/repositories#imports).
