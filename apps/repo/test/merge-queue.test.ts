@@ -1157,7 +1157,7 @@ describe("merge queue: building and landing", () => {
       const rebuilt = dispatches();
       // Its check passes: it lands, and what else its group started ends with it.
       passing(access, "5".repeat(40));
-      MergeQueueOps.checksChanged(access, path, "5".repeat(40), T0);
+      MergeQueueOps.checksChanged(access, path, "5".repeat(40), null, T0);
       await drain(access, path);
       return {
         a,
@@ -1445,7 +1445,7 @@ describe("merge queue: building and landing", () => {
       await drain(access, path, 2);
       post(FAILED, "ci/lint", "success");
       post(FAILED, "ci/test", "failure");
-      MergeQueueOps.checksChanged(access, path, FAILED, T0);
+      MergeQueueOps.checksChanged(access, path, FAILED, null, T0);
       const shown = MergeQueueOps.readQueue(access, "main").entries[0]?.checks;
       MergeQueueOps.tick(access, path, "main", armedDue(access) ?? T0, T0 + 5);
       MergeQueueOps.enqueue(access, path, owner, b, {}, T0 + 10);

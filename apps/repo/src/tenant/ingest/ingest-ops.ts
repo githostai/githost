@@ -330,14 +330,39 @@ function checksOf(v: unknown): DefaultChecks.Val | null {
   const newer = v.newer === null ? null : NEWER.find((n) => n === v.newer);
   const check = v.check === null ? null : checkOf(v.check);
   const on = v.on === null ? null : onOf(v.on);
+  const last = lastOf(v.last);
   return state !== undefined &&
     newer !== undefined &&
     check !== undefined &&
     on !== undefined &&
     isIntOrNull(v.since) &&
     (v.commit === null || isStr(v.commit))
-    ? { state, since: v.since, commit: v.commit, check, newer, on }
+    ? {
+        state,
+        since: v.since,
+        commit: v.commit,
+        check,
+        newer,
+        on,
+        ...(last === undefined ? {} : { last }),
+      }
     : null;
+}
+
+const AGAIN = ["running", "no"] as const;
+
+/** The named check's last failure: nothing where it isn't told, as by a repository a release behind. */
+function lastOf(v: unknown): DefaultChecks.Last | undefined {
+  if (
+    !isObject(v) ||
+    !isStr(v.commit) ||
+    !isIntOrNull(v.at) ||
+    !(v.url === null || isStr(v.url)) ||
+    !isIntOrNull(v.run)
+  )
+    return undefined;
+  const again = AGAIN.find((a) => a === v.again) ?? null;
+  return { commit: v.commit, at: v.at, url: v.url, run: v.run, again };
 }
 
 function checkOf(v: unknown): DefaultChecks.Check | undefined {

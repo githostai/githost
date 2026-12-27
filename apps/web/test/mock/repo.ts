@@ -1704,10 +1704,16 @@ export default {
     if (body.repo.owner !== "acceptance" || body.repo.name !== "atlas")
       return json({ refused: "not-found", message: "repository not found" });
     // The test's switch for atlas's code (`__fail` on the object "code"): an answer this many ms late, or a
-    // status under 600 (githost#796).
+    // status under 600 (githost#796). 422 is the engine's, of a repository too large for the read (githost#411).
     const told = FAILING.get(`code POST /code/${action}`);
     if (told !== undefined && told >= 600)
       await new Promise((r) => setTimeout(r, told));
+    else if (told === 422)
+      return json({
+        ok: false,
+        status: 422,
+        value: { type: "repository-too-large", error: "too large, as asked" },
+      });
     else if (told !== undefined)
       return json({ type: "unavailable", message: "Failing, as asked" }, told);
     if (action === "archive") return archive(body.params);

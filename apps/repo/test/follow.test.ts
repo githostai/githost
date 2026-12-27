@@ -811,6 +811,7 @@ describe("coverFollowed", () => {
   const head: UploadPackHead = {
     grant: "v2.test.grant",
     scope: { read: ["r4242"], keys: [], forget: [] },
+    bytes: 0,
     tags: [],
     deepenNot: [],
     protocol: 2,

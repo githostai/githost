@@ -7,6 +7,7 @@
 import type { JobPerms } from "@githost/lib/claims";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { HttpError } from "@githost/lib/http-error";
+import * as DefaultChecksOps from "../default-checks/default-checks-ops.ts";
 import * as RecordEvent from "../events/record.ts";
 import * as MergeQueueOps from "../merge-queue/merge-queue-ops.ts";
 import * as MergeQueuePath from "../merge-queue/merge-queue-path.ts";
@@ -606,6 +607,7 @@ function putJob(
       access,
       MergeQueuePath.domainPath,
       after.headOid,
+      after.name,
       now,
     );
 }
@@ -661,6 +663,8 @@ function settleRun(
         now,
         by,
       );
+      if (state.status === "completed" && state.conclusion !== "cancelled")
+        DefaultChecksOps.runEnded(context, run, now);
       if (state.status === "completed")
         RecordEvent.event(
           context,

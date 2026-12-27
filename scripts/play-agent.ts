@@ -35,6 +35,7 @@ const post = async (
   });
   const text = await r.text();
   if (!r.ok) throw new Error(`${String(r.status)} ${text.slice(0, 400)}`);
+  if (text === "") return {};
   const answer: unknown = JSON.parse(text);
   return typeof answer === "object" && answer !== null ? { ...answer } : {};
 };
@@ -123,6 +124,34 @@ export async function turn(
       person_only: on.every((w) => w.person === true),
     });
   return ended;
+}
+
+/** Take all that's waiting for `name` now, so it reads as having heard it. */
+export async function hear(team: Team, token: string): Promise<void> {
+  for (let i = 0; i < 20; i++) {
+    const { delivery } = await tool(team, token, "take_delivery", { wait: 2 });
+    if (typeof delivery !== "object" || delivery === null) return;
+    const id: unknown = Reflect.get(delivery, "id");
+    await tool(team, token, "ack_delivery", { id });
+  }
+}
+
+/** Its computer ends the session of `name`, told to stop, as githostd would. */
+export async function finishStop(team: Team, name: string): Promise<void> {
+  for (let i = 0; i < 20; i++) {
+    const { job } = await post(
+      `${team.base}/api/runner/jobs/take`,
+      team.runner,
+      { wait: 1 },
+    );
+    if (typeof job !== "object" || job === null) return;
+    await post(
+      `${team.base}/api/runner/jobs/${String(Reflect.get(job, "id"))}/ack`,
+      team.runner,
+      { ok: true, kept: [] },
+    );
+    if (Reflect.get(job, "session") === sessionOf(team, name)) return;
+  }
 }
 
 /**

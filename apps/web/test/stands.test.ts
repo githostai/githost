@@ -155,6 +155,9 @@ void test("what it waits for: a command by its own time, or whatever else its tu
     after: "",
     at: null,
     answerAt: null,
+    awaited: null,
+    question: null,
+    wrote: null,
   };
   const resting = {
     kind: "waiting",

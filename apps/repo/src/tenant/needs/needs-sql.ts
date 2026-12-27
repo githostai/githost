@@ -31,6 +31,7 @@ type NeedingRow = {
   readonly asksOn: string | null;
   readonly asksRepo: number | null;
   readonly asksThing: string | null;
+  readonly goalState: string | null;
   readonly claimedAt: number | null;
   readonly goalIdleSince: number | null;
   readonly changedAt: number;
@@ -40,7 +41,7 @@ const NEEDING =
   "SELECT account_id AS agentId, creator_id AS creatorId, head_id AS headId, needs, needs_who AS needsWho, " +
   "incident_cause AS cause, incident_about AS about, incident_of AS aboutOf, incident_since AS incidentSince, incident_until AS until, " +
   "run_state AS runState, run_window AS runWindow, run_resting AS runResting, run_since AS runSince, run_asks AS runAsks, run_asks_at AS asksAt, run_asks_on AS asksOn, run_asks_repo AS asksRepo, run_asks_thing AS asksThing, " +
-  "claimed_at AS claimedAt, goal_idle_since AS goalIdleSince, changed_at AS changedAt FROM agent_listing ";
+  "goal_state AS goalState, claimed_at AS claimedAt, goal_idle_since AS goalIdleSince, changed_at AS changedAt FROM agent_listing ";
 
 /** Those whose chain starts at `person`, by id; null: those whose chain isn't known here yet. */
 function selectBelow(

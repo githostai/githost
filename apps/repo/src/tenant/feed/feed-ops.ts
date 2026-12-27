@@ -9,6 +9,7 @@ import { HttpError } from "@githost/lib/http-error";
 import { ZERO_OID } from "../../refs/refs.ts";
 import { isAgentId } from "@githost/directory/read";
 import { waitsForPlace } from "@githost/lib/machine-state";
+import type { Stands } from "@githost/lib/standing";
 import * as DeletedIssuesSql from "../deleted-issues/deleted-issues-sql.ts";
 import * as DirectoryOps from "../directory/directory-ops.ts";
 import * as DirectorySql from "../directory/directory-sql.ts";
@@ -23,6 +24,7 @@ import * as EventPermissions from "../../events/event-permissions.ts";
 import * as ListingOps from "../listing/listing-ops.ts";
 import * as ListingSql from "../listing/listing-sql.ts";
 import * as Listing from "../listing/listing.ts";
+import * as Standing from "../listing/standing.ts";
 import * as FeedSql from "./feed-sql.ts";
 import type * as Feed from "./feed.ts";
 import {
@@ -571,6 +573,16 @@ function briefly(text: string): {
   return { text: kept.trimEnd(), cut: true };
 }
 
+const standsFor = (
+  { is, since, cause, who }: Stands<number>,
+  reader: number | null,
+): Feed.AgentsNowAnswer["agents"][number]["stands"] => ({
+  is,
+  since,
+  cause,
+  forYou: reader !== null && who === reader,
+});
+
 /**
  * `GET /feed/agents/now`, of one agent whose statuses the caller reads: its listing row, its newest run and its
  * newest event, a row each. `reader` null: a service.
@@ -587,6 +599,7 @@ function agentNow(
   const row = listed?.row;
   const status = row?.status ?? null;
   const held = row?.held ?? null;
+  const stands = row === undefined ? null : Standing.ofRow(row, Date.now());
   return {
     agentId,
     now: TimelineSql.selectAgentNow(sql, agentId, row?.run),
@@ -598,6 +611,7 @@ function agentNow(
       reader,
       entity.kind === "Organization" ? entity.tenantId : null,
     ),
+    stands: stands === null ? null : standsFor(stands, reader),
     said:
       status === null || !words
         ? null

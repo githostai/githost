@@ -113,6 +113,8 @@ export interface AgentState {
    * on another model, since the one it has isn't there.
    */
   readonly refused?: "wake" | "restart" | "model";
+  /** It reads as at work, and its session is only starting: it's on no step that a message waits behind (githost#1148). */
+  readonly begins?: true;
 }
 
 /** What somebody asked of a start that never began: their words, who they are, and when. */
@@ -461,6 +463,8 @@ export function notHeard(st: AgentState, sentAt: number): string {
     return st.held.didnt
       ? "Not read yet. It reads this when it's started again."
       : "Not read yet. It reads this once it starts.";
+  if (st.begins === true)
+    return "Not read yet. It's starting, and reads this once it has.";
   // Sent before it started, as what woke it was: it's on no step this waits behind (githost#200).
   if (st.state === "running")
     return st.at !== null && sentAt <= st.at
@@ -792,6 +796,9 @@ export function agentState(f: AgentStateFacts): AgentState {
       live: true,
       ...(compact.state === "unheard" && compact.since !== null && !out
         ? { unheard: compact.since }
+        : {}),
+      ...(compact.state === "starting" && !out
+        ? { begins: true as const }
         : {}),
       by: null,
       why: out

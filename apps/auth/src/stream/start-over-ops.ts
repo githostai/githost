@@ -19,6 +19,7 @@ import * as TenantClient from "@githost/repo/tenant";
 import type * as Account from "../account/account.ts";
 import * as AgentsOps from "../agents/agents-ops.ts";
 import * as AgentsSql from "../agents/agents-sql.ts";
+import * as GatherOps from "../budget/gather-ops.ts";
 import * as CapsOps from "../caps/caps-ops.ts";
 import * as CodespaceActor from "../codespace/codespace-actor.ts";
 import * as CodespaceSql from "../codespace/codespace-sql.ts";
@@ -162,6 +163,8 @@ async function startOver(
       const epoch = Math.max(now, after + 1);
       StreamSql.startEpoch(sql, epoch);
       passNumbers(context, epoch, now);
+      // Taking back what a team hasn't spent ends here: its number is from before what people set since.
+      GatherOps.callOff(context, now);
       recordStanding(context, held, now);
       // Its home has the goals set since that moment, which it never had now.
       GoalToldOps.askTellAgain(context);
