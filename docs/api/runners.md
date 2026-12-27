@@ -857,7 +857,8 @@ session that isn't ended.
 A start, resume or renewal that a person asked for waits on a computer until that's back in touch, however
 long it takes. Then githost checks that it's still wanted: the goal still stands, its issue is open, and whoever asked
 may still start the agent. If so, the runner gets the job. If not, the session ends as `called-off`, without running.
-Meanwhile the session is `starting`, and its `held` has `lasts: true`.
+Meanwhile the session is `starting`, and `waiting_for` in your list of agents has `lasts: true`, as `held` does in
+how the agent stands for a message.
 
 Any other, such as one another agent sent, doesn't wait forever. Fifteen minutes after it was
 queued, if its computer hasn't reported in the last five, it ends as a failed start, `never started`,
@@ -1446,7 +1447,7 @@ started, funded, or opened again on its machine.
   or `computer`) and `reason` (`runner`: githost-runner isn't standing by there; `sign-in`; `limit`: the codespace is asleep, and a limit
   for the month on its person's cloud machines keeps it from starting; `stopped`; `locked`: the codespace is shut until its
   person starts it; `access-ended`, to that person alone: their access to its repository ended, and anyone else reads `locked`; `offline`).
-  `machine` names it to that person alone. Null when nothing holds it.
+  `machine` names it to that person alone. `lasts` is true where the start waits for that computer however long it takes. Null when nothing holds it.
 - **`limited_until`:** when the Claude usage limit it's waiting on resets, to whoever may read its sessions. It goes on
   by itself then, and nothing wakes it before. Null when it isn't waiting on one.
 - **`unheard_since`:** since when it runs with nothing taking what's sent to it, to whoever may read its sessions. It
