@@ -27,6 +27,7 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { closingReferences } from "@githost/lib/closing-words";
 import * as IssuesSql from "../issues/issues-sql.ts";
+import * as Issues from "../issues/issues.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
 import type * as Repo from "../repo/repo.ts";
@@ -299,7 +300,7 @@ function turned(
     : { ...row, failed, commit: named.commit, check };
 }
 
-/** What's about the failure, and the open pull request that would close it. */
+/** What's about the failure, and the open pull request that would close it, by somebody who may write here. */
 function onOf(
   { sql, entity }: Context,
   row: DefaultChecksSql.Row,
@@ -316,6 +317,8 @@ function onOf(
   ).find(
     (p) =>
       p.state === "open" &&
+      // Anybody may open one that says it closes this, and Home says this one is the fix.
+      Issues.WRITERS.has(p.relation) &&
       // It names the issue here, as the reference says, so its owner's name needs no look.
       closingReferences(p.body).some(
         (r) =>
@@ -727,13 +730,14 @@ function written(
  */
 function itemChanged(context: Context, number: number, now: number): void {
   const { sql, entity } = context;
+  const row = DefaultChecksSql.select(sql);
+  if (row?.state !== "failing") return;
   if (
     !DefaultChecksSql.hasLink(sql, number) &&
     !DefaultChecksSql.namesLinked(sql, entity.repoId, number)
   )
     return;
-  const row = DefaultChecksSql.select(context.sql);
-  if (row !== undefined) linked(context, row, now);
+  linked(context, row, now);
 }
 
 export {

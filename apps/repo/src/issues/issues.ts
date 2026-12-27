@@ -92,6 +92,13 @@ type IssueAuthorRelation =
   | "first-time"
   | "none";
 
+/** The relations that may usually write in a repository, and so merge there. */
+const WRITERS: ReadonlySet<string> = new Set<IssueAuthorRelation>([
+  "owner",
+  "member",
+  "collaborator",
+]);
+
 /** What a number was given to: the one sequence is shared. */
 type IssueNumberKind = "issue" | "pull";
 
@@ -1557,6 +1564,7 @@ export type {
   IssueRestore as Restore,
 };
 export {
+  WRITERS,
   SUBSCRIBED_BY,
   NOBODY,
   MAX_ASSIGNEES,

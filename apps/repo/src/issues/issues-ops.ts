@@ -1160,6 +1160,8 @@ function applyIssueEdit(
         body,
         now,
       );
+      // It may close another issue than it did, or none.
+      DefaultChecksOps.itemChanged(context, row.number, now);
       // The version it kept, never the words: anyone who reads here reads the event.
       changes.body = { version };
     }

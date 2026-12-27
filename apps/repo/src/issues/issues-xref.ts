@@ -312,8 +312,6 @@ function received(
           said: source.said,
           after: 0,
         });
-      if (here && source.isPull)
-        DefaultChecksOps.itemChanged(context, number, now);
       return true;
     }
     if (

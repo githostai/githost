@@ -825,11 +825,16 @@ describe("who's on a failing default branch", () => {
       check(access, A, "gate", "failure", T0 + 1);
       const n = open(access, "gate fails", "At " + A, T0 + 2);
       const other = open(access, "Tidy", "", T0 + 2);
-      const pull = (body: string, base: string, now: number) => {
+      const pull = (
+        body: string,
+        base: string,
+        now: number,
+        by = acting(AGENT, "write", OWNER),
+      ) => {
         push(access, ZERO_OID, B, now, "refs/heads/fix-" + String(now));
         return PullsOps.openPull(
           access,
-          owner,
+          by,
           {
             create: {
               title: "Read the ready list",
@@ -852,7 +857,30 @@ describe("who's on a failing default branch", () => {
       edit(access, first, { state: "closed" }, T0 + 6);
       const closed = fix();
       edit(access, first, { state: "open" }, T0 + 7);
-      return { none, first, found, closed, again: fix() };
+      const again = fix();
+      // Anybody may say that theirs closes it, and theirs isn't what Home calls the fix.
+      pull(`Fixes #${String(n)}`, main, T0 + 8, acting(33, null));
+      const stranger = fix();
+      const rewrite = (body: string, now: number) => {
+        IssuesOps.editIssue(
+          access,
+          owner,
+          { number: first, patch: { body }, mentions: [] },
+          now,
+        );
+        return fix();
+      };
+      const unnamed = rewrite("Reads the ready list", T0 + 9);
+      return {
+        none,
+        first,
+        found,
+        closed,
+        again,
+        stranger,
+        unnamed,
+        named: rewrite(`Closes #${String(n)}`, T0 + 10),
+      };
     });
     expect(out).toEqual({
       none: undefined,
@@ -860,6 +888,9 @@ describe("who's on a failing default branch", () => {
       found: out.first,
       closed: undefined,
       again: out.first,
+      stranger: out.first,
+      unnamed: undefined,
+      named: out.first,
     });
   });
 

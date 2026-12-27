@@ -18,7 +18,7 @@ import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as StoredSql from "../stored/stored-sql.ts";
 import type * as Events from "../events/events.ts";
-import type * as Issues from "../issues/issues.ts";
+import * as Issues from "../issues/issues.ts";
 import * as ForksSql from "../forks/forks-sql.ts";
 import * as IssuesAsked from "../issues/issues-asked.ts";
 import { accountOf } from "../issues/outside.ts";
@@ -351,13 +351,6 @@ function turnAt(
   return Math.max(clock, latest + 1);
 }
 
-/** The relations that may usually write in a repository, and so merge there. */
-const WRITERS: ReadonlySet<string> = new Set([
-  "owner",
-  "member",
-  "collaborator",
-]);
-
 /**
  * What `row`'s author has to do next, now that it `waits`: null while it's somebody else's move, or
  * nobody has reviewed it. An agent's is null: a review wakes it by itself, and it isn't woken twice.
@@ -374,7 +367,7 @@ function authorsMove(
   if (row.decision === "changes_requested")
     return waits.kind === "author" ? "changes" : null;
   return (row.decision === "approved" || waits.kind === "merger") &&
-    WRITERS.has(issue.authorRelation)
+    Issues.WRITERS.has(issue.authorRelation)
     ? "approved"
     : null;
 }
@@ -886,6 +879,7 @@ function changeBase(
     now,
   );
   PullsSql.update(access.context.sql, { number: row.number, base });
+  DefaultChecksOps.itemChanged(access.context, row.number, now);
   PullsLines.want(access.context.sql, row.number);
   PullsFiles.want(access.context.sql, row.number);
   const approvals = dismissApprovals(access, row, base, same, now);

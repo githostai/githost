@@ -290,7 +290,8 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
   it can be started by hand (`byHand`, answered yes only to a reader who could), so Home says to run it again only to them.
   The agents the issue about it is assigned to come as account ids (`on.assigned`), for the owner's Tenant alone: every answer leaves the
   ids out, and Home's names the ones the reader may know of, as it does who's at work
-  ([#1130](https://githost.ai/githost/githost/issues/1130)).
+  ([#1130](https://githost.ai/githost/githost/issues/1130)). `on.fix` is the newest open pull request that closes that issue. While there is one, Home says
+  that the fix isn't merged, and not that this may be fixed already.
 - One that asked also says whether it goes on meanwhile (`working`) and which agent started it. Home's **Waiting for you** is
   made from that, the agents the reader leads and what's in their Inbox, so it costs no call of its own
   (`apps/web/src/lib/home/waiting.ts`). A question is over as soon as the reader's Inbox says so (`over` in `GET /asked`, and `answeredAt` for

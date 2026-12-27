@@ -118,8 +118,11 @@ is taken out of the workflow, or the workflow is deleted or turned off. Where mo
 what else did, and so does the issue.
 
 Home says when that check hasn't run since it failed, because what it found may be fixed already. Where its workflow can be
-started by hand, Home says **To find out, run it again**: the link goes to the workflow's runs, where you start it and see whether it passes.
-Where it can't, **See its runs** goes to the same place, to see what it last did.
+started by hand, Home says **To find out, run its workflow again**, if you may start it: the link opens the workflow's page with its form ready, and you see there
+whether it passes. Otherwise **See its runs** goes to the same page, to see what it last did. When the check passes, the failure leaves Home at once.
+
+Where an open pull request would close the issue about the failure ("Closes #23"), Home says that the fix isn't merged yet, since running anything
+again before then would only fail again.
 
 Where an open issue or pull request is about the failure, Home links it. If that's the goal of one of your agents, and the
 agent is at work, Home says who: "gate-green is on it". The goal has to be the issue itself, such as `maya/field-notes#23`. Where nobody is

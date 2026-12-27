@@ -416,7 +416,7 @@ function namesLinked(sql: SqlStorage, repoId: number, number: number): boolean {
   return (
     sql
       .exec(
-        "SELECT 1 FROM default_checks_links l CROSS JOIN issue_events e ON e.number = l.number " +
+        "SELECT 1 FROM default_checks_links l CROSS JOIN issue_events e INDEXED BY issue_events_xref ON e.number = l.number " +
           "WHERE e.event = 'cross-referenced' AND json_extract(e.data, '$.sourceRepoId') = ? " +
           "AND json_extract(e.data, '$.sourceNumber') = ? LIMIT 1",
         repoId,
