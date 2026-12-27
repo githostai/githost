@@ -31,9 +31,9 @@ export default async function walk(w: Walk): Promise<void> {
   };
   const line = page.locator(".resting");
   /** What its page says it waits for, once that says `words`: word of the other reaches its home a moment later. */
-  const says = async (words: string): Promise<string> => {
+  const says = async (words: string, tries = 20): Promise<string> => {
     let said = "";
-    for (let i = 0; i < 20; i++) {
+    for (let i = 0; i < tries; i++) {
       await page.goto(`${base}/agents/harbor/${WAITS}`);
       said =
         (await line.count()) === 0
@@ -83,7 +83,8 @@ export default async function walk(w: Walk): Promise<void> {
   await four("at-work");
 
   await turn(team, theirs, OTHER, "over");
-  const rests = await says("has been resting");
+  // It's told as resting once it has been between turns for 45 s (RESTING_TOLD_MS).
+  const rests = await says("has been resting", 90);
   check(
     "it rests, and for how long",
     /harbor\/floor-queue has been resting for .+\.$/.test(rests),
