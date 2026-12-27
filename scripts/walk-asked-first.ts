@@ -109,7 +109,7 @@ export default async function walk(w: Walk): Promise<void> {
     const before = row
       .slice(0, row.lastIndexOf(nameOf(a.of)))
       .trim()
-      .replace(/ (githost hasn't seen it go online|online now).*$/, "");
+      .replace(/ Done .*$/, " Done");
     const says =
       SAID.find((words) =>
         before.toLowerCase().endsWith(words.toLowerCase()),
