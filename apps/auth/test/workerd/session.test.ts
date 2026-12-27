@@ -60,6 +60,7 @@ import * as CodespaceSql from "../../src/codespace/codespace-sql.ts";
 import * as Codespace from "../../src/codespace/codespace.ts";
 import * as LeftSql from "../../src/left/left-sql.ts";
 import * as OwedOps from "../../src/session/owed-ops.ts";
+import * as SessionActor from "../../src/session/session-actor.ts";
 import * as SessionOps from "../../src/session/session-ops.ts";
 import * as TellingOps from "../../src/session/telling-ops.ts";
 import * as SessionQueue from "../../src/session/session-queue.ts";
@@ -10019,6 +10020,55 @@ describe("what a move writes (#373)", () => {
     ]);
   });
 
+  it("tells an end within its rows, however many starts before it never ran (#1144)", async () => {
+    const ends = async (
+      why: string,
+      had: number,
+      canceled: boolean,
+    ): Promise<{ read: number; written: number }> => {
+      await world();
+      const id = await started();
+      await move(moveOf(id, 1, "running"));
+      await inAccount(AGENT, (c) => {
+        const { columns } = c.sql
+          .exec<{ columns: string }>(
+            "SELECT group_concat(name) AS columns FROM pragma_table_info('Session') WHERE name NOT IN ('id', 'state', 'startedAt', 'endedAt', 'nativeId', 'stopCause')",
+          )
+          .one();
+        for (let i = 0; i < had; i++)
+          c.sql.exec(
+            `INSERT INTO Session (id, state, startedAt, endedAt, nativeId, stopCause, ${columns}) SELECT ?, 'ended', ?, ?, NULL, 'stopped', ${columns} FROM Session WHERE id = ?`,
+            "never-" + String(i),
+            // Newer than the one that ran, which is looked for past them.
+            Date.now() + 1000 + i,
+            Date.now() + 1001 + i,
+            id,
+          );
+      });
+      if (canceled)
+        await call(AGENT, await seal("person"), "DELETE", "/session", null);
+      await moveOnly(moveOf(id, 2, "ended", { why }));
+      return await inAccount(AGENT, async (c) => {
+        c.sql.exec("DELETE FROM actor_queue WHERE type = 'session/told'");
+        c.sql.exec("DELETE FROM actor_queue WHERE type = 'stream/deliver'");
+        return await spentBy(c, (inner) =>
+          SessionOps.tellMoved(inner, Date.now()),
+        );
+      });
+    };
+    const all = {
+      closed: await ends("ended on its machine", 0, false),
+      closedMany: await ends("ended on its machine", 40, false),
+      canceled: await ends("stopped", 0, true),
+      canceledMany: await ends("stopped", 40, true),
+    };
+    const most = SessionActor.policies["session/told"].rows;
+    for (const [name, rows] of Object.entries(all)) {
+      expect(rows.read, name).toBeLessThanOrEqual(most?.read ?? 0);
+      expect(rows.written, name).toBeLessThanOrEqual(most?.written ?? 0);
+    }
+  });
+
   it("tells each end once, in order, when one pass tells a session that ended and one that started", async () => {
     await world();
     const runs = async (): Promise<readonly unknown[]> => {
@@ -11671,6 +11721,26 @@ describe("an agent whose session was canceled", () => {
       ),
     ).toBe("not-running-start");
     expect(await asking()).toEqual(none);
+  });
+
+  it("judges by the session that ran, not by a start since that never did (#1144)", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    await move(moveOf(id, 2, "ended", { why: "ended on its machine" }));
+    const again = await started();
+    await move(moveOf(again, 1, "ended", { why: "stopped" }));
+    expect(
+      await inAccount(AGENT, (c) => {
+        // It never got as far as a conversation.
+        c.sql.exec("UPDATE Session SET nativeId = NULL WHERE id = ?", again);
+        SessionOps.recompact(c);
+        return {
+          ran: SessionSql.selectNewest(c.sql, AGENT)?.nativeId ?? null,
+          told: SessionSql.selectState(c.sql, AGENT)?.toldWaits,
+        };
+      }),
+    ).toEqual({ ran: null, told: "not-running-start" });
   });
 
   it("tells its Inbox that its session is over, and whether its budget is spent, until it starts again (#1144)", async () => {

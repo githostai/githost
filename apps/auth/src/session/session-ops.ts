@@ -803,7 +803,7 @@ function offlineTold(
  */
 function waitsOf(
   context: Account.Context,
-  { stopped, retries, spent }: ReturnType<typeof againstOf>,
+  { stopped, retries, spent, newest }: ReturnType<typeof againstOf>,
   marked: boolean,
   held: Session.MachineAsk | null,
   live: Session.Val | undefined,
@@ -812,17 +812,15 @@ function waitsOf(
   if (entity.type !== "Bot" || entity.retiredAt !== null) return { why: null };
   if (marked) return { why: "stopped" };
   const cause = stopped?.cause;
-  const over =
+  if (
     live === undefined &&
+    newest !== undefined &&
     !retries &&
-    SessionSql.selectNewest(context.sql, entity.accountId) !== undefined;
-  if (over && held === null && (cause === undefined || cause === "budget")) {
+    held === null &&
+    (cause === undefined || cause === "budget")
+  ) {
     if (spent || cause === "budget") return { why: NOT_RUNNING_SPENT };
-    // One that never began is started by its person's message, whatever its last start came to (startByMessage).
-    const starts =
-      !SessionSql.everBegan(context.sql, entity.accountId) ||
-      typeof goesOnAfter(context, { by: entity.ownerId, at: Infinity }) !==
-        "string";
+    const starts = personStarts(context, newest);
     return { why: starts ? NOT_RUNNING : NOT_RUNNING_START };
   }
   // Its last turn failed and it's still up: what's sent to it begins another (githost#915).
@@ -852,6 +850,35 @@ function waitsOf(
           : "codespace-full",
     on: { machine: held.runner.displayName, personId: held.account },
   };
+}
+
+/** How many of an agent's newest sessions are looked through for one that ran (personStarts). */
+const STARTS_LOOKED_AT = 5;
+
+/**
+ * Whether what its person writes now would start the agent, whose `newest` session is over: goesOnAfter's answer, or
+ * startByMessage's where it never began, in a fixed number of reads. Where that many starts in a row never ran and
+ * there are more behind them, no: starting it again always works, and a message said to start it might not.
+ */
+function personStarts(context: Account.Context, newest: Session.Val): boolean {
+  const { sql, entity } = context;
+  const began = (session: Session.Val): boolean =>
+    session.nativeId !== null || Machine.onMachine(session.runner);
+  let last: Session.Val | undefined = newest;
+  if (!began(newest)) {
+    const few = SessionSql.selectNewestFew(
+      sql,
+      entity.accountId,
+      STARTS_LOOKED_AT,
+    );
+    last = few.find(began);
+    if (last === undefined) return few.length < STARTS_LOOKED_AT;
+  }
+  if (Machine.onMachine(last.runner)) return false;
+  return (
+    (last.endedBy !== null && goesOnFrom(sql, last)) ||
+    beganUnderAnother(context, last)
+  );
 }
 
 /** Why a message to an agent would wait, and what only the person it waits for is told: which machine of theirs, or what kind of question. */
@@ -989,7 +1016,7 @@ function runnerOf(session: Session.Val | undefined): string | null {
  * spent is enough by itself, with a session still open or none yet: no call of its goes until it's funded.
  * While githost is going to try again by itself, it hasn't stopped (gaveUpOn): `trying` says what for, and when.
  * `retries`: it's going to, with or without a time known. `spent`: its own budget is, whatever stopped it, somebody's
- * End session included.
+ * End session included. `newest`: the session judged, open or its last.
  */
 function againstOf(
   context: Account.Context,
@@ -1003,12 +1030,14 @@ function againstOf(
   readonly trying: NonNullable<Ingest.AccountRunEvent["trying"]> | null;
   readonly retries: boolean;
   readonly spent: boolean;
+  readonly newest: Session.Val | undefined;
 } {
   const nothing = {
     stopped: null,
     trying: null,
     retries: false,
     spent: false,
+    newest: undefined,
   };
   const { sql, entity } = context;
   const { accountId } = entity;
@@ -1046,9 +1075,10 @@ function againstOf(
       trying: null,
       retries: false,
       spent,
+      newest: session,
     };
   if (session === undefined || ending === null || !Ending.folds(ending.cause))
-    return { ...nothing, spent };
+    return { ...nothing, spent, newest: session };
   const { cause, until } = ending;
   const since =
     cause === "budget" && spentAt !== null
@@ -1060,6 +1090,7 @@ function againstOf(
       trying: until === null ? null : { cause, since, until },
       retries: true,
       spent,
+      newest: session,
     };
   return {
     stopped: {
@@ -1071,6 +1102,7 @@ function againstOf(
     trying: null,
     retries: false,
     spent,
+    newest: session,
   };
 }
 
@@ -2359,7 +2391,12 @@ function resumable(
   const last = body.resume
     ? SessionSql.selectLastRan(sql, accountId)
     : undefined;
-  return last !== undefined &&
+  return last !== undefined && goesOnFrom(sql, last) ? last : undefined;
+}
+
+/** Whether a start asking to resume goes on from `last`, the last session that ran (resumable). */
+function goesOnFrom(sql: SqlStorage, last: Session.Val): boolean {
+  return (
     last.state === "ended" &&
     // Or not confirmed: its runner stops what's left of it before it takes a job.
     (last.stopCause === "stopped" ||
@@ -2370,8 +2407,7 @@ function resumable(
       (last.stopCause === "renewed" &&
         SessionSql.selectLastRenewal(sql, last)?.neverWentOn === true)) &&
     last.nativeId !== null
-    ? last
-    : undefined;
+  );
 }
 
 /**

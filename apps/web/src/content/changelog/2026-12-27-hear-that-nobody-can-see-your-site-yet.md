@@ -1,7 +1,7 @@
 ---
 title: "Put your site online one step at a time"
 date: "2026-12-27"
-order: 6
+order: 7
 added: "2026-12-27T14:00:00Z"
 docs:
   label: "Put your site online"

@@ -1,7 +1,7 @@
 ---
 title: "See whether a merged change has gone out"
 date: "2026-12-27"
-order: 2
+order: 3
 added: "2026-12-27T14:00:00Z"
 docs:
   label: "Merge a pull request"
