@@ -1015,7 +1015,7 @@ void test("a start that waits for the reader's computer can be called off, and i
       from({
         led: [
           led("mara/night-build", {
-            asksYou: { at: T0 },
+            asksYou: T0,
             ask: ask(lasts),
           }),
         ],

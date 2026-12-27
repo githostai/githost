@@ -1235,7 +1235,7 @@ export function ledOf(
               repoId: a.asks.repoId,
               thing: a.asks.thing,
               machine: machineOf(a.asks),
-              lasts: a.asks.lasts,
+              ...(a.asks.lasts === true ? { lasts: true } : {}),
             }
           : null,
       wroteBack:

@@ -855,7 +855,7 @@ export function agentState(f: AgentStateFacts): AgentState {
       live: false,
       by: e?.cause === "stopped" ? newest.endedBy : null,
       // It waited for its computer, and what it was asked for was over by then: whoever asked is owed which (githost/githost#1156).
-      why: e?.cause === "called-off" ? sentence(e.why) : null,
+      why: e?.cause === "called-off" ? `It ${e.why}` : null,
       session: newest.id,
       next: newest.deletedWith !== null ? "restart" : (e?.next ?? "restart"),
       ...(onMachine(newest.runner) ? { windowEnded: true as const } : {}),

@@ -871,7 +871,7 @@ export function heldOf(
   newest: AgentSession | undefined,
   runners: readonly HeaderRunner[],
   viewer: string,
-  lasts: boolean,
+  lasts = false,
 ): HeldShown | null {
   if (live !== undefined) {
     // Starting, not taken yet: `queued` is another wait, for a place among its owner's agents.
