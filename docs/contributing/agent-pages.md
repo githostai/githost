@@ -415,11 +415,12 @@ suggested over the other.
 - **The button is always there.** Shown on hover, it would be missing on a phone.
 
 **An agent's goal** is one quiet line under its words in a list, and nothing goes in front of the words. An agent never
-changes its own goal. When it says the goal is done, the question opens on its line, **Done** or **Not yet** with a reason,
-which goes to the agent as words it can act on. There and on the agent's own page, `WhatsGone.astro` says over them what its work
-took out, in the words at the top of the commit's page, so nobody says Done without having been told
-([#1142](https://githost.ai/githost/githost/issues/1142)). It's a server island too, and says nothing where nothing is
-gone. Once Done has counted,
+changes its own goal. When it says the goal is done, the question opens on its line, **Done**, with words or none, or **Not yet** with a reason,
+which goes to the agent as words it can act on. A person needn't prove a Done: asked "What shows it's done?", a new reader wondered whether
+they had to. There and on the agent's own page, `WorkWords.astro` says over them what its work did
+to the words of its pages, as at the top of the commit's page, so nobody says Done without having been told
+([#1142](https://githost.ai/githost/githost/issues/1142)). It's a server island too. That
+nothing is gone is said only where all the work was compared (`wordsAtTop` in `lib/words-in-short.ts`). Once Done has counted,
 `StillHolds.astro` says under it that the agent can still be asked for more, what it still has, and **retire it…**, in that order and in one quiet line. It's a server island, so Done waits for none of
 its reads, and it stays as it was read while the page keeps up.
 

@@ -215,16 +215,28 @@ export default async function walk(w: Walk): Promise<void> {
   );
   await page.goto(`${base}/agents/${LOGIN}`);
   await page.waitForLoadState("networkidle");
+  await onItsPage.getByRole("link").waitFor();
+  const kept =
+    "Every sentence that was in the file is still in it, word for word, and 1 is new.";
   check(
-    "with the rule back, its own page says nothing is gone",
-    (await page.locator("#goal").innerText()).includes("Not yet…") &&
-      (await onItsPage.innerText().catch(() => "")).trim() === "",
+    "with the rule back, its own page says that every sentence is there",
+    (await onItsPage.innerText()).includes(kept),
+    await onItsPage.innerText(),
   );
+  await page.goto(`${base}/${REPO}/commit/${mended}`);
+  check(
+    "and so does the commit's page, with nothing known of where it's live",
+    (await page.locator("main").innerText()).includes(kept) &&
+      (await page.locator("main").innerText()).includes(
+        "githost can't tell whether visitors see this yet.",
+      ),
+  );
+  await shot("kept-390");
   // Another agent has the same issue as its goal: the box says so, and waits to be ticked. The issue hears it from the
   // agent's account a moment later.
   await setGoal(wanted, OTHER);
   const box = page.getByRole("checkbox", {
-    name: `Close ${REPO}#${String(wanted)} too`,
+    name: `Close “Put the opening hours on the boats page” too (${REPO}#${String(wanted)})`,
   });
   const opened = async (): Promise<boolean> => {
     await seen(mended);
@@ -273,6 +285,48 @@ export default async function walk(w: Walk): Promise<void> {
     !(await seen(mended)).includes("Is this done?"),
   );
 
+  // A rule turned round by one word, with a style changed beside it: in neither the page's look nor what's gone.
+  const rate = "Children under 12 need an adult on board.";
+  await commit("The rates page", "hire/rates.html", pageOf([rate]), null);
+  await commit("Its style", "hire/site.css", "h1 { color: navy }\n", null);
+  await setGoal(await ask("Open the rates page with a line", "Say hello."));
+  const turned = await tool(team, token, "commit_files", {
+    repo: REPO,
+    branch: "main",
+    message: "A line to open the rates page",
+    edits: [
+      {
+        path: "hire/rates.html",
+        content: pageOf([
+          "Hello, and welcome.",
+          rate.replace("an adult", "no adult"),
+        ]),
+        base: blobOf(pageOf([rate])),
+      },
+      {
+        path: "hire/site.css",
+        content: "h1 { color: teal }\n",
+        base: blobOf("h1 { color: navy }\n"),
+      },
+    ],
+  });
+  await tool(team, token, "goal_done", { evidence: [] });
+  const round = await seen(String(turned["commit"]));
+  check(
+    "a rule turned round by one word is said at the top, and what wasn't compared",
+    round.includes("No sentence is gone, and 1 was changed: ") &&
+      round.includes("Changed too, and not compared: site.css."),
+    round.slice(300, 1_200),
+  );
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    await page.goto(`${base}/${REPO}/commit/${String(turned["commit"])}`);
+    await shot(`turned-390-${colorScheme}`);
+  }
+  await page.emulateMedia({ colorScheme: "light" });
+  await setGoal(next);
+  await tool(team, token, "goal_done", { evidence: [] });
+
   // Home's list of agents has the same box; without its tick, the issue stays open.
   await page.goto(`${base}/agents`);
   const row = page.locator("details.gl", {
@@ -280,12 +334,12 @@ export default async function walk(w: Walk): Promise<void> {
   });
   await row.locator("summary", { hasText: "Done…" }).click();
   const rowBox = row.getByRole("checkbox", {
-    name: `Close ${REPO}#${String(next)} too`,
+    name: `Close “Put the prices on the boats page” too (${REPO}#${String(next)})`,
   });
   check("the list of agents has the box, ticked", await rowBox.isChecked());
   await shot("list-open-390");
   await rowBox.uncheck();
-  await row.locator("textarea").first().fill("They're there.");
+  // Nothing to tell it: Done goes with no words.
   await row.getByRole("button", { name: "Mark the goal met" }).click();
   await page.waitForURL(/answered=/);
   const said = (await row.innerText()).replace(/\s+/g, " ");

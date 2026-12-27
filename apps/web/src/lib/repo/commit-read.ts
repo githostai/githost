@@ -31,7 +31,7 @@ import {
   since,
 } from "./one-job.ts";
 import { commitPulls, commitPullsOf, readRepo } from "./read.ts";
-import { goneInShort } from "../words-in-short.ts";
+import { type WordsAtTop, wordsAtTop } from "../words-in-short.ts";
 import { pagesLeft } from "./pages-left.ts";
 import type { WentOut } from "../went-out.ts";
 import { readWentOut } from "./went-out.ts";
@@ -78,6 +78,10 @@ export interface StraightIn {
   /** How many whole days old that goal was at the push, where it was a day or more: likely not what this commit is about. */
   readonly goalDays: number | undefined;
   readonly words: WordsChanged | "unread" | undefined;
+  /** What that comes to, for the top of the page. */
+  readonly top: WordsAtTop | undefined;
+  /** Whether what's compared is all the agent did there then, as far as githost knows. */
+  readonly whole: boolean;
   /** The commit its pages are seen at: the last of the job. */
   readonly head: string;
   /** The web pages it left changed or new, those likeliest to have lost something first; `pagesMore` where there may be others. */
@@ -120,6 +124,8 @@ export interface CommitRead {
   readonly straightIn?: StraightIn | undefined;
   /** Where it went out, and where githost hasn't seen it go: only for one that's on the default branch. */
   readonly places: readonly WentOut[];
+  /** It's on the default branch, and githost has no record of anything it went out to. False where that couldn't be read. */
+  readonly unplaced: boolean;
 }
 
 /** The commits of a job that are read. */
@@ -369,6 +375,15 @@ async function straightIn(
         goalThen(p.at)?.key === goal?.key,
     )
     .map((p) => ({ oid: p.new, title: p.title }));
+  const pagesMore =
+    whole === undefined
+      ? commit.files.length !== commit.totalFiles
+      : files.length >= FILES;
+  const atLeast =
+    whole !== undefined &&
+    together.length === PUSHED &&
+    whole.old === first?.old;
+  const complete = apart.length === 0 && !pagesMore && !atLeast;
   return {
     by: push.by.login,
     gone: read?.gone,
@@ -380,12 +395,11 @@ async function straightIn(
         ? daysStanding(goal.said.at, mine.at)
         : undefined,
     words,
+    top: wordsAtTop(words, { files, whole: complete }),
+    whole: complete,
     head: whole?.new ?? commit.oid,
     pages: pagesLeft(files, words),
-    pagesMore:
-      whole === undefined
-        ? commit.files.length !== commit.totalFiles
-        : files.length >= FILES,
+    pagesMore,
     answer:
       may === undefined ||
       waits === undefined ||
@@ -406,7 +420,7 @@ async function straightIn(
         ? undefined
         : {
             others: count - 1,
-            atLeast: together.length === PUSHED && whole.old === first?.old,
+            atLeast,
             ...whole,
             commits: steps
               .flatMap((step) => step.commits.toReversed())
@@ -452,13 +466,13 @@ async function readAsked(
   };
 }
 
-/** Where a commit went out, once it's on the default branch: at most 5 calls (went-out.ts), and none for another. */
+/** Where a commit went out, once it's on the default branch, and whether that's nowhere known: at most 5 calls (went-out.ts), and none for another. */
 async function placesOf(
   s: Services,
   at: { readonly name: string; readonly repoId: number },
   commit: CommitRead["commit"],
   branch: string | undefined,
-): Promise<readonly WentOut[]> {
+): Promise<Pick<CommitRead, "places" | "unplaced">> {
   const { pushedBy } = commit;
   if (
     branch === undefined ||
@@ -466,25 +480,25 @@ async function placesOf(
     pushedBy.ref === null ||
     shortRef(pushedBy.ref) !== shortRef(branch)
   )
-    return [];
-  const { places } = await readWentOut(
+    return { places: [], unplaced: false };
+  const { places, siteHere } = await readWentOut(
     s,
     { repoId: at.repoId, full: at.name },
     { oid: commit.oid, head: commit.oid, at: pushedBy.at, onDefault: true },
   );
-  return places;
+  return { places, unplaced: places.length === 0 && siteHere !== undefined };
 }
 
 /**
- * What's gone from the pages of the job that a commit was part of, as the top of its page says it (githost#1142), for
+ * What the job that a commit was part of did to the words of its pages, as the top of its page says it (githost#1142), for
  * beside Done… on its agent's own page. Undefined where an agent didn't put it on the default branch by itself, or
- * nothing is known to be gone. At most 16 calls: the repository (2), the commit, its pull requests, and straightIn's.
+ * there's nothing to say. At most 16 calls: the repository (2), the commit, its pull requests, and straightIn's.
  */
-export async function goneIn(
+export async function wordsIn(
   s: Services,
   name: string,
   oid: string,
-): Promise<ReturnType<typeof goneInShort>> {
+): Promise<WordsAtTop | undefined> {
   const found = await readRepo(s, name);
   if (found.moved) return undefined;
   const at = { name: found.detail.name, repoId: found.repoId };
@@ -493,9 +507,7 @@ export async function goneIn(
     code.commit(at.name, oid),
     commitPullsOf(s, at.repoId, oid),
   ]);
-  return pulls.length > 0
-    ? undefined
-    : goneInShort((await straightIn(s, at, commit))?.words);
+  return pulls.length > 0 ? undefined : (await straightIn(s, at, commit))?.top;
 }
 
 /**
@@ -529,11 +541,13 @@ export async function readCommit(
     commitPulls(s, at.name, at.oid),
     commitChecks(s, at.repoId, at.oid, at.checksAfter).catch(() => null),
   ]);
-  const [straight, places] = await Promise.all([
+  const [straight, out] = await Promise.all([
     at.from === undefined && pulls.length === 0
       ? straightIn(s, at, commit)
       : undefined,
-    at.from === undefined ? placesOf(s, at, commit, at.branch) : [],
+    at.from === undefined
+      ? placesOf(s, at, commit, at.branch)
+      : { places: [], unplaced: false },
   ]);
-  return { commit, pulls, checks, straightIn: straight, places };
+  return { commit, pulls, checks, straightIn: straight, ...out };
 }
