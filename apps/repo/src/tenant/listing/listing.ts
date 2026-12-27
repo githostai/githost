@@ -109,8 +109,11 @@ const MAX_INCIDENTS = 20;
 /** Most agents one answer names as the caller's own to lead: the rest are on the Agents page. */
 const MAX_LED = 6;
 
-/** How many of those on a goal the caller set Home's read looks at for MAX_LED it hasn't shown. */
-const ASKED_SCAN = 20;
+/**
+ * How many of those on a goal the caller set Home's read looks at for MAX_LED it hasn't shown: past MAX_LED and what
+ * waits to be looked at, and with room for the ones that wait for the caller or stopped long ago, which have no row there.
+ */
+const ASKED_SCAN = 40;
 
 /** How many of the agents a caller leads Home's read looks at to pick MAX_LED: one point read each. */
 const LED_SCAN = 20;

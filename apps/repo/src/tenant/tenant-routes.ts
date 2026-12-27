@@ -2197,6 +2197,7 @@ const TENANT_ROUTES: readonly Route[] = [
     // What the caller was last told waits for them, in one row, the at most 20 agents it names, by key, and at most MAX_LED of those
     // looked at as the ones past the LED_SCAN are (githost#1124).
     // The at most 3 * MAX_LED agents the caller sent back, by index, and at most MAX_LED of them listed as the led are (githost#1142).
+    // The newest ASKED_SCAN on a goal the caller set, one row each by index, and at most MAX_LED of them listed as the led are (githost#1130).
     rows: {
       read:
         812 +
@@ -2212,7 +2213,9 @@ const TENANT_ROUTES: readonly Route[] = [
         20 +
         6 * (11 + 4 + 1 + 4 + 2 * 20 + 40) +
         3 * 6 +
-        6 * (11 + 4 + 1 + 4 + 2 * 20 + 40),
+        6 * (11 + 4 + 1 + 4 + 2 * 20 + 40) +
+        40 +
+        6 * 11,
       written: 0,
       each: { read: 11, written: 0, most: 100 },
     },
