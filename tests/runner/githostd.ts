@@ -2228,7 +2228,7 @@ async function main(): Promise<void> {
   await check(
     "silent death: githostd killed without a word, githost sees the computer gone (failed), with no heartbeat",
     async () => {
-      const pid = runnerProc.pid;
+      const pid = current.pid;
       if (pid === undefined) throw new Error("githostd has no pid");
       process.kill(-pid, "SIGKILL");
       await until("failed", 60, async () => {
