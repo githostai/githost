@@ -123,6 +123,12 @@ import {
   withMessages,
   type RestShown,
 } from "./rest-words";
+import {
+  awaitedIds,
+  questionsTo,
+  wroteSince,
+  type AwaitedStands,
+} from "./awaited";
 import { agentNamed, budgetFrom, sessionFrom } from "./sessions";
 import { readAgentKeys, type AgentKeys } from "./agent-keys";
 import {
@@ -164,6 +170,8 @@ const accountAccess = async (
 });
 
 /** An Account's read, on the viewer's seal. `reason`: why a site administrator makes a change there. */
+const NOBODY_AWAITED: ReadonlyMap<number, AwaitedStands> = new Map();
+
 export const onAccount = <T>(
   s: Services,
   why: string,
@@ -1439,7 +1447,9 @@ async function profileOf(
     streamRead === null || newest === undefined
       ? null
       : stoppedSince(sessionFrom(newest, agent.login, String));
-  const [{ who, personRevoked }, repo, said, inInbox, ownRow] =
+  const awaited = awaitedIds(restNow);
+  const itAsked = questionsTo(streamRead?.events ?? [], s.viewerId);
+  const [{ who, personRevoked }, repo, said, inInbox, ownRow, standsNow] =
     await Promise.all([
       peopleStanding(s, ids),
       repoNames(s, [
@@ -1470,6 +1480,27 @@ async function profileOf(
         ],
       ).catch(() => NOTHING_ASKED),
       ownRowRead,
+      // Whether an agent it waits for is at work, at this one's own home (1, only where it waits for one). One the
+      // viewer may not read, or of another home, isn't in the answer, and a read that failed says nothing either.
+      awaited.length === 0
+        ? Promise.resolve(NOBODY_AWAITED)
+        : s
+            .withSeal(async (on) => {
+              s.budget.spend("tenant agents it waits for");
+              const { agents } = await Tenant.feedAgentsNow(
+                await tenantAccess(s, on),
+                home,
+                awaited,
+              );
+              return new Map(
+                agents.flatMap((a) =>
+                  a.stands === undefined || a.stands === null
+                    ? []
+                    : [[a.agentId, a.stands] as const],
+                ),
+              );
+            })
+            .catch(() => NOBODY_AWAITED),
     ] as const);
   const loginOf = (id: number): string => namedOf(who(id)).name;
   // The reader's own Inbox has it, so nobody else's message can be named here. Answered already, there's nothing to answer.
@@ -1745,6 +1776,11 @@ async function profileOf(
       (id) => {
         const name = repo(id);
         return name !== undefined && reads(name) ? name : undefined;
+      },
+      {
+        stands: (id) => standsNow.get(id),
+        asked: (id) => itAsked.get(id),
+        wrote: (id, since) => wroteSince(streamRead?.events ?? [], id, since),
       },
     ),
     machineHeld: list?.held ?? null,

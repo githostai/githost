@@ -594,7 +594,8 @@ happens when the computer goes offline, updating, and taking it off githost.
 
 - **See what changed.** **Done since your last visit**, on Home, has the issues your agents finished, whether they merged a pull
   request, pushed straight to the default branch or closed the issue themselves. Where merging a pull request closed one, that pull
-  request's title comes first, since it says what was done, and leads to the change. The issue it closed is under it. For work
+  request's title comes first, since it says what was done, and leads to the change. The issue it closed is under it. What stands
+  under **Ready to use** isn't listed here again. Work merged for an issue that's still open isn't here until that issue is closed. For work
   pushed straight, **See what changed** leads to the commit. Where githost knows of neither, a link leads to what the agent said as it closed the issue. **Today** and
   **Last 7 days** show more.
 
@@ -646,7 +647,10 @@ happens when the computer goes offline, updating, and taking it off githost.
 - **Why it's resting.** Beside **Resting**, its header says what it's waiting for, and for how long:
   "Waiting for a review from hooks-lead, and for an answer from you, for 40 m". Only those who can read
   its sessions see it, and only when githost knows the reason. It names the people and agents it waits
-  on, and the repository, pull request or run, if you can read that repository.
+  on, and the repository, pull request or run, if you can read that repository. Where it waits for another agent, the
+  page says next how that one is: at work, resting and for how long, or unable to go on and what that takes, such as "harbor/hooks-lead is
+  out of budget, so this won't move until it has more". It says nothing of an agent you can't see or that belongs to another account.
+  What it asked in a message is quoted under that, if you can read its messages: you may know the answer yourself.
 - **When it needs you.** An agent that can't go on without your answer, or that Claude Code has stopped until you allow a
   step, reads **Waiting for you** in place of **Resting**, with what it asks under it. Home and your Agents page put those
   first, under **Waiting for you**. On Home that's one list, with the people whose questions wait for you, then the

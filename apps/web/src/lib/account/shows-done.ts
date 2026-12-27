@@ -92,6 +92,17 @@ export function commitNamed(
       };
 }
 
+/** The one commit that's all they gave to show it; null for anything else. */
+export function onlyCommit(
+  evidence: readonly Pick<Goal.Evidence, "ref">[],
+  origin: string,
+): ReturnType<typeof commitNamed> {
+  const [shown, ...more] = evidence;
+  return shown === undefined || more.length > 0
+    ? null
+    : commitNamed(shown.ref, origin);
+}
+
 /** The issues and pull requests they name, for the page's one lookup of titles. */
 export const shownRefs = (
   evidence: readonly Pick<Goal.Evidence, "ref">[],

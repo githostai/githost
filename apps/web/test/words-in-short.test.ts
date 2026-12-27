@@ -93,7 +93,20 @@ const compared = (
     still,
     words: changedWords(gone, fresh),
   }) as const;
-const RATES = { path: "rates.html", status: "modified" };
+const file = (
+  path: string,
+  status: "added" | "deleted" | "modified" | "renamed",
+  oldPath: string | null = null,
+  lines = 1,
+) => ({
+  path,
+  oldPath,
+  status,
+  additions: lines,
+  deletions: lines,
+  binary: false,
+});
+const RATES = file("rates.html", "modified");
 const TURNED = compared(
   ["Children under 12 need an adult on board."],
   ["Children under 12 need no adult on board."],
@@ -120,7 +133,12 @@ const top = (
     },
     { files, whole },
   );
-const NOTHING_MORE = { besides: false, deleted: [], uncompared: [] };
+const NOTHING_MORE = {
+  besides: false,
+  deleted: [],
+  renamed: [],
+  uncompared: [],
+};
 
 void test("at the top, what's gone comes first: the sentence where it's one, else how many", () => {
   assert.deepEqual(top([compared([OLD], [], { also: ["hut.html"] })]), {
@@ -206,13 +224,17 @@ void test("that every sentence is there is said only where all of it was compare
   const beside = top([added], {
     files: [
       RATES,
-      { path: "site/build.js", status: "modified" },
-      { path: "site/new.css", status: "added" },
-      { path: "waiver.pdf", status: "deleted" },
+      file("site/build.js", "modified"),
+      file("site/new.css", "added"),
+      file("waiver.pdf", "deleted"),
+      file("house-rules.html", "renamed", "rules.html", 0),
+      file("look.css", "renamed", "old.css", 0),
+      file("till.js", "renamed", "pay.js"),
     ],
     besides: ["rates.html"],
   });
-  assert.deepEqual(beside?.uncompared, ["site/build.js"]);
+  assert.deepEqual(beside?.uncompared, ["site/build.js", "till.js"]);
+  assert.deepEqual(beside.renamed, ["rules.html", "old.css", "pay.js"]);
   assert.deepEqual(beside.deleted, ["waiver.pdf"]);
   assert.equal(beside.besides, true);
   const unread = { is: "unread", path: "long.html" } as const;

@@ -308,8 +308,13 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
 - **One that says it's done and gave nothing that shows it leads to what it last merged or pushed** ([#1114](https://githost.ai/githost/githost/issues/1114)):
   `GET /agents/said` has it as `led.pushed`, for whoever may press Done: the pull request it last merged itself, or else the newest of its 4 newest pushes since it was last asked that went to
   a branch here, wasn't a merge, and hasn't been taken back (`lastPushed` in `listing-ops.ts`). Nothing knows what either was for, so Home says only
-  that the agent did it after it was asked. **Look at it** comes before **Answer**, since a hurried person presses the button there is. What the agent did give, or a pull request it left open, goes before it. With no push either, Home
+  that the agent did it after it was asked. **Look at it** comes before **Answer**, since a hurried person presses the button there is. Where one commit is all the agent gave, one button does both: `/agents/<name>/answer` looks up its goal as it's pressed and leads to that commit's page, which has the question under what changed, or else to the agent's own (`account/to-answer.ts`, [#1142](https://githost.ai/githost/githost/issues/1142)). What the agent did give, or a pull request it left open, goes before it. With no push either, Home
   leads to the issue it was set on, where real ones write what they found.
+- **What a person sent back stays on Home until its agent says again that it's done** ([#1142](https://githost.ai/githost/githost/issues/1142)):
+  `led.sentBack` has those whose agents answer to somebody else, however long ago, by an index of their own (`listing-sent-back`), since nothing else names one that never read it; those they lead
+  directly are among `led.agents` already. Without it nothing on Home said what had become of a "not yet".
+  `led.pushed` has what each has merged or pushed since, whether or not it has said anything. One that has stopped can't read what was written to it, so its row says
+  that, what has to happen first (`goesOnOnce`), and leads to its page, where that's done.
 - **With more than six waiting, Home gives the first three a whole row and the rest a line each, by what they were asked for**
   ([#1124](https://githost.ai/githost/githost/issues/1124)). People remember what they asked for, and not which agent has it: a reader never found
   theirs in a list of names. `led.askedFor` has the goals of those that wait past the places, from rows `GET /agents/said` reads anyway, and an

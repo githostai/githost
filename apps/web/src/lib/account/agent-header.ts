@@ -43,7 +43,7 @@ import {
   type LostComputer,
 } from "./away-computer.ts";
 import { WAKING_MS } from "./after-answer.ts";
-import type { RestClause, RestShown } from "./rest-words";
+import { restOnceDone, type RestClause, type RestShown } from "./rest-words.ts";
 import type {
   AgentHalt,
   AgentProfile,
@@ -312,6 +312,8 @@ export function headerOf(
   runners: readonly HeaderRunner[],
 ): AgentHead {
   const login = a.agent.login;
+  const resting =
+    a.goal?.state === "says_done" ? restOnceDone(a.resting) : a.resting;
   const short = a.agent.name;
   const isSelf = viewer.id === a.agent.id;
   const retired = a.retired !== null;
@@ -421,7 +423,7 @@ export function headerOf(
                   setBy: goal.setBy,
                   since: goal.stateAt,
                 },
-          resting: a.resting,
+          resting,
           sessions: sessions === null ? null : { live, newest, budget },
           neverRan: a.neverRan || a.unbegun,
           lost: a.lost,
@@ -525,17 +527,17 @@ export function headerOf(
             ? head.state.at + WAKING_MS
             : null;
   const back =
-    rested && head.state.live && a.resting?.kind === "waiting"
-      ? a.resting.wroteBack
+    rested && head.state.live && resting?.kind === "waiting"
+      ? resting.wroteBack
       : null;
   // Having said since that its goal is done, it has gone on from that review: a review that sends it back takes the claim
   // away (githost#981).
   const reviewed =
     rested &&
     head.state.live &&
-    a.resting?.kind === "waiting" &&
+    resting?.kind === "waiting" &&
     a.goal?.state !== "says_done"
-      ? a.resting.reviewed
+      ? resting.reviewed
       : null;
   const wroteBack =
     back === null
@@ -558,17 +560,17 @@ export function headerOf(
     return {
       ...head,
       resting: null,
-      asksNow: asksNowOf(a.resting, head.state, live),
+      asksNow: asksNowOf(resting, head.state, live),
       wroteBack,
       word,
       reviewed,
       until,
     };
   // It said whose answer it can't go on without: that, never "Resting".
-  const asking = a.resting?.kind === "waiting" ? a.resting.asking : null;
+  const asking = resting?.kind === "waiting" ? resting.asking : null;
   return {
     ...head,
-    resting: a.resting,
+    resting,
     asksNow: null,
     wroteBack,
     word,
@@ -585,7 +587,7 @@ export function headerOf(
             state: "asking",
             label: `Waiting for ${asking === viewer.login ? "you" : asking}`,
             // Since it asked, whatever its session has done meanwhile.
-            at: a.resting?.since ?? head.state.at,
+            at: resting?.since ?? head.state.at,
           },
   };
 }
@@ -781,6 +783,8 @@ export function waitsFor(
   // Answered, and not yet read: this goes with it.
   if (h.state.state === "waiting" && h.wroteBack?.unread === true)
     return `${h.short} hasn't read that answer yet. It reads this with it.`;
+  if (h.state.begins === true)
+    return `${h.short} is starting. It reads this once it has.`;
   if (h.state.state === "running")
     return `${h.short} reads this after the step it's on.`;
   if (h.state.state === "starting")

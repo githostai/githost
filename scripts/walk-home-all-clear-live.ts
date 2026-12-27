@@ -177,6 +177,11 @@ export default async function walk(w: LiveWalk): Promise<void> {
     });
     await turn(team, contact.token, contact.name, "over");
     const WROTE = "It rests until you write to it";
+    // Every word of it, on the narrowest screen: its last item is as much theirs to do as its first.
+    const cut = () =>
+      page.evaluate<boolean>(
+        "[...document.querySelectorAll('.hl-whole')].some((p) => p.scrollHeight > p.clientHeight + 1)",
+      );
     // Opened, it's read, and its row stays.
     await page.goto(`${base}/${repo}/issues/${String(contact.issue)}`);
     await nap(3_000);
@@ -188,6 +193,12 @@ export default async function walk(w: LiveWalk): Promise<void> {
       "in its own words, without the reader's name",
       still.includes("The contact page is ready. What I need from you:") &&
         !still.includes(`@${me}`),
+      still,
+    );
+    await page.setViewportSize({ width: 390, height: 844 });
+    check(
+      "whole on a phone, to the last thing it asks for",
+      still.includes("as MAIL_KEY.") && !(await cut()),
       still,
     );
     check(
