@@ -7,6 +7,7 @@ import {
   goalAt,
   issuesOf,
   jobOf,
+  showsAll,
   since,
 } from "../src/lib/repo/one-job.ts";
 
@@ -285,4 +286,18 @@ void test("which goal waits for an answer: the one it was pushed under, said to 
     "it's another goal that waits",
   );
   assert.equal(claimed([claim(300, 1), first], undefined, 200), undefined);
+});
+
+void test("a comparison shows all of a job only from where its branch stood, with every file listed", () => {
+  const compared = { listed: true, from: "stood" };
+  assert.equal(showsAll(compared, { old: "stood" }), true);
+  // Forced: the branch held "thrown away", and the comparison starts at the commit both sides have.
+  assert.equal(showsAll(compared, { old: "thrown away" }), false);
+  // The push that made the branch, and one that isn't known.
+  assert.equal(showsAll(compared, { old: "0".repeat(40) }), false);
+  assert.equal(showsAll(compared, undefined), false);
+  assert.equal(
+    showsAll({ ...compared, listed: false }, { old: "stood" }),
+    false,
+  );
 });
