@@ -112,6 +112,10 @@ it**. It lists the agents who can work there, with what each was asked for and w
 commit first. Read what they said before you choose: one may be on it already, with no issue about it.
 Choose one, and it's assigned an issue that says what failed.
 
+Home also says when the branch's newest commit hasn't been checked, as when a check runs once a night: what failed may
+be fixed already. If its workflow can be started by hand, run it again from the repository's Actions before you put
+somebody on it.
+
 Where an open issue or pull request is about the failure, Home links it. If that's the goal of one of your agents, and the
 agent is at work, Home says who: "gate-green is on it". The goal has to be the issue itself, such as `maya/field-notes#23`. With no name there, somebody may still
 be on it: open the issue to see.

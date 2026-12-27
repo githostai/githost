@@ -45,8 +45,8 @@ export interface Failing {
    * may not know of one, so it never says that nobody is (githost#1132).
    */
   readonly working: readonly string[];
-  /** A newer commit is still being checked, so it may be fixed already. */
-  readonly checking: boolean;
+  /** The branch's newest commit, where it isn't the one that failed: it's being checked, or nothing has checked it. Either way it may be fixed already. */
+  readonly newer: "checking" | "unchecked" | null;
 }
 
 /** The most failing branches Home names; past them, how many more. */
@@ -74,7 +74,7 @@ export function failingOf(repos: readonly Found[]): Failing[] {
           working: (r.working ?? []).map(
             (a) => `${r.ownerLogin.split("/")[0] ?? r.ownerLogin}/${a.login}`,
           ),
-          checking: c.newer === "checking",
+          newer: c.newer,
         },
       ];
     })
@@ -93,6 +93,18 @@ export function failingOf(repos: readonly Found[]): Failing[] {
  */
 export function failingTitle(f: Failing): string {
   return `${f.repo}'s ${f.branch} branch is failing`;
+}
+
+/**
+ * That the branch has a newer commit than the one that failed, whose checks haven't said anything, so the failure may be
+ * old news: undefined where the newest commit is the one that failed. A check that runs once a night leaves a mend
+ * unchecked all day (githost#1132).
+ */
+export function newerSaid(f: Failing): string | undefined {
+  if (f.newer === null) return undefined;
+  return f.newer === "checking"
+    ? "A newer commit is being checked."
+    : "The newest commit hasn't been checked, so this may be fixed already.";
 }
 
 /** Where the failed check is: its run here, else its own page where that's a web address, else the commit it failed on, which says what it found. */

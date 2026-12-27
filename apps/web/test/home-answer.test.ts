@@ -19,6 +19,7 @@ import { CAUSES, causeRow } from "@githost/lib/causes";
 import type { Needs, Spend } from "@githost/rest/home";
 import {
   failingOf,
+  newerSaid,
   failingTitle,
   issueAbout,
   type Failing,
@@ -595,7 +596,7 @@ const failing = (
   commit: null,
   on,
   working: [],
-  checking: false,
+  newer: null,
 });
 
 void test("one failing branch is said whole, several are counted, and beside anything else all of it is counted", () => {
@@ -685,15 +686,15 @@ void test("only a failing branch is news: passing and not known yet show nothing
     found.map((f) => [
       f.repo,
       f.branch,
-      f.checking,
+      f.newer,
       f.on?.number ?? null,
       f.working,
     ]),
     [
-      ["harbor/later", "trunk", true, null, []],
-      ["harbor/first", "trunk", false, 7, []],
+      ["harbor/later", "trunk", "checking", null, []],
+      ["harbor/first", "trunk", null, 7, []],
       // The longest failing of the three, and last: an agent is on it.
-      ["harbor/in-hand", "trunk", false, 8, ["harbor/gate-green"]],
+      ["harbor/in-hand", "trunk", null, 8, ["harbor/gate-green"]],
     ],
   );
   assert.equal(
@@ -710,6 +711,19 @@ void test("only a failing branch is news: passing and not known yet show nothing
   assert.equal(
     issue.searchParams.get("body"),
     "`lint` failed on `trunk`, at [b](https://githost.ai/harbor/later/commit/b). [What it said](https://githost.ai/harbor/later/commit/b).\n\nFind out why, and get `trunk` passing again.",
+  );
+});
+
+void test("a failure that a newer commit may have mended says so, whether that's being checked or nothing has checked it", () => {
+  const one = failing("harbor/host", 1);
+  assert.equal(newerSaid(one), undefined);
+  assert.equal(
+    newerSaid({ ...one, newer: "checking" }),
+    "A newer commit is being checked.",
+  );
+  assert.equal(
+    newerSaid({ ...one, newer: "unchecked" }),
+    "The newest commit hasn't been checked, so this may be fixed already.",
   );
 });
 

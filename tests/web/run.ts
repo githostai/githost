@@ -6272,7 +6272,28 @@ jobs:
         names.length === 2 && names[0] === `${org}/pusher`,
         `those who can work there, whoever pushed it first: ${names.join()}`,
       );
-      const v = await audit(who, page.html);
+      // A commit since that nothing has checked: the failure may be old news (githost#1132).
+      expect(
+        !page.html.includes("The newest commit hasn"),
+        "the commit that failed is the newest, and the page says otherwise",
+      );
+      await api("PUT", `${R}/contents/MEND.md`, {
+        auth: mine,
+        body: {
+          message: "Mend the horn",
+          content: Buffer.from("# mended\n").toString("base64"),
+        },
+      });
+      const since = await until(
+        () => keeper.as.get(who),
+        (r) => r.html.includes("The newest commit hasn"),
+        "that a newer commit hasn't been checked",
+      );
+      expect(
+        since.html.includes("Pushed the commit that failed"),
+        "who pushed the commit that failed is still named",
+      );
+      const v = await audit(who, since.html);
       expect(v.length === 0, v.join("\n    "));
       const byJob = await keeper.as.get(`${who}?q=tune`);
       expect(

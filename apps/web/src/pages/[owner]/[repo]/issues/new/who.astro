@@ -14,8 +14,8 @@ import Layout from "../../../../../layouts/Layout.astro";
 import { viewerCan } from "../../../../../lib/can";
 import { abilities } from "../../../../../lib/collab";
 import { failure } from "../../../../../lib/collab-forms";
-import { agentShown, issuePath, pullPath, repoIssuesPath, repoParam } from "../../../../../lib/format";
-import { failedAt, failingTitle, issueAbout, issueOf } from "../../../../../lib/home/failing";
+import { agentShown, issuePath, pullPath, repoActionsPath, repoIssuesPath, repoParam } from "../../../../../lib/format";
+import { failedAt, failingTitle, issueAbout, issueOf, newerSaid } from "../../../../../lib/home/failing";
 import { readableRepos } from "../../../../../lib/home/read";
 import { loadFound } from "../../../../../lib/page";
 import { agentsHere } from "../../../../../lib/people-box/agents-here";
@@ -74,6 +74,7 @@ const isPusher = (login: string) => login.toLowerCase() === pusher?.toLowerCase(
       <>
         <PageHeader title="Who should fix it?" />
         <p class="wf-what ink-links">{failingTitle(failing)}: {failing.check === null ? <a href={failedAt(failing)}>its checks failed</a> : <><a href={failedAt(failing)}>{failing.check.name}</a> failed</>}. One of these agents may be on it already, so read what each last said. Whoever you choose is given an issue about it, from you.</p>
+        {newerSaid(failing) !== undefined && <p class="wf-what ink-links">{newerSaid(failing)} {failing.newer === "unchecked" ? <>If its workflow can be started by hand, check it again under <a href={repoActionsPath(name)}>Actions</a> first.</> : "Its answer may come before you need anybody."}</p>}
         {error !== null && <Flash variant="danger" title="Not given to anybody." focus>{error}</Flash>}
         <form class="wf-find" role="search" method="get">
           <label for="wf-q" class="sr-only">Find an agent by its name or what it was asked for</label>
