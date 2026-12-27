@@ -472,7 +472,7 @@ describe("revoking and restoring an agent", () => {
     const id = field(made.body, "agent", "accountId");
     if (typeof id !== "number") throw new Error("no agent");
     await runInDurableObject(stubOf("org"), (_i, state) => {
-      for (const starts of [ACCOUNTS.person, ACCOUNTS.stranger])
+      for (const starts of [ACCOUNTS.person, ACCOUNTS.stranger, ACCOUNTS.admin])
         state.storage.sql.exec(
           "INSERT INTO RunnerAllowed (accountId, runnerId, allowedId, addedBy, addedAt) VALUES (?, 'r1', ?, ?, 0)",
           ACCOUNTS.org,
@@ -548,6 +548,25 @@ describe("revoking and restoring an agent", () => {
     expect(other.status, JSON.stringify(other.body)).toBe(200);
     expect(await begin("person", null)).toBeNull();
     expect(await kept()).toBe(body);
+    await ended();
+
+    // Nor is it told to whoever said Not yet since: they're answered that, and the agent has both.
+    const judged = await call(agentStub(id), "admin", "POST", "/goal/calls", {
+      verdict: "not_yet",
+      reason: "The web is slow.",
+    });
+    expect(judged.status, JSON.stringify(judged.body)).toBe(201);
+    const again = await call(agentStub(id), "admin", "POST", "/session", {
+      runner: null,
+      goal: null,
+      message: null,
+      fresh: false,
+      resume: true,
+    });
+    expect(again.status, JSON.stringify(again.body)).toBe(202);
+    expect(field(again.body, "message")).toBe("Not yet: The web is slow.");
+    expect(await kept()).toContain(body);
+    expect(await asks("stranger")).toContain(body);
   });
 
   it("is read by its adopter from the adoption on: its transcripts, briefs and goals; its maker is told, and reads no more", async () => {
