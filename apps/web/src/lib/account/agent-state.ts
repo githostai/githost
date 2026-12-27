@@ -85,7 +85,11 @@ export interface AgentState {
    * Its last start ended before a conversation began in it, whatever ended it (githost#983): what it was asked, whole,
    * where the reader may read that. Null for nothing in words, for words too long to be kept whole, or not theirs to read.
    */
-  readonly neverBegan?: { readonly asked: AskedBefore | null };
+  readonly neverBegan?: {
+    readonly asked: AskedBefore | null;
+    /** That start was to go on with an earlier conversation, which is still there to go on with. */
+    readonly goesOn?: true;
+  };
   /** Its person stopped githost-runner on its computer while it worked: that computer, where it waits unless a press starts it elsewhere. */
   readonly stoppedOn?: string;
   /** A question open in its session holds it (githost#760): in the header's line, with the way to answer it. */
@@ -909,5 +913,6 @@ function neverBeganOf(s: AgentSession): AgentState["neverBegan"] {
       words === "" || (s.message?.length ?? 0) >= Session.MAX_MESSAGE
         ? null
         : { words, by: s.goalSetBy, at: s.goalSetAt ?? s.startedAt },
+    ...(s.resumes === null ? {} : { goesOn: true as const }),
   };
 }
