@@ -848,7 +848,16 @@ async function said(
         (r.held.setBy === caller || r.held.lastCall.by === caller),
     )
     .slice(0, led);
-  const listed = await listedOf(access, [...shown, ...finished], false);
+  // Whichever agent leads it, and with no end: one that never read it, or stopped again, is what they'd want to hear of (githost#1142).
+  const sentBack = ListingSql.selectSentBack(sql, caller, led + shown.length)
+    .filter((r) => !isShown.has(r.accountId))
+    .slice(0, led);
+  const isBack = new Set(sentBack.map((r) => r.accountId));
+  const listed = await listedOf(
+    access,
+    [...shown, ...finished, ...sentBack],
+    false,
+  );
   const youWrote = youWroteTo(
     access,
     shown.filter((r) => r.held?.setBy === caller),
@@ -868,7 +877,19 @@ async function said(
           youWrote: youWrote.get(a.accountId),
           wroteYou: wroteYou.get(a.accountId),
         })),
-      finished: listed.filter((a) => !isShown.has(a.accountId)),
+      finished: listed.filter(
+        (a) => !isShown.has(a.accountId) && !isBack.has(a.accountId),
+      ),
+      sentBack: listed
+        .filter((a) => isBack.has(a.accountId))
+        .map((a) => ({
+          ...a,
+          heardYou: heardFrom(
+            access,
+            a.accountId,
+            lastFrom(access, a.accountId),
+          ),
+        })),
       more: places.length > led,
       quiet: still.length,
       quietIds: still.map((r) => r.accountId),
@@ -903,10 +924,12 @@ async function said(
         : [],
       pushed: readableOf(
         access,
-        shown.flatMap((r) =>
-          r.held?.state === "says_done" &&
-          r.held.claim?.evidence.length === 0 &&
-          mayCallOf(r, caller)
+        [...shown, ...sentBack].flatMap((r) =>
+          r.held != null &&
+          ((r.held.state === "says_done" &&
+            r.held.claim?.evidence.length === 0 &&
+            mayCallOf(r, caller)) ||
+            sentBackBy(r.held, caller))
             ? (lastLanded(
                 access,
                 r.accountId,
@@ -918,6 +941,13 @@ async function said(
     },
   };
 }
+
+/** `caller` said "not yet" to this goal, and it hasn't said since that it's done (githost#1142). */
+const sentBackBy = (h: Listing.Goal, caller: number): boolean =>
+  (h.state === "working" || h.state === "idle") &&
+  h.lastCall?.verdict === "not_yet" &&
+  h.lastCall.by === caller &&
+  h.lastCall.at >= h.setAt;
 
 /** The agents that wait for `person`'s answer, as they were last told of them: at most Needs.MAX_NAMED, whoever has waited longest first. */
 function askingOf(sql: SqlStorage, person: number): readonly number[] {

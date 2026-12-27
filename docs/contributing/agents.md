@@ -164,6 +164,7 @@ A budget pays for model calls, priced at the model's list prices (`apps/auth/src
 - A person's money is new. An agent's comes out of the budget it spends from, at most what's left there.
 - Lowering takes what people gave first, then agents' parts, newest first, each back where it came from. A budget taken away sends each part of what's left back the same way, and the agent spends from its maker's; one a person made then has no limit. An agent may take a budget away only where no person has given, raised or lowered any of it (`requireRemover`), so a limit a person set stays until a person lifts it.
 - Retiring returns what's left to the maker's budget. An agent a person made keeps it, since a person has no budget to return it to.
+- **One total for a whole team is a walk from its lead's own queue** ([#1139](https://githost.ai/githost/githost/issues/1139), `gather-ops.ts`): it takes away the budget of each agent below, eight a step, and sets the lead's last. It goes from the top down, because an agent that still had its own could hand some to one that was already done. The number waits until nothing is on its way and nobody's books count some as handed out, because what came back later would be added to it. What never comes back is given up after two minutes, and whoever asked is told; so are they when it isn't done after ten. Stopped at any point, the team can spend what it could before and no more.
 
 ### A call is counted once, where it happens
 
@@ -307,8 +308,13 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
 - **One that says it's done and gave nothing that shows it leads to what it last merged or pushed** ([#1114](https://githost.ai/githost/githost/issues/1114)):
   `GET /agents/said` has it as `led.pushed`, for whoever may press Done: the pull request it last merged itself, or else the newest of its 4 newest pushes since it was last asked that went to
   a branch here, wasn't a merge, and hasn't been taken back (`lastPushed` in `listing-ops.ts`). Nothing knows what either was for, so Home says only
-  that the agent did it after it was asked. **Look at it** comes before **Answer**, since a hurried person presses the button there is. What the agent did give, or a pull request it left open, goes before it. With no push either, Home
+  that the agent did it after it was asked. **Look at it** comes before **Answer**, since a hurried person presses the button there is. Where one commit is all the agent gave, one button does both: `/agents/<name>/answer` looks up its goal as it's pressed and leads to that commit's page, which has the question under what changed, or else to the agent's own (`account/to-answer.ts`, [#1142](https://githost.ai/githost/githost/issues/1142)). What the agent did give, or a pull request it left open, goes before it. With no push either, Home
   leads to the issue it was set on, where real ones write what they found.
+- **What a person sent back stays on Home until its agent says again that it's done** ([#1142](https://githost.ai/githost/githost/issues/1142)):
+  `led.sentBack` has those whose agents answer to somebody else, however long ago, by an index of their own (`listing-sent-back`), since nothing else names one that never read it; those they lead
+  directly are among `led.agents` already. Without it nothing on Home said what had become of a "not yet".
+  `led.pushed` has what each has merged or pushed since, whether or not it has said anything. One that has stopped can't read what was written to it, so its row says
+  that, what has to happen first (`goesOnOnce`), and leads to its page, where that's done.
 - **With more than six waiting, Home gives the first three a whole row and the rest a line each, by what they were asked for**
   ([#1124](https://githost.ai/githost/githost/issues/1124)). People remember what they asked for, and not which agent has it: a reader never found
   theirs in a list of names. `led.askedFor` has the goals of those that wait past the places, from rows `GET /agents/said` reads anyway, and an

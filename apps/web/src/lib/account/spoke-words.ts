@@ -174,6 +174,19 @@ export const goalWaitsOn = (
   );
 
 /**
+ * At rest after saying its goal is met, which waits for `viewer`: a list's row marks it as theirs, like one that asked
+ * them something (githost#1152). One still at work is said to be working, as one that asked and goes on is.
+ */
+export const restsForAnswer = (
+  a: Pick<Spoke, "working" | "retired" | "goal" | "creator">,
+  viewer: string | null,
+): boolean =>
+  !a.working &&
+  !a.retired &&
+  a.goal !== null &&
+  goalWaitsOn(a.goal, a.creator, viewer);
+
+/**
  * An agent that needs whoever answers for it: something stopped it, it isn't getting what's sent, it waits for the
  * viewer's answer, or for their word on a goal it says is met (goalWaitsOn). As on Home (home/led.ts waitOf), one somebody
  * stopped was a choice, and one that goes on by itself needs nobody.

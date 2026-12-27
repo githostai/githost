@@ -365,7 +365,11 @@ function noteOwn(books: LedgerBooks, e: LedgerEntry): void {
         : e.microUsd > 0 || was === undefined
           ? (e.byId ?? e.otherId)
           : was.by,
-    microUsd: (was?.microUsd ?? 0) + e.microUsd,
+    // A person's lowering may take more than people gave: what was nobody's part (takenBy).
+    microUsd:
+      e.otherId === null && e.kind === "transfer"
+        ? Math.max(0, (was?.microUsd ?? 0) + e.microUsd)
+        : (was?.microUsd ?? 0) + e.microUsd,
     since: was?.since ?? e.at,
   });
 }

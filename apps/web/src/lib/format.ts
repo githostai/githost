@@ -364,6 +364,8 @@ export const codespacePath = (login: string) => `${agentPath(login)}/codespace`;
 export const messagesPath = (login: string) => `${agentPath(login)}/messages`;
 /** The goals it has had. */
 export const goalsPath = (login: string) => `${agentPath(login)}/goals`;
+/** Where its reader says whether its goal is done: what it changed, or else its own page. */
+export const answerGoalPath = (login: string) => `${agentPath(login)}/answer`;
 /** The goal an agent was given at `setAt`, among those it had. */
 export const goalSetPath = (login: string, setAt: number) =>
   `${goalsPath(login)}?goal=${String(setAt)}#asked-${String(setAt)}`;

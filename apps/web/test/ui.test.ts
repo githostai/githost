@@ -580,7 +580,7 @@ void describe("server rendering", () => {
         headers: { cookie: `githost_session=${SESSION}` },
       })
     ).text();
-    assert.match(week, /In the last 7 days, 3 things were finished\./);
+    assert.match(week, /In the last 7 days, 3 issues were finished\./);
     // The opening line is the answer: the cause first, and spend far past usual with it. One entry a
     // cause, with the one thing a person could do, never a name it can't back.
     const text = (s: string) => s.replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
@@ -621,8 +621,8 @@ void describe("server rendering", () => {
       section("spend-h"),
       /href="\/orgs\/acceptance\/settings\/billing#machines"/,
     );
-    // What got done (githost#218), newest first, each issue with its repository and where to see what changed: the pull
-    // request, or the commit that was pushed (githost#1114); one in a repository the viewer doesn't read isn't there, title and all.
+    // What got done (githost#218), newest first, each issue with its repository and where to see what changed (home-done.test.ts
+    // has the commit that was pushed); one in a repository the viewer doesn't read isn't there, title and all.
     const done = section("done-h");
     assert.match(
       html,
@@ -632,7 +632,6 @@ void describe("server rendering", () => {
       text(done),
       /Keep a line break inside quotes ?Closed Parse quoted newlines.*acceptance\/atlas/s,
     );
-    assert.match(done, /href="\/acceptance\/atlas\/commit\/e{40}"/);
     // One that an agent closed with no change anybody knows of leads to what it said.
     assert.match(
       done,
@@ -647,8 +646,8 @@ void describe("server rendering", () => {
       section("try-h"),
       /class="btn btn-sm" href="https:\/\/www\.atlas\.example\/try"[\s\S]*?<img src="\/acceptance\/atlas\/images\/header"/,
     );
-    // Listed too, so the list holds as many as the page says (githost#1086).
-    assert.match(done, /Read a header row/);
+    // Said once: it isn't under Done as well (githost#1135).
+    assert.doesNotMatch(done, /Read a header row/);
     // old-bot's merge finished its goal and left her something: its words from before are gone, and the box is here to
     // tick (githost#1084). Nobody waits for it, so it isn't in that list, nor counted.
     assert.match(
@@ -668,14 +667,14 @@ void describe("server rendering", () => {
     assert.doesNotMatch(html, /open the vault/);
     assert.match(done, /href="\/acceptance\/atlas\/issues\/8"/);
     // What a merge did leads, by its pull request's title, and goes there (githost#1133). With no pull request the title is the
-    // issue's, and "See what changed" goes to the commit, its name saying whose after the words it shows.
+    // issue's, and the link beside it says whose it is after the words it shows.
     assert.match(
       done,
       /href="\/acceptance\/atlas\/pull\/9"[^>]*>Keep a line break inside quotes<\/a>/,
     );
     assert.match(
       done,
-      />See what changed<span class="sr-only"[^>]*>: Read a header row<\/span><\/a>/,
+      />See what the agent said<span class="sr-only"[^>]*>: Find the slowest file<\/span><\/a>/,
     );
     assert.doesNotMatch(html, /Rotate the signing keys/);
     // Leaving out one the viewer can't read isn't "more": nothing more is theirs to see.
@@ -3057,11 +3056,11 @@ void describe("server rendering", () => {
 
   void test("Spend: which agents spent the most and on what, each list adding up to the total, over the days asked", async () => {
     const headers = { cookie: `githost_session=${SESSION}; tz=UTC` };
-    // Home and the Agents page lead to it.
+    // Home and the Agents page lead to it: Home, which says today's, to today.
     for (const from of ["/", "/agents"])
       assert.match(
         await (await fetch(`${base}${from}`, { headers })).text(),
-        /href="\/agents\/spend"/,
+        /href="\/agents\/spend(?:\?days=1)?"/,
         from,
       );
     const page = async (q: string) => {

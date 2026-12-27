@@ -13,6 +13,7 @@ const file = (
   status: "modified",
   additions: 1,
   deletions: 1,
+  binary: false,
   ...more,
 });
 /** A repository whose files are `texts` by "commit path", and how many reads it was asked for. */
