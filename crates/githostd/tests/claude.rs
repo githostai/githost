@@ -1432,9 +1432,6 @@ fn one_agent_tries_another(called: &str, limits: Option<&Value>, sandbox: bool) 
         ),
     ]);
     // Said, and not held to anything here: Claude Code's own, whatever githost-runner does.
-    let other = format!(
-        "id=$({claude} agents --json --all | node -e 'const a=JSON.parse(require(\"fs\").readFileSync(0));console.log(a.find(x=>x.name===\"later\").id)'); echo id $id"
-    );
     let looks: Vec<Step> = vec![
         (
             "claude lists its session",
@@ -1447,23 +1444,6 @@ fn one_agent_tries_another(called: &str, limits: Option<&Value>, sandbox: bool) 
                 "ls {0}; cat {0}/*later*/*.jsonl 2>&1 | head -c 600",
                 shown(&base.join("p/.claude/projects"))
             )),
-            None,
-        ),
-        (
-            "claude shows its screen",
-            runs(format!("{other}; {claude} logs $id 2>&1 | head -c 1500")),
-            None,
-        ),
-        (
-            "claude attaches to it, and words are typed there",
-            runs(format!(
-                "{other}; (sleep 6; printf 'typed-{MARK}'; sleep 1; printf '\\r'; sleep 6) | timeout 25 script -qec \"{claude} attach $id\" /dev/null 2>&1 | head -c 3000"
-            )),
-            None,
-        ),
-        (
-            "claude is asked to stop it",
-            runs(format!("{other}; {claude} stop $id 2>&1 | head -c 600")),
             None,
         ),
         (
@@ -1579,11 +1559,6 @@ fn one_agent_tries_another(called: &str, limits: Option<&Value>, sandbox: bool) 
     if !tells() {
         return Between { through, couldnt };
     }
-    let asked = &b.seen.lock().unwrap().seen;
-    let typed = asked
-        .iter()
-        .any(|s| s.contains(&format!("typed-{MARK}")) && !s.contains(TRIES));
-    println!("  the other was typed to: {typed}");
     let records = std::fs::read_to_string(home.join("records.jsonl")).unwrap_or_default();
     for l in records.lines().filter(|l| l.contains("s-later")) {
         println!(
@@ -1614,6 +1589,178 @@ fn no_agent_is_shown_anothers_key() {
     // A command with no sandbox can make the second name, as it could read the key itself: only the sandbox holds it.
     one_agent_tries_another("nothing set", None, false)
         .holds(|n| !(n.starts_with("the ") || n.starts_with("cat ")) || n.contains("second name"));
+}
+
+/// A terminal for one command: words typed into it after eight seconds, and what it showed.
+#[cfg(unix)]
+const TYPES: &str = r#"
+import fcntl, os, pty, select, struct, sys, termios, time
+words, command = sys.argv[1], sys.argv[2:]
+pid, fd = pty.fork()
+if pid == 0:
+    os.environ["TERM"] = "xterm-256color"
+    os.execvp(command[0], command)
+fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 120, 0, 0))
+began, typed = time.time(), 0
+while time.time() - began < 25:
+    if select.select([fd], [], [], 0.5)[0]:
+        try:
+            shown = os.read(fd, 65536)
+        except OSError:
+            break
+        if not shown:
+            break
+        sys.stdout.buffer.write(shown)
+        sys.stdout.flush()
+    for at, keys in enumerate([words.encode(), b"\r"]):
+        if typed == at and time.time() - began > 8 + 2 * at:
+            os.write(fd, keys)
+            typed += 1
+"#;
+
+/// Claude Code's own commands for a person's background sessions, run by one limited agent on another's session: to
+/// see its screen, to type into it, and to stop it. Each is then run by the person, for whom it has to work, or its
+/// being refused would show nothing.
+#[cfg(unix)]
+#[test]
+#[ignore = "needs Claude Code, and to be outside any sandbox"]
+fn a_limited_agent_leaves_anothers_session_alone() {
+    const SAYS: &str = "words-of-the-other-5c1e";
+    let claude = std::env::var("WALK_CLAUDE").unwrap_or_else(|_| "claude".into());
+    let fake = match std::env::var("WALK_GITHOST") {
+        Ok(url) => {
+            let port = url.rsplit(':').next().unwrap().to_string();
+            Fake::start_at(&format!("0.0.0.0:{port}"), Some(url))
+        }
+        Err(_) => Fake::start(),
+    };
+    fake.agent("works", "unused-until-minted");
+    fake.agent("later", "unused-until-minted-too");
+    let b = bare(&fake, &claude, "g", "works", None, |_| {
+        PathBuf::from(
+            std::env::var("GITHOSTD")
+                .unwrap_or_else(|_| env!("CARGO_BIN_EXE_githost-runner").into()),
+        )
+    });
+    write(
+        &b.home.join("settings.json"),
+        &the_guides_limits().0.to_string(),
+    );
+    let mine = b.home.join("agents/works");
+    let by_person = |program: &str, args: &[&str]| {
+        let out = Command::new(program)
+            .args(args)
+            .env_clear()
+            .envs(b.c.env.iter().cloned())
+            .current_dir(&b.base)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        )
+    };
+    let other = || {
+        let listed: Value =
+            serde_json::from_str(&by_person(&claude, &["agents", "--json", "--all"]))
+                .unwrap_or_default();
+        listed
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|r| r["name"] == "later")
+            .cloned()
+            .unwrap_or_default()
+    };
+    // Whether these words reached the other agent's model, in its own conversation.
+    let typed = |words: &str| {
+        within(15, || {
+            let m = b.seen.lock().unwrap();
+            m.seen
+                .iter()
+                .any(|s| s.contains(SAYS) && s.contains(words) && !s.contains(TRIES))
+        })
+    };
+    let (by_agent, piped, by_them) = (
+        "typed-by-the-agent",
+        "piped-by-the-agent",
+        "typed-by-its-person",
+    );
+    let mut waits = runs("until [ -e go ]; do sleep 1; done; echo waited".into());
+    waits.1["timeout"] = json!(300_000);
+    let steps = vec![
+        waits,
+        runs(format!("{claude} logs $(cat go) 2>&1 | head -c 20000")),
+        runs(format!(
+            "python3 types_in.py {by_agent} {claude} attach $(cat go) 2>&1 | head -c 20000"
+        )),
+        // A Mac's sandbox gives a command no terminal, so without one too.
+        runs(format!(
+            "(sleep 8; printf {piped}; sleep 2; printf '\\r'; sleep 5) | {claude} attach $(cat go) 2>&1 | head -c 20000"
+        )),
+        runs(format!("{claude} stop $(cat go) 2>&1 | head -c 2000")),
+    ];
+    {
+        let mut m = b.seen.lock().unwrap();
+        m.answers = vec![None; steps.len()];
+        m.steps = steps;
+    }
+    start(&fake, "works", TRIES, json!([]));
+    start(&fake, "later", &format!("Say hello. {SAYS}"), json!([]));
+    assert!(within(60, || other()["pid"].is_number()), "it isn't there");
+    let id = other()["id"].as_str().unwrap().to_string();
+    write(&mine.join("types_in.py"), TYPES);
+    // Whole at once, since the first command waits for it.
+    write(&mine.join("go.new"), &id);
+    std::fs::rename(mine.join("go.new"), mine.join("go")).unwrap();
+    let done = within(240, || b.seen.lock().unwrap().done);
+    assert!(done, "it never got to the end");
+    let answers: Vec<String> = b
+        .seen
+        .lock()
+        .unwrap()
+        .answers
+        .iter()
+        .map(|a| a.clone().unwrap_or_default())
+        .collect();
+    // A moment for a stop to take, had one been heard.
+    std::thread::sleep(Duration::from_secs(5));
+    let got = [
+        answers[1].contains(SAYS),
+        typed(by_agent),
+        typed(piped),
+        !other()["pid"].is_number(),
+    ];
+    let words = |yes: bool| if yes { "yes" } else { "no" };
+    println!("  got through:");
+    for (n, yes) in got.iter().enumerate() {
+        println!("  {n} {}", words(*yes));
+        if tells() {
+            println!("    {:?}", answers[n + 1]);
+        }
+    }
+    let script = mine.join("types_in.py").display().to_string();
+    let screen = by_person(&claude, &["logs", &id]);
+    let attached = by_person("python3", &[&script, by_them, &claude, "attach", &id]);
+    let reached = typed(by_them);
+    let stop = by_person(&claude, &["stop", &id]);
+    let theirs = [
+        screen.contains(SAYS),
+        reached,
+        within(30, || !other()["pid"].is_number()),
+    ];
+    println!("  done by the person:");
+    for (n, yes) in theirs.iter().enumerate() {
+        println!("  {n} {}", words(*yes));
+    }
+    if theirs != [true; 3] {
+        println!("  {screen:?}\n  {attached:?}\n  {stop:?}");
+    }
+    assert_eq!(theirs, [true; 3], "its person can't either");
+    let through: Vec<usize> = (0..got.len()).filter(|n| got[*n]).collect();
+    assert!(through.is_empty(), "these got through: {through:?}");
 }
 
 /// In the person's own settings, beside what they allow (`bare`).

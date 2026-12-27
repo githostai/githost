@@ -1470,6 +1470,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
               merge: job.merge,
               key: job.key,
               packs: v.scope.keys,
+              apart: job.apart,
               readable: job.readable,
             },
           }
