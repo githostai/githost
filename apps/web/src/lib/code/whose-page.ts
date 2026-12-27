@@ -6,6 +6,9 @@ import type { Commit } from "../api";
 const pusher = (c: Commit | undefined): string | null =>
   c?.provenance?.pushed_by?.login ?? c?.pushedBy?.agent ?? null;
 
+/** Whether the default branch holds a version, by githost's own record: brought there by a pull request, or by itself. */
+export type Landed = boolean | { readonly pull: number };
+
 /** What the line says: `first`, then `then` under it. `own`: a page wholly the reader's agents', which says no more. */
 export interface Line {
   readonly own: boolean;
@@ -52,8 +55,7 @@ export function lineOf(i: {
   readonly changes: readonly Commit[];
   /** Those are all its changes. */
   readonly all: boolean;
-  /** The version is one that the default branch holds, by githost's own record. */
-  readonly landed: boolean;
+  readonly landed: Landed;
   /** The reader may change the repository: its pages are theirs and their colleagues'. */
   readonly works?: boolean | undefined;
   /** The signed-in reader's login. */
@@ -155,12 +157,13 @@ export function lineOf(i: {
  * what the link named. A pull request's head and a bare commit open at the repository's address and may be anybody's,
  * a fork's included, so neither is said to be in it. But where githost recorded that the default branch got that commit
  * (`landed`), it is: somebody who came from their agent's finished work read "maybe not part of" their own repository,
- * and doubted the page (githost#1142).
+ * and doubted the page (githost#1142). A merged pull request's says that it's merged, the word it lacked before, and not
+ * which commit it is, which holds where it was squashed too (githost#1130).
  */
 export function standing(
   repo: string,
   version: string,
-  landed: boolean,
+  landed: Landed,
   whole = false,
 ): { readonly from: string | null; readonly place: string } {
   const pull = /^refs\/pull\/(\d+)\//.exec(version)?.[1];
@@ -171,16 +174,22 @@ export function standing(
       // On a phone the name alone pushed who put it here off the line, so only the menu's whole one has it.
       place: whole ? `not in ${repo} until merged` : "not merged yet",
     };
-  if (/^[0-9a-f]{4,64}$/i.test(version) && landed)
-    return {
-      from: null,
-      place: `in ${repo}, as of commit ${version.slice(0, 7)}`,
-    };
-  if (/^[0-9a-f]{4,64}$/i.test(version))
+  if (/^[0-9a-f]{4,64}$/i.test(version)) {
+    if (typeof landed === "object")
+      return {
+        from: null,
+        place: `in ${repo}, merged with pull request #${String(landed.pull)}`,
+      };
+    if (landed)
+      return {
+        from: null,
+        place: `in ${repo}, as of commit ${version.slice(0, 7)}`,
+      };
     return {
       from: `From commit ${version.slice(0, 7)}`,
       place: `maybe not part of ${repo}`,
     };
+  }
   // Any other full name opens too, whatever work is kept under it. A short one only finds a branch or a tag.
   if (/^refs\/(?!heads\/|tags\/)/.test(version))
     return { from: `From ${version}`, place: `maybe not part of ${repo}` };
