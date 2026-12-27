@@ -85,7 +85,7 @@ export default async function walk(w: Walk): Promise<void> {
       body: JSON.stringify(body),
     });
     check(`${method} ${path}`, r.ok, r.status);
-    return r.json();
+    return r.status === 204 ? null : r.json();
   };
   const ask = async (title: string, body: string): Promise<number> =>
     Number(
@@ -262,6 +262,48 @@ export default async function walk(w: Walk): Promise<void> {
   );
   await page.waitForTimeout(500);
   await shot("back-to-the-question-390");
+  // From Home it's one press to what changed and the question, wherever its row is (githost#1142).
+  /** Its row on Home, once the lists there have heard: `there` or gone. */
+  const onHome = async (
+    under: string,
+    there: boolean,
+    of = "Put the opening hours",
+  ): Promise<string> => {
+    const section = page.locator("section", {
+      has: page.getByRole("heading", { name: under, exact: true }),
+    });
+    for (let i = 0; ; i++) {
+      await page.goto(`${base}/`);
+      const said =
+        (await section.count()) === 0
+          ? ""
+          : (await section.first().innerText()).replace(/\s+/g, " ");
+      if (said.includes(of) === there || i === 20) return said;
+      await page.waitForTimeout(1_000);
+    }
+  };
+  const fromHome = async (): Promise<void> => {
+    const row = page
+      .locator(".wt li", { hasText: "Put the opening hours on the boats page" })
+      .last();
+    await row.locator('a[href$="/answer"]').first().click();
+    await page.waitForURL((u) => u.pathname !== "/");
+  };
+  const waiting = await onHome("Waiting for you", true);
+  check(
+    "Home says that it's done and waits",
+    waiting.includes("Put the opening hours"),
+    waiting,
+  );
+  await shot("home-waits-390", true);
+  await fromHome();
+  check(
+    "one press on Home opens what changed, with the question under it",
+    page.url().includes(`/commit/${oid}?answer=`) &&
+      (await page.getByRole("heading", { name: "Is this done?" }).count()) ===
+        1,
+    page.url(),
+  );
   const say = async (what: string, words: string, send: string) => {
     const form = page.locator("details.gf-open", { hasText: what }).first();
     await form.locator("summary").click();
@@ -272,6 +314,51 @@ export default async function walk(w: Walk): Promise<void> {
   };
   await say("Not yet…", "The rule about life jackets is gone.", "Send it back");
   await shot("not-yet-said-390", true);
+  const sentBack = await onHome("What you sent back", true);
+  check(
+    "Home keeps what was sent back, and says that it was",
+    sentBack.includes("Put the opening hours") &&
+      sentBack.includes(
+        "You sent it back just now: The rule about life jackets is gone. tide-tables hasn't read that yet.",
+      ),
+    sentBack,
+  );
+  check(
+    "and it no longer waits for her",
+    !(await onHome("Waiting for you", false)).includes("Put the opening hours"),
+  );
+  for (const width of [390, 1440])
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.emulateMedia({ colorScheme });
+      await page.goto(`${base}/`);
+      const over = await page.evaluate<number>(
+        "document.documentElement.scrollWidth - innerWidth",
+      );
+      check(`Home fits ${String(width)}`, over <= 0, over);
+      await shot(`home-back-${String(width)}-${colorScheme}`, true);
+    }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: "light" });
+  // Its session is handed what came of it, and Home then says that it has read it.
+  for (let i = 0; i < 3; i++) {
+    const { delivery } = await tool(team, token, "take_delivery", { wait: 5 });
+    if (typeof delivery !== "object" || delivery === null) break;
+    console.log(`HEARD ${JSON.stringify(delivery).slice(0, 600)}`);
+    const id: unknown = Reflect.get(delivery, "id");
+    await tool(team, token, "ack_delivery", { id });
+  }
+  let read = "";
+  for (let i = 0; i < 15 && !read.includes("read that just now"); i++) {
+    await page.waitForTimeout(1_000);
+    read = await onHome("What you sent back", true);
+  }
+  check(
+    "once it has read that, Home says so",
+    read.includes("tide-tables read that just now"),
+    read,
+  );
+  await shot("home-read-390", true);
   const back = await seen(oid);
   check(
     "sent back, nothing waits, and a word to it is offered again",
@@ -282,6 +369,19 @@ export default async function walk(w: Walk): Promise<void> {
   check(
     "said again with nothing pushed since, the work that was sent back isn't asked about",
     !(await seen(oid)).includes("Is this done?"),
+  );
+  check(
+    "said again, it waits on Home, and isn't among what was sent back",
+    (await onHome("Waiting for you", true)).includes("Put the opening hours") &&
+      !(await onHome("What you sent back", false)).includes(
+        "Put the opening hours",
+      ),
+  );
+  await fromHome();
+  check(
+    "with nothing given that shows it, its own page takes the answer",
+    page.url().endsWith(`/agents/${LOGIN}#goal`),
+    page.url(),
   );
   // It gave nothing to show it this time, so its last push says what's gone.
   await page.goto(`${base}/agents/${LOGIN}`);
@@ -526,4 +626,102 @@ export default async function walk(w: Walk): Promise<void> {
     said,
   );
   await shot("list-said-390");
+
+  // Sent back, it pushes and says nothing of it. Then somebody stops it, before it has read what she wrote.
+  const last = "Put the tide times on the boats page";
+  await setGoal(await ask(last, "For the week."));
+  await tool(team, token, "goal_done", { evidence: [] });
+  await onHome("Waiting for you", true, last);
+  await page.goto(`${base}/agents/${LOGIN}`);
+  await say("Not yet…", "Sunday is missing.", "Send it back");
+  await commit(
+    "Sunday's tide times",
+    "hire/tides.html",
+    pageOf(["Sunday: high at 9:40."]),
+    null,
+  );
+  /** What Home says of it, once that has `words`. */
+  const homeSays = async (words: string, tries = 20): Promise<string> => {
+    let has = "";
+    for (let i = 0; i < tries && !has.includes(words); i++) {
+      if (i > 0) await page.waitForTimeout(1_000);
+      has = await onHome("What you sent back", true, last);
+    }
+    return has;
+  };
+  const pushed = `After you sent it back, it pushed Sunday's tide times to main in ${REPO}`;
+  const since = await homeSays(pushed);
+  check(
+    "Home leads to what it has pushed since",
+    since.includes(pushed),
+    since,
+  );
+  await shot("home-pushed-since-390", true);
+  await api("PUT", `/users/${LOGIN}/suspended`, {});
+  const cant =
+    "tide-tables hasn't read what you wrote, and can't while it's stopped.";
+  const finishing = await homeSays("It's still finishing");
+  check(
+    "stopped a moment ago, its page has no button to start it yet: Home says so",
+    finishing.includes(
+      `${cant} It's still finishing. Once it has, start it again on its page`,
+    ),
+    finishing,
+  );
+  await shot("home-finishing-390", true);
+  // Its computer ends the session, as githostd would.
+  const runner = async (path: string, body: object): Promise<unknown> => {
+    const r = await fetch(`${base}/api/runner${path}`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${team.runner}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+    if (!r.ok) throw new Error(`${path}: ${String(r.status)}`);
+    const text = await r.text();
+    return text === "" ? null : JSON.parse(text);
+  };
+  for (let i = 0; i < 20; i++) {
+    const taken = await runner("/jobs/take", { wait: 1 });
+    const job: unknown =
+      typeof taken === "object" && taken !== null
+        ? Reflect.get(taken, "job")
+        : null;
+    if (typeof job !== "object" || job === null) break;
+    await runner(`/jobs/${String(Reflect.get(job, "id"))}/ack`, {
+      ok: true,
+      kept: [],
+    });
+    if (Reflect.get(job, "session") === seed.sessions[AGENT]) break;
+  }
+  const stopped = await homeSays("Start it again on its page", 60);
+  check(
+    "once its session has ended, it leads to where it's started, and what she wrote is still there",
+    stopped.includes(cant) &&
+      stopped.includes("You sent it back") &&
+      stopped.includes("Sunday is missing.") &&
+      stopped.includes(pushed),
+    stopped,
+  );
+  for (const width of [390, 1440])
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.emulateMedia({ colorScheme });
+      await page.goto(`${base}/`);
+      await shot(`home-stopped-${String(width)}-${colorScheme}`, true);
+    }
+  const row2 = page.locator(".hl-agent", { hasText: last });
+  await row2.getByRole("link", { name: "Start it again" }).click();
+  await page.waitForURL((u) => u.pathname === `/agents/${LOGIN}`);
+  check(
+    "and its page has the button Home names",
+    await page
+      .getByRole("button", { name: "Start it again" })
+      .or(page.getByRole("link", { name: "Start it again" }))
+      .first()
+      .isVisible(),
+  );
+  await shot("stopped-its-page-1440", true);
 }

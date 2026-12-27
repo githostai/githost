@@ -46,6 +46,7 @@ import listingGoalWorking0001 from "../../../migrations/listing-goal-working/000
 import listingNeeds0001 from "../../../migrations/listing-needs/0001-columns.sql";
 import listingNeeds0003 from "../../../migrations/listing-needs/0003-idle.sql";
 import listingNeeds0005 from "../../../migrations/listing-needs/0005-answered.sql";
+import listingSentBack0001 from "../../../migrations/listing-sent-back/0001-index.sql";
 import listingAnswered0001 from "../../../migrations/listing-answered/0001-index.sql";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -224,12 +225,29 @@ const listingMigrations: readonly Migration[] = [
     name: "answered",
     sql: listingNeeds0005,
   },
+  // Those that said their goal is done with a question to another agent open wait for whoever answers the claim (githost#1152).
+  // No event would bring them right: a row is worked out again only where something in it changes.
+  {
+    aspect: "listing-needs",
+    version: 6,
+    name: "claims-first",
+    run: (storage) => {
+      fillClaimed(storage.sql, Date.now());
+    },
+  },
   // Those that rest on somebody's word, by when it was written: an index over the column above, an aspect of its own.
   {
     aspect: "listing-answered",
     version: 1,
     name: "index",
     sql: listingAnswered0001,
+  },
+  // Those somebody said "not yet" to, by who and when: an index over what goal_said holds, an aspect of its own.
+  {
+    aspect: "listing-sent-back",
+    version: 1,
+    name: "index",
+    sql: listingSentBack0001,
   },
   // Those at work on a goal an agent set: an index of agent_listing, an aspect of its own.
   {
@@ -864,11 +882,32 @@ function fillIdle(sql: SqlStorage, now: number): void {
         "AND goal_set_by IS NOT NULL AND needs IS NULL AND stopped_at IS NULL AND revoked_at IS NULL " +
         "RETURNING head_id AS headId, path, needs_who AS needsWho",
     )
-    .toArray()) {
-    tellPerson(sql, r.headId ?? CreatorPath.idsOf(r.path)[0]!, now);
-    if (r.needsWho !== null && !isAgentId(r.needsWho))
-      tellPerson(sql, r.needsWho, now);
-  }
+    .toArray())
+    tellNeeded(sql, r, now);
+}
+
+/** What an agent needed was worked out anew: its chain's person is told, and whoever it needs. */
+function tellNeeded(
+  sql: SqlStorage,
+  r: Pick<Row, "headId" | "path" | "needsWho">,
+  now: number,
+): void {
+  tellPerson(sql, r.headId ?? CreatorPath.idsOf(r.path)[0]!, now);
+  if (r.needsWho !== null && !isAgentId(r.needsWho))
+    tellPerson(sql, r.needsWho, now);
+}
+
+/** The same for those that say their goal is done, kept as needing another agent they had asked something. */
+function fillClaimed(sql: SqlStorage, now: number): void {
+  for (const r of sql
+    .exec<Pick<Row, "headId" | "path" | "needsWho">>(
+      "UPDATE agent_listing INDEXED BY agent_listing_needs_who SET needs_who = goal_set_by " +
+        `WHERE needs_who >= ${String(MADE_FROM)} AND needs = 'asks' AND goal_state = 'says_done' ` +
+        "AND run_asks = needs_who AND goal_set_by IS NOT NULL AND goal_set_by <> needs_who " +
+        "RETURNING head_id AS headId, path, needs_who AS needsWho",
+    )
+    .toArray())
+    tellNeeded(sql, r, now);
 }
 
 const RUN_STATES: readonly Listing.RunState[] = [
@@ -1007,10 +1046,12 @@ function fromRow(r: Row): Listing.Row {
     // Said while its session is up or asleep, in the middle of a turn too: it may ask and go on with
     // something else (githost#157). Its account says which still stands: not one from before that turn, or
     // answered since. With no session, it's what nobody has answered of what it asked in messages (openAsk). A start or
-    // a wake held on its person is said while it's starting or asleep.
+    // a wake held on its person is said while it's starting or asleep. One that says its goal is done waits for whoever
+    // answers that, and not for another agent it had asked on the way, answered or not (githost#1152).
     asks:
       r.runAsks === null ||
       r.runAsksAt === null ||
+      (r.goalState === "says_done" && isAgentId(r.runAsks)) ||
       !(Listing.isHeldOn(r.runAsksOn)
         ? state === "starting" || state === "asleep"
         : state === "running" || state === "asleep" || hasNoSession(state))
@@ -1593,6 +1634,26 @@ function selectAnswered(
         "AND creator_id = ? AND goal_answered_at >= ? ORDER BY goal_answered_at DESC LIMIT ?",
       creatorId,
       since,
+      limit,
+    )
+    .toArray()
+    .map(fromRow);
+}
+
+/** The agents `by` said "not yet" to, still on the goal it was said of, the latest first: at most `limit`, by the index on that. */
+function selectSentBack(
+  sql: SqlStorage,
+  by: number,
+  limit: number,
+): Listing.Row[] {
+  return sql
+    .exec<Row>(
+      "SELECT " +
+        COLUMNS +
+        " FROM agent_listing INDEXED BY agent_listing_sent_back " +
+        "WHERE goal_state IN ('working', 'idle') AND json_extract(goal_said, '$.call.verdict') = 'not_yet' AND called_at >= goal_set_at AND revoked_at IS NULL " +
+        "AND json_extract(goal_said, '$.call.by') = ? ORDER BY called_at DESC LIMIT ?",
+      by,
       limit,
     )
     .toArray()
@@ -2451,6 +2512,7 @@ export {
   selectActed,
   selectBudgetsAbove,
   selectAnswered,
+  selectSentBack,
   selectCalled,
   selectWorkingFor,
   selectAsk,

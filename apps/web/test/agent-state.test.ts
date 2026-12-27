@@ -598,6 +598,18 @@ void test("a message it hasn't heard says it's on its way while it wakes", () =>
   );
 });
 
+void test("started again and not up yet, it's on no step that a message would wait behind (githost#1148)", () => {
+  const at = (state: "starting" | "running") =>
+    agentState({
+      compact: { state, since: 5, session: "s1" },
+      newest: undefined,
+      budget: null,
+      gone: null,
+    });
+  assert.equal(at("starting").begins, true);
+  assert.equal(at("running").begins, undefined);
+});
+
 void test("a message that woke it waits behind no step; one sent as it works does (githost#200)", () => {
   const st = {
     state: "running",
@@ -616,6 +628,10 @@ void test("a message that woke it waits behind no step; one sent as it works doe
   assert.equal(
     notHeard(st, 6),
     "Not read yet. It reads this after the step it's on.",
+  );
+  assert.equal(
+    notHeard({ ...st, begins: true }, 6),
+    "Not read yet. It's starting, and reads this once it has.",
   );
 });
 

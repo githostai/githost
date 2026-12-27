@@ -24,6 +24,8 @@ const WORK_MS = 40;
 const keys = makeKeys();
 let mf: Miniflare;
 let engine: Server;
+/** The object limit of the engine each action's last call was sent to (engine-size.ts); null: the largest's, none. */
+const limit = new Map<string, string | null>();
 /** Calls open at the engine now, by action, and the most there were. */
 const open = new Map<string, number>();
 const most = new Map<string, number>();
@@ -31,6 +33,8 @@ const most = new Map<string, number>();
 before(async () => {
   engine = createServer((req, res) => {
     const action = req.url?.split("/").at(-1) ?? "";
+    const held = req.headers["x-githost-max-objects"];
+    limit.set(action, typeof held === "string" ? held : null);
     const now = (open.get(action) ?? 0) + 1;
     open.set(action, now);
     most.set(action, Math.max(most.get(action) ?? 0, now));
@@ -101,6 +105,7 @@ async function read(
   action: string,
   visitor: boolean,
   params: Readonly<Record<string, unknown>> = {},
+  bytes = 1000,
 ): Promise<Response> {
   const ns = await mf.getDurableObjectNamespace(
     "EngineDomain",
@@ -113,6 +118,8 @@ async function read(
       body: JSON.stringify({
         grant: sealed,
         scope,
+        objects: 10,
+        bytes,
         lazy: [],
         action,
         params,
@@ -202,5 +209,15 @@ void describe("a visitor's read with the places taken", () => {
     await Promise.all(held);
     assert.equal(await (await waiting).text(), "done");
     assert.equal((await line.take(REPO, "lines", undefined, work)).status, 200);
+  });
+});
+
+void describe("the size a repository's engine starts at", () => {
+  void it("is one whose disk holds the repository from its first read, as in a new fork of a large one", async () => {
+    const sealed = await grant();
+    await read(sealed, "tree", false);
+    assert.equal(typeof limit.get("tree"), "string", "a small one's");
+    await read(sealed, "tree", false, {}, 13e9);
+    assert.equal(limit.get("tree"), null, "the largest");
   });
 });

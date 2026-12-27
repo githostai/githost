@@ -386,6 +386,8 @@ export interface UploadPackHead extends Granted {
    * (engine-reader.ts). Absent, the build weighs its base alone.
    */
   objects?: number | undefined;
+  /** The listed packs' bytes: a repository's own engine starts at the size whose disk holds them. */
+  bytes: number;
 }
 
 /**
@@ -517,7 +519,7 @@ export type CodeAction =
   | "search"
   | "prefix";
 /** A grant for code reads, with the packs it fills only on a miss (CodeRequest's `lazy`). */
-export interface CodeGranted extends Granted {
+export interface CodeGranted extends Granted, Sizing {
   /**
    * Of the scope's `keys`, the hidden packs (repo's packsFor): filled only if the read names an
    * object the others lack (code.rs view_for). Empty when none may be left out.

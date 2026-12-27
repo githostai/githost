@@ -35,6 +35,8 @@ import * as BudgetOps from "./budget-ops.ts";
 import * as BudgetSpendOps from "./budget-spend-ops.ts";
 import * as BudgetToldOps from "./budget-told-ops.ts";
 import * as Budget from "./budget.ts";
+import * as GatherOps from "./gather-ops.ts";
+import * as GatherSql from "./gather-sql.ts";
 import * as Ledger from "./ledger.ts";
 import * as LedgerSql from "./ledger-sql.ts";
 
@@ -110,33 +112,43 @@ function queueLand(
 /**
  * Send money to `to`, or whoever its budget went on to (1 call each, at most Budget.MAX_PASSES in all). One count
  * for the whole way, through this account as often as it's sent back here: two that each say to ask the other end
- * at it. Idempotent, by its id.
+ * at it. Idempotent, by its id. `reached` hears each it's sent on to.
  */
 async function send(
   context: Account.Context,
   rid: string,
   to: number,
   body: Budget.LandBody,
+  reached: (at: number, isFar: boolean) => void = () => {},
 ): Promise<Budget.Funded> {
   const self = context.entity.accountId;
   const access = await BudgetOps.budgetAccess(context, self, rid);
   let at = to;
   for (let calls = 0; ;) {
-    if (at !== self && ++calls > Budget.MAX_PASSES)
+    if (at !== self && ++calls > Budget.MAX_PASSES) {
+      reached(at, true);
       throw BudgetSpendOps.unreachable();
+    }
     const landed =
       at === self
         ? landHere(context, body, Date.now())
         : await BudgetClient.land(access, { accountId: at }, body);
     if (!("ask" in landed)) return landed;
     at = landed.ask;
+    reached(at, false);
   }
 }
 
 const LAND_RETRY_MS = 5_000;
 const LAND_MAX_RETRY_MS = 3_600_000;
+/** Where it only went as far as one message may, it goes on this much later. */
+const LAND_ON_MS = 100;
 
-/** The budget/land message: never throws, and never gives up, since the money is in neither budget. */
+/**
+ * The budget/land message: never throws, and never gives up, since the money is in neither budget. The next try goes
+ * on from where this one got to: with every budget above taken away, each only says to ask the next, and
+ * there can be more of them than one message may ask.
+ */
 async function receiveLand(
   context: Account.Context,
   message: Budget.LandMessage,
@@ -144,12 +156,23 @@ async function receiveLand(
   const { to, undoes, removed, cause } = message;
   const entry = asItStands(context, message.entry);
   if (entry === undefined) return;
+  let next = to;
+  let wait = LAND_RETRY_MS;
   try {
-    const { state } = await send(context, crypto.randomUUID(), to, {
-      entry,
-      ...(undoes === undefined ? {} : { undoes }),
-      ...(cause === undefined ? {} : { cause }),
-    });
+    const { state } = await send(
+      context,
+      crypto.randomUUID(),
+      to,
+      {
+        entry,
+        ...(undoes === undefined ? {} : { undoes }),
+        ...(cause === undefined ? {} : { cause }),
+      },
+      (at, isFar) => {
+        next = at;
+        if (isFar) wait = LAND_ON_MS;
+      },
+    );
     if (removed !== undefined) goOnAbove(context, removed, state);
   } catch (error) {
     console.error(
@@ -161,12 +184,13 @@ async function receiveLand(
     const tries = (message.tries ?? 0) + 1;
     QueueSql.enqueue<Budget.LandMessage>(
       context.sql,
-      { ...message, tries },
+      { ...message, to: next, tries },
       {
         priority: Queue.PRIORITY_BACKGROUND,
+        // Doubling either way, so two that each say to ask the other aren't asked without end.
         scheduled:
           Date.now() +
-          Math.min(LAND_MAX_RETRY_MS, LAND_RETRY_MS * 2 ** Math.min(tries, 12)),
+          Math.min(LAND_MAX_RETRY_MS, wait * 2 ** Math.min(tries, 12)),
         failing: true,
       },
     );
@@ -198,24 +222,32 @@ function landHere(
 ): Budget.Landed {
   const self = context.entity.accountId;
   const from = LedgerSql.from(context);
-  const replayed = replayOf(context, entry);
+  const replayed = replayOf(context, entry, undoes !== undefined);
   // One that went on from here goes on again: whoever brings it may not have got there.
   const wentOn =
     entry.microUsd === 0 ||
     LedgerSql.selectEntry(context, wentOnId(entry)) !== undefined;
   if (replayed !== undefined && (from === self || !wentOn)) return replayed;
+  const undone =
+    undoes === undefined ? undefined : LedgerSql.selectEntry(context, undoes);
   // Another agent's share comes back to the budget this one spends from; and so does its own, once it
   // has retired.
   if (
     from !== self &&
     (entry.agentId !== self || context.entity.retiredAt !== null)
   ) {
+    // One it gave itself to an agent that was never made goes on as what it was: only these books say.
     if (
       replayed === undefined &&
-      undoes === undefined &&
+      (undoes === undefined || undone !== undefined) &&
       context.entity.retiredAt === null
     )
-      noteWentOn(context, entry, from, now);
+      noteWentOn(
+        context,
+        undone === undefined ? entry : { ...entry, microUsd: -undone.microUsd },
+        from,
+        now,
+      );
     return { ask: from };
   }
   // In the act that moved it, where it came with one: its audit entry joins it (audited).
@@ -236,8 +268,6 @@ function landHere(
     )
       // It holds nothing from here: there's nothing to close.
       return { state: Ledger.stateOf(books), resumed: false };
-    const undone =
-      undoes === undefined ? undefined : LedgerSql.selectEntry(context, undoes);
     if (undoes === undefined || undone !== undefined)
       move(
         context,
@@ -296,15 +326,20 @@ function noteWentOn(
 
 /**
  * The answer to an entry that's already here: the budget as it stands now, and nothing moved. Undefined
- * when it isn't here. Another amount or agent under its id is refused.
+ * when it isn't here. Another amount or agent under its id is refused; but an undo is sent with no amount, and
+ * written with what it undid, so its amount says nothing.
  */
 function replayOf(
   context: Account.Context,
   entry: Ledger.Entry,
+  isUndo = false,
 ): Budget.Funded | undefined {
   const was = LedgerSql.selectEntry(context, entry.id);
   if (was === undefined) return undefined;
-  if (was.microUsd !== entry.microUsd || was.agentId !== entry.agentId)
+  if (
+    (!isUndo && was.microUsd !== entry.microUsd) ||
+    was.agentId !== entry.agentId
+  )
     throw keyReused();
   return {
     state: Ledger.stateOf(LedgerSql.booksOf(context)),
@@ -393,9 +428,11 @@ function move(
     for (const e of entries) LedgerSql.append(context, e);
   });
   const books = LedgerSql.booksOf(context);
-  if (wasSpent && books.exhaustedAt === null)
-    BudgetSpendOps.noteRaised(context);
-  else if (uses && !wasSpent && books.exhaustedAt !== null)
+  if (wasSpent && books.exhaustedAt === null) {
+    // While the rest is taken back to here, they hear once it's all here, and what's left then.
+    if (!GatherSql.isTaking(context.sql, books.self))
+      BudgetSpendOps.noteRaised(context);
+  } else if (uses && !wasSpent && books.exhaustedAt !== null)
     BudgetLowOps.noteSpent(context, books, undefined);
   else if (uses) BudgetLowOps.noteLow(context, books, now);
   BudgetToldOps.moved(context);
@@ -536,6 +573,7 @@ async function fund(
     if (replayed !== undefined) return replayed;
     const budget = ownBudget(context);
     if (body.was !== undefined && budget !== body.was) throw changed(budget);
+    GatherSql.addMore(context.sql, context.entity.accountId, body.amount);
     return fundedBy(context, entry, stopped, now);
   });
 }
@@ -591,7 +629,7 @@ function asItStands(
  */
 function goOnAbove(
   context: Account.Context,
-  { by, wasSpent }: NonNullable<Budget.LandMessage["removed"]>,
+  { by, wasSpent, quiet }: NonNullable<Budget.LandMessage["removed"]>,
   state: Budget.State,
 ): void {
   const self = context.entity.accountId;
@@ -601,6 +639,10 @@ function goOnAbove(
   const left = Budget.headroomOf(state);
   const goes = state.exhaustedAt === null;
   context.storage.transactionSync(() => {
+    if (quiet === true) {
+      BudgetToldOps.moved(context);
+      return;
+    }
     if (goes) SessionSql.setHeld(context.sql, self, null);
     BudgetToldOps.moved(context);
     if (goes && wasSpent) BudgetSpendOps.noteRaised(context);
@@ -648,13 +690,14 @@ function requireRemover(books: Ledger.Books, as: Setter): void {
 /**
  * Take its own budget away, in the caller's transaction: each part of what's left goes back to the budget
  * it came from, and it spends from its maker's from now on, which also takes what it's over by, as when
- * it retires. One a person made has no limit.
+ * it retires. One a person made has no limit. `quiet`: it hears later, with everyone (GatherOps.heard).
  */
 function remove(
   context: Account.Context,
   { by, as }: { readonly by: number; readonly as: Setter },
   now: number,
-): Extract<Budget.SetAnswer, { readonly set: true }> {
+  quiet = false,
+): Budget.HasSet {
   const books = LedgerSql.booksOf(context);
   const { self } = books;
   const was = Ledger.stateOf(books);
@@ -690,7 +733,9 @@ function remove(
       context,
       to,
       { ...ended, id: ended.id + ":" + String(to), microUsd, otherId: self },
-      to === above ? { removed: { by, wasSpent } } : {},
+      to === above
+        ? { removed: { by, wasSpent, ...(quiet ? { quiet } : {}) } }
+        : {},
     );
   const answer = {
     set: true,
@@ -719,14 +764,16 @@ function remove(
 }
 
 /**
- * PUT /budget: set it to a number, from the one its setter saw, or take it away (see the top of this
- * file).
+ * PUT /budget: set it to a number, or to what may still be spent, from the one its setter saw, or take it
+ * away (see the top of this file).
  */
 async function setBudget(
   access: Account.ContextAccess,
   body: Budget.SetBody,
   now: number,
 ): Promise<Budget.SetAnswer> {
+  if ("more" in body && body.takeBack)
+    return await GatherOps.start(access, body, now);
   const { by, as } = await requireSetter(access);
   const { context } = access;
   const stopped = await stoppedAbove(access);
@@ -734,66 +781,123 @@ async function setBudget(
   if (context.entity.retiredAt !== null) throw retired();
   // As the caller: the audit log's `funds` entry names them and their credential (audited).
   return AuditActs.byCaller(access, now, (): Budget.SetAnswer => {
-    const books = LedgerSql.booksOf(context);
-    const { self } = books;
-    const was = Ledger.stateOf(books);
+    const was = Ledger.stateOf(LedgerSql.booksOf(context));
     if (was.budget !== body.was) return { set: false, state: was };
-    if (body.budget === null) return remove(context, { by, as }, now);
-    const gone = was.spent + was.allotted;
-    const base = was.budget ?? gone;
-    const taken = Ledger.take(
-      Ledger.partsOf(books),
-      base - Math.max(gone, body.budget),
-      mayTake(as),
-    );
-    const back = taken.reduce((sum, t) => sum + t.microUsd, 0);
-    const target = Math.max(gone, body.budget, base - back);
-    if (as !== "person" && target > base)
-      throw invalid(
-        "An agent raises another's budget out of its own: fund it (PUT /budget/children/:id)",
-      );
-    const id = "set:" + crypto.randomUUID();
-    if (target > base || was.budget === null)
-      receive(
-        context,
-        Ledger.moneyEntry({
-          id,
-          kind: "transfer",
-          at: now,
-          microUsd: target - base,
-          agentId: self,
-          byId: by,
-        }),
-        now,
-      );
-    else lower(context, taken, { by, id }, now);
-    const state = Ledger.stateOf(LedgerSql.booksOf(context));
-    const resumed =
-      (was.exhaustedAt !== null ||
-        stopped ||
-        BudgetOps.waitsOnBudget(context)) &&
-      state.exhaustedAt === null;
-    const lowered = target < base;
-    // A raise or lowering is told even when it didn't end a spent budget, to a session that's up
-    // (fundedBy says why). One asleep hears only what ends a spent budget.
-    if (resumed || ((lowered || target > base) && BudgetOps.isUp(context)))
-      BudgetOps.noteTell(context, {
-        to: self,
-        news: lowered ? "lowered" : "funded",
-        by,
-        title: setTitle(state, lowered),
-        at: now,
-      });
-    return {
-      set: true,
-      state,
-      floor: body.budget < target,
-      back: taken
-        .filter((t) => t.part.from !== null)
-        .reduce((sum, t) => sum + t.microUsd, 0),
-      resumed,
-    };
+    const answer =
+      "budget" in body && body.budget === null
+        ? remove(context, { by, as }, now)
+        : setTo(
+            context,
+            { by, as, stopped },
+            "more" in body ? { more: body.more } : { budget: body.budget ?? 0 },
+            now,
+          );
+    if (as === "person") GatherOps.callOff(context, now);
+    return answer;
   });
+}
+
+/** What a set says of its budget to its agent, by its state and what's left. */
+type SetTitle = (state: Budget.State, left: number) => string;
+
+/**
+ * Set this budget to a number, or to what's gone and `more`, and tell its agent, in the caller's
+ * transaction. `stopped`: the budget it spent from was spent.
+ */
+function setTo(
+  context: Account.Context,
+  {
+    by,
+    as,
+    stopped,
+    title,
+  }: {
+    readonly by: number;
+    readonly as: Setter;
+    readonly stopped: boolean;
+    /** What it's told; left out, what setTitle says. */
+    readonly title?: SetTitle | undefined;
+  },
+  to: { readonly budget: number } | { readonly more: number },
+  now: number,
+): Budget.HasSet {
+  const books = LedgerSql.booksOf(context);
+  const { self } = books;
+  const was = Ledger.stateOf(books);
+  const gone = was.spent + was.allotted;
+  const budget = "more" in to ? gone + to.more : to.budget;
+  const base = was.budget ?? gone;
+  const taken = takenBy(books, as, base - Math.max(gone, budget), now);
+  const back = taken.reduce((sum, t) => sum + t.microUsd, 0);
+  const target = Math.max(gone, budget, base - back);
+  if (as !== "person" && target > base)
+    throw invalid(
+      "An agent raises another's budget out of its own: fund it (PUT /budget/children/:id)",
+    );
+  const id = "set:" + crypto.randomUUID();
+  if (target > base || was.budget === null)
+    receive(
+      context,
+      Ledger.moneyEntry({
+        id,
+        kind: "transfer",
+        at: now,
+        microUsd: target - base,
+        agentId: self,
+        byId: by,
+      }),
+      now,
+    );
+  else lower(context, taken, { by, id }, now);
+  const state = Ledger.stateOf(LedgerSql.booksOf(context));
+  const resumed =
+    (was.exhaustedAt !== null || stopped || BudgetOps.waitsOnBudget(context)) &&
+    state.exhaustedAt === null;
+  const lowered = target < base;
+  // A raise or lowering is told even when it didn't end a spent budget, to a session that's up
+  // (fundedBy says why). One asleep hears only what ends a spent budget.
+  if (resumed || ((lowered || target > base) && BudgetOps.isUp(context)))
+    BudgetOps.noteTell(context, {
+      to: self,
+      news: lowered && !resumed ? "lowered" : "funded",
+      by,
+      title:
+        title?.(state, Budget.headroomOf(state) ?? 0) ??
+        setTitle(state, lowered),
+      at: now,
+    });
+  return {
+    set: true,
+    state,
+    floor: budget < target,
+    back: taken
+      .filter((t) => t.part.from !== null)
+      .reduce((sum, t) => sum + t.microUsd, 0),
+    resumed,
+  };
+}
+
+/**
+ * What a lowering by `amount` takes, and from whom. A person's also takes what's nobody's part: what a
+ * retired agent sent back of other people's money, say, which only came in here with it.
+ */
+function takenBy(
+  books: Ledger.Books,
+  as: Setter,
+  amount: number,
+  now: number,
+): readonly Ledger.Taken[] {
+  const taken = Ledger.take(Ledger.partsOf(books), amount, mayTake(as));
+  const rest = amount - taken.reduce((sum, t) => sum + t.microUsd, 0);
+  return as === "person" && rest > 0
+    ? [
+        ...taken,
+        {
+          part: { from: null, by: null, microUsd: rest, since: now },
+          microUsd: rest,
+        },
+      ]
+    : taken;
 }
 
 /** Take what a lowering took out of this budget, each part back to where it came from. */
@@ -1119,7 +1223,10 @@ async function shareMaking(
   return budgetId;
 }
 
-/** Take back what shareMaking gave an agent that wasn't made, if it gave any. In the caller's transaction. */
+/**
+ * Take back what shareMaking gave an agent that wasn't made, if it gave any. In the caller's transaction. It
+ * starts from this agent's own budget, which may have given it and been taken away since.
+ */
 function unshareMaking(
   context: Account.Context,
   childId: number,
@@ -1128,7 +1235,7 @@ function unshareMaking(
   const self = context.entity.accountId;
   queueLand(
     context,
-    LedgerSql.from(context),
+    self,
     Ledger.moneyEntry({
       id: "undo:" + String(childId),
       kind: "close",
@@ -1327,7 +1434,10 @@ export {
   moveTo,
   receive,
   receiveLand,
+  remove,
+  retired,
   setBudget,
+  setTo,
   shareMaking,
   unshareMaking,
 };

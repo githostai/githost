@@ -114,7 +114,7 @@ export interface Reads {
   ) => Promise<{
     files: Pick<
       CodeDiffFile,
-      "path" | "oldPath" | "status" | "additions" | "deletions"
+      "path" | "oldPath" | "status" | "additions" | "deletions" | "binary"
     >[];
     mergeBase: string | null;
   }>;

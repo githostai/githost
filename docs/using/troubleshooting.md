@@ -99,6 +99,13 @@ The import would make the repository too large for githost to open, so it was re
 past the same size is taken, with `warning: this repository has … GB of git history`. Large files are the usual reason, and
 Git LFS keeps them out of the history. [How large a repository can be](repositories.md#how-large-a-repository-can-be)
 
+### `this repository is too large for githost to do this. Opening a file or a commit, pushing, and cloning it whole still work`
+
+The repository has more git history than githost can open at once, and this needs all of it: a folder, a file's history,
+some comparisons, an archive, or a shallow or partial clone. Trying again won't help. Clone the whole repository and do it
+there, or make the repository smaller: large files are the usual reason. The API answers `422` with the type
+`repository-too-large`. [How large a repository can be](repositories.md#how-large-a-repository-can-be)
+
 ### `githost has no room for this right now, because this repository is busy`
 
 Several large pushes, imports or clones of this repository are running at once. Nothing was stored. Try again in a few

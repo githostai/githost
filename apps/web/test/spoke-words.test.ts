@@ -11,6 +11,7 @@ import {
   actOf,
   asksYou,
   needsYou,
+  restsForAnswer,
   heldAsk,
   idleForYou,
   idleSince,
@@ -747,4 +748,30 @@ void test("what githost tries again is said as the agent's own page says it (git
     tryingWords("secrets-unread"),
     "Waiting for its secrets, which githost couldn't read",
   );
+});
+
+void test("one at rest after saying its goal is met is marked as waiting for whoever answers, and one at work isn't (githost#1152)", () => {
+  const goal = {
+    state: "says_done",
+    sentence: "Put next year's tides on the page",
+    setBy: "mara",
+    setAt: 1,
+    claimedAt: 5,
+    shows: [],
+    lastCall: null,
+    mayCall: true,
+    version: 1,
+    idleSince: null,
+  } as const;
+  const rests = { working: false, retired: false, goal, creator: "mara" };
+  assert.equal(restsForAnswer(rests, "Mara"), true);
+  assert.equal(restsForAnswer({ ...rests, working: true }, "mara"), false);
+  assert.equal(restsForAnswer({ ...rests, retired: true }, "mara"), false);
+  assert.equal(
+    restsForAnswer({ ...rests, goal: { ...goal, state: "working" } }, "mara"),
+    false,
+  );
+  // Another's to answer: whoever set it, and whom the agent answers to.
+  assert.equal(restsForAnswer(rests, "tomas"), false);
+  assert.equal(restsForAnswer({ ...rests, goal: null }, "mara"), false);
 });

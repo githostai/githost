@@ -6,7 +6,7 @@
 // Bounds, in subrequests: 5 (whose agents 1, their words HOME_OWNERS at most, the names 1).
 
 import type { Services } from "../services/request";
-import { accountPath, sessionsPath } from "../format";
+import { accountPath, answerGoalPath, sessionsPath } from "../format";
 import { agentsSaid, readsOf } from "../home/agents";
 import { onOf, type On } from "../account/ask-words.ts";
 import { waitOf, type Wait } from "../home/led";
@@ -43,7 +43,7 @@ function buttonOf(w: Wait, login: string): { button: string; href: string } {
     case "answer":
       return {
         button: "Answer",
-        href: `${page}${w.kind === "done" ? "#goal" : "#write-text"}`,
+        href: w.kind === "done" ? answerGoalPath(login) : `${page}#write-text`,
       };
     case "session":
       return { button: "Answer", href: `${page}#question` };
