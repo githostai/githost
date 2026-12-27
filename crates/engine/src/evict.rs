@@ -178,13 +178,29 @@ impl std::fmt::Display for NoRoom {
 
 impl std::error::Error for NoRoom {}
 
+/// A read or a fetch that needs all of a repository's packs, and no disk this size holds them. Trying again changes
+/// nothing, so it isn't said.
+#[derive(Debug)]
+pub(crate) struct TooLarge;
+
+/// The type its answer has, beside its words: the web's pages go by it (apps/web/src/lib/too-large.ts).
+pub(crate) const TOO_LARGE: &str = "repository-too-large";
+
+impl std::fmt::Display for TooLarge {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("this repository is too large for githost to do this. Opening a file or a commit, pushing, and cloning it whole still work")
+    }
+}
+
+impl std::error::Error for TooLarge {}
+
 /// Whether `e`, or what it came from, is a full disk: the indexer says only that writing failed.
 pub(crate) fn disk_full(e: &(dyn std::error::Error + 'static)) -> bool {
     std::iter::successors(Some(e), |e| e.source()).any(|e| e.downcast_ref::<std::io::Error>().is_some_and(|e| e.kind() == std::io::ErrorKind::StorageFull))
 }
 
 /// `name`'s folder leaves the cache, unless something is using it. → whether it went.
-fn leave(cfg: &Cfg, name: &str) -> bool {
+pub(crate) fn leave(cfg: &Cfg, name: &str) -> bool {
     if jobs::running(name) {
         return false;
     }

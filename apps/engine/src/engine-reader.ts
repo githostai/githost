@@ -55,8 +55,12 @@ function lastChoiceUntil(grant: string): number {
   return (exp ?? Date.now()) - BUILD_MARGIN_MS;
 }
 
-/** A reader's size: past every class's limits, so it's always the largest (classFor) and never outgrown. */
-const READER_SIZE: EngineSize = { objects: Number.MAX_SAFE_INTEGER };
+/** A reader's size: past every class's limits, so it's always the largest (classFor) and never outgrown. Its
+ *  bytes too: a fetch says its repository's, and one past what's known here would be stored at each (send). */
+const READER_SIZE: EngineSize = {
+  objects: Number.MAX_SAFE_INTEGER,
+  bytes: Number.MAX_SAFE_INTEGER,
+};
 
 /** A flight's hash, from its head's answer (`x-githost-flight`). */
 const FLIGHT = "x-githost-flight";

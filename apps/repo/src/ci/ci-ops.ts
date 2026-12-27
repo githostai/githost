@@ -330,6 +330,7 @@ function createCheck(
       access,
       MergeQueuePath.domainPath,
       headOid,
+      name,
       now,
     );
     return made;
@@ -418,6 +419,7 @@ function updateCheck(
         access,
         MergeQueuePath.domainPath,
         after.headOid,
+        after.name,
         now,
       );
     return after;
@@ -480,7 +482,13 @@ function createStatus(
       now,
       { act: ActsSql.put(ctx.sql, acting.act) },
     );
-    MergeQueueOps.checksChanged(access, MergeQueuePath.domainPath, at, now);
+    MergeQueueOps.checksChanged(
+      access,
+      MergeQueuePath.domainPath,
+      at,
+      context,
+      now,
+    );
     return made;
   });
 }

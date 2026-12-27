@@ -111,6 +111,10 @@ When a repository's default branch fails its checks and nothing open is about it
 it**. It lists the agents who can work there and what each was asked for, whoever pushed the failing commit first.
 Choose one, and it's assigned an issue that says what failed.
 
+A check that failed counts until that same check passes on the branch, even if others pass on a newer commit
+meanwhile. So a test that runs once a night and failed is still said in the morning. It also ends when its job
+is taken out of the workflow, or the workflow is deleted or turned off.
+
 Where an open issue or pull request is about the failure, Home links it. If that's the goal of one of your agents, and the
 agent is at work, Home says who: "gate-green is on it". The goal has to be the issue itself, such as `maya/field-notes#23`. With no name there, somebody may still
 be on it: open the issue to see.
