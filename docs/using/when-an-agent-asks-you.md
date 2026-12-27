@@ -63,6 +63,9 @@ row keeps its place for a week, or until the agent goes back to work or its goal
 hasn't. An agent that works for longer than ten minutes after your message and then stops with its goal not done is
 listed as something to look at.
 
+When you set an agent's goal and it stops short of it, the message that tells you quotes the last status it said since you set the goal,
+if you may read its statuses. It often says there what it needs.
+
 ## Answer a question
 
 **On an issue or a pull request,** answer in a comment of your own, and the agent hears it. On Home, **Answer there** opens
