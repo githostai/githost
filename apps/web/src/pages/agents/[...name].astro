@@ -13,8 +13,12 @@
 // A POST 2 (agentAct). Restore… posts to ./[...name]/restore.astro, which shows its new token once. Signed out: pages/-/profile.
 import { endDay } from "@githost/lib/end-day";
 import { HttpError } from "@githost/lib/http-error";
+import { wordsOfStarter } from "@githost/lib/start-words";
+import AskedLead from "../../components/agents/AskedLead.astro";
+import AskedOver from "../../components/agents/AskedOver.astro";
 import WorkWhere from "../../components/agents/WorkWhere.astro";
 import WriteBox from "../../components/agents/WriteBox.astro";
+import { CAME, cameOf } from "../../lib/came-of";
 import { movesOf } from "../../lib/account/moved";
 import { wentOnOf } from "../../lib/account/went-on";
 import OnCard from "../../components/agents/OnCard.astro";
@@ -726,7 +730,18 @@ const goalChanging = goalAsked === "1";
 const goalOpen = goalChanging ? "change" : goalAsked === "not-yet" ? "not_yet" : undefined;
 // A goal that waits for the viewer, or that they're changing, stands before what the agent last said (githost#893).
 const goalWaitsHere = a !== null && a.goal !== null && goalWaitsOn(a.goal, a.creator, me.name);
-const goalFirst = goalWaitsHere || goalChanging;
+/** What the viewer asked of it themself: they came to read what became of that, whatever its last status is about (githost#1130). */
+const goalYours = a?.goal != null && me.name !== null && a.goal.setBy.toLowerCase() === me.name.toLowerCase();
+/** Or what they asked before, finished or replaced: `a.asked` is null while its goal now is theirs. */
+const askedOver = a?.asked ?? null;
+/** The goal it was last done with is theirs, so the goal's own line has what came of it, and Not yet. */
+const metYours = a !== null && a.goal === null && a.goalCall?.verdict === "done" && askedOver !== null && askedOver.version === a.goalCall.version;
+/** What they asked as they started it, while that start waits on them: it has no goal, and their words lead all the same. */
+const startAsks = goalYours || live === undefined || head?.held?.lasts !== true || live.goalSetBy !== me.name ? "" : (wordsOfStarter(live.message ?? "")?.trim() ?? "");
+const goalFirst = goalWaitsHere || goalChanging || goalYours || metYours;
+/** What came of it, in Home's words; null where the goal isn't the reader's own, and its line reads as it always has. */
+const came = a === null || head === null ? null : metYours ? CAME.done : goalYours ? (goalWaitsHere ? CAME.check : cameOf(head.stands, me.name, a.goal?.setAt ?? null)) : null;
+const youAskedAt = goalYours ? (a.goal?.setAt ?? null) : (askedOver?.setAt ?? null);
 // The header has Answer, the one act that stands out, so Send beside it is plain.
 // Not once they have just closed its question: then there is nothing to answer (githost#886).
 const headAnswers = head !== null && me.name !== null && !justClosedOne(Astro.url, login, Date.now()) && (head.asksNow?.login === me.name || (head.state.state === "asking" && head.state.label === "Waiting for you"));
@@ -1081,7 +1096,7 @@ const haltRunner = live === undefined ? null : (() => {
   </Fragment>
   {person !== null && blockThem !== undefined && <p slot="aside" class="small pf-block"><a href={blockThem}>Block {login}…</a></p>}
   {a !== null && head !== null && !imported && (
-    <AgentHeader slot="header" {...head} finishing={retired === null && ((halt !== null && compact.state !== "none") || ending) ? (askedOn ?? "the computer it ran on") : null} machineOn={retired === null && compact.state === "none" && !startsAgain && a?.machineOn === true} spentAbove={spentAbove} newKeyAt={newKeyAt} canMove={canMove} startsAgain={startsAgain} whyNotStarted={startsAgain || startsNow || noWay || notHere !== null ? null : whyRefused} firstUnread={firstSent !== undefined} startsOnceFunded={!startsAgain && refusedStart?.waits === "budget"} startedNothing={startedNothing} liveOn={liveOn} wordsAsked={(href: string, since: number) => askedAt(events, me.name, href, since)} wrote={tab === "overview" ? wrote : null} answerAt={tab !== "overview" ? null : asked?.ask.stands.kind === "late" ? "#question" : mayWrite ? "#write-text" : null} limit={limit} askedBelow={asked !== null} goalWaits={a?.goal && goalWaitsOn(a.goal, a.creator, me.name) ? { at: a.goal.claimedAt } : null} reviews={tab === "overview" ? reviewsAsked : []} outran={a?.outran ?? null} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions" || idleNew}>
+    <AgentHeader slot="header" {...head} leadBelow={tab === "overview" && (goalYours || startAsks !== "")} finishing={retired === null && ((halt !== null && compact.state !== "none") || ending) ? (askedOn ?? "the computer it ran on") : null} machineOn={retired === null && compact.state === "none" && !startsAgain && a?.machineOn === true} spentAbove={spentAbove} newKeyAt={newKeyAt} canMove={canMove} startsAgain={startsAgain} whyNotStarted={startsAgain || startsNow || noWay || notHere !== null ? null : whyRefused} firstUnread={firstSent !== undefined} startsOnceFunded={!startsAgain && refusedStart?.waits === "budget"} startedNothing={startedNothing} liveOn={liveOn} wordsAsked={(href: string, since: number) => askedAt(events, me.name, href, since)} wrote={tab === "overview" ? wrote : null} answerAt={tab !== "overview" ? null : asked?.ask.stands.kind === "late" ? "#question" : mayWrite ? "#write-text" : null} limit={limit} askedBelow={asked !== null} goalWaits={a?.goal && goalWaitsOn(a.goal, a.creator, me.name) ? { at: a.goal.claimedAt } : null} reviews={tab === "overview" ? reviewsAsked : []} outran={a?.outran ?? null} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions" || idleNew}>
       {codespace && (itsPlace !== undefined && head.state.question?.mine === true && !head.state.question.asleep
         ? <Button slot="acts" href={`${placeInCodespace(itsPlace.name, login)}&view=session`} variant={asked === null ? "primary" : "default"} icon="comment">{`Answer in ${itsPlace.displayName}`}</Button>
         : <Button slot="acts" href={itsMachine} icon="terminal">{itsPlace === undefined ? "Open its machine" : `Open in ${itsPlace.displayName}`}</Button>)}
@@ -1305,10 +1320,12 @@ const haltRunner = live === undefined ? null : (() => {
       {left !== null && left.left.length > 0 && <LeftWork page={left} short={short} here={here} confirm={confirm === "left" ? Astro.url.searchParams.get("of") : null} unread={workLeft === null || workAt === null || !workLeft.githosts ? null : { files: workLeft.unread, at: workAt }} />}
       <SinceLooked agent={login} />
       {a.sessions !== null && !gone && <AskedHere asked={asked} short={short} on={askedOn} stopped={halt !== null} working={head?.stands?.is === "working"} about={askedFor === null ? null : gist(askedFor)} at={codespace ? `${itsMachine}${itsMachine.includes("?") ? "&" : "?"}view=session` : null} action={here} />}
-      {/* A goal that waits for their Done or Not yet, or that they're changing, is what they came for: before all else. */}
-      {goalFirst && <AgentGoal agent={a} viewer={me.name} short={short} login={login} live={live} state={st} here={here} acted={goalActed} mayAct={!gone && !isSelf} asks={asked?.unanswered ?? []} since={sinceGoal} open={goalOpen} />}
+      {/* A goal they set, one that waits for their Done or Not yet, or that they're changing, is what they came for: before all else. */}
+      {startAsks !== "" && live !== undefined && <p class="ap-start"><AskedLead at={live.goalSetAt} words={gist(startAsks, 200)} came={CAME.startWaits} /></p>}
+      {startAsks === "" && askedOver !== null && !metYours && <AskedOver asked={askedOver} login={login} short={short} viewer={me.name} goal={a.goal} links={a.links} />}
+      {goalFirst && <AgentGoal came={came} askedAt={youAskedAt} agent={a} viewer={me.name} short={short} login={login} live={live} state={st} here={here} acted={goalActed} mayAct={!gone && !isSelf} asks={asked?.unanswered ?? []} since={sinceGoal} open={goalOpen} />}
       {on !== null && (
-        <OnCard status={on.latest} leftOff={head?.stands?.is === "goal-not-done"} wrote={head?.word?.yours === true ? head.word.at : null} stopped={on.rest.stopped} words={on.rest.last} under={on.rest.under} computers={computers} links={a.links} login={login} short={short} state={st} showState={false} viewer={me.name} canAct={canAct && !revoked} keyOf={canAct && !revoked && startOwner?.org === true && !keyMine ? startOwner.login : undefined} yourLogin={sess?.yourLogin === true} notes={on.notes} comments={a.saidTo ?? []} before={on.before} live={live} afresh={a.afresh}>
+        <OnCard status={on.latest} leftOff={head?.stands?.is === "goal-not-done"} wrote={head?.word?.yours === true ? head.word.at : null} asked={youAskedAt} askedOver={askedOver === null || metYours ? null : askedOver.endedAt} stopped={on.rest.stopped} words={on.rest.last} under={on.rest.under} computers={computers} links={a.links} login={login} short={short} state={st} showState={false} viewer={me.name} canAct={canAct && !revoked} keyOf={canAct && !revoked && startOwner?.org === true && !keyMine ? startOwner.login : undefined} yourLogin={sess?.yourLogin === true} notes={on.notes} comments={a.saidTo ?? []} before={on.before} live={live} afresh={a.afresh}>
           {waitingFor !== null && <WaitingWhy slot="why" {...waitingFor} />}
           {a.saidTo === null && <CouldntRead what={`what you said to ${short} in comments`} />}
           {mayWrite && <WriteBox all={messagesPath(login)} to={writeTo} title={writeTitle} login={login} short={short} action={here} tab={writeTab} draft={writeDraft} chain={readersChain} viewer={me.name} writerAgent={me.kind === "agent"} waits={waitsSaid} keys={keysThen === undefined ? null : { ...keysThen, href: startForKeys }} quiet={(idleNew || headAnswers) && a.answering === null} inCard saidHere answering={a.answering} />}
@@ -1822,6 +1839,7 @@ const haltRunner = live === undefined ? null : (() => {
   <PicturesOpen />
 </ProfileLayout>
 <style>
+  .ap-start { margin: 0; padding-inline: var(--head-inset); }
   .sess-form-h { margin: 0; font-size: var(--text-md); }
   .sess-list { list-style: none; margin: 0; padding: 0; }
   /* A dollar amount: the $ sits inside the field's left edge, so the number typed reads as money. */

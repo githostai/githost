@@ -184,6 +184,19 @@ export default async function walk(w: Walk): Promise<void> {
   const count = Number(
     /(\d+) things are waiting for you/.exec(await heading())?.[1],
   );
+  // Under an open list of what she asked for, what's gone wrong is screens away (githost#1130).
+  const size = page.viewportSize();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator("details.yr > summary").click();
+  await page.getByRole("link", { name: /gone wrong/ }).click();
+  const wrong = await page.locator(".tr h3").first().boundingBox();
+  check(
+    "what's gone wrong is a press away on a phone, the list open",
+    wrong !== null && wrong.y >= 0 && wrong.y < 300,
+    wrong,
+  );
+  await shot("wrong-from-line-390");
+  if (size !== null) await page.setViewportSize(size);
   const link = page.getByRole("link", { name: /are waiting for you/ });
   const line: unknown = await page.evaluate(
     "getComputedStyle(document.querySelector('.hm-waits')).textDecorationLine",

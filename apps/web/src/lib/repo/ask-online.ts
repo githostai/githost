@@ -11,7 +11,7 @@ import { ApiError } from "../api";
 import { askOnline, type OnlineAsked, type ToPutOnline } from "../ask-online";
 import { manualInputs } from "../ci/read";
 import { actionsPath, shortRef } from "../format";
-import { goingAlong } from "../going-along";
+import { goingAlong, type Along } from "../going-along";
 import type { Services } from "../services/request";
 import { onRepo } from "./collab";
 import { ENVIRONMENTS_LISTED } from "./deployments";
@@ -28,8 +28,8 @@ export interface Waiting {
 }
 
 export interface CanBeAsked extends OnlineAsked {
-  /** The other changes that go online with it, by title, the newest first. Undefined where that can't be told. */
-  readonly others: readonly string[] | undefined;
+  /** The other changes that go online with it, the newest first. Undefined where that can't be told. */
+  readonly others: readonly Along[] | undefined;
 }
 
 /** Undefined where asking wouldn't put it online, or the reader can't see that it would. */

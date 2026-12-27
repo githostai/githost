@@ -201,7 +201,7 @@ export function unheardPieces(
       ? null
       : [
           {
-            text: `No agent reads this now.${hears.writes ? " To have one look now, write its @name." : ""}`,
+            text: `No agent reads this now.${hears.writes ? " To have one look now, type @ and choose it." : ""}`,
           },
         ];
   const noun = kind === "pull" ? "pull request" : "issue";
@@ -229,7 +229,7 @@ export function unheardPieces(
       text:
         others.length === 0
           ? ` is assigned to this ${noun}, and reads this when it next works.${hears.writes ? ` To have it look now, write @${first}.` : ""}`
-          : ` are assigned to this ${noun}, and read this when they next work.${hears.writes ? " To have one look now, write its @name." : ""}`,
+          : ` are assigned to this ${noun}, and read this when they next work.${hears.writes ? " To have one look now, type @ and choose it." : ""}`,
     },
   ];
 }

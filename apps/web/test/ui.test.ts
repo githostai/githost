@@ -1393,10 +1393,10 @@ void describe("server rendering", () => {
       on,
       /role="tab"[^>]*>Comment on #3 <small[^>]*>\((anyone can read it|not private)\)<\/small></,
     );
-    // What it's for, one quiet line at the top, set by the viewer; opened, its issue and its brief.
+    // What the viewer asked it for comes first, in their words; opened, its issue and its brief.
     assert.match(
       page,
-      /class="goal-sentence"[^>]*>Atlas(?:'|&#39;)s index loads in under a second</,
+      /class="al-words"[^>]*>Atlas(?:'|&#39;)s index loads in under a second</,
     );
     assert.match(page, /Set by you/);
     assert.match(
@@ -4062,7 +4062,7 @@ void describe("server rendering", () => {
     assert.equal(res.status, 200);
     const page = await res.text();
     // A phone's top bar names the page, not what was searched for.
-    assert.match(page, /class="section-title"[^>]*>Search</);
+    assert.match(page, /<span class="section-title"[^>]*>Search</);
     assert.match(page, /href="\/acceptance\/atlas"/);
     assert.match(page, /A CSV toolkit written by agents\./);
     // A first page counts.
@@ -5249,6 +5249,11 @@ void describe("server rendering", () => {
     const page = await res.text();
     // Its README leads.
     assert.match(page, /<h1 aria-level="2">atlas<\/h1>/);
+    // A phone's top bar names the section it's in, and leads there (githost#1130).
+    assert.match(
+      page,
+      /<a class="section-title" href="\/repos"[^>]*>Repositories</,
+    );
     // Recent activity from repo's ref log, newest first, its agent named for its owner.
     const activity = page.slice(page.indexOf('id="activity-h"'));
     assert.match(activity, /topic\/000/);

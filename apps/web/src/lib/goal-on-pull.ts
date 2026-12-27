@@ -12,6 +12,8 @@ export type GoalOnPull =
   | { readonly kind: "going-on"; readonly mine: boolean }
   /** They merged it, and the agent says it's done, and the merge doesn't answer it: they're to. */
   | { readonly kind: "asks" }
+  /** They merged it, and then asked its agent to put it online (AskOnline.astro): it's on that. */
+  | { readonly kind: "asked-online"; readonly at: number }
   /** Their merge was their Done, for this goal, and nothing has come after it. */
   | {
       readonly kind: "told";
@@ -28,6 +30,8 @@ export interface GoalsPull {
   readonly number: number;
   /** When it was merged; null while it isn't. */
   readonly mergedAt: number | null;
+  /** The commit its merge made; null while it isn't merged. */
+  readonly commit: string | null;
 }
 
 /** What auth's answer says of `pull` to `me`. */
@@ -38,7 +42,7 @@ export function goalOnPull(
   origin: string,
 ): GoalOnPull | null {
   const { goal, lastCall, met, mayCall } = view;
-  const { mergedAt } = pull;
+  const { mergedAt, commit } = pull;
   if (mergedAt === null) {
     if (Goal.mergeIsDone(view, me, pull, origin)) return { kind: "tells" };
     return goal !== null &&
@@ -59,10 +63,15 @@ export function goalOnPull(
         (goal.stateAt > mergedAt || !Goal.mergeIsDone(view, me, pull, origin))
         ? { kind: "asks" }
         : null;
-    // Sent back since: they know it goes on.
-    return lastCall?.version === goal.version && lastCall.at > mergedAt
-      ? null
-      : { kind: "going-on", mine: goal.setBy === me };
+    if (lastCall?.version === goal.version && lastCall.at > mergedAt)
+      // Sent back since: they know it goes on. Asked to put it online, what it was told names the commit (ask-online.ts).
+      return commit !== null &&
+        lastCall.by === me &&
+        lastCall.verdict === "not_yet" &&
+        lastCall.reason.includes(commit)
+        ? { kind: "asked-online", at: lastCall.at }
+        : null;
+    return { kind: "going-on", mine: goal.setBy === me };
   }
   const on = lastCall?.pull;
   return met !== null &&

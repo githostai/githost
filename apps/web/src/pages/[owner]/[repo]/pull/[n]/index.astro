@@ -39,6 +39,7 @@ import Comment from "../../../../../components/collab/Comment.astro";
 import Composer from "../../../../../components/collab/Composer.astro";
 import EventRow from "../../../../../components/collab/EventRow.astro";
 import Assigned from "../../../../../components/collab/Assigned.astro";
+import ChoicesFind from "../../../../../components/collab/ChoicesFind.astro";
 import { assignedAgents } from "../../../../../lib/repo/assigned";
 import GoalTold from "../../../../../components/collab/GoalTold.astro";
 import MergeAsks from "../../../../../components/collab/MergeAsks.astro";
@@ -355,7 +356,7 @@ const mayRequest = (can.can_label.ok || me?.name === pull.user.login) && pull.st
 const reviewersQ = menuFilter(Astro.url, "reviewers");
 const assignees = can.can_label.ok || mayRequest ? await load(Astro, () => assignable(s, me !== null, repo.full_name ?? name, menuQ.assignees, mayRequest ? reviewersQ : undefined)) : { items: [], reviewers: [], teams: [], more: false };
 if (assignees instanceof Response) return assignees;
-const people = menuList<User>(assignees.items, assignees.items.length + (assignees.more ? 1 : 0));
+const people = assignees.more ? { items: assignees.items, page: 1, next: 2, last: 1 } : menuList<User>(assignees.items, assignees.items.length);
 // While it's open, a link in its description to a file it changes opens the file with its changes (githost#1097).
 const toDefault = repo.defaultBranch !== null && shortRef(repo.defaultBranch) === pull.base.ref;
 const bodyHtml = pull.body_html === undefined || pull.state !== "open" || pull.merged || page.changes === undefined
@@ -737,14 +738,15 @@ const GITHUB_SAID = { APPROVED: "approved", CHANGES_REQUESTED: "changes requeste
           {mayRequest && (reviewerChoices.length > 0 || teamChoices.length > 0 || reviewersQ !== "") && (
             <details class="side-edit" data-live-key="request" open={Astro.url.searchParams.get("ask") === "1" || reviewersQ !== "" ? true : undefined}>
               <summary>Request<span class="sr-only"> reviews</span></summary>
-              {(reviewersQ !== "" || assignees.more || assignees.reviewers.length >= ASSIGNABLE_LISTED) && <MenuFilter name="reviewers_q" value={reviewersQ} label="Filter people" shown={assignees.reviewers.length} total={{ n: assignees.reviewers.length, exact: !assignees.more && assignees.reviewers.length < ASSIGNABLE_LISTED }} noun={["person", "people"]} hash="side-reviewers" />}
+              {(reviewersQ !== "" || assignees.more || assignees.reviewers.length >= ASSIGNABLE_LISTED) && <MenuFilter name="reviewers_q" value={reviewersQ} label="Filter people and agents" shown={assignees.reviewers.length} total={{ n: assignees.reviewers.length, exact: !assignees.more && assignees.reviewers.length < ASSIGNABLE_LISTED }} noun={["person or agent", "people and agents"]} hash="side-reviewers" />}
               <form method="post" class="stack-sm">
                 <input type="hidden" name="action" value="reviewers" />
                 {pull.requested_reviewers.map((u) => <input type="hidden" name="requested" value={u.login} />)}
                 {pull.requested_teams.map((t) => <input type="hidden" name="requested_team" value={t.id} />)}
-                <fieldset><legend class="sr-only">Request reviews from</legend>
-                  {reviewerChoices.map((u) => <label class="choice"><input type="checkbox" name="reviewer" value={u.login} checked={asked.has(u.login)} /><Who name={u.login} kind={kindOf(u)} link={false} showKind /></label>)}
-                  {teamChoices.map((t) => <label class="choice"><input type="checkbox" name="team" value={t.id} checked={askedTeams.has(t.id)} /><TeamAsked team={t} link={false} /></label>)}
+                <ChoicesFind what="pull request" act="ask" shown={reviewerChoices.length + teamChoices.length} filtered={reviewersQ !== "" || assignees.more || assignees.reviewers.length >= ASSIGNABLE_LISTED} agents={reviewerChoices.some((u) => u.login.includes("/"))} />
+                <fieldset data-choices={name} data-readers="" data-except={pull.user.login}><legend class="sr-only">Request reviews from</legend>
+                  {reviewerChoices.map((u) => <label class="choice" data-name={u.login.toLowerCase()}><input type="checkbox" name="reviewer" value={u.login} checked={asked.has(u.login)} /><span class="choice-what"><Who name={u.login} kind={kindOf(u)} link={false} showKind /></span></label>)}
+                  {teamChoices.map((t) => <label class="choice" data-name={(t.named?.name ?? "").toLowerCase()}><input type="checkbox" name="team" value={t.id} checked={askedTeams.has(t.id)} /><TeamAsked team={t} link={false} /></label>)}
                 </fieldset>
                 <button type="submit" class="btn btn-sm">Apply reviewers</button>
               </form>

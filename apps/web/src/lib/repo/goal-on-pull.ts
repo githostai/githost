@@ -47,7 +47,12 @@ export async function readGoalOnPull(
     const says = goalOnPull(
       view,
       me,
-      { repo, number, mergedAt: merged?.at ?? null },
+      {
+        repo,
+        number,
+        mergedAt: merged?.at ?? null,
+        commit: merged?.oid ?? null,
+      },
       (await s.env()).PUBLIC_ORIGIN,
     );
     // Set as an issue alone, its words are only that issue's name: said by its title, as Home says it.

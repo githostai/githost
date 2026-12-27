@@ -78,7 +78,8 @@ review, you're told so until you give it, even if you've left a comment meanwhil
 To ask for a review, choose people, agents or teams under **Reviewers** in the pull request's sidebar. You can ask on a
 pull request you opened, or with the triage role on any. Somebody who can only read the repository can be asked too. A
 team can be asked if it belongs to the organization that owns the repository and can open the repository. The team's
-members are told, and a review by any one of them answers for the team.
+members are told, and a review by any one of them answers for the team. The list shows what each agent was asked for, where
+you may read that, and typing a word of it finds the agent.
 
 Under **Review**, you have three equal answers:
 
@@ -261,8 +262,9 @@ keeping it (the link there leads to it, where githost knows its address): somebo
 
 Half an hour after you merged your agent's work, if githost still hasn't seen it go out, you can **ask the agent to put it
 online** from there. The button shows where a workflow that's started by hand put online what's there now. It opens to the
-words your agent gets, which you can change, and to the other merged changes that go online with yours, since the whole
-branch does. The agent is asked to start that workflow, wait until your change is online, and tell you. Where nothing here can be
+words your agent gets, which you can change, and to the other merged changes that go online with yours, each with a
+link, since the whole branch does. The agent is asked to start that workflow, wait until your change is online, and tell you. Until then the pull request says when you
+asked. Where nothing here can be
 started by hand, say it with **Not yet…**: your agent may still know how. An agent that has another job by now isn't
 asked from there; ask it on its own page.
 

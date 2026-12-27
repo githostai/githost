@@ -82,6 +82,8 @@ const current = section === HOME.key ? HOME : (SECTIONS.find((s) => s.key === se
 // A page outside the sections (Notifications, Settings, an organization) or under Home but not it
 // (Pull requests, Reviews) names itself, so every page says where you are.
 const title = label ?? current?.label;
+/** Where a section's name leads from a page inside it, such as an agent's: to the section (githost#1130). On the section's own page it's plain, since it would lead nowhere. */
+const up = label === undefined && current !== null && path !== current.href ? current.href : undefined;
 const q = path === "/search" ? (Astro.url.searchParams.get("q") ?? "") : "";
 ---
 <header class="app-header">
@@ -110,7 +112,7 @@ const q = path === "/search" ? (Astro.url.searchParams.get("q") ?? "") : "";
       </dialog>
     )}
     <a class="brand" href={dashboardPath()} aria-label={full ? "githost, Home" : "githost"} aria-current={full && section === HOME.key ? "page" : undefined}><span class="brand-lockup on-light" set:html={lockupPaper} /><span class="brand-lockup on-dark" set:html={lockupInk} /><span class="brand-name sr-only">githost</span></a>
-    {full && title !== undefined && <span class="section-title">{title}</span>}
+    {full && title !== undefined && (up === undefined ? <span class="section-title">{title}</span> : <a class="section-title" href={up}>{title}</a>)}
     {full && (
       <nav class="sections" aria-label="Main">
         <ul>

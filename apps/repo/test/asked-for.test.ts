@@ -1176,6 +1176,14 @@ it("tells Home what the reader asked for that ended without being done, and how,
     return id;
   };
   const other = await ended("Rig the ferry's lamps", "Coil the hawser");
+  // Whoever leads its agent gave it something else, which they didn't ask for.
+  const byLead = await agentOf([MINE], "Rest");
+  await deliver("account", byLead, by(byLead, "Weigh the spare chain", 4));
+  await deliver(
+    "account",
+    byLead,
+    by(byLead, "Oil the capstan", 24, { setBy: MINE }),
+  );
   const claimed = await ended(
     "Chart the sandbank",
     "Coil the other hawser",
@@ -1193,15 +1201,16 @@ it("tells Home what the reader asked for that ended without being done, and how,
   await ended("Paint the buoy", "Oil the winch", { setBy: MINE });
   const { left } = await homeOf(owner, Date.now());
   const mineOf = (left ?? []).filter((j) =>
-    [other, claimed, gone].includes(j.accountId),
+    [other, claimed, gone, byLead].includes(j.accountId),
   );
-  expect(mineOf.map((j) => [j.accountId, j.words, j.ended, j.claimed])).toEqual(
-    [
-      [gone, "Splice the anchor rope", "retired", false],
-      [claimed, "Chart the sandbank", "replaced", true],
-      [other, "Rig the ferry's lamps", "replaced", false],
-    ],
-  );
+  expect(
+    mineOf.map((j) => [j.accountId, j.words, j.ended, j.claimed, j.byYou]),
+  ).toEqual([
+    [byLead, "Weigh the spare chain", "replaced", false, undefined],
+    [gone, "Splice the anchor rope", "retired", false, undefined],
+    [claimed, "Chart the sandbank", "replaced", true, true],
+    [other, "Rig the ferry's lamps", "replaced", false, true],
+  ]);
   expect((left ?? []).map((j) => j.words).join()).not.toMatch(/slipway|buoy/);
   await inOrg((sql) => {
     const plan = sql
