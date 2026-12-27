@@ -163,4 +163,19 @@ export default async function walk(w: Walk): Promise<void> {
     (await sec.locator(".choice:not([hidden])").count()) === 0,
   );
   await shot("ines-finds-nobody");
+  const herself = await fetchPeople(page, REPO, "ines");
+  check("ines: she finds herself", herself.includes("ines"), herself);
+}
+
+/** Whom the list's own read finds for `typed`, as the page's reader. */
+async function fetchPeople(
+  page: Walk["page"],
+  repo: string,
+  typed: string,
+): Promise<string[]> {
+  const at = new URL("/-/read/agents", page.url());
+  at.search = new URLSearchParams({ repo, asked: "1", text: typed }).toString();
+  const r = await page.request.get(at.href);
+  const { people } = (await r.json()) as { people: { login: string }[] };
+  return people.map((p) => p.login);
 }

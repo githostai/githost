@@ -181,7 +181,8 @@ async function typed(rows: HTMLElement): Promise<void> {
   const found = byKey(people ?? []);
   const there = new Set(rowsOf(list).map(whoseOf));
   for (const [key, one] of found) {
-    if (there.has(key)) continue;
+    // A pull request's author isn't asked to review it.
+    if (there.has(key) || key === keyOf(rows.dataset["except"] ?? "")) continue;
     const row = rowFor(list, one);
     if (row !== undefined) rows.append(row);
   }

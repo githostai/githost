@@ -2,7 +2,8 @@
 /**
  * Above a list of who can be assigned or asked to review: what choosing an agent does, and, once there's a script and the
  * list is long, a field that finds somebody by name or by what they were asked for (lib/people-box/choices.ts). The list
- * is the `fieldset` after it, with `data-choices` its repository, each `.choice` with its lowercased login as `data-name`.
+ * is the `fieldset` after it, with `data-choices` its repository, `data-readers` where who only reads may be chosen and
+ * `data-except` whoever may not, each `.choice` with its lowercased login as `data-name`.
  *
  * @example <ChoicesFind shown={people.length} agents what="issue" act="assign" />
  */

@@ -2,7 +2,7 @@
 // answers {people} as people.ts does, those who can work in the repository (with `readers=1`, whoever has any access
 // to it; with `people=1`, the people who have some too, for the name after a comment's @, and the viewer never), and `?of=<owner>` that account's own. At most ten, by name; nothing typed answers the first of them, and in a repository any that `near` names
 // (logins, with commas) come first. With `asked=1`, for a list of who can be assigned or asked to review
-// (lib/people-box/choices.ts): each says what it was asked for, `text` may be words of that, and people answer too, as many as such a list shows. A
+// (lib/people-box/choices.ts): each says what it was asked for, `text` may be words of that, and people answer too, the viewer among them, as many as such a list shows. A
 // repository this viewer can't see has none. Signed out, 401 (the middleware).
 //
 // Bounds, in subrequests: 3, or with `people=1` or `asked=1` 6 (lib/people-box/agents-here.ts).
@@ -48,11 +48,14 @@ export const GET: APIRoute = ({ url, locals }) => {
     .split(",")
     .slice(0, NEAR_MOST)
     .filter((l) => l !== "");
+  // Nobody writes to themselves with an @, but people do assign themselves.
+  const except =
+    url.searchParams.get("asked") === "1" ? undefined : locals.me?.name;
   return answered(async () => {
     const people =
       typed === undefined || from === undefined
         ? []
-        : await agentsHere(locals.services, from, typed, near, locals.me?.name);
+        : await agentsHere(locals.services, from, typed, near, except);
     return { people };
   });
 };

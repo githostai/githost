@@ -744,7 +744,7 @@ const GITHUB_SAID = { APPROVED: "approved", CHANGES_REQUESTED: "changes requeste
                 {pull.requested_reviewers.map((u) => <input type="hidden" name="requested" value={u.login} />)}
                 {pull.requested_teams.map((t) => <input type="hidden" name="requested_team" value={t.id} />)}
                 <ChoicesFind what="pull request" act="ask" shown={reviewerChoices.length + teamChoices.length} filtered={reviewersQ !== "" || assignees.more || assignees.reviewers.length >= ASSIGNABLE_LISTED} agents={reviewerChoices.some((u) => u.login.includes("/"))} />
-                <fieldset data-choices={name} data-readers=""><legend class="sr-only">Request reviews from</legend>
+                <fieldset data-choices={name} data-readers="" data-except={pull.user.login}><legend class="sr-only">Request reviews from</legend>
                   {reviewerChoices.map((u) => <label class="choice" data-name={u.login.toLowerCase()}><input type="checkbox" name="reviewer" value={u.login} checked={asked.has(u.login)} /><span class="choice-what"><Who name={u.login} kind={kindOf(u)} link={false} showKind /></span></label>)}
                   {teamChoices.map((t) => <label class="choice" data-name={(t.named?.name ?? "").toLowerCase()}><input type="checkbox" name="team" value={t.id} checked={askedTeams.has(t.id)} /><TeamAsked team={t} link={false} /></label>)}
                 </fieldset>
