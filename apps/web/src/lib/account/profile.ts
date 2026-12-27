@@ -1487,7 +1487,9 @@ async function profileOf(
               );
               return new Map(
                 agents.flatMap((a) =>
-                  a.stands === null ? [] : [[a.agentId, a.stands] as const],
+                  a.stands === undefined || a.stands === null
+                    ? []
+                    : [[a.agentId, a.stands] as const],
                 ),
               );
             })
