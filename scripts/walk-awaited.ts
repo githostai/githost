@@ -7,7 +7,8 @@ import { sessionToken, tool, turn, type Team } from "./play-agent.ts";
 
 export const minutes = 15;
 const WAITS = "tide-tables";
-const OTHER = "architect";
+/** One with no question of its own open: the seed's architect waits for an answer too. */
+const OTHER = "floor-queue";
 
 export default async function walk(w: Walk): Promise<void> {
   const { page, base, seed, shot, check } = w;
@@ -85,7 +86,7 @@ export default async function walk(w: Walk): Promise<void> {
   const rests = await says("has been resting");
   check(
     "it rests, and for how long",
-    /harbor\/architect has been resting for .+\.$/.test(rests),
+    /harbor\/floor-queue has been resting for .+\.$/.test(rests),
     rests,
   );
   await four("rests");
