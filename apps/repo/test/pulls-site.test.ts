@@ -63,19 +63,44 @@ describe("a pull request that changes a website", () => {
   it("says so where nothing here puts it online, by the paths its own push measured", async () => {
     await withCollab(({ context }) => {
       const { sql } = context;
-      expect(siteNotOnline(context, pull()), "not measured").toBe(false);
+      expect(siteNotOnline(context, pull()), "not measured").toBe("no");
       measured(sql, ["cakes/plum.html", "README.md"]);
-      expect(siteNotOnline(context, pull())).toBe(true);
-      expect(siteNotOnline(context, pull({ base: "next" }))).toBe(false);
+      expect(siteNotOnline(context, pull())).toBe("yes");
+      expect(siteNotOnline(context, pull({ base: "next" }))).toBe("no");
       expect(siteNotOnline(context, pull({ repoId: 7 })), "a fork's").toBe(
-        false,
+        "no",
       );
       measured(sql, ["cakes/plum.html"], "c".repeat(40));
-      expect(siteNotOnline(context, pull()), "of an older push").toBe(false);
+      expect(siteNotOnline(context, pull()), "of an older push").toBe("no");
       measured(sql, ["README.md", "src/main.rs"]);
-      expect(siteNotOnline(context, pull()), "no page").toBe(false);
+      expect(siteNotOnline(context, pull()), "no page").toBe("no");
       measured(sql, ["index.html", ".github/workflows/site.yml"]);
-      expect(siteNotOnline(context, pull()), "brings a workflow").toBe(false);
+      expect(siteNotOnline(context, pull()), "brings a workflow").toBe("no");
+    });
+  });
+
+  it("leaves it to whether there's a page, for what a page may use and much else does", async () => {
+    await withCollab(({ context }) => {
+      const { sql } = context;
+      const says = (...paths: string[]) => {
+        measured(sql, paths);
+        return siteNotOnline(context, pull());
+      };
+      for (const path of ["evenings.js", "src/App.tsx", "prices.json", "a.jpg"])
+        expect(says("README.md", path), path).toBe("if-a-page");
+      expect(says("evenings.js", "style.css"), "and a page's own").toBe("yes");
+      for (const path of [
+        "package.json",
+        "web/package-lock.json",
+        "tsconfig.json",
+        "vite.config.ts",
+        "evenings.test.js",
+        "README.md",
+      ])
+        expect(says(path), path).toBe("no");
+      expect(says("evenings.js", ".github/workflows/site.yml")).toBe("no");
+      ran(sql, "push");
+      expect(says("evenings.js"), "something may put it online").toBe("no");
     });
   });
 
@@ -128,14 +153,14 @@ describe("a pull request that changes a website", () => {
     for (const [what, make] of Object.entries(quietBy))
       await withCollab(({ context }) => {
         measured(context.sql, ["index.html"]);
-        expect(siteNotOnline(context, pull()), "before " + what).toBe(true);
+        expect(siteNotOnline(context, pull()), "before " + what).toBe("yes");
         make(context.sql);
-        expect(siteNotOnline(context, pull()), what).toBe(false);
+        expect(siteNotOnline(context, pull()), what).toBe("no");
       });
     await withCollab(({ context }) => {
       measured(context.sql, ["index.html"]);
       ran(context.sql, "pull_request");
-      expect(siteNotOnline(context, pull()), "tests alone").toBe(true);
+      expect(siteNotOnline(context, pull()), "tests alone").toBe("yes");
     });
   });
 });

@@ -5721,7 +5721,8 @@ describe("the pull request tools", () => {
     const says = async (
       who: "agent" | "person",
       more: Record<string, unknown> = {},
-      answered: Record<string, unknown> = { siteNotOnline: true },
+      answered: Record<string, unknown> = { siteNotOnline: "yes" },
+      top: readonly string[] | "refused" = [],
     ) => {
       const w = fakeWorld({
         repo: (s) =>
@@ -5731,6 +5732,30 @@ describe("the pull request tools", () => {
                 body: { ...Object(repoAnswer(s).body), ...answered },
               }
             : repoAnswer(s),
+        reads: () =>
+          top === "refused"
+            ? { status: 503, body: { error: "not now" } }
+            : {
+                status: 200,
+                body: {
+                  ok: true,
+                  value: {
+                    ref: "fix",
+                    commit: "a".repeat(40),
+                    path: "",
+                    entries: top.map((name) => ({
+                      name,
+                      path: name,
+                      type: "blob",
+                      mode: "100644",
+                      oid: "c".repeat(40),
+                      size: 9,
+                    })),
+                    truncated: false,
+                    total: top.length,
+                  },
+                },
+              },
         account: accountAnswer,
       });
       const r = await callTool(w, w.accounts[who].token, "open_pull_request", {
@@ -5760,9 +5785,16 @@ describe("the pull request tools", () => {
     expect(await says("person")).toBe("opened #7");
     // A repository's object still at the release before says nothing of it.
     expect(await says("agent", {}, {})).not.toContain(quiet);
-    expect(await says("agent", {}, { siteNotOnline: false })).not.toContain(
+    expect(await says("agent", {}, { siteNotOnline: "no" })).not.toContain(
       quiet,
     );
+    // A calendar's page can be all script: it's a site's change where the repository has a page.
+    const script = { siteNotOnline: "if-a-page" };
+    expect(
+      await says("agent", {}, script, ["README.md", "index.html"]),
+    ).toContain(quiet);
+    for (const top of [["README.md", "server.js"], "refused"] as const)
+      expect(await says("agent", {}, script, top)).not.toContain(quiet);
   });
 
   it("open_pull_request asks an agent that names a day to come, or whose issue does, whether to wait for it (githost#1110)", async () => {

@@ -20,6 +20,15 @@ import type * as Pulls from "./pulls.ts";
 /** What a site's pages and their looks are written in, and little else is. */
 const PAGE = /\.(?:html?|css|astro|svelte|vue)$/i;
 
+/**
+ * What a page may use, and much else does too: its script, its data, its pictures. A calendar's whole page can be one
+ * script, so changing it changes the site, where the repository has a page.
+ */
+const USED = /\.(?:m?js|[jt]sx|ts|json|csv|svg|png|jpe?g|gif|webp|avif)$/i;
+/** Of those, what no page shows: a package's own files, settings, types and tests. */
+const UNSEEN =
+  /(?:^|\/)(?:package(?:-lock)?|tsconfig[^/]*)\.json$|\.(?:config|test|spec|d)\.[^./]+$/i;
+
 /** The events a workflow puts a site online by. */
 const DEPLOYS_ON = ["push", "release", "schedule", "workflow_dispatch"];
 
@@ -31,24 +40,31 @@ const mayBeOnline = (sql: SqlStorage): boolean =>
   CiRunsSql.ranOn(sql, DEPLOYS_ON);
 
 /**
- * Whether `pull`, just opened, changes a website into the default branch and nothing here puts it online. The paths are
- * those its branch's push measured, so a fork's, or a branch whose measure isn't in yet, is never said to.
+ * Whether `pull`, just opened, changes a website into the default branch and nothing here puts it online: "yes", or
+ * "if-a-page" where that hangs on whether the repository has a page that may use what it changes, which whoever asks
+ * looks up. The paths are those its branch's push measured, so for a fork's, or a branch whose measure isn't in yet,
+ * it's always "no".
  */
 export function siteNotOnline(
   context: Repo.Context,
   pull: { readonly head: Pulls.Branch; readonly base: Pulls.Branch },
-): boolean {
+): Pulls.SiteNotOnline {
   const { sql, entity } = context;
   if (
     pull.head.repoId !== entity.repoId ||
     pull.base.ref !== entity.defaultBranch
   )
-    return false;
+    return "no";
   const row = OverlapsSql.selectBranch(sql, "refs/heads/" + pull.head.ref);
-  if (row === undefined || row.headOid !== pull.head.oid) return false;
-  return (
-    row.paths.some((p) => PAGE.test(p)) &&
-    !row.paths.some((p) => /^\.git(?:hub|host)\/workflows\//.test(p)) &&
-    !mayBeOnline(sql)
-  );
+  if (row === undefined || row.headOid !== pull.head.oid) return "no";
+  const changes = row.paths.some((p) => PAGE.test(p))
+    ? "yes"
+    : row.paths.some((p) => USED.test(p) && !UNSEEN.test(p))
+      ? "if-a-page"
+      : "no";
+  return changes === "no" ||
+    row.paths.some((p) => /^\.git(?:hub|host)\/workflows\//.test(p)) ||
+    mayBeOnline(sql)
+    ? "no"
+    : changes;
 }

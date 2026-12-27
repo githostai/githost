@@ -53,6 +53,7 @@ import {
   viaField,
   editedField,
 } from "./collab-kit.ts";
+import { CODE_PURPOSE, readCode } from "./code-tools.ts";
 import { comingDay } from "./coming-day.ts";
 import {
   IMAGES_SCHEMA,
@@ -550,6 +551,36 @@ async function nobodyAsked(ctx: ToolContext, listed: boolean): Promise<string> {
 }
 
 /**
+ * Whether the repository has a page at its top, at commit `ref`: a script or a picture that's changed is then part of a
+ * site. A page kept only in a folder isn't looked for, and one that can't be read counts as none. One call.
+ */
+async function hasAPage(
+  ctx: ToolContext,
+  repo: { readonly owner: string; readonly name: string },
+  ref: string,
+): Promise<boolean> {
+  try {
+    const top = await readCode(
+      ctx,
+      repo,
+      "tree",
+      { ref, recursive: false, limit: 500 },
+      "open_pull_request",
+    );
+    return (
+      "entries" in top &&
+      top.entries.some((e) => e.type === "blob" && /\.html?$/i.test(e.name))
+    );
+  } catch (error) {
+    // It's open all the same.
+    console.error(
+      failureLine("open_pull_request: whether there's a page", error),
+    );
+    return false;
+  }
+}
+
+/**
  * Said to an agent whose pull request changes a website that nothing on githost puts online (the repository says so as
  * it opens: pulls-site.ts), and that listed nothing for after the merge (githost#1111). A small agent never tells its
  * person that a merged page isn't one others can see, and never finds the guide. A host may still be watching from
@@ -645,10 +676,11 @@ const openPullRequest: Tool = {
   ),
   annotations: { title: "Open a pull request", ...WRITE_ONCE },
   purpose: COLLAB_PURPOSE,
-  otherPurposes: [GOAL_PURPOSE],
+  otherPurposes: [GOAL_PURPOSE, CODE_PURPOSE],
   // The directory batch, the write; a fork's head adds its directory read and its tip. Reviewers asked add a write,
   // and the agent's goal and its issue (dayToCome); nobody asked, whoever set its goal and their name. One upload an image.
-  bound: 7 + MAX_IMAGES,
+  // A script changed adds the top folder, to see whether there's a page (hasAPage).
+  bound: 8 + MAX_IMAGES,
   write: true,
   tells: true,
   async handler(a, ctx) {
@@ -705,7 +737,9 @@ const openPullRequest: Tool = {
     const site =
       ctx.principal.kind === "agent" &&
       after === undefined &&
-      opened.siteNotOnline === true;
+      (opened.siteNotOnline === "yes" ||
+        (opened.siteNotOnline === "if-a-page" &&
+          (await hasAPage(ctx, r, opened.head.oid))));
     // Refused, it's open all the same: said, so nobody opens it again.
     let refused: string | undefined;
     if (askedIds.length > 0)
