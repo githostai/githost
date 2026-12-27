@@ -194,6 +194,22 @@ void describe("what others reach of an account, an organization and their Projec
         continue;
       const path = fill(r.path);
       const a = await ask(ada, "GET", path);
+      // A delivery that failed is tried again by itself: one asked for is a redelivery, or has a new guid.
+      if (r.path.endsWith("/deliveries")) {
+        const sent: unknown = JSON.parse(a.text);
+        ok(Array.isArray(sent), a.text);
+        out[path] = [
+          ...new Set(
+            sent.map(
+              (d) =>
+                String(field(d, "guid")) + " " + String(field(d, "redelivery")),
+            ),
+          ),
+        ]
+          .sort()
+          .join(", ");
+        continue;
+      }
       out[path] =
         `${String(a.status)} ` +
         a.text.replace(
