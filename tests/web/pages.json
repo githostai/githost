@@ -115,6 +115,9 @@
   "../components/repo/LateModTrial.astro": [
     "mods: a reader sees what runs in a repository, who answers for it and when each schedule next runs; so does a stranger to a public one; only who can write there reads why one failed; the Overview opens the page; axe-clean"
   ],
+  "../components/repo/ModsHere.astro": [
+    "mods: a reader sees what runs in a repository, who answers for it and when each schedule next runs; so does a stranger to a public one; only who can write there reads why one failed; the Overview opens the page; axe-clean"
+  ],
   "../components/spend/IssueSpent.astro": [
     "what the agents spent: two owners' agents report usage on an issue, and the issue's island shows it"
   ],
@@ -237,8 +240,8 @@
     "a commit its agent put on main says what its goal was, in the words it was set in, to whoever may read its goals: signed out or passing by, there's not a word of them",
     "an agent's goal that's an issue in a private repository is named on its commit's page only to whoever can read that one: its organization's other owner reads neither the name nor the brief",
     "compare highlights a diff as escaped text: markup in a blob stays text",
-    "page /acceptance/atlas/commit/d494756586938f4e839a2ebdab52d269707e446b renders CI and is axe-clean",
-    "page /acceptance/atlas/commit/d494756586938f4e839a2ebdab52d269707e446b renders real data and is axe-clean",
+    "page /acceptance/atlas/commit/700f950e87a700ba5691760b6b305a0b035b4c6f renders CI and is axe-clean",
+    "page /acceptance/atlas/commit/700f950e87a700ba5691760b6b305a0b035b4c6f renders real data and is axe-clean",
     "search: Repositories, Commits and Issues tabs show results, axe-clean",
     "signed out: a public repository's pages read, with nothing about the viewer or its people; private reads as missing; writes and people sign in; page views are limited per client",
     "work an agent put on main by itself leads to the page it changed: a commit at its top, and a pull request it merged itself by each page's name"
@@ -442,6 +445,7 @@
     "a check run's annotation shows on the files tab at its diff line, escaped, axe-clean; one off the diff doesn't",
     "a comment on a whole file, from its head on the files tab: at the top of the file, and in the conversation (githost#811)",
     "a line comment from the files tab, a reply in its thread, and the conversation shows both",
+    "a merged pull request's changed files: over them, whether the change is online, in each place it went to; axe-clean",
     "a pending review from the files tab: comments only you see, edited, then sent as one review",
     "a reader sees no Settings tab and no merge controls, and a verdict that says it won't count",
     "a review that was asked for says it was sent: approve and request changes, each sent directly and by finishing a pending review",
