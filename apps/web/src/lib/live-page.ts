@@ -415,7 +415,8 @@ function stillOffered(row: Element, next: Element): boolean {
 /**
  * A list of things to press, while its reader is on it: each row says what's so now, in the place it had. One that's
  * gone from it keeps its room, marked `data-live-over`, so that it offers nothing that's past (githost#981). Where that
- * leaves the order as it should be, or rows only come after the last, the rest of the part is written too.
+ * leaves the order as it should be, or rows only come after the last, the rest of the part is written too. One it only
+ * names under them (`data-live-line`, its key) is marked alike.
  */
 function keepStill(part: Element, next: Element): HeldBack {
   if (!waitedThen.has(part)) waitedThen.set(part, waitingIn(part));
@@ -432,6 +433,14 @@ function keepStill(part: Element, next: Element): HeldBack {
       row.toggleAttribute("data-live-over", !stillOffered(row, next));
     else if (!filling(row)) become(row, now);
   }
+  // Those only named under the rows: with a row held, an answered one still read as waiting beside a count that had dropped.
+  const waiting = waitingIn(next);
+  const unread = next.querySelector("[data-live-unread]") !== null;
+  for (const line of part.querySelectorAll("[data-live-line]"))
+    line.toggleAttribute(
+      "data-live-over",
+      !unread && !waiting.has(line.getAttribute("data-live-line")),
+    );
   return held;
 }
 

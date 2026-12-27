@@ -125,10 +125,11 @@ const written = (p: NamePart) => ("text" in p ? p.text : p.code);
                   const b = briefOf(r);
                   const name = r.who === null || b.title === r.who ? null : nameOf(r.who);
                   return (
-                    <li>
+                    <li data-live-line={r.key}>
                       <a href={b.href}>{b.title === r.who ? nameOf(r.who) : b.title}</a>
                       {/* When, first: a long question is cut at its end. */}
                       <p>{r.byYou === true && b.title === r.askedFor && "You asked for this · "}{r.since !== null && <><Time at={r.since} format="words" />{(name !== null || b.says !== "") && " · "}</>}{r.others > 0 && `${plural(r.others + 1, "question")} · `}{name} {b.says}</p>
+                      <span class="wt-over">Not waiting for you anymore</span>
                     </li>
                   );
                 })}
@@ -179,6 +180,10 @@ const written = (p: NamePart) => ("text" in p ? p.text : p.code);
   .wt-act { position: relative; }
   .wt-row[data-live-over] .wt-act .wt-over { visibility: visible; position: absolute; inset-block-start: 0; inset-inline-start: 0; font-size: var(--text-sm); color: var(--fg-muted); }
   .wt-row[data-live-over] :is(.wt-quote, .wt-words) { color: var(--fg-muted); }
+  .wt-lines li { position: relative; }
+  .wt-lines > [data-live-over] :is(a, p) { color: var(--fg-muted); }
+  .wt-lines > [data-live-over] p { visibility: hidden; }
+  .wt-lines > [data-live-over] .wt-over { display: inline; position: absolute; inset-inline-start: 0; inset-block-end: var(--space-inline); font-size: var(--text-sm); color: var(--fg-muted); }
   .wt-more { margin-top: var(--space-parts); }
   .wt-also h3 { margin: 0; font-size: var(--text-sm); font-weight: var(--fw-semibold); color: var(--fg-muted); }
   .wt-lines { list-style: none; margin: 0; padding: 0; }

@@ -85,11 +85,13 @@ function mentionsIn(
     .sort((a, b) =>
       a.asks === b.asks ? b.at - a.at : Number(b.asks) - Number(a.asks),
     )
-    .map((w) => ({
+    .map((w, at, all) => ({
       by: w.by,
       passages: w.passages,
       wrote: { what: w.what, id: w.id },
-      ...(w.asks && (w.whole !== undefined || !w.more)
+      // Two agents may each wait on an answer there, and the slot knows one question: each author's first has it whole.
+      ...(all.findIndex((o) => o.by === w.by) === at &&
+      (w.whole !== undefined || !w.more)
         ? {
             whole: {
               text: w.whole?.text ?? w.words,

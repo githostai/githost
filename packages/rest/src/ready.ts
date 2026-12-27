@@ -110,7 +110,7 @@ function askShape(
     /** Null where their account is gone. */
     readonly author: string | null;
     readonly quote: string;
-    /** All of what was written, where somebody waits for the answer, and how many paragraphs it had: `text` may be only its beginning. */
+    /** All of what was written, and how many paragraphs it had: `text` may be only its beginning. Absent where only the quote was kept. */
     readonly whole?:
       | { readonly text: string; readonly paragraphs: number }
       | undefined;

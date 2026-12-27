@@ -1192,7 +1192,7 @@ interface ReadyMention {
   readonly passages: readonly string[];
   /** Which comment, review comment or review it is: a link opens there. */
   readonly wrote: { readonly what: WroteWhat; readonly id: number };
-  /** The question somebody waits on, all of it to WHOLE_CHARS, and its paragraphs' count (githost#1160). Absent for any other, and where only its beginning was kept. */
+  /** The first of its author's here, all of it to WHOLE_CHARS, and its paragraphs' count (githost#1160): it may be what they wait on. Absent for the rest, and where only its beginning was kept. */
   readonly whole?:
     | { readonly text: string; readonly paragraphs: number }
     | undefined;
