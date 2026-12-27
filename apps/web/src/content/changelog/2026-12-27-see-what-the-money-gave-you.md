@@ -1,7 +1,7 @@
 ---
 title: "See what a job gave you, beside what it cost"
 date: "2026-12-27"
-order: 8
+order: 9
 added: "2026-12-27T14:00:00Z"
 docs:
   label: "Where the money went"

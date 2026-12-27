@@ -3459,6 +3459,90 @@ jobs:
     },
   );
 
+  // Its worst case: an issue here is the goal, two commits did it, each changed the page's words, and Done can close it.
+  await check(
+    "Done on an agent's goal: over it, its page says which of its person's words the whole job took away; axe-clean",
+    async () => {
+      const ada$ = { auth: `Bearer ${ada.token}` };
+      const agent = await api<{ id: number; login: string; token: string }>(
+        "POST",
+        "/api/v3/user/agents",
+        { ...ada$, body: { name: "shortener" } },
+      );
+      const repo = await api<{ full_name: string }>(
+        "POST",
+        "/api/v3/user/repos",
+        { ...ada$, body: { name: "shorter-page", auto_init: true } },
+      );
+      const at = `/api/v3/repos/${repo.full_name}`;
+      await api(
+        "PUT",
+        `${at}/collaborators/${encodeURIComponent(agent.login)}`,
+        { ...ada$, body: { permission: "push" } },
+      );
+      const rule = "Bring the boat back by six.";
+      const put = async (
+        auth: string,
+        words: readonly string[],
+        sha?: string,
+      ): Promise<{ blob: string; commit: string }> => {
+        const { content, commit } = await api<{
+          content: { sha: string };
+          commit: { sha: string };
+        }>("PUT", `${at}/contents/rates.html`, {
+          auth,
+          body: {
+            message: "The rates page",
+            content: btoa(words.map((w) => `<p>${w}</p>\n`).join("")),
+            ...(sha === undefined ? {} : { sha }),
+          },
+        });
+        return { blob: content.sha, commit: commit.sha };
+      };
+      const first = await put(ada$.auth, [rule, "Dogs are welcome."]);
+      await api("POST", `${at}/issues`, {
+        ...ada$,
+        body: { title: "Make the rates page shorter", body: "It's *long*." },
+      });
+      const goal = `/api/v3/users/${agent.login}/goal`;
+      await api("PUT", goal, {
+        ...ada$,
+        body: {
+          sentence: `${repo.full_name}#1`,
+          issue: { repository: repo.full_name, number: 1 },
+        },
+      });
+      const its = `Bearer ${agent.token}`;
+      const second = await put(its, ["Dogs are welcome."], first.blob);
+      const last = await put(its, ["Dogs are welcome.", "Hello."], second.blob);
+      await api("POST", `${goal}/claim`, {
+        auth: its,
+        body: {
+          evidence: [
+            { kind: "commit", ref: `${repo.full_name}@${last.commit}` },
+          ],
+        },
+      });
+      const page = `/agents/${agent.login}`;
+      const asks = await b.get(page);
+      const line = must(
+        /fetch\("(\/_server-islands\/WorkWords\?[^"]+)"/.exec(asks.html)?.[1],
+        `over Done (${String(asks.status)}), what the work did to the words`,
+      );
+      const said = await b.get(line);
+      // The last commit alone took nothing away: the one before it did.
+      expect(
+        shows(said.html, "1 sentence is gone") && said.html.includes(rule),
+        `it doesn't say which sentence is gone (${String(said.status)}): ${said.html.replace(/<[^>]+>/g, " ")}`,
+      );
+      const v = await audit(
+        page,
+        asks.html.replace("</main>", `${said.html}</main>`),
+      );
+      expect(v.length === 0, v.join("\n    "));
+    },
+  );
+
   await check(
     "Restore…: a revoked agent's page offers it to its person, behind a confirmation; restored, a page of its own shows its new token once, and the token works; axe-clean",
     async () => {

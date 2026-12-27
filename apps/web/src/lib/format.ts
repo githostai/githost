@@ -528,6 +528,14 @@ export const activityPath = () => "/activity";
 /** Target: `/<owner>/<repo>/commit/<sha>`. */
 export const commitPath = (repo: string, oid: string) =>
   `${repoPath(repo)}/commit/${oid}`;
+/** The commit a page's link says to answer about (`?asked=`, askedAt): undefined for none. The commit's own page decides whether it asks. */
+export const askedIn = (url: URL): string | undefined =>
+  /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.exec(
+    url.searchParams.get("asked") ?? "",
+  )?.[0];
+/** A page of the work commit `oid` brought, with the way back to say whether it's done. */
+export const askedAt = (page: string, oid: string): string =>
+  `${page}&${new URLSearchParams({ asked: oid }).toString()}`;
 /**
  * A commit of pull request `pull`: commitPath's page, and for one from a fork the pull's number too,
  * since until it's merged the commit is only in the fork.

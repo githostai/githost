@@ -1,7 +1,7 @@
 ---
 title: "Know how large a repository can be before you import it"
 date: "2026-12-27"
-order: 12
+order: 13
 added: "2026-12-27T14:00:00Z"
 docs:
   label: "How large a repository can be"

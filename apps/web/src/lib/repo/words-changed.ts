@@ -8,7 +8,7 @@ import type { CodeDiffFile } from "@githost/engine/contract";
 import { CAP_PATHS } from "@githost/repo/overlaps";
 import { type ChangedWords, changedWords } from "../changed-words.ts";
 import {
-  type GoneAndNew,
+  besidesWords,
   goneAndNew,
   mostLost,
   textKind,
@@ -28,6 +28,8 @@ const COMPARED = 20;
 /** The most text compared in all, in characters: a small page takes under a millisecond, and 256 KB of one about 100. */
 const MOST = 2 * 1024 * 1024;
 const TURNED = 0.7;
+/** The files that `changedFiles` lists: with this many there may be more. */
+export const FILES = 100;
 /** How many of the rest are named. */
 const NAMED = 5;
 
@@ -38,6 +40,8 @@ export type PageWords =
       /** How many different sentences it had. */
       readonly was: number;
       readonly words: ChangedWords;
+      /** Those of its gone sentences that still stand somewhere else in it. */
+      readonly still: readonly string[];
       /** It's a list of lines, such as prices: its lines are compared and not its sentences. */
       readonly byLine: boolean;
       /** The other pages where the very same words are gone, changed and new. */
@@ -59,12 +63,9 @@ export interface WordsChanged {
   readonly more: number;
   /** The paths of the first few of those: a rule may be lost in one, and nothing else says which they are. */
   readonly others: readonly string[];
+  /** The compared pages where something besides the words changed too, such as a link's address or a script. */
+  readonly besides: readonly string[];
 }
-
-const marked = ({ gone, fresh, was }: GoneAndNew) => ({
-  words: changedWords(gone, fresh),
-  was,
-});
 
 /**
  * How surely a page lost something, for which one stands open: by its sentence least like anything new, or for one whose
@@ -91,7 +92,7 @@ function together(pages: readonly PageWords[]): readonly PageWords[] {
       out.push(p);
       continue;
     }
-    const key = JSON.stringify([p.byLine, p.words]);
+    const key = JSON.stringify([p.byLine, p.words, p.still]);
     const first = by.get(key);
     by.set(
       key,
@@ -191,6 +192,7 @@ export async function wordsChanged(
     const pages: PageWords[] = [];
     const compared: NumbersPage[] = [];
     const left: string[] = [];
+    const besides: string[] = [];
     let read = 0;
     for (const { path, oldPath, status } of asked) {
       const before = old.get(oldPath ?? path);
@@ -202,13 +204,16 @@ export async function wordsChanged(
       else {
         read += before.length + after.length;
         const kind = textKind(path) ?? "lines";
-        const { words, was } = marked(goneAndNew(before, after, kind));
+        const { gone, fresh, still, was } = goneAndNew(before, after, kind);
+        const words = changedWords(gone, fresh);
+        if (besidesWords(before, after, kind)) besides.push(path);
         if (kind !== "lines")
           compared.push({ path, titles: titlesOf(after, kind), words });
         pages.push({
           is: "compared",
           path,
           words,
+          still: words.gone.filter((s) => still.includes(s)),
           was,
           byLine: kind === "lines",
           also: [],
@@ -231,6 +236,7 @@ export async function wordsChanged(
         0,
         NAMED,
       ),
+      besides,
     };
   } catch (e) {
     console.error(

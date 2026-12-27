@@ -4,7 +4,7 @@
  * components/agents/GoalBeside.astro; the agent's own page):
  *
  * - When the agent says it's done and the reader may answer: what each answer does, then "Done…" or "Not yet…", each with a few
- *   words the agent reads and the goal keeps (what shows it's met, what's missing). Where somebody else
+ *   words the agent reads and the goal keeps (anything they'd tell it, what's missing). Where somebody else
  *   set it, it says they haven't answered, and the reader's buttons are the quiet ones.
  * - Otherwise, for whoever may change it: "Change goal…", or "Set its next goal…" after Done, whether
  *   or not a session is live, saying when the agent reads it (after the step it's on, woken to it, or
@@ -89,7 +89,8 @@ const words = of === "program" ? {
   whose: "your program",
 } : {
   each: `Done marks the goal met, and ${shown} stops working toward it. Not yet sends it back to the goal with what you say is missing.`,
-  done: `What shows it's done? ${shown} reads this, and the goal is met.`,
+  // Whoever presses it has looked: asked for proof, a new reader "wasn't sure if I had to prove something" (githost#1142).
+  done: `Anything to tell ${shown}? (optional)`,
   notYet: `What's still missing? ${shown} reads this and goes on with its goal.`,
   finish: "Mark the goal met",
   kept: "it's kept with the goal",
@@ -124,7 +125,8 @@ const id = (part: string) => `goal-${part}-${String(agentId)}`;
             <input type="hidden" name="verdict" value={verdict} />
             {g.version !== null && <input type="hidden" name="version" value={g.version} />}
             <label for={field}>{verdict === "done" ? words.done : words.notYet}</label>
-            <textarea id={field} name="reason" rows="2" required aria-describedby={[...(missing ? [`${field}-e`] : []), ...(reads === undefined ? [] : [`${field}-r`])].join(" ") || undefined} data-focus-on-load={missing || asked ? "" : undefined}></textarea>
+            <textarea id={field} name="reason" rows="2" required={verdict === "not_yet" || of === "program"} aria-describedby={[...(missing ? [`${field}-e`] : []), ...(reads === undefined ? [] : [`${field}-r`])].join(" ") || undefined} data-focus-on-load={missing || asked ? "" : undefined}></textarea>
+            {verdict === "done" && of === "program" && <input type="hidden" name="needs" value="words" />}
             {missing && <p class="gf-note" id={`${field}-e`}>{verdict === "done" ? `Say what shows it, in a few words: ${words.kept}.` : "Say what's missing, so it knows what to do next."}</p>}
             {verdict === "done" && stillAsks.length > 0 && (
               <div class="gf-asks">
@@ -136,7 +138,7 @@ const id = (part: string) => `goal-${part}-${String(agentId)}`;
             )}
             {verdict === "done" && closing !== undefined && (
               <div class="gf-closes">
-                <label><input type="checkbox" name="closes" value={closing.issue} checked={closing.alsoOf.length === 0} aria-describedby={closing.alsoOf.length === 0 ? undefined : `${field}-c`} /> <span>Close {closing.issue} too</span></label>
+                <label><input type="checkbox" name="closes" value={closing.issue} checked={closing.alsoOf.length === 0} aria-describedby={closing.alsoOf.length === 0 ? undefined : `${field}-c`} /> <span>Close “{closing.title}” too <span class="gf-quiet">({closing.issue})</span></span></label>
                 {closing.alsoOf.length > 0 && <p class="gf-quiet" id={`${field}-c`}>It's also what {also(closing.alsoOf)} to finish, so it stays open unless you tick this.</p>}
               </div>
             )}

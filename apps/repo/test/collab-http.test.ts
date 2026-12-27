@@ -7292,3 +7292,360 @@ describe("a send with its box's id (githost#787)", () => {
     expect((await settle(stub, OTHER)).status).toBe(404);
   });
 });
+
+// A public repository's issues are open to everybody: they open them, comment on them and react. What orders the
+// work, and what somebody else wrote, isn't theirs to change. Each row is asked by somebody with no more than that,
+// who is refused, and then by somebody with triage, who isn't: so a row that would fail for everybody is seen.
+describe("what a reader may not change on an issue", () => {
+  const ROLES = new Map<number, Reach.RoleAnswer["role"]>([
+    [MEMBER, "triage"],
+    [OTHER, "read"],
+  ]);
+  /** The owner's: issue 1 (labeled, assigned, in a milestone, above 2), 2 (blocked by 1) and 3, and a comment on 1. */
+  async function world(): Promise<{
+    readonly stub: DurableObjectStub<RepoDomain>;
+    readonly comment: number;
+    readonly label: number;
+  }> {
+    const { stub } = await repo("public", fakes(ROLES));
+    const mine = async (method: string, path: string, body?: unknown) => {
+      const made = await call(stub, OWNER, method, path, body);
+      expect(made.status, method + " " + path).toBeLessThan(300);
+      return made.body;
+    };
+    await mine("PUT", "/labels/bug", { color: "ff0000" });
+    await mine("PUT", "/labels/bug", { color: "00ff00" });
+    await mine("POST", "/milestones", { title: "One" });
+    await mine("PATCH", "/milestones/1", { title: "First" });
+    for (const title of ["A", "B", "C"])
+      await mine("POST", "/issues", { title });
+    await mine("PATCH", "/issues/1", { title: "A again", milestone: 1 });
+    await mine("PATCH", "/issues/1", { state: "closed" });
+    await mine("PATCH", "/issues/1", { state: "open" });
+    await mine("PUT", "/issues/1/labels", { labels: ["bug"] });
+    await mine("PUT", "/issues/1/labels", { labels: [] });
+    await mine("PUT", "/issues/1/labels", { labels: ["bug"] });
+    await mine("POST", "/issues/1/assignees", { assignees: [OWNER] });
+    await mine("POST", "/issues/1/sub_issues", { sub_issue_id: 2 });
+    await mine("POST", "/issues/2/dependencies/blocked_by", { issue_id: 1 });
+    const at = "/issues/1/comments";
+    const { commentId } = (await mine("POST", at, { body: "Said" })) as {
+      commentId: number;
+    };
+    await mine("PATCH", "/issues/comments/" + String(commentId), {
+      body: "Said again",
+    });
+    const { labelId } = (await mine("GET", "/labels/bug")) as {
+      labelId: number;
+    };
+    return { stub, comment: commentId, label: labelId };
+  }
+
+  type Ask = (w: {
+    readonly comment: number;
+    readonly label: number;
+  }) => readonly [method: string, path: string, body?: unknown];
+  const restore =
+    (thing: (w: Parameters<Ask>[0]) => string): Ask =>
+    (w) => [
+      "POST",
+      "/issues/versions/restore",
+      { thingId: thing(w), version: 1 },
+    ];
+  const rows: readonly (readonly [what: string, ask: Ask])[] = [
+    ["its title", () => ["PATCH", "/issues/1", { title: "Theirs" }]],
+    ["its text", () => ["PATCH", "/issues/1", { body: "Theirs" }]],
+    ["whether it's open", () => ["PATCH", "/issues/1", { state: "closed" }]],
+    ["its labels", () => ["PUT", "/issues/1/labels", { labels: [] }]],
+    ["a label it has", () => ["DELETE", "/issues/1/labels/bug"]],
+    [
+      "who it's assigned to",
+      () => ["POST", "/issues/1/assignees", { assignees: [MEMBER] }],
+    ],
+    [
+      "who it's taken from",
+      () => ["DELETE", "/issues/1/assignees", { assignees: [OWNER] }],
+    ],
+    ["its lock", () => ["PUT", "/issues/1/lock", {}]],
+    [
+      "what's under it",
+      () => ["POST", "/issues/1/sub_issues", { sub_issue_id: 3 }],
+    ],
+    [
+      "what's taken from under it",
+      () => ["DELETE", "/issues/1/sub_issue", { sub_issue_id: 2 }],
+    ],
+    [
+      "what blocks it",
+      () => ["POST", "/issues/3/dependencies/blocked_by", { issue_id: 1 }],
+    ],
+    [
+      "what no longer blocks it",
+      () => ["DELETE", "/issues/2/dependencies/blocked_by/1"],
+    ],
+    [
+      "somebody else's comment",
+      (w) => [
+        "PATCH",
+        "/issues/comments/" + String(w.comment),
+        { body: "Theirs" },
+      ],
+    ],
+    [
+      "whether somebody else's comment stays",
+      (w) => ["DELETE", "/issues/comments/" + String(w.comment)],
+    ],
+    [
+      "which comment is pinned",
+      (w) => ["PUT", "/issues/comments/" + String(w.comment) + "/pin"],
+    ],
+    ["a new label", () => ["PUT", "/labels/new", { color: "123456" }]],
+    ["a label's color", () => ["PUT", "/labels/bug", { color: "123456" }]],
+    ["whether a label stays", () => ["DELETE", "/labels/bug"]],
+    ["a new milestone", () => ["POST", "/milestones", { title: "Two" }]],
+    ["a milestone", () => ["PATCH", "/milestones/1", { title: "Theirs" }]],
+    ["whether a milestone stays", () => ["DELETE", "/milestones/1"]],
+    ["its title, put back", restore(() => "issue/1/title")],
+    ["its state, put back", restore(() => "issue/1/state")],
+    ["its labels, put back", restore(() => "issue/1/labels")],
+    ["a comment, put back", restore((w) => "comment/" + String(w.comment))],
+    ["a label, put back", restore((w) => "label/" + String(w.label))],
+    ["a milestone, put back", restore(() => "milestone/1")],
+  ];
+  it.each(rows)("%s", async (_, ask) => {
+    const w = await world();
+    const [method, path, body] = ask(w);
+    expect((await call(w.stub, OTHER, method, path, body)).status).toBe(403);
+    const letIn = await call(w.stub, MEMBER, method, path, body);
+    expect(letIn.status, JSON.stringify(letIn.body)).toBeLessThan(300);
+  });
+
+  it("a reaction, once the conversation is locked", async () => {
+    const w = await world();
+    const react = async (who: number, content: string) => {
+      const at = "/issues/comments/" + String(w.comment) + "/reactions";
+      return (await call(w.stub, who, "POST", at, { content })).status;
+    };
+    expect(await react(OTHER, "+1")).toBe(201);
+    await call(w.stub, OWNER, "PUT", "/issues/1/lock", {});
+    expect(await react(OTHER, "heart")).toBe(403);
+    expect(await react(OWNER, "heart")).toBe(201);
+  });
+});
+
+describe("what a reader may not change on a pull request", () => {
+  const ROLES = new Map<number, Reach.RoleAnswer["role"]>([
+    [MEMBER, "write"],
+    [OTHER, "read"],
+  ]);
+  interface World {
+    readonly stub: DurableObjectStub<RepoDomain>;
+    readonly review: number;
+    readonly comment: number;
+    readonly discarded: number;
+  }
+  /**
+   * The owner's pull request 1, a member's review of it with a comment on a line, and the review the member
+   * wrote and threw away. Everything on it has an earlier version.
+   */
+  async function world(): Promise<World> {
+    const { stub, repoId } = await repo("public", fakes(ROLES));
+    const did = async (
+      who: number,
+      method: string,
+      path: string,
+      body?: unknown,
+    ) => {
+      const made = await call(stub, who, method, path, body);
+      expect(
+        made.status,
+        `${method} ${path} ${JSON.stringify(made.body)}`,
+      ).toBeLessThan(300);
+      return made.body;
+    };
+    await did(OWNER, "POST", "/pulls", {
+      title: "Wrap the header",
+      head: { ref: "wrap", oid: B, repoId },
+      base: { ref: "main", oid: A, repoId },
+    });
+    for (const draft of [true, false])
+      await did(OWNER, "PATCH", "/pulls/1", { draft });
+    for (const method of ["POST", "DELETE", "POST"])
+      await did(OWNER, method, "/pulls/1/requested_reviewers", {
+        reviewers: [MEMBER],
+      });
+    const comments = [{ path: "a.ts", line: 1, body: "Hmm." }];
+    await did(MEMBER, "POST", "/pulls/1/reviews", { comments });
+    const drafted = (await did(
+      MEMBER,
+      "GET",
+      "/pulls/1/reviews/pending",
+    )) as Pulls.PendingReviewVal;
+    await did(MEMBER, "DELETE", "/pulls/1/reviews/pending");
+    const { reviewId: review } = (await did(
+      MEMBER,
+      "POST",
+      "/pulls/1/reviews",
+      { event: "REQUEST_CHANGES", body: "Not yet.", comments },
+    )) as { reviewId: number };
+    await did(MEMBER, "PUT", `/pulls/1/reviews/${String(review)}`, {
+      body: "Not yet, again.",
+    });
+    const listed = (await did(OWNER, "GET", "/pulls/1/comments")) as {
+      items: readonly { commentId: number }[];
+    };
+    const [on] = listed.items;
+    if (on === undefined) throw new Error("no comment on a line");
+    await did(MEMBER, "PATCH", `/pulls/comments/${String(on.commentId)}`, {
+      body: "Hmm, why?",
+    });
+    for (const resolved of [true, false])
+      await did(
+        OWNER,
+        "PUT",
+        `/pulls/comments/${String(on.commentId)}/resolution`,
+        { resolved },
+      );
+    return {
+      stub,
+      review,
+      comment: on.commentId,
+      discarded: drafted.review.reviewId,
+    };
+  }
+
+  type Ask = (
+    w: World,
+  ) => readonly [method: string, path: string, body?: unknown];
+  const things: readonly (readonly [what: string, (w: World) => string])[] = [
+    ["a review", (w) => "review/" + String(w.review)],
+    ["a comment on a line", (w) => "review-comment/" + String(w.comment)],
+    ["a thread", (w) => "thread/" + String(w.comment)],
+    ["who's asked to review", () => "pull/1/reviewers"],
+    ["whether it's a draft", () => "pull/1/draft"],
+  ];
+  const rows: readonly (readonly [what: string, ask: Ask])[] = [
+    ["whether it's a draft", () => ["PATCH", "/pulls/1", { draft: true }]],
+    [
+      "who's asked to review",
+      () => ["DELETE", "/pulls/1/requested_reviewers", { reviewers: [MEMBER] }],
+    ],
+    [
+      "somebody else's review",
+      (w) => ["PUT", `/pulls/1/reviews/${String(w.review)}`, { body: "Yes." }],
+    ],
+    [
+      "whether somebody else's review stands",
+      (w) => [
+        "PUT",
+        `/pulls/1/reviews/${String(w.review)}/dismissals`,
+        { message: "Done." },
+      ],
+    ],
+    [
+      "somebody else's comment on a line",
+      (w) => ["PATCH", `/pulls/comments/${String(w.comment)}`, { body: "Yes" }],
+    ],
+    [
+      "whether somebody else's comment on a line stays",
+      (w) => ["DELETE", `/pulls/comments/${String(w.comment)}`],
+    ],
+    [
+      "whether a thread is settled",
+      (w) => [
+        "PUT",
+        `/pulls/comments/${String(w.comment)}/resolution`,
+        { resolved: true },
+      ],
+    ],
+    ...things.map(([what, thingId]): readonly [string, Ask] => [
+      what + ", put back",
+      (w) => [
+        "POST",
+        "/pulls/versions/restore",
+        { thingId: thingId(w), version: 1 },
+      ],
+    ]),
+  ];
+  it.each(rows)("%s", async (_, ask) => {
+    const w = await world();
+    const [method, path, body] = ask(w);
+    expect((await call(w.stub, OTHER, method, path, body)).status).toBe(403);
+    const letIn = await call(w.stub, MEMBER, method, path, body);
+    expect(letIn.status, JSON.stringify(letIn.body)).toBeLessThan(300);
+  });
+
+  it("the words of a review, even to who owns the repository", async () => {
+    const w = await world();
+    const at = `/pulls/1/reviews/${String(w.review)}`;
+    const words = async () =>
+      ((await call(w.stub, null, "GET", at)).body as { body: string }).body;
+    expect(
+      (await call(w.stub, OWNER, "PUT", at, { body: "Yes." })).status,
+    ).toBe(403);
+    const back = { thingId: `review/${String(w.review)}`, version: 1 };
+    expect(
+      (await call(w.stub, OWNER, "POST", "/pulls/versions/restore", back))
+        .status,
+    ).toBe(403);
+    expect(await words()).toBe("Not yet, again.");
+  });
+
+  it("a dismissed review, given its verdict back", async () => {
+    const w = await world();
+    const review = String(w.review);
+    await call(w.stub, OWNER, "PUT", `/pulls/1/reviews/${review}/dismissals`, {
+      message: "Done.",
+    });
+    const back = async (who: number) =>
+      (
+        await call(w.stub, who, "POST", "/pulls/versions/restore", {
+          thingId: "review/" + review,
+          version: 2,
+        })
+      ).status;
+    expect(await back(OTHER)).toBe(403);
+    expect(await back(MEMBER)).toBe(204);
+  });
+
+  it.each(things)(
+    "the earlier versions of %s, which they don't see",
+    async (_, thingId) => {
+      const w = await world();
+      const thing = thingId(w);
+      const read = async (who: number) =>
+        (await call(w.stub, who, "GET", "/pulls/versions?thing=" + thing))
+          .status;
+      const remove = async (who: number) =>
+        (
+          await call(w.stub, who, "POST", "/pulls/versions/delete", {
+            thingId: thing,
+            version: 1,
+          })
+        ).status;
+      expect([await read(OTHER), await remove(OTHER)]).toEqual([404, 404]);
+      expect([await read(MEMBER), await remove(MEMBER)]).toEqual([200, 204]);
+    },
+  );
+
+  it("a review somebody threw away, which only they find, whoever else asks", async () => {
+    const w = await world();
+    const thing = "pending/" + String(w.discarded);
+    const version = async (who: number, what: "restore" | "delete") =>
+      (
+        await call(w.stub, who, "POST", "/pulls/versions/" + what, {
+          thingId: thing,
+          version: 1,
+        })
+      ).status;
+    // Read, put back, then taken out of the history.
+    const ask = async (who: number) => [
+      (await call(w.stub, who, "GET", "/pulls/versions?thing=" + thing)).status,
+      await version(who, "restore"),
+      await version(who, "delete"),
+    ];
+    for (const who of [OWNER, OTHER])
+      expect(await ask(who)).toEqual([404, 403, 404]);
+    expect(await ask(MEMBER)).toEqual([200, 204, 204]);
+  });
+});

@@ -188,7 +188,8 @@ any others share a line that says on how many of them words are gone or changed.
 words are gone, changed and new, such as a new footer, count as one, so the page unlike the others isn't lost among them. Where only the numbers in a
 sentence changed, such as a new price on every page, those pages are one open list, each with what its number was and is now, and for a price, how far it moved. A line under the list says when all of them moved by the same amount, and names the few that didn't. Past the 20, or past
 about 2 MB of text, it names files that it hasn't compared. It compares what the files say, not how a page looks, so a sentence can still be in the
-file and not be shown on the page.
+file and not be shown on the page. A sentence that was there twice and is there once is listed as gone, with "It's still in another place." When a link, a picture or code
+changed in the same file, it says so, and doesn't compare it.
 
 **When your agent didn't ask you first,** the same parts are there afterward. If it merged its own pull request and no person
 reviewed it, the merged page keeps what you asked for and what's gone, and says "Nobody else reviewed it first." If it put its

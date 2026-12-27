@@ -53,9 +53,12 @@ after(async () => {
 async function ask(
   path: string,
   bearer: string,
+  method = "GET",
 ): Promise<{ status: number; json: unknown }> {
   const res = await mf.dispatchFetch("https://engine.local" + path, {
+    method,
     headers: { authorization: "Bearer " + bearer },
+    ...(method === "POST" ? { body: "{}" } : {}),
   });
   const text = await res.text();
   return { status: res.status, json: text === "" ? null : JSON.parse(text) };
@@ -80,6 +83,27 @@ void describe("the instance's line in workerd", () => {
       await seal("api", "x"),
     ])
       assert.ok([401, 403].includes((await ask("/instance", bearer)).status));
+  });
+});
+
+void describe("a workflow's plan in workerd", () => {
+  void it("is made only on repo's seal for it", async () => {
+    const good = await ask(
+      "/plan/start",
+      await seal("repo", "ci.plan"),
+      "POST",
+    );
+    assert.ok(![401, 403].includes(good.status), String(good.status));
+    for (const bearer of [
+      await seal("api", "ci.plan"),
+      await seal("repo", "x"),
+    ])
+      for (const route of ["start", "step", "called"])
+        assert.equal(
+          (await ask(`/plan/${route}`, bearer, "POST")).status,
+          403,
+          route,
+        );
   });
 });
 

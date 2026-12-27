@@ -97,6 +97,9 @@
   "../components/agents/StillOn.astro": [
     "runners and sessions: register a runner (credential once), start an agent on it, its Sessions tab and session page (transcript, acts), stop it, the runner's page, remove it; an org's runners; axe-clean"
   ],
+  "../components/agents/WorkWords.astro": [
+    "Done on an agent's goal: over it, its page says which of its person's words the whole job took away; axe-clean"
+  ],
   "../components/collab/SideProjects.astro": [
     "projects v2: settings save, close and delete; a draft opened, edited and converted in the item panel"
   ],

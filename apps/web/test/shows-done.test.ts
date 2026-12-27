@@ -1,7 +1,11 @@
 // What an agent gave as showing it's done, as its page and Home name it (githost/githost#157).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { shownRefs, showsDone } from "../src/lib/account/shows-done.ts";
+import {
+  lastCommit,
+  shownRefs,
+  showsDone,
+} from "../src/lib/account/shows-done.ts";
 import type { RefsNow } from "../src/lib/status-refs.ts";
 
 const HERE = "https://githost.example";
@@ -176,4 +180,15 @@ void test("any other address goes by itself, and only https or this githost's ow
       },
     ],
   );
+});
+
+void test("the last commit named speaks for the job, and none does where they're in two repositories", () => {
+  const at = (repo: string, oid: string) => ({
+    ref: `https://githost.example/${repo}/commit/${oid.repeat(40)}`,
+  });
+  const last = (...shown: { ref: string }[]) =>
+    lastCommit(shown, "https://githost.example")?.oid[0];
+  assert.equal(last(at("a/site", "1"), at("a/site", "2")), "2");
+  assert.equal(last(at("a/site", "1"), at("a/till", "2")), undefined);
+  assert.equal(last(), undefined);
 });

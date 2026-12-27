@@ -165,6 +165,8 @@ files, on a phone too.
   hold work you fetched from somebody else.
 - **A pull request's page isn't the repository's yet.** Opened from a pull request or by a commit's id, the line says so,
   since anybody who can open a pull request could have written it.
+- **Looking at what an agent says is done?** Opened from **See the page with its changes** on a commit, the page has **Say
+  whether it's done** above it, which takes you back to **Done…** and **Not yet…**.
 - **It can't act as you:** it can't read your githost, or do anything there.
 - **The pictures, stylesheets and fonts in files beside it show too,** from the same version: those that the page's own
   source or its stylesheets name, up to 60 files and 30 MB. githost says so when one isn't there.

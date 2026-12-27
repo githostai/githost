@@ -107,6 +107,8 @@ export function goalWords(sentence: string, links: RefsNow): string {
 export interface Closing {
   /** `owner/name#12`. */
   readonly issue: string;
+  /** What a reader knows it by: they may have written it, and never seen its number. */
+  readonly title: string;
   /** The reader's other agents that have it as their goal, by login: closed, it's closed under them. */
   readonly alsoOf: readonly string[];
 }
@@ -136,6 +138,7 @@ export function closingOf(
   if (now?.mayClose !== true) return undefined;
   return {
     issue: `${now.repo}#${String(ref.number)}`,
+    title: now.title,
     alsoOf: (now.goalOf ?? []).filter(
       (l) => l.toLowerCase() !== login.toLowerCase(),
     ),

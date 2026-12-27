@@ -139,13 +139,13 @@ async function repo(
   return world;
 }
 
-const person = (id: number): Principal => ({
+const person = (id: number, token: Principal["token"] = null): Principal => ({
   kind: "user",
   id,
   login: "u" + String(id),
   owner: null,
   chain: [],
-  token: null,
+  token,
   grantVersion: null,
   credential: { kind: "signed-in" },
   session: null,
@@ -156,6 +156,7 @@ async function as(
   who: number | null,
   purpose: "fetch" | "push" | "code",
   r2 = false,
+  token: Principal["token"] = null,
 ): Promise<GitAccess> {
   const claim = await testSeal({
     ...(purpose === "code"
@@ -170,7 +171,7 @@ async function as(
             on: await testSeal({
               iss: "auth",
               key: TEST_KEYS.authPrivate,
-              sub: person(who),
+              sub: person(who, token),
             }),
           },
   });
@@ -410,6 +411,32 @@ describe("files kept in Git LFS", () => {
     await expect(LfsClient.verify(web, open.name, file)).rejects.toMatchObject({
       status: 403,
     });
+  });
+
+  it("gives somebody's limited token a private repository's files only where it reads its contents", async () => {
+    const w = await repo("private");
+    const file = await push(w, "shown to its readers");
+    const asked = { operation: "download", files: [file] } as const;
+    for (const [scopes, batch, read] of [
+      [{ metadata: "read", issues: "write" }, "forbidden", "forbidden"],
+      [{ contents: "read" }, ["here"], "here"],
+    ] as const) {
+      const limited = await as(READER, "fetch", false, {
+        id: "t1",
+        scopes,
+        repos: "all",
+        refs: null,
+        paths: null,
+        expiresAt: null,
+        agentsOrg: null,
+      });
+      expect(said(await LfsClient.batch(limited, w.name, asked))).toEqual(
+        batch,
+      );
+      const got = await LfsClient.read(limited, w.name, file);
+      expect("refused" in got ? got.refused : "here").toBe(read);
+      if (!("refused" in got)) await got.body?.cancel();
+    }
   });
 
   it("removes a file for good for an administrator alone, and says so to whoever asks for it", async () => {

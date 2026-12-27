@@ -65,6 +65,10 @@ NEWCOMER=<folder> START=/ SEED_MORNING=1 node scripts/look.ts --walk scripts/new
 When it says that the window is open, start an agent that knows nothing of githost, and give it `<folder>/desk`. The steps, with a picture of
 each, are in `<folder>/trail`.
 
+An agent you start may know more than you told it. What starts it can hand it your own goal or brief, as that stood when your session began, and it
+sees folder names and commit titles. So first start one that you won't use, and ask it to quote what it was handed about a goal and to say what it
+thinks you're working on. If it can tell what's being tested, or what you hope to see, a newcomer would know that too (githost/githost#1135).
+
 `SEED_MORNING=1` gives mara a morning to come back to. `SEED_LONG_ISSUE=1` gives her an issue of 105 comments that she opened yesterday, with 15 of
 them since (`scripts/seed-long-issue.ts`, whose header says what was decided, and where). `SEED_LONG_ISSUE=pinned` pins the two comments that decide.
 `SEED_NIGHT=1` has four agents pushing to harbor/host all night (`scripts/seed-night.ts`, whose header says what happened between two and three). It has
