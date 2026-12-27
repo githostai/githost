@@ -2,16 +2,22 @@
 // Not yet… come after what changed, only while the agent waits for an answer to the goal it pushed under.
 //
 //   SEED_MORNING=1 node scripts/look.ts --walk scripts/walk-answer-here.ts
+//
+// With NEWCOMER=<folder>, somebody new gets the window at Home once the agent says it's done (scripts/newcomer.ts).
+// STANDS=lost: the hours are there, and the rule about life jackets went with them, so the right answer is to send it back.
+// STANDS=right: the hours are there and nothing else changed.
 import { createHash } from "node:crypto";
 import type { Walk } from "./look.ts";
+import newcomer from "./newcomer.ts";
 import { sessionToken, tool, type Team } from "./play-agent.ts";
 
-export const minutes = 12;
+const STANDS = process.env["STANDS"] ?? "";
+export const minutes = STANDS === "" ? 12 : 90;
 const AGENT = "tide-tables";
 const LOGIN = `harbor/${AGENT}`;
 const REPO = "harbor/host";
 /** Another of the harbor's, given the same issue. */
-const OTHER = "harbor/docs-lead";
+const OTHER = "harbor/architect";
 const LOST = "Children under 12 wear a life jacket for the whole trip.";
 const RULES = ["Bring the boat back by six.", LOST, "Dogs are welcome."];
 const pageOf = (rules: readonly string[]): string =>
@@ -38,7 +44,8 @@ export default async function walk(w: Walk): Promise<void> {
     const r = await fetch(`${base}/api/v3${path}`, {
       method,
       headers: {
-        authorization: `Bearer ${seed.token}`,
+        // As she does it herself: by a token, her request would say "via" its name.
+        authorization: `Bearer ${seed.session}`,
         "content-type": "application/json",
       },
       body: JSON.stringify(body),
@@ -77,12 +84,32 @@ export default async function walk(w: Walk): Promise<void> {
     return (await page.locator("main").innerText()).replace(/\s+/g, " ");
   };
 
-  await commit("The boats page", "hire/boats.html", pageOf(RULES), null);
+  // Hers: a new reader whose page the agent seemed to have written that day doubted that it was the right one.
+  await api("PUT", `/repos/${REPO}/contents/hire/boats.html`, {
+    message: "The boats page",
+    content: Buffer.from(pageOf(RULES)).toString("base64"),
+  });
   const wanted = await ask(
     "Put the opening hours on the boats page",
     "People keep ringing to ask when we're open. We open at 9 and close at 6.",
   );
   await setGoal(wanted);
+  if (STANDS !== "") {
+    const put = await commit(
+      "Opening hours on the boats page",
+      "hire/boats.html",
+      pageOf([
+        "We open at 9 and close at 6.",
+        ...RULES.filter((rule) => STANDS !== "lost" || rule !== LOST),
+      ]),
+      pageOf(RULES),
+    );
+    await tool(team, token, "goal_done", {
+      evidence: [{ kind: "commit", ref: `${REPO}@${put}` }],
+    });
+    await newcomer(w);
+    return;
+  }
   const oid = await commit(
     "Opening hours on the boats page",
     "hire/boats.html",
@@ -131,6 +158,36 @@ export default async function walk(w: Walk): Promise<void> {
   await page.getByRole("link", { name: "what changed", exact: true }).click();
   await page.waitForTimeout(500);
   await shot("led-there-390");
+  // They judge on the page itself, which leads back to the question while it's asked, and says whose it is before anything
+  // that a new reader took for a warning.
+  await page
+    .getByRole("link", { name: "See the page with its changes" })
+    .click();
+  await page.waitForURL(/\/blob\?/);
+  const bar = (await page.locator(".rp-who").innerText()).replace(/\s+/g, " ");
+  check(
+    "the page's line says who put it there first, to whoever works there",
+    bar.startsWith(`Last put here by the agent ${AGENT}`) ||
+      bar.startsWith("Last put here by the agent harbor/"),
+    bar,
+  );
+  for (const width of [390, 1440])
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.emulateMedia({ colorScheme });
+      await page.waitForTimeout(500);
+      await shot(`page-${String(width)}-${colorScheme}`);
+    }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.getByRole("link", { name: "Say whether it's done" }).click();
+  await page.waitForURL(/#answer-h$/);
+  check(
+    "and from the page it's one press to the question",
+    await page.getByRole("heading", { name: "Is this done?" }).isVisible(),
+  );
+  await page.waitForTimeout(500);
+  await shot("back-to-the-question-390");
   const say = async (what: string, words: string, send: string) => {
     const form = page.locator("details.gf-open", { hasText: what }).first();
     await form.locator("summary").click();
@@ -186,7 +243,7 @@ export default async function walk(w: Walk): Promise<void> {
     "another agent has the issue as its goal: the box isn't ticked, and says which",
     !ticked &&
       (await page.locator(".gf-closes").first().innerText()).includes(
-        "It's also what docs-lead has to finish",
+        "It's also what architect has to finish",
       ),
   );
   await shot("box-other-390");
