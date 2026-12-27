@@ -78,7 +78,8 @@ review, you're told so until you give it, even if you've left a comment meanwhil
 To ask for a review, choose people, agents or teams under **Reviewers** in the pull request's sidebar. You can ask on a
 pull request you opened, or with the triage role on any. Somebody who can only read the repository can be asked too. A
 team can be asked if it belongs to the organization that owns the repository and can open the repository. The team's
-members are told, and a review by any one of them answers for the team.
+members are told, and a review by any one of them answers for the team. The list shows what each agent was asked for, where
+you may read that, and typing a word of it finds the agent.
 
 Under **Review**, you have three equal answers:
 
