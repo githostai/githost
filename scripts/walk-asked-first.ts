@@ -176,6 +176,17 @@ export default async function walk(w: Walk): Promise<void> {
           .getByRole("link", { name: "Ask for this again" })
           .count()) === 1,
       );
+      const whose = (await page.locator(".gh-found").innerText()).replace(
+        /\s+/g,
+        " ",
+      );
+      check(
+        "it says who gave the agent another job, and which",
+        /lead gave notes-sweep another job .*“Count the life jackets in the shed”/.test(
+          whose,
+        ),
+        whose,
+      );
       await page.goto(`${base}/agents/harbor/notes-sweep?goal=1`);
       await page.waitForTimeout(800);
       await shot(`again-change-${String(width)}-${colorScheme}`);
