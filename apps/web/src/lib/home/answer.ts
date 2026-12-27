@@ -339,15 +339,12 @@ function troubleOf(
     case "never-taken":
       return {
         ...base,
-        title: `${who} couldn't start`,
+        // Why is in the title, which is all a phone shows beside Start: pressed with the computer still off, it only waits again.
+        title: `${who} couldn't start: ${i.cause === "no-machine" ? "no computer was free" : n === 1 ? "its computer was off" : i.machine !== null ? "their computer was off" : "their computers were off"}`,
         detail:
           i.cause === "no-machine"
-            ? `No computer was free. Start ${n > 1 ? "them" : one !== null ? "it" : "the agent"} again.`
-            : n === 1
-              ? `Its computer was off. Once that's on, start ${one !== null ? shortOf(one) : "the agent"} again.`
-              : i.machine !== null
-                ? "The computer they run on was off. Once it's on, start them again."
-                : "Their computers were off. Once those are on, start them again.",
+            ? `Start ${n > 1 ? "them" : one !== null ? "it" : "the agent"} again.`
+            : `Once ${n > 1 && i.machine === null ? "those are" : "that's"} on, start ${n > 1 ? "them" : one !== null ? shortOf(one) : "the agent"} again.`,
         act: one !== null ? { kind: "restart", agent: one } : many,
       };
     default:

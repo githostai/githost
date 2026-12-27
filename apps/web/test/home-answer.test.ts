@@ -911,22 +911,17 @@ void test("one that its lead left stopped says whose it was, and one that's anyb
 
 void test("one that never started says its computer was off, and offers the start again", () => {
   const [off] = troublesOf(one("harbor/scout", "never-taken"), "mara", when);
-  assert.equal(off!.title, "scout couldn't start");
-  assert.equal(
-    off!.detail,
-    "Its computer was off. Once that's on, start scout again.",
-  );
+  assert.equal(off!.title, "scout couldn't start: its computer was off");
+  assert.equal(off!.detail, "Once that's on, start scout again.");
   assert.deepEqual(off!.act, { kind: "restart", agent: "harbor/scout" });
   const [full] = troublesOf(one("harbor/scout", "no-machine"), "mara", when);
-  assert.equal(full!.detail, "No computer was free. Start it again.");
+  assert.equal(full!.title, "scout couldn't start: no computer was free");
+  assert.equal(full!.detail, "Start it again.");
   assert.deepEqual(full!.act, { kind: "restart", agent: "harbor/scout" });
   // Two that waited for different computers: the list has each.
   const [two] = troublesOf(needs([group("never-taken", 2)], []), "mara", when);
-  assert.equal(two!.title, "2 agents couldn't start");
-  assert.equal(
-    two!.detail,
-    "Their computers were off. Once those are on, start them again.",
-  );
+  assert.equal(two!.title, "2 agents couldn't start: their computers were off");
+  assert.equal(two!.detail, "Once those are on, start them again.");
   assert.deepEqual(two!.act, { kind: "agents" });
 });
 
