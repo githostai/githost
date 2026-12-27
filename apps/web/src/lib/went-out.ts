@@ -35,6 +35,8 @@ export interface WentOut {
   readonly by?: "workflow" | number | undefined;
   /** For those two: the branch or tag it was put there from, where its deployment says one. */
   readonly from?: string | undefined;
+  /** For `unseen`: what's there is from before the change on the same branch, so the change certainly isn't in it. */
+  readonly without?: true | undefined;
 }
 
 type Deployed = Pick<
@@ -218,6 +220,7 @@ export function stillThere(
         at: createdAt,
         by: typeof said === "object" ? said.accountId : said,
         from: ref === sha ? undefined : shortRef(ref),
+        ...(it === "before" ? { without: true as const } : {}),
       },
     ];
   });

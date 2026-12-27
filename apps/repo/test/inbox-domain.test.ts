@@ -10918,6 +10918,8 @@ describe("what's ready (GET /ready)", () => {
         by: A.member,
         passages: ["@mona second"],
         wrote: { what: "comment", id: 2 },
+        // Each author's first has it whole (githost#1160).
+        whole: { text: "w", paragraphs: 1 },
       },
       {
         by: A.member,
@@ -10946,6 +10948,7 @@ describe("what's ready (GET /ready)", () => {
         by: A.member,
         passages: ["@mona mended"],
         wrote: { what: "comment", id: 2 },
+        whole: { text: "w", paragraphs: 1 },
       },
     ]);
     // Read, the words go; the review still asks.
@@ -11220,6 +11223,48 @@ describe("what's ready (GET /ready)", () => {
       },
     ]);
     expect((await ready(name)).groups).toEqual([]);
+  });
+
+  it("has the whole of what each of two wrote there, since both may wait, and says nothing where only its beginning was kept (githost#1160)", async () => {
+    const name = await fresh("person");
+    const wrote = (
+      by: number,
+      at: number,
+      more: Readonly<Record<string, unknown>>,
+    ): string =>
+      JSON.stringify({
+        by,
+        at,
+        words: "w",
+        more: true,
+        passages: ["@mona … which one?"],
+        ...more,
+      });
+    const whole = { text: "It's pushed.\n\nWhich one?", more: false };
+    const now = {
+      "wrote:comment:1": wrote(A.member, 1, { whole, paragraphs: 2 }),
+      "wrote:comment:2": wrote(A.stranger, 2, { whole, paragraphs: 2 }),
+      "wrote:comment:3": wrote(A.agent, 3, {}),
+      answer: "wrote:comment:2",
+    };
+    await deliver(
+      name,
+      on(REPOS.personRepo, 1, 10, "mention", now, {
+        "wrote:comment:1": "",
+        "wrote:comment:2": "",
+        "wrote:comment:3": "",
+        answer: "",
+      }),
+    );
+    const mentions = (await ready(name)).groups.flatMap((g) =>
+      g.asks.flatMap((a) => a.mentions),
+    );
+    const kept = { text: whole.text, paragraphs: 2 };
+    expect(mentions.map((m) => [m.by, m.whole])).toEqual([
+      [A.stranger, kept],
+      [A.agent, undefined],
+      [A.member, kept],
+    ]);
   });
 
   it("keeps what somebody waits on them for once it's read, until they answer it, and says it's read (githost#793)", async () => {
@@ -11588,6 +11633,7 @@ describe("what's ready (GET /ready)", () => {
               by: A.member,
               passages: ["@mona which one?"],
               wrote: { what: "comment", id: 1 },
+              whole: { text: "w", paragraphs: 1 },
             },
           ],
           over: null,
