@@ -1229,10 +1229,10 @@ mod tests {
             git(&alone, &["index-pack", pack.to_str().unwrap()], b"");
             assert_eq!(std::fs::read(pack.with_extension("idx")).unwrap(), lock(&stored)[&format!("r/{data}.idx")], "{data}: the index stored beside it");
         }
-        let said = import("absent", false, &[], &[]).err().expect("refused").to_string();
+        let said = import("absent", false, &[], &[]).expect_err("refused").to_string();
         assert!(said.contains(&format!("this bundle builds on commit {old}, which isn't in this repository")), "{said}");
         // The pack is listed, and what it holds is what the repository let go of: nothing vouches for it.
-        let said = import("gone", false, &["r/old.pack"], &[]).err().expect("refused").to_string();
+        let said = import("gone", false, &["r/old.pack"], &[]).expect_err("refused").to_string();
         assert!(said.starts_with("this bundle leans on history that's no longer part of this repository."), "{said}");
         assert!(!lock(&stored).keys().any(|k| k.starts_with("r/gone")), "nothing stored");
         std::fs::remove_dir_all(&root).ok();

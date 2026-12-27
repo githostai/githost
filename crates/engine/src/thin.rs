@@ -352,7 +352,7 @@ mod tests {
             }
             Ok(())
         };
-        let e = index_within(&root.join("much"), &mut &pack[..], &mut all, 100).err().expect("refused");
+        let e = index_within(&root.join("much"), &mut &pack[..], &mut all, 100).expect_err("refused");
         assert_eq!(e.downcast_ref::<LeansBadly>(), Some(&LeansBadly::OnTooMuch), "{e}");
         for dir in ["missing", "much"] {
             assert_eq!(std::fs::read_dir(root.join(dir)).unwrap().count(), 0, "{dir}: nothing left");
