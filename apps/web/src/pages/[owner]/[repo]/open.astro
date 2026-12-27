@@ -9,8 +9,9 @@
  */
 import RunningPage from "../../../components/RunningPage.astro";
 import Layout from "../../../layouts/Layout.astro";
+import { viewerCan } from "../../../lib/can";
 import { alreadyFound } from "../../../lib/already-found";
-import { blobPath, forkPull, framePath, linkRef, refName, repoParam, shortRef } from "../../../lib/format";
+import { askedIn, blobPath, forkPull, framePath, linkRef, refName, repoParam, shortRef } from "../../../lib/format";
 import { load } from "../../../lib/page";
 import { CHANGES_READ, isWebPage } from "../../../lib/repo/file-names";
 import { repoPage } from "../../../lib/repo/page";
@@ -41,5 +42,5 @@ const at = linkRef(ref, base);
 Astro.csp?.insertDirective(`frame-src ${Astro.url.origin}${framePath(name, "", path).split("?")[0] ?? ""}`);
 ---
 <Layout title={`${path.split("/").at(-1) ?? path} · ${name}`} bare>
-  <RunningPage repo={name} repoId={found.repoId} open={found.detail.visibility === "public"} ref={at} version={version} pull={pull} commit={listed?.peeled ?? listed?.oid} path={path} changes={history.commits} allChanges={history.next === null} landed={history.landed} fills />
+  <RunningPage repo={name} repoId={found.repoId} open={found.detail.visibility === "public"} ref={at} version={version} pull={pull} commit={listed?.peeled ?? listed?.oid} path={path} changes={history.commits} allChanges={history.next === null} landed={history.landed} works={viewerCan(found.detail, "contents:write")} asked={askedIn(Astro.url)} fills />
 </Layout>
