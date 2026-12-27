@@ -1,0 +1,114 @@
+// Two agents ended their turns with their goals not done. Mara set one's goal and another agent set the other's: does
+// either need her? Its page says whose move it is, and so does the list of agents (githost/githost#1155).
+//
+//   SEED_MORNING=1 SEED_TRIALS=0 SEED_TAIL=0 SEED_TRANSCRIPT=20 node scripts/look.ts --walk scripts/walk-whose-move.ts
+//
+// With NEWCOMER=<folder>, START=/agents and LOOK_PHONE=1, somebody new gets the window (scripts/newcomer.ts).
+import type { Walk } from "./look.ts";
+import newcomer from "./newcomer.ts";
+import { hear, sessionToken, tool, turn, type Team } from "./play-agent.ts";
+
+const NEWCOMER = process.env["NEWCOMER"] !== undefined;
+export const minutes = NEWCOMER ? 90 : 10;
+/** Mara set this one's goal, and its lead set the other's. */
+const HERS = "tide-tables";
+const LEAD = "design-chief";
+const ITS = "agent-page";
+
+export default async function walk(w: Walk): Promise<void> {
+  const { page, base, seed, shot, check } = w;
+  page.setDefaultTimeout(60_000);
+  const team: Team = {
+    base,
+    runner: seed.runner?.token ?? "",
+    sessions: seed.sessions,
+  };
+  const goal = async (
+    name: string,
+    token: string,
+    sentence: string,
+  ): Promise<void> => {
+    const r = await fetch(`${base}/api/v3/users/harbor/${name}/goal`, {
+      method: "PUT",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ sentence }),
+    });
+    check(`${name} has a goal`, r.ok, r.ok ? r.status : await r.text());
+  };
+  await goal(HERS, seed.token, "The boats page has a picture of each boat");
+  await goal(
+    ITS,
+    await sessionToken(team, LEAD),
+    "The agents page fits a phone",
+  );
+  for (const [name, text] of [
+    [HERS, "Three of the five boats have a picture now."],
+    [ITS, "The list fits. The header doesn't yet."],
+  ] as const) {
+    const token = await sessionToken(team, name);
+    await hear(team, token);
+    await turn(team, token, name, "working");
+    await tool(team, token, "status", { text });
+    // Its plugin sends it on once. Then it rests, with nothing it waits on.
+    const { goal: its } = await turn(team, token, name, "over");
+    const version: unknown =
+      typeof its === "object" && its !== null
+        ? Reflect.get(its, "version")
+        : undefined;
+    await tool(team, token, "turn_rest", { version, as: "idle", on: [] });
+    await hear(team, token);
+  }
+  await page.waitForTimeout(3_000);
+  const need = async (name: string): Promise<string> => {
+    await page.goto(`${base}/agents/harbor/${name}`);
+    const line = page.locator(".ah-need", { hasText: "Its turn ended" });
+    await line.waitFor();
+    return (await line.innerText()).replace(/\s+/g, " ").trim();
+  };
+  const hers = await need(HERS);
+  check(
+    "the one whose goal is hers goes on when she writes to it",
+    hers ===
+      "Its turn ended, and it goes on when you write to it. You can also change the goal.",
+    hers,
+  );
+  const pictures = async (name: string): Promise<void> => {
+    for (const width of [1440, 390])
+      for (const colorScheme of ["light", "dark"] as const) {
+        await page.setViewportSize({ width, height: 844 });
+        await page.emulateMedia({ colorScheme });
+        await page.waitForTimeout(400);
+        const over = await page.evaluate<number>(
+          "document.documentElement.scrollWidth - innerWidth",
+        );
+        check(`${name} fits ${String(width)}`, over <= 0, over);
+        await shot(`${name}-${String(width)}-${colorScheme}`);
+      }
+  };
+  if (!NEWCOMER) await pictures("hers");
+  const its = await need(ITS);
+  check(
+    "the other is its lead's to see to, who knows",
+    its ===
+      `Its turn ended, and it goes on once somebody writes to it. It's ${LEAD}'s move first: ${LEAD} set its goal, and was told that it stopped.`,
+    its,
+  );
+  if (NEWCOMER) {
+    await newcomer(w);
+    return;
+  }
+  await pictures("its");
+  await page.goto(`${base}/agents`);
+  const row = page.locator(`[data-agent="harbor/${ITS}"]`);
+  await row.scrollIntoViewIfNeeded();
+  const said = (await row.innerText()).replace(/\s+/g, " ");
+  check(
+    "the list says so too",
+    said.includes(`${LEAD} set the goal, and was told that it stopped.`),
+    said,
+  );
+  await shot("list-390-dark");
+}

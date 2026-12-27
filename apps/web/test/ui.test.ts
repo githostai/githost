@@ -2986,7 +2986,7 @@ void describe("server rendering", () => {
         header,
         /You wrote to it <time[^>]*>4\sminutes\sago<\/time>\./,
       );
-      assert.doesNotMatch(header, /Goal not done|nothing is in its way/);
+      assert.doesNotMatch(header, /Goal not done|goes on (?:when|once)/);
       // What it said last is told as before or after her words, never as before its rest alone.
       if (path === "")
         assert.match(
@@ -10418,7 +10418,7 @@ void describe("server rendering", () => {
     const bell = own.slice(own.indexOf('data-agent="ada/bell-ringer"'));
     assert.match(
       bell.slice(0, bell.indexOf("</li>")),
-      /class="sr-chosen"[^>]*>Goal not done\. Its turn ended <time/,
+      /class="sr-chosen"[^>]*>Goal not done\. Its turn ended <time[^>]*>[^<]*<\/time>\.[\s\S]*? set the goal, and was told that it stopped\./,
     );
     const admin = await getAs("/agents?everyone=1", SESSION);
     const everyone = admin.slice(admin.indexOf('id="people-h"'));

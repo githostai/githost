@@ -250,12 +250,12 @@ const idleMine = idle !== null && idleForYou(a, viewer) !== null;
     {idle !== null && (idleMine ? (
       <div class="sr-fault sr-wait">
         <Icon name="alert" />
-        <div class="sr-why"><p><strong>Goal not done.</strong> Its turn ended <Time at={idle} format="words" />{a.window === undefined ? <>, and nothing is in its way. Write to {shown}, or change its goal.</> : <>. {windowWords(shown, a.window)}</>}</p></div>
+        <div class="sr-why"><p><strong>Goal not done.</strong> Its turn ended <Time at={idle} format="words" />{a.window === undefined ? <>, and it goes on when you write to it. You can also change its goal.</> : <>. {windowWords(shown, a.window)}</>}</p></div>
         {box === null && (writable
           ? <a class="sr-act" href={steer.href} data-write-open={a.login}>Write<span class="sr-only"> to {shown}</span></a>
           : mayAct && <a class="sr-act" href={`${accountPath(a.login, "agent")}#write-text`}>Write<span class="sr-only"> to {shown}</span></a>)}
       </div>
-    ) : <p class="sr-chosen">Goal not done. Its turn ended <Time at={idle} format="words" />.</p>)}
+    ) : <p class="sr-chosen">Goal not done. Its turn ended <Time at={idle} format="words" />.{a.goal !== null && <> <a href={accountPath(a.goal.setBy, a.goal.setBy.includes("/") ? "agent" : "user")}>{agentShown(a.goal.setBy, owner)}</a> set the goal{a.goal.setBy.includes("/") && ", and was told that it stopped"}.</>}</p>)}
     {a.wroteBack !== null && <p class="sr-back"><WroteBack back={a.wroteBack} self={selfId} shown={shown} offline={trouble?.kind === "away" ? trouble : null} onGithost={a.onGithost} /></p>}
     {inboxAsk !== undefined && (
       <div class="sr-asked">

@@ -48,6 +48,8 @@ The first that holds is shown:
 6. **Not getting messages**: its session is up, and takes nothing that's sent to it.
 7. **Starting**, or **Working**: it's in a turn. A session nobody has heard a turn's end from reads Working too.
 8. **Goal not done**: its turn ended with its goal not done and nothing in its way, and nobody has written to it since.
+   The page and the list say whose move it is, by who set the goal. They said "nothing is in its way", and two new readers of two
+   couldn't tell whether it needed them ([#1155](https://githost.ai/githost/githost/issues/1155)). An agent that set the goal has always been told; a person who had just answered it hasn't.
    Where whoever it answers to wrote to it just before, and it read that and stopped ("I'll have the number tomorrow"), it
    needs nobody: it reads Resting, or Waiting, with when it was written to. The agent's row in its home keeps that word, so its
    own page reads the row too (`lib/account/own-row.ts`), and Home and the page can't disagree

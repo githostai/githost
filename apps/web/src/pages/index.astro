@@ -409,14 +409,14 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
                 <li class="item-row">
                   <div class="item-main">
                     <a class="item-title" href={d.pull.href}>{d.pull.title}</a>
-                    <p class="meta-line facts-line"><span>Closed <a href={issuePath(d.repo, d.number)}>{d.title !== "" && !sameTitle(d.title, d.pull.title) ? d.title : `issue #${String(d.number)}`}</a></span><span><a href={repoPath(d.repo)}>{d.repo}</a></span><span><Time at={d.at} format="words" /></span>{d.work !== null && <span class="hm-online" data-live-keep={`online:${d.repo}#${String(d.number)}`}><OnlineYet server:defer work={d.work} as="words" /></span>}</p>
+                    <p class="meta-line facts-line"><span>Finished <a href={issuePath(d.repo, d.number)}>{d.title !== "" && !sameTitle(d.title, d.pull.title) ? d.title : `issue #${String(d.number)}`}</a></span><span><a href={repoPath(d.repo)}>{d.repo}</a></span><span><Time at={d.at} format="words" /></span>{d.work !== null && <span class="hm-online" data-live-keep={`online:${d.repo}#${String(d.number)}`}><OnlineYet server:defer work={d.work} as="words" /></span>}</p>
                   </div>
                 </li>
               ) : (
                 <li class="item-row">
                   <div class="item-main">
-                    {/* An issue's title names what was wrong, and alone under "Done" it reads as if that were still so (githost#1135). */}
-                    <p class="hm-closed-line"><span class="hm-closed">Closed:</span> <a class="item-title" href={issuePath(d.repo, d.number)}>{d.title !== "" ? d.title : `Issue #${String(d.number)}`}</a></p>
+                    {/* An issue's title names what was wrong, and alone under "Done" it reads as if that were still so. "Closed" left a reader wondering whether it was done or given up (githost#1135). */}
+                    <p class="hm-closed-line"><span class="hm-closed">Finished:</span> <a class="item-title" href={issuePath(d.repo, d.number)}>{d.title !== "" ? d.title : `Issue #${String(d.number)}`}</a></p>
                     <p class="meta-line facts-line"><span><a href={repoPath(d.repo)}>{d.repo}</a></span>{d.see !== null && <span><a href={d.see.href}>{d.see.words}<span class="sr-only">: {d.title !== "" ? d.title : `issue #${String(d.number)}`}</span></a></span>}<span><Time at={d.at} format="words" /></span>{d.work !== null && <span class="hm-online" data-live-keep={`online:${d.repo}#${String(d.number)}`}><OnlineYet server:defer work={d.work} as="words" /></span>}</p>
                   </div>
                 </li>

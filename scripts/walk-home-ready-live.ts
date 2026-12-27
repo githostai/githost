@@ -199,7 +199,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
       number: closed,
       state: "closed",
     });
-    await until("it's on Home, as an issue that's closed", `Closed: ${found}`);
+    await until("it's on Home, as an issue that's closed", `Finished: ${found}`);
     await four("closed");
     await page.goto(`${base}/`);
     console.log(`Latest: ${await words()}`);
