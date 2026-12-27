@@ -813,12 +813,14 @@ interface SessionListHeld {
   } | null;
   /** Since when, in ms. */
   readonly since: number;
+  /** With "offline": its person asked for it, so it waits however long that takes; absent where it ends after a while. */
+  readonly lasts?: true | undefined;
 }
 
 /** What holds a start, as its machine's `starting` answer says it to whoever opened the page. */
 interface SessionMachineHeld extends Pick<
   SessionListHeld,
-  "on" | "reason" | "machine"
+  "on" | "reason" | "machine" | "lasts"
 > {
   /** It waits on them: their codespace, or their computer. */
   readonly mine: boolean;
@@ -2106,6 +2108,8 @@ interface SessionMachineAsk {
   readonly runner: { readonly name: string; readonly displayName: string };
   /** Since when it has been held on them. */
   readonly at: number;
+  /** It waits however long that takes; absent where it ends after a while. */
+  readonly lasts?: true | undefined;
 }
 
 const isMachineName = (v: unknown): v is string =>

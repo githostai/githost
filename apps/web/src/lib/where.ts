@@ -352,7 +352,7 @@ export function whereChoices(of: {
             : r.online
               ? `With the Claude Code signed in there. Standing by, up to ${r.capacity} at once.`
               : starting
-                ? `Offline. It starts if ${r.name} connects within 15 minutes.`
+                ? `Offline. It starts by itself once ${r.name} is on.`
                 : "Offline now.",
       link: null,
       spend: stopsOn(r.name, true),

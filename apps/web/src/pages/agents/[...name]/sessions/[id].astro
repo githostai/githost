@@ -134,7 +134,7 @@ const heldAsked = Astro.url.searchParams.get("held");
 const on = read.runners.find((r) => r.id === s.runner);
 const held =
   isComputerWaits(heldAsked) && s.state !== "ended" && read.codespace === undefined
-    ? heldWords({ on: "computer", name: runner ?? "its computer", waits: heldAsked, mine: on !== undefined && on.owner === me?.name, running: on?.sessions.length, capacity: on?.capacity })
+    ? heldWords({ on: "computer", name: runner ?? "its computer", waits: heldAsked, mine: on !== undefined && on.owner === me?.name, running: on?.sessions.length, capacity: on?.capacity, lasts: true })
     : null;
 const isLive = s.state !== "ended";
 // What it changed and hasn't pushed, as its runner last saw it (githost#709): only where there's some.

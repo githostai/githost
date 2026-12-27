@@ -195,6 +195,7 @@ export function spokeOf(a: Row): Spoke {
                       name: a.waiting_for.machine.name,
                       displayName: a.waiting_for.machine.display_name,
                     },
+              lasts: a.waiting_for.lasts,
             }
           : {
               id: a.waiting_for.id,
