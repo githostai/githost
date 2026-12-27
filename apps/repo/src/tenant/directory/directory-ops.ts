@@ -439,7 +439,7 @@ function checksFor(json: string, writes: boolean): DefaultChecks.Val {
     ...said,
     ...(last === undefined
       ? {}
-      : { last: { ...last, byHand: writes && last.byHand } }),
+      : { last: { ...last, byHand: writes ? last.byHand : null } }),
   };
   if (on === null) return { ...checks, on };
   const { assigned: _, ...rest } = on;

@@ -347,7 +347,9 @@ summary.avatar-btn {
   display: none;
 }
 .app-header .search.scoped input[type="search"] {
-  padding-left: calc(var(--gap-section) + 30px + var(--scope-ch, 6) * 0.62em); /* spacing: computed from what it's drawn beside */
+  padding-left: calc(
+    var(--gap-section) + 30px + var(--scope-ch, 6) * 0.62em
+  ); /* spacing: computed from what it's drawn beside */
 }
 
 /* The unread dot: inside the button, 8px, 5px in from its top and right edges (4px from the padding
@@ -457,7 +459,13 @@ summary.avatar-btn {
     flip-block,
     flip-inline,
     flip-block flip-inline,
+    --pop-across,
     --pop-fit;
+}
+/* Wider than either side of its button leaves, as a form is on a phone: in the middle of the screen, off both edges. */
+@position-try --pop-across {
+  position-area: block-end span-all;
+  justify-self: center;
 }
 @position-try --pop-fit {
   max-block-size: calc(100% - var(--space-2));
@@ -513,14 +521,19 @@ summary.avatar-btn {
   cursor: pointer;
   /* A tall target with its words on one baseline: the padding puts their line in its middle.
      No wrapping: a phone keeps the icon, words and count on one line. */
-  padding-block: max(0px, calc((var(--control-md) - 1lh) / 2)); /* spacing: centers on its line, whatever the type's size */
+  padding-block: max(
+    0px,
+    calc((var(--control-md) - 1lh) / 2)
+  ); /* spacing: centers on its line, whatever the type's size */
 }
 .menu-list a > :where(svg),
 .menu-item > :where(svg) {
   align-self: baseline;
   position: relative;
   top: calc((16px - 1cap) / 2);
-  margin-block-start: calc(1cap - 16px); /* spacing: centers on its line, whatever the type's size */
+  margin-block-start: calc(
+    1cap - 16px
+  ); /* spacing: centers on its line, whatever the type's size */
   flex-shrink: 0;
 } /* an icon among words: on their baseline, dropped so its middle is their cap height's; its margin keeps it from making the line taller */
 .menu-list a .octicon,
@@ -651,7 +664,9 @@ html:has(.drawer[open]) {
 
 /* The viewer's organizations, by name, under their line: their marks stand below its icon's words. */
 .nav-orgs {
-  padding-inline-start: calc(16px + var(--space-inline)); /* spacing: an icon and its gap, so a name starts where the words above it do */
+  padding-inline-start: calc(
+    16px + var(--space-inline)
+  ); /* spacing: an icon and its gap, so a name starts where the words above it do */
 }
 .nav-orgs a {
   font-weight: var(--fw-normal);
@@ -903,7 +918,10 @@ main:focus {
 }
 .code-nav .underline-nav a {
   min-height: 2.5rem;
-  padding-block: max(0px, calc((2.5rem - 1lh) / 2)); /* spacing: centers on its line, whatever the type's size */
+  padding-block: max(
+    0px,
+    calc((2.5rem - 1lh) / 2)
+  ); /* spacing: centers on its line, whatever the type's size */
   color: var(--fg-muted);
   font-size: var(--text-sm);
 }

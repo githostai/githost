@@ -300,16 +300,16 @@ function workflowPath(sql: SqlStorage, workflowId: number): string | undefined {
     .toArray()[0]?.path;
 }
 
-/** Whether a workflow can be started by hand, as the default branch's file last said (ci_workflows.asks). */
-function byHand(sql: SqlStorage, workflowId: number): boolean {
+/** A workflow's name, where it can be started by hand, as the default branch's file last said (ci_workflows.asks). */
+function byHand(sql: SqlStorage, workflowId: number): string | null {
   return (
     sql
-      .exec(
-        "SELECT 1 FROM ci_workflows w, json_each(w.asks) a WHERE w.workflow_id = ? " +
+      .exec<{ readonly name: string }>(
+        "SELECT w.name AS name FROM ci_workflows w, json_each(w.asks) a WHERE w.workflow_id = ? " +
           "AND json_extract(a.value, '$[0]') = 'workflow_dispatch' LIMIT 1",
         workflowId,
       )
-      .toArray().length > 0
+      .toArray()[0]?.name ?? null
   );
 }
 

@@ -1305,7 +1305,7 @@ it("says who's at work on what's about a failing branch, and to whoever may not 
         url: null,
         run: 7,
         workflow: 3,
-        byHand: true,
+        byHand: "Nightly",
         again: "no",
       },
     },
@@ -1418,8 +1418,8 @@ it("says who's at work on what's about a failing branch, and to whoever may not 
   expect(await working(mine)).toEqual([undefined]);
 
   // Its workflow can be started by hand, which is said to whoever could.
-  expect(await byName(owner)).toContain('"byHand":true');
-  expect(before.get("visitor")).toContain('"byHand":false');
+  expect(await byName(owner)).toContain('"byHand":"Nightly"');
+  expect(before.get("visitor")).toContain('"byHand":null');
 
   // Given to it, whatever it's on: said to the same readers as who's at work, and nothing to any other, not an id.
   await deliver("repo", HELD, checks(23, [helper, MINE]));

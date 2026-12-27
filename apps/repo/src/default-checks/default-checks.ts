@@ -32,8 +32,8 @@ interface Last {
   readonly run: number | null;
   /** The workflow it's a job of, whose runs say whether it has been tried since; null for any other check. */
   readonly workflow: number | null;
-  /** Whether that workflow can be started by hand, as the default branch has it. A reader is answered yes only where they could start it. */
-  readonly byHand: boolean;
+  /** That workflow's name where it can be started by hand, as the default branch has it. A reader is answered it only where they could start it. */
+  readonly byHand: string | null;
   /**
    * `running`: it's running again, there or on a newer commit. `no`: there are newer commits, and it hasn't finished on
    * one, so it may be fixed already. Null: it failed on the newest commit.

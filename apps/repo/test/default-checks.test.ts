@@ -547,8 +547,10 @@ describe("a check that failed, when others pass on a newer commit (githost#1147)
         [{ name: "all", conclusion: "failure" }],
         T0 + 1,
       );
-      const { id } = sql
-        .exec<{ id: number }>("SELECT workflow_id AS id FROM ci_workflows")
+      const { id, name } = sql
+        .exec<{ id: number; name: string }>(
+          "SELECT workflow_id AS id, name FROM ci_workflows",
+        )
         .one();
       const not = last(access).last;
       sql.exec(
@@ -560,12 +562,12 @@ describe("a check that failed, when others pass on a newer commit (githost#1147)
       );
       push(access, A, B, T0 + 2);
       check(access, B, "lint", "success", T0 + 3);
-      return { id, not, can: last(access).last };
+      return { id, name, not, can: last(access).last };
     });
-    expect(out.not).toMatchObject({ workflow: out.id, byHand: false });
+    expect(out.not).toMatchObject({ workflow: out.id, byHand: null });
     expect(out.can).toMatchObject({
       workflow: out.id,
-      byHand: true,
+      byHand: out.name,
       again: "no",
     });
   });

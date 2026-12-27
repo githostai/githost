@@ -60,7 +60,7 @@ export interface Failing {
         readonly url: string | null;
         readonly run: number | null;
         readonly workflow: number | null;
-        readonly byHand: boolean;
+        readonly byHand: string | null;
         readonly again: "running" | "no" | null;
       }
     | undefined;
@@ -199,14 +199,14 @@ export function runsSaid(f: Failing):
   | undefined {
   const href = runsOf(f);
   if (href === undefined || !mayBeFixed(f)) return undefined;
-  return f.last?.again === "no" && f.last.byHand
+  return f.last?.again === "no" && f.last.byHand !== null
     ? {
         before: "To find out, ",
         // One workflow is one check of several.
         link:
           f.others === undefined || f.check === null
-            ? "run its workflow again"
-            : `run ${f.check.name}'s workflow again`,
+            ? `run its workflow, ${f.last.byHand}, again`
+            : `run ${f.check.name}'s workflow, ${f.last.byHand}, again`,
         // With the form open: the press there is what runs it.
         href: `${href}&run=1`,
         byHand: true,

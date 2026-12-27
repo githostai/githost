@@ -371,7 +371,7 @@ function lastOf(v: unknown): DefaultChecks.Last | undefined {
     url: v.url,
     run: v.run,
     workflow,
-    byHand: v.byHand === true,
+    byHand: isStr(v.byHand) ? v.byHand : null,
     again,
   };
 }

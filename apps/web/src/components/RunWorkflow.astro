@@ -25,7 +25,6 @@ const valueOf = (i: DispatchInput) => refused?.values[i.name] ?? i.default;
 <Popover class="run-wf" buttonClass="btn btn-primary" align="end" open={open || refused !== undefined} panelClass="run-wf-panel">
   <Fragment slot="button">Run workflow</Fragment>
   <form method="post" action={action} class="stack">
-    <input type="hidden" name="action" value="run" />
     {refused && <p class="run-wf-error" role="alert">{refused.error}</p>}
     <div class="field">
       <label for="rw-ref">Branch or tag</label>
@@ -50,6 +49,8 @@ const valueOf = (i: DispatchInput) => refused?.values[i.name] ?? i.default;
       );
     })}
     <Button type="submit" variant="primary">Run workflow</Button>
+    {/* Last, so nothing is spaced from what isn't seen. */}
+    <input type="hidden" name="action" value="run" />
   </form>
 </Popover>
 <style is:global>

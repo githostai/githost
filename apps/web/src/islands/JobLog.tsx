@@ -119,7 +119,13 @@ export function Lines({ lines }: { lines: LogLine[] }) {
               ) : l.level === "warning" ? (
                 <span className="sr-only">Warning: </span>
               ) : null}
-              <Text l={l} />
+              {l.level === "error" ? (
+                <span className="log-why">
+                  <Text l={l} />
+                </span>
+              ) : (
+                <Text l={l} />
+              )}
             </td>
           </tr>
         ))}

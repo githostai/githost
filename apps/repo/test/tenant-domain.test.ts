@@ -21234,7 +21234,7 @@ describe("repository facts, and the updated and pushed orders", () => {
         url: null,
         run: 4,
         workflow: 5,
-        byHand: true,
+        byHand: "Nightly",
         again: "no",
       },
       others: { count: 2, names: ["gate", "links"], running: false },

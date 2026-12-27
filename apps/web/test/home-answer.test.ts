@@ -747,7 +747,7 @@ void test("a check that failed and hasn't run since says so, whatever passed mea
     url: null,
     run: null,
     workflow: null,
-    byHand: false,
+    byHand: null,
     again: null,
   } as const;
   assert.equal(newerSaid({ ...one, last }), undefined);
@@ -770,10 +770,10 @@ void test("a check that failed and hasn't run since says so, whatever passed mea
     href,
     byHand: false,
   });
-  const byHand = { ...one, last: { ...no, byHand: true } };
+  const byHand = { ...one, last: { ...no, byHand: "Nightly" } };
   assert.deepEqual(runsSaid(byHand), {
     before: "To find out, ",
-    link: "run its workflow again",
+    link: "run its workflow, Nightly, again",
     href: `${href}&run=1`,
     byHand: true,
   });
@@ -782,7 +782,10 @@ void test("a check that failed and hasn't run since says so, whatever passed mea
     ...byHand,
     others: { count, names: ["gate"], running },
   });
-  assert.equal(runsSaid(several(1))?.link, "run test's workflow again");
+  assert.equal(
+    runsSaid(several(1))?.link,
+    "run test's workflow, Nightly, again",
+  );
   assert.equal(
     newerSaid(several(1)),
     "Neither has run since, so this may be fixed already.",

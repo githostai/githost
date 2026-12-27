@@ -348,8 +348,9 @@ function valueOf(context: Context, { row, standing }: Kept): DefaultChecks.Val {
             run: named.run,
             workflow: named.workflow,
             byHand:
-              named.workflow !== null &&
-              DefaultChecksSql.byHand(sql, named.workflow),
+              named.workflow === null
+                ? null
+                : DefaultChecksSql.byHand(sql, named.workflow),
             again: named.running
               ? "running"
               : named.commit === row.tips[0]
