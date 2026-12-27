@@ -8,7 +8,6 @@
 // budget 1, where it runs 1 and the start 1. With no goal typed, the one it has 1, in place of the first three about one. A failed one draws the Sessions tab after them, in the same page's limit.
 
 import * as ClaudeClient from "@githost/auth/claude-client";
-import type { Read as GoalView } from "@githost/auth/goal";
 import * as GoalClient from "@githost/auth/goal-client";
 import { HttpError } from "@githost/lib/http-error";
 import { amountWords, dollars } from "../amounts";
@@ -21,7 +20,7 @@ import {
   rolesUnread,
   type RolesHere,
 } from "../roles";
-import { goalOfAsk, parseGoal, type Goal } from "../goal";
+import { parseGoal, wordsStart, type Goal } from "../goal";
 import {
   choiceOf,
   IN_CODESPACES,
@@ -191,21 +190,19 @@ function beganWords(
 /**
  * What a start with words and no goal typed sets the agent on. What a person asks for is its goal, so that Home lists it
  * among what they asked for, and its page leads with it: as its first message alone, a new reader asked for something and
- * never found it again (githost#1130). An agent that has a goal keeps it, and hears the words with the start. `again`:
- * the form showed them what they had asked last time, which never began, so what they send now takes its place.
+ * never found it again (githost#1130). `told` is what the form said the words would be (wordsStart).
  */
 async function askedIn(
   s: Services,
   agent: string,
   what: string,
-  again: boolean,
-): Promise<{ readonly goal: Goal | null; readonly message: string | null }> {
-  const asked = goalOfAsk(what);
-  if (asked === null) return { goal: null, message: null };
+  told: string,
+): Promise<ReturnType<typeof wordsStart>> {
+  const alone = wordsStart(what, "", null, s.viewerId);
+  if (told === "" || what === "") return alone;
   const { id } = await agentNamed(s, agent);
-  let has: GoalView["goal"];
   try {
-    ({ goal: has } = await s.withSeal(async (on) => {
+    const { goal: has } = await s.withSeal(async (on) => {
       s.budget.spend("auth goal");
       return GoalClient.getGoal(
         {
@@ -214,15 +211,13 @@ async function askedIn(
         },
         { accountId: id },
       );
-    }));
+    });
+    return wordsStart(what, told, has, s.viewerId);
   } catch (e) {
     // Not told what it's on, nothing takes that away: the start judges whether they may start it at all.
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
-    return { goal: null, message: what };
+    return alone;
   }
-  return has === null || (again && has.setBy === s.viewerId)
-    ? { goal: asked.goal, message: asked.brief }
-    : { goal: null, message: what };
 }
 
 /**
@@ -348,7 +343,7 @@ export async function startPost(
   }
   const on =
     goal === null
-      ? await askedIn(s, to.agent, values.what, field("asked-before") !== "")
+      ? await askedIn(s, to.agent, values.what, field("sets-goal"))
       : { goal, message: values.what === "" ? null : values.what };
   // The money goes first, so whatever refuses after it says that it went, once it has said why.
   let added: number | null = null;
