@@ -68,22 +68,46 @@ export default async function walk(w: Walk): Promise<void> {
   await turn(team, theirs, OTHER, "over");
   await put(`${OTHER}/suspended`, {});
   await finishStop(team, OTHER);
-  await says("1-waits");
+  const FALSE = "won't move until somebody starts it";
+  const waits = await says("1-waits");
+  check(
+    "it says what it takes, and what was asked",
+    waits.includes(FALSE) && waits.includes("One page for each month"),
+    waits,
+  );
 
   await page.locator("textarea").first().fill("One for the year.");
   await page.getByRole("button", { name: "Send", exact: true }).first().click();
-  await says("2-written");
+  const written = await says("2-written");
+  check(
+    "she has written: nobody is told to start the other",
+    !written.includes(FALSE) &&
+      written.includes(`You've written to ${WAITS} since`),
+    written,
+  );
   await hear(team, mine);
   await turn(team, mine, WAITS, "working");
-  await says("3-at-work-on-it");
+  const works = await says("3-at-work-on-it");
+  check("at work, it waits for nobody", !works.includes(OTHER), works);
   await turn(team, mine, WAITS, "over");
-  await says("4-rests-again");
+  const again = await says("4-rests-again");
+  check(
+    "read, and nothing taken back: nobody is told to start the other",
+    !again.includes(FALSE) &&
+      again.includes(`You've written to ${WAITS} since`),
+    again,
+  );
   await turn(team, mine, WAITS, "working");
   await tool(team, mine, "goal_done", {
-    evidence: "The year is on the page.",
+    evidence: [],
   });
   await turn(team, mine, WAITS, "over");
-  await says("5-says-its-done");
+  const done = await says("5-says-its-done");
+  check(
+    "done, it needs nobody started",
+    !done.includes(FALSE) && !done.includes(OTHER),
+    done,
+  );
   await turn(team, mine, WAITS, "working");
   await tool(team, mine, "send", {
     to: `harbor/${OTHER}`,
@@ -91,5 +115,10 @@ export default async function walk(w: Walk): Promise<void> {
     asks: false,
   });
   await turn(team, mine, WAITS, "over");
-  await says("6-taken-back");
+  const back = await says("6-taken-back");
+  check(
+    "taken back, it waits for the other no more",
+    !back.includes(OTHER),
+    back,
+  );
 }
