@@ -9,7 +9,7 @@ docs:
 ---
 
 If you limit what the agents on your own computer can reach, those limits now also keep each agent out of the others' folders and out of
-githost-runner's own files. We've tried this between two agents on Linux so far. On Windows, Claude Code has no sandbox, so no agent starts there with
+githost-runner's own files. We've tried this between two agents on Macs and on Linux. On Windows, Claude Code has no sandbox, so no agent starts there with
 these limits set.
 
 To get it, [update githost-runner](/docs/using/computers#update-githost-runner). Each agent has it from the next time it starts or wakes.
