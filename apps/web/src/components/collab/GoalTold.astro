@@ -34,9 +34,11 @@ const at = agentPath(agent.login);
   <div class="mb-told" data-live-key="goal-told">
     <p class="mb-told-t">You merged this, so <a href={at}>{agent.shown}</a>'s goal is done: “{told.sentence.trim()}”</p>
     {told.mayCall && waiting !== undefined && (
-      <AskOnline server:defer change={waiting} agent={agent} version={told.version}>
-        <p slot="fallback" class="mb-told-ask">Want it online? Say so with Not yet.</p>
-      </AskOnline>
+      <div data-live-keep={`ask-online-${String(waiting.number)}-${String(told.version)}`}>
+        <AskOnline server:defer change={waiting} agent={agent} version={told.version}>
+          <p slot="fallback" class="mb-told-ask">Want it online? Say so with Not yet.</p>
+        </AskOnline>
+      </div>
     )}
     {told.mayCall && <GoalForms goal={{ state: "done", sentence: told.sentence, setBy: viewer, version: told.version, mayCall: true }} takeBack login={agent.login} agentId={agent.id} shown={agent.shown} viewer={viewer.toLowerCase()} mayChange={false} session="none" action={at} acted={null} />}
   </div>

@@ -309,7 +309,7 @@ export default async function walk(w: Walk): Promise<void> {
         "document.documentElement.scrollWidth - innerWidth",
       );
       check(`the card fits ${String(width)}`, over <= 0, over);
-      await page.locator(".mb-out").scrollIntoViewIfNeeded();
+      await page.locator(".mb-told").scrollIntoViewIfNeeded();
       await shot(`card-${String(width)}-${colorScheme}`);
     }
   if (!UNSURE) {
@@ -328,6 +328,20 @@ export default async function walk(w: Walk): Promise<void> {
       words ===
         `“${TITLE}” (#${n}) is merged. Please put it online, with 2 other changes.`,
       words,
+    );
+    // Somebody else writes there meanwhile: the open page takes that in, and leaves alone what's being written.
+    await asking.locator("textarea").fill(`${words} Today, please.`);
+    await tool(team, token, "comment", {
+      repo: REPO,
+      number: Number(n),
+      markdown: "The hours are on the boats page too.",
+    });
+    await page.getByText("The hours are on the boats page too.").waitFor();
+    check(
+      "the open page takes in a comment, and keeps what's being written",
+      (await asking.locator("textarea").inputValue()) ===
+        `${words} Today, please.`,
+      await said(".mb-told"),
     );
     for (const width of [1440, 390])
       for (const colorScheme of ["light", "dark"] as const) {

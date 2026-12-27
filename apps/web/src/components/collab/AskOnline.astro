@@ -68,7 +68,7 @@ const field = `ask-online-${String(change.number)}`;
   .ao-not { margin: 0; color: var(--fg-muted); font-size: var(--text-sm); }
   .ao > summary { list-style: none; width: fit-content; }
   .ao > summary::-webkit-details-marker, .ao > summary::before { content: none; display: none; }
-  .ao[open] { display: flex; flex-direction: column; gap: var(--space-inline); }
+  .ao[open] { display: flex; flex-direction: column; gap: var(--space-inline); margin-bottom: var(--space-parts); }
   .ao-form { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-inline); font-size: var(--text-sm); }
   .ao-form p, .ao-form ul { margin: 0; overflow-wrap: anywhere; }
   .ao-form ul { margin-top: var(--space-pair); padding-inline-start: 1.25rem; } /* spacing: the bullets' own room */

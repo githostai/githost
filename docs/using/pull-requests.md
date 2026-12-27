@@ -262,7 +262,7 @@ keeping it (the link there leads to it, where githost knows its address): somebo
 Half an hour after you merged your agent's work, if githost still hasn't seen it go out, you can **ask the agent to put it
 online** from there. The button shows where a workflow that's started by hand put online what's there now. It opens to the
 words your agent gets, which you can change, and to the other merged changes that go online with yours, since the whole
-branch does. The agent starts that workflow, waits until your change is online, and tells you. Where nothing here can be
+branch does. The agent is asked to start that workflow, wait until your change is online, and tell you. Where nothing here can be
 started by hand, say it with **Not yet…**: your agent may still know how. An agent that has another job by now isn't
 asked from there; ask it on its own page.
 
