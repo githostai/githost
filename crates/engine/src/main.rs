@@ -4452,6 +4452,8 @@ fn read_header_line(reader: &mut impl BufRead, line: &mut String) -> Res<usize> 
 struct ImportReq {
     /// The uploaded object, `<repo>/<id>`, read through GET /internal/imports/<object>.
     object: String,
+    /// Its bytes: what the disk needs room for.
+    size: u64,
     /// Key to store the imported pack under.
     key: String,
     packs: Vec<String>,
@@ -4506,7 +4508,6 @@ fn import(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<serde_json::Value> {
     let resp = gateway_http().get(format!("{}/internal/imports/{}", cfg.gateway, r.object))
         .header("x-githost-egress", &cfg.egress)
         .call()?;
-    let coming = resp.body().content_length().unwrap_or(0);
     let mut reader = BufReader::with_capacity(1 << 20, resp.into_body().into_reader());
     // The checks a push gets that need the objects: force pushes and merges on protected refs
     // (protect.rs) and a path-limited writer's scopes (pathgrant.rs). A bad spec is the gateway's
@@ -4556,7 +4557,7 @@ fn import(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<serde_json::Value> {
     let protect = all.iter().filter(|(_, o, n)| !zero(o) && !zero(n)).take(protect::MAX_REFS).cloned().collect();
     let head_ref = head.as_ref().map(|(n, t)| (n.as_str(), *t));
     let grant = grant_spec.map(|spec| (spec, pathgrant::wants(&all, head_ref)));
-    let res = receive(cfg, repo, ReceiveReq { tokens_allow: r.tokens_allow, tokens_report: r.tokens_report, outside_keys: false, body_len: None, coming, skip_parsed: 0, key: r.key, skip: 0, packs: r.packs, tips, protect, paths: Vec::new(), objects: 0, max_objects: None, hooks: None, grant, default_update: None, updates: Vec::new(), stored: false }, &mut reader);
+    let res = receive(cfg, repo, ReceiveReq { tokens_allow: r.tokens_allow, tokens_report: r.tokens_report, outside_keys: false, body_len: None, coming: r.size, skip_parsed: 0, key: r.key, skip: 0, packs: r.packs, tips, protect, paths: Vec::new(), objects: 0, max_objects: None, hooks: None, grant, default_update: None, updates: Vec::new(), stored: false }, &mut reader);
     // One that githost's own tokens refused answers which, beside the refs it asked for, so the Repo has them
     // revoked and says so for each ref, as for a push. Any other failure is the caller's to answer.
     let res = match res {

@@ -2297,6 +2297,8 @@ export interface JobAccepted extends Forgotten {
 export interface ImportRequest extends Granted, Sizing {
   /** The uploaded object, `<repo>/<uuid>`: R2 `tmp/imports/<repo>/<uuid>`. */
   object: string;
+  /** Its bytes, which the engine makes room for: the egress's answer comes in chunks, and doesn't say. */
+  size: number;
   /** Where the pack goes, under the grant's write prefix. */
   key: string;
   /** Ids the import must provide besides a bundle's own refs (the asked updates' new values). */
