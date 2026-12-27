@@ -82,6 +82,16 @@ export default async function walk({
   await four("next");
   await page.getByRole("link", { name: "Not now" }).click();
   await says("the way back", /scout has nothing to do yet\./);
+  // Written in the message box instead: it says what a message isn't, and the words go along to the form.
+  await says("a message isn't on Home", /A message isn't on Home's list/);
+  await page.locator("#write-text").fill("Count the lamps on the pier");
+  await page.getByRole("link", { name: "say what scout should do" }).click();
+  await page.locator("#start-message").waitFor();
+  await page.waitForTimeout(800);
+  const along = await page.locator("#start-message").inputValue();
+  check("the words go along", along === "Count the lamps on the pier", along);
+  await page.goBack();
+  await page.locator("#write-text").fill("");
   await four("not-now");
   await page.getByRole("link", { name: "What should it do?" }).click();
   await says("the same form", /Writes in harbor\/host.*What should it do\?/);

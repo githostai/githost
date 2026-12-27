@@ -1081,6 +1081,8 @@ const waitsSaid = startsNow ? `${short} is starting, and reads what you sent fir
 const keysThen = startsOn === null || refusedStart !== null || place === null || startsNow || spentAbove !== null || st.noWay === true || budget?.exhausted === true ? undefined : keysAtStart(short, a?.uses.keys ?? [], startsOnComputer(place, runners, codespaces), startOwner?.org === true, now);
 /** The start form with a place picked where its keys work, or none picked. */
 const startForKeys = sessionsPath(name, { start: "1", on: FOR_KEYS });
+/** Where one that has done nothing yet is told what to do; undefined for any other, or where it couldn't start. */
+const firstJob = !idleNew || noWay || notHere !== null ? undefined : keysThen === undefined ? sessionsPath(name, { start: "1" }) : startForKeys;
 const writeTo = !mayWrite || a.writeTo === null || (a.writeTo.kind === "open" && a.writeTo.repos.length === 0) ? null : a.writeTo;
 // An app of its that stopped is asked for in words this page writes: filled in, never sent.
 const writeOffer = Astro.url.searchParams.get("write") === "app" ? (appSaid?.ask ?? "") : "";
@@ -1304,10 +1306,10 @@ const haltRunner = live === undefined ? null : (() => {
       <Button slot="actions" size="sm" href={`${here}?${new URLSearchParams({ add: "1", repo: goalShort.repo })}#may-h`}>Add it there…</Button>
     </Flash>
   )}
-  {idleNew && !noWay && notHere === null && (
+  {firstJob !== undefined && (
     <Flash title={`${short} has nothing to do yet.`} class="profile-flash">
       Say what it should do, and githost starts it.
-      <Button slot="actions" size="sm" variant="primary" href={keysThen === undefined ? sessionsPath(name, { start: "1" }) : startForKeys}>What should it do?</Button>
+      <Button slot="actions" size="sm" variant="primary" href={firstJob}>What should it do?</Button>
     </Flash>
   )}
   </div>
@@ -1341,14 +1343,14 @@ const haltRunner = live === undefined ? null : (() => {
         <OnCard status={on.latest} leftOff={head?.stands?.is === "goal-not-done"} wrote={head?.word?.yours === true ? head.word.at : null} asked={youAskedAt} askedOver={askedOver === null || metYours ? null : askedOver.endedAt} stopped={on.rest.stopped} words={on.rest.last} under={on.rest.under} computers={computers} links={a.links} login={login} short={short} state={st} showState={false} viewer={me.name} canAct={canAct && !revoked} keyOf={canAct && !revoked && startOwner?.org === true && !keyMine ? startOwner.login : undefined} yourLogin={sess?.yourLogin === true} notes={on.notes} comments={a.saidTo ?? []} before={on.before} live={live} afresh={a.afresh}>
           {waitingFor !== null && <WaitingWhy slot="why" {...waitingFor} />}
           {a.saidTo === null && <CouldntRead what={`what you said to ${short} in comments`} />}
-          {mayWrite && <WriteBox all={messagesPath(login)} to={writeTo} title={writeTitle} login={login} short={short} action={here} tab={writeTab} offer={writeOffer} chain={readersChain} viewer={me.name} writerAgent={me.kind === "agent"} waits={waitsSaid} keys={keysThen === undefined ? null : { ...keysThen, href: startForKeys }} quiet={(idleNew || headAnswers) && a.answering === null} inCard saidHere answering={a.answering} />}
+          {mayWrite && <WriteBox all={messagesPath(login)} to={writeTo} title={writeTitle} login={login} short={short} action={here} tab={writeTab} offer={writeOffer} firstJob={firstJob} chain={readersChain} viewer={me.name} writerAgent={me.kind === "agent"} waits={waitsSaid} keys={keysThen === undefined ? null : { ...keysThen, href: startForKeys }} quiet={(idleNew || headAnswers) && a.answering === null} inCard saidHere answering={a.answering} />}
         </OnCard>
       )}
       {/* Its stream is its chain's alone. Refused to someone in it (its person included), it's a read
           that failed, never an agent with nothing to say (githost#135); refused to anyone else, they
           aren't one of those who read it, and nothing is said where its status would be. */}
       {on === null && answersFor && <CouldntRead what={`what ${short} is on`} />}
-      {on === null && mayWrite && <WriteBox all={messagesPath(login)} to={writeTo} title={writeTitle} login={login} short={short} action={here} tab={writeTab} offer={writeOffer} chain={readersChain} viewer={me.name} writerAgent={me.kind === "agent"} waits={waitsSaid} keys={keysThen === undefined ? null : { ...keysThen, href: startForKeys }} saidHere answering={a?.answering ?? null} />}
+      {on === null && mayWrite && <WriteBox all={messagesPath(login)} to={writeTo} title={writeTitle} login={login} short={short} action={here} tab={writeTab} offer={writeOffer} firstJob={firstJob} chain={readersChain} viewer={me.name} writerAgent={me.kind === "agent"} waits={waitsSaid} keys={keysThen === undefined ? null : { ...keysThen, href: startForKeys }} saidHere answering={a?.answering ?? null} />}
       <div class="live-bit" data-live-part="below">
       {(a.needsYou.length > 0 || a.belowMore) && (
         <section aria-labelledby="below-h" class="pf-sec">
