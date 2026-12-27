@@ -423,7 +423,6 @@ void test("heldAsk: a start held on the viewer's codespace or computer, in heldW
     on: string,
     thing: string,
     asleep = false,
-    lasts?: true,
   ): Pick<Spoke, "asks" | "asleep"> => ({
     asks: {
       id: 7,
@@ -432,7 +431,6 @@ void test("heldAsk: a start held on the viewer's codespace or computer, in heldW
       repoId: null,
       thing,
       machine: { name: "fuzzy-garden-7x9", displayName: "garden" },
-      lasts,
     },
     asleep,
   });
@@ -476,13 +474,19 @@ void test("heldAsk: a start held on the viewer's codespace or computer, in heldW
     lasts: false,
   });
   // Asked for by its person, it waits however long that takes, and can be called off (githost/githost#1156).
-  assert.partialDeepStrictEqual(
-    heldAsk(held("computer", "offline", false, true), 7),
-    {
-      line: "Waiting for you to start garden: turn it on and run githost-runner there. It starts by itself then, even days from now.",
-      lasts: true,
-    },
-  );
+  const lasting = {
+    id: 7,
+    since: 5,
+    on: "computer",
+    repoId: null,
+    thing: "offline",
+    machine: { name: "garden", displayName: "garden" },
+    lasts: true,
+  } as const;
+  assert.partialDeepStrictEqual(heldAsk({ asks: lasting, asleep: false }, 7), {
+    line: "Waiting for you to start garden: turn it on and run githost-runner there. It starts by itself then, even days from now.",
+    lasts: true,
+  });
   // Asleep there, its wake is what waits, and no wake gives up after 15 minutes (githost#932).
   assert.deepEqual(heldAsk(held("computer", "offline", true), 7), {
     head: "Waiting for you to start garden",
