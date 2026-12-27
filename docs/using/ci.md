@@ -733,6 +733,8 @@ unless the step sets it itself or points `GH_HOST` elsewhere. A token given insi
       });
 ```
 
+A step that fails after sending its file there says so in the job's log and on the run's page.
+
 - It acts as the `github-actions[bot]` Bot on **this repository only**, with write access capped by
   `permissions:` (the job's, else the workflow's). Without either it may read contents and
   metadata (GitHub's restricted default). `read-all` and `write-all` cover githost's scopes:

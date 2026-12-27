@@ -332,6 +332,25 @@ struct Runner<'a> {
     annotations_dropped: u32,
     /// Problem matchers a step added (matchers.rs): they read every line of output after.
     matchers: matchers::Matchers,
+    /// Whether the step now running printed GitHub's own address for this repository's release files.
+    named_github: bool,
+}
+
+/// What's said under a step that failed after it sent a release's file to GitHub. `uploadReleaseAsset`
+/// has GitHub's address written into it, so a workflow that came from there does this unless it passes
+/// the release's own.
+const SENT_TO_GITHUB: &str = "This step's upload went to GitHub (uploads.github.com), not here. To attach the file to the release here, pass the release's own address to uploadReleaseAsset: `url: release.data.upload_url`, where `release` is what createRelease or getRelease answered. If GitHub got this job's token with it, that token works only here, and only until the job ends.";
+
+/// Whether a line of a step's output holds the address GitHub takes `repo`'s release files at, as an
+/// error of its client prints it.
+fn names_github_uploads(line: &str, repo: &str) -> bool {
+    line.split("https://uploads.github.com/repos/")
+        .skip(1)
+        .any(|rest| {
+            rest.get(..repo.len())
+                .is_some_and(|r| r.eq_ignore_ascii_case(repo))
+                && rest[repo.len()..].starts_with("/releases/")
+        })
 }
 
 /// How long a canceled job's remaining steps may take in all, those that run anyway (GitHub's figure).
@@ -462,6 +481,7 @@ pub fn run(env: &RunEnv, plan: &Plan, job_id: u64, needs: Value, cancel: Arc<Ato
         annotations_made: 0,
         annotations_dropped: 0,
         matchers: matchers::Matchers::default(),
+        named_github: false,
     };
     r.run(needs);
     r.cleanup();
@@ -888,6 +908,7 @@ impl Runner<'_> {
             self.steps[i].started_at = Some(now());
             self.report("in_progress", None, None);
             self.step_outputs = Map::new();
+            self.named_github = false;
 
             let step_timeout = match &step.timeout_minutes {
                 Some(v) => expr::eval_deep(v, &scope).ok().and_then(|v| {
@@ -935,6 +956,20 @@ impl Runner<'_> {
                     "failure"
                 }
             };
+            if outcome == "failure" && self.named_github {
+                self.line(&format!("##[warning]{SENT_TO_GITHUB}"));
+                // On the check run too, where whoever reads the run sees it without opening the log.
+                self.annotation(
+                    "warning",
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    SENT_TO_GITHUB.into(),
+                );
+            }
             let conclusion = if outcome == "failure" && continue_on_error {
                 "success"
             } else {
@@ -1602,6 +1637,7 @@ impl Runner<'_> {
     fn handle_line(&mut self, raw: &[u8]) {
         let raw = raw.strip_suffix(b"\r").unwrap_or(raw);
         let text = String::from_utf8_lossy(raw).to_string();
+        self.named_github |= names_github_uploads(&text, &self.env.repo);
         if let Some(tok) = &self.stop_token {
             if text.trim() == format!("::{tok}::") {
                 self.stop_token = None;
@@ -2714,6 +2750,23 @@ fn names_the_runs_commit(g: &Value, r: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn githubs_address_for_release_files_is_known_for_this_repository_alone() {
+        let named = |line: &str| names_github_uploads(line, "octo/hello");
+        // As actions/github-script v7 prints an upload that failed.
+        assert!(named("    url: 'https://uploads.github.com/repos/octo/hello/releases/1/assets?name=built.txt&',"));
+        assert!(named("https://uploads.github.com/repos/Octo/Hello/releases/1/assets"));
+        for other in [
+            "https://uploads.github.com/repos/octo/hello-world/releases/1/assets",
+            "https://uploads.github.com/repos/octo/hell",
+            "https://api.github.com/repos/octo/hello/releases/1",
+            "https://uploads.github.com/repos/octo/hellé/releases/1",
+            "",
+        ] {
+            assert!(!named(other), "{other}");
+        }
+    }
 
     #[test]
     fn steps_get_what_githost_names_and_has_nothing_else() {

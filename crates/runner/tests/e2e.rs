@@ -1775,6 +1775,46 @@ jobs:
     std::fs::remove_dir_all(&root).ok();
 }
 
+/// A step that sent a release's file to GitHub by mistake, as `uploadReleaseAsset` does unless it's told
+/// where, is told so when it fails, under it and on the check run (githost#1150). One that succeeded, or
+/// whose upload was to another repository there, is left alone.
+#[test]
+fn a_file_sent_to_github_by_mistake_is_said() {
+    let root = tmp("sent");
+    let repos = root.join("repos");
+    let fake = Fake::start(&repos);
+    let wf = r#"on: push
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - run: "echo \"url: 'https://uploads.github.com/repos/${GITHUB_REPOSITORY}/releases/1/assets'\""
+      - continue-on-error: true
+        run: "echo \"url: 'https://uploads.github.com/repos/other/one/releases/1/assets'\"; exit 1"
+      - run: "echo \"url: 'https://uploads.github.com/repos/${GITHUB_REPOSITORY}/releases/1/assets'\" >&2; exit 1"
+"#;
+    let sha = commit(&repos, "acme/sent", &[(".github/workflows/a.yml", wf)]);
+    let sh = shared(&fake, &root.join("data"));
+    push(&fake, &sh, "acme/sent", &sha, json!({}));
+    let log = fake.log("build");
+    assert_eq!(fake.conclusion("build"), "failure", "{log}");
+    let said = "This step's upload went to GitHub (uploads.github.com), not here.";
+    assert_eq!(log.matches(said).count(), 1, "{log}");
+    assert!(
+        log.rfind("exit code 1").unwrap() < log.find(said).unwrap(),
+        "under the step that failed: {log}"
+    );
+    let s = fake.state.lock().unwrap();
+    let told = s
+        .statuses
+        .iter()
+        .flat_map(|(_, st)| &st.annotations)
+        .filter(|a| a.annotation_level == "warning" && a.message.contains(said));
+    assert_eq!(told.count(), 1);
+    drop(s);
+    std::fs::remove_dir_all(&root).ok();
+}
+
 /// Problem matchers (githost#588): a step adds one, as setup-node does, and a compiler's lines after it
 /// become annotations on the job's check run, the file named from the workspace. One outside the job's
 /// folder isn't read, and one taken off reads nothing more.
