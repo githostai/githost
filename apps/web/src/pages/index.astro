@@ -97,9 +97,13 @@ const theirs = withLeft(led, home.led.finished).filter((a) => waitsSince(a) === 
 const withYou = theirs.filter((a) => stillWithYou(a) && home.who(a.agentId).type === "Bot");
 /** What the reader sent back, until its agent says again that it's done: with no trace of it here, a new reader who had pressed Not yet looked for it as something still to do (githost#1142). */
 const sentBack = [...theirs.filter((a) => !stillWithYou(a) && wasSentBack(a)), ...home.led.sentBack.filter((a) => home.who(a.agentId).type === "Bot" && !waiting.some((w) => w.who === home.who(a.agentId).login))];
-const atWork = theirs.filter((a) => !stillWithYou(a) && !sentBack.includes(a));
+/** What they asked of an agent that another one leads: it had no row while it was at work, so nothing said what had come of that (githost#1130). */
+const askedElsewhere = home.led.asked.filter((a) => home.who(a.agentId).type === "Bot" && !waiting.some((w) => w.who === home.who(a.agentId).login));
+const atWork = [...theirs.filter((a) => !stillWithYou(a) && !sentBack.includes(a)), ...askedElsewhere];
+/** What they asked for themselves that isn't done yet, by whom they asked. */
+const askedOf = new Map([...led, ...home.led.asked, ...home.led.sentBack].flatMap((a) => (a.goal?.byYou === true && a.goal.state !== "done" ? [[home.who(a.agentId).login, a.goal.sentence] as const] : [])));
 /** Finished ones back in the list for what a merge left the reader to do: no longer among those only counted. */
-const quiet = home.led.quiet - [...withYou, ...sentBack].filter((a) => home.led.quietIds.includes(a.agentId)).length;
+const quiet = home.led.quiet - [...withYou, ...sentBack, ...askedElsewhere].filter((a) => home.led.quietIds.includes(a.agentId)).length;
 /** Whose rows wait for the reader, whatever they ask: each is counted once, and never among the others (githost#981). */
 const waits = new Set(waiting.map((w) => w.who));
 /** Which of their agents need somebody, wherever those are (githost#157). */
@@ -270,7 +274,7 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
     <>
       {/* Always there, so what's put right leaves an open Home with the heading that named it. */}
       <div class="hm-live" data-live-part="troubles">
-      {troubles.length + failing.length > 0 && <Troubles troubles={troubles} failing={failing} said={saidBy} />}
+      {troubles.length + failing.length > 0 && <Troubles troubles={troubles} failing={failing} said={saidBy} asked={askedOf} />}
       </div>
 
       <div class="hm-cols" data-live-room>
@@ -409,7 +413,7 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
                 <li class="item-row">
                   <div class="item-main">
                     <a class="item-title" href={d.pull.href}>{d.pull.title}</a>
-                    <p class="meta-line facts-line"><span>Finished <a href={issuePath(d.repo, d.number)}>{d.title !== "" && !sameTitle(d.title, d.pull.title) ? d.title : `issue #${String(d.number)}`}</a></span><span><a href={repoPath(d.repo)}>{d.repo}</a></span><span><Time at={d.at} format="words" /></span>{d.work !== null && <span class="hm-online" data-live-keep={`online:${d.repo}#${String(d.number)}`}><OnlineYet server:defer work={d.work} as="words" /></span>}</p>
+                    <p class="meta-line facts-line">{d.asked !== undefined && <span>You asked <a href={accountPath(d.asked, "agent")} title={d.asked}>{agentShown(d.asked, ownerOfLogin(d.asked))}</a></span>}<span>Finished <a href={issuePath(d.repo, d.number)}>{d.title !== "" && !sameTitle(d.title, d.pull.title) ? d.title : `issue #${String(d.number)}`}</a></span><span><a href={repoPath(d.repo)}>{d.repo}</a></span><span><Time at={d.at} format="words" /></span>{d.work !== null && <span class="hm-online" data-live-keep={`online:${d.repo}#${String(d.number)}`}><OnlineYet server:defer work={d.work} as="words" /></span>}</p>
                   </div>
                 </li>
               ) : (
@@ -417,7 +421,7 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
                   <div class="item-main">
                     {/* An issue's title names what was wrong, and alone under "Done" it reads as if that were still so. "Closed" left a reader wondering whether it was done or given up (githost#1135). */}
                     <p class="hm-closed-line"><span class="hm-closed">Finished:</span> <a class="item-title" href={issuePath(d.repo, d.number)}>{d.title !== "" ? d.title : `Issue #${String(d.number)}`}</a></p>
-                    <p class="meta-line facts-line"><span><a href={repoPath(d.repo)}>{d.repo}</a></span>{d.see !== null && <span><a href={d.see.href}>{d.see.words}<span class="sr-only">: {d.title !== "" ? d.title : `issue #${String(d.number)}`}</span></a></span>}<span><Time at={d.at} format="words" /></span>{d.work !== null && <span class="hm-online" data-live-keep={`online:${d.repo}#${String(d.number)}`}><OnlineYet server:defer work={d.work} as="words" /></span>}</p>
+                    <p class="meta-line facts-line">{d.asked !== undefined && <span>You asked <a href={accountPath(d.asked, "agent")} title={d.asked}>{agentShown(d.asked, ownerOfLogin(d.asked))}</a></span>}<span><a href={repoPath(d.repo)}>{d.repo}</a></span>{d.see !== null && <span><a href={d.see.href}>{d.see.words}<span class="sr-only">: {d.title !== "" ? d.title : `issue #${String(d.number)}`}</span></a></span>}<span><Time at={d.at} format="words" /></span>{d.work !== null && <span class="hm-online" data-live-keep={`online:${d.repo}#${String(d.number)}`}><OnlineYet server:defer work={d.work} as="words" /></span>}</p>
                   </div>
                 </li>
               ))}
@@ -426,7 +430,7 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
               )}
             </ul>
           {/* A reader set these beside the day's spend, whose costliest jobs were merged and still open, and took them for all of it (githost#1135). */}
-          <p class="hint">What you asked an agent for yourself, and issues that were closed. Other merged work isn't here.</p>
+          <p class="hint">What you asked an agent for yourself says “You asked”. The rest are issues that were closed. Other merged work isn't here.</p>
         </section>
       )}
 

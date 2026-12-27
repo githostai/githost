@@ -4,6 +4,7 @@ import {
   DONE_SHOWN,
   doneBeside,
   doneOf,
+  askedBeside,
   jobsBeside,
   jobsOf,
   sameTitle,
@@ -139,6 +140,13 @@ void test("a job that's an issue, or was finished by what closed one, is one row
   assert.deepEqual(jobsBeside([byIssue, byPull, alone], [one(2), closed]), [
     alone,
   ]);
+  // And that one row says who was asked, or nobody could tell that it was theirs (githost#1130).
+  assert.deepEqual(
+    askedBeside([one(1), one(2), closed], [byIssue, byPull, alone]).map(
+      (d) => d.asked,
+    ),
+    [undefined, "ada/porter", "ada/porter"],
+  );
   // Its issue is still open: only the job says that it's done.
   assert.deepEqual(jobsBeside([byIssue], [closed]), [byIssue]);
   // Newest first, whichever it is, and counted with the rest.

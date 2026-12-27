@@ -2388,6 +2388,33 @@ describe("the owner's listing row", () => {
     // However long ago: nothing else says of one that never read it.
     await sends("idle", A.person, 80);
     expect(await back()).toEqual([id(6)]);
+    // What the caller asked for has a row while it isn't done, whoever leads its agent (githost#1130): the one sent back has it already.
+    const asked = async () =>
+      ((await ask()).led.asked ?? []).map((a) => a.accountId);
+    const asksFor = (state: string, by: number, days = 1) =>
+      within((sql) => {
+        const then = Date.now() - days * 24 * 3_600_000;
+        sql.exec(
+          "UPDATE agent_listing SET goal_state = ?, goal_sentence = 'Name it', goal_set_by = ?, goal_set_at = ?, called_at = NULL, goal_said = NULL, changed_at = ? WHERE account_id = ?",
+          state,
+          by,
+          then,
+          then,
+          id(6),
+        );
+      });
+    expect(await asked()).toEqual([]);
+    await asksFor("working", A.person);
+    expect(await asked()).toEqual([id(6)]);
+    await asksFor("idle", A.person, 6);
+    expect(await asked()).toEqual([id(6)]);
+    // Stopped for longer, it's what's gone wrong that has it.
+    await asksFor("idle", A.person, 8);
+    expect(await asked()).toEqual([]);
+    await asksFor("done", A.person);
+    expect(await asked()).toEqual([]);
+    await asksFor("working", A.stranger);
+    expect(await asked()).toEqual([]);
     // Given another goal, what was said of the one before isn't said of it, though its account still tells it.
     const sent: Listing.Goal = {
       state: "working",

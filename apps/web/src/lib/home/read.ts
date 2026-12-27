@@ -53,6 +53,7 @@ import * as HomeRest from "@githost/rest/home";
 import {
   doneBeside,
   doneOf,
+  askedBeside,
   jobsBeside,
   jobsOf,
   type Done,
@@ -269,6 +270,7 @@ export async function readHome(
         ...askedFor.map((j) => j.agent_id),
         ...saying.led.finished.map((a) => a.agentId),
         ...saying.led.sentBack.map((a) => a.agentId),
+        ...saying.led.asked.map((a) => a.agentId),
         ...saying.led.away.flatMap((c) => [
           ...c.agents,
           ...(c.name === null && c.of !== null ? [c.of] : []),
@@ -317,11 +319,16 @@ export async function readHome(
             ...saying.led.agents,
             ...saying.led.finished,
             ...saying.led.sentBack,
+            ...saying.led.asked,
           ]),
-          ...saidRefs([...saying.led.agents, ...saying.led.sentBack]),
+          ...saidRefs([
+            ...saying.led.agents,
+            ...saying.led.sentBack,
+            ...saying.led.asked,
+          ]),
           // What the rest that wait were asked for may be an issue, which its title says.
           ...[...saying.led.askedFor.values()].flatMap(
-            (sentence) => onlyRef(sentence) ?? [],
+            ({ sentence }) => onlyRef(sentence) ?? [],
           ),
         ].map((issue) => ({ text: "", issue })),
         {
@@ -353,22 +360,21 @@ export async function readHome(
   const names =
     readable === UNREAD ? new Map<number, string>() : readable.names;
 
-  const done =
+  const closed =
     totals === null || totals === UNREAD
       ? []
       : doneOf(totals.done.closed, names);
-  const jobs = jobsBeside(
-    jobsOf(
-      askedFor,
-      names,
-      (id) => {
-        const { type, login } = who(id);
-        return type === "Bot" ? login : undefined;
-      },
-      origin,
-    ),
-    done,
+  const theirs = jobsOf(
+    askedFor,
+    names,
+    (id) => {
+      const { type, login } = who(id);
+      return type === "Bot" ? login : undefined;
+    },
+    origin,
   );
+  const jobs = jobsBeside(theirs, closed);
+  const done = askedBeside(closed, theirs);
   const toTry = toTryOf(
     offers,
     names,
@@ -416,6 +422,10 @@ export async function readHome(
     since: doneSince(a.said, links),
     pushed: pushedReadable(a.pushed, names),
   }));
+  const asking = issuesReadable(saying.led.asked, names).map((a) => ({
+    ...goalNamed(a, links),
+    since: doneSince(a.said, links),
+  }));
   const needing =
     needs === null || needs === UNREAD
       ? needs
@@ -442,13 +452,14 @@ export async function readHome(
       messages,
       answered,
       askedFor: new Map(
-        [...saying.led.askedFor].map(([id, sentence]) => {
+        [...saying.led.askedFor].map(([id, { sentence, byYou }]) => {
           const words = goalWords(sentence, links);
           return [
             id,
             {
               sentence: words,
               ...(words === sentence ? {} : { titled: true as const }),
+              byYou,
             },
           ] as const;
         }),
@@ -480,6 +491,7 @@ export async function readHome(
       agents: led,
       finished,
       sentBack,
+      asked: asking,
       askedIn: names,
     },
     agentsUnread: saying.unread,

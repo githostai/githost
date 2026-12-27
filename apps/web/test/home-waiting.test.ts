@@ -567,6 +567,37 @@ void test("a question comes before work that's said to be done, however long tha
   );
 });
 
+void test("what the reader asked for themselves comes first of those that stand alike, and its row says so (githost#1130)", () => {
+  const mine = { ...bot("harbor/parking"), id: 93 };
+  const rows = waitingOf(
+    from({
+      needs: needs(
+        asks("mara/buoys", { why: "session", asked_on: null, since: at(0) }),
+        asks("harbor/parking", {
+          agent: mine,
+          why: "goal",
+          asked_on: null,
+          since: at(5),
+        }),
+      ),
+      askedFor: new Map([
+        [93, { sentence: "Our number on the parking page", byYou: true }],
+      ]),
+    }),
+  );
+  assert.deepEqual(
+    rows.map((r) => [r.who, r.byYou]),
+    [
+      ["harbor/parking", true],
+      ["mara/buoys", undefined],
+    ],
+  );
+  assert.match(
+    rows[0]?.words ?? "",
+    /^It says it's done with what you asked for: “Our number on the parking page”/,
+  );
+});
+
 void test("a question its session fell asleep on is quoted, and answered where it stands (githost#1004)", () => {
   const session = needs(
     asks("mara/scout", { why: "session", asked_on: null, since: at(0) }),

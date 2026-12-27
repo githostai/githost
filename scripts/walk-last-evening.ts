@@ -257,6 +257,12 @@ export default async function walk(w: Walk): Promise<void> {
             return "[" + flat(heading) + "] " + (/you asked/i.test(text) ? "HERS " : "") + (text.includes(${JSON.stringify(a.words.slice(0, 30))}) ? "NAMED " : "") + text.slice(0, 420);
           });
       })()`);
+      if (path === "/")
+        check(
+          `Home says that she asked for this, and that it's ${a.now}`,
+          said.some((t) => t.includes("] HERS NAMED ")),
+          said,
+        );
       console.log(
         `WHERE ${path} | ${a.now} | ${nameOf(a.of)} | ${said.length === 0 ? "NOWHERE" : said.join(" || ")}`,
       );

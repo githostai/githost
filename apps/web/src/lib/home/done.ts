@@ -22,6 +22,8 @@ export interface Done {
   readonly see: { readonly href: string; readonly words: string } | null;
   /** What finished it, for whether that's online yet; null where githost knows of nothing. */
   readonly work: Finished | null;
+  /** The agent the reader asked for this themselves, by login: the row says so, as one of a job alone does (githost#1130). */
+  readonly asked?: string | undefined;
   /** When it was closed, in ms. */
   readonly at: number;
 }
@@ -130,6 +132,22 @@ export function jobsOf(
   });
 }
 
+/** The issue is what the job was, or was closed by the pull request or commit that showed it. */
+const sameWork = (j: DoneJob, d: Done): boolean =>
+  (j.issue?.repo === d.repo && j.issue.number === d.number) ||
+  (j.shown !== null &&
+    (j.shown.page === d.pull?.href || j.shown.page === d.see?.href));
+
+/** `done`, each with whom the reader asked for it, where it's one of their `jobs`. */
+export const askedBeside = (
+  done: readonly Done[],
+  jobs: readonly DoneJob[],
+): Done[] =>
+  done.map((d) => {
+    const job = jobs.find((j) => sameWork(j, d));
+    return job === undefined ? d : { ...d, asked: job.agent };
+  });
+
 /**
  * Those of `jobs` that no issue in `done` says already: that's the issue the job is, or it was closed by the same pull
  * request or commit. One piece of work is one row (githost#1154).
@@ -137,16 +155,7 @@ export function jobsOf(
 export const jobsBeside = (
   jobs: readonly DoneJob[],
   done: readonly Done[],
-): DoneJob[] =>
-  jobs.filter(
-    (j) =>
-      !done.some(
-        (d) =>
-          (j.issue?.repo === d.repo && j.issue.number === d.number) ||
-          (j.shown !== null &&
-            (j.shown.page === d.pull?.href || j.shown.page === d.see?.href)),
-      ),
-  );
+): DoneJob[] => jobs.filter((j) => !done.some((d) => sameWork(j, d)));
 
 /**
  * The first few of `done`, and of the `jobs` that aren't in it (jobsBeside), that "Ready to use" doesn't show already, and how many that leaves: said once is enough, and

@@ -322,6 +322,11 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
   directly are among `led.agents` already. Without it nothing on Home said what had become of a "not yet".
   `led.pushed` has what each has merged or pushed since, whether or not it has said anything. One that has stopped can't read what was written to it, so its row says
   that, what has to happen first (`goesOnOnce`), and leads to its page, where that's done.
+- **What a person asked for has a row until it's done, whichever agent leads the one they asked**
+  ([#1130](https://githost.ai/githost/githost/issues/1130)): of seven things asked for in one evening, Home said "You asked" on three and one had no
+  row at all, since `led.agents` holds only agents that answer to the reader directly. `led.asked` has the rest, by an index of their own
+  (`listing-asked`), over people's goals alone, for as long as their agent is live and a week after it last changed.
+  Every row that stands for something the reader asked says so (`byYou`), and of those that wait alike theirs comes first.
 - **With more than six waiting, Home gives the first three a whole row and the rest a line each, by what they were asked for**
   ([#1124](https://githost.ai/githost/githost/issues/1124)). People remember what they asked for, and not which agent has it: a reader never found
   theirs in a list of names. `led.askedFor` has the goals of those that wait past the places, from rows `GET /agents/said` reads anyway, and an

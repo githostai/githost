@@ -95,6 +95,8 @@ export interface WaitingRow {
   readonly key: string;
   /** What an agent was asked for, in the words it was asked in: what the reader remembers it by (githost#1124). Undefined where that isn't known. */
   readonly askedFor?: string | undefined;
+  /** The reader asked for that: every row says so, wherever it stands, since nobody could tell what came of theirs (githost#1130). */
+  readonly byYou?: true | undefined;
   /** Who waits, by login; null where nobody is known to, as with a computer's question. */
   readonly who: string | null;
   /** The agent that started it, by login, where that isn't the reader; null where a person did, or for a person. */
@@ -212,6 +214,9 @@ function onItsPage(
   }
 }
 
+/** What an agent was asked for, and whether the reader asked. */
+type AskedFor = Pick<LedGoal, "sentence" | "titled" | "byYou">;
+
 /** What Home has read that says who waits. */
 export interface WaitingFrom {
   /** The agents the reader leads directly, by login. */
@@ -227,7 +232,7 @@ export interface WaitingFrom {
   /** When the reader answered those messages, by id: only those they have. */
   readonly answered: ReadonlyMap<string, number>;
   /** What the reader's agents were asked for, by id. */
-  readonly askedFor: ReadonlyMap<number, Pick<LedGoal, "sentence" | "titled">>;
+  readonly askedFor: ReadonlyMap<number, AskedFor>;
   /** The repositories the reader reads, by id. */
   readonly names: ReadonlyMap<number, string>;
   /** The titles of what their goals name. */
@@ -269,7 +274,7 @@ function onIts(
   from: WaitingFrom,
   login: string,
   why: string | null,
-  goal: Pick<LedGoal, "sentence" | "titled"> | null = null,
+  goal: AskedFor | null = null,
 ): Pick<WaitingRow, "quote" | "words" | "on" | "act" | "closes"> {
   const { words, label, at } = onItsPage(why);
   const need = from.needs?.agents.find(
@@ -752,21 +757,28 @@ function stepRow(l: ReadyLine, step: NonNullable<ReadyLine["step"]>) {
 const LAST = Number.MAX_SAFE_INTEGER;
 
 /** What each agent was asked for, by login: from its goal, or else from the message in which it said that's done. */
-const goalsOf = (from: WaitingFrom): ReadonlyMap<string, string> =>
+const goalsOf = (
+  from: WaitingFrom,
+): ReadonlyMap<string, Pick<WaitingRow, "askedFor" | "byYou">> =>
   new Map([
     ...(from.needs?.agents ?? []).flatMap(({ agent, message_id: id }) => {
       const text = id === null ? undefined : from.messages.get(id);
-      const sentence =
-        from.askedFor.get(agent.id)?.sentence ??
-        (text === undefined ? null : goalInMessage(text));
-      return agent.login === null || sentence === null
+      const known = from.askedFor.get(agent.id);
+      const askedFor =
+        known?.sentence ?? (text === undefined ? null : goalInMessage(text));
+      return agent.login === null || askedFor === null
         ? []
-        : [[agent.login, sentence] as const];
+        : [[agent.login, { askedFor, byYou: known?.byYou }] as const];
     }),
     ...from.led.flatMap((a) =>
       a.goal === null || a.goal.sentence === ""
         ? []
-        : [[a.login, a.goal.sentence] as const],
+        : [
+            [
+              a.login,
+              { askedFor: a.goal.sentence, byYou: a.goal.byYou },
+            ] as const,
+          ],
     ),
   ]);
 
@@ -876,13 +888,17 @@ export function waitingOf(from: WaitingFrom): readonly WaitingRow[] {
       ? STANDS.length + 1
       : r.going
         ? STANDS.length
-        : // A question holds its agent up; one that says it's done has nothing left to do meanwhile (githost#1124).
-          STANDS.indexOf(r.stands) + (saysDone(r) ? 0.5 : 0);
+        : // Among those that stand alike, what the reader asked for themselves comes first: theirs was the fourth line under
+          // questions from agents they had never written to (githost#1130). Then a question, which holds its agent up; one
+          // that says it's done has nothing left to do meanwhile (githost#1124).
+          STANDS.indexOf(r.stands) +
+          (r.byYou === true ? 0 : 0.5) +
+          (saysDone(r) ? 0.25 : 0);
   const goals = goalsOf(from);
   const rows = [...agents.values(), ...apart]
     .map((r) => ({
       ...r,
-      askedFor: r.who === null ? undefined : goals.get(r.who),
+      ...(r.who === null ? {} : goals.get(r.who)),
     }))
     .sort((a, b) =>
       place(a) === place(b)
