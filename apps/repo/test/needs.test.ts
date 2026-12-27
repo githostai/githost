@@ -449,7 +449,10 @@ describe("how a person's agents stand", () => {
   it("counts a goal said done as waiting for whoever set it, whatever its agent had asked another (githost#1152)", async () => {
     await made(ORG, WORKER, ADA);
     await made(ORG, OTHER, ADA);
-    const goal = (state: "says_done" | "working", setBy = ADA): Said => ({
+    const goal = (
+      state: "says_done" | "working",
+      setBy: number = ADA,
+    ): Said => ({
       type: "account/goal",
       state,
       sentence: "Ship it",
