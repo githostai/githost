@@ -466,9 +466,15 @@ const SUITES: Suite[] = [
 const gateBase = env("GATE_BASE") ?? "origin/main";
 
 const args = process.argv.slice(2);
-/** A flag's value; an empty one ("") reads as not given. */
+/** A flag's value; an empty one ("") reads as not given. One given twice is refused: a run of the first alone passed for all. */
 const opt = (k: string): string | undefined => {
   const i = args.indexOf(k);
+  if (args.lastIndexOf(k) !== i) {
+    console.error(
+      `error: ${k} is given twice. Give it once, its values separated by commas: ${k} a,b`,
+    );
+    process.exit(2);
+  }
   const v = i >= 0 ? args[i + 1] : undefined;
   return v === "" ? undefined : v;
 };
