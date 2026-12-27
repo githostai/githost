@@ -133,12 +133,23 @@ export default async function walk(w: Walk): Promise<void> {
     home.slice(waiting, waiting + 3_000),
   );
   const agents = await listed("/agents");
-  const row = agents.indexOf(`${WAITS} `);
-  const its = agents.slice(row, row + 300);
+  const its = agents.slice(agents.indexOf(`${WAITS} `)).slice(0, 300);
+  // The heading its row comes under, as somebody going down the page reads it.
+  const under = await page.evaluate<string>(
+    `(() => {
+      const row = [...document.querySelectorAll("main a")].find((a) => a.textContent.trim() === "${WAITS}" && a.closest("li, article") !== null);
+      const before = [...document.querySelectorAll("main h2, main h3")].filter(
+        (h) => row !== undefined && (h.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 && !h.closest("li, article"),
+      );
+      return before.at(-1)?.textContent.trim() ?? "";
+    })()`,
+  );
   check(
-    "the list says it waits for her, and for no answer",
-    its.includes("Waiting for you") && !its.includes("waiting for an answer"),
-    its,
+    "the list has it under what waits for her, and for no answer",
+    under.startsWith("Waiting for you") &&
+      its.includes("It says its goal is done") &&
+      !its.includes("waiting for an answer"),
+    `${under}: ${its}`,
   );
   await turn(team, mine, WAITS, "working");
   await tool(team, mine, "send", {
