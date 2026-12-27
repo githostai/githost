@@ -811,6 +811,13 @@ void test("what else failed is said beside the check that's named, by name where
   });
   assert.equal(othersSaid(one), "");
   assert.equal(othersSaid(others(1, ["gate"])), " and gate");
+  // Another workflow's job by the same name.
+  const same = others(1, ["test"]);
+  assert.equal(othersSaid(same), " and 1 other check");
+  assert.match(
+    issueOf(same, "https://githost.ai").body,
+    / Also failing: 1 more by that name\./,
+  );
   const many = others(4, ["gate", "b", "c"]);
   assert.equal(othersSaid(many), " and 4 other checks");
   const { body } = issueOf(many, "https://githost.ai");

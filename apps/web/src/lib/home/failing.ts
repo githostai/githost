@@ -139,14 +139,18 @@ export function newerSaid(f: Failing): string | undefined {
     : "The newest commit hasn't been checked, so this may be fixed already.";
 }
 
+/** The other failed checks by name, each once and never the named one's: two workflows may each have a `test`. */
+const otherNames = (f: Failing): readonly string[] => [
+  ...new Set(f.others?.names.filter((n) => n !== f.check?.name)),
+];
+
 /** What failed beside the named check, to follow its name: " and gate", or " and 2 other checks"; empty where nothing did. */
 export function othersSaid(f: Failing): string {
   if (f.others === undefined) return "";
-  const { count, names } = f.others;
-  const [only] = names;
-  return count === 1 && only !== undefined
-    ? ` and ${only}`
-    : ` and ${count} other checks`;
+  const { count } = f.others;
+  const [only] = otherNames(f);
+  if (count > 1) return ` and ${count} other checks`;
+  return only === undefined ? " and 1 other check" : ` and ${only}`;
 }
 
 /** When its check last failed: a branch that has failed every night for a week turned a week ago. */
@@ -190,11 +194,13 @@ export function issueOf(
     f.commit === null || f.commit === commit
       ? ""
       : ` The branch began failing at ${link(f.commit)}.`;
-  const names = f.others?.names ?? [];
+  const names = otherNames(f);
   const more = (f.others?.count ?? 0) - names.length;
   const others =
     names.length === 0
-      ? ""
+      ? more === 0
+        ? ""
+        : ` Also failing: ${more} more by that name.`
       : ` Also failing: ${names.map((n) => `\`${n}\``).join(", ")}${more > 0 ? `, and ${more} more` : ""}.`;
   return {
     title:
