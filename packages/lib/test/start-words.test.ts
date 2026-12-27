@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   afterBrief,
   newestWords,
+  ownWords,
   withBrief,
   withEarlierStart,
 } from "../src/start-words.ts";
@@ -22,6 +23,23 @@ void test("the goal's brief comes first and the newest words last, which a page 
 void test("a brief somebody else wrote says so", () => {
   assert.match(withBrief("Go.", "Cut it.", true) ?? "", /whoever set it/);
   assert.doesNotMatch(withBrief("Go.", "Cut it.") ?? "", /whoever set it/);
+});
+
+void test("whoever starts it on somebody else's brief is given back what they said themselves", () => {
+  // Whatever the brief says, marks and all.
+  for (const mark of [
+    "Said now, with this start:",
+    "Said of the goal since:",
+  ]) {
+    const theirs = "Cut it.\n\n" + mark + "\n\nOr not.";
+    const both = withBrief("Go.", theirs, true) ?? "";
+    assert.equal(ownWords(both), "Go.");
+    assert.equal(ownWords(withEarlierStart(both)), "Go.");
+    assert.equal(ownWords(afterBrief("Go.", theirs, true)), "Go.");
+  }
+  const own = withBrief("Go.", "Cut it.") ?? "";
+  assert.equal(ownWords(own), own);
+  assert.equal(ownWords("Go."), "Go.");
 });
 
 void test("with one of the two, that's all there is", () => {
