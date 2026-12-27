@@ -100,7 +100,9 @@ export default async function walk(w: Walk): Promise<void> {
     working.slice(0, 1_200),
   );
 
-  await tool(team, token, "goal_done", { evidence: [] });
+  await tool(team, token, "goal_done", {
+    evidence: [{ kind: "commit", ref: `${REPO}@${oid}` }],
+  });
   const waits = await seen(oid);
   check(
     "once it says it's done, Done and Not yet are the only ways to answer",
@@ -129,6 +131,26 @@ export default async function walk(w: Walk): Promise<void> {
     warned.includes("1 sentence is gone") && warned.includes(LOST),
     warned,
   );
+  // The list of agents has them too.
+  const inList = page.locator("details.gl", {
+    hasText: "Put the opening hours on the boats page",
+  });
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ colorScheme });
+    await page.goto(`${base}/agents`);
+    await inList.locator(".gl-gone a").waitFor();
+    await inList.scrollIntoViewIfNeeded();
+    await shot(`list-gone-390-${colorScheme}`);
+  }
+  const listed = (await inList.innerText()).replace(/\s+/g, " ");
+  check(
+    "so does its line in the list",
+    listed.includes(`To check it, see what it changed in ${REPO}`) &&
+      listed.includes(LOST),
+    listed,
+  );
+  await page.goto(`${base}/agents/${LOGIN}`);
   await onItsPage.getByRole("link").click();
   await page.waitForURL(new RegExp(`/commit/${oid}#words-h$`));
   for (const width of [390, 1440])
@@ -169,6 +191,13 @@ export default async function walk(w: Walk): Promise<void> {
   check(
     "said again with nothing pushed since, the work that was sent back isn't asked about",
     !(await seen(oid)).includes("Is this done?"),
+  );
+  // It gave nothing to show it this time, so its last push says what's gone.
+  await page.goto(`${base}/agents/${LOGIN}`);
+  await onItsPage.getByRole("link").waitFor();
+  check(
+    "with nothing given to show it's done, its last push says what's gone",
+    (await onItsPage.innerText()).includes(LOST),
   );
   const mended = await commit(
     "The rule about life jackets is back",
