@@ -431,7 +431,7 @@ export default async function walk(w: Walk): Promise<void> {
         .filter({ hasText: wordsOf("tide-tables") })
         .evaluate("(li) => li.scrollIntoView({ block: 'center' })");
       await page.waitForTimeout(300);
-      await shot(`all-done-${String(width)}-${colorScheme}`);
+      await shot(`all-done-${String(width)}-${colorScheme}`, true);
     }
   await page.goto(`${base}/agents`);
   await page.waitForTimeout(800);
