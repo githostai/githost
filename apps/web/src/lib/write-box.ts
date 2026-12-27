@@ -94,9 +94,11 @@ export function bindWriteBox(box: HTMLElement): void {
       if (id !== null && kept.id !== undefined) id.value = kept.id;
     };
     if (!inRow && justDone()) Draft.sent(sessionStorage, key);
-    else if (text.value === "") {
+    else if (text.value === "" || text.dataset["offer"] !== undefined) {
+      // What they typed comes ahead of what this page offers, and that ahead of what another page did.
       const kept = Draft.kept(sessionStorage, key, login);
-      if (kept !== undefined) fill(kept);
+      if (kept !== undefined && (text.value === "" || kept.offered !== true))
+        fill(kept);
     }
     const keep = () => {
       const titled = title?.value ?? "";
