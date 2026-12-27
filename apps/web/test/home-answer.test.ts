@@ -610,6 +610,23 @@ const failing = (
   others: undefined,
 });
 
+void test("the words for what's gone wrong are a sentence of the line, for the page to link, and nothing where nothing is", () => {
+  const line = (n: Needs, waits = false) =>
+    answerOf({
+      needs: n,
+      spend: spend(WEEK, 2),
+      troubles: troublesOf(n, "mara", when),
+      anyAgents: true,
+      ...(waits ? waiting(["note"]) : {}),
+    });
+  const several = line(needs([group("budget", 5), group("no-key", 1)]), true);
+  assert.equal(several.wrong, "2 things have gone wrong.");
+  assert.ok(several.lead.startsWith(several.wrong));
+  const one = line(needs([group("budget", 1)]));
+  assert.ok(one.wrong !== "" && one.lead.startsWith(one.wrong));
+  assert.equal(line(needs([]), true).wrong, "");
+});
+
 void test("one failing branch is said whole, several are counted, and beside anything else all of it is counted", () => {
   const branches = [
     failing("harbor/host", 1),
