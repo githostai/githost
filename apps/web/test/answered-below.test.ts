@@ -14,6 +14,7 @@ const row = (
   asks: Partial<NonNullable<Row["asks"]>>,
   message: string | null = null,
 ): Row => ({
+  accountId: 90,
   asks: {
     account: VIEWER,
     at: 100,
@@ -61,6 +62,17 @@ void test("a question in a message is answered once the viewer's Inbox says so",
 void test("one in a comment is answered by what they did after it asked", () => {
   assert.equal(answeredOf(inComment, VIEWER, over(200)), true);
   assert.equal(answeredOf(inComment, VIEWER, over(50)), false);
+  // Another agent's question there was closed, and only that one's: this still waits (githost#1160).
+  const closed = (by: number) => ({
+    ...NOTHING,
+    asked: over(200).asked.map((a) => ({
+      ...a,
+      over: null,
+      overFor: { by, at: 200, answered: false },
+    })),
+  });
+  assert.equal(answeredOf(inComment, VIEWER, closed(91)), false);
+  assert.equal(answeredOf(inComment, VIEWER, closed(90)), true);
 });
 
 void test("their Inbox is asked about both at once, and about nobody else's", () => {

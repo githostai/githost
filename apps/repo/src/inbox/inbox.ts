@@ -1249,10 +1249,14 @@ interface AskedOn {
 interface AskedThere extends AskedOn {
   readonly mentions: readonly ReadyMention[];
   /**
-   * When the owner last ended a question there, and whether they wrote there; else they put it away, or it was closed or
-   * taken back. Whoever asked before then waits no more, and whoever asked since does. Null for never, or not known.
+   * When the owner last answered everybody there, or put it all away. Whoever asked before then waits no more, and whoever
+   * asked since does. Null for never, or not known.
    */
   readonly over: { readonly at: number; readonly answered: boolean } | null;
+  /** The same of one asker's question alone, by account id: anybody else who asked there still waits. */
+  readonly overFor?:
+    | { readonly by: number; readonly at: number; readonly answered: boolean }
+    | undefined;
 }
 
 /** A message to the owner, by its id, in the words it was sent in, cut to MAX_ASKED_TEXT. */

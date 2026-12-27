@@ -20,6 +20,7 @@ import {
   BY_ANSWER,
   askedBy,
   awaited,
+  overForOf,
   overOf,
   stepOf,
 } from "./asks.ts";
@@ -143,14 +144,19 @@ function asked(
       );
       if (row === undefined) return [];
       const mentions = mentionsIn(row, "all");
-      const over = overOf({
-        now: SlotsSql.heldOf(row.now),
-        ask: row.ask,
-        askAt: row.askAt,
-      });
-      return mentions.length === 0 && over === null
+      const now = SlotsSql.heldOf(row.now);
+      const over = overOf({ now, ask: row.ask, askAt: row.askAt });
+      const overFor = overForOf(now);
+      return mentions.length === 0 && over === null && overFor === undefined
         ? []
-        : [{ ...o, mentions, over }];
+        : [
+            {
+              ...o,
+              mentions,
+              over,
+              ...(overFor === undefined ? {} : { overFor }),
+            },
+          ];
     }),
   };
 }

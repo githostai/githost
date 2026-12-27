@@ -11124,6 +11124,71 @@ describe("what's ready (GET /ready)", () => {
     expect(await over(), "at 4").toEqual({ at: T0 + 32_000, answered: true });
   });
 
+  it("leaves an older question waiting when only the newer agent's is closed (githost#1160)", async () => {
+    const name = await fresh("person");
+    const T0 = 1_700_000_000_000;
+    const asks = (v: number, from: number) => ({
+      ...on(
+        REPOS.personRepo,
+        1,
+        v,
+        "mention",
+        { mention: "c-" + String(v), answer: "e-" + String(v) },
+        { mention: "", answer: "" },
+      ),
+      actor: { accountId: from, kind: "Bot", ownerId: A.person } as const,
+      at: T0 + v * 1_000,
+    });
+    const there = async () => {
+      const { asked } = (await ok(
+        name,
+        "GET",
+        `/asked?on=${String(REPOS.personRepo)}.PullRequest.1`,
+        as("person"),
+      )) as Inbox.AskedAnswer;
+      return { over: asked[0]?.over ?? null, overFor: asked[0]?.overFor };
+    };
+    const closes = (from: number, at: number) =>
+      ok(
+        name,
+        "POST",
+        "/subjects/judged",
+        { kind: "service", iss: "repo", purpose: "deliver", for: "person" },
+        {
+          repoId: REPOS.personRepo,
+          number: 1,
+          from,
+          at,
+          done: false,
+          gone: true,
+          closed: true,
+        },
+      );
+    await deliver(name, asks(10, A.agent));
+    await deliver(name, asks(12, A.orgAgent));
+    const at = Date.now() + fake.skew;
+    await closes(A.orgAgent, at);
+    const its = { by: A.orgAgent, at, answered: false };
+    expect(await there()).toEqual({ over: null, overFor: its });
+    // Nor does another question there make it everybody's.
+    await deliver(name, asks(14, A.orgAgent));
+    expect(await there()).toEqual({ over: null, overFor: its });
+    // Written to, everybody is answered, and closing one of them since takes nothing from that.
+    await deliver(name, {
+      ...on(REPOS.personRepo, 1, 15, "mention", { answer: "" }, { answer: "" }),
+      quiet: true,
+      reason: null,
+      actor: null,
+      at: T0 + 15_000,
+    });
+    await deliver(name, asks(16, A.agent));
+    await closes(A.agent, at + 1);
+    expect(await there()).toEqual({
+      over: { at: T0 + 15_000, answered: true },
+      overFor: { by: A.agent, at: at + 1, answered: false },
+    });
+  });
+
   it("gives a list of what waits every question there, however many newer mentions ask nothing (githost#388)", async () => {
     const name = await fresh("person");
     // Four questions, then four mentions that nobody waits on.
@@ -11756,11 +11821,13 @@ describe("what's ready (GET /ready)", () => {
       return {
         words: a.asked[0]?.mentions[0]?.passages[0],
         over: a.asked[0]?.over ?? null,
+        overFor: a.asked[0]?.overFor,
       };
     };
     expect(await first()).toEqual({
       words: "@mona feet or meters?",
       over: null,
+      overFor: undefined,
     });
     // Closed without an answer, never opened: nobody waits on them from then on.
     const closedAt = Date.now() + fake.skew;
@@ -11779,10 +11846,10 @@ describe("what's ready (GET /ready)", () => {
         closed: true,
       },
     );
-    const { over } = await first();
-    expect(over?.at).toBeGreaterThanOrEqual(closedAt);
-    // They wrote nothing there, so nothing says that they did.
-    expect(over?.answered).toBe(false);
+    // That one's alone, and they wrote nothing there, so nothing says that they did.
+    const { over, overFor } = await first();
+    expect(over).toBeNull();
+    expect(overFor).toEqual({ by: A.member, at: closedAt, answered: false });
     expect(kinds(await ready(name))).toEqual([]);
     // Nothing for a subject it has no row for. Only the owner reads it: to anyone else there's no Inbox here.
     expect(await asked(at(2))).toEqual({ messages: [], asked: [] });

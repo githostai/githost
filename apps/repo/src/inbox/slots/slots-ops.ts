@@ -519,8 +519,8 @@ function deliverSlot(
         question[3] === d.actor?.accountId &&
         Asks.awaited(now) !== undefined
       ) {
-        now[k] = ["", st.v, "r"];
-        seen[k] = ["", st.v, "r"];
+        now[k] = ["", st.v, Asks.TOOK_BACK];
+        seen[k] = ["", st.v, Asks.TOOK_BACK];
         moved = true;
       }
       continue;
@@ -735,7 +735,7 @@ function judgedElsewhere(
     (row.ask === "mention" ? (row.askAt ?? row.at) : row.at) <= by.at
   ) {
     now[Asks.ANSWER] = ["", question[1], by.closed ? Asks.CLOSED : question[2]];
-    Asks.keepOver(seen, now, { at: by.at, answered: !by.closed });
+    Asks.keepOver(seen, now, { at: by.at, answered: !by.closed }, by.from);
     if (reads) wrote.add(question[1]);
     moved = true;
   }
@@ -790,8 +790,12 @@ function rewriteKey(
   // A question its author took back waits on nobody.
   const question = Asks.awaited(now);
   if (question !== undefined && st.now[question] === "") {
-    now[Asks.ANSWER] = ["", st.v, "r"];
-    seen[Asks.ANSWER] = ["", st.v, "r"];
+    // Whoever asked may not have heard yet that nobody can answer it.
+    const asker = now[Asks.ANSWER]?.[3];
+    now[Asks.ANSWER] = ["", st.v, Asks.TOOK_BACK];
+    seen[Asks.ANSWER] = ["", st.v, Asks.TOOK_BACK];
+    if (asker !== undefined)
+      Asks.keepOver(seen, now, { at: t, answered: false }, asker);
     held = true;
   }
   for (const [k, value] of Object.entries(st.now)) {
