@@ -31,7 +31,7 @@ const { agent, at, asking, until, answers } = Astro.props;
 <p class="sr-only" role="status" data-keeps-up={agent} data-at-read={at} data-asking={asking ?? undefined} data-until={until ?? undefined} data-of={answers?.of.join(",")} data-answers={answers?.stamp}></p>
 <p class="flash flash-attention" role="status" data-not-live hidden></p>
 <script>
-  import { LIVE_MS, notLive, paceMs, REFUSED_MS, refusedMs, update, WORKING_MS } from "../../lib/live-page";
+  import { LIVE_MS, missedAsk, notLive, paceMs, refusedMs, update, WORKING_MS } from "../../lib/live-page";
   import { behind, type AgentNow } from "../../lib/account/agent-stamp";
   import { localizeAll } from "../../lib/local-times";
   import { bindWriteBox } from "../../lib/write-box";
@@ -66,6 +66,8 @@ const { agent, at, asking, until, answers } = Astro.props;
     let moved = Date.now();
     /** Refused for the hour's pages until then: nothing the reader does asks sooner. */
     let refusedUntil = 0;
+    /** How many asks in a row got no answer. */
+    let missed = 0;
     const line = document.querySelector<HTMLElement>("[data-not-live]");
 
     /** What it shows may be old: said on the page, so it's never taken for how things stand now. */
@@ -132,10 +134,12 @@ const { agent, at, asking, until, answers } = Astro.props;
             if (line !== null) line.hidden = true;
           }
         }
+        missed = 0;
       } catch {
         // Offline for a moment: the next ask catches up.
-        wait = REFUSED_MS;
-        sayOld(undefined);
+        const after = missedAsk(++missed);
+        wait = after.wait;
+        if (after.say) sayOld(undefined);
       } finally {
         asking = false;
       }

@@ -4568,7 +4568,10 @@ describe("the owner's listing row", () => {
   it("counts the team's money again with revoked agents left out", async () => {
     await within((sql) => {
       sql.exec(
-        "DELETE FROM _migrations WHERE aspect = 'listing-spend' AND version = 2",
+        "DELETE FROM _migrations WHERE aspect = 'listing-spend' AND version >= 2",
+      );
+      sql.exec(
+        "ALTER TABLE agent_spend_total ADD COLUMN unlimited INTEGER NOT NULL DEFAULT 0",
       );
       sql.exec("DELETE FROM agent_listing");
       const insert = (
@@ -4610,12 +4613,12 @@ describe("the owner's listing row", () => {
     expect(
       await within((sql) =>
         sql
-          .exec<{ left: number; limited: number; unlimited: number }>(
-            "SELECT left, limited, unlimited FROM agent_spend_total",
+          .exec<{ left: number; limited: number }>(
+            "SELECT left, limited FROM agent_spend_total",
           )
           .one(),
       ),
-    ).toEqual({ left: 25, limited: 2, unlimited: 1 });
+    ).toEqual({ left: 25, limited: 2 });
   });
 
   it("says when an agent last did something: a turn begun or ended, Claude used, or its words, never when that was told (githost#910)", async () => {

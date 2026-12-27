@@ -43,7 +43,7 @@ const action = `${repoPath(name)}/starting`;
   )}
 </section>
 <script>
-  import { notLive, paceMs, REFUSED_MS, refusedMs } from "../../lib/live-page";
+  import { missedAsk, notLive, paceMs, refusedMs } from "../../lib/live-page";
   const own = document.querySelector<HTMLElement>("[data-starting]");
   if (own !== null) {
     const ask = `/-/read/starting?${new URLSearchParams({ repo: own.dataset["starting"] ?? "" })}`;
@@ -53,6 +53,8 @@ const action = `${repoPath(name)}/starting`;
     let asking = false;
     /** Refused for the hour's pages until then: looking at the page again asks no sooner. */
     let until = 0;
+    /** How many asks in a row got no answer. */
+    let missed = 0;
     const old = (words: string | null): void => {
       if (line === null) return;
       line.hidden = words === null;
@@ -64,6 +66,7 @@ const action = `${repoPath(name)}/starting`;
       let wait: number | undefined;
       try {
         const res = await fetch(ask, { credentials: "same-origin" });
+        missed = 0;
         if (res.ok) {
           const now = (await res.json()) as { state: string | null };
           // Arrived, failed or let go of: the page says which.
@@ -78,8 +81,9 @@ const action = `${repoPath(name)}/starting`;
           old(notLive(res.status === 429 ? until : undefined));
         }
       } catch {
-        wait = REFUSED_MS;
-        old(notLive(undefined));
+        const after = missedAsk(++missed);
+        wait = after.wait;
+        if (after.say) old(notLive(undefined));
       } finally {
         asking = false;
       }
