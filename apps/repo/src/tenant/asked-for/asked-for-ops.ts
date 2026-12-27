@@ -20,10 +20,10 @@ import * as TenantAuth from "../tenant-auth.ts";
 import { isInt, isObject, isStr } from "../tenant-parse.ts";
 import type * as Tenant from "../tenant.ts";
 import * as AskedFor from "./asked-for.ts";
+import { nearlySame } from "@githost/directory/tokens";
 import {
   chainWord,
   matchOf,
-  nearlySame,
   whichWord,
   wordsOf,
   type Which,

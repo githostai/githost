@@ -15,8 +15,12 @@ async function getGoal(
   ref: Account.Ref,
 ): Promise<Goal.Read> {
   const response = await Client.callAccount(access, ref, "GET", "/goal", null);
-  const goal = await response.json<Older<Goal.Read, "asked">>();
-  return { ...goal, asked: goal.asked ?? null };
+  const goal = await response.json<Older<Goal.Read, "asked" | "askedBefore">>();
+  return {
+    ...goal,
+    asked: goal.asked ?? null,
+    askedBefore: goal.askedBefore ?? [],
+  };
 }
 
 /** `GET /goal/opens`: whether the agent could be given an issue in `repo` ("owner/name"). */
