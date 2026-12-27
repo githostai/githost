@@ -110,6 +110,10 @@ const person = (login: string): Suggestion => ({
   here: false,
 });
 
+/** How many are offered. */
+const mostOf = (from: AgentsFrom): number =>
+  "in" in from && from.every === true ? RANKED : MOST;
+
 /** Whether those offered say what they were asked for, and those who'd hear come first. */
 const saysAsked = (
   from: Extract<AgentsFrom, { readonly in: string }>,
@@ -206,10 +210,10 @@ async function latest(
     .map((a) =>
       a.type === "Bot" ? offered(a.login, byId.get(a.id)) : person(a.login),
     );
-  if (!saysAsked(from)) return all.slice(0, MOST);
+  if (!saysAsked(from)) return all.slice(0, mostOf(from));
   return withAsked(
     s,
-    hearersFirst(all, near).slice(0, MOST),
+    hearersFirst(all, near).slice(0, mostOf(from)),
     byLogin(found, byId),
   );
 }
@@ -314,7 +318,7 @@ export async function agentsHere(
   const suggested = found.map((a) =>
     a.type === "Bot" ? offered(a.login, byId.get(a.id)) : person(a.login),
   );
-  if (!saysAsked(from)) return suggested.slice(0, MOST);
+  if (!saysAsked(from)) return suggested.slice(0, mostOf(from));
   const already = new Set([...all.map((a) => a.login), except]);
   return withAsked(
     s,
@@ -326,7 +330,7 @@ export async function agentsHere(
         ),
       ],
       near,
-    ).slice(0, MOST),
+    ).slice(0, mostOf(from)),
     new Map([...asked, ...byLogin(found, byId)]),
     typed,
   );
