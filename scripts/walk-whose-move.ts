@@ -69,7 +69,7 @@ export default async function walk(w: Walk): Promise<void> {
   await page.waitForTimeout(3_000);
   const need = async (name: string): Promise<string> => {
     await page.goto(`${base}/agents/harbor/${name}`);
-    const line = page.locator(".ah-need", { hasText: "Its turn ended" });
+    const line = page.locator(".ah-need", { hasText: "It left off" });
     await line.waitFor().catch(async (e: unknown) => {
       const r = await fetch(`${base}/api/v3/users/harbor/${name}/goal`, {
         headers: { authorization: `Bearer ${seed.token}` },
@@ -90,7 +90,7 @@ export default async function walk(w: Walk): Promise<void> {
   check(
     "the one whose goal is hers goes on when she writes to it",
     hers ===
-      "Its turn ended, and it goes on when you write to it. You can also change the goal.",
+      "It left off, and it goes on when you write to it. You can also change the goal.",
     hers,
   );
   const pictures = async (name: string): Promise<void> => {
@@ -111,7 +111,7 @@ export default async function walk(w: Walk): Promise<void> {
   check(
     "the other is its lead's to see to, who knows",
     its ===
-      `Its turn ended. It's ${LEAD}'s move: ${LEAD} set its goal, and was told that it stopped. It goes on once somebody writes to it.`,
+      `It left off. It's ${LEAD}'s move: ${LEAD} set its goal, and was told that it stopped. It goes on once somebody writes to it.`,
     its,
   );
   if (NEWCOMER) {
