@@ -1644,6 +1644,7 @@ describe("an agent's goal", () => {
         issue: null,
         version: 1,
         state: "working",
+        setBy: ACCOUNTS.person,
       },
       moved: false,
       remoteControlLive: false,
