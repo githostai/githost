@@ -160,6 +160,7 @@ describe("an agent's goal", () => {
       lastCall: null,
       met: null,
       asked: null,
+      askedBefore: [],
       mayCall: false,
       rest: null,
     });

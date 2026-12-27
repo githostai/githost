@@ -2907,6 +2907,7 @@ export {
   goalOf,
   isReport,
   messageOf,
+  ownerLogin,
   reportOf,
   setAccess,
   startAgent,

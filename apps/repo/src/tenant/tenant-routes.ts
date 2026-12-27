@@ -2691,6 +2691,17 @@ const TENANT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "waiting",
+    method: "GET",
+    path: "/waiting/answers",
+    accepts: [service(["mcp"], "status")],
+    subrequests: 0,
+    summary:
+      "The agent acting, at its home: Waiting.Answers, the names of the agents that say the goal it set them is done and have no answer from it, the longest waiting first, at most 3. `goal_done` says them to a lead that calls its own goal done first. 404 for anyone but an agent.",
+    // agent_listing_claimed, and a row for each it names.
+    rows: { read: 12, written: 0 },
+  },
+  {
+    aspect: "waiting",
     method: "PUT",
     path: "/waiting/key",
     accepts: [service(["repo"], "authorize")],

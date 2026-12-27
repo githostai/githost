@@ -1359,6 +1359,8 @@ class TenantDomain extends DurableObject<Env> {
           );
           return noContent();
         }
+        if (key === "GET /waiting/answers")
+          return json(WaitingOps.answers(access));
         return json(WaitingOps.waiting(access, Date.now()));
       case "timeline":
         return this.timeline(access, key, url, request);
