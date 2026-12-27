@@ -137,6 +137,48 @@ export function jobsOf(
   });
 }
 
+/** What the reader asked an agent for that stopped being its job before it was done (githost#1130). */
+export interface LeftJob {
+  readonly title: string;
+  /** It among the goals its agent had. */
+  readonly href: string;
+  readonly agent: string;
+  readonly askedAt: number;
+  readonly ended: "replaced" | "retired" | "taken-away";
+  /** The reader gave its agent the job that took this one's place: they know, so nothing went wrong. */
+  readonly byYou: boolean;
+  /** Its agent had said that it was done. */
+  readonly claimed: boolean;
+  /** What the agent last said while it had the job. */
+  readonly said: string | null;
+}
+
+/** Those in `left` whose agent has a page, by its login. */
+export const leftJobsOf = (
+  left: HomeRest.Home["asked_for"]["left"],
+  loginOf: (id: number) => string | undefined,
+): LeftJob[] =>
+  left.flatMap((j): LeftJob[] => {
+    const agent = loginOf(j.agent_id);
+    return agent === undefined
+      ? []
+      : [
+          {
+            title:
+              j.issue === null || j.issue.title === ""
+                ? gist(j.words)
+                : j.issue.title,
+            href: goalSetPath(agent, j.set_at),
+            agent,
+            askedAt: j.set_at,
+            ended: j.ended,
+            byYou: j.by_you,
+            claimed: j.claimed,
+            said: j.said?.text ?? null,
+          },
+        ];
+  });
+
 /** The issue is what the job was, or was closed by the pull request or commit that showed it. */
 const sameWork = (j: DoneJob, d: Done): boolean =>
   (j.issue?.repo === d.repo && j.issue.number === d.number) ||

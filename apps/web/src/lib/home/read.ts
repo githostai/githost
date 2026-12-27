@@ -56,6 +56,8 @@ import {
   askedBeside,
   jobsBeside,
   jobsOf,
+  leftJobsOf,
+  type LeftJob,
   type Done,
   type DoneJob,
 } from "./done.ts";
@@ -131,6 +133,8 @@ export interface Home {
   readonly toTry: readonly ToTry[];
   /** What's done of all the viewer asked for themselves, the last week's too, past what Home lists. */
   readonly yoursDone: readonly (Done | DoneJob)[];
+  /** And what they asked for that ended without being done. */
+  readonly yoursLeft: readonly LeftJob[];
   /** What else got done since, newest first: issues closed in repositories the viewer reads now, and what they asked for themselves: a few (./done.ts). */
   readonly done: readonly (Done | DoneJob)[];
   /** How many more got done than `done` and `toTry` show: 0 for none, null where there are some and nobody counted them. */
@@ -249,6 +253,8 @@ export async function readHome(
     totals === null || totals === UNREAD ? [] : totals.done.closed;
   const askedFor =
     totals === null || totals === UNREAD ? [] : totals.asked_for.jobs;
+  const askedLeft =
+    totals === null || totals === UNREAD ? [] : totals.asked_for.left;
   const mergeOf = (o: (typeof offers)[number]): number | null =>
     o.pull_number ??
     closings.find(
@@ -269,6 +275,7 @@ export async function readHome(
         ...told.map((a) => a.agentId),
         ...offers.map((o) => o.author_id),
         ...askedFor.map((j) => j.agent_id),
+        ...askedLeft.map((j) => j.agent_id),
         ...saying.led.finished.map((a) => a.agentId),
         ...saying.led.sentBack.map((a) => a.agentId),
         ...saying.led.asked.map((a) => a.agentId),
@@ -365,15 +372,11 @@ export async function readHome(
     totals === null || totals === UNREAD
       ? []
       : doneOf(totals.done.closed, names);
-  const theirs = jobsOf(
-    askedFor,
-    names,
-    (id) => {
-      const { type, login } = who(id);
-      return type === "Bot" ? login : undefined;
-    },
-    origin,
-  );
+  const agentLogin = (id: number): string | undefined => {
+    const { type, login } = who(id);
+    return type === "Bot" ? login : undefined;
+  };
+  const theirs = jobsOf(askedFor, names, agentLogin, origin);
   const alone = jobsBeside(theirs, closed);
   // The last week's come too, for the list of all they asked for (./yours.ts): only what's since is news.
   const since = await from;
@@ -510,6 +513,7 @@ export async function readHome(
     failing: readable === UNREAD ? UNREAD : readable.failing,
     toTry,
     yoursDone: [...done.filter((d) => d.asked !== undefined), ...alone],
+    yoursLeft: leftJobsOf(askedLeft, agentLogin),
     ...doneBeside(
       done,
       jobs,

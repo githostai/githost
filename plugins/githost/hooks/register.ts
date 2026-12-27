@@ -590,8 +590,8 @@ const quotedLines = (text: string): string[] =>
     .split(/[\n\u2028\u2029]/)
     .map((line) => `> ${unbroken(line)}`.trimEnd());
 
-/** A watch's answer at most: what happened, and a reason of up to 500 characters. */
-const MAX_ANSWER = 900;
+/** A watch's answer at most: what happened, a reason of up to 500 characters, and a site's address of up to 2,048. */
+const MAX_ANSWER = 3_200;
 /** A mod's words at most: `$.start`'s 4,000 characters, for an agent already at work, and what githost says of them. */
 const MAX_HOOK = 5_000;
 
@@ -1999,6 +1999,8 @@ export interface TurnEnd {
         version: number;
         saysDone: boolean;
         idle: boolean;
+        /** The account that set it, as `waiting` names one; undefined where githost doesn't say. */
+        setBy?: number | undefined;
       }
     | undefined;
   /** What of its own is pending on githost: a review, a check, a merge, a mention, a watch. */
@@ -2099,6 +2101,7 @@ export function parseTurnEnd(x: unknown): TurnEnd | undefined {
       // Any other state but working waits on someone's answer: "says_done" today, an offered goal next, and
       // whatever comes after, so a new one needs no new plugin.
       saysDone: x.goal.state !== "working" && x.goal.state !== "idle",
+      setBy: typeof x.goal.set_by === "number" ? x.goal.set_by : undefined,
     },
     waiting,
     unanswered: to === undefined || at === undefined ? undefined : { to, at },
@@ -2781,19 +2784,48 @@ export const UNMARKED =
   "githost: you stopped with your goal open, and all it waits on is your last word to a person. It didn't say that you wait for an answer, so it's off their list once they've read it. If you can't go on without one, write to them there again with `asks: true`: a line is enough, since they have what you wrote. If you can, keep going.";
 
 /**
- * The agent's words to a person that are all it waits on, where none was said to be a question (githost#1041): each by
- * whom and where it was written, and till when it counts, which is new for a new one. Empty where anything else is pending.
+ * Said at a rest whose whole wait is on words that asked nothing, one of them to the agent that set its goal
+ * (githost#1161). It's mostly "it's done", and nothing else asks the agent about its goal for an hour, while its lead waits
+ * for that goal.
  */
-function unmarkedOf({ goal, waiting }: TurnEnd): string[] {
-  if (goal === undefined || goal.saysDone) return [];
+export const renderTold = (goal: NonNullable<TurnEnd["goal"]>): string =>
+  [
+    "githost: you stopped with your goal open, and all it waits on is your last word to whoever set it, which didn't say that you wait for an answer. Your goal:",
+    `${quoteWords(goal.sentence)}${goal.url === "" ? "" : `\n(${flat(goal.url, 200)})`}`,
+    "If it's met, say so with `goal_done` and what shows it: a message that says so doesn't close it.",
+    "If you can't go on without their answer, write to them there again with `asks: true`: a line is enough. Otherwise, keep going.",
+  ].join("\n");
+
+/** How long after it was told that (renderTold) it isn't again: an agent that reports as it goes would take a turn more each time. */
+const TOLD_AGAIN_MS = HOUR;
+
+/**
+ * The agent's words that are all it waits on, where none was said to be a question: each by whom and where it was
+ * written, and till when it counts, which is new for a new one. Empty where anything else is pending. `to`: to people
+ * alone (githost#1041), or to agents alone, the one that set its goal among them (githost#1161).
+ */
+function unmarkedOf({ goal, waiting }: TurnEnd): {
+  readonly words: readonly string[];
+  readonly to: "people" | "lead" | "others";
+} {
   const words = waiting.flatMap((w) =>
-    w.person &&
-    (w.on === "message" || w.on === "mention") &&
-    w.what?.asks !== true
+    (w.on === "message" || w.on === "mention") && w.what?.asks !== true
       ? [JSON.stringify([w.what ?? w.on, w.until])]
       : [],
   );
-  return words.length === waiting.length ? words : [];
+  if (
+    goal === undefined ||
+    goal.saysDone ||
+    words.length < waiting.length ||
+    words.length === 0
+  )
+    return { words: [], to: "others" };
+  if (waiting.every((w) => w.person)) return { words, to: "people" };
+  const lead =
+    goal.setBy !== undefined &&
+    waiting.every((w) => !w.person) &&
+    waiting.some((w) => w.what?.account === goal.setBy);
+  return { words, to: lead ? "lead" : "others" };
 }
 
 /**
@@ -2965,8 +2997,10 @@ export class GoalCheck {
   onUnasked: ((unasked: boolean) => void) | undefined;
   /** What waits on the agent that this session has been told of here, each by its page and when it was asked. */
   private readonly named = new Set<string>();
-  /** Its words to a person that it has been told don't say it waits for an answer. */
+  /** Its words that it has been told don't say it waits for an answer. */
   private readonly unmarked = new Set<string>();
+  /** When it was last told that its goal is open though it wrote to whoever set it (renderTold). */
+  private toldAt = 0;
   /** What this conversation has had put to its person, and whether any of that is since it was last asked if its goal is met. */
   private readonly putHere = new Set<string>();
   private newlyPut = false;
@@ -3059,8 +3093,16 @@ export class GoalCheck {
       machine.wakeAt !== undefined
     )
       return undefined;
-    const words = unmarkedOf(end).filter((w) => !this.unmarked.has(w));
-    for (const w of words) this.unmarked.add(w);
+    const { words, to } = unmarkedOf(end);
+    const fresh = words.filter((w) => !this.unmarked.has(w));
+    for (const w of fresh) this.unmarked.add(w);
+    // Not while its goal is idle, when it has been asked already and may only be answering somebody.
+    const told =
+      fresh.length > 0 &&
+      to === "lead" &&
+      !end.goal.idle &&
+      Date.now() - this.toldAt >= TOLD_AGAIN_MS;
+    if (told) this.toldAt = Date.now();
     const asks = this.unnamed(end);
     // Not beside what waits on it, which is work to do now, where this says to stop: its next stop asks this.
     const ifMet =
@@ -3074,7 +3116,8 @@ export class GoalCheck {
     }
     const said = [
       ...(ifMet ? [renderPut(end.goal)] : []),
-      ...(words.length === 0 ? [] : [UNMARKED]),
+      ...(fresh.length > 0 && to === "people" ? [UNMARKED] : []),
+      ...(told ? [renderTold(end.goal)] : []),
       ...(asks.length === 0 ? [] : [renderAsks(asks)]),
     ];
     return said.length === 0 ? undefined : said.join("\n\n");

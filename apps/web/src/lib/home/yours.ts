@@ -9,8 +9,11 @@ import {
   issuePath,
   plural,
 } from "../format.ts";
-import type { Done, DoneJob } from "./done.ts";
-import type { LedAgent } from "./led.ts";
+import type { Done, DoneJob, LeftJob } from "./done.ts";
+import { leadWords, type LedAgent } from "./led.ts";
+import { askShown } from "../account/ask-words.ts";
+import { statusWords } from "../status-html.ts";
+import type { Finished } from "../went-out.ts";
 import { briefOf, saysDone, type WaitingRow } from "./waiting.ts";
 
 /** What came of it, in the order they're listed: what only the reader can move first. */
@@ -28,6 +31,13 @@ export interface Asked {
   readonly came: Came;
   /** What came of it, plainly: "Ready for you to check". */
   readonly says: string;
+  /**
+   * Its agent's own latest words on it, on one line, or what it asks; null for none since. "Still being worked on" sent a
+   * reader to each agent's page for "Nine of the 14 boats have a picture now" (githost#1130).
+   */
+  readonly words: string | null;
+  /** What finished it, for whether that's online: "Done" alone was nearly told a meeting as live. Null for anything else. */
+  readonly work: Finished | null;
   /** When they asked, in ms: which of what they've asked this is, for whoever remembers seven and reads nine. Null where nobody knows. */
   readonly askedAt: number | null;
 }
@@ -41,6 +51,15 @@ const waitsWords = (r: WaitingRow): string =>
       : r.quote !== null
         ? "Asks you something"
         : "Waits for you";
+
+/** What an agent last said, where that was after it was asked: from before, it's about another job. */
+const saidSince = (
+  said: Said | undefined,
+  askedAt: number | null,
+): string | null =>
+  said === undefined || (askedAt !== null && said.at < askedAt)
+    ? null
+    : askShown(statusWords(leadWords(said.text)));
 
 /** One that doesn't wait for the reader: at work, or why not. */
 function standsWords(
@@ -65,12 +84,26 @@ function standsWords(
     : { came: "going", says: "Still being worked on" };
 }
 
+interface Said {
+  readonly text: string;
+  readonly at: number;
+}
+
+/** How one ended without being done. Said to be done and never answered isn't "not done": nobody looked. */
+const leftSays = ({ ended, claimed }: LeftJob): string =>
+  ended === "taken-away"
+    ? "Not done: the job was taken back"
+    : `${claimed ? "Its agent said it was done, and" : "Not done: its agent"} ${ended === "retired" ? (claimed ? "retired" : "has retired") : "was given another job"}`;
+
 /** All of it, once each: an agent has one goal at a time, and what waits for the reader says the most of it. */
 export function yoursOf(from: {
   readonly waiting: readonly WaitingRow[];
   /** The agents Home has read that the reader leads, or asked for something. */
   readonly agents: readonly (LedAgent & { readonly login: string })[];
   readonly done: readonly (Done | DoneJob)[];
+  readonly left: readonly LeftJob[];
+  /** What each agent Home has read last said, by login. */
+  readonly said: ReadonlyMap<string, Said>;
 }): readonly Asked[] {
   const rows = new Map<string, Asked>();
   for (const r of from.waiting)
@@ -82,6 +115,11 @@ export function yoursOf(from: {
         agent: r.who,
         came: "waits",
         says: waitsWords(r),
+        words:
+          r.quote !== null
+            ? askShown(statusWords(r.quote))
+            : saidSince(from.said.get(r.who), r.askedAt ?? null),
+        work: null,
         askedAt: r.askedAt ?? null,
       });
     }
@@ -97,6 +135,9 @@ export function yoursOf(from: {
           : issuePath(goal.on.repo, goal.on.number),
       agent: login,
       ...standsWords(a),
+      words:
+        a.rests?.itsWords?.text ?? saidSince(from.said.get(login), goal.setAt),
+      work: null,
       askedAt: goal.setAt,
     });
   }
@@ -111,11 +152,23 @@ export function yoursOf(from: {
             agent,
             came: "done",
             says: "Done",
+            words: null,
+            work: d.kind === "job" ? (d.shown?.work ?? null) : d.work,
             askedAt: d.askedAt ?? null,
           },
         ];
   });
-  return [...rows.values(), ...done].toSorted(
+  const left = from.left.map((j): Asked => ({
+    title: j.title,
+    href: j.href,
+    agent: j.agent,
+    came: "stopped",
+    says: leftSays(j),
+    words: j.said === null ? null : askShown(statusWords(leadWords(j.said))),
+    work: null,
+    askedAt: j.askedAt,
+  }));
+  return [...rows.values(), ...left, ...done].toSorted(
     (a, b) => CAME.indexOf(a.came) - CAME.indexOf(b.came),
   );
 }

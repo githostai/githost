@@ -61,6 +61,7 @@ pub fn handle(cfg: &Cfg, action: &str, body: &[u8], max_objects: Option<u64>) ->
     // Whether the view was the visible packs alone, with hidden ones left out (`lazy`).
     let narrowed = std::cell::Cell::new(false);
     // For a slow read's line: whose it is, how long having its packs took, and how often it ran.
+    let on_processor = super::pace::thread_time();
     let (asked, slow_repo) = (std::time::Instant::now(), std::cell::RefCell::new(String::new()));
     let (having, runs) = (std::cell::Cell::new(std::time::Duration::ZERO), std::cell::Cell::new(0));
     let run = |whole: bool| -> Res<Out> {
@@ -295,7 +296,8 @@ pub fn handle(cfg: &Cfg, action: &str, body: &[u8], max_objects: Option<u64>) ->
     // read: "no common ancestor" would be a wrong answer, and kept (code-cache.ts).
     let out = out.and_then(|o| if NO_BASE.replace(false) { Err("a commit the merge base's walk needs couldn't be read".into()) } else { Ok(o) });
     if asked.elapsed() >= SLOW {
-        eprintln!("code {action} {}: slow, {:?} in all, {:?} of it having its packs, run {} times", slow_repo.borrow(), asked.elapsed(), having.get(), runs.get());
+        eprintln!("code {action} {}: slow, {:?} in all, {:?} of it having its packs, {:?} on the processor, run {} times", slow_repo.borrow(), asked.elapsed(), having.get(), super::pace::thread_time().saturating_sub(on_processor), runs.get());
+        super::pace::beside_slow();
     }
     match out {
         Ok(o) => o,

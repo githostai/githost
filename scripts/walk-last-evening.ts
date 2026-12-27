@@ -1,4 +1,4 @@
-// Last evening mara asked for seven things, each of an agent, and each has come to something else by the morning: what
+// Last evening mara asked for nine things, two of one agent, and each has come to something else by the morning: what
 // came of what she asked for? Where each stands on Home, and whether it says that it's hers (githost/githost#1130).
 //
 //   SEED_MORNING=1 SEED_TRIALS=0 SEED_TAIL=0 SEED_TRANSCRIPT=20 node scripts/look.ts --walk scripts/walk-last-evening.ts
@@ -56,6 +56,10 @@ const ASKED = [
     now: "never started",
   },
 ] as const;
+/** An eighth, asked of tide-tables before its hours: merged and put online, so one finished job is online and one isn't. */
+const ONLINE = "Put our address on the page about finding us";
+/** A ninth, asked of runner-hosted, whose own lead gave it another job before the night was over. Nobody told her. */
+const REPLACED = "Count the boats that still need a lamp";
 const nameOf = (login: string): string => login.split("/")[1] ?? login;
 const wordsOf = (name: string): string =>
   ASKED.find((a) => nameOf(a.of) === name)?.words ?? "";
@@ -137,13 +141,50 @@ export default async function walk(w: Walk): Promise<void> {
     await hear(computer.team, tokens[name] ?? "");
   }
   for (const name of ["tide-tables", "notes-sweep", "floor-queue"]) {
-    await ask(`harbor/${name}`);
+    if (name === "tide-tables")
+      await api("PUT", "/users/harbor/tide-tables/goal", { sentence: ONLINE });
+    else await ask(`harbor/${name}`);
     const token = await sessionToken(team, name);
     tokens[name] = token;
     await turn(team, token, name, "working");
     await hear(team, token);
   }
   const tokenOf = (name: string): string => tokens[name] ?? "";
+  await api("PUT", "/users/harbor/runner-hosted/goal", { sentence: REPLACED });
+  const counting = await sessionToken(team, "runner-hosted");
+  await turn(team, counting, "runner-hosted", "working");
+  await hear(team, counting);
+  await tool(team, counting, "status", {
+    text: "Counted 40 of the 62 boats. 11 of them need a lamp.",
+  });
+  await tool(team, await sessionToken(team, "runner-cloud"), "set_goal", {
+    agent: "harbor/runner-hosted",
+    goal: { text: "A hosted runner starts in under a minute" },
+  });
+  const address = await makes(
+    team,
+    tokenOf("tide-tables"),
+    "agents/address",
+    "The harbor's address on the page about finding us",
+    "hire/find-us.html",
+    "<!doctype html><title>Finding us</title>\n<p>We're at 4 Quay Street.</p>\n",
+  );
+  await api("PUT", `/repos/${REPO}/pulls/${address}/merge`, {});
+  const deployed = await api("POST", `/repos/${REPO}/deployments`, {
+    ref: "main",
+    environment: "production",
+    required_contexts: [],
+    auto_merge: false,
+  });
+  const deployment: unknown = Reflect.get(Object(deployed.body), "id");
+  await api(
+    "POST",
+    `/repos/${REPO}/deployments/${String(deployment)}/statuses`,
+    { state: "success", environment_url: "https://harbor.example/find-us" },
+  );
+  // The merge calls it done a moment later: asked for something else before that, it would never have been.
+  await page.waitForTimeout(5_000);
+  await ask("harbor/tide-tables");
   const hours = await makes(
     team,
     tokenOf("tide-tables"),
@@ -295,6 +336,63 @@ export default async function walk(w: Walk): Promise<void> {
     count.startsWith(`You asked for ${String(list.length)} things`),
     count,
   );
+  // What the last reader went to each agent's page for: the boats pictured so far, and the links left.
+  const behind = await all
+    .locator("li:has(.yr-going, .yr-stopped):not(:has(.yr-words))")
+    .allInnerTexts();
+  check(
+    "each at work or left off says how far it came",
+    ASKED.every((a) => !behind.some((t) => t.includes(a.words))),
+    behind,
+  );
+  const dropped = list.filter((t) => t.includes(REPLACED));
+  check(
+    "what its agent was taken off is there too, and says so (githost#1130)",
+    dropped.length === 1 &&
+      dropped[0]?.includes("Not done: its agent was given another job") ===
+        true &&
+      dropped[0].includes("Counted 40 of the 62 boats."),
+    dropped,
+  );
+  // Done says whether customers can see it: one is online, and the other was merged after that went out.
+  const done = async (words: string): Promise<string> => {
+    const row = all.locator("li").filter({ hasText: words });
+    await row
+      .getByText(/online/)
+      .first()
+      .waitFor()
+      .catch(() => undefined);
+    return (await row.innerText()).replace(/\s+/g, " ");
+  };
+  const [out, notOut] = [
+    await done(ONLINE),
+    await done(wordsOf("tide-tables")),
+  ];
+  console.log(`DONE | ${out} || ${notOut}`);
+  check("the one that's online says so", /online/i.test(out), out);
+  check(
+    "the one that isn't says that, in other words",
+    /online/i.test(notOut) &&
+      /online.*/i.exec(out)?.[0] !== /online.*/i.exec(notOut)?.[0],
+    notOut,
+  );
+  // From one of them and back, it's as they left it.
+  await all.locator("li a").first().click();
+  await page.waitForLoadState();
+  await page.goBack();
+  await page.waitForTimeout(600);
+  check(
+    "it's still open for whoever comes back to it",
+    await all.locator("li").first().isVisible(),
+  );
+  await all.locator("summary").click();
+  await page.waitForTimeout(200);
+  await page.reload();
+  await page.waitForTimeout(600);
+  check(
+    "folded, it stays folded",
+    !(await all.locator("li").first().isVisible()),
+  );
   await whereabouts("/?since=today");
   await whereabouts("/agents");
   for (const width of [1440, 390])
@@ -310,7 +408,8 @@ export default async function walk(w: Walk): Promise<void> {
       await page.setViewportSize({ width, height: 844 });
       await page.emulateMedia({ colorScheme });
       await page.goto(`${base}/`);
-      await all.locator("summary").click();
+      if (!(await all.locator("li").first().isVisible()))
+        await all.locator("summary").click();
       const over = await page.evaluate<number>(
         "document.documentElement.scrollWidth - innerWidth",
       );
@@ -325,6 +424,14 @@ export default async function walk(w: Walk): Promise<void> {
         narrow,
       );
       await shot(`all-${String(width)}-${colorScheme}`);
+      // The finished ones, further down, with whether each is online.
+      await done(ONLINE);
+      await all
+        .locator("li")
+        .filter({ hasText: wordsOf("tide-tables") })
+        .evaluate("(li) => li.scrollIntoView({ block: 'center' })");
+      await page.waitForTimeout(300);
+      await shot(`all-done-${String(width)}-${colorScheme}`, true);
     }
   await page.goto(`${base}/agents`);
   await page.waitForTimeout(800);

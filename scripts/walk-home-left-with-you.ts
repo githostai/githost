@@ -102,13 +102,15 @@ export default async function walk(w: Walk): Promise<void> {
   await until("the finished one is still with her", async () =>
     (await row.count()) === 0
       ? false
-      : flat(await row.innerText()).includes("Still yours to do"),
+      : flat(await row.innerText()).includes("left you this"),
   );
   const says = flat(await row.innerText());
   check(
     "it says that she merged it, so it's done, and what's hers yet",
     says.includes(`You merged ${TITLE}`) &&
-      says.includes(`Still yours to do, says ${DONE}: ${FIRST} and 1 more`),
+      says.includes(
+        `${DONE} left you this for after the merge: ${FIRST} and 1 more`,
+      ),
     says,
   );
   check("and nothing from before the merge", !says.includes(BEFORE), says);
@@ -168,7 +170,9 @@ export default async function walk(w: Walk): Promise<void> {
   );
   check(
     "and the one that rests on her word keeps its place",
-    flat(await page.locator("main").innerText()).includes(wrote),
+    flat(await page.locator("main").innerText()).includes(
+      `${LAST} left off with its goal not done`,
+    ),
     flat(await page.locator("main").innerText()),
   );
   await four("many");
@@ -207,7 +211,8 @@ export default async function walk(w: Walk): Promise<void> {
   const next = flat(await row.innerText());
   check(
     "the next time she's here, the next one is there, alone",
-    next.includes(`says ${DONE}: ${THEN}`) && !next.includes("more"),
+    next.includes(`left you this for after the merge: ${THEN}`) &&
+      !next.includes("more"),
     next,
   );
   await box.click();

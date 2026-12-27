@@ -188,7 +188,9 @@ const mergePullRequest: Tool = {
             ? ""
             : ". Merged isn't live yet. If you've something to do once it's on " +
               until.environment +
-              ", call watch with watch_until_live and `why`, and end your turn: you're woken when it goes out"),
+              ', call `watch` with `live`: "' +
+              until.live +
+              "\", an `id` and `why`, and end your turn: you're woken when it goes out"),
       );
     } catch (error) {
       // The gate refused: the merge box says each blocker and what would meet it. A conflict or

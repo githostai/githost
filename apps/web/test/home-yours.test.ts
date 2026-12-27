@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setZoneSource } from "../src/lib/format.ts";
-import type { DoneJob } from "../src/lib/home/done.ts";
+import type { DoneJob, LeftJob } from "../src/lib/home/done.ts";
 import type { LedAgent, LedGoal } from "../src/lib/home/led.ts";
 import type { WaitingRow } from "../src/lib/home/waiting.ts";
 import {
@@ -91,10 +91,54 @@ const job: DoneJob = {
   href: "/agents/mara/tides/goals",
   agent: "mara/tides",
   issue: null,
-  shown: null,
+  shown: {
+    page: "/mara/host/pull/30",
+    changes: "/mara/host/pull/30/files",
+    work: { repo: "mara/host", pull: 30 },
+  },
   askedAt: 3,
   at: 9,
 };
+
+void test("what ended without being done is there too, and says how (githost#1130)", () => {
+  const left = {
+    title: "Count the ropes",
+    href: "/agents/mara/ropes/goals",
+    agent: "mara/ropes",
+    askedAt: 4,
+    ended: "replaced" as const,
+    byYou: false,
+    claimed: false,
+    said: "Counted **40** so far.",
+  };
+  const said = (over: Partial<LeftJob>): string | undefined =>
+    yoursOf({
+      waiting: [],
+      agents: [],
+      done: [],
+      left: [{ ...left, ...over }],
+      said: new Map(),
+    })[0]?.says;
+  const [one] = yoursOf({
+    waiting: [],
+    agents: [],
+    done: [],
+    left: [left],
+    said: new Map(),
+  });
+  assert.equal(one?.came, "stopped");
+  assert.equal(one.words, "Counted 40 so far.");
+  assert.equal(said({}), "Not done: its agent was given another job");
+  assert.equal(
+    said({ claimed: true }),
+    "Its agent said it was done, and was given another job",
+  );
+  assert.equal(said({ ended: "retired" }), "Not done: its agent has retired");
+  assert.equal(
+    said({ ended: "taken-away" }),
+    "Not done: the job was taken back",
+  );
+});
 
 void test("each thing asked for is there once, what waits for the reader first", () => {
   const asked = yoursOf({
@@ -116,16 +160,34 @@ void test("each thing asked for is there once, what waits for the reader first",
       agent("mara/tides", { goal: goal("Opening hours", { state: "done" }) }),
     ],
     done: [job],
+    left: [],
+    said: new Map([
+      ["mara/parking", { text: "It's on **the page**.\n\nMore.", at: 5 }],
+      ["mara/note", { text: "Writing.", at: 5 }],
+      ["mara/boats", { text: "Nine of 14 have come back.", at: 5 }],
+      // From before this was asked: about another job.
+      ["mara/links", { text: "The queue is empty.", at: 0 }],
+    ]),
   });
   assert.deepEqual(
-    asked.map((a) => [a.title, a.came, a.says, a.askedAt]),
+    asked.map((a) => [a.title, a.came, a.says, a.askedAt, a.words]),
     [
-      ["Our number", "waits", "Ready for you to check", 2],
-      ["The note", "waits", "Asks you something", 2],
-      ["Broken links", "stopped", "Left off, and isn't done", 1],
-      ["Late boats", "going", "Still being worked on", 1],
-      ["Opening hours", "done", "Done", 3],
+      ["Our number", "waits", "Ready for you to check", 2, "It's on the page."],
+      ["The note", "waits", "Asks you something", 2, "What does it cost?"],
+      ["Broken links", "stopped", "Left off, and isn't done", 1, null],
+      [
+        "Late boats",
+        "going",
+        "Still being worked on",
+        1,
+        "Nine of 14 have come back.",
+      ],
+      ["Opening hours", "done", "Done", 3, null],
     ],
+  );
+  assert.deepEqual(
+    asked.map((a) => a.work),
+    [null, null, null, null, { repo: "mara/host", pull: 30 }],
   );
   assert.equal(
     yoursWords(asked),
@@ -142,6 +204,8 @@ void test("they stand by when they were asked for, a night whole, and the count 
     agent: "mara/a",
     came: "going",
     says: "Still being worked on",
+    words: null,
+    work: null,
     askedAt: Date.UTC(2026, 11, day, hour + 6),
   });
   const asked = [

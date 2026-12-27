@@ -186,15 +186,51 @@ void describe("continue or rest", () => {
     const newer = { ...word, until: until(10), thing: "message/2c3d" };
     assert.notEqual(await stops([newer]), undefined);
     const other = { ...word, until: until(11), thing: "message/4e5f" };
-    // It asked; it waits on something else as well; the word was to another agent; or its own command runs.
+    // It asked; it waits on something else as well; or its own command runs.
     assert.equal(await stops([{ ...other, asks: true }]), undefined);
     assert.equal(
       await stops([other, { on: "check", person: false }]),
       undefined,
     );
-    assert.equal(await stops([{ ...other, person: false }]), undefined);
     githost(async () => ({ ...answer(), waiting: [other] }));
     assert.equal(await check.stopping({ background: true }, false), undefined);
+  });
+
+  void test("all it waits on is a word to the agent that set its goal, and asks nothing: told that its goal is open, once an hour, and it still rests as waiting (githost#1161)", async (t) => {
+    const from = Date.UTC(2026, 11, 24, 9);
+    t.mock.timers.enable({ apis: ["Date"], now: from });
+    const { check, githost, rested } = setUp();
+    const [LEAD, PEER] = [7, 8];
+    const word = (n: number, account = LEAD) => ({
+      on: "message",
+      person: false,
+      until: new Date(from + n * 60_000).toISOString(),
+      account,
+      thing: `message/${String(n)}`,
+    });
+    const stops = async (waiting: readonly object[], state = "working") => {
+      const said = answer("none", state);
+      const goal = { ...said.goal, set_by: LEAD };
+      githost(async () => ({ ...said, goal, waiting }));
+      return await check.stopping({ background: false }, false);
+    };
+    // It asked, waits on something else as well, wrote to another agent alone, or was asked about its goal already.
+    assert.equal(await stops([{ ...word(1), asks: true }]), undefined);
+    const agent = { on: "agent", person: false };
+    assert.equal(await stops([word(2), agent]), undefined);
+    assert.equal(await stops([word(3, PEER)]), undefined);
+    assert.equal(await stops([word(4)], "idle"), undefined);
+
+    assert.match(
+      (await stops([word(5), word(6, PEER)])) ?? "",
+      /^githost: you stopped with your goal open.*whoever set it[^]*Index the field notes[^]*`goal_done`/,
+    );
+    assert.equal(rested.at(-1)?.["as"], "waiting");
+    // Neither of that one nor of a newer one, within the hour.
+    assert.equal(await stops([word(5)]), undefined);
+    assert.equal(await stops([word(7)]), undefined);
+    t.mock.timers.setTime(from + 60 * 60_000);
+    assert.notEqual(await stops([word(70)]), undefined);
   });
 
   void test("all it waits on is a command its person was asked about: asked once for each whether its goal is met, and it still rests as waiting (githost#1075)", async () => {
