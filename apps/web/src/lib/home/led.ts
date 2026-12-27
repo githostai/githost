@@ -713,7 +713,10 @@ function goalOf(
         state: h.state === "says_done" || h.state === "done" ? h.state : "open",
         shows: h.state === "says_done" ? (h.claim?.evidence ?? []) : [],
         ...(h.setBy === viewerId ? { byYou: true as const } : {}),
-        ...(last?.verdict === "not_yet" && last.by === viewerId
+        // One said before this goal was set was of another (githost#1142).
+        ...(last?.verdict === "not_yet" &&
+        last.by === viewerId &&
+        last.at >= h.setAt
           ? {
               notYet: {
                 at: last.at,

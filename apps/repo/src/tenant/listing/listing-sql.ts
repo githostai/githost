@@ -1607,7 +1607,7 @@ function selectAnswered(
     .map(fromRow);
 }
 
-/** The agents `by` said "not yet" to, their goals still open, the latest first: at most `limit`, by the index on that. */
+/** The agents `by` said "not yet" to, still on the goal it was said of, the latest first: at most `limit`, by the index on that. */
 function selectSentBack(
   sql: SqlStorage,
   by: number,
@@ -1618,7 +1618,7 @@ function selectSentBack(
       "SELECT " +
         COLUMNS +
         " FROM agent_listing INDEXED BY agent_listing_sent_back " +
-        "WHERE goal_state IN ('working', 'idle') AND json_extract(goal_said, '$.call.verdict') = 'not_yet' AND revoked_at IS NULL " +
+        "WHERE goal_state IN ('working', 'idle') AND json_extract(goal_said, '$.call.verdict') = 'not_yet' AND called_at >= goal_set_at AND revoked_at IS NULL " +
         "AND json_extract(goal_said, '$.call.by') = ? ORDER BY called_at DESC LIMIT ?",
       by,
       limit,

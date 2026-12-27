@@ -2349,7 +2349,7 @@ describe("the owner's listing row", () => {
       within((sql) => {
         const at = Date.now() - days * 24 * 3_600_000;
         sql.exec(
-          "UPDATE agent_listing SET goal_state = ?, called_at = ?, goal_said = ? WHERE account_id = ?",
+          "UPDATE agent_listing SET goal_state = ?, goal_set_at = 1, called_at = ?, goal_said = ? WHERE account_id = ?",
           state,
           at,
           JSON.stringify({
@@ -2376,6 +2376,52 @@ describe("the owner's listing row", () => {
     // However long ago: nothing else says of one that never read it.
     await sends("idle", A.person, 80);
     expect(await back()).toEqual([id(6)]);
+    // Given another goal, what was said of the one before isn't said of it, though its account still tells it.
+    const sent: Listing.Goal = {
+      state: "working",
+      sentence: "Name it",
+      setBy: A.person,
+      setAt: Date.now() - 9_000,
+      claim: null,
+      lastCall: {
+        verdict: "not_yet",
+        by: A.person,
+        at: Date.now() - 6_000,
+        reason: "One rule is gone.",
+        evidence: [],
+      },
+      version: 1,
+    };
+    const given = (goal: Listing.Goal) =>
+      within((sql) => {
+        ListingSql.setGoal(sql, id(6), goal, 5);
+      });
+    await given(sent);
+    expect(await back()).toEqual([id(6)]);
+    await given({
+      ...sent,
+      sentence: "Paint it",
+      setAt: Date.now() - 3_000,
+      version: 2,
+    });
+    expect(await back()).toEqual([]);
+    // Sent back and said done by turns, each a row in and out of the index on that, within what a delivery declares.
+    const turns = 20;
+    const told = await routeRows(env.TenantDomain.getByName(T), () =>
+      deliver(
+        id(6),
+        Array.from({ length: turns }, (_, i) => ({
+          ...sent,
+          type: "account/goal" as const,
+          seq: 100 + i,
+          at: 100 + i,
+          accountId: id(6),
+          state: i % 2 === 0 ? ("says_done" as const) : ("working" as const),
+        })),
+      ),
+    );
+    const mayTell = declared(TENANT_ROUTES, "POST", "/replication/deliver");
+    expect(told.written).toBeLessThanOrEqual(mayTell.written);
     await sends("done", A.person);
     expect(await back()).toEqual([]);
     await leads(A.person);

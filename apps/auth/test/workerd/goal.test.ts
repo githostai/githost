@@ -2187,6 +2187,19 @@ describe("an agent's goal", () => {
       // Handed over again, it was read already.
       await reads();
       expect((await facts()).length).toBe(read.length);
+      // Another goal: what was said of the one before is still told, dated before this one was set, and not that it was read.
+      await set(named("Paint the boat"));
+      await runDurableObjectAlarm(stubOf("agent"));
+      const last = (await sentTo(env.TenantDomain, HOME))
+        .filter((s) => s.path === "/replication/deliver")
+        .flatMap((s) => (s.body as { events: { type: string }[] }).events)
+        .filter((e) => e.type === "account/goal")
+        .at(-1) as unknown as {
+        readonly setAt: number;
+        readonly lastCall: { readonly at: number; readonly read?: unknown };
+      };
+      expect(last.lastCall.at).toBeLessThan(last.setAt);
+      expect(last.lastCall.read).toBeUndefined();
     });
 
     // How each itself stood: that another took its place is for its home to see, which has them all.

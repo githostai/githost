@@ -1761,6 +1761,14 @@ void test("what the viewer sent back stays, whoever leads its agent, until it sa
   assert.equal(sent(back("working", NOW - 1, 8)), false);
   assert.equal(sent(back("idle", NOW - 80 * 24 * 3_600_000)), true);
   assert.equal(sent(held("working")), false);
+  // Said of the goal before this one.
+  const said = back("working", NOW - 5);
+  assert.equal(
+    sent({
+      held: said.held === null ? null : { ...said.held, setAt: NOW - 1 },
+    }),
+    false,
+  );
   const page = {
     agents: [],
     more: false,
