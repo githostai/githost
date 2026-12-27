@@ -154,6 +154,38 @@ export default async function walk(w: Walk): Promise<void> {
         kept,
       );
     }
+    // The goals it has had, where Home's row leads, and the form that would take the new job away.
+    for (const [width, colorScheme] of [
+      [390, "light"],
+      [390, "dark"],
+      [1440, "light"],
+      [1440, "dark"],
+    ] as const) {
+      await page.setViewportSize({ width, height: PHONE });
+      await page.emulateMedia({ colorScheme });
+      await page.goto(`${base}/agents/harbor/notes-sweep`);
+      await page
+        .getByRole("link", { name: "What notes-sweep said then" })
+        .click();
+      await page.locator(".gh-found").waitFor();
+      await page.waitForTimeout(800);
+      await shot(`again-goals-${String(width)}-${colorScheme}`);
+      check(
+        "the goals page offers it on the one asked for, and on no other",
+        (await page
+          .getByRole("link", { name: "Ask for this again" })
+          .count()) === 1,
+      );
+      await page.goto(`${base}/agents/harbor/notes-sweep?goal=1`);
+      await page.waitForTimeout(800);
+      await shot(`again-change-${String(width)}-${colorScheme}`);
+      check(
+        "changing its goal says whose job that takes away",
+        (await page.locator("main").innerText()).includes(
+          "gave notes-sweep this job",
+        ),
+      );
+    }
     await page.goto(`${base}/agents/harbor/notes-sweep`);
     check(
       "the agent keeps the job it has",

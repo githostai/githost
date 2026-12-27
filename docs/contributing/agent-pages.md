@@ -201,7 +201,8 @@ A new fact about an agent is a row, unless somebody has to act on it.
   took it for the answer to theirs.
   **Ask for this again…** names the request in its link (`?again=` the agent and when it was asked) and never carries its words:
   `lib/account/asked-again.ts` reads them, the brief and what the agent last said as the reader, and only where the reader set
-  that goal, so nobody's words are left in an address.
+  that goal, so nobody's words are left in an address. The page of the goals it has had offers it too, on the one a link
+  there names, as Home's row does: a new reader looked for it there, and pressed Change goal instead.
   Everybody else's page is in the order below.
 - **What it's for** is a line above its goal (`WhatItsFor.astro`), and stays true from one goal to the next. Anyone can read
   it, so its form says so. With none written, only those who may write it see that.

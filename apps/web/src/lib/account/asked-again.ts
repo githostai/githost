@@ -6,8 +6,9 @@ import type * as Goal from "@githost/auth/goal";
 import { failureLine } from "@githost/lib/failure-line";
 import { HttpError } from "@githost/lib/http-error";
 import * as Tenant from "@githost/repo/tenant";
-import { agentShown } from "../format";
+import { agentShown, orgAgentsSettingsPath, settingsPath } from "../format";
 import type { Services } from "../services/request";
+import type { HeaderFacts } from "./agent-header";
 import { againAsked, againRef, againWords } from "./again-words";
 import { goalsOf } from "./goals-of";
 import { onTenant } from "./on-tenant";
@@ -27,6 +28,21 @@ export interface AskedAgain {
   readonly briefLeft: boolean;
   /** Whom it was asked of first. */
   readonly of: string;
+}
+
+/**
+ * Where a new agent is asked for `ref`: among its organization's for whoever manages those, and the reader's own
+ * otherwise. `repo` is where the first one works, if that's one place.
+ */
+export function askAgainPath(
+  { agent, may }: Pick<HeaderFacts, "agent" | "may">,
+  ref: string,
+  repo: string | null = null,
+): string {
+  const q = { new: "1", again: ref, ...(repo === null ? {} : { repo }) };
+  return agent.ownerType === "Organization" && may.manages
+    ? orgAgentsSettingsPath(agent.owner, q)
+    : `${settingsPath("agents")}?${new URLSearchParams(q)}`;
 }
 
 /**

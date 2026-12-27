@@ -8,6 +8,8 @@ import OnlineYet from "../../../components/collab/OnlineYet.astro";
 import Time from "../../../components/Time.astro";
 import ProfileLayout from "../../../layouts/ProfileLayout.astro";
 import { headerOf, tabsUnder } from "../../../lib/account/agent-header";
+import { askAgainPath } from "../../../lib/account/asked-again";
+import { againRef } from "../../../lib/account/again-words";
 import { goalsHad } from "../../../lib/account/goals-had";
 import type { GoalHad } from "../../../lib/account/goals-of";
 import { agentPath, goalsPath, issuePath, loginParam, profilePath, pullPath } from "../../../lib/format";
@@ -54,6 +56,13 @@ const workOf = (g: GoalHad): Finished | undefined => {
   const pull = g.answers.find((a) => a.verdict === "done" && a.pull !== null)?.pull ?? null;
   return pull === null || links.get(refKey(pull)) == null ? undefined : { repo: pull.repo, pull: pull.number };
 };
+/**
+ * Where what the reader came for is asked of a new agent, once this one was given another job. Home's row leads here, and
+ * a new reader who wanted that done after all nearly took the new job away (githost#1130). One that's an issue is asked of
+ * another agent there.
+ */
+const againAt = (g: GoalHad): string | null =>
+  me.kind === "user" && g.setAt === found && g.setBy === viewer && g.issue === null && (g.sentence?.trim() ?? "") !== "" && (g.ended === "replaced" || g.ended === "taken-away") ? askAgainPath(about, againRef(login, g.setAt)) : null;
 const COMES_TO = { done: "Done", replaced: "Another goal took its place", "taken-away": "Taken away, with no goal after it" } as const;
 ---
 <ProfileLayout solo login={login} kind="Bot" title={`${short}'s goals`} tabs={tabsUnder(login, "overview")}>
@@ -69,6 +78,7 @@ const COMES_TO = { done: "Done", replaced: "Another goal took its place", "taken
           const work = g.ended === "done" && (g.setAt === found || i < ONLINE_SAID) ? workOf(g) : undefined;
           const during = saidDuring.get(g.setAt);
           const last = during === undefined ? null : statusInTwo(during.text);
+          const again = againAt(g);
           return (
             <li class:list={["gh-item", { "gh-found": g.setAt === found }]} id={g.setAt === found ? `asked-${String(g.setAt)}` : `goal-${String(g.seq)}`}>
               <h2 class="gh-words">{words}</h2>
@@ -89,6 +99,7 @@ const COMES_TO = { done: "Done", replaced: "Another goal took its place", "taken
                   <div class="markdown status-md" set:html={last.lead + last.rest} />
                 </div>
               )}
+              {again !== null && <p class="gh-again"><a class="btn btn-sm" href={again}>Ask for this again…</a> <span>A new agent gets your words{last !== null && `, with what ${short} last said about this`}.{g.ended === "replaced" && !gone && ` ${short} keeps the job it has.`}</span></p>}
               {g.body !== null && g.body.trim() !== "" && (
                 <details class="gh-brief" open={g.setAt === found}><summary>Its brief</summary><div class="markdown" set:html={readmeHtml(g.body)} /></details>
               )}
@@ -124,6 +135,7 @@ const COMES_TO = { done: "Done", replaced: "Another goal took its place", "taken
   .gh-said { font-size: var(--text-sm); }
   .gh-said p { margin: 0; }
   .gh-said > p { color: var(--fg-muted); }
+  .gh-again { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-inline); margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
   .gh-brief { font-size: var(--text-sm); }
   .gh-brief .markdown { margin-top: var(--space-inline); }
   .gh-page { display: flex; flex-wrap: wrap; gap: var(--space-parts); margin: 0; font-size: var(--text-sm); }

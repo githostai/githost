@@ -84,7 +84,7 @@ import LeftWork from "../../components/agents/LeftWork.astro";
 import WhatItsFor from "../../components/agents/WhatItsFor.astro";
 import { goalAnswer, type GoalActed } from "../../lib/account/goal-row";
 import SpentPanel from "../../components/sessions/SpentPanel.astro";
-import { agentPath, agentShown, agentsMadeByPath, agentsPath, orgAgentsPath, orgAgentsSettingsPath, orgPeoplePath, codespacePath, codespaceSecretsPath, codespaceSettingsPath, issuePath, loginParam, messagesPath, ownCodespacePath, ownerProjectsPath, profilePath, pullPath, repoPath, repoSettingsPath, sessionPath, sessionsPath, settingsPath, currentZone } from "../../lib/format";
+import { agentPath, agentShown, agentsMadeByPath, agentsPath, orgAgentsPath, orgPeoplePath, codespacePath, codespaceSecretsPath, codespaceSettingsPath, issuePath, loginParam, messagesPath, ownCodespacePath, ownerProjectsPath, profilePath, pullPath, repoPath, repoSettingsPath, sessionPath, sessionsPath, settingsPath, currentZone } from "../../lib/format";
 import { onMachine, runnerOf } from "@githost/auth/machine";
 import { appLine } from "../../lib/account/app-line";
 import { beganBeside } from "../../lib/started";
@@ -100,7 +100,7 @@ import { repoTyped } from "../../lib/roles";
 import { claudeKeyPath, couldntStartAt, keysAtStart, keysNotThere, orgSecretPath, signInAt, waitsForAWay } from "../../lib/ways";
 import { goalReach } from "../../lib/account/goal-opens";
 import { keyElsewhere, mayLackPlace } from "../../lib/account/first-start";
-import { askedAgain } from "../../lib/account/asked-again";
+import { askAgainPath, askedAgain } from "../../lib/account/asked-again";
 import { claudeHere, startPost, type StartOutcome } from "../../lib/account/start";
 import { choosePlace, placeOf } from "../../lib/account/place";
 import { placeInCodespace } from "../../lib/machine-view";
@@ -755,11 +755,7 @@ const startOwner = a === null ? null : { id: a.agent.ownerId, login: a.agent.own
 // and comes back to this page after (program#474).
 const onRepo = startOwner?.mine === true && startOwner.org !== true ? onlyOwn(a?.roles ?? null, startOwner.login) : null;
 /** Where what somebody else put aside is asked of a new agent, which works where this one does if that's one place. */
-const askAgainAt = !asPerson || startOwner === null ? null : (again: string): string => {
-  const works = onlyOwn(a?.roles ?? null, startOwner.login);
-  const q = { new: "1", again, ...(works === null ? {} : { repo: works }) };
-  return startOwner.org && may.manages ? orgAgentsSettingsPath(startOwner.login, q) : `${settingsPath("agents")}?${new URLSearchParams(q)}`;
-};
+const askAgainAt = !asPerson || a === null ? null : (ref: string): string => askAgainPath(a, ref, onlyOwn(a.roles ?? null, a.agent.owner));
 const newCodespace =
   startOwner?.mine === true && startOwner.org !== true && codespaces.length === 0
     ? `/codespaces/new?${new URLSearchParams({ next: Astro.url.pathname + Astro.url.search, ...(onRepo === null ? {} : { repo: onRepo }) }).toString()}`
