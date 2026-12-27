@@ -1738,7 +1738,7 @@ describe("a way to sign in added from something that leaks", () => {
     expect(await waiting()).toHaveLength(2);
     expect(await waiting()).toEqual(
       expect.arrayContaining(
-        [ACCOUNTS.stranger, never].map((accountId) =>
+        [ACCOUNTS.stranger, never].map((accountId): unknown =>
           expect.objectContaining({ accountId, missing: 1 }),
         ),
       ),
