@@ -75,6 +75,7 @@ mod rehead;
 mod reaches;
 mod cover;
 mod tail;
+mod thin;
 mod flight;
 mod readable;
 mod leaked;
@@ -766,6 +767,7 @@ fn handle(cfg: &Cfg, mut req: tiny_http::Request) {
             body_len: req.body_length().map(|n| n as u64),
             // One stored in R2 already sends only its commands here.
             coming: req.body_length().filter(|_| header(&req, "x-githost-stored") != Some("1")).map_or(MAX_PUSH, |n| n as u64),
+            builds_on: Vec::new(),
             key: header(&req, "x-githost-key").unwrap_or("").to_owned(),
             skip: header(&req, "x-githost-skip").and_then(|v| v.parse().ok()).unwrap_or(0),
             packs: head_packs.unwrap_or_else(|| list("x-githost-packs")),
@@ -2385,6 +2387,8 @@ struct ReceiveReq {
     body_len: Option<u64>,
     /// Bytes of the pack that's coming, as nearly as its sender said: what the disk needs room for.
     coming: u64,
+    /// The commits a bundle builds on, which its pack may lean on (thin.rs): none for a push.
+    builds_on: Vec<ObjectId>,
     /// Bytes of the body already read as the command list (`x-githost-parse`).
     skip_parsed: u64,
     /// Key to store the pushed pack under in R2.
@@ -2788,6 +2792,11 @@ pub(crate) fn listed_twice<'a>(names: impl Iterator<Item = &'a gix::bstr::BStr>)
 /// refuses it, naming the tree and the entry, in the same one pass, and one that lists a name twice is told. A pack githost made itself has its names
 /// checked as it's made. With `outside_keys`, other services' keys are looked for in what it holds as well.
 fn references(idx_path: &Path, data_path: &Path, check_names: bool, outside_keys: bool) -> Res<Found> {
+    references_but(idx_path, data_path, check_names, outside_keys, Arc::default())
+}
+
+/// `references`, saying nothing of the objects in `known`: the repository had them, so they were looked at when they came.
+fn references_but(idx_path: &Path, data_path: &Path, check_names: bool, outside_keys: bool, known: Arc<HashSet<ObjectId>>) -> Res<Found> {
     let idx = gix_pack::index::File::at(idx_path, gix::hash::Kind::Sha1)?;
     let pack = gix_pack::data::File::at(data_path, gix::hash::Kind::Sha1)?;
     let refs = Arc::new(Mutex::new(Vec::<ObjectId>::new()));
@@ -2807,6 +2816,9 @@ fn references(idx_path: &Path, data_path: &Path, check_names: bool, outside_keys
             (refs.clone(), links.clone(), commits.clone(), failed.clone(), sessions.clone(), tokens.clone(), outside.clone(), lfs.clone(), twice.clone(), not_text.clone());
         let mut local = Vec::<ObjectId>::new();
         move |kind: Kind, data: &[u8], entry: &gix_pack::index::Entry, _: &dyn gix::progress::Progress| {
+            if known.contains(&entry.oid) {
+                return Ok(());
+            }
             local.clear();
             // Every object, whatever its kind: a token in a message, a file's name or its contents. The lock
             // is taken only for a match, which almost no object has.
@@ -2979,6 +2991,27 @@ fn has_workflows(db: impl Find, id: &gix::oid) -> Res<bool> {
     Ok(t.entries.iter().any(|e| e.mode.is_blob() && (e.filename.ends_with(b".yml") || e.filename.ends_with(b".yaml"))))
 }
 
+/// Give `add` each of `ids` that a listed pack holds, for a pack that leans on them (thin.rs). Few are read from R2 by
+/// range; for many, the packs are fetched whole, which takes less long.
+fn listed_objects(cfg: &Cfg, repo: &str, packs: &[String], away: Option<&ranged::Store>, ids: &[ObjectId], add: &mut thin::Add<'_>) -> Res<()> {
+    let mut buf = Vec::new();
+    if let Some(store) = away.filter(|s| ranged::Store::prefetch(s, ids)) {
+        for id in ids {
+            if let Some(o) = ranged::Live::find(store, id, &mut buf)? {
+                add(*id, &o)?;
+            }
+        }
+        return Ok(());
+    }
+    let _using = ensure_packs(cfg, repo, packs)?;
+    // Only what a listed pack holds: the cache may hold others.
+    let (listed, db) = (live_indexes(cfg, repo, packs)?, odb(cfg, repo)?);
+    for id in ids.iter().filter(|id| listed.iter().any(|i| i.lookup(id).is_some())) {
+        add(*id, &gix::objs::Find::try_find(&db, id, &mut buf)?.ok_or_else(|| format!("{id} is listed and can't be read"))?)?;
+    }
+    Ok(())
+}
+
 /// Index a pushed pack straight from the request, then check that it is connected: every
 /// object it references exists, and so does every new tip. Every accepted pack passed this
 /// check, so objects already in the cache have complete closures and the check never walks
@@ -2995,6 +3028,17 @@ fn receive(cfg: &Cfg, repo: &str, mut r: ReceiveReq, body: &mut dyn Read) -> Res
     let away = if r.packs.iter().all(|k| cached(cfg, repo, k)) { None } else { Some(ranged::Store::new(ranged::open_listed(cfg, repo, &r.packs)?, &gateway, &cfg.fill.1)) };
     sweep_staging(cfg, repo);
     timing!("receive {repo}: packs ready {:?}", t0.elapsed());
+    // Said before the pack is read, as git does for a bundle: what's missing is the history below it.
+    if !r.builds_on.is_empty() {
+        let live = if away.is_some() { Vec::new() } else { live_indexes(cfg, repo, &r.packs)? };
+        let held = |id: &ObjectId| match &away {
+            Some(s) => ranged::Live::holds(s, id),
+            None => live.iter().any(|i| i.lookup(id).is_some()),
+        };
+        if let Some(id) = r.builds_on.iter().find(|id| !held(id)) {
+            return Err(format!("this bundle builds on commit {id}, which isn't in this repository. Import the history up to it first, or make the bundle without leaving that history out").into());
+        }
+    }
     let mut client = BufReader::with_capacity(1 << 20, body);
     std::io::copy(&mut (&mut client).take(r.skip), &mut std::io::sink())?;
     // One receive of a key at a time, and each from nothing: a key is one push's, so a second
@@ -3021,6 +3065,8 @@ fn receive(cfg: &Cfg, repo: &str, mut r: ReceiveReq, body: &mut dyn Read) -> Res
     let mut res = ReceiveRes::default();
     #[allow(clippy::type_complexity)]
     let mut new_pack: Option<(String, gix_pack::bundle::write::Outcome, Option<std::thread::JoinHandle<Res<u64>>>)> = None;
+    // Objects the repository had, copied into the pack beside what was sent (thin.rs).
+    let mut leaned_on = Arc::<HashSet<ObjectId>>::default();
     if header.len() == 12 && u32::from_be_bytes(header[8..12].try_into()?) == 0 {
         std::io::copy(&mut body, &mut std::io::sink())?;
     } else if !header.is_empty() {
@@ -3065,7 +3111,19 @@ fn receive(cfg: &Cfg, repo: &str, mut r: ReceiveReq, body: &mut dyn Read) -> Res
                 drop(tee);
                 (o, Some(put))
             }
-            None => (index_in(&stage.join("objects/pack"), &mut BufReader::with_capacity(1 << 20, std::io::Cursor::new(header).chain(&mut body))), None),
+            None => {
+                let (dir, mut pack) = (stage.join("objects/pack"), BufReader::with_capacity(1 << 20, std::io::Cursor::new(header).chain(&mut body)));
+                let o = if r.builds_on.is_empty() {
+                    index_in(&dir, &mut pack)
+                } else {
+                    thin::index(&dir, &mut pack, &mut |ids, add| listed_objects(cfg, repo, &r.packs, away.as_ref(), ids, add)).map(|(o, added)| {
+                        eprintln!("receive {repo} {}: {} objects its pack leans on added to it", r.key, added.len());
+                        leaned_on = Arc::new(added);
+                        o
+                    })
+                };
+                (o, None)
+            }
         };
         let (o, put) = match indexed {
             (Ok(o), put) => (o, put),
@@ -3152,7 +3210,7 @@ fn receive(cfg: &Cfg, repo: &str, mut r: ReceiveReq, body: &mut dyn Read) -> Res
             let idx_path = o.index_path.as_ref().ok_or("no index path")?;
             let data_path = o.data_path.as_ref().ok_or("no pack path")?;
             let tc = std::time::Instant::now();
-            let mut found = references(idx_path, data_path, true, r.outside_keys && !r.tokens_report)?;
+            let mut found = references_but(idx_path, data_path, true, r.outside_keys && !r.tokens_report, leaned_on.clone())?;
             commits = found.commits;
             // githost's own tokens (leaked.rs): one refuses the whole push, and the refusal
             // path below deletes what was staged. The Repo has them revoked and says where they are.
@@ -4585,6 +4643,7 @@ fn import(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<serde_json::Value> {
     });
     let mut refs = Vec::new();
     let mut named = Vec::new();
+    let mut builds_on = Vec::new();
     let mut tips = r.tips.clone();
     if reader.fill_buf()?.starts_with(b"# v") {
         // Each header line is bounded (an id, a space and a ref name), and so is their count: a
@@ -4603,8 +4662,16 @@ fn import(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<serde_json::Value> {
             if l.is_empty() {
                 break;
             }
-            if l.starts_with('@') || l.starts_with('-') {
-                continue; // capabilities; prerequisites are checked with the pack's connectivity
+            if l.starts_with('@') {
+                continue; // capabilities
+            }
+            // A commit the bundle builds on: its id, then its subject.
+            if let Some(l) = l.strip_prefix('-') {
+                if builds_on.len() == MAX_REF_UPDATES {
+                    return Err(format!("this host accepts a bundle that builds on at most {MAX_REF_UPDATES} commits").into());
+                }
+                builds_on.push(ObjectId::from_hex(l.split(' ').next().unwrap_or_default().as_bytes())?);
+                continue;
             }
             let (oid, name) = l.split_once(' ').ok_or("bad bundle ref line")?;
             ObjectId::from_hex(oid.as_bytes())?;
@@ -4623,7 +4690,7 @@ fn import(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<serde_json::Value> {
     let protect = all.iter().filter(|(_, o, n)| !zero(o) && !zero(n)).take(protect::MAX_REFS).cloned().collect();
     let head_ref = head.as_ref().map(|(n, t)| (n.as_str(), *t));
     let grant = grant_spec.map(|spec| (spec, pathgrant::wants(&all, head_ref)));
-    let res = receive(cfg, repo, ReceiveReq { tokens_allow: r.tokens_allow, tokens_report: r.tokens_report, outside_keys: false, body_len: None, coming: r.size, skip_parsed: 0, key: r.key, skip: 0, packs: r.packs, tips, protect, paths: Vec::new(), objects: 0, max_objects: None, hooks: None, grant, default_update: None, updates: Vec::new(), stored: false }, &mut reader);
+    let res = receive(cfg, repo, ReceiveReq { tokens_allow: r.tokens_allow, tokens_report: r.tokens_report, outside_keys: false, body_len: None, coming: r.size, builds_on, skip_parsed: 0, key: r.key, skip: 0, packs: r.packs, tips, protect, paths: Vec::new(), objects: 0, max_objects: None, hooks: None, grant, default_update: None, updates: Vec::new(), stored: false }, &mut reader);
     // One that githost's own tokens refused answers which, beside the refs it asked for, so the Repo has them
     // revoked and says so for each ref, as for a push. Any other failure is the caller's to answer.
     let res = match res {
