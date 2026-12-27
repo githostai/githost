@@ -189,6 +189,8 @@ interface GoalTurn {
     readonly issue: GoalIssue | null;
     readonly version: number;
     readonly state: Exclude<GoalState, "done" | "cleared">;
+    /** Who set it, and waits for it to be met; null from an Account on the release before, which doesn't say. */
+    readonly setBy: number | null;
   } | null;
   /**
    * Its live session's Remote Control link is live, as its runner last said: its person can talk to it in the

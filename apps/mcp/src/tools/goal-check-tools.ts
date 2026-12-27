@@ -475,6 +475,7 @@ const turnEnd: Tool = {
         url: urlOf(ctx, goal.issue),
         version: goal.version,
         state: goal.state,
+        ...(goal.setBy === null ? {} : { set_by: goal.setBy }),
       },
       waiting: waiting.map(({ on, person, until, what, asks }) => ({
         on,
