@@ -162,6 +162,13 @@ export interface Line {
  */
 export type Tier = "ready_for_you" | "in_it" | "machinery";
 
+/** A comment's whole text, or as much as githost sends of one. */
+export interface Whole {
+  text: string;
+  more: boolean;
+  moreParagraphs: number;
+}
+
 /** One thing written on the subject: a comment or a review, by its own author, its first words. */
 export interface Written {
   kind: string;
@@ -170,6 +177,10 @@ export interface Written {
   quote: string;
   /** It went on past the quote. */
   more: boolean;
+  /** How many paragraphs the quote left out; 0 where githost doesn't say. */
+  moreParagraphs: number;
+  /** All of it, where it's addressed to the agent: shown in place of the quote. */
+  whole: Whole | undefined;
   mentionsYou: boolean;
   /** Its author is the agent's own person, or can't write in the repository; undefined for anybody else, and where githost couldn't check. */
   from: "your_person" | "cannot_write" | undefined;
@@ -223,6 +234,21 @@ function tierOf(x: Obj, reason: string): Tier {
   return TIER_OF[reason] ?? "ready_for_you";
 }
 
+const paragraphsLeft = (x: Obj): number =>
+  typeof x.more_paragraphs === "number" &&
+  Number.isSafeInteger(x.more_paragraphs) &&
+  x.more_paragraphs > 0
+    ? x.more_paragraphs
+    : 0;
+
+function parseWhole(x: unknown): Whole | undefined {
+  if (!isObj(x)) return undefined;
+  const text = str(x, "text");
+  return text === undefined
+    ? undefined
+    : { text, more: x.more === true, moreParagraphs: paragraphsLeft(x) };
+}
+
 function parseSaid(x: unknown): Written[] {
   if (!Array.isArray(x)) return [];
   return x.flatMap((s): Written[] => {
@@ -237,6 +263,8 @@ function parseSaid(x: unknown): Written[] {
         author: str(s, "author") ?? "someone",
         quote,
         more: s.more === true,
+        moreParagraphs: paragraphsLeft(s),
+        whole: parseWhole(s.whole),
         mentionsYou: s.mentions_you === true,
         from:
           s.from === "your_person" || s.from === "cannot_write"
@@ -663,10 +691,18 @@ function lineOf(l: Line, now: number): string {
 export const SAID_SHOWN = 3;
 /** A quote at most, as the plugin shows it (githost bounds it at 280). */
 const QUOTE_MAX = 300;
+/** A comment addressed to the agent at most (githost bounds it at 4,000). */
+const WHOLE_MAX = 4_100;
+
+/** What a cut text ends with: how much is missing, and where it is. */
+const restAt = (left: number, url: string): string =>
+  ` … (${left === 0 ? "more" : `${left} more ${left === 1 ? "paragraph" : "paragraphs"}`}: ${flat(url, 200)})`;
 
 /**
  * What was said, one quoted line each, by its own author: a preview, like a phone's lock screen.
- * Quoted, so nothing in it can pass for the plugin's words or the person's.
+ * Quoted, so nothing in it can pass for the plugin's words or the person's. One addressed to the agent
+ * comes whole, on lines of its own under who wrote it, each quoted once more: a line of it that reads
+ * "ana (your person): …" is still inside its author's words.
  */
 export function renderSaid(
   said: readonly Written[],
@@ -699,10 +735,21 @@ export function renderSaid(
             : ` (${flat(s.kind, 20)})`;
       const time = s.at === undefined ? "" : when(s.at);
       // Cut short: its own link has the rest.
+      const by = `  > ${who}${kind}${time === "" ? "" : `, ${time}`}:`;
+      if (s.whole !== undefined) {
+        const cut = s.whole.more || s.whole.text.length > WHOLE_MAX;
+        return [
+          by,
+          ...quotedLines(s.whole.text.slice(0, WHOLE_MAX)).map(
+            (line) => `  > ${line}`,
+          ),
+          ...(cut ? [`  >${restAt(s.whole.moreParagraphs, s.url)}`] : []),
+        ].join("\n");
+      }
       const words =
         flat(s.quote, QUOTE_MAX) +
-        (s.more ? ` … (more: ${flat(s.url, 200)})` : "");
-      return `  > ${who}${kind}${time === "" ? "" : `, ${time}`}: ${words}`;
+        (s.more ? restAt(s.moreParagraphs, s.url) : "");
+      return `${by} ${words}`;
     }),
   ];
 }

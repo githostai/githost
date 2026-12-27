@@ -15,6 +15,12 @@ export interface WroteFacts {
   readonly words: string;
   readonly more: boolean;
   readonly passages: readonly string[];
+  /** How many paragraphs it has, where it's more than one. */
+  readonly paragraphs?: number | undefined;
+  /** All of it, to a generous length, where `words` isn't (Inbox.Wrote). */
+  readonly whole?:
+    | { readonly text: string; readonly more: boolean }
+    | undefined;
   /** How its author stands to the agent told of it, where that's worth saying (Inbox.WriterStands). */
   readonly from?: "your_person" | "cannot_write" | undefined;
   /** Somebody other than its author changed the words since. */
@@ -804,6 +810,33 @@ export const passageFor = (
   reader: string,
 ): string | undefined => passages.find((p) => names(p, reader));
 
+const paragraphsIn = (text: string): number =>
+  text.trim().split(/\n\s*\n/).length;
+
+/** How many of its paragraphs a cut text leaves out altogether, so its reader knows what there is to open; none for one. */
+function leftOut(w: WroteFacts, shown: string) {
+  const left = (w.paragraphs ?? 1) - paragraphsIn(shown);
+  return left > 0 ? { more_paragraphs: left } : {};
+}
+
+/**
+ * All of `w`, for an agent it's addressed to: one it names, or whose person wrote it. Undefined for anybody else, for
+ * the words of somebody who can't write there, which stay a short quote, and where the quote is all of it.
+ */
+function wholeFor(
+  w: WroteFacts,
+  reader: string | undefined,
+  quote: string,
+): { readonly text: string; readonly more: boolean } | undefined {
+  const all = w.whole ?? { text: w.words, more: w.more };
+  const addressed =
+    w.from === "your_person" ||
+    (reader !== undefined && names(all.text, reader));
+  return addressed && w.from !== "cannot_write" && all.text !== quote
+    ? all
+    : undefined;
+}
+
 /**
  * What was written on a subject since its reader last saw it, oldest first, each by its own author
  * (githost#96): the opening words, or, where it @mentions the reader, the paragraph that does. A text
@@ -821,11 +854,25 @@ export function saidShape(
     .map((w) => {
       const passage =
         reader === undefined ? undefined : passageFor(w.passages, reader);
+      const quote = passage ?? w.words;
+      const more =
+        passage === undefined ? w.more : passage !== w.words || w.more;
+      const whole = wholeFor(w, reader, quote);
       return {
         kind: w.what === "review" ? "review" : "comment",
         author: people(w.by)?.login ?? null,
-        quote: passage ?? w.words,
-        more: passage === undefined ? w.more : passage !== w.words || w.more,
+        quote,
+        more,
+        ...(more ? leftOut(w, quote) : {}),
+        ...(whole === undefined
+          ? {}
+          : {
+              whole: {
+                text: whole.text,
+                more: whole.more,
+                ...(whole.more ? leftOut(w, whole.text) : {}),
+              },
+            }),
         mentions_you: passage !== undefined,
         ...(w.from === undefined ? {} : { from: w.from }),
         ...(w.changed === true ? { changed_by_another: true } : {}),
@@ -844,10 +891,41 @@ const WRITTEN: readonly ChangeFacts["kind"][] = [
   "mentioned",
 ];
 
+/** Characters of whole comments one delivery carries at most, as one message may: past it, the rest are quoted. */
+const WHOLES_MAX = 16_384;
+/** Of a line's texts, those the plugin shows (its SAID_SHOWN), the latest. */
+const WHOLES_A_LINE = 3;
+
+/** `said` with the whole texts that still fit in what's `left` for the delivery, the latest first. */
+function wholesWithin(
+  said: ReturnType<typeof saidShape>,
+  left: { chars: number },
+): ReturnType<typeof saidShape> {
+  return said
+    .toReversed()
+    .map((w, i) => {
+      if (w.whole === undefined) return w;
+      if (i < WHOLES_A_LINE && w.whole.text.length <= left.chars) {
+        left.chars -= w.whole.text.length;
+        return w;
+      }
+      const { whole: _, ...quoted } = w;
+      return quoted;
+    })
+    .toReversed();
+}
+
 /** One subject in a delivery: a pointer, not the content; a message's is its sender and text. */
-function lineShape(t: LineFacts, repo: string, s: DeliveryShaping) {
+function lineShape(
+  t: LineFacts,
+  repo: string,
+  s: DeliveryShaping & { readonly wholes: { chars: number } },
+) {
   const url = pageOf(s.origin, repo, t.subject);
-  const said = saidShape(t.change?.items ?? [], url, s.reader, s.people);
+  const said = wholesWithin(
+    saidShape(t.change?.items ?? [], url, s.reader, s.people),
+    s.wholes,
+  );
   // Who did the rest: what was written names its own authors, and a mention is in what was written.
   // A place in line names no mover: "you're next", not who
   // dragged the card that put you there.
@@ -967,9 +1045,10 @@ function lineShape(t: LineFacts, repo: string, s: DeliveryShaping) {
  */
 export function deliveryShape(d: TakenFacts | null, s: DeliveryShaping) {
   if (d === null) return null;
+  const wholes = { chars: WHOLES_MAX };
   const lines = d.threads.flatMap((t) => {
     const repo = t.repo === null ? "" : s.repository(t.repo.repoId);
-    return repo === undefined ? [] : [lineShape(t, repo, s)];
+    return repo === undefined ? [] : [lineShape(t, repo, { ...s, wholes })];
   });
   return lines.length === 0
     ? null

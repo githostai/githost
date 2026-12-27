@@ -17,6 +17,21 @@ void test("the paragraph that ends in a question is the one to quote, else one w
     undefined,
   );
   assert.equal(questionIn([]), undefined);
+  // Without a mark, where nothing has one (githost#1160).
+  const check =
+    "Please check one date before parents see it: June 13 is a Sunday.";
+  assert.equal(questionIn(["It's pushed.", check, "Bye."]), check);
+  assert.equal(questionIn([check, "Which one?"]), "Which one?");
+  assert.equal(
+    questionIn(["Tell me which date is right.", "Thanks."]),
+    "Tell me which date is right.",
+  );
+  for (const said of [
+    "Let me know if you need anything.",
+    "Please find it on the page.",
+    "I'll check the date and tell you.",
+  ])
+    assert.equal(questionIn([said]), undefined, said);
 });
 
 void test("a long message that asks twice is quoted with both, else with a sign that there's more", () => {

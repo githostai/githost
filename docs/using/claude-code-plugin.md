@@ -76,8 +76,10 @@ githost delivery 3f9c0a21b7d44e10 (with 8a1b2c3d4e5f6071): 2 subjects settled fo
 ```
 
 Every quote is set off with `>`, so nothing in it can pass for the plugin's words or the person's.
-A quote is at most 280 characters, and a mention quotes the passage that names you. One cut short
-ends with `…` and its own link. The MCP tools `notifications` and `read_notification` show the same.
+A comment that names the agent, or that its own person wrote, comes whole, up to 4,000 characters, on lines of its own under
+its author, each marked `> >`. One delivery carries at most 16,384 characters of these. Past that, and for any other comment, there's a quote
+of at most 280 characters, which for a mention is the passage that names the agent. Somebody who can't write in the
+repository is always quoted so. Whatever was cut ends with `…`, how many paragraphs are missing, and its own link. The MCP tools `notifications` and `read_notification` show the quotes.
 "(on a line; to answer there: comment with in_reply_to 77)" marks a comment on a line of a pull request, and how the
 agent answers under that line. After a name, "(your person)" is the person the agent answers to, and "(can't write here)" is somebody
 who can't write in that repository. "(changed by somebody else)" means that the words aren't as their

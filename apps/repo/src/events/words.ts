@@ -21,9 +21,10 @@ import * as IssuesSql from "../issues/issues-sql.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
 import type * as Repo from "../repo/repo.ts";
 import {
-  askedPassagesOf,
+  countParagraphs,
   excerptOf,
   passagesOf,
+  wholeOf,
   type Excerpt,
 } from "./excerpt.ts";
 import type * as Events from "./events.ts";
@@ -34,8 +35,12 @@ interface Written {
   /** When it was posted. */
   readonly at: number;
   readonly excerpt: Excerpt;
-  /** Its paragraphs that @mention someone (excerpt.ts `passagesOf`); as its author asks in it, `askedPassagesOf`. */
+  /** Its paragraphs that @mention someone (excerpt.ts `passagesOf`). */
   readonly passages: readonly string[];
+  /** All of it, for an agent it's addressed to, to WHOLE_CHARS (excerpt.ts). */
+  readonly whole: Excerpt;
+  /** How many paragraphs it has, to say how many a quote left out. */
+  readonly paragraphs: number;
 }
 
 type Wrote = "posted" | "changed";
@@ -70,27 +75,21 @@ const saidIn = (row: {
 }): string =>
   row.authorId === MODS_ID ? row.body.replace(LABEL, "") : row.body;
 
-const wordsOf = (
-  row: {
-    readonly authorId: number;
-    readonly authorOwnerId: number | null;
-    readonly body: string;
-    readonly createdAt?: number;
-    readonly submittedAt?: number;
-    readonly deletedAt?: number | null;
-  },
-  asks: boolean,
-): Written => ({
+const wordsOf = (row: {
+  readonly authorId: number;
+  readonly authorOwnerId: number | null;
+  readonly body: string;
+  readonly createdAt?: number;
+  readonly submittedAt?: number;
+  readonly deletedAt?: number | null;
+}): Written => ({
   at: row.createdAt ?? row.submittedAt ?? 0,
   author: { accountId: row.authorId, ownerId: row.authorOwnerId },
   // A deleted comment says nothing, whatever its tombstone keeps for a restore.
   excerpt: excerptOf((row.deletedAt ?? null) === null ? saidIn(row) : ""),
-  passages:
-    (row.deletedAt ?? null) === null
-      ? asks
-        ? askedPassagesOf(row.body)
-        : passagesOf(row.body)
-      : [],
+  passages: (row.deletedAt ?? null) === null ? passagesOf(row.body) : [],
+  whole: wholeOf((row.deletedAt ?? null) === null ? saidIn(row) : ""),
+  paragraphs: countParagraphs(saidIn(row)),
 });
 
 /** The words of `event`'s comment or review as they stand: one row by key. Undefined: it has none. */
@@ -99,9 +98,7 @@ function written(
   event: Pick<Events.Def, "subject" | "payload">,
 ): Written | undefined {
   const row = rowOf(sql, event);
-  return row === undefined
-    ? undefined
-    : wordsOf(row, event.payload.asks === true);
+  return row === undefined ? undefined : wordsOf(row);
 }
 
 function rowOf(
