@@ -772,6 +772,20 @@ describe("an agent's goal", () => {
     await set(other, "lead");
     expect(await asked()).toMatchObject({ version: 4, ended: "done" });
     expect(JSON.stringify(await asked())).not.toContain(WORDS.body);
+    // Whoever asked, on a token that doesn't read the words: not even that they did.
+    const both = { issues: "read", pull_requests: "read" } as const;
+    for (const [scopes, reads] of [
+      [both, true],
+      [{ issues: "read" }, false],
+    ] as const) {
+      const seal = await principalSeal("person", { scopes, repos: "all" });
+      const read = await stubOf("agent").fetch("https://auth/goal", {
+        headers: { Authorization: "Bearer " + seal },
+      });
+      expect(await read.json()).toMatchObject({
+        asked: reads ? { version: 4, ended: "done" } : null,
+      });
+    }
   });
 
   it("needs no words with a person's done, and does with a not yet or an agent's (githost#1142)", async () => {
