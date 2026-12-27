@@ -170,7 +170,9 @@ export default async function walk(w: Walk): Promise<void> {
   );
   check(
     "and the one that rests on her word keeps its place",
-    flat(await page.locator("main").innerText()).includes(wrote),
+    flat(await page.locator("main").innerText()).includes(
+      `${LAST} left off with its goal not done`,
+    ),
     flat(await page.locator("main").innerText()),
   );
   await four("many");
@@ -209,7 +211,8 @@ export default async function walk(w: Walk): Promise<void> {
   const next = flat(await row.innerText());
   check(
     "the next time she's here, the next one is there, alone",
-    next.includes(`says ${DONE}: ${THEN}`) && !next.includes("more"),
+    next.includes(`left you this for after the merge: ${THEN}`) &&
+      !next.includes("more"),
     next,
   );
   await box.click();

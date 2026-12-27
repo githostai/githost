@@ -11,6 +11,7 @@ import { beforeAll, expect, it } from "vitest";
 import tables from "../migrations/asked-for/0001-tables.sql";
 import jobs from "../migrations/asked-for/0002-jobs.sql";
 import doneBySetter from "../migrations/asked-for-done/0001-index.sql";
+import leftBySetter from "../migrations/asked-for-left/0001-index.sql";
 import type * as AskedFor from "../src/tenant/asked-for/asked-for.ts";
 import * as AskedForOps from "../src/tenant/asked-for/asked-for-ops.ts";
 import * as AskedForSql from "../src/tenant/asked-for/asked-for-sql.ts";
@@ -539,6 +540,7 @@ it("fills itself from the goals an owner's agents have as it writes them after",
     );
     sql.exec(jobs);
     sql.exec(doneBySetter);
+    sql.exec(leftBySetter);
     expect(kept(sql)).toEqual(written);
   });
 });
@@ -1305,8 +1307,9 @@ it("costs what it declares with thousands of earlier jobs, and a handover what i
       A.person,
     );
     sql.exec(
-      "INSERT INTO job_words (rowid, asked, who) SELECT id, words, 'xwas c' || account_id || ' c' || ? FROM job WHERE set_at > 1000000",
+      "INSERT INTO job_words (rowid, asked, who) SELECT id, words, 'xwas c' || account_id || ' c' || ? FROM job WHERE set_at BETWEEN 1000001 AND 1000000 + ?",
       THEIRS,
+      many,
     );
   });
   const most = declared(TENANT_ROUTES, "GET", "/agents/asked-for").read;
