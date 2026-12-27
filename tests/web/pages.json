@@ -240,8 +240,8 @@
     "a commit its agent put on main says what its goal was, in the words it was set in, to whoever may read its goals: signed out or passing by, there's not a word of them",
     "an agent's goal that's an issue in a private repository is named on its commit's page only to whoever can read that one: its organization's other owner reads neither the name nor the brief",
     "compare highlights a diff as escaped text: markup in a blob stays text",
-    "page /acceptance/atlas/commit/be6aefa227824d1bcd0742bcdba718dff5b6473e renders CI and is axe-clean",
-    "page /acceptance/atlas/commit/be6aefa227824d1bcd0742bcdba718dff5b6473e renders real data and is axe-clean",
+    "page /acceptance/atlas/commit/94a81b586a7da85bd5249290b0780158e83c36d5 renders CI and is axe-clean",
+    "page /acceptance/atlas/commit/94a81b586a7da85bd5249290b0780158e83c36d5 renders real data and is axe-clean",
     "search: Repositories, Commits and Issues tabs show results, axe-clean",
     "signed out: a public repository's pages read, with nothing about the viewer or its people; private reads as missing; writes and people sign in; page views are limited per client",
     "work an agent put on main by itself leads to the page it changed: a commit at its top, and a pull request it merged itself by each page's name"
