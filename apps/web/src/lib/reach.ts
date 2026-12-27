@@ -57,6 +57,8 @@ export interface ReachRead {
   funder: string;
   /** The viewer is the agent's person or in its chain: they see Start it… and Fund it…. */
   manage: boolean;
+  /** The viewer could start it by hand, so assigning it something starts it: an owner of its organization too. */
+  can_start: boolean;
   /** Its session is on its way up. */
   starting: boolean;
   /** `stopped` because someone stopped it: it stays so until it's started again. */
@@ -610,6 +612,92 @@ export function assignedPieces(
     ];
   return statePieces(login, r, here, viewer);
 }
+
+/** The issue being written on New issue: it has no number yet, so what it does for an agent is said before it's opened. */
+export interface Opening {
+  repo: string;
+  /** Its writer can write here: only then does what they open start an agent, or wake one. */
+  writes: boolean;
+}
+
+/** An agent a new issue names, and whether it's assigned to it. */
+export interface OpenedFor {
+  readonly login: string;
+  readonly assigned: boolean;
+}
+
+/** Whom a new issue is for: those ticked as its assignees, then those its text names. A bare name is the owner's agent. */
+export function openedFor(
+  ticked: readonly string[],
+  draft: string,
+  caret: number,
+  repo: string,
+): OpenedFor[] {
+  const owner = fullName(repo).split("/")[0] ?? "";
+  const named = mentions(draft, caret).filter(
+    (l) => !has(ticked, l) && !has(ticked, `${owner}/${l}`),
+  );
+  return [
+    ...ticked.map((login) => ({ login, assigned: true })),
+    ...named.map((login) => ({ login, assigned: false })),
+  ];
+}
+
+/**
+ * What opening an issue does for an agent it's assigned to, or that its text names, as pieces after its name: it starts,
+ * wakes, or what that waits for. An assignment starts one that isn't running for whoever could start it by hand
+ * (auth's startByAssign), and a name alone doesn't. Null where how it stands isn't read, yet or at all: it's assigned all the same.
+ */
+export function openingPieces(
+  login: string,
+  r: ReachRead | OutsideRead | null,
+  assigned: boolean,
+  { repo, writes }: Opening,
+  viewer: string,
+): Piece[] {
+  if (!writes)
+    return [
+      {
+        text: " reads this when it next works. Opening the issue doesn't start it.",
+      },
+    ];
+  if (r === null)
+    return [{ text: " is assigned this, and may start on it right away." }];
+  if (r.state === "uncertain")
+    return [
+      {
+        text: assigned
+          ? " may not start on this right away."
+          : " may not read this right away.",
+      },
+    ];
+  if (r.starting || r.held !== null || r.state !== "stopped" || r.halted)
+    return r.held !== null && r.state !== "exhausted" && !r.halted
+      ? [
+          { text: " isn't running yet. " },
+          ...heldPieces(r.held, r.state, viewer),
+        ]
+      : statePieces(login, r, { kind: "issue", repo, number: 0 }, viewer);
+  if (assigned ? r.can_start : r.starts_again)
+    return [
+      {
+        text: assigned
+          ? " starts on this when you open the issue."
+          : " isn't running. Opening the issue starts it again, and it reads this then.",
+      },
+    ];
+  // One in its chain who left its organization can't start it anymore, whatever else they may do.
+  return statePieces(
+    login,
+    assigned ? { ...r, manage: false } : r,
+    { kind: "issue", repo, number: 0 },
+    viewer,
+  );
+}
+
+/** The line for agents past the rows of a new issue. */
+export const moreOpened = (n: number): string =>
+  `…and ${n} more ${n === 1 ? "agent" : "agents"} assigned or named here.`;
 
 /** What being asked to look now does. A wake that spends someone else's budget says whose. */
 export function nowWords(

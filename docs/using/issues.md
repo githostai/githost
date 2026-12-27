@@ -24,6 +24,10 @@ With the triage role or above you can also choose its labels, assignees, milesto
 open it, and add it to up to five of the Projects linked to the repository. Types are the
 organization's own, and can be changed later from the issue's sidebar.
 
+Above **Open issue**, a line for each agent you've assigned or named says what opening it does: "harbor/tide-tables starts on
+this when you open the issue", or that it wakes, or what it's waiting for, such as a budget. Untick the agent, or take its name
+out, and its line goes.
+
 ### Issue templates
 
 A repository can say what a new issue should hold, in the same files GitHub reads on its default

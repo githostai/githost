@@ -70,6 +70,7 @@ describe("GET /api/v3/users/:agent/reach", () => {
       owner: "mona",
       funder: "mona",
       manage: true,
+      can_start: true,
       starting: false,
       halted: false,
       held: null,
@@ -164,6 +165,7 @@ describe("GET /api/v3/users/:agent/reach", () => {
         owner: "mona",
         funder: "mona",
         manage: false,
+        can_start: false,
         starting: false,
         halted: false,
         held: null,
@@ -191,6 +193,21 @@ describe("GET /api/v3/users/:agent/reach", () => {
     });
     expect(r.status, JSON.stringify(r.body)).toBe(404);
     expect(JSON.stringify(r.body)).not.toContain("Write the plan");
+  });
+
+  it("says who assigning it starts it for: an owner of its organization outside its chain, and not whoever only writes there", async () => {
+    const as = async (sees: readonly number[]) => {
+      const w = world({
+        sees,
+        roles: { [MONA]: "admin", [SCOUT_ID]: "write", [HUBOT]: "write" },
+      });
+      const r = await call(w, "GET", PATH, {
+        auth: "Bearer " + w.accounts.person.token,
+      });
+      return r.body;
+    };
+    expect(await as([HUBOT])).toMatchObject({ manage: false, can_start: true });
+    expect(await as([])).toMatchObject({ manage: false, can_start: false });
   });
 
   it("says its computer is offline to who may read its sessions, and not to who only writes there", async () => {

@@ -103,6 +103,12 @@ const ENDED = "ended";
  */
 const ENDED_ONE = "ended-one";
 
+/**
+ * Whether a facet can be news to the owner: when they ended a question is their own doing. Held as seen it would say nothing
+ * by itself, but a session's end puts back what was seen before it (slots-ops.ts unhear).
+ */
+const canBeNews = (k: string): boolean => k !== ENDED && k !== ENDED_ONE;
+
 /** Where the newest question the owner hasn't answered was asked; undefined for none. */
 const awaited = (now: Held): string | undefined => {
   const where = now[ANSWER]?.[0];
@@ -184,7 +190,10 @@ function askOf(s: AskOf): Inbox.AskKind | null {
   if (s.subjectType === "PermissionAsk")
     return value("ask") === "1" && since("ask") ? "permission" : null;
   const unread = (k: string): boolean =>
-    value(k) !== undefined && seen[k]?.[0] !== value(k) && since(k);
+    canBeNews(k) &&
+    value(k) !== undefined &&
+    seen[k]?.[0] !== value(k) &&
+    since(k);
   const state = value("state");
   const open = state !== "closed" && state !== "merged";
   if (open) {
@@ -313,6 +322,7 @@ export {
   askedBy,
   asks,
   awaited,
+  canBeNews,
   isAskKind,
   keepOver,
   newestOf,
