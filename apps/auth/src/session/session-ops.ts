@@ -1341,6 +1341,8 @@ function restsOf(
     return {};
   const { started, wakeAt } = doing;
   const waits = rest?.as === "waiting" ? rest : null;
+  // A command counts for two hours, and a server runs on: its plugin then says that it rests on nothing (githost#1155).
+  const counts = rest === null || waits !== null;
   // Whoever has written back since isn't waited for any more.
   const whose = new Set(
     waits?.what.flatMap((w) =>
@@ -1361,6 +1363,7 @@ function restsOf(
       // A plugin that said only that something still runs didn't count it: one at least.
       started:
         !asleep &&
+        counts &&
         (started !== null || (doing.waits === "started" && wakeAt === null))
           ? {
               count: started?.count ?? 1,

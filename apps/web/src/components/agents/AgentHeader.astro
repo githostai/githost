@@ -32,7 +32,7 @@ import LostComputer from "./LostComputer.astro";
 import CloseQuestion from "./CloseQuestion.astro";
 import Resting from "./Resting.astro";
 import type { Started } from "../../lib/started";
-import { agentPath, codespacesPath, dayOf, profilePath, sessionPath, sessionsPath } from "../../lib/format";
+import { agentPath, agentShown, codespacesPath, dayOf, profilePath, sessionPath, sessionsPath } from "../../lib/format";
 import { lowWords } from "../../lib/account/budget-low";
 import { shows } from "../../lib/account/spent-words";
 import { SPENT_DAYS } from "../../lib/account/team";
@@ -177,6 +177,7 @@ const here = agentPath(login);
 const limitSaid = limit === undefined ? null : limitWords(limit, held?.limited === true ? { as: "held", name: held.place?.name ?? "Its codespace" } : { as: "agent" });
 const Title = `h${level}` as const;
 const who = (l: string) => (l === viewer ? "you" : l);
+const ownerOf = (l: string): string | undefined => (l.includes("/") ? l.slice(0, l.indexOf("/")) : undefined);
 const whoHref = (l: string) => (l.includes("/") ? agentPath(l) : profilePath(l));
 const limited = budget !== null && budget.budget !== null;
 // Its budget holds what it spent and what it gave the agents it started: the meter draws both, and the
@@ -224,7 +225,9 @@ const reviewSaid = reviewed === null ? null
 const mark = stands === null ? null : standsLabel(stands, viewer);
 /** Something of it waits for the viewer, at work or not: "Nothing new" isn't said above that (SinceLooked, githost/githost#936). */
 const waitsOnYou = viewer !== null && stands?.who === viewer && (stands.need === "asks" || stands.is === "waiting");
-// Its turn ended with its goal not done: a word to it is all it takes, from whoever may write to it.
+// Its turn ended with its goal not done: a word to it is all it takes, from whoever may write to it. It says whose
+// move that is: two readers of two couldn't tell from "nothing is in its way" whether it needed them (githost#1155). An agent that
+// set the goal has always been told by then, and a person mostly (auth's goal-ops.ts justAnswered).
 const whyLine = stateKnown && !halted && !gone && heldHere === null && state.why !== null && state.next !== "fund" && state.limited !== true && state.trying !== true && state.waiting !== true && state.lost === undefined;
 /** What it signs in to Claude with was refused: waking it would find the same (githost/githost#744). */
 const noKey = state.keyRefused === true || state.signInRefused === true;
@@ -371,7 +374,9 @@ const hasActs = (closes !== undefined && !closedNow) || steer || (answerAt !== n
       {/* Why it can't go on, that its computer is off, or what it left running, and what has it go on: read with the word above (githost/githost#981). */}
       {whyLine && !timerSays && !(stands?.cause === "limit" && state.until == null) && <p class="ah-need">{stands?.cause !== "limit" && <>{state.why}{state.whyAt !== undefined && <> <Time at={state.whyAt} /></>}.</>}{state.until != null && <> It goes on by itself where it left off, <Time at={state.until} />.</>}{canAct && state.refused !== undefined && (state.refused === "model" ? " Start it again on another model." : state.refused === "restart" ? " Restart it, and it goes on with the same conversation." : " Wake it, or write to it, and it tries again.")}{noKey && <> It goes on by itself once {newKeyAt !== null ? <a href={newKeyAt}>a new one is saved</a> : "a new one is saved"}.</>}</p>}
       {state.first !== undefined && steer && !halted && stateKnown && <p class="ah-need">{state.first}</p>}
-      {stands?.is === "goal-not-done" && !whyLine && waits?.kind !== "stalled" && <p class="ah-need">Its turn ended, and nothing is in its way.{mayWrite && (goalAt !== null ? <> Write to {short}, or <a href={goalAt}>change the goal</a>.</> : <> Write to {short} and it goes on.</>)}</p>}
+      {stands?.is === "goal-not-done" && !whyLine && waits?.kind !== "stalled" && <p class="ah-need">Its turn ended{stands.who === viewer
+        ? <>, and it goes on when you write to it.{mayWrite && goalAt !== null && <> You can also <a href={goalAt}>change the goal</a>.</>}</>
+        : <>.{stands.who !== null && <> It's <a href={whoHref(stands.who)}>{agentShown(stands.who, ownerOf(login))}</a>'s move: {agentShown(stands.who, ownerOf(login))} set its goal{stands.who.includes("/") && ", and was told that it stopped"}.</>} It goes on once somebody writes to it.</>}</p>}
       {waits !== null && waits.kind !== "idle" && <Resting rest={waits} viewer={viewer} short={short} stateAt={stands?.since ?? null} />}
       {/* When it goes on by itself. One that's only set, while it works, is among what it has running (AgentRuns). */}
       {timer !== null && timer.wakes && <p class="ah-need">Wakes {timerToday ? "at" : "on"} <Time at={timer.at} format={timerToday ? "time" : "day-time"} />{timer.every !== null && `, ${timer.every}`}{timer.words !== null && <>: <q>{gist(timer.words)}</q></>}{timer.more > 0 && ` (${timer.more} more ${timer.more === 1 ? "timer" : "timers"} set)`}</p>}

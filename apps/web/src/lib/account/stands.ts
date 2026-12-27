@@ -161,7 +161,9 @@ function waitsOf(a: AccountRead): StandingWaits<string> | null | undefined {
   const { sessions, resting } = a;
   if (sessions === null) return undefined;
   const usage = sessions.live?.usage ?? null;
-  const own = usage?.waits === "started" ? usage : null;
+  // What it left running stops counting after two hours: it then rests on nothing (githost#1155).
+  const counts = resting === null || resting.kind === "waiting";
+  const own = counts && usage?.waits === "started" ? usage : null;
   const clauses = resting?.kind === "waiting" ? resting.clauses : [];
   const on = clauses.flatMap(({ kind }) =>
     kind === "background" || kind === "wake" ? [] : [kind],

@@ -81,13 +81,8 @@ import {
   sessionIds,
   shownName,
 } from "./page-parts";
-import {
-  machineUp,
-  mayBeWritten,
-  readOwnRow,
-  writtenOf,
-  type Written,
-} from "./own-row";
+import { machineUp, mayBeWritten, readOwnRow } from "./own-row";
+import { writtenOf, type Written } from "./written";
 import { viewerRef } from "./read";
 import { spokeOfListed } from "./spoke";
 import { spentFrom } from "./team";
