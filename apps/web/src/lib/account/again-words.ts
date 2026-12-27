@@ -13,7 +13,7 @@ export function againAsked(
   typed: string | null,
 ): { readonly login: string; readonly setAt: number } | null {
   const [, login, setAt] =
-    /^([\w-]{1,39}\/[\w-]{1,39})@(\d{1,15})$/.exec(typed ?? "") ?? [];
+    /^([\w.-]{1,39}\/[\w.-]{1,39})@(\d{1,15})$/.exec(typed ?? "") ?? [];
   return login === undefined || setAt === undefined
     ? null
     : { login, setAt: Number(setAt) };

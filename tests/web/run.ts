@@ -638,6 +638,7 @@ const idp = await claimIdp(BASE, [
   "passing-by",
   "asks-around",
   "asks-anew",
+  "owns-too",
   "on-the-quay",
   "second-key",
   "at-the-door",
@@ -15431,62 +15432,84 @@ export function register(on) {
   await check(
     "asked again: a new agent's form has the words of what its reader asked another agent for, and nothing of what somebody else asked",
     async () => {
-      const agent = await principal(adaClaimed.session, {
-        kind: "agent",
-        name: "asked-once",
-        ownerToken: ada.token,
-      });
-      const outsider = await principal(adaClaimed.session, {
-        kind: "user",
-        name: "asks-anew",
-      });
-      const them = browser();
-      await them.post("/signin", {
-        name: outsider.name,
-        token: outsider.token,
-      });
-      const at = `/api/v3/users/${encodeURIComponent(agent.name)}/goal`;
       const auth = `Bearer ${ada.token}`;
+      const org = "asks-twice";
+      await api("POST", "/api/v3/admin/organizations", {
+        auth,
+        body: { login: org },
+      });
+      const signedIn = async (name: string) => {
+        const who = await principal(adaClaimed.session, { kind: "user", name });
+        const as = browser();
+        await as.post("/signin", { name: who.name, token: who.token });
+        return { who, as };
+      };
+      const outsider = await signedIn("asks-anew");
+      const owner = await signedIn("owns-too");
+      await api("PUT", `/api/v3/orgs/${org}/memberships/${owner.who.name}`, {
+        auth,
+        body: { role: "admin" },
+      });
+      await joinOrg(org, owner.who);
+      const { login } = await api<{ login: string }>(
+        "POST",
+        `/api/v3/orgs/${org}/agents`,
+        { auth, body: { name: "asked-once" } },
+      );
+      const at = `/api/v3/users/${encodeURIComponent(login)}/goal`;
+      const words = "Oil the garden gate";
       await api("PUT", at, {
         auth,
-        body: { sentence: "Oil the garden gate", body: "Only the hinges." },
+        body: { sentence: words, body: "Only the hinges." },
       });
-      // The page's own time has the milliseconds the API leaves out.
-      const second =
+      const goalAs = async (token: string) =>
         (
-          await api<{ goal: { set_at: string } | null }>("GET", at, { auth })
-        ).goal?.set_at.slice(0, 19) ?? "";
+          await api<{ goal: { sentence: string; set_at: string } | null }>(
+            "GET",
+            at,
+            { auth: `Bearer ${token}` },
+          )
+        ).goal;
+      const second = (await goalAs(ada.token))?.set_at.slice(0, 19) ?? "";
+      // The page's own time has the milliseconds the API leaves out.
       const setAt =
         [
-          ...(await b.get(`/agents/${agent.name}`)).html.matchAll(
+          ...(await b.get(`/agents/${login}`)).html.matchAll(
             /datetime="([^"]+)"/g,
           ),
         ]
           .map(([, time = ""]) => time)
           .find((time) => time.slice(0, 19) === second) ?? "";
-      const again = `again=${encodeURIComponent(`${agent.name}@${String(Date.parse(setAt))}`)}`;
-      const form = `/settings/agents?new=1&${again}`;
-      const hers = await b.get(form);
+      const again = `again=${encodeURIComponent(`${login}@${String(Date.parse(setAt))}`)}`;
+      const mine = `/settings/agents?new=1&${again}`;
+      const its = `/orgs/${org}/settings/agents?new=1&${again}`;
+      for (const form of [mine, its]) {
+        const hers = await b.get(form);
+        expect(
+          hers.status === 200 && hers.html.includes(words),
+          `${form}: her words aren't there (${hers.status})`,
+        );
+        const v = await audit(form, hers.html);
+        expect(v.length === 0, v.join("\n    "));
+      }
+      // The other owner may read all of that agent's goals, and didn't ask for this one. An outsider may read none.
       expect(
-        hers.status === 200 && hers.html.includes("Oil the garden gate"),
-        `${form}: her words aren't there (${hers.status})`,
+        (await goalAs(owner.who.token))?.sentence === words,
+        "the other owner can't read the goal, so this shows nothing",
       );
-      const v = await audit(form, hers.html);
-      expect(v.length === 0, v.join("\n    "));
-      const theirs = await them.get(form);
-      expect(
-        theirs.status === 200 &&
-          theirs.html.includes('name="login"') &&
-          !/garden gate|hinges/.test(theirs.html),
-        `${form} tells an outsider what she asked (${theirs.status})`,
-      );
-      // Her own organization's form, at its worst case.
-      await guild();
-      const guilds = await b.get(`/orgs/guild/settings/agents?new=1&${again}`);
-      expect(
-        guilds.html.includes("Oil the garden gate"),
-        `her organization's form: ${guilds.status}`,
-      );
+      for (const [who, form] of [
+        [owner, mine],
+        [owner, its],
+        [outsider, mine],
+      ] as const) {
+        const { status, html } = await who.as.get(form);
+        expect(
+          status === 200 &&
+            html.includes('name="login"') &&
+            !/garden gate|hinges/.test(html),
+          `${form} gives ${who.who.name} what somebody else asked (${status})`,
+        );
+      }
       // The box itself, on the page of an agent with no session.
       await principal(adaClaimed.session, {
         kind: "agent",
@@ -15504,6 +15527,7 @@ export function register(on) {
       );
     },
   );
+
   await check(
     "an org's agents: everyone in it reads what they said on its Agents tab; its owner creates, revokes and restores one in its settings; a member can't; an outsider is told the tab is its members'; axe-clean",
     async () => {

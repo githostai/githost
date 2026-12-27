@@ -14,6 +14,11 @@ void test("a link names the request: an agent and when it was asked", () => {
     login: "mara/notes-sweep",
     setAt: 1_798_000_000_000,
   });
+  // An account made before new names had a rule may have a dot.
+  assert.equal(
+    againAsked(againRef("mara/notes.v2", 5))?.login,
+    "mara/notes.v2",
+  );
   for (const typed of [
     null,
     "",
