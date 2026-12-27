@@ -5785,7 +5785,7 @@ jobs:
       ] as const) {
         const r = await as.get(at);
         expect(r.status === 200, `${who}: ${String(r.status)}`);
-        for (const never of [words, brief, "goal when it pushed"])
+        for (const never of [words, brief, "when it pushed"])
           expect(!r.html.includes(never), `${who} reads "${never}"`);
         expect(
           /This doesn(?:'|&#39;)t say which request it(?:'|&#39;)s for\./.test(

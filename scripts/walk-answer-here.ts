@@ -309,7 +309,7 @@ export default async function walk(w: Walk): Promise<void> {
     await form.locator("summary").click();
     await form.locator("textarea").fill(words);
     await shot(`${what === "Done…" ? "done" : "not-yet"}-open-390`);
-    await form.getByRole("button", { name: send }).click();
+    await form.getByRole("button", { name: send, exact: true }).click();
     await page.waitForURL(/answered=/);
   };
   await say("Not yet…", "The rule about life jackets is gone.", "Send it back");
@@ -454,7 +454,7 @@ export default async function walk(w: Walk): Promise<void> {
   }
   check("alone on it, the box is ticked", ticked);
   await seen(mended);
-  await say("Done…", "The hours are there.", "Mark the goal met");
+  await say("Done…", "The hours are there.", "Done");
   const after = (await page.locator("#goal").innerText()).replace(/\s+/g, " ");
   check(
     "Done closed the issue too, and its agent's page says so",
@@ -617,7 +617,7 @@ export default async function walk(w: Walk): Promise<void> {
   await shot("list-open-390");
   await rowBox.uncheck();
   // Nothing to tell it: Done goes with no words.
-  await row.getByRole("button", { name: "Mark the goal met" }).click();
+  await row.getByRole("button", { name: "Done", exact: true }).click();
   await page.waitForURL(/answered=/);
   const said = (await row.innerText()).replace(/\s+/g, " ");
   check(
