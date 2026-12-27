@@ -6830,6 +6830,77 @@ const sized = (size: number) => ({
 });
 
 describe("RepoService /imports", () => {
+  it("refuses at its start what would make a repository too large to open, before a byte is sent", async () => {
+    const r = await repository("private");
+    const claim = await importClaim(OWNER);
+    const { engine } = importEngine((req) => bundled(req, []));
+    const start = async (size: number): Promise<[number, unknown]> => {
+      const res = await imports(claim, `acme/${r.name}`, sized(size), engine);
+      return [res.status, await res.json()];
+    };
+    expect(await start(100e9)).toMatchObject([
+      422,
+      {
+        type: "too-large",
+        message: expect.stringMatching(
+          /^this import is 100 GB, and githost opens a repository of at most 15 GB/,
+        ) as unknown,
+      },
+    ]);
+    // With what's here already.
+    await sql(r.repoId, (s) => {
+      RepoSql.setGitBytes(s, 14e9);
+    });
+    expect(await start(2e9)).toMatchObject([
+      422,
+      {
+        message: expect.stringMatching(
+          /^this import is 2 GB and the repository already has 14 GB/,
+        ) as unknown,
+      },
+    ]);
+    expect((await start(1e9))[0]).toBe(201);
+  });
+
+  it("takes work that makes a repository too large to open, and says what won't work", async () => {
+    const r = await repository("private");
+    const claim = await importClaim(OWNER);
+    const { engine } = importEngine((req) =>
+      bundled(req, [{ ref: "refs/heads/main", oid: A }]),
+    );
+    const at = `acme/${r.name}`;
+    const { id } = await (
+      await imports(claim, at, sized(4), engine)
+    ).json<{ id: string }>();
+    const part = await (
+      await imports(
+        claim,
+        `${at}/${id}/parts/1`,
+        { method: "PUT", body: encoder.encode("PACK"), length: 4 },
+        engine,
+      )
+    ).json();
+    // Pushes that came meanwhile.
+    await sql(r.repoId, (s) => {
+      RepoSql.setGitBytes(s, 15e9);
+    });
+    const done = await imports(
+      claim,
+      `${at}/${id}/complete`,
+      { method: "POST", body: JSON.stringify({ parts: [part] }) },
+      engine,
+    );
+    expect(done.status).toBe(200);
+    expect(await done.json()).toMatchObject({
+      messages: [
+        expect.stringMatching(
+          /^warning: this repository has 15\.1 GB of git history, more than the 15 GB/,
+        ),
+        expect.stringMatching(/cloning it whole, still work/),
+      ],
+    });
+  });
+
   it("takes a part through RepoService, and applies a bundle's refs on complete", async () => {
     const r = await repository("private");
     const claim = await importClaim(OWNER);
@@ -6893,6 +6964,8 @@ describe("RepoService /imports", () => {
     expect(calls).toHaveLength(1);
     expect(calls[0]?.object).toBe(`r${String(r.repoId)}/${id}`);
     expect(calls[0]?.tips).toEqual([]);
+    // What's coming counts toward the engine's size: an empty repository's is too small for a large one.
+    expect(calls[0]?.bytes).toBe(bytes.byteLength);
     expect(
       await sql(r.repoId, (s) => RefsSql.select(s, "refs/heads/main")?.oid),
     ).toBe(A);
@@ -7205,6 +7278,8 @@ describe("RepoService /imports", () => {
     );
     expect(done.status, await done.clone().text()).toBe(200);
     expect(calls).toHaveLength(1);
+    // The engine makes room for what's coming, so it's told how large that is.
+    expect(calls[0]).toMatchObject({ size: 4 });
     expect(late).toBe(401);
     expect(
       await sql(r.repoId, (s) => RefsSql.select(s, "refs/heads/main")?.oid),

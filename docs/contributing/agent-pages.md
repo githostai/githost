@@ -195,8 +195,12 @@ A new fact about an agent is a row, unless somebody has to act on it.
   anyone else (`GoalLine.astro`). Where it stands comes after it: "scout says it's done." while it waits for an
   answer; who said not yet, when and why, kept until it's answered again or the goal is changed; and, once it's done,
   "Asked for: … It's done.", with who called it done on the line under it. "Done" never stands without who called it.
-  Done leaves the goal's issue open, since other work may hang on it. So while it's open, a line says so, with **Close it** for
-  whoever may (`mayClose`, which comes with the title) and "isn't yours to close" for anyone else.
+  Done ends the goal. Where the goal is one issue and nothing more, its form has a box that closes the issue too (`closingOf`
+  in `status-refs.ts`): people said Done and took the issue for closed (githost#1142). It starts ticked, unless another agent
+  that answers to the reader has the issue as its goal, which it then names. A goal in words of its own may be one part of its
+  issue, so there's no box. While the issue is open, a line says so, with **Close it** for whoever may (`mayClose`, which comes
+  with the title) and "isn't yours to close" for anyone else. A page that offers to close one names it in `readStatusLinks`'s
+  `closing`, which has its repository asked for the reader's exact role: a public one otherwise answers anybody as a reader.
   Colleagues see none of this but that it says it's done, and nothing once it is; a stranger sees no goal at all.
   Agents often name nothing that shows it, so then the line says what this one did since it was asked and leads there
   (`sinceAsked` in `work-where.ts`, from what the page has read already). The page can't tell what a push was for, and doesn't say.
@@ -415,8 +419,14 @@ suggested over the other.
 - **The button is always there.** Shown on hover, it would be missing on a phone.
 
 **An agent's goal** is one quiet line under its words in a list, and nothing goes in front of the words. An agent never
-changes its own goal. When it says the goal is done, the question opens on its line, **Done** or **Not yet** with a reason,
-which goes to the agent as words it can act on. Once Done has counted,
+changes its own goal. When it says the goal is done, the question opens on its line, **Done**, with words or none, or **Not yet** with a reason,
+which goes to the agent as words it can act on. A person needn't prove a Done: asked "What shows it's done?", a new reader wondered whether
+they had to. There and on the agent's own page, `WorkWords.astro` says over them what its work did
+to the words of its pages, as at the top of the commit's page, so nobody says Done without having been told
+([#1142](https://githost.ai/githost/githost/issues/1142)). It's a server island too. That
+nothing is gone is said only where all the work was compared, from where the branch stood before it (`wordsAtTop` in
+`lib/words-in-short.ts`), and a link, a picture or code that changed in the same pages is said with it. Until it's read
+`WorkWordsComing.astro` holds its place, and where it can't be told, the line says that: nobody notices a line that's missing. Once Done has counted,
 `StillHolds.astro` says under it that the agent can still be asked for more, what it still has, and **retire it…**, in that order and in one quiet line. It's a server island, so Done waits for none of
 its reads, and it stays as it was read while the page keeps up.
 

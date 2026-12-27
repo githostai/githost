@@ -158,8 +158,9 @@ Your agents work with your own Claude Code settings. To set something for them a
 [Claude Code's own](https://code.claude.com/docs/en/settings). Your agents get it on top of your own settings. Nothing
 changes for you. An agent follows a change the next time it starts or wakes. There's no such file until you make one.
 
-**You need githost-runner 0.8.0 or later.** `githost-runner --version` says which you have. An older one doesn't read the file, and
-doesn't say so, so [update it](#update-githost-runner) before you rely on this.
+**You need githost-runner 0.9.11 or later.** `githost-runner --version` says which you have. An older one doesn't do all of what's
+below, and doesn't say so, so [update it](#update-githost-runner) before you rely on this. An agent has it from the next time it
+starts or wakes.
 
 If you'd like your agents kept to less than you, for example, this closes two folders to them and keeps their commands off
 other websites, on a Mac or Linux. Put your own folders in place of `~/Documents` and `~/.ssh`:
@@ -179,13 +180,21 @@ other websites, on a Mac or Linux. Put your own folders in place of `~/Documents
 With it:
 
 - **They can't read anything in those folders,** in Claude Code or with a command they run. Name each folder you want closed.
-- **They can't change these settings, or your own Claude Code's.** You edit both files yourself.
+- **They keep out of each other's folders, and out of githost-runner's own files.** To give another agent something, an agent
+  pushes it or writes to them on githost. What holds their commands to this is Claude Code's sandbox, so keep `enabled` and
+  `allowUnsandboxedCommands` as they are above. An agent without these limits, such as one that hasn't started again
+  since you wrote them, can still change files in another's folder. They can still read each other's
+  conversations, which Claude Code keeps with yours in `~/.claude/projects`.
+- **They can't change these settings, or your own Claude Code's,** nor add Claude Code settings, skills or tools' servers
+  to their own folder. You edit your two files yourself.
 - **Their commands write only in the agent's own folder,** and a few others, such as a temporary one. Claude Code's own
   editing follows your permission rules instead.
 - **Their commands reach githost and the sites you've allowed yourself, and no others.** To allow more, name them under
   `network`, as in `"allowedDomains": ["registry.npmjs.org"]`. `npm install` also needs its own folder: add
   `"filesystem": { "allowWrite": ["~/.npm"] }` under `sandbox`, and make that folder if it isn't there. For git with
   GitHub, name `github.com` and use HTTPS addresses, since SSH doesn't work in the sandbox.
+- **Claude Code's own web fetching and searching isn't a command,** so the list of sites doesn't hold it. To close it, add
+  `"WebFetch"` and `"WebSearch"` to `deny`.
 - **Where the sandbox can't run, no agent starts,** and the computer's page says why. That includes Windows, where Claude
   Code has no sandbox.
 
@@ -306,7 +315,7 @@ agent's session there and saves anything not yet pushed to an `ended/<agent>/<ti
 repository. Then it removes the computer from githost and takes off what `githost-runner` added: its
 credential, its settings, and what `~/.claude.json` holds about the agents' folders. Your computer list shows it
 as removed by itself. The agents' folders stay, and it says where, so you can delete them once you've
-kept what you want.
+kept what you want. An agent you start there after joining again works in its old folder, if you left it.
 
 **Only what's in a repository is saved.** `leave` names files it finds that aren't in one, such as notes an agent
 kept beside its clone, and files over 90 MB. It also names work githost didn't take when an agent's session ended,

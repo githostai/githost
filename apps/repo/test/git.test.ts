@@ -84,6 +84,7 @@ async function repository(
 async function gitClaim(
   purpose: "fetch" | "push",
   signedIn: boolean,
+  token: Principal["token"] = null,
 ): Promise<string> {
   if (!signedIn)
     return testSeal({
@@ -94,7 +95,7 @@ async function gitClaim(
   const seal = await testSeal({
     iss: "auth",
     key: TEST_KEYS.authPrivate,
-    sub: OWNER,
+    sub: { ...OWNER, token },
   });
   return testSeal({
     iss: "git",
@@ -373,6 +374,34 @@ describe("RepoService POST /git/refs", () => {
           refsRequest(name, "upload-pack"),
         ),
       ).toEqual({ status: 200, body: auth });
+  });
+
+  it("gives an owner's limited token only what its permissions name", async () => {
+    const answered = async (
+      service: RefsRequest["service"],
+      scopes: NonNullable<Principal["token"]>["scopes"],
+    ): Promise<unknown> => {
+      const { body } = await postRefs(
+        await gitClaim(service === "upload-pack" ? "fetch" : "push", true, {
+          id: "t1",
+          scopes,
+          repos: "all",
+          refs: null,
+          paths: null,
+          expiresAt: null,
+          agentsOrg: null,
+        }),
+        refsRequest("widgets", service),
+      );
+      return Reflect.get(Object(body), "refused") ?? "told";
+    };
+    const none = { metadata: "read", issues: "write" } as const;
+    expect(await answered("upload-pack", none)).toBe("forbidden");
+    expect(await answered("receive-pack", none)).toBe("forbidden");
+    const reads = { contents: "read" } as const;
+    expect(await answered("upload-pack", reads)).toBe("told");
+    expect(await answered("receive-pack", reads)).toBe("forbidden");
+    expect(await answered("receive-pack", { contents: "write" })).toBe("told");
   });
 
   it("refuses a signed-out push's advertisement", async () => {

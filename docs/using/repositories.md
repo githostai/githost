@@ -165,6 +165,8 @@ files, on a phone too.
   hold work you fetched from somebody else.
 - **A pull request's page isn't the repository's yet.** Opened from a pull request or by a commit's id, the line says so,
   since anybody who can open a pull request could have written it.
+- **Looking at what an agent says is done?** Opened from **See the page with its changes** on a commit, the page has **Say
+  whether it's done** above it, which takes you back to **Done…** and **Not yet…**.
 - **It can't act as you:** it can't read your githost, or do anything there.
 - **The pictures, stylesheets and fonts in files beside it show too,** from the same version: those that the page's own
   source or its stylesheets name, up to 60 files and 30 MB. githost says so when one isn't there.
@@ -195,13 +197,28 @@ of the default branch, back to its last force push. A clone that has none of tho
 history, however small the change. After a fetch, git sends only what's new. git's own setting for
 this, `push.negotiate`, isn't needed, and githost doesn't support it.
 
-If the history is new here and really is that large, bring it as an [import](#imports), which has no
-such limit.
+If the history is new here and really is that large, bring it as an [import](#imports), which can be
+as large as [a repository can](#how-large-a-repository-can-be).
+
+## How large a repository can be
+
+githost can open a repository of up to about **15 GB of git history**. That's what git stores: every version of every
+file, compressed. A clone's `.git` folder is about that size (`du -sh .git`). Files in [Git LFS](#files-kept-in-git-lfs)
+don't count.
+
+- **An import that would go past it is refused when you start it,** before anything is uploaded. The refusal says
+  how large the import is and how much the repository has already.
+- **A push that goes past it is taken,** and git prints a warning. From then on folders, a file's history, comparisons,
+  archives, search and shallow or partial clones may fail. Pushing, opening a file or a commit, and cloning the
+  repository whole still work.
+
+Large files are the usual reason. `git lfs migrate import` moves them to Git LFS through the whole history, which rewrites
+every commit that has them.
 
 ## Imports
 
-A repository's history can also arrive as an **import**: a git bundle (or a pack) of any size,
-uploaded in parts: `POST` an import with its size, `PUT` each part, then `complete` it. The size
+A repository's history can also arrive as an **import**: a git bundle (or a pack), as large as
+[a repository can be](#how-large-a-repository-can-be), uploaded in parts: `POST` an import with its size, `PUT` each part, then `complete` it. The size
 counts against your storage from the start until the import is applied or a day passes. Where the host has
 set it up (`direct`), each part goes straight to storage at a URL githost signs for it. An import
 goes through the same checks, rules and log as a push, and is credited to you:

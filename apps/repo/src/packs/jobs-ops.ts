@@ -378,7 +378,10 @@ async function repack(context: Repo.Context): Promise<void> {
     // A merge leaves out what a pack it's given holds. A merge of the packs a clone is given is
     // given no hidden one, so it leaves out nothing only a hidden pack holds. A merge of hidden
     // packs is given every pack: what it leaves out stays in a pack listed still, visible or not.
+    // The ones it isn't given are named apart: the engine drops its copies of packs no longer live after
+    // a merge, and dropped these each time, to be fetched again by the next read or scan (githost#411).
     const given = hidden ? packs : packs.filter((p) => !p.hidden);
+    const apart = hidden ? [] : packs.filter((p) => p.hidden);
     const beside = new Set(given.map((p) => p.key));
     for (const k of merge) beside.delete(k);
     return {
@@ -389,6 +392,7 @@ async function repack(context: Repo.Context): Promise<void> {
         kind: "repack",
         merge,
         key,
+        ...(apart.length > 0 ? { apart: apart.map((p) => p.key) } : {}),
         ...(readable === undefined
           ? {}
           : {

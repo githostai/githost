@@ -12,21 +12,22 @@ import Time from "../Time.astro";
 import Session from "../Session.astro";
 import Who from "../Who.astro";
 import Icon from "../Icon.astro";
-import { bodyOf, commitColorsPath, commitPath, short, pullCommitPath, comparePath, pullPath, subject, treePath } from "../../lib/format";
+import { askedAt, bodyOf, commitColorsPath, commitPath, short, pullCommitPath, comparePath, pullPath, subject, treePath } from "../../lib/format";
 import { shownOwner } from "../../lib/collab";
 import { withParam } from "../../lib/paging";
 import { withView, type DiffChoice } from "../../lib/diff-view";
 import type { CommitRead } from "../../lib/repo/commit-read";
 import { pageAfter } from "../../lib/picture-diff";
-import { goneInShort } from "../../lib/words-in-short";
 import { failedChecks } from "../../lib/ci/failed-checks";
 import { ownCommit } from "../../lib/repo/own-commit";
 import { agentNamed, issuePath, newIssuePath, pageWhere, plural, shortRef } from "../../lib/format";
 import AskedFor from "../collab/AskedFor.astro";
 import AskedByGoal from "../collab/AskedByGoal.astro";
 import StandingGoal from "../collab/StandingGoal.astro";
+import AnswerHere from "./AnswerHere.astro";
 import GoneAgent from "./GoneAgent.astro";
 import WentOut from "../collab/WentOut.astro";
+import WordsAtTop from "../collab/WordsAtTop.astro";
 import WordsChanged from "../collab/WordsChanged.astro";
 
 interface Props {
@@ -62,7 +63,8 @@ const pushedRef = c.pushedBy?.ref ?? null;
 const pushedTo: string | null =
   pushedRef === null ? null : pushedRef.replace(/^refs\/(heads|tags)\//, "");
 const sessionUrl = p?.sessions.at(-1)?.url ?? null;
-const linked = Astro.locals.me !== null;
+const me = Astro.locals.me;
+const linked = me !== null;
 // An agent put it on the default branch by itself, so nobody has judged it: what they'd have judged it by stands first,
 // and where to say what's wrong (githost#1114): on the request it answers, or on an issue of its own.
 const straight = read.straightIn;
@@ -78,19 +80,23 @@ const goalFor = straight?.goal?.issue?.title ?? straight?.goal?.words;
 const jobFor = straight?.job === undefined || straight.goalDays !== undefined ? undefined
   : straight.asked?.requests.length === 1 ? straight.asked.requests[0]?.title
   : goalFor !== undefined && goalFor.length <= TITLE_MOST ? goalFor : undefined;
-const tell = straight === undefined || !linked ? undefined
+// Its agent waits for an answer: Done or Not yet, after what changed, are then the only ways to give one (githost#1142).
+const answer = straight?.answer;
+/** The list of what's gone, where there is one, is what an answer goes by, so it comes right after it; else after the files. */
+const byWords = straight?.words !== undefined && straight.words !== "unread";
+const tell = straight === undefined || !linked || answer !== undefined ? undefined
   : request !== undefined ? `${issuePath(name, request)}?${new URLSearchParams({ tell: straight.by })}#comment-body`
   : `${newIssuePath(name)}?${new URLSearchParams({ body: `@${straight.by} In ${c.oid}: ` })}`;
 // What most people came for is the page itself, as this work left it, so it's at the top, however long the request under it.
-const pageAt = (path: string) => (straight === undefined ? undefined : pageAfter({ repo: name, oid: straight.head }, path));
+const pageAt = (path: string) => {
+  const page = straight === undefined ? undefined : pageAfter({ repo: name, oid: straight.head }, path);
+  // They judge on the page itself, and the question is here (githost#1142).
+  return page === undefined || answer === undefined || me === null ? page : askedAt(page, c.oid);
+};
 /** The most pages that are named there. */
 const PAGES = 3;
 const pages = straight?.pages ?? [];
 const one = pages.length === 1 && straight?.pagesMore === false;
-/** The finished page can't show what's missing from it, and a hurried reader may look at nothing else. */
-const gone = goneInShort(straight?.words);
-/** The longest sentence that's quoted there. */
-const QUOTED = 160;
 const morePages = pages.length - PAGES;
 /** What a check that failed here says comes before what the commit was for: it's why somebody opens a failing one. */
 const failed = failedChecks(checksWin?.head ?? [], checksWin?.statuses ?? []);
@@ -120,8 +126,12 @@ const loadDiff = parent === undefined || from !== undefined ? undefined : (path:
     {straight !== undefined && (
       <div class="ch-straight">
         <p><Who name={straight.by} kind="agent" showKind link={linked} size={16} /> put this straight on <span class="mono">{shortRef(branch ?? "")}</span>. Nobody else reviewed it first.</p>
+        {/* Two new readers of two took "straight on main" for live, or weren't sure (githost#1142). */}
+        {pages.length > 0 && read.unplaced && <p>githost can't tell whether visitors see this yet.</p>}
         {pages.length > 0 && <p class="ch-see ink-links">{one ? <a href={pageAt(pages[0] ?? "")}>See the page with its changes</a> : <>See the pages with their changes: {pages.slice(0, PAGES).map((path, i) => <>{i > 0 && ", "}<a href={pageAt(path)} title={path}>{fileOf(path)}</a></>)}{straight.pagesMore ? " and others" : morePages > 0 && ` and ${plural(morePages, "other")}`}</>}</p>}
-        {gone !== undefined && <p class="ch-see ink-links"><a href="#words-h">{gone.says}</a>{gone.only !== undefined && <>: <q>{gone.only.length > QUOTED ? `${gone.only.slice(0, QUOTED - 1)}…` : gone.only}</q></>}</p>}
+        {/* The finished page can't show what's missing from it, and a hurried reader may look at nothing else. */}
+        {straight.top !== undefined && <WordsAtTop top={straight.top} href="#words-h" />}
+        {straight.missed && straight.words !== "unread" && <p>githost couldn't compare all of this work.</p>}
         {straight.job !== undefined && (
           <>
             <p>The work took <a href={comparePath(name, straight.job.old, straight.job.new)}>{straight.job.atLeast ? "at least " : ""}{plural(straight.job.others + 1, "commit")}</a>{straight.words !== undefined && ", compared here as one"}:</p>
@@ -132,6 +142,7 @@ const loadDiff = parent === undefined || from !== undefined ? undefined : (path:
           </>
         )}
         {straight.apart.length > 0 && <p>It also put {straight.apart.length + straight.apartMore === 1 ? "this" : "these"} on <span class="mono">{shortRef(branch ?? "")}</span> in the same session, not compared here: {straight.apart.map((a, i) => <>{i > 0 && ", "}<a href={commitPath(name, a.oid)}>{a.title ?? short(a.oid)}</a></>)}{straight.apartMore > 0 && <> and {straight.apartMore} more</>}.</p>}
+        {answer !== undefined && <p class="ink-links">{agent} says this is done, and waits for your answer{byWords ? <>, below <a href="#words-h">what changed</a></> : <>: <a href="#answer-h">answer it</a></>}.</p>}
         {tell !== undefined && <p class="ink-links">{straight.gone === undefined ? <a href={tell}>Is something wrong? Tell {agent}</a> : <GoneAgent shown={agent} why={straight.gone} tell={tell} open={elsewhere} />}</p>}
       </div>
     )}
@@ -141,7 +152,8 @@ const loadDiff = parent === undefined || from !== undefined ? undefined : (path:
       {straight.goal !== undefined ? <AskedByGoal goal={straight.goal} agent={straight.by} many={manyCommits} /> : straight.asked !== undefined && <AskedFor asked={straight.asked} repo={name} author={{ login: straight.by, type: "Bot" }} history={() => undefined} because={straight.byGoal ? `${straight.job === undefined ? "The commit doesn't" : "The commits don't"} name this request. ${agent} had it as its goal when it pushed.` : undefined} />}
     </StandingGoal>
   )}
-  {straight?.words !== undefined && <WordsChanged changed={straight.words} files={straight.job === undefined ? "#changes-h" : comparePath(name, straight.job.old, straight.job.new)} pageAt={one ? undefined : pageAt} part />}
+  {straight?.words !== undefined && <WordsChanged changed={straight.words} files={straight.job === undefined ? "#changes-h" : comparePath(name, straight.job.old, straight.job.new)} pageAt={one ? undefined : pageAt} part={!straight.whole} />}
+  {byWords && answer !== undefined && me !== null && <AnswerHere answer={answer} login={straight.by} shown={agent} viewer={me.name} />}
   <header class="ch">
     {jobFor !== undefined && <h2 class="ch-own">{title}</h2>}
     <div class="ch-card">
@@ -172,6 +184,7 @@ const loadDiff = parent === undefined || from !== undefined ? undefined : (path:
         rather than a loose line and list of its own. */}
     {c.files.length === 0 ? <p class="empty">No file changes.</p> : <Diff split={dv.split} spacesHidden={dv.hidden} files={c.files} tree total={c.totalFiles} load={loadDiff} sides={sides} colors={c.hlLate === true ? withView(commitColorsPath(name, c.oid, from), dv) : undefined} />}
   </section>
+  {!byWords && straight !== undefined && answer !== undefined && me !== null && <AnswerHere answer={answer} login={straight.by} shown={agent} viewer={me.name} />}
 </div>
 <style>
   /* Over the files' sheets, the head is on their inset (section-head.css). */

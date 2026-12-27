@@ -6,6 +6,7 @@ import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Repo from "../repo/repo.ts";
 import type * as Watches from "./watches.ts";
+import * as WatchesLiveOps from "./watches-live-ops.ts";
 import * as WatchesOnceOps from "./watches-once-ops.ts";
 import * as WatchesOps from "./watches-ops.ts";
 
@@ -28,6 +29,18 @@ interface WatchesDoneMessage {
   readonly thing: Watches.Thing;
 }
 
+/**
+ * A deployment went out to `environment`, or failed: whoever waits for a commit after `after` there is told, if it
+ * has theirs (watches-live-ops.ts). One commit a step.
+ */
+interface WatchesLiveMessage {
+  readonly type: "watches/live";
+  readonly environment: string;
+  readonly deploymentId: number;
+  readonly failed: boolean;
+  readonly after: string;
+}
+
 /** Watches that waited their whole time. */
 interface WatchesExpireMessage {
   readonly type: "watches/expire";
@@ -37,6 +50,7 @@ type WatchesMessage =
   | WatchesRingMessage
   | WatchesSweepMessage
   | WatchesDoneMessage
+  | WatchesLiveMessage
   | WatchesExpireMessage;
 
 /** Each step keeps its throw in: the mark stays set, so the step re-queues itself. */
@@ -52,7 +66,9 @@ async function receiveWatchesMessage(
     iss: undefined,
   };
   const retry =
-    message.type === "watches/ring" || message.type === "watches/done"
+    message.type === "watches/ring" ||
+    message.type === "watches/done" ||
+    message.type === "watches/live"
       ? RING_RETRY_MS
       : SWEEP_RETRY_MS;
   try {
@@ -65,6 +81,9 @@ async function receiveWatchesMessage(
         break;
       case "watches/done":
         WatchesOnceOps.doneStep(self, message.thing, now);
+        break;
+      case "watches/live":
+        await WatchesLiveOps.liveStep(self, message, now);
         break;
       case "watches/expire":
         WatchesOnceOps.expireStep(self, now);
@@ -109,6 +128,14 @@ const watchesPolicies: Queue.Policies<WatchesMessage> = {
     // A page of TELL_PAGE told, each a delivery on the outbox and its watch removed as a version:
     // measured 954 R / 300 W beside 60 waiting and 300 (watches-once.test.ts).
     rows: { read: 1_200, written: 380 },
+  },
+  "watches/live": {
+    kind: "must-not-be-lost",
+    ifStuck: "waiting",
+    why: "A deployment goes out once: a lost step would leave whoever waits for their commit there asleep until the next one, or until their watch expires. One commit a step, so one engine call however many are waited for, and ≤ TELL_PAGE watches told.",
+    cost: 1,
+    // A page of TELL_PAGE told, as a done step tells, beside the deployment and the next commit waited for.
+    rows: { read: 1_220, written: 380 },
   },
   "watches/expire": {
     kind: "must-not-be-lost",

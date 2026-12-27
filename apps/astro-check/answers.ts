@@ -90,7 +90,11 @@ const ON_PURPOSE: readonly {
   /** The file it's declared in. */
   readonly declared: string;
   readonly why: string;
-}[] = [];
+}[] = ["objects", "bytes"].map((field) => ({
+  field,
+  declared: "apps/engine/src/engine.ts",
+  why: "A read's plan is passed on to the engine as it came. One that doesn't say what the repository holds starts the engine at the size it did before 73, and a large repository's new fork is told it's too large until its next read.",
+}));
 
 const GROUPS = ["apps", "packages"];
 const LEFT_OUT = new Set(["node_modules", "test", "dist"]);

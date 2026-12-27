@@ -169,10 +169,11 @@ impl Cfg {
 }
 
 /// The fill locks by marker path (an entry no fill holds is dropped as others are added), what
-/// receives read without filling (ranged.rs), the requests being served (`Serving`), and the most
-/// bytes a fill's range asks for: the state one server's requests share, each `Cfg` holding it.
+/// receives read without filling (ranged.rs), the requests being served (`Serving`), the most
+/// bytes a fill's range asks for, and the ranges streaming: the state one server's requests share, each `Cfg`
+/// holding it.
 #[derive(Default)]
-pub(crate) struct Fills(Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>, ranged::Cache, std::sync::atomic::AtomicUsize, FillPart);
+pub(crate) struct Fills(Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>, ranged::Cache, std::sync::atomic::AtomicUsize, FillPart, FillStreams);
 
 /// The most bytes each range of a fill asks for (`fetch_stored`). 16 MiB; a test makes its own
 /// server's small, so that its pack is many ranges, and no other test's packs are.
@@ -277,6 +278,40 @@ const EGRESS_STALL: std::time::Duration = std::time::Duration::from_secs(120);
 #[cfg(test)]
 const EGRESS_STALL: std::time::Duration = std::time::Duration::from_secs(10);
 const EGRESS_CONNECT: std::time::Duration = std::time::Duration::from_secs(30);
+/// How long a fill's get may stand still before it's asked again, a try at a time: the last waits as long as any call.
+/// One of githost/githost's seven packs came after 110 s where the other six took about 4 s together, and every read
+/// of the repository waited for it (githost.ai, 2026-12-23).
+#[cfg(not(test))]
+const FILL_STALLS: [std::time::Duration; 3] = [std::time::Duration::from_secs(10), std::time::Duration::from_secs(10), EGRESS_STALL];
+#[cfg(test)]
+const FILL_STALLS: [std::time::Duration; 3] = [std::time::Duration::from_secs(2), std::time::Duration::from_secs(2), EGRESS_STALL];
+
+/// Whether `e` is a call that failed on its way, rather than an answer or the disk.
+fn by_the_network(e: &(dyn std::error::Error + Send + Sync + 'static)) -> bool {
+    match e.downcast_ref::<ureq::Error>() {
+        Some(ureq::Error::StatusCode(s)) => *s >= 500,
+        Some(_) => true,
+        // A body's read says how it failed as an io::Error, and so does a write to the file.
+        None => e.is::<std::io::Error>() && !evict::disk_full(e),
+    }
+}
+
+/// `get`, asked again when the network fails it or it stands still (FILL_STALLS). Whatever asking again can't change
+/// is taken at once: an answer that says no (a 4xx), a pack there's no room for, a full disk.
+fn asked_again<T>(what: &str, get: impl Fn(std::time::Duration) -> Res<T>) -> Res<T> {
+    let mut last = None;
+    for stall in FILL_STALLS {
+        let at = std::time::Instant::now();
+        match get(stall) {
+            Err(e) if by_the_network(&*e) => {
+                eprintln!("fill: a get of {what} failed after {:?}: {e}", at.elapsed());
+                last = Some(e);
+            }
+            done => return done,
+        }
+    }
+    Err(last.unwrap_or_else(|| "never asked".into()))
+}
 
 /// The agent every call to the gateway goes through (EGRESS_STALL, EGRESS_CONNECT).
 pub(crate) fn gateway_http() -> &'static ureq::Agent {
@@ -729,6 +764,8 @@ fn handle(cfg: &Cfg, mut req: tiny_http::Request) {
         };
         let mut r = ReceiveReq {
             body_len: req.body_length().map(|n| n as u64),
+            // One stored in R2 already sends only its commands here.
+            coming: req.body_length().filter(|_| header(&req, "x-githost-stored") != Some("1")).map_or(MAX_PUSH, |n| n as u64),
             key: header(&req, "x-githost-key").unwrap_or("").to_owned(),
             skip: header(&req, "x-githost-skip").and_then(|v| v.parse().ok()).unwrap_or(0),
             packs: head_packs.unwrap_or_else(|| list("x-githost-packs")),
@@ -962,6 +999,12 @@ fn handle(cfg: &Cfg, mut req: tiny_http::Request) {
                 Ok(v) => v,
                 // A fill the gate turned away: git's own refusal, "remote error: githost: busy".
                 Err(e) if e.downcast_ref::<flight::Busy>().is_some() => return refuse_upload(req, &e.to_string()),
+                // A whole clone comes from its cover once that's ready, whatever the repository's size. One of a commit
+                // named by its id (`readable`) never does.
+                Err(e) if e.is::<evict::TooLarge>() && by_range::is_whole_clone(&body) && readable.is_none() => {
+                    return refuse_upload(req, "githost: this repository's copy for cloning isn't ready yet: try again in a few minutes");
+                }
+                Err(e) if e.is::<evict::TooLarge>() => return refuse_upload(req, &format!("githost: {e}")),
                 Err(e) => {
                     respond_json(req, 500, &serde_json::json!({"error": e.to_string()}));
                     return;
@@ -1343,23 +1386,22 @@ fn fetch_and_index(cfg: &Cfg, repo: &str, key: &str, until: std::time::Instant, 
 /// The ranges of a pack fetched at once (`fetch_stored`), each of FillPart at most.
 const FILL_PARTS: usize = 4;
 
-/// Most ranges streamed into the cache at once, by every fill of the process together: each holds
+/// Most ranges streamed into the cache at once, by every fill of the server together: each holds
 /// a 1 MiB buffer (never its whole range) and a connection to the gateway, so a wave of cold
 /// requests across repositories holds at most this many of each, whatever the packs and keys.
 const FILL_STREAMS: usize = 16;
 
 /// A place among FILL_STREAMS, held while one range streams.
-struct FillStream;
+struct FillStream<'a>(&'a FillStreams);
 
-fn fill_streams() -> &'static (Mutex<usize>, std::sync::Condvar) {
-    static S: std::sync::OnceLock<(Mutex<usize>, std::sync::Condvar)> = std::sync::OnceLock::new();
-    S.get_or_init(|| (Mutex::new(0), std::sync::Condvar::new()))
-}
+/// How many of FILL_STREAMS are taken, and who waits for one.
+#[derive(Default)]
+struct FillStreams(Mutex<usize>, std::sync::Condvar);
 
-/// One of the process's FILL_STREAMS, waited for until `until` (the request's fill deadline), else
+/// One of the server's FILL_STREAMS, waited for until `until` (the request's fill deadline), else
 /// busy: a fill holds its key's lock while it waits, and everyone behind that lock waits on it.
-fn fill_stream(until: std::time::Instant) -> Res<FillStream> {
-    let (n, freed) = fill_streams();
+fn fill_stream(streams: &FillStreams, until: std::time::Instant) -> Res<FillStream<'_>> {
+    let FillStreams(n, freed) = streams;
     let started = std::time::Instant::now();
     let mut n = n.lock().unwrap_or_else(|e| e.into_inner());
     while *n >= FILL_STREAMS {
@@ -1370,12 +1412,12 @@ fn fill_stream(until: std::time::Instant) -> Res<FillStream> {
         n = freed.wait_timeout(n, left).unwrap_or_else(|e| e.into_inner()).0;
     }
     *n += 1;
-    Ok(FillStream)
+    Ok(FillStream(streams))
 }
 
-impl Drop for FillStream {
+impl Drop for FillStream<'_> {
     fn drop(&mut self) {
-        let (n, freed) = fill_streams();
+        let FillStreams(n, freed) = self.0;
         *n.lock().unwrap_or_else(|e| e.into_inner()) -= 1;
         freed.notify_one();
     }
@@ -1388,8 +1430,8 @@ impl Drop for FillStream {
 /// most of a cold fill's work and its memory. None: R2 has no index for it.
 ///
 /// What's checked: the index's own checksum, the pack's length against every range's, and the
-/// pack's header (its object count) and trailer (its checksum) against the index. A range cut short
-/// fails the fill.
+/// pack's header (its object count) and trailer (its checksum) against the index. A range cut short,
+/// or one standing still, is asked again (asked_again), and fails the fill the third time.
 fn fetch_stored(cfg: &Cfg, repo: &str, key: &str, until: std::time::Instant, room: &Room) -> Res<Option<gix_pack::bundle::write::Outcome>> {
     use std::os::unix::fs::FileExt;
     let Some(idx_key) = ranged::index_key(key) else { return Ok(None) };
@@ -1402,15 +1444,14 @@ fn fetch_stored(cfg: &Cfg, repo: &str, key: &str, until: std::time::Instant, roo
     let FillPart(size) = cfg.fill.3;
     // A flight's fill hears each range's bytes as they land (flight.rs `Filling`).
     let shown = flight::filling();
-    let part = |start: u64| -> Res<u64> {
-        let _stream = fill_stream(until)?;
+    let part_within = |start: u64, stall: std::time::Duration, told: &std::cell::Cell<u64>| -> Res<u64> {
         let end = start + size;
-        let get = || internal_get(cfg, &format!("{}/internal/packs/{key}", cfg.gateway), key).header("range", format!("bytes={start}-{}", end - 1)).call();
-        let resp = match get() {
-            Err(ureq::Error::StatusCode(s)) if s < 500 => return Err(ureq::Error::StatusCode(s).into()),
-            Err(_) => get()?,
-            Ok(r) => r,
-        };
+        let resp = internal_get(cfg, &format!("{}/internal/packs/{key}", cfg.gateway), key)
+            .header("range", format!("bytes={start}-{}", end - 1))
+            .config()
+            .timeout_per_read(Some(stall))
+            .build()
+            .call()?;
         // `bytes <first>-<last>/<length>`: exactly the range asked for (cut at the pack's end), or its
         // bytes would land at the wrong offset with every later check still passing.
         let range = resp.headers().get("content-range").and_then(|v| v.to_str().ok()).ok_or("a ranged get without a content-range")?.to_owned();
@@ -1432,8 +1473,11 @@ fn fetch_stored(cfg: &Cfg, repo: &str, key: &str, until: std::time::Instant, roo
             let n = n.min(usize::try_from(start + want - at)?);
             file.write_all_at(&buf[..n], at)?;
             at += n as u64;
-            if let Some(f) = &shown {
-                f.fetched(n as u64);
+            // What an earlier try brought was told then.
+            if let Some(f) = &shown
+                && at > told.get()
+            {
+                f.fetched(at - told.replace(at));
             }
         }
         if at != start + want {
@@ -1441,12 +1485,20 @@ fn fetch_stored(cfg: &Cfg, repo: &str, key: &str, until: std::time::Instant, roo
         }
         Ok(len)
     };
+    let part = |start: u64| -> Res<u64> {
+        room.fits()?;
+        // Its place is kept while it's asked again: given up, it could be told Busy past `until`, and the fill fail.
+        let _stream = fill_stream(&cfg.fill.4, until)?;
+        let told = std::cell::Cell::new(start);
+        asked_again(&format!("{key} at {start}"), |stall| part_within(start, stall, &told))
+    };
     // The index and the pack's first range at once: each is a round trip to R2 through the egress
     // (about 0.25 s live), and for the small packs most repositories list most of (an API commit's,
     // a push's) those two are the whole fill. One after the other, r24's 31 packs took 16 s summed
     // (githost.ai, 2026-12-17 00:12). The index decides the rest; the range is only bytes.
-    let get_index = || -> Res<Option<gix_pack::index::File>> {
-        let resp = match internal_get(cfg, &format!("{}/internal/packs/{idx_key}", cfg.gateway), &idx_key).call() {
+    let index_within = |stall: std::time::Duration| -> Res<Option<gix_pack::index::File>> {
+        let get = internal_get(cfg, &format!("{}/internal/packs/{idx_key}", cfg.gateway), &idx_key);
+        let resp = match get.config().timeout_per_read(Some(stall)).build().call() {
             Ok(r) => r,
             Err(ureq::Error::StatusCode(404)) => return Ok(None),
             Err(e) => return Err(e.into()),
@@ -1458,7 +1510,7 @@ fn fetch_stored(cfg: &Cfg, repo: &str, key: &str, until: std::time::Instant, roo
     };
     let (idx, first) = std::thread::scope(|s| {
         let first = s.spawn(|| part(0));
-        (get_index(), first.join().unwrap_or_else(|p| std::panic::resume_unwind(p)))
+        (asked_again(&idx_key, index_within), first.join().unwrap_or_else(|p| std::panic::resume_unwind(p)))
     });
     // No index stored: the caller indexes the pack as it fetches it whole (the range is dropped).
     let Some(idx) = idx? else { return Ok(None) };
@@ -2092,24 +2144,39 @@ fn adopt_local(cfg: &Cfg, repo: &str, keys: &[String]) -> Res<()> {
 /// packs already cached, claimed as each pack's length becomes known (its first range). A fill that
 /// can never fit is refused at its first claim past the limit, before its packs are downloaded:
 /// a repository larger than the disk evicted every other repository, filled until ENOSPC and failed
-/// minutes in. Room is made (eviction) at the first
-/// claim that fits, so a single pack too large for the disk evicts nothing.
+/// minutes in. A fill seen to be large asks how long the rest of its packs are before it goes on, so that
+/// one of many packs is refused in seconds too, rather than once most of the disk's worth has come. Room is
+/// made (eviction) at the first claim that fits, so a single pack too large for the disk evicts nothing.
 pub(crate) struct Room<'a> {
     cfg: &'a Cfg,
     repo: &'a str,
+    /// The packs the fill is of.
+    missing: Vec<&'a String>,
     /// None: the disk's size can't be read, and nothing is refused.
     limit: Option<u64>,
+    /// Of what's taken from `limit`, the copies this request doesn't list: a merge's, on their way out, or hidden
+    /// packs'.
+    unlisted: u64,
+    /// Refused only for those: `ensure_packs_counted` has them leave.
+    crowded: std::sync::atomic::AtomicBool,
     /// Each pack's length by key: a pack fetched again (its fill's retry) is claimed once.
     claimed: Mutex<HashMap<String, u64>>,
+    measured: std::sync::Once,
     made: std::sync::Once,
+    said: std::sync::Once,
 }
 
 impl<'a> Room<'a> {
-    fn new(cfg: &'a Cfg, repo: &'a str) -> Room<'a> {
+    fn new(cfg: &'a Cfg, repo: &'a str, keys: &'a [String]) -> Room<'a> {
         let disk = flight::disk_bytes(&cfg.data);
-        let held = flight::pack_bytes(&objects_dir(cfg, repo).join("pack"));
+        let dir = objects_dir(cfg, repo).join("pack");
+        let held = flight::pack_bytes(&dir);
+        let names: HashSet<String> = keys.iter().filter_map(|k| std::fs::read_to_string(marker(cfg, repo, k)).ok()).collect();
+        let listed: u64 = names.iter().filter_map(|n| std::fs::metadata(dir.join(format!("pack-{}.pack", n.trim()))).ok()).map(|m| m.len()).sum();
         let limit = (disk > 0).then(|| disk.saturating_sub(flight::disk_margin()).saturating_sub(held));
-        Room { cfg, repo, limit, claimed: Mutex::default(), made: std::sync::Once::new() }
+        // After what's held: a pack another request fills in between is then counted once at most.
+        let missing = keys.iter().filter(|k| !cached(cfg, repo, k) && !reclaim::tombstone(cfg, repo, k).exists()).collect();
+        Room { cfg, repo, missing, limit, unlisted: held.saturating_sub(listed), crowded: false.into(), claimed: Mutex::default(), measured: std::sync::Once::new(), made: std::sync::Once::new(), said: std::sync::Once::new() }
     }
 
     /// The pack under `key`, of `bytes`, is coming: refused when the fill can't fit on the disk
@@ -2120,27 +2187,69 @@ impl<'a> Room<'a> {
             c.insert(key.to_owned(), bytes);
             c.values().sum()
         };
-        if let Some(limit) = self.limit
-            && claimed > limit
-        {
-            return Err(format!("githost: {} needs more than {claimed} bytes on this engine's disk, which holds at most {limit} for it; it can be cloned only from a ready cover, and none is ready now", self.repo).into());
+        if self.limit.is_some_and(|limit| claimed > limit / 4) {
+            self.measured.call_once(|| self.measure());
         }
+        self.fits()?;
         self.made.call_once(|| {
             evict::make_room(self.cfg, self.repo);
         });
         Ok(())
     }
+
+    /// The lengths of the packs not claimed yet, a byte's get each. One that can't be learned is claimed as it comes.
+    fn measure(&self) {
+        let unknown: Vec<&String> = {
+            let c = self.claimed.lock().unwrap_or_else(|e| e.into_inner());
+            self.missing.iter().filter(|k| !c.contains_key(**k)).copied().collect()
+        };
+        let lengths = ranged::each(&unknown, FILLS, |k: &String| {
+            let got = internal_get(self.cfg, &format!("{}/internal/packs/{k}", self.cfg.gateway), k).header("range", "bytes=0-0").call().ok()?;
+            let length = got.headers().get("content-range")?.to_str().ok()?.rsplit_once('/')?.1.parse::<u64>().ok()?;
+            Some((k.clone(), length))
+        });
+        let mut c = self.claimed.lock().unwrap_or_else(|e| e.into_inner());
+        for (k, length) in lengths.into_iter().flatten() {
+            c.entry(k).or_insert(length);
+        }
+    }
+
+    /// Whether what's claimed fits: asked again before each range, so a fill refused for one pack stops for all.
+    fn fits(&self) -> Res<()> {
+        let claimed: u64 = self.claimed.lock().unwrap_or_else(|e| e.into_inner()).values().sum();
+        let Some(limit) = self.limit.filter(|limit| claimed > *limit) else { return Ok(()) };
+        // It fits once the copies this request doesn't list have gone.
+        if claimed <= limit.saturating_add(self.unlisted) {
+            self.crowded.store(true, std::sync::atomic::Ordering::Relaxed);
+            return Err(Box::new(flight::Busy::after("the disk", std::time::Duration::ZERO)));
+        }
+        self.said.call_once(|| eprintln!("fill {}: needs {claimed} bytes or more on this engine's disk, which holds at most {limit} for it", self.repo));
+        Err(evict::TooLarge.into())
+    }
 }
 
 pub(crate) fn ensure_packs_counted(cfg: &Cfg, repo: &str, keys: &[String], filled: &mut Filled) -> Res<Using> {
+    let mut crowded = false;
+    match fill_listed(cfg, repo, keys, filled, &mut crowded) {
+        // Only the repository's own copies of packs this doesn't list are in the way: they leave, if nothing is using
+        // the repository, and it's filled again.
+        Err(_) if crowded && evict::leave(cfg, repo) => {
+            eprintln!("evict: {repo}'s own copies left the cache for the packs a request lists");
+            fill_listed(cfg, repo, keys, filled, &mut crowded)
+        }
+        done => done,
+    }
+}
+
+/// `ensure_packs_counted`, once; `crowded`: refused only for what `Room` says could leave.
+fn fill_listed(cfg: &Cfg, repo: &str, keys: &[String], filled: &mut Filled, crowded: &mut bool) -> Res<Using> {
     let using = Using::new(cfg, repo);
     if keys.iter().all(|k| cached(cfg, repo, k)) {
         return Ok(using);
     }
     // The keys a few at a time (FILLS), each under its own fill lock: one after another, a cold
     // engine's fill of githost/program was its packs' downloads end to end.
-    let missing: Vec<&String> = keys.iter().filter(|k| !cached(cfg, repo, k) && !reclaim::tombstone(cfg, repo, k).exists()).collect();
-    let room = Room::new(cfg, repo);
+    let room = Room::new(cfg, repo, keys);
     // One deadline for the whole fill, the gate's cap (flight.rs): waiting on another request's
     // fill of a key counts against it as much as waiting for the gate, so a third request on one
     // cold key is answered busy in time, not after two others' caps.
@@ -2148,7 +2257,7 @@ pub(crate) fn ensure_packs_counted(cfg: &Cfg, repo: &str, keys: &[String], fille
     // A flight's fill says how far it is to the flight's followers (flight.rs `Filling`).
     let shown = flight::filling();
     if let Some(f) = &shown {
-        f.of(missing.len());
+        f.of(room.missing.len());
     }
     let one_filled = |k: &String| -> Res<Filled> {
         // On this pack's thread too: its fetch adds its bytes as they arrive.
@@ -2159,7 +2268,9 @@ pub(crate) fn ensure_packs_counted(cfg: &Cfg, repo: &str, keys: &[String], fille
         }
         Ok(one)
     };
-    for one in ranged::each(&missing, FILLS, one_filled) {
+    let all = ranged::each(&room.missing, FILLS, one_filled);
+    *crowded = room.crowded.load(std::sync::atomic::Ordering::Relaxed);
+    for one in all {
         let one = one?;
         filled.waited += one.waited;
         filled.fetched += one.fetched;
@@ -2265,10 +2376,15 @@ fn fill_one(cfg: &Cfg, repo: &str, k: &str, until: std::time::Instant, room: &Ro
     Ok(filled)
 }
 
+/// The most a push whose length isn't said can be: what githost takes in one request (100 MB).
+const MAX_PUSH: u64 = 100_000_000;
+
 #[derive(Default)]
 struct ReceiveReq {
     /// The request body's declared length, if any (the pack's length follows from it).
     body_len: Option<u64>,
+    /// Bytes of the pack that's coming, as nearly as its sender said: what the disk needs room for.
+    coming: u64,
     /// Bytes of the body already read as the command list (`x-githost-parse`).
     skip_parsed: u64,
     /// Key to store the pushed pack under in R2.
@@ -2869,6 +2985,8 @@ fn has_workflows(db: impl Find, id: &gix::oid) -> Res<bool> {
 /// older history. Only then is the pack stored in R2.
 fn receive(cfg: &Cfg, repo: &str, mut r: ReceiveReq, body: &mut dyn Read) -> Res<ReceiveRes> {
     let t0 = std::time::Instant::now();
+    // Before anything here uses the repository: its own copies may have to go.
+    evict::make_room_for(cfg, repo, r.coming)?;
     // Only what this process already has is taken into the cache here; a pack it lacks is read from
     // R2 by range (ranged.rs), never filled for a push.
     let _using = Using::new(cfg, repo);
@@ -2958,7 +3076,8 @@ fn receive(cfg: &Cfg, repo: &str, mut r: ReceiveReq, body: &mut dyn Read) -> Res
                     delete_object(cfg, &r.key);
                 }
                 std::fs::remove_dir_all(&stage).ok();
-                return Err(e);
+                // Two coming at once can each be told there's room.
+                return Err(if evict::disk_full(e.as_ref()) { evict::NoRoom::Now.into() } else { e });
             }
         };
         eprintln!("receive {repo} {}: pack received and indexed in {:?} ({permit:?})", r.key, ti.elapsed());
@@ -4399,6 +4518,8 @@ fn read_header_line(reader: &mut impl BufRead, line: &mut String) -> Res<usize> 
 struct ImportReq {
     /// The uploaded object, `<repo>/<id>`, read through GET /internal/imports/<object>.
     object: String,
+    /// Its bytes: what the disk needs room for.
+    size: u64,
     /// Key to store the imported pack under.
     key: String,
     packs: Vec<String>,
@@ -4502,7 +4623,7 @@ fn import(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<serde_json::Value> {
     let protect = all.iter().filter(|(_, o, n)| !zero(o) && !zero(n)).take(protect::MAX_REFS).cloned().collect();
     let head_ref = head.as_ref().map(|(n, t)| (n.as_str(), *t));
     let grant = grant_spec.map(|spec| (spec, pathgrant::wants(&all, head_ref)));
-    let res = receive(cfg, repo, ReceiveReq { tokens_allow: r.tokens_allow, tokens_report: r.tokens_report, outside_keys: false, body_len: None, skip_parsed: 0, key: r.key, skip: 0, packs: r.packs, tips, protect, paths: Vec::new(), objects: 0, max_objects: None, hooks: None, grant, default_update: None, updates: Vec::new(), stored: false }, &mut reader);
+    let res = receive(cfg, repo, ReceiveReq { tokens_allow: r.tokens_allow, tokens_report: r.tokens_report, outside_keys: false, body_len: None, coming: r.size, skip_parsed: 0, key: r.key, skip: 0, packs: r.packs, tips, protect, paths: Vec::new(), objects: 0, max_objects: None, hooks: None, grant, default_update: None, updates: Vec::new(), stored: false }, &mut reader);
     // One that githost's own tokens refused answers which, beside the refs it asked for, so the Repo has them
     // revoked and says so for each ref, as for a push. Any other failure is the caller's to answer.
     let res = match res {
@@ -4516,10 +4637,14 @@ fn import(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<serde_json::Value> {
 
 #[derive(serde::Deserialize)]
 struct RepackReq {
-    /// Every live pack, in order.
+    /// The live packs whose objects the merge may leave out, in order: every one, but for those `apart` names.
     packs: Vec<String>,
     /// The packs to merge (the rest are kept).
     merge: Vec<String>,
+    /// Live packs too, that the merge isn't to lean on: hidden ones, where it's of packs a clone is given. Their
+    /// copies stay in the cache.
+    #[serde(default)]
+    apart: Vec<String>,
     /// Key for the merged pack.
     key: String,
     /// What a read by id is checked against, for a merge of packs that may vouch for what they hold
@@ -4735,13 +4860,14 @@ impl std::fmt::Display for Stored {
 fn drop_merged(cfg: &Cfg, repo: &str, r: &RepackReq, new_name: Option<&str>) -> u64 {
     let name_of = |k: &String| std::fs::read_to_string(marker(cfg, repo, k)).ok().map(|n| n.trim().to_owned());
     let mut keep: HashSet<String> = r.packs.iter().filter(|k| !r.merge.contains(k)).filter_map(name_of).collect();
+    keep.extend(r.apart.iter().filter_map(name_of));
     keep.extend(new_name.map(str::to_owned));
     // The merged keys, plus any other key no longer live: a fetch that raced an earlier swap
     // refilled it. A marker younger than a minute may be a push not yet in the pack list.
     // Invariant the sweep relies on: a key gets a marker only once its pack is stored in R2
     // (adopt_staged once a live pack list names it, record after fetch_and_index, repack and forks::adopt, link_from_owner from the
     // owner's), so a marker not in the live list is either garbage or refillable from R2.
-    let live: HashSet<String> = r.packs.iter().chain([&r.key]).map(|k| k.replace('/', "_")).collect();
+    let live: HashSet<String> = r.packs.iter().chain(&r.apart).chain([&r.key]).map(|k| k.replace('/', "_")).collect();
     let mut doomed: Vec<PathBuf> = r.merge.iter().map(|k| marker(cfg, repo, k)).collect();
     if let Ok(dir) = std::fs::read_dir(cfg.data.join(repo).join("keys")) {
         let old = |e: &std::fs::DirEntry| e.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|a| a.as_secs() > 60));
@@ -6422,13 +6548,17 @@ mod drop_merged_tests {
         put(&cfg, r, &k("out"), "dddd");
         put(&cfg, r, &k("stray"), "eeee"); // refilled by a fetch that raced an earlier swap
         put(&cfg, r, &k("fresh"), "ffff"); // a push not yet in the pack list
+        put(&cfg, r, &k("hidden"), "abcd"); // live, and the merge isn't to lean on it
         let hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
-        std::fs::File::options().write(true).open(marker(&cfg, r, &k("stray"))).unwrap().set_modified(hour_ago).unwrap();
-        let req = RepackReq { packs: vec![k("kept"), k("m1"), k("m2"), k("same")], merge: vec![k("m1"), k("m2"), k("same")], key: k("out"), readable: None };
+        for old in ["stray", "hidden"] {
+            std::fs::File::options().write(true).open(marker(&cfg, r, &k(old))).unwrap().set_modified(hour_ago).unwrap();
+        }
+        let req = RepackReq { packs: vec![k("kept"), k("m1"), k("m2"), k("same")], merge: vec![k("m1"), k("m2"), k("same")], key: k("out"), apart: vec![k("hidden")], readable: None };
         let freed = drop_merged(&cfg, r, &req, Some("dddd"));
         let pack = objects_dir(&cfg, r).join("pack");
         let has = |n: &str| pack.join(format!("pack-{n}.pack")).exists() && pack.join(format!("pack-{n}.idx")).exists();
         assert!(has("aaaa") && has("dddd") && has("ffff"), "kept, output and a fresh push stay");
+        assert!(has("abcd") && marker(&cfg, r, &k("hidden")).exists(), "a live pack the merge doesn't lean on stays");
         assert!(!pack.join("pack-bbbb.pack").exists() && !pack.join("pack-cccc.idx").exists() && !pack.join("pack-eeee.pack").exists(), "merged and stray go");
         assert_eq!(freed, 24);
         for m in ["m1", "m2", "same", "stray"] {
@@ -6457,7 +6587,7 @@ mod drop_merged_tests {
         let readable = |n: &str| file(n, "pack").exists();
         let gone = |n: &str| !file(n, "pack").exists() && !file(n, "idx").exists() && !file(n, "idx.retired").exists();
         let receive = ensure_packs(&cfg, r, &[k("kept"), k("m1")]).unwrap();
-        let req = RepackReq { packs: vec![k("kept"), k("m1")], merge: vec![k("m1")], key: k("out"), readable: None };
+        let req = RepackReq { packs: vec![k("kept"), k("m1")], merge: vec![k("m1")], key: k("out"), apart: vec![], readable: None };
         drop_merged(&cfg, r, &req, Some("dddd"));
         assert!(!marker(&cfg, r, &k("m1")).exists(), "the merged key's marker goes at once");
         assert!(!listed("bbbb"), "a request beginning now doesn't list the merged pack");
@@ -6469,7 +6599,7 @@ mod drop_merged_tests {
         // A pack fetched again before the older requests end (its marker back) stays.
         put(&cfg, r, &k("m2"), "cccc");
         let fetch = ensure_packs(&cfg, r, &[k("kept"), k("m2")]).unwrap();
-        let req = RepackReq { packs: vec![k("kept"), k("m2")], merge: vec![k("m2")], key: k("out"), readable: None };
+        let req = RepackReq { packs: vec![k("kept"), k("m2")], merge: vec![k("m2")], key: k("out"), apart: vec![], readable: None };
         drop_merged(&cfg, r, &req, Some("dddd"));
         put(&cfg, r, &k("again"), "cccc");
         drop(later);
@@ -6622,7 +6752,7 @@ mod drop_merged_tests {
         put(&cfg, r, &k("same"), "aaaa");
         // With a request in progress (the retire waits on it), and without.
         let using = ensure_packs(&cfg, r, &[k("kept"), k("old"), k("same")]).unwrap();
-        let req = RepackReq { packs: vec![k("kept"), k("old")], merge: vec![k("old")], key: k("out"), readable: None };
+        let req = RepackReq { packs: vec![k("kept"), k("old")], merge: vec![k("old")], key: k("out"), apart: vec![], readable: None };
         drop_merged(&cfg, r, &req, Some("bbbb"));
         assert!(file("aaaa", "idx").exists(), "still named: not hidden");
         drop(using);
@@ -6678,7 +6808,7 @@ mod drop_merged_tests {
         let m1 = put_real(&cfg, r, &k("m1"), "merged\n");
         let out = put_real(&cfg, r, &k("out"), "the repack's output\n");
         let receive = ensure_packs(&cfg, r, &[k("kept"), k("m1")]).unwrap();
-        let req = RepackReq { packs: vec![k("kept"), k("m1")], merge: vec![k("m1")], key: k("out"), readable: None };
+        let req = RepackReq { packs: vec![k("kept"), k("m1")], merge: vec![k("m1")], key: k("out"), apart: vec![], readable: None };
         drop_merged(&cfg, r, &req, Some(&out));
         let idx = live_indexes(&cfg, r, &[k("kept"), k("m1")]).expect("the receive's listed packs, merged since it began");
         assert_eq!(idx.iter().map(|i| i.num_objects()).sum::<u32>(), 2);
@@ -8069,7 +8199,7 @@ mod fill_tests {
         std::fs::copy(remote.join("r_p2.idx"), remote.join("r_p3.idx")).unwrap();
         let gets = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let url = gateway(remote, Net { rtt: std::time::Duration::ZERO, mbps: None }, gets.clone());
-        let fill = Arc::new(Fills(Default::default(), Default::default(), Default::default(), FillPart(4 << 10)));
+        let fill = Arc::new(Fills(Default::default(), Default::default(), Default::default(), FillPart(4 << 10), Default::default()));
         let cfg = Cfg { data: root.join("data"), fill, ..crate::upload_tests::cfg(&url) };
         let keys: Vec<String> = (0..3).map(|i| format!("r/p{i}.pack")).collect();
         let mut filled = Filled::default();
@@ -8093,6 +8223,81 @@ mod fill_tests {
         assert_eq!(marks(), 2);
         verify_filled(&cfg, "r", &keys).unwrap();
         assert_eq!(marks(), 0);
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// A get that stands still is asked again rather than waited out: an index never answered, and a range that stops
+    /// halfway. What the first try brought is told once, and the range keeps its place among FILL_STREAMS, which
+    /// another waits for here.
+    #[test]
+    fn a_fills_get_that_stands_still_is_asked_again() {
+        let root = std::env::temp_dir().join(format!("fill-stalls-{}", std::process::id()));
+        std::fs::remove_dir_all(&root).ok();
+        let src = root.join("src");
+        std::fs::create_dir_all(&src).unwrap();
+        let (path, _) = packed(&src, 3);
+        let (pack, idx) = (std::fs::read(path.with_extension("pack")).unwrap(), std::fs::read(path.with_extension("idx")).unwrap());
+        let len = pack.len();
+        let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", server.server_addr().to_ip().unwrap());
+        let (packs, idxs) = (Arc::new(std::sync::atomic::AtomicUsize::new(0)), Arc::new(std::sync::atomic::AtomicUsize::new(0)));
+        // `half`: what the first try had told by the time the second was asked for.
+        let (filling, half) = (Arc::new(flight::Filling::default()), Arc::new(std::sync::atomic::AtomicU64::new(0)));
+        thread::spawn({
+            let (packs, idxs, filling, half) = (packs.clone(), idxs.clone(), filling.clone(), half.clone());
+            move || {
+                for req in server.incoming_requests() {
+                    let of_index = req.url().ends_with(".idx");
+                    let first = if of_index { &idxs } else { &packs }.fetch_add(1, std::sync::atomic::Ordering::Relaxed) == 0;
+                    if !of_index && !first {
+                        half.store(filling.get().2, std::sync::atomic::Ordering::Relaxed);
+                    }
+                    let (pack, idx) = (pack.clone(), idx.clone());
+                    thread::spawn(move || {
+                        if of_index {
+                            if first {
+                                thread::sleep(std::time::Duration::from_secs(120));
+                            }
+                            req.respond(tiny_http::Response::from_data(idx)).ok();
+                            return;
+                        }
+                        if first {
+                            let mut to = req.into_writer();
+                            write!(to, "HTTP/1.1 206 Partial Content\r\ncontent-range: bytes 0-{}/{len}\r\ncontent-length: {len}\r\n\r\n", len - 1).unwrap();
+                            to.write_all(&pack[..len / 2]).unwrap();
+                            to.flush().unwrap();
+                            thread::sleep(std::time::Duration::from_secs(120));
+                            return;
+                        }
+                        let range = tiny_http::Header::from_bytes("content-range", format!("bytes 0-{}/{len}", len - 1)).unwrap();
+                        req.respond(tiny_http::Response::from_data(pack).with_header(range)).ok();
+                    });
+                }
+            }
+        });
+        let cfg = Cfg { data: root.join("data"), ..crate::upload_tests::cfg(&url) };
+        let far = std::time::Instant::now() + std::time::Duration::from_secs(240);
+        let _taken: Vec<FillStream> = (1..FILL_STREAMS).map(|_| fill_stream(&cfg.fill.4, far).unwrap()).collect();
+        thread::spawn({
+            let (fill, packs) = (cfg.fill.clone(), packs.clone());
+            move || {
+                while packs.load(std::sync::atomic::Ordering::Relaxed) == 0 {
+                    thread::sleep(std::time::Duration::from_millis(5));
+                }
+                let _last = fill_stream(&fill.4, far);
+                thread::sleep(std::time::Duration::from_secs(240));
+            }
+        });
+        let t = std::time::Instant::now();
+        {
+            let _shown = flight::Preparing::set(&filling);
+            drop(ensure_packs_counted(&cfg, "r", &["r/p0.pack".to_owned()], &mut Filled::default()).unwrap());
+        }
+        assert!(t.elapsed() < std::time::Duration::from_secs(60), "{:?}", t.elapsed());
+        assert!(cached(&cfg, "r", "r/p0.pack"));
+        assert_eq!((idxs.load(std::sync::atomic::Ordering::Relaxed), packs.load(std::sync::atomic::Ordering::Relaxed)), (2, 2), "each asked twice");
+        assert_eq!(half.load(std::sync::atomic::Ordering::Relaxed), len as u64 / 2, "the first try's half was told as it arrived");
+        assert_eq!(filling.get().2, len as u64, "told once");
         std::fs::remove_dir_all(&root).ok();
     }
 
@@ -8127,11 +8332,71 @@ mod fill_tests {
         });
         let cfg = Cfg { data: root.join("data"), ..crate::upload_tests::cfg(&url) };
         let t = std::time::Instant::now();
-        let e = ensure_packs_counted(&cfg, "r", &["r/huge.pack".to_owned()], &mut Filled::default()).err().unwrap().to_string();
-        assert!(e.contains("only from a ready cover"), "{e}");
+        let e = ensure_packs_counted(&cfg, "r", &["r/huge.pack".to_owned()], &mut Filled::default()).err().unwrap();
+        assert!(matches!(crate::api::failed(&*e), api::Out::Json(422, v) if v["type"] == evict::TOO_LARGE), "{e}");
         assert_eq!(gets.load(std::sync::atomic::Ordering::Relaxed), 2, "the index and the first range, nothing more");
         assert!(t.elapsed() < std::time::Duration::from_secs(5), "{:?}", t.elapsed());
         assert!(!cached(&cfg, "r", "r/huge.pack"));
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// Many packs that fit one by one and not together are refused at the first: the rest are only asked how long they
+    /// are. And where a merge's copies on their way out are what fills the disk, it's busy, not too large for good.
+    #[test]
+    fn a_repository_larger_than_the_disk_is_refused_before_most_of_it_comes() {
+        let root = std::env::temp_dir().join(format!("fill-sum-{}", std::process::id()));
+        std::fs::remove_dir_all(&root).ok();
+        let src = root.join("src");
+        std::fs::create_dir_all(&src).unwrap();
+        let (pack, _) = packed(&src, 1);
+        let idx = std::fs::read(pack.with_extension("idx")).unwrap();
+        let third = flight::disk_bytes(&root) / 3;
+        let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", server.server_addr().to_ip().unwrap());
+        // The ranges past a pack's first: what the refusal saves.
+        let past = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        thread::spawn({
+            let past = past.clone();
+            move || {
+                for req in server.incoming_requests() {
+                    if req.url().ends_with(".idx") {
+                        req.respond(tiny_http::Response::from_data(idx.clone())).ok();
+                        continue;
+                    }
+                    let asked = req.headers().iter().find(|h| h.field.equiv("range")).unwrap().value.to_string();
+                    let (from, to) = asked.trim_start_matches("bytes=").split_once('-').unwrap();
+                    let (from, to): (u64, u64) = (from.parse().unwrap(), to.parse().unwrap());
+                    if from > 0 {
+                        past.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    }
+                    let range = tiny_http::Header::from_bytes("content-range", format!("bytes {from}-{to}/{third}")).unwrap();
+                    req.respond(tiny_http::Response::from_data(vec![0u8; usize::try_from(to + 1 - from).unwrap()]).with_header(range)).ok();
+                }
+            }
+        });
+        let fill = Arc::new(Fills(Default::default(), Default::default(), Default::default(), FillPart(4 << 10), Default::default()));
+        let cfg = Cfg { data: root.join("data"), fill, ..crate::upload_tests::cfg(&url) };
+        let keys: Vec<String> = (0..40).map(|i| format!("r/p{i}.pack")).collect();
+        let e = ensure_packs_counted(&cfg, "r", &keys, &mut Filled::default()).err().unwrap();
+        assert!(e.is::<evict::TooLarge>(), "{e}");
+        assert_eq!(past.load(std::sync::atomic::Ordering::Relaxed), 0, "no pack's rest was fetched");
+        // A sparse file: a merged pack's copy, that no key lists. It leaves unless the repository is in use.
+        let dir = objects_dir(&cfg, "s").join("pack");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::File::create(dir.join("pack-merged.pack")).unwrap().set_len(third * 5 / 2).unwrap();
+        let reading = Using::new(&cfg, "s");
+        let e = ensure_packs_counted(&cfg, "s", &["s/p0.pack".to_owned()], &mut Filled::default()).err().unwrap();
+        assert!(e.is::<flight::Busy>(), "{e}");
+        assert_eq!(past.load(std::sync::atomic::Ordering::Relaxed), 0);
+        assert!(dir.join("pack-merged.pack").exists());
+        drop(reading);
+        // The gateway's pack is no real one, so the fill fails, but past the room it needed: its copy is gone, and it
+        // isn't busy.
+        let small = ["s/p0.pack".to_owned()];
+        let room = Room::new(&cfg, "s", &small);
+        assert!(room.claim(&small[0], third).is_err_and(|e| e.is::<flight::Busy>()));
+        assert!(evict::leave(&cfg, "s"));
+        assert!(Room::new(&cfg, "s", &small).claim(&small[0], third).is_ok());
         std::fs::remove_dir_all(&root).ok();
     }
 
@@ -8162,9 +8427,8 @@ mod fill_tests {
         drop(ensure_packs_counted(&cfg, "r", &keys, &mut filled).unwrap());
         assert_eq!(filled.fetched, n, "{filled}");
         // Every pack at once, its index beside its first range: up to 2n. Four packs at a time,
-        // index then range, was 4. The ranges share the process's FILL_STREAMS with whatever else
-        // runs, so only the indexes are sure to be in flight together, and few of them where the
-        // machine is slow to start their threads (6 of 16, once). Waves of 4 never pass 4, so any more is wide.
+        // index then range, was 4. Few are in flight together where the machine is slow to start
+        // their threads (6 of 16, once). Waves of 4 never pass 4, so any more is wide.
         let most = peak.1.load(std::sync::atomic::Ordering::SeqCst);
         assert!(most > 4, "{most} gets in flight at once for {n} packs");
         std::fs::remove_dir_all(&root).ok();

@@ -1,0 +1,34 @@
+---
+/**
+ * What a change did to the words of its pages, in the line above them that's read first (lib/words-in-short.ts wordsAtTop):
+ * on a commit's page, and beside Done… on its agent's.
+ *
+ * @example <WordsAtTop top={top} href="#words-h" />
+ */
+import { plural } from "../../lib/format";
+import type { WordsAtTop } from "../../lib/words-in-short";
+import MarkedWords from "./MarkedWords.astro";
+interface Props {
+  top: WordsAtTop;
+  /** The list of what's gone and new. */
+  href: string;
+}
+const { top, href } = Astro.props;
+/** The longest sentence that's quoted. */
+const QUOTED = 160;
+/** How many of the other files are named. */
+const NAMED = 2;
+const file = (path: string): string => path.split("/").at(-1) ?? path;
+const named = (paths: readonly string[]) => ({ shown: paths.slice(0, NAMED), more: Math.max(0, paths.length - NAMED) });
+const others = [
+  { says: "Deleted", ...named(top.deleted) },
+  { says: "Changed too, and not compared", ...named(top.uncompared) },
+].filter((o) => o.shown.length > 0);
+// What ends the line: a sentence that's quoted has its own full stop, most often.
+const last = top.gone ?? top.changed?.at(-1)?.text;
+const stop = last !== undefined && /[.!?…]\s*$/.test(last) ? "" : ".";
+---
+<p class="ink-links wt-top"><a href={href}>{top.says}</a>{top.gone !== undefined && <>: <q>{top.gone.length > QUOTED ? `${top.gone.slice(0, QUOTED - 1)}…` : top.gone}</q></>}{top.changed !== undefined && <>: <q><MarkedWords runs={top.changed} /></q></>}{stop}{top.none !== undefined && ` ${top.none}.`}{top.besides && " Something besides the words changed too, such as a link, a picture or code, and wasn't compared."}{others.map((o) => <> {o.says}: {o.shown.map((path, i) => <>{i > 0 && (o.more > 0 ? ", " : " and ")}<span class="mono" title={path}>{file(path)}</span></>)}{o.more > 0 && ` and ${plural(o.more, "other file")}`}.</>)}</p>
+<style>
+  .wt-top { margin: 0; font-size: var(--text-md); overflow-wrap: anywhere; }
+</style>

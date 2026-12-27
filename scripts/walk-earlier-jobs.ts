@@ -346,6 +346,14 @@ export default async function walk(w: Walk): Promise<void> {
           (await page.locator(`main a[href="/agents/mara/${agent}"]`).count()) >
             (earlier.includes(agent) ? 1 : 0),
         );
+      if (text === "insurance")
+        check(
+          `the whole answer is there on ${at}, before what mara made of it`,
+          /but not while a boat is being lifted\. That part needs its own cover.*You said it was done/.test(
+            said,
+          ),
+          said,
+        );
       await four(`${at}-${name}`);
     }
   // From the job to where it stands among those its agent had.

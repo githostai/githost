@@ -1,23 +1,26 @@
 // An agent's goal, acted on from its row in a list of what agents said (/agents, an organization's
 // Agents tab, components/agents/GoalBeside.astro):
 //
-// - answering an agent that says it's done: "Done" or "Not yet", each with a reason the agent reads
-//   and the goal keeps, which auth requires (POST /goal/calls, one call);
+// - answering an agent that says it's done: "Done", with a few words if its reader has any, or "Not yet" with what's
+//   missing, which the agent reads and the goal keeps (POST /goal/calls, one call);
 // - changing its goal, or setting its next one after Done (auth's PUT /goal). A change keeps the
 //   issue the goal had unless its words begin with another, and its brief unless the form edits it, so it reads them first (GET /goal,
 //   two calls in all). A next goal is its sentence alone.
 //
-// auth decides who may do either. The page redirects back to the agent's row, opened.
+// Done closes the goal's issue too where its form's box is ticked (githost#1142), as whoever pressed it: repo decides
+// whether they may. auth decides who may do either. The page redirects back to the agent's row, opened.
 import * as GoalClient from "@githost/auth/goal-client";
+import { failureLine } from "@githost/lib/failure-line";
 import { HttpError } from "@githost/lib/http-error";
 import { agentShown } from "../format";
 import { wasOf } from "../edit-conflict";
 import { formText } from "../form";
 import { parseGoal } from "../goal";
 import type { Services } from "../services/request";
+import { closeIssue } from "./close-issue";
 
 /**
- * What came of an act on a goal, for its row to say: it went, it was refused, an answer said no why,
+ * What came of an act on a goal, for its row to say: it went, it was refused, a Not yet said no why,
  * or a goal had no words or too many.
  */
 export type GoalCalled =
@@ -38,7 +41,17 @@ export interface GoalActed {
   readonly typedBody?: string | undefined;
   /** An answer: which one went, or which said no why. A goal set has none. */
   readonly verdict?: "done" | "not_yet" | undefined;
+  /** When an answer went, just now; undefined for a goal set, and where that's longer ago or isn't known. */
+  readonly at?: number | undefined;
+  /** Done closed the goal's issue too, as its form's box said. */
+  readonly closed?: true | undefined;
 }
+
+/**
+ * How near to now an address may say an answer went, in ms, either way since two machines' clocks differ. The list is
+ * only a moment behind, and a link believed for longer could tell its reader they'd said Done when nobody had.
+ */
+const JUST_NOW = 60_000;
 
 /** How long a goal's sentence may be (auth's Goal.MAX_SENTENCE, a session's goal text). */
 export const GOAL_SENTENCE_MAX = 2_000;
@@ -85,8 +98,12 @@ async function callGoal(s: Services, form: FormData): Promise<GoalActed> {
       : [];
   if (id === null || (verdict !== "done" && verdict !== "not_yet"))
     return { agent, called: "refused" };
-  // Every answer says why (auth requires it): what shows it's met, or what's missing.
-  if (reason === "") return { agent, called: "no-reason", verdict };
+  // Not yet says what's missing (auth requires it). Done needn't prove anything, but where its words are kept elsewhere too.
+  if (
+    reason === "" &&
+    (verdict === "not_yet" || formText(form, "needs") === "words")
+  )
+    return { agent, called: "no-reason", verdict };
   const refused = await refusedAs(
     () =>
       s.withSeal(async (on) => {
@@ -99,7 +116,27 @@ async function callGoal(s: Services, form: FormData): Promise<GoalActed> {
       }),
     () => ({ agent, called: "refused" }),
   );
-  return refused ?? { agent, called: "sent", verdict };
+  if (refused !== null) return refused;
+  const issue = formText(form, "closes");
+  const closed =
+    verdict === "done" && issue !== "" && (await closedToo(s, issue));
+  return {
+    agent,
+    called: "sent",
+    verdict,
+    at: Date.now(),
+    ...(closed ? { closed: true as const } : {}),
+  };
+}
+
+/** Closes `issue` after a Done that went (2 calls). Whatever stops it, the answer stands, and the page says that the issue is still open. */
+async function closedToo(s: Services, issue: string): Promise<boolean> {
+  try {
+    return (await closeIssue(s, issue)) === null;
+  } catch (e) {
+    console.error(failureLine("goal's issue not closed", e));
+    return false;
+  }
 }
 
 /** Whether a goal's sentence is an issue's name, or begins with one. */
@@ -215,6 +252,7 @@ export async function goalAnswer(
   if (form === null) {
     const answered = url.searchParams.get("answered");
     const verdict = url.searchParams.get("verdict");
+    const at = Number(url.searchParams.get("answered_at"));
     return answered === null
       ? null
       : {
@@ -222,6 +260,7 @@ export async function goalAnswer(
           called: "sent",
           verdict:
             verdict === "done" || verdict === "not_yet" ? verdict : undefined,
+          at: Math.abs(Date.now() - at) <= JUST_NOW ? at : undefined,
         };
   }
   const action = formText(form, "action");
@@ -231,6 +270,11 @@ export async function goalAnswer(
   if (c.called !== "sent") return c;
   const gone = { ...paged, answered: c.agent };
   return {
-    redirect: `${back(c.verdict === undefined ? gone : { ...gone, verdict: c.verdict })}${at(c.agent)}`,
+    redirect: `${back({
+      ...gone,
+      ...(c.verdict === undefined ? {} : { verdict: c.verdict }),
+      ...(c.at === undefined ? {} : { answered_at: String(c.at) }),
+      ...(c.closed === true ? { closed: "1" } : {}),
+    })}${at(c.agent)}`,
   };
 }

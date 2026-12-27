@@ -26,9 +26,11 @@ import * as ForksSql from "../forks/forks-sql.ts";
 import * as PacksSql from "../packs/packs-sql.ts";
 import {
   cloneDeclined,
+  bytesOf,
   objectsOf,
   planStream,
   reheadDeclined,
+  sizeOf,
 } from "../packs/plan.ts";
 import type * as Repo from "../repo/repo.ts";
 import {
@@ -156,6 +158,7 @@ async function planFetch(
       tags: GitSql.selectTags(sql).map((t) => t.oid + ":" + t.peeled),
       deepenNot: oids,
       protocol: head.protocol,
+      bytes: bytesOf(packs),
       ...(readable === undefined ? {} : { readable }),
       // What the build weighs in a reader's admission (engine-reader.ts): a clone (no haves) sends
       // about every object, so it weighs the repository's count; a fetch with haves walks and sends
@@ -315,7 +318,7 @@ async function planFetch(
                     deepenNot: [],
                     protocol: head.protocol,
                     follow: true,
-                    objects: objectsOf(packs),
+                    ...sizeOf(packs),
                   },
                 },
               }),

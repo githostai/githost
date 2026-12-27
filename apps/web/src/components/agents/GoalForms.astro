@@ -4,7 +4,7 @@
  * components/agents/GoalBeside.astro; the agent's own page):
  *
  * - When the agent says it's done and the reader may answer: what each answer does, then "Done…" or "Not yet…", each with a few
- *   words the agent reads and the goal keeps (what shows it's met, what's missing). Where somebody else
+ *   words the agent reads and the goal keeps (anything they'd tell it, what's missing). Where somebody else
  *   set it, it says they haven't answered, and the reader's buttons are the quiet ones.
  * - Otherwise, for whoever may change it: "Change goal…", or "Set its next goal…" after Done, whether
  *   or not a session is live, saying when the agent reads it (after the step it's on, woken to it, or
@@ -19,7 +19,7 @@
 import { GOAL_SENTENCE_MAX, type GoalActed } from "../../lib/account/goal-row";
 import type { StillAsked } from "../../lib/account/asked-to-run";
 import { agentShown } from "../../lib/format";
-import StillHolds from "./StillHolds.astro";
+import type { Closing } from "../../lib/status-refs";
 
 interface Props {
   goal: {
@@ -58,6 +58,8 @@ interface Props {
   reads?: string | undefined;
   /** Done also closes the issue the program was started on. */
   closes?: boolean | undefined;
+  /** The goal's issue, which Done closes too unless the reader takes the tick away (githost#1142); absent where it can't. */
+  closing?: Closing | undefined;
   /** It was called done by what the reader did elsewhere, as by merging the pull request that shows it (githost#1038):
    * Not yet alone is offered, to take that back. */
   takeBack?: boolean | undefined;
@@ -66,7 +68,7 @@ interface Props {
   /** Open from the start: "change", the change (or next goal) form, as a page's own ?goal=1 asks; "not_yet", the box for what's missing (?goal=not-yet). */
   open?: "change" | "not_yet" | undefined;
 }
-const { goal: g, login, agentId, shown, viewer, mayChange, session, action, acted, cancel, open, of = "goal", reads, closes = false, takeBack = false, asks: stillAsks = [] } = Astro.props;
+const { goal: g, login, agentId, shown, viewer, mayChange, session, action, acted, cancel, open, of = "goal", reads, closes = false, closing, takeBack = false, asks: stillAsks = [] } = Astro.props;
 const called = acted?.called ?? null;
 const owner = login.slice(0, login.indexOf("/"));
 const nameOf = (who: string) => (who.includes("/") ? agentShown(who, owner) : who);
@@ -87,12 +89,18 @@ const words = of === "program" ? {
   whose: "your program",
 } : {
   each: `Done marks the goal met, and ${shown} stops working toward it. Not yet sends it back to the goal with what you say is missing.`,
-  done: `What shows it's done? ${shown} reads this, and the goal is met.`,
+  // Whoever presses it has looked: asked for proof, a new reader "wasn't sure if I had to prove something" (githost#1142).
+  done: `Anything to tell ${shown}? (optional)`,
   notYet: `What's still missing? ${shown} reads this and goes on with its goal.`,
   finish: "Mark the goal met",
   kept: "it's kept with the goal",
   refused: "That answer didn't go through: the goal may have changed, or it isn't yours to answer now.",
   whose: `${shown}'s goal`,
+};
+/** Whoever else has the goal's issue as their goal. */
+const also = (logins: readonly string[]): string => {
+  const [first = "", second] = logins.map(nameOf);
+  return second === undefined ? `${first} has` : logins.length === 2 ? `${first} and ${second} have` : `${first}, ${second} and others have`;
 };
 const size = of === "program" ? "btn" : "btn btn-sm";
 const id = (part: string) => `goal-${part}-${String(agentId)}`;
@@ -117,7 +125,8 @@ const id = (part: string) => `goal-${part}-${String(agentId)}`;
             <input type="hidden" name="verdict" value={verdict} />
             {g.version !== null && <input type="hidden" name="version" value={g.version} />}
             <label for={field}>{verdict === "done" ? words.done : words.notYet}</label>
-            <textarea id={field} name="reason" rows="2" required aria-describedby={[...(missing ? [`${field}-e`] : []), ...(reads === undefined ? [] : [`${field}-r`])].join(" ") || undefined} data-focus-on-load={missing || asked ? "" : undefined}></textarea>
+            <textarea id={field} name="reason" rows="2" required={verdict === "not_yet" || of === "program"} aria-describedby={[...(missing ? [`${field}-e`] : []), ...(reads === undefined ? [] : [`${field}-r`])].join(" ") || undefined} data-focus-on-load={missing || asked ? "" : undefined}></textarea>
+            {verdict === "done" && of === "program" && <input type="hidden" name="needs" value="words" />}
             {missing && <p class="gf-note" id={`${field}-e`}>{verdict === "done" ? `Say what shows it, in a few words: ${words.kept}.` : "Say what's missing, so it knows what to do next."}</p>}
             {verdict === "done" && stillAsks.length > 0 && (
               <div class="gf-asks">
@@ -125,6 +134,12 @@ const id = (part: string) => `goal-${part}-${String(agentId)}`;
                   ? <p>{shown} still waits for a yes or a no to <code>{stillAsks[0]?.what}</code>. Done closes that question too, and allows nothing.</p>
                   : <><p>{shown} still waits for a yes or a no to each of these. Done closes them too, and allows none.</p><ul>{stillAsks.map((q) => <li><code>{q.what}</code></li>)}</ul></>}
                 {stillAsks.map((q) => <input type="hidden" name="ends" value={q.id} />)}
+              </div>
+            )}
+            {verdict === "done" && closing !== undefined && (
+              <div class="gf-closes">
+                <label><input type="checkbox" name="closes" value={closing.issue} checked={closing.alsoOf.length === 0} aria-describedby={closing.alsoOf.length === 0 ? undefined : `${field}-c`} /> <span>Close “{closing.title}” too <span class="gf-quiet">({closing.issue})</span></span></label>
+                {closing.alsoOf.length > 0 && <p class="gf-quiet" id={`${field}-c`}>It's also what {also(closing.alsoOf)} to finish, so it stays open unless you tick this.</p>}
               </div>
             )}
             {reads !== undefined && <p class="gf-quiet" id={`${field}-r`}>{reads}</p>}
@@ -180,8 +195,6 @@ const id = (part: string) => `goal-${part}-${String(agentId)}`;
     </form>
   </details>
 )}
-{/* A page that keeps up by itself leaves this as it was read. */}
-{called === "sent" && acted?.verdict === "done" && next && <div data-live-keep={`holds-${String(agentId)}`}><StillHolds server:defer agent={login} short={shown} /></div>}
 <style>
   .gf-now { display: flex; flex-direction: column; gap: var(--space-pair); padding: var(--space-inline); border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--bg-attention-subtle); }
   .gf-now-head { margin: 0; font-size: var(--text-sm); }
@@ -191,6 +204,9 @@ const id = (part: string) => `goal-${part}-${String(agentId)}`;
   .gf-asks { min-width: 0; color: var(--fg-default); overflow-wrap: anywhere; }
   .gf-asks p, .gf-asks ul { margin: 0; }
   .gf-asks ul { margin-top: var(--space-pair); padding-inline-start: 1.25rem; } /* spacing: the bullets' own room */
+  .gf-closes { min-width: 0; overflow-wrap: anywhere; }
+  .gf-closes label { display: flex; gap: var(--space-pair); align-items: center; min-height: 24px; }
+  .gf-closes input { flex: none; margin: 0; }
   .gf-acts { display: flex; flex-wrap: wrap; gap: var(--space-inline); align-items: flex-start; margin-top: var(--space-pair); }
   .gf-other { flex-basis: 100%; margin: 0; color: var(--fg-muted); font-size: var(--text-sm); }
   .gf-open > summary { list-style: none; }

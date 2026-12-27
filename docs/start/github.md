@@ -37,7 +37,8 @@ whose workflow files it can't add, and says so. Push again with a token that has
 
 One push can be at most 100 MB. A push over that fails with `HTTP 413`, and git may then print
 `Everything up-to-date`, which is wrong: nothing arrived. Bring a larger history as an
-[import](../using/repositories.md#imports), which goes up in parts.
+[import](../using/repositories.md#imports), which goes up in parts. githost opens a repository of
+[up to about 15 GB of history](../using/repositories.md#how-large-a-repository-can-be).
 
 The default branch is `main` if you pushed one, otherwise `master`, otherwise the first branch that
 arrived. If yours is another, choose it under **Settings**, in **General**. Or use the API, with a token that also has

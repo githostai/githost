@@ -99,7 +99,8 @@ describe("what a person's connection can call", () => {
     // 1,900 more for images in an issue, a pull request and an edit as in a comment (githost#980): a person's
     // own Claude Code writes those on this connection, and an image it couldn't give was posted broken.
     // 200 more for whom to ask to look at a pull request as it's opened (githost#1016): it was a second call.
-    expect(listed.length).toBeLessThan(57_300);
+    // 200 more for waiting until a commit is live (githost#1138): two fields of `watch`, in a few words.
+    expect(listed.length).toBeLessThan(57_500);
   });
 });
 

@@ -1,7 +1,7 @@
 ---
 title: "Ask your agent to show you something, and see it with the answer"
 date: "2026-12-27"
-order: 10
+order: 11
 added: "2026-12-27T14:00:00Z"
 docs:
   label: "Read its conversation"

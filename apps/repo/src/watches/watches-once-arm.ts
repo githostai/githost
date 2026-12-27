@@ -20,6 +20,24 @@ function thingMoved(sql: Repo.Context["sql"], thing: Watches.Thing): void {
   );
 }
 
+/**
+ * Deployment `deploymentId` went out to `environment`, or failed: whoever waits for a commit there is told, if it
+ * has theirs (watches/live). Called for each status that says so.
+ */
+function deployed(
+  sql: Repo.Context["sql"],
+  environment: string,
+  deploymentId: number,
+  failed: boolean,
+): void {
+  if (WatchesSql.nextLive(sql, environment, "") === undefined) return;
+  QueueSql.enqueue(
+    sql,
+    { type: "watches/live", environment, deploymentId, failed, after: "" },
+    { priority: Queue.PRIORITY_BACKGROUND },
+  );
+}
+
 /** A commit's builds moved. */
 const commitMoved = (sql: Repo.Context["sql"], oid: string): void =>
   thingMoved(sql, `commit/${oid}`);
@@ -62,4 +80,4 @@ function dispatchMoved(
   commitMoved(sql, body.sha);
 }
 
-export { dispatchMoved, eventRecorded };
+export { deployed, dispatchMoved, eventRecorded };
