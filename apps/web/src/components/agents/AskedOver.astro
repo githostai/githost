@@ -3,7 +3,7 @@
  * What the reader asked an agent for before the goal it has now, and how that ended, first on its page: what they came to
  * read isn't what it's on (githost#1130). It leads to that goal among those the agent has had.
  *
- * @example <AskedOver asked={a.asked} login="ines/scout" short="scout" viewer="ines" links={a.links} />
+ * @example <AskedOver asked={a.asked} login="ines/scout" short="scout" viewer="ines" goal={a.goal} links={a.links} />
  */
 import type { AgentProfile } from "../../lib/account/profile";
 import { CAME, endedWithout } from "../../lib/came-of";
@@ -18,10 +18,12 @@ interface Props {
   login: string;
   short: string;
   viewer: string;
+  /** The goal it has now, for who gave it that and when, where it's the one that took this one's place. */
+  goal: AgentProfile["goal"];
   /** What the page's references point to now, as the viewer reads them. */
   links: RefsNow;
 }
-const { asked, login, short, viewer, links } = Astro.props;
+const { asked, login, short, viewer, goal, links } = Astro.props;
 const { issue, call } = asked;
 const on = issue === null ? undefined : (links.get(refKey({ repo: issue.repository, number: issue.number })) ?? undefined);
 const named = issue === null ? null : `${issue.repository}#${String(issue.number)}`;
@@ -30,6 +32,7 @@ const words = said !== "" && said !== named ? said : (on?.title ?? "An issue you
 /** It said it was done, and nobody has answered that. */
 const claimed = asked.ended !== "done" && asked.claimedAt !== null && (call === null || asked.claimedAt > call.at);
 const came = asked.ended === "done" ? CAME.done : endedWithout(asked.ended, claimed);
+const next = asked.ended === "replaced" && goal !== null && goal.setAt === asked.endedAt ? goal : null;
 const pull = call?.pull == null ? undefined : (links.get(refKey(call.pull)) ?? undefined);
 const reason = call === null ? "" : gist(call.reason);
 ---
@@ -37,6 +40,9 @@ const reason = call === null ? "" : gist(call.reason);
   <p><AskedLead at={asked.setAt} words={gist(words, 200)} came={came} work={asked.ended === "done" && call?.pull != null && pull !== undefined ? { repo: call.pull.repo, pull: call.pull.number } : null} /></p>
   {call !== null && <p class="ao-more">{call.by === viewer ? "You" : <a href={profilePath(call.by)}>{call.by}</a>} {call.pull !== null ? <>{call.verdict === "done" ? "merged" : "asked for changes on"} {pull === undefined ? "its pull request" : <a href={pullPath(call.pull.repo, call.pull.number)}>{pull.title}</a>}</> : call.verdict === "done" ? "called it done" : "said not yet"} <Time at={call.at} format="words" />{call.pull === null && reason !== "" ? <>: “{reason}”</> : "."}</p>}
   {claimed && asked.claimedAt !== null && <p class="ao-more">{short} said it was done <Time at={asked.claimedAt} format="words" />, and nobody answered.</p>}
+  {/* Who did that, and when, was the first thing a new reader asked. */}
+  {next !== null ? <p class="ao-more">{next.setBy === viewer ? "You" : <a href={profilePath(next.setBy)}>{next.setBy}</a>} gave it the other job <Time at={next.setAt} format="words" />{next.sentence.trim() !== "" && <>: “{gist(next.sentence, 120)}”</>}</p>
+    : asked.ended !== "done" && <p class="ao-more">That was <Time at={asked.endedAt} format="words" />.</p>}
   <p class="ao-more">{on !== undefined && issue !== null && <><a href={issuePath(issue.repository, issue.number)}>{named}</a> · </>}<a href={goalSetPath(login, asked.setAt)}>What {short} said then</a></p>
 </div>
 <style>

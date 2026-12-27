@@ -52,5 +52,5 @@ void test("says nothing where nobody knows how it stands", () => {
 void test("one said to be done that nobody looked at isn't called not done", () => {
   assert.match(endedWithout("replaced", false).says, /^Not done/);
   for (const ended of ["replaced", "retired"] as const)
-    assert.match(endedWithout(ended, true).says, /^Its agent said it was done/);
+    assert.match(endedWithout(ended, true).says, /^The agent said it was done/);
 });

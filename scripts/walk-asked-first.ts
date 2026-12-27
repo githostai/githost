@@ -194,7 +194,9 @@ export default async function walk(w: Walk): Promise<void> {
   ]);
   check(
     "it says who gave it the other",
-    /lead asked for/.test(replaced),
+    /lead gave it the other job .*Count the life jackets/.test(replaced) &&
+      /While it was on what you asked for, it said/.test(replaced) &&
+      !/Working on Count/.test(replaced),
     replaced.slice(0, 600),
   );
   // And whoever didn't ask reads of the job it has now.

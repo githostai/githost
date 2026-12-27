@@ -87,10 +87,10 @@ export function endedWithout(
       ? "Not done: the job was taken back"
       : ended === "retired"
         ? claimed
-          ? "Its agent said it was done, and retired"
-          : "Not done: its agent has retired"
+          ? "The agent said it was done, and retired"
+          : "Not done: the agent has retired"
         : claimed
-          ? "Its agent said it was done, and was given another job"
-          : "Not done: its agent was given another job";
+          ? "The agent said it was done, and was given another job"
+          : "Not done: the agent was given another job";
   return { came: "stopped", says };
 }

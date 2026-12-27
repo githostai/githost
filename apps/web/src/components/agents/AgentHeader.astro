@@ -265,7 +265,10 @@ const retries = state.refused === "wake";
 const asleep = state.live && state.state !== "running" && state.state !== "starting" && state.next !== "fund" && state.next !== "renew" && state.limited !== true && state.trying !== true && !noKey && live !== undefined && live.state === "asleep" && !closedThere(live);
 // Working: on its goal, in the person's terms.
 const goal = !leadBelow && stands?.is === "working" && live !== undefined && !waitsOnGoal && heldHere === null ? live.goal : null;
-const working = goal === null ? null : { words: goalWords(goal), href: goalHref(goal) };
+// One set since this turn began isn't what it has worked on all that time: "on “Count the life jackets” for 11 hours" was said of
+// a job a minute old (githost#1130). Its goal's own line has it, and whether it has been read.
+const setSince = live?.goalSetAt != null && stands?.since != null && live.goalSetAt > stands.since;
+const working = goal === null || setSince ? null : { words: goalWords(goal), href: goalHref(goal) };
 /** What it asked the viewer and waits for, between turns: as `asksNow` has it in one. */
 const restAsks = resting !== null && resting.kind === "waiting" && resting.asking === viewer && resting.asked !== null && !gone ? { login: viewer, since: resting.asked.since, asked: resting.asked } : null;
 /** The question said under its state: one it asked on an issue is said between turns too, since nothing else here says where. */
