@@ -330,6 +330,25 @@ function selectActs(
     .map(({ said, ...row }) => ({ ...row, ...GoalJson.said(row.kind, said) }));
 }
 
+const BRIEFLESS =
+  "SELECT seq, kind, at, by, version, CASE WHEN said ->> '$.goal' IS NULL THEN said ELSE json_set(said, '$.goal.body', '') END AS said ";
+
+/** Its last `limit` acts, newest first, their briefs left out. */
+function selectLastActs(
+  sql: SqlStorage,
+  accountId: number,
+  limit: number,
+): Goal.Act[] {
+  return sql
+    .exec<ActRow>(
+      BRIEFLESS + "FROM GoalAct WHERE accountId = ? ORDER BY seq DESC LIMIT ?",
+      accountId,
+      limit,
+    )
+    .toArray()
+    .map(({ said, ...row }) => ({ ...row, ...GoalJson.said(row.kind, said) }));
+}
+
 /**
  * Its acts before `before` (all when null), newest first, back to the one that gave it the `goals`th goal, their briefs
  * left out; `more`: it was given others before those.
@@ -353,7 +372,7 @@ function selectGoalsPage(
   if (oldest === undefined) return { acts: [], more: false };
   const acts = sql
     .exec<ActRow>(
-      "SELECT seq, kind, at, by, version, CASE WHEN said ->> '$.goal' IS NULL THEN said ELSE json_set(said, '$.goal.body', '') END AS said " +
+      BRIEFLESS +
         "FROM GoalAct WHERE accountId = ? AND seq < ? AND seq >= ? ORDER BY seq DESC",
       accountId,
       before ?? Number.MAX_SAFE_INTEGER,
@@ -444,6 +463,7 @@ export {
   selectActs,
   selectAfterGoal,
   selectGoalsPage,
+  selectLastActs,
   set,
   setPulls,
   setState,
