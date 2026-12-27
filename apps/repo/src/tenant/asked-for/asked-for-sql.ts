@@ -3,6 +3,7 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../../migrations/asked-for/0001-tables.sql";
 import migration0002 from "../../../migrations/asked-for/0002-jobs.sql";
+import migration0003 from "../../../migrations/asked-for/0003-old-gone.sql";
 import done0001 from "../../../migrations/asked-for-done/0001-index.sql";
 import left0001 from "../../../migrations/asked-for-left/0001-index.sql";
 import type * as AskedFor from "./asked-for.ts";
@@ -10,6 +11,7 @@ import type * as AskedFor from "./asked-for.ts";
 const askedForMigrations: readonly Migration[] = [
   { aspect: "asked-for", version: 1, name: "tables", sql: migration0001 },
   { aspect: "asked-for", version: 2, name: "jobs", sql: migration0002 },
+  { aspect: "asked-for", version: 3, name: "old-gone", sql: migration0003 },
   { aspect: "asked-for-done", version: 1, name: "index", sql: done0001 },
   { aspect: "asked-for-left", version: 1, name: "index", sql: left0001 },
 ];

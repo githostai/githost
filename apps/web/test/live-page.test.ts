@@ -11,6 +11,7 @@ import {
   LIVE_MS,
   movedOn,
   notLive,
+  missedAsk,
   paceMs,
   REFUSED_MS,
   refusedMs,
@@ -272,6 +273,12 @@ void test("a page that isn't live says so, and when it goes on where it knows", 
     /isn't live just now: your open pages have asked .*by itself at .*47/,
   );
   assert.match(notLive(undefined), /isn't live just now.*tries again/);
+});
+
+void test("one ask without an answer is asked again soon and not told; two in a row are (githost#1130)", () => {
+  assert.deepEqual(missedAsk(1), { wait: LIVE_MS, say: false });
+  assert.deepEqual(missedAsk(2), { wait: REFUSED_MS, say: true });
+  assert.deepEqual(missedAsk(9), { wait: REFUSED_MS, say: true });
 });
 
 void test("a box the reader opened holds its part as it is, though nothing is typed in it yet", () => {

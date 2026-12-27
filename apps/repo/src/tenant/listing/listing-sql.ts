@@ -16,6 +16,7 @@ import listingIncident0002 from "../../../migrations/listing-incident/0002-aslee
 import listingIncident0003 from "../../../migrations/listing-incident/0003-whose.sql";
 import listingSpend0001 from "../../../migrations/listing-spend/0001-tables.sql";
 import listingSpend0002 from "../../../migrations/listing-spend/0002-live.sql";
+import listingSpend0003 from "../../../migrations/listing-spend/0003-no-unlimited.sql";
 import listingRetired0001 from "../../../migrations/listing-retired/0001-tables.sql";
 import listingResting0001 from "../../../migrations/listing-resting/0001-since.sql";
 import listingRunCause0001 from "../../../migrations/listing-run-cause/0001-cause.sql";
@@ -181,6 +182,12 @@ const listingMigrations: readonly Migration[] = [
     version: 2,
     name: "live",
     sql: listingSpend0002,
+  },
+  {
+    aspect: "listing-spend",
+    version: 3,
+    name: "no-unlimited",
+    sql: listingSpend0003,
   },
   // The order of those that aren't at work: two indexes of agent_listing, an aspect of its own, after the
   // columns its condition reads.
