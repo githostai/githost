@@ -654,6 +654,8 @@ export interface AgentProfile {
     readonly issue: AgentGoal.Issue | null;
     readonly setAt: number;
     readonly version: number;
+    /** It had a brief, which the page of the agent's goals shows. */
+    readonly briefed: boolean;
     readonly claimedAt: number | null;
     readonly ended: AgentGoal.Asked["ended"];
     /** The viewer ended it themself. */

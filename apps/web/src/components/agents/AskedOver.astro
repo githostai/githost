@@ -50,7 +50,7 @@ const reason = call === null ? "" : gist(call.reason);
   {next !== null ? <p class="ao-more">{next.setBy === viewer ? "You" : <a href={profilePath(next.setBy)}>{next.setBy}</a>} gave it the other job <Time at={next.setAt} format="words" />{next.sentence.trim() !== "" && <>: “{gist(next.sentence, 120)}”</>}</p>
     : asked.ended !== "done" && !ownEnd && <p class="ao-more">That was <Time at={asked.endedAt} format="words" />.</p>}
   <p class="ao-more">{on !== undefined && issue !== null && <><a href={issuePath(issue.repository, issue.number)}>{named}</a> · </>}<a href={goalSetPath(login, asked.setAt)}>What {short} said then</a></p>
-  {againAt !== null && <p class="ao-again"><a class="btn btn-sm" href={againAt}>Ask for this again…</a> <span class="ao-more">A new agent gets your words{asked.ended === "replaced" && `, and ${short} keeps the job it has`}.</span></p>}
+  {againAt !== null && <p class="ao-again"><a class="btn btn-sm" href={againAt}>Ask for this again…</a> <span class="ao-more">A new agent gets your words{asked.ended === "replaced" && `, and ${short} keeps the job it has`}.{asked.briefed && ` The longer brief under them doesn't go along: copy it from “What ${short} said then”.`}</span></p>}
 </div>
 <style>
   .ao { display: flex; flex-direction: column; gap: var(--space-pair); padding-inline: var(--head-inset); overflow-wrap: anywhere; }

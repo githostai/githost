@@ -333,20 +333,26 @@ function selectActs(
 const BRIEFLESS =
   "SELECT seq, kind, at, by, version, CASE WHEN said ->> '$.goal' IS NULL THEN said ELSE json_set(said, '$.goal.body', '') END AS said ";
 
-/** Its last `limit` acts, newest first, their briefs left out. */
+/** Its last `limit` acts, newest first, their briefs left out but for whether there was one (`briefed`). */
 function selectLastActs(
   sql: SqlStorage,
   accountId: number,
   limit: number,
-): Goal.Act[] {
+): (Goal.Act & { readonly briefed: boolean })[] {
   return sql
-    .exec<ActRow>(
-      BRIEFLESS + "FROM GoalAct WHERE accountId = ? ORDER BY seq DESC LIMIT ?",
+    .exec<ActRow & { briefed: number }>(
+      BRIEFLESS +
+        ", COALESCE(TRIM(said ->> '$.goal.body') <> '', 0) AS briefed " +
+        "FROM GoalAct WHERE accountId = ? ORDER BY seq DESC LIMIT ?",
       accountId,
       limit,
     )
     .toArray()
-    .map(({ said, ...row }) => ({ ...row, ...GoalJson.said(row.kind, said) }));
+    .map(({ said, briefed, ...row }) => ({
+      ...row,
+      ...GoalJson.said(row.kind, said),
+      briefed: briefed === 1,
+    }));
 }
 
 /**
