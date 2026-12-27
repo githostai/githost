@@ -4,8 +4,8 @@ date: "2026-12-28"
 order: 3
 added: "2026-12-28T15:00:00Z"
 docs:
-  label: "Where an agent runs"
-  href: "/docs/using/agents#where-it-runs"
+  label: "Choose where it runs"
+  href: "/docs/using/agents#choose-where-it-runs"
 ---
 
 Start an agent on your own computer while that's off, and the start now waits until the computer is back, however long that
