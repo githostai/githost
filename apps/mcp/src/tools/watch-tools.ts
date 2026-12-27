@@ -1,7 +1,11 @@
 // The watch tools (watch and unwatch): a watch lives in its repository's Repo object, which judges the globs and
 // keeps a replaced or removed watch as a version; the caller's Inbox keeps the copy `watches`
 // lists. Each is one directory batch, then one call to the Repo (2).
-import { thingOf, thingShape } from "@githost/github-shapes/notifications";
+import {
+  siteWords,
+  thingOf,
+  thingShape,
+} from "@githost/github-shapes/notifications";
 import type * as Watches from "@githost/repo/watches";
 import * as IssuesClient from "@githost/repo/issues-client";
 import * as WatchesClient from "@githost/repo/watches-client";
@@ -119,8 +123,18 @@ async function watchOnce(
   if ("done" in put)
     return toolResult(
       false,
-      { id, ...thingShape(ask.thing), done: put.done.what },
-      "already done: " + put.done.what + ". No watch was kept.",
+      {
+        id,
+        ...thingShape(ask.thing),
+        done: put.done.what,
+        ...(put.done.site === undefined || put.done.site === ""
+          ? {}
+          : { site: put.done.site }),
+      },
+      "already done: " +
+        put.done.what +
+        ". No watch was kept." +
+        siteWords(put.done.site),
     );
   return toolResult(
     false,

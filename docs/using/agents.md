@@ -639,8 +639,11 @@ happens when the computer goes offline, updating, and taking it off githost.
   wrong if its agent stopped short, under **Your agents** while it's being worked on, and in what was done once it's
   done. That holds whichever agent you gave it to, one that another agent leads too.
   At the top, **You asked for 9 things** counts them all and says how many wait for you, have stopped, are being worked on
-  or are done. Press it for the list, by the day you asked. What was done more than a week ago isn't in it:
-  [search](search.md) finds that by your words.
+  or are done. Press it for the list, by the day you asked. Each line has where that job stands and what its agent said last, or what it asks you.
+  The latest few that are done say whether they're online, where githost can tell. The list stays open when you come back to it.
+  A job its agent was taken off before it was done is there too, for a week, and says so: **Not done: the agent was given another job**.
+  Where you gave it that other job yourself, it says that instead, and isn't counted among those that have stopped.
+  What was done more than a week ago isn't in it: [search](search.md) finds that by your words.
 
 - **See what's left with you.** **Left with you**, on Home, has the jobs that are between you and an agent, though none of
   them waits. One is an agent you wrote to last whose goal isn't done: it read that and stopped, and goes on when you write to it

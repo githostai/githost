@@ -209,7 +209,13 @@ function doneOf(v: unknown): Inbox.DoneFacet | undefined {
     isStr(v.how) &&
     isInt(v.askedAt) &&
     isStr(v.why)
-    ? { what: v.what, how: v.how, askedAt: v.askedAt, why: v.why }
+    ? {
+        what: v.what,
+        how: v.how,
+        askedAt: v.askedAt,
+        why: v.why,
+        ...(isStr(v.site) ? { site: v.site } : {}),
+      }
     : undefined;
 }
 

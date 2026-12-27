@@ -6710,6 +6710,30 @@ describe("who can be asked to review", () => {
     ).toMatchObject({ readers: [A.stranger], teams: [] });
   });
 
+  it("not to a member who has no role here, though anybody can open it: outside collaborators are People's to show", async () => {
+    const o = tenantName("org");
+    await give(A.stranger, "read");
+    await base(null);
+    await runInDurableObject(
+      env.TenantDomain.getByName(o),
+      (_: TenantDomain, { storage }) => {
+        const { rowsWritten } = storage.sql.exec(
+          "UPDATE repos SET visibility = 'public' WHERE repo_id = ?",
+          REPOS.orgRepo,
+        );
+        expect(rowsWritten).toBeGreaterThan(0);
+      },
+    );
+    const readers = async (): Promise<unknown> =>
+      Reflect.get(
+        Object(await ok(o, "GET", path + "&reviews=1", as("member"))),
+        "readers",
+      );
+    expect(await readers()).toEqual([]);
+    await give(A.member, "read");
+    expect(await readers()).toEqual([A.stranger]);
+  });
+
   it("the teams that can open it: every one where each member can, else those given a role on it", async () => {
     const o = tenantName("org");
     const team = async (slug: string, name: string): Promise<number> =>

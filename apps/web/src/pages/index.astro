@@ -105,7 +105,7 @@ const atWork = [...theirs.filter((a) => !stillWithYou(a) && !sentBack.includes(a
 /** What they asked for themselves that isn't done yet, by whom they asked. */
 const askedOf = new Map([...led, ...home.led.asked, ...home.led.sentBack].flatMap((a) => (a.goal?.byYou === true && a.goal.state !== "done" ? [[home.who(a.agentId).login, a.goal.sentence] as const] : [])));
 /** All they asked for themselves, wherever on this page it stands: how many there are, and what came of each. */
-const yours = yoursOf({ waiting, agents: [...led, ...home.led.asked, ...home.led.sentBack].map((a) => ({ ...a, login: home.who(a.agentId).login })), done: home.yoursDone });
+const yours = yoursOf({ waiting, agents: [...led, ...home.led.asked, ...home.led.sentBack].map((a) => ({ ...a, login: home.who(a.agentId).login })), done: home.yoursDone, left: home.yoursLeft, said: new Map([...agentRows.map((r) => [r.login, r.said] as const), ...[...led, ...home.led.asked, ...home.led.sentBack].map((a) => [home.who(a.agentId).login, a.said] as const)].flatMap(([login, said]) => (said === null ? [] : [[login, said] as const]))) });
 /** Finished ones back in the list for what a merge left the reader to do: no longer among those only counted. */
 const quiet = home.led.quiet - [...withYou, ...sentBack, ...askedElsewhere].filter((a) => home.led.quietIds.includes(a.agentId)).length;
 /** Whose rows wait for the reader, whatever they ask: each is counted once, and never among the others (githost#981). */

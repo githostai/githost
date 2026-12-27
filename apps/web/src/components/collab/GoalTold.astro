@@ -9,33 +9,49 @@
  * - The merge was their Done: it says so, since they never pressed Done, with Not yet for what they find later. Not yet
  *   posts to the agent's own page, which says what came of it.
  * - The agent says it's done, and the merge doesn't answer it, as when it gave something else to show it: that it asks them.
+ * - They asked it to put the change online: that they did, and when, until githost sees it there. Without it, whoever came
+ *   back an hour later read only that it isn't online (githost#1136).
  *
  * @example <GoalTold told={told} agent={{ id: 7, login: "ada/builder-1", shown: "builder-1" }} viewer="ada" repo="ada/boats" />
  */
 import type { GoalOnPull } from "../../lib/goal-on-pull";
 import { agentPath } from "../../lib/format";
 import GoalForms from "../agents/GoalForms.astro";
+import type { Waiting } from "../../lib/repo/ask-online";
+import AskOnline from "./AskOnline.astro";
+import Time from "../Time.astro";
 import NextAgent from "./NextAgent.astro";
 
 interface Props {
-  told: Extract<GoalOnPull, { kind: "told" | "going-on" | "asks" }>;
+  told: Extract<GoalOnPull, { kind: "told" | "going-on" | "asks" | "asked-online" }>;
   agent: { readonly id: number; readonly login: string; readonly shown: string };
   viewer: string;
   repo: string;
-  /** githost hasn't seen the work go online, a while after it was merged (went-out.ts stillNotSeen). */
-  notOnline?: boolean | undefined;
+  /** The change, where githost hasn't seen it go online a while after it was merged (went-out.ts stillNotSeen): its agent can be asked to put it there. */
+  waiting?: Waiting | undefined;
 }
-const { told, agent, viewer, repo, notOnline } = Astro.props;
+const { told, agent, viewer, repo, waiting } = Astro.props;
 const at = agentPath(agent.login);
 ---
 {told.kind === "told" ? (
   <div class="mb-told" data-live-key="goal-told">
     <p class="mb-told-t">You merged this, so <a href={at}>{agent.shown}</a>'s goal is done: “{told.sentence.trim()}”</p>
-    {told.mayCall && <GoalForms goal={{ state: "done", sentence: told.sentence, setBy: viewer, version: told.version, mayCall: true }} takeBack notOnline={notOnline} login={agent.login} agentId={agent.id} shown={agent.shown} viewer={viewer.toLowerCase()} mayChange={false} session="none" action={at} acted={null} />}
+    {told.mayCall && waiting !== undefined && (
+      <div data-live-keep={`ask-online-${String(waiting.number)}-${String(told.version)}`}>
+        <AskOnline server:defer change={waiting} agent={agent} version={told.version}>
+          <p slot="fallback" class="mb-told-ask">Want it online? Say so with Not yet.</p>
+        </AskOnline>
+      </div>
+    )}
+    {told.mayCall && <GoalForms goal={{ state: "done", sentence: told.sentence, setBy: viewer, version: told.version, mayCall: true }} takeBack login={agent.login} agentId={agent.id} shown={agent.shown} viewer={viewer.toLowerCase()} mayChange={false} session="none" action={at} acted={null} />}
   </div>
 ) : told.kind === "asks" ? (
   <div class="mb-told" data-live-key="goal-asks">
     <p class="mb-told-t">{agent.shown} says its goal is done, and asks you whether it is. <a href={`${at}#goal`}>Answer it</a></p>
+  </div>
+) : told.kind === "asked-online" ? waiting !== undefined && (
+  <div class="mb-told" data-live-key="goal-asked-online">
+    <p class="mb-told-t">You asked <a href={at}>{agent.shown}</a> to put it online <Time at={told.at} format="words" />.</p>
   </div>
 ) : (
   <div class="mb-told" data-live-key="goal-open">
@@ -45,5 +61,6 @@ const at = agentPath(agent.login);
 )}
 <style>
   .mb-told { display: flex; flex-direction: column; gap: var(--space-pair); }
+  .mb-told-ask { margin: 0; color: var(--fg-muted); font-size: var(--text-sm); }
   .mb-told-t { margin: 0; overflow-wrap: anywhere; }
 </style>

@@ -164,7 +164,11 @@ function waitsOf(a: AccountRead): StandingWaits<string> | null | undefined {
   // What it left running stops counting after two hours: it then rests on nothing (githost#1155).
   const counts = resting === null || resting.kind === "waiting";
   const own = counts && usage?.waits === "started" ? usage : null;
-  const clauses = resting?.kind === "waiting" ? resting.clauses : [];
+  // A word to another agent that asked nothing is no wait: its page says that it wrote (githost#1161).
+  const clauses =
+    resting?.kind === "waiting"
+      ? resting.clauses.filter((c) => c.told === null)
+      : [];
   const on = clauses.flatMap(({ kind }) =>
     kind === "background" || kind === "wake" ? [] : [kind],
   );

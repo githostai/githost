@@ -5,8 +5,8 @@ import { goalOnPull } from "../src/lib/goal-on-pull.ts";
 type View = Parameters<typeof goalOnPull>[0];
 const ME = 101;
 const ORIGIN = "https://githost.example";
-const open = { repo: "sam/boats", number: 12, mergedAt: null };
-const merged = { ...open, mergedAt: 5 };
+const open = { repo: "sam/boats", number: 12, mergedAt: null, commit: null };
+const merged = { ...open, mergedAt: 5, commit: "3f2a" };
 
 const done: View = {
   goal: null,
@@ -111,6 +111,22 @@ void test("and nothing once the goal is another, was answered since, or nothing 
     { ...working, lastCall: { ...done.lastCall, verdict: "not_yet" as const } },
   ])
     assert.equal(goalOnPull(view, ME, merged, ORIGIN), null);
+});
+
+void test("asked since to put it online, it says when they asked; sent back for anything else, or by somebody else, nothing", () => {
+  const { lastCall } = done;
+  assert.ok(lastCall !== null);
+  const asked = {
+    ...lastCall,
+    verdict: "not_yet" as const,
+    reason: 'Please put it online.\n\nCall `watch` with `live`: "3f2a".',
+    at: 9,
+  };
+  const says = (call: typeof asked) =>
+    goalOnPull({ ...working, lastCall: call }, ME, merged, ORIGIN);
+  assert.deepEqual(says(asked), { kind: "asked-online", at: 9 });
+  assert.equal(says({ ...asked, reason: "The hours are wrong." }), null);
+  assert.equal(says({ ...asked, by: ME + 1 }), null);
 });
 
 void test("said done after the merge: the merge answers it, or the card says that it asks", () => {
