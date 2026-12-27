@@ -38,6 +38,24 @@ function deployed(
   );
 }
 
+/**
+ * Run `runId` finished, and not well: where it was to put a commit somewhere and never got that far, no deployment says
+ * so, and whoever waits for the commit there is told from here (watches/unsent).
+ */
+function runEnded(
+  sql: Repo.Context["sql"],
+  runId: number,
+  conclusion: unknown,
+): void {
+  if (conclusion === "success" || conclusion === "skipped") return;
+  if (WatchesSql.nextLiveThing(sql, "") === undefined) return;
+  QueueSql.enqueue(
+    sql,
+    { type: "watches/unsent", runId, after: "" },
+    { priority: Queue.PRIORITY_BACKGROUND },
+  );
+}
+
 /** A commit's builds moved. */
 const commitMoved = (sql: Repo.Context["sql"], oid: string): void =>
   thingMoved(sql, `commit/${oid}`);
@@ -55,6 +73,7 @@ function eventRecorded(
   for (const n of named) {
     if (n.event === "workflow_run" && event.payload.status === "completed") {
       thingMoved(sql, `run/${id}`);
+      runEnded(sql, Number(id), event.payload.conclusion);
       const oid = event.payload.headOid;
       if (typeof oid === "string") commitMoved(sql, oid);
     }

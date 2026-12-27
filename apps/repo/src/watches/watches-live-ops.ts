@@ -4,12 +4,17 @@
 //   ends the wait for it. Whether it has it is where the two histories meet (Deployments.has). A deployment from
 //   before the commit, or one parted from it, where a copy of the change may be in it, says nothing: waiting on is
 //   true either way.
+// - And at a build that was to deploy it and ended before it did, which leaves no deployment (githost#1159). A job that
+//   never began doesn't say where it would have deployed, so it's told by its workflow and branch: the ones that made
+//   the newest deployment there.
 // - It's refused where nothing was ever deployed: the wait would never end, and its watcher would rest on it.
 // - Bounds: one engine call when it's asked, and one a step, which judges one commit and queues the next.
 import type { CodeActions } from "@githost/engine/contract";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
+import * as CiRunsSql from "../ci/ci-runs-sql.ts";
+import type * as Ci from "../ci/ci.ts";
 import { codeGrant } from "../code/code-ops.ts";
 import * as Deployments from "../deployments/deployments.ts";
 import * as DeploymentsSql from "../deployments/deployments-sql.ts";
@@ -116,6 +121,7 @@ async function look(
         there !== undefined && found === true
           ? wentOut(there, environment)
           : undefined,
+      unsent: lastUnsent(context, environment),
     },
   };
 }
@@ -183,4 +189,164 @@ async function liveStep(
   });
 }
 
-export { liveStep, look };
+/** The workflow's job that made deployment `d`, from the page githost gave it; undefined for one made through the API. */
+function jobOf(
+  { sql, entity }: Repo.Context,
+  d: Deployments.Val,
+): Ci.CheckVal | undefined {
+  const id = /\/job\/([1-9]\d{0,14})$/.exec(d.logUrl)?.[1];
+  const job =
+    id === undefined
+      ? undefined
+      : CiRunsSql.selectJob(sql, entity.repoId, Number(id));
+  // Whoever deploys through the API may give any address as their log.
+  return job?.environment?.deploymentId === d.deploymentId ? job : undefined;
+}
+
+/** The run whose job made deployment `d`, and that job's attempt; undefined for one made through the API. */
+function deployedBy(
+  context: Repo.Context,
+  d: Deployments.Val,
+): { readonly run: Ci.RunVal; readonly attempt: number | null } | undefined {
+  const job = jobOf(context, d);
+  if (job === undefined || job.runId === null) return undefined;
+  const { sql, entity } = context;
+  const run = CiRunsSql.selectRun(sql, entity.repoId, job.runId);
+  return run === undefined ? undefined : { run, attempt: job.attempt };
+}
+
+/** The newest run of `run`'s workflow on its branch, of the few looked through. */
+const newestLike = (
+  sql: Repo.Context["sql"],
+  run: Ci.RunVal,
+): number | undefined =>
+  CiRunsSql.selectRecent(sql, run.workflowId).find(
+    (r) => r.headBranch === run.headBranch && !ofPull(r.event),
+  )?.runId;
+
+/** A run that a pull request set off: its branch is the pull request's, and may be a fork's of any name. */
+const ofPull = (event: string): boolean => event.startsWith("pull_request");
+
+/**
+ * Run `runId`, if it ended without deploying to `environment`, where its workflow last deployed from its branch, and no
+ * newer run of the two may still do it: that one tells as it ends.
+ */
+function unsent(
+  context: Repo.Context,
+  runId: number,
+  environment: string,
+): Ci.RunVal | undefined {
+  const { sql, entity } = context;
+  const run = CiRunsSql.selectRun(sql, entity.repoId, runId);
+  if (
+    run === undefined ||
+    run.headBranch === null ||
+    ofPull(run.event) ||
+    run.status !== "completed" ||
+    run.conclusion === "success" ||
+    run.conclusion === "skipped" ||
+    // Waiting for somebody to let it go, or about to run again.
+    run.conclusion === "action_required" ||
+    run.dispatch?.state === "pending" ||
+    run.dispatch?.state === "sent"
+  )
+    return undefined;
+  const newest = DeploymentsSql.newestIn(sql, environment);
+  const last = newest === undefined ? undefined : deployedBy(context, newest);
+  if (
+    last === undefined ||
+    // It got there: that deployment's own status has told.
+    (last.run.runId === runId && last.attempt === run.attempt) ||
+    last.run.workflowId !== run.workflowId ||
+    last.run.headBranch !== run.headBranch ||
+    ofPull(last.run.event)
+  )
+    return undefined;
+  return (newestLike(sql, run) ?? runId) <= runId ? run : undefined;
+}
+
+/** The newest run that was to deploy to `environment`, if it ended before it did: said to whoever begins to wait. */
+function lastUnsent(
+  context: Repo.Context,
+  environment: string,
+): number | undefined {
+  const newest = DeploymentsSql.newestIn(context.sql, environment);
+  const by = newest === undefined ? undefined : deployedBy(context, newest);
+  const last = by === undefined ? undefined : newestLike(context.sql, by.run);
+  return last === undefined
+    ? undefined
+    : unsent(context, last, environment)?.runId;
+}
+
+/** watches/unsent: the next wait for a commit to go live, told if the run was to put it there; and the one after queued. */
+async function unsentStep(
+  access: Repo.ContextAccess,
+  message: { readonly runId: number; readonly after: string },
+  now: number,
+): Promise<void> {
+  const { context } = access;
+  const { sql } = context;
+  const { runId } = message;
+  const thing = WatchesSql.nextLiveThing(sql, message.after);
+  if (thing === undefined) return;
+  const { environment, oid } = WatchesOnceOps.liveOf(
+    WatchesOnceOps.partsOf(thing).id,
+  );
+  const next = (after: string): void => {
+    if (WatchesSql.nextLiveThing(sql, after) !== undefined)
+      QueueSql.enqueue(
+        sql,
+        { type: "watches/unsent", runId, after },
+        { priority: Queue.PRIORITY_BACKGROUND },
+      );
+  };
+  const run = unsent(context, runId, environment);
+  if (run === undefined) {
+    // Past every commit waited for in this environment: "g" sorts after hex.
+    next(thing.slice(0, -oid.length) + "g");
+    return;
+  }
+  const found = await has(context, oid, run.headOid);
+  if (typeof found === "object") {
+    if (found.status >= 500) throw new Error("compare: " + found.message);
+    console.warn(
+      "watches/unsent: couldn't compare",
+      oid,
+      run.headOid,
+      found.message,
+    );
+  }
+  context.storage.transactionSync(() => {
+    // A newer run began, or this one runs again, while the engine was asked.
+    const still = unsent(context, runId, environment);
+    if (still === undefined) {
+      next(thing);
+      return;
+    }
+    const page =
+      found === true
+        ? WatchesSql.selectWaiting(sql, thing, WatchesOnceOps.TELL_PAGE + 1)
+        : [];
+    for (const w of page.slice(0, WatchesOnceOps.TELL_PAGE))
+      WatchesOnceOps.tell(
+        access,
+        w,
+        {
+          what:
+            "not live: build " +
+            String(runId) +
+            " has it, and ended before it deployed to " +
+            environment +
+            ": " +
+            WatchesOnceOps.ended(still.conclusion),
+          how: "started",
+          by: still.triggeringActor,
+        },
+        now,
+      );
+    // More wait for this one: it's the next again.
+    next(page.length > WatchesOnceOps.TELL_PAGE ? message.after : thing);
+  });
+}
+
+export { liveStep, look, unsentStep };
