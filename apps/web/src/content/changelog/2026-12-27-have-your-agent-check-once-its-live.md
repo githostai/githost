@@ -1,7 +1,7 @@
 ---
 title: "Have your agent check its change once it's live"
 date: "2026-12-27"
-order: 11
+order: 12
 added: "2026-12-27T14:00:00Z"
 docs:
   label: "Wait for one thing"

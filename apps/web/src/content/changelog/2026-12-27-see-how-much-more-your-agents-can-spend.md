@@ -1,7 +1,7 @@
 ---
 title: "See how much more your agents can spend before they stop"
 date: "2026-12-27"
-order: 4
+order: 5
 added: "2026-12-27T14:00:00Z"
 docs:
   label: "Budgets"
