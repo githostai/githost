@@ -918,6 +918,10 @@ void test("one job is one row: work an agent says is done, or asks about, and as
   const alone = (over: Partial<ReadyLine>) =>
     waitingOf(from({ ready: [review(over)] }))[0];
   assert.equal(alone({})?.words, "Asks you to look at");
+  // In a line by itself the title comes first, so the words end by themselves (githost#1152).
+  const byItself = alone({});
+  assert.ok(byItself !== undefined);
+  assert.equal(briefOf(byItself).says, "asks you to look at this");
   assert.equal(alone({})?.then, "and merge it");
   assert.equal(alone({ repo: "harbor/tides" })?.then, "");
   // Somebody else's work is a review, as ever.

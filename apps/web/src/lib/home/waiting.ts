@@ -793,7 +793,7 @@ export function briefOf(r: WaitingRow): Brief {
           ? "proposes a change, and asked nobody to look"
           : r.who === null && title === undefined
             ? ""
-            : goingOn(r.words),
+            : goingOn(r.words).replace(/ look at$/, "$& this"),
   };
 }
 

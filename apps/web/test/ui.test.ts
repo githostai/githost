@@ -10198,10 +10198,11 @@ void describe("server rendering", () => {
       )?.[0] ?? "";
     const counted = await rowAt(wentTo);
     assert.match(counted, /Its goal is done[\s\S]*You said so/);
-    assert.doesNotMatch(counted, /It says its goal is done/);
+    assert.doesNotMatch(counted, /It says its goal is done|class="sr-asks"/);
+    // Marked beside its name too, like the others that wait for her (githost#1152).
     assert.match(
       await rowAt(wentTo.replace(/answered_at=\d+/, "answered_at=300")),
-      /It says its goal is done/,
+      /class="sr-asks"[\s\S]*Waiting for you[\s\S]*It says its goal is done/,
     );
     const bareDone = await answer({
       agent: String(2 ** 40 + 1),
