@@ -28,7 +28,7 @@ const days = byDay(asked);
       <li class="item-row">
         <div class="item-main">
           <a class="item-title" href={a.href}>{gist(a.title, 160)}</a>
-          <p class="meta-line facts-line"><span class:list={["yr-came", `yr-${a.came}`]}>{a.says}</span><span>you asked <a href={accountPath(a.agent, "agent")} title={a.agent}>{agentShown(a.agent, a.agent.split("/").at(0) ?? a.agent)}</a></span>{a.askedAt !== null && <span><Time at={a.askedAt} format="time" /></span>}</p>
+          <p class="meta-line facts-line"><span class:list={["yr-came", `yr-${a.came}`]}>{a.says}</span><span><a href={accountPath(a.agent, "agent")} title={a.agent}>{agentShown(a.agent, a.agent.split("/").at(0) ?? a.agent)}</a></span>{a.askedAt !== null && <span><Time at={a.askedAt} format="time" /></span>}</p>
         </div>
       </li>
     ))}
