@@ -94,11 +94,14 @@ void test("what you asked for yourself is in your words, and leads to what chang
   const [job] = jobs(asked);
   assert.equal(job?.title, asked.words);
   assert.equal(job.agent, "ada/porter");
-  assert.equal(job.see, "/ada/trip/pull/9");
+  assert.deepEqual(job.shown, {
+    page: "/ada/trip/pull/9",
+    changes: "/ada/trip/pull/9/files",
+  });
   assert.match(job.href, /\/ada\/porter|ada\/porter/);
   const commit = { kind: "commit" as const, ref: `ada/trip@${"e".repeat(40)}` };
   assert.equal(
-    jobs({ ...asked, shown: commit })[0]?.see,
+    jobs({ ...asked, shown: commit })[0]?.shown?.changes,
     `/ada/trip/commit/${"e".repeat(40)}`,
   );
   // On another site, or nothing given: no link, and still there.
@@ -106,8 +109,8 @@ void test("what you asked for yourself is in your words, and leads to what chang
     kind: "pull_request" as const,
     ref: "https://x.test/a/b/pull/1",
   };
-  assert.equal(jobs({ ...asked, shown: away })[0]?.see, null);
-  assert.equal(jobs({ ...asked, shown: null })[0]?.see, null);
+  assert.equal(jobs({ ...asked, shown: away })[0]?.shown, null);
+  assert.equal(jobs({ ...asked, shown: null })[0]?.shown, null);
   // An agent that isn't there any more has no page to lead to.
   assert.deepEqual(jobs({ ...asked, agent_id: 6 }), []);
 });

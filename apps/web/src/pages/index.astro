@@ -401,7 +401,7 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
                   <div class="item-main">
                     {/* In the words they asked it in: that's what somebody back an hour later looks for (githost#1154). */}
                     <a class="item-title" href={d.href}>{d.title}</a>
-                    <p class="meta-line facts-line"><span>You asked <a href={accountPath(d.agent, "agent")} title={d.agent}>{agentShown(d.agent, ownerOfLogin(d.agent))}</a></span>{d.see !== null && <span><a href={d.see}>See what changed<span class="sr-only">: {d.title}</span></a></span>}<span>done <Time at={d.at} format="words" /></span></p>
+                    <p class="meta-line facts-line"><span>You asked <a href={accountPath(d.agent, "agent")} title={d.agent}>{agentShown(d.agent, ownerOfLogin(d.agent))}</a></span>{d.shown !== null && <span><a href={d.shown.changes}>See what changed<span class="sr-only">: {d.title}</span></a></span>}<span>done <Time at={d.at} format="words" /></span></p>
                   </div>
                 </li>
               ) : d.pull !== null ? (
@@ -425,7 +425,7 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
               )}
             </ul>
           {/* A reader set these beside the day's spend, whose costliest jobs were merged and still open, and took them for all of it (githost#1135). */}
-          <p class="hint">Issues that are closed, and what you asked an agent for yourself. An issue that's still open may have had work merged.</p>
+          <p class="hint">Closed issues, and what you asked an agent for yourself. Other work may have been merged too.</p>
         </section>
       )}
 

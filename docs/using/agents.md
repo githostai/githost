@@ -602,7 +602,7 @@ happens when the computer goes offline, updating, and taking it off githost.
   under **Ready to use** isn't listed here again. Work merged for an issue that's still open isn't here until that issue is closed. For work
   pushed straight, **See what changed** leads to the commit. Where githost knows of neither, a link leads to what the agent said as it closed the issue.
   What you asked an agent for yourself is here too once it's done, in your own words, whichever agent you gave it to and whether or not there
-  was an issue. It leads to what came of it, and **See what changed** to the pull request or commit. Work that's here
+  was an issue. It leads to what came of it, and **See what changed** to the lines that were changed. Work that's here
   as an issue isn't listed twice. **Today** and **Last 7 days** show more.
 
 - **See what's left with you.** **Left with you**, on Home, has the jobs that are between you and an agent, though none of

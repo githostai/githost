@@ -236,7 +236,7 @@ export default async function walk(w: Walk): Promise<void> {
       await shot(`home-${String(width)}-${colorScheme}`);
     }
   await row.getByRole("link", { name: "See what changed" }).click();
-  await page.waitForURL(`**/${REPO}/pull/${n}`);
+  await page.waitForURL(`**/${REPO}/pull/${n}/files`);
   await page.goBack();
   await row.getByRole("link", { name: ASKED, exact: true }).click();
   await page.waitForURL(/goal=\d+/);

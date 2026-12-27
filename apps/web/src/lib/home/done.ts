@@ -1,6 +1,6 @@
 // What got done since the reader last looked, Home's "Done": from Home's own read of it, so it costs no call. Pure.
 import type * as HomeRest from "@githost/rest/home";
-import { shownPath } from "../account/shows-done.ts";
+import { shownPaths } from "../account/shows-done.ts";
 import { gist } from "../feedrows.ts";
 import { commitPath, goalSetPath, issuePath, pullPath } from "../format.ts";
 import type { ToTry } from "./to-try.ts";
@@ -34,8 +34,11 @@ export interface DoneJob {
   readonly agent: string;
   /** The issue it is, where it's only that, in a repository they read now. */
   readonly issue: { readonly repo: string; readonly number: number } | null;
-  /** The pull request or commit that showed it; null where its agent gave neither. */
-  readonly see: string | null;
+  /**
+   * The pull request or commit that showed it, and where what it changed is: a new reader took "See what changed" to show
+   * the change, and was two presses away from it on the conversation (githost#1154). Null where its agent gave neither.
+   */
+  readonly shown: { readonly page: string; readonly changes: string } | null;
   /** When it was called done, in ms. */
   readonly at: number;
 }
@@ -111,7 +114,7 @@ export function jobsOf(
           j.issue === null || repo === undefined
             ? null
             : { repo, number: j.issue.number },
-        see: j.shown === null ? null : shownPath(j.shown, origin),
+        shown: j.shown === null ? null : shownPaths(j.shown, origin),
         at: Date.parse(j.done_at),
       },
     ];
@@ -131,7 +134,8 @@ export const jobsBeside = (
       !done.some(
         (d) =>
           (j.issue?.repo === d.repo && j.issue.number === d.number) ||
-          (j.see !== null && (j.see === d.pull?.href || j.see === d.see?.href)),
+          (j.shown !== null &&
+            (j.shown.page === d.pull?.href || j.shown.page === d.see?.href)),
       ),
   );
 

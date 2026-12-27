@@ -1,7 +1,13 @@
 // What an agent gave as showing that its goal is done, as whoever decides Done or Not yet reads it (githost/githost#157):
 // what to call each thing, and where it opens. The agent names them itself, as `owner/name#12` or an address. Pure.
 import type * as Goal from "@githost/auth/goal";
-import { commitPath, issuePath, pullPath, short } from "../format.ts";
+import {
+  commitPath,
+  issuePath,
+  pullFilesPath,
+  pullPath,
+  short,
+} from "../format.ts";
 import { refKey, type RefsNow, type StatusRef } from "../status-refs.ts";
 
 /** One thing that shows it, as a page says it. */
@@ -103,15 +109,19 @@ export function onlyCommit(
     : commitNamed(shown.ref, origin);
 }
 
-/** Where the pull request or commit that `shown` names opens here; null for one that's somewhere else, or no name of one. */
-export function shownPath(
+/** The page here of the pull request or commit that `shown` names, and where what it changed is; null for one that's somewhere else, or no name of one. */
+export function shownPaths(
   shown: Pick<Goal.Evidence, "kind" | "ref">,
   origin: string,
-): string | null {
+): { readonly page: string; readonly changes: string } | null {
   const pull = onlyPull([shown], origin);
-  return pull === null
-    ? (commitNamed(shown.ref, origin)?.href ?? null)
-    : pullPath(pull.repo, pull.number);
+  if (pull !== null)
+    return {
+      page: pullPath(pull.repo, pull.number),
+      changes: pullFilesPath(pull.repo, pull.number),
+    };
+  const commit = commitNamed(shown.ref, origin);
+  return commit === null ? null : { page: commit.href, changes: commit.href };
 }
 
 /** The issues and pull requests they name, for the page's one lookup of titles. */
