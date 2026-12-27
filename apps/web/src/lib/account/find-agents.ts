@@ -35,6 +35,7 @@ import {
 } from "@githost/directory/read";
 import type { Listing } from "@githost/repo/tenant";
 import * as Tenant from "@githost/repo/tenant";
+import * as Agents from "@githost/rest/agents";
 import { MAX_OWNERS } from "@githost/rest/owners";
 import { tellable } from "../people-box/suggest-people";
 import type { Services } from "../services/request";
@@ -630,7 +631,10 @@ export async function findAgents(
   };
 }
 
-/** Who started those that never said anything, which is all their row can say of them: one read, or none. */
+/**
+ * Who set each one's goal and who last answered it, whose move it is once it stops, and who started
+ * those that never said anything, which is all their row can say of them: one read, or none.
+ */
 async function makersOf(
   s: Services,
   listed: readonly AgentNamed[],
@@ -639,9 +643,13 @@ async function makersOf(
   const ids = new Set(
     listed.flatMap((a) => {
       const row = rows.get(a.id);
-      return row === undefined || row.status !== null || row.creatorId === null
-        ? []
-        : [row.creatorId];
+      if (row === undefined) return [];
+      return [
+        ...(row.status !== null || row.creatorId === null
+          ? []
+          : [row.creatorId]),
+        ...Agents.namedIn(row),
+      ];
     }),
   );
   if (ids.size === 0) return () => "";

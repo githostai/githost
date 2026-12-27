@@ -255,7 +255,7 @@ const idleMine = idle !== null && idleForYou(a, viewer) !== null;
           ? <a class="sr-act" href={steer.href} data-write-open={a.login}>Write<span class="sr-only"> to {shown}</span></a>
           : mayAct && <a class="sr-act" href={`${accountPath(a.login, "agent")}#write-text`}>Write<span class="sr-only"> to {shown}</span></a>)}
       </div>
-    ) : <p class="sr-chosen">Goal not done. It left off <Time at={idle} format="words" />.{a.goal !== null && <> It's <a href={accountPath(a.goal.setBy, a.goal.setBy.includes("/") ? "agent" : "user")}>{agentShown(a.goal.setBy, owner)}</a>'s move: {agentShown(a.goal.setBy, owner)} set the goal{a.goal.setBy.includes("/") && ", and was told that it stopped"}.</>}</p>)}
+    ) : <p class="sr-chosen">Goal not done. It left off <Time at={idle} format="words" />.{a.goal !== null && a.goal.setBy !== "" && <> It's <a href={accountPath(a.goal.setBy, a.goal.setBy.includes("/") ? "agent" : "user")}>{agentShown(a.goal.setBy, owner)}</a>'s move: {agentShown(a.goal.setBy, owner)} set the goal{a.goal.setBy.includes("/") && ", and was told that it stopped"}.</>}</p>)}
     {a.wroteBack !== null && <p class="sr-back"><WroteBack back={a.wroteBack} self={selfId} shown={shown} offline={trouble?.kind === "away" ? trouble : null} onGithost={a.onGithost} /></p>}
     {inboxAsk !== undefined && (
       <div class="sr-asked">
