@@ -192,7 +192,7 @@ impl<R: BufRead> Completed<'_, '_, R> {
             at += entry.bytes_in_pack();
             rest.push_back(entry);
             if at - end > most {
-                return Err(LeansOnTooMuch.into());
+                return Err(LeansBadly::OnTooMuch.into());
             }
             Ok(())
         })?;
@@ -232,17 +232,27 @@ fn finish(out: &mut BufWriter<std::fs::File>, end: u64, more: usize) -> Res<Obje
     Ok(id)
 }
 
-/// A bundle whose bases would add more than `ADDED_MOST`, in words for whoever sent it.
-#[derive(Debug)]
-pub(crate) struct LeansOnTooMuch;
+/// A bundle that can't be completed, in words for whoever sent it.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum LeansBadly {
+    /// Its bases would add more than `ADDED_MOST`.
+    OnTooMuch,
+    /// One is something the repository let go of (main.rs `listed_objects`).
+    OnGone,
+}
 
-impl std::fmt::Display for LeansOnTooMuch {
+impl std::fmt::Display for LeansBadly {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("this bundle leans on too much of the history that's already here. Make it again so that it doesn't: git -c pack.window=0 bundle create <file> <branch> ^<commit>")
+        let why = match self {
+            LeansBadly::OnTooMuch => "this bundle leans on too much of the history that's already here",
+            LeansBadly::OnGone => "this bundle leans on history that's no longer part of this repository",
+        };
+        // With a bitmap, git reuses the deltas it has stored whatever its window (2.50).
+        write!(f, "{why}. Make it again so that it doesn't: git -c pack.window=0 -c pack.useBitmaps=false bundle create <file> <branch> ^<commit>")
     }
 }
 
-impl std::error::Error for LeansOnTooMuch {}
+impl std::error::Error for LeansBadly {}
 
 #[cfg(test)]
 mod tests {
@@ -343,7 +353,7 @@ mod tests {
             Ok(())
         };
         let e = index_within(&root.join("much"), &mut &pack[..], &mut all, 100).err().expect("refused");
-        assert!(e.downcast_ref::<LeansOnTooMuch>().is_some(), "{e}");
+        assert_eq!(e.downcast_ref::<LeansBadly>(), Some(&LeansBadly::OnTooMuch), "{e}");
         for dir in ["missing", "much"] {
             assert_eq!(std::fs::read_dir(root.join(dir)).unwrap().count(), 0, "{dir}: nothing left");
         }

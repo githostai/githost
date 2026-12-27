@@ -371,6 +371,7 @@ async function finish(
       size,
       key,
       tips: [...req.tips],
+      readable: PacksSql.selectReadable(context.sql),
       ...checks,
       // githost's own tokens refuse it as they do a push, under the same bypass. Another service's key doesn't.
       tokens: tokensRule(context, subjectOf(access), now),

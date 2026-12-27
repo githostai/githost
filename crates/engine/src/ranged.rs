@@ -1203,20 +1203,21 @@ mod tests {
         line(&src, &["update-ref", "refs/heads/main", &new], b"");
         let bundle = git(&src, &["bundle", "create", "-q", "-", "main", &format!("^{old}")], b"");
         let (url, log, stored) = gateway(HashMap::from([("r/old.pack".to_owned(), of("pack")), ("r/old.idx".to_owned(), of("idx")), ("/internal/imports/r/up".to_owned(), bundle.clone())]));
-        let import = |data: &str, warm: bool, packs: &[&str]| {
+        let import = |data: &str, warm: bool, packs: &[&str], fresh: &[&str]| {
             let cfg = Cfg { data: root.join(data), ..crate::upload_tests::cfg(&url) };
             if warm {
                 let _using = crate::ensure_packs(&cfg, "r", &["r/old.pack".to_owned()]).unwrap();
             }
-            let req = serde_json::json!({"object": "r/up", "size": bundle.len(), "key": format!("r/{data}.pack"), "packs": packs, "tips": []});
+            let req = serde_json::json!({"object": "r/up", "size": bundle.len(), "key": format!("r/{data}.pack"), "packs": packs, "tips": [], "readable": {"reach": null, "fresh": fresh}});
             crate::import(&cfg, "r", req.to_string().as_bytes())
         };
         for (data, warm) in [("cold", false), ("warm", true)] {
             let before = lock(&log).len();
-            let res = import(data, warm, &["r/old.pack"]).unwrap();
+            let res = import(data, warm, &["r/old.pack"], &["r/old.pack"]).unwrap();
             assert_eq!((&res["stored"], &res["error"]), (&true.into(), &serde_json::Value::Null), "{data}: {res}");
             assert_eq!(res["commits"], serde_json::json!([new]), "{data}: only what's new");
             assert!(res["duplicates"].as_u64().unwrap() >= 1, "{data}: the base is in both packs: {res}");
+            assert_eq!(res["used"], serde_json::json!(["r/old.pack"]), "{data}: it relies on the pack it leans on");
             let whole = lock(&log)[before..].iter().filter(|l| *l == "GET r/old.pack whole").count();
             assert!(warm || whole == 0, "{data}: {:?}", lock(&log));
             // Alone, the stored pack is one git accepts: it holds every base it needs.
@@ -1228,8 +1229,12 @@ mod tests {
             git(&alone, &["index-pack", pack.to_str().unwrap()], b"");
             assert_eq!(std::fs::read(pack.with_extension("idx")).unwrap(), lock(&stored)[&format!("r/{data}.idx")], "{data}: the index stored beside it");
         }
-        let said = import("absent", false, &[]).err().expect("refused").to_string();
+        let said = import("absent", false, &[], &[]).err().expect("refused").to_string();
         assert!(said.contains(&format!("this bundle builds on commit {old}, which isn't in this repository")), "{said}");
+        // The pack is listed, and what it holds is what the repository let go of: nothing vouches for it.
+        let said = import("gone", false, &["r/old.pack"], &[]).err().expect("refused").to_string();
+        assert!(said.starts_with("this bundle leans on history that's no longer part of this repository."), "{said}");
+        assert!(!lock(&stored).keys().any(|k| k.starts_with("r/gone")), "nothing stored");
         std::fs::remove_dir_all(&root).ok();
     }
 

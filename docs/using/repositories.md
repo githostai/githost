@@ -253,7 +253,9 @@ here:
 git bundle create rest.bundle main ^<commit>
 ```
 
-The history up to that commit has to be here first. If it isn't, the import is refused and names the commit.
+The history up to that commit has to be here first. If it isn't, the import is refused and names the commit. If the
+import is refused for what its bundle leans on, make the bundle with `git -c pack.window=0 -c pack.useBitmaps=false bundle
+create …`. It's larger, and leans on nothing.
 
 ## Files kept in Git LFS
 
