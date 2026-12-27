@@ -10,6 +10,7 @@ import type { Principal } from "@githost/lib/claims";
 import { beforeAll, expect, it } from "vitest";
 import tables from "../migrations/asked-for/0001-tables.sql";
 import jobs from "../migrations/asked-for/0002-jobs.sql";
+import oldGone from "../migrations/asked-for/0003-old-gone.sql";
 import type * as AskedFor from "../src/tenant/asked-for/asked-for.ts";
 import * as AskedForSql from "../src/tenant/asked-for/asked-for-sql.ts";
 import type { TenantDomain } from "../src/tenant/tenant-domain.ts";
@@ -526,8 +527,7 @@ it("fills itself from the goals an owner's agents have as it writes them after",
   await inOrg((sql) => {
     const written = kept(sql);
     expect(written.entries.length).toBeGreaterThan(10);
-    for (const table of ["asked_for", "asked_for_issue", "job", "job_words"])
-      sql.exec("DROP TABLE " + table);
+    for (const table of ["job", "job_words"]) sql.exec("DROP TABLE " + table);
     sql.exec(tables);
     // Left from a goal before, where a release that didn't write this ran in between.
     sql.exec(
@@ -535,6 +535,14 @@ it("fills itself from the goals an owner's agents have as it writes them after",
         "FROM agent_listing WHERE goal_sentence = 'Fill the cistern'",
     );
     sql.exec(jobs);
+    expect(kept(sql)).toEqual(written);
+    // The tables of the release before go in the one after, and leave this as it was.
+    sql.exec(oldGone);
+    expect(
+      sql
+        .exec("SELECT name FROM sqlite_master WHERE name LIKE 'asked_for%'")
+        .toArray(),
+    ).toEqual([]);
     expect(kept(sql)).toEqual(written);
   });
 });

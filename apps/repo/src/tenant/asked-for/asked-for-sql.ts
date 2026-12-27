@@ -3,11 +3,13 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../../migrations/asked-for/0001-tables.sql";
 import migration0002 from "../../../migrations/asked-for/0002-jobs.sql";
+import migration0003 from "../../../migrations/asked-for/0003-old-gone.sql";
 import type * as AskedFor from "./asked-for.ts";
 
 const askedForMigrations: readonly Migration[] = [
   { aspect: "asked-for", version: 1, name: "tables", sql: migration0001 },
   { aspect: "asked-for", version: 2, name: "jobs", sql: migration0002 },
+  { aspect: "asked-for", version: 3, name: "old-gone", sql: migration0003 },
 ];
 
 /** How many goals set in one millisecond have an id of their own (0002-jobs.sql). */
