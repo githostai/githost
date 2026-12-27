@@ -41,6 +41,16 @@ interface WatchesLiveMessage {
   readonly after: string;
 }
 
+/**
+ * Run `runId` finished, and not well: whoever waits for a commit it has, where it was to deploy, is told if it never got
+ * that far (watches-live-ops.ts). `after`: the last wait judged. One commit or one environment a step.
+ */
+interface WatchesUnsentMessage {
+  readonly type: "watches/unsent";
+  readonly runId: number;
+  readonly after: string;
+}
+
 /** Watches that waited their whole time. */
 interface WatchesExpireMessage {
   readonly type: "watches/expire";
@@ -51,6 +61,7 @@ type WatchesMessage =
   | WatchesSweepMessage
   | WatchesDoneMessage
   | WatchesLiveMessage
+  | WatchesUnsentMessage
   | WatchesExpireMessage;
 
 /** Each step keeps its throw in: the mark stays set, so the step re-queues itself. */
@@ -68,7 +79,8 @@ async function receiveWatchesMessage(
   const retry =
     message.type === "watches/ring" ||
     message.type === "watches/done" ||
-    message.type === "watches/live"
+    message.type === "watches/live" ||
+    message.type === "watches/unsent"
       ? RING_RETRY_MS
       : SWEEP_RETRY_MS;
   try {
@@ -84,6 +96,9 @@ async function receiveWatchesMessage(
         break;
       case "watches/live":
         await WatchesLiveOps.liveStep(self, message, now);
+        break;
+      case "watches/unsent":
+        await WatchesLiveOps.unsentStep(self, message, now);
         break;
       case "watches/expire":
         WatchesOnceOps.expireStep(self, now);
@@ -136,6 +151,15 @@ const watchesPolicies: Queue.Policies<WatchesMessage> = {
     cost: 1,
     // A page of TELL_PAGE told, as a done step tells, beside the deployment and the next commit waited for.
     rows: { read: 1_220, written: 380 },
+  },
+  "watches/unsent": {
+    kind: "must-not-be-lost",
+    ifStuck: "waiting",
+    why: "A run ends once, and one that never got as far as deploying leaves no deployment to say so: a lost step would leave whoever waits for their commit asleep until the next one goes out, or until their watch expires. One commit or one environment a step, so one engine call at most, and ≤ TELL_PAGE watches told.",
+    cost: 1,
+    // A page of TELL_PAGE told, as a live step tells, beside the run, the newest PUT_RIGHT_WINDOW runs of its workflow,
+    // and the deployment and job it's compared with, read again before it tells.
+    rows: { read: 1_440, written: 380 },
   },
   "watches/expire": {
     kind: "must-not-be-lost",

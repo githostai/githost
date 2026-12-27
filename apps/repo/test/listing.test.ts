@@ -2388,6 +2388,33 @@ describe("the owner's listing row", () => {
     // However long ago: nothing else says of one that never read it.
     await sends("idle", A.person, 80);
     expect(await back()).toEqual([id(6)]);
+    // What the caller asked for has a row while it isn't done, whoever leads its agent (githost#1130): the one sent back has it already.
+    const asked = async () =>
+      ((await ask()).led.asked ?? []).map((a) => a.accountId);
+    const asksFor = (state: string, by: number, days = 1) =>
+      within((sql) => {
+        const then = Date.now() - days * 24 * 3_600_000;
+        sql.exec(
+          "UPDATE agent_listing SET goal_state = ?, goal_sentence = 'Name it', goal_set_by = ?, goal_set_at = ?, called_at = NULL, goal_said = NULL, changed_at = ? WHERE account_id = ?",
+          state,
+          by,
+          then,
+          then,
+          id(6),
+        );
+      });
+    expect(await asked()).toEqual([]);
+    await asksFor("working", A.person);
+    expect(await asked()).toEqual([id(6)]);
+    await asksFor("idle", A.person, 6);
+    expect(await asked()).toEqual([id(6)]);
+    // Stopped for longer, it's what's gone wrong that has it.
+    await asksFor("idle", A.person, 8);
+    expect(await asked()).toEqual([]);
+    await asksFor("done", A.person);
+    expect(await asked()).toEqual([]);
+    await asksFor("working", A.stranger);
+    expect(await asked()).toEqual([]);
     // Given another goal, what was said of the one before isn't said of it, though its account still tells it.
     const sent: Listing.Goal = {
       state: "working",
@@ -2979,6 +3006,58 @@ describe("the owner's listing row", () => {
     expect(used.read).toBeLessThanOrEqual(
       declared(TENANT_ROUTES, "GET", "/agents/said").read,
     );
+    // With all it may list beside them, whoever leads those: six merged, six sent back, and six the caller asked for, past
+    // the newest 28, which wait for the caller's answer: the last it looks at (githost#1130).
+    await within((sql) => {
+      const copy = (from: number, n: number, set: string) => {
+        sql.exec(
+          "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?) " +
+            "INSERT INTO agent_listing (account_id, login, name, created_at, path, creator_id, head_id, created, changed_at, run_state) " +
+            "SELECT account_id + ? + i, login || '-' || (? + i), name || i, created_at, path, ?, head_id, created, ?, 'none' " +
+            "FROM agent_listing, n WHERE account_id = ?",
+          n,
+          from,
+          from,
+          A.stranger,
+          now,
+          id(0),
+        );
+        sql.exec(
+          "UPDATE agent_listing SET goal_sentence = 'Name it', goal_set_by = ?, goal_set_at = ? + account_id - ?, " +
+            set +
+            " WHERE account_id > ? AND account_id <= ?",
+          A.person,
+          now - 1_000,
+          id(0) + from,
+          id(0) + from,
+          id(0) + from + n,
+        );
+      };
+      const call = (verdict: string) =>
+        `goal_said = '${JSON.stringify({ claimed: null, call: { verdict, by: A.person, at: now, reason: "", evidence: [], pull: { repoId: 1, repo: "mona/x", number: 1, isPull: true } } })}', called_at = ${String(now)}`;
+      copy(200_000, 6, `goal_state = 'done', ${call("done")}`);
+      copy(300_000, 6, `goal_state = 'working', ${call("not_yet")}`);
+      copy(400_000, 6, "goal_state = 'idle'");
+      copy(
+        500_000,
+        28,
+        `goal_state = 'working', goal_set_at = ${String(now + 5_000)}, run_state = 'running', run_asks = ${String(A.person)}, run_asks_at = ${String(now)}`,
+      );
+    });
+    const all = (await ask()).led;
+    expect(all.sentBack).toHaveLength(Listing.MAX_LED);
+    expect(all.finished).toHaveLength(Listing.MAX_LED);
+    expect(all.asked?.map((a) => a.accountId).toSorted()).toEqual(
+      Array.from({ length: Listing.MAX_LED }, (_, i) => id(0) + 400_001 + i),
+    );
+    const full = await routeRows(env.TenantDomain.getByName(T), ask);
+    console.log("SAID ROWS, EVERY LIST FULL", JSON.stringify(full));
+    expect(full.read).toBeLessThanOrEqual(
+      declared(TENANT_ROUTES, "GET", "/agents/said").read,
+    );
+    await within((sql) => {
+      sql.exec("DELETE FROM agent_listing WHERE account_id > ?", id(0) + 1_000);
+    });
     // At work again, past the week, or somebody else's now, it has no place of its own.
     await wrote(0, "working", 1);
     expect(await led()).not.toContain(id(0));
