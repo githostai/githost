@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   DONE_SHOWN,
   doneBeside,
+  doneOf,
   sameTitle,
   type Done,
 } from "../src/lib/home/done.ts";
@@ -44,4 +45,25 @@ void test("a pull request that goes by its issue's title is known, so it's said 
   assert.equal(sameTitle("Add a map", "Add a map "), true);
   assert.equal(sameTitle("Add a map", "add a map"), true);
   assert.equal(sameTitle("People can't find us", "Add a map"), false);
+});
+
+void test("an issue closed by a push leads to the commit, and one in a repository the viewer doesn't read isn't there (githost#1114)", () => {
+  const closed = {
+    repository_id: 7,
+    issue: { number: 6, title: "Read a header row" },
+    pull_number: null,
+    pull_title: null,
+    commit_id: "e".repeat(40),
+    comment_id: null,
+    closed_at: "2026-12-26T10:00:00Z",
+  };
+  const done = doneOf(
+    [closed, { ...closed, repository_id: 8 }],
+    new Map([[7, "ada/trip"]]),
+  );
+  assert.equal(done.length, 1);
+  assert.deepEqual(done[0]?.see, {
+    href: `/ada/trip/commit/${"e".repeat(40)}`,
+    words: "See what changed",
+  });
 });
