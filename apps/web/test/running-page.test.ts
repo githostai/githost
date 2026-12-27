@@ -418,6 +418,15 @@ void test("a commit that githost recorded on the default branch is in the reposi
     ],
   );
   assert.equal(line([change("bo")], { version, works: true })[1], NOT);
+  // Anybody may open a pull request, under a login they chose: it never heads the line, unless it was the reader's own.
+  const merged = (who: string | null) =>
+    line([change("ada", { kind: "made", pull: { number: 7, by: who } })], {
+      works: true,
+    })[1];
+  assert.equal(merged("bo"), NOT);
+  assert.equal(merged(null), NOT);
+  assert.equal(merged(packer), `From pull request #7 by the agent ${packer}`);
+  assert.equal(merged("ada"), "From pull request #7 by you");
   // Only a commit has it: a pull request's page says that it isn't merged, whatever came with it.
   assert.equal(
     standing("ada/trip", "refs/pull/9/head", true).place,
