@@ -402,6 +402,14 @@ export default async function walk(w: Walk): Promise<void> {
         narrow,
       );
       await shot(`all-${String(width)}-${colorScheme}`);
+      // The finished ones, further down, with whether each is online.
+      await done(ONLINE);
+      await all
+        .locator("li")
+        .filter({ hasText: wordsOf("tide-tables") })
+        .evaluate("(li) => li.scrollIntoView({ block: 'center' })");
+      await page.waitForTimeout(300);
+      await shot(`all-done-${String(width)}-${colorScheme}`);
     }
   await page.goto(`${base}/agents`);
   await page.waitForTimeout(800);
