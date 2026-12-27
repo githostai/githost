@@ -57,6 +57,8 @@ export interface ReachRead {
   funder: string;
   /** The viewer is the agent's person or in its chain: they see Start it… and Fund it…. */
   manage: boolean;
+  /** The viewer could start it by hand, so assigning it something starts it: an owner of its organization too. */
+  can_start: boolean;
   /** Its session is on its way up. */
   starting: boolean;
   /** `stopped` because someone stopped it: it stays so until it's started again. */
@@ -624,7 +626,7 @@ export interface OpenedFor {
   readonly assigned: boolean;
 }
 
-/** Whom a new issue is for, by lowercased login: those ticked as its assignees, then those its text names. A bare name is the owner's agent. */
+/** Whom a new issue is for: those ticked as its assignees, then those its text names. A bare name is the owner's agent. */
 export function openedFor(
   ticked: readonly string[],
   draft: string,
@@ -632,14 +634,11 @@ export function openedFor(
   repo: string,
 ): OpenedFor[] {
   const owner = fullName(repo).split("/")[0] ?? "";
-  const assigned = ticked.map((l) => l.toLowerCase());
   const named = mentions(draft, caret).filter(
-    (l) =>
-      !assigned.includes(l) &&
-      !assigned.includes(`${owner}/${l}`.toLowerCase()),
+    (l) => !has(ticked, l) && !has(ticked, `${owner}/${l}`),
   );
   return [
-    ...assigned.map((login) => ({ login, assigned: true })),
+    ...ticked.map((login) => ({ login, assigned: true })),
     ...named.map((login) => ({ login, assigned: false })),
   ];
 }
@@ -647,7 +646,7 @@ export function openedFor(
 /**
  * What opening an issue does for an agent it's assigned to, or that its text names, as pieces after its name: it starts,
  * wakes, or what that waits for. An assignment starts one that isn't running for whoever could start it by hand
- * (auth's startByAssign), and a name alone doesn't. Null where how it stands couldn't be read: it's assigned all the same.
+ * (auth's startByAssign), and a name alone doesn't. Null where how it stands isn't read, yet or at all: it's assigned all the same.
  */
 export function openingPieces(
   login: string,
@@ -679,7 +678,7 @@ export function openingPieces(
           ...heldPieces(r.held, r.state, viewer),
         ]
       : statePieces(login, r, { kind: "issue", repo, number: 0 }, viewer);
-  if (r.starts_again || (assigned && r.manage))
+  if (assigned ? r.can_start : r.starts_again)
     return [
       {
         text: assigned
@@ -687,7 +686,13 @@ export function openingPieces(
           : " isn't running. Opening the issue starts it again, and it reads this then.",
       },
     ];
-  return statePieces(login, r, { kind: "issue", repo, number: 0 }, viewer);
+  // One in its chain who left its organization can't start it anymore, whatever else they may do.
+  return statePieces(
+    login,
+    assigned ? { ...r, manage: false } : r,
+    { kind: "issue", repo, number: 0 },
+    viewer,
+  );
 }
 
 /** The line for agents past the rows of a new issue. */

@@ -50,7 +50,15 @@ export default async function walk(w: Walk): Promise<void> {
     assignees: "mara/ferry-times",
   });
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(`${base}/${REPO}/issues/new?${link.toString()}`);
+  const path = `${base}/${REPO}/issues/new?${link.toString()}`;
+  const drawn = await (await page.context().request.get(path)).text();
+  check(
+    "the page comes with the assignee's line, before any script",
+    /ferry-times<\/a><span[^>]*> is assigned this, and may start on it right away\./.test(
+      drawn,
+    ),
+  );
+  await page.goto(path);
   await till(
     "its assignee starts, and whom its text names has a line too",
     (l) =>

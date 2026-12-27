@@ -36,6 +36,7 @@ const read = (over: Partial<ReachRead> = {}): ReachRead => ({
   owner: "ines",
   funder: "ines",
   manage: false,
+  can_start: false,
   starting: false,
   halted: false,
   held: null,
@@ -815,14 +816,9 @@ void test("where a comment names nobody, the agent that reads it soonest comes f
 void test("a new issue is for those ticked, then those it names, once each", () => {
   const draft = "@builder-7 and @acme/scout, with @ines. @acme/half";
   assert.deepEqual(
-    openedFor(
-      ["Acme/Builder-7"],
-      draft,
-      draft.length,
-      "acme/orbit",
-    ),
+    openedFor(["Acme/Builder-7"], draft, draft.length, "acme/orbit"),
     [
-      { login: "acme/builder-7", assigned: true },
+      { login: "Acme/Builder-7", assigned: true },
       { login: "acme/scout", assigned: false },
       { login: "ines", assigned: false },
     ],
@@ -846,9 +842,27 @@ void test("a new issue says what opening it does for each agent, before it's ope
       .map((p) => p.text)
       .join("");
   const starts = " starts on this when you open the issue.";
-  assert.equal(says({ state: "stopped", manage: true }), starts);
   assert.equal(
-    says({ state: "stopped", manage: true, starts_again: true }),
+    says({ state: "stopped", manage: true, can_start: true }),
+    starts,
+  );
+  // An owner of its organization starts it, though they aren't above it.
+  assert.equal(
+    says({ state: "stopped", owner: "acme", can_start: true }),
+    starts,
+  );
+  // Somebody above it who left the organization doesn't.
+  assert.doesNotMatch(
+    says({ state: "stopped", owner: "acme", manage: true }),
+    /starts on this|Start it/,
+  );
+  assert.equal(
+    says({
+      state: "stopped",
+      manage: true,
+      can_start: true,
+      starts_again: true,
+    }),
     starts,
   );
   // Assigned by somebody who couldn't start it, it isn't started.

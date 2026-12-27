@@ -17,7 +17,9 @@
  *
  * @example <Reach repo="acme/atlas" here={{ kind: "pull", repo: "acme/atlas", number: 11 }} />
  */
-import type { Opening, ReachHere } from "../../lib/reach";
+import { agentPath } from "../../lib/format";
+import { MAX_ROWS, moreOpened, openingPieces, type Opening, type ReachHere } from "../../lib/reach";
+import IdentityMark from "../IdentityMark.astro";
 interface Props {
   /** The repository the comment is in, for the read. */
   repo: string;
@@ -25,14 +27,17 @@ interface Props {
   here?: ReachHere | undefined;
   /** Or a new issue, not opened yet. */
   opening?: Opening | undefined;
+  /** Whom it's assigned to as the page is drawn, by login: a new issue's rows are there before any script runs. */
+  assigned?: readonly string[] | undefined;
 }
-const { repo, here, opening } = Astro.props;
+const { repo, here, opening, assigned = [] } = Astro.props;
 const viewer = Astro.locals.me?.name ?? "";
+const drawn = opening === undefined ? [] : assigned.filter((l) => l.includes("/") && l.toLowerCase() !== viewer.toLowerCase());
 ---
 
 {viewer !== "" && (
   <div
-    class="reach"
+    class:list={["reach", { "reach-on": drawn.length > 0 }]}
     data-reach
     data-repo={repo}
     data-viewer={viewer}
@@ -40,7 +45,10 @@ const viewer = Astro.locals.me?.name ?? "";
     data-opening={opening === undefined ? undefined : JSON.stringify(opening)}
     data-assigned={JSON.stringify([...(here?.hears?.asked ?? []), ...(here?.hears?.assigned ?? [])])}
   >
-    <p class="reach-more" hidden></p>
+    {opening !== undefined && drawn.slice(0, MAX_ROWS).map((login) => (
+      <div class="reach-row reach-told" data-login={login}><p class="reach-state"><IdentityMark name={login} kind="agent" size={20} /><span><a class="reach-who" href={agentPath(login)}>{login}</a><span class="ink-links">{openingPieces(login, null, true, opening, viewer).map((p) => p.text).join("")}</span></span></p></div>
+    ))}
+    <p class="reach-more" hidden={drawn.length <= MAX_ROWS}>{drawn.length > MAX_ROWS ? moreOpened(drawn.length - MAX_ROWS) : ""}</p>
     <p class="reach-state reach-unheard" hidden></p>
     <p class="sr-only" aria-live="polite" data-reach-live></p>
   </div>
@@ -144,46 +152,65 @@ const viewer = Astro.locals.me?.name ?? "";
         for (const e of ["pointerup", "pointercancel"]) addEventListener(e, over);
       });
     });
+    // What each read answered, once it has: until then a row says what's so whatever it answers.
+    const answers = new Map<string, ReachRead | OutsideRead | null>();
+    const answer = async (login: string): Promise<void> => {
+      answers.set(login, await read(login));
+    };
+    /** Names in the text that were looked up: only so many a draft, and an assignee's isn't one. */
+    const looked = new Set<string>();
     /** New issue: a row for each agent it's assigned to or names, by what opening it does for that agent. */
     const updateOpening = async (o: Opening): Promise<void> => {
       const mine = (turn += 1);
       const ticked = [...form.querySelectorAll<HTMLInputElement>("input[name=assignee]:checked")].map((i) => i.value).filter((l) => l.includes("/"));
-      // A form may ask several questions: a name in any answer counts, and only the box they're in has one unfinished.
-      const texts = [...form.querySelectorAll("textarea")];
+      // A form may ask several questions: a name in any written answer counts, and only the box they're in has one unfinished.
+      const texts = [...form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("textarea, input[type=text]:not(#title)")];
       const active = texts.find((t) => t === document.activeElement);
       const before = texts.slice(0, active === undefined ? 0 : texts.indexOf(active)).reduce((n, t) => n + t.value.length + 2, 0);
-      const caret = active === undefined ? Number.MAX_SAFE_INTEGER : before + active.selectionStart;
-      const all = openedFor(ticked, texts.map((t) => t.value).join("\n\n"), caret, repo).filter((f) => f.login !== viewer.toLowerCase());
-      // Those assigned are agents, read or not. Only the rows' are read, so a long list asks no more than a short one.
+      const caret = active === undefined ? Number.MAX_SAFE_INTEGER : before + (active.selectionStart ?? active.value.length);
+      const all = openedFor(ticked, texts.map((t) => t.value).join("\n\n"), caret, repo).filter((f) => f.login.toLowerCase() !== viewer.toLowerCase());
       const assigned = all.filter((f) => f.assigned);
-      const named = all.filter((f) => !f.assigned && (reads.has(f.login) || reads.size < MAX_READS));
-      const [first, others] = await Promise.all([
-        Promise.all(assigned.slice(0, MAX_ROWS).map(async (f) => ({ ...f, read: await read(f.login) }))),
-        Promise.all(named.map(async (f) => ({ ...f, read: await read(f.login) }))),
-      ]);
-      while (pressed !== undefined) await pressed;
-      if (mine !== turn) return;
-      // One named twice, "@lead" and "@harbor/lead", is one agent; somebody without a read is a person.
-      const also = [...new Map(others.flatMap((f) => (f.read === null ? [] : [[f.read.login.toLowerCase(), f] as const]))).values()];
-      const shown = [...first, ...also].slice(0, MAX_ROWS);
-      const keyed = shown.map((f) => [`${f.login} ${String(f.assigned)}`, f] as const);
-      const fresh: HTMLElement[] = [];
-      for (const [key, r] of rows) if (!keyed.some(([k]) => k === key)) { r.remove(); rows.delete(key); }
-      for (const [key, f] of keyed) {
-        let node = rows.get(key);
-        if (node === undefined) {
-          const login = f.read?.login ?? f.login;
-          node = row(login, openingPieces(login, f.read, f.assigned, o, viewer));
-          rows.set(key, node);
-          fresh.push(node);
+      const named = all.filter((f) => !f.assigned);
+      for (const f of named) if (looked.size < MAX_READS) looked.add(f.login);
+      const lookedUp = named.filter((f) => looked.has(f.login));
+      const show = (): void => {
+        // One named twice, "@lead" and "@harbor/lead", is one agent; somebody whose read answers nothing is a person.
+        const also = [
+          ...new Map(
+            lookedUp.flatMap((f) => {
+              const r = answers.get(f.login) ?? null;
+              return r === null ? [] : [[r.login.toLowerCase(), f] as const];
+            }),
+          ).values(),
+        ];
+        const keyed = [...assigned, ...also].slice(0, MAX_ROWS).map((f) => [`${f.login} ${String(f.assigned)} ${String(answers.has(f.login))}`, f] as const);
+        const fresh: HTMLElement[] = [];
+        // The page came with rows for those already ticked (data-login, no key here): these take their place.
+        for (const old of box.querySelectorAll(".reach-row")) if (![...rows.values()].some((r) => r === old)) old.remove();
+        for (const [key, r] of rows) if (!keyed.some(([k]) => k === key)) { r.remove(); rows.delete(key); }
+        for (const [key, f] of keyed) {
+          let node = rows.get(key);
+          if (node === undefined) {
+            const r = answers.get(f.login) ?? null;
+            const login = r?.login ?? f.login;
+            node = row(login, openingPieces(login, r, f.assigned, o, viewer));
+            rows.set(key, node);
+            if (answers.has(f.login)) fresh.push(node); // said aloud once, when it's known
+          }
+          box.insertBefore(node, more);
         }
-        box.insertBefore(node, more);
-      }
-      const rest = assigned.length + also.length - shown.length;
-      more.hidden = rest <= 0;
-      more.textContent = rest > 0 ? moreOpened(rest) : "";
-      box.classList.toggle("reach-on", rows.size > 0);
-      spokenNew(fresh, rest > 0 && fresh.length > 0 ? [moreOpened(rest)] : []);
+        // Past the rows, and past what was looked up: an agent's whole name is an agent, looked up or not.
+        const rest = assigned.length + also.length - keyed.length + named.filter((f) => !looked.has(f.login) && f.login.includes("/")).length;
+        more.hidden = rest <= 0;
+        more.textContent = rest > 0 ? moreOpened(rest) : "";
+        box.classList.toggle("reach-on", rows.size > 0 || rest > 0);
+        spokenNew(fresh, rest > 0 && fresh.length > 0 ? [moreOpened(rest)] : []);
+      };
+      if (pressed === undefined) show();
+      // Only the rows' are read, so a long list asks no more than a short one.
+      await Promise.all([...assigned.slice(0, MAX_ROWS), ...lookedUp].filter((f) => !answers.has(f.login)).map((f) => answer(f.login)));
+      while (pressed !== undefined) await pressed;
+      if (mine === turn) show();
     };
     const update = async (): Promise<void> => {
       if (opening !== null) return updateOpening(opening);
