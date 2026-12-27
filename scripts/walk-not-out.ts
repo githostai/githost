@@ -24,6 +24,9 @@ export const minutes = NEWCOMER ? 90 : 12;
 const AGENT = "tide-tables";
 const REPO = "harbor/host";
 const ASKED = "Put the opening hours on the boats page: 9 to 6";
+// Nothing puts this repository's pages online that githost knows of, so Home's row for this job says nothing about that.
+const UNRECORDED = "harbor/program";
+const ASKED_BEFORE = "Put our phone number on the parking page";
 const DAY = 86_400_000;
 const RULES = ["Bring the boat back by six.", "Dogs are welcome."];
 const pageOf = (rules: readonly string[]): string =>
@@ -97,36 +100,63 @@ export default async function walk(w: Walk): Promise<void> {
   const online = Date.now();
   await page.waitForTimeout(2_000);
 
-  await api("PUT", `users/harbor/${AGENT}/goal`, {
-    sentence: ASKED,
-  });
   const token = await sessionToken(team, AGENT);
-  await tool(team, token, "commit_files", {
-    repo: REPO,
-    branch: "agents/boat-hours",
-    from: "main",
-    message: "Opening hours on the boats page",
-    edits: [
-      {
-        path: "hire/boats.html",
-        content: pageOf(["We open at 9 and close at 6.", ...RULES]),
-        base: blobOf(pageOf(RULES)),
-      },
-    ],
-  });
-  const opened = await tool(team, token, "open_pull_request", {
-    repo: REPO,
-    head: "agents/boat-hours",
-    base: "main",
-    title: "Opening hours on the boats page",
-    body: "The boats page says when we open and close, above the rules.",
-    reviewers: ["mara"],
-  });
-  const n = String(opened["number"]);
-  await tool(team, token, "goal_done", {
-    evidence: [{ kind: "pull_request", ref: `${REPO}#${n}` }],
-  });
-  await api("PUT", `repos/${REPO}/pulls/${n}/merge`, {});
+  /** The agent is asked for something, does it in a pull request and calls it done, and mara merges it. */
+  const asksFor = async (
+    asked: string,
+    repo: string,
+    branch: string,
+    title: string,
+    body: string,
+    edit: { path: string; content: string; base?: string },
+  ): Promise<string> => {
+    await api("PUT", `users/harbor/${AGENT}/goal`, { sentence: asked });
+    await tool(team, token, "commit_files", {
+      repo,
+      branch,
+      from: "main",
+      message: title,
+      edits: [edit],
+    });
+    const opened = await tool(team, token, "open_pull_request", {
+      repo,
+      head: branch,
+      base: "main",
+      title,
+      body,
+      reviewers: ["mara"],
+    });
+    const number = String(opened["number"]);
+    await tool(team, token, "goal_done", {
+      evidence: [{ kind: "pull_request", ref: `${repo}#${number}` }],
+    });
+    await api("PUT", `repos/${repo}/pulls/${number}/merge`, {});
+    return number;
+  };
+  await asksFor(
+    ASKED_BEFORE,
+    UNRECORDED,
+    "agents/parking",
+    "The harbor's phone number on the parking page",
+    "The parking page says whom to ring.",
+    {
+      path: "parking.html",
+      content:
+        "<!doctype html><title>Parking</title>\n<p>Ring us on 555 0142.</p>\n",
+    },
+  );
+  const n = await asksFor(
+    ASKED,
+    REPO,
+    "agents/boat-hours",
+    "Opening hours on the boats page",
+    "The boats page says when we open and close, above the rules.",
+    {
+      path: "hire/boats.html",
+      content: pageOf(["We open at 9 and close at 6.", ...RULES]),
+      base: blobOf(pageOf(RULES)),
+    },
+  );
   await page.waitForTimeout(3_000);
   const merged = Date.now();
   if (UNSURE) {
@@ -234,6 +264,14 @@ export default async function walk(w: Walk): Promise<void> {
         ? "githost can't tell whether it's online"
         : "githost hasn't seen it go online"),
     short,
+  );
+  const before = page.locator(".hm-done li", { hasText: ASKED_BEFORE });
+  check(
+    "a job githost knows no more of says nothing about being online",
+    (await before.count()) === 1 &&
+      !/online/.test(await before.innerText()) &&
+      (await before.locator(".oy").count()) === 0,
+    await before.allInnerTexts(),
   );
   for (const width of [1440, 390])
     for (const colorScheme of ["light", "dark"] as const) {
