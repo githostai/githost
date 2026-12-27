@@ -4723,10 +4723,12 @@ describe("an agent revoked or retired while its session runs", () => {
     },
   ];
   /** What the agent was told became of it, each title. */
-  const heard = async (): Promise<unknown[]> =>
-    (await sentTo(env.InboxDomain, "i" + String(AGENT)))
+  const heard = async (): Promise<unknown[]> => {
+    await owedSent();
+    return (await sentTo(env.InboxDomain, "i" + String(AGENT)))
       .filter((s) => String(field(s.body, "event")).startsWith("left-work:"))
       .map((s) => field(s.body, "subject", "title"));
+  };
 
   it("started somewhere else, has what it left on githost's machine saved by its old session, and hears where", async () => {
     const { id, next } = await wentOn("githost");
