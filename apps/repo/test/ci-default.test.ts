@@ -365,6 +365,46 @@ describe("the default branch's events", () => {
     expect(await of()).toMatchObject({ canStart: true, unsupportedEvents: [] });
   });
 
+  it("refuses to start by hand what can't be, once the default branch's files are read, and says what starts it (githost#1159)", async () => {
+    const deploy = ".github/workflows/deploy.yml";
+    const w = await withFiles([
+      { path: deploy, content: "on:\n  push:\n  release:\n" },
+    ]);
+    const start = (ref = "main") =>
+      withAccess(w, (a) => {
+        try {
+          return CiControlOps.workflowDispatch(
+            a,
+            ownerAnswer,
+            { workflow: "deploy.yml", ref, inputs: {} },
+            Date.now(),
+          ).sha;
+        } catch (error) {
+          return error instanceof Error ? error.message : "";
+        }
+      });
+    const cant =
+      "Workflow does not have 'workflow_dispatch' trigger, so it can't be started by hand. What starts it: push, release";
+    // Not read yet, so nobody knows: taken, as before.
+    expect(await start()).toBe(A);
+    await drain(w, Date.now());
+    expect(await start()).toBe(cant);
+    // Another branch's file may differ from the default one's.
+    await setRef(w, "refs/heads/topic", A, person);
+    expect(await start("topic")).toBe(A);
+    // A push that may have added the trigger is unread at first, and then has it.
+    w.files = [{ path: deploy, content: "on: [push, workflow_dispatch]" }];
+    await moveMain(w, B);
+    expect(await start()).toBe(B);
+    await drain(w, Date.now());
+    expect(await start()).toBe(B);
+    // One that doesn't parse is taken: its run says what's wrong with the file.
+    w.files = [{ path: deploy, content: "on: [" }];
+    await moveMain(w, C);
+    await drain(w, Date.now());
+    expect(await start()).toBe(C);
+  });
+
   it("runs a schedule at the default branch's last commit, as who last changed it, with one call a push and none to fire", async () => {
     const w = await withFiles([
       { path: NIGHTLY, content: nightly("30 2 * * *") },
