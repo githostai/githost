@@ -237,7 +237,14 @@ function leakedLinksStep(
 /** After a try an account didn't answer, the next one comes this much later: 30 s. */
 const TELL_RETRY_MS = 30_000;
 
-/** The credential/leaked-tell message: one account told, and tried again until it answers (1 subrequest). */
+/** How many tries an account that isn't found gets: an hour of them. */
+const MISSING_TRIES = 120;
+
+/**
+ * The credential/leaked-tell message: one account told, and tried again until it answers (1 subrequest). A 404 too, since
+ * an account still on the last release has no such route. After MISSING_TRIES of those it isn't there, and has nobody in
+ * it. Tries are counted and not the time, since a release that doesn't know the message keeps it and makes none.
+ */
 async function leakedTellStep(
   context: Account.Context,
   message: CredentialActor.LeakedTellMessage,
@@ -257,12 +264,15 @@ async function leakedTellStep(
       { id },
     );
   } catch (error) {
-    // An account that isn't there has nobody in it.
-    if (error instanceof HttpError && error.status === 404) return;
+    const missing =
+      (message.missing ?? 0) +
+      (error instanceof HttpError && error.status === 404 ? 1 : 0);
+    if (missing >= MISSING_TRIES) return;
     console.error(
       failureLine(`leaked-tell: a${String(accountId)} didn't answer`, error),
     );
-    QueueSql.enqueue(context.sql, message, {
+    const again: CredentialActor.LeakedTellMessage = { ...message, missing };
+    QueueSql.enqueue(context.sql, again, {
       priority: Queue.PRIORITY_FOREGROUND,
       scheduled: Date.now() + TELL_RETRY_MS,
       failing: true,
@@ -513,6 +523,7 @@ export {
   leakedLinksStep,
   leakedTellStep,
   linkLeaked,
+  MISSING_TRIES,
   parseLinkLeaked,
   parseAsked,
   parseLeakedBody,

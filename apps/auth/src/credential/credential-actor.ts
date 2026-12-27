@@ -84,6 +84,8 @@ interface CredentialLeakedTellMessage {
   readonly type: "credential/leaked-tell";
   readonly id: string;
   readonly accountId: number;
+  /** How many tries have been answered that there's no such account; absent before the first. */
+  readonly missing?: number | undefined;
 }
 
 type CredentialMessage =
@@ -127,7 +129,7 @@ const credentialPolicies: Queue.Policies<CredentialMessage> = {
   "credential/leaked-tell": {
     kind: "must-not-be-lost",
     ifStuck: "access",
-    why: "Queued with a leaked credential's end for each account it made a sign-in link for: only this tells that account, so a lost message would leave whoever came in by the link there. The receiver never throws, and queues itself again when the account doesn't answer.",
+    why: "Queued with a leaked credential's end for each account it made a sign-in link for: only this tells that account, so a lost message would leave whoever came in by the link there. The receiver never throws, and queues itself again when the account doesn't answer, or isn't found, for LeakedOps.MISSING_TRIES.",
     cost: 1,
     rows: { read: 20, written: 10 },
   },

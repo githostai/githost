@@ -17,6 +17,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import onlyOlderAccounts from "../../migrations/lineage/0002-only-older-accounts.sql";
 import * as Account from "../../src/account/account.ts";
 import * as Credential from "../../src/credential/credential.ts";
+import * as LeakedOps from "../../src/credential/leaked-ops.ts";
 import { createAccount } from "@githost/directory/accounts";
 import { reads } from "@githost/directory/d1";
 import { DIRECTORY_MIGRATIONS } from "@githost/directory/schema";
@@ -1709,5 +1710,59 @@ describe("a way to sign in added from something that leaks", () => {
     });
     await settle();
     expect(await sessionWorks(asMona)).toBe(false);
+  });
+
+  it("tries again an account that isn't found, as one still on the last release says, and lets it go in the end", async () => {
+    const theirs = await tokenOf("admin");
+    await letIn("admin", theirs, "person", T);
+    // One not found yet, and one that never is.
+    const never = 999_999;
+    await inObject("admin", (sql) => {
+      for (const to of [ACCOUNTS.stranger, never])
+        sql.exec(
+          "INSERT INTO MadeFrom (ancestor, id) SELECT ancestor, ? FROM MadeFrom WHERE id = ?",
+          "link:" + String(to),
+          "link:" + String(ACCOUNTS.person),
+        );
+    });
+    await leakAt("admin", theirs);
+    const waiting = () =>
+      inObject("admin", (sql) =>
+        sql
+          .exec<{ payload: string }>(
+            "SELECT payload FROM actor_queue WHERE type = 'credential/leaked-tell' ORDER BY payload",
+          )
+          .toArray()
+          .map((r): unknown => JSON.parse(r.payload)),
+      );
+    expect(await waiting()).toHaveLength(2);
+    expect(await waiting()).toEqual(
+      expect.arrayContaining(
+        [ACCOUNTS.stranger, never].map((accountId) =>
+          expect.objectContaining({ accountId, missing: 1 }),
+        ),
+      ),
+    );
+    expect((await construct("stranger")).status).toBe(201);
+    /** Its next try, with `missing` answered so before. */
+    const nextTry = async (missing: number): Promise<void> => {
+      await inObject("admin", (sql) => {
+        sql.exec(
+          "UPDATE actor_queue SET scheduled = 0, payload = json_set(payload, '$.missing', ?) WHERE type = 'credential/leaked-tell'",
+          missing,
+        );
+      });
+      await settle();
+    };
+    await nextTry(LeakedOps.MISSING_TRIES - 2);
+    expect(await toldOf("stranger")).toHaveLength(1);
+    expect(await waiting()).toEqual([
+      expect.objectContaining({
+        accountId: never,
+        missing: LeakedOps.MISSING_TRIES - 1,
+      }),
+    ]);
+    await nextTry(LeakedOps.MISSING_TRIES - 1);
+    expect(await waiting()).toEqual([]);
   });
 });
