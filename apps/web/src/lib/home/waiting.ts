@@ -144,6 +144,8 @@ export interface WaitingRow {
   readonly act: { readonly label: string; readonly href: string } | null;
   /** The reader may close the question without answering: the issue it's on, the message (messageAsked), or null for one whose id isn't here. Undefined for anything else. */
   readonly closes: string | null | undefined;
+  /** Its start waits for a computer however long that takes, and the reader may call it off (githost/githost#1156). */
+  readonly callsOff?: true | undefined;
 }
 
 /** What each kind in the reader's Inbox says of who asked, before its title. */
@@ -309,12 +311,16 @@ function onIts(
 const heldRow = (
   held: HeldAsk,
   login: string,
-): Pick<WaitingRow, "quote" | "words" | "on" | "act" | "closes"> => ({
+): Pick<
+  WaitingRow,
+  "quote" | "words" | "on" | "act" | "closes" | "callsOff"
+> => ({
   quote: null,
   words: held.line,
   on: null,
   act: held.at ?? { label: "Open its page", href: accountPath(login, "agent") },
   closes: undefined,
+  ...(held.lasts ? { callsOff: true } : {}),
 });
 
 /**
@@ -892,7 +898,7 @@ export function waitingOf(from: WaitingFrom): readonly WaitingRow[] {
 /**
  * Those that still wait once the reader has closed a question on this page. Its row stays a moment, to say so, while the
  * agent's account hears of it: the first line can't go on saying that it waits (githost#1098). One that asked
- * something else too, or for a review, waits for that.
+ * something else too, or for a review, waits for that. A start they called off goes the same way.
  */
 export const stillWaiting = (
   rows: readonly WaitingRow[],
@@ -902,8 +908,8 @@ export const stillWaiting = (
   rows.filter(
     (r) =>
       r.who === null ||
-      r.closes === undefined ||
+      (r.closes === undefined && r.callsOff !== true) ||
       r.also !== undefined ||
       r.others > 0 ||
-      !justClosed(url, r.who, r.closes, r.since, now),
+      !justClosed(url, r.who, r.closes ?? null, r.since, now),
   );

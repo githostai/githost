@@ -203,6 +203,8 @@ interface AccountRunEvent extends StreamEventBase {
    */
   readonly asksMachine: string | null;
   readonly asksMachineName: string | null;
+  /** That start waits however long it takes; absent where it ends by itself after a while (githost/githost#1156). */
+  readonly asksLasts?: true | undefined;
   /** Whom it asked, and since when they've written back; `asks` is null while they say so. Null otherwise. */
   readonly answered: number | null;
   readonly answeredAt: number | null;

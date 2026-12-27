@@ -63,6 +63,7 @@ import {
   type EndedBody,
   type UnsavedBody,
   type RenewedOld,
+  type StandsBody,
   type Ran,
   type Report,
   type StateBody,
@@ -455,6 +456,7 @@ function specOf(v: unknown): JobSpec {
     native_id: optStr(v, "native_id"),
     goal: goalOf(v.goal),
     message: optStr(v, "message", MAX_TOLD),
+    lasts: v.lasts === true ? true : undefined,
     moved_from: movedFromOf(v.moved_from),
     stopped_on: movedFromOf(v.stopped_on),
     taken_over: takenOverOf(v.taken_over),
@@ -663,6 +665,14 @@ function keptOf(v: unknown): readonly KeptWork[] | undefined {
       ...(k.again === true ? { again: true } : {}),
     };
   });
+}
+
+/** `POST /jobs/:id/stands`: the agent's Account's answer. */
+function parseStands(body: Json): StandsBody {
+  if (body.stands === true) return { stands: true };
+  if (body.stands !== false || !isText(body.why) || body.why === "")
+    return contract("stands must be true, or false with why");
+  return { stands: false, why: body.why };
 }
 
 /** `POST /jobs/:id/ack`: the runner's answer. */
@@ -973,6 +983,7 @@ export {
   parseKeep,
   parseReport,
   parseResult,
+  parseStands,
   parseState,
   specOf,
 };

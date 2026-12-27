@@ -255,7 +255,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     // The issue's row, and its assignees.
     rows: { read: 20, written: 0 },
     summary:
-      "auth, before an assignment that waited for somewhere to run starts the agent it acts for (githost#870): {stands}, whether the issue or pull request is open and still assigned to that agent. False for one that's gone.",
+      "auth, before an assignment that waited for somewhere to run starts the agent it acts for (githost#870): {stands, open, closedAt}: whether the issue or pull request is open and still assigned to that agent; whether it's open, whoever has it, and if not, when it was closed, for a start that waited for its computer with it as its goal (githost#1156). One that's gone is neither, with closedAt null.",
   },
   {
     aspect: "issues",

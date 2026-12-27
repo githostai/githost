@@ -28,8 +28,10 @@ export type Held =
       readonly capacity?: number | undefined;
       /** Its last conversation is there, which is why it waits rather than start elsewhere: said where it's full. */
       readonly back?: boolean | undefined;
-      /** It's asleep there, and its wake is what waits: that has no end, where a start gives up after 15 minutes. */
+      /** It's asleep there, and its wake is what waits: that has no end, as an agent's start has after 15 minutes. */
       readonly asleep?: boolean | undefined;
+      /** Its person asked for it, so it waits however long that takes (githost/githost#1156). */
+      readonly lasts?: boolean | undefined;
     }
   | {
       readonly on: "codespace";
@@ -110,10 +112,13 @@ export function heldWords(h: Held): HeldWords {
   const cannot = h.on === "computer" ? cannotStartOf(h.waits) : null;
   if (cannot !== null)
     return CANNOT_START[cannot](n, h.on === "computer" && h.mine === true);
+  // Never "It", which would read as the computer the words before it are about.
   const then =
     h.on === "computer" && h.asleep === true
-      ? "It carries on by itself then."
-      : `It starts by itself if ${n} connects within 15 minutes. After that, start it again.`;
+      ? "The agent carries on by itself then."
+      : h.on === "computer" && h.lasts === true
+        ? "The agent starts by itself then, even days from now."
+        : `The agent starts by itself if ${n} connects within 15 minutes. After that, start it again.`;
   if (h.on === "computer" && h.waits === "offline" && h.mine === true)
     return {
       head: `Waiting for you to start ${n}`,
@@ -217,6 +222,8 @@ export function heldOnWords(h: {
   readonly mine: boolean;
   /** Its session is asleep, so a wake is what's held, and no start. */
   readonly asleep: boolean;
+  /** Its person asked for it, so it waits however long that takes. */
+  readonly lasts?: boolean | undefined;
 }): HeldWords {
   const unnamed = h.name === null || (!h.mine && h.on === "codespace");
   if (unnamed && h.reason === "full")
@@ -242,6 +249,7 @@ export function heldOnWords(h: {
           h.reason === "full" ? "full" : (cannotStartOf(h.reason) ?? "offline"),
         mine: h.mine,
         asleep: h.asleep,
+        lasts: h.lasts,
       })
     : heldWords({
         on: "codespace",

@@ -2558,16 +2558,26 @@ describe("an assignment that waited for somewhere to run", () => {
       });
       return res.status === 200 ? await res.json() : res.status;
     };
-    expect(await stands(AGENT)).toEqual({ stands: true });
-    expect(await stands(AGENT + 1)).toEqual({ stands: false });
-    expect(await stands(AGENT, "/issues/9999")).toEqual({ stands: false });
+    const open = { open: true, closedAt: null };
+    expect(await stands(AGENT)).toEqual({ stands: true, ...open });
+    // Another's to do, and still to be done.
+    expect(await stands(AGENT + 1)).toEqual({ stands: false, ...open });
+    expect(await stands(AGENT, "/issues/9999")).toEqual({
+      stands: false,
+      open: false,
+      closedAt: null,
+    });
     expect(
       (await call(stub, OWNER, "GET", path + "/still-assigned")).status,
     ).toBeGreaterThanOrEqual(401);
     await call(stub, OWNER, "PATCH", path, { state: "closed" });
-    expect(await stands(AGENT)).toEqual({ stands: false });
+    expect(await stands(AGENT)).toEqual({
+      stands: false,
+      open: false,
+      closedAt: expect.any(Number) as unknown,
+    });
     await call(stub, OWNER, "PATCH", path, { state: "open", assignees: [] });
-    expect(await stands(AGENT)).toEqual({ stands: false });
+    expect(await stands(AGENT)).toEqual({ stands: false, ...open });
   });
 });
 

@@ -74,6 +74,8 @@ interface Fakes {
   readonly there: string[];
   readonly backs: Inbound.RunnerBackMessage[];
   readonly helds: Inbound.RunnerHeldMessage[];
+  /** The waiting starts whose agents' Accounts were asked whether they're still wanted. */
+  readonly stands: Inbound.RunnerStandsMessage[];
   /** Whom its person's Stop holds in a codespace, each time that was said. */
   readonly holds: Inbound.RunnerCodespaceHeldMessage[];
   /** Whether its disk can be saved, each time that was said. */
@@ -131,6 +133,7 @@ function fakes(): Fakes & { readonly ports: Ctx.Ports } {
     there: [],
     backs: [],
     helds: [],
+    stands: [],
     machines: [],
     holds: [],
     unsaved: [],
@@ -299,6 +302,10 @@ function fakes(): Fakes & { readonly ports: Ctx.Ports } {
       async sendHelds(messages) {
         if (f.failSends) throw new Error("queue unavailable");
         f.helds.push(...messages);
+      },
+      async sendStands(messages) {
+        if (f.failSends) throw new Error("queue unavailable");
+        f.stands.push(...messages);
       },
       async orgOwners(orgId, ids) {
         f.reads.push("owners " + String(orgId));
@@ -4674,6 +4681,204 @@ describe("a start no runner takes", () => {
     expect(ended[0]?.why).toMatch(
       /^failed: never started: no runner took it, and studio was offline$/,
     );
+  });
+
+  describe("that a person asked for (githost#1156)", () => {
+    /** Asked for by a person, as auth notes it. */
+    const asked = (
+      sessionId: string,
+      agentId: number,
+      login: string,
+      more: Partial<RunnerQueue.JobSpec> = {},
+    ): RunnerQueue.EnqueueBody => {
+      const body = start(sessionId, agentId, login);
+      return { ...body, spec: { ...body.spec, lasts: true, ...more } };
+    };
+    const queue = (body: RunnerQueue.EnqueueBody): Promise<unknown> =>
+      ok(RN1, "POST", "/jobs", session("session"), body);
+    const answered = (
+      m: Inbound.RunnerStandsMessage | undefined,
+      body: RunnerQueue.StandsBody,
+      agentId = m?.agentId ?? 0,
+    ): Promise<Response> =>
+      call(
+        RN1,
+        "POST",
+        "/jobs/" + (m?.job ?? "none") + "/stands",
+        {
+          kind: "claims",
+          claims: { kind: "service", purpose: "session", for: agentId },
+        },
+        body,
+      );
+    /** Its computer was off for `ms`, with everything due meanwhile run. */
+    const off = async (ms = 3 * 24 * 3_600_000): Promise<void> => {
+      await later(UntakenActor.IN_TOUCH_MS);
+      await later(0);
+      await later(ms);
+      await later(0);
+    };
+    /** Its computer is on again. */
+    const back = async (): Promise<void> => {
+      await report();
+      await later(0, 0);
+      await later(0, 0);
+    };
+
+    it("waits for days while its computer is off, and says so, where an agent's ends at its deadline", async () => {
+      const f = await fresh(RN1);
+      await register(RN1, 2);
+      await queue(asked("a-1", 901, "ann"));
+      await queue(start("b-1", 902, "bob"));
+      await off();
+      expect(
+        f.sent.filter((m) => m.state === "ended").map((m) => m.session),
+      ).toEqual(["b-1"]);
+      const held = f.helds
+        .filter((h) => h.ask !== null)
+        .toSorted((x, y) => x.agentId - y.agentId);
+      expect(held).toMatchObject([
+        { agentId: 901, ask: { reason: "offline", lasts: true } },
+        { agentId: 902, ask: { reason: "offline" } },
+      ]);
+      expect(held[1]?.ask).not.toHaveProperty("lasts");
+      // Nobody is asked anything while it's off.
+      expect(f.stands).toEqual([]);
+    });
+
+    it("isn't handed over once its computer is back until its agent's Account says it's still wanted", async () => {
+      const f = await fresh(RN1);
+      await register(RN1, 1);
+      await queue(asked("a-1", 901, "ann"));
+      await off();
+      await report();
+      expect(await take()).toBeNull();
+      await later(0, 0);
+      await later(0, 0);
+      expect(f.stands).toMatchObject([
+        {
+          kind: "runner/stands",
+          agentId: 901,
+          runner: "rn1",
+          name: "studio",
+          session: "a-1",
+        },
+      ]);
+      expect(await take()).toBeNull();
+      // Only the agent's own Account answers for it.
+      expect((await answered(f.stands[0], { stands: true }, 902)).status).toBe(
+        404,
+      );
+      expect(await take()).toBeNull();
+      expect((await answered(f.stands[0], { stands: true })).status).toBe(204);
+      expect(await take()).toMatchObject({ kind: "start", session: "a-1" });
+      await later(0, 0);
+      expect(f.helds.at(-1)).toMatchObject({ agentId: 901, ask: null });
+      // Answered again, late: it's under way, and stays so.
+      const late = { stands: false, why: "its issue was closed" } as const;
+      expect((await answered(f.stands[0], late)).status).toBe(204);
+      expect(f.sent.filter((m) => m.state === "ended")).toEqual([]);
+    });
+
+    it("ends without running, and says why, where it isn't wanted any more", async () => {
+      const f = await fresh(RN1);
+      await register(RN1, 1);
+      await queue(asked("a-1", 901, "ann"));
+      await off();
+      await back();
+      await answered(f.stands[0], {
+        stands: false,
+        why: "its issue was closed while it waited",
+      });
+      expect(await take()).toBeNull();
+      await later(0, 0);
+      expect(f.sent.at(-1)).toMatchObject({
+        session: "a-1",
+        state: "ended",
+        cause: "called-off",
+        why: "failed: called off: its issue was closed while it waited",
+      });
+    });
+
+    it("is asked about again until there's an answer, and waits on if its computer goes meanwhile", async () => {
+      const f = await fresh(RN1);
+      await register(RN1, 1);
+      await queue(asked("a-1", 901, "ann"));
+      await off();
+      f.failSends = true;
+      await back();
+      f.failSends = false;
+      expect(f.stands).toEqual([]);
+      await later(60_000, 0);
+      expect(f.stands).toHaveLength(1);
+      // Never answered.
+      await later(5 * 60_000, 0);
+      expect(f.stands).toHaveLength(2);
+      // Gone again before the answer: it isn't in line for a computer that's off.
+      await off();
+      const asks = f.stands.length;
+      expect((await answered(f.stands[0], { stands: true })).status).toBe(204);
+      await report();
+      expect(await take()).toBeNull();
+      await later(0, 0);
+      await later(0, 0);
+      expect(f.stands.length).toBeGreaterThan(asks);
+      await answered(f.stands.at(-1), { stands: true });
+      expect(await take()).toMatchObject({ kind: "start", session: "a-1" });
+    });
+
+    it("is called off by a stop while it waits, and by its computer's removal", async () => {
+      const f = await fresh(RN1);
+      await register(RN1, 2);
+      await queue(asked("a-1", 901, "ann"));
+      await queue(asked("b-1", 902, "bob"));
+      await off();
+      await queue({
+        ...start("a-1", 901, "ann"),
+        spec: { ...start("a-1", 901, "ann").spec, kind: "stop" },
+      });
+      await later(0);
+      expect(f.sent.at(-1)).toMatchObject({
+        session: "a-1",
+        state: "ended",
+        why: "stopped",
+      });
+      await ok(RN1, "POST", "/revoke", person);
+      await later(0);
+      expect(f.sent.at(-1)).toMatchObject({ session: "b-1", state: "ended" });
+      expect(f.stands).toEqual([]);
+    });
+
+    it("a renewal waits so too, and the old session goes back to what it was where it isn't wanted", async () => {
+      const f = await fresh(RN1);
+      await register(RN1, 1);
+      await report();
+      await queue(asked("a-1", 901, "ann"));
+      const first = await take();
+      await ok(RN1, "POST", "/jobs/" + (first?.id ?? "") + "/ack", runnerSeal, {
+        ok: true,
+      });
+      await ok(RN1, "PUT", "/sessions/a-1/state", runnerSeal, {
+        state: "asleep",
+      });
+      await later(UntakenActor.IN_TOUCH_MS);
+      await later(0);
+      await queue(asked("a-2", 901, "ann", { kind: "fresh", ends: "a-1" }));
+      await off();
+      expect(f.sent.filter((m) => m.session === "a-2")).toEqual([]);
+      await back();
+      expect(f.stands).toMatchObject([{ session: "a-2" }]);
+      await answered(f.stands[0], { stands: false, why: "it was stopped" });
+      await later(0, 0);
+      expect(f.sent.filter((m) => m.session === "a-2").at(-1)).toMatchObject({
+        state: "ended",
+        cause: "called-off",
+      });
+      expect(f.sent.filter((m) => m.session === "a-1").at(-1)).toMatchObject({
+        state: "asleep",
+        why: Inbound.NOT_RENEWED,
+      });
+    });
   });
 
   it("holds a computer's starts while no agent can start there, says why, and hands them once that's put right (githost#639)", async () => {

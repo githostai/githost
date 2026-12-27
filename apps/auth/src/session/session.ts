@@ -813,12 +813,14 @@ interface SessionListHeld {
   } | null;
   /** Since when, in ms. */
   readonly since: number;
+  /** Its computer is offline and a person asked for it, so it waits however long that takes. Absent: it ends after 15 minutes (githost#1156). */
+  readonly lasts?: true | undefined;
 }
 
 /** What holds a start, as its machine's `starting` answer says it to whoever opened the page. */
 interface SessionMachineHeld extends Pick<
   SessionListHeld,
-  "on" | "reason" | "machine"
+  "on" | "reason" | "machine" | "lasts"
 > {
   /** It waits on them: their codespace, or their computer. */
   readonly mine: boolean;
@@ -2108,6 +2110,8 @@ interface SessionMachineAsk {
   readonly runner: { readonly name: string; readonly displayName: string };
   /** Since when it has been held on them. */
   readonly at: number;
+  /** Offline, and a person asked for the start, so it waits however long that takes. Absent: it ends after 15 minutes (githost#1156). */
+  readonly lasts?: true | undefined;
 }
 
 const isMachineName = (v: unknown): v is string =>
@@ -2144,7 +2148,16 @@ function machineAskOf(v: unknown): SessionMachineAsk | null {
       (reason === "offline" || cannotStartOf(reason) !== null)
   )
     return null;
-  return { account, on, reason, runner: { name, displayName }, at };
+  return {
+    account,
+    on,
+    reason,
+    runner: { name, displayName },
+    at,
+    ...(reason === "offline" && Reflect.get(v, "lasts") === true
+      ? { lasts: true as const }
+      : {}),
+  };
 }
 
 /** `PUT /session/machine-ask`'s body: the ask, or null when nothing holds a start on a person now. */

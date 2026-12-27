@@ -1877,7 +1877,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 4,
     summary:
-      "End the agent's session, and only that (404 no-session without one): whoever may suspend it. Its runner's stop job (1) pushes its work and ends it; its owner's list hears (1). The agent isn't suspended: its other tokens go on, and the agents it made stay its own. With ?remoteControl=off, by a person, its Remote Control goes off with it, session or none, so its next start isn't given the person's Claude login.",
+      "End the agent's session, and only that (404 no-session without one): whoever may suspend it. Its runner's stop job (1) pushes its work and ends it; its owner's list hears (1). The agent isn't suspended: its other tokens go on, and the agents it made stay its own. With ?remoteControl=off, by a person, its Remote Control goes off with it, session or none, so its next start isn't given the person's Claude login. With ?unbegun=1, only a start that nothing has taken yet: 409 begun otherwise.",
     rows: { read: 13, written: 10 },
   },
   {
@@ -2557,6 +2557,18 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     rows: { read: 70, written: 22 },
     summary:
       "A computer whose going offline stopped the agent is back (githost-session-moved's runner/back, githost#229): an agent asleep on it for that alone waits for it no more, and its home hears (githost#944). The line that whoever made the agent got, and the person whose own computer it is, \"<computer> went offline…\", says \"<computer> is back online\" and leaves their list, linking to the computer's page: its owner's login from the directory (1), and a delivery to each (2), which changes only a line that's there. Nothing for a maker that's an agent, whose line doesn't fold. 204.",
+  },
+  {
+    aspect: "session",
+    method: "POST",
+    path: "/session/stands",
+    accepts: [service(["auth"], "runner-queue/moved")],
+    // Who asked for it and what they may do (2), its goal's repository and the issue there (2), its answer to the
+    // queue (1), and the line to who asked, when it isn't wanted (1).
+    subrequests: 6,
+    rows: { read: 60, written: 20 },
+    summary:
+      "The computer a start of the agent's waited for is back (githost-session-moved's runner/stands, githost#1156), and its queue asks whether a person's start is still wanted: it's told so (RunnerQueue's POST /jobs/:jobId/stands), or why not, and then it ends without running and whoever asked hears why. It isn't once its session is over, the agent was stopped, whoever asked may no longer start it, its goal was marked done or taken off since, or the goal's issue was closed since, or, assigned, given to somebody else. Asked twice, it answers twice. 204.",
   },
   {
     aspect: "session",

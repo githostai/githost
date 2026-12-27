@@ -117,6 +117,8 @@ interface ReachHeld {
     readonly name: string;
     readonly display_name: string;
   } | null;
+  /** It waits for that computer however long it takes; absent where the start ends by itself after a while. */
+  readonly lasts?: true | undefined;
 }
 
 /** What someone outside is told, alike in every case. */
@@ -273,6 +275,7 @@ async function agentReach(
                     name: held.machine.name,
                     display_name: held.machine.displayName,
                   },
+            ...(held.lasts === true ? { lasts: true } : {}),
           },
     // Past, it's on its way back.
     limited_until:

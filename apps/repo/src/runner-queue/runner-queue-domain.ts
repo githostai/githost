@@ -64,6 +64,7 @@ import * as JobsOps from "./jobs/jobs-ops.ts";
 import * as JobsSql from "./jobs/jobs-sql.ts";
 import * as RemovedOps from "./jobs/removed-ops.ts";
 import * as UnansweredActor from "./jobs/unanswered-actor.ts";
+import * as StandsActor from "./jobs/stands-actor.ts";
 import * as UntakenActor from "./jobs/untaken-actor.ts";
 import * as AnswerActor from "./jobs/answer-actor.ts";
 import * as KeyThereActor from "./jobs/key-there-actor.ts";
@@ -124,6 +125,7 @@ type RunnerQueueMessage =
   | OutboxActor.Message
   | BootActor.Message
   | ForgetActor.Message
+  | StandsActor.Message
   | UntakenActor.Message
   | AnswerActor.Message
   | KeyThereActor.Message
@@ -147,6 +149,8 @@ async function receive(
       return BootActor.receive(access, message);
     case "boot/forget":
       return ForgetActor.receive(access, message);
+    case "jobs/stands":
+      return StandsActor.receive(access, message);
     case "jobs/untaken":
       return UntakenActor.receive(access, message);
     case "jobs/answer":
@@ -180,6 +184,7 @@ const POLICIES: Queue.Policies<RunnerQueueMessage> = {
   ...OutboxActor.policies,
   ...BootActor.policies,
   ...ForgetActor.policies,
+  ...StandsActor.policies,
   ...UntakenActor.policies,
   ...AnswerActor.policies,
   ...KeyThereActor.policies,
@@ -682,6 +687,18 @@ class RunnerQueueDomain extends DurableObject<Env> {
             };
           }),
         );
+      }
+      case "POST /jobs/:jobId/stands": {
+        const body = Parse.parseStands(await readObject(request));
+        const c = opened?.claims;
+        if (c?.kind !== "service" || c.acting.kind !== "for") return notFound();
+        const agentId = c.acting.id;
+        const found = storage.transactionSync(() =>
+          JobsOps.stands(context, params.jobId ?? "", agentId, body, now),
+        );
+        if (!found) return notFound();
+        LinkOps.offer(context, Date.now());
+        return noContent();
       }
       case "POST /jobs/:jobId/ack": {
         const result = Parse.parseResult(await readObject(request));
@@ -1291,7 +1308,12 @@ class RunnerQueueDomain extends DurableObject<Env> {
     const sql = context.sql;
     // Asked first: a silent socket found here is closed, and the row then says when it left.
     const online = LinkOps.online(context);
-    const held = new Set(JobsSql.selectHeldStarts(sql).map((j) => j.session));
+    // Those their person's Stop holds in a codespace. A computer's wait for it to be back.
+    const held = new Set(
+      context.entity.kind === "codespace"
+        ? JobsSql.selectHeldStarts(sql).map((j) => j.session)
+        : [],
+    );
     return {
       runner: LinkOps.withPing(context, context.entity),
       sessions: SessionsSql.selectLive(sql).map((s) => ({
