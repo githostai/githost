@@ -302,8 +302,6 @@ interface GoalSetView extends GoalView {
 interface GoalAsked extends Pick<GoalWords, "sentence" | "issue"> {
   readonly setAt: number;
   readonly version: number;
-  /** There was a brief under it, which isn't here: GET /goal/history has it. */
-  readonly briefed: boolean;
   /** When the agent last said it was done; null: it never did. */
   readonly claimedAt: number | null;
   /** The last answer to that. */
@@ -357,7 +355,7 @@ const ASKED_BEFORE = 3;
 
 /** The goals `reader` set among `acts` (both newest first) that have ended, `most` at most, and how each did. */
 function askedBy(
-  acts: readonly (GoalAct & { readonly briefed: boolean })[],
+  acts: readonly GoalAct[],
   reader: number,
   most: number,
 ): GoalAsked[] {
@@ -392,7 +390,6 @@ function askedBy(
       issue: set.goal.issue,
       setAt: set.at,
       version: set.version,
-      briefed: set.briefed,
       claimedAt: of.find((a) => a.kind === "claim")?.at ?? null,
       call:
         call === null

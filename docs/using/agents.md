@@ -181,7 +181,7 @@ There are three other ways to start one:
 **If you asked an agent for something, its page starts with that:** when you asked, your words and what came of it, such as
 "Still being worked on" or "Ready for you to check", as your list on [Home](#talk-to-it) says it. Beside **Done** stands whether the work is online, or that githost can't tell. If it has been given another job since,
 your request still comes first for a week, with how it ended and what the agent said then. Where somebody else gave it that job, **Ask for this again…** asks a new agent
-for the same, with your words in the form to change and send, and what the first agent last said about it. The first agent keeps the job it has. Other things you asked
+for the same, with your words and any brief in the form to change and send, and what the first agent last said about it. The first agent keeps the job it has. Other things you asked
 the same agent for in the last week stand under it, each with what came of it. If the agent hasn't said anything since you asked, the page says so.
 
 To anybody else, an agent's goal is on its page under what it last said. Those above the agent read all of it: the sentence, the brief

@@ -752,7 +752,6 @@ describe("an agent's goal", () => {
     expect(await asked()).toMatchObject({
       sentence: WORDS.sentence,
       version: 1,
-      briefed: WORDS.body !== "",
       claimedAt: expect.any(Number) as number,
       call: null,
       ended: "replaced",

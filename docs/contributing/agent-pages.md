@@ -199,6 +199,9 @@ A new fact about an agent is a row, unless somebody has to act on it.
   to whoever may read the agent's sessions, and holds only their own request. The few they asked before that (`askedBefore`) stand
   under it (`AskedToo.astro`): a reader took the one shown for all they'd asked. A status from before the request isn't shown, only when it was: two readers
   took it for the answer to theirs.
+  **Ask for this again…** names the request in its link (`?again=` the agent and when it was asked) and never carries its words:
+  `lib/account/asked-again.ts` reads them, the brief and what the agent last said as the reader, and only where the reader set
+  that goal, so nobody's words are left in an address.
   Everybody else's page is in the order below.
 - **What it's for** is a line above its goal (`WhatItsFor.astro`), and stays true from one goal to the next. Anyone can read
   it, so its form says so. With none written, only those who may write it see that.

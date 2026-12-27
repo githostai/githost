@@ -40,7 +40,7 @@ import MayDo from "../../components/agents/MayDo.astro";
 import TakeRepo from "../../components/agents/TakeRepo.astro";
 import { ROLE_NAME } from "../../lib/people";
 import { keysBack } from "../../lib/account/agent-keys";
-import { addRepositories, addedWords, askTyped, everywhereOf, takeEverywhereAway, takeRepositoryAway } from "../../lib/account/agents";
+import { addRepositories, addedWords, everywhereOf, takeEverywhereAway, takeRepositoryAway } from "../../lib/account/agents";
 import { addRole, justTaken, type AddRole } from "../../lib/account/may-do";
 import { MOST_NAMED, typedRepos, type NamedRepo } from "../../lib/new-agent";
 import ItsTranscripts from "../../components/agents/ItsTranscripts.astro";
@@ -100,6 +100,7 @@ import { repoTyped } from "../../lib/roles";
 import { claudeKeyPath, couldntStartAt, keysAtStart, keysNotThere, orgSecretPath, signInAt, waitsForAWay } from "../../lib/ways";
 import { goalReach } from "../../lib/account/goal-opens";
 import { keyElsewhere, mayLackPlace } from "../../lib/account/first-start";
+import { askedAgain } from "../../lib/account/asked-again";
 import { claudeHere, startPost, type StartOutcome } from "../../lib/account/start";
 import { choosePlace, placeOf } from "../../lib/account/place";
 import { placeInCodespace } from "../../lib/machine-view";
@@ -754,9 +755,9 @@ const startOwner = a === null ? null : { id: a.agent.ownerId, login: a.agent.own
 // and comes back to this page after (program#474).
 const onRepo = startOwner?.mine === true && startOwner.org !== true ? onlyOwn(a?.roles ?? null, startOwner.login) : null;
 /** Where what somebody else put aside is asked of a new agent, which works where this one does if that's one place. */
-const askAgainAt = !asPerson || startOwner === null ? null : (ask: string): string => {
+const askAgainAt = !asPerson || startOwner === null ? null : (again: string): string => {
   const works = onlyOwn(a?.roles ?? null, startOwner.login);
-  const q = { new: "1", ask, ...(works === null ? {} : { repo: works }) };
+  const q = { new: "1", again, ...(works === null ? {} : { repo: works }) };
   return startOwner.org && may.manages ? orgAgentsSettingsPath(startOwner.login, q) : `${settingsPath("agents")}?${new URLSearchParams(q)}`;
 };
 const newCodespace =
@@ -831,6 +832,8 @@ const startLeft = budget !== null && budget.budget !== null ? Math.max(0, budget
 // What its next session runs on unless the start or renew form says otherwise.
 const runsOnOf = [sess?.chosen ?? { model: null, effort: null }, sessions[0], a?.creator?.includes("/") === true] as const;
 const runsOn = a?.role == null ? roleUnsaid(nextRunsOn(...runsOnOf)) : nextRunsOn(...runsOnOf);
+/** What the reader asked another agent for, to ask this new one, where the page that led here named it (3 calls, only then). */
+const startAsk = sessionForm === "start" && sessions.length === 0 ? await askedAgain(s, Astro.url.searchParams.get("again")) : null;
 const startShown = startRefused !== null && !startRefused.started ? startRefused : null;
 // The roles the form offers: those read for what was sent, else those of the repository sent, else those where its
 // last role came from, else the first of its repositories that has any (lib/account/roles.ts, at most 3).
@@ -1003,8 +1006,8 @@ const on = a === null || a.stream === null ? null : (() => {
   const shown = new Set([...notes.map((n) => n.id), ...(notes.length > 0 && before !== null ? [before.id] : [])]);
   return { latest: stream.latest, notes, before: notes.length > 0 ? before : null, rest: { ...stream, unheard: 0, entries: stream.entries.filter((e) => !shown.has(e.id)) } };
 })();
-/** What it last said while it was on what the reader asked for: whoever is asked for the same again needn't find it out anew. */
-const saidOnAsked = askedOver === null || on?.latest == null || on.latest.at < askedOver.setAt || on.latest.at >= askedOver.endedAt ? null : gist(on.latest.text, 600);
+/** It said something while it was on what the reader asked for, which goes along to whoever is asked for the same again. */
+const spokeOnAsked = askedOver !== null && on?.latest != null && on.latest.at >= askedOver.setAt && on.latest.at < askedOver.endedAt;
 // Its last words to the reader, where they've said nothing back since: the header leads with them.
 const wrote = (() => {
   const back = Math.max(0, ...(a?.saidTo ?? []).map((x) => x.at));
@@ -1331,7 +1334,7 @@ const haltRunner = live === undefined ? null : (() => {
       {a.sessions !== null && !gone && <AskedHere asked={asked} short={short} on={askedOn} stopped={halt !== null} working={head?.stands?.is === "working"} about={askedFor === null ? null : gist(askedFor)} at={codespace ? `${itsMachine}${itsMachine.includes("?") ? "&" : "?"}view=session` : null} action={here} />}
       {/* A goal they set, one that waits for their Done or Not yet, or that they're changing, is what they came for: before all else. */}
       {startAsks !== "" && live !== undefined && <p class="ap-start"><AskedLead at={live.goalSetAt} words={gist(startAsks, 200)} came={CAME.startWaits} /></p>}
-      {startAsks === "" && askedOver !== null && !metYours && <AskedOver asked={askedOver} login={login} short={short} viewer={me.name} goal={a.goal} links={a.links} again={askAgainAt} lastWords={saidOnAsked} />}
+      {startAsks === "" && askedOver !== null && !metYours && <AskedOver asked={askedOver} login={login} short={short} viewer={me.name} goal={a.goal} links={a.links} again={askAgainAt} spoke={spokeOnAsked} />}
       {goalFirst && <AgentGoal came={came} askedAt={youAskedAt} agent={a} viewer={me.name} short={short} login={login} live={live} state={st} here={here} acted={goalActed} mayAct={!gone && !isSelf} asks={asked?.unanswered ?? []} since={sinceGoal} open={goalOpen} />}
       {a.askedBefore.length > 0 && <AskedToo asked={a.askedBefore} login={login} links={a.links} />}
       {on !== null && (
@@ -1609,7 +1612,7 @@ const haltRunner = live === undefined ? null : (() => {
       )}
 
       {sessionForm === "start" && startOwner !== null && (
-        <StartForm short={short} unbegun={head?.state.unbegun === true} owner={startOwner} runners={runners} codespaces={codespaces} inCodespaces={inCodespaces} newCodespace={newCodespace} repo={onRepo} claude={startClaude} keys={a?.uses.keys ?? []} maySet={maySet} left={startLeft} budget={budget?.budget ?? null} place={place} on={Astro.url.searchParams.get("on")} runsOn={runsOn} runsOnNoRole={nextWithoutRole(...runsOnOf)} roles={startRoles} had={hadRole?.role ?? null} keepsUnread={hadRole !== null && a?.role === null && a.may.start} first={first} values={startShown?.values ?? null} refused={startShown?.refused ?? null} action={first?.made === true ? `${sessionsPath(name)}&${madeQuery}` : sessionsPath(name)} again={sessionsPath(name, { start: "1" })} waits={(sess !== null && sess.waitsToStart !== null) || Astro.url.searchParams.get("waits") === "1"} asked={sess?.waitsOn ?? null} ask={sessions.length === 0 ? askTyped(Astro.url.searchParams.get("ask")) : null} before={head?.state.neverBegan?.asked?.words ?? null} told={sess?.ownersTold === true} page={here} cancel={first?.made === true ? here : sessionsPath(name)} />
+        <StartForm short={short} unbegun={head?.state.unbegun === true} owner={startOwner} runners={runners} codespaces={codespaces} inCodespaces={inCodespaces} newCodespace={newCodespace} repo={onRepo} claude={startClaude} keys={a?.uses.keys ?? []} maySet={maySet} left={startLeft} budget={budget?.budget ?? null} place={place} on={Astro.url.searchParams.get("on")} runsOn={runsOn} runsOnNoRole={nextWithoutRole(...runsOnOf)} roles={startRoles} had={hadRole?.role ?? null} keepsUnread={hadRole !== null && a?.role === null && a.may.start} first={first} values={startShown?.values ?? null} refused={startShown?.refused ?? null} action={first?.made === true ? `${sessionsPath(name)}&${madeQuery}` : sessionsPath(name)} again={sessionsPath(name, { start: "1" })} waits={(sess !== null && sess.waitsToStart !== null) || Astro.url.searchParams.get("waits") === "1"} asked={sess?.waitsOn ?? null} ask={startAsk} before={head?.state.neverBegan?.asked?.words ?? null} told={sess?.ownersTold === true} page={here} cancel={first?.made === true ? here : sessionsPath(name)} />
       )}
       {place !== null && sessionForm === null && confirm === null && (
         <p class="pf-where">{place.next === "no-computer" ? noComputerWords(place) : place.holds === null ? `Nobody has chosen where it runs. Its next start is ${placeWords(place.next, runners, codespaces, whose)}.` : <>Runs {placeWords(place.holds, runners, codespaces, whose)}.</>}{" "}

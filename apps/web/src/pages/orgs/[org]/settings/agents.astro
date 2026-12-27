@@ -9,7 +9,8 @@ import AgentsPanel from "../../../../components/AgentsPanel.astro";
 import Button from "../../../../components/Button.astro";
 import Flash from "../../../../components/Flash.astro";
 import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
-import { agentsAction, askTyped, agentsAsked, listOwned, rolesEverywhere, type RefusedAgent, type ShownToken } from "../../../../lib/account/agents";
+import { askedAgain } from "../../../../lib/account/asked-again";
+import { agentsAction, agentsAsked, listOwned, rolesEverywhere, type RefusedAgent, type ShownToken } from "../../../../lib/account/agents";
 import { readOrg } from "../../../../lib/account/orgs";
 import { keyAt, keyLinks, keyQuery, nameKey } from "../../../../lib/paging";
 import { orgAgentsPath, orgAgentsSettingsPath, settingsPath } from "../../../../lib/format";
@@ -41,6 +42,8 @@ const links = keyLinks(Astro.url, at, agents.next);
 // A person makes agents here; an agent makes its own from its session or the API.
 const mayMake = Astro.locals.me?.kind === "user";
 const showForm = mayMake && (q.get("new") === "1" || refused !== null);
+/** What they asked another agent for, to ask the new one (3 calls, only where a link names it). */
+const ask = showForm ? await askedAgain(services, refused === null ? q.get("again") : refused.sent.again) : null;
 const note = flash(Astro.url);
 ---
 <SettingsLayout org={{ login: o.login, name: o.name }} title="Agents" current="agents">
@@ -67,7 +70,7 @@ const note = flash(Astro.url);
       refused={refused}
       repo={repoTyped(q.get("repo") ?? "")}
       on={q.get("on")}
-      ask={askTyped(q.get("ask"))}
+      ask={ask}
       org={o.login}
       confirm={q.get("confirm")}
       confirmLogin={q.get("login")}

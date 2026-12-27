@@ -36,7 +36,7 @@ import {
   type NotGiven,
   type NamedRepo,
 } from "../new-agent";
-import { GOAL_SENTENCE_MAX } from "./goal-row";
+import { againAsked } from "./again-words";
 import { secretChoices, type SecretChoices } from "../secrets/secrets";
 import { postedRunsOn } from "../runs-on";
 import type { Services } from "../services/request";
@@ -290,17 +290,8 @@ export interface SentAgent {
   readonly secrets: readonly string[];
   /** The computer it was made to start on, by id, which its start form then has chosen. */
   readonly on: string | null;
-  /** What it was made to be asked first, which its start form then has, to change and send. */
-  readonly ask: string | null;
-}
-
-/** A goal's sentence, and what another agent last said about it. */
-const ASK_MAX = GOAL_SENTENCE_MAX + 1_000;
-
-/** What a link or a form says a new agent is to be asked; null for nothing. Never sent by itself. */
-export function askTyped(typed: string | null): string | null {
-  const words = (typed ?? "").trim().slice(0, ASK_MAX);
-  return words === "" ? null : words;
+  /** What they asked another agent for and want of this one, by the name a link has for it (asked-again.ts). */
+  readonly again: string | null;
 }
 
 /** Why a new agent wasn't made: `why` for the form, unless it's beside the repositories it's about. */
@@ -444,7 +435,10 @@ export async function agentsAction(
     },
     secrets: texts("secret"),
     on: startOn !== "" ? startOn : null,
-    ask: askTyped(formText(form, "ask")),
+    again:
+      againAsked(formText(form, "again")) === null
+        ? null
+        : formText(form, "again"),
   };
   const refuse = (formError: string, title = NOT_SAVED) => ({
     refused: { formError, title, sent },
@@ -560,7 +554,7 @@ export async function agentsAction(
           // Named for none, it has nowhere to work: said before it's given any (githost#1002).
           ...(typed.length === 0 ? { nowhere: "1" } : {}),
           ...(sent.on !== null ? { on: sent.on } : {}),
-          ...(sent.ask !== null ? { ask: sent.ask } : {}),
+          ...(sent.again !== null ? { again: sent.again } : {}),
         })}${[...named(notGiven, "without"), ...refusedLater.map((r) => `&refused=${encodeURIComponent(`${r.name}:${r.key}`)}`)].join("")}`,
       };
     }
