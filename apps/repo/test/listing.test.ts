@@ -2775,6 +2775,40 @@ describe("the owner's listing row", () => {
     await said(0, [], 100, 205);
     expect(await pushed()).toEqual([]);
     await said(0, []);
+    // Nor does it wait for it to say that it's done again: who sent it back sees what it has made since, also once it has been still a while (githost#1142).
+    const sentBack = async (
+      at: number,
+      by: number = A.person,
+      changed = now,
+    ) => {
+      await said(0, [], 100, at);
+      await within((sql) => {
+        sql.exec(
+          "UPDATE agent_listing SET goal_state = 'working', called_at = ?, changed_at = ?, goal_said = json_set(goal_said, '$.claimed', NULL, '$.call.by', ?) WHERE account_id = ?",
+          at,
+          changed,
+          by,
+          id(0),
+        );
+      });
+    };
+    await sentBack(195);
+    expect(await pushed()).toEqual([mine]);
+    await sentBack(195, A.person, 5);
+    const { led } = await ask();
+    expect(led.sentBack?.map((a) => a.accountId)).toEqual([id(0)]);
+    expect(led.pushed).toEqual([mine]);
+    await sentBack(205);
+    expect(await pushed()).toEqual([]);
+    await sentBack(195, A.stranger);
+    expect(await pushed()).toEqual([]);
+    await within((sql) => {
+      sql.exec(
+        "UPDATE agent_listing SET called_at = NULL WHERE account_id = ?",
+        id(0),
+      );
+    });
+    await said(0, []);
     // Taken back since, it isn't there to look at.
     await within((sql) => {
       sql.exec(

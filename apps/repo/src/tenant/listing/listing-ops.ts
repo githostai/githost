@@ -924,10 +924,12 @@ async function said(
         : [],
       pushed: readableOf(
         access,
-        shown.flatMap((r) =>
-          r.held?.state === "says_done" &&
-          r.held.claim?.evidence.length === 0 &&
-          mayCallOf(r, caller)
+        [...shown, ...sentBack].flatMap((r) =>
+          r.held != null &&
+          ((r.held.state === "says_done" &&
+            r.held.claim?.evidence.length === 0 &&
+            mayCallOf(r, caller)) ||
+            sentBackBy(r.held, caller))
             ? (lastLanded(
                 access,
                 r.accountId,
@@ -939,6 +941,13 @@ async function said(
     },
   };
 }
+
+/** `caller` said "not yet" to this goal, and it hasn't said since that it's done (githost#1142). */
+const sentBackBy = (h: Listing.Goal, caller: number): boolean =>
+  (h.state === "working" || h.state === "idle") &&
+  h.lastCall?.verdict === "not_yet" &&
+  h.lastCall.by === caller &&
+  h.lastCall.at >= h.setAt;
 
 /** The agents that wait for `person`'s answer, as they were last told of them: at most Needs.MAX_NAMED, whoever has waited longest first. */
 function askingOf(sql: SqlStorage, person: number): readonly number[] {

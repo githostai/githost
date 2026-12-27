@@ -276,6 +276,8 @@ export async function readHome(
             ...saying.led.agents.flatMap((a) => a.unasked?.repoId ?? []),
             // Where one that says it's done, and gave nothing that shows it, last pushed.
             ...saying.led.agents.flatMap((a) => a.pushed?.repoId ?? []),
+            // Where one they sent back has pushed since.
+            ...saying.led.sentBack.flatMap((a) => a.pushed?.repoId ?? []),
             // Where an agent asked them in a comment: its row says where.
             ...saying.led.agents.flatMap((a) => a.ask?.repoId ?? []),
             ...places.map((on) => on.repoId),
@@ -384,6 +386,7 @@ export async function readHome(
   const sentBack = issuesReadable(saying.led.sentBack, names).map((a) => ({
     ...goalNamed(a, links),
     since: doneSince(a.said, links),
+    pushed: pushedReadable(a.pushed, names),
   }));
   const needing =
     needs === null || needs === UNREAD

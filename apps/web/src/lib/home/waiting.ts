@@ -51,6 +51,7 @@ import {
   waitsSince,
   type LedAgent,
   type LedGoal,
+  type Pushed,
 } from "./led.ts";
 import type { ReadyLine } from "./ready.ts";
 
@@ -378,6 +379,15 @@ const openRow = (a: WaitingFrom["led"][number], left: Asked): WaitingRow => ({
   closes: undefined,
 });
 
+/** What an agent pushed or merged itself, as a row leads to it: `branch` is null for a pull request. */
+export const pushedLink = (p: Pushed, repo: string) => ({
+  title: p.title ?? ("pull" in p.on ? "a pull request" : "what it changed"),
+  href: "pull" in p.on ? pullPath(repo, p.on.pull) : commitPath(repo, p.on.oid),
+  branch: "pull" in p.on ? null : p.on.branch,
+  repo,
+  at: p.at,
+});
+
 /** Where the reader can look before they answer one that gave nothing that shows it's done. */
 function lookedFor(
   a: WaitingFrom["led"][number],
@@ -387,15 +397,7 @@ function lookedFor(
   if (p !== null && p.repo !== null)
     return {
       pushed: {
-        title:
-          p.title ?? ("pull" in p.on ? "a pull request" : "what it changed"),
-        href:
-          "pull" in p.on
-            ? pullPath(p.repo, p.on.pull)
-            : commitPath(p.repo, p.on.oid),
-        branch: "pull" in p.on ? null : p.on.branch,
-        repo: p.repo,
-        at: p.at,
+        ...pushedLink(p, p.repo),
         byYou: goal.byYou === true,
       },
     };

@@ -397,7 +397,10 @@ export interface LedAgent extends AgentSaid {
    * answers to them (githost#1113). Null for none.
    */
   readonly unasked: Unasked | null;
-  /** It says it's done and gave nothing that shows it: what it last pushed since it was asked, whatever that was for (githost#1114). Null for none. */
+  /**
+   * It says it's done and gave nothing that shows it, or the viewer sent it back: what it last pushed since it was asked,
+   * whatever that was for (githost#1114, githost#1142). Null for none.
+   */
   readonly pushed: Pushed | null;
   /** What a merge of its work still leaves the viewer to do; null for nothing, or nothing said (leftOf). */
   readonly left: Left | null;
@@ -912,6 +915,28 @@ export const saidNotYet = (
 /** The viewer said "not yet", and it hasn't said since that it's done (githost#1142). */
 export const wasSentBack = (a: Pick<LedAgent, "goal">): boolean =>
   a.goal?.state === "open" && a.goal.notYet !== undefined;
+
+/** What it has pushed or merged since the viewer sent it back; null for nothing, or where they didn't. */
+export const pushedSinceBack = (
+  a: Pick<LedAgent, "goal" | "pushed">,
+): Pushed | null =>
+  wasSentBack(a) &&
+  a.pushed !== null &&
+  a.pushed.at > (a.goal?.notYet?.at ?? Infinity)
+    ? a.pushed
+    : null;
+
+/** What has to happen before one that has stopped goes on, or reads anything; null where it goes on by itself. */
+export const goesOnOnce = (
+  s: NonNullable<LedAgent["stopped"]>,
+): string | null =>
+  s.until !== null
+    ? null
+    : s.act === "fund"
+      ? "it has more budget"
+      : s.chosen || s.act === "start"
+        ? "somebody starts it again"
+        : "somebody takes it over";
 
 /** It has said nothing, and what it opened is the pull request whose merge its row says finished its goal: once is enough. */
 export const openedIsDone = (

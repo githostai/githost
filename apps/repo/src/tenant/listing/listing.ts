@@ -280,7 +280,8 @@ interface ListingLed {
   readonly unasked?: readonly ListingUnasked[] | undefined;
   /**
    * Of `agents`, the pull request each last merged itself, or else its newest push, where it says its goal is done and gave
-   * nothing that shows it, and the caller may call it done: made since it was last asked, whatever it was for (githost#1114). Absent from an answer by a release before it.
+   * nothing that shows it, and the caller may call it done: made since it was last asked, whatever it was for (githost#1114).
+   * And of `agents` and `sentBack`, what each that the caller said "not yet" to has made since they did (githost#1142). Absent from an answer by a release before it.
    */
   readonly pushed?: readonly ListingPushed[] | undefined;
   /**
