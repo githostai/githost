@@ -10,10 +10,10 @@ import { hear, sessionToken, tool, turn, type Team } from "./play-agent.ts";
 
 const NEWCOMER = process.env["NEWCOMER"] !== undefined;
 export const minutes = NEWCOMER ? 90 : 10;
-/** Mara set this one's goal, and its lead set the other's. */
+/** Mara set this one's goal, and its lead set the other's. Neither has asked her anything: that would be hers to answer, whoever set the goal. */
 const HERS = "tide-tables";
-const LEAD = "design-chief";
-const ITS = "agent-page";
+const LEAD = "platform-head";
+const ITS = "floor-queue";
 
 export default async function walk(w: Walk): Promise<void> {
   const { page, base, seed, shot, check } = w;
@@ -42,18 +42,23 @@ export default async function walk(w: Walk): Promise<void> {
   await goal(
     ITS,
     await sessionToken(team, LEAD),
-    "The agents page fits a phone",
+    "The queue empties by itself after a restart",
   );
   for (const [name, text] of [
     [HERS, "Three of the five boats have a picture now."],
-    [ITS, "The list fits. The header doesn't yet."],
+    [ITS, "It empties after one restart. After two in a row it doesn't yet."],
   ] as const) {
     const token = await sessionToken(team, name);
     await hear(team, token);
     await turn(team, token, name, "working");
     await tool(team, token, "status", { text });
     // Its plugin sends it on once. Then it rests, with nothing it waits on.
-    const { goal: its } = await turn(team, token, name, "over");
+    const { goal: its, waiting } = await turn(team, token, name, "over");
+    check(
+      `${name} waits for nothing`,
+      Array.isArray(waiting) && waiting.length === 0,
+      waiting,
+    );
     const version: unknown =
       typeof its === "object" && its !== null
         ? Reflect.get(its, "version")
@@ -106,7 +111,7 @@ export default async function walk(w: Walk): Promise<void> {
   check(
     "the other is its lead's to see to, who knows",
     its ===
-      `Its turn ended, and it goes on once somebody writes to it. It's ${LEAD}'s move first: ${LEAD} set its goal, and was told that it stopped.`,
+      `Its turn ended, and it goes on once somebody writes to it. It's ${LEAD}'s move: ${LEAD} set its goal, and was told that it stopped.`,
     its,
   );
   if (NEWCOMER) {

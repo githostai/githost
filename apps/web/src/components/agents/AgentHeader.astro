@@ -376,7 +376,7 @@ const hasActs = (closes !== undefined && !closedNow) || steer || (answerAt !== n
       {state.first !== undefined && steer && !halted && stateKnown && <p class="ah-need">{state.first}</p>}
       {stands?.is === "goal-not-done" && !whyLine && waits?.kind !== "stalled" && <p class="ah-need">Its turn ended, and it goes on {stands.who === viewer
         ? <>when you write to it.{mayWrite && goalAt !== null && <> You can also <a href={goalAt}>change the goal</a>.</>}</>
-        : <>once somebody writes to it.{stands.who !== null && <> It's <a href={whoHref(stands.who)}>{agentShown(stands.who, ownerOf(login))}</a>'s move first: {agentShown(stands.who, ownerOf(login))} set its goal{stands.who.includes("/") && ", and was told that it stopped"}.</>}</>}</p>}
+        : <>once somebody writes to it.{stands.who !== null && <> It's <a href={whoHref(stands.who)}>{agentShown(stands.who, ownerOf(login))}</a>'s move: {agentShown(stands.who, ownerOf(login))} set its goal{stands.who.includes("/") && ", and was told that it stopped"}.</>}</>}</p>}
       {waits !== null && waits.kind !== "idle" && <Resting rest={waits} viewer={viewer} short={short} stateAt={stands?.since ?? null} />}
       {/* When it goes on by itself. One that's only set, while it works, is among what it has running (AgentRuns). */}
       {timer !== null && timer.wakes && <p class="ah-need">Wakes {timerToday ? "at" : "on"} <Time at={timer.at} format={timerToday ? "time" : "day-time"} />{timer.every !== null && `, ${timer.every}`}{timer.words !== null && <>: <q>{gist(timer.words)}</q></>}{timer.more > 0 && ` (${timer.more} more ${timer.more === 1 ? "timer" : "timers"} set)`}</p>}
