@@ -1,7 +1,7 @@
 ---
 title: "Type @ and a word of what you asked to reach an agent"
 date: "2026-12-27"
-order: 5
+order: 6
 added: "2026-12-27T14:00:00Z"
 docs:
   label: "Mention somebody"

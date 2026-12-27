@@ -10144,7 +10144,7 @@ void describe("server rendering", () => {
     // Each answer asks its reason, which the agent reads and the goal keeps.
     assert.match(
       part("builder-1"),
-      /Done…[\s\S]*name="verdict" value="done"[\s\S]*What shows it(&#39;|')s done\?[\s\S]*name="reason"[\s\S]*Not yet…[\s\S]*name="verdict" value="not_yet"/,
+      /Done…[\s\S]*name="verdict" value="done"[\s\S]*Anything to tell builder-1\? \(optional\)[\s\S]*name="reason"[\s\S]*Not yet…[\s\S]*name="verdict" value="not_yet"/,
     );
     assert.match(
       part("builder-1"),
@@ -10171,7 +10171,7 @@ void describe("server rendering", () => {
     assert.doesNotMatch(part("scribe"), /You said so|Merged acceptance/);
     assert.doesNotMatch(part("quiet"), /class="gl/);
     // "Done" goes to auth with its reason and back to the row, opened; an answer with no reason asks
-    // for one; an answer auth refuses says so on the row.
+    // for one, where it's not yet; an answer auth refuses says so on the row.
     const answer = (fields: Record<string, string>) =>
       fetch(`${base}/agents`, {
         method: "POST",
@@ -10186,20 +10186,31 @@ void describe("server rendering", () => {
       reason: "It loads in 0.4 s on the big index.",
     });
     assert.equal(done.status, 303);
-    assert.equal(
-      done.headers.get("location"),
-      "/agents?answered=ada%2Fbuilder-1&verdict=done#a-builder-1",
+    const wentTo = done.headers.get("location") ?? "";
+    assert.match(
+      wentTo,
+      /^\/agents\?answered=ada%2Fbuilder-1&verdict=done&answered_at=\d+#a-builder-1$/,
+    );
+    // The list here never hears of it, as for a moment after a real one: the row counts it, and doesn't ask again
+    // (githost#1142). A link that says it went long ago isn't believed.
+    const rowAt = async (path: string) =>
+      /<article[^>]*id="a-builder-1"[\s\S]*?<\/article>|<li[^>]*id="a-builder-1"[\s\S]*?(?=id="a-)/.exec(
+        await getAs(path, SESSION),
+      )?.[0] ?? "";
+    const counted = await rowAt(wentTo);
+    assert.match(counted, /Its goal is done[\s\S]*You said so/);
+    assert.doesNotMatch(counted, /It says its goal is done/);
+    assert.match(
+      await rowAt(wentTo.replace(/answered_at=\d+/, "answered_at=300")),
+      /It says its goal is done/,
     );
     const bareDone = await answer({
       agent: String(2 ** 40 + 1),
       login: "ada/builder-1",
       verdict: "done",
     });
-    assert.equal(bareDone.status, 200);
-    assert.match(
-      await bareDone.text(),
-      /<details class="gf-open" open[\s\S]*<textarea[^>]* data-focus-on-load[\s\S]*Say what shows it/,
-    );
+    // Whoever presses Done has looked, and needn't say what shows it (githost#1142).
+    assert.equal(bareDone.status, 303);
     const bare = await answer({
       agent: String(2 ** 40 + 1),
       login: "ada/builder-1",

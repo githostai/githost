@@ -413,12 +413,23 @@ function askPage(
 }
 
 interface Thing {
-  readonly kind: "issue" | "pull" | "run" | "commit" | "repo";
+  readonly kind: "issue" | "pull" | "run" | "commit" | "live" | "repo";
+  /** Where a commit is to go out to. */
+  readonly to?: string | undefined;
   readonly link: RestLink;
 }
 
 function thingOf(repo: string, thing: string | null): Thing {
-  const [kind = "", id = ""] = (thing ?? "").split("/");
+  const [kind = "", id = "", oid = ""] = (thing ?? "").split("/");
+  if (kind === "live" && /^[0-9a-f]{40}$/.test(oid))
+    return {
+      kind,
+      to: decodeURIComponent(id),
+      link: {
+        text: `${oid.slice(0, 7)} in ${repo}`,
+        href: commitPath(repo, oid),
+      },
+    };
   if ((kind === "issue" || kind === "pull") && /^\d+$/.test(id))
     return {
       kind,
@@ -497,7 +508,13 @@ function clauseOf(
         ? c("for", null, { pre: " ", on, after: " to finish" })
         : thing?.kind === "issue" || thing?.kind === "pull"
           ? c("for", null, { pre: " ", on, after: " to close" })
-          : c("on something it's watching", null, { pre: ": ", on });
+          : thing?.kind === "live"
+            ? c("for", null, {
+                pre: " ",
+                on,
+                after: ` to go out to ${thing.to ?? "production"}`,
+              })
+            : c("on something it's watching", null, { pre: ": ", on });
     case "agent":
       return from === null
         ? c("for an agent to finish its work", null, { pre: "", on: null })

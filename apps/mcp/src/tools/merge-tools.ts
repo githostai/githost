@@ -161,6 +161,16 @@ const mergePullRequest: Tool = {
           sha,
         }),
       );
+      // Said here, where it's wanted: few agents read what `watch` can wait for (githost#1138).
+      const until =
+        done.production === undefined
+          ? undefined
+          : {
+              repo: r.owner + "/" + r.name,
+              id: "live-" + String(number),
+              live: done.oid,
+              environment: done.production,
+            };
       return toolResult(
         false,
         {
@@ -169,10 +179,16 @@ const mergePullRequest: Tool = {
           method: done.method,
           url: page,
           bypass: done.bypass,
+          ...(until === undefined ? {} : { watch_until_live: until }),
         },
         "merged as " +
           done.oid +
-          (done.bypass === null ? "" : ", " + bypassWords(done.bypass)),
+          (done.bypass === null ? "" : ", " + bypassWords(done.bypass)) +
+          (until === undefined
+            ? ""
+            : ". Merged isn't live yet. If you've something to do once it's on " +
+              until.environment +
+              ", call watch with watch_until_live and `why`, and end your turn: you're woken when it goes out"),
       );
     } catch (error) {
       // The gate refused: the merge box says each blocker and what would meet it. A conflict or

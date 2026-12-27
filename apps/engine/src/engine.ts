@@ -1803,12 +1803,14 @@ export type Job =
   /**
    * Merge `merge` (of the live `keys`) into one pack stored under `key`, without what a pack it isn't
    * merging holds. `readable`, for a merge of packs listed since the last scan: an object whose every
-   * such copy a read by id isn't given stays in the merge (main.rs selected).
+   * such copy a read by id isn't given stays in the merge (main.rs selected). `apart`: live packs that
+   * aren't in `keys`, which the merge isn't to lean on, and whose copies the engine keeps.
    */
   | {
       kind: "repack";
       merge: string[];
       key: string;
+      apart?: string[] | undefined;
       readable?: Omit<Readable, "ids"> | undefined;
     }
   /**
@@ -2295,6 +2297,8 @@ export interface JobAccepted extends Forgotten {
 export interface ImportRequest extends Granted, Sizing {
   /** The uploaded object, `<repo>/<uuid>`: R2 `tmp/imports/<repo>/<uuid>`. */
   object: string;
+  /** Its bytes, which the engine makes room for: the egress's answer comes in chunks, and doesn't say. */
+  size: number;
   /** Where the pack goes, under the grant's write prefix. */
   key: string;
   /** Ids the import must provide besides a bundle's own refs (the asked updates' new values). */

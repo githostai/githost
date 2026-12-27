@@ -30,6 +30,7 @@ const ISLAND_FILE = "../components/docs/DocsHeader.astro";
 const ISSUE_SPENT_FILE = "../components/spend/IssueSpent.astro";
 const STILL_ON_FILE = "../components/agents/StillOn.astro";
 const STILL_HOLDS_FILE = "../components/agents/StillHolds.astro";
+const WORK_WORDS_FILE = "../components/agents/WorkWords.astro";
 const SIDE_PROJECTS_FILE = "../components/collab/SideProjects.astro";
 const LATE_FRONT_FILE = "../components/repo/LateFront.astro";
 const LATE_FORK_FILE = "../components/repo/LateFork.astro";
@@ -43,6 +44,7 @@ const ISLANDS = new Map([
   ["/_server-islands/SideProjects", SIDE_PROJECTS_FILE],
   ["/_server-islands/StillOn", STILL_ON_FILE],
   ["/_server-islands/StillHolds", STILL_HOLDS_FILE],
+  ["/_server-islands/WorkWords", WORK_WORDS_FILE],
   ["/_server-islands/LateFront", LATE_FRONT_FILE],
   ["/_server-islands/LateFork", LATE_FORK_FILE],
 ]);
@@ -146,7 +148,7 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/tags.astro": 10, // the tags with their dates, authors' accounts and releases, plus the shell's and page's fixed calls
   "[owner]/[repo]/blame.astro": 12, // the repository and its refs (the branch picker), the blob, its blame, its highlighting, the header's open pull request count, plus the shell's fixed calls (was 7, with no picker)
   "[owner]/[repo]/blob.astro": 11, // the repository's refs (the branch picker, +1), the blob, its highlighting, and the latest commit that touched it (one history call, limit 1), the viewer's watches here (Watch), plus the shell's fixed calls
-  "[owner]/[repo]/commit/[oid].astro": 26, // +5 one on the default branch: its deployments, what stands in each environment, and whether that has it (at most 3, lib/repo/went-out.ts); +9 one that an agent put on the default branch with no pull request: the commits of its push (1), what its issues asked for (1), who they name (1) and their words as HTML (3), then which pages it changes and their old and new versions (3, lib/repo/words-changed.ts); +1 a late one's message, counted after its headers so never here; +1 the slice of check runs Load more opened (checks_after), +1 repo's roll-up (…/ci/states) when one page doesn't hold them; the commit, its check runs (…/ci/commits/:oid/checks?order=state) and combined status (…/status), the people they name, the pull request it landed, plus the shell's fixed calls (was 10 before the checks were read: +1, the people)
+  "[owner]/[repo]/commit/[oid].astro": 28, // +2 whether the reader may answer the goal its agent says is done, and close its issue with it (lib/repo/commit-read.ts mayAnswer), only where one waits; +5 one on the default branch: its deployments, what stands in each environment, and whether that has it (at most 3, lib/repo/went-out.ts); +9 one that an agent put on the default branch with no pull request: the commits of its push (1), what its issues asked for (1), who they name (1) and their words as HTML (3), then which pages it changes and their old and new versions (3, lib/repo/words-changed.ts); +1 a late one's message, counted after its headers so never here; +1 the slice of check runs Load more opened (checks_after), +1 repo's roll-up (…/ci/states) when one page doesn't hold them; the commit, its check runs (…/ci/commits/:oid/checks?order=state) and combined status (…/status), the people they name, the pull request it landed, plus the shell's fixed calls (was 10 before the checks were read: +1, the people)
   "[owner]/[repo]/commit/[oid]/colors.astro": 4, // the commit alone (1), which checks its reader, plus the shell's fixed calls: a commit's page asks when its colors weren't ready
   "[owner]/[repo]/commits.astro": 10, // refs, the page of history, the listed commits' checks rolled up (…/ci/states, one call), plus the shell's and page's fixed calls (was 8 while the checks were a gap)
   "[owner]/[repo]/compare.astro": 19, // refs, repo, compare, the open pull request for this head and base (branches, writers), plus the shell's and page's fixed calls; a refused "Create pull request" post adds POST /pulls; a head in another repository of the fork network adds its name (1), its branches (1) and the repositories to choose from (the parent 2, the forks 4)
@@ -478,6 +480,7 @@ export const CEILINGS: Record<string, number> = {
   [LATE_FRONT_FILE]: 5, // a README that came after its page: the shell's 2, the README (1), or with none the files in its place and their commits (2)
   [ISSUE_SPENT_FILE]: 7,
   [STILL_HOLDS_FILE]: 14, // what it still asks to run (1), and: the shell's 2, the agent by its login (1), its account (1), its open issues and its open pull requests (3 each), its roles (1), its keys (1), and how many are under it (1)
+  [WORK_WORDS_FILE]: 18, // the shell's 2, the repository (2), the commit (1), the pull request that brought it (1), and what its agent was asked, did and changed in the whole job, as its own page reads them (12)
   [STILL_ON_FILE]: 6, // the shell's 2, the agent by its login (1), the issues assigned to it with their repositories and authors (3)
   [SIDE_PROJECTS_FILE]: 7, // the shell's 2, the Projects it's in (1), the viewer's standing with the owner (1), their names (1) and the linked ones it could join (1)
   // Signing up (auth's own /signin/* sends people here): the shell's 2, and what the page shows.

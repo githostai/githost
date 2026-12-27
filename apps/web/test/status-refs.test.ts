@@ -3,6 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  closingOf,
   shortRef,
   statusLinks,
   statusParts,
@@ -128,4 +129,37 @@ void test("a folded status lists only what the words in view name, and a #12 the
   assert.deepEqual(short("On #1."), ["#1"]);
   // Not even the one it's indexed by, where the words in view don't name it.
   assert.deepEqual(short("Later."), []);
+});
+
+void test("Done can close the issue a goal is, where it's open and the reader may, and names whoever else has it", () => {
+  const may = { ...now("Draw the roads"), mayClose: true as const };
+  const links = new Map([
+    ["ada/maps#1", may],
+    ["ada/maps#2", { ...may, goalOf: ["ada/scout", "ada/Tiler"] }],
+    ["ada/maps#3", now("Not theirs to close")],
+  ]);
+  const of = (sentence: string, number?: number) =>
+    closingOf(
+      {
+        sentence,
+        issue: number === undefined ? undefined : { repo: "ada/maps", number },
+      },
+      links,
+      "ada/tiler",
+    );
+  assert.deepEqual(of("Ada/Maps#1"), {
+    issue: "ada/maps#1",
+    title: "Draw the roads",
+    alsoOf: [],
+  });
+  assert.deepEqual(of("", 1), {
+    issue: "ada/maps#1",
+    title: "Draw the roads",
+    alsoOf: [],
+  });
+  assert.deepEqual(of("ada/maps#2")?.alsoOf, ["ada/scout"]);
+  // Said in other words, the goal may be one part of its issue.
+  assert.equal(of("Only the ring road", 1), undefined);
+  assert.equal(of("ada/maps#3"), undefined);
+  assert.equal(of("ada/maps#4"), undefined);
 });

@@ -15,13 +15,16 @@
 //! A directory is moved aside under the lock every `Using` takes first (so no request starts on it
 //! meanwhile), then deleted with no lock held.
 //!
-//! Only a fill makes room. A disk that grows from receives or a repack's output, with no fill,
-//! relies on flight.rs's disk check, which refuses a build rather than evicting.
+//! A push or an import makes room too (`make_room_for`), for the pack that's coming. Short of it with
+//! every other repository gone, the repository's own copies go: a push reads what it needs of them
+//! from R2 by range, so a disk full of them is no reason to refuse one. A disk that grows from a
+//! repack's output, with no fill, relies on flight.rs's disk check, which refuses a build rather than
+//! evicting.
 
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use crate::{Cfg, in_use, jobs, unique_id, valid_repo};
+use crate::{Cfg, flight, in_use, jobs, unique_id, valid_repo};
 
 /// Free bytes the disk keeps before a fill: `GITHOST_ENGINE_DISK_FREE` (bytes), else a fifth of it.
 fn target(total: u64) -> u64 {
@@ -105,30 +108,101 @@ pub(crate) fn make_room_to(cfg: &Cfg, repo: &str, want: Option<u64>) -> Vec<Stri
         if space(&cfg.data).is_some_and(|(free, _)| free >= want) {
             break;
         }
-        if name == repo || jobs::running(&name) {
-            continue;
+        if name != repo && leave(cfg, &name) {
+            gone.push(name);
         }
-        let dir = cfg.data.join(&name);
-        let aside = cfg.data.join("tmp").join(format!("evicted-{}", unique_id()));
-        {
-            let mut m = in_use().lock().unwrap_or_else(|e| e.into_inner());
-            if m.get(&dir).is_some_and(|u| !u.live.is_empty()) || rewriting(&dir) {
-                continue;
-            }
-            if std::fs::create_dir_all(cfg.data.join("tmp")).and_then(|()| std::fs::rename(&dir, &aside)).is_err() {
-                continue;
-            }
-            // Its retired packs went with it.
-            m.remove(&dir);
-        }
-        std::fs::remove_dir_all(&aside).ok();
-        gone.push(name);
     }
     if !gone.is_empty() {
         let left = space(&cfg.data).map_or(0, |(f, _)| f);
         eprintln!("evict: {} left the cache to make room for {repo} ({} MB free, target {} MB): {}", gone.len(), left >> 20, want >> 20, gone.join(", "));
     }
     gone
+}
+
+/// Room for a pack of `bytes` coming into `repo`, a push's or an import's, before anything uses the
+/// repository for it: others leave first, then its own copies, where the pack doesn't fit beside them. Refused when no disk this size holds
+/// it, or when what's on the disk is in use and can't go.
+pub(crate) fn make_room_for(cfg: &Cfg, repo: &str, bytes: u64) -> Result<(), NoRoom> {
+    let Some((_, total)) = space(&cfg.data) else { return Ok(()) };
+    let want = flight::room_for(bytes);
+    let short = || space(&cfg.data).is_some_and(|(free, _)| free < want);
+    if !short() {
+        return Ok(());
+    }
+    if bytes.saturating_add(flight::disk_margin()) > total {
+        return Err(NoRoom::Never { bytes, holds: total.saturating_sub(flight::disk_margin()) });
+    }
+    make_room_to(cfg, repo, Some(want));
+    // Not for the margin alone: every small push to a repository that nearly fills the disk would empty it, and the
+    // next page would fetch it all again.
+    if space(&cfg.data).is_some_and(|(free, _)| crowded(free, bytes)) && leave(cfg, repo) {
+        eprintln!("evict: {repo}'s own copies left the cache for a pack of {} MB coming into it", bytes >> 20);
+    }
+    // Without the margin it may still fit: only what surely can't is refused.
+    match space(&cfg.data) {
+        Some((free, _)) if free < bytes => {
+            eprintln!("evict: no room for a pack of {} MB coming into {repo}: {} MB free, and what's there is in use", bytes >> 20, free >> 20);
+            Err(NoRoom::Now)
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Whether a pack of `bytes` and its index don't fit in `free`: an index is mostly a tenth of its pack, and more where
+/// the objects are small.
+fn crowded(free: u64, bytes: u64) -> bool {
+    free < bytes.saturating_add(bytes / 2)
+}
+
+/// Why a pack can't be taken in (`make_room_for`), in words for whoever sent it.
+#[derive(Debug)]
+pub(crate) enum NoRoom {
+    /// It's larger than the disk.
+    Never { bytes: u64, holds: u64 },
+    /// What fills the disk is in use.
+    Now,
+}
+
+impl std::fmt::Display for NoRoom {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            // In tenths of a gigabyte, the pack's rounded up and the disk's down, so the two never read alike.
+            NoRoom::Never { bytes, holds } => {
+                let (sent, most) = (bytes.div_ceil(100_000_000), holds / 100_000_000);
+                write!(f, "this is {}.{} GB, and githost can take in at most {}.{} GB at once", sent / 10, sent % 10, most / 10, most % 10)
+            }
+            NoRoom::Now => f.write_str("githost has no room for this right now, because this repository is busy: try again in a few minutes"),
+        }
+    }
+}
+
+impl std::error::Error for NoRoom {}
+
+/// Whether `e`, or what it came from, is a full disk: the indexer says only that writing failed.
+pub(crate) fn disk_full(e: &(dyn std::error::Error + 'static)) -> bool {
+    std::iter::successors(Some(e), |e| e.source()).any(|e| e.downcast_ref::<std::io::Error>().is_some_and(|e| e.kind() == std::io::ErrorKind::StorageFull))
+}
+
+/// `name`'s folder leaves the cache, unless something is using it. → whether it went.
+fn leave(cfg: &Cfg, name: &str) -> bool {
+    if jobs::running(name) {
+        return false;
+    }
+    let dir = cfg.data.join(name);
+    let aside = cfg.data.join("tmp").join(format!("evicted-{}", unique_id()));
+    {
+        let mut m = in_use().lock().unwrap_or_else(|e| e.into_inner());
+        if m.get(&dir).is_some_and(|u| !u.live.is_empty()) || rewriting(&dir) {
+            return false;
+        }
+        if std::fs::create_dir_all(cfg.data.join("tmp")).and_then(|()| std::fs::rename(&dir, &aside)).is_err() {
+            return false;
+        }
+        // Its retired packs went with it.
+        m.remove(&dir);
+    }
+    std::fs::remove_dir_all(&aside).ok();
+    true
 }
 
 #[cfg(test)]
@@ -182,5 +256,63 @@ mod tests {
         assert!(make_room_to(&cfg, "b", Some(0)).is_empty());
         assert!(data.join("a").exists());
         std::fs::remove_dir_all(&data).ok();
+    }
+
+    /// What's coming in needs more than is free: the others go, then the repository's own copies,
+    /// but never while a request uses them. More than the whole disk moves nothing, and says so.
+    #[test]
+    fn a_pack_coming_in_takes_the_place_of_its_own_repositorys_copies() {
+        let data = std::env::temp_dir().join(format!("evict-coming-{}", std::process::id()));
+        std::fs::remove_dir_all(&data).ok();
+        let cfg = Cfg { data: data.clone(), ..crate::upload_tests::cfg("http://127.0.0.1:9") };
+        cached(&cfg, "other", 100);
+        cached(&cfg, "pushed", 100);
+        let (free, total) = space(&data).unwrap();
+        assert!(make_room_for(&cfg, "pushed", 1).is_ok());
+        assert!(data.join("other").exists() && data.join("pushed").exists(), "there was room");
+        let e = make_room_for(&cfg, "pushed", total).unwrap_err();
+        assert!(matches!(e, NoRoom::Never { .. }), "{e}");
+        assert!(data.join("other").exists() && data.join("pushed").exists(), "nothing goes for what never fits");
+        // More than is free, less than the disk holds.
+        let much = u64::midpoint(free, total - flight::disk_margin());
+        let held = Using::new(&cfg, "pushed");
+        assert!(matches!(make_room_for(&cfg, "pushed", much), Err(NoRoom::Now)));
+        assert!(!data.join("other").exists() && data.join("pushed").exists(), "in use, it stays");
+        drop(held);
+        make_room_for(&cfg, "pushed", much).unwrap_err();
+        assert!(!data.join("pushed").exists());
+        std::fs::remove_dir_all(&data).ok();
+    }
+
+    /// A small push to a repository that leaves only the disk's margin free keeps its copies.
+    #[test]
+    fn a_small_pack_fits_beside_its_own_repositorys_copies() {
+        assert!(!crowded(1 << 30, 1 << 20));
+        assert!(crowded(1 << 30, 800 << 20), "its index wouldn't fit");
+    }
+
+    #[test]
+    fn what_cant_be_taken_in_is_said_with_its_size() {
+        let said = NoRoom::Never { bytes: 100_000_000_001, holds: 18_926_258_176 }.to_string();
+        assert_eq!(said, "this is 100.1 GB, and githost can take in at most 18.9 GB at once");
+    }
+
+    /// The indexer wraps a failed write several times over.
+    #[test]
+    fn a_full_disk_is_known_however_deep_it_is_said() {
+        #[derive(Debug)]
+        struct Outer(std::io::Error);
+        impl std::fmt::Display for Outer {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("An IO operation failed while streaming an entry")
+            }
+        }
+        impl std::error::Error for Outer {
+            fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+                Some(&self.0)
+            }
+        }
+        assert!(disk_full(&Outer(std::io::ErrorKind::StorageFull.into())));
+        assert!(!disk_full(&Outer(std::io::ErrorKind::UnexpectedEof.into())));
     }
 }

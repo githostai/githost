@@ -46,6 +46,7 @@ import * as ReviewsNarrow from "../tenant/reviews/reviews-narrow.ts";
 import * as WikiTextQuery from "../tenant/wiki-text/wiki-text-query.ts";
 import type * as WikiText from "../tenant/wiki-text/wiki-text.ts";
 import * as TenantClient from "../tenant/tenant-client.ts";
+import type * as Said from "../said/said.ts";
 import * as SaidClient from "../said/said-client.ts";
 import * as RankClient from "../rank/rank-client.ts";
 import type { FactStores } from "../fact-stores.ts";
@@ -1184,7 +1185,7 @@ async function named(
     return r === undefined ? [] : [{ number: r.number }];
   };
   const answers = await Promise.all(
-    [...asks].map(async ([repoId, ask], n): Promise<Reads.NamedAnswer> => {
+    [...asks].map(async ([repoId, ask], n): Promise<NamedById> => {
       const unread = ask.refs.map((ref) => ({ ref, repo: ask.repo }));
       if (n >= MAX_NAMED_REPOS) return { found: [], unread };
       try {
@@ -1196,6 +1197,7 @@ async function named(
               ask.refs.flatMap(issueOf),
               landedSince,
               leftSince,
+              ask.refs.some((ref) => refs[ref]?.closing === true),
             )
           ).map((x) => [x.issue.number, x]),
         );
@@ -1216,6 +1218,7 @@ async function named(
                       ...(x.mayClose === undefined
                         ? {}
                         : { mayClose: x.mayClose }),
+                      ...(x.goalOf === undefined ? {} : { goalOf: x.goalOf }),
                       ...(x.landed === undefined ? {} : { landed: x.landed }),
                       ...(x.mergedByYou === undefined
                         ? {}
@@ -1245,9 +1248,77 @@ async function named(
     }),
   );
   return {
-    found: answers.flatMap((a) => a.found),
+    found: await agentsNamed(
+      directory,
+      answers.flatMap((a) => a.found),
+    ),
     unread: answers.flatMap((a) => a.unread),
   };
+}
+
+/** What `named` found, with the agents whose goal an issue is, and whose words it has, by id, as its repository keeps them. */
+interface NamedById {
+  readonly found: readonly (Omit<
+    Reads.NamedAnswer["found"][number],
+    "goalOf" | "landed"
+  > &
+    Partial<Pick<Said.IssueNow, "goalOf" | "landed">>)[];
+  readonly unread: Reads.NamedAnswer["unread"];
+}
+
+/**
+ * Those agents by login, and the ones whose last words an issue has (1 call to the directory, and none where there are
+ * none). One that's retired has no goal any more. Where names can't be read, the issue isn't offered for closing: it
+ * would be closed under an agent nobody was told of.
+ */
+async function agentsNamed(
+  directory: DirectoryRead.Reads,
+  found: NamedById["found"],
+): Promise<Reads.NamedAnswer["found"]> {
+  const ids = new Set(
+    [
+      ...new Set([
+        ...found.flatMap((f) => f.goalOf ?? []),
+        ...found.flatMap((f) => f.landed?.said?.by ?? []),
+      ]),
+    ].slice(0, MAX_NAMED),
+  );
+  const agents = await DirectoryRead.agentsByIdsNow(directory, [...ids]).catch(
+    (error: unknown) => {
+      console.error(failureLine("reads: agents' names", error));
+      return undefined;
+    },
+  );
+  return found.map(({ goalOf = [], mayClose, landed, ...f }) => {
+    const said = landed?.said;
+    const login = said === undefined ? undefined : agents?.get(said.by)?.login;
+    const named = {
+      ...f,
+      ...(landed === undefined
+        ? {}
+        : {
+            landed:
+              said === undefined || login === undefined
+                ? landed
+                : { ...landed, said: { ...said, login } },
+          }),
+    };
+    if (mayClose === undefined) return named;
+    if (goalOf.length === 0) return { ...named, mayClose };
+    if (agents === undefined || !goalOf.every((id) => ids.has(id)))
+      return named;
+    const logins = goalOf.flatMap((id) => {
+      const a = agents.get(id);
+      return a === undefined || a.retiredAt !== undefined || a.revoked
+        ? []
+        : [a.login];
+    });
+    return {
+      ...named,
+      mayClose,
+      ...(logins.length === 0 ? {} : { goalOf: logins }),
+    };
+  });
 }
 
 const idOf = (v: unknown): number | undefined =>
@@ -1269,14 +1340,15 @@ function namedBodyOf(v: unknown): Reads.NamedBody {
       const owner = get("owner");
       const name = get("name");
       const [number, repoId] = [idOf(get("number")), idOf(get("repoId"))];
+      const closing = get("closing") === true ? { closing: true as const } : {};
       if (number !== undefined && repoId !== undefined)
-        return { repoId, number };
+        return { repoId, number, ...closing };
       return number !== undefined &&
         typeof owner === "string" &&
         typeof name === "string" &&
         owner !== "" &&
         name !== ""
-        ? { owner, name, number }
+        ? { owner, name, number, ...closing }
         : contract(
             "each reference is {owner, name, number} or {repoId, number}",
           );

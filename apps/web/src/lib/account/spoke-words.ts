@@ -136,6 +136,27 @@ export const justAnswered = (
   (asks.on === null || asks.on === "message");
 
 /**
+ * A goal as it stands once `viewer`'s own Done or Not yet, sent at `at` from this page, is counted: the list hears of the
+ * answer a moment after it's sent, and until then the row would ask them again (githost#1142). Their reason isn't known
+ * here, so it's empty. A goal the agent said is done again since then waits for them anew.
+ */
+export const goalAnsweredNow = (
+  goal: HeldGoal,
+  verdict: "done" | "not_yet",
+  viewer: string,
+  at: number,
+): HeldGoal =>
+  goal.state !== "says_done" || goal.claimedAt === null || goal.claimedAt > at
+    ? goal
+    : {
+        ...goal,
+        state: verdict === "done" ? "done" : "working",
+        claimedAt: null,
+        shows: [],
+        lastCall: { verdict, by: viewer, at, reason: "", pull: null },
+      };
+
+/**
  * Whether a goal said to be met waits for `viewer`'s Done or Not yet: they set it, or its agent answers to them
  * directly. One that an agent above it set is that agent's to answer, as on Home (githost#157): anyone above may still
  * answer it where it's shown, and if that agent can't, that agent itself needs them. `creator` is whom it answers to.
@@ -427,6 +448,8 @@ export interface HeldGoal {
   readonly version: number | null;
   /** When the agent said it's done; null where it hasn't. */
   readonly claimedAt: number | null;
+  /** What it gave then to show it; empty where it gave nothing, or hasn't said so. */
+  readonly shows: readonly { readonly ref: string }[];
   /** Since when it has been stopped with this goal not done, and nobody it answers to has written to it; null where it isn't. */
   readonly idleSince: number | null;
   /** The last answer anyone gave it. */

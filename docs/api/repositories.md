@@ -110,14 +110,15 @@ commits aren't here lists none in GraphQL, where its `files` are `null`.
 
 ### Imports: `/api/repos/:owner/:repo/imports` (writers)
 
-A repository's history can arrive as an import: a git bundle (v2 or v3) or a pack of any size,
+A repository's history can arrive as an import: a git bundle (v2 or v3) or a pack,
 uploaded in parts, then checked and applied like a push. The ref
 updates go through the same rules, compare-and-swap and ref log as a push, credited to the caller.
 [Imports](../using/repositories.md#imports) shows it end to end with `curl`.
 
 - `POST …/imports` `{size}` → `201 {id, size, partSize, parts, direct}`. `size` is the upload's
   bytes, and counts against the owner's storage from now until the import is applied or goes: past
-  the storage limit, `403`. `partSize` is 64 MiB, and the upload is `parts` parts: each exactly
+  the storage limit, `403`. An import that would make the repository
+  [too large to open](../using/repositories.md#how-large-a-repository-can-be) is `422`, with the sizes. `partSize` is 64 MiB, and the upload is `parts` parts: each exactly
   `partSize`, the last what's left. `direct` is true when parts can go straight to storage.
 - `GET …/imports/:id/parts/:n`, when `direct` → `{partNumber, method, bytes, url, expires}`: `PUT`
   the part's `bytes` bytes to `url`, with no credentials, before `expires` (an hour). The URL is

@@ -59,7 +59,6 @@ import * as ImportsSql from "./imports-sql.ts";
 import {
   API_IMPORTS,
   IMPORT_UPLOAD_MS,
-  MAX_IMPORT_BYTES,
   importKey,
   importObject,
   importWindowMs,
@@ -80,6 +79,7 @@ import {
   type PartUrl,
 } from "./imports.ts";
 import { overLimit } from "../repo/over-limit.ts";
+import { importRefusal } from "../repo/too-large.ts";
 
 const NOTHING = "nothing to update: give updates, or upload a bundle with refs";
 
@@ -108,12 +108,16 @@ async function start(
 ): Promise<ImportStarted> {
   await writer(access);
   const { context } = access;
-  if (!Number.isSafeInteger(size) || size < 1 || size > MAX_IMPORT_BYTES)
+  if (!Number.isSafeInteger(size) || size < 1)
     throw new HttpError({
       status: 422,
       type: "validation",
-      message: `size: the upload's bytes, 1..${String(MAX_IMPORT_BYTES)}`,
+      message: "size: the upload's bytes, a positive integer",
     });
+  // Before anything is sent: refused later, every byte of it would have been for nothing.
+  const refusal = importRefusal(context.entity.gitBytes, size);
+  if (refusal !== undefined)
+    throw new HttpError({ status: 422, type: "too-large", message: refusal });
   // A repository holds a few open imports. Counted before the upload starts and again in the
   // transaction that records it, since starts interleave at the awaits between.
   const full = (): boolean =>
@@ -360,8 +364,11 @@ async function finish(
       grant,
       scope,
       objects: packs.reduce((n, p) => n + p.objects, 0),
-      bytes: packs.reduce((n, p) => n + p.bytes, 0),
+      // With what's coming: the engine starts at the size that holds both. An import's failure for want
+      // of disk would otherwise come again on every try, at the size an empty repository gets.
+      bytes: packs.reduce((n, p) => n + p.bytes, size),
       object: importObject(prefix, id),
+      size,
       key,
       tips: [...req.tips],
       ...checks,

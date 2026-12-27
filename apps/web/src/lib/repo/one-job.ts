@@ -85,6 +85,31 @@ export interface GoalThen {
 }
 
 /**
+ * Which setting of `then` its agent says is done and nobody has answered, by what was done last with its goals (`acts`,
+ * newest first): undefined where it isn't that, or it has had another goal since, so nobody answers the wrong one. Nor
+ * where that goal was called not yet after `pushed`, the job's last push: what waits now is something pushed since, and
+ * Done here would end the goal with nobody having seen it.
+ */
+export function claimed(
+  acts: readonly Goal.ActShown[],
+  then: GoalThen | undefined,
+  pushed: number,
+): number | undefined {
+  const [last] = acts;
+  if (then === undefined || last?.kind !== "claim") return undefined;
+  const set = acts.find((a) => a.kind === "set" && a.at === then.said.at);
+  if (set?.version !== last.version) return undefined;
+  const turnedDown = acts.some(
+    (a) =>
+      a.kind === "call" &&
+      a.verdict === "not_yet" &&
+      a.version === last.version &&
+      a.at >= pushed,
+  );
+  return turnedDown ? undefined : last.version;
+}
+
+/**
  * The goal an agent had at `at`, from the acts on its goals, newest first. Undefined where it had none, it had been called
  * done, or these acts don't go back that far. `repo`: the one whose page it's for.
  */
@@ -247,3 +272,13 @@ export function since<C>(
     asked === undefined ? sure : steps.findIndex((s) => s.push.at >= asked);
   return steps.slice(first < 0 ? sure : Math.min(first, sure));
 }
+
+/**
+ * Whether a comparison shows everything that the pushes from `first` on did: it listed every file they changed, and it
+ * started where the branch stood before them. After a forced push it starts where the two part, and what the push threw
+ * away is on neither side of it (githost#1142). `first`: undefined where that push isn't known.
+ */
+export const showsAll = (
+  compared: { readonly listed: boolean; readonly from: string | null },
+  first: Pick<Pushed, "old"> | undefined,
+): boolean => compared.listed && compared.from === first?.old;

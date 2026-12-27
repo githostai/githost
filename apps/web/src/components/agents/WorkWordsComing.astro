@@ -1,0 +1,17 @@
+---
+/**
+ * What holds WorkWords' place until it comes: an empty one would read as nothing gone, and Done… below would move.
+ *
+ * @example <WorkWords server:defer repo={repo} oid={oid}><WorkWordsComing slot="fallback" href={here} /></WorkWords>
+ */
+import Coming from "../Coming.astro";
+interface Props {
+  /** The page it's on, for Reload. */
+  href: string;
+}
+const { href } = Astro.props;
+---
+<Coming what="what this work changed" href={href}><p class="ww-coming">Looking at what changed…</p></Coming>
+<style>
+  .ww-coming { margin: 0; font-size: var(--text-md); color: var(--fg-muted); }
+</style>

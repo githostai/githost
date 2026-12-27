@@ -250,6 +250,23 @@ async function withWiki(
   return { repoId, wikiId };
 }
 
+/** What the Tenant does when a role changes, to every repository it answered (reach-askers-ops.ts). */
+async function forgetRoles(repoId: number): Promise<void> {
+  const forget = await domain(repoId).fetch("https://repo/roles/forget", {
+    method: "POST",
+    headers: {
+      authorization:
+        "Bearer " +
+        (await testSeal({
+          iss: "repo",
+          key: TEST_KEYS.repoPrivate,
+          sub: { kind: "service", purpose: "roles", anonymous: true },
+        })),
+    },
+  });
+  expect(forget.status).toBe(204);
+}
+
 const edit = (p: Pair, body: Repo.Edit): Promise<number> =>
   status(OWNER, p.repoId, "PATCH", "/", body);
 
@@ -437,20 +454,7 @@ describe("a wiki follows its repository", () => {
     roles.set(roleKey(p.repoId, HELPER.id), "write");
     expect(await status(HELPER, p.wikiId)).toBe(200);
     roles.clear();
-    // What the Tenant does when a role changes, to every repository it answered (reach-askers-ops.ts).
-    const forget = await domain(p.wikiId).fetch("https://repo/roles/forget", {
-      method: "POST",
-      headers: {
-        authorization:
-          "Bearer " +
-          (await testSeal({
-            iss: "repo",
-            key: TEST_KEYS.repoPrivate,
-            sub: { kind: "service", purpose: "roles", anonymous: true },
-          })),
-      },
-    });
-    expect(forget.status).toBe(204);
+    await forgetRoles(p.wikiId);
     expect(await status(HELPER, p.wikiId)).toBe(404);
     expect(
       await status(HELPER, p.wikiId, "POST", "/wiki/pages", {
@@ -459,6 +463,19 @@ describe("a wiki follows its repository", () => {
         base: null,
       }),
     ).toBe(404);
+  });
+
+  it("a page is saved by whoever writes to its repository, not by somebody who only reads it", async () => {
+    const p = await withWiki("private");
+    // Its base isn't a page's version, so a save that's let through is refused after that, for that.
+    const save = { page: "Home", content: "x", base: "0".repeat(40) };
+    const saved = () => status(HELPER, p.wikiId, "POST", "/wiki/pages", save);
+    roles.set(roleKey(p.repoId, HELPER.id), "read");
+    expect(await saved()).toBe(403);
+    roles.set(roleKey(p.repoId, HELPER.id), "write");
+    await forgetRoles(p.wikiId);
+    expect(await saved()).toBe(200);
+    roles.clear();
   });
 
   it("its kept tips are listed, restored and removed by whoever may the repository's", async () => {

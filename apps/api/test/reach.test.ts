@@ -184,6 +184,15 @@ describe("GET /api/v3/users/:agent/reach", () => {
     ).toBe(404);
   });
 
+  it("is a 404 to the agent's own person, for a private repository they can't read", async () => {
+    const w = world({ roles: { [SCOUT_ID]: "write" } });
+    const r = await call(w, "GET", PATH, {
+      auth: "Bearer " + w.accounts.admin.token,
+    });
+    expect(r.status, JSON.stringify(r.body)).toBe(404);
+    expect(JSON.stringify(r.body)).not.toContain("Write the plan");
+  });
+
   it("says its computer is offline to who may read its sessions, and not to who only writes there", async () => {
     const w = world({
       session: { state: "asleep", goal: null, machine: false },
