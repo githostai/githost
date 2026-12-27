@@ -3,10 +3,10 @@
  * What the reader asked an agent for before the goal it has now, and how that ended, first on its page: what they came to
  * read isn't what it's on (githost#1130). It leads to that goal among those the agent has had.
  *
- * @example <AskedOver asked={a.asked} login="ines/scout" short="scout" viewer="ines" goal={a.goal} links={a.links} again={null} />
+ * @example <AskedOver asked={a.asked} login="ines/scout" short="scout" viewer="ines" goal={a.goal} links={a.links} again={null} lastWords={null} />
  */
 import type { AgentProfile } from "../../lib/account/profile";
-import { CAME, endedWithout } from "../../lib/came-of";
+import { cameOfOver, unanswered } from "../../lib/came-of";
 import { gist } from "../../lib/feedrows";
 import { goalSetPath, issuePath, profilePath, pullPath } from "../../lib/format";
 import { refKey, type RefsNow } from "../../lib/status-refs";
@@ -24,20 +24,22 @@ interface Props {
   links: RefsNow;
   /** Where the same is asked of a new agent, with these words in the form; null for a reader who can't make one. */
   again: ((words: string) => string) | null;
+  /** What the agent last said while it was on this, which goes along to the new one; null for nothing. */
+  lastWords: string | null;
 }
-const { asked, login, short, viewer, goal, links, again } = Astro.props;
+const { asked, login, short, viewer, goal, links, again, lastWords } = Astro.props;
 const { issue, call } = asked;
 const on = issue === null ? undefined : (links.get(refKey({ repo: issue.repository, number: issue.number })) ?? undefined);
 const named = issue === null ? null : `${issue.repository}#${String(issue.number)}`;
 const said = asked.sentence.trim();
 const words = said !== "" && said !== named ? said : (on?.title ?? "An issue you can't read");
 /** It said it was done, and nobody has answered that. */
-const claimed = asked.ended !== "done" && asked.claimedAt !== null && (call === null || asked.claimedAt > call.at);
-const came = asked.ended === "done" ? CAME.done : endedWithout(asked.ended, claimed, asked.byYou);
+const claimed = unanswered(asked);
+const came = cameOfOver(asked);
 const next = asked.ended === "replaced" && goal !== null && goal.setAt === asked.endedAt ? goal : null;
 const pull = call?.pull == null ? undefined : (links.get(refKey(call.pull)) ?? undefined);
 // What somebody else put aside. One that's an issue is asked of another agent there.
-const againAt = again !== null && issue === null && said !== "" && !asked.byYou && (asked.ended === "replaced" || asked.ended === "taken-away") ? again(said) : null;
+const againAt = again !== null && issue === null && said !== "" && !asked.byYou && (asked.ended === "replaced" || asked.ended === "taken-away") ? again(lastWords === null ? said : `${said}\n\n${short} began on this. The last it said about it: “${lastWords}”`) : null;
 /** "You took the job back just now": what they did needs no second sentence to say when. */
 const ownEnd = asked.byYou && asked.ended === "taken-away";
 const reason = call === null ? "" : gist(call.reason);
@@ -50,7 +52,7 @@ const reason = call === null ? "" : gist(call.reason);
   {next !== null ? <p class="ao-more">{next.setBy === viewer ? "You" : <a href={profilePath(next.setBy)}>{next.setBy}</a>} gave it the other job <Time at={next.setAt} format="words" />{next.sentence.trim() !== "" && <>: “{gist(next.sentence, 120)}”</>}</p>
     : asked.ended !== "done" && !ownEnd && <p class="ao-more">That was <Time at={asked.endedAt} format="words" />.</p>}
   <p class="ao-more">{on !== undefined && issue !== null && <><a href={issuePath(issue.repository, issue.number)}>{named}</a> · </>}<a href={goalSetPath(login, asked.setAt)}>What {short} said then</a></p>
-  {againAt !== null && <p class="ao-again"><a class="btn btn-sm" href={againAt}>Ask for this again…</a> <span class="ao-more">A new agent gets your words{asked.ended === "replaced" && `, and ${short} keeps the job it has`}.{asked.briefed && ` The longer brief under them doesn't go along: copy it from “What ${short} said then”.`}</span></p>}
+  {againAt !== null && <p class="ao-again"><a class="btn btn-sm" href={againAt}>Ask for this again…</a> <span class="ao-more">A new agent gets your words{lastWords !== null && `, with what ${short} last said about this`}{asked.ended === "replaced" && (lastWords === null ? `, and ${short} keeps the job it has` : `. ${short} keeps the job it has`)}.{asked.briefed && ` The longer brief under them doesn't go along: copy it from “What ${short} said then”.`}</span></p>}
 </div>
 <style>
   .ao { display: flex; flex-direction: column; gap: var(--space-pair); padding-inline: var(--head-inset); overflow-wrap: anywhere; }

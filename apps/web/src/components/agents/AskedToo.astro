@@ -1,0 +1,52 @@
+---
+/**
+ * What else the reader asked an agent for lately, under the request that comes first on its page: from that one alone
+ * somebody took it for all they'd asked it (githost#1130). A quiet line each: their words, which lead to that goal among
+ * those the agent has had, and what came of it.
+ *
+ * @example <AskedToo asked={a.askedBefore} login="ines/scout" links={a.links} />
+ */
+import type { AgentProfile } from "../../lib/account/profile";
+import { cameOfOver } from "../../lib/came-of";
+import { gist } from "../../lib/feedrows";
+import { goalSetPath } from "../../lib/format";
+import { refKey, type RefsNow } from "../../lib/status-refs";
+import OnlineYet from "../collab/OnlineYet.astro";
+
+interface Props {
+  asked: AgentProfile["askedBefore"];
+  login: string;
+  /** What the page's references point to now, as the viewer reads them. */
+  links: RefsNow;
+}
+const { asked, login, links } = Astro.props;
+const rows = asked.map((a) => {
+  const { issue, call } = a;
+  const said = a.sentence.trim();
+  const titled = issue === null ? undefined : (links.get(refKey({ repo: issue.repository, number: issue.number })) ?? undefined);
+  const pull = call?.pull ?? null;
+  return {
+    at: a.setAt,
+    words: issue === null || said !== "" ? said : (titled?.title ?? "An issue you can't read"),
+    came: cameOfOver(a),
+    work: a.ended === "done" && pull !== null && links.get(refKey(pull)) != null ? { repo: pull.repo, pull: pull.number } : null,
+  };
+});
+---
+{rows.length > 0 && (
+  <div class="at ink-links">
+    <p>You also asked it for:</p>
+    <ul>
+      {rows.map((r) => (
+        <li><a href={goalSetPath(login, r.at)}>{gist(r.words, 120)}</a> <span class:list={["at-came", `at-${r.came.came}`]}>{r.came.says}{r.work !== null && <span data-live-keep={`asked-too-${String(r.at)}`}> · <OnlineYet server:defer work={r.work} as="words" /></span>}</span></li>
+      ))}
+    </ul>
+  </div>
+)}
+<style>
+  .at { padding-inline: var(--head-inset); font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
+  .at p { margin: 0; }
+  .at ul { display: grid; gap: var(--space-pair); margin: var(--space-pair) 0 0; padding: 0; list-style: none; }
+  .at-came { color: var(--fg-default); margin-inline-start: var(--space-pair); }
+  .at-stopped { color: var(--fg-danger); }
+</style>

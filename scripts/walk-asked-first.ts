@@ -147,7 +147,12 @@ export default async function walk(w: Walk): Promise<void> {
       await page.waitForTimeout(1_200);
       await shot(`again-start-${String(width)}-${colorScheme}`);
       const kept = await box.inputValue();
-      check("her words are in the box", kept === notes?.words, kept);
+      check(
+        "her words are in the box, and what the first agent found",
+        kept.startsWith(notes?.words ?? "?") &&
+          kept.includes("Six boats came back late so far."),
+        kept,
+      );
     }
     await page.goto(`${base}/agents/harbor/notes-sweep`);
     check(
@@ -179,6 +184,14 @@ export default async function walk(w: Walk): Promise<void> {
   await page.goto(`${base}/agents/harbor/tide-tables`);
   const online = page.locator(".al-online .oy");
   await online.first().waitFor({ timeout: 20_000 });
+  const also = page.locator(".at li");
+  check(
+    "the other thing asked of the same agent is there, and what came of it",
+    /Put our address on the page about finding us Done/.test(
+      (await also.allInnerTexts()).join(" ").replace(/\s+/g, " "),
+    ),
+    await also.allInnerTexts(),
+  );
   const saysOnline = (await online.first().innerText()).replace(/\s+/g, " ");
   check("done says whether it's online", /online/.test(saysOnline), saysOnline);
 
@@ -197,7 +210,8 @@ export default async function walk(w: Walk): Promise<void> {
   );
   const again = await four("newer-than-its-status", "harbor/floor-queue", [
     AGAIN,
-    "Mended 14 of the 31 broken links",
+    "You also asked it for",
+    "Mend every broken link on the site",
   ]);
   check(
     "it says that it hasn't begun on what was asked just now",
@@ -205,8 +219,9 @@ export default async function walk(w: Walk): Promise<void> {
     again.slice(0, 600),
   );
   check(
-    "its last words are said to be from before",
-    /Before you asked for this, it said/.test(again),
+    "it says it hasn't spoken since, and its words about another job aren't there",
+    /hasn't said anything since you asked/.test(again) &&
+      !/^.*Status.*Mended 14 of the 31/.test(again),
     again.slice(0, 600),
   );
 

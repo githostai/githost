@@ -60,7 +60,7 @@ const boxes = named.length > 0 ? named : [{ typed: "", why: null }];
     {ask !== null && <input type="hidden" name="ask" value={ask} />}
     <div class="set-body">
       {refused !== null && <Flash variant="danger" title={refused.title} focus>{refused.formError}</Flash>}
-      {ask !== null && <p class="na-ask">You'll ask it: “{gist(ask, 200)}”. The next step has your words, for you to change and send.</p>}
+      {ask !== null && <p class="na-ask">You'll ask it: “{gist(ask.split("\n")[0] ?? ask, 200)}”. The next step has your words, for you to change and send.</p>}
       <div class="field">
         <label for="agent-login">Login</label>
         <input id="agent-login" name="login" type="text" required maxlength="39" autocomplete="off" spellcheck="false" autocapitalize="off" pattern="[A-Za-z0-9]+(-[A-Za-z0-9]+)*" class="mono" value={sent?.login} aria-describedby="agent-login-hint" />

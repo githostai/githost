@@ -16,6 +16,7 @@ import { HttpError } from "@githost/lib/http-error";
 import { wordsOfStarter } from "@githost/lib/start-words";
 import AskedLead from "../../components/agents/AskedLead.astro";
 import AskedOver from "../../components/agents/AskedOver.astro";
+import AskedToo from "../../components/agents/AskedToo.astro";
 import WorkWhere from "../../components/agents/WorkWhere.astro";
 import WriteBox from "../../components/agents/WriteBox.astro";
 import { CAME, cameOf } from "../../lib/came-of";
@@ -1002,6 +1003,8 @@ const on = a === null || a.stream === null ? null : (() => {
   const shown = new Set([...notes.map((n) => n.id), ...(notes.length > 0 && before !== null ? [before.id] : [])]);
   return { latest: stream.latest, notes, before: notes.length > 0 ? before : null, rest: { ...stream, unheard: 0, entries: stream.entries.filter((e) => !shown.has(e.id)) } };
 })();
+/** What it last said while it was on what the reader asked for: whoever is asked for the same again needn't find it out anew. */
+const saidOnAsked = askedOver === null || on?.latest == null || on.latest.at < askedOver.setAt || on.latest.at >= askedOver.endedAt ? null : gist(on.latest.text, 600);
 // Its last words to the reader, where they've said nothing back since: the header leads with them.
 const wrote = (() => {
   const back = Math.max(0, ...(a?.saidTo ?? []).map((x) => x.at));
@@ -1328,8 +1331,9 @@ const haltRunner = live === undefined ? null : (() => {
       {a.sessions !== null && !gone && <AskedHere asked={asked} short={short} on={askedOn} stopped={halt !== null} working={head?.stands?.is === "working"} about={askedFor === null ? null : gist(askedFor)} at={codespace ? `${itsMachine}${itsMachine.includes("?") ? "&" : "?"}view=session` : null} action={here} />}
       {/* A goal they set, one that waits for their Done or Not yet, or that they're changing, is what they came for: before all else. */}
       {startAsks !== "" && live !== undefined && <p class="ap-start"><AskedLead at={live.goalSetAt} words={gist(startAsks, 200)} came={CAME.startWaits} /></p>}
-      {startAsks === "" && askedOver !== null && !metYours && <AskedOver asked={askedOver} login={login} short={short} viewer={me.name} goal={a.goal} links={a.links} again={askAgainAt} />}
+      {startAsks === "" && askedOver !== null && !metYours && <AskedOver asked={askedOver} login={login} short={short} viewer={me.name} goal={a.goal} links={a.links} again={askAgainAt} lastWords={saidOnAsked} />}
       {goalFirst && <AgentGoal came={came} askedAt={youAskedAt} agent={a} viewer={me.name} short={short} login={login} live={live} state={st} here={here} acted={goalActed} mayAct={!gone && !isSelf} asks={asked?.unanswered ?? []} since={sinceGoal} open={goalOpen} />}
+      {a.askedBefore.length > 0 && <AskedToo asked={a.askedBefore} login={login} links={a.links} />}
       {on !== null && (
         <OnCard status={on.latest} leftOff={head?.stands?.is === "goal-not-done"} wrote={head?.word?.yours === true ? head.word.at : null} asked={youAskedAt} askedOver={askedOver === null || metYours ? null : askedOver.endedAt} stopped={on.rest.stopped} words={on.rest.last} under={on.rest.under} computers={computers} links={a.links} login={login} short={short} state={st} showState={false} viewer={me.name} canAct={canAct && !revoked} keyOf={canAct && !revoked && startOwner?.org === true && !keyMine ? startOwner.login : undefined} yourLogin={sess?.yourLogin === true} notes={on.notes} comments={a.saidTo ?? []} before={on.before} live={live} afresh={a.afresh}>
           {waitingFor !== null && <WaitingWhy slot="why" {...waitingFor} />}

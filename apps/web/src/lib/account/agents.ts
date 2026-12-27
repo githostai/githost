@@ -294,9 +294,12 @@ export interface SentAgent {
   readonly ask: string | null;
 }
 
-/** What a link or a form says a new agent is to be asked, as long as a goal may be; null for nothing. Never sent by itself. */
+/** A goal's sentence, and what another agent last said about it. */
+const ASK_MAX = GOAL_SENTENCE_MAX + 1_000;
+
+/** What a link or a form says a new agent is to be asked; null for nothing. Never sent by itself. */
 export function askTyped(typed: string | null): string | null {
-  const words = (typed ?? "").trim().slice(0, GOAL_SENTENCE_MAX);
+  const words = (typed ?? "").trim().slice(0, ASK_MAX);
   return words === "" ? null : words;
 }
 

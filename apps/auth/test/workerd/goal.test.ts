@@ -783,6 +783,25 @@ describe("an agent's goal", () => {
     });
     await set(other, "lead");
     expect(await asked()).toMatchObject({ version: 5, ended: "done" });
+    // Those before it too, the newest three; and all of them while its goal now is theirs.
+    const before = async (as: As = "person"): Promise<unknown> =>
+      Reflect.get(Object((await call(as, "GET", "/goal")).body), "askedBefore");
+    expect(await before()).toMatchObject([
+      { version: 4, ended: "taken-away", byYou: true },
+      { version: 3, ended: "taken-away", byYou: false },
+      { version: 1, ended: "replaced" },
+    ]);
+    expect(await before("lead")).toMatchObject([
+      { sentence: other.sentence, version: 2, ended: "replaced" },
+    ]);
+    expect(JSON.stringify(await before())).not.toContain(other.sentence);
+    await set();
+    expect(await before()).toMatchObject([
+      { version: 5, ended: "done" },
+      { version: 4 },
+      { version: 3 },
+    ]);
+    await set(other, "lead");
     expect(JSON.stringify(await asked())).not.toContain(WORDS.body);
     // Whoever asked, on a token that doesn't read the words: not even that they did.
     const both = { issues: "read", pull_requests: "read" } as const;
@@ -795,7 +814,10 @@ describe("an agent's goal", () => {
         headers: { Authorization: "Bearer " + seal },
       });
       expect(await read.json()).toMatchObject({
-        asked: reads ? { version: 5, ended: "done" } : null,
+        asked: reads ? { version: 7, ended: "replaced" } : null,
+        askedBefore: reads
+          ? [{ version: 5 }, { version: 4 }, { version: 3 }]
+          : [],
       });
     }
   });
