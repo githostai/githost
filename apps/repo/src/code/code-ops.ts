@@ -32,6 +32,7 @@ import * as CodeSlow from "./code-slow.ts";
 import { together } from "./code-together.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as PacksSql from "../packs/packs-sql.ts";
+import { sizeOf } from "../packs/plan.ts";
 import { lazyFor, readableFor } from "../packs/readable-ops.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
 import type { CodeFailed, RepoName } from "../packs/packs.ts";
@@ -121,7 +122,7 @@ async function grantWith(
 ): Promise<CodeGranted> {
   const packs = PacksSql.select(context.sql);
   const granted = await grantFor(context, purpose, forId, packs, borrowed);
-  return { ...granted, lazy: lazyFor(context, packs) };
+  return { ...granted, ...sizeOf(packs), lazy: lazyFor(context, packs) };
 }
 
 /** codeGrant for a surface's read, which says when nobody's signed in: the engine has a few places for those. */

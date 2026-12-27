@@ -1,8 +1,8 @@
 // An agent's goal, acted on from its row in a list of what agents said (/agents, an organization's
 // Agents tab, components/agents/GoalBeside.astro):
 //
-// - answering an agent that says it's done: "Done" or "Not yet", each with a reason the agent reads
-//   and the goal keeps, which auth requires (POST /goal/calls, one call);
+// - answering an agent that says it's done: "Done", with a few words if its reader has any, or "Not yet" with what's
+//   missing, which the agent reads and the goal keeps (POST /goal/calls, one call);
 // - changing its goal, or setting its next one after Done (auth's PUT /goal). A change keeps the
 //   issue the goal had unless its words begin with another, and its brief unless the form edits it, so it reads them first (GET /goal,
 //   two calls in all). A next goal is its sentence alone.
@@ -20,7 +20,7 @@ import type { Services } from "../services/request";
 import { closeIssue } from "./close-issue";
 
 /**
- * What came of an act on a goal, for its row to say: it went, it was refused, an answer said no why,
+ * What came of an act on a goal, for its row to say: it went, it was refused, a Not yet said no why,
  * or a goal had no words or too many.
  */
 export type GoalCalled =
@@ -98,8 +98,12 @@ async function callGoal(s: Services, form: FormData): Promise<GoalActed> {
       : [];
   if (id === null || (verdict !== "done" && verdict !== "not_yet"))
     return { agent, called: "refused" };
-  // Every answer says why (auth requires it): what shows it's met, or what's missing.
-  if (reason === "") return { agent, called: "no-reason", verdict };
+  // Not yet says what's missing (auth requires it). Done needn't prove anything, but where its words are kept elsewhere too.
+  if (
+    reason === "" &&
+    (verdict === "not_yet" || formText(form, "needs") === "words")
+  )
+    return { agent, called: "no-reason", verdict };
   const refused = await refusedAs(
     () =>
       s.withSeal(async (on) => {

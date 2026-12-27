@@ -73,6 +73,7 @@ void test("a list that hasn't heard of an answer just sent counts it, and not on
     setAt: 100,
     version: 3,
     claimedAt: 200,
+    shows: [],
     idleSince: null,
     lastCall: null,
     mayCall: true,

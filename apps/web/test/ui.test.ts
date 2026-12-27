@@ -5424,6 +5424,22 @@ void describe("server rendering", () => {
     assert.doesNotMatch(page, /Something went wrong/);
   });
 
+  void test("a page that needs all of a repository too large to open says so, and what still opens", async () => {
+    await failRead("code", "POST", "/code/tree", 422);
+    try {
+      const res = await fetch(
+        `${base}/acceptance/atlas/tree?ref=refs/heads/main&path=src`,
+        { headers: { cookie: `githost_session=${SESSION}` } },
+      );
+      const page = await res.text();
+      assert.match(page, /This repository is too large for this page/);
+      assert.match(page, /href="\/acceptance\/atlas"[^>]*>\s*Back to/);
+      assert.doesNotMatch(page, /Trying again often works|Try again/);
+    } finally {
+      await failRead("code", "POST", "/code/tree", null);
+    }
+  });
+
   void test("a repository that doesn't answer: its reader is told by name, anyone else reads not found, and Home opens", async () => {
     const ask = async (path: string, session: string | null) => {
       const res = await fetch(base + path, {
@@ -10144,7 +10160,7 @@ void describe("server rendering", () => {
     // Each answer asks its reason, which the agent reads and the goal keeps.
     assert.match(
       part("builder-1"),
-      /Done…[\s\S]*name="verdict" value="done"[\s\S]*What shows it(&#39;|')s done\?[\s\S]*name="reason"[\s\S]*Not yet…[\s\S]*name="verdict" value="not_yet"/,
+      /Done…[\s\S]*name="verdict" value="done"[\s\S]*Anything to tell builder-1\? \(optional\)[\s\S]*name="reason"[\s\S]*Not yet…[\s\S]*name="verdict" value="not_yet"/,
     );
     assert.match(
       part("builder-1"),
@@ -10171,7 +10187,7 @@ void describe("server rendering", () => {
     assert.doesNotMatch(part("scribe"), /You said so|Merged acceptance/);
     assert.doesNotMatch(part("quiet"), /class="gl/);
     // "Done" goes to auth with its reason and back to the row, opened; an answer with no reason asks
-    // for one; an answer auth refuses says so on the row.
+    // for one, where it's not yet; an answer auth refuses says so on the row.
     const answer = (fields: Record<string, string>) =>
       fetch(`${base}/agents`, {
         method: "POST",
@@ -10209,11 +10225,8 @@ void describe("server rendering", () => {
       login: "ada/builder-1",
       verdict: "done",
     });
-    assert.equal(bareDone.status, 200);
-    assert.match(
-      await bareDone.text(),
-      /<details class="gf-open" open[\s\S]*<textarea[^>]* data-focus-on-load[\s\S]*Say what shows it/,
-    );
+    // Whoever presses Done has looked, and needn't say what shows it (githost#1142).
+    assert.equal(bareDone.status, 303);
     const bare = await answer({
       agent: String(2 ** 40 + 1),
       login: "ada/builder-1",

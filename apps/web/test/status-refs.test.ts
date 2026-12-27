@@ -147,8 +147,16 @@ void test("Done can close the issue a goal is, where it's open and the reader ma
       links,
       "ada/tiler",
     );
-  assert.deepEqual(of("Ada/Maps#1"), { issue: "ada/maps#1", alsoOf: [] });
-  assert.deepEqual(of("", 1), { issue: "ada/maps#1", alsoOf: [] });
+  assert.deepEqual(of("Ada/Maps#1"), {
+    issue: "ada/maps#1",
+    title: "Draw the roads",
+    alsoOf: [],
+  });
+  assert.deepEqual(of("", 1), {
+    issue: "ada/maps#1",
+    title: "Draw the roads",
+    alsoOf: [],
+  });
   assert.deepEqual(of("ada/maps#2")?.alsoOf, ["ada/scout"]);
   // Said in other words, the goal may be one part of its issue.
   assert.equal(of("Only the ring road", 1), undefined);

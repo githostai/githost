@@ -278,6 +278,19 @@ function lazyOf(body: unknown, keys: readonly string[]): readonly string[] {
   return lazy;
 }
 
+/** What `body` says the repository holds (Sizing), as the headers a call to the engine is sized by (send). */
+function sizesOf(body: unknown): [string, number][] {
+  return (
+    [
+      [OBJECTS, "objects"],
+      [BYTES, "bytes"],
+    ] as const
+  ).flatMap(([name, f]): [string, number][] => {
+    const n: unknown = Reflect.get(Object(body), f);
+    return count(n) ? [[name, n]] : [];
+  });
+}
+
 /** A code search segment's R2 key (search.rs key_name), and an index build's prefix for its new one. */
 const SEGMENT_KEY = /^search\/[^/]+\/[A-Za-z0-9-]+\.seg$/;
 const SEGMENT_PREFIX = /^search\/[^/]+\/[A-Za-z0-9-]+$/;
@@ -1227,10 +1240,11 @@ export class EngineDomain extends DurableObject<EngineEnv> {
     const own: Record<string, unknown> =
       typeof params === "object" && params !== null ? { ...params } : {};
     const lazy = lazyOf(body, v.scope.keys);
-    if (action === "archive") return this.archive(v, own, lazy);
+    const sizes = sizesOf(body);
+    if (action === "archive") return this.archive(v, own, lazy, sizes);
     if (action === "merge" || action === "make")
-      return this.writing(v, action, own, lazy);
-    return this.codeCall(v, action, own, null, lazy);
+      return this.writing(v, action, own, lazy, sizes);
+    return this.codeCall(v, action, own, null, lazy, sizes);
   }
 
   /**
@@ -1244,6 +1258,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
     action: "merge" | "make",
     own: Record<string, unknown>,
     lazy: readonly string[],
+    sizes: readonly [string, number][],
   ): Promise<Response> {
     const repo = v.claim.repo;
     const key = own["key"];
@@ -1261,13 +1276,14 @@ export class EngineDomain extends DurableObject<EngineEnv> {
           action +
           " writes only on a push grant, under its repository's prefix",
       });
-    return this.codeCall(v, action, own, repo, lazy);
+    return this.codeCall(v, action, own, repo, lazy, sizes);
   }
 
   /**
    * The Container's code action, with the packs and the egress grants added, and the prefix it may
    * write: a merge's or a made object's, null for every read. `lazy` are the packs it fills only
-   * if the read names an object the others lack (lazyOf).
+   * if the read names an object the others lack (lazyOf). `sizes` (sizesOf): the first read of a repository may be
+   * the first call its engine gets, as a fork's is, and it starts at the size that holds the packs.
    */
   private async codeCall(
     v: Verified,
@@ -1275,6 +1291,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
     own: Record<string, unknown>,
     write: string | null,
     lazy: readonly string[],
+    sizes: readonly [string, number][],
   ): Promise<Response> {
     const egress = await this.egressFor(v, write !== null);
     const payload = JSON.stringify({
@@ -1287,6 +1304,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
     } satisfies Record<string, unknown>);
     const headers = new Headers({ "content-type": "application/json" });
     headers.set("x-githost-egress", egress.token);
+    for (const [name, n] of sizes) headers.set(name, String(n));
     return this.forward(
       v,
       `/engine/code/${encodeURIComponent(action)}`,
@@ -1367,6 +1385,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
     v: Verified,
     own: Record<string, unknown>,
     lazy: readonly string[],
+    sizes: readonly [string, number][],
   ): Promise<Response> {
     const { head, ...params } = own;
     const commit = params.commit;
@@ -1378,6 +1397,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
         { ...params, force },
         null,
         lazy,
+        sizes,
       );
       if (!built.ok) return built;
       const a: unknown = await built.json();
@@ -1992,14 +2012,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
         .map(([p, g]) => `${p}:${g}`)
         .join(","),
     });
-    for (const [name, f] of [
-      [OBJECTS, "objects"],
-      [BYTES, "bytes"],
-    ] as const) {
-      const n = field(f);
-      if (typeof n === "number" && Number.isSafeInteger(n) && n >= 0)
-        headers.set(name, String(n));
-    }
+    for (const [name, n] of sizesOf(body)) headers.set(name, String(n));
     // The repository's own facts for the checks a push gets (ImportRequest), passed on as the
     // native import takes them: the strings receive-pack's headers carry. A malformed one is the
     // caller's bug: refused, never dropped (dropping it would pass the import unchecked).
@@ -2342,6 +2355,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
     if (h.deepenNot.length > 0)
       headers.set("x-githost-deepen-not", h.deepenNot.join(","));
     if (h.follow === true) headers.set("x-githost-follow", "1");
+    for (const [name, n] of sizesOf(h)) headers.set(name, String(n));
     for (const [k, val] of Object.entries(this.waitHeaders(v, req)))
       headers.set(k, val);
     const body = joined(

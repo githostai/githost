@@ -264,6 +264,11 @@ impl<'a> Store<'a> {
         self.packs.iter().filter_map(|p| p.offsets.get_or_init(|| sorted_offsets(&p.key, &p.idx)).last()).sum()
     }
 
+    /// Of those, about the bytes that aren't on this disk: what a fill would fetch.
+    pub(crate) fn missing(&self) -> u64 {
+        self.packs.iter().filter(|p| p.file.is_none()).filter_map(|p| p.offsets.get_or_init(|| sorted_offsets(&p.key, &p.idx)).last()).sum()
+    }
+
     /// The first stored object that couldn't be read. The checks take a failed read for an answer
     /// (an ancestry walk that breaks off says "force push"): true enough of a local file that can't
     /// be read, but a get can fail by itself, so a receive whose reads failed fails whole.
@@ -1675,7 +1680,7 @@ mod tests {
                 crate::api::Out::Bytes(b, _) | crate::api::Out::JsonBytes(b) => (200, json!(String::from_utf8_lossy(&b))),
                 _ => (0, Value::Null),
             };
-            (out, lock(&log).iter().any(|l| l.contains("r/hid.")))
+            (out, crate::cached(&cfg, "r", "r/hid.pack"))
         };
         for (action, o, fills) in reads {
             let ((ws, wv), _) = read(action, &[], o);
@@ -1711,7 +1716,8 @@ mod tests {
         let reads = [
             ("diff", json!({"head": c}), true),
             ("diff", json!({"head": c, "base": p, "stats": true}), true),
-            ("compare", json!({"base": p, "head": c}), true),
+            // Read by range from every pack, filling none.
+            ("compare", json!({"base": p, "head": c}), false),
             ("rawdiff", json!({"head": c}), true),
             ("hunks", json!({"head": c, "base": p, "comments": [{"path": "lazy.txt", "line": 1, "side": "LEFT"}]}), true),
             ("tree", json!({"commit": p, "path": ""}), true),
@@ -1741,7 +1747,7 @@ mod tests {
         let c = line(&src, &["commit-tree", &c_tree, "-p", &p, "-m", "c"], b"");
         let reads = [
             ("diff", json!({"head": c, "base": tip, "stats": true}), true),
-            ("compare", json!({"base": tip, "head": c}), true),
+            ("compare", json!({"base": tip, "head": c}), false),
             ("rawdiff", json!({"head": c, "base": tip}), true),
             ("hunks", json!({"head": c, "base": tip, "mergeBase": true, "comments": [{"path": "w.txt", "line": 1}]}), true),
             ("lines", json!({"head": c, "base": tip, "comments": [{"commit": c, "path": "w.txt", "line": 1}]}), true),

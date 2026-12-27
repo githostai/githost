@@ -28,13 +28,15 @@ import {
   type GoalThen,
   issuesOf,
   jobOf,
+  showsAll,
   since,
 } from "./one-job.ts";
-import { commitPulls } from "./read.ts";
+import { commitPulls, commitPullsOf, readRepo } from "./read.ts";
+import { type WordsAtTop, wordsAtTop } from "../words-in-short.ts";
 import { pagesLeft } from "./pages-left.ts";
 import type { WentOut } from "../went-out.ts";
 import { readWentOut } from "./went-out.ts";
-import { type WordsChanged, wordsChanged } from "./words-changed.ts";
+import { FILES, type WordsChanged, wordsChanged } from "./words-changed.ts";
 
 /**
  * What somebody would have judged a commit by, had its agent asked first (githost#1114): it put this on the default branch
@@ -77,6 +79,12 @@ export interface StraightIn {
   /** How many whole days old that goal was at the push, where it was a day or more: likely not what this commit is about. */
   readonly goalDays: number | undefined;
   readonly words: WordsChanged | "unread" | undefined;
+  /** What that comes to, for the top of the page. */
+  readonly top: WordsAtTop | undefined;
+  /** Whether what's compared is all the agent did there then, as far as githost knows. */
+  readonly whole: boolean;
+  /** The comparison can't show all of it: a push was forced, or it changes more files than are listed. */
+  readonly missed: boolean;
   /** The commit its pages are seen at: the last of the job. */
   readonly head: string;
   /** The web pages it left changed or new, those likeliest to have lost something first; `pagesMore` where there may be others. */
@@ -119,6 +127,8 @@ export interface CommitRead {
   readonly straightIn?: StraightIn | undefined;
   /** Where it went out, and where githost hasn't seen it go: only for one that's on the default branch. */
   readonly places: readonly WentOut[];
+  /** It's on the default branch, and githost has no record of anything it went out to. False where that couldn't be read. */
+  readonly unplaced: boolean;
 }
 
 /** The commits of a job that are read. */
@@ -237,9 +247,6 @@ async function byItsGoal(
   };
 }
 
-/** A job's changed files that are read, as `changedFiles` asks for them: with this many there may be more. */
-const FILES = 100;
-
 /** At most 12 calls, and none for a commit that a person pushed, or a pull request brought. */
 async function straightIn(
   s: Services,
@@ -339,13 +346,21 @@ async function straightIn(
     between === undefined
       ? code
       : { changedFiles: () => between, texts: code.texts };
-  const [files, words, itsGoal, may] = await Promise.all([
+  const [compared, words, itsGoal, may] = await Promise.all([
     between === undefined
-      ? commit.files
+      ? {
+          files: commit.files,
+          listed: commit.totalFiles < FILES,
+          from: parent,
+        }
       : between.then(
-          (read) => read.files,
+          (read) => ({
+            files: read.files,
+            listed: read.files.length < FILES,
+            from: read.mergeBase,
+          }),
           // The words say that they couldn't be read.
-          () => [],
+          () => ({ files: [], listed: false, from: null }),
         ),
     wordsChanged(reads, at.name, {
       number: undefined,
@@ -360,6 +375,7 @@ async function straightIn(
       ? undefined
       : mayAnswer(s, push.by.id, push.by.login, waits),
   ]);
+  const { files } = compared;
   // Before the issue was opened, or under another goal, it was at something else.
   const apart = [...push.apart, ...(job?.beside ?? [])]
     .filter(
@@ -368,6 +384,20 @@ async function straightIn(
         goalThen(p.at)?.key === goal?.key,
     )
     .map((p) => ({ oid: p.new, title: p.title }));
+  const pagesMore =
+    whole === undefined
+      ? commit.files.length !== commit.totalFiles
+      : files.length >= FILES;
+  const atLeast =
+    whole !== undefined &&
+    together.length === PUSHED &&
+    whole.old === first?.old;
+  // Where no page of words changed it's asked too: one may be past the files listed, or in what a forced push threw away.
+  // And its other pushes are known to be there, where their commits couldn't be read.
+  const missed =
+    (job === undefined && push.run.length > 1) ||
+    !showsAll(compared, from?.push ?? mine);
+  const complete = apart.length === 0 && !pagesMore && !atLeast && !missed;
   return {
     by: push.by.login,
     gone: read?.gone,
@@ -379,12 +409,12 @@ async function straightIn(
         ? daysStanding(goal.said.at, mine.at)
         : undefined,
     words,
+    top: wordsAtTop(words, { files, whole: complete }),
+    whole: complete,
+    missed,
     head: whole?.new ?? commit.oid,
     pages: pagesLeft(files, words),
-    pagesMore:
-      whole === undefined
-        ? commit.files.length !== commit.totalFiles
-        : files.length >= FILES,
+    pagesMore,
     answer:
       may === undefined ||
       waits === undefined ||
@@ -405,7 +435,7 @@ async function straightIn(
         ? undefined
         : {
             others: count - 1,
-            atLeast: together.length === PUSHED && whole.old === first?.old,
+            atLeast,
             ...whole,
             commits: steps
               .flatMap((step) => step.commits.toReversed())
@@ -451,13 +481,13 @@ async function readAsked(
   };
 }
 
-/** Where a commit went out, once it's on the default branch: at most 5 calls (went-out.ts), and none for another. */
+/** Where a commit went out, once it's on the default branch, and whether that's nowhere known: at most 5 calls (went-out.ts), and none for another. */
 async function placesOf(
   s: Services,
   at: { readonly name: string; readonly repoId: number },
   commit: CommitRead["commit"],
   branch: string | undefined,
-): Promise<readonly WentOut[]> {
+): Promise<Pick<CommitRead, "places" | "unplaced">> {
   const { pushedBy } = commit;
   if (
     branch === undefined ||
@@ -465,13 +495,45 @@ async function placesOf(
     pushedBy.ref === null ||
     shortRef(pushedBy.ref) !== shortRef(branch)
   )
-    return [];
-  const { places } = await readWentOut(
+    return { places: [], unplaced: false };
+  const { places, siteHere } = await readWentOut(
     s,
     { repoId: at.repoId, full: at.name },
     { oid: commit.oid, head: commit.oid, at: pushedBy.at, onDefault: true },
   );
-  return places;
+  return { places, unplaced: places.length === 0 && siteHere !== undefined };
+}
+
+/**
+ * What's said of the words that a job changed: the line, or why there's none. "part": nothing is known to be gone, and not
+ * all of it was compared. "wordless": it changed no page of words that was there before. "apart": an agent didn't put it
+ * on the default branch by itself, so its page compares nothing.
+ */
+export type WorkSaid = WordsAtTop | "part" | "unread" | "wordless" | "apart";
+
+/**
+ * What the job that a commit was part of did to the words of its pages, as the top of its page says it (githost#1142), for
+ * beside Done… on its agent's own page. At most 16 calls: the repository (2), the commit, its pull requests, and straightIn's.
+ */
+export async function wordsIn(
+  s: Services,
+  name: string,
+  oid: string,
+): Promise<WorkSaid> {
+  const found = await readRepo(s, name);
+  if (found.moved) return "apart";
+  const at = { name: found.detail.name, repoId: found.repoId };
+  const code = await s.code();
+  const [commit, pulls] = await Promise.all([
+    code.commit(at.name, oid),
+    commitPullsOf(s, at.repoId, oid),
+  ]);
+  const straight =
+    pulls.length > 0 ? undefined : await straightIn(s, at, commit);
+  if (straight === undefined) return "apart";
+  if (straight.words === undefined) return straight.whole ? "wordless" : "part";
+  if (straight.words === "unread") return "unread";
+  return straight.top ?? "part";
 }
 
 /**
@@ -505,11 +567,13 @@ export async function readCommit(
     commitPulls(s, at.name, at.oid),
     commitChecks(s, at.repoId, at.oid, at.checksAfter).catch(() => null),
   ]);
-  const [straight, places] = await Promise.all([
+  const [straight, out] = await Promise.all([
     at.from === undefined && pulls.length === 0
       ? straightIn(s, at, commit)
       : undefined,
-    at.from === undefined ? placesOf(s, at, commit, at.branch) : [],
+    at.from === undefined
+      ? placesOf(s, at, commit, at.branch)
+      : { places: [], unplaced: false },
   ]);
-  return { commit, pulls, checks, straightIn: straight, places };
+  return { commit, pulls, checks, straightIn: straight, ...out };
 }

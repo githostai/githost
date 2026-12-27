@@ -30,6 +30,23 @@ it.each([
   }
 });
 
+it.each([
+  "/api/v3/orgs/acceptance/deleted-repos",
+  "/api/v3/orgs/acceptance/deleted-projects",
+])(
+  "%s is the owners' alone: 404 for a member and an outsider",
+  async (path) => {
+    // The organization's Tenant says hubot is a member and not an owner, and has no place for mona.
+    for (const who of ["person", "admin"] as const) {
+      const w = fakeWorld();
+      const r = await call(w, "GET", path, {
+        auth: "Bearer " + w.accounts[who].token,
+      });
+      expect(r.status, who).toBe(404);
+    }
+  },
+);
+
 it("only an agent says a status", async () => {
   for (const who of ["person", "admin", "connector", "wide"] as const) {
     const w = fakeWorld();
