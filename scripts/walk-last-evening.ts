@@ -280,6 +280,9 @@ export default async function walk(w: Walk): Promise<void> {
   console.log(`COUNT | ${count}`);
   await all.locator("summary").click();
   const list = await all.locator("li").allInnerTexts();
+  console.log(
+    `DAYS | ${(await all.locator("h2").allInnerTexts()).join(" | ").replace(/\s+/g, " ")}`,
+  );
   console.log(`LIST | ${list.join(" || ").replace(/\s+/g, " ")}`);
   for (const a of ASKED)
     check(
@@ -312,6 +315,15 @@ export default async function walk(w: Walk): Promise<void> {
         "document.documentElement.scrollWidth - innerWidth",
       );
       check(`the list fits ${String(width)}`, over <= 0, over);
+      // Each row's words have the row's width: laid out for an icon it hasn't got, they stood three letters wide.
+      const narrow = await page.evaluate<number>(
+        "Math.min(...[...document.querySelectorAll('.yr li')].map((li) => li.firstElementChild.clientWidth / li.clientWidth))",
+      );
+      check(
+        `the list's rows are as wide as it at ${String(width)}`,
+        narrow > 0.8,
+        narrow,
+      );
       await shot(`all-${String(width)}-${colorScheme}`);
     }
   await page.goto(`${base}/agents`);

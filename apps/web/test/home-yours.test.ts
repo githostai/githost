@@ -1,12 +1,14 @@
 // All the reader asked for themselves, once each, with what came of it (lib/home/yours.ts, githost#1130).
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { setZoneSource } from "../src/lib/format.ts";
 import type { DoneJob } from "../src/lib/home/done.ts";
 import type { LedAgent, LedGoal } from "../src/lib/home/led.ts";
 import type { WaitingRow } from "../src/lib/home/waiting.ts";
 import {
   type Asked,
   byDay,
+  yoursLead,
   yoursOf,
   yoursWords,
 } from "../src/lib/home/yours.ts";
@@ -132,24 +134,50 @@ void test("each thing asked for is there once, what waits for the reader first",
   assert.equal(yoursWords(asked.slice(0, 2)), "2 wait for you.");
 });
 
-void test("they stand by the day they were asked for, the latest first, in the order each day had", () => {
-  const day = (n: number, hour: number): number => Date.UTC(2026, 11, n, hour);
-  const at = (title: string, askedAt: number | null): Asked => ({
+void test("they stand by when they were asked for, a night whole, and the count names the latest", () => {
+  // In Chicago, six hours behind.
+  const at = (title: string, day: number, hour: number): Asked => ({
     title,
     href: "/",
     agent: "mara/a",
     came: "going",
     says: "Still being worked on",
-    askedAt,
+    askedAt: Date.UTC(2026, 11, day, hour + 6),
   });
-  assert.deepEqual(
-    byDay([
-      at("a", day(24, 9)),
-      at("b", day(26, 22)),
-      at("c", null),
-      at("d", day(26, 8)),
-      at("e", day(24, 7)),
-    ]).map((d) => d.asked.map((a) => a.title).join("")),
-    ["bd", "ae", "c"],
+  const asked = [
+    at("a", 26, 0),
+    at("b", 26, 23),
+    at("c", 27, 0),
+    at("d", 26, 17),
+    at("e", 27, 9),
+    at("f", 25, 22),
+    { ...at("g", 1, 1), askedAt: null },
+  ];
+  const told = (now: number): string =>
+    byDay(asked, now)
+      .map((d) => `${String(d.day)} ${d.asked.map((a) => a.title).join("")}`)
+      .join(", ");
+  const morning = Date.UTC(2026, 11, 27, 16);
+  setZoneSource(() => "America/Chicago");
+  assert.equal(
+    told(morning),
+    "Today e, Last night bc, Yesterday d, Dec 25 af, null g",
+  );
+  assert.equal(
+    yoursLead(byDay(asked, morning), false),
+    "You asked for 7 things, 1 today and 2 last night.",
+  );
+  assert.equal(
+    yoursLead(byDay(asked.slice(1, 3), morning), false),
+    "You asked for 2 things last night.",
+  );
+  assert.equal(
+    yoursLead(byDay(asked.slice(1, 3), Date.UTC(2026, 11, 27, 7)), false),
+    "You asked for 2 things tonight.",
+  );
+  setZoneSource(() => undefined);
+  assert.equal(
+    yoursLead(byDay(asked, morning), true),
+    "You asked for 7 things or more.",
   );
 });

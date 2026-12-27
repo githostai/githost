@@ -1,7 +1,14 @@
 // Everything the reader asked for themselves that Home has, in one line each, by their own words, with what came of it: a
 // new reader who knew the seven things they had asked for found them all in four lists, and thought they'd have missed two
 // had they not known (githost#1130). From what Home has read already, so it costs no call. Pure.
-import { accountPath, dateValue, issuePath } from "../format.ts";
+import { chosen, LAST_NIGHT } from "../events/stretch.ts";
+import {
+  accountPath,
+  currentZone,
+  dayHeading,
+  issuePath,
+  plural,
+} from "../format.ts";
 import type { Done, DoneJob } from "./done.ts";
 import type { LedAgent } from "./led.ts";
 import { briefOf, saysDone, type WaitingRow } from "./waiting.ts";
@@ -113,20 +120,62 @@ export function yoursOf(from: {
   );
 }
 
-/** Those asked for on one day, and a moment of that day; null for those nobody knows when. */
+/** Those asked for in one stretch of the reader's days. */
 export interface AskedOn {
-  readonly at: number | null;
+  /** "Today", "Last night", "Yesterday", "Dec 20"; null where the page can't tell the reader's days, or nobody knows when. */
+  readonly day: string | null;
   readonly asked: readonly Asked[];
 }
 
-/** By the day they asked, the latest first: whoever wonders about last night's sees how many there were (githost#1130). */
-export function byDay(asked: readonly Asked[]): readonly AskedOn[] {
-  const days = Map.groupBy(asked, (a) =>
-    a.askedAt === null ? null : dateValue(a.askedAt),
+/** A day turns in the small hours: what's asked at 12:14 AM belongs with the evening before it, as people tell it. */
+const TURNS_MS = 6 * 3_600_000;
+
+/** When it was asked, as whoever asked would say it: a night isn't cut in two at midnight. */
+function dayAsked(at: number, now: number): string {
+  const night = chosen(LAST_NIGHT, "", now);
+  if (night !== undefined && at >= night.from && at < night.to)
+    return now < night.to ? "Tonight" : "Last night";
+  return dayHeading(
+    night !== undefined && at >= night.to ? at : at - TURNS_MS,
+    now,
   );
-  return [...days.values()]
-    .map((d) => ({ at: d[0]?.askedAt ?? null, asked: d }))
-    .toSorted((a, b) => (b.at ?? 0) - (a.at ?? 0));
+}
+
+/** By when they asked, the latest first: whoever wonders about last night's sees how many there were (githost#1130). */
+export function byDay(
+  asked: readonly Asked[],
+  now = Date.now(),
+): readonly AskedOn[] {
+  if (currentZone() === undefined) return [{ day: null, asked }];
+  const latest = (d: readonly Asked[]): number =>
+    Math.max(...d.map((a) => a.askedAt ?? 0));
+  return [
+    ...Map.groupBy(asked, (a) =>
+      a.askedAt === null ? null : dayAsked(a.askedAt, now),
+    ),
+  ]
+    .map(([day, of]) => ({ day, asked: of }))
+    .toSorted((a, b) => latest(b.asked) - latest(a.asked));
+}
+
+/** The days a reader back in the morning asks about, which the count names. */
+const NAMED: readonly (string | null)[] = ["Today", "Tonight", "Last night"];
+
+/** "You asked for 9 things, 1 today and 6 last night." */
+export function yoursLead(days: readonly AskedOn[], more: boolean): string {
+  const all = days.reduce((n, d) => n + d.asked.length, 0);
+  const named = days.flatMap(({ day, asked }) =>
+    day !== null && NAMED.includes(day)
+      ? [{ n: asked.length, day: day.toLowerCase() }]
+      : [],
+  );
+  const lead = `You asked for ${plural(all, "thing")}${more ? " or more" : ""}`;
+  const [only] = named;
+  return only === undefined
+    ? `${lead}.`
+    : only.n === all && !more
+      ? `${lead} ${only.day}.`
+      : `${lead}, ${named.map((d) => `${String(d.n)} ${d.day}`).join(" and ")}.`;
 }
 
 const SAYS: Readonly<Record<Came, readonly [one: string, several: string]>> = {
