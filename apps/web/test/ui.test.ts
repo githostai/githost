@@ -667,14 +667,14 @@ void describe("server rendering", () => {
     assert.doesNotMatch(html, /open the vault/);
     assert.match(done, /href="\/acceptance\/atlas\/issues\/8"/);
     // What a merge did leads, by its pull request's title, and goes there (githost#1133). With no pull request the title is the
-    // issue's, and "See what changed" goes to the commit, its name saying whose after the words it shows.
+    // issue's, and the link beside it says whose it is after the words it shows.
     assert.match(
       done,
       /href="\/acceptance\/atlas\/pull\/9"[^>]*>Keep a line break inside quotes<\/a>/,
     );
     assert.match(
       done,
-      />See what changed<span class="sr-only"[^>]*>: Read a header row<\/span><\/a>/,
+      />See what the agent said<span class="sr-only"[^>]*>: Find the slowest file<\/span><\/a>/,
     );
     assert.doesNotMatch(html, /Rotate the signing keys/);
     // Leaving out one the viewer can't read isn't "more": nothing more is theirs to see.
