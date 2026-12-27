@@ -633,6 +633,8 @@ export interface AgentProfile {
     readonly reason: string;
     /** Nobody pressed Done or Not yet: this is the pull request they merged, or asked for changes on (githost#1038). */
     readonly pull: StatusRef | null;
+    /** What the agent gave as showing it when it was judged. */
+    readonly evidence: readonly AgentGoal.Evidence[];
     /** Which setting of the goal it judged: a later answer names it. */
     readonly version: number;
     /** The viewer may answer after it. */
@@ -1761,6 +1763,7 @@ async function profileOf(
             at: call.at,
             reason: call.reason,
             pull: calledOn,
+            evidence: call.evidence,
             version: call.version,
             mayCall: goalView?.mayCall ?? false,
             met,
