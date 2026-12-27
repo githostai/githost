@@ -161,6 +161,8 @@ export function restAsLeft(
   rest: RestRead | null,
   there: readonly AskedThere[],
   reader: number | null,
+  /** Whose rest it is, by account id. */
+  agent: number,
   /** When they answered each message it asked them in, by its id: only those they have. */
   answered: ReadonlyMap<string, number> = new Map(),
 ): RestRead | null {
@@ -175,7 +177,7 @@ export function restAsLeft(
     const at = answered.get(messageOf(w, reader) ?? "");
     const over =
       on !== null
-        ? overOn(there, on, w.at ?? rest.at)
+        ? overOn(there, on, w.at ?? rest.at, agent)
         : at === undefined
           ? null
           : { at, answered: true };

@@ -16,12 +16,12 @@ import { reaches } from "../inbox-scope.ts";
 import * as ThreadsOps from "../threads/threads-ops.ts";
 import * as ThreadsSql from "../threads/threads-sql.ts";
 import {
-  ANSWER,
   ASK_KINDS,
   BY_ANSWER,
-  CLOSED,
   askedBy,
   awaited,
+  overForOf,
+  overOf,
   stepOf,
 } from "./asks.ts";
 import * as SlotsOps from "./slots-ops.ts";
@@ -103,21 +103,6 @@ function mentionsIn(
 }
 
 /**
- * That nobody waits on the owner's answer there any more, since when, and whether they wrote there or put the
- * question away; null while somebody does, where nobody asked, or where it isn't known when.
- */
-function overIn(row: {
-  readonly now: string;
-  readonly ask: string | null;
-  readonly askAt: number | null;
-}): Inbox.AskedThere["over"] {
-  const question = SlotsSql.heldOf(row.now)[ANSWER];
-  return question === undefined || row.ask !== null || row.askAt === null
-    ? null
-    : { at: row.askAt, answered: question[0] === "" && question[2] !== CLOSED };
-}
-
-/**
  * What was asked of the owner on these issues and pull requests, read or not: a list of agents waiting for an
  * answer quotes the question until it's answered, and reading a mention ends it as something ready
  * (githost#666). `messages`: those they were sent, by id, for one that asked in a message; none for a token narrowed
@@ -159,10 +144,19 @@ function asked(
       );
       if (row === undefined) return [];
       const mentions = mentionsIn(row, "all");
-      const over = overIn(row);
-      return mentions.length === 0 && over === null
+      const now = SlotsSql.heldOf(row.now);
+      const over = overOf({ now, ask: row.ask, askAt: row.askAt });
+      const overFor = overForOf(now);
+      return mentions.length === 0 && over === null && overFor === undefined
         ? []
-        : [{ ...o, mentions, over }];
+        : [
+            {
+              ...o,
+              mentions,
+              over,
+              ...(overFor === undefined ? {} : { overFor }),
+            },
+          ];
     }),
   };
 }

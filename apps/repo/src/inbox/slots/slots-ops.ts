@@ -72,6 +72,7 @@ import {
 import { isAgentId, MODS_ID } from "@githost/directory/read";
 import type { Role } from "../../repo/actions.ts";
 import * as Reach from "../../tenant/reach/reach.ts";
+import { isObject } from "../../tenant/tenant-parse.ts";
 import * as AsksSql from "../asks/asks-sql.ts";
 import * as ChainSql from "../chain/chain-sql.ts";
 import * as TimelineOps from "../timeline/timeline-ops.ts";
@@ -219,6 +220,53 @@ function forgetWords(seen: Held, now: Held): void {
     delete now[k];
     delete seen[k];
   }
+  forgetWholes(seen, now);
+}
+
+/** Unheard comments a slot keeps the whole text of: the latest, as many as a delivery's line shows whole. */
+const WHOLES_KEPT = 3;
+
+/**
+ * Drop the whole text of what's unheard but for what's shown whole: the question the owner hasn't answered, the latest
+ * WHOLES_KEPT, and the latest that names somebody of each of as many authors (ready-ops.ts mentionsIn). The rest keep their
+ * opening words and passages. A row holds a text up to four times and can't pass 2 MB, so how many it has is bounded.
+ */
+function forgetWholes(seen: Held, now: Held): void {
+  const question = Asks.awaited(now);
+  const unheard = Object.entries(now)
+    .flatMap(([k, [value]]) => {
+      const w =
+        k.startsWith(WROTE) && seen[k]?.[0] !== value
+          ? wroteOf(k, value)
+          : undefined;
+      return w === undefined ? [] : [{ k, w }];
+    })
+    .toSorted((a, b) =>
+      b.w.at === a.w.at ? b.w.id - a.w.id : b.w.at - a.w.at,
+    );
+  const naming = new Map<number, string>();
+  for (const { k, w } of unheard)
+    if (w.passages.length > 0 && naming.size < WHOLES_KEPT && !naming.has(w.by))
+      naming.set(w.by, k);
+  const kept = new Set([
+    question,
+    ...unheard.slice(0, WHOLES_KEPT).map(({ k }) => k),
+    ...naming.values(),
+  ]);
+  for (const { k, w } of unheard) {
+    const held = now[k];
+    if (held === undefined || w.whole === undefined || kept.has(k)) continue;
+    const [value, ...rest] = held;
+    now[k] = [withoutWhole(value), ...rest];
+  }
+}
+
+/** A `wrote:` facet's value with its opening words and passages alone. */
+function withoutWhole(value: string): string {
+  const v = parseText(value);
+  if (!isObject(v)) return value;
+  const { whole: _, ...rest } = v;
+  return JSON.stringify(rest);
 }
 
 /**
@@ -281,7 +329,7 @@ function stateOf(d: Inbox.Delivery): Inbox.SlotState {
 const differing = (seen: Held, now: Held): string[] =>
   Object.keys(now)
     .toSorted()
-    .filter((k) => seen[k]?.[0] !== now[k]?.[0]);
+    .filter((k) => Asks.canBeNews(k) && seen[k]?.[0] !== now[k]?.[0]);
 
 /** A comparable token of the slot's state now (the fired and delivered markers). */
 const tokenOf = (now: Held): string =>
@@ -500,6 +548,12 @@ function deliverSlot(
   const seen: Held = row === undefined ? {} : SlotsSql.heldOf(row.seen);
   const now: Held = row === undefined ? {} : SlotsSql.heldOf(row.now);
   const held: Held = { ...now };
+  // Another question asked there would hide that they ended the one before it.
+  const over =
+    row === undefined || st.now[Asks.ANSWER] === undefined
+      ? null
+      : Asks.overOf({ now, ask: row.ask, askAt: row.askAt });
+  if (over !== null) Asks.keepOver(seen, now, over);
   const waiting = row !== undefined && differing(seen, now).length > 0;
   let moved = false;
   let earlier = false;
@@ -513,8 +567,8 @@ function deliverSlot(
         question[3] === d.actor?.accountId &&
         Asks.awaited(now) !== undefined
       ) {
-        now[k] = ["", st.v, "r"];
-        seen[k] = ["", st.v, "r"];
+        now[k] = ["", st.v, Asks.TOOK_BACK];
+        seen[k] = ["", st.v, Asks.TOOK_BACK];
         moved = true;
       }
       continue;
@@ -639,12 +693,15 @@ function lookSlot(context: Ctx.Context, d: Inbox.Delivery, t: number): void {
     const n0 = now[k];
     // They write where nobody waits on their answer.
     if (k === Asks.ANSWER && n0 === undefined) continue;
+    // Their own words are nothing to tell them: held, they'd stay until somebody else wrote there.
+    if (k.startsWith(WROTE) && n0 === undefined) continue;
     // A review nobody asked them for answers no request, so its author's answer asks nothing of them.
     const value = k === "review" && n0 === undefined ? "" : to;
     if (s0 === undefined || s0[1] < st.v) seen[k] = [value, st.v, "r"];
     if (n0 === undefined || n0[1] < st.v)
       now[k] = [value, st.v, n0?.[2] ?? row.reason];
   }
+  wroteThere(seen, now, st, d.at);
   answered(seen, now);
   keepLook(sql, row, seen, now, t);
 }
@@ -664,6 +721,20 @@ function keepLook(
   AsksSql.forget(sql, key);
   ThreadsSql.readKeys(sql, [key], t);
 }
+
+/**
+ * The owner wrote there at `at`, which answers everybody who had asked by then: also one whose question the slot no longer
+ * holds, another having asked before this was handled. Whether the slot changed.
+ */
+const wroteThere = (
+  seen: Held,
+  now: Held,
+  st: Inbox.SlotState,
+  at: number,
+): boolean =>
+  st.now[Asks.ANSWER] === "" &&
+  now[Asks.ANSWER] !== undefined &&
+  Asks.keepOver(seen, now, { at, answered: true });
 
 /**
  * The principal called the goal `by.from` works on here, at `by.at`. What it had written to them by then is
@@ -714,6 +785,7 @@ function judgedElsewhere(
     (row.ask === "mention" ? (row.askAt ?? row.at) : row.at) <= by.at
   ) {
     now[Asks.ANSWER] = ["", question[1], by.closed ? Asks.CLOSED : question[2]];
+    Asks.keepOver(seen, now, { at: by.at, answered: !by.closed }, by.from);
     if (reads) wrote.add(question[1]);
     moved = true;
   }
@@ -768,8 +840,12 @@ function rewriteKey(
   // A question its author took back waits on nobody.
   const question = Asks.awaited(now);
   if (question !== undefined && st.now[question] === "") {
-    now[Asks.ANSWER] = ["", st.v, "r"];
-    seen[Asks.ANSWER] = ["", st.v, "r"];
+    // Whoever asked may not have heard yet that nobody can answer it.
+    const asker = now[Asks.ANSWER]?.[3];
+    now[Asks.ANSWER] = ["", st.v, Asks.TOOK_BACK];
+    seen[Asks.ANSWER] = ["", st.v, Asks.TOOK_BACK];
+    if (asker !== undefined)
+      Asks.keepOver(seen, now, { at: t, answered: false }, asker);
     held = true;
   }
   for (const [k, value] of Object.entries(st.now)) {
@@ -799,6 +875,8 @@ function rewriteKey(
     else renewed = true;
   }
   if (!held && !said) return;
+  // An edit says the whole text again, also of one whose whole had been dropped.
+  forgetWholes(seen, now);
   const thread = ThreadsSql.selectByKey(sql, key);
   const open = thread !== undefined && thread.unread === 1 && thread.done === 0;
   const again = renewed && open && row.due === null;
@@ -862,6 +940,7 @@ function quietSlot(context: Ctx.Context, d: Inbox.Delivery): void {
     now[k] = heldBy(k, value, st.v, row.reason, d.actor);
     moved = true;
   }
+  moved = wroteThere(seen, now, st, d.at) || moved;
   if (!moved) return;
   answered(seen, now);
   // Asked when it happened, as what a delivery asks is, so the two are in one order.
@@ -2590,10 +2669,19 @@ function ack(
       // What it saw moves to what the delivery said; due again when more came since.
       if (agent && r.repoId !== null) {
         const held = SlotsSql.heldOf(seen);
+        const holds = SlotsSql.heldOf(r.now);
         for (const [k, [value, v]] of Object.entries(said)) {
           const s0 = held[k];
+          const n0 = holds[k];
+          // Words the slot has let go of since are heard, and nothing to keep.
+          if (k.startsWith(WROTE) && n0 === undefined) continue;
           if (s0 === undefined || s0[2] === "w" || s0[1] < v)
-            held[k] = [value, v, "r"];
+            // The same version is the same words, though the slot may have dropped their whole text since.
+            held[k] = [
+              k.startsWith(WROTE) && n0?.[1] === v ? n0[0] : value,
+              v,
+              "r",
+            ];
         }
         seen = JSON.stringify(held);
         if (differing(held, SlotsSql.heldOf(r.now)).length > 0) {
