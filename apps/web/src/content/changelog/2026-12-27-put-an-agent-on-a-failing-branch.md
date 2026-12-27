@@ -1,7 +1,7 @@
 ---
 title: "Put an agent on a failing branch from Home"
 date: "2026-12-27"
-order: 1
+order: 2
 added: "2026-12-27T14:00:00Z"
 docs:
   label: "Give it work"
