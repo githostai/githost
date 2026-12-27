@@ -358,6 +358,21 @@ export default async function walk(w: Walk): Promise<void> {
     ASKED.every((a) => !behind.some((t) => t.includes(a.words))),
     behind,
   );
+  // Its link leads to a computer that says nothing of the build, so the row says what the computer has to do with it.
+  check(
+    "the build that waits for her computer says to start it",
+    list.some(
+      (t) =>
+        t.includes("Build the site tonight") &&
+        t.includes("Waiting for you to start mara-laptop"),
+    ),
+    list.filter((t) => t.includes("Build the site")),
+  );
+  check(
+    "each time says that it's when she asked",
+    list.every((t) => /\basked\s+\d/.test(t)),
+    list.filter((t) => !/\basked\s+\d/.test(t)),
+  );
   const dropped = list.filter((t) => t.includes(REPLACED));
   check(
     "what its agent was taken off is there too, and says so (githost#1130)",
@@ -392,6 +407,15 @@ export default async function walk(w: Walk): Promise<void> {
   ];
   console.log(`DONE | ${out} || ${notOut}`);
   check("the one that's online says so", /online/i.test(out), out);
+  // The next thing to do is there, on the card that has the button to ask for it.
+  const asks = all
+    .locator("li", { has: page.locator('a[href$="#merge"]') })
+    .first();
+  check(
+    "one that isn't leads to its pull request",
+    (await asks.count()) === 1 && !(await asks.innerText()).includes(ONLINE),
+    await all.locator('a[href$="#merge"]').count(),
+  );
   check(
     "the one that isn't says that, in other words",
     /online/i.test(notOut) &&

@@ -10918,6 +10918,8 @@ describe("what's ready (GET /ready)", () => {
         by: A.member,
         passages: ["@mona second"],
         wrote: { what: "comment", id: 2 },
+        // Each author's first has it whole (githost#1160).
+        whole: { text: "w", paragraphs: 1 },
       },
       {
         by: A.member,
@@ -10946,6 +10948,7 @@ describe("what's ready (GET /ready)", () => {
         by: A.member,
         passages: ["@mona mended"],
         wrote: { what: "comment", id: 2 },
+        whole: { text: "w", paragraphs: 1 },
       },
     ]);
     // Read, the words go; the review still asks.
@@ -11034,11 +11037,156 @@ describe("what's ready (GET /ready)", () => {
     expect(await over()).toBeUndefined();
     await deliver(name, word(11, "", true));
     expect(await over()).toEqual({ at: T0 + 11_000, answered: true });
-    // Asked again, it isn't.
+    // Asked again, it says so of the one before: what's asked since still waits.
     await deliver(name, word(12, "e-12", false));
-    expect(await over()).toBeUndefined();
+    expect(await over()).toEqual({ at: T0 + 11_000, answered: true });
     await read("done");
     expect(await over()).toMatchObject({ answered: false });
+    // Nor does another question hide that they put that one away.
+    await deliver(name, word(13, "e-13", false));
+    expect(await over()).toMatchObject({ answered: false });
+  });
+
+  it("still says that a question was answered once another agent asks there, or while a review stands (githost#1160)", async () => {
+    const name = await fresh("person");
+    const T0 = 1_700_000_000_000;
+    const asks = (v: number, from: number) => ({
+      ...on(
+        REPOS.personRepo,
+        1,
+        v,
+        "mention",
+        { mention: "c-" + String(v), answer: "e-" + String(v) },
+        { mention: "", answer: "" },
+      ),
+      actor: { accountId: from, kind: "Bot", ownerId: A.person } as const,
+      at: T0 + v * 1_000,
+    });
+    const answers = (v: number) => ({
+      ...on(REPOS.personRepo, 1, v, "mention", { answer: "" }, { answer: "" }),
+      quiet: true,
+      reason: null,
+      actor: null,
+      at: T0 + v * 1_000,
+    });
+    const over = async (): Promise<Inbox.AskedThere["over"] | undefined> => {
+      const { asked } = (await ok(
+        name,
+        "GET",
+        `/asked?on=${String(REPOS.personRepo)}.PullRequest.1`,
+        as("person"),
+      )) as Inbox.AskedAnswer;
+      return asked[0]?.over;
+    };
+    await deliver(name, asks(10, A.agent));
+    await deliver(name, answers(11));
+    const first = { at: T0 + 11_000, answered: true };
+    expect(await over(), "at 1").toEqual(first);
+    // The second agent's waits, asked since; the first's was answered all the same.
+    await deliver(name, asks(12, A.orgAgent));
+    expect(await over(), "at 2").toEqual(first);
+    expect(kinds(await ready(name, "?waiting=1"))).toEqual(["mention:1"]);
+    await deliver(name, answers(13));
+    expect(await over(), "at 3").toEqual({ at: T0 + 13_000, answered: true });
+    expect(kinds(await ready(name, "?waiting=1"))).toEqual([]);
+    // Asked before an answer that was handled late: that answer isn't to it, and the one before it is answered.
+    await deliver(name, asks(20, A.agent));
+    await deliver(name, asks(22, A.orgAgent));
+    await deliver(name, answers(21));
+    expect(await over(), "handled late").toEqual({
+      at: T0 + 21_000,
+      answered: true,
+    });
+    expect(kinds(await ready(name, "?waiting=1"))).toEqual(["mention:1"]);
+    await deliver(name, answers(24));
+    // An older one handled later still changes nothing.
+    await deliver(name, answers(23));
+    expect(await over(), "older").toEqual({ at: T0 + 24_000, answered: true });
+    // The same through their own look, handled long after they wrote.
+    await deliver(name, asks(25, A.agent));
+    await deliver(name, { ...answers(26), quiet: false, look: true });
+    expect(await over(), "look").toEqual({ at: T0 + 26_000, answered: true });
+    // A review asked for there stands past the answer, and doesn't hide it.
+    await deliver(
+      name,
+      on(
+        REPOS.personRepo,
+        1,
+        30,
+        "review_requested",
+        { review: "1" },
+        { review: "" },
+      ),
+    );
+    await deliver(name, asks(31, A.agent));
+    await deliver(name, answers(32));
+    expect(kinds(await ready(name))).toEqual(["review:1"]);
+    expect(await over(), "at 4").toEqual({ at: T0 + 32_000, answered: true });
+  });
+
+  it("leaves an older question waiting when only the newer agent's is closed (githost#1160)", async () => {
+    const name = await fresh("person");
+    const T0 = 1_700_000_000_000;
+    const asks = (v: number, from: number) => ({
+      ...on(
+        REPOS.personRepo,
+        1,
+        v,
+        "mention",
+        { mention: "c-" + String(v), answer: "e-" + String(v) },
+        { mention: "", answer: "" },
+      ),
+      actor: { accountId: from, kind: "Bot", ownerId: A.person } as const,
+      at: T0 + v * 1_000,
+    });
+    const there = async () => {
+      const { asked } = (await ok(
+        name,
+        "GET",
+        `/asked?on=${String(REPOS.personRepo)}.PullRequest.1`,
+        as("person"),
+      )) as Inbox.AskedAnswer;
+      return { over: asked[0]?.over ?? null, overFor: asked[0]?.overFor };
+    };
+    const closes = (from: number, at: number) =>
+      ok(
+        name,
+        "POST",
+        "/subjects/judged",
+        { kind: "service", iss: "repo", purpose: "deliver", for: "person" },
+        {
+          repoId: REPOS.personRepo,
+          number: 1,
+          from,
+          at,
+          done: false,
+          gone: true,
+          closed: true,
+        },
+      );
+    await deliver(name, asks(10, A.agent));
+    await deliver(name, asks(12, A.orgAgent));
+    const at = Date.now() + fake.skew;
+    await closes(A.orgAgent, at);
+    const its = { by: A.orgAgent, at, answered: false };
+    expect(await there()).toEqual({ over: null, overFor: its });
+    // Nor does another question there make it everybody's.
+    await deliver(name, asks(14, A.orgAgent));
+    expect(await there()).toEqual({ over: null, overFor: its });
+    // Written to, everybody is answered, and closing one of them since takes nothing from that.
+    await deliver(name, {
+      ...on(REPOS.personRepo, 1, 15, "mention", { answer: "" }, { answer: "" }),
+      quiet: true,
+      reason: null,
+      actor: null,
+      at: T0 + 15_000,
+    });
+    await deliver(name, asks(16, A.agent));
+    await closes(A.agent, at + 1);
+    expect(await there()).toEqual({
+      over: { at: T0 + 15_000, answered: true },
+      overFor: { by: A.agent, at: at + 1, answered: false },
+    });
   });
 
   it("gives a list of what waits every question there, however many newer mentions ask nothing (githost#388)", async () => {
@@ -11220,6 +11368,48 @@ describe("what's ready (GET /ready)", () => {
       },
     ]);
     expect((await ready(name)).groups).toEqual([]);
+  });
+
+  it("has the whole of what each of two wrote there, since both may wait, and says nothing where only its beginning was kept (githost#1160)", async () => {
+    const name = await fresh("person");
+    const wrote = (
+      by: number,
+      at: number,
+      more: Readonly<Record<string, unknown>>,
+    ): string =>
+      JSON.stringify({
+        by,
+        at,
+        words: "w",
+        more: true,
+        passages: ["@mona … which one?"],
+        ...more,
+      });
+    const whole = { text: "It's pushed.\n\nWhich one?", more: false };
+    const now = {
+      "wrote:comment:1": wrote(A.member, 1, { whole, paragraphs: 2 }),
+      "wrote:comment:2": wrote(A.stranger, 2, { whole, paragraphs: 2 }),
+      "wrote:comment:3": wrote(A.agent, 3, {}),
+      answer: "wrote:comment:2",
+    };
+    await deliver(
+      name,
+      on(REPOS.personRepo, 1, 10, "mention", now, {
+        "wrote:comment:1": "",
+        "wrote:comment:2": "",
+        "wrote:comment:3": "",
+        answer: "",
+      }),
+    );
+    const mentions = (await ready(name)).groups.flatMap((g) =>
+      g.asks.flatMap((a) => a.mentions),
+    );
+    const kept = { text: whole.text, paragraphs: 2 };
+    expect(mentions.map((m) => [m.by, m.whole])).toEqual([
+      [A.stranger, kept],
+      [A.agent, undefined],
+      [A.member, kept],
+    ]);
   });
 
   it("keeps what somebody waits on them for once it's read, until they answer it, and says it's read (githost#793)", async () => {
@@ -11588,6 +11778,7 @@ describe("what's ready (GET /ready)", () => {
               by: A.member,
               passages: ["@mona which one?"],
               wrote: { what: "comment", id: 1 },
+              whole: { text: "w", paragraphs: 1 },
             },
           ],
           over: null,
@@ -11630,11 +11821,13 @@ describe("what's ready (GET /ready)", () => {
       return {
         words: a.asked[0]?.mentions[0]?.passages[0],
         over: a.asked[0]?.over ?? null,
+        overFor: a.asked[0]?.overFor,
       };
     };
     expect(await first()).toEqual({
       words: "@mona feet or meters?",
       over: null,
+      overFor: undefined,
     });
     // Closed without an answer, never opened: nobody waits on them from then on.
     const closedAt = Date.now() + fake.skew;
@@ -11653,10 +11846,10 @@ describe("what's ready (GET /ready)", () => {
         closed: true,
       },
     );
-    const { over } = await first();
-    expect(over?.at).toBeGreaterThanOrEqual(closedAt);
-    // They wrote nothing there, so nothing says that they did.
-    expect(over?.answered).toBe(false);
+    // That one's alone, and they wrote nothing there, so nothing says that they did.
+    const { over, overFor } = await first();
+    expect(over).toBeNull();
+    expect(overFor).toEqual({ by: A.member, at: closedAt, answered: false });
     expect(kinds(await ready(name))).toEqual([]);
     // Nothing for a subject it has no row for. Only the owner reads it: to anyone else there's no Inbox here.
     expect(await asked(at(2))).toEqual({ messages: [], asked: [] });

@@ -382,7 +382,9 @@ void test("a long message is quoted from where it asks", () => {
     askInMessage(`${long}\n\nMay I go on? It costs $20.\n\nThank you.`),
     "May I go on? It costs $20.",
   );
-  assert.equal(askInMessage(`${long}\n\nTell me which.`), long);
+  // Without a question mark too (githost#1160); where nothing asks, from its start.
+  assert.equal(askInMessage(`${long}\n\nTell me which.`), "Tell me which.");
+  assert.equal(askInMessage(`${long}\n\nThank you.`), long);
 });
 
 void test("an agent held on its organization's computer says which one and what it waits for", () => {

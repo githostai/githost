@@ -110,6 +110,10 @@ function askShape(
     /** Null where their account is gone. */
     readonly author: string | null;
     readonly quote: string;
+    /** All of what was written, and how many paragraphs it had: `text` may be only its beginning. Absent where only the quote was kept. */
+    readonly whole?:
+      | { readonly text: string; readonly paragraphs: number }
+      | undefined;
     /** The page they're on, opened at them. */
     readonly html_url: string;
   } | null;
@@ -134,6 +138,7 @@ function askShape(
           {
             author: names?.accounts.get(m.by)?.login ?? null,
             quote,
+            ...(m.whole === undefined ? {} : { whole: m.whole }),
             html_url: links.html_url + anchorOf(m.wrote),
           },
         ];

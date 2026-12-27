@@ -11,6 +11,7 @@ import {
   LIVE_MS,
   movedOn,
   notLive,
+  missedAsk,
   paceMs,
   REFUSED_MS,
   refusedMs,
@@ -274,6 +275,12 @@ void test("a page that isn't live says so, and when it goes on where it knows", 
   assert.match(notLive(undefined), /isn't live just now.*tries again/);
 });
 
+void test("one ask without an answer is asked again soon and not told; two in a row are (githost#1130)", () => {
+  assert.deepEqual(missedAsk(1), { wait: LIVE_MS, say: false });
+  assert.deepEqual(missedAsk(2), { wait: REFUSED_MS, say: true });
+  assert.deepEqual(missedAsk(9), { wait: REFUSED_MS, say: true });
+});
+
 void test("a box the reader opened holds its part as it is, though nothing is typed in it yet", () => {
   const d = doc(
     page(`<p class="says">Waiting</p><div data-live-hold><form></form></div>`),
@@ -457,6 +464,25 @@ void test("one that already waited under the rows isn't said to begin when it mo
   assert.deepEqual(read(d), ["asks", "asks too", "Also waiting"]);
   update(d, doc(list("", row("d", "new", true) + moved)), hold);
   assert.deepEqual(said, ["2 changed", "d is waiting for you"]);
+});
+
+void test("one only named under the rows is marked as over too, once it is, while a row above is held (githost#1160)", () => {
+  const under = (...keys: readonly string[]): string =>
+    `<li data-live-key="also" data-live-also='${JSON.stringify(keys)}'>${keys.map((k) => `<p data-live-line="${k}">${k}</p>`).join("")}</li>`;
+  const d = doc(
+    list("", row("a", "asks", true) + row("b", "too", true) + under("c", "d")),
+  );
+  const over = (next: string): readonly (string | null)[] => {
+    update(d, doc(next), () => undefined);
+    return [...d.querySelectorAll("[data-live-line][data-live-over]")].map(
+      (l) => l.textContent,
+    );
+  };
+  // One answer settled a and c. d has moved up into the rows, and still waits.
+  const left = row("b", "too", true) + row("d", "still", true);
+  assert.deepEqual(over(list("", left)), ["c"]);
+  // Not known, since the list couldn't be read whole.
+  assert.deepEqual(over(list("", `<li data-live-unread></li>${left}`)), []);
 });
 
 void test("a list to press stays put as what's above it changes, at the top of the page too (githost#1098)", () => {
