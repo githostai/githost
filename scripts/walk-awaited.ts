@@ -108,6 +108,8 @@ export default async function walk(w: Walk): Promise<void> {
         !wrote.includes("Waiting"),
       wrote,
     );
+    const badge = await page.locator("#ah-state").innerText();
+    check("and it reads as resting", badge.trim() === "Resting", badge);
     await four("wrote");
     await turn(team, mine, WAITS, "working");
   }
