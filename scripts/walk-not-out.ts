@@ -131,6 +131,8 @@ export default async function walk(w: Walk): Promise<void> {
       evidence: [{ kind: "pull_request", ref: `${repo}#${number}` }],
     });
     await api("PUT", `repos/${repo}/pulls/${number}/merge`, {});
+    // The merge is what calls it done, a moment later. Asked for something else before that, it would never have been.
+    await page.waitForTimeout(5_000);
     return number;
   };
   await asksFor(
@@ -285,7 +287,8 @@ export default async function walk(w: Walk): Promise<void> {
       check(`Home fits ${String(width)}`, over <= 0, over);
       await shot(`home-${String(width)}-${colorScheme}`);
     }
-  await page.goto(`${base}/?since=today`);
+  // Not today: just after midnight, nothing was finished today.
+  await page.goto(`${base}/?since=week`);
   await page
     .getByRole("link", { name: /^\d+ jobs? (was|were) finished$/ })
     .click();
