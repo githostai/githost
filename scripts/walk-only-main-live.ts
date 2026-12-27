@@ -151,14 +151,14 @@ From then on, whatever is merged goes online by itself. If you'd rather say yes 
           await new Promise((done) => setTimeout(done, 10_000));
           if ((await comments()) === 0) continue;
           await ask(
-            `@${me} The last step is the key. Cloudflare shows it only once, so it goes straight from their page to ours.
+            `@${me} Now the key. Cloudflare shows it only once, so it goes straight from their page to ours.
 
 1. Open [a new key at Cloudflare](https://dash.cloudflare.com/?to=/:account/api-tokens&permissionGroupKeys=%5B%7B%22key%22%3A%22workers_scripts%22%2C%22type%22%3A%22edit%22%7D%5D&name=My%20site%20from%20githost). It's filled in already. Press **Review token**, then **Create token**, and copy what it shows.
-2. Open [its place here](${base}${here}/secrets/new?name=CLOUDFLARE_API_TOKEN). Its name is filled in. Paste the key as the value, and save.
+2. Open [its place here](${base}${here}/secrets/new?name=CLOUDFLARE_API_TOKEN). Its name is filled in. Paste the key under **Secret**, and press **Add secret**.
 
 Don't send me the key: I don't need to see it.
 
-**Is it saved?** Then I'll open the change that puts your site online, and you merge it.`,
+**Is it saved?** Then I'll open the change that puts your site online. When you merge it, we'll see whether the key works, and I'll tell you either way.`,
           );
           return;
         }
