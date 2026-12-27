@@ -114,8 +114,13 @@ export default async function walk(w: Walk): Promise<void> {
     return;
   }
   await pictures("its");
-  await page.goto(`${base}/agents`);
+  // The list hears of a rest once it has lasted 45 seconds. Its page said so from the start.
   const row = page.locator(`[data-agent="harbor/${ITS}"]`);
+  for (let i = 0; i < 15; i++) {
+    await page.goto(`${base}/agents`);
+    if ((await row.getByText("Goal not done").count()) > 0) break;
+    await page.waitForTimeout(5_000);
+  }
   await row.scrollIntoViewIfNeeded();
   const said = (await row.innerText()).replace(/\s+/g, " ");
   check(
