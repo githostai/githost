@@ -2,7 +2,7 @@
 // question they never saw. One asks in a comment, one in a message with a numbered list, and one at great length. No model
 // runs.
 //
-//   SEED_MORNING=1 SEED_TRIALS=0 SEED_TAIL=0 SEED_TRANSCRIPT=20 node scripts/look.ts --walk scripts/walk-whole-question.ts
+//   SEED_TRIALS=0 SEED_TAIL=0 SEED_TRANSCRIPT=20 node scripts/look.ts --walk scripts/walk-whole-question.ts
 import type { Walk } from "./look.ts";
 import { hear, sessionToken, tool, turn, type Team } from "./play-agent.ts";
 
@@ -41,6 +41,16 @@ export default async function walk(w: Walk): Promise<void> {
     ),
   };
   for (const [name, { name: does, args }] of Object.entries(asks)) {
+    // What she asked for herself comes first, and only the first few have a whole row (lib/home/waiting.ts).
+    const set = await fetch(`${base}/api/v3/users/harbor/${name}/goal`, {
+      method: "PUT",
+      headers: {
+        authorization: `Bearer ${seed.token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ sentence: `See to ${name}'s part.` }),
+    });
+    if (!set.ok) throw new Error(`${name}'s goal: ${await set.text()}`);
     const token = await sessionToken(team, name);
     await hear(team, token);
     await turn(team, token, name, "working");
