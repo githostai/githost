@@ -1690,6 +1690,7 @@ void describe("engine clients", () => {
       obj: string,
       updates: [string, string, string][] | null = null,
       size = 1000,
+      fresh: string[] = [],
     ): Promise<Response> =>
       client("importPack", {
         grant: await grant("push", scope, REPO),
@@ -1704,6 +1705,7 @@ void describe("engine clients", () => {
         current: [],
         head: null,
         pathGrant: null,
+        readable: { reach: null, fresh },
       });
     const res = await call(object);
     assert.equal(res.status, 200, await res.clone().text());
@@ -1723,6 +1725,10 @@ void describe("engine clients", () => {
     // Room is made for the size it's told: more than any disk holds is refused before the pack is read.
     const huge = await call(object, null, 1e15);
     assert.match(await huge.text(), /githost can take in at most/);
+    // Only a listed pack vouches for what a bundle leans on.
+    const unlisted = await call(object, null, 1000, [`${REPO}/unlisted.pack`]);
+    assert.equal(unlisted.status, 400);
+    assert.match(await unlisted.text(), /An import's fresh packs are live/);
     const other = await call("r999999/00000000-0000-4000-8000-000000000001");
     await assertGrantRefused(other);
     await r2.delete(`tmp/imports/${object}`);
@@ -1758,6 +1764,7 @@ void describe("engine clients", () => {
         current: [],
         head: null,
         pathGrant: null,
+        readable: { reach: null, fresh: [] },
         tokens,
       });
       assert.equal(res.status, 200, await res.clone().text());
