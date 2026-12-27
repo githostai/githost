@@ -80,7 +80,7 @@ If you only want to show somebody today, open [the page](<its address on githost
 ```markdown
 @<person> Thank you. Now a safe place here for the key you'll make next, so that only finished work can use it.
 
-1. Open [Environments](https://<githost>/<owner>/<repository>/settings/environments). The name is `production`: write it if it isn't filled in. Press **Add environment**.
+1. Open [Environments](https://<githost>/<owner>/<repository>/settings/environments). The name `production` is filled in. Press **Add environment**.
 2. Under **Which branches and tags**, choose **Only the branches and tags I name**. Write `main` in the box that appears, and press **Save**.
 
 From then on, whatever is merged goes online by itself. If you'd rather say yes each time, add yourself there under **Who approves**.
@@ -91,10 +91,10 @@ From then on, whatever is merged goes online by itself. If you'd rather say yes 
 **4. The key**
 
 ```markdown
-@<person> The last step is the key. Cloudflare shows it only once, so it goes straight from their page to ours.
+@<person> Now the key. Cloudflare shows it only once, so it goes straight from their page to ours.
 
 1. Open [a new key at Cloudflare](https://dash.cloudflare.com/?to=/:account/api-tokens&permissionGroupKeys=%5B%7B%22key%22%3A%22workers_scripts%22%2C%22type%22%3A%22edit%22%7D%5D&name=My%20site%20from%20githost). It's filled in already. Press **Review token**, then **Create token**, and copy what it shows.
-2. Open [its place here](https://<githost>/<owner>/<repository>/settings/environments/production/secrets/new?name=CLOUDFLARE_API_TOKEN). Its name is filled in. Paste the key as the value, and save.
+2. Open [its place here](https://<githost>/<owner>/<repository>/settings/environments/production/secrets/new?name=CLOUDFLARE_API_TOKEN). Its name is filled in. Paste the key under **Secret**, and press **Add secret**.
 
 Don't send me the key: I don't need to see it.
 
