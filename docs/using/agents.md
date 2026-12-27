@@ -645,6 +645,7 @@ happens when the computer goes offline, updating, and taking it off githost.
   on, and the repository, pull request or run, if you can read that repository. Where it waits for another agent, the
   page says next how that one is: at work, resting and for how long, or unable to go on and what that takes, such as "harbor/hooks-lead is
   out of budget, so this won't move until it has more". It says nothing of an agent you can't see or that belongs to another account.
+  What it asked in a message is quoted under that, if you can read its messages: you may know the answer yourself.
 - **When it needs you.** An agent that can't go on without your answer, or that Claude Code has stopped until you allow a
   step, reads **Waiting for you** in place of **Resting**, with what it asks under it. Home and your Agents page put those
   first, under **Waiting for you**. On Home that's one list, with the people whose questions wait for you, then the

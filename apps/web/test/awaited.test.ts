@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   awaitedIds,
   awaitedWords,
+  questionsTo,
   type AwaitedStands,
 } from "../src/lib/account/awaited.ts";
 import {
@@ -91,4 +92,46 @@ void test("where the reader isn't told how it stands, the page reads as it did",
     clause(() => stands({ is: "working" }))?.awaited?.login,
     "harbor/lead",
   );
+});
+
+void test("what it asked whoever it waits for is quoted: the newest, and never the reader's own", () => {
+  const sent = (
+    toId: number,
+    text: string,
+    question: string | null = "m1",
+  ) => ({
+    kind: "message",
+    toId,
+    text,
+    question,
+  });
+  const asked = questionsTo(
+    [
+      sent(LEAD, "Pushed the table.", null),
+      sent(LEAD, "Hello.\n\nOne page a month, or one a year?"),
+      sent(LEAD, "Which zone?"),
+      sent(5, "May I?"),
+      { kind: "status" },
+    ],
+    5,
+  );
+  assert.deepEqual(
+    [...asked],
+    [[LEAD, "Hello.\n\nOne page a month, or one a year?".replace(/\s+/g, " ")]],
+  );
+  const who = (id: number) => ({ login: `harbor/${String(id)}`, href: "/" });
+  const clause = (on: string, words?: string) => {
+    const w = restWords(
+      rest(what({ on })),
+      who,
+      () => undefined,
+      undefined,
+      () => words,
+    );
+    return w?.kind === "waiting" ? w.clauses[0]?.question : undefined;
+  };
+  assert.equal(clause("message", "Which zone?"), "Which zone?");
+  assert.equal(clause("message"), null);
+  // A review isn't what it asked in a message.
+  assert.equal(clause("review", "Which zone?"), null);
 });

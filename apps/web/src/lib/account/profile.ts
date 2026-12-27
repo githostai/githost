@@ -123,7 +123,7 @@ import {
   withMessages,
   type RestShown,
 } from "./rest-words";
-import { awaitedIds, type AwaitedStands } from "./awaited";
+import { awaitedIds, questionsTo, type AwaitedStands } from "./awaited";
 import { agentNamed, budgetFrom, sessionFrom } from "./sessions";
 import { readAgentKeys, type AgentKeys } from "./agent-keys";
 import {
@@ -1442,6 +1442,7 @@ async function profileOf(
       ? null
       : stoppedSince(sessionFrom(newest, agent.login, String));
   const awaited = awaitedIds(restNow);
+  const itAsked = questionsTo(streamRead?.events ?? [], s.viewerId);
   const [{ who, personRevoked }, repo, said, inInbox, ownRow, standsNow] =
     await Promise.all([
       peopleStanding(s, ids),
@@ -1771,6 +1772,7 @@ async function profileOf(
         return name !== undefined && reads(name) ? name : undefined;
       },
       (id) => standsNow.get(id),
+      (id) => itAsked.get(id),
     ),
     machineHeld: list?.held ?? null,
     machineOn: mayBeUp && machineUp(ownRow),

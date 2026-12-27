@@ -50,6 +50,9 @@ export default async function walk(w: Walk): Promise<void> {
     check(`${method} ${what}`, r.ok, r.status);
   };
   const line = page.locator(".resting");
+  /** What the page says it asked: its second line. */
+  const asked = async (): Promise<string> =>
+    (await line.count()) < 2 ? "" : line.nth(1).innerText();
   /** What its page says it waits for, once that says `words`: word of the other reaches its home a moment later. */
   const says = async (
     words: string,
@@ -154,6 +157,12 @@ export default async function walk(w: Walk): Promise<void> {
       atWork.endsWith(` ${OTHER} is at work.`),
     atWork,
   );
+  const quoted = await asked();
+  check(
+    "it says what was asked",
+    quoted.includes("One page for each month"),
+    quoted,
+  );
   await four("at-work");
 
   await turn(team, theirs, OTHER, "over");
@@ -206,6 +215,12 @@ export default async function walk(w: Walk): Promise<void> {
     toLead.includes(`from harbor/${OTHER}`) &&
       !/floor-queue (?:is|has|isn't)|won't move/.test(toLead),
     toLead,
+  );
+  const toldLead = await asked();
+  check(
+    "and what it asked, which is its lead's to read",
+    toldLead.includes("the old order"),
+    toldLead,
   );
   await four("to-its-lead");
 }

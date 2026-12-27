@@ -255,6 +255,8 @@ export interface RestClause {
   readonly answerAt: string | null;
   /** How the agent it waits for stands, by its login; null for a person, or where the reader isn't told (./awaited.ts). */
   readonly awaited: (AwaitedWords & { readonly login: string }) | null;
+  /** What it asked them in a message, as a line quotes it; null where the reader may not read it, or was asked it themself. */
+  readonly question: string | null;
 }
 
 export type RestShown =
@@ -317,6 +319,8 @@ export function restWords(
   repo: (id: number) => string | undefined,
   /** How an agent it waits for stands; undefined for one the reader isn't told of. */
   standsNow: (id: number) => AwaitedStands | undefined = () => undefined,
+  /** What it asked an account in a message (./awaited.ts questionsTo); undefined where the page has no such words. */
+  askedOf: (id: number) => string | undefined = () => undefined,
 ): RestShown | null {
   if (rest.as !== "waiting") return { kind: rest.as, since: rest.at };
   const what = rest.what ?? [];
@@ -350,6 +354,10 @@ export function restWords(
         person === undefined || says === null
           ? null
           : { ...says, login: person.login },
+      question:
+        k === "message" && person !== undefined && w?.account != null
+          ? (askedOf(w.account) ?? null)
+          : null,
     };
     return k === "key"
       ? {
@@ -498,6 +506,7 @@ function clauseOf(
     at: null,
     answerAt: null,
     awaited: null,
+    question: null,
   });
   switch (k) {
     case "call":
@@ -572,6 +581,7 @@ export function restShown(
   who: (id: number) => string,
   repo: (id: number) => string | undefined = () => undefined,
   standsNow?: (id: number) => AwaitedStands | undefined,
+  askedOf?: (id: number) => string | undefined,
 ): RestShown | null {
   if (rest === null) return null;
   return restWords(
@@ -584,5 +594,6 @@ export function restShown(
     },
     repo,
     standsNow,
+    askedOf,
   );
 }

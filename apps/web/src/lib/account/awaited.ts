@@ -2,6 +2,7 @@
 // "Waiting for a review from hooks-lead" wants to know whether anything is held up, and shouldn't have to open
 // hooks-lead's page for it. One step and no further: whom that one waits for is on its own page. Pure.
 import { isAgentId } from "@githost/directory/read";
+import { askInMessage, askShown } from "@githost/lib/question";
 import { ranOut, type Stands } from "@githost/lib/standing";
 import type { RestRead } from "./rest-words.ts";
 
@@ -19,6 +20,37 @@ export interface AwaitedWords {
   readonly then: string;
   /** Nothing moves until somebody does something: the reader should see it. */
   readonly held: boolean;
+}
+
+/** A message in its stream, as far as what it asked goes: `question` is set on one it sent that asks. */
+interface Sent {
+  readonly kind: string;
+  readonly toId?: number;
+  readonly question?: string | null;
+  readonly text?: string;
+}
+
+/**
+ * What it last asked each account but the reader in a message, as a line quotes it: whoever learns that it waits an hour
+ * for another agent's answer wonders what it asked, and may know the answer. From its stream, newest first, which holds
+ * only the messages this reader may read. What it asked the reader has its own place on the page.
+ */
+export function questionsTo(
+  stream: readonly Sent[],
+  reader: number | null,
+): ReadonlyMap<number, string> {
+  const asked = new Map<number, string>();
+  for (const { kind, toId, question, text } of stream)
+    if (
+      kind === "message" &&
+      toId !== undefined &&
+      toId !== reader &&
+      question != null &&
+      text !== undefined &&
+      !asked.has(toId)
+    )
+      asked.set(toId, askShown(askInMessage(text)));
+  return asked;
 }
 
 /** The most agents a page asks after: a rest names one, as a rule. */
