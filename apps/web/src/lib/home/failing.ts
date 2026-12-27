@@ -52,6 +52,8 @@ export interface Failing {
     | {
         readonly commit: string;
         readonly at: number | null;
+        readonly url: string | null;
+        readonly run: number | null;
         readonly again: "running" | "no" | null;
       }
     | undefined;
@@ -139,18 +141,18 @@ const DAY_MS = 86_400_000;
 export const failsLonger = (f: Failing): boolean =>
   failedWhen(f) - f.since >= DAY_MS;
 
-/** Where the failed check is: its run here, else its own page where that's a web address, else the commit it failed on, which says what it found. */
+/** The commit it last failed on. */
+const failedOn = (f: Failing): string | null => f.last?.commit ?? f.commit;
+
+/** Where its last failure is: that run here, else the check's own page where that's a web address, else the commit, which says what it found. */
 export function failedAt(f: Failing): string {
-  // Its page is the first failure's: where it has failed again since, that commit says what it found last.
-  if (f.last !== undefined && f.last.commit !== f.commit)
-    return commitPath(f.repo, f.last.commit);
-  if (f.check !== null && f.check.run !== null)
-    return runPath(f.repo, f.check.run);
-  const url = f.check?.url ?? "";
+  const from = f.last ?? f.check;
+  const run = from?.run ?? null;
+  if (run !== null) return runPath(f.repo, run);
+  const url = from?.url ?? "";
   if (/^https?:\/\//.test(url)) return url;
-  return f.commit === null
-    ? repoActionsPath(f.repo)
-    : commitPath(f.repo, f.commit);
+  const commit = failedOn(f);
+  return commit === null ? repoActionsPath(f.repo) : commitPath(f.repo, commit);
 }
 
 /**
@@ -163,16 +165,21 @@ export function issueOf(
 ): { readonly title: string; readonly body: string } {
   const at = (path: string): string => new URL(path, origin).href;
   const failed = f.check === null ? "Its checks" : `\`${f.check.name}\``;
-  const on =
-    f.commit === null
+  const link = (commit: string): string =>
+    `[${short(commit)}](${at(commitPath(f.repo, commit))})`;
+  const commit = failedOn(f);
+  const on = commit === null ? "" : `, at ${link(commit)}`;
+  // Failing since an earlier commit, what broke it is likelier there.
+  const began =
+    f.commit === null || f.commit === commit
       ? ""
-      : `, at [${short(f.commit)}](${at(commitPath(f.repo, f.commit))})`;
+      : ` The branch began failing at ${link(f.commit)}.`;
   return {
     title:
       f.check === null
         ? `${f.branch} is failing`
         : `${f.branch} is failing: ${f.check.name}`,
-    body: `${failed} failed on \`${f.branch}\`${on}. [What it said](${at(failedAt(f))}).\n\nFind out why, and get \`${f.branch}\` passing again.`,
+    body: `${failed} failed on \`${f.branch}\`${on}. [What it said](${at(failedAt(f))}).${began}\n\nFind out why, and get \`${f.branch}\` passing again.`,
   };
 }
 

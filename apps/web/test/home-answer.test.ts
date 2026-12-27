@@ -735,7 +735,13 @@ void test("a failure that a newer commit may have mended says so, whether that's
 void test("a check that failed and hasn't run since says so, whatever passed meanwhile, and after those that fail for certain (githost#1147)", () => {
   const day = 86_400_000;
   const one = failing("harbor/host", 1);
-  const last = { commit: "a", at: 1, again: null } as const;
+  const last = {
+    commit: "a",
+    at: 1,
+    url: null,
+    run: null,
+    again: null,
+  } as const;
   assert.equal(newerSaid({ ...one, last }), undefined);
   assert.equal(
     newerSaid({ ...one, last: { ...last, again: "no" } }),
@@ -745,9 +751,27 @@ void test("a check that failed and hasn't run since says so, whatever passed mea
     newerSaid({ ...one, last: { ...last, again: "running" } }),
     "test is running again now.",
   );
-  // Failing for a week, it last failed last night, and that night's commit is where to look.
-  const week = { ...one, commit: "a", last: { ...last, commit: "b" } };
+  // Failing for a week, it last failed last night, and that night's run is where to look, never the first one's.
+  const week = {
+    ...one,
+    commit: "a",
+    check: { name: "test", url: "https://ci.example/1", run: 3 },
+    last: { ...last, commit: "b" },
+  };
   assert.equal(failedAt(week), "/harbor/host/commit/b");
+  const url = "https://ci.example/9";
+  assert.equal(failedAt({ ...week, last: { ...week.last, url } }), url);
+  const lastNight = { ...week, last: { ...week.last, url, run: 9 } };
+  assert.equal(failedAt(lastNight), "/harbor/host/actions/runs/9");
+  // The issue says both: where it failed last, and where that began.
+  const body = new URL(
+    issueAbout(lastNight, "https://githost.ai"),
+    "https://githost.ai",
+  ).searchParams.get("body");
+  assert.equal(
+    body,
+    "`test` failed on `main`, at [b](https://githost.ai/harbor/host/commit/b). [What it said](https://githost.ai/harbor/host/actions/runs/9). The branch began failing at [a](https://githost.ai/harbor/host/commit/a).\n\nFind out why, and get `main` passing again.",
+  );
   assert.equal(failedWhen({ ...week, last: { ...last, at: null } }), 1);
   assert.equal(failsLonger(week), false);
   assert.equal(failsLonger({ ...week, last: { ...last, at: 7 * day } }), true);
