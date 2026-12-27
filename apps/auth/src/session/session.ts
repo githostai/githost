@@ -1557,6 +1557,8 @@ interface SessionDef extends SessionRef {
   readonly startedBy: number;
   readonly goal: SessionGoal | null;
   readonly message: string | null;
+  /** Who said `message`, where that isn't its starter: a start with nothing to say keeps an earlier one's words. */
+  readonly saidBy?: number | undefined;
   readonly renews: string | null;
   readonly resumes: string | null;
   /** A mod's start; left out, by hand. */

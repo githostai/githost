@@ -501,10 +501,13 @@ function standingNotYet(goal: GoalVal): GoalLastCall | undefined {
 
 /**
  * What the agent hears of a Not yet: that it is one, and why, in their own words. A conversation that
- * knows nothing of the goal has its brief before them.
+ * knows nothing of the goal has its brief before them, which says where somebody else wrote it.
  */
-const notYetWords = (reason: string, brief: string | null): string =>
-  afterBrief("Not yet: " + reason, brief);
+const notYetWords = (
+  reason: string,
+  brief: string | null,
+  briefIsTheirs = false,
+): string => afterBrief("Not yet: " + reason, brief, briefIsTheirs);
 
 export type {
   GoalAct as Act,

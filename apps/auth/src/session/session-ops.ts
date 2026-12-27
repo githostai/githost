@@ -19,7 +19,11 @@
 // queued in the change's transaction (session/line) and sent from the agent's queue after the
 // request, so the request's calls stay as its row says.
 import { failureLine, wordsShown } from "@githost/lib/failure-line";
-import { withBrief, withEarlierStart } from "@githost/lib/start-words";
+import {
+  ownWords,
+  withBrief,
+  withEarlierStart,
+} from "@githost/lib/start-words";
 import { type DiskFolder, diskLargestOf } from "@githost/lib/disk-largest";
 import type * as Audit from "@githost/lib/audit";
 import * as Ending from "./ending.ts";
@@ -3035,16 +3039,19 @@ async function startAs(
     notYet !== undefined &&
     (resumes === undefined || !heardSince(resumes, notYet.at));
   // Words a goal or an answer brought are only as good as that goal: what it says now is told in their place.
-  const toldBefore =
+  const earlier =
     toldLast === undefined
-      ? null
+      ? undefined
       : agentGoal === undefined ||
           (toldLast.goalVersion === 0 && agentGoal.setAt <= toldLast.startedAt)
-        ? toldLast.message
+        ? { words: toldLast.message, by: toldLast.goalSetBy }
         : // Going on, it's told the goal's brief below, if it hasn't heard it.
           tellsNotYet || resumes !== undefined || !Goal.isHeld(agentGoal.state)
-          ? null
-          : Goal.briefOf(agentGoal.body);
+          ? undefined
+          : { words: Goal.briefOf(agentGoal.body), by: agentGoal.setBy };
+  const toldBefore = earlier?.words ?? null;
+  // Whose words the session is recorded with: who reads them goes by that (readsBrief), whoever starts it now.
+  const saidBy = toldBefore === null ? by.id : (earlier?.by ?? by.id);
   // Set before this start, its goal says only a sentence by itself: its brief goes too, to a conversation that
   // hasn't been told it, unless it's from before somebody else took the agent over (githost#831).
   const brief =
@@ -3060,7 +3067,7 @@ async function startAs(
   const carriedOn =
     resumes === undefined || toldBefore === null
       ? undefined
-      : toldLast?.startedBy === by.id
+      : saidBy === by.id
         ? toldBefore
         : withEarlierStart(toldBefore);
   // With words of whoever starts it, before them, saying where it's somebody else's. Alone, it's told as the words of
@@ -3206,6 +3213,7 @@ async function startAs(
         goal,
         // Kept on, so another move has it too.
         message: message ?? toldBefore,
+        saidBy,
         renews: renewed?.id ?? null,
         resumes: resumes?.id ?? null,
         overflowed,
@@ -3233,6 +3241,7 @@ async function startAs(
           resumes === undefined && !beforeItsPerson(context, agentGoal.setAt)
             ? Goal.briefOf(agentGoal.body)
             : null,
+          agentGoal.setBy !== notYet.by,
         ),
         by: notYet.by,
         now,
@@ -8017,6 +8026,15 @@ function readsBrief(
   by: number,
   at: number,
 ): boolean {
+  const principal = AccountOps.principalOf(access);
+  return (
+    readsEveryBrief(access, at) ||
+    (principal !== undefined && principal.token === null && principal.id === by)
+  );
+}
+
+/** Whether this caller reads a brief given at `at` whoever wrote it: readsBrief, but for its writer. */
+function readsEveryBrief(access: Account.ContextAccess, at: number): boolean {
   // It was said to the agent: the agent reads it on any credential of its own.
   if (AccountOps.isSelf(access)) return true;
   const { sql, entity } = access.context;
@@ -8025,7 +8043,6 @@ function readsBrief(
     principal !== undefined &&
     principal.token === null &&
     (AccountOps.isPersonOwner(access) ||
-      principal.id === by ||
       (chainOf(access.context).includes(principal.id) &&
         at >=
           ChainSince.sinceOf(
@@ -8049,16 +8066,23 @@ function viewFor(
       session.state,
       SessionSql.selectMachine(sql, entity.accountId).state,
     );
+  const view = Session.viewOf(session);
   return sessionAs(
     {
-      ...Session.viewOf(session),
+      ...view,
+      // For having started it, they read what they said, and not the brief somebody else wrote that went before it.
+      message:
+        view.message === null || readsEveryBrief(access, session.goalSetAt)
+          ? view.message
+          : ownWords(view.message),
       wakeRefused: wakeRefusedAs(session, () =>
         mayName(access, session.runnerOwnerId),
       ),
       ...(queued ? { queued } : {}),
     },
     reading,
-    // Whoever last set its goal wrote it: the start, or a goal set since, which replaces it (followGoal).
+    // Whoever last set its goal wrote it: the start, or a goal set since, which replaces it (followGoal). A start that
+    // kept an earlier one's words has them under whoever said those (startAs).
     readsBrief(access, session.goalSetBy, session.goalSetAt),
   );
 }
