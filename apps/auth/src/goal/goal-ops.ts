@@ -357,10 +357,10 @@ async function read(access: Account.ContextAccess): Promise<Goal.Read> {
       ? {
           ...view,
           met: metOf(access.context),
-          asked: askedFor(access),
+          ...askedFor(access),
           rest: restFor(access.context),
         }
-      : { ...view, asked: null, rest: null };
+      : { ...view, asked: null, askedBefore: [], rest: null };
   }
   if (!(await isColleague(access)))
     throw new HttpError({
@@ -384,6 +384,7 @@ async function read(access: Account.ContextAccess): Promise<Goal.Read> {
     lastCall: null,
     met: null,
     asked: null,
+    askedBefore: [],
     mayCall: false,
     rest: null,
   };
@@ -431,21 +432,24 @@ function metOf(context: Account.Context): Goal.View["met"] {
     : null;
 }
 
-/** What the reader asked of it themself before the goal it has now; null while that one is theirs. */
-function askedFor(access: Account.ContextAccess): Goal.Asked | null {
+/** What the reader asked of it themself: the last that isn't its goal now, unless that one is theirs, and those before it. */
+function askedFor(
+  access: Account.ContextAccess,
+): Pick<Goal.Read, "asked" | "askedBefore"> {
   const { sql, entity } = access.context;
   const reader = AccountOps.principalOf(access)?.id;
   const goal = GoalSql.select(sql, entity.accountId);
-  if (
-    reader === undefined ||
-    goal === undefined ||
-    (Goal.isHeld(goal.state) && goal.setBy === reader)
-  )
-    return null;
-  return Goal.askedBy(
+  if (reader === undefined || goal === undefined)
+    return { asked: null, askedBefore: [] };
+  const over = Goal.askedBy(
     GoalSql.selectLastActs(sql, entity.accountId, Goal.ASKED_AMONG),
     reader,
+    Goal.ASKED_BEFORE + 1,
   );
+  if (Goal.isHeld(goal.state) && goal.setBy === reader)
+    return { asked: null, askedBefore: over.slice(0, Goal.ASKED_BEFORE) };
+  const [asked = null, ...askedBefore] = over;
+  return { asked, askedBefore };
 }
 
 /**

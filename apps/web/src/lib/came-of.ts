@@ -103,3 +103,24 @@ export function endedWithout(
           : "Not done: the agent was given another job";
   return { came: "stopped", says };
 }
+
+/** What came of a request that's over. Said to be done after the last answer, it was never looked at. */
+export const cameOfOver = (a: {
+  readonly ended: "done" | "replaced" | "taken-away";
+  readonly byYou: boolean;
+  readonly claimedAt: number | null;
+  readonly call: { readonly at: number } | null;
+}): CameOf =>
+  a.ended === "done"
+    ? CAME.done
+    : endedWithout(a.ended, unanswered(a), a.byYou);
+
+/** It said it was done, and nobody has answered that. */
+export const unanswered = (a: {
+  readonly ended: "done" | "replaced" | "taken-away";
+  readonly claimedAt: number | null;
+  readonly call: { readonly at: number } | null;
+}): boolean =>
+  a.ended !== "done" &&
+  a.claimedAt !== null &&
+  (a.call === null || a.claimedAt > a.call.at);
