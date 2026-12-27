@@ -781,6 +781,8 @@ export function waitsFor(
   // Answered, and not yet read: this goes with it.
   if (h.state.state === "waiting" && h.wroteBack?.unread === true)
     return `${h.short} hasn't read that answer yet. It reads this with it.`;
+  if (h.state.begins === true)
+    return `${h.short} is starting. It reads this once it has.`;
   if (h.state.state === "running")
     return `${h.short} reads this after the step it's on.`;
   if (h.state.state === "starting")

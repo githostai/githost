@@ -410,6 +410,10 @@ void test("its box says when it reads what's written: working, resting, and noth
       state: { ...head.state, state, why: null, ...over },
     });
   assert.equal(at("running"), "scout reads this after the step it's on.");
+  assert.equal(
+    at("running", { begins: true }),
+    "scout is starting. It reads this once it has.",
+  );
   // ines doesn't have it answer to her, and it has no budget: her words wait for its next turn (githost#902).
   assert.equal(at("done"), "scout is resting. It reads this in its next turn.");
   assert.equal(at("starting"), "scout is waking. It reads this as it starts.");
