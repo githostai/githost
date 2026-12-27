@@ -529,6 +529,7 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
   .hm-closed { color: var(--fg-muted); }
   .hm-done-left { padding: var(--pad-sheet); border-top: 1px solid var(--border-muted); font-size: var(--text-sm); color: var(--fg-muted); }
   /* The issue is what a row here is about: beside its repository's link and the pull request's, it has to look like one too (githost#1087). */
+  .hm-done .item-main { text-wrap: pretty; }
   .hm-done .item-title { text-decoration: underline; text-decoration-color: var(--link-underline); }
   .hm-done .item-title:hover { text-decoration-color: currentColor; }
   /* On a phone a card's title has two lines before it's cut, since it's what the card is for; its state
