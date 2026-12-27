@@ -29,7 +29,7 @@ import { answerOf, troublesOf, SEE_TEAM, SEE_TEAMS } from "../lib/home/answer";
 import { backOf, sinceWhen } from "../lib/home/back";
 import { readMine } from "../lib/home/mine";
 import { computerCalled } from "../lib/account/after-answer";
-import { answeredYet, LEFT_SAID_MS, movingOf, onceDone, onYourWord, wroteAndRests, saidAbove, stillWithYou, waitsSince, withLeft } from "../lib/home/led";
+import { answeredYet, LEFT_SAID_MS, movingOf, onceDone, onYourWord, wroteAndRests, saidAbove, stillWithYou, waitsSince, wasSentBack, withLeft } from "../lib/home/led";
 import { mineAnswer } from "../lib/home/mine-words";
 import { orUnread, readHome, UNREAD } from "../lib/home/read";
 import type { AgentSaid } from "../lib/home/agents";
@@ -93,7 +93,9 @@ const theirs = withLeft(led, home.led.finished).filter((a) => waitsSince(a) === 
   .map((a) => (home.waitingUnread || home.waitingMore || waiting.some((w) => w.who === home.who(a.agentId).login) ? a : onceDone(a)));
 /** What's between them and the reader still, though no agent is held up by it; then everybody else. */
 const withYou = theirs.filter((a) => stillWithYou(a) && home.who(a.agentId).type === "Bot");
-const atWork = theirs.filter((a) => !stillWithYou(a));
+/** What the reader sent back, until its agent says again that it's done: with no trace of it here, a new reader who had pressed Not yet looked for it as something still to do (githost#1142). */
+const sentBack = [...theirs.filter((a) => !stillWithYou(a) && wasSentBack(a, Date.now())), ...home.led.sentBack.filter((a) => home.who(a.agentId).type === "Bot" && !waiting.some((w) => w.who === home.who(a.agentId).login))];
+const atWork = theirs.filter((a) => !stillWithYou(a) && !sentBack.includes(a));
 /** Finished ones back in the list for what a merge left the reader to do: no longer among those only counted. */
 const quiet = home.led.quiet - withYou.filter((a) => home.led.quietIds.includes(a.agentId)).length;
 /** Whose rows wait for the reader, whatever they ask: each is counted once, and never among the others (githost#981). */
@@ -281,6 +283,14 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
         <section aria-labelledby="still-h" class="hm-sec">
           <div class="sec-head"><h2 id="still-h">Left with you</h2></div>
           <LedAgents agents={withYou} goals me={me} who={home.who} />
+        </section>
+      )}
+      </div>
+      <div class="hm-live" data-live-part="back">
+      {sentBack.length > 0 && (
+        <section aria-labelledby="back-h" class="hm-sec">
+          <div class="sec-head"><h2 id="back-h">What you sent back</h2></div>
+          <LedAgents agents={sentBack} goals me={me} who={home.who} />
         </section>
       )}
       </div>

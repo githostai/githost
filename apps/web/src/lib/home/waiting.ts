@@ -9,7 +9,11 @@
 // read the answer.
 import { goalInMessage } from "@githost/lib/inbound";
 import type { Needs } from "@githost/rest/home";
-import { showsDone, type ShowsDone } from "../account/shows-done.ts";
+import {
+  onlyCommit,
+  showsDone,
+  type ShowsDone,
+} from "../account/shows-done.ts";
 import type { RefsNow } from "../status-refs.ts";
 import { statusWords } from "../status-html.ts";
 import {
@@ -31,7 +35,13 @@ import {
   type HeldAsk,
 } from "../account/spoke-words.ts";
 import { toAnswer } from "../answering.ts";
-import { accountPath, commitPath, issuePath, pullPath } from "../format.ts";
+import {
+  accountPath,
+  answerGoalPath,
+  commitPath,
+  issuePath,
+  pullPath,
+} from "../format.ts";
 import { visibleTextParts } from "../visible-name.ts";
 import { justClosed, messageAsked } from "../account/closed-question.ts";
 import {
@@ -153,7 +163,10 @@ const ASKED: Readonly<Record<ReadyLine["kind"], string>> = {
 /** What one that says it's done waits for. */
 const FOR_DONE = ", and waits for your Done or Not yet.";
 
-/** What an agent waits for, by what it asked on (needs.ts why), and where on its page that's answered. */
+/** The button where one commit is all it gave to show it. */
+const ANSWER_THERE = { label: "Look and answer" };
+
+/** What an agent waits for, by what it asked on (needs.ts why), and where on its page that's answered: a goal, where the work it gave is (to-answer.ts). */
 function onItsPage(
   why: string | null,
 ): Pick<WaitingRow, "words"> & { readonly label: string; readonly at: string } {
@@ -162,7 +175,7 @@ function onItsPage(
       return {
         words: `It says its goal is done${FOR_DONE}`,
         label: "Answer",
-        at: "#goal",
+        at: "/answer",
       };
     case "message":
       return {
@@ -199,6 +212,8 @@ export interface WaitingFrom {
   /** The agents the reader leads directly, by login. */
   readonly led: readonly (LedAgent & { readonly login: string })[];
   readonly needs: Needs | null;
+  /** The agents led by others whose work the reader sent back, by login: what their Inbox says of it comes a moment after. */
+  readonly sentBack?: ReadonlySet<string> | undefined;
   readonly ready: readonly ReadyLine[];
   /** What the reader's Inbox holds where those agents asked. */
   readonly asked: readonly AskedThere[];
@@ -422,8 +437,15 @@ function asksRow(
     const shows = showsDone(a.goal?.shows ?? [], from.links, from.origin);
     const gone = lookedFor(a);
     const [one, ...more] = shows;
+    const goal = itsPage("goal");
+    // Its commit's page has the request, what's gone and the question: one button for all of it (githost#1142).
+    if (onlyCommit(a.goal?.shows ?? [], from.origin) !== null)
+      return {
+        ...goal,
+        act: { ...ANSWER_THERE, href: answerGoalPath(a.login) },
+      };
     return {
-      ...itsPage("goal"),
+      ...goal,
       shows,
       ...gone,
       look:
@@ -470,7 +492,11 @@ function needsRow(
   // Held on their organization's computer, which asks nobody by name: the list of those they lead says which and why.
   const led = from.led.find((l) => l.login === login);
   // Its row hears first that its goal was answered, and what each person is told follows a moment later (githost#1098).
-  if (a.why === "goal" && led?.goal != null && led.goal.state !== "says_done")
+  if (
+    a.why === "goal" &&
+    (from.sentBack?.has(login) === true ||
+      (led?.goal != null && led.goal.state !== "says_done"))
+  )
     return null;
   const ask = led?.ask ?? null;
   const held =

@@ -314,6 +314,7 @@ export async function readHome(
         ...told.map((a) => a.agentId),
         ...offers.map((o) => o.author_id),
         ...saying.led.finished.map((a) => a.agentId),
+        ...saying.led.sentBack.map((a) => a.agentId),
         ...saying.led.away.flatMap((c) => [
           ...c.agents,
           ...(c.name === null && c.of !== null ? [c.of] : []),
@@ -355,8 +356,12 @@ export async function readHome(
       readStatusLinks(
         s,
         [
-          ...goalRefs([...saying.led.agents, ...saying.led.finished]),
-          ...saidRefs(saying.led.agents),
+          ...goalRefs([
+            ...saying.led.agents,
+            ...saying.led.finished,
+            ...saying.led.sentBack,
+          ]),
+          ...saidRefs([...saying.led.agents, ...saying.led.sentBack]),
           // What the rest that wait were asked for may be an issue, which its title says.
           ...[...saying.led.askedFor.values()].flatMap(
             (sentence) => onlyRef(sentence) ?? [],
@@ -437,6 +442,10 @@ export async function readHome(
     ...goalNamed(a, links),
     left: leftOf(a, links),
   }));
+  const sentBack = issuesReadable(saying.led.sentBack, names).map((a) => ({
+    ...goalNamed(a, links),
+    since: doneSince(a.said, links),
+  }));
   const needing =
     needs === null || needs === UNREAD
       ? needs
@@ -456,6 +465,7 @@ export async function readHome(
     needs: needing,
     waiting: waitingOf({
       led: led.map((a) => ({ ...a, login: who(a.agentId).login })),
+      sentBack: new Set(sentBack.map((a) => who(a.agentId).login)),
       needs: needing === UNREAD ? null : needing,
       ready: lines,
       asked,
@@ -499,6 +509,7 @@ export async function readHome(
       ...saying.led,
       agents: led,
       finished,
+      sentBack,
       askedIn: names,
     },
     agentsUnread: saying.unread,

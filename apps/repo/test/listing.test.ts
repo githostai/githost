@@ -2342,6 +2342,40 @@ describe("the owner's listing row", () => {
     expect(await finished()).toEqual([]);
     await done([6], 8);
     expect(await finished()).toEqual([]);
+    // One the caller sent back is there too, whoever leads it, until it says again that it's done (githost#1142).
+    const back = async () =>
+      ((await ask()).led.sentBack ?? []).map((a) => a.accountId);
+    const sends = (state: string, by: number, days = 1) =>
+      within((sql) => {
+        const at = Date.now() - days * 24 * 3_600_000;
+        sql.exec(
+          "UPDATE agent_listing SET goal_state = ?, called_at = ?, goal_said = ? WHERE account_id = ?",
+          state,
+          at,
+          JSON.stringify({
+            claimed: null,
+            call: {
+              verdict: "not_yet",
+              by,
+              at,
+              reason: "One rule is gone.",
+              evidence: [],
+            },
+          }),
+          id(6),
+        );
+      });
+    await leads(A.stranger);
+    await sends("working", A.person);
+    expect(await back()).toEqual([id(6)]);
+    expect(await finished()).toEqual([]);
+    await sends("says_done", A.person);
+    expect(await back()).toEqual([]);
+    await sends("working", A.stranger);
+    expect(await back()).toEqual([]);
+    await sends("working", A.person, 8);
+    expect(await back()).toEqual([]);
+    await leads(A.person);
     await done([1, 2, 4, 5, 6], 1);
     await offline(5);
     await team("none", null, null);

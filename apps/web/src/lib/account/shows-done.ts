@@ -71,6 +71,7 @@ export function commitNamed(
 ): {
   readonly name: string;
   readonly repo: string;
+  readonly oid: string;
   readonly href: string;
 } | null {
   const url = addressOf(ref);
@@ -86,8 +87,20 @@ export function commitNamed(
     : {
         name: `${short(oid.toLowerCase())} in ${repo}`,
         repo,
+        oid: oid.toLowerCase(),
         href: commitPath(repo, oid.toLowerCase()),
       };
+}
+
+/** The one commit that's all they gave to show it; null for anything else. */
+export function onlyCommit(
+  evidence: readonly Pick<Goal.Evidence, "ref">[],
+  origin: string,
+): ReturnType<typeof commitNamed> {
+  const [shown, ...more] = evidence;
+  return shown === undefined || more.length > 0
+    ? null
+    : commitNamed(shown.ref, origin);
 }
 
 /** The issues and pull requests they name, for the page's one lookup of titles. */

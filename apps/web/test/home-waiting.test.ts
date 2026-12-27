@@ -255,7 +255,7 @@ void test("what isn't the reader's to answer has no row", () => {
 void test("what it asked by anything but a comment is answered on its page", () => {
   const act = (why: string | null) =>
     waitingOf(from({ needs: needs(asks("mara/ebb", { why })) }))[0]?.act?.href;
-  assert.equal(act("goal"), "/agents/mara/ebb#goal");
+  assert.equal(act("goal"), "/agents/mara/ebb/answer");
   assert.equal(act("message"), "/agents/mara/ebb#write-text");
   // Which question, so that its page's box answers the one Home quotes and no other (githost#955).
   const [one] = waitingOf(
@@ -805,10 +805,7 @@ void test("one that says it's done and gave nothing that shows it leads to what 
   assert.equal(says(null, false)?.pushed?.byYou, false);
   // Looking comes before answering, so it has a button of its own.
   assert.equal(says(null, true)?.look?.title, "Make our page shorter");
-  assert.equal(
-    says("mara/tides@aaaaaaa", true)?.look?.href,
-    "/mara/tides/commit/aaaaaaa",
-  );
+  assert.equal(says("mara/tides@aaaaaaa", true)?.act?.label, "Look and answer");
   assert.equal(says(null, true)?.act?.label, "Answer");
   // What it merged itself.
   const merged = says(null, true, {
@@ -1113,4 +1110,43 @@ void test("work an agent left open with nobody asked to look at it waits for who
   const [other] = done("mara/tides#3");
   assert.equal(other?.act?.label, "Answer");
   assert.equal(other.also?.href, "/mara/tides/pull/2");
+});
+
+void test("one commit is all it gave to show it's done: one button leads to it and its question (githost#1142)", () => {
+  const row = (...refs: string[]) =>
+    waitingOf(
+      from({
+        led: [
+          led("mara/ebb", {
+            asksYou: null,
+            ask: null,
+            saysDone: T0,
+            goal: {
+              sentence: "Put the hours up",
+              state: "says_done",
+              setAt: T0,
+              doneBy: null,
+              shows: refs.map((ref) => ({ kind: "commit" as const, ref })),
+            },
+          }),
+        ],
+      }),
+    )[0];
+  const one = row(`mara/tides@${"a".repeat(40)}`);
+  assert.deepEqual(one?.act, {
+    label: "Look and answer",
+    href: "/agents/mara/ebb/answer",
+  });
+  assert.equal(one.look, undefined);
+  assert.equal(one.shows, undefined);
+  // Two are looked at one by one, and answered on its page.
+  const two = row("mara/tides@aaaaaaa", "mara/tides@bbbbbbb");
+  assert.equal(two?.act?.label, "Answer");
+  assert.equal(two.shows?.length, 2);
+});
+
+void test("what the reader sent back doesn't wait for them, whatever their Inbox still says (githost#1142)", () => {
+  const f = { needs: needs(asks("mara/ebb", { why: "goal" })) };
+  assert.deepEqual(keys(f), ["mara/ebb"]);
+  assert.deepEqual(keys({ ...f, sentBack: new Set(["mara/ebb"]) }), []);
 });

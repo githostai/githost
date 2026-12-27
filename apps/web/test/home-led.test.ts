@@ -25,6 +25,7 @@ import {
   openedReadable,
   TELLS_MS,
   waitsSince,
+  wasSentBack,
   withLeft,
 } from "../src/lib/home/led.ts";
 import { conditionOf } from "../src/lib/account/condition.ts";
@@ -1725,4 +1726,67 @@ void test("one that left something to look at takes no place from the others, an
   // The reader asked for changes since: it's the agent's again.
   assert.equal(now({ changesByYou: 20 }), null);
   assert.equal(now({ changesByYou: 5 })?.number, 1);
+});
+
+void test("what the viewer sent back stays, whoever leads its agent, until it says again that it's done (githost#1142)", () => {
+  const NOW = 100 * 24 * 3_600_000;
+  const back = (state: Listing.GoalState, at: number, by = 7) => {
+    const h = held(state);
+    return {
+      ...h,
+      held:
+        h.held === null || h.held === undefined
+          ? null
+          : {
+              ...h.held,
+              lastCall: {
+                verdict: "not_yet" as const,
+                by,
+                at,
+                reason: "One rule is gone",
+                evidence: [],
+              },
+            },
+    };
+  };
+  const sent = (more: Partial<Listing.Listed>) => {
+    const a = one(more, 7);
+    return a !== undefined && wasSentBack(a, NOW);
+  };
+  assert.equal(sent(back("working", NOW - 1)), true);
+  assert.equal(sent(back("says_done", NOW - 1)), false);
+  assert.equal(sent(back("done", NOW - 1)), false);
+  assert.equal(sent(back("working", NOW - 1, 8)), false);
+  assert.equal(sent(back("working", NOW - 8 * 24 * 3_600_000)), false);
+  assert.equal(sent(held("working")), false);
+  const page = {
+    agents: [],
+    more: false,
+    quiet: 0,
+    quietIds: [],
+    whole: true,
+    teams: [],
+    away: [],
+    finished: [],
+    opened: [],
+  };
+  const led = ledOf(
+    [
+      {
+        ...page,
+        sentBack: [
+          row(3, 5, back("working", NOW - 9)),
+          row(4, 5, back("working", NOW - 2)),
+        ],
+      },
+      page,
+    ],
+    null,
+    7,
+  );
+  assert.deepEqual(
+    led.sentBack.map((a) => a.agentId),
+    [4, 3],
+  );
+  assert.equal(led.agents.length, 0);
 });

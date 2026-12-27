@@ -266,6 +266,11 @@ interface ListingLed {
    * caller set or called done, and a merge made done within KEEPS_FINISHED_MS: what that merge still leaves to do is the repository's to say (githost#1084).
    */
   readonly finished: readonly ListingListed[];
+  /**
+   * Whichever agent leads them, the newest MAX_LED not in `agents` that the caller said "not yet" to within KEEPS_FINISHED_MS, whose goal is still open and
+   * that haven't said it's done since: nothing waits for the caller, who would otherwise find no trace of what they sent back (githost#1142). Absent from an answer by a release before it.
+   */
+  readonly sentBack?: readonly ListingListed[] | undefined;
   /** Of `agents`, what each that has never said anything has opened here, where the caller may read it. */
   readonly opened: readonly ListingOpened[];
   /**

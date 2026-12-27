@@ -835,20 +835,34 @@ async function said(
   const isShown = new Set(shown.map((r) => r.accountId));
   // By when each was called done, not by when it last spoke: a finished agent says no more, and is soon past the rest.
   // What its merge left is for whoever set the goal or merged it, whichever agent leads it (githost#1084).
-  const finished = ListingSql.selectCalled(
+  const calledOf = ListingSql.selectCalled(
     sql,
     now - Listing.KEEPS_FINISHED_MS,
     Listing.FINISHED_SCAN,
-  )
+  ).filter((r) => !isShown.has(r.accountId));
+  const finished = calledOf
     .filter(
       (r) =>
-        !isShown.has(r.accountId) &&
         r.held?.state === "done" &&
         r.held.lastCall?.pull !== undefined &&
         (r.held.setBy === caller || r.held.lastCall.by === caller),
     )
     .slice(0, led);
-  const listed = await listedOf(access, [...shown, ...finished], false);
+  // One that says it's done again waits for them, and is said so.
+  const sentBack = calledOf
+    .filter(
+      (r) =>
+        (r.held?.state === "working" || r.held?.state === "idle") &&
+        r.held.lastCall?.verdict === "not_yet" &&
+        r.held.lastCall.by === caller,
+    )
+    .slice(0, led);
+  const isBack = new Set(sentBack.map((r) => r.accountId));
+  const listed = await listedOf(
+    access,
+    [...shown, ...finished, ...sentBack],
+    false,
+  );
   const youWrote = youWroteTo(
     access,
     shown.filter((r) => r.held?.setBy === caller),
@@ -868,7 +882,19 @@ async function said(
           youWrote: youWrote.get(a.accountId),
           wroteYou: wroteYou.get(a.accountId),
         })),
-      finished: listed.filter((a) => !isShown.has(a.accountId)),
+      finished: listed.filter(
+        (a) => !isShown.has(a.accountId) && !isBack.has(a.accountId),
+      ),
+      sentBack: listed
+        .filter((a) => isBack.has(a.accountId))
+        .map((a) => ({
+          ...a,
+          heardYou: heardFrom(
+            access,
+            a.accountId,
+            lastFrom(access, a.accountId),
+          ),
+        })),
       more: places.length > led,
       quiet: still.length,
       quietIds: still.map((r) => r.accountId),

@@ -900,6 +900,15 @@ export const saidNotYet = (
     : word;
 };
 
+/** How long Home keeps what the viewer sent back in a place of its own: as long as the repository's agents say so (Listing's KEEPS_FINISHED_MS). */
+const SENT_BACK_MS = 7 * 24 * 3_600_000;
+
+/** The viewer said "not yet" in the last week, and it hasn't said since that it's done (githost#1142). */
+export const wasSentBack = (a: Pick<LedAgent, "goal">, now: number): boolean =>
+  a.goal?.state === "open" &&
+  a.goal.notYet !== undefined &&
+  a.goal.notYet.at > now - SENT_BACK_MS;
+
 /** It has said nothing, and what it opened is the pull request whose merge its row says finished its goal: once is enough. */
 export const openedIsDone = (
   a: Pick<LedAgent, "goal" | "said" | "opened">,
@@ -1120,6 +1129,8 @@ export interface Led {
   readonly away: readonly AwayComputer[];
   /** Those not in `agents` whose goal a merge made done in the last week, the latest first: shown where it left something to do. */
   readonly finished: readonly LedAgent[];
+  /** Those not in `agents` that the viewer said "not yet" to in the last week, still on it, the latest first: another agent leads them (githost#1142). */
+  readonly sentBack: readonly LedAgent[];
   /** What each of those looked at was asked for, `agents` or not, by the agent's id (githost#1124). */
   readonly askedFor: ReadonlyMap<number, string>;
 }
@@ -1262,6 +1273,12 @@ export function ledOf(
       .map(agentOf)
       .toSorted(
         (a, b) => (b.goal?.doneBy?.at ?? 0) - (a.goal?.doneBy?.at ?? 0),
+      ),
+    sentBack: pages
+      .flatMap((p) => p.sentBack ?? [])
+      .map(agentOf)
+      .toSorted(
+        (a, b) => (b.goal?.notYet?.at ?? 0) - (a.goal?.notYet?.at ?? 0),
       ),
     askedFor: new Map([
       ...pages.flatMap((p) =>
