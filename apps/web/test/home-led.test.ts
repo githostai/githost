@@ -405,6 +405,21 @@ void test("one that stopped says why, and whether someone chose it; one at work 
       ending: true,
     },
   );
+  const ending = (state: Listing.RunState) =>
+    one({
+      stop: { at: 3, by: "ines", why: "" },
+      run: {
+        state,
+        since: 1,
+        session: "s",
+        resting: null,
+        cause: null,
+        last: null,
+      },
+    })?.stopped?.ending;
+  assert.equal(ending("stopping"), true);
+  assert.equal(ending("ended"), undefined);
+  assert.equal(ending("none"), undefined);
   assert.deepEqual(one({ spend: BROKE })?.stopped, {
     why: "its budget is spent",
     chosen: false,

@@ -1060,7 +1060,7 @@ function stoppedOf(
               ? null
               : "start",
         budget: c.state === "exhausted" ? (a.spend?.budget ?? null) : null,
-        ...(c.chosen && Listing.isLiveRun(a.run.state)
+        ...(c.chosen && a.run.state !== "none" && a.run.state !== "ended"
           ? { ending: true as const }
           : {}),
       };
