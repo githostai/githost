@@ -2373,7 +2373,10 @@ describe("the owner's listing row", () => {
     expect(await back()).toEqual([]);
     await sends("working", A.stranger);
     expect(await back()).toEqual([]);
-    await sends("working", A.person, 8);
+    // However long ago: nothing else says of one that never read it.
+    await sends("idle", A.person, 80);
+    expect(await back()).toEqual([id(6)]);
+    await sends("done", A.person);
     expect(await back()).toEqual([]);
     await leads(A.person);
     await done([1, 2, 4, 5, 6], 1);

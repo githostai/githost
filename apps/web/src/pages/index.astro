@@ -94,10 +94,10 @@ const theirs = withLeft(led, home.led.finished).filter((a) => waitsSince(a) === 
 /** What's between them and the reader still, though no agent is held up by it; then everybody else. */
 const withYou = theirs.filter((a) => stillWithYou(a) && home.who(a.agentId).type === "Bot");
 /** What the reader sent back, until its agent says again that it's done: with no trace of it here, a new reader who had pressed Not yet looked for it as something still to do (githost#1142). */
-const sentBack = [...theirs.filter((a) => !stillWithYou(a) && wasSentBack(a, Date.now())), ...home.led.sentBack.filter((a) => home.who(a.agentId).type === "Bot" && !waiting.some((w) => w.who === home.who(a.agentId).login))];
+const sentBack = [...theirs.filter((a) => !stillWithYou(a) && wasSentBack(a)), ...home.led.sentBack.filter((a) => home.who(a.agentId).type === "Bot" && !waiting.some((w) => w.who === home.who(a.agentId).login))];
 const atWork = theirs.filter((a) => !stillWithYou(a) && !sentBack.includes(a));
 /** Finished ones back in the list for what a merge left the reader to do: no longer among those only counted. */
-const quiet = home.led.quiet - withYou.filter((a) => home.led.quietIds.includes(a.agentId)).length;
+const quiet = home.led.quiet - [...withYou, ...sentBack].filter((a) => home.led.quietIds.includes(a.agentId)).length;
 /** Whose rows wait for the reader, whatever they ask: each is counted once, and never among the others (githost#981). */
 const waits = new Set(waiting.map((w) => w.who));
 /** Which of their agents need somebody, wherever those are (githost#157). */

@@ -906,14 +906,9 @@ export const saidNotYet = (
     : word;
 };
 
-/** How long Home keeps what the viewer sent back in a place of its own: as long as the repository's agents say so (Listing's KEEPS_FINISHED_MS). */
-const SENT_BACK_MS = 7 * 24 * 3_600_000;
-
-/** The viewer said "not yet" in the last week, and it hasn't said since that it's done (githost#1142). */
-export const wasSentBack = (a: Pick<LedAgent, "goal">, now: number): boolean =>
-  a.goal?.state === "open" &&
-  a.goal.notYet !== undefined &&
-  a.goal.notYet.at > now - SENT_BACK_MS;
+/** The viewer said "not yet", and it hasn't said since that it's done (githost#1142). */
+export const wasSentBack = (a: Pick<LedAgent, "goal">): boolean =>
+  a.goal?.state === "open" && a.goal.notYet !== undefined;
 
 /** It has said nothing, and what it opened is the pull request whose merge its row says finished its goal: once is enough. */
 export const openedIsDone = (
@@ -1135,7 +1130,7 @@ export interface Led {
   readonly away: readonly AwayComputer[];
   /** Those not in `agents` whose goal a merge made done in the last week, the latest first: shown where it left something to do. */
   readonly finished: readonly LedAgent[];
-  /** Those not in `agents` that the viewer said "not yet" to in the last week, still on it, the latest first: another agent leads them (githost#1142). */
+  /** Those not in `agents` that the viewer said "not yet" to, still not done, the latest first: another agent leads them, or they've been still a while (githost#1142). */
   readonly sentBack: readonly LedAgent[];
   /** What each of those looked at was asked for, `agents` or not, by the agent's id (githost#1124). */
   readonly askedFor: ReadonlyMap<number, string>;

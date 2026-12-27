@@ -835,27 +835,22 @@ async function said(
   const isShown = new Set(shown.map((r) => r.accountId));
   // By when each was called done, not by when it last spoke: a finished agent says no more, and is soon past the rest.
   // What its merge left is for whoever set the goal or merged it, whichever agent leads it (githost#1084).
-  const calledOf = ListingSql.selectCalled(
+  const finished = ListingSql.selectCalled(
     sql,
     now - Listing.KEEPS_FINISHED_MS,
     Listing.FINISHED_SCAN,
-  ).filter((r) => !isShown.has(r.accountId));
-  const finished = calledOf
+  )
     .filter(
       (r) =>
+        !isShown.has(r.accountId) &&
         r.held?.state === "done" &&
         r.held.lastCall?.pull !== undefined &&
         (r.held.setBy === caller || r.held.lastCall.by === caller),
     )
     .slice(0, led);
-  // One that says it's done again waits for them, and is said so.
-  const sentBack = calledOf
-    .filter(
-      (r) =>
-        (r.held?.state === "working" || r.held?.state === "idle") &&
-        r.held.lastCall?.verdict === "not_yet" &&
-        r.held.lastCall.by === caller,
-    )
+  // Whichever agent leads it, and with no end: one that never read it, or stopped again, is what they'd want to hear of (githost#1142).
+  const sentBack = ListingSql.selectSentBack(sql, caller, led + shown.length)
+    .filter((r) => !isShown.has(r.accountId))
     .slice(0, led);
   const isBack = new Set(sentBack.map((r) => r.accountId));
   const listed = await listedOf(

@@ -1753,13 +1753,13 @@ void test("what the viewer sent back stays, whoever leads its agent, until it sa
   };
   const sent = (more: Partial<Listing.Listed>) => {
     const a = one(more, 7);
-    return a !== undefined && wasSentBack(a, NOW);
+    return a !== undefined && wasSentBack(a);
   };
   assert.equal(sent(back("working", NOW - 1)), true);
   assert.equal(sent(back("says_done", NOW - 1)), false);
   assert.equal(sent(back("done", NOW - 1)), false);
   assert.equal(sent(back("working", NOW - 1, 8)), false);
-  assert.equal(sent(back("working", NOW - 8 * 24 * 3_600_000)), false);
+  assert.equal(sent(back("idle", NOW - 80 * 24 * 3_600_000)), true);
   assert.equal(sent(held("working")), false);
   const page = {
     agents: [],

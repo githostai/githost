@@ -244,7 +244,7 @@ export default async function walk(w: Walk): Promise<void> {
     "Home keeps what was sent back, and says that it was",
     kept.includes("Put the opening hours") &&
       kept.includes(
-        "You said it isn't done yet just now: The rule about life jackets is gone. tide-tables hasn't read that yet.",
+        "You sent it back just now: The rule about life jackets is gone. tide-tables hasn't read that yet.",
       ),
     kept,
   );

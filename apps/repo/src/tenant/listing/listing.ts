@@ -267,8 +267,8 @@ interface ListingLed {
    */
   readonly finished: readonly ListingListed[];
   /**
-   * Whichever agent leads them, the newest MAX_LED not in `agents` that the caller said "not yet" to within KEEPS_FINISHED_MS, whose goal is still open and
-   * that haven't said it's done since: nothing waits for the caller, who would otherwise find no trace of what they sent back (githost#1142). Absent from an answer by a release before it.
+   * Whichever agent leads them, the newest MAX_LED not in `agents` that the caller said "not yet" to, however long ago, and
+   * that haven't said they're done since: nothing waits for the caller, who would otherwise find no trace of what they sent back (githost#1142). Absent from an answer by a release before it.
    */
   readonly sentBack?: readonly ListingListed[] | undefined;
   /** Of `agents`, what each that has never said anything has opened here, where the caller may read it. */

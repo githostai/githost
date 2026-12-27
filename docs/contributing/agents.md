@@ -305,7 +305,7 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
   that the agent did it after it was asked. **Look at it** comes before **Answer**, since a hurried person presses the button there is. Where one commit is all the agent gave, one button does both: `/agents/<name>/answer` looks up its goal as it's pressed and leads to that commit's page, which has the question under what changed, or else to the agent's own (`account/to-answer.ts`, [#1142](https://githost.ai/githost/githost/issues/1142)). What the agent did give, or a pull request it left open, goes before it. With no push either, Home
   leads to the issue it was set on, where real ones write what they found.
 - **What a person sent back stays on Home until its agent says again that it's done** ([#1142](https://githost.ai/githost/githost/issues/1142)):
-  `led.sentBack` has those whose agents answer to somebody else, for a week, from the same `FINISHED_SCAN` rows as `led.finished`; those they lead
+  `led.sentBack` has those whose agents answer to somebody else, however long ago, by an index of their own (`listing-sent-back`), since nothing else names one that never read it; those they lead
   directly are among `led.agents` already. Without it nothing on Home said what had become of a "not yet".
 - **With more than six waiting, Home gives the first three a whole row and the rest a line each, by what they were asked for**
   ([#1124](https://githost.ai/githost/githost/issues/1124)). People remember what they asked for, and not which agent has it: a reader never found
