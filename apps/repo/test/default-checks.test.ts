@@ -298,6 +298,7 @@ function ran(
     readonly conclusion: Ci.Conclusion;
   }[],
   now: number,
+  event = "push",
 ): void {
   const { context } = access;
   const { sql } = context;
@@ -314,10 +315,11 @@ function ran(
   const { runId, suiteId } = sql
     .exec<{ runId: number; suiteId: number }>(
       "INSERT INTO ci_runs (workflow_id, run_number, event, head_oid, actor_id, triggering_actor_id, act, status, suite_id, " +
-        "created_at, updated_at, started_at) VALUES (?1, (SELECT count(*) + 1 FROM ci_runs), 'push', ?2, 1, 1, 1, 'completed', 1, 0, 0, 0) " +
+        "created_at, updated_at, started_at) VALUES (?1, (SELECT count(*) + 1 FROM ci_runs), ?3, ?2, 1, 1, 1, 'completed', 1, 0, 0, 0) " +
         "RETURNING run_id AS runId, suite_id AS suiteId",
       workflowId,
       oid,
+      event,
     )
     .one();
   for (const { name, key = name, conclusion } of jobs) {
@@ -345,7 +347,7 @@ function ran(
   }
   DefaultChecksOps.runEnded(
     context,
-    { runId, workflowId, attempt: 1, headOid: oid },
+    { runId, workflowId, attempt: 1, event, headOid: oid },
     now,
   );
 }
@@ -524,6 +526,84 @@ describe("a check that failed, when others pass on a newer commit (githost#1147)
     ]);
   });
 
+  it("doesn't take one workflow's job for another's by the same name, on a newer commit or the same one", async () => {
+    const out = await withCollab((access) => {
+      push(access, ZERO_OID, A, T0);
+      const test = (conclusion: Ci.Conclusion) => [
+        { name: "test", conclusion },
+      ];
+      ran(access, "nightly.yml", A, test("failure"), T0 + 1, "schedule");
+      ran(access, "ci.yml", A, test("success"), T0 + 2);
+      const same = last(access);
+      push(access, A, B, T0 + 3);
+      ran(access, "ci.yml", B, test("success"), T0 + 4);
+      const newer = last(access);
+      // Worked out again, it's found though the newest `test` there passed.
+      access.context.sql.exec("DELETE FROM default_checks_standing");
+      access.context.sql.exec(
+        "UPDATE ci_runs SET conclusion = 'failure' WHERE event = 'schedule'",
+      );
+      push(access, B, C, T0 + 5);
+      const again = last(access);
+      ran(access, "nightly.yml", C, test("success"), T0 + 6, "schedule");
+      return { same, newer, again, now: last(access) };
+    });
+    expect(out.same).toMatchObject({ state: "failing", last: { commit: A } });
+    expect(out.newer).toMatchObject({
+      state: "failing",
+      last: { commit: A, again: "no" },
+    });
+    expect(out.again).toMatchObject({ state: "failing", last: { commit: A } });
+    expect(out.now).toMatchObject({ state: "passing", commit: C });
+  });
+
+  it("lets a run say that a job is gone only where the same event started both", async () => {
+    const out = await withCollab((access) => {
+      push(access, ZERO_OID, A, T0);
+      const gate = (name: string, conclusion: Ci.Conclusion) => [
+        { name: "gate (" + name + ")", conclusion },
+      ];
+      ran(access, "gate.yml", A, gate("rows", "failure"), T0 + 1, "schedule");
+      push(access, A, B, T0 + 2);
+      ran(access, "gate.yml", B, gate("types", "success"), T0 + 3);
+      const pushed = last(access);
+      ran(access, "gate.yml", B, gate("types", "success"), T0 + 4, "schedule");
+      return { pushed, nightly: last(access) };
+    });
+    expect(out.pushed).toMatchObject({
+      state: "failing",
+      check: { name: "gate (rows)" },
+    });
+    expect(out.nightly).toMatchObject({ state: "passing" });
+  });
+
+  it("lets what a pull request's run said of a commit go once something passes on a newer one", async () => {
+    const out = await withCollab((access) => {
+      push(access, ZERO_OID, A, T0);
+      ran(
+        access,
+        "pr.yml",
+        A,
+        [{ name: "title", conclusion: "failure" }],
+        T0 + 1,
+        "pull_request",
+      );
+      const landed = last(access);
+      const test = [{ name: "test", conclusion: "success" as const }];
+      ran(access, "ci.yml", A, test, T0 + 2);
+      const same = last(access);
+      push(access, A, B, T0 + 3);
+      ran(access, "ci.yml", B, test, T0 + 4);
+      return { landed, same, now: last(access) };
+    });
+    expect(out.landed).toMatchObject({
+      state: "failing",
+      check: { name: "title" },
+    });
+    expect(out.same).toMatchObject({ state: "failing" });
+    expect(out.now).toMatchObject({ state: "passing", commit: B });
+  });
+
   it("finds what an earlier release forgot, or didn't hear end, at the branch's next check", async () => {
     const out = await withCollab((access) => {
       const { sql } = access.context;
@@ -543,10 +623,6 @@ describe("a check that failed, when others pass on a newer commit (githost#1147)
       const found = last(access);
       // It went back to that release, which heard the check pass and kept only its own row.
       sql.exec("UPDATE default_checks SET sent = ?", row);
-      sql.exec(
-        "UPDATE ci_check_latest SET rank = 2 WHERE name = 'nightly' AND head_oid = ?",
-        A,
-      );
       sql.exec(
         "UPDATE ci_checks SET conclusion = 'success' WHERE name = 'nightly'",
       );

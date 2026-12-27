@@ -353,9 +353,16 @@ const AGAIN = ["running", "no"] as const;
 
 /** The named check's last failure: nothing where it isn't told, as by a repository a release behind. */
 function lastOf(v: unknown): DefaultChecks.Last | undefined {
-  if (!isObject(v) || !isStr(v.commit) || !isIntOrNull(v.at)) return undefined;
+  if (
+    !isObject(v) ||
+    !isStr(v.commit) ||
+    !isIntOrNull(v.at) ||
+    !(v.url === null || isStr(v.url)) ||
+    !isIntOrNull(v.run)
+  )
+    return undefined;
   const again = AGAIN.find((a) => a === v.again) ?? null;
-  return { commit: v.commit, at: v.at, again };
+  return { commit: v.commit, at: v.at, url: v.url, run: v.run, again };
 }
 
 function checkOf(v: unknown): DefaultChecks.Check | undefined {
