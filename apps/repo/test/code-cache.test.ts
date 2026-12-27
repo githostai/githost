@@ -17,10 +17,14 @@ function kv(failing = false) {
   const values = new Map<string, string>();
   const puts: { key: string; ttl: number }[] = [];
   const store: CodeCacheKv = {
-    get(key) {
+    get(keys) {
       if (failing) return Promise.reject(new Error("kv down"));
-      const v = values.get(key);
-      return Promise.resolve(v === undefined ? null : JSON.parse(v));
+      const held = new Map<string, unknown>();
+      for (const key of keys) {
+        const v = values.get(key);
+        held.set(key, v === undefined ? null : JSON.parse(v));
+      }
+      return Promise.resolve(held);
     },
     put(key, value, options) {
       if (failing) return Promise.reject(new Error("kv down"));
@@ -52,13 +56,29 @@ describe("code cache", () => {
     const k = kv();
     const e = engine({ ok: true, value: null });
     expect(
-      await cachedRead(k.store, SCOPE, "readme", PARAMS, { now: 0 }, e.ask),
+      await cachedRead(
+        k.store,
+        SCOPE,
+        "readme",
+        PARAMS,
+        { now: 0 },
+        false,
+        e.ask,
+      ),
     ).toEqual({
       ok: true,
       value: null,
     });
     expect(
-      await cachedRead(k.store, SCOPE, "readme", PARAMS, { now: 0 }, e.ask),
+      await cachedRead(
+        k.store,
+        SCOPE,
+        "readme",
+        PARAMS,
+        { now: 0 },
+        false,
+        e.ask,
+      ),
     ).toEqual({
       ok: true,
       value: null,
@@ -86,11 +106,35 @@ describe("code cache", () => {
       status: 404,
       message: "unknown commit",
     });
-    await cachedRead(k.store, SCOPE, "commit", PARAMS, { now: 0 }, refused.ask);
-    await cachedRead(k.store, SCOPE, "commit", PARAMS, { now: 0 }, refused.ask);
+    await cachedRead(
+      k.store,
+      SCOPE,
+      "commit",
+      PARAMS,
+      { now: 0 },
+      false,
+      refused.ask,
+    );
+    await cachedRead(
+      k.store,
+      SCOPE,
+      "commit",
+      PARAMS,
+      { now: 0 },
+      false,
+      refused.ask,
+    );
     expect(refused.asked.n).toBe(2);
     const big = engine({ ok: true, value: "x".repeat(MAX_VALUE) });
-    await cachedRead(k.store, SCOPE, "blame", PARAMS, { now: 0 }, big.ask);
+    await cachedRead(
+      k.store,
+      SCOPE,
+      "blame",
+      PARAMS,
+      { now: 0 },
+      false,
+      big.ask,
+    );
     expect(k.values.size).toBe(0);
   });
 
@@ -99,7 +143,15 @@ describe("code cache", () => {
     const late = engine({ ok: true, value: { oid: "c", hlLate: true } });
     const whole = engine({ ok: true, value: { oid: "c", hl: [1] } });
     const read = (ask: typeof late.ask | typeof whole.ask) =>
-      cachedRead<unknown>(k.store, SCOPE, "commit", PARAMS, { now: 0 }, ask);
+      cachedRead<unknown>(
+        k.store,
+        SCOPE,
+        "commit",
+        PARAMS,
+        { now: 0 },
+        false,
+        ask,
+      );
     expect(await read(late.ask)).toEqual({
       ok: true,
       value: { oid: "c", hlLate: true },
@@ -116,18 +168,70 @@ describe("code cache", () => {
     expect([late.asked.n, whole.asked.n]).toEqual([1, 1]);
   });
 
+  it("keeps a diff without its colors for pages that wait for none, until somebody who waits gets them", async () => {
+    const k = kv();
+    const late = engine({ ok: true, value: { oid: "c", hlLate: true } });
+    const whole = engine({ ok: true, value: { oid: "c", hl: [1] } });
+    const read = (
+      takesPlain: boolean,
+      ask: typeof late.ask | typeof whole.ask,
+    ) =>
+      cachedRead<unknown>(
+        k.store,
+        SCOPE,
+        "compare",
+        PARAMS,
+        { now: 0 },
+        takesPlain,
+        ask,
+      );
+    const plain = { ok: true, value: { oid: "c", hlLate: true } };
+    const colored = { ok: true, value: { oid: "c", hl: [1] } };
+    expect(await read(true, late.ask)).toEqual(plain);
+    // The next page still hears that colors are to come, and the engine isn't asked.
+    expect(await read(true, late.ask)).toEqual(plain);
+    expect(late.asked.n).toBe(1);
+    // Whoever waits for colors asks the engine, and once they're all there every reader has them.
+    expect(await read(false, late.ask)).toEqual(plain);
+    expect(await read(false, whole.ask)).toEqual(colored);
+    expect(await read(true, late.ask)).toEqual(colored);
+    expect(await read(false, late.ask)).toEqual(colored);
+    expect([late.asked.n, whole.asked.n]).toEqual([2, 1]);
+    // Two keys, put once each: KV refuses a second put to one key within a second.
+    expect(new Set(k.puts.map((p) => p.key)).size).toBe(2);
+    expect(k.puts.map((p) => p.ttl)).toEqual([TTL_S, TTL_S]);
+  });
+
+  it("doesn't keep a rendered file that doesn't say what it leaves out, whoever asks", async () => {
+    const k = kv();
+    const e = engine({
+      ok: true,
+      value: { markup: "markdown", html: "<p>old</p>" },
+    });
+    await cachedRead(
+      k.store,
+      SCOPE,
+      "contents",
+      PARAMS,
+      { now: 0 },
+      true,
+      e.ask,
+    );
+    expect(k.values.size).toBe(0);
+  });
+
   it("answers without waiting for the answer to be kept", async () => {
     const e = engine({ ok: true, value: { total: 0 } });
     let puts = 0;
     const slow: CodeCacheKv = {
-      get: () => Promise.resolve(null),
+      get: () => Promise.resolve(new Map()),
       put: () => {
         puts++;
         return new Promise(() => {});
       },
     };
     expect(
-      await cachedRead(slow, SCOPE, "commit", PARAMS, { now: 0 }, e.ask),
+      await cachedRead(slow, SCOPE, "commit", PARAMS, { now: 0 }, false, e.ask),
     ).toEqual({
       ok: true,
       value: { total: 0 },
@@ -147,7 +251,15 @@ describe("code cache", () => {
     const e = engine({ ok: true, value: { total: 0 } });
     const keeping = { now: 0 };
     const read = (n: number) =>
-      cachedRead(slow, SCOPE, "compare", { ...PARAMS, n }, keeping, e.ask);
+      cachedRead(
+        slow,
+        SCOPE,
+        "compare",
+        { ...PARAMS, n },
+        keeping,
+        false,
+        e.ask,
+      );
     const all = await Promise.all(
       Array.from({ length: 20 }, (_, n) => read(n)),
     );
@@ -181,6 +293,7 @@ describe("code cache", () => {
           "compare",
           { ...PARAMS, n },
           keeping,
+          false,
           e.ask,
         );
       expect(keeping.now).toBe(MOST_KEEPING);
@@ -203,6 +316,7 @@ describe("code cache", () => {
         "tree",
         PARAMS,
         { now: 0 },
+        false,
         e.ask,
       ),
     ).toEqual({ ok: true, value: { total: 0 } });
