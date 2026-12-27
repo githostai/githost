@@ -18,6 +18,8 @@ interface On {
    * know of (asked-for-ops.ts withWorking); no reader is answered these. Absent where it's no agent's.
    */
   readonly assigned?: readonly number[] | undefined;
+  /** Where it's an issue: the newest open pull request that closes it when it merges, so the fix isn't in yet (githost#1130). */
+  readonly fix?: number | undefined;
 }
 
 /** A check's last failure on the branch, and whether it has been tried since. */

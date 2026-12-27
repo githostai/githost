@@ -7,6 +7,7 @@ import type * as Ci from "../src/ci/ci.ts";
 import * as CiSql from "../src/ci/ci-sql.ts";
 import * as DefaultChecksOps from "../src/default-checks/default-checks-ops.ts";
 import type * as DefaultChecks from "../src/default-checks/default-checks.ts";
+import * as PullsOps from "../src/pulls/pulls-ops.ts";
 import * as IssuesOps from "../src/issues/issues-ops.ts";
 import * as RefsOps from "../src/refs/refs-ops.ts";
 import { ZERO_OID } from "../src/refs/refs.ts";
@@ -816,6 +817,50 @@ describe("who's on a failing default branch", () => {
     expect(on.nobody).not.toHaveProperty("assigned");
     expect(on.given).toMatchObject({ assigned: [agent] });
     expect(on.taken).toEqual(on.nobody);
+  });
+
+  it("says which open pull request would close it, until that's closed or merged (githost#1130)", async () => {
+    const out = await withCollab((access) => {
+      push(access, ZERO_OID, A, T0);
+      check(access, A, "gate", "failure", T0 + 1);
+      const n = open(access, "gate fails", "At " + A, T0 + 2);
+      const other = open(access, "Tidy", "", T0 + 2);
+      const pull = (body: string, base: string, now: number) => {
+        push(access, ZERO_OID, B, now, "refs/heads/fix-" + String(now));
+        return PullsOps.openPull(
+          access,
+          owner,
+          {
+            create: {
+              title: "Read the ready list",
+              body,
+              head: { ref: "fix-" + String(now), oid: B, repoId: 1001 },
+              base: { ref: base, oid: A, repoId: 1001 },
+            },
+            mentions: [],
+          },
+          now,
+        ).number;
+      };
+      const main = access.context.entity.defaultBranch;
+      const fix = () => last(access).on?.fix;
+      pull(`See #${String(n)}, fixes #${String(other)}`, main, T0 + 3);
+      pull(`Fixes #${String(n)}`, "release", T0 + 4);
+      const none = fix();
+      const first = pull(`Fixes #${String(n)}`, main, T0 + 5);
+      const found = fix();
+      edit(access, first, { state: "closed" }, T0 + 6);
+      const closed = fix();
+      edit(access, first, { state: "open" }, T0 + 7);
+      return { none, first, found, closed, again: fix() };
+    });
+    expect(out).toEqual({
+      none: undefined,
+      first: out.first,
+      found: out.first,
+      closed: undefined,
+      again: out.first,
+    });
   });
 
   it("counts an issue or pull request that says the branch and the check are failing, and no comment that does (githost#388)", async () => {

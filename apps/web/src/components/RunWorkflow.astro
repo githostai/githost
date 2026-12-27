@@ -14,13 +14,15 @@ interface Props {
   /** The ref the field starts at. */
   branch: string;
   inputs: readonly DispatchInput[];
+  /** Shown open: whoever followed a link here came to run it. */
+  open?: boolean | undefined;
   /** A refused post: why, and what was filled in. */
   refused?: { error: string; ref: string; values: Readonly<Record<string, string>> } | undefined;
 }
-const { action, branch, inputs, refused } = Astro.props;
+const { action, branch, inputs, open = false, refused } = Astro.props;
 const valueOf = (i: DispatchInput) => refused?.values[i.name] ?? i.default;
 ---
-<Popover class="run-wf" buttonClass="btn btn-primary" align="end" open={refused !== undefined} panelClass="run-wf-panel">
+<Popover class="run-wf" buttonClass="btn btn-primary" align="end" open={open || refused !== undefined} panelClass="run-wf-panel">
   <Fragment slot="button">Run workflow</Fragment>
   <form method="post" action={action} class="stack">
     <input type="hidden" name="action" value="run" />

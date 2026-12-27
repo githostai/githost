@@ -21219,7 +21219,7 @@ describe("repository facts, and the updated and pushed orders", () => {
   });
 
   it("keeps whether the default branch passes as its Repo says it, for a reader who may read checks", async () => {
-    const on = { number: 4, title: "Main is red", isPull: false };
+    const on = { number: 4, title: "Main is red", isPull: false, fix: 6 };
     // Every field of it, so one the Tenant doesn't copy fails here.
     const checks: Required<DefaultChecks.Val> = {
       state: "failing",

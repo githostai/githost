@@ -946,6 +946,7 @@ const PRS: Pr[] = [
     m: 30,
     checks: "pending",
     issue: "mainred",
+    closes: true,
     title: "The /agents system test reads the ready-for-you page",
     body: "Since the ready-for-you page merged, main's system test still looked for the roster's list and failed. It now reads the page's four parts.",
     files: {

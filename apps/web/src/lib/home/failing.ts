@@ -40,6 +40,8 @@ export interface Failing {
     readonly number: number;
     readonly title: string;
     readonly isPull: boolean;
+    /** The open pull request that closes it, where it's an issue with one. */
+    readonly fix?: number | undefined;
   } | null;
   /**
    * The agents at work on it: the logins of up to three with that as their goal. Empty where none is, and where the reader
@@ -79,9 +81,17 @@ export const FAILING_SHOWN = 3;
 const along = (f: Failing): number =>
   f.on === null ? 0 : f.working.length === 0 ? 1 : 2;
 
-/** Whether it may be fixed already: what failed hasn't had its say on the newest commit. */
+/**
+ * The pull request that fixes it, still open, as somebody opened it to. Undefined where none is known of, and while what
+ * failed is running again, whose answer comes first.
+ */
+export const fixWaiting = (f: Failing): number | undefined =>
+  f.last?.again === "running" ? undefined : f.on?.fix;
+
+/** Whether it may be fixed already: what failed hasn't had its say on the newest commit, and no fix is still waiting to go in. */
 export const mayBeFixed = (f: Failing): boolean =>
-  f.last === undefined ? f.newer !== null : f.last.again !== null;
+  fixWaiting(f) === undefined &&
+  (f.last === undefined ? f.newer !== null : f.last.again !== null);
 
 /**
  * Of the repositories read, those whose default branch is failing: first those that fail for certain and not those that may be
@@ -195,9 +205,10 @@ export function runsSaid(f: Failing):
         // One workflow is one check of several.
         link:
           f.others === undefined || f.check === null
-            ? "run it again"
-            : `run ${f.check.name} again`,
-        href,
+            ? "run its workflow again"
+            : `run ${f.check.name}'s workflow again`,
+        // With the form open: the press there is what runs it.
+        href: `${href}&run=1`,
         byHand: true,
       }
     : { before: "", link: "See its runs", href, byHand: false };

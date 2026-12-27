@@ -405,6 +405,7 @@ function onOf(v: unknown): DefaultChecks.On | undefined {
         title: v.title,
         isPull: v.isPull,
         ...(isIds(v.assigned) ? { assigned: v.assigned } : {}),
+        ...(isInt(v.fix) ? { fix: v.fix } : {}),
       }
     : undefined;
 }

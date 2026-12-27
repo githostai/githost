@@ -21,6 +21,7 @@ import {
   failedAt,
   failedWhen,
   failingOf,
+  fixWaiting,
   failsLonger,
   newerSaid,
   othersSaid,
@@ -772,8 +773,8 @@ void test("a check that failed and hasn't run since says so, whatever passed mea
   const byHand = { ...one, last: { ...no, byHand: true } };
   assert.deepEqual(runsSaid(byHand), {
     before: "To find out, ",
-    link: "run it again",
-    href,
+    link: "run its workflow again",
+    href: `${href}&run=1`,
     byHand: true,
   });
   // Of several, one workflow is one check, and the line is about them all.
@@ -781,7 +782,7 @@ void test("a check that failed and hasn't run since says so, whatever passed mea
     ...byHand,
     others: { count, names: ["gate"], running },
   });
-  assert.equal(runsSaid(several(1))?.link, "run test again");
+  assert.equal(runsSaid(several(1))?.link, "run test's workflow again");
   assert.equal(
     newerSaid(several(1)),
     "Neither has run since, so this may be fixed already.",
@@ -794,6 +795,14 @@ void test("a check that failed and hasn't run since says so, whatever passed mea
     newerSaid(several(1, true)),
     "The test check hasn't run since it failed, so this may be fixed already.",
   );
+  // Its fix is open and isn't in yet, so it isn't fixed already, and running it again would tell nothing (githost#1130).
+  const on = { number: 23, title: "It fails", isPull: false, fix: 27 };
+  assert.equal(fixWaiting({ ...byHand, on }), 27);
+  assert.equal(newerSaid({ ...byHand, on }), undefined);
+  assert.equal(runsSaid({ ...byHand, on }), undefined);
+  const running = { ...byHand, on, last: { ...no, again: "running" } } as const;
+  assert.equal(fixWaiting(running), undefined);
+  assert.equal(newerSaid(running), "The test check is running again now.");
   // Failing for a week, it last failed last night, and that night's run is where to look, never the first one's.
   const week = {
     ...one,

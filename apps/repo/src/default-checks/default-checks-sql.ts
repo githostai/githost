@@ -411,6 +411,21 @@ function hasLink(sql: SqlStorage, number: number): boolean {
   );
 }
 
+/** Whether an issue or pull request here, by its text or a comment, names one that's linked: a seek on issue_events_xref for each linked one. */
+function namesLinked(sql: SqlStorage, repoId: number, number: number): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM default_checks_links l CROSS JOIN issue_events e ON e.number = l.number " +
+          "WHERE e.event = 'cross-referenced' AND json_extract(e.data, '$.sourceRepoId') = ? " +
+          "AND json_extract(e.data, '$.sourceNumber') = ? LIMIT 1",
+        repoId,
+        number,
+      )
+      .toArray().length > 0
+  );
+}
+
 function clearLinks(sql: SqlStorage): void {
   sql.exec("DELETE FROM default_checks_links");
 }
@@ -465,6 +480,7 @@ export {
   failing,
   finished,
   hasLink,
+  namesLinked,
   migrations,
   movedTo,
   passedAt,

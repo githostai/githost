@@ -312,6 +312,8 @@ function received(
           said: source.said,
           after: 0,
         });
+      if (here && source.isPull)
+        DefaultChecksOps.itemChanged(context, number, now);
       return true;
     }
     if (
@@ -372,6 +374,9 @@ function received(
         { act: by.act ?? Acts.NOBODY },
       );
     }
+    // It may be the fix of what's failing.
+    if (here && source.isPull)
+      DefaultChecksOps.itemChanged(context, number, now);
     return true;
   });
 }

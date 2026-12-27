@@ -15,7 +15,7 @@
  * @example <Troubles troubles={troublesOf(stops, me.name)} failing={home.failing} said={saidBy} />
  */
 import { isWrong, moreWords, type Trouble } from "../../lib/home/answer";
-import { FAILING_SHOWN, failedAt, failedWhen, failingTitle, failsLonger, newerSaid, othersSaid, runsSaid, type Failing } from "../../lib/home/failing";
+import { FAILING_SHOWN, failedAt, failedWhen, failingTitle, failsLonger, fixWaiting, newerSaid, othersSaid, runsSaid, type Failing } from "../../lib/home/failing";
 import { agentPath, codespaceSecretsPath, issuePath, needsPath, pullPath, runnersPath, sessionsPath, whoFixesPath } from "../../lib/format";
 import Icon from "../Icon.astro";
 import IdentityMark from "../IdentityMark.astro";
@@ -85,6 +85,7 @@ const groups = [entered.slice(0, SHOWN), entered.slice(SHOWN)];
             <h3>{failingTitle(f)}</h3>
             <p class="tr-why ink-links"><Time at={failedWhen(f)} format="words" />.{" "}{f.check !== null ? <><a href={failedAt(f)}>{f.check.name}</a>{othersSaid(f)} failed.</> : "Its checks failed."}{failsLonger(f) && <> The branch began failing <Time at={f.since} format="words" />.</>}</p>
             {newerSaid(f) !== undefined && <p class="tr-newer ink-links">{newerSaid(f)}{runsSaid(f) !== undefined && <>{" "}{runsSaid(f)?.before}<a href={runsSaid(f)?.href}>{runsSaid(f)?.link}</a>.</>}</p>}
+            {fixWaiting(f) !== undefined && <p class="tr-newer ink-links">The fix, <a href={pullPath(f.repo, fixWaiting(f) ?? 0)}>#{fixWaiting(f)}</a>, isn't merged yet.</p>}
             <p class="tr-said ink-links">{f.on !== null
               ? <>{onIt(f).length === 0 ? "About it" : <>{onIt(f).map((a, i, all) => <>{i > 0 && (i === all.length - 1 ? " and " : ", ")}<a href={agentPath(a)}><IdentityMark name={a} kind="agent" size={16} /> {nameOf(a)}</a></>)}{onIt(f).length === 1 ? " is" : " are"} {f.working.length > 0 ? "on it" : "assigned"}</>}: <a href={(f.on.isPull ? pullPath : issuePath)(f.repo, f.on.number)}>{f.on.title} #{f.on.number}</a></>
               : "No open issue or pull request is about it, so githost can't tell whether anybody is on it."}</p>

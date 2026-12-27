@@ -23,6 +23,7 @@ import * as ForksSql from "../forks/forks-sql.ts";
 import * as IssuesAsked from "../issues/issues-asked.ts";
 import { accountOf } from "../issues/outside.ts";
 import * as IssuesOps from "../issues/issues-ops.ts";
+import * as DefaultChecksOps from "../default-checks/default-checks-ops.ts";
 import * as IssuesXref from "../issues/issues-xref.ts";
 import { MENTIONS_MAX } from "../issues/issues-parse.ts";
 import * as IssuesReach from "../issues/issues-reach.ts";
@@ -673,6 +674,8 @@ function insertOpened(
       : { kind: "reviewers", accounts: [] },
   });
   PullsSql.insertRevision(sql, number, 1, head.oid, base.oid, acting.act, now);
+  // It may be the fix of what fails: its text was read before it was a pull request here.
+  DefaultChecksOps.itemChanged(context, number, now);
   // Its head is shown to everybody now (refs/pull/<n>/head), and saved work may be in a hidden pack.
   if (
     isEnded("refs/heads/" + head.ref) &&

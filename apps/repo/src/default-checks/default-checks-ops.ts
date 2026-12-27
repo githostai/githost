@@ -25,6 +25,8 @@
 //
 // Every function runs inside its caller's transaction and reads only this repository's rows.
 import type { SqlStorage } from "@cloudflare/workers-types";
+import { closingReferences } from "@githost/lib/closing-words";
+import * as IssuesSql from "../issues/issues-sql.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
 import type * as Repo from "../repo/repo.ts";
@@ -45,6 +47,8 @@ const MAX_LATER = 100;
 const MAX_FAILED = 20;
 /** The most commits and runs of one text that are looked up. */
 const MAX_NAMED = 20;
+/** The latest references to an issue looked at for a pull request that would close it. */
+const MAX_NAMING = 30;
 /** A longer URL isn't kept: the row stays small in every stream that carries it. */
 const MAX_URL = 2_000;
 
@@ -295,7 +299,35 @@ function turned(
     : { ...row, failed, commit: named.commit, check };
 }
 
-function valueOf(sql: SqlStorage, { row, standing }: Kept): DefaultChecks.Val {
+/** What's about the failure, and the open pull request that would close it. */
+function onOf(
+  { sql, entity }: Context,
+  row: DefaultChecksSql.Row,
+): DefaultChecks.On | null {
+  const on = DefaultChecksSql.selectOn(sql, row.since ?? 0);
+  if (on === null || on.isPull) return on;
+  const own = entity.name.toLowerCase();
+  const fix = IssuesSql.selectNamingPulls(
+    sql,
+    entity.repoId,
+    on.number,
+    entity.defaultBranch,
+    MAX_NAMING,
+  ).find(
+    (p) =>
+      p.state === "open" &&
+      // It names the issue here, as the reference says, so its owner's name needs no look.
+      closingReferences(p.body).some(
+        (r) =>
+          r.number === on.number &&
+          (r.repo === null || r.repo.toLowerCase().endsWith("/" + own)),
+      ),
+  );
+  return fix === undefined ? on : { ...on, fix: fix.number };
+}
+
+function valueOf(context: Context, { row, standing }: Kept): DefaultChecks.Val {
+  const { sql } = context;
   const [named, ...others] =
     row.state === "failing" ? inOrder(standing, row.check?.name ?? null) : [];
   return {
@@ -333,10 +365,7 @@ function valueOf(sql: SqlStorage, { row, standing }: Kept): DefaultChecks.Val {
         }),
     // A branch nothing has ever finished on has no older answer for a commit to be newer than.
     newer: row.state === "none" && row.newer === "unchecked" ? null : row.newer,
-    on:
-      row.state === "failing"
-        ? DefaultChecksSql.selectOn(sql, row.since ?? 0)
-        : null,
+    on: row.state === "failing" ? onOf(context, row) : null,
   };
 }
 
@@ -349,7 +378,7 @@ function keep(
   now: number,
 ): void {
   const { sql } = context;
-  const value = valueOf(sql, next);
+  const value = valueOf(context, next);
   const sent = JSON.stringify(value);
   const row = { ...next.row, sent };
   // Most checks change nothing here: they write nothing.
@@ -692,9 +721,17 @@ function written(
   linked(context, row, now);
 }
 
-/** Issue or pull request `number` was closed, reopened, retitled or assigned: who's on it may be another, or read otherwise. */
+/**
+ * Issue or pull request `number` was closed, reopened, retitled or assigned, or a pull request here named it: who's on it
+ * may be another, or read otherwise. A pull request counts too where it names an issue that's about the failure.
+ */
 function itemChanged(context: Context, number: number, now: number): void {
-  if (!DefaultChecksSql.hasLink(context.sql, number)) return;
+  const { sql, entity } = context;
+  if (
+    !DefaultChecksSql.hasLink(sql, number) &&
+    !DefaultChecksSql.namesLinked(sql, entity.repoId, number)
+  )
+    return;
   const row = DefaultChecksSql.select(context.sql);
   if (row !== undefined) linked(context, row, now);
 }
