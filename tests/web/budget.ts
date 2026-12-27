@@ -13,7 +13,7 @@
 // entrypoint (apps/web/src/lib/stranger-pages.ts), is held to PAGES_FORWARD in the default entry,
 // and its render (x-githost-pages-subrequests, its own invocation) to its page's ceiling.
 // Ceilings are what each page was measured at, at the worst cases; docs/contributing/ui.md "Budget" explains.
-import { readdirSync, statSync } from "node:fs";
+import { globSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 
 export const HEADER = "x-githost-web-subrequests";
@@ -36,8 +36,10 @@ const SIDE_PROJECTS_FILE = "../components/collab/SideProjects.astro";
 const LATE_FRONT_FILE = "../components/repo/LateFront.astro";
 const LATE_FORK_FILE = "../components/repo/LateFork.astro";
 const LATE_MOD_TRIAL_FILE = "../components/repo/LateModTrial.astro";
+const MODS_HERE_FILE = "../components/repo/ModsHere.astro";
 const LATE_MOD_HERE_FILE = "../components/repo/LateModHere.astro";
 const ISLANDS = new Map([
+  ["/_server-islands/ModsHere", MODS_HERE_FILE],
   ["/_server-islands/LateModHere", LATE_MOD_HERE_FILE],
   ["/_server-islands/LateModTrial", LATE_MOD_TRIAL_FILE],
   ["/_server-islands/DocsHeader", ISLAND_FILE],
@@ -483,6 +485,7 @@ export const CEILINGS: Record<string, number> = {
   [LATE_FORK_FILE]: 3, // how a fork stands beside its parent, when that came after its page: the shell's 2 and the comparison (1)
   [LATE_FRONT_FILE]: 5, // a README that came after its page: the shell's 2, the README (1), or with none the files in its place and their commits (2)
   [ISSUE_SPENT_FILE]: 7,
+  [MODS_HERE_FILE]: 6, // the shell's 2, the registration (1), what the agents its mods start spent (1), and one ask per owner of those, at most 2
   [STILL_HOLDS_FILE]: 14, // what it still asks to run (1), and: the shell's 2, the agent by its login (1), its account (1), its open issues and its open pull requests (3 each), its roles (1), its keys (1), and how many are under it (1)
   [WORK_WORDS_FILE]: 18, // the shell's 2, the repository (2), the commit (1), the pull request that brought it (1), and what its agent was asked, did and changed in the whole job, as its own page reads them (12)
   [ONLINE_YET_FILE]: 11, // the shell's 2, the repository (2), the pull request or commit that finished the work (1), its deployments and what stands in each environment (2), whether that has it (at most 3), and who put that there (1, on a page alone)
@@ -560,16 +563,45 @@ function ceilingProblems(files: readonly string[]): readonly string[] {
   ];
 }
 
+/** The components some .astro file under `srcDir` draws as server islands. */
+export function islandsUsed(srcDir: string): readonly string[] {
+  const names = new Set<string>();
+  for (const f of globSync("**/*.astro", { cwd: srcDir })) {
+    const drawn = readFileSync(join(srcDir, f), "utf8")
+      .split("\n")
+      // A component's own comment shows how it's used.
+      .filter((l) => !/^\s*\*/.test(l))
+      .join("\n");
+    for (const [, name] of drawn.matchAll(
+      /<([A-Z]\w*)\b[^<>]*?\sserver:defer\b/g,
+    ))
+      if (name !== undefined) names.add(name);
+  }
+  return [...names].sort();
+}
+
 /**
- * What a whole run would say at its end, as far as the files alone tell: the ceilings, and a page whose address has a
- * part that's nowhere in the suite's source (`asks`). A page it does name may still go unrequested, which only the run
- * sees.
+ * What a whole run would say at its end, as far as the files alone tell: the ceilings, a page whose address has a
+ * part that's nowhere in the suite's source (`asks`), and the same of the server islands the pages draw (`islands`). One
+ * it does name may still go unrequested, which only the run sees.
  */
 export function pageProblems(
   pages: readonly string[],
   asks: string,
+  islands: readonly string[],
 ): readonly string[] {
   const problems = [...ceilingProblems([...pages, ...ISLANDS.values()])];
+  for (const name of islands) {
+    const f = ISLANDS.get(`/_server-islands/${name}`);
+    if (f === undefined)
+      problems.push(
+        `unaudited island: ${name} (add it to ISLANDS and CEILINGS in tests/web/budget.ts)`,
+      );
+    else if (!NOT_ASKED.has(f) && !new RegExp(`["/]${name}\\b`).test(asks))
+      problems.push(
+        `never requested: ${f} (nothing in tests/web/run.ts asks for /_server-islands/${name}: request it at its worst case)`,
+      );
+  }
   for (const f of pages) {
     if (NOT_ASKED.has(f) || FOLLOWED.has(f) || PRERENDERED.has(f)) continue;
     const unnamed = f
