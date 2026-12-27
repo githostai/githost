@@ -178,7 +178,9 @@ function parseTurnBody(body: unknown): Goal.TurnBody {
 
 /** POST /goal/rest's body. */
 function parseRestBody(body: unknown): Goal.RestBody {
-  const { as, on, what, personOnly, wakeAt, lookAt, version } = isRecord(body)
+  const { as, on, what, personOnly, wakeAt, lookAt, version, said } = isRecord(
+    body,
+  )
     ? body
     : {};
   const of = parseVersion(version);
@@ -210,8 +212,18 @@ function parseRestBody(body: unknown): Goal.RestBody {
     wakeAt: parseTime(wakeAt, "wakeAt: when to wake it, in ms"),
     lookAt: parseTime(lookAt, "lookAt: when to ask it to look again, in ms"),
     version: of,
+    said: parseSaid(said),
   };
 }
+
+/** A status it was said to have: none where there isn't one, or it's not that shape, since a rest counts without. */
+const parseSaid = (said: unknown): Goal.Said | null =>
+  isRecord(said) &&
+  typeof said.text === "string" &&
+  said.text.trim() !== "" &&
+  typeof said.at === "number"
+    ? { text: said.text, at: said.at }
+    : null;
 
 /** POST /goal/asked's body. */
 function parseAskedBody(body: unknown): Goal.AskedBody {
@@ -1278,9 +1290,42 @@ function rest(
         (as === "idle"
           ? " ended its turn with its goal unmet and nothing it's waiting on: "
           : " ended its turn again when asked to go on, and got nothing done. Its goal is unmet: ") +
-        goal.sentence,
+        goal.sentence +
+        (chainOf(context).includes(goal.setBy)
+          ? saidWords(goal, body.said, now)
+          : ""),
     );
   });
+}
+
+/** How much of a status such a message carries: the rest is on its page. */
+const SAID_SHOWN = 1_000;
+
+/**
+ * What it last said it was on, for whoever is told that it stopped: mostly what keeps it, which they'd have to look up
+ * otherwise (githost#1157). Nothing said before the goal was set, which is of something else. Only for somebody in its
+ * chain: whoever set the goal and handed the agent on since doesn't read what it says any more.
+ */
+function saidWords(
+  goal: Goal.Val,
+  said: Goal.Said | null,
+  now: number,
+): string {
+  if (said === null || said.at < goal.setAt) return "";
+  const minutes = Math.floor((now - said.at) / 60_000);
+  const before =
+    minutes < 1
+      ? "just before"
+      : minutes < 120
+        ? `${String(minutes)} ${minutes === 1 ? "minute" : "minutes"} before`
+        : `${String(Math.floor(minutes / 60))} hours before`;
+  const text = said.text.trim();
+  const words =
+    text.length > SAID_SHOWN ? text.slice(0, SAID_SHOWN).trimEnd() + "…" : text;
+  return `\n\nIts last status, said ${before}:\n${words
+    .split("\n")
+    .map((line) => "> " + line)
+    .join("\n")}`;
 }
 
 /** An agent that stops this soon after its person's answer stopped for it, as their Home has it (repo's listing-sql.ts). */

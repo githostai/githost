@@ -2013,6 +2013,53 @@ describe("an agent's goal", () => {
     expect(await looks()).toEqual([]);
   });
 
+  it("tells whoever set the goal what it last said, where that's of this goal (githost#1157)", async () => {
+    await start(null);
+    await moveTo("running");
+    let version = 0;
+    const message = async (): Promise<string> => {
+      const payloads = await inAgent((c) =>
+        c.sql
+          .exec<{ payload: string }>(
+            "SELECT payload FROM actor_queue WHERE type = 'goal/message'",
+          )
+          .toArray(),
+      );
+      const texts = payloads.map(({ payload }) =>
+        String((JSON.parse(payload) as { text?: string }).text),
+      );
+      return texts.find((t) => t.includes(`Harbor ${String(version)} `)) ?? "";
+    };
+    const hears = async (as: "idle" | "stalled", said: object | null) => {
+      version++;
+      await set({ ...WORDS, sentence: `Harbor ${String(version)} has a map` });
+      await rest({ version, as, said });
+      expect(await goalState()).toBe("idle");
+      return await message();
+    };
+    const text = "Waiting for the depths.\nOnly ada has them.";
+    const later = Date.now() + 60_000;
+    expect(await hears("idle", { text, at: later })).toBe(
+      "mona/scout ended its turn with its goal unmet and nothing it's waiting on: Harbor 1 has a map\n\nIts last status, said just before:\n> Waiting for the depths.\n> Only ada has them.",
+    );
+    expect(await hears("stalled", { text, at: later })).toMatch(
+      /Harbor 2 has a map\n\nIts last status/,
+    );
+    // Said of another goal, or nothing said.
+    for (const said of [{ text, at: 1 }, { text: " ", at: later }, null])
+      expect(await hears("idle", said)).toMatch(/has a map$/);
+    // Whoever set it has handed the agent on since.
+    version++;
+    await set({ ...WORDS, sentence: `Harbor ${String(version)} has a map` });
+    await inAgent((c) =>
+      c.sql.exec("UPDATE Goal SET setBy = ?", ACCOUNTS.admin).toArray(),
+    );
+    await rest({ version, as: "idle", said: { text, at: later } });
+    expect(await message()).toMatch(/has a map$/);
+    const long = await hears("idle", { text: "a".repeat(3_000), at: later });
+    expect(long).toHaveLength(long.indexOf("> ") + 2 + 1_000 + 1);
+  });
+
   it("tells whoever set the goal, and wakes nobody, where it slept on nothing but what it had left running (githost#984)", async () => {
     await start(null);
     await set();
