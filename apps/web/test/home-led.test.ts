@@ -401,6 +401,8 @@ void test("one that stopped says why, and whether someone chose it; one at work 
       until: null,
       act: null,
       budget: null,
+      // Its session is still running.
+      ending: true,
     },
   );
   assert.deepEqual(one({ spend: BROKE })?.stopped, {
@@ -1849,6 +1851,11 @@ void test("one that was sent back leads to what it has made since, and says what
     budget: null,
   };
   assert.equal(goesOnOnce(stop)?.act, "Start it again");
+  // Its page has no button for that until its session has ended.
+  assert.deepEqual(goesOnOnce({ ...stop, ending: true }), {
+    not: "while it's stopped",
+    act: null,
+  });
   const failed = { ...stop, chosen: false };
   assert.equal(goesOnOnce({ ...failed, act: "start" })?.act, "Start it again");
   assert.deepEqual(goesOnOnce({ ...failed, act: "fund", budget: 5 }), {

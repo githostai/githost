@@ -641,9 +641,9 @@ export default async function walk(w: Walk): Promise<void> {
     null,
   );
   /** What Home says of it, once that has `words`. */
-  const homeSays = async (words: string): Promise<string> => {
+  const homeSays = async (words: string, tries = 20): Promise<string> => {
     let has = "";
-    for (let i = 0; i < 20 && !has.includes(words); i++) {
+    for (let i = 0; i < tries && !has.includes(words); i++) {
       if (i > 0) await page.waitForTimeout(1_000);
       has = await onHome("What you sent back", true, last);
     }
@@ -659,10 +659,20 @@ export default async function walk(w: Walk): Promise<void> {
   await shot("home-pushed-since-390", true);
   await api("PUT", `/users/${LOGIN}/suspended`, {});
   const cant =
-    "tide-tables hasn't read what you wrote, and can't while it's stopped. Start it again on its page";
-  const stopped = await homeSays(cant);
+    "tide-tables hasn't read what you wrote, and can't while it's stopped.";
+  const finishing = await homeSays("It's still finishing");
   check(
-    "stopped, it can't read that: Home says so, and what she wrote is still there",
+    "stopped a moment ago, its page has no button to start it yet: Home says so",
+    finishing.includes(
+      `${cant} It's still finishing. Once it has, start it again on its page`,
+    ),
+    finishing,
+  );
+  await shot("home-finishing-390", true);
+  // Its computer sees that within a minute or two.
+  const stopped = await homeSays("Start it again on its page", 150);
+  check(
+    "once its session has ended, it leads to where it's started, and what she wrote is still there",
     stopped.includes(cant) &&
       stopped.includes("You sent it back") &&
       stopped.includes("Sunday is missing.") &&
@@ -679,5 +689,13 @@ export default async function walk(w: Walk): Promise<void> {
   const row2 = page.locator(".hl-agent", { hasText: last });
   await row2.getByRole("link", { name: "Start it again" }).click();
   await page.waitForURL((u) => u.pathname === `/agents/${LOGIN}`);
+  check(
+    "and its page has the button Home names",
+    await page
+      .getByRole("button", { name: "Start it again" })
+      .or(page.getByRole("link", { name: "Start it again" }))
+      .first()
+      .isVisible(),
+  );
   await shot("stopped-its-page-1440", true);
 }
