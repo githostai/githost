@@ -17,6 +17,7 @@ import {
   EGRESS_TOKEN_MS,
   type EngineSecrets,
   mintEgress,
+  mintKeyGrants,
 } from "../src/egress-auth.ts";
 
 const DIR = resolve(import.meta.dirname, "..");
@@ -326,6 +327,87 @@ void describe("a reader's egress (design/engine-reads.md §8)", () => {
       }),
       201,
     );
+  });
+});
+
+void describe("what a Container reads and writes besides packs", () => {
+  void it("only for the repository it serves, whatever repository its token is for", async () => {
+    const other = await mintEgress(secrets, "r8", [], true);
+    assert.ok(other !== undefined);
+    const key = "r8/1700000000000-0000-x.pack";
+    // The one token, at a reader's Container, which serves any repository's reads.
+    assert.equal(
+      await via("reader", other.token, "GET", `/internal/packs/${key}`),
+      404,
+    );
+    assert.equal(
+      await via("writer", other.token, "GET", `/internal/packs/${key}`),
+      403,
+    );
+    assert.equal(
+      await via("writer", other.token, "POST", `/internal/packs/${key}`, {
+        body: "x",
+      }),
+      403,
+    );
+  });
+
+  void it("reads an import of its own repository, or of one it's granted, and no other's", async () => {
+    const bucket = await mf.getR2Bucket("packs");
+    const id = "11111111-1111-4111-8111-111111111111";
+    for (const repo of [REPO, "r6", "r7"])
+      await bucket.put(`tmp/imports/${repo}/${id}`, "bundle");
+    const e = await mintEgress(secrets, REPO, ["r6"], true);
+    assert.ok(e !== undefined);
+    const at = (repo: string): string => `/internal/imports/${repo}/${id}`;
+    const grant = e.grants.get("r6");
+    assert.equal(await via("writer", e.token, "GET", at(REPO)), 200);
+    assert.equal(await via("writer", e.token, "GET", at("r6"), { grant }), 200);
+    assert.equal(await via("writer", e.token, "GET", at("r6")), 403);
+    assert.equal(await via("writer", e.token, "GET", at("r7")), 403);
+    assert.equal(await via("writer", e.token, "GET", at("r7"), { grant }), 403);
+    await bucket.delete(
+      [REPO, "r6", "r7"].map((repo) => `tmp/imports/${repo}/${id}`),
+    );
+  });
+
+  void it("opens one job's log, or one run's ZIP, only on the grant for that key, and each one way", async () => {
+    const bucket = await mf.getR2Bucket("packs");
+    const log = `ci/${REPO}/logs/7`;
+    const zip = `ci/${REPO}/logs-zip/3/1`;
+    const theirs = "ci/r7/logs/7";
+    for (const key of [log, `ci/${REPO}/logs/8`, theirs])
+      await bucket.put(key, "a line");
+    const e = await mintEgress(secrets, REPO, [], true);
+    const reads = await mintEgress(secrets, REPO, [], false);
+    assert.ok(e !== undefined && reads !== undefined);
+    const grants = await mintKeyGrants(secrets, e.token, [log, zip, theirs]);
+    const readers = await mintKeyGrants(secrets, reads.token, [log, zip]);
+    for (const [token, method, key, grant, status] of [
+      [e.token, "GET", log, grants.get(log), 200],
+      [e.token, "GET", log, undefined, 403],
+      [e.token, "GET", log, grants.get(zip), 403],
+      [e.token, "GET", `ci/${REPO}/logs/8`, grants.get(log), 403],
+      // Another call's grant for the same log.
+      [e.token, "GET", log, readers.get(log), 403],
+      // Another repository's, even on a grant that names it.
+      [e.token, "GET", theirs, grants.get(theirs), 403],
+      // A log is only read, and a ZIP only written, by a call that writes.
+      [e.token, "POST", log, grants.get(log), 403],
+      [e.token, "DELETE", log, grants.get(log), 403],
+      [e.token, "GET", zip, grants.get(zip), 403],
+      [reads.token, "POST", zip, readers.get(zip), 403],
+      [e.token, "POST", zip, grants.get(zip), 201],
+    ] as const)
+      assert.equal(
+        await via("writer", token, method, `/internal/${key}`, {
+          grant,
+          body: method === "POST" ? "x" : undefined,
+        }),
+        status,
+        `${method} ${key} on ${String(grant)}`,
+      );
+    assert.equal(await (await bucket.get(log))?.text(), "a line");
   });
 });
 
