@@ -18,6 +18,7 @@ const one = (number: number): Done => ({
   title: `Work ${String(number)}`,
   pull: null,
   see: null,
+  work: null,
   at: 100 - number,
 });
 const some = (n: number): readonly Done[] =>
@@ -97,6 +98,7 @@ void test("what you asked for yourself is in your words, and leads to what chang
   assert.deepEqual(job.shown, {
     page: "/ada/trip/pull/9",
     changes: "/ada/trip/pull/9/files",
+    work: { repo: "ada/trip", pull: 9 },
   });
   assert.match(job.href, /\/ada\/porter|ada\/porter/);
   const commit = { kind: "commit" as const, ref: `ada/trip@${"e".repeat(40)}` };

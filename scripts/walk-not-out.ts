@@ -223,6 +223,18 @@ export default async function walk(w: Walk): Promise<void> {
     words.includes(`You asked ${AGENT}`) && words.includes("See what changed"),
     words,
   );
+  // It comes after the page does.
+  const whether = row.locator(".oy");
+  await whether.waitFor();
+  const short = (await whether.innerText()).replace(/\s+/g, " ").trim();
+  check(
+    "and whether it's online",
+    short ===
+      (UNSURE
+        ? "githost can't tell whether it's online"
+        : "githost hasn't seen it go online"),
+    short,
+  );
   for (const width of [1440, 390])
     for (const colorScheme of ["light", "dark"] as const) {
       await page.setViewportSize({ width, height: 844 });
@@ -248,6 +260,16 @@ export default async function walk(w: Walk): Promise<void> {
   await shot("home-finished-390-dark");
   await row.getByRole("link", { name: "See what changed" }).click();
   await page.waitForURL(`**/${REPO}/pull/${n}/files`);
+  await page.locator(".oy").waitFor();
+  const over = await said(".oy .mb-out");
+  check("what changed says so over the lines", over === out, over);
+  for (const width of [1440, 390])
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.emulateMedia({ colorScheme });
+      await page.waitForTimeout(400);
+      await shot(`files-${String(width)}-${colorScheme}`);
+    }
   await page.goBack();
   await row.getByRole("link", { name: ASKED, exact: true }).click();
   await page.waitForURL(/goal=\d+/);
@@ -265,4 +287,22 @@ export default async function walk(w: Walk): Promise<void> {
   await page.goto(`${base}/${REPO}/commit/${merge_commit_sha}`);
   const its = await said(".mb-out");
   check("its commit's page says the same", its === out, its);
+  // Put online after all, the row says that too, and leads there.
+  await putOnline("main");
+  await page.goto(`${base}/`);
+  await whether.waitFor();
+  const now = (await whether.innerText()).replace(/\s+/g, " ").trim();
+  check(
+    "once it's online, Home says so and opens it",
+    now === "online now: open harbor.example",
+    now,
+  );
+  for (const width of [1440, 390])
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.emulateMedia({ colorScheme });
+      await row.scrollIntoViewIfNeeded();
+      await page.waitForTimeout(400);
+      await shot(`online-${String(width)}-${colorScheme}`);
+    }
 }

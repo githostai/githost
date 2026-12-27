@@ -8,6 +8,7 @@ import {
   pullPath,
   short,
 } from "../format.ts";
+import type { Finished } from "../went-out.ts";
 import { refKey, type RefsNow, type StatusRef } from "../status-refs.ts";
 
 /** One thing that shows it, as a page says it. */
@@ -109,19 +110,33 @@ export function onlyCommit(
     : commitNamed(shown.ref, origin);
 }
 
+/** Where what showed a goal done opens. */
+export interface ShownPaths {
+  readonly page: string;
+  readonly changes: string;
+  readonly work: Finished;
+}
+
 /** The page here of the pull request or commit that `shown` names, and where what it changed is; null for one that's somewhere else, or no name of one. */
 export function shownPaths(
   shown: Pick<Goal.Evidence, "kind" | "ref">,
   origin: string,
-): { readonly page: string; readonly changes: string } | null {
+): ShownPaths | null {
   const pull = onlyPull([shown], origin);
   if (pull !== null)
     return {
       page: pullPath(pull.repo, pull.number),
+      work: { repo: pull.repo, pull: pull.number },
       changes: pullFilesPath(pull.repo, pull.number),
     };
   const commit = commitNamed(shown.ref, origin);
-  return commit === null ? null : { page: commit.href, changes: commit.href };
+  return commit === null
+    ? null
+    : {
+        page: commit.href,
+        changes: commit.href,
+        work: { repo: commit.repo, oid: commit.oid },
+      };
 }
 
 /** The issues and pull requests they name, for the page's one lookup of titles. */

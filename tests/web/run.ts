@@ -3549,6 +3549,84 @@ jobs:
     },
   );
 
+  // Its worst case: the merge went out to three places, and each has had a different commit since, to be compared with it.
+  await check(
+    "a merged pull request's changed files: over them, whether the change is online, in each place it went to; axe-clean",
+    async () => {
+      const ada$ = { auth: `Bearer ${ada.token}` };
+      const repo = await api<{ full_name: string; default_branch: string }>(
+        "POST",
+        "/api/v3/user/repos",
+        { ...ada$, body: { name: "online-yet", auto_init: true } },
+      );
+      const at = `/api/v3/repos/${repo.full_name}`;
+      const put = async (path: string, branch: string): Promise<string> =>
+        (
+          await api<{ commit: { sha: string } }>(
+            "PUT",
+            `${at}/contents/${path}`,
+            {
+              ...ada$,
+              body: { message: `Add ${path}`, content: btoa(path), branch },
+            },
+          )
+        ).commit.sha;
+      const online = async (ref: string, environment: string) => {
+        const { id } = await api<{ id: number }>("POST", `${at}/deployments`, {
+          ...ada$,
+          body: {
+            ref,
+            environment,
+            required_contexts: [],
+            auto_merge: false,
+          },
+        });
+        await api("POST", `${at}/deployments/${String(id)}/statuses`, {
+          ...ada$,
+          body: {
+            state: "success",
+            environment_url: `https://${environment}.example/`,
+          },
+        });
+      };
+      const tip = await put("hours.html", repo.default_branch);
+      await api("POST", `${at}/git/refs`, {
+        ...ada$,
+        body: { ref: "refs/heads/boats", sha: tip },
+      });
+      await put("boats.html", "boats");
+      const { number } = await api<{ number: number }>("POST", `${at}/pulls`, {
+        ...ada$,
+        body: { title: "Boats", head: "boats", base: repo.default_branch },
+      });
+      const merge = await api<{ sha: string }>(
+        "PUT",
+        `${at}/pulls/${String(number)}/merge`,
+        { ...ada$, body: {} },
+      );
+      const places = ["production", "staging", "preview"];
+      for (const place of places) await online(merge.sha, place);
+      for (const place of places)
+        await online(await put(`${place}.html`, repo.default_branch), place);
+      const page = `/${repo.full_name}/pull/${String(number)}/files`;
+      const files = await b.get(page);
+      const line = must(
+        /fetch\("(\/_server-islands\/OnlineYet\?[^"]+)"/.exec(files.html)?.[1],
+        `over the changed files (${String(files.status)}), whether they're online`,
+      );
+      const said = await b.get(line);
+      expect(
+        places.every((p) => said.html.includes(`href="https://${p}.example/"`)),
+        `it doesn't say that the change is live in each place (${String(said.status)}): ${said.html.replace(/<[^>]+>/g, " ")}`,
+      );
+      const v = await audit(
+        page,
+        files.html.replace("</main>", `${said.html}</main>`),
+      );
+      expect(v.length === 0, v.join("\n    "));
+    },
+  );
+
   await check(
     "Restore…: a revoked agent's page offers it to its person, behind a confirmation; restored, a page of its own shows its new token once, and the token works; axe-clean",
     async () => {

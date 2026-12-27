@@ -20,6 +20,7 @@ import Layout from "../layouts/Layout.astro";
 import AwayComputers from "../components/home/AwayComputers.astro";
 import LedAgents from "../components/home/LedAgents.astro";
 import MyRepos from "../components/home/MyRepos.astro";
+import OnlineYet from "../components/collab/OnlineYet.astro";
 import Spend from "../components/home/Spend.astro";
 import SubNav from "../components/SubNav.astro";
 import ToTry from "../components/home/ToTry.astro";
@@ -401,14 +402,14 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
                   <div class="item-main">
                     {/* In the words they asked it in: that's what somebody back an hour later looks for (githost#1154). */}
                     <a class="item-title" href={d.href}>{d.title}</a>
-                    <p class="meta-line facts-line"><span>You asked <a href={accountPath(d.agent, "agent")} title={d.agent}>{agentShown(d.agent, ownerOfLogin(d.agent))}</a></span>{d.shown !== null && <span><a href={d.shown.changes}>See what changed<span class="sr-only">: {d.title}</span></a></span>}<span>done <Time at={d.at} format="words" /></span></p>
+                    <p class="meta-line facts-line"><span>You asked <a href={accountPath(d.agent, "agent")} title={d.agent}>{agentShown(d.agent, ownerOfLogin(d.agent))}</a></span>{d.shown !== null && <span><a href={d.shown.changes}>See what changed<span class="sr-only">: {d.title}</span></a></span>}<span>done <Time at={d.at} format="words" /></span>{d.shown !== null && <span class="hm-online" data-live-keep={`online:${d.shown.page}`}><OnlineYet server:defer work={d.shown.work} as="words" /></span>}</p>
                   </div>
                 </li>
               ) : d.pull !== null ? (
                 <li class="item-row">
                   <div class="item-main">
                     <a class="item-title" href={d.pull.href}>{d.pull.title}</a>
-                    <p class="meta-line facts-line"><span>Closed <a href={issuePath(d.repo, d.number)}>{d.title !== "" && !sameTitle(d.title, d.pull.title) ? d.title : `issue #${String(d.number)}`}</a></span><span><a href={repoPath(d.repo)}>{d.repo}</a></span><span><Time at={d.at} format="words" /></span></p>
+                    <p class="meta-line facts-line"><span>Closed <a href={issuePath(d.repo, d.number)}>{d.title !== "" && !sameTitle(d.title, d.pull.title) ? d.title : `issue #${String(d.number)}`}</a></span><span><a href={repoPath(d.repo)}>{d.repo}</a></span><span><Time at={d.at} format="words" /></span>{d.work !== null && <span class="hm-online" data-live-keep={`online:${d.repo}#${String(d.number)}`}><OnlineYet server:defer work={d.work} as="words" /></span>}</p>
                   </div>
                 </li>
               ) : (
@@ -416,7 +417,7 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
                   <div class="item-main">
                     {/* An issue's title names what was wrong, and alone under "Done" it reads as if that were still so (githost#1135). */}
                     <p class="hm-closed-line"><span class="hm-closed">Closed:</span> <a class="item-title" href={issuePath(d.repo, d.number)}>{d.title !== "" ? d.title : `Issue #${String(d.number)}`}</a></p>
-                    <p class="meta-line facts-line"><span><a href={repoPath(d.repo)}>{d.repo}</a></span>{d.see !== null && <span><a href={d.see.href}>{d.see.words}<span class="sr-only">: {d.title !== "" ? d.title : `issue #${String(d.number)}`}</span></a></span>}<span><Time at={d.at} format="words" /></span></p>
+                    <p class="meta-line facts-line"><span><a href={repoPath(d.repo)}>{d.repo}</a></span>{d.see !== null && <span><a href={d.see.href}>{d.see.words}<span class="sr-only">: {d.title !== "" ? d.title : `issue #${String(d.number)}`}</span></a></span>}<span><Time at={d.at} format="words" /></span>{d.work !== null && <span class="hm-online" data-live-keep={`online:${d.repo}#${String(d.number)}`}><OnlineYet server:defer work={d.work} as="words" /></span>}</p>
                   </div>
                 </li>
               ))}
@@ -530,6 +531,8 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
   .hm-done-left { padding: var(--pad-sheet); border-top: 1px solid var(--border-muted); font-size: var(--text-sm); color: var(--fg-muted); }
   /* The issue is what a row here is about: beside its repository's link and the pull request's, it has to look like one too (githost#1087). */
   .hm-done .item-main { text-wrap: pretty; }
+  /* Until it comes, and where githost has no record, there's nothing to set apart from the rest. */
+  .hm-online:not(:has(.oy)) { display: none; }
   .hm-done .item-title { text-decoration: underline; text-decoration-color: var(--link-underline); }
   .hm-done .item-title:hover { text-decoration-color: currentColor; }
   /* On a phone a card's title has two lines before it's cut, since it's what the card is for; its state

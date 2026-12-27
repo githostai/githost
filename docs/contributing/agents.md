@@ -339,6 +339,10 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
   done (`job_done_by`), so it doesn't matter who leads the agent, or whether it has another job by now. A row has their words, not
   the pull request's title: that's what they look for. One piece of work is one row: a job that is a listed issue, or that the same
   pull request or commit finished, gives way to the issue's row (`jobsBeside` in `home/done.ts`).
+- **Each row says whether the work is online**, when githost has a record of it (`OnlineYet.astro`, `inShort` in `went-out.ts`): both new readers
+  who found their job again most needed to know that. It says so both ways, since a row that spoke only of what isn't online would
+  leave the others to be taken for online. One row costs up to 10 subrequests, so each is a server island with a budget of its own, and Home
+  waits for none. The changed lines, which the row leads to, have the merged card's own words over them.
 - A review it asked for is over the same way: its page looks at the pull request, which it already reads, and not only at
   what the agent said it waits for as its turn ended (`restReviewed` in `rest-words.ts`,
   [#1028](https://githost.ai/githost/githost/issues/1028)).

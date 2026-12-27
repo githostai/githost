@@ -100,6 +100,9 @@
   "../components/agents/WorkWords.astro": [
     "Done on an agent's goal: over it, its page says which of its person's words the whole job took away; axe-clean"
   ],
+  "../components/collab/OnlineYet.astro": [
+    "a merged pull request's changed files: over them, whether the change is online, in each place it went to; axe-clean"
+  ],
   "../components/collab/SideProjects.astro": [
     "projects v2: settings save, close and delete; a draft opened, edited and converted in the item panel"
   ],

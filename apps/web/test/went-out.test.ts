@@ -4,6 +4,7 @@ import { test } from "node:test";
 import type { Has } from "@githost/repo/deployments";
 import {
   broughtBy,
+  inShort,
   mayHaveIt,
   stillNotSeen,
   stillThere,
@@ -231,4 +232,32 @@ void test("its agent is offered to put it online only once it's had time to go o
     );
   // Nothing on record anywhere: githost has nothing to go by.
   assert.equal(stillNotSeen([], 0, HALF_AN_HOUR), false);
+});
+
+void test("a row says whether it's online both ways, in the place that counts, and nothing where nothing is known (githost#1154)", () => {
+  assert.equal(inShort([]), undefined);
+  assert.deepEqual(inShort(wentOut([one])), {
+    words: "online now",
+    open: { href: "https://shop.example/boats", host: "shop.example" },
+  });
+  const said = (state: "failure" | "in_progress" | "queued"): string =>
+    inShort(wentOut([{ ...one, state }]))?.words ?? "";
+  assert.equal(said("failure"), "not online: putting it there failed");
+  assert.equal(said("in_progress"), "going online now");
+  // Live in one place says nothing of production, where people look.
+  assert.equal(
+    inShort(
+      wentOut([
+        { ...one, environment: "Staging", production: false },
+        { ...one, state: "failure" },
+      ]),
+    )?.words,
+    "not online: putting it there failed",
+  );
+  // Only a place with another name is named.
+  assert.equal(
+    inShort(wentOut([{ ...one, environment: "Staging", production: false }]))
+      ?.words,
+    "online on Staging now",
+  );
 });

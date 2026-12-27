@@ -220,3 +220,44 @@ export function stillThere(
   });
   return [...other, ...own.map(asIs)];
 }
+
+/** What finished a piece of work: a merged pull request, or a commit on the default branch. */
+export type Finished =
+  | { readonly repo: string; readonly pull: number }
+  | { readonly repo: string; readonly oid: string };
+
+/** Where a change is, in a few words for a row of a list. */
+export interface InShort {
+  readonly words: string;
+  /** Where to open it, while it's what's there. */
+  readonly open?: WentOut["open"];
+}
+
+/** " on staging", for a place that isn't the one everybody means by online. */
+const onPlace = (environment: string): string =>
+  environment.toLowerCase() === "production" ? "" : ` on ${environment}`;
+
+/**
+ * Whether a change is online, for a list of finished work: production first, and any other place only where production has
+ * nothing. It says so both ways, since a row that spoke only of what hasn't gone out would leave the others to be taken for
+ * online (githost#1154). Undefined where githost has no record of it.
+ */
+export function inShort(places: readonly WentOut[]): InShort | undefined {
+  const [first] = places;
+  if (first === undefined) return undefined;
+  const on = onPlace(first.environment);
+  const words: Record<WentOut["now"], string> = {
+    live: `online${on} now`,
+    going: `going online${on} now`,
+    waits: `waiting to go online${on}`,
+    failed: `not online${on}: putting it there failed`,
+    unseen: `githost hasn't seen it go online${on}`,
+    unsure: `githost can't tell whether it's online${on}`,
+    replaced: `it went online${on}, and something else has since`,
+    over: `it was online${on}, and isn't now`,
+  };
+  return {
+    words: words[first.now],
+    ...(first.open === undefined ? {} : { open: first.open }),
+  };
+}

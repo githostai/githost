@@ -1,6 +1,7 @@
 // What got done since the reader last looked, Home's "Done": from Home's own read of it, so it costs no call. Pure.
 import type * as HomeRest from "@githost/rest/home";
-import { shownPaths } from "../account/shows-done.ts";
+import { type ShownPaths, shownPaths } from "../account/shows-done.ts";
+import type { Finished } from "../went-out.ts";
 import { gist } from "../feedrows.ts";
 import { commitPath, goalSetPath, issuePath, pullPath } from "../format.ts";
 import type { ToTry } from "./to-try.ts";
@@ -19,6 +20,8 @@ export interface Done {
    * nothing had changed (githost#1114).
    */
   readonly see: { readonly href: string; readonly words: string } | null;
+  /** What finished it, for whether that's online yet; null where githost knows of nothing. */
+  readonly work: Finished | null;
   /** When it was closed, in ms. */
   readonly at: number;
 }
@@ -38,7 +41,7 @@ export interface DoneJob {
    * The pull request or commit that showed it, and where what it changed is: a new reader took "See what changed" to show
    * the change, and was two presses away from it on the conversation (githost#1154). Null where its agent gave neither.
    */
-  readonly shown: { readonly page: string; readonly changes: string } | null;
+  readonly shown: ShownPaths | null;
   /** When it was called done, in ms. */
   readonly at: number;
 }
@@ -83,6 +86,12 @@ export function doneOf(
                         words: "See what the agent said",
                       }
                     : null,
+            work:
+              c.pull_number !== null
+                ? { repo, pull: c.pull_number }
+                : c.commit_id !== null
+                  ? { repo, oid: c.commit_id }
+                  : null,
             at: Date.parse(c.closed_at),
           },
         ];
