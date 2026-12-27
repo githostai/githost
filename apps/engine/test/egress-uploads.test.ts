@@ -6,7 +6,6 @@
 // sweep that aborts what's past its deadline.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { createServer } from "node:net";
 import { resolve } from "node:path";
 import { after, before, describe, it } from "node:test";
 import { Miniflare } from "miniflare";
@@ -29,20 +28,6 @@ const keys = makeKeys();
 let mf: Miniflare;
 let egressUrl = "";
 let secrets: EngineSecrets = [];
-
-function freePort(): Promise<number> {
-  return new Promise((ok, fail) => {
-    const s = createServer();
-    s.listen(0, "127.0.0.1", () => {
-      const a = s.address();
-      s.close(() =>
-        typeof a === "object" && a !== null
-          ? ok(a.port)
-          : fail(new Error("no port")),
-      );
-    });
-  });
-}
 
 /** The engine Worker's SERVICE_KEYS entries as egress-auth takes them. */
 function secretsOf(ring: string): EngineSecrets {
@@ -70,8 +55,6 @@ async function body(res: Response): Promise<object> {
 
 before(async () => {
   const built = await builtWorker(DIR);
-  const egressPort = await freePort();
-  egressUrl = `http://127.0.0.1:${String(egressPort)}`;
   const engineRing = keys.service.engine;
   assert.ok(engineRing !== undefined);
   secrets = secretsOf(engineRing);
@@ -87,7 +70,7 @@ before(async () => {
         ...o,
         dev: {
           unsafeDirectSockets: [
-            { host: "127.0.0.1", port: egressPort, entrypoint: "EngineEgress" },
+            { host: "127.0.0.1", port: 0, entrypoint: "EngineEgress" },
           ],
         },
       },
@@ -132,7 +115,8 @@ before(async () => {
     cf: false,
     enableDevRegistry: false,
   });
-  await mf.ready;
+  egressUrl = (await mf.unsafeGetDirectURL(built.config.name, "EngineEgress"))
+    .origin;
 });
 
 after(async () => {
