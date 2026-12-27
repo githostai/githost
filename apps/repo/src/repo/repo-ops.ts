@@ -51,6 +51,7 @@ import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import { RESTORE_WINDOW_MS } from "@githost/lib/versions";
 import * as Acting from "./acting.ts";
+import type { Action } from "./actions.ts";
 import * as Can from "./can.ts";
 import { callerOf, can } from "./can.ts";
 import { personOwner } from "./person-owner.ts";
@@ -357,8 +358,57 @@ function onlyDescribes(edit: Repo.Edit): boolean {
   );
 }
 
+/** What somebody with Maintain changes: what the repository says of itself, and how work comes together in it (githost#1143). */
+const MAINTAINED = new Set<string>([
+  "description",
+  "homepage",
+  "topics",
+  "allow_merge_commit",
+  "allow_squash_merge",
+  "allow_rebase_merge",
+  "allow_auto_merge",
+  "allow_update_branch",
+  "delete_branch_on_merge",
+]);
+
+/** What an edit sends, by GitHub's names, as whoever sent it over the API knows them. */
+function sentIn({ settings, ...own }: Repo.Edit): readonly string[] {
+  const says: Readonly<Record<string, string>> = {
+    publicStatuses: "public_agent_statuses",
+    secretScanningPushProtection: "secret_scanning_push_protection",
+  };
+  return [...Object.entries(own), ...Object.entries(settings ?? {})]
+    .filter(([, v]) => v !== undefined)
+    .map(([k]) => says[k] ?? k.replace(/[A-Z]/g, (c) => "_" + c.toLowerCase()));
+}
+
 /**
- * PATCH /: an edit, an administrator's; or what it says of itself, by the agent that made it (stillItsOwn). A rename claims the new name in D1's directory first (repo is its one writer),
+ * What an edit takes. All it sends is in MAINTAINED: Maintain. Anything else in it, a field added later included, or an
+ * archived repository, which nobody else changes: Admin, for the whole edit, naming what needed it.
+ */
+function toEdit(
+  edit: Repo.Edit,
+  archived: boolean,
+): { readonly action: Action; readonly does: string | undefined } {
+  const sent = sentIn(edit);
+  if (sent.length === 0) return { action: "members:admin", does: undefined };
+  const admins = sent.filter((f) => !MAINTAINED.has(f));
+  if (admins.length === 0 && !archived)
+    return {
+      action: "settings:write",
+      does: `changing this repository's ${sent.join(", ")}`,
+    };
+  return {
+    action: "members:admin",
+    does:
+      admins.length > 0
+        ? `changing this repository's ${admins.join(", ")}`
+        : `changing an archived repository's ${sent.join(", ")}`,
+  };
+}
+
+/**
+ * PATCH /: an edit, by whoever may make it (toEdit); or what it says of itself, by the agent that made it (stillItsOwn). A rename claims the new name in D1's directory first (repo is its one writer),
  * so a name the owner already uses is refused before anything here changes; if the row's own write
  * then fails, the directory holds the new name and a repeated rename settles it. A new
  * default branch's mods are registered as a push of them would be. At most 4 subrequests: can(), the
@@ -374,7 +424,11 @@ async function editRepo(
   now: number,
 ): Promise<Repo.Val> {
   const itsOwn = onlyDescribes(edit) && (await stillItsOwn(access));
-  const { subject, act } = await can(access, "members:admin", { itsOwn });
+  const { action, does } = toEdit(
+    edit,
+    access.context.entity.settings.archived,
+  );
+  const { subject, act } = await can(access, action, { itsOwn, does });
   notAWiki(access.context);
   if (edit.name !== undefined && !validName(edit.name))
     return invalid("name", "Invalid repository name");

@@ -93,6 +93,24 @@ shows only `error: RPC failed; HTTP 413`, or `fatal: the remote end hung up unex
 already has: run `git fetch`, then push again. If the history is new and really that large, bring it as
 an import. [Large pushes](repositories.md#large-pushes)
 
+### `this import is … GB, and githost opens a repository of at most 15 GB of git history`
+
+The import would make the repository too large for githost to open, so it was refused before anything was uploaded. A push
+past the same size is taken, with `warning: this repository has … GB of git history`. Large files are the usual reason, and
+Git LFS keeps them out of the history. [How large a repository can be](repositories.md#how-large-a-repository-can-be)
+
+### `this repository is too large for githost to do this. Opening a file or a commit, pushing, and cloning it whole still work`
+
+The repository has more git history than githost can open at once, and this needs all of it: a folder, a file's history,
+some comparisons, an archive, or a shallow or partial clone. Trying again won't help. Clone the whole repository and do it
+there, or make the repository smaller: large files are the usual reason. The API answers `422` with the type
+`repository-too-large`. [How large a repository can be](repositories.md#how-large-a-repository-can-be)
+
+### `githost has no room for this right now, because this repository is busy`
+
+Several large pushes, imports or clones of this repository are running at once. Nothing was stored. Try again in a few
+minutes.
+
 ### `session: session URL has a secret-looking parameter (token, key, signature, password…); every reader of the repository sees session URLs`
 
 The URL in `git push -o session=…` looks like it carries a secret, and everyone who can read the

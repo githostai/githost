@@ -104,14 +104,16 @@ export default async function walk(w: Walk): Promise<void> {
         await shot(as, true);
         check(
           `${as}: the request from its goal, how that's known, and the lost rule`,
-          t.includes("The commits don't name this request.") &&
-            t.includes("had it as its goal when it pushed.") &&
+          t.includes("was working on this when it pushed.") &&
             t.includes("You asked for") &&
             t.includes(KEEP) &&
             t.includes(`Gone ${LOST}`) &&
             t.includes("The work took 2 commits, compared here as one:") &&
             !t.includes("Add a map") &&
-            (await page.locator("h1.ch-title").innerText()) === TITLE,
+            (await page.locator("h1.ch-title").innerText()) === TITLE &&
+            (await page.locator(".ch-one-of").innerText()).startsWith(
+              "One of 2 commits for this: ",
+            ),
           t.slice(0, 900),
         );
         const over = await page.evaluate<number>(
@@ -180,7 +182,7 @@ export default async function walk(w: Walk): Promise<void> {
   await shot("next-goal", true);
   check(
     "what it pushed under the next goal is for that one, alone",
-    t.includes("The commit doesn't name this request.") &&
+    t.includes("was working on this when it pushed.") &&
       t.includes("A map of the harbor") &&
       !t.includes(LOST) &&
       !t.includes("The work took"),
@@ -265,7 +267,9 @@ export default async function walk(w: Walk): Promise<void> {
         (await words
           .getByRole("link", { name: "See the page, hut.html" })
           .isVisible()) &&
-          (await page.locator(".ch-see").allInnerTexts()).join(" / ") ===
+          (await page.locator(".ch-see, .wt-top").allInnerTexts()).join(
+            " / ",
+          ) ===
             `See the pages with their changes: hut.html, rates.html / 1 sentence is gone: ${LOST}`,
         (await words.innerText()).slice(0, 600),
       );

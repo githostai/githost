@@ -184,6 +184,8 @@ interface NamedEntry extends OwnedEntry {
    * know of one: the two answer alike, so nobody learns that there's an agent they can't see (githost#1132).
    */
   readonly working?: readonly NamedWorker[];
+  /** Where none is at work on it: which of the owner's agents it's assigned to, told to the same readers and absent alike. */
+  readonly assigned?: readonly NamedWorker[];
 }
 
 /** An agent at work: its id, and its login within its owner's, `scout` of `ada/scout`. */

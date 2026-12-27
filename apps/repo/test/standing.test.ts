@@ -52,6 +52,16 @@ describe("how an agent stands, from its row", () => {
     ]);
   });
 
+  it("waits where its goal isn't done and it goes on by itself (githost#1155)", () => {
+    const rests = { on: [], until: null, started: null };
+    const started = { count: 1, kind: "command", since: 45 } as const;
+    const on = (over: object) =>
+      says({ held: IDLE, run: run({ rests: { ...rests, ...over } }) });
+    expect(on({ until: NOW + 60 })).toEqual(["Waiting", null, 50]);
+    expect(on({ started })).toEqual(["Running a command", null, 45]);
+    expect(on({ on: ["message"] })).toEqual(["Goal not done", "idle", 50]);
+  });
+
   it("has what its account last told of a hold, and none once that says none", () => {
     const incident = { cause: "credential", since: 60, until: null } as const;
     expect(says({ incident })).toEqual(["Can't go on", "stuck", 60]);

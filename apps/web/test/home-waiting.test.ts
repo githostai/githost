@@ -255,7 +255,7 @@ void test("what isn't the reader's to answer has no row", () => {
 void test("what it asked by anything but a comment is answered on its page", () => {
   const act = (why: string | null) =>
     waitingOf(from({ needs: needs(asks("mara/ebb", { why })) }))[0]?.act?.href;
-  assert.equal(act("goal"), "/agents/mara/ebb#goal");
+  assert.equal(act("goal"), "/agents/mara/ebb/answer");
   assert.equal(act("message"), "/agents/mara/ebb#write-text");
   // Which question, so that its page's box answers the one Home quotes and no other (githost#955).
   const [one] = waitingOf(
@@ -805,10 +805,7 @@ void test("one that says it's done and gave nothing that shows it leads to what 
   assert.equal(says(null, false)?.pushed?.byYou, false);
   // Looking comes before answering, so it has a button of its own.
   assert.equal(says(null, true)?.look?.title, "Make our page shorter");
-  assert.equal(
-    says("mara/tides@aaaaaaa", true)?.look?.href,
-    "/mara/tides/commit/aaaaaaa",
-  );
+  assert.equal(says("mara/tides@aaaaaaa", true)?.act?.label, "Look and answer");
   assert.equal(says(null, true)?.act?.label, "Answer");
   // What it merged itself.
   const merged = says(null, true, {
@@ -921,6 +918,10 @@ void test("one job is one row: work an agent says is done, or asks about, and as
   const alone = (over: Partial<ReadyLine>) =>
     waitingOf(from({ ready: [review(over)] }))[0];
   assert.equal(alone({})?.words, "Asks you to look at");
+  // In a line by itself the title comes first, so the words end by themselves (githost#1152).
+  const byItself = alone({});
+  assert.ok(byItself !== undefined);
+  assert.equal(briefOf(byItself).says, "asks you to look at this");
   assert.equal(alone({})?.then, "and merge it");
   assert.equal(alone({ repo: "harbor/tides" })?.then, "");
   // Somebody else's work is a review, as ever.
@@ -996,6 +997,58 @@ void test("a question they closed a moment ago isn't counted as waiting, though 
   const more = { ...first, others: 1 };
   assert.deepEqual(stillWaiting([more], page, now), [more]);
   // Its account never took it: it waits after all.
+  assert.deepEqual(stillWaiting(rows, page, closedAt + HOUR), rows);
+});
+
+void test("a start that waits for the reader's computer can be called off, and its row goes then (githost/githost#1156)", () => {
+  const ask = (lasts?: true) => ({
+    id: 1,
+    since: T0,
+    on: "computer",
+    repoId: null,
+    thing: "offline",
+    machine: { name: "laptop", displayName: "laptop" },
+    lasts,
+  });
+  const rowsOf = (lasts?: true) =>
+    waitingOf(
+      from({
+        led: [
+          led("mara/night-build", {
+            asksYou: T0,
+            ask: ask(lasts),
+          }),
+        ],
+      }),
+    );
+  // An agent's start ends by itself after a while, so there's nothing to call off.
+  assert.equal(rowsOf()[0]?.callsOff, undefined);
+  const rows = rowsOf(true);
+  assert.equal(rows[0]?.callsOff, true);
+  assert.equal(rows[0].asked, undefined);
+  // What they'd be calling off, as they asked for it.
+  const [worded] = waitingOf(
+    from({
+      led: [
+        led("mara/night-build", {
+          asksYou: T0,
+          ask: { ...ask(true), words: "Build the site tonight" },
+        }),
+      ],
+    }),
+  );
+  assert.equal(worded?.asked, "Build the site tonight");
+  const closedAt = T0 + HOUR;
+  const page = new URL(
+    afterClose(
+      "/",
+      { done: "x" },
+      { login: "mara/night-build", on: null },
+      closedAt,
+    ),
+    "http://page",
+  );
+  assert.deepEqual(stillWaiting(rows, page, closedAt + 1000), []);
   assert.deepEqual(stillWaiting(rows, page, closedAt + HOUR), rows);
 });
 
@@ -1113,4 +1166,43 @@ void test("work an agent left open with nobody asked to look at it waits for who
   const [other] = done("mara/tides#3");
   assert.equal(other?.act?.label, "Answer");
   assert.equal(other.also?.href, "/mara/tides/pull/2");
+});
+
+void test("one commit is all it gave to show it's done: one button leads to it and its question (githost#1142)", () => {
+  const row = (...refs: string[]) =>
+    waitingOf(
+      from({
+        led: [
+          led("mara/ebb", {
+            asksYou: null,
+            ask: null,
+            saysDone: T0,
+            goal: {
+              sentence: "Put the hours up",
+              state: "says_done",
+              setAt: T0,
+              doneBy: null,
+              shows: refs.map((ref) => ({ kind: "commit" as const, ref })),
+            },
+          }),
+        ],
+      }),
+    )[0];
+  const one = row(`mara/tides@${"a".repeat(40)}`);
+  assert.deepEqual(one?.act, {
+    label: "Look and answer",
+    href: "/agents/mara/ebb/answer",
+  });
+  assert.equal(one.look, undefined);
+  assert.equal(one.shows, undefined);
+  // Two are looked at one by one, and answered on its page.
+  const two = row("mara/tides@aaaaaaa", "mara/tides@bbbbbbb");
+  assert.equal(two?.act?.label, "Answer");
+  assert.equal(two.shows?.length, 2);
+});
+
+void test("what the reader sent back doesn't wait for them, whatever their Inbox still says (githost#1142)", () => {
+  const f = { needs: needs(asks("mara/ebb", { why: "goal" })) };
+  assert.deepEqual(keys(f), ["mara/ebb"]);
+  assert.deepEqual(keys({ ...f, sentBack: new Set(["mara/ebb"]) }), []);
 });

@@ -49,15 +49,18 @@ const AGENT = A.agent;
 /** A second agent of person's, made by the first. */
 const CHILD = 2 ** 40 + 900;
 
-function personSeal(): Promise<string> {
+function personSeal(token: Principal["token"] = null): Promise<string> {
   const sub: Principal = {
     kind: "user",
     id: A.person,
     login: "mona",
     owner: null,
     chain: [],
-    token: null,
-    credential: { kind: "signed-in" },
+    token,
+    credential:
+      token === null
+        ? { kind: "signed-in" }
+        : { kind: "token", id: token.id, expiresAt: null },
     session: null,
     grantVersion: null,
   };
@@ -539,6 +542,8 @@ describe("the owner's listing row", () => {
           thing: null,
           machine: null,
           machineName: null,
+          lasts: false,
+          words: null,
         },
         null,
         null,
@@ -921,6 +926,7 @@ describe("the owner's listing row", () => {
       month: [0, 3_000_000],
       spend: await ok("GET", "/agents/spend?at=" + at.join(","), seal),
       done: { closed: [], more: false },
+      askedFor: { jobs: [], more: false },
       toTry: { offers: [], more: false },
       machines: {
         period: new Date().toISOString().slice(0, 7),
@@ -1239,6 +1245,8 @@ describe("the owner's listing row", () => {
               thing: null,
               machine: null,
               machineName: null,
+              lasts: false,
+              words: null,
             },
             null,
             s,
@@ -1764,6 +1772,8 @@ describe("the owner's listing row", () => {
       thing: null,
       machine: null,
       machineName: null,
+      lasts: false,
+      words: null,
     };
     const run = (
       sql: SqlStorage,
@@ -1921,6 +1931,8 @@ describe("the owner's listing row", () => {
           thing: null,
           machine: null,
           machineName: null,
+          lasts: false,
+          words: null,
         },
         null,
         null,
@@ -2342,6 +2354,89 @@ describe("the owner's listing row", () => {
     expect(await finished()).toEqual([]);
     await done([6], 8);
     expect(await finished()).toEqual([]);
+    // One the caller sent back is there too, whoever leads it, until it says again that it's done (githost#1142).
+    const back = async () =>
+      ((await ask()).led.sentBack ?? []).map((a) => a.accountId);
+    const sends = (state: string, by: number, days = 1) =>
+      within((sql) => {
+        const at = Date.now() - days * 24 * 3_600_000;
+        sql.exec(
+          "UPDATE agent_listing SET goal_state = ?, goal_set_at = 1, called_at = ?, goal_said = ? WHERE account_id = ?",
+          state,
+          at,
+          JSON.stringify({
+            claimed: null,
+            call: {
+              verdict: "not_yet",
+              by,
+              at,
+              reason: "One rule is gone.",
+              evidence: [],
+            },
+          }),
+          id(6),
+        );
+      });
+    await leads(A.stranger);
+    await sends("working", A.person);
+    expect(await back()).toEqual([id(6)]);
+    expect(await finished()).toEqual([]);
+    await sends("says_done", A.person);
+    expect(await back()).toEqual([]);
+    await sends("working", A.stranger);
+    expect(await back()).toEqual([]);
+    // However long ago: nothing else says of one that never read it.
+    await sends("idle", A.person, 80);
+    expect(await back()).toEqual([id(6)]);
+    // Given another goal, what was said of the one before isn't said of it, though its account still tells it.
+    const sent: Listing.Goal = {
+      state: "working",
+      sentence: "Name it",
+      setBy: A.person,
+      setAt: Date.now() - 9_000,
+      claim: null,
+      lastCall: {
+        verdict: "not_yet",
+        by: A.person,
+        at: Date.now() - 6_000,
+        reason: "One rule is gone.",
+        evidence: [],
+      },
+      version: 1,
+    };
+    const given = (goal: Listing.Goal) =>
+      within((sql) => {
+        ListingSql.setGoal(sql, id(6), goal, 5);
+      });
+    await given(sent);
+    expect(await back()).toEqual([id(6)]);
+    await given({
+      ...sent,
+      sentence: "Paint it",
+      setAt: Date.now() - 3_000,
+      version: 2,
+    });
+    expect(await back()).toEqual([]);
+    // Sent back and said done by turns, each a row in and out of the index on that, within what a delivery declares.
+    const turns = 20;
+    const told = await routeRows(env.TenantDomain.getByName(T), () =>
+      deliver(
+        id(6),
+        Array.from({ length: turns }, (_, i) => ({
+          ...sent,
+          type: "account/goal" as const,
+          seq: 100 + i,
+          at: 100 + i,
+          accountId: id(6),
+          state: i % 2 === 0 ? ("says_done" as const) : ("working" as const),
+        })),
+      ),
+    );
+    const mayTell = declared(TENANT_ROUTES, "POST", "/replication/deliver");
+    expect(told.written).toBeLessThanOrEqual(mayTell.written);
+    await sends("done", A.person);
+    expect(await back()).toEqual([]);
+    await leads(A.person);
     await done([1, 2, 4, 5, 6], 1);
     await offline(5);
     await team("none", null, null);
@@ -2691,6 +2786,40 @@ describe("the owner's listing row", () => {
     // Told not yet, what counts is what it did after that.
     await said(0, [], 100, 205);
     expect(await pushed()).toEqual([]);
+    await said(0, []);
+    // Nor does it wait for it to say that it's done again: who sent it back sees what it has made since, also once it has been still a while (githost#1142).
+    const sentBack = async (
+      at: number,
+      by: number = A.person,
+      changed = now,
+    ) => {
+      await said(0, [], 100, at);
+      await within((sql) => {
+        sql.exec(
+          "UPDATE agent_listing SET goal_state = 'working', called_at = ?, changed_at = ?, goal_said = json_set(goal_said, '$.claimed', NULL, '$.call.by', ?) WHERE account_id = ?",
+          at,
+          changed,
+          by,
+          id(0),
+        );
+      });
+    };
+    await sentBack(195);
+    expect(await pushed()).toEqual([mine]);
+    await sentBack(195, A.person, 5);
+    const { led } = await ask();
+    expect(led.sentBack?.map((a) => a.accountId)).toEqual([id(0)]);
+    expect(led.pushed).toEqual([mine]);
+    await sentBack(205);
+    expect(await pushed()).toEqual([]);
+    await sentBack(195, A.stranger);
+    expect(await pushed()).toEqual([]);
+    await within((sql) => {
+      sql.exec(
+        "UPDATE agent_listing SET called_at = NULL WHERE account_id = ?",
+        id(0),
+      );
+    });
     await said(0, []);
     // Taken back since, it isn't there to look at.
     await within((sql) => {
@@ -4199,6 +4328,7 @@ describe("the owner's listing row", () => {
       state: "starting" | "running",
       reason: string | null,
       account: number = A.person,
+      more: Partial<Ingest.AccountRunEvent> = {},
     ): Ingest.StreamEvent => ({
       type: "account/run",
       seq,
@@ -4223,6 +4353,7 @@ describe("the owner's listing row", () => {
       goal: null,
       stopped: null,
       offline: null,
+      ...more,
     });
     await deliver(AGENT, [
       {
@@ -4295,6 +4426,64 @@ describe("the owner's listing row", () => {
     expect((await row())?.asks).toBeNull();
     await deliver(AGENT, [held(8, "starting", null)]);
     expect((await row())?.asks).toBeNull();
+    // Its person asked for it, so it waits for their computer however long that takes: told to them alone, and gone
+    // with the ask, so that the agent's next one doesn't inherit it (githost/githost#1156).
+    const lasting = { asksOn: "computer", asksLasts: true } as const;
+    await deliver(AGENT, [held(20, "starting", "offline", A.person, lasting)]);
+    expect((await row())?.asks).toMatchObject({
+      thing: "offline",
+      lasts: true,
+    });
+    expect(await listed()).toMatchObject({ asks: { lasts: true } });
+    await deliver(AGENT, [
+      held(21, "starting", "offline", A.person + 1, lasting),
+    ]);
+    expect(await listed()).not.toMatchObject({ asks: { lasts: true } });
+    await deliver(AGENT, [held(22, "starting", null)]);
+    await deliver(AGENT, [held(23, "starting", "offline")]);
+    expect((await row())?.asks).toMatchObject({ thing: "offline" });
+    expect((await row())?.asks).not.toHaveProperty("lasts");
+    // How what they asked for begins goes with it, to them and nobody else, and leaves the row with it too.
+    const worded = { ...lasting, asksWords: "Build the site tonight" };
+    await deliver(AGENT, [held(24, "starting", "offline", A.person, worded)]);
+    expect(await listed()).toMatchObject({
+      asks: { words: "Build the site tonight" },
+    });
+    // Their fine-grained token hears that it waits, and none of the words, whatever it may read of issues.
+    const limited = await ok(
+      "GET",
+      "/agents/listing?sort=changed",
+      await personSeal({
+        id: "t-limited",
+        scopes: { metadata: "read", issues: "read", pull_requests: "read" },
+        repos: "all",
+        refs: null,
+        paths: null,
+        expiresAt: null,
+        agentsOrg: null,
+      }),
+    );
+    expect(JSON.stringify(limited)).toContain('"lasts":true');
+    expect(JSON.stringify(limited)).not.toContain("tonight");
+    await deliver(AGENT, [
+      held(25, "starting", "offline", A.person + 1, worded),
+    ]);
+    expect((await row())?.asks).toMatchObject({
+      words: "Build the site tonight",
+    });
+    expect(JSON.stringify(await listed())).not.toContain("tonight");
+    await deliver(AGENT, [held(26, "starting", null)]);
+    await deliver(AGENT, [held(27, "starting", "offline", A.person, lasting)]);
+    expect((await row())?.asks).not.toHaveProperty("words");
+    // Longer than its account ever sends, they aren't kept, and the rest is.
+    await deliver(AGENT, [
+      held(28, "starting", "offline", A.person, {
+        ...lasting,
+        asksWords: "x".repeat(201),
+      }),
+    ]);
+    expect((await row())?.asks).toMatchObject({ lasts: true });
+    expect((await row())?.asks).not.toHaveProperty("words");
   });
 
   it("counts the team's money again with revoked agents left out", async () => {
@@ -4490,6 +4679,8 @@ describe("the owner's listing row", () => {
       sentence: "Keep main green",
       mayAnswer: true,
     });
+    // An agent that waits for this one says how it stands, and that it's the reader who can move it (githost#1148).
+    expect((await now())?.stands).toMatchObject({ forYou: true });
   });
 
   it("answers where a page of agents stands, with their words, in a few rows each and one call (githost#910)", async () => {
@@ -4764,6 +4955,8 @@ describe("the owner's listing row", () => {
           thing: "issue/12",
           machine: null,
           machineName: null,
+          lasts: false,
+          words: null,
         },
         null,
         null,

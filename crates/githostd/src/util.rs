@@ -74,6 +74,58 @@ pub fn clock() -> String {
     }
 }
 
+/// The day and time `at` (Unix seconds) was here, by this computer's own clock: `Friday, December 25, 2026 at 21:10`.
+/// None on Windows, where whoever asks gives the time as githost did.
+pub fn day_and_time(at: i64) -> Option<String> {
+    #[cfg(unix)]
+    {
+        const DAYS: [&str; 7] = [
+            "Sunday",
+            "Monday",
+            "Tuesday",
+            "Wednesday",
+            "Thursday",
+            "Friday",
+            "Saturday",
+        ];
+        const MONTHS: [&str; 12] = [
+            "January",
+            "February",
+            "March",
+            "April",
+            "May",
+            "June",
+            "July",
+            "August",
+            "September",
+            "October",
+            "November",
+            "December",
+        ];
+        let t = at as libc::time_t;
+        // SAFETY: tm is plain data, which the call fills in.
+        let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+        // SAFETY: both pointers are to live locals.
+        if unsafe { libc::localtime_r(&t, &mut tm) }.is_null() {
+            return None;
+        }
+        Some(format!(
+            "{}, {} {}, {} at {:02}:{:02}",
+            DAYS.get(usize::try_from(tm.tm_wday).ok()?)?,
+            MONTHS.get(usize::try_from(tm.tm_mon).ok()?)?,
+            tm.tm_mday,
+            tm.tm_year + 1900,
+            tm.tm_hour,
+            tm.tm_min
+        ))
+    }
+    #[cfg(windows)]
+    {
+        let _ = at;
+        None
+    }
+}
+
 pub fn now() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

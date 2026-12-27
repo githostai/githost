@@ -13,6 +13,7 @@ import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as CiCommitSql from "../ci/ci-commit-sql.ts";
 import * as CiRunsSql from "../ci/ci-runs-sql.ts";
+import * as DeploymentsSql from "../deployments/deployments-sql.ts";
 import * as ActorRef from "../inbox/actor-ref.ts";
 import type * as Inbox from "../inbox/inbox.ts";
 import type * as Issues from "../issues/issues.ts";
@@ -22,6 +23,7 @@ import * as PullsSql from "../pulls/pulls-sql.ts";
 import type { Action } from "../repo/actions.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as Watches from "./watches.ts";
+import * as WatchesOnceArm from "./watches-once-arm.ts";
 import * as WatchesOps from "./watches-ops.ts";
 import * as WatchesSql from "./watches-sql.ts";
 
@@ -34,7 +36,7 @@ const fail = (status: number, type: string, message: string): never => {
 };
 
 const THING =
-  /^(?:(run|issue|pull)\/([1-9]\d{0,14})|(commit)\/([0-9a-f]{40}))$/;
+  /^(?:(run|issue|pull)\/([1-9]\d{0,14})|(commit)\/([0-9a-f]{40})|(live)\/[\w.!~*'()%-]{0,150}\/[0-9a-f]{40})$/;
 
 /** A thing's kind and id. Written by parseThing, so it reads. */
 function partsOf(thing: Watches.Thing): {
@@ -48,14 +50,24 @@ function partsOf(thing: Watches.Thing): {
   };
 }
 
+/** Whether an environment's percent-encoding is one. */
+function reads(thing: string): boolean {
+  try {
+    decodeURIComponent(thing);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** What a caller names as the thing, or a 422. */
 function parseThing(v: unknown): Watches.Thing {
-  return typeof v === "string" && THING.test(v)
+  return typeof v === "string" && THING.test(v) && reads(v)
     ? (v as Watches.Thing)
     : fail(
         422,
         "invalid",
-        "a watch that answers once names a run, an issue or a pull request by its number, or a commit by its full 40-character sha",
+        "a watch that answers once names a run, an issue or a pull request by its number, or a commit by its full 40-character sha, with an environment of at most 150 characters",
       );
 }
 
@@ -65,6 +77,8 @@ const READS: Readonly<Record<Watches.ThingKind, Action>> = {
   commit: "builds:watch",
   issue: "issues:read",
   pull: "pulls:read",
+  // And what the answer is read with, a commit's (watches-http.ts asks both).
+  live: "deployments:read",
 };
 const readsOf = (thing: Watches.Thing): Action => READS[partsOf(thing).kind];
 
@@ -192,6 +206,15 @@ function issueStanding(
   };
 }
 
+/** The environment and the commit of a wait for one to go out. */
+function liveOf(id: string): {
+  readonly environment: string;
+  readonly oid: Repo.Oid;
+} {
+  const [environment = "", oid = ""] = id.split("/");
+  return { environment: decodeURIComponent(environment), oid };
+}
+
 function standingOf(
   access: Repo.ContextAccess,
   thing: Watches.Thing,
@@ -205,6 +228,21 @@ function standingOf(
     case "issue":
     case "pull":
       return issueStanding(access, kind, Number(id));
+    case "live": {
+      // Whether what's there has it is the engine's to say (watches-live-ops.ts), so it isn't known here.
+      const { environment, oid } = liveOf(id);
+      const newest = DeploymentsSql.newestIn(access.context.sql, environment);
+      return {
+        waitsFor:
+          "a deployment to " +
+          environment +
+          " that has " +
+          oid.slice(0, 7) +
+          (newest?.state === "failure" || newest?.state === "error"
+            ? " (the newest one there failed)"
+            : ""),
+      };
+    }
   }
 }
 
@@ -212,7 +250,7 @@ function standingOf(
 function requireThing(access: Repo.ContextAccess, thing: Watches.Thing): void {
   const { kind, id } = partsOf(thing);
   const { sql, entity } = access.context;
-  if (kind === "commit") return;
+  if (kind === "commit" || kind === "live") return;
   const n = Number(id);
   if (kind === "run") {
     if (CiRunsSql.selectRun(sql, entity.repoId, n) === undefined)
@@ -240,13 +278,18 @@ function putOnce(
   watchId: string,
   asked: { readonly thing: Watches.Thing; readonly why: string },
   now: number,
+  /** For a commit to go out: what was found there just before (watches-live-ops.ts). */
+  seen?: Watches.Seen,
 ): Watches.OnceAnswer {
   WatchesOps.checkId(watchId);
   const { context } = access;
   const ref = { accountId: acting.actor.accountId, watchId };
   return context.storage.transactionSync(() => {
     requireThing(access, asked.thing);
-    const standing = standingOf(access, asked.thing);
+    const standing =
+      seen?.done === undefined
+        ? standingOf(access, asked.thing)
+        : { done: seen.done };
     if (standing !== undefined && "done" in standing) {
       WatchesOps.drop(access, ref, now);
       return { done: standing.done };
@@ -272,6 +315,17 @@ function putOnce(
       now,
     );
     if (WatchesSql.armExpire(sql, expiresAt)) queueExpire(sql, expiresAt);
+    // Another went out while the engine was asked, before this waited: it's judged as if it came now.
+    const there =
+      seen === undefined
+        ? undefined
+        : DeploymentsSql.standing(sql, seen.environment);
+    if (
+      seen !== undefined &&
+      there !== undefined &&
+      there.deploymentId !== seen.deploymentId
+    )
+      WatchesOnceArm.deployed(sql, seen.environment, there.deploymentId, false);
     return { watch, waitsFor: standing?.waitsFor ?? "" };
   });
 }
@@ -306,6 +360,15 @@ function subjectOf(
       title: "Builds of " + id.slice(0, 7),
       url: repo + "/commit/" + id,
     };
+  if (kind === "live") {
+    const { environment, oid } = liveOf(id);
+    return {
+      type: "CheckSuite",
+      id: oid,
+      title: oid.slice(0, 7) + " on " + environment,
+      url: repo + "/commit/" + oid,
+    };
+  }
   const pull = kind === "pull";
   return {
     type: pull ? "PullRequest" : "Issue",
@@ -410,7 +473,9 @@ function expireStep(access: Repo.ContextAccess, now: number): void {
           ? standing.done
           : {
               what:
-                "hasn't happened in " +
+                (partsOf(w.once.thing).kind === "live"
+                  ? "githost hasn't seen it go out in "
+                  : "hasn't happened in ") +
                 String(Watches.ONCE_MS / DAY_MS) +
                 " days, so this watch has ended",
               how: "asked",
@@ -426,4 +491,15 @@ function expireStep(access: Repo.ContextAccess, now: number): void {
   });
 }
 
-export { doneStep, expireStep, parseThing, parseWhy, putOnce as put, readsOf };
+export {
+  TELL_PAGE,
+  doneStep,
+  expireStep,
+  liveOf,
+  parseThing,
+  parseWhy,
+  partsOf,
+  putOnce as put,
+  readsOf,
+  tell,
+};

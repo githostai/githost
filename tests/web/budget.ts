@@ -13,7 +13,7 @@
 // entrypoint (apps/web/src/lib/stranger-pages.ts), is held to PAGES_FORWARD in the default entry,
 // and its render (x-githost-pages-subrequests, its own invocation) to its page's ceiling.
 // Ceilings are what each page was measured at, at the worst cases; docs/contributing/ui.md "Budget" explains.
-import { readdirSync, statSync } from "node:fs";
+import { globSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 
 export const HEADER = "x-githost-web-subrequests";
@@ -30,12 +30,16 @@ const ISLAND_FILE = "../components/docs/DocsHeader.astro";
 const ISSUE_SPENT_FILE = "../components/spend/IssueSpent.astro";
 const STILL_ON_FILE = "../components/agents/StillOn.astro";
 const STILL_HOLDS_FILE = "../components/agents/StillHolds.astro";
+const WORK_WORDS_FILE = "../components/agents/WorkWords.astro";
+const ONLINE_YET_FILE = "../components/collab/OnlineYet.astro";
 const SIDE_PROJECTS_FILE = "../components/collab/SideProjects.astro";
 const LATE_FRONT_FILE = "../components/repo/LateFront.astro";
 const LATE_FORK_FILE = "../components/repo/LateFork.astro";
 const LATE_MOD_TRIAL_FILE = "../components/repo/LateModTrial.astro";
+const MODS_HERE_FILE = "../components/repo/ModsHere.astro";
 const LATE_MOD_HERE_FILE = "../components/repo/LateModHere.astro";
 const ISLANDS = new Map([
+  ["/_server-islands/ModsHere", MODS_HERE_FILE],
   ["/_server-islands/LateModHere", LATE_MOD_HERE_FILE],
   ["/_server-islands/LateModTrial", LATE_MOD_TRIAL_FILE],
   ["/_server-islands/DocsHeader", ISLAND_FILE],
@@ -43,6 +47,8 @@ const ISLANDS = new Map([
   ["/_server-islands/SideProjects", SIDE_PROJECTS_FILE],
   ["/_server-islands/StillOn", STILL_ON_FILE],
   ["/_server-islands/StillHolds", STILL_HOLDS_FILE],
+  ["/_server-islands/WorkWords", WORK_WORDS_FILE],
+  ["/_server-islands/OnlineYet", ONLINE_YET_FILE],
   ["/_server-islands/LateFront", LATE_FRONT_FILE],
   ["/_server-islands/LateFork", LATE_FORK_FILE],
 ]);
@@ -146,7 +152,7 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/tags.astro": 10, // the tags with their dates, authors' accounts and releases, plus the shell's and page's fixed calls
   "[owner]/[repo]/blame.astro": 12, // the repository and its refs (the branch picker), the blob, its blame, its highlighting, the header's open pull request count, plus the shell's fixed calls (was 7, with no picker)
   "[owner]/[repo]/blob.astro": 11, // the repository's refs (the branch picker, +1), the blob, its highlighting, and the latest commit that touched it (one history call, limit 1), the viewer's watches here (Watch), plus the shell's fixed calls
-  "[owner]/[repo]/commit/[oid].astro": 26, // +5 one on the default branch: its deployments, what stands in each environment, and whether that has it (at most 3, lib/repo/went-out.ts); +9 one that an agent put on the default branch with no pull request: the commits of its push (1), what its issues asked for (1), who they name (1) and their words as HTML (3), then which pages it changes and their old and new versions (3, lib/repo/words-changed.ts); +1 a late one's message, counted after its headers so never here; +1 the slice of check runs Load more opened (checks_after), +1 repo's roll-up (…/ci/states) when one page doesn't hold them; the commit, its check runs (…/ci/commits/:oid/checks?order=state) and combined status (…/status), the people they name, the pull request it landed, plus the shell's fixed calls (was 10 before the checks were read: +1, the people)
+  "[owner]/[repo]/commit/[oid].astro": 28, // +2 whether the reader may answer the goal its agent says is done, and close its issue with it (lib/repo/commit-read.ts mayAnswer), only where one waits; +6 one on the default branch: its deployments, what stands in each environment, whether that has it (at most 3, lib/repo/went-out.ts), and who put it there; +9 one that an agent put on the default branch with no pull request: the commits of its push (1), what its issues asked for (1), who they name (1) and their words as HTML (3), then which pages it changes and their old and new versions (3, lib/repo/words-changed.ts); +1 a late one's message, counted after its headers so never here; +1 the slice of check runs Load more opened (checks_after), +1 repo's roll-up (…/ci/states) when one page doesn't hold them; the commit, its check runs (…/ci/commits/:oid/checks?order=state) and combined status (…/status), the people they name, the pull request it landed, plus the shell's fixed calls (was 10 before the checks were read: +1, the people)
   "[owner]/[repo]/commit/[oid]/colors.astro": 4, // the commit alone (1), which checks its reader, plus the shell's fixed calls: a commit's page asks when its colors weren't ready
   "[owner]/[repo]/commits.astro": 10, // refs, the page of history, the listed commits' checks rolled up (…/ci/states, one call), plus the shell's and page's fixed calls (was 8 while the checks were a gap)
   "[owner]/[repo]/compare.astro": 19, // refs, repo, compare, the open pull request for this head and base (branches, writers), plus the shell's and page's fixed calls; a refused "Create pull request" post adds POST /pulls; a head in another repository of the fork network adds its name (1), its branches (1) and the repositories to choose from (the parent 2, the forks 4)
@@ -230,7 +236,7 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/wiki/[...page].astro": 14, // a wiki page (lib/wiki.ts): the repository (2), its wiki's (2), the wiki's file list (1: where the page's file is), then at once the page rendered, _Sidebar.md, _Footer.md rendered and the page's last edit (4), and on Home and Recent edits, for a writer, the work saved and not published (1), plus the shell's fixed calls (2); the worst case is a page deleted from a folder, below; a save that overlaps: the first five, the save and whose the other was (7); one edit: the first five, its history, then the page before and after, rendered, and _Sidebar.md (9); two versions compared: those, and the edit the older one was (10); undoing one: the first five, the edit, the page before and after, and the save (9); a page that isn't there (no footer, as it shows under a page's text): the first five, _Renamed.md, _Sidebar.md, then at once the file's history at the root, the latest edits and commit search for its deletion, then, for a page that was in a folder, the deletion's files to find its path (11); renaming one: the first five, the save, the page read back if it was merged, _Sidebar.md, _Renamed.md, and the move (10)
   "[owner]/[repo]/tree.astro": 19, // on a fork, at the top, its parent and how the branch stands (3, lib/repo/forks.ts); the root lists who is added directly (+1); at the top, Code's front page: repo, refs, the ref log, open pulls, the tree, the latest commit, each entry's last commit (one tree/commits walk), README, the viewer's watches (Watch files, githost#897), plus the shell's; below it repo, refs (the branch picker), the tree, each entry's last commit (which names the folder's latest too) and the viewer's watches, plus the shell's
   "activity.astro": 7, // the merged events, the people and the repositories they name (3), plus the shell's 2; kept to one repository (?repo=), finding it (2)
-  "agents/[...name].astro": 24, // what it asks to run, or the question its address names (1); whether the viewer has answered what it asked them in a comment (1); what it answered to the messages shown (1); what its statuses name (1); what it may use, its keys and whether it holds the viewer's Claude login (+2); the agent, its activity, its account, its sessions (docs/api/runners.md), and the owner's runners (names), plus the shell's, and on the Sessions tab its budget ledger; on the overview the agents it started, and, stopped, what the stop put down (+2) and, its session over, whether its machine is still on (1), or, stopped for now with its goal open, whether it was written to (1, the same row, never both); waiting for a place instead, how many of its owner's agents run at once (1, never with a stop's), or which limit for the month its account is past (1, never with either); retired, which none of those is, what its machine couldn't save (1)
+  "agents/[...name].astro": 25, // how the agents it waits for stand, only where it waits for one (1); what it asks to run, or the question its address names (1); whether the viewer has answered what it asked them in a comment (1); what it answered to the messages shown (1); what its statuses name (1); what it may use, its keys and whether it holds the viewer's Claude login (+2); the agent, its activity, its account, its sessions (docs/api/runners.md), and the owner's runners (names), plus the shell's, and on the Sessions tab its budget ledger; on the overview the agents it started, and, stopped, what the stop put down (+2) and, its session over, whether its machine is still on (1), or, stopped for now with its goal open, whether it was written to (1, the same row, never both); waiting for a place instead, how many of its owner's agents run at once (1, never with a stop's), or which limit for the month its account is past (1, never with either); retired, which none of those is, what its machine couldn't save (1)
   // An agent's codespace: the shell's alone; its island reads the codespace itself, through -/machine/[op].ts.
   "agents/[...name]/codespace.astro": 2,
   // What you and an agent have written to each other (lib/account/exchange.ts, 9 with the agent's own row), and for an agent that has never started,
@@ -240,8 +246,12 @@ export const CEILINGS: Record<string, number> = {
   "agents/[...name]/goals.astro": 12,
   // A retired agent's download passes through: the shell's 2, the agent by login, the stream.
   "agents/[...name]/left.ts": 4,
+  // Where an agent's goal is answered (lib/account/to-answer.ts): the agent by login, its goal, plus the shell's 2.
+  "agents/[...name]/answer.ts": 4,
   // Close without answering (lib/account/close-question.ts, 3), plus the shell's 2.
   "agents/[...name]/close.ts": 5,
+  // A start that waits, called off (lib/account/profile.ts agentAct, 2), plus the shell's 2.
+  "agents/[...name]/call-off.ts": 4,
   // Stopped with everyone under it (lib/account/stopped-together.ts): the agent by login, how they stand and the names of those not reached yet (3), plus the shell's 2.
   "agents/[...name]/stopped.astro": 5,
   // All of a person's agents: how they stand (2), and before it's pressed how many there are and how many are working (2), plus the shell's 2.
@@ -477,7 +487,10 @@ export const CEILINGS: Record<string, number> = {
   [LATE_FORK_FILE]: 3, // how a fork stands beside its parent, when that came after its page: the shell's 2 and the comparison (1)
   [LATE_FRONT_FILE]: 5, // a README that came after its page: the shell's 2, the README (1), or with none the files in its place and their commits (2)
   [ISSUE_SPENT_FILE]: 7,
+  [MODS_HERE_FILE]: 6, // the shell's 2, the registration (1), what the agents its mods start spent (1), and one ask per owner of those, at most 2
   [STILL_HOLDS_FILE]: 14, // what it still asks to run (1), and: the shell's 2, the agent by its login (1), its account (1), its open issues and its open pull requests (3 each), its roles (1), its keys (1), and how many are under it (1)
+  [WORK_WORDS_FILE]: 18, // the shell's 2, the repository (2), the commit (1), the pull request that brought it (1), and what its agent was asked, did and changed in the whole job, as its own page reads them (12)
+  [ONLINE_YET_FILE]: 11, // the shell's 2, the repository (2), the pull request or commit that finished the work (1), its deployments and what stands in each environment (2), whether that has it (at most 3), and who put that there (1, on a page alone)
   [STILL_ON_FILE]: 6, // the shell's 2, the agent by its login (1), the issues assigned to it with their repositories and authors (3)
   [SIDE_PROJECTS_FILE]: 7, // the shell's 2, the Projects it's in (1), the viewer's standing with the owner (1), their names (1) and the linked ones it could join (1)
   // Signing up (auth's own /signin/* sends people here): the shell's 2, and what the page shows.
@@ -552,16 +565,45 @@ function ceilingProblems(files: readonly string[]): readonly string[] {
   ];
 }
 
+/** The components some .astro file under `srcDir` draws as server islands. */
+export function islandsUsed(srcDir: string): readonly string[] {
+  const names = new Set<string>();
+  for (const f of globSync("**/*.astro", { cwd: srcDir })) {
+    const drawn = readFileSync(join(srcDir, f), "utf8")
+      .split("\n")
+      // A component's own comment shows how it's used.
+      .filter((l) => !/^\s*\*/.test(l))
+      .join("\n");
+    for (const [, name] of drawn.matchAll(
+      /<([A-Z]\w*)\b[^<>]*?\sserver:defer\b/g,
+    ))
+      if (name !== undefined) names.add(name);
+  }
+  return [...names].sort();
+}
+
 /**
- * What a whole run would say at its end, as far as the files alone tell: the ceilings, and a page whose address has a
- * part that's nowhere in the suite's source (`asks`). A page it does name may still go unrequested, which only the run
- * sees.
+ * What a whole run would say at its end, as far as the files alone tell: the ceilings, a page whose address has a
+ * part that's nowhere in the suite's source (`asks`), and the same of the server islands the pages draw (`islands`). One
+ * it does name may still go unrequested, which only the run sees.
  */
 export function pageProblems(
   pages: readonly string[],
   asks: string,
+  islands: readonly string[],
 ): readonly string[] {
   const problems = [...ceilingProblems([...pages, ...ISLANDS.values()])];
+  for (const name of islands) {
+    const f = ISLANDS.get(`/_server-islands/${name}`);
+    if (f === undefined)
+      problems.push(
+        `unaudited island: ${name} (add it to ISLANDS and CEILINGS in tests/web/budget.ts)`,
+      );
+    else if (!NOT_ASKED.has(f) && !new RegExp(`["/]${name}\\b`).test(asks))
+      problems.push(
+        `never requested: ${f} (nothing in tests/web/run.ts asks for /_server-islands/${name}: request it at its worst case)`,
+      );
+  }
   for (const f of pages) {
     if (NOT_ASKED.has(f) || FOLLOWED.has(f) || PRERENDERED.has(f)) continue;
     const unnamed = f

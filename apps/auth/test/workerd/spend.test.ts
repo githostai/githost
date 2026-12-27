@@ -3060,11 +3060,12 @@ describe("budget", () => {
     await spendMicros(c1, 1_200_000);
     await retires(c1);
     const creator = {
-      budget: 5_000_000,
-      spent: 700_000,
+      budget: 5_300_000,
+      spent: 1_000_000,
       allotted: 1_000_000,
     };
-    // Of the dollar it gave c1, 0.3 came back unspent and 0.7 was spent; c2's dollar stays allotted.
+    // What's left is the person's first: 0.3 of its half dollar came, and the creator's whole dollar was
+    // spent. c2's dollar stays allotted.
     expect(await stateOf(ACCOUNTS.agent)).toMatchObject(creator);
     // The same return again, as a retry sends it: nothing moves.
     const again = await call(
@@ -3077,7 +3078,7 @@ describe("budget", () => {
           id: "close:" + String(c1),
           kind: "close",
           at: Date.now(),
-          microUsd: 300_000,
+          microUsd: 0,
           agentId: c1,
           otherId: c1,
         }),
@@ -3085,6 +3086,155 @@ describe("budget", () => {
     );
     expect(again.status).toBe(200);
     expect(await stateOf(ACCOUNTS.agent)).toMatchObject(creator);
+  });
+
+  describe("an agent retires with money a person gave it (githost#1153)", () => {
+    const LEAD = ACCOUNTS.agent;
+    const SCOUT = LEAD + 120;
+    const RELAY = LEAD + 121;
+    const gives = async (from: number, to: number, amount: number) => {
+      const given = await call(
+        from,
+        from === LEAD ? await seal("agent") : await agentSeal(from),
+        "PUT",
+        "/budget/children/" + String(to),
+        { amount },
+      );
+      expect(given.body).toMatchObject({ allotted: true });
+    };
+    const personGives = async (to: number, amount: number) => {
+      const given = await call(
+        to,
+        await seal("person"),
+        "POST",
+        "/budget/fund",
+        { amount },
+      );
+      expect(given.status).toBe(200);
+    };
+    const partsAt = async (id: number) =>
+      await inAgent(id, (context) => {
+        const books = LedgerSql.booksOf(context);
+        return {
+          byPerson: books.byPerson,
+          people: Ledger.partsOf(books).find((p) => p.from === null)?.microUsd,
+        };
+      });
+
+    it("leaves its lead's spent as it was, and brings the person's money as money in", async () => {
+      await world();
+      await funded(90e6);
+      await child(SCOUT, LEAD);
+      await child(RELAY, LEAD);
+      await gives(LEAD, SCOUT, 40e6);
+      await spendMicros(SCOUT, 12e6);
+      await retires(SCOUT);
+      expect(await stateOf(LEAD)).toMatchObject({
+        budget: 90e6,
+        spent: 12e6,
+        allotted: 0,
+      });
+      await gives(LEAD, RELAY, 20e6);
+      await personGives(RELAY, 55e6);
+      await retires(RELAY);
+      expect(await stateOf(LEAD)).toMatchObject({
+        budget: 145e6,
+        spent: 12e6,
+        allotted: 0,
+      });
+      expect((await partsAt(LEAD)).people).toBe(145e6);
+      // Each half says what it is, whichever is written first.
+      const lines = (await ledgerOf(LEAD)).slice(0, 2);
+      expect(
+        lines
+          .map((l) => [l.kind, l.amount, l.other])
+          .sort((a, b) => Number(a[1]) - Number(b[1])),
+      ).toEqual([
+        ["returned", 20e6, RELAY],
+        ["left", 55e6, RELAY],
+      ]);
+      // Landing it again, as a retry does, moves nothing.
+      await call(
+        LEAD,
+        await serviceSeal("auth", "budget", { for: RELAY }),
+        "POST",
+        "/budget/land",
+        {
+          entry: Ledger.moneyEntry({
+            id: Ledger.PEOPLES + "close:" + String(RELAY),
+            kind: "transfer",
+            at: Date.now(),
+            microUsd: 55e6,
+            agentId: RELAY,
+            otherId: RELAY,
+          }),
+        },
+      );
+      expect(await stateOf(LEAD)).toMatchObject({ budget: 145e6, spent: 12e6 });
+    });
+
+    it("brings back the person's first, and counts the lead's as spent", async () => {
+      await world();
+      await funded(90e6);
+      await child(RELAY, LEAD);
+      await gives(LEAD, RELAY, 20e6);
+      await personGives(RELAY, 55e6);
+      await spendMicros(RELAY, 30e6);
+      await retires(RELAY);
+      expect(await stateOf(LEAD)).toMatchObject({
+        budget: 135e6,
+        spent: 20e6,
+        allotted: 0,
+      });
+    });
+
+    it("is still the person's when the one it came to retires too", async () => {
+      await world();
+      await funded(90e6);
+      await child(SCOUT, LEAD);
+      await child(RELAY, SCOUT, [LEAD]);
+      await gives(LEAD, SCOUT, 40e6);
+      await gives(SCOUT, RELAY, 20e6);
+      await personGives(RELAY, 55e6);
+      await retires(RELAY);
+      expect(await stateOf(SCOUT)).toMatchObject({ budget: 95e6, spent: 0 });
+      // Nobody set a limit at scout: its lead may still take its budget away.
+      expect(await partsAt(SCOUT)).toEqual({ byPerson: false, people: 55e6 });
+      await retires(SCOUT);
+      expect(await stateOf(LEAD)).toMatchObject({
+        budget: 145e6,
+        spent: 0,
+        allotted: 0,
+      });
+    });
+
+    it("goes on past a maker whose own budget was taken away, and leaves it no part", async () => {
+      await world();
+      await funded(90e6);
+      await child(SCOUT, LEAD);
+      await child(RELAY, SCOUT, [LEAD]);
+      await gives(LEAD, SCOUT, 40e6);
+      await gives(SCOUT, RELAY, 20e6);
+      await personGives(RELAY, 55e6);
+      const removed = await call(
+        SCOUT,
+        await seal("person"),
+        "PUT",
+        "/budget",
+        { budget: null, was: 40e6 },
+      );
+      expect(removed.body).toMatchObject({ set: true });
+      await runs(SCOUT, "budget/land");
+      await retires(RELAY);
+      await runs(SCOUT, "budget/land");
+      expect((await partsAt(SCOUT)).people).toBeUndefined();
+      expect(await stateOf(SCOUT)).toMatchObject({ budget: null });
+      expect(await stateOf(LEAD)).toMatchObject({
+        budget: 145e6,
+        spent: 0,
+        allotted: 0,
+      });
+    });
   });
 
   it("goes below nothing when a child comes back with less than it was given, and stops", async () => {

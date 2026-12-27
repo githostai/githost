@@ -5,6 +5,7 @@ import { test } from "node:test";
 import {
   answerOf,
   isWrong,
+  foldedOf,
   moreWords,
   needSaid,
   lessOver,
@@ -18,9 +19,17 @@ import {
 import { CAUSES, causeRow } from "@githost/lib/causes";
 import type { Needs, Spend } from "@githost/rest/home";
 import {
+  failedAt,
+  failedWhen,
   failingOf,
+  fixWaiting,
+  failsLonger,
+  newerSaid,
+  othersSaid,
+  runsSaid,
   failingTitle,
   issueAbout,
+  issueOf,
   type Failing,
 } from "../src/lib/home/failing.ts";
 
@@ -595,7 +604,10 @@ const failing = (
   commit: null,
   on,
   working: [],
-  checking: false,
+  assigned: [],
+  newer: null,
+  last: undefined,
+  others: undefined,
 });
 
 void test("one failing branch is said whole, several are counted, and beside anything else all of it is counted", () => {
@@ -685,24 +697,25 @@ void test("only a failing branch is news: passing and not known yet show nothing
     found.map((f) => [
       f.repo,
       f.branch,
-      f.checking,
+      f.newer,
       f.on?.number ?? null,
       f.working,
     ]),
     [
-      ["harbor/later", "trunk", true, null, []],
-      ["harbor/first", "trunk", false, 7, []],
-      // The longest failing of the three, and last: an agent is on it.
-      ["harbor/in-hand", "trunk", false, 8, ["harbor/gate-green"]],
+      ["harbor/first", "trunk", null, 7, []],
+      // The longest failing of the three, and after it: an agent is on it.
+      ["harbor/in-hand", "trunk", null, 8, ["harbor/gate-green"]],
+      // Last: a newer commit is being checked, so it may be fixed already.
+      ["harbor/later", "trunk", "checking", null, []],
     ],
   );
   assert.equal(
-    failingTitle(found[1]!),
+    failingTitle(found[0]!),
     "harbor/first's trunk branch is failing",
   );
   // The issue it offers names the commit, which is what says afterward that somebody's on it.
   const issue = new URL(
-    issueAbout(found[0]!, "https://githost.ai"),
+    issueAbout(found[2]!, "https://githost.ai"),
     "https://githost.ai",
   );
   assert.equal(issue.pathname, "/harbor/later/issues/new");
@@ -711,6 +724,158 @@ void test("only a failing branch is news: passing and not known yet show nothing
     issue.searchParams.get("body"),
     "`lint` failed on `trunk`, at [b](https://githost.ai/harbor/later/commit/b). [What it said](https://githost.ai/harbor/later/commit/b).\n\nFind out why, and get `trunk` passing again.",
   );
+});
+
+void test("a failure that a newer commit may have mended says so, whether that's being checked or nothing has checked it", () => {
+  const one = failing("harbor/host", 1);
+  assert.equal(newerSaid(one), undefined);
+  assert.equal(
+    newerSaid({ ...one, newer: "checking" }),
+    "A newer commit is being checked.",
+  );
+  assert.equal(
+    newerSaid({ ...one, newer: "unchecked" }),
+    "The newest commit hasn't been checked, so this may be fixed already.",
+  );
+});
+
+void test("a check that failed and hasn't run since says so, whatever passed meanwhile, and after those that fail for certain (githost#1147)", () => {
+  const day = 86_400_000;
+  const one = failing("harbor/host", 1);
+  const last = {
+    commit: "a",
+    at: 1,
+    url: null,
+    run: null,
+    workflow: null,
+    byHand: null,
+    again: null,
+  } as const;
+  assert.equal(newerSaid({ ...one, last }), undefined);
+  assert.equal(
+    newerSaid({ ...one, last: { ...last, again: "no" } }),
+    "The test check hasn't run since it failed, so this may be fixed already.",
+  );
+  assert.equal(
+    newerSaid({ ...one, last: { ...last, again: "running" } }),
+    "The test check is running again now.",
+  );
+  // Where to look, or to run it again where it can be started by hand, on the runs of its workflow.
+  const href = "/harbor/host/actions?workflow=5";
+  const no = { ...last, workflow: 5, again: "no" } as const;
+  assert.equal(runsSaid({ ...one, last: { ...last, again: "no" } }), undefined);
+  assert.equal(runsSaid({ ...one, last: { ...no, again: null } }), undefined);
+  assert.deepEqual(runsSaid({ ...one, last: no }), {
+    before: "",
+    link: "See its runs",
+    href,
+    byHand: false,
+  });
+  const byHand = { ...one, last: { ...no, byHand: "Nightly" } };
+  assert.deepEqual(runsSaid(byHand), {
+    before: "To find out, ",
+    link: "run its workflow, Nightly, again",
+    href: `${href}&run=1`,
+    byHand: true,
+  });
+  // Of several, one workflow is one check, and the line is about them all.
+  const several = (count: number, running = false) => ({
+    ...byHand,
+    others: { count, names: ["gate"], running },
+  });
+  assert.equal(
+    runsSaid(several(1))?.link,
+    "run test's workflow, Nightly, again",
+  );
+  assert.equal(
+    newerSaid(several(1)),
+    "Neither has run since, so this may be fixed already.",
+  );
+  assert.equal(
+    newerSaid(several(2)),
+    "None of them has run since, so this may be fixed already.",
+  );
+  assert.equal(
+    newerSaid(several(1, true)),
+    "The test check hasn't run since it failed, so this may be fixed already.",
+  );
+  // Its fix is open and isn't in yet, so it isn't fixed already, and running it again would tell nothing (githost#1130).
+  const on = { number: 23, title: "It fails", isPull: false, fix: 27 };
+  assert.equal(fixWaiting({ ...byHand, on }), 27);
+  assert.equal(newerSaid({ ...byHand, on }), undefined);
+  assert.equal(runsSaid({ ...byHand, on }), undefined);
+  const running = { ...byHand, on, last: { ...no, again: "running" } } as const;
+  assert.equal(fixWaiting(running), undefined);
+  assert.equal(newerSaid(running), "The test check is running again now.");
+  // Failing for a week, it last failed last night, and that night's run is where to look, never the first one's.
+  const week = {
+    ...one,
+    commit: "a",
+    check: { name: "test", url: "https://ci.example/1", run: 3 },
+    last: { ...last, commit: "b" },
+  };
+  assert.equal(failedAt(week), "/harbor/host/commit/b");
+  const url = "https://ci.example/9";
+  assert.equal(failedAt({ ...week, last: { ...week.last, url } }), url);
+  const lastNight = { ...week, last: { ...week.last, url, run: 9 } };
+  assert.equal(failedAt(lastNight), "/harbor/host/actions/runs/9");
+  // The issue says both: where it failed last, and where that began.
+  const body = new URL(
+    issueAbout(lastNight, "https://githost.ai"),
+    "https://githost.ai",
+  ).searchParams.get("body");
+  assert.equal(
+    body,
+    "`test` failed on `main`, at [b](https://githost.ai/harbor/host/commit/b). [What it said](https://githost.ai/harbor/host/actions/runs/9). The branch began failing at [a](https://githost.ai/harbor/host/commit/a).\n\nFind out why, and get `main` passing again.",
+  );
+  assert.equal(failedWhen({ ...week, last: { ...last, at: null } }), 1);
+  assert.equal(failsLonger(week), false);
+  assert.equal(failsLonger({ ...week, last: { ...last, at: 7 * day } }), true);
+  const repo = (name: string, again: "no" | null, on: unknown) =>
+    ({
+      repoId: 1,
+      name,
+      ownerLogin: "harbor",
+      defaultBranch: "main",
+      checks: {
+        state: "failing",
+        since: 1,
+        commit: "a",
+        check: null,
+        newer: null,
+        on,
+        last: { ...last, again },
+      },
+    }) as never;
+  assert.deepEqual(
+    failingOf([
+      repo("may-be-fixed", "no", null),
+      repo("certain", null, { number: 7, title: "Fix it", isPull: false }),
+    ]).map((f) => f.repo),
+    ["harbor/certain", "harbor/may-be-fixed"],
+  );
+});
+
+void test("what else failed is said beside the check that's named, by name where it's one, and in the issue about it", () => {
+  const one = failing("harbor/host", 1);
+  const others = (count: number, names: readonly string[]) => ({
+    ...one,
+    others: { count, names, running: false },
+  });
+  assert.equal(othersSaid(one), "");
+  assert.equal(othersSaid(others(1, ["gate"])), " and gate");
+  // Another workflow's job by the same name.
+  const same = others(1, ["test"]);
+  assert.equal(othersSaid(same), " and 1 other check");
+  assert.match(
+    issueOf(same, "https://githost.ai").body,
+    / Also failing: 1 more by that name\./,
+  );
+  const many = others(4, ["gate", "b", "c"]);
+  assert.equal(othersSaid(many), " and 4 other checks");
+  const { body } = issueOf(many, "https://githost.ai");
+  assert.match(body, /\)\. Also failing: `gate`, `b`, `c`, and 1 more\./);
+  assert.doesNotMatch(issueOf(one, "https://githost.ai").body, /Also failing/);
 });
 
 void test("one that its lead left stopped says whose it was, and one that's anybody else's doesn't", () => {
@@ -743,6 +908,22 @@ void test("one that its lead left stopped says whose it was, and one that's anyb
     left("no-key", "harbor/lead"),
   ])
     assert.doesNotMatch(said?.detail ?? "", /hasn't put it right/);
+});
+
+void test("one that never started says its computer was off, and offers the start again", () => {
+  const [off] = troublesOf(one("harbor/scout", "never-taken"), "mara", when);
+  assert.equal(off!.title, "scout couldn't start: its computer was off");
+  assert.equal(off!.detail, "Once that's on, start scout again.");
+  assert.deepEqual(off!.act, { kind: "restart", agent: "harbor/scout" });
+  const [full] = troublesOf(one("harbor/scout", "no-machine"), "mara", when);
+  assert.equal(full!.title, "scout couldn't start: no computer was free");
+  assert.equal(full!.detail, "Start it again.");
+  assert.deepEqual(full!.act, { kind: "restart", agent: "harbor/scout" });
+  // Two that waited for different computers: the list has each.
+  const [two] = troublesOf(needs([group("never-taken", 2)], []), "mara", when);
+  assert.equal(two!.title, "2 agents couldn't start: their computers were off");
+  assert.equal(two!.detail, "Once those are on, start them again.");
+  assert.deepEqual(two!.act, { kind: "agents" });
 });
 
 void test("a refused key says what's true of the agents it stopped, and where a new one is saved", () => {
@@ -917,6 +1098,23 @@ void test("what a press would show is said: the kinds of entry, and how many age
     moreWords(more.filter((t) => t.kind === "waits")),
     "Also: 2 agents waiting for a limit",
   );
+});
+
+void test("one entry past the first three is shown with them, and two or more fold", () => {
+  const some = (n: number) =>
+    troublesOf(
+      needs(
+        ["disk-full", "machine-lost", "no-machine", "never-taken", "no-key"]
+          .slice(0, n)
+          .map((why) => group(why, 1)),
+      ),
+      "mara",
+      when,
+    );
+  const counts = (n: number) => foldedOf(some(n)).map((l) => l.length);
+  assert.deepEqual(counts(3), [3, 0]);
+  assert.deepEqual(counts(4), [4, 0]);
+  assert.deepEqual(counts(5), [3, 2]);
 });
 
 void test("a list of one need says what Home's entry says, whoever could put it right, and leaves out those that wait for a lead", () => {

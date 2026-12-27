@@ -19,8 +19,12 @@ import Time from "../Time.astro";
 import { goalWaitsOn, type HeldGoal } from "../../lib/account/spoke-words";
 import type { GoalActed } from "../../lib/account/goal-row";
 import GoalForms from "./GoalForms.astro";
-import { accountPath, agentShown, profilePath, pullPath } from "../../lib/format";
-import { goalWords, onlyRef, refKey, type RefsNow } from "../../lib/status-refs";
+import StillHolds from "./StillHolds.astro";
+import WorkWords from "./WorkWords.astro";
+import WorkWordsComing from "./WorkWordsComing.astro";
+import { lastCommit } from "../../lib/account/shows-done";
+import { accountPath, agentPath, agentShown, commitPath, issuePath, profilePath, pullPath } from "../../lib/format";
+import { closingOf, goalWords, onlyRef, refKey, type RefsNow } from "../../lib/status-refs";
 
 interface Props {
   goal: HeldGoal;
@@ -65,6 +69,11 @@ const asks = goalWaitsOn(g, creator, viewer);
 const mine = me(g.setBy);
 const call = g.lastCall;
 const onPull = call?.pull == null ? null : `${call.pull.repository}#${String(call.pull.number)}`;
+// Just called done, a goal that was only an issue says whether that issue is closed too: left open, the work reads as going on.
+const issueNow = issueKey === null || called !== "sent" || acted?.verdict !== "done" ? null : links.get(issueKey) ?? null;
+// What to look at before an answer, and what its work took out, as on its own page: Done… is as near here (githost#1142).
+const toCheck = g.state === "says_done" && g.mayCall;
+const work = toCheck ? lastCommit(g.shows, Astro.url.origin) : null;
 const heading = g.state === "says_done" ? "It says its goal is done" : g.state === "done" ? "Its goal is done" : "Its goal";
 const Who = (login: string) => (me(login) ? "You" : nameOf(login));
 ---
@@ -79,12 +88,18 @@ const Who = (login: string) => (me(login) ? "You" : nameOf(login));
   <div class="gl-open">
     <p class="gl-sentence">{sentence}</p>
     {g.state === "done" && call?.verdict === "done" ? (
-      <p class="gl-by" {...calledNow}>{Who(call.by)} {call.pull === null ? "said so" : <>merged <a href={pullPath(call.pull.repository, call.pull.number)}>{onPull}</a></>} <Time at={call.at} format="words" />. It finishes anything else it was given, then rests until somebody gives it more.</p>
+      <p class="gl-by" {...calledNow}>{Who(call.by)} {call.pull === null ? "said so" : <>merged <a href={pullPath(call.pull.repository, call.pull.number)}>{onPull}</a></>} <Time at={call.at} format="words" />. It finishes anything else it was given, then rests until somebody gives it more.{issueOnly !== null && issueNow !== null && issueNow.state !== "merged" && <>{" "}<a href={issuePath(issueNow.repo, issueOnly.number)}>{issueNow.repo}#{issueOnly.number}</a> is {issueNow.state === "closed" ? "closed" : "still open"}.</>}</p>
     ) : (
       <p class="gl-by">Set by {mine ? "you" : <a href={hrefOf(g.setBy)}>{nameOf(g.setBy)}</a>} <Time at={g.setAt} format="words" />{g.state === "says_done" && g.claimedAt !== null && <>; it said it's done <Time at={g.claimedAt} format="words" /></>}.</p>
     )}
-    {call?.verdict === "not_yet" && g.state !== "done" && <p class="gl-by" {...calledNow}>{Who(call.by)} {call.pull === null ? "said not yet" : <>asked for changes on <a href={pullPath(call.pull.repository, call.pull.number)}>{onPull}</a></>} <Time at={call.at} format="words" />{call.pull === null ? <>: “{call.reason}”</> : "."}</p>}
-    <GoalForms goal={{ ...g, body: undefined }} login={login} agentId={agentId} shown={shown} viewer={viewer} mayChange={mayChange} session={session} action={action} acted={acted} />
+    {call?.verdict === "not_yet" && g.state !== "done" && <p class="gl-by" {...calledNow}>{Who(call.by)} {call.pull === null ? "said not yet" : <>asked for changes on <a href={pullPath(call.pull.repository, call.pull.number)}>{onPull}</a></>} <Time at={call.at} format="words" />{call.pull === null && call.reason !== "" ? <>: “{call.reason}”</> : "."}</p>}
+    {toCheck && <p class="gl-check ink-links">To check it, see {work === null ? <a href={`${agentPath(login)}#goal`}>what {shown} did</a> : <a href={commitPath(work.repo, work.oid)}>what it changed in {work.repo}</a>}.</p>}
+    {work !== null && <div class="gl-gone" data-live-keep={`gone-${work.oid}`}><WorkWords server:defer repo={work.repo} oid={work.oid}><WorkWordsComing slot="fallback" href={action} /></WorkWords></div>}
+    <GoalForms goal={{ ...g, body: undefined }} login={login} agentId={agentId} shown={shown} viewer={viewer} mayChange={mayChange} session={session} action={action} acted={acted} closing={closingOf(g, links, login)} />
+    {/* Here and not in GoalForms: a page with an island among its parts holds back its first words until every part is ready,
+        and a commit's page, which has the forms too, says at once that a slow commit is coming. */}
+    {/* A page that keeps up by itself leaves this as it was read. */}
+    {called === "sent" && acted?.verdict === "done" && g.state === "done" && <div data-live-keep={`holds-${String(agentId)}`}><StillHolds server:defer agent={login} short={shown} /></div>}
   </div>
 </details>
 )}
@@ -106,6 +121,8 @@ const Who = (login: string) => (me(login) ? "You" : nameOf(login));
   .gl-open { display: flex; flex-direction: column; gap: var(--space-inline); margin-top: var(--space-pair); }
   .gl-open p { margin: 0; }
   .gl-sentence { font-size: var(--text-body); line-height: 1.5; color: var(--fg-default); overflow-wrap: anywhere; }
+  .gl-check { color: var(--fg-default); overflow-wrap: anywhere; }
+  .gl-gone { color: var(--fg-default); }
   .gl-by { font-size: var(--text-meta); overflow-wrap: anywhere; }
   .gl-by a { color: inherit; font-weight: var(--fw-semibold); }
   @container status (max-width: 42rem) {

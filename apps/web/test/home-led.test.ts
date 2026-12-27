@@ -25,7 +25,11 @@ import {
   openedReadable,
   TELLS_MS,
   waitsSince,
+  wasSentBack,
   withLeft,
+  goesOnOnce,
+  type LedGoal,
+  pushedSinceBack,
 } from "../src/lib/home/led.ts";
 import { conditionOf } from "../src/lib/account/condition.ts";
 import type { RefNow } from "../src/lib/status-refs.ts";
@@ -397,8 +401,25 @@ void test("one that stopped says why, and whether someone chose it; one at work 
       until: null,
       act: null,
       budget: null,
+      // Its session is still running.
+      ending: true,
     },
   );
+  const ending = (state: Listing.RunState) =>
+    one({
+      stop: { at: 3, by: "ines", why: "" },
+      run: {
+        state,
+        since: 1,
+        session: "s",
+        resting: null,
+        cause: null,
+        last: null,
+      },
+    })?.stopped?.ending;
+  assert.equal(ending("stopping"), true);
+  assert.equal(ending("ended"), undefined);
+  assert.equal(ending("none"), undefined);
   assert.deepEqual(one({ spend: BROKE })?.stopped, {
     why: "its budget is spent",
     chosen: false,
@@ -1600,6 +1621,7 @@ void test("what the viewer did on the pull request that shows a goal done answer
   assert.deepEqual(saidNotYet(changed), {
     ...word,
     on: { ...word.on, title: null },
+    reason: "",
   });
   assert.equal(
     saidNotYet(goalNamed(changed, now({})))?.on?.title,
@@ -1626,8 +1648,9 @@ void test("what the viewer did on the pull request that shows a goal done answer
         1,
       )!,
     );
-  assert.deepEqual(heard(1), { at: 9, on: { ...word.on, title: null } });
-  assert.deepEqual(heard(1, 9, false), { at: 9, on: null });
+  const small = { at: 9, reason: "Too small.", read: undefined };
+  assert.deepEqual(heard(1), { ...small, on: { ...word.on, title: null } });
+  assert.deepEqual(heard(1, 9, false), { ...small, on: null });
   assert.equal(heard(1, 3), null);
   assert.equal(heard(2), null);
   const merged = after(says(), {
@@ -1725,4 +1748,136 @@ void test("one that left something to look at takes no place from the others, an
   // The reader asked for changes since: it's the agent's again.
   assert.equal(now({ changesByYou: 20 }), null);
   assert.equal(now({ changesByYou: 5 })?.number, 1);
+});
+
+void test("what the viewer sent back stays, whoever leads its agent, until it says again that it's done (githost#1142)", () => {
+  const NOW = 100 * 24 * 3_600_000;
+  const back = (state: Listing.GoalState, at: number, by = 7) => {
+    const h = held(state);
+    return {
+      ...h,
+      held:
+        h.held === null || h.held === undefined
+          ? null
+          : {
+              ...h.held,
+              lastCall: {
+                verdict: "not_yet" as const,
+                by,
+                at,
+                reason: "One rule is gone",
+                evidence: [],
+              },
+            },
+    };
+  };
+  const sent = (more: Partial<Listing.Listed>) => {
+    const a = one(more, 7);
+    return a !== undefined && wasSentBack(a);
+  };
+  assert.equal(sent(back("working", NOW - 1)), true);
+  assert.equal(sent(back("says_done", NOW - 1)), false);
+  assert.equal(sent(back("done", NOW - 1)), false);
+  assert.equal(sent(back("working", NOW - 1, 8)), false);
+  assert.equal(sent(back("idle", NOW - 80 * 24 * 3_600_000)), true);
+  assert.equal(sent(held("working")), false);
+  // Said of the goal before this one.
+  const said = back("working", NOW - 5);
+  assert.equal(
+    sent({
+      held: said.held === null ? null : { ...said.held, setAt: NOW - 1 },
+    }),
+    false,
+  );
+  const page = {
+    agents: [],
+    more: false,
+    quiet: 0,
+    quietIds: [],
+    whole: true,
+    teams: [],
+    away: [],
+    finished: [],
+    opened: [],
+  };
+  const led = ledOf(
+    [
+      {
+        ...page,
+        sentBack: [
+          row(3, 5, back("working", NOW - 9)),
+          row(4, 5, back("working", NOW - 2)),
+        ],
+      },
+      page,
+    ],
+    null,
+    7,
+  );
+  assert.deepEqual(
+    led.sentBack.map((a) => a.agentId),
+    [4, 3],
+  );
+  assert.equal(led.agents.length, 0);
+  // With what they said is missing.
+  assert.deepEqual(led.sentBack[0]?.goal?.notYet, {
+    at: NOW - 2,
+    on: null,
+    reason: "One rule is gone",
+    read: undefined,
+  });
+});
+
+void test("one that was sent back leads to what it has made since, and says what has to happen before it goes on (githost#1142)", () => {
+  const notYet = { at: 100, on: null, reason: "" };
+  const goal: LedGoal = {
+    sentence: "Tides",
+    setAt: 1,
+    state: "open",
+    shows: [],
+    doneBy: null,
+    notYet,
+  };
+  const pushed = {
+    repoId: 5,
+    repo: null,
+    on: { branch: "main", oid: "a".repeat(40) },
+    title: "Tides",
+    at: 101,
+  };
+  assert.equal(pushedSinceBack({ goal, pushed }), pushed);
+  assert.equal(pushedSinceBack({ goal, pushed: null }), null);
+  // Home may hear the answer before the listing does: that push is what was sent back.
+  assert.equal(pushedSinceBack({ goal, pushed: { ...pushed, at: 99 } }), null);
+  assert.equal(
+    pushedSinceBack({ goal: { ...goal, state: "says_done" }, pushed }),
+    null,
+  );
+  assert.equal(
+    pushedSinceBack({ goal: { ...goal, notYet: undefined }, pushed }),
+    null,
+  );
+  const stop = {
+    why: "by you",
+    chosen: true,
+    since: 1,
+    until: null,
+    act: null,
+    budget: null,
+  };
+  assert.equal(goesOnOnce(stop)?.act, "Start it again");
+  // Its page has no button for that until its session has ended.
+  assert.deepEqual(goesOnOnce({ ...stop, ending: true }), {
+    not: "while it's stopped",
+    act: null,
+  });
+  const failed = { ...stop, chosen: false };
+  assert.equal(goesOnOnce({ ...failed, act: "start" })?.act, "Start it again");
+  assert.deepEqual(goesOnOnce({ ...failed, act: "fund", budget: 5 }), {
+    not: "until it has more budget",
+    act: "Give it more",
+  });
+  // Whoever it worked for has left.
+  assert.equal(goesOnOnce(failed)?.act, "Take it over");
+  assert.equal(goesOnOnce({ ...failed, until: 9 }), null);
 });

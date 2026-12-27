@@ -1,0 +1,41 @@
+---
+/**
+ * Whether finished work is online yet, where its page's own reads don't say: a few words in a row of Home's list, or the
+ * whole of it above the lines a merged pull request changed, and under a job somebody came to an agent's page for. Two new readers of two, back at a job they'd accepted, most
+ * needed to know this, and neither place said it (githost#1154). Over the changed lines, nothing where githost has no record of
+ * its going out. In a list, that one row says so (.oy-none), which the list shows only where another row knows more: beside
+ * "githost hasn't seen it go online", the third reader took a row without a word for one that's fine.
+ * It's a server island: the page waits for none of it, and one that can't be read only leaves it out.
+ *
+ * Subrequests, at most 11: the shell's two, lib/repo/went-out.ts readFinished's 8, and the names of whoever put online
+ * what's there (1, but for a row).
+ *
+ * @example <OnlineYet server:defer work={{ repo: "ada/shop", pull: 9 }} as="words" />
+ */
+import { failureLine } from "@githost/lib/failure-line";
+import { HttpError } from "@githost/lib/http-error";
+import { people } from "../../lib/repo/collab";
+import { readFinished } from "../../lib/repo/went-out";
+import { broughtBy, CANT_TELL, type Finished, inShort } from "../../lib/went-out";
+import WentOut from "./WentOut.astro";
+
+interface Props {
+  work: Finished;
+  as: "words" | "line" | "card";
+}
+const { work, as } = Astro.props;
+const s = Astro.locals.services;
+// What a viewer can read differs by viewer: never shared from a cache.
+Astro.response.headers.set("cache-control", "private, no-store");
+const places = await readFinished(s, work).catch((e: unknown) => {
+  if (!(e instanceof HttpError && e.status === 404)) console.error(failureLine("whether finished work is online: couldn't be read", e));
+  return [];
+});
+const short = as === "words" ? inShort(places) : undefined;
+const by = as !== "words" ? broughtBy(places) : [];
+const who = by.length === 0 ? undefined : await people(s, by);
+---
+{as === "words" && short === undefined && <span class="oy oy-none">{CANT_TELL}</span>}
+{short !== undefined && <span class="oy">{short.words}{short.open !== undefined && <>: <a href={short.open.href} rel="nofollow noopener">open {short.open.host}</a></>}</span>}
+{as === "line" && (places.length > 0 ? <WentOut repo={work.repo} places={places} who={who} /> : <>{CANT_TELL}.</>)}
+{as === "card" && places.length > 0 && <div class="oy sheet padded"><WentOut repo={work.repo} places={places} who={who} /></div>}

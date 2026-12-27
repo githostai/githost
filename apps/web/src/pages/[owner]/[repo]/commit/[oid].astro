@@ -5,9 +5,11 @@ import { load } from "../../../../lib/page";
 import { repoPage } from "../../../../lib/repo/page";
 import { readCommit } from "../../../../lib/repo/commit-read";
 import { LATE, orLate } from "../../../../lib/repo/front";
+import { websiteLink } from "../../../../lib/repo/website";
 import CommitWhole from "../../../../components/repo/CommitWhole.astro";
 import CommitSaid from "../../../../components/repo/CommitSaid.astro";
 import LateCommit from "../../../../components/repo/LateCommit.astro";
+import { answeredOnIts, answersFor, takesAnswer } from "../../../../lib/account/answers-for";
 import { diffView } from "../../../../lib/diff-view";
 
 const name = repoParam(Astro.params);
@@ -17,8 +19,11 @@ const dv = diffView(Astro.url, (c) => Astro.cookies.get(c)?.value);
 if (dv.redirect !== null) return Astro.redirect(dv.redirect, 302);
 // For the log, should the page be answered not found: which step refused (lib/page.ts load).
 const step = (s: string) => (/^[0-9a-f]{7,40}$/.test(oid) ? `commit ${oid}, ${s}` : undefined);
+/** The agent whose work this was opened to answer for (githost#1142). Where this page can't take the answer, the agent's own can. */
+const answers = answersFor(Astro.url);
+const orItsAgents = (r: Response): Response => (answers !== undefined && r.status >= 400 ? Astro.redirect(answeredOnIts(answers), 302) : r);
 const found = await repoPage(Astro, name, step("its repository"), "changes");
-if (found instanceof Response) return found;
+if (found instanceof Response) return orItsAgents(found);
 const code = await Astro.locals.services.code();
 // The pull request it's read from (pullCommitPath): a fork's commit is only there until it's merged.
 const pullParam = Astro.url.searchParams.get("pull") ?? "";
@@ -29,7 +34,7 @@ const from = /^[1-9]\d{0,8}$/.test(pullParam) ? Number(pullParam) : undefined;
 // link, shown then. Past 100 check runs, the checks are a window: the first page and the slice
 // Load more asked for (checks_after, repo's cursor), with repo's roll-up of them all: at most two
 // more calls, whatever the count. One that an agent put on the default branch by itself has what it was asked for and what
-// it does to the words of its pages (10, with the other commits of its push and the goals its agent had; a goal set as another repository's issue has that read in place of the request's words). One on the default branch has where it went out as well (5, lib/repo/went-out.ts). Twenty-three at most, and one more for a commit that's late (its message).
+// it does to the words of its pages (11, with the other commits of its push, the goals its agent had, and whether the reader may answer the one that waits; a goal set as another repository's issue has that read in place of the request's words). One on the default branch has where it went out as well (6, lib/repo/went-out.ts, and who put there what is). Twenty-five at most, and one more for a commit that's late (its message).
 const checksAfter = Astro.url.searchParams.get("checks_after") ?? undefined;
 const s = Astro.locals.services;
 // An abbreviated id (repo looks it up among every commit, and says when it's ambiguous) moves to
@@ -38,17 +43,21 @@ const s = Astro.locals.services;
 // request's fork is only found by its whole id, as every link to it has.
 if (!/^[0-9a-f]{40}$/.test(oid)) {
   const whole = await load(Astro, async () => (await code.commits(name, { ref: oid, limit: 1 }))[0], step("its whole id"));
-  if (whole instanceof Response) return whole;
+  if (whole instanceof Response) return orItsAgents(whole);
   if (whole !== undefined && whole.oid !== oid) return Astro.redirect(commitPath(name, whole.oid) + Astro.url.search, 302);
 }
 const branch = found.detail.defaultBranch ?? undefined;
+const website = websiteLink(found.detail.homepage);
 const reading = readCommit(s, { name, repoId: found.repoId, oid, from, hidden: dv.hidden, checksAfter, branch });
 // Nearly always it's here in under a second. One that takes longer (a large one, or a repository whose
 // engine has to start) comes after the rest of the page, in the same response (LateCommit.astro).
 /** Longer than a front page gives its README: a commit is what the page is, and a late one costs a call more and goes uncompressed. */
 const COMMIT_WITHIN_MS = 1_000;
-const read = await load(Astro, () => orLate(reading, COMMIT_WITHIN_MS), step("its page"));
-if (read instanceof Response) return read;
+/** Opened to answer: longer, since once the page has begun it can't lead anywhere else. */
+const ANSWER_WITHIN_MS = 3_000;
+const read = await load(Astro, () => orLate(reading, answers === undefined ? COMMIT_WITHIN_MS : ANSWER_WITHIN_MS), step("its page"));
+if (read instanceof Response) return orItsAgents(read);
+if (answers !== undefined && read !== LATE && !takesAnswer(read.straightIn, answers)) return Astro.redirect(answeredOnIts(answers), 302);
 // Late, it may yet turn out not to be there, under a 200, so nobody keeps such a page. And it goes out
 // uncompressed (no-transform): compressing held its first part back until the whole was ready.
 if (read === LATE) Astro.response.headers.set("cache-control", "private, no-store, no-transform");
@@ -68,9 +77,9 @@ const title = read === LATE ? `Commit ${short(oid)}` : `${subject(read.commit.me
         <p class="muted">Reading what it changed…</p>
       </div>
       {said !== null && <CommitSaid oid={oid} said={said} />}
-      <LateCommit name={name} oid={oid} from={from} dv={dv} reading={reading} branch={branch} />
+      <LateCommit name={name} oid={oid} from={from} dv={dv} reading={reading} branch={branch} answers={answers} website={website} />
     </>
-  ) : <CommitWhole name={name} from={from} dv={dv} read={read} branch={branch} />}
+  ) : <CommitWhole name={name} from={from} dv={dv} read={read} branch={branch} website={website} />}
 </Layout>
 <style>
   .commit-coming { min-block-size: 50vh; }

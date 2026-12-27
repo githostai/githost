@@ -11,9 +11,11 @@ import { askShown } from "../../lib/account/ask-words";
 import { shownLines } from "../../lib/account/shown-lines";
 import type { NamePart } from "../../lib/visible-name";
 import { statusWords } from "../../lib/status-html";
+import { gist } from "../../lib/feedrows";
 import { accountPath, agentShown, plural, repoPath } from "../../lib/format";
 import ShownDone from "../agents/ShownDone.astro";
 import QuestionActs from "../agents/QuestionActs.astro";
+import CallItOff from "../agents/CallItOff.astro";
 import CouldntRead from "../CouldntRead.astro";
 import Icon from "../Icon.astro";
 import HeardYou from "./HeardYou.astro";
@@ -78,6 +80,9 @@ const written = (p: NamePart) => ("text" in p ? p.text : p.code);
               {(r.words !== "" || (r.who !== null && r.on !== null)) && (
                 <p class:list={["ink-links", r.quote !== null ? "wt-on" : "wt-words"]}>{r.who === null && r.computer === undefined ? r.words.replace(/^./, (c) => c.toUpperCase()) : r.words}{r.who !== null && r.on !== null && <>{" "}<a href={r.on.href}>{r.on.title}</a></>}{r.repo !== null && inRepo && <>{(r.who !== null && r.on !== null) || /[^.]$/.test(r.words) ? " in " : " In "}<a href={repoPath(r.repo)}>{r.repo}</a></>}{(r.then ?? "") !== "" && `, ${r.then}`}{(r.who !== null && r.on !== null) || r.repo !== null ? endOf(last) : ""}{r.others > 0 && ` ${plural(r.others, "more question")} waiting.`}</p>
               )}
+              {/* What they'd be calling off, in their own words, or its goal where they asked in none (githost/githost#1156). */}
+              {r.callsOff === true && r.asked !== undefined && <p class="wt-on">You asked: <q>{gist(r.asked, 160)}</q></p>}
+              {r.callsOff === true && r.asked === undefined && r.askedFor !== undefined && <p class="wt-on">Its goal: <q>{gist(r.askedFor, 160)}</q></p>}
               {r.why !== undefined && <p class="wt-on">{name ?? "It"} says it's for: <q>{r.why}</q></p>}
               {r.step !== undefined && <p class="wt-quote wt-step" dir="ltr"><code>{shownLines(r.step).flat().map((p) => ("together" in p ? <span class="wt-word">{p.together.map(written)}</span> : p.apart.map(written)))}</code></p>}
               {r.rest !== undefined && <p class="wt-on">{r.rest}</p>}
@@ -92,6 +97,7 @@ const written = (p: NamePart) => ("text" in p ? p.text : p.code);
                   {r.closes !== undefined && r.who !== null && name !== null
                     ? <QuestionActs login={r.who} shown={name} on={r.closes} since={r.since}><a class="btn btn-sm" data-live-key="act" href={r.act.href}>{r.act.label}<span class="sr-only"> {name}{about}</span></a></QuestionActs>
                     : <a class="btn btn-sm" data-live-key="act" href={r.act.href}>{r.act.label}<span class="sr-only">{name !== null && ` ${name}`}{about}</span></a>}
+                  {r.callsOff === true && r.who !== null && name !== null && <CallItOff login={r.who} shown={name} />}
                 </div>
               )}
               {r.also !== undefined && (
@@ -156,7 +162,8 @@ const written = (p: NamePart) => ("text" in p ? p.text : p.code);
   .wt .wt-quote, .wt .wt-words { margin-top: var(--space-pair); font-size: var(--text-body); line-height: 1.5; color: var(--fg-default); overflow-wrap: anywhere; }
   .wt .wt-on { margin-top: var(--space-pair); font-size: var(--text-sm); color: var(--fg-muted); }
   .wt-act { margin-top: var(--space-inline); }
-  .wt-act > .btn + .btn { margin-inline-start: var(--space-inline); }
+  .wt-act:has(> form) { display: flex; flex-wrap: wrap; gap: var(--space-pair) var(--space-inline); }
+  .wt-act:not(:has(> form)) > .btn + .btn { margin-inline-start: var(--space-inline); }
   /* Seen to while the page is open: it keeps its room, so nothing moves under a hand, and offers nothing (live-page.ts). */
   .wt-over { display: none; }
   .wt-row[data-live-over] .wt-over { display: inline; }

@@ -4,6 +4,7 @@
 //
 // Calls: goalsHad's 10 at most, plus the shell's two: 12.
 import AgentHeader from "../../../components/agents/AgentHeader.astro";
+import OnlineYet from "../../../components/collab/OnlineYet.astro";
 import Time from "../../../components/Time.astro";
 import ProfileLayout from "../../../layouts/ProfileLayout.astro";
 import { headerOf, tabsUnder } from "../../../lib/account/agent-header";
@@ -12,6 +13,7 @@ import type { GoalHad } from "../../../lib/account/goals-of";
 import { agentPath, goalsPath, issuePath, loginParam, profilePath, pullPath } from "../../../lib/format";
 import { load } from "../../../lib/page";
 import { statusInTwo } from "../../../lib/status-html";
+import type { Finished } from "../../../lib/went-out";
 import { refKey } from "../../../lib/status-refs";
 import { readmeHtml } from "@githost/lib/project-markdown";
 
@@ -45,6 +47,13 @@ const said = (g: GoalHad) => {
     issue: ref !== null && now !== undefined ? { href: issuePath(ref.repo, ref.number), label } : null,
   };
 };
+/** The first few finished ones say whether they're online, each in a request of its own (OnlineYet.astro). */
+const ONLINE_SAID = 5;
+/** The merge that finished it, where the viewer reads that repository. */
+const workOf = (g: GoalHad): Finished | undefined => {
+  const pull = g.answers.find((a) => a.verdict === "done" && a.pull !== null)?.pull ?? null;
+  return pull === null || links.get(refKey(pull)) == null ? undefined : { repo: pull.repo, pull: pull.number };
+};
 const COMES_TO = { done: "Done", replaced: "Another goal took its place", "taken-away": "Taken away, with no goal after it" } as const;
 ---
 <ProfileLayout solo login={login} kind="Bot" title={`${short}'s goals`} tabs={tabsUnder(login, "overview")}>
@@ -55,8 +64,9 @@ const COMES_TO = { done: "Done", replaced: "Another goal took its place", "taken
       <p class="empty">{before !== null ? "Nothing older than this." : `${short} hasn't had a goal yet.`}</p>
     ) : (
       <ol class="gh-list" aria-labelledby="gh-h">
-        {goals.map((g) => {
+        {goals.map((g, i) => {
           const { words, issue } = said(g);
+          const work = g.ended === "done" && (g.setAt === found || i < ONLINE_SAID) ? workOf(g) : undefined;
           const during = saidDuring.get(g.setAt);
           const last = during === undefined ? null : statusInTwo(during.text);
           return (
@@ -70,6 +80,8 @@ const COMES_TO = { done: "Done", replaced: "Another goal took its place", "taken
               {g.answers.map((a) => (
                 <p class="gh-answer">{a.by === viewer ? "You" : <a href={profilePath(nameOf(a.by))}>{nameOf(a.by)}</a>} {a.pull !== null ? <>{a.verdict === "done" ? "merged" : "asked for changes on"} {links.get(refKey(a.pull)) == null ? "its pull request" : <a href={pullPath(a.pull.repo, a.pull.number)}>{`${a.pull.repo}#${String(a.pull.number)}`}</a>}</> : a.verdict === "done" ? "called it done" : "said not yet"} <Time at={a.at} />{a.pull !== null && `, so it ${a.verdict === "done" ? "was done" : "wasn't done yet"}.`}{a.pull === null && a.reason.trim() !== "" && <>: <q>{a.reason.trim()}</q></>}</p>
               ))}
+              {/* Home's row leads here, and "Done" alone was taken for online (githost#1154). */}
+              {work !== undefined && <div class="gh-answer gh-online" data-live-keep={`online:${String(g.setAt)}`}><OnlineYet server:defer work={work} as="line" /></div>}
               {g.answers.length === 0 && g.claimedAt !== null && <p class="gh-answer">{short} said it was done <Time at={g.claimedAt} />.{g.ended !== null && " Nobody answered."}</p>}
               {during !== undefined && last !== null && (
                 <div class="gh-said">
@@ -107,6 +119,8 @@ const COMES_TO = { done: "Done", replaced: "Another goal took its place", "taken
   .gh-end { font-weight: var(--fw-medium); color: var(--fg-default); }
   .gh-end.is-now { color: var(--fg-success); }
   .gh-answer { color: var(--fg-default); }
+  /* As on Home: that githost can't tell is said of the one somebody came for, and beside one that says more. */
+  .gh-online:empty, .gh-list:not(:has(.mb-out)) .gh-item:not(.gh-found) .gh-online { display: none; }
   .gh-said { font-size: var(--text-sm); }
   .gh-said p { margin: 0; }
   .gh-said > p { color: var(--fg-muted); }

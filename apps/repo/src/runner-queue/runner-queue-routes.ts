@@ -307,6 +307,17 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
   {
     aspect: "jobs",
     method: "POST",
+    path: "/jobs/:jobId/stands",
+    accepts: [service(["auth"], "session")],
+    subrequests: 0,
+    summary:
+      "Whether a start that waited for its computer is still wanted now that it's back (githost#1156), from the agent's Account: {stands: true}, and it's handed over; or {stands: false, why}, and it ends without running (`called-off`). Nothing for one that isn't waiting so any more. 404 unless the job is that agent's. 204.",
+    // One that ends settles two sessions, and prunes, as an answer does; then what's ready is handed over (PUSH_BURST).
+    rows: { read: 1100, written: 80 },
+  },
+  {
+    aspect: "jobs",
+    method: "POST",
     path: "/jobs/:jobId/ack",
     accepts: [runner],
     subrequests: 0,

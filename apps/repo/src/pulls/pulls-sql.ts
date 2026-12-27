@@ -1128,6 +1128,28 @@ function selectMergedWithHead(
     .map(broughtOf)[0];
 }
 
+/**
+ * What `branch` moved to as the pulls whose last head was `oid` merged into it, the first `limit`: only by a way that
+ * keeps the head itself in the branch's history, so not squashed or rebased, which put other commits there.
+ */
+function selectMergedKeeping(
+  sql: SqlStorage,
+  branch: string,
+  oid: Repo.Oid,
+  limit: number,
+): Repo.Oid[] {
+  return sql
+    .exec<{ oid: string }>(
+      "SELECT merged_oid AS oid FROM pulls INDEXED BY pulls_head_oid WHERE head_oid = ? AND base_ref = ? " +
+        "AND merged_oid IS NOT NULL AND merge_method IN ('merge', 'push') LIMIT ?",
+      oid,
+      branch,
+      limit,
+    )
+    .toArray()
+    .map((r) => r.oid);
+}
+
 /** The pulls that had `oid` as a head, merged as it or brought it in: the commit page's pulls, the newest first. */
 function selectCommitPulls(
   sql: SqlStorage,
@@ -3653,6 +3675,7 @@ export {
   selectNoted,
   selectMergedInto,
   selectMergedWithHead,
+  selectMergedKeeping,
   insertRevision,
   selectLastPushAt,
   selectLastRequestAt,

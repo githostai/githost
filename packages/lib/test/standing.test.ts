@@ -49,6 +49,33 @@ void test("a turn that ended with the goal not done isn't resting, until somebod
   assert.deepEqual(is({ goal: null, session }), ["resting", null, 90]);
 });
 
+void test("one whose goal isn't done, and that goes on by itself, waits for that (githost#1155)", () => {
+  const waits = { since: 66, started: null, on: [], until: null } as const;
+  const asleep = { state: "asleep", since: 90 } as const;
+  const wake = { ...waits, until: 99 };
+  assert.deepEqual(is({ goal: IDLE, waits: wake }), ["waiting", null, 66]);
+  assert.equal(is({ goal: IDLE, waits: wake, session: asleep })[0], "waiting");
+  const command = { ...waits, started: { count: 1, kind: "command" } } as const;
+  assert.deepEqual(is({ goal: IDLE, waits: command }), ["waiting", null, 66]);
+  // The command went with its machine, and nothing wakes a session that's over.
+  assert.deepEqual(is({ goal: IDLE, waits: command, session: asleep }), [
+    "goal-not-done",
+    "idle",
+    50,
+  ]);
+  const over = { state: "none", since: 90 } as const;
+  assert.equal(
+    is({ goal: IDLE, waits: wake, session: over, turn: undefined })[0],
+    "goal-not-done",
+  );
+  // A word that asked for nothing brings nobody back to it.
+  assert.deepEqual(is({ goal: IDLE, waits: { ...waits, on: ["message"] } }), [
+    "goal-not-done",
+    "idle",
+    50,
+  ]);
+});
+
 void test("one that was woken is working, though its goal still reads idle", () => {
   assert.deepEqual(is({ goal: IDLE, turn: IN_TURN }), ["working", null, 60]);
 });
@@ -165,6 +192,9 @@ void test("what it waits for is said as far as it's known, and what it started e
 
 void test("a fact that isn't known never gives an answer that no known value would give", () => {
   const wait = { since: 66, started: null, on: ["review"], until: null };
+  const wake = { ...wait, on: [], until: 99 };
+  const started = { count: 1, kind: "command" } as const;
+  const command = { ...wait, on: [], started };
   const known = {
     turn: [
       { in: true, since: 60 },
@@ -172,7 +202,7 @@ void test("a fact that isn't known never gives an answer that no known value wou
     ],
     unheardSince: [null, 65],
     writtenSince: [true, false],
-    waits: [null, wait],
+    waits: [null, wait, wake, command],
   } as const;
   const goals = [null, IDLE, facts({}).goal, { ...IDLE, state: "says_done" }];
   const states = [

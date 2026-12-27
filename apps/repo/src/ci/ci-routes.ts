@@ -975,7 +975,7 @@ const CI_ROUTES: readonly Route[] = [
     accepts: write,
     subrequests: 1,
     summary:
-      "{bytes}: set the cache cap, 1 to MAX_CACHE_BYTES (settings:write), else 422. Ci.CachePolicy.",
+      "{bytes}: set the cache cap, 1 to MAX_CACHE_BYTES (settings:write; an administrator, where it's archived), else 422. Ci.CachePolicy.",
     rows: { read: 10, written: 4 },
   },
   {

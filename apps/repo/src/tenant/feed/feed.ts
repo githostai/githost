@@ -5,6 +5,7 @@
 
 import type * as Directory from "../directory/directory.ts";
 import type * as Ingest from "../ingest/ingest.ts";
+import type { Stands } from "@githost/lib/standing";
 import type * as Listing from "../listing/listing.ts";
 import type * as Reach from "../reach/reach.ts";
 import type * as Reviews from "../reviews/reviews.ts";
@@ -213,6 +214,15 @@ interface AgentsNowAnswer {
      * else's machine, which is theirs alone to hear.
      */
     readonly asks: Listing.Asks | null;
+    /**
+     * How it stands, as the lists say it (standing.ts), for whoever waits for it: null where it has no listing row.
+     * Whom it waits for itself isn't said, only whether that's the reader.
+     */
+    readonly stands:
+      | (Pick<Stands, "is" | "since" | "cause"> & {
+          readonly forYou: boolean;
+        })
+      | null;
     /** What it last said it was on, to SAID_SHOWN; null when it has said nothing. */
     readonly said: {
       readonly text: string;

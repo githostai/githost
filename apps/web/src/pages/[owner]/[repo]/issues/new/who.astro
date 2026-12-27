@@ -1,6 +1,6 @@
 ---
 // Who takes the default branch's failure (githost#1130): Home's "Put somebody on it". The agents who can, each with
-// what it was asked for, first whoever pushed the commit that failed. Choosing one opens an issue about the failure,
+// what it was asked for and what it last said, since one may be on it with no issue about it (githost#1135), first whoever pushed the commit that failed. Choosing one opens an issue about the failure,
 // assigned to them, and lands on it. What the issue says is worked out here from how the branch stands, never taken from
 // the address, so a link can't put words to an agent in the reader's name.
 import Blankslate from "../../../../../components/Blankslate.astro";
@@ -15,7 +15,7 @@ import { viewerCan } from "../../../../../lib/can";
 import { abilities } from "../../../../../lib/collab";
 import { failure } from "../../../../../lib/collab-forms";
 import { agentShown, issuePath, pullPath, repoIssuesPath, repoParam } from "../../../../../lib/format";
-import { failedAt, failingTitle, issueAbout, issueOf } from "../../../../../lib/home/failing";
+import { failedAt, failingTitle, issueAbout, issueOf, mayBeFixed, newerSaid, othersSaid, runsSaid } from "../../../../../lib/home/failing";
 import { readableRepos } from "../../../../../lib/home/read";
 import { loadFound } from "../../../../../lib/page";
 import { agentsHere } from "../../../../../lib/people-box/agents-here";
@@ -37,6 +37,7 @@ const owner = full.split("/")[0] ?? full;
 const standing = await loadFound(Astro, "How this repository's branch stands", () => readableRepos(s, [found.repoId]));
 if (standing instanceof Response) return standing;
 const failing = standing.failing[0];
+const runs = failing === undefined ? undefined : runsSaid(failing);
 // Somebody who can't assign anyone can still say it's failing.
 const can = abilities(me, repo, { user: { login: me.name, type: "User" }, state: "open", locked: false } as never);
 if (failing !== undefined && !can.can_label.ok) return Astro.redirect(issueAbout(failing, Astro.url.origin), 303);
@@ -73,7 +74,8 @@ const isPusher = (login: string) => login.toLowerCase() === pusher?.toLowerCase(
     ) : (
       <>
         <PageHeader title="Who should fix it?" />
-        <p class="wf-what ink-links">{failingTitle(failing)}: {failing.check === null ? <a href={failedAt(failing)}>its checks failed</a> : <><a href={failedAt(failing)}>{failing.check.name}</a> failed</>}. Whoever you choose is given an issue about it, from you.</p>
+        <p class="wf-what ink-links">{failingTitle(failing)}: {failing.check === null ? <a href={failedAt(failing)}>its checks failed</a> : <><a href={failedAt(failing)}>{failing.check.name}</a>{othersSaid(failing)} failed</>}. One of these agents may be on it already, so read what each last said. Whoever you choose is given an issue about it, from you.</p>
+        {mayBeFixed(failing) && <p class="wf-what ink-links">{newerSaid(failing)} {failing.last?.again === "running" ? "Its answer may come before you need anybody." : runs !== undefined && <>{runs.byHand ? "To find out before you ask anybody, " : runs.before}<a href={runs.href}>{runs.link}</a>.</>}</p>}
         {error !== null && <Flash variant="danger" title="Not given to anybody." focus>{error}</Flash>}
         <form class="wf-find" role="search" method="get">
           <label for="wf-q" class="sr-only">Find an agent by its name or what it was asked for</label>
@@ -96,8 +98,8 @@ const isPusher = (login: string) => login.toLowerCase() === pusher?.toLowerCase(
                       <div class="box-row-main">
                         <span class="wf-name">{shown}</span>{a.held !== undefined && <span class="wf-held"> {a.held}</span>}
                         {isPusher(a.login) && <div class="box-row-meta wf-pushed">Pushed the commit that failed</div>}
-                        {a.asked !== undefined ? <div class="box-row-meta wf-on">{a.asked.yours ? "You asked" : "Asked for"}: {a.asked.words}</div>
-                        : a.doing !== undefined && <div class="box-row-meta wf-on">Last said: {a.doing}</div>}
+                        {a.asked !== undefined && <div class="box-row-meta wf-on">{a.asked.yours ? "You asked" : "Asked for"}: {a.asked.words}</div>}
+                        {a.doing !== undefined && <div class="box-row-meta wf-on">Last said: {a.doing}</div>}
                       </div>
                       <div class="box-row-side"><Button type="submit" name="who" value={a.login} aria-label={`Choose ${shown}`}>Choose</Button></div>
                     </li>

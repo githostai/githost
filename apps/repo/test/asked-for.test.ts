@@ -10,8 +10,11 @@ import type { Principal } from "@githost/lib/claims";
 import { beforeAll, expect, it } from "vitest";
 import tables from "../migrations/asked-for/0001-tables.sql";
 import jobs from "../migrations/asked-for/0002-jobs.sql";
+import doneBySetter from "../migrations/asked-for-done/0001-index.sql";
 import type * as AskedFor from "../src/tenant/asked-for/asked-for.ts";
+import * as AskedForOps from "../src/tenant/asked-for/asked-for-ops.ts";
 import * as AskedForSql from "../src/tenant/asked-for/asked-for-sql.ts";
+import type * as Listing from "../src/tenant/listing/listing.ts";
 import type { TenantDomain } from "../src/tenant/tenant-domain.ts";
 import { TENANT_ROUTES } from "../src/tenant/tenant-routes.ts";
 import { addRepo } from "./directory.ts";
@@ -535,6 +538,7 @@ it("fills itself from the goals an owner's agents have as it writes them after",
         "FROM agent_listing WHERE goal_sentence = 'Fill the cistern'",
     );
     sql.exec(jobs);
+    sql.exec(doneBySetter);
     expect(kept(sql)).toEqual(written);
   });
 });
@@ -1042,6 +1046,153 @@ it("says what the agent last said while it had the job, until that's taken back"
   expect(await saidOf()).toBeUndefined();
 });
 
+/** What Home is answered of what `seal`'s reader asked for themselves that was called done since `since`. */
+async function homeOf(seal: string, since = 0): Promise<AskedFor.DoneJobs> {
+  const quarter = Math.floor(Date.now() / 900_000) * 900_000;
+  const days = [quarter - 86_400_000, quarter + 900_000].join(",");
+  const { status, text } = await answer(
+    "GET",
+    `/agents/home?at=${days}&month=${days}&since=${String(since)}`,
+    seal,
+  );
+  expect(status, text).toBe(200);
+  return (JSON.parse(text) as Listing.Home).askedFor;
+}
+
+it("tells Home what the reader asked for themselves that's done, whichever agent had it, and nothing that somebody else asked (githost#1154)", async () => {
+  const before = Date.now() - 60_000;
+  const called = (
+    minutes: number,
+    more: Readonly<Record<string, unknown>> = {},
+  ) => ({ ...doneBy(""), at: before + minutes, ...more });
+  const finish = async (
+    words: string,
+    call: Readonly<Record<string, unknown>>,
+    changed: Readonly<Record<string, unknown>> = {},
+  ): Promise<number> => {
+    const id = await agentOf([MINE], "Rest");
+    await deliver(
+      "account",
+      id,
+      now(goalOf(id, words, "done"), { lastCall: call, ...changed }),
+    );
+    return id;
+  };
+  const merged = await finish(
+    "Put the hours on the boats page",
+    called(1, { pull: { repo: "octo-org/held", number: 9 } }),
+  );
+  const shown = await finish(
+    "Count the ropes",
+    called(2, {
+      evidence: [
+        { kind: "comment", ref: "octo-org/held#3" },
+        { kind: "commit", ref: "octo-org/held@" + "e".repeat(40) },
+      ],
+    }),
+  );
+  // Somebody else's, and one that's sent back: neither is theirs to find done.
+  await finish("Paint the shed", called(3), { setBy: MINE });
+  await finish("Mend the net", called(4, { verdict: "not_yet" }), {
+    state: "working",
+  });
+  // Its agent has another job since, and has retired.
+  await deliver("account", merged, goalOf(merged, "Sweep the quay"));
+  await deliver("account", merged, {
+    type: "account/retired",
+    accountId: merged,
+    at: before + 5,
+  });
+  const { jobs, more } = await homeOf(owner, before);
+  expect(more).toBe(false);
+  expect(jobs.map((j) => [j.accountId, j.words, j.at, j.shown])).toEqual([
+    [
+      shown,
+      "Count the ropes",
+      before + 2,
+      { kind: "commit", ref: "octo-org/held@" + "e".repeat(40) },
+    ],
+    [
+      merged,
+      "Put the hours on the boats page",
+      before + 1,
+      { kind: "pull_request", ref: "octo-org/held#9" },
+    ],
+  ]);
+  expect((await homeOf(owner, before + 1)).jobs).toHaveLength(1);
+  // One that's an issue goes by its title. A token for some of the repositories is told nothing of any of it.
+  await deliver("repo", SHUT, titled(SHUT, 61, "Wind the orrery"));
+  await finish("octo-org/shut#61", called(6));
+  expect((await homeOf(owner, before)).jobs[0]?.issue).toEqual({
+    repoId: SHUT,
+    number: 61,
+    title: "Wind the orrery",
+  });
+  const one = await person(A.person, {
+    id: "t3",
+    repos: [HELD],
+    scopes: { issues: "read", pull_requests: "read" },
+    refs: null,
+    paths: null,
+    expiresAt: null,
+    agentsOrg: null,
+  });
+  const quarter = Math.floor(Date.now() / 900_000) * 900_000;
+  const days = [quarter - 86_400_000, quarter].join(",");
+  const { status, text } = await answer(
+    "GET",
+    `/agents/home?at=${days}&month=${days}&since=${String(before)}`,
+    one,
+  );
+  expect(status, text).toBe(403);
+  expect(text).not.toContain("orrery");
+});
+
+it("reads a few rows for that, by its index, however many they've asked for (githost#1154)", async () => {
+  const before = Date.now() - 30_000;
+  const cost = (): Promise<{ read: number; written: number }> =>
+    ownRowsOf(org, () => homeOf(owner, before));
+  const none = await cost();
+  const team = await Promise.all(
+    Array.from({ length: 12 }, () => agentOf([MINE, THEIRS], "Rest")),
+  );
+  const many = 6_000;
+  await inOrg((sql) => {
+    sql.exec(
+      "INSERT INTO job (id, account_id, set_at, set_by, words, now, state, called) " +
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?1) " +
+        "SELECT (3000000 + i) * 512, ?2 + (i % 12), 3000000 + i, ?3, 'Job ' || i, 0, 'done', " +
+        "json_object('verdict', 'done', 'by', ?3, 'at', CAST(?4 AS INTEGER) + i, 'reason', '', 'evidence', json('[]')) FROM n",
+      many,
+      Math.min(...team),
+      A.person,
+      before,
+    );
+    const plan = sql
+      .exec<{ detail: string }>(
+        "EXPLAIN QUERY PLAN SELECT id FROM job j INDEXED BY job_done_by WHERE state = 'done' AND set_by = ? " +
+          "AND json_extract(called, '$.at') > ? ORDER BY json_extract(called, '$.at') DESC LIMIT ?",
+        1,
+        1,
+        1,
+      )
+      .toArray()
+      .map((r) => r.detail)
+      .join();
+    expect(plan).toContain("job_done_by");
+    expect(plan).not.toContain("TEMP B-TREE");
+  });
+  const { jobs, more } = await homeOf(owner, before);
+  expect(jobs.map((j) => j.words)).toEqual(
+    Array.from({ length: 8 }, (_, i) => "Job " + String(many - i)),
+  );
+  expect(more).toBe(true);
+  const all = await cost();
+  console.log("DONE JOBS", JSON.stringify({ none, all }));
+  expect(all.read - none.read).toBeLessThanOrEqual(AskedForOps.DONE_ROWS);
+  expect(all.written).toBe(0);
+});
+
 it("costs what it declares with thousands of earlier jobs, and a handover what its agent had", async () => {
   // As many as a busy organization's agents have had, all but a member's three somebody else's.
   const few = await Promise.all(
@@ -1130,7 +1281,7 @@ it("costs what it declares, however many agents have the words", async () => {
 }, 60_000);
 
 it("says who's at work on what's about a failing branch, and to whoever may not know, what it says when nobody is", async () => {
-  const checks = (on: number | null) => ({
+  const checks = (on: number | null, assigned: readonly number[] = []) => ({
     type: "repo/checks",
     repoId: HELD,
     checks: {
@@ -1139,7 +1290,24 @@ it("says who's at work on what's about a failing branch, and to whoever may not 
       commit: "a".repeat(40),
       check: { name: "test", url: null, run: 7 },
       newer: null,
-      on: on === null ? null : { number: on, title: "It fails", isPull: false },
+      on:
+        on === null
+          ? null
+          : {
+              number: on,
+              title: "It fails",
+              isPull: false,
+              ...(assigned.length === 0 ? {} : { assigned }),
+            },
+      last: {
+        commit: "a".repeat(40),
+        at: 5,
+        url: null,
+        run: 7,
+        workflow: 3,
+        byHand: "Nightly",
+        again: "no",
+      },
     },
   });
   const byName = async (seal: string): Promise<string> => {
@@ -1158,6 +1326,12 @@ it("says who's at work on what's about a failing branch, and to whoever may not 
         repos: { working?: { accountId: number }[] }[];
       }
     ).repos.map((r) => r.working?.map((a) => a.accountId));
+  const assignedTo = async (seal: string): Promise<unknown> =>
+    (
+      JSON.parse(await byName(seal)) as {
+        repos: { assigned?: { accountId: number; login: string }[] }[];
+      }
+    ).repos.map((r) => r.assigned);
   /** Its session is up, on `issue`, or it has none. */
   const run = (accountId: number, issue: string | null) =>
     inOrg((sql) => {
@@ -1243,6 +1417,26 @@ it("says who's at work on what's about a failing branch, and to whoever may not 
     before.set(who, await byName(seal));
   expect(await working(mine)).toEqual([undefined]);
 
+  // Its workflow can be started by hand, which is said to whoever could.
+  expect(await byName(owner)).toContain('"byHand":"Nightly"');
+  expect(before.get("visitor")).toContain('"byHand":null');
+  // A token that can't read Actions isn't told a workflow's name by this either, whoever holds it.
+  expect(await byName(await token(A.person, "all", words))).toContain(
+    '"byHand":null',
+  );
+  expect(
+    await byName(await token(A.person, "all", { ...words, actions: "read" })),
+  ).toContain('"byHand":"Nightly"');
+
+  // Given to it, whatever it's on: said to the same readers as who's at work, and nothing to any other, not an id.
+  await deliver("repo", HELD, checks(23, [helper, MINE]));
+  for (const [who, seal] of Object.entries({ person: mine, owner }))
+    expect(await assignedTo(seal), who).toMatchObject([
+      [{ accountId: helper }],
+    ]);
+  for (const [who, seal] of Object.entries(others))
+    expect(await byName(seal), who).toBe(before.get(who));
+
   // In words of its own, as a lead asks: the issue is beside them.
   const goal = goalOf(helper, "Get main passing again");
   await deliver("account", helper, goal);
@@ -1256,6 +1450,9 @@ it("says who's at work on what's about a failing branch, and to whoever may not 
     "a token for all of it": await token(MINE, "all", words),
   }))
     expect(await working(seal), who).toEqual([[helper]]);
+  // At work on it, that's said in its place.
+  expect(await assignedTo(mine)).toEqual([undefined]);
+  await deliver("repo", HELD, checks(23));
   for (const [who, seal] of Object.entries(others))
     expect(await byName(seal), who).toBe(before.get(who));
   expect(before.get("visitor")).toContain('"state":"failing"');
@@ -1284,6 +1481,20 @@ it("says who's at work on what's about a failing branch, and to whoever may not 
   await deliver("account", helper, goalOf(helper, "Something else"));
   await run(helper, "octo-org/held#24");
   expect(await working(mine)).toEqual([undefined]);
+
+  // Assigned to three, and nobody at work: within it too.
+  const three = [helper];
+  while (three.length < 3)
+    three.push(await agentOf([MINE], "octo-org/held#24"));
+  await deliver("repo", HELD, checks(23, three));
+  expect(await assignedTo(mine)).toEqual([
+    [expect.anything(), expect.anything(), expect.anything()],
+  ]);
+  const given = await ownRowsOf(org, () => byName(mine));
+  await deliver("repo", HELD, checks(23));
+  const nobody = await ownRowsOf(org, () => byName(mine));
+  // Six rows each. With the ten looked at first, and none of them named, that's within the 100 for one branch.
+  expect(given.read - nobody.read).toBeLessThanOrEqual(3 * 6);
 
   // Many at it, and more that were: three are named, within what the route declares.
   for (let i = 0; i < 25; i++) {

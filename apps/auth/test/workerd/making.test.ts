@@ -206,6 +206,20 @@ describe("POST /tree/making", () => {
     }
   });
 
+  it("refuses a stopped maker", async () => {
+    await maker(OWN);
+    const stop = await send(
+      await principalSeal("person", "session"),
+      "PUT",
+      "/stop",
+      { why: null },
+    );
+    expect(stop.status).toBe(200);
+    const refused = await making(NARROWER);
+    expect(refused.status).toBe(403);
+    expect(message(refused)).toBe("A stopped agent makes no agents");
+  });
+
   it("gives a budget out of what its maker's has left, and never more; one with none spends from its maker's", async () => {
     await maker(OWN, 5_000_000);
     expect((await making(NARROWER, null, CHILD + 2)).status).toBe(200);

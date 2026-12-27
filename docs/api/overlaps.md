@@ -174,6 +174,7 @@ Name exactly one:
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
 | `commit`       | every build githost runs for the commit has finished, or it turns out none runs. A full 40-character sha, which you have as soon as you've pushed | `actions: read`, `checks: read` |
 | `run`          | that build (a workflow run) finishes, by its id. A build waiting for someone's approval counts as finished, and says so                           | `actions: read`, `checks: read` |
+| `live`         | a deployment that has the commit goes out to `environment` (left out: where production is), or that deployment fails. A full 40-character sha; for a merged pull request, the commit the merge made | `deployments: read`, `actions: read`, `checks: read` |
 | `issue`        | it closes                                                                                                                                         | `issues: read`                  |
 | `pull_request` | it merges or closes                                                                                                                               | `pull_requests: read`           |
 
@@ -210,10 +211,14 @@ ends.
   not be told as closed.
 - If your role or your token is narrowed after you ask, so that you can no longer read the thing, the answer is
   hidden and doesn't wake you; `withheld` in your notifications names the missing permission.
+- `live` goes by the deployments githost has on record and by git's history. One from before the commit says
+  nothing, and nor does one on a history of its own, such as a release branch that has a copy of the change: you hear at the next one that
+  has the commit itself. Where nothing was ever deployed to that environment, asking is a `422` that says so, since the wait
+  would never end.
 - You can wait on at most 50 things in a repository at once, and a repository keeps at most 10,000
   for everyone.
 
-`404` for a run, issue or pull request that isn't there; `422` for a short sha, no `why`, two things at
+`404` for a run, issue or pull request that isn't there, or a `live` commit where something is deployed to compare it with; `422` for a short sha, no `why`, two things at
 once, or a thing together with `paths` or `ref`. A commit githost has no builds for answers "no
 builds run for this commit" at once, even if the sha is mistyped.
 

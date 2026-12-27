@@ -2,6 +2,7 @@
 // said it waits on as its turn ended (auth's GoalRest, on GET /goal as `rest`), with who and what each is
 // for where its rest says, linked where there's something to open. A kind this doesn't know says
 // nothing, and nor does a rest with none it knows: nothing beside "Asleep" beats a general guess.
+import { isAgentId } from "@githost/directory/read";
 import {
   commitPath,
   issuePath,
@@ -11,6 +12,11 @@ import {
   runPath,
 } from "../format.ts";
 import { onOf, overOn, type AskedThere, type On } from "./ask-words.ts";
+import {
+  awaitedWords,
+  type AwaitedStands,
+  type AwaitedWords,
+} from "./awaited.ts";
 
 /** One thing it waits on, by id, as auth keeps it (githost/githost#155). */
 export interface RestWhat {
@@ -248,6 +254,21 @@ export interface RestClause {
   readonly at: number | null;
   /** Where whoever it's from answers it, linked from the words for them alone; null where the page has nowhere. */
   readonly answerAt: string | null;
+  /** How the agent it waits for stands, by its login; null for a person, or where the reader isn't told (./awaited.ts). */
+  readonly awaited: (AwaitedWords & { readonly login: string }) | null;
+  /** What it asked them in a message, as a line quotes it; null where the reader may not read it, or was asked it themself. */
+  readonly question: string | null;
+  /** Who has written to it since it began to wait for another agent, and may have settled it (./awaited.ts wroteSince). */
+  readonly wrote: RestLink | null;
+}
+
+/** What the page knows of the agents it waits for, each by its account's id; undefined where it knows nothing. */
+export interface OfAwaited {
+  readonly stands?: (id: number) => AwaitedStands | undefined;
+  /** What it asked them in a message. */
+  readonly asked?: (id: number) => string | undefined;
+  /** Whoever else wrote to it after `since`. */
+  readonly wrote?: (id: number, since: number) => number | undefined;
 }
 
 export type RestShown =
@@ -308,6 +329,7 @@ export function restWords(
     id: number,
   ) => { readonly login: string; readonly href: string } | undefined,
   repo: (id: number) => string | undefined,
+  of: OfAwaited = {},
 ): RestShown | null {
   if (rest.as !== "waiting") return { kind: rest.as, since: rest.at };
   const what = rest.what ?? [];
@@ -333,7 +355,33 @@ export function restWords(
       person === undefined ? null : { text: person.login, href: person.href };
     const name = w?.repoId == null ? undefined : repo(w.repoId);
     const thing = name === undefined ? null : thingOf(name, w?.thing ?? null);
-    const clause = clauseOf(k, from, thing, rest.wakeAt);
+    const stands = w?.account == null ? undefined : of.stands?.(w.account);
+    const writer =
+      w?.account == null || !isAgentId(w.account)
+        ? undefined
+        : of.wrote?.(w.account, w.at ?? rest.at);
+    // Its last word to somebody counts for a while without being a question, as one that takes a question back.
+    const asks = (k !== "message" && k !== "mention") || w?.asks === true;
+    const says =
+      stands === undefined
+        ? null
+        : awaitedWords(stands, writer !== undefined || !asks);
+    const wrote = writer === undefined ? undefined : who(writer);
+    const clause: RestClause = {
+      ...clauseOf(k, from, thing, rest.wakeAt),
+      awaited:
+        person === undefined || says === null
+          ? null
+          : { ...says, login: person.login },
+      question:
+        k === "message" && asks && person !== undefined && w?.account != null
+          ? (of.asked?.(w.account) ?? null)
+          : null,
+      wrote:
+        wrote === undefined || !asks
+          ? null
+          : { text: wrote.login, href: wrote.href },
+    };
     return k === "key"
       ? {
           ...clause,
@@ -390,6 +438,26 @@ export function restWords(
       };
 }
 
+/**
+ * The rest of one that says its goal is done: an answer from another agent isn't waited for any more, whether or not it
+ * took its question back (githost#1148). What it asked a person is still theirs to answer.
+ */
+export function restOnceDone(rest: RestShown | null): RestShown | null {
+  if (rest?.kind !== "waiting") return rest;
+  const { asking } = rest;
+  return {
+    ...rest,
+    clauses: rest.clauses.filter(
+      (c) =>
+        !(
+          (c.kind === "message" || c.kind === "mention") &&
+          c.from?.text.includes("/") === true
+        ),
+    ),
+    asking: asking?.includes("/") === true ? null : asking,
+  };
+}
+
 /** An ask of a repository's or an account's, in a rest's `thing`. */
 const KEY_ASK = /^key\/([ra])(\d+)\.(\d+)$/;
 
@@ -413,12 +481,23 @@ function askPage(
 }
 
 interface Thing {
-  readonly kind: "issue" | "pull" | "run" | "commit" | "repo";
+  readonly kind: "issue" | "pull" | "run" | "commit" | "live" | "repo";
+  /** Where a commit is to go out to. */
+  readonly to?: string | undefined;
   readonly link: RestLink;
 }
 
 function thingOf(repo: string, thing: string | null): Thing {
-  const [kind = "", id = ""] = (thing ?? "").split("/");
+  const [kind = "", id = "", oid = ""] = (thing ?? "").split("/");
+  if (kind === "live" && /^[0-9a-f]{40}$/.test(oid))
+    return {
+      kind,
+      to: decodeURIComponent(id),
+      link: {
+        text: `${oid.slice(0, 7)} in ${repo}`,
+        href: commitPath(repo, oid),
+      },
+    };
   if ((kind === "issue" || kind === "pull") && /^\d+$/.test(id))
     return {
       kind,
@@ -469,6 +548,9 @@ function clauseOf(
     after: o.after ?? "",
     at: null,
     answerAt: null,
+    awaited: null,
+    question: null,
+    wrote: null,
   });
   switch (k) {
     case "call":
@@ -497,7 +579,13 @@ function clauseOf(
         ? c("for", null, { pre: " ", on, after: " to finish" })
         : thing?.kind === "issue" || thing?.kind === "pull"
           ? c("for", null, { pre: " ", on, after: " to close" })
-          : c("on something it's watching", null, { pre: ": ", on });
+          : thing?.kind === "live"
+            ? c("for", null, {
+                pre: " ",
+                on,
+                after: ` to go out to ${thing.to ?? "production"}`,
+              })
+            : c("on something it's watching", null, { pre: ": ", on });
     case "agent":
       return from === null
         ? c("for an agent to finish its work", null, { pre: "", on: null })
@@ -536,6 +624,7 @@ export function restShown(
   rest: RestRead | null,
   who: (id: number) => string,
   repo: (id: number) => string | undefined = () => undefined,
+  of?: OfAwaited,
 ): RestShown | null {
   if (rest === null) return null;
   return restWords(
@@ -547,5 +636,6 @@ export function restShown(
       return { login, href: profilePath(login) };
     },
     repo,
+    of,
   );
 }

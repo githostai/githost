@@ -107,7 +107,7 @@ const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
   {/* Not certain, as stops is: Claude may be signed in some way githost-runner can't see. */}
   {on && stops === null && r.claudeSignedIn === false && (
     <div class="flash flash-attention small" role="status">
-      <p>githost-runner couldn't find a Claude Code sign-in here. If agents don't work here, run <code>claude auth login</code> on this computer. Then start again any that stopped.</p>
+      <p>githost-runner couldn't find a Claude Code sign-in on {inWords(r)}. If agents don't work there, run <code>claude auth login</code> on that computer. Then start again any that stopped.</p>
     </div>
   )}
   {(r.conditions.length > 0 || stops !== null) && (

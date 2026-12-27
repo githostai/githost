@@ -7,6 +7,7 @@ import { resolve } from "node:path";
 import { after, before, describe, it } from "node:test";
 import { Miniflare } from "miniflare";
 import { importSigningKey, signClaims } from "@githost/lib/claims-sign";
+import { signPortGrant } from "@githost/lib/port-grant";
 import { makeKeys } from "../../../config/keys.ts";
 import { workerOptions } from "../../../scripts/workers.ts";
 import {
@@ -30,6 +31,22 @@ const OWN = {
   idleMinutes: 30,
 };
 let mf: Miniflare;
+
+/** The Worker with one path more, `/test/keep`: what a start would have kept in this container's object. */
+const keeping = (inner: string): { name: string; contents: string } => ({
+  name: "keeping.js",
+  contents: `import * as engine from "./${inner}";
+export * from "./${inner}";
+export default engine.default;
+export class ContainerDomain extends engine.ContainerDomain {
+  async fetch(request) {
+    if (new URL(request.url).pathname !== "/test/keep") return super.fetch(request);
+    for (const [key, value] of Object.entries(await request.json())) this.ctx.storage.kv.put(key, value);
+    return new Response(null, { status: 204 });
+  }
+}
+`,
+});
 
 async function seal(
   iss: "repo" | "api",
@@ -65,18 +82,77 @@ async function boot(
   return { status: res.status, text: await res.text() };
 }
 
+/** Account 101's own codespace, by the kind of name auth gives one. */
+const MY_CODESPACE = "harbor-" + "7".repeat(16);
+/** The container's object by its runner's name. */
+const container = async (runnerId: string) =>
+  (
+    await mf.getDurableObjectNamespace("ContainerDomain", "githost-engine")
+  ).getByName(runnerId);
+
+/** Three machines, as booted: an agent's, one that holds account 101's own secrets, and 101's own codespace. */
+async function machines(): Promise<void> {
+  const record = (of: object): object => ({ of });
+  const agent = { ownerId: 101, agentId: 7 };
+  for (const [runnerId, kept] of [
+    ["m-agent", { container: record({ ...agent, runnerId: "m-agent" }) }],
+    [
+      "m-holds",
+      {
+        container: record({ ...agent, runnerId: "m-holds" }),
+        "secrets-of": 101,
+      },
+    ],
+    [
+      "m-own",
+      {
+        container: record({
+          ownerId: 101,
+          codespace: MY_CODESPACE,
+          runnerId: "m-own",
+        }),
+      },
+    ],
+  ] as const) {
+    const res = await (
+      await container(runnerId)
+    ).fetch("https://container/test/keep", {
+      method: "POST",
+      body: JSON.stringify(kept),
+    });
+    assert.equal(res.status, 204);
+  }
+}
+
+/** A grant to see an app, signed `at` by `iss`: auth's is the one that opens it. */
+async function port(
+  grant: Parameters<typeof signPortGrant>[1],
+  iss: "auth" | "repo" = "auth",
+  at = Date.now(),
+): Promise<string> {
+  const ring = keys.service[iss];
+  assert.ok(ring !== undefined);
+  const key = await importSigningKey(ring, { iss, ring: "service" });
+  return (await signPortGrant(key, grant, at)).grant;
+}
+
 before(async () => {
   const built = await builtWorker(resolve(import.meta.dirname, ".."));
   const ring = keys.service.engine;
   assert.ok(ring !== undefined);
   mf = new Miniflare({
     workers: [
-      workerOptions(built, {
-        SERVICE_KEYS: ring,
-        SERVICE_PUBLIC_KEYS: keys.servicePublic,
-        PRINCIPAL_PUBLIC_KEYS: keys.principalPublic,
-        RUNNER_SECRET: "s".repeat(40),
-      }),
+      workerOptions(
+        built,
+        {
+          SERVICE_KEYS: ring,
+          SERVICE_PUBLIC_KEYS: keys.servicePublic,
+          PRINCIPAL_PUBLIC_KEYS: keys.principalPublic,
+          RUNNER_SECRET: "s".repeat(40),
+        },
+        undefined,
+        keeping,
+      ),
     ],
     cf: false,
     enableDevRegistry: false,
@@ -136,6 +212,104 @@ void describe("ContainerDomain", () => {
     assert.equal(await call(good, "machine/rm?path=x"), 404);
     assert.equal(await call(good, "machine/ls", "PUT"), 405);
     // Running ones are machine-door.test.ts's: Miniflare binds no Container.
+  });
+
+  void it("opens a machine only for whom it's booted, and one that holds a person's own secrets for them alone", async () => {
+    await machines();
+    const mine = await seal("repo", "container.machine", 7);
+    const another = await seal("repo", "container.machine", 8);
+    const person = await seal("repo", "container.machine", 101);
+    const stranger = await seal("repo", "container.machine", 102);
+    // 409: let in, and it isn't running.
+    for (const [machine, bearer, by, status, type] of [
+      ["m-agent", mine, 102, 409, "not-running"],
+      ["m-agent", another, 101, 403, "service-refused"],
+      ["m-agent", person, 101, 403, "service-refused"],
+      ["m-holds", mine, 101, 409, "not-running"],
+      ["m-holds", mine, 102, 403, "machine-secrets-person-only"],
+      ["m-holds", mine, undefined, 403, "machine-secrets-person-only"],
+      ["m-own", person, 101, 409, "not-running"],
+      ["m-own", person, 102, 403, "service-refused"],
+      ["m-own", person, undefined, 403, "service-refused"],
+      ["m-own", stranger, 102, 403, "service-refused"],
+    ] as const) {
+      const res = await (
+        await container(machine)
+      ).fetch("https://container/machine/ls?path=", {
+        headers: {
+          authorization: "Bearer " + bearer,
+          ...(by === undefined ? {} : { "x-githost-by": String(by) }),
+        },
+      });
+      const text = await res.text();
+      const at = `${machine} by ${String(by)}: ${text}`;
+      assert.equal(res.status, status, at);
+      assert.ok(text.includes(type), at);
+    }
+  });
+
+  void it("shows an app only on auth's grant for this machine, and the person's own to them alone", async () => {
+    await machines();
+    const now = Date.now();
+    const agent = { agentId: 7, runnerId: "m-agent", by: 102, port: 3000 };
+    const own = {
+      codespace: MY_CODESPACE,
+      runnerId: "m-own",
+      by: 101,
+      port: 3000,
+    };
+    const holds = { ...agent, runnerId: "m-holds" };
+    for (const [machine, grant, status, type] of [
+      ["m-agent", await port(agent), 409, "not-running"],
+      ["m-agent", undefined, 403, "service-refused"],
+      ["m-agent", await port(agent, "repo"), 403, "service-refused"],
+      [
+        "m-agent",
+        await port(agent, "auth", now - 120_000),
+        403,
+        "service-refused",
+      ],
+      ["m-agent", await port(holds), 403, "service-refused"],
+      ["m-agent", await port({ ...agent, agentId: 8 }), 403, "service-refused"],
+      [
+        "m-agent",
+        await port({ ...own, runnerId: "m-agent" }),
+        403,
+        "service-refused",
+      ],
+      [
+        "m-none",
+        await port({ ...agent, runnerId: "m-none" }),
+        403,
+        "service-refused",
+      ],
+      ["m-holds", await port({ ...holds, by: 101 }), 409, "not-running"],
+      ["m-holds", await port(holds), 403, "machine-secrets-person-only"],
+      ["m-own", await port(own), 409, "not-running"],
+      ["m-own", await port({ ...own, by: 102 }), 403, "service-refused"],
+      [
+        "m-own",
+        await port({ ...own, codespace: "harbor-" + "8".repeat(16) }),
+        403,
+        "service-refused",
+      ],
+      [
+        "m-own",
+        await port({ ...agent, runnerId: "m-own" }),
+        403,
+        "service-refused",
+      ],
+    ] as const) {
+      const res = await (
+        await container(machine)
+      ).fetch("https://container/port/", {
+        headers: grant === undefined ? {} : { "x-githost-grant": grant },
+      });
+      const text = await res.text();
+      const at = `${machine} on ${String(grant)}: ${text}`;
+      assert.equal(res.status, status, at);
+      assert.ok(text.includes(type), at);
+    }
   });
 
   void it("says when this githost runs no containers", async () => {

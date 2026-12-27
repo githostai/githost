@@ -515,11 +515,15 @@ describe("reclaim", () => {
     await list(hidden.slice(0, 8));
     const first = await merging();
     expect(first.merge.every((k) => visible.includes(k))).toBe(true);
+    // Not given the hidden packs to lean on, and told they're live, so the engine keeps its copies.
+    expect(first.req.scope.keys.some((k) => hidden.includes(k))).toBe(false);
+    expect(first.req.job).toMatchObject({ apart: hidden.slice(0, 8) });
     // Refused, so the visible merge is due still.
     await reportAndSwap(9274, first.req, { ok: false, error: "again" });
     await list(hidden.slice(8));
     const second = await merging();
     expect(second.merge.every((k) => hidden.includes(k))).toBe(true);
+    expect(second.req.job).not.toHaveProperty("apart");
     await reportAndSwap(9274, second.req, {
       ok: true,
       kind: "repack",

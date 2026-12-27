@@ -725,6 +725,18 @@ describe("an agent's goal", () => {
     });
   });
 
+  it("needs no words with a person's done, and does with a not yet or an agent's (githost#1142)", async () => {
+    await start(null);
+    await set();
+    await claim();
+    const none = { reason: " " };
+    expect((await judge("not_yet", "person", none)).status).toBe(422);
+    expect((await judge("done", "person", none)).body).toMatchObject({
+      goal: null,
+      lastCall: { verdict: "done", reason: "" },
+    });
+  });
+
   it("called done or cleared, lets a sleeping agent sleep: it reads so at its next turn, and a new goal or not yet still wakes it (githost#819)", async () => {
     await start(null);
     /** The line it's told a change by, and whether its session was woken for it. */
@@ -1970,6 +1982,37 @@ describe("an agent's goal", () => {
     expect(await looks()).toEqual([]);
   });
 
+  it("only stops counting what an agent whose goal is idle left running, and asks and tells nobody (githost#1155)", async () => {
+    await start(null);
+    await set();
+    await moveTo("running");
+    const { goal } = (await turn(null)).body as { goal: { version: number } };
+    const { version } = goal;
+    await rest({ version });
+    expect(await goalState()).toBe("idle");
+    const at = Date.now() + 7_200_000;
+    await rest({ version, as: "waiting", on: ["background"], lookAt: at });
+    expect(await goalState()).toBe("idle");
+    expect(await looksQueued()).toEqual([at]);
+    const news = () =>
+      inAgent(
+        (c) =>
+          c.sql
+            .exec("SELECT 1 FROM actor_queue WHERE type = 'goal/message'")
+            .toArray().length,
+      );
+    const told = await news();
+    await inAgent((c) => {
+      const session = SessionSql.selectLive(c.sql, AGENT)?.id ?? "";
+      GoalOps.lookAgain(c, { type: "goal/look", session, at });
+    });
+    expect(await lastRest()).toMatchObject({ as: "idle", on: [] });
+    expect(await goalState()).toBe("idle");
+    expect(await news()).toBe(told);
+    await pass();
+    expect(await looks()).toEqual([]);
+  });
+
   it("tells whoever set the goal, and wakes nobody, where it slept on nothing but what it had left running (githost#984)", async () => {
     await start(null);
     await set();
@@ -2144,6 +2187,63 @@ describe("an agent's goal", () => {
         280,
       );
       expect(JSON.stringify(events)).not.toContain(WORDS.body);
+    });
+
+    it("hears when it read a Not yet, for whoever sent it back, and nothing as it reads any other goal (githost#1142)", async () => {
+      const facts = async () =>
+        (await sentTo(env.TenantDomain, HOME))
+          .filter((s) => s.path === "/replication/deliver")
+          .flatMap((s) => (s.body as { events: { type: string }[] }).events)
+          .filter((e) => e.type === "account/goal")
+          .map((e) => {
+            const call: unknown = Reflect.get(e, "lastCall");
+            return call === null
+              ? null
+              : (Reflect.get(Object(call) as object, "read") as unknown);
+          });
+      const reads = async () => {
+        const at = await inAgent((c) => {
+          const goal = GoalSql.select(c.sql, AGENT);
+          return goal === undefined ? 0 : Goal.asOf(goal);
+        });
+        await call("agent", "POST", "/goal/answered", {
+          wrote: [],
+          goalAt: at,
+        });
+        await runDurableObjectAlarm(stubOf("agent"));
+        return at;
+      };
+      await set(named("Find the boat"));
+      await reads();
+      expect(await facts()).toEqual([null]);
+      await claim();
+      await judge("not_yet");
+      await runDurableObjectAlarm(stubOf("agent"));
+      expect((await facts()).at(-1)).toEqual({ at: null });
+      const sent = await facts();
+      const at = await reads();
+      const read = await facts();
+      expect(read.length).toBe(sent.length + 1);
+      expect(
+        Number(Reflect.get(Object(read.at(-1)) as object, "at")),
+      ).toBeGreaterThanOrEqual(at);
+      // Handed over again, it was read already.
+      await reads();
+      expect((await facts()).length).toBe(read.length);
+      // Another goal: what was said of the one before is still told, dated before this one was set, and not that it was read.
+      await set(named("Paint the boat"));
+      await runDurableObjectAlarm(stubOf("agent"));
+      const last = (await sentTo(env.TenantDomain, HOME))
+        .filter((r) => r.path === "/replication/deliver")
+        .flatMap((r) => (r.body as { events: { type: string }[] }).events)
+        .filter((e) => e.type === "account/goal")
+        .at(-1);
+      const of = (from: unknown, key: string): unknown =>
+        Reflect.get(Object(from) as object, key);
+      const said = of(last, "lastCall");
+      expect(of(said, "verdict")).toBe("not_yet");
+      expect(Number(of(said, "at"))).toBeLessThan(Number(of(last, "setAt")));
+      expect(of(said, "read")).toBeUndefined();
     });
 
     // How each itself stood: that another took its place is for its home to see, which has them all.
@@ -2505,8 +2605,9 @@ describe("an agent's goal", () => {
       // Its state, its rest (the one before it read, as above, and once more for whether its person had just answered, #1067),
       // the look taken back, its home told, and the word to whoever set the goal.
       idle: [19, 8],
-      // Its state, its home told, and once that it read the Not yet its session began with.
-      takenUp: [16, 3],
+      // Its state, its home told, and once that it read the Not yet its session began with, which its home hears too,
+      // so that whoever sent it back does (githost#1142).
+      takenUp: [26, 4],
     });
   });
 

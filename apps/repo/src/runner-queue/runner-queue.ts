@@ -450,6 +450,13 @@ interface Job {
   readonly message?: string | undefined;
   /** A start's, when its agent moved here: the session it left, and the computer that went offline. */
   readonly moved_from?: JobMovedFrom | undefined;
+  /**
+   * githost's own note on a start, resume or renewal a person asked for: on their computer it waits until that's
+   * back, however long that takes, and begins if it's still wanted (githost#1156).
+   */
+  readonly lasts?: true | undefined;
+  /** When it was asked for, where it `lasts` and is handed over long after (jobs-ops.ts, `handed`): its words may name a time that has passed. */
+  readonly asked_at?: string | undefined;
   /** Where the agent was stopped, for a start on another machine, which has none of that conversation (githost#742). */
   readonly stopped_on?: JobMovedFrom | undefined;
   /** A start's or a renew's, of an agent somebody took over since its last conversation began (githost#835). */
@@ -504,7 +511,10 @@ interface Job {
 }
 
 /** What a job asks, before it is queued. */
-type JobSpec = Omit<Job, "id" | "lease_until" | "idle_timeout_minutes">;
+type JobSpec = Omit<
+  Job,
+  "id" | "lease_until" | "idle_timeout_minutes" | "asked_at"
+>;
 
 /** `POST /jobs`: a job, and the ids githost keys it by. The row's owner must be `ownerId`. */
 interface EnqueueBody {
@@ -655,6 +665,11 @@ interface JobResult {
    */
   readonly ended?: RenewedOld | undefined;
 }
+
+/** `POST /jobs/:jobId/stands`: whether a start that waited for its computer is still wanted; if not, why, after "called off: ". */
+type StandsBody =
+  | { readonly stands: true }
+  | { readonly stands: false; readonly why: string };
 
 /** What a renewal's runner did with the old session (JobResult.ended). */
 type RenewedOld =
@@ -1012,6 +1027,7 @@ export type {
   TakeAnswer,
   JobResult,
   RenewedOld,
+  StandsBody,
   SessionState,
   QueueSession,
   StoredJob,

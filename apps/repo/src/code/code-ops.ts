@@ -32,6 +32,7 @@ import * as CodeSlow from "./code-slow.ts";
 import { together } from "./code-together.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as PacksSql from "../packs/packs-sql.ts";
+import { sizeOf } from "../packs/plan.ts";
 import { lazyFor, readableFor } from "../packs/readable-ops.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
 import type { CodeFailed, RepoName } from "../packs/packs.ts";
@@ -121,7 +122,7 @@ async function grantWith(
 ): Promise<CodeGranted> {
   const packs = PacksSql.select(context.sql);
   const granted = await grantFor(context, purpose, forId, packs, borrowed);
-  return { ...granted, lazy: lazyFor(context, packs) };
+  return { ...granted, ...sizeOf(packs), lazy: lazyFor(context, packs) };
 }
 
 /** codeGrant for a surface's read, which says when nobody's signed in: the engine has a few places for those. */
@@ -581,14 +582,26 @@ function cameBy(
   return out;
 }
 
+/** The most pulls of one head whose merge is looked for on the default branch: nearly always there's one. */
+const MAX_MERGED_HEAD = 5;
+
 /**
- * Whether the default branch has had commit `oid` as its tip and still holds it, by the ref log alone (githost#1142).
- * Anybody can open a commit at a repository's address, a fork's too, so one that the log doesn't show isn't said to be
- * there. Not by commit_pushes: a push that moved one branch and was refused another records all of its commits as the
- * one's. Rather a page that says "maybe" of a commit below a push's tip than one that vouches for a stranger's.
+ * Whether the default branch holds commit `oid`, by what githost recorded alone (githost#1142): it has had it as its
+ * tip, or had a pull request merged whose last head it was (githost#1130), and hasn't been replaced since. The merge has
+ * to have kept the head itself, which a squash or a rebase doesn't. Anybody can open a commit at a repository's address,
+ * a fork's too, so one that neither shows isn't said to be there. Not by commit_pushes: a push that moved one branch and
+ * was refused another records all of its commits as the one's. Rather a page that says "maybe" of a commit below a
+ * push's tip than one that vouches for a stranger's.
  */
-const hasLanded = ({ sql, entity }: Repo.Context, oid: Repo.Oid): boolean =>
-  RefsSql.hasHeld(sql, "refs/heads/" + entity.defaultBranch, oid);
+function hasLanded({ sql, entity }: Repo.Context, oid: Repo.Oid): boolean {
+  const branch = entity.defaultBranch;
+  const held = (tip: Repo.Oid): boolean =>
+    RefsSql.hasHeld(sql, "refs/heads/" + branch, tip);
+  return (
+    held(oid) ||
+    PullsSql.selectMergedKeeping(sql, branch, oid, MAX_MERGED_HEAD).some(held)
+  );
+}
 
 type BlameCommits = CodeActions["blame"]["answer"]["commits"];
 

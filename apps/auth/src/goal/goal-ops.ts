@@ -131,19 +131,20 @@ function parseClaimBody(body: unknown): Goal.ClaimBody {
   };
 }
 
-/** POST /goal/calls's body. */
+const noReason =
+  "reason: why, in at most " + String(Goal.MAX_REASON) + " characters";
+
+/** POST /goal/calls's body. A done may say nothing here: whether it must is by who calls it (call). */
 function parseCallBody(body: unknown): Goal.CallBody {
   const { verdict, reason, version, questions } = isRecord(body) ? body : {};
   if (verdict !== "done" && verdict !== "not_yet")
     throw invalid("verdict: done or not_yet");
   if (
     typeof reason !== "string" ||
-    reason.trim() === "" ||
+    (reason.trim() === "" && verdict !== "done") ||
     reason.length > Goal.MAX_REASON
   )
-    throw invalid(
-      "reason: why, in at most " + String(Goal.MAX_REASON) + " characters",
-    );
+    throw invalid(noReason);
   const named: unknown = questions ?? [];
   const ids: readonly unknown[] = Array.isArray(named) ? named : [null];
   if (
@@ -789,8 +790,7 @@ function callAs(
         login +
         "'s goal was overruled, " +
         verdictSaid(verdict) +
-        ": " +
-        reason,
+        (reason === "" ? "." : ": " + reason),
     });
   const done = verdict === "done";
   // Whoever calls it has read what they were told of it and what it wrote them on its issue, and by done has
@@ -932,6 +932,8 @@ async function call(
   now: number,
 ): Promise<Goal.View> {
   const by = await SessionOps.requireMayRun(access);
+  // A person has looked, and needn't prove it (githost#1142). An agent answers for what it judged, so it says why.
+  if (body.reason === "" && isAgentId(by.id)) throw invalid(noReason);
   const { context } = access;
   const { sql } = context;
   const agent = SessionOps.refreshAgent(context);
@@ -1018,7 +1020,7 @@ function turn(
       };
     if (goal.heardAt === 0) {
       const began = beganOn(live, goal);
-      if (began !== undefined) GoalSql.noteHeard(sql, accountId, began);
+      if (began !== undefined) GoalToldOps.heard(context, goal, began, now);
     }
     const { sentence, issue, version } = goal;
     const takenUp =
@@ -1185,9 +1187,13 @@ function answered(
   const { accountId } = context.entity;
   SessionOps.takeAnswers(context, body.wrote);
   if (body.goalAt === null) return;
-  const goal = GoalSql.select(context.sql, accountId);
-  if (goal?.heardAt === 0 && body.goalAt >= Goal.asOf(goal))
-    GoalSql.noteHeard(context.sql, accountId, Date.now());
+  const { goalAt } = body;
+  context.storage.transactionSync(() => {
+    const goal = GoalSql.select(context.sql, accountId);
+    const now = Date.now();
+    if (goal?.heardAt === 0 && goalAt >= Goal.asOf(goal))
+      GoalToldOps.heard(context, goal, now, now);
+  });
 }
 
 /**
@@ -1236,9 +1242,10 @@ function rest(
     if (!held || goal.version !== body.version) return;
     const ownWork = as === "waiting" && on.some(isOwnWork);
     // Idle already, it has had its nudge for this spell of work, so there's nothing to look again for
-    // until work of its own moves.
+    // until work of its own moves. What it left running counts for a time all the same (lookAgain).
     const lookAt =
-      as === "waiting" && (goal.state === "working" || ownWork)
+      as === "waiting" &&
+      (goal.state === "working" || ownWork || on.includes("background"))
         ? body.lookAt
         : null;
     // Read before this rest takes the place of the one it answers.
@@ -1310,6 +1317,9 @@ function justAnswered(
  * Asleep, it isn't woken for what it had left running alone: that stopped with its machine, and it would start the same
  * server again and rest on it, time after time (githost#984). Where its computer is only offline, a wake would start it
  * somewhere else. It's idle, and whoever set its goal hears.
+ *
+ * Its goal idle already, it isn't asked and nobody is told: both have been. It only no longer reads as going on by
+ * itself, which a server left running would have it do for good (githost#1155).
  */
 function lookAgain(
   context: Account.Context,
@@ -1323,11 +1333,23 @@ function lookAgain(
     entity.type !== "Bot" ||
     live === undefined ||
     live.id !== message.session ||
-    goal?.state !== "working" ||
+    (goal?.state !== "working" && goal?.state !== "idle") ||
     StopOps.markOf(context) !== undefined ||
     rest?.lookAt !== message.at
   )
     return;
+  if (goal.state === "idle") {
+    context.storage.transactionSync(() => {
+      SessionOps.setRest(context, live, {
+        ...rest,
+        as: "idle",
+        on: [],
+        lookAt: null,
+      });
+      SessionOps.recordNow(context);
+    });
+    return;
+  }
   const gone =
     live.state === "asleep" &&
     rest.on.length > 0 &&

@@ -747,6 +747,23 @@ function compactOf(
 const isLive = (s: Session.Val): boolean =>
   s.state === "starting" || s.state === "running" || s.state === "asleep";
 
+/** The agent's newest sessions, newest first: at most `limit`. */
+function selectNewestFew(
+  sql: SqlStorage,
+  accountId: number,
+  limit: number,
+): readonly Session.Val[] {
+  return sql
+    .exec<Session.Row>(
+      SELECT +
+        "WHERE s.accountId = ? ORDER BY s.startedAt DESC, s.id DESC LIMIT ?",
+      accountId,
+      limit,
+    )
+    .toArray()
+    .map(Session.fromRow);
+}
+
 /** Whether a session of the agent's ever began a conversation, on a runner or in a window on a person's machine. */
 function everBegan(sql: SqlStorage, accountId: number): boolean {
   return (
@@ -924,7 +941,7 @@ function insertSession(
       def.renews,
       def.resumes,
       now,
-      def.startedBy,
+      def.saidBy ?? def.startedBy,
       def.overflowed ?? null,
       def.cause === undefined || def.cause === null
         ? null
@@ -2801,6 +2818,7 @@ export {
   revertSession as revert,
   selectLastEnded,
   selectNewest,
+  selectNewestFew,
   selectStoppedAt,
   selectLastRenewal,
   selectNewestOnRunner,

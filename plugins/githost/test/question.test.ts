@@ -24,14 +24,18 @@ import {
 import { bareHost } from "./stub.ts";
 
 const sha = (t: string) => createHash("sha256").update(t).digest("hex");
-/** Lets what's under way finish: digests are worked out off the thread, so it waits behind some of its own. */
+/** The digests under way: they're worked out off the thread, so a busy machine can take any time over one. */
+const digests = new Set<Promise<ArrayBuffer>>();
+const digest = crypto.subtle.digest.bind(crypto.subtle);
+crypto.subtle.digest = (algorithm, data) => {
+  const one = digest(algorithm, data);
+  digests.add(one);
+  return one.finally(() => digests.delete(one));
+};
+/** Lets what's under way finish: each digest, and the turns that what follows it takes. */
 const settled = async (): Promise<void> => {
   for (let n = 0; n < 20; n++) {
-    await Promise.all(
-      Array.from({ length: 8 }, () =>
-        crypto.subtle.digest("SHA-256", new Uint8Array(1)),
-      ),
-    );
+    await Promise.all(digests);
     await new Promise((r) => setImmediate(r));
   }
 };

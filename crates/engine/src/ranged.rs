@@ -264,6 +264,11 @@ impl<'a> Store<'a> {
         self.packs.iter().filter_map(|p| p.offsets.get_or_init(|| sorted_offsets(&p.key, &p.idx)).last()).sum()
     }
 
+    /// Of those, about the bytes that aren't on this disk: what a fill would fetch.
+    pub(crate) fn missing(&self) -> u64 {
+        self.packs.iter().filter(|p| p.file.is_none()).filter_map(|p| p.offsets.get_or_init(|| sorted_offsets(&p.key, &p.idx)).last()).sum()
+    }
+
     /// The first stored object that couldn't be read. The checks take a failed read for an answer
     /// (an ancestry walk that breaks off says "force push"): true enough of a local file that can't
     /// be read, but a get can fail by itself, so a receive whose reads failed fails whole.
@@ -1173,6 +1178,66 @@ mod tests {
         std::fs::remove_dir_all(&root).ok();
     }
 
+    /// A bundle of only what's new, as `git bundle create b main ^<commit>` writes it, leans on objects the
+    /// repository has. It's imported with them added, from a cold engine without fetching the pack they're in and
+    /// from a warm one, and what they hold isn't taken for new. One that builds on a commit that isn't here says so.
+    #[test]
+    fn a_bundle_that_builds_on_whats_here_is_imported() {
+        let root = scratch("builds-on");
+        let src = root.join("src");
+        std::fs::create_dir_all(&src).unwrap();
+        git(&src, &["init", "-q", "--bare"], b"");
+        let words: String = (0..500).map(|n| format!("line {n}: {}\n", n * 104_729)).collect();
+        // The file held a githost token once, which came in before: the bundle takes it out.
+        let token = format!("ghp_{}.1.101", "A".repeat(43));
+        let commit = |text: &str, parent: Option<&str>| {
+            let blob = line(&src, &["hash-object", "-w", "--stdin"], text.as_bytes());
+            let tree = line(&src, &["mktree"], format!("100644 blob {blob}\tnotes.txt\n").as_bytes());
+            line(&src, &[&["commit-tree", &tree, "-m", "v"][..], &parent.map(|p| vec!["-p", p]).unwrap_or_default()].concat(), b"")
+        };
+        let old = commit(&format!("{words}{token}\n"), None);
+        let new = commit(&format!("{words}and more\n"), Some(&old));
+        assert!(crate::leaked::tokens(token.as_bytes()).next().is_some());
+        let name = line(&src, &["pack-objects", "--revs", "-q", root.join("p").to_str().unwrap()], format!("{old}\n").as_bytes());
+        let of = |ext: &str| std::fs::read(root.join(format!("p-{name}.{ext}"))).unwrap();
+        line(&src, &["update-ref", "refs/heads/main", &new], b"");
+        let bundle = git(&src, &["bundle", "create", "-q", "-", "main", &format!("^{old}")], b"");
+        let (url, log, stored) = gateway(HashMap::from([("r/old.pack".to_owned(), of("pack")), ("r/old.idx".to_owned(), of("idx")), ("/internal/imports/r/up".to_owned(), bundle.clone())]));
+        let import = |data: &str, warm: bool, packs: &[&str], fresh: &[&str]| {
+            let cfg = Cfg { data: root.join(data), ..crate::upload_tests::cfg(&url) };
+            if warm {
+                let _using = crate::ensure_packs(&cfg, "r", &["r/old.pack".to_owned()]).unwrap();
+            }
+            let req = serde_json::json!({"object": "r/up", "size": bundle.len(), "key": format!("r/{data}.pack"), "packs": packs, "tips": [], "readable": {"reach": null, "fresh": fresh}});
+            crate::import(&cfg, "r", req.to_string().as_bytes())
+        };
+        for (data, warm) in [("cold", false), ("warm", true)] {
+            let before = lock(&log).len();
+            let res = import(data, warm, &["r/old.pack"], &["r/old.pack"]).unwrap();
+            assert_eq!((&res["stored"], &res["error"]), (&true.into(), &serde_json::Value::Null), "{data}: {res}");
+            assert_eq!(res["commits"], serde_json::json!([new]), "{data}: only what's new");
+            assert!(res["duplicates"].as_u64().unwrap() >= 1, "{data}: the base is in both packs: {res}");
+            assert_eq!(res["used"], serde_json::json!(["r/old.pack"]), "{data}: it relies on the pack it leans on");
+            let whole = lock(&log)[before..].iter().filter(|l| *l == "GET r/old.pack whole").count();
+            assert!(warm || whole == 0, "{data}: {:?}", lock(&log));
+            // Alone, the stored pack is one git accepts: it holds every base it needs.
+            let pack = root.join(format!("{data}-stored.pack"));
+            std::fs::write(&pack, lock(&stored).get(&format!("r/{data}.pack")).expect("stored")).unwrap();
+            let alone = root.join(format!("{data}-alone"));
+            std::fs::create_dir_all(&alone).unwrap();
+            git(&alone, &["init", "-q", "--bare"], b"");
+            git(&alone, &["index-pack", pack.to_str().unwrap()], b"");
+            assert_eq!(std::fs::read(pack.with_extension("idx")).unwrap(), lock(&stored)[&format!("r/{data}.idx")], "{data}: the index stored beside it");
+        }
+        let said = import("absent", false, &[], &[]).expect_err("refused").to_string();
+        assert!(said.contains(&format!("this bundle builds on commit {old}, which isn't in this repository")), "{said}");
+        // The pack is listed, and what it holds is what the repository let go of: nothing vouches for it.
+        let said = import("gone", false, &["r/old.pack"], &[]).expect_err("refused").to_string();
+        assert!(said.starts_with("this bundle leans on history that's no longer part of this repository."), "{said}");
+        assert!(!lock(&stored).keys().any(|k| k.starts_with("r/gone")), "nothing stored");
+        std::fs::remove_dir_all(&root).ok();
+    }
+
     /// A push whose pack arrives in storage changed is sent again from the engine's own copy; one that
     /// keeps arriving changed isn't accepted, says why, and leaves neither the pack nor its index.
     #[test]
@@ -1675,7 +1740,7 @@ mod tests {
                 crate::api::Out::Bytes(b, _) | crate::api::Out::JsonBytes(b) => (200, json!(String::from_utf8_lossy(&b))),
                 _ => (0, Value::Null),
             };
-            (out, lock(&log).iter().any(|l| l.contains("r/hid.")))
+            (out, crate::cached(&cfg, "r", "r/hid.pack"))
         };
         for (action, o, fills) in reads {
             let ((ws, wv), _) = read(action, &[], o);
@@ -1711,7 +1776,8 @@ mod tests {
         let reads = [
             ("diff", json!({"head": c}), true),
             ("diff", json!({"head": c, "base": p, "stats": true}), true),
-            ("compare", json!({"base": p, "head": c}), true),
+            // Read by range from every pack, filling none.
+            ("compare", json!({"base": p, "head": c}), false),
             ("rawdiff", json!({"head": c}), true),
             ("hunks", json!({"head": c, "base": p, "comments": [{"path": "lazy.txt", "line": 1, "side": "LEFT"}]}), true),
             ("tree", json!({"commit": p, "path": ""}), true),
@@ -1741,7 +1807,7 @@ mod tests {
         let c = line(&src, &["commit-tree", &c_tree, "-p", &p, "-m", "c"], b"");
         let reads = [
             ("diff", json!({"head": c, "base": tip, "stats": true}), true),
-            ("compare", json!({"base": tip, "head": c}), true),
+            ("compare", json!({"base": tip, "head": c}), false),
             ("rawdiff", json!({"head": c, "base": tip}), true),
             ("hunks", json!({"head": c, "base": tip, "mergeBase": true, "comments": [{"path": "w.txt", "line": 1}]}), true),
             ("lines", json!({"head": c, "base": tip, "comments": [{"commit": c, "path": "w.txt", "line": 1}]}), true),

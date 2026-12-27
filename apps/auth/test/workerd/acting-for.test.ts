@@ -61,6 +61,14 @@ const rows: readonly Row[] = [
     leftAt: AT,
     at: AT,
   }),
+  told("/session/stands", MOVED, {
+    kind: "runner/stands",
+    agentId,
+    runner,
+    name: "den",
+    job: "j1",
+    session: "s1",
+  }),
   told("/session/claude-saved", MOVED, {
     kind: "claude/saved",
     agentId,
