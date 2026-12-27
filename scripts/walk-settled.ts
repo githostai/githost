@@ -108,6 +108,23 @@ export default async function walk(w: Walk): Promise<void> {
     !done.includes(FALSE) && !done.includes(OTHER),
     done,
   );
+  const listed = async (path: string): Promise<string> => {
+    await page.goto(`${base}${path}`);
+    const all = await page.evaluate<string>(
+      "document.querySelector('main').innerText",
+    );
+    await shot(`5-on${path.replaceAll("/", "-")}`);
+    const at = all.indexOf(WAITS);
+    return at < 0 ? "" : all.slice(Math.max(0, at - 200), at + 300);
+  };
+  for (const path of ["/", "/agents"]) {
+    const row = await listed(path);
+    check(
+      `on ${path}, it waits for her Done or Not yet`,
+      row !== "" && !row.includes(`Waiting for harbor/${OTHER}`),
+      row.replace(/\s+/g, " "),
+    );
+  }
   await turn(team, mine, WAITS, "working");
   await tool(team, mine, "send", {
     to: `harbor/${OTHER}`,
