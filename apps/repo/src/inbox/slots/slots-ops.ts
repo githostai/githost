@@ -638,7 +638,6 @@ function lookSlot(context: Ctx.Context, d: Inbox.Delivery, t: number): void {
   if (row === undefined) return;
   const seen = SlotsSql.heldOf(row.seen);
   const now = SlotsSql.heldOf(row.now);
-  const asked = Asks.awaited(now) !== undefined;
   for (const [k, n] of Object.entries(now))
     if (n[1] <= st.v) seen[k] = [n[0], n[1], "r"];
   for (const [k, to] of Object.entries(st.now)) {
@@ -652,8 +651,7 @@ function lookSlot(context: Ctx.Context, d: Inbox.Delivery, t: number): void {
     if (n0 === undefined || n0[1] < st.v)
       now[k] = [value, st.v, n0?.[2] ?? row.reason];
   }
-  if (asked && Asks.awaited(now) === undefined)
-    Asks.keepOver(seen, now, { at: t, answered: true });
+  wroteThere(seen, now, st, d.at);
   answered(seen, now);
   keepLook(sql, row, seen, now, t);
 }
@@ -673,6 +671,20 @@ function keepLook(
   AsksSql.forget(sql, key);
   ThreadsSql.readKeys(sql, [key], t);
 }
+
+/**
+ * The owner wrote there at `at`, which answers everybody who had asked by then: also one whose question the slot no longer
+ * holds, another having asked before this was handled. Whether the slot changed.
+ */
+const wroteThere = (
+  seen: Held,
+  now: Held,
+  st: Inbox.SlotState,
+  at: number,
+): boolean =>
+  st.now[Asks.ANSWER] === "" &&
+  now[Asks.ANSWER] !== undefined &&
+  Asks.keepOver(seen, now, { at, answered: true });
 
 /**
  * The principal called the goal `by.from` works on here, at `by.at`. What it had written to them by then is
@@ -723,7 +735,7 @@ function judgedElsewhere(
     (row.ask === "mention" ? (row.askAt ?? row.at) : row.at) <= by.at
   ) {
     now[Asks.ANSWER] = ["", question[1], by.closed ? Asks.CLOSED : question[2]];
-    Asks.keepOver(seen, now, { at: t, answered: !by.closed });
+    Asks.keepOver(seen, now, { at: by.at, answered: !by.closed });
     if (reads) wrote.add(question[1]);
     moved = true;
   }
@@ -860,7 +872,6 @@ function quietSlot(context: Ctx.Context, d: Inbox.Delivery): void {
   }
   const seen = SlotsSql.heldOf(row.seen);
   const now = SlotsSql.heldOf(row.now);
-  const asked = Asks.awaited(now) !== undefined;
   let moved = false;
   for (const [k, value] of Object.entries(st.now)) {
     const n0 = now[k];
@@ -873,9 +884,8 @@ function quietSlot(context: Ctx.Context, d: Inbox.Delivery): void {
     now[k] = heldBy(k, value, st.v, row.reason, d.actor);
     moved = true;
   }
+  moved = wroteThere(seen, now, st, d.at) || moved;
   if (!moved) return;
-  if (asked && Asks.awaited(now) === undefined)
-    Asks.keepOver(seen, now, { at: d.at, answered: true });
   answered(seen, now);
   // Asked when it happened, as what a delivery asks is, so the two are in one order.
   SlotsSql.quiet(

@@ -129,8 +129,13 @@ function overOf(row: {
     : { at: Number(ended[0]), answered: ended[2] !== CLOSED };
 }
 
-/** Keeps in the slot when a question there was over. It's the owner's own doing, so it's never news to them. */
-function keepOver(seen: Held, now: Held, over: Over): void {
+/**
+ * Keeps in the slot when a question there was over, and says whether that's news to it: an older end, handled late, changes
+ * nothing. `at` is when they did it, never when it's handled, since somebody may have asked in between. It's the owner's own
+ * doing, so it's never news to them.
+ */
+function keepOver(seen: Held, now: Held, over: Over): boolean {
+  if (Number(now[ENDED]?.[0] ?? 0) >= over.at) return false;
   const held: Held[string] = [
     String(over.at),
     now[ANSWER]?.[1] ?? 0,
@@ -138,6 +143,7 @@ function keepOver(seen: Held, now: Held, over: Over): void {
   ];
   seen[ENDED] = held;
   now[ENDED] = held;
+  return true;
 }
 
 /** What's ready on the slot now, null when nothing is. */

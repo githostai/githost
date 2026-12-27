@@ -11089,22 +11089,39 @@ describe("what's ready (GET /ready)", () => {
     await deliver(name, answers(13));
     expect(await over(), "at 3").toEqual({ at: T0 + 13_000, answered: true });
     expect(kinds(await ready(name, "?waiting=1"))).toEqual([]);
+    // Asked before an answer that was handled late: that answer isn't to it, and the one before it is answered.
+    await deliver(name, asks(20, A.agent));
+    await deliver(name, asks(22, A.orgAgent));
+    await deliver(name, answers(21));
+    expect(await over(), "handled late").toEqual({
+      at: T0 + 21_000,
+      answered: true,
+    });
+    expect(kinds(await ready(name, "?waiting=1"))).toEqual(["mention:1"]);
+    await deliver(name, answers(24));
+    // An older one handled later still changes nothing.
+    await deliver(name, answers(23));
+    expect(await over(), "older").toEqual({ at: T0 + 24_000, answered: true });
+    // The same through their own look, handled long after they wrote.
+    await deliver(name, asks(25, A.agent));
+    await deliver(name, { ...answers(26), quiet: false, look: true });
+    expect(await over(), "look").toEqual({ at: T0 + 26_000, answered: true });
     // A review asked for there stands past the answer, and doesn't hide it.
     await deliver(
       name,
       on(
         REPOS.personRepo,
         1,
-        14,
+        30,
         "review_requested",
         { review: "1" },
         { review: "" },
       ),
     );
-    await deliver(name, asks(15, A.agent));
-    await deliver(name, answers(16));
+    await deliver(name, asks(31, A.agent));
+    await deliver(name, answers(32));
     expect(kinds(await ready(name))).toEqual(["review:1"]);
-    expect(await over(), "at 4").toEqual({ at: T0 + 16_000, answered: true });
+    expect(await over(), "at 4").toEqual({ at: T0 + 32_000, answered: true });
   });
 
   it("gives a list of what waits every question there, however many newer mentions ask nothing (githost#388)", async () => {
