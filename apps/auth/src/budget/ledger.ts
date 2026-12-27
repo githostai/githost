@@ -197,6 +197,14 @@ const CLOSED = "day:";
 const REMOVED = "removed:";
 /** The same, later, for what came back from an agent it had given some, and went on: its id starts so. */
 const WENT_ON = REMOVED + "on:";
+/**
+ * What a retired agent brings its maker that people gave it, apart from its share, which its close brings: its id
+ * starts so. It was never here, so it's new money, and nothing that was gone comes back with it.
+ */
+const PEOPLES = "people:";
+
+const isPeoples = (self: number, e: LedgerEntry): boolean =>
+  e.agentId !== self && e.id.startsWith(PEOPLES);
 
 /** Whether an entry of this agent's own takes its budget away, where a retirement's close ends it. */
 const isRemoval = (self: number, e: LedgerEntry): boolean =>
@@ -314,6 +322,19 @@ function add(books: LedgerBooks, e: LedgerEntry): void {
       }
       if (e.kind === "open") books.limited = true;
       books.given += e.microUsd;
+    } else if (isPeoples(books.self, e)) {
+      books.back += e.microUsd;
+      // Still people's: a person's lowering takes it first, and its own retirement says it again. Nobody set a
+      // limit here with it (byPerson). One it only went through has no part of it.
+      if (books.limited) {
+        const was = books.parts.get(null);
+        books.parts.set(null, {
+          from: null,
+          by: null,
+          microUsd: (was?.microUsd ?? 0) + e.microUsd,
+          since: was?.since ?? e.at,
+        });
+      }
     } else {
       const share = shareOf(books, e.agentId);
       share.net += e.microUsd;
@@ -583,6 +604,7 @@ function kindOf(self: number, e: LedgerEntry): Budget.Kind {
     if (e.microUsd >= 0) return "fund";
     return e.otherId === null ? "set" : "return";
   }
+  if (isPeoples(self, e)) return "left";
   if (e.kind === "close") return "returned";
   return e.microUsd > 0 ? "release" : "allot";
 }
@@ -691,6 +713,7 @@ export {
   CLOSED,
   REMOVED,
   WENT_ON,
+  PEOPLES,
   DAY_MS,
   SLOT_MS,
   add,

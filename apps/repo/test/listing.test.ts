@@ -921,6 +921,7 @@ describe("the owner's listing row", () => {
       month: [0, 3_000_000],
       spend: await ok("GET", "/agents/spend?at=" + at.join(","), seal),
       done: { closed: [], more: false },
+      askedFor: { jobs: [], more: false },
       toTry: { offers: [], more: false },
       machines: {
         period: new Date().toISOString().slice(0, 7),
