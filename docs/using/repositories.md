@@ -246,6 +246,17 @@ A bundle's refs are the updates. The answer is `{results: [{ref, old, new, error
 every update applied, 409 otherwise; a pack with missing objects is 422, and nothing is kept. `messages` beside
 them is what git prints after a push, such as how many files are [kept in Git LFS](#files-kept-in-git-lfs).
 
+**In pieces, or to bring an earlier import up to date,** import a bundle of only what's new, past a commit that's already
+here:
+
+```sh
+git bundle create rest.bundle main ^<commit>
+```
+
+The history up to that commit has to be here first. If it isn't, the import is refused and names the commit. If the
+import is refused for what its bundle leans on, make the bundle with `git -c pack.window=0 -c pack.useBitmaps=false bundle
+create …`. It's larger, and leans on nothing.
+
 ## Files kept in Git LFS
 
 What git holds of a file kept in [Git LFS](https://git-lfs.com) is a pointer: its size and its SHA-256. githost stores

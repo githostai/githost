@@ -7,7 +7,8 @@
 //
 // - From the top down. Taken from the bottom up, an agent could hand some out again to one that was
 //   already done, out of a budget still its own. From the top, whatever is handed out later comes from
-//   the top's, whose books show it (askStrays).
+//   the top's, whose books show it. And one's own is back before those it made are asked (take), or the
+//   top would count as spent what came back.
 // - Once everything is back. An agent isn't done while money it gave is on its way (`coming`), and whoever
 //   that was for is asked again once it has landed (GatherSql.owe). Nor is it while its books, or the top's,
 //   count some as handed to one, which may only be being made: that one is asked again, MOST_AGAIN times
@@ -51,7 +52,7 @@ import * as LedgerSql from "./ledger-sql.ts";
 const STEP_COST = Gather.STEP_PAGE;
 
 /** Money on its way is looked for again this much later, doubling up to COMING_CAP_MS. */
-const COMING_MS = 500;
+const COMING_MS = 250;
 /** Somebody may be watching, so it's at most this while it's new; after COMING_TRIES, about a minute, it doubles again. */
 const COMING_CAP_MS = 5_000;
 const COMING_TRIES = 16;
@@ -635,13 +636,22 @@ async function take(
     });
   const isComing = QueueSql.pending(sql, "budget/land");
   if (!isUnder && !isComing) throw notFound();
-  const made = isUnder
-    ? TreeSql.pageChildren(sql, after, Gather.MADE_PAGE)
-    : [];
+  // Those it made only once its own is back: theirs would land first, and the top's books, which can't tell
+  // that it came out of this one's, would count it as new money, and as spent once this one's is back.
+  if (isComing)
+    return {
+      login,
+      state: "coming",
+      made: [],
+      sending: sendingTo(context).slice(0, Gather.MADE_PAGE),
+      out: [],
+      next: null,
+    };
+  const made = TreeSql.pageChildren(sql, after, Gather.MADE_PAGE);
   const next = made.length === Gather.MADE_PAGE ? (made.at(-1) ?? null) : null;
   // With the last page, those it didn't make or that moved: seldom any, so a page of them is enough.
   const others: Gather.Out[] = [];
-  const out = (isUnder ? outOf(LedgerSql.booksOf(context)) : []).filter((o) => {
+  const out = outOf(LedgerSql.booksOf(context)).filter((o) => {
     if (made.includes(o.id)) return true;
     if (
       next === null &&
@@ -653,9 +663,9 @@ async function take(
   });
   return {
     login,
-    state: isComing ? "coming" : "took",
+    state: "took",
     made,
-    sending: isComing ? sendingTo(context).slice(0, Gather.MADE_PAGE) : [],
+    sending: [],
     out: [...out, ...others],
     next,
   };
