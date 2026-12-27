@@ -65,7 +65,20 @@ export default async function walk(w: Walk): Promise<void> {
   const need = async (name: string): Promise<string> => {
     await page.goto(`${base}/agents/harbor/${name}`);
     const line = page.locator(".ah-need", { hasText: "Its turn ended" });
-    await line.waitFor();
+    await line.waitFor().catch(async (e: unknown) => {
+      const r = await fetch(`${base}/api/v3/users/harbor/${name}/goal`, {
+        headers: { authorization: `Bearer ${seed.token}` },
+      });
+      const shown = await page.locator("#ah-state").innerText();
+      await page.reload();
+      const anew = await page.locator("#ah-state").innerText();
+      check(
+        `${name} says that it stopped`,
+        false,
+        `${shown}; loaded again: ${anew}; ${await r.text()}`,
+      );
+      throw e;
+    });
     return (await line.innerText()).replace(/\s+/g, " ").trim();
   };
   const hers = await need(HERS);

@@ -632,7 +632,7 @@ void describe("server rendering", () => {
     );
     assert.match(
       text(done),
-      /Keep a line break inside quotes ?Closed Parse quoted newlines.*acceptance\/atlas/s,
+      /Keep a line break inside quotes ?Finished Parse quoted newlines.*acceptance\/atlas/s,
     );
     // One that an agent closed with no change anybody knows of leads to what it said.
     assert.match(
