@@ -16828,6 +16828,10 @@ export function register(on) {
       );
       const again = await b.get(`${tab}&change=1`);
       expect(
+        /Everyone under [\w-]+ spends from this/.test(plain(again.html)),
+        "one number for its team: nothing says that it's everyone's",
+      );
+      expect(
         !again.html.includes('name="whose"'),
         "with nothing handed out, it still asks whose number it is",
       );
