@@ -676,6 +676,14 @@ html:has(.drawer[open]) {
   /* The brand's own padding is in the header's gap, so take it back: mark to name is the brand's gap. */
   margin-left: calc(-1 * var(--space-pair));
 }
+a.section-title {
+  padding-block: var(--space-pair);
+  color: inherit;
+  text-decoration: none;
+}
+a.section-title:hover {
+  text-decoration: underline;
+}
 
 @media (max-width: 63.24rem) {
   .drawer-btn {

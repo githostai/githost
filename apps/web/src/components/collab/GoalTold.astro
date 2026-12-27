@@ -9,6 +9,8 @@
  * - The merge was their Done: it says so, since they never pressed Done, with Not yet for what they find later. Not yet
  *   posts to the agent's own page, which says what came of it.
  * - The agent says it's done, and the merge doesn't answer it, as when it gave something else to show it: that it asks them.
+ * - They asked it to put the change online: that they did, and when, until githost sees it there. Without it, whoever came
+ *   back an hour later read only that it isn't online (githost#1136).
  *
  * @example <GoalTold told={told} agent={{ id: 7, login: "ada/builder-1", shown: "builder-1" }} viewer="ada" repo="ada/boats" />
  */
@@ -17,10 +19,11 @@ import { agentPath } from "../../lib/format";
 import GoalForms from "../agents/GoalForms.astro";
 import type { Waiting } from "../../lib/repo/ask-online";
 import AskOnline from "./AskOnline.astro";
+import Time from "../Time.astro";
 import NextAgent from "./NextAgent.astro";
 
 interface Props {
-  told: Extract<GoalOnPull, { kind: "told" | "going-on" | "asks" }>;
+  told: Extract<GoalOnPull, { kind: "told" | "going-on" | "asks" | "asked-online" }>;
   agent: { readonly id: number; readonly login: string; readonly shown: string };
   viewer: string;
   repo: string;
@@ -45,6 +48,10 @@ const at = agentPath(agent.login);
 ) : told.kind === "asks" ? (
   <div class="mb-told" data-live-key="goal-asks">
     <p class="mb-told-t">{agent.shown} says its goal is done, and asks you whether it is. <a href={`${at}#goal`}>Answer it</a></p>
+  </div>
+) : told.kind === "asked-online" ? waiting !== undefined && (
+  <div class="mb-told" data-live-key="goal-asked-online">
+    <p class="mb-told-t">You asked <a href={at}>{agent.shown}</a> to put it online <Time at={told.at} format="words" />.</p>
   </div>
 ) : (
   <div class="mb-told" data-live-key="goal-open">

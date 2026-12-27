@@ -25,10 +25,12 @@ interface Props {
   edit: boolean;
   /** The words in the field that narrows a long list; none for a short one. */
   find?: string | undefined;
+  /** The repository (`owner/name`) whose people and agents these are: each agent says what it was asked for, and is found by it (lib/people-box/choices.ts). */
+  people?: string | undefined;
   /** A list past its first hundred: the field searches the server (`name`, "labels_q"), with what's in force and how much is shown. */
   search?: { name: string; value: string; shown: number; total: Tally; noun: readonly [string, string] } | undefined;
 }
-const { id, heading, chosen, none, edit, find, search } = Astro.props;
+const { id, heading, chosen, none, edit, find, people, search } = Astro.props;
 const note = search === undefined ? null : menuNote(search.shown, search.total, search.value, search.noun);
 ---
 <section class="side-sec" aria-labelledby={id} data-side-choice>
@@ -37,7 +39,7 @@ const note = search === undefined ? null : menuNote(search.shown, search.total, 
   {edit && (
     <details class="side-edit" open={search !== undefined && search.value !== ""}>
       <summary>Edit<span class="sr-only"> {heading.toLowerCase()}</span></summary>
-      <fieldset>
+      <fieldset data-choices={people}>
         <legend class="sr-only">{heading}</legend>
         {search !== undefined ? (
           <div class="side-search">
@@ -58,10 +60,11 @@ const note = search === undefined ? null : menuNote(search.shown, search.total, 
   for (const sec of document.querySelectorAll<HTMLElement>("[data-side-choice]")) {
     const line = sec.querySelector<HTMLElement>(".side-chosen");
     if (line === null) continue;
-    const inputs = [...sec.querySelectorAll<HTMLInputElement>(".choice input")];
+    // Read as it's followed: a list of agents may gain a row (lib/people-box/choices.ts).
+    const inputs = (): HTMLInputElement[] => [...sec.querySelectorAll<HTMLInputElement>(".choice input")];
     // The line shows what's ticked as the list draws it: a label's color, a person's picture.
     const follow = (): void => {
-      const ticked = inputs.filter((i) => i.checked && i.value !== "");
+      const ticked = inputs().filter((i) => i.checked && i.value !== "");
       line.replaceChildren(
         ...ticked.flatMap((i, n) => {
           const what = i.closest(".choice")?.querySelector(".choice-what")?.cloneNode(true);
@@ -71,7 +74,9 @@ const note = search === undefined ? null : menuNote(search.shown, search.total, 
       if (ticked.length === 0) line.textContent = line.dataset["none"] ?? "";
       line.classList.toggle("muted", ticked.length === 0);
     };
-    for (const i of inputs) i.addEventListener("change", follow);
+    sec.addEventListener("change", (e) => {
+      if (e.target instanceof HTMLInputElement && e.target.closest(".choice") !== null) follow();
+    });
     follow();
     const find = sec.querySelector<HTMLInputElement>(".side-find");
     if (find === null) continue;
