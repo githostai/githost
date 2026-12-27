@@ -22,6 +22,7 @@ const file = (path: string): string => path.split("/").at(-1) ?? path;
 const named = (paths: readonly string[]) => ({ shown: paths.slice(0, NAMED), more: Math.max(0, paths.length - NAMED) });
 const others = [
   { says: "Deleted", ...named(top.deleted) },
+  { says: "Renamed or moved", ...named(top.renamed) },
   { says: "Changed too, and not compared", ...named(top.uncompared) },
 ].filter((o) => o.shown.length > 0);
 // What ends the line: a sentence that's quoted has its own full stop, most often.
