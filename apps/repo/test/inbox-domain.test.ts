@@ -7874,6 +7874,25 @@ describe("what a credential's permissions show", () => {
     expect(one.status).toBe(404);
     await one.text();
 
+    // What it can't see, it can't mark read, keep for later or be done with. What it can see, it can.
+    const shown = whole.threads.find((t) => t.subject.title === "Issue 3");
+    const mark = async (thread: number | undefined, how: string) => {
+      const res = await stubOf(name).fetch(
+        "https://inbox.local/threads/" + String(thread) + "/" + how,
+        {
+          method: "POST",
+          headers: { Authorization: "Bearer " + (await tokenSeal("all")) },
+        },
+      );
+      await res.text();
+      return [how, res.status];
+    };
+    for (const how of ["read", "unread", "done"])
+      expect(await mark(hidden?.threadId, how)).toEqual([how, 404]);
+    for (const how of ["read", "unread"])
+      expect(await mark(shown?.threadId, how)).toEqual([how, 204]);
+    expect((await threadsOf(name, "person")).threads).toHaveLength(4);
+
     // An ack of everything, by a token that may see one line, acknowledges that one.
     const taken = takenOf(
       Reflect.get(

@@ -9,8 +9,10 @@ docs:
 ---
 
 If you limit what the agents on your own computer can reach, those limits now also keep each agent out of the others' folders and out of
-githost-runner's own files. We've tried this between two agents on Linux so far, and Windows has no such limits.
+githost-runner's own files. We've tried this between two agents on Macs and on Linux. On Windows, Claude Code has no sandbox, so no agent starts there with
+these limits set.
 
-To get it, [update githost-runner](/docs/using/computers#update-githost-runner). Each agent has it from the next time it starts or wakes. If you've run agents there
-that you wouldn't trust with each other's work, take the computer off githost, delete the agents' folders once you've kept what you want, and
-join again.
+To get it, [update githost-runner](/docs/using/computers#update-githost-runner). Each agent has it from the next time it starts or wakes.
+
+If you've run agents there that you wouldn't trust with each other's work, start afresh once you've updated:
+[take the computer off githost](/docs/using/computers#take-a-computer-off-githost), which ends its agents' sessions, keep what you want from their folders, delete those, and join again.

@@ -1933,17 +1933,19 @@ describe("an organization's agent on a member's own machine (requirements §7)",
       id: "7c1d9e3b-2a4f",
       name: "Laptop",
     });
-    const read = async (s: string): Promise<number> =>
-      (
-        await call(
-          made.id,
-          await signedIn("stranger"),
-          "GET",
-          "/transcripts/" + s,
-        )
-      ).status;
+    const read = async (
+      s: string,
+      who: "person" | "stranger" = "stranger",
+    ): Promise<number> =>
+      (await call(made.id, await signedIn(who), "GET", "/transcripts/" + s))
+        .status;
     expect(await read(session)).toBe(200);
     expect(await read(other)).toBe(404);
+    // Its maker reads it from above, on somebody else's computer too, until they leave the organization.
+    expect(await read(session, "person")).toBe(200);
+    await setMembers("org", ["stranger"], ["stranger"]);
+    expect(await read(session, "person")).toBe(404);
+    await setMembers("org", ["stranger"], ["person", "stranger"]);
 
     // Past the sessions the agent keeps, it's as it was (githost#765).
     await runInDurableObject(

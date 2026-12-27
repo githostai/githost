@@ -1803,12 +1803,14 @@ export type Job =
   /**
    * Merge `merge` (of the live `keys`) into one pack stored under `key`, without what a pack it isn't
    * merging holds. `readable`, for a merge of packs listed since the last scan: an object whose every
-   * such copy a read by id isn't given stays in the merge (main.rs selected).
+   * such copy a read by id isn't given stays in the merge (main.rs selected). `apart`: live packs that
+   * aren't in `keys`, which the merge isn't to lean on, and whose copies the engine keeps.
    */
   | {
       kind: "repack";
       merge: string[];
       key: string;
+      apart?: string[] | undefined;
       readable?: Omit<Readable, "ids"> | undefined;
     }
   /**
