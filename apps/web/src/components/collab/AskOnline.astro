@@ -14,7 +14,7 @@
  */
 import { failureLine } from "@githost/lib/failure-line";
 import { HttpError } from "@githost/lib/http-error";
-import { agentPath, plural } from "../../lib/format";
+import { agentPath, commitPath, plural, pullPath } from "../../lib/format";
 import { readAskOnline, type Waiting } from "../../lib/repo/ask-online";
 
 interface Props {
@@ -51,7 +51,7 @@ const field = `ask-online-${String(change.number)}`;
         : others.length > 0 && (
           <div>
             <p><strong>{plural(others.length, "other change goes", "other changes go")} online with it:</strong></p>
-            <ul>{others.slice(0, NAMED).map((t) => <li>{t}</li>)}{more > 0 && <li>and {more} more</li>}</ul>
+            <ul>{others.slice(0, NAMED).map((t) => <li><a href={t.pull === null ? commitPath(change.repo, t.commit) : pullPath(change.repo, t.pull)}>{t.title}</a></li>)}{more > 0 && <li>and {more} more</li>}</ul>
           </div>
         )}
       <label for={field}>What {agent.shown} reads from you</label>

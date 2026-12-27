@@ -22,10 +22,10 @@ void test("each step of the branch is one change, the newest first, and a merge'
     step("p", "Fix a typo\n", "g10"),
   ];
   assert.deepEqual(goingAlong(commits, 8, "p", mine), [
-    "Fix a typo",
-    "The map",
-    "Parking is free",
-    "Dogs are welcome",
+    { title: "Fix a typo", commit: "p", pull: null },
+    { title: "The map", commit: "g10", pull: 10 },
+    { title: "Parking is free", commit: "s9", pull: 9 },
+    { title: "Dogs are welcome", commit: "m8", pull: 8 },
   ]);
 });
 
@@ -51,5 +51,7 @@ void test("it isn't said how many where that can't be told", () => {
 
 void test("a squash is one step", () => {
   const squashed = [step("m7", "Hours (#7)\n", "a"), step("n", "Lamps", "m7")];
-  assert.deepEqual(goingAlong(squashed, 2, "n", mine), ["Lamps"]);
+  assert.deepEqual(goingAlong(squashed, 2, "n", mine), [
+    { title: "Lamps", commit: "n", pull: null },
+  ]);
 });
