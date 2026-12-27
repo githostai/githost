@@ -1351,8 +1351,10 @@ async function ownerPath(
       ? await pw.webkit.connect(endpoint, { timeout: 180_000 })
       : await pw.chromium.connectOverCDP(endpoint, { timeout: 180_000 });
   const seen: string[] = [];
+  // On macOS 26.4 WebKit's mouse presses land off the page, and a tap sends the same events where it's meant to.
+  const taps = engine === "webkit";
   try {
-    const ctx = await browser.newContext();
+    const ctx = await browser.newContext({ hasTouch: taps });
     const page = await ctx.newPage();
     page.on("framenavigated", (f) => {
       if (f === page.mainFrame()) seen.push(f.url().replace(BASE, ""));
@@ -1408,13 +1410,12 @@ async function ownerPath(
       });
       hops.length = 0;
       t0 = moved = Date.now();
-      await button
-        .click({ noWaitAfter: true, timeout: 30_000 })
-        .catch((e: Error) => {
-          throw new Error(
-            `${what}: the click didn't happen at ${at()}: ${e.message.split("\n")[0]}`,
-          );
-        });
+      const how = { noWaitAfter: true, timeout: 30_000 };
+      await (taps ? button.tap(how) : button.click(how)).catch((e: Error) => {
+        throw new Error(
+          `${what}: the click didn't happen at ${at()}: ${e.message.split("\n")[0]}`,
+        );
+      });
       for (;;) {
         try {
           await page.waitForURL(want, { timeout: 5_000, waitUntil: "commit" });
