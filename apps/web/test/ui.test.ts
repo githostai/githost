@@ -1393,10 +1393,10 @@ void describe("server rendering", () => {
       on,
       /role="tab"[^>]*>Comment on #3 <small[^>]*>\((anyone can read it|not private)\)<\/small></,
     );
-    // What it's for, one quiet line at the top, set by the viewer; opened, its issue and its brief.
+    // What the viewer asked it for comes first, in their words; opened, its issue and its brief.
     assert.match(
       page,
-      /class="goal-sentence"[^>]*>Atlas(?:'|&#39;)s index loads in under a second</,
+      /class="al-words"[^>]*>Atlas(?:'|&#39;)s index loads in under a second</,
     );
     assert.match(page, /Set by you/);
     assert.match(
