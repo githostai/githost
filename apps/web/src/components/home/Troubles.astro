@@ -15,7 +15,7 @@
  * @example <Troubles troubles={troublesOf(stops, me.name)} failing={home.failing} said={saidBy} />
  */
 import { isWrong, moreWords, type Trouble } from "../../lib/home/answer";
-import { FAILING_SHOWN, failedAt, failingTitle, type Failing } from "../../lib/home/failing";
+import { FAILING_SHOWN, failedAt, failedWhen, failingTitle, failsLonger, newerSaid, type Failing } from "../../lib/home/failing";
 import { agentPath, codespaceSecretsPath, issuePath, needsPath, pullPath, runnersPath, sessionsPath, whoFixesPath } from "../../lib/format";
 import Icon from "../Icon.astro";
 import IdentityMark from "../IdentityMark.astro";
@@ -81,10 +81,11 @@ const groups = [entered.slice(0, SHOWN), entered.slice(SHOWN)];
           <span class="tr-tile"><Icon name="x-circle" /></span>
           <div class="tr-main">
             <h3>{failingTitle(f)}</h3>
-            <p class="tr-why ink-links"><Time at={f.since} format="words" />.{" "}{f.check !== null ? <><a href={failedAt(f)}>{f.check.name}</a> failed.</> : "Its checks failed."}{f.checking && " A newer commit is being checked."}</p>
+            <p class="tr-why ink-links"><Time at={failedWhen(f)} format="words" />.{" "}{f.check !== null ? <><a href={failedAt(f)}>{f.check.name}</a> failed.</> : "Its checks failed."}{failsLonger(f) && <> The branch began failing <Time at={f.since} format="words" />.</>}</p>
+            {newerSaid(f) !== undefined && <p class="tr-newer">{newerSaid(f)}</p>}
             <p class="tr-said ink-links">{f.on !== null
               ? <>{f.working.length === 0 ? "About it" : <>{f.working.map((a, i) => <>{i > 0 && (i === f.working.length - 1 ? " and " : ", ")}<a href={agentPath(a)}><IdentityMark name={a} kind="agent" size={16} /> {nameOf(a)}</a></>)}{f.working.length === 1 ? " is on it" : " are on it"}</>}: <a href={(f.on.isPull ? pullPath : issuePath)(f.repo, f.on.number)}>{f.on.title} #{f.on.number}</a></>
-              : "No open issue or pull request is about it."}</p>
+              : "No open issue or pull request is about it, so githost can't tell whether anybody is on it."}</p>
             <p class="tr-act">{f.on !== null
               ? <a class:list={["btn", "btn-sm", alone && "btn-primary"]} href={(f.on.isPull ? pullPath : issuePath)(f.repo, f.on.number)}>Open #{f.on.number}</a>
               : <><a class:list={["btn", "btn-sm", alone && "btn-primary"]} href={whoFixesPath(f.repo)}>Put somebody on it</a> <a class="btn btn-sm btn-invisible" href={failedAt(f)}>See why</a></>}</p>
@@ -144,7 +145,8 @@ const groups = [entered.slice(0, SHOWN), entered.slice(SHOWN)];
     .tr:not(.tr-alone) .tr-main .tr-act { margin-top: 0; flex: none; }
     .tr:not(.tr-alone) .tr-on .tr-main { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-pair) var(--space-parts); }
     .tr:not(.tr-alone) .tr-on .tr-said { display: -webkit-box; grid-column: 1; -webkit-line-clamp: 2; line-clamp: 2; }
-    .tr:not(.tr-alone) .tr-on .tr-act { grid-column: 2; grid-row: 1 / span 2; }
+    .tr:not(.tr-alone) .tr-on .tr-act { grid-column: 2; grid-row: 1 / span 3; }
+    .tr:not(.tr-alone) .tr-on .tr-newer { grid-column: 1; }
     /* Two buttons leave no room for a title beside them. */
     .tr:not(.tr-alone) .tr-two { align-items: flex-start; }
     .tr:not(.tr-alone) .tr-two .tr-main { flex-direction: column; align-items: flex-start; gap: var(--space-inline); }

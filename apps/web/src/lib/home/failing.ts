@@ -45,8 +45,18 @@ export interface Failing {
    * may not know of one, so it never says that nobody is (githost#1132).
    */
   readonly working: readonly string[];
-  /** A newer commit is still being checked, so it may be fixed already. */
-  readonly checking: boolean;
+  /** The branch's newest commit, where it isn't the one that failed: it's being checked, or nothing has checked it. Either way it may be fixed already. */
+  readonly newer: "checking" | "unchecked" | null;
+  /** The check's last failure, and whether it has been tried since; undefined where the repository hasn't told it yet. */
+  readonly last:
+    | {
+        readonly commit: string;
+        readonly at: number | null;
+        readonly url: string | null;
+        readonly run: number | null;
+        readonly again: "running" | "no" | null;
+      }
+    | undefined;
 }
 
 /** The most failing branches Home names; past them, how many more. */
@@ -56,7 +66,14 @@ export const FAILING_SHOWN = 3;
 const along = (f: Failing): number =>
   f.on === null ? 0 : f.working.length === 0 ? 1 : 2;
 
-/** Of the repositories read, those whose default branch is failing: first those nobody is known to be on, then the longest failing. */
+/** Whether it may be fixed already: what failed hasn't had its say on the newest commit. */
+export const mayBeFixed = (f: Failing): boolean =>
+  f.last === undefined ? f.newer !== null : f.last.again !== null;
+
+/**
+ * Of the repositories read, those whose default branch is failing: first those that fail for certain and not those that may be
+ * fixed already, of each those nobody is known to be on, then the longest failing.
+ */
 export function failingOf(repos: readonly Found[]): Failing[] {
   return repos
     .flatMap((r): Failing[] => {
@@ -74,17 +91,20 @@ export function failingOf(repos: readonly Found[]): Failing[] {
           working: (r.working ?? []).map(
             (a) => `${r.ownerLogin.split("/")[0] ?? r.ownerLogin}/${a.login}`,
           ),
-          checking: c.newer === "checking",
+          newer: c.newer,
+          last: c.last,
         },
       ];
     })
-    .sort((a, b) =>
-      along(a) !== along(b)
-        ? along(a) - along(b)
-        : a.since !== b.since
-          ? a.since - b.since
-          : a.repo.localeCompare(b.repo),
-    );
+    .sort((a, b) => {
+      const by = [
+        Number(mayBeFixed(a)) - Number(mayBeFixed(b)),
+        along(a) - along(b),
+        a.since - b.since,
+        a.repo.localeCompare(b.repo),
+      ];
+      return by.find((n) => n !== 0) ?? 0;
+    });
 }
 
 /**
@@ -95,15 +115,45 @@ export function failingTitle(f: Failing): string {
   return `${f.repo}'s ${f.branch} branch is failing`;
 }
 
-/** Where the failed check is: its run here, else its own page where that's a web address, else the commit it failed on, which says what it found. */
+/**
+ * That the failure may be old news: the check that failed hasn't been tried on the newest commit, whatever else passed
+ * there (githost#1147), or it's running now. Undefined where it failed on that very commit. It names the check, since on a
+ * phone it stands without the line that does. A check that runs once a night leaves a mend unchecked all day (githost#1132).
+ */
+export function newerSaid(f: Failing): string | undefined {
+  if (!mayBeFixed(f)) return undefined;
+  if (f.last !== undefined) {
+    const check =
+      f.check === null ? "The check that failed" : `The ${f.check.name} check`;
+    return f.last.again === "running"
+      ? `${check} is running again now.`
+      : `${check} hasn't run since it failed, so this may be fixed already.`;
+  }
+  return f.newer === "checking"
+    ? "A newer commit is being checked."
+    : "The newest commit hasn't been checked, so this may be fixed already.";
+}
+
+/** When its check last failed: a branch that has failed every night for a week turned a week ago. */
+export const failedWhen = (f: Failing): number => f.last?.at ?? f.since;
+
+const DAY_MS = 86_400_000;
+/** Whether the branch began to fail a day or more before that, which is worth its own words. */
+export const failsLonger = (f: Failing): boolean =>
+  failedWhen(f) - f.since >= DAY_MS;
+
+/** The commit it last failed on. */
+const failedOn = (f: Failing): string | null => f.last?.commit ?? f.commit;
+
+/** Where its last failure is: that run here, else the check's own page where that's a web address, else the commit, which says what it found. */
 export function failedAt(f: Failing): string {
-  if (f.check !== null && f.check.run !== null)
-    return runPath(f.repo, f.check.run);
-  const url = f.check?.url ?? "";
+  const from = f.last ?? f.check;
+  const run = from?.run ?? null;
+  if (run !== null) return runPath(f.repo, run);
+  const url = from?.url ?? "";
   if (/^https?:\/\//.test(url)) return url;
-  return f.commit === null
-    ? repoActionsPath(f.repo)
-    : commitPath(f.repo, f.commit);
+  const commit = failedOn(f);
+  return commit === null ? repoActionsPath(f.repo) : commitPath(f.repo, commit);
 }
 
 /**
@@ -116,16 +166,21 @@ export function issueOf(
 ): { readonly title: string; readonly body: string } {
   const at = (path: string): string => new URL(path, origin).href;
   const failed = f.check === null ? "Its checks" : `\`${f.check.name}\``;
-  const on =
-    f.commit === null
+  const link = (commit: string): string =>
+    `[${short(commit)}](${at(commitPath(f.repo, commit))})`;
+  const commit = failedOn(f);
+  const on = commit === null ? "" : `, at ${link(commit)}`;
+  // Failing since an earlier commit, what broke it is likelier there.
+  const began =
+    f.commit === null || f.commit === commit
       ? ""
-      : `, at [${short(f.commit)}](${at(commitPath(f.repo, f.commit))})`;
+      : ` The branch began failing at ${link(f.commit)}.`;
   return {
     title:
       f.check === null
         ? `${f.branch} is failing`
         : `${f.branch} is failing: ${f.check.name}`,
-    body: `${failed} failed on \`${f.branch}\`${on}. [What it said](${at(failedAt(f))}).\n\nFind out why, and get \`${f.branch}\` passing again.`,
+    body: `${failed} failed on \`${f.branch}\`${on}. [What it said](${at(failedAt(f))}).${began}\n\nFind out why, and get \`${f.branch}\` passing again.`,
   };
 }
 

@@ -18,7 +18,11 @@ import {
 import { CAUSES, causeRow } from "@githost/lib/causes";
 import type { Needs, Spend } from "@githost/rest/home";
 import {
+  failedAt,
+  failedWhen,
   failingOf,
+  failsLonger,
+  newerSaid,
   failingTitle,
   issueAbout,
   type Failing,
@@ -595,7 +599,8 @@ const failing = (
   commit: null,
   on,
   working: [],
-  checking: false,
+  newer: null,
+  last: undefined,
 });
 
 void test("one failing branch is said whole, several are counted, and beside anything else all of it is counted", () => {
@@ -685,24 +690,25 @@ void test("only a failing branch is news: passing and not known yet show nothing
     found.map((f) => [
       f.repo,
       f.branch,
-      f.checking,
+      f.newer,
       f.on?.number ?? null,
       f.working,
     ]),
     [
-      ["harbor/later", "trunk", true, null, []],
-      ["harbor/first", "trunk", false, 7, []],
-      // The longest failing of the three, and last: an agent is on it.
-      ["harbor/in-hand", "trunk", false, 8, ["harbor/gate-green"]],
+      ["harbor/first", "trunk", null, 7, []],
+      // The longest failing of the three, and after it: an agent is on it.
+      ["harbor/in-hand", "trunk", null, 8, ["harbor/gate-green"]],
+      // Last: a newer commit is being checked, so it may be fixed already.
+      ["harbor/later", "trunk", "checking", null, []],
     ],
   );
   assert.equal(
-    failingTitle(found[1]!),
+    failingTitle(found[0]!),
     "harbor/first's trunk branch is failing",
   );
   // The issue it offers names the commit, which is what says afterward that somebody's on it.
   const issue = new URL(
-    issueAbout(found[0]!, "https://githost.ai"),
+    issueAbout(found[2]!, "https://githost.ai"),
     "https://githost.ai",
   );
   assert.equal(issue.pathname, "/harbor/later/issues/new");
@@ -710,6 +716,87 @@ void test("only a failing branch is news: passing and not known yet show nothing
   assert.equal(
     issue.searchParams.get("body"),
     "`lint` failed on `trunk`, at [b](https://githost.ai/harbor/later/commit/b). [What it said](https://githost.ai/harbor/later/commit/b).\n\nFind out why, and get `trunk` passing again.",
+  );
+});
+
+void test("a failure that a newer commit may have mended says so, whether that's being checked or nothing has checked it", () => {
+  const one = failing("harbor/host", 1);
+  assert.equal(newerSaid(one), undefined);
+  assert.equal(
+    newerSaid({ ...one, newer: "checking" }),
+    "A newer commit is being checked.",
+  );
+  assert.equal(
+    newerSaid({ ...one, newer: "unchecked" }),
+    "The newest commit hasn't been checked, so this may be fixed already.",
+  );
+});
+
+void test("a check that failed and hasn't run since says so, whatever passed meanwhile, and after those that fail for certain (githost#1147)", () => {
+  const day = 86_400_000;
+  const one = failing("harbor/host", 1);
+  const last = {
+    commit: "a",
+    at: 1,
+    url: null,
+    run: null,
+    again: null,
+  } as const;
+  assert.equal(newerSaid({ ...one, last }), undefined);
+  assert.equal(
+    newerSaid({ ...one, last: { ...last, again: "no" } }),
+    "The test check hasn't run since it failed, so this may be fixed already.",
+  );
+  assert.equal(
+    newerSaid({ ...one, last: { ...last, again: "running" } }),
+    "The test check is running again now.",
+  );
+  // Failing for a week, it last failed last night, and that night's run is where to look, never the first one's.
+  const week = {
+    ...one,
+    commit: "a",
+    check: { name: "test", url: "https://ci.example/1", run: 3 },
+    last: { ...last, commit: "b" },
+  };
+  assert.equal(failedAt(week), "/harbor/host/commit/b");
+  const url = "https://ci.example/9";
+  assert.equal(failedAt({ ...week, last: { ...week.last, url } }), url);
+  const lastNight = { ...week, last: { ...week.last, url, run: 9 } };
+  assert.equal(failedAt(lastNight), "/harbor/host/actions/runs/9");
+  // The issue says both: where it failed last, and where that began.
+  const body = new URL(
+    issueAbout(lastNight, "https://githost.ai"),
+    "https://githost.ai",
+  ).searchParams.get("body");
+  assert.equal(
+    body,
+    "`test` failed on `main`, at [b](https://githost.ai/harbor/host/commit/b). [What it said](https://githost.ai/harbor/host/actions/runs/9). The branch began failing at [a](https://githost.ai/harbor/host/commit/a).\n\nFind out why, and get `main` passing again.",
+  );
+  assert.equal(failedWhen({ ...week, last: { ...last, at: null } }), 1);
+  assert.equal(failsLonger(week), false);
+  assert.equal(failsLonger({ ...week, last: { ...last, at: 7 * day } }), true);
+  const repo = (name: string, again: "no" | null, on: unknown) =>
+    ({
+      repoId: 1,
+      name,
+      ownerLogin: "harbor",
+      defaultBranch: "main",
+      checks: {
+        state: "failing",
+        since: 1,
+        commit: "a",
+        check: null,
+        newer: null,
+        on,
+        last: { ...last, again },
+      },
+    }) as never;
+  assert.deepEqual(
+    failingOf([
+      repo("may-be-fixed", "no", null),
+      repo("certain", null, { number: 7, title: "Fix it", isPull: false }),
+    ]).map((f) => f.repo),
+    ["harbor/certain", "harbor/may-be-fixed"],
   );
 });
 

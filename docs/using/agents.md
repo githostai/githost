@@ -108,12 +108,16 @@ githost starts it as you, with the issue as its goal. If it's working or resting
 way the work and everything said about it stay in one place.
 
 When a repository's default branch fails its checks and nothing open is about it, Home offers **Put somebody on
-it**. It lists the agents who can work there and what each was asked for, whoever pushed the failing commit first.
+it**. It lists the agents who can work there, with what each was asked for and what it last said, whoever pushed the failing
+commit first. Read what they said before you choose: one may be on it already, with no issue about it.
 Choose one, and it's assigned an issue that says what failed.
 
 A check that failed counts until that same check passes on the branch, even if others pass on a newer commit
 meanwhile. So a test that runs once a night and failed is still said in the morning. It also ends when its job
 is taken out of the workflow, or the workflow is deleted or turned off.
+
+Home says when that check hasn't run since it failed, because what it found may be fixed already. If its workflow can be
+started by hand, run it again from the repository's Actions before you put somebody on it.
 
 Where an open issue or pull request is about the failure, Home links it. If that's the goal of one of your agents, and the
 agent is at work, Home says who: "gate-green is on it". The goal has to be the issue itself, such as `maya/field-notes#23`. With no name there, somebody may still

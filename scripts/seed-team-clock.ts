@@ -62,6 +62,9 @@ const IN_JSON: readonly (readonly [string, string, readonly string[]])[] = [
   // Since when a repository's default branch fails, as its owner's Tenant keeps it for Home, and as it was last told.
   ["repos", "checks", ["repo_id"]],
   ["default_checks", "sent", ["one"]],
+  // When each check that stands failed did so.
+  ["default_checks_standing", "standing", ["one"]],
+  ["default_checks_standing", "sent", ["one"]],
 ];
 
 const files: string[] = [];
@@ -172,6 +175,10 @@ for (const f of files) {
         // Each thing a rest waits on says when it was asked.
         const { what } = v;
         if (Array.isArray(what)) now["what"] = (what as Timed[]).map(told);
+        // And a failing branch, when its check last failed.
+        const { last } = v;
+        if (typeof last === "object" && last !== null)
+          now["last"] = told(last as Timed);
         return now;
       };
       const now = Array.isArray(value) ? value.map(told) : told(value);

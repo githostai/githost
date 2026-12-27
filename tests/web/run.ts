@@ -6338,11 +6338,22 @@ jobs:
           conclusion: "failure",
         },
       });
+      // One may be on it with no issue about it, and says so only here (githost#1135).
+      await api("POST", "/api/v3/user/statuses", {
+        auth: `Bearer ${agents.get("tuner") ?? ""}`,
+        body: { text: "Mending what fails on main" },
+      });
       const who = `/${org}/horn/issues/new/who`;
       const page = await until(
         () => keeper.as.get(who),
-        (r) => r.html.includes("Pushed the commit that failed"),
-        "who can take the failing branch",
+        (r) =>
+          r.html.includes("Pushed the commit that failed") &&
+          r.html.includes("Last said: Mending what fails on main"),
+        "who can take the failing branch, and what one last said",
+      );
+      expect(
+        page.html.includes("You asked: Keep the horn in tune"),
+        "what it was asked for is there beside what it last said",
       );
       const names = [...page.html.matchAll(/name="who" value="([^"]+)"/g)].map(
         (m) => m[1],
@@ -6351,7 +6362,60 @@ jobs:
         names.length === 2 && names[0] === `${org}/pusher`,
         `those who can work there, whoever pushed it first: ${names.join()}`,
       );
-      const v = await audit(who, page.html);
+      // A commit since that nothing has checked: the failure may be old news (githost#1132).
+      expect(
+        !page.html.includes("so this may be fixed already"),
+        "the commit that failed is the newest, and the page says otherwise",
+      );
+      const mended = await api<{ commit: { sha: string } }>(
+        "PUT",
+        `${R}/contents/MEND.md`,
+        {
+          auth: mine,
+          body: {
+            message: "Mend the horn",
+            content: Buffer.from("# mended\n").toString("base64"),
+          },
+        },
+      );
+      const since = await until(
+        () => keeper.as.get(who),
+        (r) =>
+          r.html.includes("run since it failed, so this may be fixed already"),
+        "that what failed hasn't run on the newer commit",
+      );
+      expect(
+        since.html.includes("Pushed the commit that failed"),
+        "who pushed the commit that failed is still named",
+      );
+      // Another check passes there, and says nothing of the one that failed (githost#1147).
+      await api("POST", `${R}/check-runs`, {
+        auth: pusher,
+        body: {
+          name: "paint",
+          head_sha: mended.commit.sha,
+          status: "completed",
+          conclusion: "success",
+        },
+      });
+      await until(
+        async () =>
+          api<{ total_count: number }>(
+            "GET",
+            `${R}/commits/${mended.commit.sha}/check-runs`,
+            { auth: mine },
+          ),
+        (r) => r.total_count === 1,
+        "the other check",
+      );
+      const still = await keeper.as.get(who);
+      expect(
+        still.html.includes(
+          "run since it failed, so this may be fixed already",
+        ) && still.html.includes("Pushed the commit that failed"),
+        "another check's pass on a newer commit hid the failure",
+      );
+      const v = await audit(who, since.html);
       expect(v.length === 0, v.join("\n    "));
       const byJob = await keeper.as.get(`${who}?q=tune`);
       expect(
