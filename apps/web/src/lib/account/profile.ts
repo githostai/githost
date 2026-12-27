@@ -1816,7 +1816,7 @@ async function profileOf(
     role: roleNow !== null && reads(roleNow.program) ? roleNow : null,
     resting: restShown(
       restReviewed(
-        restAsLeft(rest, inInbox.asked, s.viewerId, inInbox.answered),
+        restAsLeft(rest, inInbox.asked, s.viewerId, agent.id, inInbox.answered),
         pullEntries.flatMap(({ repoId, number, state, pull }) =>
           pull === null
             ? []

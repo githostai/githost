@@ -485,6 +485,15 @@ const WROTE_WHATS: readonly string[] = ["comment", "review_comment", "review"];
 const isWhat = (v: unknown): v is Inbox.WroteWhat =>
   typeof v === "string" && WROTE_WHATS.includes(v);
 
+const wholeIn = (v: unknown): Inbox.Wrote["whole"] => {
+  if (typeof v !== "object" || v === null) return undefined;
+  const text: unknown = Reflect.get(v, "text");
+  const more: unknown = Reflect.get(v, "more");
+  return typeof text === "string" && typeof more === "boolean"
+    ? { text, more }
+    : undefined;
+};
+
 /** A `wrote` change off the wire (a stored line's items); undefined when it isn't one. */
 function wroteIn(v: Record<string, unknown>): Inbox.Wrote | undefined {
   return isWhat(v.what) &&
@@ -503,6 +512,8 @@ function wroteIn(v: Record<string, unknown>): Inbox.Wrote | undefined {
         words: v.words,
         more: v.more,
         passages: v.passages,
+        ...(isInt(v.paragraphs) ? { paragraphs: v.paragraphs } : {}),
+        ...(wholeIn(v.whole) === undefined ? {} : { whole: wholeIn(v.whole) }),
         ...(v.from === "your_person" || v.from === "cannot_write"
           ? { from: v.from }
           : {}),

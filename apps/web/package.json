@@ -5,7 +5,7 @@
   "scripts": {
     "build": "ASTRO_TELEMETRY_DISABLED=1 astro build",
     "typecheck": "tsc --noEmit -p . && tsc -p test && tsc -p src/sw",
-    "test": "node --test --test-reporter=spec 'test/*.test.*'"
+    "test": "node --test --test-timeout=600000 --test-force-exit --test-reporter=spec 'test/*.test.*'"
   },
   "dependencies": {
     "@astrojs/cloudflare": "catalog:",

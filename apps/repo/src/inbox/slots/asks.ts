@@ -87,11 +87,91 @@ const ANSWER = "answer";
 /** That facet's tag where the owner closed the question without answering: they wrote nothing there (githost#886). */
 const CLOSED = "closed";
 
+/** And where whoever asked took it back, or deleted it. */
+const TOOK_BACK = "r";
+
+/**
+ * The facet that says when the owner last answered everybody waiting on them there, or put it all away: milliseconds, tagged
+ * CLOSED where they wrote nothing. ANSWER knows the newest question alone, so without this, one they'd answered would
+ * wait again as soon as another agent asked there (githost#1160).
+ */
+const ENDED = "ended";
+
+/**
+ * The same where one asker's question ended and nobody else's: closed, its goal called done, or its words deleted. It says
+ * whose, the newest alone. Told as everybody's, it hid a question that nobody had answered (githost#1160).
+ */
+const ENDED_ONE = "ended-one";
+
 /** Where the newest question the owner hasn't answered was asked; undefined for none. */
 const awaited = (now: Held): string | undefined => {
   const where = now[ANSWER]?.[0];
   return where === "" ? undefined : where;
 };
+
+/** When a question there was over, and whether the owner wrote there or put it away. */
+interface Over {
+  readonly at: number;
+  readonly answered: boolean;
+}
+
+const readOver = (held: Held[string]): Over => ({
+  at: Number(held[0]),
+  answered: held[2] !== CLOSED,
+});
+
+/**
+ * When the owner last answered everybody there, or put it all away: whoever asked before then waits no more. Null where they
+ * never did, or it isn't known when. Done writes no facet, and neither did an answer from before slots kept one: then it's
+ * since when nothing there is ready, unless what ended was one asker's.
+ */
+function overOf(row: {
+  readonly now: Held;
+  readonly ask: string | null;
+  readonly askAt: number | null;
+}): Over | null {
+  const { now, ask, askAt } = row;
+  const ended = now[ENDED];
+  const question = now[ANSWER];
+  if (question !== undefined && ask === null && askAt !== null) {
+    if (question[0] !== "") return { at: askAt, answered: false };
+    if (
+      ended === undefined &&
+      now[ENDED_ONE] === undefined &&
+      question[2] !== TOOK_BACK
+    )
+      return { at: askAt, answered: question[2] !== CLOSED };
+  }
+  return ended === undefined ? null : readOver(ended);
+}
+
+/** Whose question alone ended there, and when; undefined for nobody's. */
+function overForOf(now: Held): (Over & { readonly by: number }) | undefined {
+  const held = now[ENDED_ONE];
+  const by = held?.[3];
+  return held === undefined || by === undefined
+    ? undefined
+    : { by, ...readOver(held) };
+}
+
+/**
+ * Keeps in the slot when a question there was over, `by`'s alone or, with none, everybody's, and says whether that's news to
+ * it: an older end, handled late, changes nothing. `at` is when it ended, never when that's handled, since somebody may
+ * have asked in between. It's the owner's own doing, so it's never news to them.
+ */
+function keepOver(seen: Held, now: Held, over: Over, by?: number): boolean {
+  const facet = by === undefined ? ENDED : ENDED_ONE;
+  if (Number(now[facet]?.[0] ?? 0) >= over.at) return false;
+  const v = now[ANSWER]?.[1] ?? 0;
+  const tag = over.answered ? ANSWER : CLOSED;
+  const held: Held[string] =
+    by === undefined
+      ? [String(over.at), v, tag]
+      : [String(over.at), v, tag, by];
+  seen[facet] = held;
+  now[facet] = held;
+  return true;
+}
 
 /** What's ready on the slot now, null when nothing is. */
 function askOf(s: AskOf): Inbox.AskKind | null {
@@ -227,12 +307,16 @@ export {
   BY_ANSWER,
   ASK_KINDS,
   CLOSED,
+  TOOK_BACK,
   askOf,
   askedIn,
   askedBy,
   asks,
   awaited,
   isAskKind,
+  keepOver,
   newestOf,
+  overForOf,
+  overOf,
   stepOf,
 };

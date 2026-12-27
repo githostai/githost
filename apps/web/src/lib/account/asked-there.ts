@@ -51,7 +51,7 @@ export async function askedWords(
 }
 
 /** A listing row, as far as what it asks somebody goes: read with `withMe`, it says which message it asked in. */
-type Asking = Pick<Listing.Listed, "asks" | "withMe">;
+type Asking = Pick<Listing.Listed, "accountId" | "asks" | "withMe">;
 
 /** The message `row` asked `viewer` in; null where it asked them in none. */
 const messageOf = ({ asks, withMe }: Asking, viewer: number | null) =>
@@ -114,6 +114,8 @@ export function answeredOf(
   if (message !== null) return answered.has(message);
   const on = placeOf(row, viewer);
   return (
-    on !== null && row.asks !== null && overOn(asked, on, row.asks.at) !== null
+    on !== null &&
+    row.asks !== null &&
+    overOn(asked, on, row.asks.at, row.accountId) !== null
   );
 }

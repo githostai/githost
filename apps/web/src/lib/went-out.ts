@@ -35,6 +35,8 @@ export interface WentOut {
   readonly by?: "workflow" | number | undefined;
   /** For those two: the branch or tag it was put there from, where its deployment says one. */
   readonly from?: string | undefined;
+  /** For `unseen`: what's there is from before the change on the same branch, so the change certainly isn't in it. */
+  readonly without?: true | undefined;
 }
 
 type Deployed = Pick<
@@ -218,6 +220,7 @@ export function stillThere(
         at: createdAt,
         by: typeof said === "object" ? said.accountId : said,
         from: ref === sha ? undefined : shortRef(ref),
+        ...(it === "before" ? { without: true as const } : {}),
       },
     ];
   });
@@ -234,6 +237,8 @@ export interface InShort {
   readonly words: string;
   /** Where to open it, while it's what's there. */
   readonly open?: WentOut["open"];
+  /** Nobody has it yet, so there's something the reader may do, which the change's own page says. */
+  readonly leftToDo?: true;
 }
 
 /** For a row whose work githost has no record of putting anywhere. */
@@ -265,5 +270,8 @@ export function inShort(places: readonly WentOut[]): InShort | undefined {
   return {
     words: words[first.now],
     ...(first.open === undefined ? {} : { open: first.open }),
+    ...(first.now === "unseen" || first.now === "failed"
+      ? { leftToDo: true as const }
+      : {}),
   };
 }

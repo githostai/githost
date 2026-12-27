@@ -1,17 +1,25 @@
 // Which paragraph of what an agent wrote holds its question, for a line that quotes one: whoever asks often greets the
-// person first, or leads up to it (githost/githost#976). Whether it asks at all is the agent's to say (`asks`). Pure.
+// person first, or leads up to it (githost/githost#976). Whether it waits for the answer is the agent's to say (`asks`). Pure.
 
 /** A paragraph that ends in a question, whatever closes it. */
 const ENDS_ASKING = /\?["”')*_]*\s*$/;
 
 /**
- * The last of `paragraphs` that ends in a question, else the last with one in it; undefined without a question mark.
- * One inside an address (`?page=2`) isn't one.
+ * A request for an answer that has no question mark: "Please check one date", "Tell me which is right" (githost#1160). Not
+ * the courtesy that closes a report: "let me know if you need anything".
+ */
+const REQUESTS =
+  /\bplease\b[^.!?\n]{0,40}\b(?:confirm|check|double-check|verify|tell|choose|pick|decide|answer|let me know)\b|\b(?:tell me|let me know)\s+(?:which|whether|what|when|where|who|how|if (?!you\b|there\b|any))/i;
+
+/**
+ * The last of `paragraphs` that ends in a question, else the last with one in it, else the last that asks without a
+ * question mark; undefined where none does. A mark inside an address (`?page=2`) isn't one.
  */
 export function questionIn(paragraphs: readonly string[]): string | undefined {
   return (
     paragraphs.findLast((p) => ENDS_ASKING.test(p)) ??
-    paragraphs.findLast((p) => /\?["”')*_]*\s/.test(p))
+    paragraphs.findLast((p) => /\?["”')*_]*\s/.test(p)) ??
+    paragraphs.findLast((p) => REQUESTS.test(p))
   );
 }
 
@@ -42,7 +50,7 @@ export function withOtherQuestions(
 
 /**
  * What a message asks, for a row that quotes it: all of a short one; of a longer one the paragraph that ends in its
- * question, since a message often leads up to that; with no question mark, its first paragraph.
+ * question, since a message often leads up to that; where none asks, its first paragraph.
  */
 export function askInMessage(text: string): string {
   const whole = text.trim();

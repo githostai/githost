@@ -247,6 +247,23 @@ void test("a row says whether it's online both ways, in the place that counts, a
     inShort(wentOut([{ ...one, state }]))?.words ?? "";
   assert.equal(said("failure"), "not online: putting it there failed");
   assert.equal(said("in_progress"), "going online now");
+  // Only one that nobody has yet, and that isn't on its way, leaves something to do.
+  const left = (now: WentOut["now"]): true | undefined =>
+    inShort([
+      {
+        environment: "production",
+        now,
+        open: undefined,
+        log: undefined,
+        at: 1,
+      },
+    ])?.leftToDo;
+  assert.deepEqual((["unseen", "failed", "going", "live"] as const).map(left), [
+    true,
+    true,
+    undefined,
+    undefined,
+  ]);
   // Live in one place says nothing of production, where people look.
   assert.equal(
     inShort(
