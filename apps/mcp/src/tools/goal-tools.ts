@@ -3,6 +3,8 @@
 // to auth's goal aspect at the agent's own Account, which decides who may: the goal is the agent's, so
 // none of them needs it to have a session.
 import { repoAndLogins } from "@githost/directory/read";
+import { failureLine } from "@githost/lib/failure-line";
+import * as TenantClient from "@githost/repo/tenant";
 import * as PullsClient from "@githost/repo/pulls-client";
 import { COLLAB_PURPOSE, agentWords, collab } from "./collab-kit.ts";
 import * as Goal from "@githost/auth/goal";
@@ -17,6 +19,7 @@ import {
   goalOf,
   isReport,
   messageOf,
+  ownerLogin,
   reportOf,
 } from "./supervisor-tools.ts";
 import {
@@ -233,6 +236,43 @@ async function withoutItsHead(
   }
 }
 
+/** The purpose a Tenant's waiting reads take. */
+const STATUS_PURPOSE = "status";
+
+/**
+ * What a lead that says its goal is done still owes its helpers: an answer to each that said the same to it. A lead that
+ * never gave one left its helper waiting for good (githost#1118). Undefined for none, or where it can't be read:
+ * its own goal is said all the same.
+ */
+async function answersOwed(ctx: ToolContext): Promise<string | undefined> {
+  const tenantId = ctx.principal.owner;
+  if (tenantId === null) return undefined;
+  try {
+    const { claimed } = await ctx.call(
+      "repo",
+      (token) =>
+        TenantClient.answersOwed(
+          { TenantDomain: ctx.bindings.TenantDomain, token },
+          { tenantId },
+        ),
+      STATUS_PURPOSE,
+    );
+    if (claimed.length === 0) return undefined;
+    const owner = ownerLogin(ctx) + "/";
+    const names = LIST.format(claimed.map((name) => owner + name));
+    return claimed.length === 1
+      ? names +
+          " says the goal you set is done, and waits for your answer: give it with `answer_goal`."
+      : names +
+          " each say the goal you set is done, and wait for your answer: give it to each with `answer_goal`.";
+  } catch (error) {
+    console.error(failureLine("goal_done: who waits for its answer", error));
+    return undefined;
+  }
+}
+
+const LIST = new Intl.ListFormat("en", { type: "conjunction" });
+
 const goalDone: Tool = {
   name: "goal_done",
   title: "Say your goal is done",
@@ -266,9 +306,10 @@ const goalDone: Tool = {
   ),
   annotations: { title: "Say your goal is done", ...WRITE_ONCE },
   purpose: "session",
-  otherPurposes: [COLLAB_PURPOSE],
-  // The directory read and the pull request (withoutItsHead), then the claim, at your own Account.
-  bound: 3,
+  otherPurposes: [COLLAB_PURPOSE, STATUS_PURPOSE],
+  // The directory read and the pull request (withoutItsHead), the claim, at your own Account, then who waits for your
+  // answer, at your home.
+  bound: 4,
   write: true,
   async handler(a, ctx) {
     if (ctx.principal.kind !== "agent")
@@ -281,16 +322,19 @@ const goalDone: Tool = {
         { evidence, version: a.version },
       ),
     );
+    const owed = await answersOwed(ctx);
+    const said =
+      view.goal === null && view.lastCall?.pull !== undefined
+        ? "Said, and it's done: whoever set it merged " +
+          view.lastCall.pull.repo +
+          "#" +
+          String(view.lastCall.pull.number) +
+          " already. You have no goal now."
+        : "Said. Whoever set it hears so, and their answer reaches you.";
     return toolResult(
       false,
       { goal: goalOut(view) },
-      view.goal === null && view.lastCall?.pull !== undefined
-        ? "Said, and it's done: whoever set it merged " +
-            view.lastCall.pull.repo +
-            "#" +
-            String(view.lastCall.pull.number) +
-            " already. You have no goal now."
-        : "Said. Whoever set it hears so, and their answer reaches you.",
+      owed === undefined ? said : said + " " + owed,
     );
   },
 };

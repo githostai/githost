@@ -1981,6 +1981,23 @@ function selectWorkingFor(
     .toArray()[0];
 }
 
+/** Those on a goal `setterId`, an agent, set that say it's done and have no answer, the longest waiting first. */
+function selectClaimedTo(
+  sql: SqlStorage,
+  setterId: number,
+  limit: number,
+): string[] {
+  return sql
+    .exec<{ login: string }>(
+      "SELECT login FROM agent_listing INDEXED BY agent_listing_claimed WHERE goal_set_by = ? " +
+        "AND goal_state = 'says_done' AND revoked_at IS NULL ORDER BY claimed_at LIMIT ?",
+      setterId,
+      limit,
+    )
+    .toArray()
+    .map((r) => r.login);
+}
+
 /**
  * How soon after a word from whom it answers to an agent may stop and have only answered it: "tomorrow is fine" ends a turn
  * at once (githost#1067). One that worked for longer took its goal up, and has stopped by itself. As long as auth's
@@ -2568,6 +2585,7 @@ export {
   selectAnswered,
   selectSentBack,
   selectCalled,
+  selectClaimedTo,
   selectWorkingFor,
   selectAsk,
   selectOpenAsk,
