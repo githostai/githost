@@ -123,10 +123,11 @@ export function failingTitle(f: Failing): string {
 export function newerSaid(f: Failing): string | undefined {
   if (!mayBeFixed(f)) return undefined;
   if (f.last !== undefined) {
-    const check = f.check?.name ?? "The check";
+    const check =
+      f.check === null ? "The check that failed" : `The ${f.check.name} check`;
     return f.last.again === "running"
       ? `${check} is running again now.`
-      : `${check} hasn't run since, so this may be fixed already.`;
+      : `${check} hasn't run since it failed, so this may be fixed already.`;
   }
   return f.newer === "checking"
     ? "A newer commit is being checked."

@@ -6380,7 +6380,8 @@ jobs:
       );
       const since = await until(
         () => keeper.as.get(who),
-        (r) => r.html.includes("run since, so this may be fixed already"),
+        (r) =>
+          r.html.includes("run since it failed, so this may be fixed already"),
         "that what failed hasn't run on the newer commit",
       );
       expect(
@@ -6409,8 +6410,9 @@ jobs:
       );
       const still = await keeper.as.get(who);
       expect(
-        still.html.includes("run since, so this may be fixed already") &&
-          still.html.includes("Pushed the commit that failed"),
+        still.html.includes(
+          "run since it failed, so this may be fixed already",
+        ) && still.html.includes("Pushed the commit that failed"),
         "another check's pass on a newer commit hid the failure",
       );
       const v = await audit(who, since.html);

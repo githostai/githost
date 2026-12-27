@@ -745,11 +745,11 @@ void test("a check that failed and hasn't run since says so, whatever passed mea
   assert.equal(newerSaid({ ...one, last }), undefined);
   assert.equal(
     newerSaid({ ...one, last: { ...last, again: "no" } }),
-    "test hasn't run since, so this may be fixed already.",
+    "The test check hasn't run since it failed, so this may be fixed already.",
   );
   assert.equal(
     newerSaid({ ...one, last: { ...last, again: "running" } }),
-    "test is running again now.",
+    "The test check is running again now.",
   );
   // Failing for a week, it last failed last night, and that night's run is where to look, never the first one's.
   const week = {
