@@ -45,7 +45,7 @@ const on = a.goal?.issue ?? null;
 const closing = a.goal === null ? undefined : closingOf({ sentence: a.goal.sentence, issue: on === null ? undefined : { repo: on.repository, number: on.number } }, a.links, login);
 // What was lost, right over the answer: Done… says yes to that too. What it gave to show it's done, or else what it pushed last.
 const asksViewer = a.goal?.state === "says_done" && a.goal.mayCall && viewer !== null && mayAct;
-const work = !asksViewer ? null : a.shows !== null && a.shows.length > 0 ? lastCommit(a.shows, Astro.url.origin) : since !== null && "branch" in since.on ? since.on.commit : null;
+const work = !asksViewer ? null : a.shows !== null && a.shows.length > 0 ? lastCommit(a.shows, Astro.url.origin) : since?.on !== undefined && "branch" in since.on ? since.on.commit : null;
 const session = live === undefined ? "none" : live.queued ? "waiting" : live.state === "asleep" ? "asleep" : live.state === "running" || live.state === "starting" ? "working" : "none";
 ---
 <div id="goal" data-live-part="goal">

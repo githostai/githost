@@ -1021,11 +1021,16 @@ export class AccountDomain {
         status: 403,
         headers: { "content-type": "application/json" },
       });
-    // An answer to builder-1's goal goes through, with a reason as auth requires of every call (Done's
-    // too); any other agent's is refused.
+    // An answer to builder-1's goal goes through, with a reason where it's Not yet, as auth requires; any other agent's is refused.
     if (request.method === "POST" && path === "/goal/calls") {
-      const { reason } = (await request.json()) as { reason?: unknown };
-      if (typeof reason !== "string" || reason.trim() === "")
+      const { reason, verdict } = (await request.json()) as {
+        reason?: unknown;
+        verdict?: unknown;
+      };
+      if (
+        typeof reason !== "string" ||
+        (reason.trim() === "" && verdict !== "done")
+      )
         return new Response(JSON.stringify({ message: "reason: why" }), {
           status: 422,
           headers: { "content-type": "application/json" },
