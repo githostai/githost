@@ -243,6 +243,7 @@ void describe("where the money went, in words", () => {
             more: false,
             said: {
               by: 8,
+              login: "ada/chart",
               at: 5,
               text: "Read the tables.\n\nThe map is next.",
             },
@@ -251,8 +252,8 @@ void describe("where the money went, in words", () => {
       ],
     ]);
     const words = { at: 5, text: "Read the tables. The map is next." };
-    assert.deepEqual(lastSaidOf(on, links, []), { ...words, login: undefined });
-    assert.equal(lastSaidOf(on, new Map(), []), undefined);
+    assert.deepEqual(lastSaidOf(on, links), { ...words, login: "ada/chart" });
+    assert.equal(lastSaidOf(on, new Map()), undefined);
   });
 
   void it("says who spent what went to a goal, and that others did too", () => {

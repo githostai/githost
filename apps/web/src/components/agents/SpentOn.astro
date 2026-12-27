@@ -4,9 +4,9 @@
  * that there was none. `full` keeps an issue's repository, number and state under its title, with the pull request merged for it, by its title, and what else landed; without
  * it, a row's second line, the number alone follows and it all stays on one line.
  *
- * @example <SpentOn on={goal.on} links={links} full agents={spent.agents} />
+ * @example <SpentOn on={goal.on} links={links} full />
  */
-import type { Spent, SpentOn } from "@githost/rest/spent";
+import type { SpentOn } from "@githost/rest/spent";
 import Time from "../Time.astro";
 import { landedWords, lastSaidOf, mergedFor, onWords } from "../../lib/account/spent-words.ts";
 import { agentPath, agentShown } from "../../lib/format";
@@ -15,14 +15,13 @@ interface Props {
   on: SpentOn;
   links: RefsNow;
   full?: boolean;
-  /** With `full`: the agents the page names, for who said the last words, and the owner whose name goes without saying. */
-  agents?: Spent["agents"];
+  /** With `full`: the owner whose name goes without saying. */
   nameOwner?: string | undefined;
 }
-const { on, links, full = false, agents = [], nameOwner } = Astro.props;
+const { on, links, full = false, nameOwner } = Astro.props;
 const w = onWords(on, links);
 const merged = full ? mergedFor(on, links) : undefined;
-const said = full ? lastSaidOf(on, links, agents) : undefined;
+const said = full ? lastSaidOf(on, links) : undefined;
 const landed = landedWords(on, links);
 const number = w.short?.slice(w.short.indexOf("#"));
 ---
@@ -39,8 +38,13 @@ const number = w.short?.slice(w.short.indexOf("#"));
   .so.full a { color: var(--fg-default); font-weight: var(--fw-medium); }
   .so-merged { display: block; }
   .so.full .so-said { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; color: var(--fg-muted); }
-  /* On a phone the words stand beside the amount, in half the width: three lines there end before what they came to. */
-  @media (max-width: 640px) { .so.full .so-said { -webkit-line-clamp: 7; } }
+  /* On a phone the title alone stands beside the amount: what came of it runs under both (pages/agents/spend.astro's grid),
+     and a line more says what an agent's words came to. */
+  @media (max-width: 640px) {
+    .so.full { display: contents; }
+    .so.full .so-merged, .so.full .so-ref { grid-column: 1 / -1; }
+    .so.full .so-said { -webkit-line-clamp: 4; }
+  }
   .so.full .so-said q { display: inline; }
   .so.full .so-merged a { font-weight: var(--fw-normal); }
   .so.full .so-ref { margin-left: 0; font-size: var(--text-sm); }

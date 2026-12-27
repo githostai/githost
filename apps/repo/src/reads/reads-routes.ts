@@ -83,9 +83,9 @@ const READS_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/reads/named",
     accepts: [service(FRONTS, "reads")],
-    subrequests: 14,
+    subrequests: 15,
     summary:
-      "{refs: ≤100 of {owner, name, number} or {repoId, number}}: the title and state of each issue or pull request, for the reader, or of public repositories for a stranger; one they can't see is absent like a missing one. The readable read (≤6), then each of the first 8 repositories on the reader's seal (1 each); those past them, or that didn't answer, are `unread`.",
+      "{refs: ≤100 of {owner, name, number} or {repoId, number}}: the title and state of each issue or pull request, for the reader, or of public repositories for a stranger; one they can't see is absent like a missing one. The readable read (≤6), then each of the first 8 repositories on the reader's seal (1 each), and the names of the agents whose goal one is, or who last spoke of it (the directory, 1, only where there are any); those past them, or that didn't answer, are `unread`.",
   },
   {
     aspect: "reads",

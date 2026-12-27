@@ -19,8 +19,9 @@ import { opening } from "../opening.ts";
 import { bodies, onRepo, people, type People } from "./collab.ts";
 import { onAccount } from "../account/sessions.ts";
 import { readStatusLinks } from "../status-links.ts";
-import { refKey } from "../status-refs.ts";
+import { type Closing, closingOf, issueOnly, refKey } from "../status-refs.ts";
 import {
+  claimed,
   daysStanding,
   goalAt,
   type GoalSaid,
@@ -81,6 +82,20 @@ export interface StraightIn {
   /** The web pages it left changed or new, those likeliest to have lost something first; `pagesMore` where there may be others. */
   readonly pages: readonly string[];
   readonly pagesMore: boolean;
+  /** Its agent says the goal it pushed this under is done, and the viewer may say whether it is (githost#1142). */
+  readonly answer: Answer | undefined;
+}
+
+/** What the viewer's Done or Not yet is for. */
+export interface Answer {
+  readonly agentId: number;
+  readonly sentence: string;
+  /** Who set the goal, by login. */
+  readonly setBy: string;
+  /** Which setting of it, so that one set since isn't answered in its place. */
+  readonly version: number;
+  /** The goal's issue, where Done can close it too. */
+  readonly closing: Closing | undefined;
 }
 
 /** A goal set in words, or as another repository's issue, as somebody who may read it sees it. */
@@ -121,16 +136,27 @@ const GOAL_ACTS = 50;
 /** How much of a goal's brief the page shows: agents' are often long, and the words it was set with stand over it. */
 const BRIEF = 800;
 
+/** The goals an agent had: which one at a time, and which setting of it waits for an answer (one-job.ts claimed). */
+interface Goals {
+  readonly at: (at: number) => GoalThen | undefined;
+  readonly claimed: (
+    then: GoalThen | undefined,
+    pushed: number,
+  ) => number | undefined;
+}
+
+const NO_GOALS: Goals = { at: () => undefined, claimed: () => undefined };
+
 /**
- * The goal agent `id` had at a time (1 call). None where the reader may not read its sessions, or it can't be read now: the
+ * The goals agent `id` had (1 call). None where the reader may not read its sessions, or they can't be read now: the
  * page then goes by what the commits say.
  */
 async function goalsThen(
   s: Services,
   id: number | null,
   repo: string,
-): Promise<(at: number) => GoalThen | undefined> {
-  if (id === null || s.viewerId === null) return () => undefined;
+): Promise<Goals> {
+  if (id === null || s.viewerId === null) return NO_GOALS;
   try {
     const { acts } = await onAccount(s, "auth goal history", (a) =>
       GoalClient.goalHistory(
@@ -139,9 +165,47 @@ async function goalsThen(
         { before: null, limit: GOAL_ACTS },
       ),
     );
-    return (at) => goalAt(acts, at, repo);
+    return {
+      at: (at) => goalAt(acts, at, repo),
+      claimed: (then, pushed) => claimed(acts, then, pushed),
+    };
   } catch (e) {
-    if (e instanceof HttpError) return () => undefined;
+    if (e instanceof HttpError) return NO_GOALS;
+    throw e;
+  }
+}
+
+/**
+ * Whether the viewer may answer agent `id`'s goal, still set as `version` (1 call), and what Done can close with it (1
+ * more, where the goal is only an issue): undefined where they may not, or it can't be read now.
+ */
+async function mayAnswer(
+  s: Services,
+  id: number,
+  login: string,
+  version: number,
+): Promise<Pick<Answer, "sentence" | "closing"> | undefined> {
+  try {
+    const { goal, mayCall } = await onAccount(s, "auth goal", (a) =>
+      GoalClient.getGoal(a, { accountId: id }),
+    );
+    if (!mayCall || goal?.state !== "says_done" || goal.version !== version)
+      return undefined;
+    const sentence = goal.sentence ?? "";
+    const issue =
+      goal.issue === null
+        ? undefined
+        : { repo: goal.issue.repository, number: goal.issue.number };
+    const only = issueOnly({ sentence, issue });
+    const links =
+      only === undefined
+        ? new Map<string, never>()
+        : await readStatusLinks(s, [{ text: "", issue: only }], {
+            closing: [only],
+          });
+    return { sentence, closing: closingOf({ sentence, issue }, links, login) };
+  } catch (e) {
+    if (e instanceof HttpError) return undefined;
     throw e;
   }
 }
@@ -176,7 +240,7 @@ async function byItsGoal(
 /** A job's changed files that are read, as `changedFiles` asks for them: with this many there may be more. */
 const FILES = 100;
 
-/** At most 10 calls, and none for a commit that a person pushed, or a pull request brought. */
+/** At most 12 calls, and none for a commit that a person pushed, or a pull request brought. */
 async function straightIn(
   s: Services,
   at: { readonly name: string; readonly repoId: number },
@@ -200,7 +264,7 @@ async function straightIn(
     NOTHING.test(first.old) ||
     (last.new === commit.oid && first.old === parent);
   // Their commits: whether this is one of them, which others came with it, and what they say they're for.
-  const [together, goalThen] = await Promise.all([
+  const [together, goals] = await Promise.all([
     alone
       ? []
       : code
@@ -212,6 +276,7 @@ async function straightIn(
           }),
     goalsThen(s, push.by.id, at.name),
   ]);
+  const goalThen = goals.at;
   const job = jobOf(push.run, together, commit.oid, at.name, goalThen);
   // Brought by some other push than the clock says, whose maker isn't known.
   if (job === undefined && push.new !== commit.oid) return undefined;
@@ -223,6 +288,8 @@ async function straightIn(
   const mine =
     job?.steps[job.mine]?.push ?? push.run.find((p) => p.new === push.new);
   const goal = mine === undefined ? undefined : goalThen(mine.at);
+  const pushed = job?.steps.at(-1)?.push.at ?? mine?.at;
+  const waits = pushed === undefined ? undefined : goals.claimed(goal, pushed);
   // Alone, it has no job to say it.
   const goalIssue =
     job === undefined && says.length === 0 ? goal?.issue : undefined;
@@ -238,7 +305,7 @@ async function straightIn(
     at,
     `${said.slice(0, MESSAGE - named.length - 1)}\n${named}`,
     push.by.id,
-    byGoal ? goal?.said.by : undefined,
+    byGoal || waits !== undefined ? goal?.said.by : undefined,
   ).catch((e: unknown) => {
     if (e instanceof HttpError) return undefined;
     throw e;
@@ -272,7 +339,7 @@ async function straightIn(
     between === undefined
       ? code
       : { changedFiles: () => between, texts: code.texts };
-  const [files, words, itsGoal] = await Promise.all([
+  const [files, words, itsGoal, may] = await Promise.all([
     between === undefined
       ? commit.files
       : between.then(
@@ -289,6 +356,9 @@ async function straightIn(
     byGoal && goal !== undefined && read !== undefined && opened.length === 0
       ? byItsGoal(s, goal.said, read.who)
       : undefined,
+    waits === undefined || push.by.id === null
+      ? undefined
+      : mayAnswer(s, push.by.id, push.by.login, waits),
   ]);
   // Before the issue was opened, or under another goal, it was at something else.
   const apart = [...push.apart, ...(job?.beside ?? [])]
@@ -315,6 +385,19 @@ async function straightIn(
       whole === undefined
         ? commit.files.length !== commit.totalFiles
         : files.length >= FILES,
+    answer:
+      may === undefined ||
+      waits === undefined ||
+      goal === undefined ||
+      push.by.id === null ||
+      read === undefined
+        ? undefined
+        : {
+            agentId: push.by.id,
+            ...may,
+            setBy: read.who(goal.said.by).login,
+            version: waits,
+          },
     apart: apart.slice(-APART),
     apartMore: Math.max(0, apart.length - APART),
     job:
