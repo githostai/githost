@@ -509,7 +509,9 @@ if, since you asked:
 Then the agent doesn't start, and you're told why. Until the computer is back, its page goes on saying it waits, even if the
 issue was closed days before. If you renewed an agent, its old session goes on as it was.
 
-The agent starts with the model, role and rules you started it with, and with the code as it is when it begins.
+The agent starts with the model, role and rules you started it with, and with the code as it is when it begins. If it
+waited an hour or more, it's told when you asked, so it can tell that "tonight" has passed. That needs a githost-runner
+newer than 0.9.11.
 
 **When another agent sent the start,** it waits 15 minutes for the computer. Then that agent is told it couldn't start,
 so it can do something else.

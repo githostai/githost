@@ -642,6 +642,7 @@ async function take(): Promise<RunnerQueue.Job | null> {
   const id: unknown = Reflect.get(Object(job), "id");
   const kind: unknown = Reflect.get(Object(job), "kind");
   const sessionId: unknown = Reflect.get(Object(job), "session");
+  const askedAt: unknown = Reflect.get(Object(job), "asked_at");
   if (
     typeof id !== "string" ||
     typeof kind !== "string" ||
@@ -654,6 +655,7 @@ async function take(): Promise<RunnerQueue.Job | null> {
     agent,
     session: sessionId,
     lease_until: 0,
+    ...(typeof askedAt === "string" ? { asked_at: askedAt } : {}),
   };
 }
 
@@ -4771,13 +4773,35 @@ describe("a start no runner takes", () => {
       );
       expect(await take()).toBeNull();
       expect((await answered(f.stands[0], { stands: true })).status).toBe(204);
-      expect(await take()).toMatchObject({ kind: "start", session: "a-1" });
+      const job = await take();
+      expect(job).toMatchObject({ kind: "start", session: "a-1" });
+      expect(job).not.toHaveProperty("asked_at");
       await later(0, 0);
       expect(f.helds.at(-1)).toMatchObject({ agentId: 901, ask: null });
       // Answered again, late: it's under way, and stays so.
       const late = { stands: false, why: "its issue was closed" } as const;
       expect((await answered(f.stands[0], late)).status).toBe(204);
       expect(f.sent.filter((m) => m.state === "ended")).toEqual([]);
+    });
+
+    it("says when it was asked for, handed over an hour or more later", async () => {
+      const f = await fresh(RN1);
+      await register(RN1, 1);
+      await queue(asked("a-1", 901, "ann"));
+      await off();
+      const at = Date.now() - 3 * 24 * 3_600_000;
+      await runInDurableObject(
+        env.RunnerQueueDomain.getByName(RN1),
+        (_: RunnerQueueDomain, state: DurableObjectState) => {
+          state.storage.sql.exec("UPDATE jobs SET created_at = ?", at);
+        },
+      );
+      await back();
+      await answered(f.stands[0], { stands: true });
+      expect(await take()).toMatchObject({
+        session: "a-1",
+        asked_at: new Date(at).toISOString(),
+      });
     });
 
     it("ends without running, and says why, where it isn't wanted any more", async () => {

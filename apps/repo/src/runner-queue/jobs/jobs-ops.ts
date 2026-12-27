@@ -442,16 +442,26 @@ type HandMode =
       readonly busy: number;
     };
 
+/** A start handed over this long after it was asked for says when that was: "tonight" may have passed (githost#1156). */
+const LATE_MS = 3_600_000;
+
 /**
  * A job as its runner is handed it, first or again: what was asked, with what's decided only now, its
  * machine's idle timeout (idle-timeout.ts).
  */
-function handed(j: JobsSql.JobRow, until: number): RunnerQueue.Job {
+function handed(
+  j: JobsSql.JobRow,
+  until: number,
+  now: number,
+): RunnerQueue.Job {
   const spec = JobsSql.stored(j).spec;
   const idle = idleTimeoutOf(spec);
   return {
     ...spec,
     ...(idle === undefined ? {} : { idle_timeout_minutes: idle }),
+    ...(spec.lasts === true && now - j.createdAt >= LATE_MS
+      ? { asked_at: new Date(j.createdAt).toISOString() }
+      : {}),
     id: j.id,
     lease_until: until,
   };
@@ -507,7 +517,7 @@ function hand(
     SessionsSql.selectSession(sql, leased.session)?.state === "asleep"
   )
     SessionsOps.moveSession(context, leased.session, "running", now);
-  return handed(leased, until);
+  return handed(leased, until, now);
 }
 
 /**
@@ -558,7 +568,7 @@ function push(
   if (context.entity.revokedAt !== null) return [];
   const jobs: RunnerQueue.Job[] = again
     ? JobsSql.renewHeld(context.sql, now, now + JobsSql.SILENT_MS).map((j) =>
-        handed(j, j.leaseUntil ?? now),
+        handed(j, j.leaseUntil ?? now, now),
       )
     : [];
   // Counted once, not for each job handed: it reads every session running. Each job that takes or keeps a
@@ -690,7 +700,7 @@ function enqueueWorkflow(
   const until = now + WORKFLOW_HOLD_MS;
   return {
     jobId: id,
-    job: handed(JobsSql.lease(sql, inserted.seq, until), until),
+    job: handed(JobsSql.lease(sql, inserted.seq, until), until, now),
   };
 }
 
