@@ -19,7 +19,7 @@ const REPO = "harbor/host";
 const DAY = 86_400_000;
 
 /** What she asked, whom, and what came of it. An agent of harbor's answers to another agent; one of hers, to her. */
-const ASKED = [
+export const ASKED = [
   {
     of: "harbor/tide-tables",
     words: "Put the opening hours on the boats page: 9 to 6",
@@ -56,14 +56,21 @@ const ASKED = [
     now: "never started",
   },
 ] as const;
-const nameOf = (login: string): string => login.split("/")[1] ?? login;
+export const nameOf = (login: string): string => login.split("/")[1] ?? login;
 const wordsOf = (name: string): string =>
   ASKED.find((a) => nameOf(a.of) === name)?.words ?? "";
 
-export default async function walk(w: Walk): Promise<void> {
-  const { page, base, seed, shot, check } = w;
+type Api = (
+  method: string,
+  path: string,
+  body?: unknown,
+) => Promise<{ status: number; body: unknown }>;
+
+/** The seven asked for, and the night after. Answers mara's own calls. */
+export async function lastEvening(w: Walk): Promise<Api> {
+  const { page, base, seed, check } = w;
   page.setDefaultTimeout(60_000);
-  const api = async (
+  const api: Api = async (
     method: string,
     path: string,
     body?: unknown,
@@ -236,6 +243,12 @@ export default async function walk(w: Walk): Promise<void> {
     rmSync(dir, { recursive: true });
   });
   await computer.connect();
+  return api;
+}
+
+export default async function walk(w: Walk): Promise<void> {
+  const { page, base, shot, check } = w;
+  await lastEvening(w);
   if (NEWCOMER) {
     await newcomer(w);
     return;

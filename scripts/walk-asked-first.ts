@@ -1,0 +1,172 @@
+// The page of an agent you asked for something: what you asked, and what came of it, before anything else, in the words
+// Home's list has. On the evening of scripts/walk-last-evening.ts, and then once somebody else has given one of them
+// another job, and once you've asked another for something newer than its last status. Somebody who didn't ask finds
+// what the agent is for and what it's on (githost/githost#1130).
+//
+//   SEED_MORNING=1 SEED_TRIALS=0 SEED_TAIL=0 SEED_TRANSCRIPT=20 node scripts/look.ts --walk scripts/walk-asked-first.ts
+import type { Page } from "playwright-core";
+import { signInByLink } from "../tests/signin/claim.ts";
+import type { Walk } from "./look.ts";
+import { ASKED, lastEvening, nameOf } from "./walk-last-evening.ts";
+
+export const minutes = 20;
+const PHONE = 844;
+
+export default async function walk(w: Walk): Promise<void> {
+  const { page, base, seed, shot, check } = w;
+  const api = await lastEvening(w);
+
+  /** What Home's list says came of each, by its words. */
+  await page.setViewportSize({ width: 390, height: PHONE });
+  await page.goto(`${base}/`);
+  await page.locator(".yr summary").click();
+  const home = (await page.locator(".yr li").allInnerTexts()).map((t) =>
+    t.replace(/\s+/g, " "),
+  );
+
+  /** An agent's page in the four ways it's looked at: the words given stand on its first screen, in that order. */
+  const four = async (
+    name: string,
+    login: string,
+    first: readonly string[],
+    of: Page = page,
+  ): Promise<string> => {
+    let said = "";
+    for (const width of [390, 1440])
+      for (const colorScheme of ["light", "dark"] as const) {
+        await of.setViewportSize({ width, height: PHONE });
+        await of.emulateMedia({ colorScheme });
+        await of.goto(`${base}/agents/${login}`);
+        await of.waitForTimeout(500);
+        const at = `${name} at ${String(width)}, ${colorScheme}`;
+        await shot(`own-${name}-${String(width)}-${colorScheme}`, false, of);
+        const tops: number[] = [];
+        for (const words of first) {
+          const seen = of.locator("main").getByText(words).filter({
+            visible: true,
+          });
+          const box =
+            (await seen.count()) === 0
+              ? null
+              : await seen.first().boundingBox();
+          tops.push(box === null ? Infinity : box.y);
+        }
+        check(
+          `what's first is on the first screen, in order: ${at}`,
+          tops.every((y, i) => y > 0 && y < PHONE && y >= (tops[i - 1] ?? 0)),
+          tops,
+        );
+        const over = await of.evaluate<number>(
+          "document.documentElement.scrollWidth - innerWidth",
+        );
+        check(`it fits: ${at}`, over <= 0, over);
+        said = (await of.locator("main").innerText()).replace(/\s+/g, " ");
+      }
+    console.log(`OWN ${name} | ${said.slice(0, 900)}`);
+    return said;
+  };
+
+  for (const a of ASKED) {
+    const said = await four(nameOf(a.of), a.of, [a.words]);
+    // The words on Home are the ones here: after what was asked, and before who has it.
+    const row = home.find((t) => t.includes(a.words)) ?? "";
+    const came = /^[^.·]+/.exec(
+      row.slice(row.indexOf(a.words) + a.words.length),
+    );
+    const says = came?.[0].trim() ?? "";
+    check(
+      `it says what Home says came of it: ${nameOf(a.of)}`,
+      says !== "" && said.includes(says),
+      { row, says },
+    );
+  }
+
+  // Asked for something newer than what it last said: the old words are dated by the new request.
+  const AGAIN = "Make the boats page load faster on a phone";
+  await api("PUT", "/users/harbor/floor-queue/goal", { sentence: AGAIN });
+  await page.waitForTimeout(3_000);
+  const again = await four("newer-than-its-status", "harbor/floor-queue", [
+    AGAIN,
+    "Mended 14 of the 31 broken links",
+  ]);
+  check(
+    "its last words are said to be from before",
+    /Before you asked for this, it said/.test(again),
+    again.slice(0, 600),
+  );
+
+  // Somebody else in the organization, who asked for none of it, and then gives one of the agents another job.
+  const send = async (
+    method: string,
+    path: string,
+    token: string,
+    body: unknown,
+  ): Promise<unknown> => {
+    const r = await fetch(base + path, {
+      method,
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+    const text = await r.text();
+    check(`${method} ${path}`, r.ok, r.ok ? r.status : text.slice(0, 300));
+    return text === "" ? null : JSON.parse(text);
+  };
+  await send("PUT", "/api/admin/accounts/ines", seed.token, { token: false });
+  const link = await send("POST", "/api/admin/signin/links", seed.session, {
+    login: "ines",
+  });
+  const ines = await signInByLink(
+    base,
+    String(Reflect.get(Object(link), "url")),
+    "ines",
+    "ines",
+  );
+  const joins = (role: string): Promise<unknown> =>
+    send("PUT", "/api/admin/orgs/harbor/members/ines", seed.token, { role });
+  await joins("member");
+  const browser = page.context().browser();
+  if (browser === null) throw new Error("no browser");
+  const hers = await browser.newContext();
+  await hers.addCookies([
+    { name: "githost_session", value: ines.session, url: base },
+  ]);
+  const herPage = await hers.newPage();
+  herPage.setDefaultTimeout(60_000);
+  const colleague = await four(
+    "colleague",
+    "harbor/notes-sweep",
+    ["notes-sweep"],
+    herPage,
+  );
+  check(
+    "whoever didn't ask isn't told that they did",
+    !/You asked/.test(colleague),
+    colleague.slice(0, 600),
+  );
+  await joins("owner");
+  await send("PUT", "/api/v3/users/harbor/notes-sweep/goal", ines.token, {
+    sentence: "Count the life jackets in the shed",
+  });
+  await page.waitForTimeout(3_000);
+  const notes = ASKED.find((a) => nameOf(a.of) === "notes-sweep");
+  const replaced = await four("replaced", "harbor/notes-sweep", [
+    notes?.words ?? "",
+    "Not done: it was given another job",
+    "Count the life jackets in the shed",
+  ]);
+  check(
+    "it says who has it now",
+    /ines/.test(replaced),
+    replaced.slice(0, 600),
+  );
+  await four(
+    "asker-of-the-newer",
+    "harbor/notes-sweep",
+    ["Count the life jackets in the shed"],
+    herPage,
+  );
+  await hers.close();
+}
