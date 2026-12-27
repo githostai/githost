@@ -78,7 +78,10 @@ void test("one in a comment is answered by what they did after it asked", () => 
 void test("their Inbox is asked about both at once, and about nobody else's", () => {
   const theirs = row({ account: 8 }, "m3");
   assert.deepEqual(
-    askedBy([row({}, "m1"), inComment, theirs, { asks: null }], VIEWER),
+    askedBy(
+      [row({}, "m1"), inComment, theirs, { accountId: 91, asks: null }],
+      VIEWER,
+    ),
     { on: [{ repoId: 3, type: "Issue", number: 12 }], messages: ["m1"] },
   );
   assert.deepEqual(askedBy([row({}, "m1"), inComment], null), {
