@@ -27,7 +27,7 @@ interface GatherTaken {
   readonly login: string;
   /** `coming`: it has none of its own now, and money it gave back is still on its way. */
   readonly state: "took" | "coming" | "kept";
-  /** A page of the agents it made, by id. */
+  /** A page of the agents it made, by id; none while it's `coming`. */
   readonly made: readonly number[];
   /** While it's `coming`: whom some is on its way to, a page of them. */
   readonly sending: readonly number[];

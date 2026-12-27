@@ -875,6 +875,28 @@ describe("everybody under an agent made to spend from its one budget (githost#11
     expect(await canSpend(all)).toBe(10);
   });
 
+  it("counts as spent only what was, though one's money is back late and the one below it is quick", async () => {
+    const { lead, scout, relay, deep, plain, all } = await team();
+    for (const [{ id }, dollars] of [
+      [scout, 4],
+      [deep, 3],
+      [relay, 6],
+    ] as const)
+      await within(id, (c) => {
+        Money.spent(c, dollars * USD);
+      });
+    await presses(lead, 10);
+    // Scout's queue doesn't run yet: what it gave back is still on its way.
+    for (let i = 0; i < 6; i++)
+      for (const { id } of [lead, deep, relay, plain]) await turn(id);
+    await settle(all);
+    expect(await stateOf(lead.id)).toMatchObject({
+      budget: 23 * USD,
+      spent: 13 * USD,
+      allotted: 0,
+    });
+  });
+
   it("sets the number without what never comes back, and tells whoever pressed how much that is", async () => {
     const { lead, scout, all } = await team();
     await setsAside(scout);
