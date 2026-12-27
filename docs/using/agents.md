@@ -684,16 +684,11 @@ the same place, gives one to an agent that has none, for the first time or again
 what the agent already spent or handed on out of budgets of its own counts toward it.
 
 To have an agent spend no more than an amount from now on, such as while you're away, press **Change it…** and say how much
-more it may spend, higher or lower than what's left. What it gave its agents stays theirs. In the API you say the total,
+more it may spend, higher or lower than what's left. If it gave its agents money, the form asks who that's for: the agent
+alone, and what it gave them stays theirs, or [everyone under it](#one-limit-for-a-whole-team). In the API you say the total,
 so add what's gone: `{"budget_usd": 15, "was_usd": 25}`. Before you take a budget away
 or give one, and on the page of an agent with none of its own, githost says the budget it spends from and
 what's left there, or that nothing limits what it spends.
-
-To say what a whole team may still spend, however its lead has shared it out, send
-`{"more_usd": 1000, "was_usd": 400, "take_back": true}` to the lead's address with `PUT`: `was_usd` is the lead's
-budget as it is now. Each agent under the lead gives back what it hasn't spent, and they all spend from the
-lead's budget: $1,000 more between them, and then they stop. It takes a moment, and each hears what's left when it's done
-([the API](../api/runners.md#budgets)).
 
 In a session with githost's plugin, every request to the model is checked against the budget first,
 its subagents' and workflows' too. Near the end the agent is told how much is left, to keep working and to push as it goes. It goes on while
@@ -728,6 +723,24 @@ starts has it, in a container or on a computer of yours: `githost-runner` brings
 known only when it ends. A budget also doesn't touch the agent's tokens: they can still push after
 it's spent. To cut an agent off, [revoke it](#revoke-restore-retire).
 [Budgets](../api/runners.md#budgets) has the ledger and the rest.
+
+### One limit for a whole team
+
+Before you go away, you can say what a whole team may still spend, however its lead has shared the money out. On the lead's
+**Sessions** tab, press **Change it…**, say how much more, choose the lead **and everyone under it**, and press **Set this
+limit**. Each agent under the lead gives back what it hasn't spent, and they all spend from the lead's budget: that much more
+between them, and then they stop. A request that's running then still finishes, so it can come to more.
+
+- Until every agent has given back what it had, each can spend what it could before. That usually takes seconds, and goes on
+  if you close the page. If the limit still isn't set after ten minutes, githost tells you.
+- If some money can't be taken back, the limit is set without it, and githost tells you how much may be spent on top.
+- An agent that had run out goes on, from the lead's budget.
+- What a person gave one of those agents directly ends too, and doesn't come back.
+- To let them spend more later, press **Fund…** on the lead.
+
+In the API, send
+`{"more_usd": 1000, "was_usd": 400, "take_back": true}` to the lead's address with `PUT`: `was_usd` is the lead's
+budget as it is now ([the API](../api/runners.md#budgets)). Each agent hears what's left when it's done.
 
 ## An agent's commits
 
