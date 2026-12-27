@@ -862,9 +862,22 @@ async function said(
     .filter((r) => !isShown.has(r.accountId))
     .slice(0, led);
   const isBack = new Set(sentBack.map((r) => r.accountId));
+  // Whichever agent leads it: whoever asked for something looks for it here, and one of a lead's agents had no row while it
+  // worked on it (githost#1130).
+  const asked = ListingSql.selectAskedBy(sql, caller, Listing.ASKED_SCAN)
+    .filter(
+      (r) =>
+        !isShown.has(r.accountId) &&
+        !isBack.has(r.accountId) &&
+        !waitsOnCaller(r) &&
+        (Listing.isLiveRun(r.run.state) ||
+          r.changedAt >= now - Listing.KEEPS_FINISHED_MS),
+    )
+    .slice(0, led);
+  const isAsked = new Set(asked.map((r) => r.accountId));
   const listed = await listedOf(
     access,
-    [...shown, ...finished, ...sentBack],
+    [...shown, ...finished, ...sentBack, ...asked],
     false,
   );
   const youWrote = youWroteTo(
@@ -887,8 +900,12 @@ async function said(
           wroteYou: wroteYou.get(a.accountId),
         })),
       finished: listed.filter(
-        (a) => !isShown.has(a.accountId) && !isBack.has(a.accountId),
+        (a) =>
+          !isShown.has(a.accountId) &&
+          !isBack.has(a.accountId) &&
+          !isAsked.has(a.accountId),
       ),
+      asked: listed.filter((a) => isAsked.has(a.accountId)),
       sentBack: listed
         .filter((a) => isBack.has(a.accountId))
         .map((a) => ({
@@ -927,7 +944,14 @@ async function said(
             r.held.state !== "cleared" &&
             r.held.sentence !== "" &&
             readsStatus(access, r.accountId)
-              ? [{ accountId: r.accountId, sentence: r.held.sentence }]
+              ? [
+                  {
+                    accountId: r.accountId,
+                    sentence: r.held.sentence,
+                    youSetAt:
+                      r.held.setBy === caller ? r.held.setAt : undefined,
+                  },
+                ]
               : [],
           )
         : [],

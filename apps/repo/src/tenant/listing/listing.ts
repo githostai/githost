@@ -109,6 +109,12 @@ const MAX_INCIDENTS = 20;
 /** Most agents one answer names as the caller's own to lead: the rest are on the Agents page. */
 const MAX_LED = 6;
 
+/**
+ * How many of those on a goal the caller set Home's read looks at for MAX_LED it hasn't shown: past MAX_LED and what
+ * waits to be looked at, and with room for the ones that wait for the caller or stopped long ago, which have no row there.
+ */
+const ASKED_SCAN = 40;
+
 /** How many of the agents a caller leads Home's read looks at to pick MAX_LED: one point read each. */
 const LED_SCAN = 20;
 
@@ -274,6 +280,12 @@ interface ListingLed {
    * that haven't said they're done since: nothing waits for the caller, who would otherwise find no trace of what they sent back (githost#1142). Absent from an answer by a release before it.
    */
   readonly sentBack?: readonly ListingListed[] | undefined;
+  /**
+   * Whichever agent leads them, the newest MAX_LED not in `agents` or `sentBack` on a goal the caller set, a person, that isn't
+   * done yet: where they answer to another agent, nothing said that what the caller asked for was being worked on (githost#1130).
+   * None that waits for the caller, or has been still longer than KEEPS_FINISHED_MS. Absent from an answer by a release before it.
+   */
+  readonly asked?: readonly ListingListed[] | undefined;
   /** Of `agents`, what each that has never said anything has opened here, where the caller may read it. */
   readonly opened: readonly ListingOpened[];
   /**
@@ -298,6 +310,8 @@ interface ListingLed {
 interface ListingAskedFor {
   readonly accountId: number;
   readonly sentence: string;
+  /** When the caller set it, where they did. Absent from an answer by a release before it too. */
+  readonly youSetAt?: number | undefined;
 }
 
 /** Whether any agent below `accountId` is in a turn or starting; null where none is among the TEAM_LOOK looked at, of more with a session up. */
@@ -992,6 +1006,7 @@ export {
 };
 export {
   ANSWERED_SCAN,
+  ASKED_SCAN,
   WORDS_SCAN,
   FINISHED_SCAN,
   KEEPS_FINISHED_MS,

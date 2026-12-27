@@ -35,14 +35,14 @@ const JUDGED = 500;
 /** The longest `q` read. */
 const MAX_QUERY = 256;
 
-/** How many of a reader's own that are done Home hears of an owner, as many as of its closed issues (outcomes-ops.ts). */
-const DONE = 8;
+/** How many of a reader's own that are done Home hears of an owner: a week's, for whoever asks a few a day (githost#1130). */
+const DONE = 30;
 /** The newest of them read to find those; past them, the answer says there's more. */
-const DONE_SCAN = 10;
+const DONE_SCAN = 32;
 /** How far back Home looks for them, as for closed issues. */
 const DONE_MS = 9 * 86_400_000;
 /** The rows GET /agents/home reads for them, at most (asked-for.test.ts): each, and whether the reader still reads its agent and its issue's repository. */
-const DONE_ROWS = 100;
+const DONE_ROWS = 320;
 
 const invalid = (message: string): HttpError =>
   new HttpError({ status: 422, type: "invalid", message });
@@ -417,8 +417,8 @@ function shownBy(call: Listing.GoalCall): AskedFor.DoneJob["shown"] {
 }
 
 /**
- * What the reader asked for themselves here that was called done since `since`, the latest first, for Home: of any agent,
- * whoever leads it, that they may still read. One they set and may no longer read isn't there, nor told of.
+ * What the reader asked for themselves here that was called done since `since`, or in the last week where that's longer, the latest
+ * first, for Home, whose list of all they asked for would lose one at their next visit (githost#1130): of any agent, whoever leads it, that they may still read. One they set and may no longer read isn't there, nor told of.
  */
 function doneFor(
   access: Tenant.ContextAccess,
@@ -431,7 +431,7 @@ function doneFor(
   const scanned = AskedForSql.selectDoneBy(
     sql,
     TenantAuth.principalOf(access).id,
-    Math.max(since, now - DONE_MS),
+    Math.max(Math.min(since, now - Listing.KEEPS_FINISHED_MS), now - DONE_MS),
     DONE_SCAN,
   );
   const repo = readsRepo(access);

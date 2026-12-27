@@ -214,6 +214,14 @@ interface GoalRestBody extends Pick<
 > {
   /** The goal's version it rested on; null with no goal, when `as` is waiting. */
   readonly version: number | null;
+  /** Its last status, idle or stalled: whoever set the goal is told it, since it mostly says what's missing (githost#1157). */
+  readonly said: GoalSaid | null;
+}
+
+/** What it last said it was on, and when. */
+interface GoalSaid {
+  readonly text: string;
+  readonly at: number;
 }
 
 /**
@@ -525,6 +533,7 @@ export type {
   GoalIssue as Issue,
   GoalLastCall as LastCall,
   GoalRestBody as RestBody,
+  GoalSaid as Said,
   GoalAsk as Ask,
   GoalAskedAt as AskedAt,
   GoalAskedBody as AskedBody,

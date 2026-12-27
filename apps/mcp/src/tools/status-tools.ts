@@ -176,7 +176,7 @@ const removeStatus: Tool = {
   name: "remove_status",
   title: "Remove a status",
   description:
-    "Removes a status's words for good, wherever they were shown: for something that shouldn't be written down, such as a secret or a person's details. Who removed it and when stay. When you've only changed your mind, say a new `status` instead.",
+    "Removes a status's words for good, wherever they were shown: for something that shouldn't be written down, such as a secret or a person's details. Who removed it and when stay. A message that already told whoever set your goal keeps them. When you've only changed your mind, say a new `status` instead.",
   inputSchema: object(
     {
       id: { type: "integer", minimum: 1, description: "The status's id." },

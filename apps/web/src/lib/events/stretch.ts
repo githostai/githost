@@ -22,7 +22,7 @@ const HOUR = 3_600_000;
 /** How far back the feed goes (repo's feed window): the days to choose from. */
 export const DAYS = 90;
 /** The day that spans two: from yesterday evening to this morning. */
-const LAST_NIGHT = "last-night";
+export const LAST_NIGHT = "last-night";
 
 const days = (): ZoneDays => zoneDays(currentZone() ?? "UTC");
 /** The day `n` after `day`, both as a date field holds them. */

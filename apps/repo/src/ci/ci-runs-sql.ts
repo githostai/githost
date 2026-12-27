@@ -138,6 +138,16 @@ function workflowAt(
   return row === undefined ? undefined : fromWorkflowRow(repoId, row);
 }
 
+/** What the workflow at `path` asks to be started by, as it's stored (ci-asks.ts); undefined for no such workflow. */
+function asksAt(sql: SqlStorage, path: string): string | undefined {
+  return sql
+    .exec<{ asks: string }>(
+      "SELECT asks FROM ci_workflows WHERE path = ?",
+      path,
+    )
+    .toArray()[0]?.asks;
+}
+
 /** The paths of the workflows that are off (ci_workflows_off). */
 function disabledPaths(sql: SqlStorage): ReadonlySet<string> {
   return new Set(
@@ -1293,6 +1303,7 @@ function setApproved(
 }
 
 export {
+  asksAt,
   forgetIssue,
   isIssueDeleted,
   setCalled,
