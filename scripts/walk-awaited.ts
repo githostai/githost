@@ -7,8 +7,9 @@ import { sessionToken, tool, turn, type Team } from "./play-agent.ts";
 
 export const minutes = 15;
 const WAITS = "tide-tables";
-/** Whom it's given to: no lead of the other's. */
-const LEAD = "architect";
+/** Another that waits for it too, whose own lead leads neither of them. */
+const TOO = "agent-page";
+const LEAD = "design-chief";
 /** One with no question of its own open: the seed's architect waits for an answer too. */
 const OTHER = "floor-queue";
 
@@ -33,10 +34,14 @@ export default async function walk(w: Walk): Promise<void> {
   };
   const line = page.locator(".resting");
   /** What its page says it waits for, once that says `words`: word of the other reaches its home a moment later. */
-  const says = async (words: string, tries = 20): Promise<string> => {
+  const says = async (
+    words: string,
+    tries = 20,
+    of = WAITS,
+  ): Promise<string> => {
     let said = "";
     for (let i = 0; i < tries; i++) {
-      await page.goto(`${base}/agents/harbor/${WAITS}`);
+      await page.goto(`${base}/agents/harbor/${of}`);
       said =
         (await line.count()) === 0
           ? ""
@@ -75,6 +80,16 @@ export default async function walk(w: Walk): Promise<void> {
   });
   await turn(team, mine, WAITS, "over");
 
+  const its = await sessionToken(team, TOO);
+  await put(`${TOO}/goal`, "PUT", { sentence: "Settle the page's order." });
+  await turn(team, its, TOO, "working");
+  await tool(team, its, "send", {
+    to: `harbor/${OTHER}`,
+    text: "Do you still need the old order?",
+    asks: true,
+  });
+  await turn(team, its, TOO, "over");
+
   const atWork = await says("is at work");
   check(
     "the one it waits for is at work, and it says so",
@@ -105,8 +120,13 @@ export default async function walk(w: Walk): Promise<void> {
   );
   await four("stopped");
 
-  // Its own lead, which may read it and not the other: the page says only what it said before.
-  await put(`${WAITS}/reassign`, "POST", { to: `harbor/${LEAD}` });
+  // The other one's own lead may read it and not whom it waits for: the page says only what it said before.
+  const toHer = await says(`${OTHER} is stopped`, 40, TOO);
+  check(
+    "to her, that one's page says it too",
+    toHer.includes(`${OTHER} is stopped`),
+    toHer,
+  );
   const signed = await fetch(`${base}/signin`, {
     method: "POST",
     headers: { origin: base },
@@ -123,13 +143,11 @@ export default async function walk(w: Walk): Promise<void> {
   await w.context.addCookies([
     { name: "githost_session", value: session ?? "", url: base },
   ]);
-  const others = await page.goto(`${base}/agents/harbor/${OTHER}`);
-  console.log(`the other's page, to its lead: ${String(others?.status())}`);
-  const toLead = await says("Waiting for an answer from", 40);
+  const toLead = await says(`from harbor/${OTHER}`, 40, TOO);
   check(
     "to a lead who may not read how the other stands, it says only whom it waits for",
-    toLead.includes(`Waiting for an answer from harbor/${OTHER}`) &&
-      !/stopped|won't move|is at work|resting/.test(toLead),
+    toLead.includes(`from harbor/${OTHER}`) &&
+      !/floor-queue (?:is|has|isn't)|won't move/.test(toLead),
     toLead,
   );
   await four("to-its-lead");
