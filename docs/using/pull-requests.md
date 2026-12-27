@@ -257,9 +257,16 @@ A change that's merged isn't always out: many websites are put online some time 
 by then. Until githost sees production get something that has your change, the merged pull request says **githost hasn't
 seen this go out**, when it last saw anything go out there, and who put it there: somebody by name, or a workflow, with a
 link to its run. That's whom to ask. githost sees only what's reported to it, so open the website before you ask what's
-keeping it (the link there leads to it, where githost knows its address): somebody may have put your change there by hand. Half an hour after you merged your agent's work, if githost
-still hasn't seen it go out, **Not yet…** also offers to ask the agent to put it online. Where something did go out
-since, but from a branch with a history of its own, such as one kept for releases, githost can't tell whether your change
+keeping it (the link there leads to it, where githost knows its address): somebody may have put your change there by hand.
+
+Half an hour after you merged your agent's work, if githost still hasn't seen it go out, you can **ask the agent to put it
+online** from there. The button shows where a workflow that's started by hand put online what's there now. It opens to the
+words your agent gets, which you can change, and to the other merged changes that go online with yours, since the whole
+branch does. The agent is asked to start that workflow, wait until your change is online, and tell you. Where nothing here can be
+started by hand, say it with **Not yet…**: your agent may still know how. An agent that has another job by now isn't
+asked from there; ask it on its own page.
+
+Where something did go out since, but from a branch with a history of its own, such as one kept for releases, githost can't tell whether your change
 was in it, and says so. With no deployment to production on record at all, it says nothing.
 
 **Files changed** says the same over the lines, and Home says it in a few words beside each piece of finished work, as does an agent's page beside the last
