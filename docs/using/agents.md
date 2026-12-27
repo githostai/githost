@@ -644,7 +644,7 @@ happens when the computer goes offline, updating, and taking it off githost.
   wrong if its agent stopped short, under **Your agents** while it's being worked on, and in what was done once it's
   done. That holds whichever agent you gave it to, one that another agent leads too.
   At the top, **You asked for 9 things** counts them all and says how many wait for you, have stopped, are being worked on
-  or are done. Press it for the list, by the day you asked. Each line has where that job stands and what its agent said last, or what it asks you.
+  or are done. Press it for the list, by the day you asked. Each line has where that job stands, when you asked, and what its agent said last, or what it needs from you.
   The latest few that are done say whether they're online, where githost can tell. The list stays open when you come back to it.
   A job its agent was taken off before it was done is there too, for a week, and says so: **Not done: the agent was given another job**.
   Where you gave it that other job yourself, it says that instead, and isn't counted among those that have stopped.

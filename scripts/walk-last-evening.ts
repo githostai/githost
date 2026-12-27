@@ -358,6 +358,21 @@ export default async function walk(w: Walk): Promise<void> {
     ASKED.every((a) => !behind.some((t) => t.includes(a.words))),
     behind,
   );
+  // Its link leads to a computer that says nothing of the build, so the row says what the computer has to do with it.
+  check(
+    "the build that waits for her computer says to start it",
+    list.some(
+      (t) =>
+        t.includes("Build the site tonight") &&
+        t.includes("Waiting for you to start mara-laptop"),
+    ),
+    list.filter((t) => t.includes("Build the site")),
+  );
+  check(
+    "each time says that it's when she asked",
+    list.every((t) => /\basked\s+\d/.test(t)),
+    list.filter((t) => !/\basked\s+\d/.test(t)),
+  );
   const dropped = list.filter((t) => t.includes(REPLACED));
   check(
     "what its agent was taken off is there too, and says so (githost#1130)",
