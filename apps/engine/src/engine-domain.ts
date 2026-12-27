@@ -61,6 +61,7 @@ import type {
   MirrorResult,
   PackJobReport,
   ReachChanged,
+  Readable,
   TokensRule,
   Purpose,
   ReceiveHead,
@@ -310,6 +311,39 @@ const isSegment = (x: unknown, repo: string): x is SearchSegment => {
 };
 
 /**
+ * What a read by id is checked against (Readable, less its ids), of `repo`, whose listed packs are `live`; or what's
+ * wrong with it.
+ */
+function readableOf(
+  given: unknown,
+  repo: string,
+  live: ReadonlySet<string>,
+): Omit<Readable, "ids"> | string {
+  if (typeof given !== "object" || given === null)
+    return "readable is an object";
+  const reach: unknown = Reflect.get(given, "reach");
+  const fresh: unknown = Reflect.get(given, "fresh");
+  const sha256: unknown = Reflect.get(given, "reachSha256");
+  if (
+    reach !== null &&
+    (typeof reach !== "string" ||
+      !validReachKey(reach) ||
+      !reach.startsWith(`${repo}/`))
+  )
+    return "reach isn't a set of this repository";
+  if (!strings(fresh) || !fresh.every((k) => live.has(k)))
+    return "fresh packs are live packs";
+  // A set is read only with its hash, so one goes with the other.
+  if (reach === null)
+    return sha256 === undefined
+      ? { reach, fresh }
+      : "readable names no set, and gives a reachSha256";
+  if (typeof sha256 !== "string" || !/^[0-9a-f]{64}$/.test(sha256))
+    return "reachSha256 is its set's SHA-256 in hex";
+  return { reach, reachSha256: sha256, fresh };
+}
+
+/**
  * The job, checked against the grant: a repack merges only live packs (its scope's keys); a
  * rewrite copies one of them; each writes a new key under the repository's prefix.
  */
@@ -406,33 +440,13 @@ function jobOf(raw: unknown, v: Verified): Job {
         return bad("A repack merges live packs");
       const given = get("readable");
       if (given === undefined) return { kind, merge, key: newKey() };
-      if (typeof given !== "object" || given === null)
-        return bad("A repack's readable is an object");
-      const reach: unknown = Reflect.get(given, "reach");
-      const fresh: unknown = Reflect.get(given, "fresh");
-      if (
-        reach !== null &&
-        (typeof reach !== "string" ||
-          !validReachKey(reach) ||
-          !reach.startsWith(`${v.claim.repo}/`))
-      )
-        return bad("A repack's reach isn't a set of this repository");
-      const sha256: unknown = Reflect.get(given, "reachSha256");
-      // A set is read only with its hash, so one goes with the other.
-      let reachSha256: string | undefined;
-      if (reach === null) {
-        if (sha256 !== undefined)
-          return bad("A repack that names no set gives no reachSha256");
-      } else if (typeof sha256 === "string" && /^[0-9a-f]{64}$/.test(sha256))
-        reachSha256 = sha256;
-      else return bad("A repack's reachSha256 is its set's SHA-256 in hex");
-      if (!strings(fresh) || !fresh.every((k) => live.has(k)))
-        return bad("A repack's fresh packs are live packs");
+      const readable = readableOf(given, v.claim.repo, live);
+      if (typeof readable === "string") return bad(`A repack's ${readable}`);
       return {
         kind,
         merge,
         key: newKey(),
-        readable: { reach, reachSha256, fresh },
+        readable,
       };
     }
     case "scan": {
@@ -2025,6 +2039,12 @@ export class EngineDomain extends DurableObject<EngineEnv> {
     const head = field("head") ?? null;
     const pathGrant = field("pathGrant") ?? null;
     const tokens = tokensRuleOf(field("tokens"));
+    const readable = readableOf(field("readable"), repo, new Set(v.scope.keys));
+    if (typeof readable === "string")
+      throw new HttpError({
+        status: 400,
+        message: `An import's ${readable}`,
+      });
     if (
       !(
         updates === null ||
@@ -2053,6 +2073,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
         size,
         key,
         packs: v.scope.keys,
+        readable,
         tips,
         updates,
         current,
