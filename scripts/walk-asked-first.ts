@@ -5,7 +5,8 @@
 //
 //   SEED_MORNING=1 SEED_TRIALS=0 SEED_TAIL=0 SEED_TRANSCRIPT=20 node scripts/look.ts --walk scripts/walk-asked-first.ts
 //
-// With NEWCOMER=<folder>, START=/agents/harbor/notes-sweep and LOOK_PHONE=1, somebody new gets the window (scripts/newcomer.ts).
+// With NEWCOMER=<folder>, START=/agents/harbor/notes-sweep and LOOK_PHONE=1, somebody new gets the window once the pictures are taken
+// (scripts/newcomer.ts).
 import type { Page } from "playwright-core";
 import { signInByLink } from "../tests/signin/claim.ts";
 import type { Walk } from "./look.ts";
@@ -48,12 +49,6 @@ export default async function walk(w: Walk): Promise<void> {
       seed.agents["harbor/lead"] ?? "",
       { sentence: "Count the life jackets in the shed" },
     );
-  if (NEWCOMER) {
-    await replaces();
-    await page.waitForTimeout(3_000);
-    await newcomer(w);
-    return;
-  }
 
   /** What Home's list says came of each, by its words. */
   await page.setViewportSize({ width: 390, height: PHONE });
@@ -76,7 +71,7 @@ export default async function walk(w: Walk): Promise<void> {
         await of.setViewportSize({ width, height: PHONE });
         await of.emulateMedia({ colorScheme });
         await of.goto(`${base}/agents/${login}`);
-        await of.waitForTimeout(500);
+        await of.waitForTimeout(1_200);
         const at = `${name} at ${String(width)}, ${colorScheme}`;
         await shot(`own-${name}-${String(width)}-${colorScheme}`, false, of);
         const tops: number[] = [];
@@ -117,10 +112,17 @@ export default async function walk(w: Walk): Promise<void> {
       ) ?? "";
     check(
       `it says what Home says came of it: ${nameOf(a.of)}`,
-      says !== "" && said.includes(`${says}.`),
+      says !== "" && [`${says}.`, `${says} ·`].some((t) => said.includes(t)),
       { row, says },
     );
   }
+
+  // Done says whether visitors can see it, once its own request has answered.
+  await page.goto(`${base}/agents/harbor/tide-tables`);
+  const online = page.locator(".al-online .oy");
+  await online.first().waitFor({ timeout: 20_000 });
+  const saysOnline = (await online.first().innerText()).replace(/\s+/g, " ");
+  check("done says whether it's online", /online/.test(saysOnline), saysOnline);
 
   // Asked for something newer than what it last said: the old words are dated by the new request.
   const AGAIN = "Make the boats page load faster on a phone";
@@ -207,4 +209,9 @@ export default async function walk(w: Walk): Promise<void> {
     after.slice(0, 600),
   );
   await hers.close();
+  if (NEWCOMER) {
+    await page.setViewportSize({ width: 390, height: PHONE });
+    await page.emulateMedia({ colorScheme: "light" });
+    await newcomer(w);
+  }
 }

@@ -1,4 +1,4 @@
-// Last evening mara asked for seven things, each of an agent, and each has come to something else by the morning: what
+// Last evening mara asked for eight things, two of one agent, and each has come to something else by the morning: what
 // came of what she asked for? Where each stands on Home, and whether it says that it's hers (githost/githost#1130).
 //
 //   SEED_MORNING=1 SEED_TRIALS=0 SEED_TAIL=0 SEED_TRANSCRIPT=20 node scripts/look.ts --walk scripts/walk-last-evening.ts
@@ -56,6 +56,8 @@ export const ASKED = [
     now: "never started",
   },
 ] as const;
+/** An eighth, asked of tide-tables before its hours: merged and put online, so one finished job is online and one isn't. */
+const ONLINE = "Put our address on the page about finding us";
 export const nameOf = (login: string): string => login.split("/")[1] ?? login;
 const wordsOf = (name: string): string =>
   ASKED.find((a) => nameOf(a.of) === name)?.words ?? "";
@@ -144,13 +146,39 @@ export async function lastEvening(w: Walk): Promise<Api> {
     await hear(computer.team, tokens[name] ?? "");
   }
   for (const name of ["tide-tables", "notes-sweep", "floor-queue"]) {
-    await ask(`harbor/${name}`);
+    if (name === "tide-tables")
+      await api("PUT", "/users/harbor/tide-tables/goal", { sentence: ONLINE });
+    else await ask(`harbor/${name}`);
     const token = await sessionToken(team, name);
     tokens[name] = token;
     await turn(team, token, name, "working");
     await hear(team, token);
   }
   const tokenOf = (name: string): string => tokens[name] ?? "";
+  const address = await makes(
+    team,
+    tokenOf("tide-tables"),
+    "agents/address",
+    "The harbor's address on the page about finding us",
+    "hire/find-us.html",
+    "<!doctype html><title>Finding us</title>\n<p>We're at 4 Quay Street.</p>\n",
+  );
+  await api("PUT", `/repos/${REPO}/pulls/${address}/merge`, {});
+  const deployed = await api("POST", `/repos/${REPO}/deployments`, {
+    ref: "main",
+    environment: "production",
+    required_contexts: [],
+    auto_merge: false,
+  });
+  const deployment: unknown = Reflect.get(Object(deployed.body), "id");
+  await api(
+    "POST",
+    `/repos/${REPO}/deployments/${String(deployment)}/statuses`,
+    { state: "success", environment_url: "https://harbor.example/find-us" },
+  );
+  // The merge calls it done a moment later: asked for something else before that, it would never have been.
+  await page.waitForTimeout(5_000);
+  await ask("harbor/tide-tables");
   const hours = await makes(
     team,
     tokenOf("tide-tables"),
@@ -316,6 +344,28 @@ export default async function walk(w: Walk): Promise<void> {
     "each at work or left off says how far it came",
     ASKED.every((a) => !behind.some((t) => t.includes(a.words))),
     behind,
+  );
+  // Done says whether customers can see it: one is online, and the other was merged after that went out.
+  const done = async (words: string): Promise<string> => {
+    const row = all.locator("li").filter({ hasText: words });
+    await row
+      .getByText(/online/)
+      .first()
+      .waitFor()
+      .catch(() => undefined);
+    return (await row.innerText()).replace(/\s+/g, " ");
+  };
+  const [out, notOut] = [
+    await done(ONLINE),
+    await done(wordsOf("tide-tables")),
+  ];
+  console.log(`DONE | ${out} || ${notOut}`);
+  check("the one that's online says so", /online/i.test(out), out);
+  check(
+    "the one that isn't says that, in other words",
+    /online/i.test(notOut) &&
+      /online.*/i.exec(out)?.[0] !== /online.*/i.exec(notOut)?.[0],
+    notOut,
   );
   // From one of them and back, it's as they left it.
   await all.locator("li a").first().click();

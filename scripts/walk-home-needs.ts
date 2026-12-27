@@ -167,15 +167,15 @@ export default async function walk(w: Walk): Promise<void> {
   );
   await views("needs-lead-refused");
   await page.goto(`${base}/`);
-  await page.getByRole("link", { name: "Restart lead" }).click();
-  const restart = page.getByRole("button", { name: "Restart", exact: true });
-  await restart.waitFor();
+  await page.getByRole("link", { name: "Wake lead" }).click();
+  const wake = page.getByRole("button", { name: "Wake", exact: true });
+  await wake.waitFor();
   check(
-    "the card's button opens the lead's page, where Restart is",
+    "the card's button opens the lead's page, where Wake is",
     page.url().endsWith("/agents/harbor/lead"),
     page.url(),
   );
-  await shot("restart-lead", true);
+  await shot("wake-lead", true);
   clearInterval(holds);
   down = [];
   await report(top, { state: "running" });

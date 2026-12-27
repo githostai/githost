@@ -29,7 +29,6 @@ import { refKey, type RefsNow } from "../../lib/status-refs";
 import AskedLead from "./AskedLead.astro";
 import { CAME, type CameOf } from "../../lib/came-of";
 import { shownPaths } from "../../lib/account/shows-done";
-import OnlineYet from "../collab/OnlineYet.astro";
 import ShownDone from "./ShownDone.astro";
 import { showsDone } from "../../lib/account/shows-done";
 import { readmeHtml } from "@githost/lib/project-markdown";
@@ -132,7 +131,7 @@ const justRead = heard !== null && heard.at !== null && Date.now() - heard.at < 
 ---
 {came !== null && of !== null ? (
   <details class="goal-line goal-lead">
-    <summary {...setNow}><AskedLead at={askedAt} words={cut ?? sentence} came={came} /></summary>
+    <summary {...setNow}><AskedLead at={askedAt} words={cut ?? sentence} came={came} work={online} /></summary>
     <div class="goal-whole">
       {cut !== null && <p class="goal-full">{sentence}</p>}
       <p class="goal-meta">
@@ -178,7 +177,6 @@ const justRead = heard !== null && heard.at !== null && Date.now() - heard.at < 
 ) : (
   <p class="goal-line goal-call" {...calledNow}>{caller === "You" ? "You" : <a href={profilePath(call.by)}>{call.by}</a>} {call.verdict === "done" ? "called it done" : "said not yet"} <Time at={call.at} format="words" />{callLead !== "" && <>: “{callLead}”</>}</p>
 ))}
-{online !== null && <div class="goal-line goal-call" data-live-keep="goal-online"><OnlineYet server:defer work={online} as="line" /></div>}
 {answer && heard?.at === null && <p class="goal-line goal-call"><span class="goal-dot" aria-hidden="true"></span>{unread}</p>}
 {answer && justRead && heard !== null && heard.at !== null && <p class="goal-line goal-call">{short} read that <Time at={heard.at} format="words" />.</p>}
 {toCheck !== null && toCheck.length > 0 && (
