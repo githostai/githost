@@ -5168,6 +5168,8 @@ describe("the watch tools", () => {
       environment: "shop",
     });
     expect(at(answer, "says")).toContain("Merged isn't live yet");
+    // The argument by its own name: one agent passed `watch_until_live` itself, and was refused (githost#1138).
+    expect(at(answer, "says")).toContain('`live`: "' + MERGED + '"');
   });
 
   it("watch on an issue or pull request with a why waits for it once instead of subscribing, and unwatch by id removes that", async () => {

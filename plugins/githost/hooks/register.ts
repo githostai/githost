@@ -590,8 +590,8 @@ const quotedLines = (text: string): string[] =>
     .split(/[\n\u2028\u2029]/)
     .map((line) => `> ${unbroken(line)}`.trimEnd());
 
-/** A watch's answer at most: what happened, and a reason of up to 500 characters. */
-const MAX_ANSWER = 900;
+/** A watch's answer at most: what happened, a reason of up to 500 characters, and a site's address of up to 2,048. */
+const MAX_ANSWER = 3_200;
 /** A mod's words at most: `$.start`'s 4,000 characters, for an agent already at work, and what githost says of them. */
 const MAX_HOOK = 5_000;
 

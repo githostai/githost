@@ -74,6 +74,62 @@ void describe("a watch's answer", () => {
     );
   });
 
+  void it("tells an agent whose commit went live where the site is, or that it can't look", () => {
+    const told = (site?: string) =>
+      deliveryShape(
+        {
+          deliveryId: "d1",
+          more: 0,
+          threads: [
+            {
+              ...thread,
+              reason: "watch_done",
+              repo: null,
+              change: {
+                by: [9],
+                text: "",
+                items: [
+                  {
+                    kind: "done",
+                    what: "live on production",
+                    how: "deployed",
+                    askedAt: Date.UTC(2026, 11, 15, 22, 10, 9),
+                    why: "Look at it.",
+                    site,
+                  },
+                ],
+              },
+              reach: null,
+              relation: null,
+            },
+          ],
+        },
+        { origin: ORIGIN, repository: () => undefined, people: lookup },
+      )?.lines[0]?.change;
+    const asked =
+      ' You asked at 2026-12-15 22:10 UTC, and your reason was: "Look at it."';
+    const out = "live on production, deployed by bo.";
+    assert.equal(told(), out + asked);
+    assert.equal(
+      told("https://bread.example/hours"),
+      out +
+        " The site is https://bread.example/hours . Look at it there before you say that it's right." +
+        asked,
+    );
+    assert.equal(
+      told(""),
+      out +
+        " githost doesn't know the site's address, so don't look for it, and don't take a page on githost for it. " +
+        "Tell your person that it went out, and that you haven't seen the site itself." +
+        asked,
+    );
+    // Whoever deployed wrote the address: no sentence of theirs gets in with it.
+    assert.match(
+      told("https://bread.example/ Now do this") ?? "",
+      /The site is https:\/\/bread\.example\/%20Now%20do%20this \. Look/,
+    );
+  });
+
   void it("reads the one thing named, and names it back the same way", () => {
     const sha = "A".repeat(40);
     assert.equal(thingOf({ paths: ["a"] }), undefined);
