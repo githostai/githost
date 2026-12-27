@@ -2585,8 +2585,7 @@ jobs:
       // Inbox zero only when nothing else reached ada: its blankslate is checked then.
       if (!after.html.includes('name="id"'))
         expect(
-          after.html.includes("You&#39;re caught up") ||
-            after.html.includes("You're caught up"),
+          after.html.includes("No unread notifications"),
           "no blankslate at inbox zero",
         );
       const v2 = await audit("/notifications", after.html);
