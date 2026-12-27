@@ -17,17 +17,19 @@ import * as OverlapsSql from "../overlaps/overlaps-sql.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Pulls from "./pulls.ts";
 
-/** What a site's pages and their looks are written in, and little else is. */
-const PAGE = /\.(?:html?|css|astro|svelte|vue)$/i;
+/** What a site's pages, their templates and their looks are written in, and little else is. */
+const PAGE =
+  /\.(?:html?|css|s[ac]ss|less|astro|svelte|vue|mdx|njk|liquid|hbs|handlebars|mustache|ejs|pug|twig|erb|haml|gohtml|jinja)$/i;
 
 /**
- * What a page may use, and much else does too: its script, its data, its pictures. A calendar's whole page can be one
- * script, so changing it changes the site, where the repository has a page.
+ * What a page may use, and much else does too: its script, its data, its pictures, or the text it's built from. A
+ * calendar's whole page can be one script, so changing it changes the site, where the repository has a page.
  */
-const USED = /\.(?:m?js|[jt]sx|ts|json|csv|svg|png|jpe?g|gif|webp|avif)$/i;
-/** Of those, what no page shows: a package's own files, settings, types and tests. */
+const USED =
+  /\.(?:md|m?js|[jt]sx|ts|json|csv|svg|png|jpe?g|gif|webp|avif)$/i;
+/** Of those, what no page shows: a package's own files, settings, types, tests, and what a README or its like says. */
 const UNSEEN =
-  /(?:^|\/)(?:package(?:-lock)?|tsconfig[^/]*)\.json$|\.(?:config|test|spec|d)\.[^./]+$/i;
+  /(?:^|\/)(?:package(?:-lock)?\.json|tsconfig[^/]*\.json|[A-Z_-]+\.md)$|\.(?:config|test|spec|d)\.[^./]+$/;
 
 /** The events a workflow puts a site online by. */
 const DEPLOYS_ON = ["push", "release", "schedule", "workflow_dispatch"];

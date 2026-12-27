@@ -86,16 +86,24 @@ describe("a pull request that changes a website", () => {
         measured(sql, paths);
         return siteNotOnline(context, pull());
       };
-      for (const path of ["evenings.js", "src/App.tsx", "prices.json", "a.jpg"])
+      for (const path of [
+        "evenings.js",
+        "src/App.tsx",
+        "prices.json",
+        "a.jpg",
+        "recipes/plum-cake.md",
+      ])
         expect(says("README.md", path), path).toBe("if-a-page");
       expect(says("evenings.js", "style.css"), "and a page's own").toBe("yes");
+      expect(says("_includes/recipe.njk"), "a template").toBe("yes");
       for (const path of [
         "package.json",
         "web/package-lock.json",
         "tsconfig.json",
         "vite.config.ts",
         "evenings.test.js",
-        "README.md",
+        "docs/README.md",
+        "CHANGELOG.md",
       ])
         expect(says(path), path).toBe("no");
       expect(says("evenings.js", ".github/workflows/site.yml")).toBe("no");

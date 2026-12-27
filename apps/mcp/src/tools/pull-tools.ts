@@ -550,9 +550,14 @@ async function nobodyAsked(ctx: ToolContext, listed: boolean): Promise<string> {
   );
 }
 
+/** A page, or the settings of what builds one: Eleventy, Astro, Next, Jekyll, Hugo and their like. */
+const MAKES_A_PAGE =
+  /\.html?$|^\.?(?:eleventy|astro|next|nuxt|svelte|gatsby|docusaurus)[.-](?:config\.)?[cm]?[jt]s$|^_config\.ya?ml$|^hugo\.(?:toml|ya?ml|json)$/i;
+
 /**
- * Whether the repository has a page at its top, at commit `ref`: a script or a picture that's changed is then part of a
- * site. A page kept only in a folder isn't looked for, and one that can't be read counts as none. One call.
+ * Whether the repository has a page at its top, or what builds one, at commit `ref`: a script, a text or a picture that's
+ * changed is then part of a site. A page kept only in a folder isn't looked for, and a top that can't be read counts as
+ * none. One call.
  */
 async function hasAPage(
   ctx: ToolContext,
@@ -569,7 +574,7 @@ async function hasAPage(
     );
     return (
       "entries" in top &&
-      top.entries.some((e) => e.type === "blob" && /\.html?$/i.test(e.name))
+      top.entries.some((e) => e.type === "blob" && MAKES_A_PAGE.test(e.name))
     );
   } catch (error) {
     // It's open all the same.

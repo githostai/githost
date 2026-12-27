@@ -5790,10 +5790,19 @@ describe("the pull request tools", () => {
     );
     // A calendar's page can be all script: it's a site's change where the repository has a page.
     const script = { siteNotOnline: "if-a-page" };
-    expect(
-      await says("agent", {}, script, ["README.md", "index.html"]),
-    ).toContain(quiet);
-    for (const top of [["README.md", "server.js"], "refused"] as const)
+    for (const page of [
+      "index.html",
+      ".eleventy.js",
+      "eleventy.config.mjs",
+      "astro.config.ts",
+      "_config.yml",
+      "hugo.toml",
+    ])
+      expect(
+        await says("agent", {}, script, ["README.md", page]),
+        page,
+      ).toContain(quiet);
+    for (const top of [["next.md", "server.js"], "refused"] as const)
       expect(await says("agent", {}, script, top)).not.toContain(quiet);
   });
 
