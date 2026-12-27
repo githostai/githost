@@ -345,6 +345,9 @@ if (Astro.request.method === "POST") {
     // To the cent first, so an amount under half a cent is refused, never sent as nothing.
     const amount = Math.round(Number(raw) * 100) / 100;
     if (raw === "" || !Number.isFinite(amount) || amount <= 0) return backTo({ [form]: "1", failed: was === null ? "A budget is a number of dollars above zero, as 5 or 12.50." : "Say how much more in dollars above zero, as 5 or 12.50. To have it spend nothing more, stop it." }, form);
+    // Nothing is chosen for them where its agents still have something to spend: who's going away and means the whole team
+    // would leave them that, and learn of it afterward (githost#1139).
+    if (field("asked") === "1" && field("whose") === "") return backTo({ change: "1", failed: `Say who that's for: ${name.slice(name.indexOf("/") + 1)} alone, or everyone under it too.` }, "change");
     try {
       const landsAt = (r: { readonly resumed: boolean }, done: string) => backTo({ done, of: "budget", ...(r.resumed ? { funded: String(Date.now()) } : {}) }, "ledger-h");
       if (was === null) {
@@ -1701,8 +1704,9 @@ const haltRunner = live === undefined ? null : (() => {
             {under !== null && (
               <fieldset class="whose">
                 <legend>Who is that for?</legend>
-                <label class="whose-one"><input type="radio" name="whose" value="one" checked /><span>{short} alone<span class="hint">Its agents keep the {usd(budget.allotted)} it gave them.</span></span></label>
-                <label class="whose-one"><input type="radio" name="whose" value="all" /><span>{short} and everyone under it{takingBack(short, under).map((line) => <span class="hint">{line}</span>)}</span></label>
+                <input type="hidden" name="asked" value="1" />
+                <label class="whose-one"><input type="radio" name="whose" value="one" required checked={under.unspent === 0 && !under.more} /><span>{short} alone<span class="hint">Its agents keep the {usd(budget.allotted)} it gave them.</span></span></label>
+                <label class="whose-one"><input type="radio" name="whose" value="all" required /><span>{short} and everyone under it{takingBack(short, under).map((line) => <span class="hint">{line}</span>)}</span></label>
               </fieldset>
             )}
           </div>

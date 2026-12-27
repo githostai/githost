@@ -16857,8 +16857,24 @@ export function register(on) {
           /name="was"[^>]*value="25"/.test(changing.html) &&
           /id="change-amount"[^>]*value="20.00"/.test(changing.html) &&
           plain(changing.html).includes("Its agents keep the $5.00") &&
-          /type="radio" name="whose" value="one" checked/.test(changing.html),
+          // Neither is chosen while its agents have something left (githost#1139).
+          /type="radio" name="whose" value="one" required/.test(
+            changing.html,
+          ) &&
+          !/name="whose"[^>]* checked/.test(changing.html),
         `${tab}&change=1: ${changing.status} ${v.join("\n    ")}`,
+      );
+      const unsaid = await b.post(tab, {
+        action: "budget",
+        was: "25",
+        amount: "10",
+        asked: "1",
+      });
+      expect(
+        unsaid.status === 303 &&
+          (unsaid.location ?? "").includes("failed=Say+who") &&
+          / of \$25\.00/.test((await b.get(tab)).html),
+        `a budget changed without saying whose: ${unsaid.status} ${unsaid.location}`,
       );
       for (const [was, amount, says, stands] of [
         ["40", "10", "failed=", / of \$25\.00/],

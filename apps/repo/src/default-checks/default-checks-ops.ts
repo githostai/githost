@@ -300,7 +300,7 @@ function turned(
     : { ...row, failed, commit: named.commit, check };
 }
 
-/** What's about the failure, and the open pull request that would close it, by somebody who may write here. */
+/** What's about the failure, and the open pull request that would close it, by an owner, member or collaborator. */
 function onOf(
   { sql, entity }: Context,
   row: DefaultChecksSql.Row,
