@@ -23,8 +23,10 @@ import {
   failingOf,
   failsLonger,
   newerSaid,
+  othersSaid,
   failingTitle,
   issueAbout,
+  issueOf,
   type Failing,
 } from "../src/lib/home/failing.ts";
 
@@ -601,6 +603,7 @@ const failing = (
   working: [],
   newer: null,
   last: undefined,
+  others: undefined,
 });
 
 void test("one failing branch is said whole, several are counted, and beside anything else all of it is counted", () => {
@@ -798,6 +801,28 @@ void test("a check that failed and hasn't run since says so, whatever passed mea
     ]).map((f) => f.repo),
     ["harbor/certain", "harbor/may-be-fixed"],
   );
+});
+
+void test("what else failed is said beside the check that's named, by name where it's one, and in the issue about it", () => {
+  const one = failing("harbor/host", 1);
+  const others = (count: number, names: readonly string[]) => ({
+    ...one,
+    others: { count, names },
+  });
+  assert.equal(othersSaid(one), "");
+  assert.equal(othersSaid(others(1, ["gate"])), " and gate");
+  // Another workflow's job by the same name.
+  const same = others(1, ["test"]);
+  assert.equal(othersSaid(same), " and 1 other check");
+  assert.match(
+    issueOf(same, "https://githost.ai").body,
+    / Also failing: 1 more by that name\./,
+  );
+  const many = others(4, ["gate", "b", "c"]);
+  assert.equal(othersSaid(many), " and 4 other checks");
+  const { body } = issueOf(many, "https://githost.ai");
+  assert.match(body, /\)\. Also failing: `gate`, `b`, `c`, and 1 more\./);
+  assert.doesNotMatch(issueOf(one, "https://githost.ai").body, /Also failing/);
 });
 
 void test("one that its lead left stopped says whose it was, and one that's anybody else's doesn't", () => {

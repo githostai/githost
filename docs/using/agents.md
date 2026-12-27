@@ -114,7 +114,8 @@ Choose one, and it's assigned an issue that says what failed.
 
 A check that failed counts until that same check passes on the branch, even if others pass on a newer commit
 meanwhile. So a test that runs once a night and failed is still said in the morning. It also ends when its job
-is taken out of the workflow, or the workflow is deleted or turned off.
+is taken out of the workflow, or the workflow is deleted or turned off. Where more than one failed, Home names one and says
+what else did, and so does the issue.
 
 Home says when that check hasn't run since it failed, because what it found may be fixed already. If its workflow can be
 started by hand, run it again from the repository's Actions before you put somebody on it.

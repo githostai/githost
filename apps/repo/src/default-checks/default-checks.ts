@@ -30,6 +30,12 @@ interface Last {
   readonly again: "running" | "no" | null;
 }
 
+/** The other checks that failed and haven't passed since: how many, and the names of the first few, the newest failure first. */
+interface Others {
+  readonly count: number;
+  readonly names: readonly string[];
+}
+
 interface DefaultChecks {
   /** `none`: no commit the branch has pointed at has finished its checks. */
   readonly state: "passing" | "failing" | "none";
@@ -44,6 +50,8 @@ interface DefaultChecks {
    * other checks and not had this one (githost#1147). Absent from a release before this.
    */
   readonly last?: Last | undefined;
+  /** What else stands failed beside the named check. Absent where nothing does, and from a release before this. */
+  readonly others?: Others | undefined;
   /**
    * The branch's newest commit, when it isn't the one this answer is from: its checks are running, or
    * it has none that finished (no checks, or cancelled ones).
@@ -53,4 +61,4 @@ interface DefaultChecks {
   readonly on: On | null;
 }
 
-export type { Check, DefaultChecks as Val, Last, On };
+export type { Check, DefaultChecks as Val, Last, On, Others };

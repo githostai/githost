@@ -331,6 +331,7 @@ function checksOf(v: unknown): DefaultChecks.Val | null {
   const check = v.check === null ? null : checkOf(v.check);
   const on = v.on === null ? null : onOf(v.on);
   const last = lastOf(v.last);
+  const others = othersOf(v.others);
   return state !== undefined &&
     newer !== undefined &&
     check !== undefined &&
@@ -345,6 +346,7 @@ function checksOf(v: unknown): DefaultChecks.Val | null {
         newer,
         on,
         ...(last === undefined ? {} : { last }),
+        ...(others === undefined ? {} : { others }),
       }
     : null;
 }
@@ -363,6 +365,16 @@ function lastOf(v: unknown): DefaultChecks.Last | undefined {
     return undefined;
   const again = AGAIN.find((a) => a === v.again) ?? null;
   return { commit: v.commit, at: v.at, url: v.url, run: v.run, again };
+}
+
+/** What else stands failed: nothing where it isn't told, as `last` is. */
+function othersOf(v: unknown): DefaultChecks.Others | undefined {
+  return isObject(v) &&
+    isInt(v.count) &&
+    Array.isArray(v.names) &&
+    v.names.every(isStr)
+    ? { count: v.count, names: v.names }
+    : undefined;
 }
 
 function checkOf(v: unknown): DefaultChecks.Check | undefined {

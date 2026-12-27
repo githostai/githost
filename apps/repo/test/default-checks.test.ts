@@ -409,7 +409,12 @@ describe("a check that failed, when others pass on a newer commit (githost#1147)
       check(access, D, "unit", "success", T0 + 9);
       return { both, one, none: last(access) };
     });
-    expect(out.both).toMatchObject({ commit: B, check: { name: "lint" } });
+    expect(out.both).toMatchObject({
+      commit: B,
+      check: { name: "lint" },
+      others: { count: 1, names: ["nightly"] },
+    });
+    expect(out.one).not.toHaveProperty("others");
     expect(out.one).toMatchObject({
       state: "failing",
       since: T0 + 1,
@@ -417,6 +422,38 @@ describe("a check that failed, when others pass on a newer commit (githost#1147)
       check: { name: "nightly" },
     });
     expect(out.none).toMatchObject({ state: "passing", commit: D });
+  });
+
+  it("says what else failed when a longer check fails after the one that's named, and counts past the first few", async () => {
+    const out = await withCollab((access) => {
+      push(access, ZERO_OID, A, T0);
+      check(access, A, "quick", "failure", T0 + 1);
+      const alone = last(access);
+      check(access, A, "gate", "failure", T0 + 2);
+      const two = last(access);
+      for (const name of ["b", "c", "d"])
+        check(access, A, name, "failure", T0 + 3);
+      const five = last(access);
+      push(access, A, B, T0 + 4);
+      for (const name of ["quick", "b", "c", "d"])
+        check(access, B, name, "success", T0 + 5);
+      return { alone, two, five, gate: last(access) };
+    });
+    expect(out.alone).not.toHaveProperty("others");
+    expect(out.two).toMatchObject({
+      check: { name: "quick" },
+      others: { count: 1, names: ["gate"] },
+    });
+    expect(out.five).toMatchObject({
+      check: { name: "quick" },
+      others: { count: 4, names: ["b", "c", "d"] },
+    });
+    expect(out.gate).toMatchObject({
+      state: "failing",
+      since: T0 + 1,
+      check: { name: "gate" },
+    });
+    expect(out.gate).not.toHaveProperty("others");
   });
 
   it("counts a long test that ends after newer commits have passed theirs, unless it passed on one of them", async () => {
@@ -765,6 +802,37 @@ describe("who's on a failing default branch", () => {
       notFailing: false,
       within: false,
       comment: null,
+    });
+  });
+
+  it("counts an issue about any check that stands failed, by its name or its commit, and not about one that passed since (githost#1147)", async () => {
+    const out = await withCollab((access) => {
+      const branch = access.context.entity.defaultBranch;
+      push(access, ZERO_OID, A, T0);
+      check(access, A, "lint", "failure", T0 + 1);
+      push(access, A, B, T0 + 2);
+      check(access, B, "quick", "failure", T0 + 3);
+      check(access, B, "gate", "failure", T0 + 4);
+      push(access, B, C, T0 + 5);
+      check(access, C, "links", "failure", T0 + 6);
+      const named = last(access).check?.name;
+      const about = (title: string, body = "") => {
+        const n = open(access, title, body, T0 + 7);
+        const found = last(access).on?.number === n;
+        edit(access, n, { state: "closed" }, T0 + 8);
+        return found;
+      };
+      const words = about(`gate fails on ${branch}`);
+      const commit = about("Something broke", "Since " + B + ".");
+      push(access, C, D, T0 + 9);
+      check(access, D, "gate", "success", T0 + 10);
+      return { named, words, commit, passed: about(`gate fails on ${branch}`) };
+    });
+    expect(out).toEqual({
+      named: "links",
+      words: true,
+      commit: true,
+      passed: false,
     });
   });
 

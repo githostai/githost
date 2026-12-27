@@ -281,7 +281,7 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
   owner's `GET /agents/home` lists up to 10 by id, pushed to within two weeks (`selectFailing`), and they go first in the one
   `readable` read Home makes (githost/githost#157). Repositories of owners where the reader isn't one aren't looked through.
   The repository says whether its branch fails (`default-checks-ops.ts`): a check that failed stands until that check passes there or on a newer
-  commit, or can't run again, whatever else passes meanwhile, and `last` says whether it has been tried since. A job is its
+  commit, or can't run again, whatever else passes meanwhile, and `last` says whether it has been tried since. One check is named, and `others` counts what else stands failed. A job is its
   workflow's, so another workflow's job by the same name doesn't end it. What a pull request's run said of a commit ends as
   anything passes on a newer one, since the branch may never run that check itself
   ([#1147](https://githost.ai/githost/githost/issues/1147)).

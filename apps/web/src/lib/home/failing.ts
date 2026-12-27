@@ -57,6 +57,10 @@ export interface Failing {
         readonly again: "running" | "no" | null;
       }
     | undefined;
+  /** What else failed and hasn't passed since: how many, and the first few by name. */
+  readonly others:
+    | { readonly count: number; readonly names: readonly string[] }
+    | undefined;
 }
 
 /** The most failing branches Home names; past them, how many more. */
@@ -93,6 +97,7 @@ export function failingOf(repos: readonly Found[]): Failing[] {
           ),
           newer: c.newer,
           last: c.last,
+          others: c.others,
         },
       ];
     })
@@ -132,6 +137,20 @@ export function newerSaid(f: Failing): string | undefined {
   return f.newer === "checking"
     ? "A newer commit is being checked."
     : "The newest commit hasn't been checked, so this may be fixed already.";
+}
+
+/** The other failed checks by name, each once and never the named one's: two workflows may each have a `test`. */
+const otherNames = (f: Failing): readonly string[] => [
+  ...new Set(f.others?.names.filter((n) => n !== f.check?.name)),
+];
+
+/** What failed beside the named check, to follow its name: " and gate", or " and 2 other checks"; empty where nothing did. */
+export function othersSaid(f: Failing): string {
+  if (f.others === undefined) return "";
+  const { count } = f.others;
+  const [only] = otherNames(f);
+  if (count > 1) return ` and ${count} other checks`;
+  return only === undefined ? " and 1 other check" : ` and ${only}`;
 }
 
 /** When its check last failed: a branch that has failed every night for a week turned a week ago. */
@@ -175,12 +194,20 @@ export function issueOf(
     f.commit === null || f.commit === commit
       ? ""
       : ` The branch began failing at ${link(f.commit)}.`;
+  const names = otherNames(f);
+  const more = (f.others?.count ?? 0) - names.length;
+  const others =
+    names.length === 0
+      ? more === 0
+        ? ""
+        : ` Also failing: ${more} more by that name.`
+      : ` Also failing: ${names.map((n) => `\`${n}\``).join(", ")}${more > 0 ? `, and ${more} more` : ""}.`;
   return {
     title:
       f.check === null
         ? `${f.branch} is failing`
         : `${f.branch} is failing: ${f.check.name}`,
-    body: `${failed} failed on \`${f.branch}\`${on}. [What it said](${at(failedAt(f))}).${began}\n\nFind out why, and get \`${f.branch}\` passing again.`,
+    body: `${failed} failed on \`${f.branch}\`${on}. [What it said](${at(failedAt(f))}).${others}${began}\n\nFind out why, and get \`${f.branch}\` passing again.`,
   };
 }
 

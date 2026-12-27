@@ -21219,13 +21219,16 @@ describe("repository facts, and the updated and pushed orders", () => {
   });
 
   it("keeps whether the default branch passes as its Repo says it, for a reader who may read checks", async () => {
-    const checks: DefaultChecks.Val = {
+    // Every field of it, so one the Tenant doesn't copy fails here.
+    const checks: Required<DefaultChecks.Val> = {
       state: "failing",
       since: 7,
       commit: "a".repeat(40),
       check: { name: "ci/test", url: null, run: 3 },
       newer: "checking",
       on: { number: 4, title: "Main is red", isPull: false },
+      last: { commit: "b".repeat(40), at: 8, url: null, run: 4, again: "no" },
+      others: { count: 2, names: ["gate", "links"] },
     };
     const named = async (
       who: keyof typeof A,
