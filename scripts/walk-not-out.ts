@@ -133,14 +133,13 @@ export default async function walk(w: Walk): Promise<void> {
       ref: "refs/heads/release",
       sha: was,
     });
-    await putOnline(
-      await commit(
-        "hire/harbor.html",
-        "The harbor's phone number",
-        "<!doctype html><title>Harbor</title>\n<p>Ring us on 555 0142.</p>\n",
-        "release",
-      ),
+    await commit(
+      "hire/harbor.html",
+      "The harbor's phone number",
+      "<!doctype html><title>Harbor</title>\n<p>Ring us on 555 0142.</p>\n",
+      "release",
     );
+    await putOnline("release");
   }
   await page.waitForTimeout(5_000);
 
@@ -177,10 +176,10 @@ export default async function walk(w: Walk): Promise<void> {
   check(
     "the merged card says how it stands, and who put there what's there",
     UNSURE
-      ? /^Something went out to production .+, by .*mara.*, and githost can't tell whether this was in it\./.test(
+      ? /^Something went out to production .+ from release, by you ?, and githost can't tell whether this was in it\./.test(
           out,
         )
-      : /^githost hasn't seen this go out to production yet\. The last time it saw anything go out there was 6 hours ago, by .*mara/.test(
+      : /^githost hasn't seen this go out to production yet\. The last time it saw anything go out there was 6 hours ago, by you ?\./.test(
           out,
         ),
     out,
