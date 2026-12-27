@@ -2,10 +2,27 @@
 // are played, and no model runs.
 //
 //   SEED_MORNING=1 node scripts/look.ts --walk scripts/walk-awaited.ts
+// With NEWCOMER=<folder> and START=/agents/harbor/tide-tables, somebody new gets the window (scripts/newcomer.ts), an
+// hour after it asked: with STANDS=rests the other has read the question, and stopped without answering; with
+// STANDS=stopped somebody stopped it since.
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { Walk } from "./look.ts";
-import { sessionToken, tool, turn, type Team } from "./play-agent.ts";
+import newcomer from "./newcomer.ts";
+import {
+  finishStop,
+  hear,
+  sessionToken,
+  tool,
+  turn,
+  type Team,
+} from "./play-agent.ts";
 
-export const minutes = 15;
+const STANDS = process.env["STANDS"] ?? "";
+export const minutes = STANDS === "" ? 15 : 90;
+const MIN = 60_000;
 const WAITS = "tide-tables";
 /** Another that waits for it too, whose own lead leads neither of them. */
 const TOO = "agent-page";
@@ -65,12 +82,14 @@ export default async function walk(w: Walk): Promise<void> {
       }
   };
 
+  const from = Date.now();
   const mine = await sessionToken(team, WAITS);
   const theirs = await sessionToken(team, OTHER);
   await put(`${WAITS}/goal`, "PUT", {
     sentence: "Put next year's tides on the page.",
   });
   await put(`${OTHER}/goal`, "PUT", { sentence: "Settle what a page holds." });
+  await hear(team, mine);
   await turn(team, theirs, OTHER, "working");
   await turn(team, mine, WAITS, "working");
   await tool(team, mine, "send", {
@@ -79,6 +98,42 @@ export default async function walk(w: Walk): Promise<void> {
     asks: true,
   });
   await turn(team, mine, WAITS, "over");
+  await hear(team, theirs);
+  if (STANDS !== "") {
+    await turn(team, theirs, OTHER, "over");
+    if (STANDS === "stopped") {
+      await put(`${OTHER}/suspended`, "PUT", {});
+      await finishStop(team, OTHER);
+    }
+    await page.waitForTimeout(5_000);
+    await w.whileDown((state) => {
+      // All of that was an hour ago (scripts/seed-team-clock.ts).
+      const dir = mkdtempSync(join(tmpdir(), "awaited-"));
+      const file = join(dir, "clock.json");
+      const to = Date.now();
+      writeFileSync(
+        file,
+        JSON.stringify({
+          clock: {
+            started: from + 5 * MIN,
+            points: [
+              [to, 60],
+              [to + 1, 0],
+            ],
+          },
+        }),
+      );
+      execFileSync(
+        process.execPath,
+        ["scripts/seed-team-clock.ts", state, file],
+        { stdio: "inherit" },
+      );
+      rmSync(dir, { recursive: true });
+    });
+    console.log(`the page says: ${await says("for 1 hour", 30)}`);
+    await newcomer(w);
+    return;
+  }
 
   const its = await sessionToken(team, TOO);
   await put(`${TOO}/goal`, "PUT", { sentence: "Settle the page's order." });
