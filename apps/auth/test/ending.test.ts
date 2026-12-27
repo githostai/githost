@@ -140,6 +140,12 @@ const ENDS: readonly (readonly [string, string, string, string])[] = [
     "restart",
   ],
   [
+    "failed: called off: its issue was closed while it waited",
+    "called-off",
+    "wasn't started: its issue was closed while it waited",
+    "none",
+  ],
+  [
     "failed: claude: not logged in on this machine",
     "credential",
     "its machine isn't signed in to Claude",

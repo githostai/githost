@@ -75,6 +75,10 @@ function moveOf(
             reason: held.reason,
             runner: runnerOf(context),
             at: held.at,
+            ...(held.reason === "offline" &&
+            JobsSql.isLasting(context.sql, held.job)
+              ? { lasts: true as const }
+              : {}),
           },
   };
 }
@@ -195,8 +199,9 @@ const heldPolicies: Queue.Policies<HeldMessage> = {
     why: "A start told as held on its person, and never told it ran, goes on saying it waits on them.",
     cost: 1,
     // A page of 100 held starts read through held_untold, and each marked told or deleted (2 W),
-    // plus the codespace's row once a move: 300 read and 200 written, and a fifth more.
-    rows: { read: 360, written: 240 },
+    // plus the codespace's row once a move, or a computer's job, for whether a person asked for it (2 with its
+    // index): 400 read and 200 written, and a fifth more.
+    rows: { read: 480, written: 240 },
   },
 };
 

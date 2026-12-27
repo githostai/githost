@@ -813,7 +813,7 @@ interface SessionListHeld {
   } | null;
   /** Since when, in ms. */
   readonly since: number;
-  /** With "offline": its person asked for it, so it waits however long that takes; absent where it ends after a while. */
+  /** Its computer is offline and a person asked for it, so it waits however long that takes. Absent: it ends after 15 minutes (githost#1156). */
   readonly lasts?: true | undefined;
 }
 
@@ -2108,7 +2108,7 @@ interface SessionMachineAsk {
   readonly runner: { readonly name: string; readonly displayName: string };
   /** Since when it has been held on them. */
   readonly at: number;
-  /** It waits however long that takes; absent where it ends after a while. */
+  /** Offline, and a person asked for the start, so it waits however long that takes. Absent: it ends after 15 minutes (githost#1156). */
   readonly lasts?: true | undefined;
 }
 
@@ -2146,7 +2146,16 @@ function machineAskOf(v: unknown): SessionMachineAsk | null {
       (reason === "offline" || cannotStartOf(reason) !== null)
   )
     return null;
-  return { account, on, reason, runner: { name, displayName }, at };
+  return {
+    account,
+    on,
+    reason,
+    runner: { name, displayName },
+    at,
+    ...(reason === "offline" && Reflect.get(v, "lasts") === true
+      ? { lasts: true as const }
+      : {}),
+  };
 }
 
 /** `PUT /session/machine-ask`'s body: the ask, or null when nothing holds a start on a person now. */

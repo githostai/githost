@@ -8,6 +8,7 @@ import * as AccountOps from "../account/account-ops.ts";
 import * as ProposalLead from "../proposal/proposal-lead.ts";
 import * as Session from "./session.ts";
 import * as SessionOps from "./session-ops.ts";
+import * as StandsOps from "./stands-ops.ts";
 
 /** GET /machine/:op, PUT /machine/:op: a person in the agent's machine, its answer as it comes. */
 async function machine(
@@ -386,6 +387,22 @@ async function postBack(
   return new Response(null, { status: 204 });
 }
 
+/** POST /session/stands: a runner/stands message, as the githost-session-moved consumer passes it on. */
+async function postStands(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  const body = await AccountOps.readJson(request);
+  if (!Inbound.isRunnerStandsMessage(body))
+    throw new HttpError({
+      status: 422,
+      type: "invalid",
+      message: "A runner/stands message",
+    });
+  await StandsOps.answer(access, body, Date.now());
+  return new Response(null, { status: 204 });
+}
+
 /** POST /session/claude-saved: a claude/saved message, as the githost-session-moved consumer passes it on. */
 async function postClaudeSaved(
   access: Account.ContextAccess,
@@ -626,6 +643,7 @@ export {
   postRemove,
   postRemoved,
   postBack,
+  postStands,
   postClaudeSaved,
   postLimitPassed,
   postKeyDeclined,

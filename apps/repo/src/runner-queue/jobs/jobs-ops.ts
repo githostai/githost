@@ -14,6 +14,7 @@ import * as ForgetActor from "../boot/forget-actor.ts";
 import * as CodespaceSql from "../codespace/codespace-sql.ts";
 import { cannotStart, isHeld } from "../codespace/standing-by.ts";
 import * as HeldOps from "../held/held-ops.ts";
+import * as HeldSql from "../held/held-sql.ts";
 import * as MachineOps from "../machine-ops.ts";
 import * as AnswerActor from "./answer-actor.ts";
 import * as JobsSql from "./jobs-sql.ts";
@@ -1078,6 +1079,37 @@ function failUntaken(
 }
 
 /**
+ * `POST /jobs/:jobId/stands`: whether a start that waited for its computer is still wanted, as its agent's Account
+ * says (githost#1156). Wanted, it's in line again; unless the computer has gone again, when it waits on, and is asked
+ * about once that's back. Not wanted, it ends as one that couldn't start does, and a renewal's old session goes back
+ * to what it was. One that isn't waiting so any more (stopped, or answered before) is left as it is. False: it isn't
+ * a job of `agentId`'s here.
+ */
+function stands(
+  context: Ctx.Context,
+  id: string,
+  agentId: number,
+  body: RunnerQueue.StandsBody,
+  now: number,
+): boolean {
+  const { sql, entity } = context;
+  const job = JobsSql.selectJob(sql, id);
+  if (job?.agentId !== agentId) return false;
+  if (entity.kind !== "local" || !JobsSql.isWaitingSo(sql, id)) return true;
+  if (!body.stands)
+    finish(
+      context,
+      job,
+      { ok: false, error: "called off: " + body.why, cause: "called-off" },
+      now,
+      false,
+    );
+  else if (HeldSql.selectState(sql) !== "offline" && JobsSql.letJobGo(sql, id))
+    HeldOps.queueSweep(context);
+  return true;
+}
+
+/**
  * `POST /sessions/stop`: the runner's owner stops every session it runs, as removing its computer asks
  * first (githost#245). Each is a stop as an agent's own would be (its work pushed, then ended), queued
  * as `by` asked it, and told to its agent's Account as stopping now, with who asked: that Account
@@ -1133,6 +1165,7 @@ export {
   settleOverdue,
   settleWaited,
   stopsDone,
+  stands,
   stopAll,
   take,
   workflowsRefused,

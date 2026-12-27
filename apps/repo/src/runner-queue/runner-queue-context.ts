@@ -122,6 +122,8 @@ interface RunnerQueuePorts {
   sendBacks(messages: readonly Inbound.RunnerBackMessage[]): Promise<void>;
   /** Held starts' asks, or their clears, to their agents' Accounts (held/): one sendBatch. */
   sendHelds(messages: readonly Inbound.RunnerHeldMessage[]): Promise<void>;
+  /** Whether starts that waited for a computer are still wanted, asked of their agents' Accounts: one sendBatch (≤ 100). */
+  sendStands(messages: readonly Inbound.RunnerStandsMessage[]): Promise<void>;
   /** One send of a remove job's answer to githost-session-moved. */
   sendAnswer(
     message: Inbound.RunnerRemovedMessage | Inbound.RunnerKeyMessage,

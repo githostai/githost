@@ -282,6 +282,22 @@ async function takeRunnerJob(
   ).json<RunnerQueue.TakeAnswer>();
 }
 
+/** `POST /jobs/:jobId/stands` (auth's `session` seal, for the job's agent): is a start that waited still wanted? */
+async function tellStands(
+  access: RunnerQueue.DomainAccess,
+  ref: RunnerQueue.Ref,
+  jobId: string,
+  body: RunnerQueue.StandsBody,
+): Promise<void> {
+  await callRunnerQueue(
+    access,
+    ref,
+    "POST",
+    "/jobs/" + seg(jobId) + "/stands",
+    body,
+  );
+}
+
 /** `POST /jobs/:jobId/ack` (the runner). 404 unless the job is this runner's. */
 async function ackRunnerJob(
   access: RunnerQueue.DomainAccess,
@@ -498,5 +514,6 @@ export {
   stopRunnerAgents as stopAgents,
   stopRunnerSessions as stopSessions,
   takeRunnerJob as take,
+  tellStands,
   viewRunnerQueue as view,
 };

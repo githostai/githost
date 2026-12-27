@@ -1019,6 +1019,8 @@ class AccountDomain extends DurableObject<Env> {
         return await SessionDomain.postRemoved(access, request);
       case "POST /session/back":
         return await SessionDomain.postBack(access, request);
+      case "POST /session/stands":
+        return await SessionDomain.postStands(access, request);
       case "POST /session/claude-saved":
         return await SessionDomain.postClaudeSaved(access, request);
       case "POST /session/limit-passed":

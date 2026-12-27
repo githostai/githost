@@ -389,6 +389,17 @@ async function runnerBack(
   });
 }
 
+/** `POST /session/stands`: the computer a start of its waited for is back: is it still wanted (auth `runner-queue/moved`)? */
+async function runnerStands(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  body: Inbound.RunnerStandsMessage,
+): Promise<void> {
+  await Client.callAccount(access, ref, "POST", "/session/stands", {
+    json: body,
+  });
+}
+
 /** `POST /session/claude-saved`: a Claude secret was saved while it sleeps for want of one (auth `runner-queue/moved`). */
 async function claudeSaved(
   access: Client.AccountAccess,
@@ -1124,6 +1135,7 @@ export {
   keyGiven,
   runnerKey,
   runnerBack,
+  runnerStands,
   sessionMoved,
   startAsked,
   startByAssign,
