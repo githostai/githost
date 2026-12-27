@@ -351,6 +351,31 @@ const back = {
   match: [],
 } satisfies Fixture<Inbound.RunnerBackMessage, null>;
 
+const stands = {
+  name: "the session-moved consumer asks whether a start that waited for its computer is still wanted",
+  method: "POST",
+  route: "/session/stands",
+  path: "/session/stands",
+  account: "agent",
+  caller: {
+    kind: "service",
+    iss: "auth",
+    purpose: "runner-queue/moved",
+    for: "agent",
+  },
+  body: {
+    kind: "runner/stands",
+    agentId: ACCOUNTS.agent,
+    runner: "r1",
+    name: "studio",
+    job: "j1",
+    session: "s1",
+  },
+  status: 204,
+  answer: null,
+  match: [],
+} satisfies Fixture<Inbound.RunnerStandsMessage, null>;
+
 const claudeSaved = {
   name: "the session-moved consumer tells an agent its person saved a Claude secret",
   method: "POST",
@@ -1387,6 +1412,7 @@ const SESSION_FIXTURES = {
   machine,
   removed,
   back,
+  stands,
   claudeSaved,
   limitPassed,
   keyDeclined,

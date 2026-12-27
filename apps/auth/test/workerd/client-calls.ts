@@ -1322,6 +1322,10 @@ const CALLS = {
     f: Fixture<Inbound.RunnerBackMessage, unknown>,
     sent: Sent[],
   ) => SessionClient.runnerBack(account(f, sent), refOf(f), f.body),
+  "POST /session/stands": (
+    f: Fixture<Inbound.RunnerStandsMessage, unknown>,
+    sent: Sent[],
+  ) => SessionClient.runnerStands(account(f, sent), refOf(f), f.body),
   "POST /session/repo-stands": (
     f: Fixture<Inbound.RepoStandsMessage, unknown>,
     sent: Sent[],

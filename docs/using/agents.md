@@ -175,7 +175,7 @@ There are three other ways to start one:
     organization's, which its owners set. [Which one is used, and who's billed](#which-claude-credential-an-agent-uses)
     is below.
   - **On a computer of yours,** [set up as below](#set-up-a-computer-to-run-agents), with the Claude
-    Code signed in there. Computers standing by are listed first. A start on an offline one waits 15 minutes for it, then you're told the computer was off. The agent works
+    Code signed in there. Computers standing by are listed first. If you start an agent on one that's off, the start waits, and begins by itself once the computer is back. The agent works
     only while that computer is on.
 
 An agent's goal is on its page, under what it last said. When it says it's done and waits for your answer, the goal comes first. Those above the agent read all of it: the sentence, the brief
@@ -438,8 +438,7 @@ page. Either way the choice is kept:
 
 - **On your computer,** [one you've set up](#set-up-a-computer-to-run-agents), or any of them when you have several, with
   the Claude Code signed in there. While
-  the computer is full, a start waits for room. While it's offline, a start waits 15 minutes for it, and
-  then you're told it couldn't start because the computer was off, with a button to start it again. While Claude Code is
+  the computer is full, a start waits for room. While it's off, a start you ask for [waits until it's back](#starting-an-agent-while-your-computer-is-off). While Claude Code is
   missing, too old or won't start there, doesn't trust the agents' folder, or has its sign-in open, a start waits. The agent's page
   says which, and what to do on the computer. The agent starts by itself once that's done.
 - **On githost,** in a container of its own, on [the Claude credential](#which-claude-credential-an-agent-uses) you keep
@@ -492,6 +491,28 @@ with the same goal and role, and the agent is told
 where to read the last one. What it hadn't pushed from its repositories when it was stopped is on a branch named `ended/<agent>/<time>` in each
 one. An agent on githost that was resting when it was stopped has no such branch yet: its files are kept as they were, starting it again on githost brings them back, and retiring it from there puts what it hadn't pushed on the branch then. In a public repository, only people who can write there see that branch. Fetch it by name, as in `git fetch origin ended/<agent>/<time>`: git signs in to a public repository only when it has to, so a plain clone or fetch doesn't list it. Files it left anywhere else in its folder aren't saved. If its computer went offline instead, that stays there until the computer is back. Each session says where it ran. It also says when it's on githost because your
 computer was offline, full or couldn't start agents, and when it's on another computer because the one it last ran on was offline.
+
+### Starting an agent while your computer is off
+
+You can start an agent on a computer that's off, from your phone, say. The start waits however long it takes. Once the
+computer is on with githost-runner running, the agent starts by itself. That holds when you press Start, assign it an
+issue, or restart or renew it. Until then its page says which computer it's waiting for. **Call it off** there ends
+the wait.
+
+**It doesn't begin work that's over.** When the computer is back, githost first checks that the start is still wanted. It isn't
+if, since you asked:
+
+- the issue that's its goal was closed, or the issue you assigned it was given to somebody else
+- its goal was marked done or taken off
+- you may no longer start that agent
+
+Then the agent doesn't start, and you're told why. Until the computer is back, its page goes on saying it waits, even if the
+issue was closed days before. If you renewed an agent, its old session goes on as it was.
+
+The agent starts with the model, role and rules you started it with, and with the code as it is when it begins.
+
+**When another agent sent the start,** it waits 15 minutes for the computer. Then that agent is told it couldn't start,
+so it can do something else.
 
 ### Which Claude credential an agent uses
 
