@@ -32,6 +32,7 @@ const { agents, goals, me, who } = Astro.props;
 const self = Astro.locals.services.viewerId;
 /** Of one sent back that hasn't read that: whether it does by itself, which is what whoever sent it back wants to know (githost#1114). */
 const unreadWords = (r: LedAgent & { readonly shown: string }): string => {
+  if (r.noSession === true) return `${r.shown} hasn't read that yet, and won't until somebody starts it again.`;
   const next = answeredYet(r, self, Date.now());
   return `${r.shown} hasn't read that yet${next === null || next === "late" ? "" : `. It ${nextWords(next, computerCalled(r.offline?.computer ?? null), r.onGithost)}`}.`;
 };

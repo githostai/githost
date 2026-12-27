@@ -33,9 +33,8 @@ const saysOnline = new Set(days.flatMap((d) => d.asked).filter((a) => a.work !==
         <div class="item-main">
           {/* The one thing to press in the line, and it looks it: in plain ink, only the agent's name did (githost#1130). */}
           <p class="ink-links yr-what"><a href={a.href}>{gist(a.title, 160)}</a></p>
-          <p class="meta-line facts-line"><span class:list={["yr-came", `yr-${a.came}`]}>{a.says}</span><span title={a.agent}>{agentShown(a.agent, a.agent.split("/").at(0) ?? a.agent)}</span>{a.askedAt !== null && <span><Time at={a.askedAt} format="time" /></span>}</p>
+          <p class="meta-line facts-line"><span class:list={["yr-came", `yr-${a.came}`]}>{a.says}</span>{a.work !== null && saysOnline.has(a) && <span data-live-keep={`asked-online:${a.href}`}><OnlineYet server:defer work={a.work} as="words" /></span>}<span title={a.agent}>{agentShown(a.agent, a.agent.split("/").at(0) ?? a.agent)}</span>{a.askedAt !== null && <span><Time at={a.askedAt} format="time" /></span>}</p>
           {a.words !== null && <p class="yr-words">{a.words}</p>}
-          {a.work !== null && saysOnline.has(a) && <p class="yr-words" data-live-keep={`asked-online:${a.href}`}><OnlineYet server:defer work={a.work} as="line" /></p>}
         </div>
       </li>
     ))}

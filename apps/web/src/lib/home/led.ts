@@ -437,6 +437,8 @@ export interface LedAgent extends AgentSaid {
   readonly onGithost: boolean;
   /** It's in a turn: what it asked on an issue or in a message can wait, since it goes on meanwhile (githost#157). */
   readonly inTurn: boolean;
+  /** Its last session has ended, or it never had one: a Not yet wakes one that sleeps, and starts none (githost#1114). */
+  readonly noSession?: true | undefined;
   /** Its session is live and not held: starting, at work, or between turns. */
   readonly working: boolean;
   /** It isn't working, and why: shown in place of its last words, which aren't current. */
@@ -546,14 +548,19 @@ export function goalAnswered(
  * or closed its question. Its own record says so as well as their Inbox: that has it only until the agent's record does.
  */
 export const answeredYet = (
-  a: Pick<LedAgent, "wroteBack" | "stopped" | "inTurn" | "offline" | "goal">,
+  a: Pick<
+    LedAgent,
+    "wroteBack" | "stopped" | "inTurn" | "offline" | "goal" | "noSession"
+  >,
   viewer: number | null,
   now: number,
 ): Next | null => {
   if (a.stopped !== null || a.inTurn) return null;
   const at =
     a.wroteBack === null
-      ? unreadNotYet(a)?.at
+      ? a.noSession === true
+        ? undefined
+        : unreadNotYet(a)?.at
       : a.wroteBack.id !== viewer || a.wroteBack.answered === false
         ? undefined
         : a.wroteBack.at;
@@ -1281,6 +1288,9 @@ export function ledOf(
         a.run.state === "running" &&
         a.run.resting === null &&
         (a.asks === null || !isQuestion(a.asks)),
+      ...(a.run.state === "none" || a.run.state === "ended"
+        ? { noSession: true as const }
+        : {}),
       asleep: a.run.state === "asleep",
       unstarted:
         a.run.state === "none" &&

@@ -973,6 +973,11 @@ void test("one the viewer sent back says what comes of that until it has read it
     null,
   );
   assert.equal(answeredYet(back({ at: null }, "says_done"), 1, 6), null);
+  // Its session has ended, and a Not yet starts none.
+  assert.equal(
+    answeredYet({ ...back({ at: null }), noSession: true }, 1, 6),
+    null,
+  );
   assert.equal(answeredYet(back(undefined), 1, 6), null);
 });
 
