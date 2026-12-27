@@ -225,6 +225,16 @@ const listingMigrations: readonly Migration[] = [
     name: "answered",
     sql: listingNeeds0005,
   },
+  // Those that said their goal is done with a question to another agent open wait for whoever answers the claim (githost#1152).
+  // No event would bring them right: a row is worked out again only where something in it changes.
+  {
+    aspect: "listing-needs",
+    version: 6,
+    name: "claims-first",
+    run: (storage) => {
+      fillClaimed(storage.sql, Date.now());
+    },
+  },
   // Those that rest on somebody's word, by when it was written: an index over the column above, an aspect of its own.
   {
     aspect: "listing-answered",
@@ -872,11 +882,32 @@ function fillIdle(sql: SqlStorage, now: number): void {
         "AND goal_set_by IS NOT NULL AND needs IS NULL AND stopped_at IS NULL AND revoked_at IS NULL " +
         "RETURNING head_id AS headId, path, needs_who AS needsWho",
     )
-    .toArray()) {
-    tellPerson(sql, r.headId ?? CreatorPath.idsOf(r.path)[0]!, now);
-    if (r.needsWho !== null && !isAgentId(r.needsWho))
-      tellPerson(sql, r.needsWho, now);
-  }
+    .toArray())
+    tellNeeded(sql, r, now);
+}
+
+/** What an agent needed was worked out anew: its chain's person is told, and whoever it needs. */
+function tellNeeded(
+  sql: SqlStorage,
+  r: Pick<Row, "headId" | "path" | "needsWho">,
+  now: number,
+): void {
+  tellPerson(sql, r.headId ?? CreatorPath.idsOf(r.path)[0]!, now);
+  if (r.needsWho !== null && !isAgentId(r.needsWho))
+    tellPerson(sql, r.needsWho, now);
+}
+
+/** The same for those that say their goal is done, kept as needing another agent they had asked something. */
+function fillClaimed(sql: SqlStorage, now: number): void {
+  for (const r of sql
+    .exec<Pick<Row, "headId" | "path" | "needsWho">>(
+      "UPDATE agent_listing INDEXED BY agent_listing_needs_who SET needs_who = goal_set_by " +
+        `WHERE needs_who >= ${String(MADE_FROM)} AND needs = 'asks' AND goal_state = 'says_done' ` +
+        "AND run_asks = needs_who AND goal_set_by IS NOT NULL AND goal_set_by <> needs_who " +
+        "RETURNING head_id AS headId, path, needs_who AS needsWho",
+    )
+    .toArray())
+    tellNeeded(sql, r, now);
 }
 
 const RUN_STATES: readonly Listing.RunState[] = [
