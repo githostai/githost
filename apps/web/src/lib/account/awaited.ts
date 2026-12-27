@@ -17,6 +17,8 @@ export interface AwaitedWords {
   /** Since when it's been so, in ms. */
   readonly at: number | null;
   readonly then: string;
+  /** Nothing moves until somebody does something: the reader should see it. */
+  readonly held: boolean;
 }
 
 /** The most agents a page asks after: a rest names one, as a rule. */
@@ -39,16 +41,25 @@ export const awaitedIds = (rest: RestRead | null): readonly number[] =>
         ),
       ].slice(0, MOST);
 
-const plain = (says: string, then = ""): AwaitedWords => ({
+const plain = (says: string): AwaitedWords => ({
+  says,
+  at: null,
+  then: "",
+  held: false,
+});
+
+const stuck = (says: string, then = ""): AwaitedWords => ({
   says,
   at: null,
   then,
+  held: true,
 });
 
 const lasting = (says: string, since: number | null): AwaitedWords => ({
   says,
   at: since,
   then: "",
+  held: false,
 });
 
 const START = ", so this won't move until somebody starts it";
@@ -56,7 +67,7 @@ const START = ", so this won't move until somebody starts it";
 /** Null where there's nothing to say that the reader could use. */
 export function awaitedWords(s: AwaitedStands): AwaitedWords | null {
   // The one who can move it is the reader: that's worth more than why.
-  if (s.forYou && s.is !== "working") return plain("is waiting for you");
+  if (s.forYou && s.is !== "working") return stuck("is waiting for you");
   switch (s.is) {
     case "working":
       return plain("is at work");
@@ -73,33 +84,33 @@ export function awaitedWords(s: AwaitedStands): AwaitedWords | null {
       return plain("is held up, and goes on by itself");
     case "stuck":
       return s.cause === "budget"
-        ? plain("is out of budget", ", so this won't move until it has more")
+        ? stuck("is out of budget", ", so this won't move until it has more")
         : ranOut(s.cause)
-          ? plain(
+          ? stuck(
               s.cause === "limit"
                 ? "is out of Claude usage"
                 : "is out of machine time",
               ", so this won't move until it has more",
             )
-          : plain(
+          : stuck(
               "can't go on",
               ", so this won't move until somebody puts that right",
             );
     case "unheard":
-      return plain(
+      return stuck(
         "isn't getting messages",
         ", so it may not know that it's waited for",
       );
     case "ended":
     case "didnt-start":
     case "not-started":
-      return plain("isn't running", START);
+      return stuck("isn't running", START);
     case "stopped":
-      return plain("is stopped", START);
+      return stuck("is stopped", START);
     case "revoked":
-      return plain("is revoked", ", so somebody else has to do this");
+      return stuck("is revoked", ", so somebody else has to do this");
     case "retired":
-      return plain("is retired", ", so somebody else has to do this");
+      return stuck("is retired", ", so somebody else has to do this");
     case "unavailable":
       return null;
   }

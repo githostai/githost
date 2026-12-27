@@ -66,6 +66,14 @@ void test("it says whether whoever an agent waits for is at work, resting, or ca
     "isn't running, so this won't move until somebody starts it",
   );
   assert.equal(said({ is: "unavailable" }), "");
+  // Only what takes somebody stands out.
+  const held = (o: Partial<AwaitedStands>) => awaitedWords(stands(o))?.held;
+  assert.equal(held({ is: "working" }), false);
+  assert.equal(held({ since: 3 }), false);
+  assert.equal(held({ is: "goes-on" }), false);
+  assert.equal(held({ is: "asking", forYou: true }), true);
+  assert.equal(held({ is: "stopped" }), true);
+  assert.equal(held({ is: "stuck", cause: "budget" }), true);
 });
 
 void test("where the reader isn't told how it stands, the page reads as it did", () => {

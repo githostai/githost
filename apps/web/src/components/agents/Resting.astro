@@ -28,8 +28,10 @@ const awaited = clauses.flatMap((c, i) => (c.awaited === null || clauses.findInd
   : rest.kind === "stalled" ? <>Stalled on its goal{said && <> <Time at={rest.since} format="lasting" /></>}: asking it to go on got nothing done.</>
   : <>Waiting {clauses.map((c, i) => (
       <>{i > 0 && (i === last ? (last > 1 ? ", and " : " and ") : ", ")}{c.answerAt !== null && c.from?.text === viewer ? <a href={c.answerAt}>{c.words}</a> : c.words}{c.from !== null && <> from <a href={c.from.href}>{c.from.text === viewer ? "you" : c.from.text}</a></>}{c.on !== null && <>{c.pre}<a href={c.on.href}>{c.on.text}</a></>}{c.after}{c.at !== null && <> <Time at={c.at} /></>}</>
-    ))}{said && <>, <Time at={rest.since} format="lasting" /></>}.{awaited.map((a) => <> <span class="resting-on">{a.login} {a.says}{a.at !== null && <> <Time at={a.at} format="lasting" /></>}{a.then}.</span></>)}</>}
+    ))}{said && <>, <Time at={rest.since} format="lasting" /></>}.{awaited.map((a) => <> <span class:list={[{ "resting-held": a.held }]}>{a.login.split("/").at(-1)} {a.says}{a.at !== null && <> <Time at={a.at} format="lasting" /></>}{a.then}.</span></>)}</>}
 </p>
 <style>
   .resting { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
+  /* It takes somebody to get this going: the one part that may be the reader's to do (githost#1148). */
+  .resting-held { color: var(--fg-default); }
 </style>

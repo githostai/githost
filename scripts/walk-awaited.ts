@@ -77,7 +77,7 @@ export default async function walk(w: Walk): Promise<void> {
   check(
     "the one it waits for is at work, and it says so",
     atWork.startsWith(`Waiting for an answer from harbor/${OTHER}`) &&
-      atWork.endsWith(`harbor/${OTHER} is at work.`),
+      atWork.endsWith(` ${OTHER} is at work.`),
     atWork,
   );
   await four("at-work");
@@ -87,7 +87,7 @@ export default async function walk(w: Walk): Promise<void> {
   const rests = await says("has been resting", 90);
   check(
     "it rests, and for how long",
-    /harbor\/floor-queue has been resting for .+\.$/.test(rests),
+    / floor-queue has been resting for .+\.$/.test(rests),
     rests,
   );
   await four("rests");
@@ -97,7 +97,7 @@ export default async function walk(w: Walk): Promise<void> {
   check(
     "stopped, it says what it takes",
     stopped.endsWith(
-      `harbor/${OTHER} is stopped, so this won't move until somebody starts it.`,
+      ` ${OTHER} is stopped, so this won't move until somebody starts it.`,
     ),
     stopped,
   );
