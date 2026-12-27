@@ -1020,7 +1020,7 @@ function turn(
       };
     if (goal.heardAt === 0) {
       const began = beganOn(live, goal);
-      if (began !== undefined) GoalSql.noteHeard(sql, accountId, began);
+      if (began !== undefined) GoalToldOps.heard(context, goal, began, now);
     }
     const { sentence, issue, version } = goal;
     const takenUp =
@@ -1187,9 +1187,13 @@ function answered(
   const { accountId } = context.entity;
   SessionOps.takeAnswers(context, body.wrote);
   if (body.goalAt === null) return;
-  const goal = GoalSql.select(context.sql, accountId);
-  if (goal?.heardAt === 0 && body.goalAt >= Goal.asOf(goal))
-    GoalSql.noteHeard(context.sql, accountId, Date.now());
+  const { goalAt } = body;
+  context.storage.transactionSync(() => {
+    const goal = GoalSql.select(context.sql, accountId);
+    const now = Date.now();
+    if (goal?.heardAt === 0 && goalAt >= Goal.asOf(goal))
+      GoalToldOps.heard(context, goal, now, now);
+  });
 }
 
 /**

@@ -266,6 +266,11 @@ interface ListingLed {
    * caller set or called done, and a merge made done within KEEPS_FINISHED_MS: what that merge still leaves to do is the repository's to say (githost#1084).
    */
   readonly finished: readonly ListingListed[];
+  /**
+   * Whichever agent leads them, the newest MAX_LED not in `agents` that the caller said "not yet" to, however long ago, and
+   * that haven't said they're done since: nothing waits for the caller, who would otherwise find no trace of what they sent back (githost#1142). Absent from an answer by a release before it.
+   */
+  readonly sentBack?: readonly ListingListed[] | undefined;
   /** Of `agents`, what each that has never said anything has opened here, where the caller may read it. */
   readonly opened: readonly ListingOpened[];
   /**
@@ -275,7 +280,8 @@ interface ListingLed {
   readonly unasked?: readonly ListingUnasked[] | undefined;
   /**
    * Of `agents`, the pull request each last merged itself, or else its newest push, where it says its goal is done and gave
-   * nothing that shows it, and the caller may call it done: made since it was last asked, whatever it was for (githost#1114). Absent from an answer by a release before it.
+   * nothing that shows it, and the caller may call it done: made since it was last asked, whatever it was for (githost#1114).
+   * And of `agents` and `sentBack`, what each that the caller said "not yet" to has made since they did (githost#1142). Absent from an answer by a release before it.
    */
   readonly pushed?: readonly ListingPushed[] | undefined;
   /**
@@ -417,6 +423,8 @@ interface ListingGoalCall {
   readonly pull?:
     | { readonly repo: string; readonly number: number }
     | undefined;
+  /** Of a Not yet it was told, while that stands: when it read it, null while it hasn't (githost#1142). Absent where that isn't known. */
+  readonly read?: { readonly at: number | null } | undefined;
 }
 
 /** The goal it was last set (account/goal). */

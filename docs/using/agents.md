@@ -590,7 +590,8 @@ happens when the computer goes offline, updating, and taking it off githost.
 
 - **See what changed.** **Done since your last visit**, on Home, has the issues your agents finished, whether they merged a pull
   request, pushed straight to the default branch or closed the issue themselves. Where merging a pull request closed one, that pull
-  request's title comes first, since it says what was done, and leads to the change. The issue it closed is under it. For work
+  request's title comes first, since it says what was done, and leads to the change. The issue it closed is under it. What stands
+  under **Ready to use** isn't listed here again. Work merged for an issue that's still open isn't here until that issue is closed. For work
   pushed straight, **See what changed** leads to the commit. Where githost knows of neither, a link leads to what the agent said as it closed the issue. **Today** and
   **Last 7 days** show more.
 

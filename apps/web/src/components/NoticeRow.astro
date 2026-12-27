@@ -15,7 +15,7 @@ import Time from "./Time.astro";
 import Who from "./Who.astro";
 import * as Inbox from "../lib/inbox/read";
 import { quotedOf, type Asked, type Writer } from "../lib/inbox/writer";
-import { accountPath, notificationsPath } from "../lib/format";
+import { answerGoalPath, notificationsPath } from "../lib/format";
 import { askingIn, askOf, isPeopleNews } from "../lib/inbox/subject";
 import { goalInMessage } from "@githost/lib/inbound";
 import { NOT_STARTED } from "@githost/repo/ci-rerun";
@@ -199,7 +199,7 @@ const ask = archived ? undefined : asking ? "Answer" : notice ? (t.actor?.owner_
  * So this row's own Done, which only clears the message, says Put away: beside "its goal is done", Done could be
  * taken for the answer. True once it's answered too, which the thread doesn't say.
  */
-const goalAt = t.subject.type === "Message" && t.actor !== null && goalInMessage(t.message?.text ?? "") !== null ? `${accountPath(t.actor.login, "agent")}#goal` : undefined;
+const goalAt = t.subject.type === "Message" && t.actor !== null && goalInMessage(t.message?.text ?? "") !== null ? answerGoalPath(t.actor.login) : undefined;
 ---
 <li class:list={["nt-row", { unread: t.unread }]}>
   <span class="n-kind" aria-hidden="true"><Icon name={icon} /></span>

@@ -242,6 +242,8 @@ export const CEILINGS: Record<string, number> = {
   "agents/[...name]/goals.astro": 12,
   // A retired agent's download passes through: the shell's 2, the agent by login, the stream.
   "agents/[...name]/left.ts": 4,
+  // Where an agent's goal is answered (lib/account/to-answer.ts): the agent by login, its goal, plus the shell's 2.
+  "agents/[...name]/answer.ts": 4,
   // Close without answering (lib/account/close-question.ts, 3), plus the shell's 2.
   "agents/[...name]/close.ts": 5,
   // Stopped with everyone under it (lib/account/stopped-together.ts): the agent by login, how they stand and the names of those not reached yet (3), plus the shell's 2.

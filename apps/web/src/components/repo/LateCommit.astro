@@ -9,6 +9,7 @@
 import { failureLine } from "@githost/lib/failure-line";
 import CouldntRead from "../CouldntRead.astro";
 import CommitWhole from "./CommitWhole.astro";
+import { answeredOnIts, takesAnswer } from "../../lib/account/answers-for";
 import { failedStatus } from "../../lib/page";
 import type { DiffChoice } from "../../lib/diff-view";
 import type { CommitRead } from "../../lib/repo/commit-read";
@@ -21,8 +22,10 @@ interface Props {
   reading: Promise<CommitRead>;
   /** The default branch. */
   branch: string | undefined;
+  /** The agent whose work the reader came to answer for: where this page can't take that, it says where they can. */
+  answers?: string | undefined;
 }
-const { name, oid, from, dv, reading, branch } = Astro.props;
+const { name, oid, from, dv, reading, branch, answers } = Astro.props;
 // The page's status has gone: what fails now is said here.
 const read = await reading.catch((error: unknown) => {
   if (failedStatus(error) === 404) return "missing" as const;
@@ -31,6 +34,7 @@ const read = await reading.catch((error: unknown) => {
 });
 ---
 <div class="commit-come">
+  {answers !== undefined && (typeof read === "string" || !takesAnswer(read.straightIn, answers)) && <p class="ink-links"><a href={answeredOnIts(answers)}>Say whether it's done</a> on {answers.slice(answers.indexOf("/") + 1)}'s page.</p>}
   {read === "missing" ? <p class="empty">There's no commit {oid} here.</p> : read === "failed" ? <CouldntRead what="this commit" /> : <CommitWhole name={name} from={from} dv={dv} read={read} branch={branch} />}
 </div>
 <style is:global>

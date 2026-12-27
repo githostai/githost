@@ -321,7 +321,7 @@ const anyUnread = shown.some((t) => t.unread);
 // so a short or empty list never reads as all there is.
 const heldBack = (listed.withheld ?? []).length > 0;
 const empty = {
-  unread: { title: "You're caught up", text: "What's ready for you, and what's said where you take part, appears here." },
+  unread: { title: "No unread notifications", text: "What's ready for you, and what's said where you take part, appears here." },
   participating: { title: "No conversations you're in", text: "Pull requests and issues you opened, were assigned, mentioned in or asked to review appear here." },
   all: { title: "No notifications", text: "What's ready for you, and what's said where you take part, appears here." },
   ready: { title: "That's all that's ready for you", text: "Nothing more was asked of you by name." },

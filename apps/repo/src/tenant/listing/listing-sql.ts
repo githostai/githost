@@ -46,6 +46,7 @@ import listingGoalWorking0001 from "../../../migrations/listing-goal-working/000
 import listingNeeds0001 from "../../../migrations/listing-needs/0001-columns.sql";
 import listingNeeds0003 from "../../../migrations/listing-needs/0003-idle.sql";
 import listingNeeds0005 from "../../../migrations/listing-needs/0005-answered.sql";
+import listingSentBack0001 from "../../../migrations/listing-sent-back/0001-index.sql";
 import listingAnswered0001 from "../../../migrations/listing-answered/0001-index.sql";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -230,6 +231,13 @@ const listingMigrations: readonly Migration[] = [
     version: 1,
     name: "index",
     sql: listingAnswered0001,
+  },
+  // Those somebody said "not yet" to, by who and when: an index over what goal_said holds, an aspect of its own.
+  {
+    aspect: "listing-sent-back",
+    version: 1,
+    name: "index",
+    sql: listingSentBack0001,
   },
   // Those at work on a goal an agent set: an index of agent_listing, an aspect of its own.
   {
@@ -1599,6 +1607,26 @@ function selectAnswered(
     .map(fromRow);
 }
 
+/** The agents `by` said "not yet" to, still on the goal it was said of, the latest first: at most `limit`, by the index on that. */
+function selectSentBack(
+  sql: SqlStorage,
+  by: number,
+  limit: number,
+): Listing.Row[] {
+  return sql
+    .exec<Row>(
+      "SELECT " +
+        COLUMNS +
+        " FROM agent_listing INDEXED BY agent_listing_sent_back " +
+        "WHERE goal_state IN ('working', 'idle') AND json_extract(goal_said, '$.call.verdict') = 'not_yet' AND called_at >= goal_set_at AND revoked_at IS NULL " +
+        "AND json_extract(goal_said, '$.call.by') = ? ORDER BY called_at DESC LIMIT ?",
+      by,
+      limit,
+    )
+    .toArray()
+    .map(fromRow);
+}
+
 /** The question in a message that its row says it asks, for its own page: undefined for none, or where it has a session. */
 function selectOpenAsk(
   sql: SqlStorage,
@@ -2451,6 +2479,7 @@ export {
   selectActed,
   selectBudgetsAbove,
   selectAnswered,
+  selectSentBack,
   selectCalled,
   selectWorkingFor,
   selectAsk,
