@@ -102,7 +102,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
     await goal.locator("textarea").first().fill("That's the sum I needed.");
     // The box that closes it with Done is ticked; without it, closing is a press of its own.
     await goal.getByRole("checkbox", { name: `too (${issue})` }).uncheck();
-    await goal.getByRole("button", { name: "Mark the goal met" }).click();
+    await goal.getByRole("button", { name: "Done", exact: true }).click();
     const close = goal.getByRole("button", { name: "Close it" });
     await close.waitFor();
     const said = flat(await goal.innerText());

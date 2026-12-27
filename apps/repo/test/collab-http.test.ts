@@ -3409,6 +3409,95 @@ describe("reach over HTTP", () => {
   });
 });
 
+describe("changing a repository's settings", () => {
+  const SAYS: readonly Repo.Edit[] = [
+    { description: "Tide tables" },
+    { homepage: "https://example.com" },
+    { topics: ["tides"] },
+    { settings: { allowMergeCommit: false } },
+    { settings: { allowSquashMerge: false } },
+    { settings: { allowRebaseMerge: false, allowSquashMerge: true } },
+    { settings: { allowAutoMerge: true } },
+    { settings: { allowUpdateBranch: true } },
+    { settings: { deleteBranchOnMerge: true } },
+  ];
+  /** What decides who gets in, what's shown to whom and what runs, by GitHub's name for each. */
+  const ADMINS: readonly (readonly [string, Repo.Edit])[] = [
+    ["name", { name: "another" }],
+    ["visibility", { visibility: "private" }],
+    ["default_branch", { defaultBranch: "main" }],
+    ["archived", { settings: { archived: true } }],
+    ["has_wiki", { settings: { hasWiki: false } }],
+    ["has_issues", { settings: { hasIssues: false } }],
+    ["has_projects", { settings: { hasProjects: false } }],
+    ["is_template", { settings: { isTemplate: true } }],
+    ["public_agent_statuses", { settings: { publicStatuses: true } }],
+    [
+      "secret_scanning_push_protection",
+      { settings: { secretScanningPushProtection: false } },
+    ],
+  ];
+
+  it("lets Maintain change what it says of itself and how it merges, and names what takes Admin (githost#1143)", async () => {
+    const { stub } = await repo(
+      "public",
+      fakes(
+        new Map([
+          [MEMBER, "maintain"],
+          [OTHER, "write"],
+        ]),
+      ),
+    );
+    const edit = (who: number, body: Repo.Edit) =>
+      call(stub, who, "PATCH", "/", body);
+    for (const says of SAYS) {
+      expect((await edit(OTHER, says)).status, JSON.stringify(says)).toBe(403);
+      expect((await edit(MEMBER, says)).status, JSON.stringify(says)).toBe(200);
+    }
+    const before = (await call(stub, OWNER, "GET", "/")).body;
+    for (const [field, body] of ADMINS)
+      for (const asked of [body, { ...body, description: "Not this either" }]) {
+        const refused = await edit(MEMBER, asked);
+        expect(refused, field).toMatchObject({
+          status: 403,
+          body: {
+            message: `changing this repository's ${field} needs the admin role (you have maintain)`,
+          },
+        });
+      }
+    expect((await edit(MEMBER, {})).status).toBe(403);
+    expect((await call(stub, OWNER, "GET", "/")).body).toEqual(before);
+  });
+
+  it("leaves an archived repository's to Admin", async () => {
+    const { stub } = await repo(
+      "public",
+      fakes(new Map([[MEMBER, "maintain"]])),
+    );
+    const says = { description: "Tide tables" };
+    const caches = (who: number) =>
+      call(stub, who, "PUT", "/ci/caches/policy", { bytes: 8 });
+    expect((await caches(MEMBER)).status).toBe(200);
+    await call(stub, OWNER, "PATCH", "/", { settings: { archived: true } });
+    expect(await caches(MEMBER)).toMatchObject({
+      status: 403,
+      body: {
+        message:
+          "changing an archived repository's cache limit needs the admin role (you have maintain)",
+      },
+    });
+    expect((await caches(OWNER)).status).toBe(200);
+    expect(await call(stub, MEMBER, "PATCH", "/", says)).toMatchObject({
+      status: 403,
+      body: {
+        message:
+          "changing an archived repository's description needs the admin role (you have maintain)",
+      },
+    });
+    expect((await call(stub, OWNER, "PATCH", "/", says)).status).toBe(200);
+  });
+});
+
 describe("merge over HTTP", () => {
   it("turns auto-merge off for its enabler, the pull's author, or someone who may merge: no one else", async () => {
     const { stub, repoId } = await repo(

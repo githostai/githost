@@ -88,11 +88,12 @@ const words = of === "program" ? {
   refused: "That answer didn't go through: something may have changed since, or it isn't yours to answer now.",
   whose: "your program",
 } : {
-  each: `Done marks the goal met, and ${shown} stops working toward it. Not yet sends it back to the goal with what you say is missing.`,
+  each: `After Done, ${shown} stops working on this. Not yet sends it back to work, with what you say is missing.`,
   // Whoever presses it has looked: asked for proof, a new reader "wasn't sure if I had to prove something" (githost#1142).
   done: `Anything to tell ${shown}? (optional)`,
   notYet: `What's still missing? ${shown} reads this and goes on with its goal.`,
-  finish: "Mark the goal met",
+  // What they pressed, again: a reader who pressed Done was asked to "Mark the goal met", and "goal" wasn't their word.
+  finish: "Done",
   kept: "it's kept with the goal",
   refused: "That answer didn't go through: the goal may have changed, or it isn't yours to answer now.",
   whose: `${shown}'s goal`,
