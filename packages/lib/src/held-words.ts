@@ -116,7 +116,7 @@ export function heldWords(h: Held): HeldWords {
     h.on === "computer" && h.asleep === true
       ? "It carries on by itself then."
       : h.on === "computer" && h.lasts === true
-        ? "It starts by itself then, however long that takes."
+        ? "It starts by itself then, even days from now."
         : `It starts by itself if ${n} connects within 15 minutes. After that, start it again.`;
   if (h.on === "computer" && h.waits === "offline" && h.mine === true)
     return {
