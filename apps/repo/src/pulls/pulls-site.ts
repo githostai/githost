@@ -25,8 +25,7 @@ const PAGE =
  * What a page may use, and much else does too: its script, its data, its pictures, or the text it's built from. A
  * calendar's whole page can be one script, so changing it changes the site, where the repository has a page.
  */
-const USED =
-  /\.(?:md|m?js|[jt]sx|ts|json|csv|svg|png|jpe?g|gif|webp|avif)$/i;
+const USED = /\.(?:md|m?js|[jt]sx|ts|json|csv|svg|png|jpe?g|gif|webp|avif)$/i;
 /** Of those, what no page shows: a package's own files, settings, types, tests, and what a README or its like says. */
 const UNSEEN =
   /(?:^|\/)(?:package(?:-lock)?\.json|tsconfig[^/]*\.json|[A-Z_-]+\.md)$|\.(?:config|test|spec|d)\.[^./]+$/;
