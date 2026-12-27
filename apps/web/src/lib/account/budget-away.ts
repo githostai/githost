@@ -198,18 +198,25 @@ export function unspentOf(
 /** What one number for an agent and everyone under it comes to, before somebody agrees to it (githost#1139). */
 export function takingBack(short: string, u: UnspentUnder): string[] {
   const some = (n: number): string =>
-    `${u.more ? "at least " : ""}${String(n)}`;
+    `${u.more ? "At least " : ""}${String(n)}`;
   return [
     `Its agents have ${u.more ? "at least " : ""}${usd(u.unspent)} that they haven't spent. That's taken back, and everyone under ${short} spends from this one budget.`,
     "They can spend this much more in all, and then they stop. What's running at that moment still finishes, so it can come to more.",
     ...(u.out > 0
       ? [
-          `${some(u.out)} that had run out ${u.out === 1 && !u.more ? "goes" : "go"} on.`,
+          `${some(u.out)} ${u.out === 1 ? "agent" : "agents"} that had run out ${u.out === 1 ? "goes" : "go"} on.`,
         ]
       : []),
     "What a person gave one of them directly ends too, and doesn't come back.",
   ];
 }
+
+/**
+ * Beside what's left of one whose agents hold nothing it gave them, as once one number was set for all of them: whoever
+ * goes away counts on its being for everyone.
+ */
+export const sharedBy = (short: string): string =>
+  `Everyone under ${short} spends from this, unless a person gave them a budget of their own.`;
 
 /** While it's under way: how far it has got, what they'll have, and what holds until then. */
 export function gatheringSaid(
@@ -276,7 +283,7 @@ export function changedIt(
 ): string {
   return [
     r.left > 0
-      ? `${login} may spend ${usdDown(r.left)} more. Its budget is ${usdBudget(r.budget)}, with what's gone.`
+      ? `${login} may spend ${usdDown(r.left)} more. Its budget is ${usdBudget(r.budget)}, counting what it has spent or given its agents.`
       : `${login} has nothing left to spend: more has gone since you opened this.`,
     ...(r.back >= 0.005
       ? [`${usd(r.back)} went back to the budgets it came from.`]

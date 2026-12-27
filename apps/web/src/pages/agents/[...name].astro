@@ -54,7 +54,7 @@ import { writeToAgent } from "../../lib/account/write-to";
 import { answeredFor, looksAgainAt, mayHaveAsked, readBefore } from "../../lib/account/asked-to-run";
 import { answerAsked, askedOf } from "../../lib/account/questions";
 import { longer } from "../../lib/account/ending";
-import { changedIt, changingIt, gaveItOne, givingItOne, leftOf, setWithout, takingBack, takingItAway, tookItAway } from "../../lib/account/budget-away";
+import { changedIt, changingIt, gaveItOne, givingItOne, leftOf, setWithout, sharedBy, takingBack, takingItAway, tookItAway } from "../../lib/account/budget-away";
 import Blankslate from "../../components/Blankslate.astro";
 import CouldntRead from "../../components/CouldntRead.astro";
 import Box from "../../components/Box.astro";
@@ -669,6 +669,9 @@ const canFund = head?.canFund === true;
 // outside; an agent funds from its own budget.
 const maySetBudget = canFund && head?.fundsFromOwn === false;
 const changes = sess?.ledger ?? [];
+// Agents under it spend from its budget, or gave back what they had, and none holds any it gave: all of them share what's
+// left. This tab doesn't read who they are, so what they did in its books says that they're there.
+const isShared = limited && budget.allotted === 0 && gathering === undefined && (budget.spentBelow > 0 || changes.some((e) => e.kind === "returned"));
 // One whose budget was taken away still shows that, by whom and when; one that never had one shows no budget.
 const tookAway = !limited && changes.some((e) => e.kind === "removed");
 const ledger = limited || tookAway ? changes : [];
@@ -1735,6 +1738,7 @@ const haltRunner = live === undefined ? null : (() => {
         <div><dt>Left</dt><dd class="facts-line"><span>{usdDown(Math.max(0, budget.headroom ?? 0))}</span>{over > 0 && <span class="out-ink">{usd(over)} over</span>}{budget.exhausted && <span class="out-ink">out since {budget.exhaustedAt !== null ? <Time at={budget.exhaustedAt} /> : "its last turn"}</span>}</dd></div>
         {budget.unpriced.length > 0 && <div><dt>Priced at the dearest model</dt><dd>{budget.unpriced.join(", ")}</dd></div>}
       </dl>}
+      {isShared && <p class="pf-quiet">{sharedBy(short)}</p>}
       {/* Who paid, only where an agent above paid part: set by people alone, the changes below already name them. */}
       {funded.some((f) => f.by !== null) && (
         <>
