@@ -147,6 +147,7 @@ export default async function walk(w: Walk): Promise<void> {
   check(
     "the list has it under what waits for her, and for no answer",
     under.startsWith("Waiting for you") &&
+      its.slice(WAITS.length).includes("Waiting for you") &&
       its.includes("It says its goal is done") &&
       !its.includes("waiting for an answer"),
     `${under}: ${its}`,
