@@ -364,7 +364,15 @@ function lastOf(v: unknown): DefaultChecks.Last | undefined {
   )
     return undefined;
   const again = AGAIN.find((a) => a === v.again) ?? null;
-  return { commit: v.commit, at: v.at, url: v.url, run: v.run, again };
+  const workflow = isInt(v.workflow) ? v.workflow : null;
+  return {
+    commit: v.commit,
+    at: v.at,
+    url: v.url,
+    run: v.run,
+    workflow,
+    again,
+  };
 }
 
 /** What else stands failed: nothing where it isn't told, as `last` is. */
