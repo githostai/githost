@@ -91,7 +91,11 @@ const job: DoneJob = {
   href: "/agents/mara/tides/goals",
   agent: "mara/tides",
   issue: null,
-  shown: null,
+  shown: {
+    page: "/mara/host/pull/30",
+    changes: "/mara/host/pull/30/files",
+    work: { repo: "mara/host", pull: 30 },
+  },
   askedAt: 3,
   at: 9,
 };
@@ -116,16 +120,33 @@ void test("each thing asked for is there once, what waits for the reader first",
       agent("mara/tides", { goal: goal("Opening hours", { state: "done" }) }),
     ],
     done: [job],
+    said: new Map([
+      ["mara/parking", { text: "It's on **the page**.\n\nMore.", at: 5 }],
+      ["mara/note", { text: "Writing.", at: 5 }],
+      ["mara/boats", { text: "Nine of 14 have come back.", at: 5 }],
+      // From before this was asked: about another job.
+      ["mara/links", { text: "The queue is empty.", at: 0 }],
+    ]),
   });
   assert.deepEqual(
-    asked.map((a) => [a.title, a.came, a.says, a.askedAt]),
+    asked.map((a) => [a.title, a.came, a.says, a.askedAt, a.words]),
     [
-      ["Our number", "waits", "Ready for you to check", 2],
-      ["The note", "waits", "Asks you something", 2],
-      ["Broken links", "stopped", "Left off, and isn't done", 1],
-      ["Late boats", "going", "Still being worked on", 1],
-      ["Opening hours", "done", "Done", 3],
+      ["Our number", "waits", "Ready for you to check", 2, "It's on the page."],
+      ["The note", "waits", "Asks you something", 2, "What does it cost?"],
+      ["Broken links", "stopped", "Left off, and isn't done", 1, null],
+      [
+        "Late boats",
+        "going",
+        "Still being worked on",
+        1,
+        "Nine of 14 have come back.",
+      ],
+      ["Opening hours", "done", "Done", 3, null],
     ],
+  );
+  assert.deepEqual(
+    asked.map((a) => a.work),
+    [null, null, null, null, { repo: "mara/host", pull: 30 }],
   );
   assert.equal(
     yoursWords(asked),
@@ -142,6 +163,8 @@ void test("they stand by when they were asked for, a night whole, and the count 
     agent: "mara/a",
     came: "going",
     says: "Still being worked on",
+    words: null,
+    work: null,
     askedAt: Date.UTC(2026, 11, day, hour + 6),
   });
   const asked = [
