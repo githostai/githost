@@ -27,6 +27,9 @@ import {
   waitsSince,
   wasSentBack,
   withLeft,
+  goesOnOnce,
+  type LedGoal,
+  pushedSinceBack,
 } from "../src/lib/home/led.ts";
 import { conditionOf } from "../src/lib/account/condition.ts";
 import type { RefNow } from "../src/lib/status-refs.ts";
@@ -1806,4 +1809,58 @@ void test("what the viewer sent back stays, whoever leads its agent, until it sa
     reason: "One rule is gone",
     read: undefined,
   });
+});
+
+void test("one that was sent back leads to what it has made since, and says what has to happen before it goes on (githost#1142)", () => {
+  const notYet = { at: 100, on: null, reason: "" };
+  const goal: LedGoal = {
+    sentence: "Tides",
+    setAt: 1,
+    state: "open",
+    shows: [],
+    doneBy: null,
+    notYet,
+  };
+  const pushed = {
+    repoId: 5,
+    repo: null,
+    on: { branch: "main", oid: "a".repeat(40) },
+    title: "Tides",
+    at: 101,
+  };
+  assert.equal(pushedSinceBack({ goal, pushed }), pushed);
+  assert.equal(pushedSinceBack({ goal, pushed: null }), null);
+  // Home may hear the answer before the listing does: that push is what was sent back.
+  assert.equal(pushedSinceBack({ goal, pushed: { ...pushed, at: 99 } }), null);
+  assert.equal(
+    pushedSinceBack({ goal: { ...goal, state: "says_done" }, pushed }),
+    null,
+  );
+  assert.equal(
+    pushedSinceBack({ goal: { ...goal, notYet: undefined }, pushed }),
+    null,
+  );
+  const stop = {
+    why: "by you",
+    chosen: true,
+    since: 1,
+    until: null,
+    act: null,
+    budget: null,
+  };
+  assert.equal(goesOnOnce(stop), "somebody starts it again");
+  assert.equal(
+    goesOnOnce({ ...stop, chosen: false, act: "start" }),
+    "somebody starts it again",
+  );
+  assert.equal(
+    goesOnOnce({ ...stop, chosen: false, act: "fund", budget: 5 }),
+    "it has more budget",
+  );
+  // Whoever it worked for has left.
+  assert.equal(
+    goesOnOnce({ ...stop, chosen: false }),
+    "somebody takes it over",
+  );
+  assert.equal(goesOnOnce({ ...stop, chosen: false, until: 9 }), null);
 });
