@@ -1,4 +1,5 @@
 // What one page's changes come to, in a line: "1 sentence gone, 30 changed, 2 new" (githost#1095, #1103). Pure.
+import type { CodeDiffFile } from "@githost/engine/contract";
 import { counted } from "./format.ts";
 import type { ChangedWords, Run } from "./changed-words.ts";
 import { textKind } from "./gone-and-new.ts";
@@ -72,6 +73,8 @@ export interface WordsAtTop {
   readonly besides: boolean;
   /** Files of other things than sentences that it deleted, and that it changed, such as a script or a style. */
   readonly deleted: readonly string[];
+  /** The paths where files stood that now have another: a page's old address leads nowhere. */
+  readonly renamed: readonly string[];
   readonly uncompared: readonly string[];
 }
 
@@ -95,10 +98,10 @@ export function wordsAtTop(
   words: WordsChanged | "unread" | undefined,
   /** The files changed, and whether they're all of the work. */
   work: {
-    readonly files: readonly {
-      readonly path: string;
-      readonly status: string;
-    }[];
+    readonly files: readonly Pick<
+      CodeDiffFile,
+      "path" | "oldPath" | "status" | "additions" | "deletions" | "binary"
+    >[];
     readonly whole: boolean;
   },
 ): WordsAtTop | undefined {
@@ -136,6 +139,9 @@ export function wordsAtTop(
   const deleted = others
     .filter((f) => f.status === "deleted")
     .map((f) => f.path);
+  const renamed = work.files.flatMap((f) =>
+    f.status === "renamed" && f.oldPath !== null ? [f.oldPath] : [],
+  );
   const besides = words.besides.length > 0;
   const all = gone.length + files;
   const parts: string[] = [];
@@ -165,16 +171,27 @@ export function wordsAtTop(
       gone: all + fewer.length === 1 ? (gone[0] ?? fewer[0]) : undefined,
       besides: false,
       deleted,
+      renamed,
       uncompared: [],
     };
   const compared =
     work.whole && words.more === 0 && pages.length === words.pages.length;
   const uncompared = compared
     ? others
-        .filter((f) => !["added", "copied", "deleted"].includes(f.status))
+        .filter(
+          (f) =>
+            !["added", "copied", "deleted"].includes(f.status) &&
+            // Only its name is another.
+            !(
+              f.status === "renamed" &&
+              !f.binary &&
+              f.additions === 0 &&
+              f.deletions === 0
+            ),
+        )
         .map((f) => f.path)
     : [];
-  const rest = { besides, deleted, uncompared };
+  const rest = { besides, deleted, renamed, uncompared };
   const none = compared ? `No ${noun} is gone` : undefined;
   if (parts.length > 0)
     return {
