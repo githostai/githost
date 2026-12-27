@@ -6248,11 +6248,22 @@ jobs:
           conclusion: "failure",
         },
       });
+      // One may be on it with no issue about it, and says so only here (githost#1135).
+      await api("POST", "/api/v3/user/statuses", {
+        auth: `Bearer ${agents.get("tuner") ?? ""}`,
+        body: { text: "Mending what fails on main" },
+      });
       const who = `/${org}/horn/issues/new/who`;
       const page = await until(
         () => keeper.as.get(who),
-        (r) => r.html.includes("Pushed the commit that failed"),
-        "who can take the failing branch",
+        (r) =>
+          r.html.includes("Pushed the commit that failed") &&
+          r.html.includes("Last said: Mending what fails on main"),
+        "who can take the failing branch, and what one last said",
+      );
+      expect(
+        page.html.includes("You asked: Keep the horn in tune"),
+        "what it was asked for is there beside what it last said",
       );
       const names = [...page.html.matchAll(/name="who" value="([^"]+)"/g)].map(
         (m) => m[1],

@@ -108,7 +108,8 @@ githost starts it as you, with the issue as its goal. If it's working or resting
 way the work and everything said about it stay in one place.
 
 When a repository's default branch fails its checks and nothing open is about it, Home offers **Put somebody on
-it**. It lists the agents who can work there and what each was asked for, whoever pushed the failing commit first.
+it**. It lists the agents who can work there, with what each was asked for and what it last said, whoever pushed the failing
+commit first. Read what they said before you choose: one may be on it already, with no issue about it.
 Choose one, and it's assigned an issue that says what failed.
 
 Where an open issue or pull request is about the failure, Home links it. If that's the goal of one of your agents, and the
