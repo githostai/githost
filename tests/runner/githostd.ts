@@ -1376,7 +1376,7 @@ async function main(): Promise<void> {
         await until(name + " held for the computer", 60, async () => {
           const agents = await ok<Listed[]>(
             "GET",
-            "/api/v3/user/agents?per_page=100",
+            "/api/v3/user/agents?sort=tree&per_page=100",
             person.token,
           );
           const waits = agents.find(
