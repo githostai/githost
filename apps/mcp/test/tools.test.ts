@@ -9737,7 +9737,13 @@ describe("turn_end and turn_rest", () => {
       ]);
       return sent[2]?.body;
     };
-    const rest = { version: null, as: "waiting", wakeAt: null, lookAt: null };
+    const rest = {
+      version: null,
+      as: "waiting",
+      wakeAt: null,
+      lookAt: null,
+      said: null,
+    };
     // A report, as far as anyone knows: not waited on.
     expect(await kept(message)).toEqual({
       ...rest,
@@ -9837,6 +9843,7 @@ describe("turn_end and turn_rest", () => {
       personOnly: false,
       wakeAt: until,
       lookAt: until + 3_600_000,
+      said: null,
     });
     for (const bad of [
       { version: 3, as: "asleep" },
@@ -9852,6 +9859,32 @@ describe("turn_end and turn_rest", () => {
         bad,
       );
       expect(at(refused.body, "result", "isError")).toBe(true);
+    }
+  });
+});
+
+describe("turn_rest, stopping short", () => {
+  it("passes on what the agent last said, and stops all the same where that can't be read (githost#1157)", async () => {
+    const own = { id: 5, text: "Waiting for the depths.", at: 1_000 };
+    const since = { own, acted: [], more: false, retainedSince: 0 };
+    for (const [tenant, said] of [
+      [
+        { status: 200, body: since },
+        { text: own.text, at: own.at },
+      ],
+      [{ status: 200, body: { ...since, own: null } }, null],
+      [{ status: 503, body: { type: "unavailable", message: "down" } }, null],
+    ] as const) {
+      const w = fakeWorld({
+        account: () => ({ status: 204, body: null }),
+        tenant: () => tenant,
+      });
+      await callTool(w, w.accounts.agent.token, "turn_rest", {
+        version: 3,
+        as: "idle",
+      });
+      const rests = w.repoCalls().filter((s) => s.path === "/goal/rest");
+      expect(rests.map((s) => at(s.body, "said"))).toEqual([said]);
     }
   });
 });
