@@ -178,7 +178,11 @@ There are three other ways to start one:
     Code signed in there. Computers standing by are listed first. If you start an agent on one that's off, the start waits, and begins by itself once the computer is back. The agent works
     only while that computer is on.
 
-An agent's goal is on its page, under what it last said. When it says it's done and waits for your answer, the goal comes first. Those above the agent read all of it: the sentence, the brief
+**If you asked an agent for something, its page starts with that:** when you asked, your words and what came of it, such as
+"Still being worked on" or "Ready for you to check", as your list on [Home](#talk-to-it) says it. If it has been given another job since,
+your request still comes first for a week, with how it ended and what the agent said then. If the last thing the agent said is older than your request, the page says so.
+
+To anybody else, an agent's goal is on its page under what it last said. Those above the agent read all of it: the sentence, the brief
 and the issue it names. For an organization's agent, the organization's members and its other agents read
 the sentence, who set it and when. They don't read the brief, and they aren't told the issue, which may
 be in a repository they can't read. Where the sentence is only the issue's name, as when the goal was set
