@@ -59,7 +59,8 @@ function agentOf(
   need: Needs.Need,
   person: number,
 ): Needs.Agent {
-  const asked = need === "asks" && row.runAsks === null;
+  // Its claim of done, and not a question: what it had asked another agent doesn't count beside that (githost#1152).
+  const asked = need === "asks" && row.runAsks !== row.needsWho;
   const since =
     (need === "idle"
       ? row.goalIdleSince

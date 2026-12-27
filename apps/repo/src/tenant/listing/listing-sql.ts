@@ -1015,10 +1015,12 @@ function fromRow(r: Row): Listing.Row {
     // Said while its session is up or asleep, in the middle of a turn too: it may ask and go on with
     // something else (githost#157). Its account says which still stands: not one from before that turn, or
     // answered since. With no session, it's what nobody has answered of what it asked in messages (openAsk). A start or
-    // a wake held on its person is said while it's starting or asleep.
+    // a wake held on its person is said while it's starting or asleep. One that says its goal is done waits for whoever
+    // answers that, and not for another agent it had asked on the way, answered or not (githost#1152).
     asks:
       r.runAsks === null ||
       r.runAsksAt === null ||
+      (r.goalState === "says_done" && isAgentId(r.runAsks)) ||
       !(Listing.isHeldOn(r.runAsksOn)
         ? state === "starting" || state === "asleep"
         : state === "running" || state === "asleep" || hasNoSession(state))

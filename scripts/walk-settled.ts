@@ -110,21 +110,36 @@ export default async function walk(w: Walk): Promise<void> {
   );
   const listed = async (path: string): Promise<string> => {
     await page.goto(`${base}${path}`);
+    // What more waits for her is behind a press.
+    await page.evaluate(
+      "document.querySelectorAll('main details').forEach((d) => { d.open = true; })",
+    );
+    await shot(`5-on${path.replaceAll("/", "-")}`, true);
     const all = await page.evaluate<string>(
       "document.querySelector('main').innerText",
     );
-    await shot(`5-on${path.replaceAll("/", "-")}`);
-    const at = all.indexOf(WAITS);
-    return at < 0 ? "" : all.slice(Math.max(0, at - 200), at + 300);
+    return all.replace(/\s+/g, " ");
   };
-  for (const path of ["/", "/agents"]) {
-    const row = await listed(path);
-    check(
-      `on ${path}, it waits for her Done or Not yet`,
-      row !== "" && !row.includes(`Waiting for harbor/${OTHER}`),
-      row.replace(/\s+/g, " "),
-    );
-  }
+  const home = await listed("/");
+  const waiting = home.lastIndexOf("Waiting for you");
+  check(
+    "Home doesn't say it waits for the other",
+    !home.includes(`${WAITS} is waiting for`),
+    home.slice(0, waiting),
+  );
+  check(
+    "Home has it under what waits for her",
+    home.slice(waiting).includes(WAITS),
+    home.slice(waiting, waiting + 3_000),
+  );
+  const agents = await listed("/agents");
+  const row = agents.indexOf(`${WAITS} `);
+  const its = agents.slice(row, row + 300);
+  check(
+    "the list says it waits for her, and for no answer",
+    its.includes("Waiting for you") && !its.includes("waiting for an answer"),
+    its,
+  );
   await turn(team, mine, WAITS, "working");
   await tool(team, mine, "send", {
     to: `harbor/${OTHER}`,
