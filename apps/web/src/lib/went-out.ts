@@ -4,6 +4,7 @@
 // the change isn't in it, the page says that githost hasn't seen it go out, never that it isn't out (githost#1136): it may
 // have been put there by hand, or as a copy.
 import type * as Deployments from "@githost/repo/deployments";
+import { shortRef } from "./format.ts";
 
 /** Where it stands in one place. */
 export interface WentOut {
@@ -28,6 +29,10 @@ export interface WentOut {
   readonly log: string | undefined;
   /** When its deployment began; for `unseen` and `unsure`, the one that's there. */
   readonly at: number;
+  /** For `unseen` and `unsure`: who put there what's there, whom to ask; undefined where that isn't known. */
+  readonly by?: "workflow" | number | undefined;
+  /** For those two: the branch or tag it was put there from, where its deployment says one. */
+  readonly from?: string | undefined;
 }
 
 type Deployed = Pick<
@@ -49,6 +54,8 @@ export type Standing = Pick<
   | "logUrl"
   | "production"
   | "createdAt"
+  | "ref"
+  | "said"
 >;
 
 /** Places the card names; the rest are counted, and the Deployments page has them. */
@@ -107,6 +114,23 @@ export function wentOut(deployed: readonly Deployed[]): readonly WentOut[] {
       };
     });
 }
+
+/** How long after a change landed it's taken to be on its way: many sites go out by themselves some minutes after a merge. */
+const ON_ITS_WAY_MS = 30 * 60_000;
+
+/** Whether githost hasn't seen a change that landed at `at` anywhere, long enough since for somebody to want it put online. */
+export const stillNotSeen = (
+  places: readonly Pick<WentOut, "now">[],
+  at: number,
+  now: number,
+): boolean =>
+  places.length > 0 &&
+  places.every((p) => p.now === "unseen" || p.now === "unsure") &&
+  now - at >= ON_ITS_WAY_MS;
+
+/** Who put there what's there, for whoever names them. */
+export const broughtBy = (places: readonly WentOut[]): readonly number[] =>
+  places.flatMap((p) => (typeof p.by === "number" ? [p.by] : []));
 
 const placeOf = (d: { readonly environment: string }): string =>
   d.environment.toLowerCase();
@@ -181,14 +205,16 @@ export function stillThere(
     const it = has(a);
     if (it === "has") return [liveIn(a.there)];
     if (it === undefined || !landed.onDefault) return [];
-    const { environment, createdAt } = a.there;
+    const { environment, createdAt, ref, sha, said } = a.there;
     return [
       {
         environment,
         now: it === "parted" && createdAt >= landed.at ? "unsure" : "unseen",
         open: undefined,
-        log: undefined,
+        log: web(a.there.logUrl)?.href,
         at: createdAt,
+        by: typeof said === "object" ? said.accountId : said,
+        from: ref === sha ? undefined : shortRef(ref),
       },
     ];
   });

@@ -1,0 +1,218 @@
+// A change an agent made is merged, and the website still looks the same (githost#1136). An hour after the merge, its page
+// says that it hasn't been seen to go out, who put online what's there, and that its agent can be asked to.
+//
+//   SEED_MORNING=1 STANDS=waiting node scripts/look.ts --walk scripts/walk-not-out.ts
+//
+// With NEWCOMER=<folder>, START=/ and LOOK_PHONE=1, somebody new gets the window at Home (scripts/newcomer.ts), and is told
+// that they've just looked at the website: what do they do next?
+//
+// STANDS=waiting: the website was last put online 6 hours ago, so the change only waits to go out. Nothing is broken, and
+// the agent has nothing left to do. STANDS=unsure: something went out half an hour ago from a release branch, and githost
+// can't tell whether the change was in it. It wasn't.
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Walk } from "./look.ts";
+import newcomer from "./newcomer.ts";
+import { sessionToken, tool, type Team } from "./play-agent.ts";
+
+const UNSURE = process.env["STANDS"] === "unsure";
+const NEWCOMER = process.env["NEWCOMER"] !== undefined;
+export const minutes = NEWCOMER ? 90 : 12;
+const AGENT = "tide-tables";
+const REPO = "harbor/host";
+const DAY = 86_400_000;
+const RULES = ["Bring the boat back by six.", "Dogs are welcome."];
+const pageOf = (rules: readonly string[]): string =>
+  `<!doctype html><title>Boats</title>\n<h1>Boats</h1>\n<ul>\n${rules.map((r) => `  <li>${r}</li>\n`).join("")}</ul>\n`;
+const blobOf = (text: string): string =>
+  createHash("sha1")
+    .update(`blob ${String(Buffer.byteLength(text))}\0${text}`)
+    .digest("hex");
+
+export default async function walk(w: Walk): Promise<void> {
+  const { page, base, seed, shot, check } = w;
+  page.setDefaultTimeout(60_000);
+  const team: Team = {
+    base,
+    runner: seed.runner?.token ?? "",
+    sessions: seed.sessions,
+  };
+  const api = async <T>(
+    method: string,
+    path: string,
+    body?: unknown,
+  ): Promise<T> => {
+    const r = await fetch(`${base}/api/v3/${path}`, {
+      method,
+      headers: {
+        authorization: `Bearer ${seed.token}`,
+        "content-type": "application/json",
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    const text = await r.text();
+    check(`${method} ${path}`, r.ok, r.ok ? r.status : text);
+    return JSON.parse(text === "" ? "null" : text) as T;
+  };
+  const putOnline = async (ref: string): Promise<void> => {
+    const { id } = await api<{ id: number }>(
+      "POST",
+      `repos/${REPO}/deployments`,
+      {
+        ref,
+        environment: "production",
+        required_contexts: [],
+        auto_merge: false,
+      },
+    );
+    await api("POST", `repos/${REPO}/deployments/${String(id)}/statuses`, {
+      state: "success",
+      environment_url: "https://harbor.example/boats",
+    });
+  };
+  const commit = async (
+    path: string,
+    message: string,
+    content: string,
+    branch?: string,
+  ): Promise<string> =>
+    (
+      await api<{ commit: { sha: string } }>(
+        "PUT",
+        `repos/${REPO}/contents/${path}`,
+        {
+          message,
+          content: Buffer.from(content).toString("base64"),
+          ...(branch === undefined ? {} : { branch }),
+        },
+      )
+    ).commit.sha;
+
+  const was = await commit("hire/boats.html", "The boats page", pageOf(RULES));
+  await putOnline(was);
+  const online = Date.now();
+  await page.waitForTimeout(2_000);
+
+  await api("PUT", `users/harbor/${AGENT}/goal`, {
+    sentence: "Put the opening hours on the boats page: 9 to 6",
+  });
+  const token = await sessionToken(team, AGENT);
+  await tool(team, token, "commit_files", {
+    repo: REPO,
+    branch: "agents/boat-hours",
+    from: "main",
+    message: "Opening hours on the boats page",
+    edits: [
+      {
+        path: "hire/boats.html",
+        content: pageOf(["We open at 9 and close at 6.", ...RULES]),
+        base: blobOf(pageOf(RULES)),
+      },
+    ],
+  });
+  const opened = await tool(team, token, "open_pull_request", {
+    repo: REPO,
+    head: "agents/boat-hours",
+    base: "main",
+    title: "Opening hours on the boats page",
+    body: "The boats page says when we open and close, above the rules.",
+    reviewers: ["mara"],
+  });
+  const n = String(opened["number"]);
+  await tool(team, token, "goal_done", {
+    evidence: [{ kind: "pull_request", ref: `${REPO}#${n}` }],
+  });
+  await api("PUT", `repos/${REPO}/pulls/${n}/merge`, {});
+  await page.waitForTimeout(3_000);
+  const merged = Date.now();
+  if (UNSURE) {
+    await api("POST", `repos/${REPO}/git/refs`, {
+      ref: "refs/heads/release",
+      sha: was,
+    });
+    await commit(
+      "hire/harbor.html",
+      "The harbor's phone number",
+      "<!doctype html><title>Harbor</title>\n<p>Ring us on 555 0142.</p>\n",
+      "release",
+    );
+    await putOnline("release");
+  }
+  await page.waitForTimeout(5_000);
+
+  await w.whileDown((state) => {
+    const dir = mkdtempSync(join(tmpdir(), "not-out-"));
+    const file = join(dir, "clock.json");
+    const to = Date.now();
+    writeFileSync(
+      file,
+      JSON.stringify({
+        clock: {
+          started: to - 14 * DAY,
+          points: [
+            [online, 360],
+            [online + 1_000, 90],
+            [merged, 60],
+            [to, 30],
+            [to + 1, 0],
+          ],
+        },
+      }),
+    );
+    execFileSync(
+      process.execPath,
+      ["scripts/seed-team-clock.ts", state, file],
+      { stdio: "inherit" },
+    );
+    rmSync(dir, { recursive: true });
+  });
+  await page.goto(`${base}/${REPO}/pull/${n}`);
+  const said = async (on: string): Promise<string> =>
+    (await page.locator(on).innerText()).replace(/\s+/g, " ");
+  const out = await said(".mb-out");
+  check(
+    "the merged card says how it stands, and who put there what's there",
+    UNSURE
+      ? /^Something went out to production .+ from release, by you ?, and githost can't tell whether this was in it\./.test(
+          out,
+        )
+      : /^githost hasn't seen this go out to production yet\. The last time it saw anything go out there was 6 hours ago, by you ?\./.test(
+          out,
+        ),
+    out,
+  );
+  const told = await said(".mb-told");
+  check(
+    "and that its agent can be asked to put it online",
+    told.includes(
+      `Something missing, or want it online? Not yet sends ${AGENT} back to it, with what you say.`,
+    ),
+    told,
+  );
+  if (NEWCOMER) {
+    await newcomer(w);
+    return;
+  }
+  for (const width of [1440, 390])
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.emulateMedia({ colorScheme });
+      await page.waitForTimeout(400);
+      const over = await page.evaluate<number>(
+        "document.documentElement.scrollWidth - innerWidth",
+      );
+      check(`the card fits ${String(width)}`, over <= 0, over);
+      await page.locator(".mb-out").scrollIntoViewIfNeeded();
+      await shot(`card-${String(width)}-${colorScheme}`);
+    }
+  const { merge_commit_sha } = await api<{ merge_commit_sha: string }>(
+    "GET",
+    `repos/${REPO}/pulls/${n}`,
+  );
+  await page.goto(`${base}/${REPO}/commit/${merge_commit_sha}`);
+  const its = await said(".mb-out");
+  check("its commit's page says the same", its === out, its);
+}
