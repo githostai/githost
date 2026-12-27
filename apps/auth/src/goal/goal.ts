@@ -308,6 +308,8 @@ interface GoalAsked extends Pick<GoalWords, "sentence" | "issue"> {
     "verdict" | "reason" | "by" | "at" | "pull"
   > | null;
   readonly ended: "done" | "replaced" | "taken-away";
+  /** The reader ended it themself. */
+  readonly byYou: boolean;
   readonly endedAt: number;
 }
 
@@ -354,7 +356,11 @@ function askedBy(acts: readonly GoalAct[], reader: number): GoalAsked | null {
   const call = of.find((a) => a.kind === "call") ?? null;
   const ended =
     call?.verdict === "done"
-      ? { ended: "done" as const, endedAt: call.at }
+      ? {
+          ended: "done" as const,
+          byYou: call.by === reader,
+          endedAt: call.at,
+        }
       : next === undefined
         ? null
         : {
@@ -362,6 +368,7 @@ function askedBy(acts: readonly GoalAct[], reader: number): GoalAsked | null {
               next.goal === null
                 ? ("taken-away" as const)
                 : ("replaced" as const),
+            byYou: next.by === reader,
             endedAt: next.at,
           };
   return ended === null

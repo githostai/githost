@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setZoneSource } from "../src/lib/format.ts";
-import type { DoneJob } from "../src/lib/home/done.ts";
+import type { DoneJob, LeftJob } from "../src/lib/home/done.ts";
 import type { LedAgent, LedGoal } from "../src/lib/home/led.ts";
 import type { WaitingRow } from "../src/lib/home/waiting.ts";
 import {
@@ -100,6 +100,45 @@ const job: DoneJob = {
   at: 9,
 };
 
+void test("what ended without being done is there too, and says how (githost#1130)", () => {
+  const left = {
+    title: "Count the ropes",
+    href: "/agents/mara/ropes/goals",
+    agent: "mara/ropes",
+    askedAt: 4,
+    ended: "replaced" as const,
+    claimed: false,
+    said: "Counted **40** so far.",
+  };
+  const said = (over: Partial<LeftJob>): string | undefined =>
+    yoursOf({
+      waiting: [],
+      agents: [],
+      done: [],
+      left: [{ ...left, ...over }],
+      said: new Map(),
+    })[0]?.says;
+  const [one] = yoursOf({
+    waiting: [],
+    agents: [],
+    done: [],
+    left: [left],
+    said: new Map(),
+  });
+  assert.equal(one?.came, "stopped");
+  assert.equal(one.words, "Counted 40 so far.");
+  assert.equal(said({}), "Not done: the agent was given another job");
+  assert.equal(
+    said({ claimed: true }),
+    "The agent said it was done, and was given another job",
+  );
+  assert.equal(said({ ended: "retired" }), "Not done: the agent has retired");
+  assert.equal(
+    said({ ended: "taken-away" }),
+    "Not done: the job was taken back",
+  );
+});
+
 void test("each thing asked for is there once, what waits for the reader first", () => {
   const asked = yoursOf({
     waiting: [
@@ -120,6 +159,7 @@ void test("each thing asked for is there once, what waits for the reader first",
       agent("mara/tides", { goal: goal("Opening hours", { state: "done" }) }),
     ],
     done: [job],
+    left: [],
     said: new Map([
       ["mara/parking", { text: "It's on **the page**.\n\nMore.", at: 5 }],
       ["mara/note", { text: "Writing.", at: 5 }],

@@ -760,17 +760,28 @@ describe("an agent's goal", () => {
     // Taken away, and done: each as it ended, whatever came after.
     await set();
     await set(null, "lead");
-    expect(await asked()).toMatchObject({ version: 3, ended: "taken-away" });
+    expect(await asked()).toMatchObject({
+      version: 3,
+      ended: "taken-away",
+      byYou: false,
+    });
+    await set();
+    await set(null);
+    expect(await asked()).toMatchObject({
+      version: 4,
+      ended: "taken-away",
+      byYou: true,
+    });
     await set();
     await claim();
     await judge("done");
     expect(await asked()).toMatchObject({
-      version: 4,
+      version: 5,
       ended: "done",
       call: { verdict: "done", by: ACCOUNTS.person, reason: "Because." },
     });
     await set(other, "lead");
-    expect(await asked()).toMatchObject({ version: 4, ended: "done" });
+    expect(await asked()).toMatchObject({ version: 5, ended: "done" });
     expect(JSON.stringify(await asked())).not.toContain(WORDS.body);
     // Whoever asked, on a token that doesn't read the words: not even that they did.
     const both = { issues: "read", pull_requests: "read" } as const;
@@ -783,7 +794,7 @@ describe("an agent's goal", () => {
         headers: { Authorization: "Bearer " + seal },
       });
       expect(await read.json()).toMatchObject({
-        asked: reads ? { version: 4, ended: "done" } : null,
+        asked: reads ? { version: 5, ended: "done" } : null,
       });
     }
   });

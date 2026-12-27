@@ -105,7 +105,11 @@ export default async function walk(w: Walk): Promise<void> {
     // The words on Home are the ones here: after what was asked, and before who has it.
     const row = home.find((t) => t.includes(a.words.slice(0, 30))) ?? "";
     // Its words, what came of it, whose it is and when: what came of it is what stands before the agent's name.
-    const before = row.slice(0, row.lastIndexOf(nameOf(a.of))).trim();
+    // A done one says after that whether it's online, which has a check of its own below.
+    const before = row
+      .slice(0, row.lastIndexOf(nameOf(a.of)))
+      .trim()
+      .replace(/ (githost hasn't seen it go online|online now).*$/, "");
     const says =
       SAID.find((words) =>
         before.toLowerCase().endsWith(words.toLowerCase()),

@@ -656,6 +656,8 @@ export interface AgentProfile {
     readonly version: number;
     readonly claimedAt: number | null;
     readonly ended: AgentGoal.Asked["ended"];
+    /** The viewer ended it themself. */
+    readonly byYou: boolean;
     readonly endedAt: number;
     /** The answer that ended it, or the last one it had. */
     readonly call: {

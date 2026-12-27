@@ -31,7 +31,7 @@ const said = asked.sentence.trim();
 const words = said !== "" && said !== named ? said : (on?.title ?? "An issue you can't read");
 /** It said it was done, and nobody has answered that. */
 const claimed = asked.ended !== "done" && asked.claimedAt !== null && (call === null || asked.claimedAt > call.at);
-const came = asked.ended === "done" ? CAME.done : endedWithout(asked.ended, claimed);
+const came = asked.ended === "done" ? CAME.done : endedWithout(asked.ended, claimed, asked.byYou);
 const next = asked.ended === "replaced" && goal !== null && goal.setAt === asked.endedAt ? goal : null;
 const pull = call?.pull == null ? undefined : (links.get(refKey(call.pull)) ?? undefined);
 const reason = call === null ? "" : gist(call.reason);

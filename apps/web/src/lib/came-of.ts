@@ -2,8 +2,8 @@
 // each of theirs on Home (githost#1130). Pure.
 import { standingWords, type Stands } from "@githost/lib/standing";
 
-/** Whose move it is: what only the reader can move, what stopped, what's going on, and what's done. */
-export type Came = "waits" | "stopped" | "going" | "done";
+/** Whose move it is: what only the reader can move, what stopped, what's going on, what the reader put aside, and what's done. */
+export type Came = "waits" | "stopped" | "going" | "aside" | "done";
 
 export interface CameOf {
   readonly came: Came;
@@ -76,12 +76,21 @@ export function cameOf(
 
 /**
  * How a request ended whose agent was taken off it. Said to be done and never answered (`claimed`) isn't "not done": nobody
- * looked.
+ * looked. One the reader ended themself (`byYou`) went as they wanted, so it's no news of something gone wrong.
  */
 export function endedWithout(
   ended: "replaced" | "retired" | "taken-away",
   claimed: boolean,
+  byYou = false,
 ): CameOf {
+  if (byYou && ended !== "retired")
+    return {
+      came: "aside",
+      says:
+        ended === "replaced"
+          ? "You gave the agent another job"
+          : "You took the job back",
+    };
   const says =
     ended === "taken-away"
       ? "Not done: the job was taken back"

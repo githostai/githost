@@ -49,6 +49,18 @@ void test("says nothing where nobody knows how it stands", () => {
   assert.equal(cameOf(null, "mara", null), null);
 });
 
+void test("what the reader ended themself isn't told as something gone wrong", () => {
+  assert.deepEqual(endedWithout("replaced", false, true), {
+    came: "aside",
+    says: "You gave the agent another job",
+  });
+  assert.equal(
+    endedWithout("taken-away", true, true).says,
+    "You took the job back",
+  );
+  assert.equal(endedWithout("retired", false, true).came, "stopped");
+});
+
 void test("one said to be done that nobody looked at isn't called not done", () => {
   assert.match(endedWithout("replaced", false).says, /^Not done/);
   for (const ended of ["replaced", "retired"] as const)

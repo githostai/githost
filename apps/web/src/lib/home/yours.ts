@@ -1,7 +1,7 @@
 // Everything the reader asked for themselves that Home has, in one line each, by their own words, with what came of it: a
 // new reader who knew the seven things they had asked for found them all in four lists, and thought they'd have missed two
 // had they not known (githost#1130). From what Home has read already, so it costs no call. Pure.
-import { CAME, type Came, type CameOf } from "../came-of.ts";
+import { CAME, endedWithout, type Came, type CameOf } from "../came-of.ts";
 import { chosen, LAST_NIGHT } from "../events/stretch.ts";
 import {
   accountPath,
@@ -10,7 +10,7 @@ import {
   issuePath,
   plural,
 } from "../format.ts";
-import type { Done, DoneJob } from "./done.ts";
+import type { Done, DoneJob, LeftJob } from "./done.ts";
 import { leadWords, type LedAgent } from "./led.ts";
 import { askShown } from "../account/ask-words.ts";
 import { statusWords } from "../status-html.ts";
@@ -23,6 +23,7 @@ const ORDER = [
   "stopped",
   "going",
   "done",
+  "aside",
 ] as const satisfies readonly Came[];
 
 /** One thing they asked for. */
@@ -90,6 +91,7 @@ export function yoursOf(from: {
   /** The agents Home has read that the reader leads, or asked for something. */
   readonly agents: readonly (LedAgent & { readonly login: string })[];
   readonly done: readonly (Done | DoneJob)[];
+  readonly left: readonly LeftJob[];
   /** What each agent Home has read last said, by login. */
   readonly said: ReadonlyMap<string, Said>;
 }): readonly Asked[] {
@@ -144,7 +146,16 @@ export function yoursOf(from: {
           },
         ];
   });
-  return [...rows.values(), ...done].toSorted(
+  const left = from.left.map((j): Asked => ({
+    title: j.title,
+    href: j.href,
+    agent: j.agent,
+    ...endedWithout(j.ended, j.claimed),
+    words: j.said === null ? null : askShown(statusWords(leadWords(j.said))),
+    work: null,
+    askedAt: j.askedAt,
+  }));
+  return [...rows.values(), ...left, ...done].toSorted(
     (a, b) => ORDER.indexOf(a.came) - ORDER.indexOf(b.came),
   );
 }
@@ -207,18 +218,19 @@ export function yoursLead(days: readonly AskedOn[], more: boolean): string {
       : `${lead}, ${named.map((d) => `${String(d.n)} ${d.day}`).join(" and ")}.`;
 }
 
-const SAYS: Readonly<Record<Came, readonly [one: string, several: string]>> = {
-  waits: ["waits for you", "wait for you"],
-  stopped: ["has stopped", "have stopped"],
-  going: ["is being worked on", "are being worked on"],
-  done: ["is done", "are done"],
+const SAYS: Readonly<Record<Came, (n: number) => string>> = {
+  waits: (n) => `${String(n)} ${n === 1 ? "waits" : "wait"} for you`,
+  stopped: (n) => `${String(n)} ${n === 1 ? "has" : "have"} stopped`,
+  going: (n) => `${String(n)} ${n === 1 ? "is" : "are"} being worked on`,
+  done: (n) => `${String(n)} ${n === 1 ? "is" : "are"} done`,
+  aside: (n) => `you replaced ${String(n)}`,
 };
 
 /** "3 wait for you, 1 has stopped, 2 are being worked on and 1 is done." */
 export function yoursWords(asked: readonly Asked[]): string {
   const parts = ORDER.flatMap((c) => {
     const n = asked.filter((a) => a.came === c).length;
-    return n === 0 ? [] : [`${String(n)} ${SAYS[c][n === 1 ? 0 : 1]}`];
+    return n === 0 ? [] : [SAYS[c](n)];
   });
   return parts.length < 2
     ? `${parts.join("")}.`
