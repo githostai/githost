@@ -85,6 +85,8 @@ interface LeftJob extends Pick<
   "accountId" | "setAt" | "words" | "issue"
 > {
   readonly ended: Exclude<Ended, "done">;
+  /** They gave its agent the goal that took this one's place; absent where somebody else did, or nothing did. */
+  readonly byYou?: true | undefined;
   /** Its agent had said that it was done. */
   readonly claimed: boolean;
   /** What the agent last said while it had this goal. */
