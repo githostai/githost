@@ -7278,6 +7278,8 @@ describe("RepoService /imports", () => {
     );
     expect(done.status, await done.clone().text()).toBe(200);
     expect(calls).toHaveLength(1);
+    // The engine makes room for what's coming, so it's told how large that is.
+    expect(calls[0]).toMatchObject({ size: 4 });
     expect(late).toBe(401);
     expect(
       await sql(r.repoId, (s) => RefsSql.select(s, "refs/heads/main")?.oid),
