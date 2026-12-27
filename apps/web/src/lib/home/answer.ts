@@ -342,9 +342,13 @@ function troubleOf(
         title: `${who} couldn't start`,
         detail:
           i.cause === "no-machine"
-            ? "No computer was free."
-            : `The computer ${n === 1 ? "it runs" : "they run"} on was off.`,
-        act: many,
+            ? `No computer was free. Start ${n > 1 ? "them" : one !== null ? "it" : "the agent"} again.`
+            : n === 1
+              ? `Its computer was off. Once that's on, start ${one !== null ? shortOf(one) : "the agent"} again.`
+              : i.machine !== null
+                ? "The computer they run on was off. Once it's on, start them again."
+                : "Their computers were off. Once those are on, start them again.",
+        act: one !== null ? { kind: "restart", agent: one } : many,
       };
     default:
       // Held on a machine that's full (githost#157): no cause, since nothing went wrong.
