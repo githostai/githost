@@ -21219,6 +21219,7 @@ describe("repository facts, and the updated and pushed orders", () => {
   });
 
   it("keeps whether the default branch passes as its Repo says it, for a reader who may read checks", async () => {
+    const on = { number: 4, title: "Main is red", isPull: false };
     // Every field of it, so one the Tenant doesn't copy fails here.
     const checks: Required<DefaultChecks.Val> = {
       state: "failing",
@@ -21226,7 +21227,7 @@ describe("repository facts, and the updated and pushed orders", () => {
       commit: "a".repeat(40),
       check: { name: "ci/test", url: null, run: 3 },
       newer: "checking",
-      on: { number: 4, title: "Main is red", isPull: false },
+      on,
       last: {
         commit: "b".repeat(40),
         at: 8,
@@ -21261,7 +21262,7 @@ describe("repository facts, and the updated and pushed orders", () => {
         seq: 4,
         at: 9,
         repoId: REPOS.orgRepo,
-        checks: { ...checks, on: { ...checks.on, assigned: [A.person] } },
+        checks: { ...checks, on: { ...on, assigned: [A.person] } },
       },
     ]);
     expect((await named("person"))[0]?.checks).toEqual(checks);
