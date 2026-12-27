@@ -2191,15 +2191,16 @@ describe("an agent's goal", () => {
       await set(named("Paint the boat"));
       await runDurableObjectAlarm(stubOf("agent"));
       const last = (await sentTo(env.TenantDomain, HOME))
-        .filter((s) => s.path === "/replication/deliver")
-        .flatMap((s) => (s.body as { events: { type: string }[] }).events)
+        .filter((r) => r.path === "/replication/deliver")
+        .flatMap((r) => (r.body as { events: { type: string }[] }).events)
         .filter((e) => e.type === "account/goal")
-        .at(-1) as unknown as {
-        readonly setAt: number;
-        readonly lastCall: { readonly at: number; readonly read?: unknown };
-      };
-      expect(last.lastCall.at).toBeLessThan(last.setAt);
-      expect(last.lastCall.read).toBeUndefined();
+        .at(-1);
+      const of = (from: unknown, key: string): unknown =>
+        Reflect.get(Object(from) as object, key);
+      const said = of(last, "lastCall");
+      expect(of(said, "verdict")).toBe("not_yet");
+      expect(Number(of(said, "at"))).toBeLessThan(Number(of(last, "setAt")));
+      expect(of(said, "read")).toBeUndefined();
     });
 
     // How each itself stood: that another took its place is for its home to see, which has them all.
