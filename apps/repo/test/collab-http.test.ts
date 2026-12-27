@@ -3014,6 +3014,7 @@ describe("references over HTTP", () => {
       "/statuses/issues": [
         "?number=1&number=2",
         "?number=1&number=2&since=1&leftSince=1",
+        "?number=1&number=2&closing=1",
       ],
       "/pulls": ["", "?numbers=1,2", "?status=all"],
       "/overlaps": ["?ref=wrap", "?path=README.md"],
@@ -5466,6 +5467,70 @@ describe("what agents said, over HTTP", () => {
     });
     expect(await may(OWNER)).toEqual([of[0]]);
     expect(await may(MEMBER)).toEqual([]);
+  });
+
+  it("says to whoever may close an issue which of their own agents have it as their goal, by their exact role, and to nobody else (githost#1142)", async () => {
+    const TRIAGE = 77;
+    const { stub } = await repo(
+      "public",
+      fakes(
+        new Map([
+          [MEMBER, "read"],
+          [OTHER, "write"],
+          [TRIAGE, "triage"],
+        ]),
+      ),
+    );
+    for (const by of [OWNER, OTHER])
+      await call(stub, by, "POST", "/issues", { title: "Tides" });
+    await runInDurableObject(stub, (_i: unknown, state: DurableObjectState) => {
+      // The owner's, somebody else's, one the owner set a stranger's agent, a goal that has ended, and one OTHER set.
+      for (const [agent, owner, number, setBy, at] of [
+        [AGENT_IDS + 1, OWNER, 1, OWNER, 1],
+        [AGENT_IDS + 2, MEMBER, 1, MEMBER, 2],
+        [AGENT_IDS + 3, 99, 1, OWNER, 3],
+        [AGENT_IDS + 4, OWNER, null, null, 4],
+        [AGENT_IDS + 5, 99, 2, OTHER, 5],
+      ] as const)
+        state.storage.sql.exec(
+          "INSERT INTO agent_goals (agent_id, owner_id, number, set_by, at) VALUES (?, ?, ?, ?, ?)",
+          agent,
+          owner,
+          number,
+          setBy,
+          at,
+        );
+    });
+    const told = async (who: number, more = "&closing=1") => {
+      const { body } = await call(
+        stub,
+        who,
+        "GET",
+        "/statuses/issues?number=1&number=2" + more,
+      );
+      const { issues } = body as {
+        issues: { mayClose?: true; goalOf?: number[] }[];
+      };
+      return issues.map((i) => (i.mayClose === true ? (i.goalOf ?? []) : null));
+    };
+    expect(await told(OWNER)).toEqual([[AGENT_IDS + 3, AGENT_IDS + 1], []]);
+    expect(await told(OTHER)).toEqual([[], [AGENT_IDS + 5]]);
+    // Triage may close both, and hears nothing of agents that aren't theirs.
+    expect(await told(TRIAGE)).toEqual([[], []]);
+    // Their own agent has it, and they may not close it: there's nothing to say.
+    expect(await told(MEMBER)).toEqual([null, null]);
+    // Nor is an agent's goal for the owner's own token that reads issues alone.
+    const res = await stub.fetch(
+      "https://repo/statuses/issues?number=1&closing=1",
+      {
+        headers: {
+          Authorization: "Bearer " + (await narrowed({ issues: "write" })),
+        },
+      },
+    );
+    expect(await res.text()).not.toContain("goalOf");
+    // Not asked for, nothing says whose goal one is, and a public repository answers by who opened it.
+    expect(await told(OTHER, "")).toEqual([null, []]);
   });
 
   it("says what an agent last said of an issue that nothing merged for, to those with a role here alone, and only words that name no other repository (githost#1133)", async () => {

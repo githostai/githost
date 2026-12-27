@@ -1864,6 +1864,46 @@ describe("the merged reads", () => {
       ],
       unread: [],
     });
+    // One the reader may close says which of their agents have it as their goal, by name, and none that's retired (githost#1142).
+    await runInDurableObject(
+      env.RepoDomain.getByName("r" + String(REPOS.personRepo)),
+      (_i: RepoDomain, { storage: { sql } }: DurableObjectState) => {
+        sql.exec(
+          "INSERT INTO issue_numbers (number, kind, at) VALUES (4, 'issue', 1)",
+        );
+        sql.exec(
+          "INSERT INTO issues (number, is_pull, title, body, author_id, author_relation, state, created_at, updated_at) VALUES (4, 0, 'Mend the drawer', '', ?, 'none', 'open', 1, 1)",
+          A.member,
+        );
+        for (const id of [2 ** 30 + 9101, 2 ** 30 + 9102])
+          sql.exec(
+            "INSERT INTO agent_goals (agent_id, owner_id, number, set_by, at) VALUES (?, ?, 4, ?, 1)",
+            id,
+            A.member,
+            A.member,
+          );
+      },
+    );
+    await addAccount(env.directory, { id: A.member, login: "lisa" });
+    for (const [id, name, retired] of [
+      [2 ** 30 + 9101, "drawer", null],
+      [2 ** 30 + 9102, "rested", 5],
+    ] as const)
+      await env.directory
+        .prepare(
+          "INSERT OR REPLACE INTO agents (id, owner_id, name, name_lc, maker_id, retired_at) VALUES (?1, ?2, ?3, ?3, ?2, ?4)",
+        )
+        .bind(id, A.member, name, retired)
+        .run();
+    const mine = await service(
+      "POST",
+      "/reads/named",
+      await readsClaim("member"),
+      { refs: [{ owner: "mona", name: "kiosk", number: 4, closing: true }] },
+    );
+    const [found] = (await mine.json<Reads.NamedAnswer>()).found;
+    expect(found?.mayClose).toBe(true);
+    expect(found?.goalOf).toEqual(["lisa/drawer"]);
     // Not a member: the private repository's issue is as absent as the one that isn't there.
     const stranger = await testSeal({
       iss: "api",

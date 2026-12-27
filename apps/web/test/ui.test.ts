@@ -10186,9 +10186,23 @@ void describe("server rendering", () => {
       reason: "It loads in 0.4 s on the big index.",
     });
     assert.equal(done.status, 303);
-    assert.equal(
-      done.headers.get("location"),
-      "/agents?answered=ada%2Fbuilder-1&verdict=done#a-builder-1",
+    const wentTo = done.headers.get("location") ?? "";
+    assert.match(
+      wentTo,
+      /^\/agents\?answered=ada%2Fbuilder-1&verdict=done&answered_at=\d+#a-builder-1$/,
+    );
+    // The list here never hears of it, as for a moment after a real one: the row counts it, and doesn't ask again
+    // (githost#1142). A link that says it went long ago isn't believed.
+    const rowAt = async (path: string) =>
+      /<article[^>]*id="a-builder-1"[\s\S]*?<\/article>|<li[^>]*id="a-builder-1"[\s\S]*?(?=id="a-)/.exec(
+        await getAs(path, SESSION),
+      )?.[0] ?? "";
+    const counted = await rowAt(wentTo);
+    assert.match(counted, /Its goal is done[\s\S]*You said so/);
+    assert.doesNotMatch(counted, /It says its goal is done/);
+    assert.match(
+      await rowAt(wentTo.replace(/answered_at=\d+/, "answered_at=300")),
+      /It says its goal is done/,
     );
     const bareDone = await answer({
       agent: String(2 ** 40 + 1),

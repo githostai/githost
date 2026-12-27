@@ -1532,7 +1532,10 @@ function areaOf(r: { readonly path: string }): readonly string[] {
 }
 
 const AREAS: readonly (readonly [RegExp, readonly string[]])[] = [
-  [/^$|^\/(mirror|export|collaborators|invitations)\b/, ["administration"]],
+  [
+    /^$|^\/(mirror|export|collaborators|invitations|topics|transfer)\b/,
+    ["administration"],
+  ],
   // How a copy from GitHub went names issues and pull requests; an administrator begins and stops one.
   [/^\/github-import\b/, ["issues", "pull_requests", "administration"]],
   // Asking for a key the agent lacks reads none, so anyone with a role there may ask; answering takes secrets.

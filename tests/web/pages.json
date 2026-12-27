@@ -231,8 +231,8 @@
     "a commit its agent put on main says what its goal was, in the words it was set in, to whoever may read its goals: signed out or passing by, there's not a word of them",
     "an agent's goal that's an issue in a private repository is named on its commit's page only to whoever can read that one: its organization's other owner reads neither the name nor the brief",
     "compare highlights a diff as escaped text: markup in a blob stays text",
-    "page /acceptance/atlas/commit/1bfaeb74f537d5701c7be9684a80f156d00760af renders CI and is axe-clean",
-    "page /acceptance/atlas/commit/1bfaeb74f537d5701c7be9684a80f156d00760af renders real data and is axe-clean",
+    "page /acceptance/atlas/commit/cccf5bb0ab3a575900981391e8ae05b307981a83 renders CI and is axe-clean",
+    "page /acceptance/atlas/commit/cccf5bb0ab3a575900981391e8ae05b307981a83 renders real data and is axe-clean",
     "search: Repositories, Commits and Issues tabs show results, axe-clean",
     "signed out: a public repository's pages read, with nothing about the viewer or its people; private reads as missing; writes and people sign in; page views are limited per client",
     "work an agent put on main by itself leads to the page it changed: a commit at its top, and a pull request it merged itself by each page's name"
@@ -389,6 +389,9 @@
   ],
   "[owner]/[repo]/issues/new/choose.astro": [
     "Issue templates: New issue goes to the chooser, which offers each template, its links and a blank issue; a template fills the form; axe-clean"
+  ],
+  "[owner]/[repo]/issues/new/who.astro": [
+    "a failing default branch is given to an agent in one press, in githost's own words, by whoever may assign"
   ],
   "[owner]/[repo]/labels.astro": [
     "a repository's labels and milestones are made, changed and deleted from their pages, and a deleted one is offered back"
@@ -1150,6 +1153,7 @@
     "Danger zone: an admin sees it on General, an acceptance repository can't be deleted, a writer sees no settings",
     "Lock conversation from the sidebar: triage locks with a reason, the page says it, a reader isn't offered it, and Unlock opens it again",
     "a commit its agent put on main says what its goal was, in the words it was set in, to whoever may read its goals: signed out or passing by, there's not a word of them",
+    "a failing default branch is given to an agent in one press, in githost's own words, by whoever may assign",
     "a full-access token: made on the Tokens page from a session signed in through the provider, shown once, makes an org's agent where a fine-grained one gets 403; it makes another, a fine-grained one doesn't; another site's form is refused",
     "a locked issue or pull request says so once, where the composer would be, and a reader gets nothing to compose",
     "a new repository's first commit is a README written in the browser; only a writer is offered it",
