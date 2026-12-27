@@ -329,7 +329,7 @@ function stateOf(d: Inbox.Delivery): Inbox.SlotState {
 const differing = (seen: Held, now: Held): string[] =>
   Object.keys(now)
     .toSorted()
-    .filter((k) => seen[k]?.[0] !== now[k]?.[0]);
+    .filter((k) => Asks.canBeNews(k) && seen[k]?.[0] !== now[k]?.[0]);
 
 /** A comparable token of the slot's state now (the fired and delivered markers). */
 const tokenOf = (now: Held): string =>
