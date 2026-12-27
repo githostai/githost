@@ -35,6 +35,20 @@ const JUDGED = 500;
 /** The longest `q` read. */
 const MAX_QUERY = 256;
 
+/** How many of a reader's own that are done Home hears of an owner: a week's, for whoever asks a few a day (githost#1130). */
+const DONE = 30;
+/** The newest of them read to find those; past them, the answer says there's more. */
+const DONE_SCAN = 32;
+/** How far back Home looks for them, as for closed issues. */
+const DONE_MS = 9 * 86_400_000;
+/** How many Home hears of that ended without being done, and the newest read to find those. */
+const LEFT = 10;
+const LEFT_SCAN = 12;
+/** The rows it reads for those, at most: each, the goal after it, its agent, and what that last said. */
+const LEFT_ROWS = 160;
+/** The rows GET /agents/home reads for them, at most (asked-for.test.ts): each, and whether the reader still reads its agent and its issue's repository. */
+const DONE_ROWS = 320;
+
 const invalid = (message: string): HttpError =>
   new HttpError({ status: 422, type: "invalid", message });
 
@@ -125,9 +139,10 @@ interface Search {
 const WORKING = { repos: 3, look: 10, named: 3 } as const;
 
 /**
- * `repos` with who's at work on what's about each failing branch (githost#1132), for whoever may read those goals, as
- * `find` judges it. Somebody outside, a visitor, or a token that doesn't read an agent's words gets `repos` as they are,
- * never a refusal: the repositories are still theirs to read.
+ * `repos` with who's at work on what's about each failing branch (githost#1132), or, where nobody is, which agents it's
+ * assigned to (githost#1130), for whoever may read those goals, as `find` judges it. Somebody outside, a visitor, or a
+ * token that doesn't read an agent's words gets `repos` as they are, never a refusal: the repositories are still theirs to
+ * read.
  */
 function withWorking(
   access: Tenant.ContextAccess,
@@ -154,8 +169,9 @@ function withWorking(
     )
     .toSorted((a, b) => a.since - b.since)
     .slice(0, WORKING.repos);
-  const working = new Map(
-    failing.flatMap(({ repoId, issue }) => {
+  type Who = Pick<Directory.NamedEntry, "working" | "assigned">;
+  const on = new Map<number, Who>(
+    failing.flatMap(({ repoId, issue }): (readonly [number, Who])[] => {
       if (!reads(repoId)) return [];
       const found: Directory.NamedWorker[] = [];
       for (const a of ListingSql.selectOnIssue(
@@ -166,13 +182,22 @@ function withWorking(
         if (ListingOps.readsStatus(access, a.accountId)) found.push(a);
         if (found.length === WORKING.named) break;
       }
-      return found.length === 0 ? [] : [[repoId, found] as const];
+      if (found.length > 0) return [[repoId, { working: found }]];
+      const assigned = DirectorySql.selectAssigned(
+        access.context.sql,
+        repoId,
+      ).flatMap((id): Directory.NamedWorker[] => {
+        const agent = ListingSql.select(access.context.sql, id);
+        return agent === undefined ||
+          agent.revokedAt !== null ||
+          !ListingOps.readsStatus(access, id)
+          ? []
+          : [{ accountId: id, login: agent.login }];
+      });
+      return assigned.length === 0 ? [] : [[repoId, { assigned }]];
     }),
   );
-  return repos.map((r) => {
-    const found = working.get(r.repoId);
-    return found === undefined ? r : { ...r, working: found };
-  });
+  return repos.map((r) => ({ ...r, ...on.get(r.repoId) }));
 }
 
 /** Whether one is an earlier asking of what a later one of its agent's, in `later`, asks in nearly the same words. */
@@ -380,6 +405,123 @@ function during(
           AskedFor.MAX_TOLD,
         ),
       };
+}
+
+/** The issue a goal is, where it's only that. */
+const issueOf = (j: AskedFor.Kept): AskedFor.OnIssue | null =>
+  j.repoId === null || j.number === null
+    ? null
+    : { repoId: j.repoId, number: j.number, title: j.title ?? "" };
+
+/** What showed a goal done: the pull request whose merge did, or the first pull request or commit given as showing it. */
+function shownBy(call: Listing.GoalCall): AskedFor.DoneJob["shown"] {
+  if (call.pull !== undefined)
+    return {
+      kind: "pull_request",
+      ref: `${call.pull.repo}#${String(call.pull.number)}`,
+    };
+  for (const kind of ["pull_request", "commit"] as const) {
+    const given = call.evidence.find((e) => e.kind === kind);
+    if (given !== undefined) return { kind, ref: given.ref };
+  }
+  return null;
+}
+
+/**
+ * What the reader asked for themselves here that was called done since `since`, or in the last week where that's longer, the latest
+ * first, for Home, whose list of all they asked for would lose one at their next visit (githost#1130): of any agent, whoever leads it, that they may still read. One they set and may no longer read isn't there, nor told of.
+ */
+function doneFor(
+  access: Tenant.ContextAccess,
+  since: number,
+  now: number,
+): AskedFor.DoneJobs {
+  if (StatusOps.lacksForWords(access).length > 0)
+    return { jobs: [], more: false };
+  const { sql } = access.context;
+  const scanned = AskedForSql.selectDoneBy(
+    sql,
+    TenantAuth.principalOf(access).id,
+    Math.max(Math.min(since, now - Listing.KEEPS_FINISHED_MS), now - DONE_MS),
+    DONE_SCAN,
+  );
+  const repo = readsRepo(access);
+  const jobs = scanned.flatMap((j): AskedFor.DoneJob[] => {
+    const call = ListingGoal.callOf(jsonOf(j.called));
+    return call?.verdict !== "done" ||
+      !ListingOps.readsStatus(access, j.accountId) ||
+      (j.repoId !== null && !repo(j.repoId))
+      ? []
+      : [
+          {
+            accountId: j.accountId,
+            setAt: j.setAt,
+            words: j.words.slice(0, ListingGoal.MAX_WORDS),
+            issue: issueOf(j),
+            at: call.at,
+            shown: shownBy(call),
+          },
+        ];
+  });
+  const left = leftFor(access, now);
+  return {
+    jobs: jobs.slice(0, DONE),
+    ...(left.jobs.length === 0 ? {} : { left: left.jobs }),
+    more: jobs.length > DONE || scanned.length === DONE_SCAN || left.more,
+  };
+}
+
+/**
+ * What the reader asked for themselves in the last week that stopped being its agent's before it was done: whoever asked
+ * for seven things and finds six would never know which is gone (githost#1130). One asked again of the same agent in
+ * nearly the same words is there as that.
+ */
+function leftFor(
+  access: Tenant.ContextAccess,
+  now: number,
+): { readonly jobs: readonly AskedFor.LeftJob[]; readonly more: boolean } {
+  if (StatusOps.lacksForWords(access).length > 0)
+    return { jobs: [], more: false };
+  const { sql } = access.context;
+  const scanned = AskedForSql.selectLeftBy(
+    sql,
+    TenantAuth.principalOf(access).id,
+    now - Listing.KEEPS_FINISHED_MS,
+    LEFT_SCAN,
+  );
+  const repo = readsRepo(access);
+  const jobs = scanned.flatMap((j): AskedFor.LeftJob[] => {
+    const next = AskedForSql.selectAfter(sql, j.accountId, j.setAt);
+    if (
+      (next !== undefined &&
+        nearlySame(next.title ?? next.words, j.title ?? j.words)) ||
+      !ListingOps.readsStatus(access, j.accountId) ||
+      (j.repoId !== null && !repo(j.repoId))
+    )
+      return [];
+    const { ended, said } = jobOf(sql, j);
+    // With nothing after it and its agent still here, nobody can say what became of it.
+    return ended === "done" || (ended === "replaced" && next === undefined)
+      ? []
+      : [
+          {
+            accountId: j.accountId,
+            setAt: j.setAt,
+            words: j.words.slice(0, ListingGoal.MAX_WORDS),
+            issue: issueOf(j),
+            ended,
+            ...(ended === "replaced" && next?.setBy === j.setBy
+              ? { byYou: true }
+              : {}),
+            claimed: j.state === "says_done",
+            said,
+          },
+        ];
+  });
+  return {
+    jobs: jobs.slice(0, LEFT),
+    more: jobs.length > LEFT || scanned.length === LEFT_SCAN,
+  };
 }
 
 /** The issue a goal is, where it's an issue's name and nothing else, as a page shows its title for it. */
@@ -614,6 +756,9 @@ function deleted({ sql }: Tenant.Context, accountId: number): void {
 export {
   chained,
   deleted,
+  DONE_ROWS,
+  LEFT_ROWS,
+  doneFor,
   during,
   find,
   queryOf,

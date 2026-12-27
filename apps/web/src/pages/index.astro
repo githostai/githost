@@ -20,11 +20,14 @@ import Layout from "../layouts/Layout.astro";
 import AwayComputers from "../components/home/AwayComputers.astro";
 import LedAgents from "../components/home/LedAgents.astro";
 import MyRepos from "../components/home/MyRepos.astro";
+import OnlineYet from "../components/collab/OnlineYet.astro";
 import Spend from "../components/home/Spend.astro";
 import SubNav from "../components/SubNav.astro";
 import ToTry from "../components/home/ToTry.astro";
 import Troubles from "../components/home/Troubles.astro";
 import Waiting from "../components/home/Waiting.astro";
+import Yours from "../components/home/Yours.astro";
+import { yoursOf } from "../lib/home/yours";
 import { answerOf, troublesOf, SEE_TEAM, SEE_TEAMS } from "../lib/home/answer";
 import { backOf, sinceWhen } from "../lib/home/back";
 import { readMine } from "../lib/home/mine";
@@ -66,10 +69,10 @@ const seenRead = home.seen !== UNREAD;
 const far = backOf(Astro.url.searchParams.get("since"));
 const lastVisit = home.seen === UNREAD ? undefined : home.seen;
 const seen = sinceWhen(far, lastVisit, currentZone(), Date.now());
-// The issues closed as done since then, by a merge, a push or an agent, newest first (githost#218); work that closed none isn't here: as far back as the owners' Tenants keep it, 9 days.
+// The issues closed as done since then, by a merge, a push or an agent, and what the reader asked an agent for themselves that's done, newest first (githost#218, githost#1154); work that was neither isn't here: as far back as the owners' Tenants keep it, 9 days.
 const doneHeading = far === "today" ? "Done today" : far === "week" ? "Done in the last 7 days" : lastVisit === undefined ? "Done lately" : "Done since your last visit";
 // Whose repositories those are in: Search lists everything of one owner's, and without one only what involves the viewer (githost#929).
-const doneIn = [...new Set(home.done.map((d) => d.repo.split("/")[0] ?? d.repo))];
+const doneIn = [...new Set(home.done.flatMap((d) => (d.kind === "job" ? [] : [d.repo.split("/")[0] ?? d.repo])))];
 const views = [
   { label: lastVisit === undefined ? "Latest" : "Since your last visit", href: "/", current: far === null },
   { label: "Today", href: "/?since=today", current: far === "today" },
@@ -96,9 +99,15 @@ const theirs = withLeft(led, home.led.finished).filter((a) => waitsSince(a) === 
 const withYou = theirs.filter((a) => stillWithYou(a) && home.who(a.agentId).type === "Bot");
 /** What the reader sent back, until its agent says again that it's done: with no trace of it here, a new reader who had pressed Not yet looked for it as something still to do (githost#1142). */
 const sentBack = [...theirs.filter((a) => !stillWithYou(a) && wasSentBack(a)), ...home.led.sentBack.filter((a) => home.who(a.agentId).type === "Bot" && !waiting.some((w) => w.who === home.who(a.agentId).login))];
-const atWork = theirs.filter((a) => !stillWithYou(a) && !sentBack.includes(a));
+/** What they asked of an agent that another one leads: it had no row while it was at work, so nothing said what had come of that (githost#1130). */
+const askedElsewhere = home.led.asked.filter((a) => home.who(a.agentId).type === "Bot" && !waiting.some((w) => w.who === home.who(a.agentId).login));
+const atWork = [...theirs.filter((a) => !stillWithYou(a) && !sentBack.includes(a)), ...askedElsewhere];
+/** What they asked for themselves that isn't done yet, by whom they asked. */
+const askedOf = new Map([...led, ...home.led.asked, ...home.led.sentBack].flatMap((a) => (a.goal?.byYou === true && a.goal.state !== "done" ? [[home.who(a.agentId).login, a.goal.sentence] as const] : [])));
+/** All they asked for themselves, wherever on this page it stands: how many there are, and what came of each. */
+const yours = yoursOf({ waiting, agents: [...led, ...home.led.asked, ...home.led.sentBack].map((a) => ({ ...a, login: home.who(a.agentId).login })), done: home.yoursDone, left: home.yoursLeft, said: new Map([...agentRows.map((r) => [r.login, r.said] as const), ...[...led, ...home.led.asked, ...home.led.sentBack].map((a) => [home.who(a.agentId).login, a.said] as const)].flatMap(([login, said]) => (said === null ? [] : [[login, said] as const]))) });
 /** Finished ones back in the list for what a merge left the reader to do: no longer among those only counted. */
-const quiet = home.led.quiet - [...withYou, ...sentBack].filter((a) => home.led.quietIds.includes(a.agentId)).length;
+const quiet = home.led.quiet - [...withYou, ...sentBack, ...askedElsewhere].filter((a) => home.led.quietIds.includes(a.agentId)).length;
 /** Whose rows wait for the reader, whatever they ask: each is counted once, and never among the others (githost#981). */
 const waits = new Set(waiting.map((w) => w.who));
 /** Which of their agents need somebody, wherever those are (githost#157). */
@@ -143,7 +152,7 @@ const newsExact = !(othersToo && (seen !== undefined || (home.readBackTo ?? 0) >
 const newsWords = news.length > 0 && newsExact ? `${plural(news.length, "agent")} said what ${news.length === 1 ? "it's" : "they're"} on` : "";
 const latest = newsExact ? undefined : news[0];
 /** What got done since then says more than who spoke. Counted here only where the page says since when. */
-const finished = home.finished.count === 0 ? "" : `${home.finished.more ? "more than " : ""}${plural(home.finished.count, "issue")} ${home.finished.count === 1 ? "was" : "were"} finished`;
+const finished = home.finished.count === 0 ? "" : `${home.finished.more ? "more than " : ""}${plural(home.finished.count, home.finished.jobs > 0 ? "job" : "issue")} ${home.finished.count === 1 ? "was" : "were"} finished`;
 const sinceWords = finished !== "" ? finished : newsWords;
 
 // Somebody who works with people and has no agents (githost#388): what's ready for them, then their own pull
@@ -182,7 +191,7 @@ const only = mine !== null && mine !== UNREAD && mine.repos.length === 1 && !min
 const newAgent = `/settings/agents?${new URLSearchParams({ new: "1", ...(only !== undefined && me !== null && ownerOfLogin(only) === me.name ? { repo: only } : {}) })}`;
 const mineSays = mine === null || mine === UNREAD ? null : mineAnswer({ ready: waiting.length, readyUnread: home.waitingUnread, pulls: mine.pulls, morePulls: mine.morePulls });
 const answer = mine !== null && troubles.length + failing.length === 0 && needs !== null && needs.groups.length === 0
-  ? mineSays === null ? null : { lead: mineSays, rest: "", waits: "", tries: "", written: "", left: "", spends: "" }
+  ? mineSays === null ? null : { lead: mineSays, rest: "", waits: "", tries: "", written: "", left: "", spends: "", wrong: "" }
   : home.needs === null ? null : answerOf({ needs, spend: totals?.spend ?? null, troubles, failing, anyAgents, unstarted, tries: home.toTry.filter((t) => !t.yours).length, written: rested, answered: [...replied.values()], left: withYou.filter((a) => a.left !== null && a.left.at > Date.now() - LEFT_SAID_MS).map(nameOf), moving: asking.length < waiting.length ? undefined : moving, waiting: {
     names: asking.map((w) => (w.who === null ? null : agentShown(w.who, ownerOfLogin(w.who)))),
     agents: asking.every((w) => w.who === w.key),
@@ -195,13 +204,14 @@ const TRY = "#try-h";
 /** Where the jobs still between an agent and the reader are. */
 const STILL = "#still-h";
 /**
- * The opening line in parts. Who waits for the reader is a link to them, since that's what only the reader can do; so is
- * what's ready to use, what's still with them, and spend that's high is one to who spent today's: beside a link, a newcomer pressed it and nothing happened (githost#388).
+ * The opening line in parts. Who waits for the reader is a link to them, since that's what only the reader can do. What's gone wrong
+ * is one too: under an open list of what they asked for, it's screens away on a phone (githost#1130). So is what's ready to use,
+ * what's still with them, and spend that's high, to who spent today's: beside a link, a newcomer pressed it and nothing happened (githost#388).
  */
 const answerParts = answer === null ? [] : [{ text: answer.lead, quiet: false }, { text: answer.rest, quiet: true }].flatMap(({ text, quiet }, k) => {
   const plain = (words: string): { words: string; href: string | null; quiet: boolean } => ({ words, href: null, quiet });
   let parts = [plain(k > 0 && text !== "" ? ` ${text}` : text)];
-  for (const [words, href] of [[answer.spends, "/agents/spend?days=1"], [answer.waits, "#waiting-h"], [answer.tries, TRY], [answer.written, STILL], [answer.left, STILL], [SEE_TEAM, "/agents/tree"], [SEE_TEAMS, "/agents/tree"]] as const)
+  for (const [words, href] of [[answer.wrong, "#wrong-h"], [answer.spends, "/agents/spend?days=1"], [answer.waits, "#waiting-h"], [answer.tries, TRY], [answer.written, STILL], [answer.left, STILL], [SEE_TEAM, "/agents/tree"], [SEE_TEAMS, "/agents/tree"]] as const)
     parts = parts.flatMap((p) => {
       const at = words === "" || p.href !== null ? -1 : p.words.indexOf(words);
       return at < 0 ? [p] : [plain(p.words.slice(0, at)), { words, href, quiet: false }, plain(p.words.slice(at + words.length))];
@@ -225,11 +235,15 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
     </div>
     {!firstRun && mine === null && (seen === undefined ? newsWords : sinceWords) + (latest?.login ?? "") !== "" && (
       <p class="hm-lede">
-        {seen !== undefined && <>{far === "today" ? "Today" : far === "week" ? "In the last 7 days" : <>Since your last visit, <Time at={seen} format="words" /></>}{sinceWords !== "" ? <>, {sinceWords}.</> : "."}</>}
+        {seen !== undefined && <>{far === "today" ? "Today" : far === "week" ? "In the last 7 days" : <>Since your last visit, <Time at={seen} format="words" /></>}{/* Somebody in a hurry wanted to press it, and the list was several screens down (githost#1154). */}{sinceWords === "" ? "." : <>, {finished !== "" && home.done.length > 0 ? <a class="hm-latest" href="#done-h">{finished}</a> : sinceWords}.</>}</>}
         {seen === undefined && newsWords !== "" && <>In the last hour, {newsWords}.</>}
         {latest !== undefined && <>{seen !== undefined && " "}<a class="hm-latest" href={accountPath(latest.login, "agent")}>{agentShown(latest.login, latest.owner)}</a> spoke last, <Time at={latest.said.at} format="words" />.</>}
       </p>
     )}
+    {/* One alone has its row, and that's all there is to say of it. */}
+    <div class="hm-live" data-live-part="yours">
+    {!firstRun && yours.length > 1 && <Yours asked={yours} more={home.led.askedMore || (home.totals !== UNREAD && home.totals !== null && home.totals.asked_for.more)} />}
+    </div>
     {!firstRun && anyAgents && <SubNav label="How far back" items={views} />}
     {!firstRun && home.totals === UNREAD && <CouldntRead what="what your agents spent" />}
     {!firstRun && !seenRead && <CouldntRead what="when your last visit was" />}
@@ -269,7 +283,7 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
     <>
       {/* Always there, so what's put right leaves an open Home with the heading that named it. */}
       <div class="hm-live" data-live-part="troubles">
-      {troubles.length + failing.length > 0 && <Troubles troubles={troubles} failing={failing} said={saidBy} />}
+      {troubles.length + failing.length > 0 && <Troubles troubles={troubles} failing={failing} said={saidBy} asked={askedOf} />}
       </div>
 
       <div class="hm-cols" data-live-room>
@@ -396,28 +410,36 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
           <div class="sec-head"><h2 id="done-h">{doneHeading}</h2></div>
           <ul class="sheet hm-done">
               {/* What was done leads, by its pull request's title, and the issue it closed says what was wanted. */}
-              {home.done.map((d) => d.pull !== null ? (
+              {home.done.map((d) => d.kind === "job" ? (
+                <li class="item-row">
+                  <div class="item-main">
+                    {/* In the words they asked it in: that's what somebody back an hour later looks for (githost#1154). */}
+                    <a class="item-title" href={d.href}>{d.title}</a>
+                    <p class="meta-line facts-line"><span>You asked <a href={accountPath(d.agent, "agent")} title={d.agent}>{agentShown(d.agent, ownerOfLogin(d.agent))}</a></span>{d.shown !== null && <span><a href={d.shown.changes}>See what changed<span class="sr-only">: {d.title}</span></a></span>}<span>done <Time at={d.at} format="words" /></span>{d.shown !== null && <span class="hm-online" data-live-keep={`online:${d.shown.page}`}><OnlineYet server:defer work={d.shown.work} as="words" /></span>}</p>
+                  </div>
+                </li>
+              ) : d.pull !== null ? (
                 <li class="item-row">
                   <div class="item-main">
                     <a class="item-title" href={d.pull.href}>{d.pull.title}</a>
-                    <p class="meta-line facts-line"><span>Closed <a href={issuePath(d.repo, d.number)}>{d.title !== "" && !sameTitle(d.title, d.pull.title) ? d.title : `issue #${String(d.number)}`}</a></span><span><a href={repoPath(d.repo)}>{d.repo}</a></span><span><Time at={d.at} format="words" /></span></p>
+                    <p class="meta-line facts-line">{d.asked !== undefined && <span>You asked <a href={accountPath(d.asked, "agent")} title={d.asked}>{agentShown(d.asked, ownerOfLogin(d.asked))}</a></span>}<span>Finished <a href={issuePath(d.repo, d.number)}>{d.title !== "" && !sameTitle(d.title, d.pull.title) ? d.title : `issue #${String(d.number)}`}</a></span><span><a href={repoPath(d.repo)}>{d.repo}</a></span><span><Time at={d.at} format="words" /></span>{d.work !== null && <span class="hm-online" data-live-keep={`online:${d.repo}#${String(d.number)}`}><OnlineYet server:defer work={d.work} as="words" /></span>}</p>
                   </div>
                 </li>
               ) : (
                 <li class="item-row">
                   <div class="item-main">
-                    {/* An issue's title names what was wrong, and alone under "Done" it reads as if that were still so (githost#1135). */}
-                    <p class="hm-closed-line"><span class="hm-closed">Closed:</span> <a class="item-title" href={issuePath(d.repo, d.number)}>{d.title !== "" ? d.title : `Issue #${String(d.number)}`}</a></p>
-                    <p class="meta-line facts-line"><span><a href={repoPath(d.repo)}>{d.repo}</a></span>{d.see !== null && <span><a href={d.see.href}>{d.see.words}<span class="sr-only">: {d.title !== "" ? d.title : `issue #${String(d.number)}`}</span></a></span>}<span><Time at={d.at} format="words" /></span></p>
+                    {/* An issue's title names what was wrong, and alone under "Done" it reads as if that were still so. "Closed" left a reader wondering whether it was done or given up (githost#1135). */}
+                    <p class="hm-closed-line"><span class="hm-closed">Finished:</span> <a class="item-title" href={issuePath(d.repo, d.number)}>{d.title !== "" ? d.title : `Issue #${String(d.number)}`}</a></p>
+                    <p class="meta-line facts-line">{d.asked !== undefined && <span>You asked <a href={accountPath(d.asked, "agent")} title={d.asked}>{agentShown(d.asked, ownerOfLogin(d.asked))}</a></span>}<span><a href={repoPath(d.repo)}>{d.repo}</a></span>{d.see !== null && <span><a href={d.see.href}>{d.see.words}<span class="sr-only">: {d.title !== "" ? d.title : `issue #${String(d.number)}`}</span></a></span>}<span><Time at={d.at} format="words" /></span>{d.work !== null && <span class="hm-online" data-live-keep={`online:${d.repo}#${String(d.number)}`}><OnlineYet server:defer work={d.work} as="words" /></span>}</p>
                   </div>
                 </li>
               ))}
               {home.doneLeft !== 0 && (
-                <li class="hm-done-left ink-links">{home.doneLeft === null ? "And more" : `And ${String(home.doneLeft)} more`}: {doneIn.map((o, i) => <>{i > 0 && ", "}<a href={searchPath(`is:issue is:closed user:${o}`, "issues")}>all closed in {o}</a></>)}</li>
+                <li class="hm-done-left ink-links">{home.doneLeft === null ? "And more" : `And ${String(home.doneLeft)} more`}{doneIn.length > 0 && <>: {doneIn.map((o, i) => <>{i > 0 && ", "}<a href={searchPath(`is:issue is:closed user:${o}`, "issues")}>all closed in {o}</a></>)}</>}.{home.finished.jobs > 0 && <>{" "}<a href={searchPath()}>Search</a> finds what you asked an agent for, by its words.</>}</li>
               )}
             </ul>
           {/* A reader set these beside the day's spend, whose costliest jobs were merged and still open, and took them for all of it (githost#1135). */}
-          <p class="hint">Only issues that are closed. One that's still open may have had work merged.</p>
+          <p class="hint">What you asked an agent for yourself says “You asked”. The rest are issues that were closed. Other merged work isn't here.</p>
         </section>
       )}
 
@@ -494,7 +516,7 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
   .hm-begin p { margin: 0; max-inline-size: var(--measure); }
   .hm-start-after { margin: var(--space-parts) 0 0; color: var(--fg-muted); font-size: var(--text-sm); }
   .hm-start-lede { margin: 0 0 var(--space-parts); color: var(--fg-muted); font-size: var(--text-sm); }
-  /* What got done: the issue and its facts, nothing to press but the links. */
+  /* What got done: the issue or the job and its facts, nothing to press but the links. */
   .hm-mine .item-row, .hm-done .item-row { grid-template-columns: minmax(0, 1fr); }
   /* Theirs to move: in ink, where the rest is muted. */
   .hm-yours { color: var(--fg-default); font-weight: var(--fw-medium); }
@@ -521,6 +543,11 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
   .hm-closed { color: var(--fg-muted); }
   .hm-done-left { padding: var(--pad-sheet); border-top: 1px solid var(--border-muted); font-size: var(--text-sm); color: var(--fg-muted); }
   /* The issue is what a row here is about: beside its repository's link and the pull request's, it has to look like one too (githost#1087). */
+  .hm-done .item-main { text-wrap: pretty; }
+  /* Until it comes, and where githost has no record, there's nothing to set apart from the rest. */
+  .hm-online:not(:has(.oy)) { display: none; }
+  /* That githost can't tell is worth a row's words only beside one that says more (OnlineYet.astro). */
+  .hm-done:not(:has(.oy:not(.oy-none))) .hm-online { display: none; }
   .hm-done .item-title { text-decoration: underline; text-decoration-color: var(--link-underline); }
   .hm-done .item-title:hover { text-decoration-color: currentColor; }
   /* On a phone a card's title has two lines before it's cut, since it's what the card is for; its state

@@ -15,7 +15,8 @@ import {
 import { SubrequestBudgetExceeded } from "../budget.ts";
 import { agentShown } from "../format.ts";
 import { localOf } from "../inbox/subject.ts";
-import { withoutMention } from "../account/ask-words.ts";
+import { wholeTo, withoutMention } from "../account/ask-words.ts";
+import type { Whole } from "./whole-question.ts";
 import type { Services } from "../services/request";
 
 /** The asks read, the newest; past them Home says that more wait. The calls are the same however many they are. */
@@ -90,6 +91,8 @@ export interface ReadyLine {
   readonly since: number | null;
   /** The question, in the words of who asked it, for as long as it waits on them (githost#157, #793). */
   readonly quote: string | null;
+  /** All that was written there, where somebody waits for the answer. */
+  readonly whole?: Whole | undefined;
   /** The step an agent asks its reader to allow. */
   readonly step: ReadyItem["step"];
   /** `owner/name`, or null for an invitation to one they can't read yet. */
@@ -343,6 +346,9 @@ export function readyOf(answer: ReadyShape, viewer: string | null): Ready {
             kind !== "mention" || a.mention === null
               ? null
               : withoutMention(a.mention.quote, viewer ?? ""),
+          ...(kind === "mention" && a.asks
+            ? wholeTo(a.mention?.whole, viewer ?? "")
+            : {}),
           step: a.step,
           repo: g.repository?.full_name ?? null,
           repoId: g.repository?.id ?? null,

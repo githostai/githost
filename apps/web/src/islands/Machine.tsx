@@ -1085,6 +1085,7 @@ function Starting({
     person: null,
     mine: held.mine,
     asleep: false,
+    lasts: held.lasts,
   });
   // What the heading has said isn't said again: "Waiting for room on studio. It starts…", "…start studio: turn it on…".
   const said = [". ", ": ", " to come back. "].find((p) =>
@@ -1096,7 +1097,7 @@ function Starting({
     left === "" ? words.line : left.charAt(0).toUpperCase() + left.slice(1)
   )
     // After how many work there, "It" would be the codespace.
-    .replace(/^It /, `${short} `);
+    .replace(/^(?:It|The agent) /, `${short} `);
   return (
     <>
       {/* Somebody may have come by a link: the heading says who waits. */}

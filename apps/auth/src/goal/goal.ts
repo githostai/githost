@@ -189,6 +189,8 @@ interface GoalTurn {
     readonly issue: GoalIssue | null;
     readonly version: number;
     readonly state: Exclude<GoalState, "done" | "cleared">;
+    /** Who set it, and waits for it to be met; null from an Account on the release before, which doesn't say. */
+    readonly setBy: number | null;
   } | null;
   /**
    * Its live session's Remote Control link is live, as its runner last said: its person can talk to it in the
@@ -214,6 +216,14 @@ interface GoalRestBody extends Pick<
 > {
   /** The goal's version it rested on; null with no goal, when `as` is waiting. */
   readonly version: number | null;
+  /** Its last status, idle or stalled: whoever set the goal is told it, since it mostly says what's missing (githost#1157). */
+  readonly said: GoalSaid | null;
+}
+
+/** What it last said it was on, and when. */
+interface GoalSaid {
+  readonly text: string;
+  readonly at: number;
 }
 
 /**
@@ -288,8 +298,30 @@ interface GoalSetView extends GoalView {
   readonly hears: GoalHears;
 }
 
+/** What a reader asked of the agent themself that it isn't on any more, and how that ended. */
+interface GoalAsked extends Pick<GoalWords, "sentence" | "issue"> {
+  readonly setAt: number;
+  readonly version: number;
+  /** When the agent last said it was done; null: it never did. */
+  readonly claimedAt: number | null;
+  /** The last answer to that. */
+  readonly call: Pick<
+    GoalLastCall,
+    "verdict" | "reason" | "by" | "at" | "pull"
+  > | null;
+  readonly ended: "done" | "replaced" | "taken-away";
+  /** The reader ended it themself. */
+  readonly byYou: boolean;
+  readonly endedAt: number;
+}
+
 /** GET /goal: the goal, and why the agent rests with it unmet. */
 interface GoalRead extends GoalView {
+  /**
+   * What the reader last asked of it themself, where that isn't its goal now, for their own words to come first on its
+   * page (githost#1130). null: nothing among its last ASKED_AMONG acts, or the reader may not read its sessions.
+   */
+  readonly asked: GoalAsked | null;
   /**
    * The last rest its live session said, kept while a later turn runs: say it only of a session with
    * no turn under way. null: none, or the reader may not read its sessions.
@@ -308,6 +340,59 @@ interface GoalHistory {
 /** GET and POST /goal/told: whether its home is still being told every goal it was given. */
 interface GoalTelling {
   readonly telling: boolean;
+}
+
+/** How many of an agent's last acts are looked through for what a reader asked of it. */
+const ASKED_AMONG = 50;
+
+/** The newest goal `reader` set among `acts` (newest first), and how it ended; null where they set none that has. */
+function askedBy(acts: readonly GoalAct[], reader: number): GoalAsked | null {
+  const at = acts.findIndex(
+    (a) => a.kind === "set" && a.goal !== null && a.by === reader,
+  );
+  const set = acts[at];
+  if (set?.kind !== "set" || set.goal === null) return null;
+  const since = acts.slice(0, at);
+  const next = since.findLast((a) => a.kind === "set");
+  const of = since.filter((a) => a.version === set.version);
+  const call = of.find((a) => a.kind === "call") ?? null;
+  const ended =
+    call?.verdict === "done"
+      ? {
+          ended: "done" as const,
+          byYou: call.by === reader,
+          endedAt: call.at,
+        }
+      : next === undefined
+        ? null
+        : {
+            ended:
+              next.goal === null
+                ? ("taken-away" as const)
+                : ("replaced" as const),
+            byYou: next.by === reader,
+            endedAt: next.at,
+          };
+  return ended === null
+    ? null
+    : {
+        sentence: set.goal.sentence,
+        issue: set.goal.issue,
+        setAt: set.at,
+        version: set.version,
+        claimedAt: of.find((a) => a.kind === "claim")?.at ?? null,
+        call:
+          call === null
+            ? null
+            : {
+                verdict: call.verdict,
+                reason: call.reason,
+                by: call.by,
+                at: call.at,
+                pull: call.pull,
+              },
+        ...ended,
+      };
 }
 
 /** Whether the agent has this goal now. */
@@ -501,15 +586,19 @@ function standingNotYet(goal: GoalVal): GoalLastCall | undefined {
 
 /**
  * What the agent hears of a Not yet: that it is one, and why, in their own words. A conversation that
- * knows nothing of the goal has its brief before them.
+ * knows nothing of the goal has its brief before them, which says where somebody else wrote it.
  */
-const notYetWords = (reason: string, brief: string | null): string =>
-  afterBrief("Not yet: " + reason, brief);
+const notYetWords = (
+  reason: string,
+  brief: string | null,
+  briefIsTheirs = false,
+): string => afterBrief("Not yet: " + reason, brief, briefIsTheirs);
 
 export type {
   GoalAct as Act,
   GoalActSaid as ActSaid,
   GoalActShown as ActShown,
+  GoalAsked as Asked,
   GoalCallBody as CallBody,
   GoalCalled as Called,
   GoalClaim as Claim,
@@ -522,6 +611,7 @@ export type {
   GoalIssue as Issue,
   GoalLastCall as LastCall,
   GoalRestBody as RestBody,
+  GoalSaid as Said,
   GoalAsk as Ask,
   GoalAskedAt as AskedAt,
   GoalAskedBody as AskedBody,
@@ -541,6 +631,7 @@ export type {
   GoalWords as Words,
 };
 export {
+  ASKED_AMONG,
   EVIDENCE_KINDS,
   HISTORY_PAGE,
   MAX_BODY,
@@ -552,6 +643,7 @@ export {
   MAX_SENTENCE,
   STATES,
   answeredOn,
+  askedBy,
   briefOf,
   doneWords,
   isHeld,

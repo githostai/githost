@@ -3549,6 +3549,84 @@ jobs:
     },
   );
 
+  // Its worst case: the merge went out to three places, and each has had a different commit since, to be compared with it.
+  await check(
+    "a merged pull request's changed files: over them, whether the change is online, in each place it went to; axe-clean",
+    async () => {
+      const ada$ = { auth: `Bearer ${ada.token}` };
+      const repo = await api<{ full_name: string; default_branch: string }>(
+        "POST",
+        "/api/v3/user/repos",
+        { ...ada$, body: { name: "online-yet", auto_init: true } },
+      );
+      const at = `/api/v3/repos/${repo.full_name}`;
+      const put = async (path: string, branch: string): Promise<string> =>
+        (
+          await api<{ commit: { sha: string } }>(
+            "PUT",
+            `${at}/contents/${path}`,
+            {
+              ...ada$,
+              body: { message: `Add ${path}`, content: btoa(path), branch },
+            },
+          )
+        ).commit.sha;
+      const online = async (ref: string, environment: string) => {
+        const { id } = await api<{ id: number }>("POST", `${at}/deployments`, {
+          ...ada$,
+          body: {
+            ref,
+            environment,
+            required_contexts: [],
+            auto_merge: false,
+          },
+        });
+        await api("POST", `${at}/deployments/${String(id)}/statuses`, {
+          ...ada$,
+          body: {
+            state: "success",
+            environment_url: `https://${environment}.example/`,
+          },
+        });
+      };
+      const tip = await put("hours.html", repo.default_branch);
+      await api("POST", `${at}/git/refs`, {
+        ...ada$,
+        body: { ref: "refs/heads/boats", sha: tip },
+      });
+      await put("boats.html", "boats");
+      const { number } = await api<{ number: number }>("POST", `${at}/pulls`, {
+        ...ada$,
+        body: { title: "Boats", head: "boats", base: repo.default_branch },
+      });
+      const merge = await api<{ sha: string }>(
+        "PUT",
+        `${at}/pulls/${String(number)}/merge`,
+        { ...ada$, body: {} },
+      );
+      const places = ["production", "staging", "preview"];
+      for (const place of places) await online(merge.sha, place);
+      for (const place of places)
+        await online(await put(`${place}.html`, repo.default_branch), place);
+      const page = `/${repo.full_name}/pull/${String(number)}/files`;
+      const files = await b.get(page);
+      const line = must(
+        /fetch\("(\/_server-islands\/OnlineYet\?[^"]+)"/.exec(files.html)?.[1],
+        `over the changed files (${String(files.status)}), whether they're online`,
+      );
+      const said = await b.get(line);
+      expect(
+        places.every((p) => said.html.includes(`href="https://${p}.example/"`)),
+        `it doesn't say that the change is live in each place (${String(said.status)}): ${said.html.replace(/<[^>]+>/g, " ")}`,
+      );
+      const v = await audit(
+        page,
+        files.html.replace("</main>", `${said.html}</main>`),
+      );
+      expect(v.length === 0, v.join("\n    "));
+    },
+  );
+
   await check(
     "Restore…: a revoked agent's page offers it to its person, behind a confirmation; restored, a page of its own shows its new token once, and the token works; axe-clean",
     async () => {
@@ -5785,7 +5863,7 @@ jobs:
       ] as const) {
         const r = await as.get(at);
         expect(r.status === 200, `${who}: ${String(r.status)}`);
-        for (const never of [words, brief, "goal when it pushed"])
+        for (const never of [words, brief, "when it pushed"])
           expect(!r.html.includes(never), `${who} reads "${never}"`);
         expect(
           /This doesn(?:'|&#39;)t say which request it(?:'|&#39;)s for\./.test(
@@ -6338,11 +6416,22 @@ jobs:
           conclusion: "failure",
         },
       });
+      // One may be on it with no issue about it, and says so only here (githost#1135).
+      await api("POST", "/api/v3/user/statuses", {
+        auth: `Bearer ${agents.get("tuner") ?? ""}`,
+        body: { text: "Mending what fails on main" },
+      });
       const who = `/${org}/horn/issues/new/who`;
       const page = await until(
         () => keeper.as.get(who),
-        (r) => r.html.includes("Pushed the commit that failed"),
-        "who can take the failing branch",
+        (r) =>
+          r.html.includes("Pushed the commit that failed") &&
+          r.html.includes("Last said: Mending what fails on main"),
+        "who can take the failing branch, and what one last said",
+      );
+      expect(
+        page.html.includes("You asked: Keep the horn in tune"),
+        "what it was asked for is there beside what it last said",
       );
       const names = [...page.html.matchAll(/name="who" value="([^"]+)"/g)].map(
         (m) => m[1],
@@ -6351,7 +6440,60 @@ jobs:
         names.length === 2 && names[0] === `${org}/pusher`,
         `those who can work there, whoever pushed it first: ${names.join()}`,
       );
-      const v = await audit(who, page.html);
+      // A commit since that nothing has checked: the failure may be old news (githost#1132).
+      expect(
+        !page.html.includes("so this may be fixed already"),
+        "the commit that failed is the newest, and the page says otherwise",
+      );
+      const mended = await api<{ commit: { sha: string } }>(
+        "PUT",
+        `${R}/contents/MEND.md`,
+        {
+          auth: mine,
+          body: {
+            message: "Mend the horn",
+            content: Buffer.from("# mended\n").toString("base64"),
+          },
+        },
+      );
+      const since = await until(
+        () => keeper.as.get(who),
+        (r) =>
+          r.html.includes("run since it failed, so this may be fixed already"),
+        "that what failed hasn't run on the newer commit",
+      );
+      expect(
+        since.html.includes("Pushed the commit that failed"),
+        "who pushed the commit that failed is still named",
+      );
+      // Another check passes there, and says nothing of the one that failed (githost#1147).
+      await api("POST", `${R}/check-runs`, {
+        auth: pusher,
+        body: {
+          name: "paint",
+          head_sha: mended.commit.sha,
+          status: "completed",
+          conclusion: "success",
+        },
+      });
+      await until(
+        async () =>
+          api<{ total_count: number }>(
+            "GET",
+            `${R}/commits/${mended.commit.sha}/check-runs`,
+            { auth: mine },
+          ),
+        (r) => r.total_count === 1,
+        "the other check",
+      );
+      const still = await keeper.as.get(who);
+      expect(
+        still.html.includes(
+          "run since it failed, so this may be fixed already",
+        ) && still.html.includes("Pushed the commit that failed"),
+        "another check's pass on a newer commit hid the failure",
+      );
+      const v = await audit(who, since.html);
       expect(v.length === 0, v.join("\n    "));
       const byJob = await keeper.as.get(`${who}?q=tune`);
       expect(
@@ -6960,6 +7102,19 @@ export function register(on) {
           granted.html.includes("tables.ts names it on") &&
           !granted.html.includes("not-for-the-page"),
         "a writer doesn't see what may go where",
+      );
+      // The Overview's own box of them, which comes after its page.
+      const box = await owns.get(
+        must(
+          /fetch\("(\/_server-islands\/ModsHere\?[^"]+)"/.exec(
+            (await owns.get(P)).html,
+          )?.[1],
+          "the Overview's box of mods",
+        ),
+      );
+      expect(
+        box.status === 200 && box.html.includes('id="mods-here-h"'),
+        `the Overview's box of mods: ${String(box.status)} ${box.html.slice(0, 300)}`,
       );
       const asking = `${P}/mods?confirm=take-back&name=CHAT_TOKEN`;
       const w2 = [
@@ -16363,9 +16518,15 @@ export function register(on) {
         /<q[^>]*>Find why the index is slow<\/q>/.test(r.html),
         `${page} doesn't say its goal in words`,
       );
-      const job = (await runner("POST", "/jobs/take", { wait: 0 })).job as {
-        id: string;
-      } | null;
+      // A person's start, asked for before this computer was ever on: githost asks whether it's still wanted before
+      // it hands it over, a moment after the computer is first heard from (githost/githost#1156).
+      let job: { id: string } | null = null;
+      for (let i = 0; job === null && i < 100; i++) {
+        if (i > 0) await new Promise((done) => setTimeout(done, 200));
+        job = (await runner("POST", "/jobs/take", { wait: 0 })).job as {
+          id: string;
+        } | null;
+      }
       expect(job !== null, "the runner got no start job");
       await runner("POST", `/jobs/${job.id}/ack`, {
         ok: true,
@@ -16689,16 +16850,37 @@ export function register(on) {
       );
       // Change it: the form asks how much more it may spend, on top of the $5 it gave the one it made, and says that stays
       // theirs. A budget that changed since stands.
-      const changing = await b.get(`${tab}&change=1`);
+      // What its agents have left is the list's word, which hears of a budget a moment after it's given.
+      const changing = await until(
+        () => b.get(`${tab}&change=1`),
+        (x) => plain(x.html).includes("Its agents have $5.00 that they haven"),
+        "the form that changes its budget says what its agents have left",
+      );
       v = await audit(`${tab}&change=1`, changing.html);
       expect(
         (await b.get(tab)).html.includes("Change it…") &&
           v.length === 0 &&
           /name="was"[^>]*value="25"/.test(changing.html) &&
-          /name="gone"[^>]*value="5"/.test(changing.html) &&
           /id="change-amount"[^>]*value="20.00"/.test(changing.html) &&
-          plain(changing.html).includes("Its agents keep the $5.00"),
+          plain(changing.html).includes("Its agents keep the $5.00") &&
+          // Neither is chosen while its agents have something left (githost#1139).
+          /type="radio" name="whose" value="one" required/.test(
+            changing.html,
+          ) &&
+          !/name="whose"[^>]* checked/.test(changing.html),
         `${tab}&change=1: ${changing.status} ${v.join("\n    ")}`,
+      );
+      const unsaid = await b.post(tab, {
+        action: "budget",
+        was: "25",
+        amount: "10",
+        asked: "1",
+      });
+      expect(
+        unsaid.status === 303 &&
+          (unsaid.location ?? "").includes("failed=Say+who") &&
+          / of \$25\.00/.test((await b.get(tab)).html),
+        `a budget changed without saying whose: ${unsaid.status} ${unsaid.location}`,
       );
       for (const [was, amount, says, stands] of [
         ["40", "10", "failed=", / of \$25\.00/],
@@ -16710,7 +16892,6 @@ export function register(on) {
         const set = await b.post(tab, {
           action: "budget",
           was,
-          gone: "5",
           amount,
         });
         expect(
@@ -16731,6 +16912,42 @@ export function register(on) {
           );
         }
       }
+      // One number for it and everyone under it (githost#1139): what the one it made hasn't spent comes back first, and
+      // the page says so until the number is set.
+      const team = await b.post(tab, {
+        action: "budget",
+        was: "25",
+        amount: "12",
+        whose: "all",
+      });
+      expect(
+        team.status === 303 && team.location === `${tab}#ledger-h`,
+        `one number for its team: ${team.status} ${team.location}`,
+      );
+      await until(
+        () => b.get(tab),
+        (x) => {
+          const now = plain(x.html);
+          expect(
+            / of \$12\.00/.test(now) ||
+              now.includes("can spend $12.00 more in all"),
+            "one number for its team: neither under way nor set",
+          );
+          return (
+            / of \$12\.00/.test(now) && !now.includes("Given to its agents")
+          );
+        },
+        "one number for its team, set",
+      );
+      const again = await b.get(`${tab}&change=1`);
+      expect(
+        /Everyone under [\w-]+ spends from this/.test(plain(again.html)),
+        "one number for its team: nothing says that it's everyone's",
+      );
+      expect(
+        !again.html.includes('name="whose"'),
+        "with nothing handed out, it still asks whose number it is",
+      );
       // What it's for, written on its page and read there by anyone.
       const about = await b.post("/agents/ada/ada-runs", {
         action: "bio",
@@ -16746,6 +16963,16 @@ export function register(on) {
         () => browser().get("/agents/ada/ada-runs"),
         (x) => x.html.includes("Keeps the runs going."),
         "what it's for, signed out",
+      );
+      // Calling off a start from a page that was open since before it began ends nothing (githost/githost#1156).
+      const late = await b.post("/agents/ada/ada-runs/call-off", {
+        back: "/agents/ada/ada-runs",
+      });
+      expect(
+        late.status === 303 &&
+          late.location!.includes("failed=") &&
+          late.location!.includes("nothing+was+called+off"),
+        `calling off what has begun: ${late.status} ${late.location}`,
       );
       // End session is one press, and ends the session alone: it lands on the agent's page, which says that it's
       // ending until it has, and the agent isn't stopped (no panel; githost#146, githost#902).

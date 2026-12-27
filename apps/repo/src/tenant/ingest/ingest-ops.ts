@@ -331,6 +331,7 @@ function checksOf(v: unknown): DefaultChecks.Val | null {
   const check = v.check === null ? null : checkOf(v.check);
   const on = v.on === null ? null : onOf(v.on);
   const last = lastOf(v.last);
+  const others = othersOf(v.others);
   return state !== undefined &&
     newer !== undefined &&
     check !== undefined &&
@@ -345,6 +346,7 @@ function checksOf(v: unknown): DefaultChecks.Val | null {
         newer,
         on,
         ...(last === undefined ? {} : { last }),
+        ...(others === undefined ? {} : { others }),
       }
     : null;
 }
@@ -362,7 +364,26 @@ function lastOf(v: unknown): DefaultChecks.Last | undefined {
   )
     return undefined;
   const again = AGAIN.find((a) => a === v.again) ?? null;
-  return { commit: v.commit, at: v.at, url: v.url, run: v.run, again };
+  const workflow = isInt(v.workflow) ? v.workflow : null;
+  return {
+    commit: v.commit,
+    at: v.at,
+    url: v.url,
+    run: v.run,
+    workflow,
+    byHand: isStr(v.byHand) ? v.byHand : null,
+    again,
+  };
+}
+
+/** What else stands failed: nothing where it isn't told, as `last` is. */
+function othersOf(v: unknown): DefaultChecks.Others | undefined {
+  return isObject(v) &&
+    isInt(v.count) &&
+    Array.isArray(v.names) &&
+    v.names.every(isStr)
+    ? { count: v.count, names: v.names, running: v.running === true }
+    : undefined;
 }
 
 function checkOf(v: unknown): DefaultChecks.Check | undefined {
@@ -379,7 +400,13 @@ function onOf(v: unknown): DefaultChecks.On | undefined {
     isInt(v.number) &&
     isStr(v.title) &&
     typeof v.isPull === "boolean"
-    ? { number: v.number, title: v.title, isPull: v.isPull }
+    ? {
+        number: v.number,
+        title: v.title,
+        isPull: v.isPull,
+        ...(isIds(v.assigned) ? { assigned: v.assigned } : {}),
+        ...(isInt(v.fix) ? { fix: v.fix } : {}),
+      }
     : undefined;
 }
 
@@ -636,6 +663,16 @@ function parseEvent(v: unknown): StreamEvent | null {
             asksThing: v.asks === null ? null : v.asksThing,
             asksMachine: v.asks === null ? null : v.asksMachine,
             asksMachineName: v.asks === null ? null : v.asksMachineName,
+            ...(v.asks !== null && v.asksLasts === true
+              ? { asksLasts: true }
+              : {}),
+            // Longer than auth cuts them, they aren't kept: the row says nothing of what was asked, and the rest stands.
+            ...(v.asks !== null &&
+            v.asksLasts === true &&
+            isStr(v.asksWords) &&
+            v.asksWords.length <= MAX_ASK_PART
+              ? { asksWords: v.asksWords }
+              : {}),
             answered: v.answered,
             answeredAt: v.answeredAt,
             // Not said, it isn't known, so nothing is made of it.
@@ -1260,6 +1297,8 @@ function applyEvent(
           thing: e.asksThing,
           machine: e.asksMachine,
           machineName: e.asksMachineName,
+          lasts: e.asksLasts === true,
+          words: e.asksWords ?? null,
         },
         e.answered === null || e.answeredAt === null
           ? null

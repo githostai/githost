@@ -19,7 +19,12 @@
 // queued in the change's transaction (session/line) and sent from the agent's queue after the
 // request, so the request's calls stay as its row says.
 import { failureLine, wordsShown } from "@githost/lib/failure-line";
-import { withBrief, withEarlierStart } from "@githost/lib/start-words";
+import {
+  ownWords,
+  withBrief,
+  withEarlierStart,
+  wordsOfStarter,
+} from "@githost/lib/start-words";
 import { type DiskFolder, diskLargestOf } from "@githost/lib/disk-largest";
 import type * as Audit from "@githost/lib/audit";
 import * as Ending from "./ending.ts";
@@ -1221,6 +1226,24 @@ function standing(
   return kept !== null && kept.at >= live.since - CLOCKS_APART_MS ? kept : null;
 }
 
+/** How much of what was asked goes to the agent's home, cut here so that a long request never leaves its account whole. */
+const MAX_ASKED = 200;
+
+/**
+ * How what its person asked for begins, while the start waits for their computer: so that Home can say what they'd be
+ * calling off (githost/githost#1156). Only where the person it waits on is the one who asked: somebody else's words
+ * aren't theirs to read for owning the computer.
+ */
+const wordsAsked = (
+  held: Session.MachineAsk,
+  live: Session.Val | undefined,
+): { readonly asksWords?: string } => {
+  const words = wordsOfStarter(live?.message ?? "")?.trim() ?? "";
+  return held.lasts === true && words !== "" && live?.goalSetBy === held.account
+    ? { asksWords: Ending.cutTo(words, MAX_ASKED) }
+    : {};
+};
+
 /**
  * Tell the agent's home Tenant its run (account/run): its compact state and what its live session
  * is on, where either changes. The listing row's run until step 5's run transitions replace it.
@@ -1280,6 +1303,8 @@ function recordRun(
             asksThing: held.reason,
             asksMachine: held.runner.name,
             asksMachineName: held.runner.displayName,
+            ...(held.lasts === true ? { asksLasts: true } : {}),
+            ...wordsAsked(held, live),
           }
         : {
             asks: asks?.account ?? null,
@@ -1341,6 +1366,8 @@ function restsOf(
     return {};
   const { started, wakeAt } = doing;
   const waits = rest?.as === "waiting" ? rest : null;
+  // A command counts for two hours, and a server runs on: its plugin then says that it rests on nothing (githost#1155).
+  const counts = rest === null || waits !== null;
   // Whoever has written back since isn't waited for any more.
   const whose = new Set(
     waits?.what.flatMap((w) =>
@@ -1361,6 +1388,7 @@ function restsOf(
       // A plugin that said only that something still runs didn't count it: one at least.
       started:
         !asleep &&
+        counts &&
         (started !== null || (doing.waits === "started" && wakeAt === null))
           ? {
               count: started?.count ?? 1,
@@ -1699,6 +1727,7 @@ const sameMachineAsk = (
     : a.account === b.account &&
       a.on === b.on &&
       a.reason === b.reason &&
+      a.lasts === b.lasts &&
       a.runner.name === b.runner.name &&
       a.runner.displayName === b.runner.displayName;
 
@@ -3032,16 +3061,19 @@ async function startAs(
     notYet !== undefined &&
     (resumes === undefined || !heardSince(resumes, notYet.at));
   // Words a goal or an answer brought are only as good as that goal: what it says now is told in their place.
-  const toldBefore =
+  const earlier =
     toldLast === undefined
-      ? null
+      ? undefined
       : agentGoal === undefined ||
           (toldLast.goalVersion === 0 && agentGoal.setAt <= toldLast.startedAt)
-        ? toldLast.message
+        ? { words: toldLast.message, by: toldLast.goalSetBy }
         : // Going on, it's told the goal's brief below, if it hasn't heard it.
           tellsNotYet || resumes !== undefined || !Goal.isHeld(agentGoal.state)
-          ? null
-          : Goal.briefOf(agentGoal.body);
+          ? undefined
+          : { words: Goal.briefOf(agentGoal.body), by: agentGoal.setBy };
+  const toldBefore = earlier?.words ?? null;
+  // Whose words the session is recorded with: who reads them goes by that (readsBrief), whoever starts it now.
+  const saidBy = toldBefore === null ? by.id : (earlier?.by ?? by.id);
   // Set before this start, its goal says only a sentence by itself: its brief goes too, to a conversation that
   // hasn't been told it, unless it's from before somebody else took the agent over (githost#831).
   const brief =
@@ -3057,7 +3089,7 @@ async function startAs(
   const carriedOn =
     resumes === undefined || toldBefore === null
       ? undefined
-      : toldLast?.startedBy === by.id
+      : saidBy === by.id
         ? toldBefore
         : withEarlierStart(toldBefore);
   // With words of whoever starts it, before them, saying where it's somebody else's. Alone, it's told as the words of
@@ -3126,6 +3158,11 @@ async function startAs(
       native_id: resumes?.nativeId ?? undefined,
       goal: goal ?? undefined,
       message: message ?? undefined,
+      // A person's own, on a computer: it waits there until that's back, and an agent hears within minutes that its
+      // couldn't start (githost#1156).
+      ...(was.asked && !isAgentId(by.id) && on.kind === "computer"
+        ? { lasts: true as const }
+        : {}),
       ...(movedOff === undefined ? { stopped_on: from } : { moved_from: from }),
       taken_over: taken,
       // Told that what stands under its name is its own. Not one taken over, which is told whom it answers to now.
@@ -3203,6 +3240,7 @@ async function startAs(
         goal,
         // Kept on, so another move has it too.
         message: message ?? toldBefore,
+        saidBy,
         renews: renewed?.id ?? null,
         resumes: resumes?.id ?? null,
         overflowed,
@@ -3230,6 +3268,7 @@ async function startAs(
           resumes === undefined && !beforeItsPerson(context, agentGoal.setAt)
             ? Goal.briefOf(agentGoal.body)
             : null,
+          agentGoal.setBy !== notYet.by,
         ),
         by: notYet.by,
         now,
@@ -4695,7 +4734,7 @@ async function assignOver(
     m.repo.repoId,
     m.issue,
   );
-  return stands
+  return stands.stands
     ? undefined
     : {
         why: "it was closed, or given to somebody else, before there was somewhere to run",
@@ -5904,11 +5943,14 @@ interface SessionStopParams {
  * `remoteControlOff`: its Remote Control goes off in the same write, by a person (requireMaySetRemoteControl). Ending
  * the session alone leaves it on, and the agent's next start is given the person's Claude login again. With no open
  * session that's all it does.
+ *
+ * `unbegun`: only a start nothing has taken yet (409 `begun` once something has), so that calling one off as its
+ * computer comes back never ends what has begun (githost/githost#1156).
  */
 async function endSession(
   access: Account.ContextAccess,
   now: number,
-  remoteControlOff = false,
+  { remoteControlOff = false, unbegun = false } = {},
 ): Promise<void> {
   const by = await StopOps.standingOf(access);
   if (remoteControlOff) requireMaySetRemoteControl(access, by, false);
@@ -5923,6 +5965,12 @@ async function endSession(
     });
     return;
   }
+  if (unbegun && open.state !== "starting")
+    throw new HttpError({
+      status: 409,
+      type: "begun",
+      message: "It isn't waiting to start anymore",
+    });
   const overdue = Session.isOverdue(open, now);
   const changed = AuditActs.byCaller(access, now, () => {
     if (remoteControlOff)
@@ -6844,8 +6892,11 @@ function followGoal(
     now: to.now,
   });
   if (set === undefined) return undefined;
-  // Its owner's listing shows what it's on: told when that changed.
-  if (Session.goalKey(set.goal) !== Session.goalKey(live.goal))
+  // Its owner's listing shows what it's on, and what was asked while its start waits: told when either changed.
+  if (
+    Session.goalKey(set.goal) !== Session.goalKey(live.goal) ||
+    set.message !== live.message
+  )
     recordNow(context);
   if (to.by !== accountId)
     TellingOps.enqueueLine(context, {
@@ -7443,6 +7494,7 @@ function startingFor(
               reason: held.reason,
               mine: held.person === by,
               machine: held.machine,
+              ...(held.lasts === true ? { lasts: true } : {}),
             } satisfies Session.MachineHeld,
           }),
     },
@@ -8014,6 +8066,15 @@ function readsBrief(
   by: number,
   at: number,
 ): boolean {
+  const principal = AccountOps.principalOf(access);
+  return (
+    readsEveryBrief(access, at) ||
+    (principal !== undefined && principal.token === null && principal.id === by)
+  );
+}
+
+/** Whether this caller reads a brief given at `at` whoever wrote it: readsBrief, but for its writer. */
+function readsEveryBrief(access: Account.ContextAccess, at: number): boolean {
   // It was said to the agent: the agent reads it on any credential of its own.
   if (AccountOps.isSelf(access)) return true;
   const { sql, entity } = access.context;
@@ -8022,7 +8083,6 @@ function readsBrief(
     principal !== undefined &&
     principal.token === null &&
     (AccountOps.isPersonOwner(access) ||
-      principal.id === by ||
       (chainOf(access.context).includes(principal.id) &&
         at >=
           ChainSince.sinceOf(
@@ -8046,16 +8106,23 @@ function viewFor(
       session.state,
       SessionSql.selectMachine(sql, entity.accountId).state,
     );
+  const view = Session.viewOf(session);
   return sessionAs(
     {
-      ...Session.viewOf(session),
+      ...view,
+      // For having started it, they read what they said, and not the brief somebody else wrote that went before it.
+      message:
+        view.message === null || readsEveryBrief(access, session.goalSetAt)
+          ? view.message
+          : ownWords(view.message),
       wakeRefused: wakeRefusedAs(session, () =>
         mayName(access, session.runnerOwnerId),
       ),
       ...(queued ? { queued } : {}),
     },
     reading,
-    // Whoever last set its goal wrote it: the start, or a goal set since, which replaces it (followGoal).
+    // Whoever last set its goal wrote it: the start, or a goal set since, which replaces it (followGoal). A start that
+    // kept an earlier one's words has them under whoever said those (startAs).
     readsBrief(access, session.goalSetBy, session.goalSetAt),
   );
 }
@@ -8406,6 +8473,7 @@ function heldOf(
         ? { name: ask.runner.name, displayName: ask.runner.displayName }
         : null,
     since: ask.at,
+    ...(ask.lasts === true ? { lasts: true } : {}),
   };
 }
 
@@ -12276,6 +12344,7 @@ export {
   takeAnswers,
   takeMerge,
   requireActingFor,
+  runnerQueueAccess,
   tellRested,
   tellUnheard,
   tellLink,

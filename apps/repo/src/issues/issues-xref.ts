@@ -372,6 +372,9 @@ function received(
         { act: by.act ?? Acts.NOBODY },
       );
     }
+    // It may be the fix of what's failing.
+    if (here && source.isPull)
+      DefaultChecksOps.itemChanged(context, number, now);
     return true;
   });
 }

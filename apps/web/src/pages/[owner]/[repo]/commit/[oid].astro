@@ -34,7 +34,7 @@ const from = /^[1-9]\d{0,8}$/.test(pullParam) ? Number(pullParam) : undefined;
 // link, shown then. Past 100 check runs, the checks are a window: the first page and the slice
 // Load more asked for (checks_after, repo's cursor), with repo's roll-up of them all: at most two
 // more calls, whatever the count. One that an agent put on the default branch by itself has what it was asked for and what
-// it does to the words of its pages (11, with the other commits of its push, the goals its agent had, and whether the reader may answer the one that waits; a goal set as another repository's issue has that read in place of the request's words). One on the default branch has where it went out as well (5, lib/repo/went-out.ts). Twenty-four at most, and one more for a commit that's late (its message).
+// it does to the words of its pages (11, with the other commits of its push, the goals its agent had, and whether the reader may answer the one that waits; a goal set as another repository's issue has that read in place of the request's words). One on the default branch has where it went out as well (6, lib/repo/went-out.ts, and who put there what is). Twenty-five at most, and one more for a commit that's late (its message).
 const checksAfter = Astro.url.searchParams.get("checks_after") ?? undefined;
 const s = Astro.locals.services;
 // An abbreviated id (repo looks it up among every commit, and says when it's ambiguous) moves to

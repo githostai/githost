@@ -1,11 +1,13 @@
 // Whether the default branch passes (default-checks-ops.ts): which commit decides, what stands while a
 // newer one is checked, who's on a failure, and that the Tenant is told only of a change.
+import { AGENT_IDS } from "@githost/directory/read";
 import { describe, expect, it } from "vitest";
 import * as CiOps from "../src/ci/ci-ops.ts";
 import type * as Ci from "../src/ci/ci.ts";
 import * as CiSql from "../src/ci/ci-sql.ts";
 import * as DefaultChecksOps from "../src/default-checks/default-checks-ops.ts";
 import type * as DefaultChecks from "../src/default-checks/default-checks.ts";
+import * as PullsOps from "../src/pulls/pulls-ops.ts";
 import * as IssuesOps from "../src/issues/issues-ops.ts";
 import * as RefsOps from "../src/refs/refs-ops.ts";
 import { ZERO_OID } from "../src/refs/refs.ts";
@@ -409,7 +411,12 @@ describe("a check that failed, when others pass on a newer commit (githost#1147)
       check(access, D, "unit", "success", T0 + 9);
       return { both, one, none: last(access) };
     });
-    expect(out.both).toMatchObject({ commit: B, check: { name: "lint" } });
+    expect(out.both).toMatchObject({
+      commit: B,
+      check: { name: "lint" },
+      others: { count: 1, names: ["nightly"] },
+    });
+    expect(out.one).not.toHaveProperty("others");
     expect(out.one).toMatchObject({
       state: "failing",
       since: T0 + 1,
@@ -417,6 +424,38 @@ describe("a check that failed, when others pass on a newer commit (githost#1147)
       check: { name: "nightly" },
     });
     expect(out.none).toMatchObject({ state: "passing", commit: D });
+  });
+
+  it("says what else failed when a longer check fails after the one that's named, and counts past the first few", async () => {
+    const out = await withCollab((access) => {
+      push(access, ZERO_OID, A, T0);
+      check(access, A, "quick", "failure", T0 + 1);
+      const alone = last(access);
+      check(access, A, "gate", "failure", T0 + 2);
+      const two = last(access);
+      for (const name of ["b", "c", "d"])
+        check(access, A, name, "failure", T0 + 3);
+      const five = last(access);
+      push(access, A, B, T0 + 4);
+      for (const name of ["quick", "b", "c", "d"])
+        check(access, B, name, "success", T0 + 5);
+      return { alone, two, five, gate: last(access) };
+    });
+    expect(out.alone).not.toHaveProperty("others");
+    expect(out.two).toMatchObject({
+      check: { name: "quick" },
+      others: { count: 1, names: ["gate"], running: false },
+    });
+    expect(out.five).toMatchObject({
+      check: { name: "quick" },
+      others: { count: 4, names: ["b", "c", "d"] },
+    });
+    expect(out.gate).toMatchObject({
+      state: "failing",
+      since: T0 + 1,
+      check: { name: "gate" },
+    });
+    expect(out.gate).not.toHaveProperty("others");
   });
 
   it("counts a long test that ends after newer commits have passed theirs, unless it passed on one of them", async () => {
@@ -495,6 +534,42 @@ describe("a check that failed, when others pass on a newer commit (githost#1147)
       check: { name: "test (18)" },
     });
     expect(out.now).toMatchObject({ state: "passing", commit: C });
+  });
+
+  it("names the workflow of the one that failed, and whether it can be started by hand", async () => {
+    const out = await withCollab((access) => {
+      const { sql } = access.context;
+      push(access, ZERO_OID, A, T0);
+      ran(
+        access,
+        "night.yml",
+        A,
+        [{ name: "all", conclusion: "failure" }],
+        T0 + 1,
+      );
+      const { id, name } = sql
+        .exec<{ id: number; name: string }>(
+          "SELECT workflow_id AS id, name FROM ci_workflows",
+        )
+        .one();
+      const not = last(access).last;
+      sql.exec(
+        "UPDATE ci_workflows SET asks = ?",
+        JSON.stringify([
+          ["schedule", null],
+          ["workflow_dispatch", null],
+        ]),
+      );
+      push(access, A, B, T0 + 2);
+      check(access, B, "lint", "success", T0 + 3);
+      return { id, name, not, can: last(access).last };
+    });
+    expect(out.not).toMatchObject({ workflow: out.id, byHand: null });
+    expect(out.can).toMatchObject({
+      workflow: out.id,
+      byHand: out.name,
+      again: "no",
+    });
   });
 
   it("ends one whose workflow is turned off, or gone from the branch, and no other's", async () => {
@@ -723,6 +798,104 @@ describe("who's on a failing default branch", () => {
     expect(out.anew).toMatchObject({ state: "failing", commit: D, on: null });
   });
 
+  it("says who that's assigned to as it changes, for the owner's Tenant to judge (githost#1130)", async () => {
+    const agent = AGENT_IDS + 44;
+    const on = await withCollab((access) => {
+      push(access, ZERO_OID, A, T0);
+      check(access, A, "gate", "failure", T0 + 1);
+      const n = open(access, "gate fails", "At " + A, T0 + 2);
+      const nobody = last(access).on;
+      // People's ids come before any agent's, so three of them would leave it out.
+      const assign = (mode: "add" | "remove", now: number) => {
+        IssuesOps.assignIssue(access, owner, n, [1, 2, 3, agent], mode, now);
+        return last(access).on;
+      };
+      return {
+        nobody,
+        given: assign("add", T0 + 3),
+        taken: assign("remove", T0 + 4),
+      };
+    });
+    expect(on.nobody).not.toHaveProperty("assigned");
+    expect(on.given).toMatchObject({ assigned: [agent] });
+    expect(on.taken).toEqual(on.nobody);
+  });
+
+  it("says which open pull request would close it, until that's closed or merged (githost#1130)", async () => {
+    const out = await withCollab((access) => {
+      push(access, ZERO_OID, A, T0);
+      check(access, A, "gate", "failure", T0 + 1);
+      const n = open(access, "gate fails", "At " + A, T0 + 2);
+      const other = open(access, "Tidy", "", T0 + 2);
+      const pull = (
+        body: string,
+        base: string,
+        now: number,
+        by = acting(AGENT, "write", OWNER),
+      ) => {
+        push(access, ZERO_OID, B, now, "refs/heads/fix-" + String(now));
+        return PullsOps.openPull(
+          access,
+          by,
+          {
+            create: {
+              title: "Read the ready list",
+              body,
+              head: { ref: "fix-" + String(now), oid: B, repoId: 1001 },
+              base: { ref: base, oid: A, repoId: 1001 },
+            },
+            mentions: [],
+          },
+          now,
+        ).number;
+      };
+      const main = access.context.entity.defaultBranch;
+      const fix = () => last(access).on?.fix;
+      pull(`See #${String(n)}, fixes #${String(other)}`, main, T0 + 3);
+      pull(`Fixes #${String(n)}`, "release", T0 + 4);
+      const none = fix();
+      const first = pull(`Fixes #${String(n)}`, main, T0 + 5);
+      const found = fix();
+      edit(access, first, { state: "closed" }, T0 + 6);
+      const closed = fix();
+      edit(access, first, { state: "open" }, T0 + 7);
+      const again = fix();
+      // Anybody may say that theirs closes it, and theirs isn't what Home calls the fix.
+      pull(`Fixes #${String(n)}`, main, T0 + 8, acting(33, null));
+      const stranger = fix();
+      const rewrite = (body: string, now: number) => {
+        IssuesOps.editIssue(
+          access,
+          owner,
+          { number: first, patch: { body }, mentions: [] },
+          now,
+        );
+        return fix();
+      };
+      const unnamed = rewrite("Reads the ready list", T0 + 9);
+      return {
+        none,
+        first,
+        found,
+        closed,
+        again,
+        stranger,
+        unnamed,
+        named: rewrite(`Closes #${String(n)}`, T0 + 10),
+      };
+    });
+    expect(out).toEqual({
+      none: undefined,
+      first: out.first,
+      found: out.first,
+      closed: undefined,
+      again: out.first,
+      stranger: out.first,
+      unnamed: undefined,
+      named: out.first,
+    });
+  });
+
   it("counts an issue or pull request that says the branch and the check are failing, and no comment that does (githost#388)", async () => {
     const said = await withCollab((access) => {
       push(access, ZERO_OID, A, T0);
@@ -765,6 +938,37 @@ describe("who's on a failing default branch", () => {
       notFailing: false,
       within: false,
       comment: null,
+    });
+  });
+
+  it("counts an issue about any check that stands failed, by its name or its commit, and not about one that passed since (githost#1147)", async () => {
+    const out = await withCollab((access) => {
+      const branch = access.context.entity.defaultBranch;
+      push(access, ZERO_OID, A, T0);
+      check(access, A, "lint", "failure", T0 + 1);
+      push(access, A, B, T0 + 2);
+      check(access, B, "quick", "failure", T0 + 3);
+      check(access, B, "gate", "failure", T0 + 4);
+      push(access, B, C, T0 + 5);
+      check(access, C, "links", "failure", T0 + 6);
+      const named = last(access).check?.name;
+      const about = (title: string, body = "") => {
+        const n = open(access, title, body, T0 + 7);
+        const found = last(access).on?.number === n;
+        edit(access, n, { state: "closed" }, T0 + 8);
+        return found;
+      };
+      const words = about(`gate fails on ${branch}`);
+      const commit = about("Something broke", "Since " + B + ".");
+      push(access, C, D, T0 + 9);
+      check(access, D, "gate", "success", T0 + 10);
+      return { named, words, commit, passed: about(`gate fails on ${branch}`) };
+    });
+    expect(out).toEqual({
+      named: "links",
+      words: true,
+      commit: true,
+      passed: false,
     });
   });
 

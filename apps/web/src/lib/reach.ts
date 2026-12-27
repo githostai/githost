@@ -70,6 +70,8 @@ export interface ReachRead {
     reason: Session.MachineAskReason;
     /** Which one: to that person alone. */
     machine: { name: string; display_name: string } | null;
+    /** It waits however long that takes; absent where the start ends by itself after a while. */
+    lasts?: true | undefined;
   } | null;
   /** When the Claude usage limit it's waiting on resets; null: none, or not the viewer's to know. */
   limited_until: string | null;
@@ -199,7 +201,7 @@ export function unheardPieces(
       ? null
       : [
           {
-            text: `No agent reads this now.${hears.writes ? " To have one look now, write its @name." : ""}`,
+            text: `No agent reads this now.${hears.writes ? " To have one look now, type @ and choose it." : ""}`,
           },
         ];
   const noun = kind === "pull" ? "pull request" : "issue";
@@ -227,7 +229,7 @@ export function unheardPieces(
       text:
         others.length === 0
           ? ` is assigned to this ${noun}, and reads this when it next works.${hears.writes ? ` To have it look now, write @${first}.` : ""}`
-          : ` are assigned to this ${noun}, and read this when they next work.${hears.writes ? " To have one look now, write its @name." : ""}`,
+          : ` are assigned to this ${noun}, and read this when they next work.${hears.writes ? " To have one look now, type @ and choose it." : ""}`,
     },
   ];
 }
@@ -467,6 +469,7 @@ function heldPieces(
     person: person === "" ? null : person,
     mine: person === viewer,
     asleep: state === "asleep",
+    lasts: held.lasts,
   }).line;
   if (machine === null || on !== "codespace" || asksNobody(reason))
     return [{ text: line }];

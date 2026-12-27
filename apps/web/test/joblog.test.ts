@@ -1,6 +1,7 @@
 // lib/joblog.ts: log lines, ANSI colour (SGR) to theme classes, sections by step.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { CiStep } from "../src/lib/ci.ts";
 import {
   ansi,
   holdLines,
@@ -8,6 +9,8 @@ import {
   LOG_STORE_MS,
   type LogLine,
   logProgress,
+  sections,
+  sectionState,
   tailText,
 } from "../src/lib/joblog.ts";
 
@@ -143,4 +146,21 @@ void test("a live log is whole, cut where its runner stopped, or still coming", 
     logProgress(ended(1000), { ...page, complete: true, text: "" }, now),
     "moved",
   );
+});
+
+void test("a job that failed before its first step failed in its setup, which says so, and one whose steps ran didn't (githost#1130)", () => {
+  const { lines: setup } = lines("No action could be fetched\n");
+  const step = (status: string, conclusion: string | null) =>
+    ({ number: 1, name: "Test", status, conclusion }) as CiStep;
+  const failed = { status: "completed", conclusion: "failure" };
+  const at = (steps: CiStep[], job: Parameters<typeof sectionState>[2]) =>
+    sectionState(sections(setup, steps), 0, job);
+  assert.equal(at([], failed), "failure");
+  assert.equal(at([step("completed", "skipped")], failed), "failure");
+  assert.equal(at([step("completed", "failure")], failed), "success");
+  assert.equal(
+    at([], { status: "in_progress", conclusion: null }),
+    "in_progress",
+  );
+  assert.equal(at([], { ...failed, conclusion: "success" }), "neutral");
 });

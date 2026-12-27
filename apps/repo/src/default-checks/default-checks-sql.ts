@@ -1,5 +1,6 @@
 // The default-checks aspect's tables: one row for the branch, and the issues that name its failure.
 import type { SqlStorage } from "@cloudflare/workers-types";
+import { AGENT_IDS } from "@githost/directory/read";
 import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../migrations/default-checks/0001-default-checks.sql";
 import standing0001 from "../../migrations/default-checks-standing/0001-standing.sql";
@@ -70,6 +71,9 @@ type Stored = {
   readonly failed: string;
   readonly sent: string | null;
 };
+
+/** The most of an issue's assignees that are told. */
+const MAX_ASSIGNED = 3;
 
 /** The most links kept: the newest ones. */
 const MAX_LINKS = 50;
@@ -296,6 +300,19 @@ function workflowPath(sql: SqlStorage, workflowId: number): string | undefined {
     .toArray()[0]?.path;
 }
 
+/** A workflow's name, where it can be started by hand, as the default branch's file last said (ci_workflows.asks). */
+function byHand(sql: SqlStorage, workflowId: number): string | null {
+  return (
+    sql
+      .exec<{ readonly name: string }>(
+        "SELECT w.name AS name FROM ci_workflows w, json_each(w.asks) a WHERE w.workflow_id = ? " +
+          "AND json_extract(a.value, '$[0]') = 'workflow_dispatch' LIMIT 1",
+        workflowId,
+      )
+      .toArray()[0]?.name ?? null
+  );
+}
+
 /** The checks that stand failed; undefined where that isn't known as of `sent`, what the Tenant has. */
 function selectStanding(
   sql: SqlStorage,
@@ -394,6 +411,21 @@ function hasLink(sql: SqlStorage, number: number): boolean {
   );
 }
 
+/** Whether an issue or pull request here, by its text or a comment, names one that's linked: a seek on issue_events_xref for each linked one. */
+function namesLinked(sql: SqlStorage, repoId: number, number: number): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM default_checks_links l CROSS JOIN issue_events e INDEXED BY issue_events_xref ON e.number = l.number " +
+          "WHERE e.event = 'cross-referenced' AND json_extract(e.data, '$.sourceRepoId') = ? " +
+          "AND json_extract(e.data, '$.sourceNumber') = ? LIMIT 1",
+        repoId,
+        number,
+      )
+      .toArray().length > 0
+  );
+}
+
 function clearLinks(sql: SqlStorage): void {
   sql.exec("DELETE FROM default_checks_links");
 }
@@ -414,9 +446,23 @@ function selectOn(sql: SqlStorage, since: number): DefaultChecks.On | null {
       since,
     )
     .toArray()[0];
-  return r === undefined
-    ? null
-    : { number: r.number, title: r.title, isPull: r.isPull !== 0 };
+  if (r === undefined) return null;
+  // Agents alone: only they are named, and people's ids come first.
+  const assigned = sql
+    .exec<{ readonly id: number }>(
+      "SELECT account_id AS id FROM issue_assignees WHERE number = ? AND account_id >= ? ORDER BY account_id LIMIT ?",
+      r.number,
+      AGENT_IDS,
+      MAX_ASSIGNED,
+    )
+    .toArray()
+    .map(({ id }) => id);
+  return {
+    number: r.number,
+    title: r.title,
+    isPull: r.isPull !== 0,
+    ...(assigned.length === 0 ? {} : { assigned }),
+  };
 }
 
 /** The commit workflow run `runId` ran on. */
@@ -429,10 +475,12 @@ function selectRunHead(sql: SqlStorage, runId: number): string | undefined {
 }
 
 export {
+  byHand,
   clearLinks,
   failing,
   finished,
   hasLink,
+  namesLinked,
   migrations,
   movedTo,
   passedAt,

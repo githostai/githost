@@ -87,7 +87,10 @@ async function callGoal(s: Services, form: FormData): Promise<GoalActed> {
   const agent = formText(form, "login");
   const id = agentOf(form);
   const verdict = formText(form, "verdict");
-  const reason = formText(form, "reason").trim();
+  const said = formText(form, "reason").trim();
+  // What githost adds to the reader's words, where a page wrote some for them (AskOnline.astro): never in place of theirs.
+  const besides = formText(form, "besides").trim();
+  const reason = said === "" || besides === "" ? said : `${said}\n\n${besides}`;
   // The goal as the reader saw it: one set anew since then refuses the answer (409), said on the row.
   const seen = formText(form, "version");
   const version = /^\d{1,15}$/.test(seen) ? Number(seen) : null;

@@ -24,8 +24,15 @@ export function usdExact(n: number): string {
 }
 
 /**
+ * A budget as it was set, less any part of a cent from a dollar up: one set as how much more an agent may spend is that
+ * on top of what's gone, which comes in fractions of a cent.
+ */
+export const usdBudget = (n: number): string =>
+  usdExact(n < 1 ? n : Math.floor(Math.round(n * 1_000_000) / 10_000) / 100);
+
+/**
  * Spent or left, in cents rounded down, never up: an agent shown "$0.10 left" has at least that.
- * (A budget is shown as it was set, with `usdExact`.)
+ * (A budget is shown as it was set, with `usdBudget`.)
  */
 export function usdDown(n: number): string {
   // To the micro-dollar first, so a float a hair under a cent doesn't lose it.

@@ -74,7 +74,7 @@ export default async function walk(w: Walk): Promise<void> {
   const its = await words("/agents/harbor/agents-routes");
   check(
     "agents-routes on its page",
-    its.includes("Waiting for you"),
+    its.includes("It says it's done, and waits for your"),
     its.slice(0, 500),
   );
   await shot("agents-routes", true);
@@ -122,8 +122,12 @@ export default async function walk(w: Walk): Promise<void> {
     verdict: "done",
     reason: "They do.",
   });
+  // The row keeps its place on the open page, and says that it's over (githost#981).
   const gone = await leadWaits
-    .waitFor({ state: "detached", timeout: 60_000 })
+    .and(page.locator("[data-live-over]"))
+    .or(page.locator("main:not(:has(.wt-name[title='" + LEAD + "']))"))
+    .first()
+    .waitFor({ timeout: 60_000 })
     .then(
       () => true,
       () => false,
@@ -272,7 +276,7 @@ export default async function walk(w: Walk): Promise<void> {
   // The newest to wait, so it may be named under the rows, as the lead was.
   const line = page
     .locator(".wt-row", { hasText: WHICH })
-    .or(page.locator('.wt-also a[href="/agents/mara/elsewhere"]'));
+    .or(page.locator(".wt-lines > li", { hasText: WHICH }));
   check("and it's in what waits for her", await line.isVisible());
   await views("home-elsewhere", "/");
   await words("/");
@@ -289,10 +293,14 @@ export default async function walk(w: Walk): Promise<void> {
     },
   );
   const from = Date.now();
-  const letGo = await line.waitFor({ state: "detached", timeout: 90_000 }).then(
-    () => true,
-    () => false,
-  );
+  // Its line keeps its place too, and says that it's over (githost#1160).
+  const letGo = await line
+    .and(page.locator("[data-live-over]"))
+    .waitFor({ timeout: 90_000 })
+    .then(
+      () => true,
+      () => false,
+    );
   check("left open, Home lets go of an answered question", letGo, {
     ms: Date.now() - from,
     told: told.status,

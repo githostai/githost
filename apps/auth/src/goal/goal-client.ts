@@ -15,7 +15,8 @@ async function getGoal(
   ref: Account.Ref,
 ): Promise<Goal.Read> {
   const response = await Client.callAccount(access, ref, "GET", "/goal", null);
-  return await response.json<Goal.Read>();
+  const goal = await response.json<Older<Goal.Read, "asked">>();
+  return { ...goal, asked: goal.asked ?? null };
 }
 
 /** `GET /goal/opens`: whether the agent could be given an issue in `repo` ("owner/name"). */
@@ -126,8 +127,15 @@ async function endTurn(
   const response = await Client.callAccount(access, ref, "POST", "/goal/turn", {
     json: body,
   });
-  const turn = await response.json<Older<Goal.Turn, "stepAsked">>();
-  return { ...turn, stepAsked: turn.stepAsked ?? false };
+  const { goal, ...turn } = await response.json<
+    Omit<Goal.Turn, "goal"> & {
+      readonly goal: Older<NonNullable<Goal.Turn["goal"]>, "setBy"> | null;
+    }
+  >();
+  return {
+    ...turn,
+    goal: goal === null ? null : { ...goal, setBy: goal.setBy ?? null },
+  };
 }
 
 /** `POST /goal/rest`: the agent rests, its goal unmet. */

@@ -950,8 +950,10 @@ export interface CodeActions {
       next: string | null;
       scanned: number;
       skipped?: number;
-      /** Asked with `whose`: the version read has been the default branch's tip, which still holds it (code-ops.ts `hasLanded`). */
+      /** Asked with `whose`: the version read has been the default branch's tip, which still holds it (code-ops.ts `landing`). */
       landed?: true | undefined;
+      /** Asked with `whose`, in place of `landed`: the version is the last head of this pull request, whose merge the default branch holds. */
+      mergedPull?: number | undefined;
     };
   };
   /** A commit against its first parent. 404 "commit not found". */
@@ -2316,6 +2318,11 @@ export interface ImportRequest extends Granted, Sizing {
   head: { ref: string; oid: string } | null;
   /** A path-limited writer's scopes (pathgrant.rs Spec: `{s: paths[][]}`), for one only. */
   pathGrant: { s: string[][]; n?: string[] } | null;
+  /**
+   * What a read by id is checked against. A bundle of only what's new may lean on objects the listed
+   * packs hold, which are added to its pack (thin.rs): only ones a read by id may be given.
+   */
+  readable: Omit<Readable, "ids">;
   /** Push protection for githost's own tokens, as ReceiveHead's `tokens`. Other services' keys never refuse an import. */
   tokens?: Omit<TokensRule, "outside"> | undefined;
 }

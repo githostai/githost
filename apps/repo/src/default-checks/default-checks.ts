@@ -13,6 +13,13 @@ interface On {
   readonly number: number;
   readonly title: string;
   readonly isPull: boolean;
+  /**
+   * The agents it's assigned to, the first few by id. For the owner's Tenant alone, which says which of them the reader may
+   * know of (asked-for-ops.ts withWorking); no reader is answered these. Absent where it's no agent's.
+   */
+  readonly assigned?: readonly number[] | undefined;
+  /** Where it's an issue: the newest open pull request, by an owner, member or collaborator, that closes it when it merges, so the fix isn't in yet (githost#1130). */
+  readonly fix?: number | undefined;
 }
 
 /** A check's last failure on the branch, and whether it has been tried since. */
@@ -23,11 +30,23 @@ interface Last {
   /** Its page and its run there, as Check has them. */
   readonly url: string | null;
   readonly run: number | null;
+  /** The workflow it's a job of, whose runs say whether it has been tried since; null for any other check. */
+  readonly workflow: number | null;
+  /** That workflow's name where it can be started by hand, as the default branch has it. A reader is answered it only where they could start it. */
+  readonly byHand: string | null;
   /**
    * `running`: it's running again, there or on a newer commit. `no`: there are newer commits, and it hasn't finished on
    * one, so it may be fixed already. Null: it failed on the newest commit.
    */
   readonly again: "running" | "no" | null;
+}
+
+/** The other checks that failed and haven't passed since: how many, and the names of the first few, the newest failure first. */
+interface Others {
+  readonly count: number;
+  readonly names: readonly string[];
+  /** Any of them is running again. */
+  readonly running: boolean;
 }
 
 interface DefaultChecks {
@@ -44,6 +63,8 @@ interface DefaultChecks {
    * other checks and not had this one (githost#1147). Absent from a release before this.
    */
   readonly last?: Last | undefined;
+  /** What else stands failed beside the named check. Absent where nothing does, and from a release before this. */
+  readonly others?: Others | undefined;
   /**
    * The branch's newest commit, when it isn't the one this answer is from: its checks are running, or
    * it has none that finished (no checks, or cancelled ones).
@@ -53,4 +74,4 @@ interface DefaultChecks {
   readonly on: On | null;
 }
 
-export type { Check, DefaultChecks as Val, Last, On };
+export type { Check, DefaultChecks as Val, Last, On, Others };

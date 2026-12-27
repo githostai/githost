@@ -16,6 +16,7 @@ import {
 } from "../account/shows-done.ts";
 import type { RefsNow } from "../status-refs.ts";
 import { statusWords } from "../status-html.ts";
+import type { Whole } from "./whole-question.ts";
 import {
   askInMessage,
   askShown,
@@ -42,6 +43,7 @@ import {
   issuePath,
   pullPath,
 } from "../format.ts";
+import { gist } from "../feedrows.ts";
 import { visibleTextParts } from "../visible-name.ts";
 import { justClosed, messageAsked } from "../account/closed-question.ts";
 import {
@@ -95,6 +97,10 @@ export interface WaitingRow {
   readonly key: string;
   /** What an agent was asked for, in the words it was asked in: what the reader remembers it by (githost#1124). Undefined where that isn't known. */
   readonly askedFor?: string | undefined;
+  /** The reader asked for that: every row says so, wherever it stands, since nobody could tell what came of theirs (githost#1130). */
+  readonly byYou?: true | undefined;
+  /** When they did; undefined where that isn't known. */
+  readonly askedAt?: number | undefined;
   /** Who waits, by login; null where nobody is known to, as with a computer's question. */
   readonly who: string | null;
   /** The agent that started it, by login, where that isn't the reader; null where a person did, or for a person. */
@@ -106,6 +112,8 @@ export interface WaitingRow {
   readonly stands: Stands;
   /** What it asks, in its own words as it wrote them; null where they aren't here, or it asked for something with a name of its own. */
   readonly quote: string | null;
+  /** All that it wrote there, where that's here: the row shows it whole (githost#1160). */
+  readonly whole?: Whole | undefined;
   /** It has a question open in its session: which one, the reader's Inbox says (githost#841). */
   readonly session?: true | undefined;
   /** The command or the file it asks to be allowed, as it is, or the start of its first line; undefined for any other question. */
@@ -144,6 +152,10 @@ export interface WaitingRow {
   readonly act: { readonly label: string; readonly href: string } | null;
   /** The reader may close the question without answering: the issue it's on, the message (messageAsked), or null for one whose id isn't here. Undefined for anything else. */
   readonly closes: string | null | undefined;
+  /** Its start waits for a computer however long that takes, and the reader may call it off (githost/githost#1156). */
+  readonly callsOff?: true | undefined;
+  /** With `callsOff`: how what the reader asked for begins, in their own words, where they asked in any. */
+  readonly asked?: string | undefined;
 }
 
 /** What each kind in the reader's Inbox says of who asked, before its title. */
@@ -208,6 +220,10 @@ function onItsPage(
   }
 }
 
+/** What an agent was asked for, and whether the reader asked. */
+type AskedFor = Pick<LedGoal, "sentence" | "titled" | "byYou"> &
+  Partial<Pick<LedGoal, "setAt">>;
+
 /** What Home has read that says who waits. */
 export interface WaitingFrom {
   /** The agents the reader leads directly, by login. */
@@ -223,7 +239,7 @@ export interface WaitingFrom {
   /** When the reader answered those messages, by id: only those they have. */
   readonly answered: ReadonlyMap<string, number>;
   /** What the reader's agents were asked for, by id. */
-  readonly askedFor: ReadonlyMap<number, Pick<LedGoal, "sentence" | "titled">>;
+  readonly askedFor: ReadonlyMap<number, AskedFor>;
   /** The repositories the reader reads, by id. */
   readonly names: ReadonlyMap<number, string>;
   /** The titles of what their goals name. */
@@ -240,7 +256,10 @@ function askedIn(
   from: WaitingFrom,
   agent: { readonly id: number; readonly login: string },
   on: On | null,
-): Pick<WaitingRow, "quote" | "words" | "on" | "act" | "closes"> | null {
+): Pick<
+  WaitingRow,
+  "quote" | "whole" | "words" | "on" | "act" | "closes"
+> | null {
   const repo = on === null ? undefined : from.names.get(on.repoId);
   if (on === null || repo === undefined) return null;
   const page = (on.type === "PullRequest" ? pullPath : issuePath)(
@@ -253,6 +272,7 @@ function askedIn(
   const line = from.ready.find((l) => l.href.split("#")[0] === page);
   return {
     quote: said?.words ?? null,
+    whole: said?.whole,
     words: said === null ? "Asked you on" : "On",
     on: { title: line?.title ?? `${repo}#${String(on.number)}`, href },
     act: { label: "Answer there", href: toAnswer(href) },
@@ -265,8 +285,8 @@ function onIts(
   from: WaitingFrom,
   login: string,
   why: string | null,
-  goal: Pick<LedGoal, "sentence" | "titled"> | null = null,
-): Pick<WaitingRow, "quote" | "words" | "on" | "act" | "closes"> {
+  goal: AskedFor | null = null,
+): Pick<WaitingRow, "quote" | "whole" | "words" | "on" | "act" | "closes"> {
   const { words, label, at } = onItsPage(why);
   const need = from.needs?.agents.find(
     (a) => a.agent.login === login && a.need === "asks" && a.why === why,
@@ -284,6 +304,10 @@ function onIts(
     why === "message" && text !== undefined ? askInMessage(text) : null;
   return {
     quote,
+    whole:
+      quote === null || text === undefined
+        ? undefined
+        : { text, paragraphs: 1 },
     words:
       done !== null
         ? `It ${saysDoneWords(done)}${FOR_DONE}`
@@ -309,12 +333,17 @@ function onIts(
 const heldRow = (
   held: HeldAsk,
   login: string,
-): Pick<WaitingRow, "quote" | "words" | "on" | "act" | "closes"> => ({
+): Pick<
+  WaitingRow,
+  "quote" | "words" | "on" | "act" | "closes" | "callsOff" | "asked"
+> => ({
   quote: null,
   words: held.line,
   on: null,
   act: held.at ?? { label: "Open its page", href: accountPath(login, "agent") },
   closes: undefined,
+  ...(held.lasts ? { callsOff: true } : {}),
+  ...(held.asked === undefined ? {} : { asked: held.asked }),
 });
 
 /**
@@ -629,6 +658,7 @@ function readyRow(l: ReadyLine, look: Asked | null = null): WaitingRow {
     going: false,
     stands: l.kind === "mention" ? "until-you" : "asked",
     quote: l.quote,
+    whole: l.whole,
     words:
       look !== null
         ? "Asks you to look at"
@@ -743,21 +773,37 @@ function stepRow(l: ReadyLine, step: NonNullable<ReadyLine["step"]>) {
 const LAST = Number.MAX_SAFE_INTEGER;
 
 /** What each agent was asked for, by login: from its goal, or else from the message in which it said that's done. */
-const goalsOf = (from: WaitingFrom): ReadonlyMap<string, string> =>
+const goalsOf = (
+  from: WaitingFrom,
+): ReadonlyMap<string, Pick<WaitingRow, "askedFor" | "byYou" | "askedAt">> =>
   new Map([
     ...(from.needs?.agents ?? []).flatMap(({ agent, message_id: id }) => {
       const text = id === null ? undefined : from.messages.get(id);
-      const sentence =
-        from.askedFor.get(agent.id)?.sentence ??
-        (text === undefined ? null : goalInMessage(text));
-      return agent.login === null || sentence === null
+      const known = from.askedFor.get(agent.id);
+      const askedFor =
+        known?.sentence ?? (text === undefined ? null : goalInMessage(text));
+      return agent.login === null || askedFor === null
         ? []
-        : [[agent.login, sentence] as const];
+        : [
+            [
+              agent.login,
+              { askedFor, byYou: known?.byYou, askedAt: known?.setAt },
+            ] as const,
+          ];
     }),
     ...from.led.flatMap((a) =>
       a.goal === null || a.goal.sentence === ""
         ? []
-        : [[a.login, a.goal.sentence] as const],
+        : [
+            [
+              a.login,
+              {
+                askedFor: a.goal.sentence,
+                byYou: a.goal.byYou,
+                askedAt: a.goal.setAt,
+              },
+            ] as const,
+          ],
     ),
   ]);
 
@@ -769,7 +815,7 @@ export interface Brief {
   readonly says: string;
 }
 
-const saysDone = (r: WaitingRow): boolean =>
+export const saysDone = (r: WaitingRow): boolean =>
   r.done === true || r.words.endsWith(FOR_DONE);
 
 /** `words` as they go on from a name, with nothing that led on to a title. */
@@ -786,7 +832,8 @@ export function briefOf(r: WaitingRow): Brief {
     title: title ?? (r.who === null ? r.words : r.who),
     href: (agent ? r.act?.href : undefined) ?? r.on?.href ?? r.act?.href ?? "",
     says: saysDone(r)
-      ? "says it's done"
+      ? // "Says it's done" alone was nearly reported as done (githost#1130).
+        "says it's done, and waits for you to check"
       : r.quote !== null
         ? `asks: “${askShown(statusWords(r.quote))}”`
         : r.stands === "left"
@@ -867,13 +914,29 @@ export function waitingOf(from: WaitingFrom): readonly WaitingRow[] {
       ? STANDS.length + 1
       : r.going
         ? STANDS.length
-        : // A question holds its agent up; one that says it's done has nothing left to do meanwhile (githost#1124).
-          STANDS.indexOf(r.stands) + (saysDone(r) ? 0.5 : 0);
+        : // Among those that stand alike, what the reader asked for themselves comes first: theirs was the fourth line under
+          // questions from agents they had never written to (githost#1130). Then a question, which holds its agent up; one
+          // that says it's done has nothing left to do meanwhile (githost#1124).
+          STANDS.indexOf(r.stands) +
+          (r.byYou === true ? 0 : 0.5) +
+          (saysDone(r) ? 0.25 : 0);
   const goals = goalsOf(from);
   const rows = [...agents.values(), ...apart]
     .map((r) => ({
       ...r,
-      askedFor: r.who === null ? undefined : goals.get(r.who),
+      // A pull request of an agent that has a row of its own goes by its title: by the goal, one job stood there twice (githost#1130).
+      ...(r.who === null || (r.key !== r.who && agents.has(r.who))
+        ? {}
+        : goals.get(r.who)),
+      // Asked in words and with no goal, that's what it was asked for.
+      ...(r.asked === undefined
+        ? {}
+        : {
+            askedFor: gist(r.asked, 80),
+            byYou: true as const,
+            // It has waited since they asked.
+            askedAt: r.since ?? undefined,
+          }),
     }))
     .sort((a, b) =>
       place(a) === place(b)
@@ -892,7 +955,7 @@ export function waitingOf(from: WaitingFrom): readonly WaitingRow[] {
 /**
  * Those that still wait once the reader has closed a question on this page. Its row stays a moment, to say so, while the
  * agent's account hears of it: the first line can't go on saying that it waits (githost#1098). One that asked
- * something else too, or for a review, waits for that.
+ * something else too, or for a review, waits for that. A start they called off goes the same way.
  */
 export const stillWaiting = (
   rows: readonly WaitingRow[],
@@ -902,8 +965,8 @@ export const stillWaiting = (
   rows.filter(
     (r) =>
       r.who === null ||
-      r.closes === undefined ||
+      (r.closes === undefined && r.callsOff !== true) ||
       r.also !== undefined ||
       r.others > 0 ||
-      !justClosed(url, r.who, r.closes, r.since, now),
+      !justClosed(url, r.who, r.closes ?? null, r.since, now),
   );

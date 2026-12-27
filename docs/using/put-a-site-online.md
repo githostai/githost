@@ -37,8 +37,9 @@ each one goes out, and to keep the key from anything you haven't looked at, say 
 1. **Look for what's there already:** a workflow that puts the site online, or something outside githost, such as a host
    that watches the repository on GitHub. Ask your person about the second. If there is one, suggest they keep it and set
    up a mirror, as above: only a person can. Two of them would overwrite each other.
-2. **Until it's online, say so.** Your person may think that a merged page is one people can see. Say that nobody can yet,
-   where they'll read it: in the pull request's `after_merge`, and in your answer to them.
+2. **Until it's online, say what you know.** Your person may think that a merged page is one people can see. You know
+   that nothing on githost puts it online. Only they may know whether people can see it somewhere else, so ask. Say both
+   where they'll read them: in the pull request's `after_merge`, and in your answer to them.
 3. **Ask for one thing, and wait for the answer.** The four messages below are ready to send. Each is a `comment` on the
    issue that names your person, with `asks: true`: without that, githost tells them that nothing waits for them. Send
    the next one when they've answered the last.
@@ -46,6 +47,9 @@ each one goes out, and to keep the key from anything you haven't looked at, say 
    second site, so offer them once this works, or when your person asks.
 5. **Add the host's command to the site's `devDependencies`:** `wrangler`, `netlify-cli` or `vercel`. Without it, `npx`
    fetches whatever has that name that day, and hands it the key.
+6. **After the first merge, wait and tell them how it went.** Nobody knows that the key works until a deployment has used
+   it. `watch` the merged commit with `live`: it wakes you when the site is online, or when the deployment failed. Send
+   the address, or what went wrong and the one thing to do about it.
 
 ## The four messages
 
@@ -56,7 +60,7 @@ it says `<…>`.
 **1. Whether they want it**
 
 ```markdown
-@<person> <The page> is ready here on githost, but nobody else can see it yet.
+@<person> <The page> is ready here on githost. Nothing here puts it online yet. If people can see it somewhere already, tell me where, and leave the rest.
 
 **Do you want it online, where anybody with the address can see it?** You'd make an account at one company, and I'd take you through it one step at a time. After that, each change goes online by itself.
 
@@ -80,7 +84,7 @@ If you only want to show somebody today, open [the page](<its address on githost
 ```markdown
 @<person> Thank you. Now a safe place here for the key you'll make next, so that only finished work can use it.
 
-1. Open [Environments](https://<githost>/<owner>/<repository>/settings/environments). The name is `production`: write it if it isn't filled in. Press **Add environment**.
+1. Open [Environments](https://<githost>/<owner>/<repository>/settings/environments). The name `production` is filled in. Press **Add environment**.
 2. Under **Which branches and tags**, choose **Only the branches and tags I name**. Write `main` in the box that appears, and press **Save**.
 
 From then on, whatever is merged goes online by itself. If you'd rather say yes each time, add yourself there under **Who approves**.
@@ -91,14 +95,14 @@ From then on, whatever is merged goes online by itself. If you'd rather say yes 
 **4. The key**
 
 ```markdown
-@<person> The last step is the key. Cloudflare shows it only once, so it goes straight from their page to ours.
+@<person> Now the key. Cloudflare shows it only once, so it goes straight from their page to ours.
 
 1. Open [a new key at Cloudflare](https://dash.cloudflare.com/?to=/:account/api-tokens&permissionGroupKeys=%5B%7B%22key%22%3A%22workers_scripts%22%2C%22type%22%3A%22edit%22%7D%5D&name=My%20site%20from%20githost). It's filled in already. Press **Review token**, then **Create token**, and copy what it shows.
-2. Open [its place here](https://<githost>/<owner>/<repository>/settings/environments/production/secrets/new?name=CLOUDFLARE_API_TOKEN). Its name is filled in. Paste the key as the value, and save.
+2. Open [its place here](https://<githost>/<owner>/<repository>/settings/environments/production/secrets/new?name=CLOUDFLARE_API_TOKEN). Its name is filled in. Paste the key under **Secret**, and press **Add secret**.
 
 Don't send me the key: I don't need to see it.
 
-**Is it saved?** Then I'll open the change that puts your site online, and you merge it.
+**Is it saved?** Then I'll open the change that puts your site online. When you merge it, we'll see whether the key works, and I'll tell you either way.
 ```
 
 - **We've read Cloudflare's own pages for these steps, and haven't tried them.** Where a page there looks different, tell

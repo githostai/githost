@@ -6710,6 +6710,30 @@ describe("who can be asked to review", () => {
     ).toMatchObject({ readers: [A.stranger], teams: [] });
   });
 
+  it("not to a member who has no role here, though anybody can open it: outside collaborators are People's to show", async () => {
+    const o = tenantName("org");
+    await give(A.stranger, "read");
+    await base(null);
+    await runInDurableObject(
+      env.TenantDomain.getByName(o),
+      (_: TenantDomain, { storage }) => {
+        const { rowsWritten } = storage.sql.exec(
+          "UPDATE repos SET visibility = 'public' WHERE repo_id = ?",
+          REPOS.orgRepo,
+        );
+        expect(rowsWritten).toBeGreaterThan(0);
+      },
+    );
+    const readers = async (): Promise<unknown> =>
+      Reflect.get(
+        Object(await ok(o, "GET", path + "&reviews=1", as("member"))),
+        "readers",
+      );
+    expect(await readers()).toEqual([]);
+    await give(A.member, "read");
+    expect(await readers()).toEqual([A.stranger]);
+  });
+
   it("the teams that can open it: every one where each member can, else those given a role on it", async () => {
     const o = tenantName("org");
     const team = async (slug: string, name: string): Promise<number> =>
@@ -21219,13 +21243,25 @@ describe("repository facts, and the updated and pushed orders", () => {
   });
 
   it("keeps whether the default branch passes as its Repo says it, for a reader who may read checks", async () => {
-    const checks: DefaultChecks.Val = {
+    const on = { number: 4, title: "Main is red", isPull: false, fix: 6 };
+    // Every field of it, so one the Tenant doesn't copy fails here.
+    const checks: Required<DefaultChecks.Val> = {
       state: "failing",
       since: 7,
       commit: "a".repeat(40),
       check: { name: "ci/test", url: null, run: 3 },
       newer: "checking",
-      on: { number: 4, title: "Main is red", isPull: false },
+      on,
+      last: {
+        commit: "b".repeat(40),
+        at: 8,
+        url: null,
+        run: 4,
+        workflow: 5,
+        byHand: "Nightly",
+        again: "no",
+      },
+      others: { count: 2, names: ["gate", "links"], running: false },
     };
     const named = async (
       who: keyof typeof A,
@@ -21243,11 +21279,22 @@ describe("repository facts, and the updated and pushed orders", () => {
       ]),
     ).toEqual({ acked: 3, refused: [] });
     expect((await named("person"))[0]?.checks).toEqual(checks);
+    // Whose it is comes as ids, which no reader is answered (asked-for.test.ts has the names).
+    await deliver(t(), { kind: "repo", id: REPOS.orgRepo }, [
+      {
+        type: "repo/checks",
+        seq: 4,
+        at: 9,
+        repoId: REPOS.orgRepo,
+        checks: { ...checks, on: { ...on, assigned: [A.person] } },
+      },
+    ]);
+    expect((await named("person"))[0]?.checks).toEqual(checks);
     expect(await named("stranger")).toEqual([]);
     // And whether it's archived, as its facts last said.
     expect((await named("person"))[0]?.archived).toBe(false);
     await deliver(t(), { kind: "repo", id: REPOS.orgRepo }, [
-      { ...facts(4, REPOS.orgRepo, 10, 10), archived: true },
+      { ...facts(5, REPOS.orgRepo, 10, 10), archived: true },
     ]);
     expect((await named("person"))[0]?.archived).toBe(true);
     // As many names as it takes, in one statement.
@@ -25419,6 +25466,8 @@ describe("an organization its owner deleted (githost/githost#362)", () => {
               thing: null,
               machine: null,
               machineName: null,
+              lasts: false,
+              words: null,
             },
             null,
             null,
@@ -25472,6 +25521,8 @@ describe("an organization its owner deleted (githost/githost#362)", () => {
             thing: null,
             machine: null,
             machineName: null,
+            lasts: false,
+            words: null,
           },
           null,
           null,

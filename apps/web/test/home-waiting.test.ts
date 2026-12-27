@@ -382,7 +382,9 @@ void test("a long message is quoted from where it asks", () => {
     askInMessage(`${long}\n\nMay I go on? It costs $20.\n\nThank you.`),
     "May I go on? It costs $20.",
   );
-  assert.equal(askInMessage(`${long}\n\nTell me which.`), long);
+  // Without a question mark too (githost#1160); where nothing asks, from its start.
+  assert.equal(askInMessage(`${long}\n\nTell me which.`), "Tell me which.");
+  assert.equal(askInMessage(`${long}\n\nThank you.`), long);
 });
 
 void test("an agent held on its organization's computer says which one and what it waits for", () => {
@@ -540,7 +542,10 @@ void test("past six, all but the first three are a line each, by what they were 
     ).map((r) => [r.who ?? "", briefOf(r)] as const),
   );
   assert.equal(brief["mara/hall"]?.title, "Make the hall's page shorter");
-  assert.equal(brief["mara/hall"].says, "says it's done");
+  assert.equal(
+    brief["mara/hall"].says,
+    "says it's done, and waits for you to check",
+  );
   assert.equal(brief["mara/buoys"]?.title, "Choose the buoys' color");
   assert.equal(
     brief["mara/buoys"].says,
@@ -564,6 +569,37 @@ void test("a question comes before work that's said to be done, however long tha
       ),
     }),
     ["mara/buoys", "mara/hall"],
+  );
+});
+
+void test("what the reader asked for themselves comes first of those that stand alike, and its row says so (githost#1130)", () => {
+  const mine = { ...bot("harbor/parking"), id: 93 };
+  const rows = waitingOf(
+    from({
+      needs: needs(
+        asks("mara/buoys", { why: "session", asked_on: null, since: at(0) }),
+        asks("harbor/parking", {
+          agent: mine,
+          why: "goal",
+          asked_on: null,
+          since: at(5),
+        }),
+      ),
+      askedFor: new Map([
+        [93, { sentence: "Our number on the parking page", byYou: true }],
+      ]),
+    }),
+  );
+  assert.deepEqual(
+    rows.map((r) => [r.who, r.byYou]),
+    [
+      ["harbor/parking", true],
+      ["mara/buoys", undefined],
+    ],
+  );
+  assert.match(
+    rows[0]?.words ?? "",
+    /^It says it's done with what you asked for: “Our number on the parking page”/,
   );
 });
 
@@ -997,6 +1033,61 @@ void test("a question they closed a moment ago isn't counted as waiting, though 
   const more = { ...first, others: 1 };
   assert.deepEqual(stillWaiting([more], page, now), [more]);
   // Its account never took it: it waits after all.
+  assert.deepEqual(stillWaiting(rows, page, closedAt + HOUR), rows);
+});
+
+void test("a start that waits for the reader's computer can be called off, and its row goes then (githost/githost#1156)", () => {
+  const ask = (lasts?: true) => ({
+    id: 1,
+    since: T0,
+    on: "computer",
+    repoId: null,
+    thing: "offline",
+    machine: { name: "laptop", displayName: "laptop" },
+    lasts,
+  });
+  const rowsOf = (lasts?: true) =>
+    waitingOf(
+      from({
+        led: [
+          led("mara/night-build", {
+            asksYou: T0,
+            ask: ask(lasts),
+          }),
+        ],
+      }),
+    );
+  // An agent's start ends by itself after a while, so there's nothing to call off.
+  assert.equal(rowsOf()[0]?.callsOff, undefined);
+  const rows = rowsOf(true);
+  assert.equal(rows[0]?.callsOff, true);
+  assert.equal(rows[0].asked, undefined);
+  // What they'd be calling off, as they asked for it.
+  const [worded] = waitingOf(
+    from({
+      led: [
+        led("mara/night-build", {
+          asksYou: T0,
+          ask: { ...ask(true), words: "Build the site tonight" },
+        }),
+      ],
+    }),
+  );
+  assert.equal(worded?.asked, "Build the site tonight");
+  // Theirs like any other, and named by their words where it has one line (githost#1130).
+  assert.equal(worded.byYou, true);
+  assert.equal(briefOf(worded).title, "Build the site tonight");
+  const closedAt = T0 + HOUR;
+  const page = new URL(
+    afterClose(
+      "/",
+      { done: "x" },
+      { login: "mara/night-build", on: null },
+      closedAt,
+    ),
+    "http://page",
+  );
+  assert.deepEqual(stillWaiting(rows, page, closedAt + 1000), []);
   assert.deepEqual(stillWaiting(rows, page, closedAt + HOUR), rows);
 });
 

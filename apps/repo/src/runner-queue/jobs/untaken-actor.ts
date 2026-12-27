@@ -7,6 +7,10 @@
 // and is looked at again a deadline later; otherwise it fails, as the runner's own answer would, and
 // the agent's Account tells whoever made the agent that it couldn't start, and why.
 //
+// A start a person asked for has none (githost#1156): it waits until the computer is back, held meanwhile
+// (held-ops.ts) and asked about before it's handed over (stands-actor.ts). So this is for one another agent
+// sent, which waits to hear, and one githost made by itself.
+//
 // A container's starts have their own deadline (boot-actor.ts), since githost boots it.
 //
 // Must not be lost: nothing else ends a start nobody takes. The receiver makes no subrequest.
@@ -33,6 +37,7 @@ const IN_TOUCH_MS = 5 * 60_000;
 /** In the caller's transaction: a start, resume or renewal was queued on a person's computer. */
 function queueDeadline(context: Ctx.Context, job: string, now: number): void {
   if (RunnerQueue.isCloud(context.entity.kind)) return;
+  if (JobsSql.isLasting(context.sql, job)) return;
   QueueSql.enqueue<UntakenMessage>(
     context.sql,
     { type: "jobs/untaken", job },

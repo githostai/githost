@@ -4,19 +4,25 @@
  * the deployments githost has a record of for the commit the merge made. The page keeps up, so it goes from "going out"
  * to "live" while somebody waits.
  *
- * @example <WentOut repo="ada/shop" places={wentOut(deployments)} />
+ * One that isn't there yet says who put there what is, since that's whom to ask, and nobody could tell (githost#1136).
+ *
+ * @example <WentOut repo="ada/shop" places={wentOut(deployments)} who={who} />
  */
+import { kindOf, type User } from "../../lib/collab";
 import { deploymentsPath, environmentPath, plural } from "../../lib/format";
 import { onSite, PLACES_SHOWN, type WentOut } from "../../lib/went-out";
 import Icon from "../Icon.astro";
 import Time from "../Time.astro";
+import Who from "../Who.astro";
 
 interface Props {
   repo: string;
   places: readonly WentOut[];
+  /** Names whoever `by` says (went-out.ts broughtBy); without it, nobody is named. */
+  who?: ((id: number) => User) | undefined;
 }
-const { repo, places } = Astro.props;
-const shown = places.slice(0, PLACES_SHOWN);
+const { repo, places, who } = Astro.props;
+const shown = places.slice(0, PLACES_SHOWN).map((p) => ({ ...p, by: typeof p.by === "number" ? who?.(p.by) : p.by }));
 /** It's live somewhere, so a place it didn't get to doesn't say that it isn't. */
 const live = places.some((p) => p.now === "live");
 const on = (log: string): string => onSite(log, Astro.url.origin);
@@ -32,8 +38,8 @@ const ICON = { waits: "clock", going: "clock", live: "check", failed: "x", over:
           : p.now === "going" ? <><strong>It's going out</strong> to {p.environment} now.{p.log !== undefined && <>{" "}<a href={p.log} rel="nofollow noopener">See how it's going{on(p.log)}</a></>}</>
           : p.now === "waits" ? <><strong>It's waiting to go out</strong> to {p.environment}.{p.log !== undefined && <>{" "}<a href={p.log} rel="nofollow noopener">See what for{on(p.log)}</a></>}</>
           : p.now === "failed" ? <>{live ? <><strong>It didn't get</strong> to {p.environment}: putting it there failed.</> : <><strong>It's merged, but it isn't live:</strong> putting it on {p.environment} failed.</>} <a href={p.log ?? environmentPath(repo, p.environment)} rel="nofollow noopener">See what went wrong{p.log !== undefined && on(p.log)}</a></>
-          : p.now === "unseen" ? <><strong>githost hasn't seen this go out</strong> to {p.environment} yet. The last time it saw anything go out there was <Time at={p.at} />. <a href={environmentPath(repo, p.environment)}>See what's there now</a></>
-          : p.now === "unsure" ? <>Something went out to {p.environment} <Time at={p.at} />, and githost can't tell whether this was in it. <a href={environmentPath(repo, p.environment)}>See what's there now</a></>
+          : p.now === "unseen" ? <><strong>githost hasn't seen this go out</strong> to {p.environment} yet. The last time it saw anything go out there was <Time at={p.at} />{p.by === "workflow" ? <>, by {p.log === undefined ? "a workflow" : <a href={p.log} rel="nofollow noopener">a workflow{on(p.log)}</a>}</> : p.by !== undefined && <>, by <Who name={p.by.login} kind={kindOf(p.by)} showKind you="within" /></>}{p.without === true && ", and this wasn't in it"}. {p.site === undefined ? <a href={environmentPath(repo, p.environment)}>See what's there now</a> : <a href={p.site.href} rel="nofollow noopener">Open {p.site.host} to look</a>}</>
+          : p.now === "unsure" ? <>Something went out to {p.environment} <Time at={p.at} />{p.from !== undefined && <> from <span class="mono">{p.from}</span></>}{p.by === "workflow" ? <>, by {p.log === undefined ? "a workflow" : <a href={p.log} rel="nofollow noopener">a workflow{on(p.log)}</a>}</> : p.by !== undefined && <>, by <Who name={p.by.login} kind={kindOf(p.by)} showKind you="within" /></>}, and githost can't tell whether this was in it. {p.site === undefined ? <a href={environmentPath(repo, p.environment)}>See what's there now</a> : <a href={p.site.href} rel="nofollow noopener">Open {p.site.host} to look</a>}</>
           : p.now === "replaced" ? <>It went out to {p.environment} <Time at={p.at} />. <a href={environmentPath(repo, p.environment)}>See what's there now</a></>
           : <>It went out to {p.environment}, and isn't what's there now. <a href={environmentPath(repo, p.environment)}>See what is</a></>}
       </p>

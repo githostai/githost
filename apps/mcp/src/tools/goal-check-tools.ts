@@ -262,6 +262,7 @@ async function restWithNoGoal(
         personOnly: waiting.length > 0 && waiting.every((w) => w.person),
         wakeAt: null,
         lookAt: null,
+        said: null,
       }),
     );
     return [home, ...others].flatMap((o) => o.questions);
@@ -474,6 +475,7 @@ const turnEnd: Tool = {
         url: urlOf(ctx, goal.issue),
         version: goal.version,
         state: goal.state,
+        ...(goal.setBy === null ? {} : { set_by: goal.setBy }),
       },
       waiting: waiting.map(({ on, person, until, what, asks }) => ({
         on,
@@ -504,6 +506,32 @@ const turnEnd: Tool = {
     });
   },
 };
+
+/**
+ * What the agent last said it was on, which whoever set its goal is told as it stops short (githost#1157). Read as the
+ * agent itself. None where its home doesn't answer or its token doesn't read it: that it stopped is told all the same.
+ */
+async function lastSaid(ctx: ToolContext): Promise<Goal.Said | null> {
+  const { principal } = ctx;
+  const tenantId = principal.kind === "agent" ? principal.owner : null;
+  if (tenantId === null) return null;
+  try {
+    const { own } = await ctx.call(
+      "repo",
+      (token) =>
+        TenantClient.statusSince(
+          { TenantDomain: ctx.bindings.TenantDomain, token },
+          { tenantId },
+        ),
+      STATUS_PURPOSE,
+    );
+    return own === null ? null : { text: own.text, at: own.at };
+  } catch (error) {
+    if (!(error instanceof HttpError)) throw error;
+    console.warn(failureLine("turn_rest: its last status", error));
+    return null;
+  }
+}
 
 const turnRest: Tool = {
   name: "turn_rest",
@@ -542,7 +570,9 @@ const turnRest: Tool = {
   ),
   annotations: { title: "Resting, your goal not met", ...HIDDEN },
   purpose: SESSION_PURPOSE,
-  bound: 1,
+  otherPurposes: [STATUS_PURPOSE],
+  // Its last status from its home, where whoever set its goal is told that it stopped, and its Account.
+  bound: 2,
   write: true,
   async handler(a, ctx) {
     if (notAnAgent(ctx)) return badArguments("turn_rest is for an agent");
@@ -574,6 +604,7 @@ const turnRest: Tool = {
     const lookAt = timeOf(a.look_at);
     if (wakeAt === undefined || lookAt === undefined)
       return badArguments("wake_at and look_at are times in ISO 8601");
+    const said = as === "waiting" ? null : await lastSaid(ctx);
     await ctx.call("auth", (token) =>
       GoalClient.restOnGoal(...ownAccount(ctx, token), {
         version,
@@ -583,6 +614,7 @@ const turnRest: Tool = {
         personOnly: a.person_only === true,
         wakeAt,
         lookAt,
+        said,
       }),
     );
     return toolResult(false, { rested: as });

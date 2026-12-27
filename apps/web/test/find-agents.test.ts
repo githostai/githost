@@ -11,6 +11,7 @@ import { answered } from "./fake-domain.ts";
 
 const { findAgents, nameTyped } =
   await import("../src/lib/account/find-agents.ts");
+const { idleForYou } = await import("../src/lib/account/spoke-words.ts");
 
 const INES = 3;
 /** Organizations 10 to 15, `org-10`…, each with an agent called `box-<org>`. */
@@ -234,7 +235,21 @@ void test("an owner that can't be reached is said, and a whole login still finds
 const rowOf = (
   owner: number,
   sentence: string,
-  { setAt = 5, setBy = INES, state = "working" } = {},
+  {
+    setAt = 5,
+    setBy = INES,
+    state = "working",
+    idleSince = null,
+    lastCall = null,
+    status = null,
+  }: {
+    readonly setAt?: number;
+    readonly setBy?: number;
+    readonly state?: string;
+    readonly idleSince?: number | null;
+    readonly lastCall?: object | null;
+    readonly status?: object | null;
+  } = {},
 ): object => ({
   accountId: boxOf(owner),
   login: `box-${String(owner)}`,
@@ -264,9 +279,9 @@ const rowOf = (
     setBy,
     setAt,
     claim: null,
-    lastCall: null,
+    lastCall,
     version: 1,
-    idleSince: null,
+    idleSince,
   },
   mayCall: true,
   stop: null,
@@ -276,7 +291,7 @@ const rowOf = (
   spendWithheld: false,
   choice: { model: null, effort: null, modelsAllowed: null, effortMax: null },
   machine: null,
-  status: null,
+  status,
   statusWithheld: false,
   statusElsewhere: false,
   changedAt: 1,
@@ -320,6 +335,44 @@ void test("what an agent was asked for finds it, whoever's it is, and the last a
     "the ferry's paint?",
   );
   assert.ok(w.calls() <= 15, String(w.calls()));
+});
+
+void test("one that stopped says who set its goal, though it has said something: the reader's own, and an agent's", async () => {
+  const status = { text: "Fourteen mended", at: 6, issue: null };
+  const w = world({
+    sources: member([10]),
+    goals: {
+      [INES]: {
+        agents: [
+          rowOf(INES, "Mend the links", { setAt: 9, idleSince: 7_000, status }),
+        ],
+        more: false,
+      },
+      10: {
+        agents: [
+          rowOf(10, "Mend the links too", {
+            setBy: boxOf(11),
+            idleSince: 7_000,
+            lastCall: { call: "no", by: INES, words: "Not yet", at: 6 },
+            status,
+          }),
+        ],
+        more: false,
+      },
+    },
+  });
+  const { agents } = await w.all("mend the links");
+  assert.deepEqual(
+    agents.map(({ agent: a }) => [
+      a.goal?.setBy,
+      a.goal?.lastCall?.by,
+      idleForYou(a, "ines"),
+    ]),
+    [
+      ["ines", undefined, 7_000],
+      ["org-11/box-11", "ines", null],
+    ],
+  );
 });
 
 void test("a name is meant before a goal with only some of the words, and leaves room for one with them all", async () => {

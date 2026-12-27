@@ -11,6 +11,7 @@ import * as CreatorPath from "@githost/lib/creator-path";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
+import * as AskedForOps from "../asked-for/asked-for-ops.ts";
 import * as DirectorySql from "../directory/directory-sql.ts";
 import * as MachineTimeOps from "../machine-time/machine-time-ops.ts";
 import * as OutcomesOps from "../outcomes/outcomes-ops.ts";
@@ -247,7 +248,7 @@ const QUIET_MS = 14 * 86_400_000;
 
 /**
  * GET /agents/home: which of its repositories' default branches are failing, what its agents spent, what they all spent on each day of the month (spent-ops.ts), what its cloud
- * machines cost this month, and what got done since `since` (outcomes-ops.ts), at the reads' rows together. For
+ * machines cost this month, and what got done since `since` (outcomes-ops.ts), what the caller asked for themselves included (asked-for-ops.ts), at the reads' rows together. For
  * the Tenant's owners alone (githost#209), though a member may read `GET /agents/spend`.
  */
 function home(
@@ -265,6 +266,7 @@ function home(
     spend: spend(access, bounds, now),
     month: SpentOps.teamDays(access.context.sql, month),
     done: OutcomesOps.done(access, since, now),
+    askedFor: AskedForOps.doneFor(access, since, now),
     toTry: OutcomesOps.toTry(access, since, now),
     machines: { period, usedMicros },
     failing: DirectorySql.selectFailing(sql, now - QUIET_MS, MAX_FAILING),

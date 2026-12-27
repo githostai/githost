@@ -13,6 +13,7 @@
  *
  * @example <AgentHeader login="ines/builder-7" short="builder-7" state={s} viewer="ines" … />
  */
+import { wordsOfStarter } from "@githost/lib/start-words";
 import { toAnswer } from "../../lib/answering";
 import { onMachine } from "@githost/auth/machine";
 import { gist } from "../../lib/feedrows";
@@ -30,9 +31,10 @@ import type { RestShown } from "../../lib/account/rest-words";
 import type { Outran } from "../../lib/account/spend-since";
 import LostComputer from "./LostComputer.astro";
 import CloseQuestion from "./CloseQuestion.astro";
+import CallItOff from "./CallItOff.astro";
 import Resting from "./Resting.astro";
 import type { Started } from "../../lib/started";
-import { agentPath, codespacesPath, dayOf, profilePath, sessionPath, sessionsPath } from "../../lib/format";
+import { agentPath, agentShown, codespacesPath, dayOf, profilePath, sessionPath, sessionsPath } from "../../lib/format";
 import { lowWords } from "../../lib/account/budget-low";
 import { shows } from "../../lib/account/spent-words";
 import { SPENT_DAYS } from "../../lib/account/team";
@@ -147,6 +149,8 @@ interface Props {
   held?: HeldShown | null | undefined;
   /** The limit for the month it waits on (`state.limited`, or its held start's), as this viewer may know it; undefined: not known. */
   limit?: LimitSeen | undefined;
+  /** What the viewer asked of it leads the page right under the header, in their own words: the header doesn't say them again (githost#1130). */
+  leadBelow?: boolean | undefined;
   /** What it asks to run stands right under the header, with its answer: the header doesn't say it again. */
   askedBelow?: boolean | undefined;
   /** Its goal says it's done, which waits for this viewer first (spoke-words.ts goalWaitsOn), since `at` (null: not known when): it waits on them. */
@@ -165,7 +169,7 @@ interface Props {
   /** Its computer, where that's offline. */
   offline?: AwayComputer | null | undefined;
 }
-const { login, short, name = null, state, stands, limit, wordsAsked, askedBelow = false, viewer, newest, uses = null, nextOnYourLogin, person, org, budget, live, liveOn = null, labels = [], canAct, canFund, halted, finishing, machineOn = false, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRetire = false, mayRestore = false, goalAt = null, goalHere = false, startHere = false, newKeyAt = null, resting = null, asksNow = null, timer = null, wroteBack = null, word = null, reviewed = null, wrote = null, answerAt = null, goalWaits = null, reviews = [], held = null, personRevoked = false, level = 1, outran = null, afresh = false, canMove = true, startsAgain = false, startedNothing = null, whyNotStarted = null, firstUnread = false, startsOnceFunded = false, spentAbove = null, startsByWriting, offline = null } = Astro.props;
+const { login, short, name = null, state, stands, limit, wordsAsked, leadBelow = false, askedBelow = false, viewer, newest, uses = null, nextOnYourLogin, person, org, budget, live, liveOn = null, labels = [], canAct, canFund, halted, finishing, machineOn = false, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRetire = false, mayRestore = false, goalAt = null, goalHere = false, startHere = false, newKeyAt = null, resting = null, asksNow = null, timer = null, wroteBack = null, word = null, reviewed = null, wrote = null, answerAt = null, goalWaits = null, reviews = [], held = null, personRevoked = false, level = 1, outran = null, afresh = false, canMove = true, startsAgain = false, startedNothing = null, whyNotStarted = null, firstUnread = false, startsOnceFunded = false, spentAbove = null, startsByWriting, offline = null } = Astro.props;
 /** What comes of what somebody wrote back to it, as Home and the lists say it (githost#1089). */
 const afterThat = (back: { readonly at: number; readonly unread: boolean }): string => {
   const next = nextOf(back.at, offline !== null, Date.now());
@@ -177,6 +181,7 @@ const here = agentPath(login);
 const limitSaid = limit === undefined ? null : limitWords(limit, held?.limited === true ? { as: "held", name: held.place?.name ?? "Its codespace" } : { as: "agent" });
 const Title = `h${level}` as const;
 const who = (l: string) => (l === viewer ? "you" : l);
+const ownerOf = (l: string): string | undefined => (l.includes("/") ? l.slice(0, l.indexOf("/")) : undefined);
 const whoHref = (l: string) => (l.includes("/") ? agentPath(l) : profilePath(l));
 const limited = budget !== null && budget.budget !== null;
 // Its budget holds what it spent and what it gave the agents it started: the meter draws both, and the
@@ -224,7 +229,9 @@ const reviewSaid = reviewed === null ? null
 const mark = stands === null ? null : standsLabel(stands, viewer);
 /** Something of it waits for the viewer, at work or not: "Nothing new" isn't said above that (SinceLooked, githost/githost#936). */
 const waitsOnYou = viewer !== null && stands?.who === viewer && (stands.need === "asks" || stands.is === "waiting");
-// Its turn ended with its goal not done: a word to it is all it takes, from whoever may write to it.
+// Its turn ended with its goal not done: a word to it is all it takes, from whoever may write to it. It says whose
+// move that is: two readers of two couldn't tell from "nothing is in its way" whether it needed them (githost#1155). An agent that
+// set the goal has always been told by then, and a person mostly (auth's goal-ops.ts justAnswered).
 const whyLine = stateKnown && !halted && !gone && heldHere === null && state.why !== null && state.next !== "fund" && state.limited !== true && state.trying !== true && state.waiting !== true && state.lost === undefined;
 /** What it signs in to Claude with was refused: waking it would find the same (githost/githost#744). */
 const noKey = state.keyRefused === true || state.signInRefused === true;
@@ -232,6 +239,9 @@ const mayWrite = answerAt !== null || steer;
 const reviewWhat = reviews.length === 1 ? reviews[0]! : null;
 // Working in a Claude Code window on somebody's computer, which githost can end the session of and not close (githost#818).
 const inWindow = live !== undefined && onMachine(live.runner);
+/** What the start that waits was asked, for whoever may read it; null where it was given no words. */
+const askedWords = wordsOfStarter(live?.message ?? "")?.trim() ?? "";
+const askedLive = live == null || askedWords === "" ? null : { words: askedWords, by: live.goalSetBy };
 const fresh = live === undefined ? null : beganFresh(short, live, Date.now());
 const mayRestart = steer && !halted && (state.unheard !== undefined || state.refused === "restart") && !inWindow;
 // Its computer's words, for whoever may act on them.
@@ -254,8 +264,11 @@ const meanwhile = state.state === "running" ? " It's still working meanwhile." :
 const retries = state.refused === "wake";
 const asleep = state.live && state.state !== "running" && state.state !== "starting" && state.next !== "fund" && state.next !== "renew" && state.limited !== true && state.trying !== true && !noKey && live !== undefined && live.state === "asleep" && !closedThere(live);
 // Working: on its goal, in the person's terms.
-const goal = stands?.is === "working" && live !== undefined && !waitsOnGoal && heldHere === null ? live.goal : null;
-const working = goal === null ? null : { words: goalWords(goal), href: goalHref(goal) };
+const goal = !leadBelow && stands?.is === "working" && live !== undefined && !waitsOnGoal && heldHere === null ? live.goal : null;
+// One set since this turn began isn't what it has worked on all that time: "on “Count the life jackets” for 11 hours" was said of
+// a job a minute old (githost#1130). Its goal's own line has it, and whether it has been read.
+const setSince = live?.goalSetAt != null && stands?.since != null && live.goalSetAt > stands.since;
+const working = goal === null || setSince ? null : { words: goalWords(goal), href: goalHref(goal) };
 /** What it asked the viewer and waits for, between turns: as `asksNow` has it in one. */
 const restAsks = resting !== null && resting.kind === "waiting" && resting.asking === viewer && resting.asked !== null && !gone ? { login: viewer, since: resting.asked.since, asked: resting.asked } : null;
 /** The question said under its state: one it asked on an issue is said between turns too, since nothing else here says where. */
@@ -318,7 +331,7 @@ const hasActs = (closes !== undefined && !closedNow) || steer || (answerAt !== n
       {state.went !== undefined && !halted && stateKnown && <p class="ah-need">{state.neverBegan !== undefined ? wentUnbegunWords(short, state.went) : wentWords(short, state.went)}{steer && state.neverBegan === undefined && <> Start {short} again and a new conversation begins, on the same goal.</>}</p>}
       {/* It has never run, and what the reader sent was refused a start: nothing else on the page says why (githost#902). */}
       {state.unbegun === true && !halted && stateKnown && whyNotStarted !== null && <p class="ah-need">{whyNotStarted}.{firstUnread && ` What you sent is kept, and ${short} reads it first.`}</p>}
-      {endedOnly && <p class="ah-need ink-links">{startsAgain ? `${short} is starting again, and reads what you sent first.` : spentOut ? <>{short} isn't running, and its {usd(budget?.budget ?? 0)} budget is spent. {startsOnceFunded ? (canFund ? <><a href={`${sessionsPath(login, { fund: "1" })}#fund`}>Fund it…</a> and it starts again by itself, and reads what you sent.</> : "Once whoever manages it funds it, it starts again by itself, and reads what you sent.") : canFund ? <><a href={`${sessionsPath(login, { fund: "1" })}#fund`}>Fund it…</a> first, then {startsByWriting ? "write to it or " : ""}start it again.</> : "Whoever manages it can fund it, and then it can start again."}</> : spentAbove != null ? <>{short} isn't running. It has no budget of its own, and spends from {spentAbove.shown}'s, which is spent. <a href={`${sessionsPath(spentAbove.login, { fund: "1" })}#fund`}>Fund {spentAbove.shown}…</a> {startsOnceFunded ? "and it starts again by itself, and reads what you sent." : <>first, then {startsByWriting ? "write to it or " : ""}start it again.</>}</> : startsOnceFunded && limited ? `${short} has money again. It starts by itself in about a minute, and reads what you sent.` : <>{short} isn't running. {whyNotStarted !== null ? <>{startedNothing !== null && <>You wrote to it <Time at={startedNothing} />, and </>}{whyNotStarted}. What you sent is kept: {startsOnceFunded ? <>once that budget is funded, {short} starts by itself and reads it first.</> : <>once that's put right, start {short} again, and {short} reads it first.</>}</> : startedNothing !== null && state.windowEnded !== true ? <>What you wrote <Time at={startedNothing} /> hasn't started it. Your words are kept: start {short} again, and {short} reads them first. If something is in the way, githost says what.</> : afresh ? `${startsByWriting ? `Write to ${short} or start it` : `Start ${short} again`}: ${short} begins a fresh conversation, on the same goal.` : state.windowEnded === true ? "Its session was a Claude Code window on somebody's computer: type there to go on with it, or start it again here." : startsByWriting ? "Write to it and it starts again, going on with its conversation." : "Start it again, and it goes on with its conversation."}</>}</p>}
+      {endedOnly && <p class="ah-need ink-links">{startsAgain ? `${short} is starting again, and reads what you sent first.` : spentOut ? <>{short} isn't running, and its {usd(budget?.budget ?? 0)} budget is spent. {startsOnceFunded ? (canFund ? <><a href={`${sessionsPath(login, { fund: "1" })}#fund`}>Fund it…</a> and it starts again by itself, and reads what you sent.</> : "Once whoever manages it funds it, it starts again by itself, and reads what you sent.") : canFund ? <><a href={`${sessionsPath(login, { fund: "1" })}#fund`}>Fund it…</a> first, then {startsByWriting ? "write to it or " : ""}start it again.</> : "Whoever manages it can fund it, and then it can start again."}</> : spentAbove != null ? <>{short} isn't running. It has no budget of its own, and spends from {spentAbove.shown}'s, which is spent. <a href={`${sessionsPath(spentAbove.login, { fund: "1" })}#fund`}>Fund {spentAbove.shown}…</a> {startsOnceFunded ? "and it starts again by itself, and reads what you sent." : <>first, then {startsByWriting ? "write to it or " : ""}start it again.</>}</> : startsOnceFunded && limited ? `${short} has money again. It starts by itself in about a minute, and reads what you sent.` : <>{short} isn't running. {whyNotStarted !== null ? <>{startedNothing !== null && <>You wrote to it <Time at={startedNothing} />, and </>}{whyNotStarted}. What you sent is kept: {startsOnceFunded ? <>once that budget is funded, {short} starts by itself and reads it first.</> : <>once that's put right, start {short} again, and {short} reads it first.</>}</> : startedNothing !== null && state.windowEnded !== true ? <>What you wrote <Time at={startedNothing} /> hasn't started it. Your words are kept: start {short} again, and {short} reads them first. If something is in the way, githost says what.</> : afresh ? `${startsByWriting ? `Write to ${short} or start it` : `Start ${short} again`}: ${short} begins a fresh conversation, on the same goal.` : state.windowEnded === true ? "Its session was a Claude Code window on somebody's computer: type there to go on with it, or start it again here." : state.neverBegan !== undefined && state.by !== null ? `${state.by === viewer ? "You" : who(state.by)} called it off before it began. ${startsByWriting ? "Write to it and it starts." : "It starts once you start it again."}` : state.neverBegan !== undefined && state.neverBegan.goesOn !== true ? (startsByWriting ? "Write to it and it starts." : "It starts once you start it again.") : startsByWriting ? "Write to it and it starts again, going on with its conversation." : "Start it again, and it goes on with its conversation."}</>}</p>}
       {/* What End session leaves on for a while: a stopped agent's panel says the same (StopPanel). */}
       {machineOn && !halted && <p class="ah-need">The githost machine it ran on usually shuts down within a few minutes. Until it does, anything {short} left running there goes on, and can still use any key or secret it was given.</p>}
       {/* Waiting for the month to turn: whose limit, until when, and the way to raise it or who can (githost#739). */}
@@ -327,6 +340,8 @@ const hasActs = (closes !== undefined && !closedNow) || steer || (answerAt !== n
       {state.trying === true && stateKnown && <p class="ah-need">{state.why}. githost tries again {state.until != null && state.until > Date.now() ? <Time at={state.until} /> : "now"}.</p>}
       {heldHere?.limited === true && limitSaid !== null ? <p class="ah-need ink-links"><LimitLine words={limitSaid} until={limit!.until} />{limitSaid.link !== null && <>{" "}<a href={limitSaid.link.href}>{limitSaid.link.text}</a></>}</p>
         : heldHere !== null && <p class="ah-need">{heldPlace === null ? heldHere.words.line : <>{heldPlace.before}<a href={heldPlace.href}>{heldPlace.name}</a>{heldPlace.after}</>}</p>}
+      {/* After a night, what they'd be calling off (githost/githost#1156). */}
+      {!leadBelow && heldHere?.lasts === true && askedLive !== null && <p class="ah-need">{askedLive.by === viewer ? "You" : askedLive.by} asked: <q>{gist(askedLive.words, 160)}</q></p>}
       {heldHere?.putBack !== undefined && (
         <form method="post" action={codespacesPath()} class="ah-put-back">
           <input type="hidden" name="name" value={heldHere.putBack.name} />
@@ -371,7 +386,9 @@ const hasActs = (closes !== undefined && !closedNow) || steer || (answerAt !== n
       {/* Why it can't go on, that its computer is off, or what it left running, and what has it go on: read with the word above (githost/githost#981). */}
       {whyLine && !timerSays && !(stands?.cause === "limit" && state.until == null) && <p class="ah-need">{stands?.cause !== "limit" && <>{state.why}{state.whyAt !== undefined && <> <Time at={state.whyAt} /></>}.</>}{state.until != null && <> It goes on by itself where it left off, <Time at={state.until} />.</>}{canAct && state.refused !== undefined && (state.refused === "model" ? " Start it again on another model." : state.refused === "restart" ? " Restart it, and it goes on with the same conversation." : " Wake it, or write to it, and it tries again.")}{noKey && <> It goes on by itself once {newKeyAt !== null ? <a href={newKeyAt}>a new one is saved</a> : "a new one is saved"}.</>}</p>}
       {state.first !== undefined && steer && !halted && stateKnown && <p class="ah-need">{state.first}</p>}
-      {stands?.is === "goal-not-done" && !whyLine && waits?.kind !== "stalled" && <p class="ah-need">Its turn ended, and nothing is in its way.{mayWrite && (goalAt !== null ? <> Write to {short}, or <a href={goalAt}>change the goal</a>.</> : <> Write to {short} and it goes on.</>)}</p>}
+      {stands?.is === "goal-not-done" && !whyLine && waits?.kind !== "stalled" && <p class="ah-need">It left off{stands.who === viewer
+        ? <>, and it goes on when you write to it.{mayWrite && goalAt !== null && <> You can also <a href={goalAt}>change the goal</a>.</>}</>
+        : <>.{stands.who !== null && <> It's <a href={whoHref(stands.who)}>{agentShown(stands.who, ownerOf(login))}</a>'s move: {agentShown(stands.who, ownerOf(login))} set its goal{stands.who.includes("/") && ", and was told that it stopped"}.</>} It goes on once somebody writes to it.</>}</p>}
       {waits !== null && waits.kind !== "idle" && <Resting rest={waits} viewer={viewer} short={short} stateAt={stands?.since ?? null} />}
       {/* When it goes on by itself. One that's only set, while it works, is among what it has running (AgentRuns). */}
       {timer !== null && timer.wakes && <p class="ah-need">Wakes {timerToday ? "at" : "on"} <Time at={timer.at} format={timerToday ? "time" : "day-time"} />{timer.every !== null && `, ${timer.every}`}{timer.words !== null && <>: <q>{gist(timer.words)}</q></>}{timer.more > 0 && ` (${timer.more} more ${timer.more === 1 ? "timer" : "timers"} set)`}</p>}
@@ -440,6 +457,7 @@ const hasActs = (closes !== undefined && !closedNow) || steer || (answerAt !== n
           <Button type="submit" name="action" value="on-githost" icon="play">Start it on githost instead</Button>
         </form>
       )}
+          {steer && !halted && heldHere?.lasts === true && <CallItOff login={login} shown={short} size="md" />}
           {mayRestore && <Button data-live-key="restore" href={`${here}?confirm=restore#restore`} icon="history">Restore…</Button>}
           {actsSlot !== "" && <Fragment set:html={actsSlot} />}
           {hasMore && <Menu label="More" caret class="ah-more" panelClass="ah-more-panel">

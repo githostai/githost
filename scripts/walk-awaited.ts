@@ -94,6 +94,25 @@ export default async function walk(w: Walk): Promise<void> {
   await hear(team, mine);
   await turn(team, theirs, OTHER, "working");
   await turn(team, mine, WAITS, "working");
+  if (STANDS === "") {
+    // A word that doesn't say it asks: that it wrote is known, and not that it waits (githost#1161).
+    await tool(team, mine, "send", {
+      to: `harbor/${OTHER}`,
+      text: "Next year's tides are on main.",
+    });
+    await turn(team, mine, WAITS, "over");
+    const wrote = await says("Wrote to", 30);
+    check(
+      "after a report to another agent, it says only that it wrote",
+      wrote.startsWith(`Wrote to harbor/${OTHER} `) &&
+        !wrote.includes("Waiting"),
+      wrote,
+    );
+    const badge = await page.locator("#ah-state").innerText();
+    check("and it reads as resting", badge.trim() === "Resting", badge);
+    await four("wrote");
+    await turn(team, mine, WAITS, "working");
+  }
   await tool(team, mine, "send", {
     to: `harbor/${OTHER}`,
     text: "One page for each month, or one for the year?",

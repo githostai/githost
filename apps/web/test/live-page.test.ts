@@ -459,6 +459,25 @@ void test("one that already waited under the rows isn't said to begin when it mo
   assert.deepEqual(said, ["2 changed", "d is waiting for you"]);
 });
 
+void test("one only named under the rows is marked as over too, once it is, while a row above is held (githost#1160)", () => {
+  const under = (...keys: readonly string[]): string =>
+    `<li data-live-key="also" data-live-also='${JSON.stringify(keys)}'>${keys.map((k) => `<p data-live-line="${k}">${k}</p>`).join("")}</li>`;
+  const d = doc(
+    list("", row("a", "asks", true) + row("b", "too", true) + under("c", "d")),
+  );
+  const over = (next: string): readonly (string | null)[] => {
+    update(d, doc(next), () => undefined);
+    return [...d.querySelectorAll("[data-live-line][data-live-over]")].map(
+      (l) => l.textContent,
+    );
+  };
+  // One answer settled a and c. d has moved up into the rows, and still waits.
+  const left = row("b", "too", true) + row("d", "still", true);
+  assert.deepEqual(over(list("", left)), ["c"]);
+  // Not known, since the list couldn't be read whole.
+  assert.deepEqual(over(list("", `<li data-live-unread></li>${left}`)), []);
+});
+
 void test("a list to press stays put as what's above it changes, at the top of the page too (githost#1098)", () => {
   // Scrolled down, the page scrolls with it; at the top there's nothing to scroll, so room is kept.
   assert.deepEqual(keptPlace(-28, 0, 300), { room: 0, scroll: -28 });

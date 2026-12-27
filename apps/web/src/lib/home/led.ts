@@ -172,10 +172,13 @@ export interface Merged {
 export const saysDoneWords = ({
   sentence,
   titled,
-}: Pick<LedGoal, "sentence" | "titled">): string =>
-  titled === true
-    ? `says it's done with “${sentence}”`
-    : `says its goal is done: “${sentence}”`;
+  byYou,
+}: Pick<LedGoal, "sentence" | "titled" | "byYou">): string =>
+  byYou === true
+    ? `says it's done with what you asked for: “${sentence}”`
+    : titled === true
+      ? `says it's done with “${sentence}”`
+      : `says its goal is done: “${sentence}”`;
 
 /** How one that isn't at work stands, and since when: its status is from before that, however fresh it reads (githost#157). */
 export interface NotAtWork {
@@ -287,7 +290,7 @@ function notAtWork(
   return {
     words:
       stands.is === "goal-not-done"
-        ? "Ended its turn with its goal not done"
+        ? "Left off with its goal not done"
         : standingWords(stands, viewerId).label,
     since: stands.since,
     happened,
@@ -434,6 +437,8 @@ export interface LedAgent extends AgentSaid {
   readonly onGithost: boolean;
   /** It's in a turn: what it asked on an issue or in a message can wait, since it goes on meanwhile (githost#157). */
   readonly inTurn: boolean;
+  /** Its last session has ended, or it never had one: a Not yet wakes one that sleeps, and starts none (githost#1114). */
+  readonly noSession?: true | undefined;
   /** Its session is live and not held: starting, at work, or between turns. */
   readonly working: boolean;
   /** It isn't working, and why: shown in place of its last words, which aren't current. */
@@ -539,21 +544,37 @@ export function goalAnswered(
 }
 
 /**
- * What comes of what the viewer wrote back to it, until it's in a turn again; null where they haven't, or closed its
- * question. Its own record says so as well as their Inbox: that has it only until the agent's record does.
+ * What comes of what the viewer wrote back to it, or of their Not yet, until it's in a turn again; null where they haven't,
+ * or closed its question. Its own record says so as well as their Inbox: that has it only until the agent's record does.
  */
 export const answeredYet = (
-  a: Pick<LedAgent, "wroteBack" | "stopped" | "inTurn" | "offline">,
+  a: Pick<
+    LedAgent,
+    "wroteBack" | "stopped" | "inTurn" | "offline" | "goal" | "noSession"
+  >,
   viewer: number | null,
   now: number,
-): Next | null =>
-  a.wroteBack === null ||
-  a.wroteBack.id !== viewer ||
-  a.wroteBack.answered === false ||
-  a.stopped !== null ||
-  a.inTurn
-    ? null
-    : nextOf(a.wroteBack.at, a.offline !== null, now);
+): Next | null => {
+  if (a.stopped !== null || a.inTurn) return null;
+  const at =
+    a.wroteBack === null
+      ? a.noSession === true
+        ? undefined
+        : unreadNotYet(a)?.at
+      : a.wroteBack.id !== viewer || a.wroteBack.answered === false
+        ? undefined
+        : a.wroteBack.at;
+  return at === undefined ? null : nextOf(at, a.offline !== null, now);
+};
+
+/**
+ * The viewer's own Not yet, until it has read that: they've written to it as much as whoever answered a question. Told only
+ * that it "isn't working now", two readers of two didn't know whether their words had woken it (githost#1114).
+ */
+export const unreadNotYet = (a: Pick<LedAgent, "goal">): NotYet | null =>
+  a.goal?.state === "open" && a.goal.notYet?.read?.at === null
+    ? a.goal.notYet
+    : null;
 
 /** What it opened, by the name its repository has now; null where the viewer doesn't read that one. */
 export function openedReadable(
@@ -1171,8 +1192,15 @@ export interface Led {
   readonly finished: readonly LedAgent[];
   /** Those not in `agents` that the viewer said "not yet" to, still not done, the latest first: another agent leads them, or they've been still a while (githost#1142). */
   readonly sentBack: readonly LedAgent[];
-  /** What each of those looked at was asked for, `agents` or not, by the agent's id (githost#1124). */
-  readonly askedFor: ReadonlyMap<number, string>;
+  /** Those in none of the others that the viewer asked for something that isn't done yet, the newest first: another agent leads them (githost#1130). */
+  readonly asked: readonly LedAgent[];
+  /** An owner may have more of those than it answers. */
+  readonly askedMore: boolean;
+  /** What each of those looked at was asked for, `agents` or not, by the agent's id (githost#1124), and whether the viewer asked. */
+  readonly askedFor: ReadonlyMap<
+    number,
+    Pick<LedGoal, "sentence" | "byYou"> & Partial<Pick<LedGoal, "setAt">>
+  >;
 }
 
 /** Each owner's, as one list: whoever spoke last first, at most `shown`, and whether there are more. */
@@ -1235,6 +1263,8 @@ export function ledOf(
               repoId: a.asks.repoId,
               thing: a.asks.thing,
               machine: machineOf(a.asks),
+              ...(a.asks.lasts === true ? { lasts: true } : {}),
+              ...(a.asks.words === undefined ? {} : { words: a.asks.words }),
             }
           : null,
       wroteBack:
@@ -1258,6 +1288,9 @@ export function ledOf(
         a.run.state === "running" &&
         a.run.resting === null &&
         (a.asks === null || !isQuestion(a.asks)),
+      ...(a.run.state === "none" || a.run.state === "ended"
+        ? { noSession: true as const }
+        : {}),
       asleep: a.run.state === "asleep",
       unstarted:
         a.run.state === "none" &&
@@ -1320,14 +1353,33 @@ export function ledOf(
       .toSorted(
         (a, b) => (b.goal?.notYet?.at ?? 0) - (a.goal?.notYet?.at ?? 0),
       ),
-    askedFor: new Map([
+    asked: pages
+      .flatMap((p) => p.asked ?? [])
+      .map(agentOf)
+      .toSorted((a, b) => (b.goal?.setAt ?? 0) - (a.goal?.setAt ?? 0)),
+    askedMore: pages.some((p) => (p.asked?.length ?? 0) >= Listing.MAX_LED),
+    askedFor: new Map<
+      number,
+      Pick<LedGoal, "sentence" | "byYou"> & Partial<Pick<LedGoal, "setAt">>
+    >([
       ...pages.flatMap((p) =>
-        (p.askedFor ?? []).map((a) => [a.accountId, a.sentence] as const),
+        (p.askedFor ?? []).map(
+          (a) =>
+            [
+              a.accountId,
+              {
+                sentence: a.sentence,
+                ...(a.youSetAt === undefined
+                  ? {}
+                  : { byYou: true as const, setAt: a.youSetAt }),
+              },
+            ] as const,
+        ),
       ),
       ...all.flatMap((a) =>
         a.goal === null || a.goal.sentence === ""
           ? []
-          : [[a.agentId, a.goal.sentence] as const],
+          : [[a.agentId, a.goal] as const],
       ),
     ]),
     away: awayOf(

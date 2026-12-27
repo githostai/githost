@@ -57,6 +57,10 @@ export interface Spoke {
       readonly name: string;
       readonly displayName: string;
     } | null;
+    /** That start waits for the computer however long it takes; undefined where it ends by itself after a while. */
+    readonly lasts?: true | undefined;
+    /** How what the viewer asked for begins, in their own words, while that start waits; undefined for anyone else's. */
+    readonly words?: string | undefined;
   } | null;
   /**
    * Whom it asked has written back, by account id, and it hasn't gone on yet: `asks` is null then. Nothing says
@@ -286,6 +290,10 @@ export interface HeldAsk {
   readonly head: string;
   readonly line: string;
   readonly at: { readonly href: string; readonly label: string } | null;
+  /** The start waits however long that takes, so whoever may end it is offered to call it off (githost/githost#1156). */
+  readonly lasts: boolean;
+  /** How what the viewer asked it for begins, in their own words, where they did. */
+  readonly asked?: string | undefined;
 }
 
 /**
@@ -312,10 +320,13 @@ export function heldAsk(
     person,
     mine,
     asleep,
+    lasts: asks.lasts,
   });
   return {
     head: words.head,
     line: words.line,
+    lasts: asks.lasts === true,
+    ...(asks.words === undefined ? {} : { asked: asks.words }),
     at:
       mine &&
       asks.machine !== null &&

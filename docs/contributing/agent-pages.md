@@ -48,6 +48,8 @@ The first that holds is shown:
 6. **Not getting messages**: its session is up, and takes nothing that's sent to it.
 7. **Starting**, or **Working**: it's in a turn. A session nobody has heard a turn's end from reads Working too.
 8. **Goal not done**: its turn ended with its goal not done and nothing in its way, and nobody has written to it since.
+   The page and the list say whose move it is, by who set the goal. They said "nothing is in its way", and two new readers of two
+   couldn't tell whether it needed them ([#1155](https://githost.ai/githost/githost/issues/1155)). An agent that set the goal has always been told; a person who had just answered it hasn't.
    Where whoever it answers to wrote to it just before, and it read that and stopped ("I'll have the number tomorrow"), it
    needs nobody: it reads Resting, or Waiting, with when it was written to. The agent's row in its home keeps that word, so its
    own page reads the row too (`lib/account/own-row.ts`), and Home and the page can't disagree
@@ -162,7 +164,7 @@ Most people open an agent's page to see how it's going and to say something to i
 state, the one thing it needs or that's wrong, its spend and its buttons, and nothing else. What it last said comes next, with
 the box to write to it. Under those, and what's ready for you below it, stand the rows of what it's for, its goal, its work, its
 role and what it has running (`AgentRuns.astro`: its app, its helpers, its timer, its keys, its machine time and who started
-it). A goal that waits for the viewer's Done or Not yet, or that they're changing, comes before all of it (`AgentGoal.astro`).
+it). A goal that waits for the viewer's Done or Not yet, or that they're changing or set themselves, comes before all of it (`AgentGoal.astro`).
 A new fact about an agent is a row, unless somebody has to act on it.
 
 ### What the parts say
@@ -189,6 +191,13 @@ A new fact about an agent is a row, unless somebody has to act on it.
   and has no role in is named there too, since that may be what stopped it.
 - **Opening its page starts nothing.** An agent that's asleep stays asleep while it's looked at: a start spends, and adds a
   turn to its history that nobody asked for. A message, a comment that names it, or **Wake** starts it.
+- **What the reader asked for comes first, to them alone.** Whoever set its goal opens the page to read what came of that, and
+  found it under what the agent last said, which may be about an older job
+  ([#1130](https://githost.ai/githost/githost/issues/1130)). So their own words lead (`AskedLead.astro`), with what came of it in the words Home's list
+  has (`lib/came-of.ts`, which both read). Where it has another goal now, or none, auth's `GET /goal` gives `asked`: the
+  last thing this reader set, how it ended and who answered (`AskedOver.astro`), for a week after it ended. It costs the page no call. It goes only
+  to whoever may read the agent's sessions, and holds only their own request. A status from before the request says that it is.
+  Everybody else's page is in the order below.
 - **What it's for** is a line above its goal (`WhatItsFor.astro`), and stays true from one goal to the next. Anyone can read
   it, so its form says so. With none written, only those who may write it see that.
 - **Its goal is what someone asked for,** in their words: "You asked for: …" to whoever set it, "ines asked for: …" to
@@ -219,15 +228,19 @@ A new fact about an agent is a row, unless somebody has to act on it.
 - **A start held on its computer says so in place of Working** (`agent-header.ts` heldOf, from the runners the page
   already reads): queued on its person's own computer that's off, the amber **Waiting for you**, and settings-pages'
   line under it ("Waiting for you to start laptop: turn it on and run githost-runner there…", `lib/where.ts`
-  heldWords); on anyone else's, or one that's full, a plain **Waiting** with its line. A start no computer took within
-  repo's 15 minutes reads **Didn't start**, with what to do. A start held on its person's codespace (githost-runner
+  heldWords); on anyone else's, or one that's full, a plain **Waiting** with its line. A start its person asked for waits
+  however long that takes (the hold's `lasts`, githost/githost#1156), so it says that, with **Call it off** beside it here and
+  on Home (`CallItOff.astro`), which ends only a start nothing has taken yet (auth's `DELETE /session?unbegun=1`). Home and Agents say how what they asked
+  for begins, since a new reader couldn't tell from Home what they'd be calling off. Those words are kept in the listing's row
+  only where the person it waits for is the one who asked, and told to them alone (`Listing.asksHeardBy`). An agent's
+  start that no computer took within repo's 15 minutes reads **Didn't start**, with what to do. A start held on its person's codespace (githost-runner
   not standing by, or not signed in to Claude), or their computer where the page has no runners, comes from the hold
   its sessions' list carries (auth's `held`, chosen as its home's row is), so the two agree (`agent-header.ts`
   askedOf). To that person it's **Waiting for you** with settings-pages' words; to anyone else above it, a plain
   **Waiting** on them, never the machine or why, which auth tells that person alone. An organization's
   computer is named to them all, as a plain **Waiting**.
-- **A wake held on a computer that's off promises no end.** Repo gives up on a start after 15 minutes, and never on a
-  wake, so where the session is asleep the line ends "It carries on by itself then." (`held-words.ts`), and the box
+- **A wake held on a computer that's off promises no end.** Repo gives up on an agent's start after 15 minutes, and never on a
+  wake, so where the session is asleep the line ends "The agent carries on by itself then." (`held-words.ts`), and the box
   says that what's written is read once the computer is back. A computer that went offline without a word is `lost`,
   which says instead whether the agent moves (githost#932).
 - **A session that ended, with nothing else holding the agent,** says under its state, to whoever may write to it:
@@ -288,8 +301,12 @@ A new fact about an agent is a row, unless somebody has to act on it.
   form carries the budget it showed, so one that changed since is refused. The Sessions tab goes on saying it was taken
   away, and by whom. The question's other figures are this agent's own.
 - **Changing it** ("Change it…") asks how much more it may spend, which is what people mean, and never for the total. The form
-  carries the budget and what had gone as it showed them: a budget that changed since is refused, and what's spent
-  meanwhile comes out of the amount.
+  carries the budget it showed, so one that changed since is refused. auth works out the total as it sets it.
+- **One limit for it and everyone under it** is a choice in that form, only where it gave its agents money (#1139). What they have
+  left is added up from the owner's list (`unspentUnder`, 1 call, only with the form open), which hears of a budget a moment
+  late and stops at 100 agents, and then says "at least". How much a person gave one directly isn't in the list, so that line has no
+  number. Until auth has it all back, `GET /budget` answers `gathering`, and the Budget section asks for itself again
+  (`Gathering.astro`). The new limit is said only once it's so.
 - **Giving it a budget** is beside where one is taken away, for an agent with none. All three are a person's: auth has an agent
   fund from its own budget instead. What has gone already is read from the newest line of the agent's own ledger, because
   the spending shown for an agent with no budget is out of its maker's. One given meanwhile stands.

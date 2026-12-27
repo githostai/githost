@@ -39,17 +39,19 @@ import Comment from "../../../../../components/collab/Comment.astro";
 import Composer from "../../../../../components/collab/Composer.astro";
 import EventRow from "../../../../../components/collab/EventRow.astro";
 import Assigned from "../../../../../components/collab/Assigned.astro";
+import ChoicesFind from "../../../../../components/collab/ChoicesFind.astro";
 import { assignedAgents } from "../../../../../lib/repo/assigned";
 import GoalTold from "../../../../../components/collab/GoalTold.astro";
 import MergeAsks from "../../../../../components/collab/MergeAsks.astro";
 import { mergeAsks } from "@githost/lib/merge-list";
-import { TICK_FORM, asksFirst } from "../../../../../lib/merge-asks";
+import { TICK_FORM, asksFirst, listedBeforeLive } from "../../../../../lib/merge-asks";
 import SiteThere from "../../../../../components/collab/SiteThere.astro";
 import WentOut from "../../../../../components/collab/WentOut.astro";
 import { isGone } from "../../../../../lib/cant-act";
 import { readGoalOnPull } from "../../../../../lib/repo/goal-on-pull";
 import { siteLeftThere } from "../../../../../lib/repo/github-import-words";
 import { readSiteBefore, readWentOut } from "../../../../../lib/repo/went-out";
+import { broughtBy, stillNotSeen } from "../../../../../lib/went-out";
 import GoneAgent from "../../../../../components/repo/GoneAgent.astro";
 import MergeBox from "../../../../../components/collab/MergeBox.astro";
 import AskedFor from "../../../../../components/collab/AskedFor.astro";
@@ -243,6 +245,7 @@ const data = await load(Astro, async () => {
         ...(baseRead?.people ?? []),
         ...sessions.map((x) => x.agentId),
         ...(site?.places ?? []).flatMap((p) => (typeof p.by === "number" ? [p.by] : [])),
+        ...broughtBy(went?.places ?? []),
         ...page.verdicts.items.flatMap((r) => authorIds(r.author)),
         ...(whole.queueEntry === null ? [] : queueIds([whole.queueEntry])),
       ]),
@@ -353,7 +356,7 @@ const mayRequest = (can.can_label.ok || me?.name === pull.user.login) && pull.st
 const reviewersQ = menuFilter(Astro.url, "reviewers");
 const assignees = can.can_label.ok || mayRequest ? await load(Astro, () => assignable(s, me !== null, repo.full_name ?? name, menuQ.assignees, mayRequest ? reviewersQ : undefined)) : { items: [], reviewers: [], teams: [], more: false };
 if (assignees instanceof Response) return assignees;
-const people = menuList<User>(assignees.items, assignees.items.length + (assignees.more ? 1 : 0));
+const people = assignees.more ? { items: assignees.items, page: 1, next: 2, last: 1 } : menuList<User>(assignees.items, assignees.items.length);
 // While it's open, a link in its description to a file it changes opens the file with its changes (githost#1097).
 const toDefault = repo.defaultBranch !== null && shortRef(repo.defaultBranch) === pull.base.ref;
 const bodyHtml = pull.body_html === undefined || pull.state !== "open" || pull.merged || page.changes === undefined
@@ -649,12 +652,12 @@ const GITHUB_SAID = { APPROVED: "approved", CHANGES_REQUESTED: "changes requeste
           <span class:list={["station-icon", `tone-${tone}`]} aria-hidden="true"><Icon name={pull.merged ? "git-merge" : pull.state === "closed" ? "git-pull-request-closed" : tone === "draft" ? "git-pull-request-draft" : tone === "success" ? "check" : tone === "danger" ? "x" : "git-pull-request"} /></span>
           <div class:list={["station-card", { idle: tone === "idle" }]}>
             <MergeBox framed={false} awaits={answers === undefined} repo={name} pull={pull} asksFirst={asks !== undefined && asks.open > 0 ? asksFirst(asks.open, asker) : undefined} toDefault={toDefault} orChanges={mergesIt} tells={goalSays?.kind === "tells" ? sentenceName(pull.user, naming) : undefined} goesOn={goalSays?.kind === "goes-on" ? { login: pull.user.login, shown: sentenceName(pull.user, naming) } : undefined} bypass={heldEntries.filter(eventOf).findLast((e) => e.event === "merged")?.bypass} putOut={putOut} earlier={mineEarlier?.approved === true ? mineEarlier : undefined} turnedDown={mineEarlier?.approved === false ? mineEarlier : undefined} pusher={pusher !== undefined && pushers.length === 1 && pusher.login !== me?.name ? sentenceName(pusher, naming) : undefined} pusherUnread={pusherUnread} reviews={counting} notCounted={notCounting} can={can.can_merge} note={inBox && !askedNow ? boxNote : null} asked={askedRebase === null ? null : { at: askedRebase.at, href: `#issuecomment-${askedRebase.id}`, now: askedNow }} canComment={can.can_comment.ok} checks={checks?.check_runs ?? []} statuses={status?.statuses ?? []} checksUnread={headChecks === null} counts={reviewAct} required={requiredChecks} canDraft={mayDraft} archived={repo.archived === true} canUpdate={mayUpdate} headRuled={mayPush && pull.head.fork !== true && branchProtected(repo, pull.head.ref)}>
-              {asks !== undefined && <MergeAsks slot="asks" asks={asks} html={data.html.asks} merged={pull.merged} who={asker} can={can.can_edit.ok} />}
+              {asks !== undefined && <MergeAsks slot="asks" asks={asks} html={data.html.asks} merged={pull.merged} beforeLive={listedBeforeLive(data.places, issue.edited === undefined ? undefined : { at: Date.parse(issue.edited.at), byAuthor: issue.edited.by === undefined })} who={asker} can={can.can_edit.ok} />}
               {page.byItself === true && <p slot="alone" class="alone">{lookedFirst.length === 0 ? "Nobody else reviewed it first." : <>Reviewed first by {lookedFirst.map((r, i) => <>{i > 0 && ", "}<Who name={r.user.login} kind={kindOf(r.user)} showKind /></>)}. No person did.</>}</p>}
               {goneAuthor !== undefined && <p slot="alone"><GoneAgent shown={goneAuthor.shown} why={goneAuthor.why} tell={undefined} open={`${newIssuePath(name)}?${new URLSearchParams({ body: `In #${n}: ` })}`} /></p>}
-              {data.places.length > 0 && <WentOut slot="out" repo={name} places={data.places} />}
+              {data.places.length > 0 && <WentOut slot="out" repo={name} places={data.places} who={who} />}
               {data.siteThere !== undefined && found.view.copied !== undefined && <SiteThere slot="out" repo={name} site={data.siteThere} from={found.view.copied.repository} />}
-              {goalSays !== null && goalSays.kind !== "tells" && goalSays.kind !== "goes-on" && me !== null && "accountId" in page.pull.issue.author && <GoalTold slot="told" told={goalSays} agent={{ id: page.pull.issue.author.accountId, login: pull.user.login, shown: sentenceName(pull.user, naming) }} viewer={me.name} repo={name} />}
+              {goalSays !== null && goalSays.kind !== "tells" && goalSays.kind !== "goes-on" && me !== null && "accountId" in page.pull.issue.author && <GoalTold slot="told" told={goalSays} agent={{ id: page.pull.issue.author.accountId, login: pull.user.login, shown: sentenceName(pull.user, naming) }} viewer={me.name} repo={name} waiting={page.pull.merged !== null && stillNotSeen(data.places, page.pull.merged.at, Date.now()) ? { repo: name, number: pull.number, title: pull.title, commit: page.pull.merged.oid } : undefined} />}
               {pull.state === "open" && !pull.merged && ((checks?.check_runs.length ?? 0) + (status?.statuses.length ?? 0)) > 0 && <ChecksSummary slot="checks" row repo={name} checks={toList(checks?.check_runs ?? [], requiredChecks)} more={checksMore} rollup={checksRollup} fold={{ href: `${pullCommitPath(name, pull, head)}#checks` }} statuses={status?.statuses ?? []} required={requiredChecks} canApprove={!!me && viewerCan(repo, "actions:write")} />}
             </MergeBox>
             {asks !== undefined && can.can_edit.ok && <TickForm at="merge" action={here} />}
@@ -735,14 +738,15 @@ const GITHUB_SAID = { APPROVED: "approved", CHANGES_REQUESTED: "changes requeste
           {mayRequest && (reviewerChoices.length > 0 || teamChoices.length > 0 || reviewersQ !== "") && (
             <details class="side-edit" data-live-key="request" open={Astro.url.searchParams.get("ask") === "1" || reviewersQ !== "" ? true : undefined}>
               <summary>Request<span class="sr-only"> reviews</span></summary>
-              {(reviewersQ !== "" || assignees.more || assignees.reviewers.length >= ASSIGNABLE_LISTED) && <MenuFilter name="reviewers_q" value={reviewersQ} label="Filter people" shown={assignees.reviewers.length} total={{ n: assignees.reviewers.length, exact: !assignees.more && assignees.reviewers.length < ASSIGNABLE_LISTED }} noun={["person", "people"]} hash="side-reviewers" />}
+              {(reviewersQ !== "" || assignees.more || assignees.reviewers.length >= ASSIGNABLE_LISTED) && <MenuFilter name="reviewers_q" value={reviewersQ} label="Filter people and agents" shown={assignees.reviewers.length} total={{ n: assignees.reviewers.length, exact: !assignees.more && assignees.reviewers.length < ASSIGNABLE_LISTED }} noun={["person or agent", "people and agents"]} hash="side-reviewers" />}
               <form method="post" class="stack-sm">
                 <input type="hidden" name="action" value="reviewers" />
                 {pull.requested_reviewers.map((u) => <input type="hidden" name="requested" value={u.login} />)}
                 {pull.requested_teams.map((t) => <input type="hidden" name="requested_team" value={t.id} />)}
-                <fieldset><legend class="sr-only">Request reviews from</legend>
-                  {reviewerChoices.map((u) => <label class="choice"><input type="checkbox" name="reviewer" value={u.login} checked={asked.has(u.login)} /><Who name={u.login} kind={kindOf(u)} link={false} showKind /></label>)}
-                  {teamChoices.map((t) => <label class="choice"><input type="checkbox" name="team" value={t.id} checked={askedTeams.has(t.id)} /><TeamAsked team={t} link={false} /></label>)}
+                <ChoicesFind what="pull request" act="ask" shown={reviewerChoices.length + teamChoices.length} filtered={reviewersQ !== "" || assignees.more || assignees.reviewers.length >= ASSIGNABLE_LISTED} agents={reviewerChoices.some((u) => u.login.includes("/"))} />
+                <fieldset data-choices={name} data-readers="" data-except={pull.user.login}><legend class="sr-only">Request reviews from</legend>
+                  {reviewerChoices.map((u) => <label class="choice" data-name={u.login.toLowerCase()}><input type="checkbox" name="reviewer" value={u.login} checked={asked.has(u.login)} /><span class="choice-what"><Who name={u.login} kind={kindOf(u)} link={false} showKind /></span></label>)}
+                  {teamChoices.map((t) => <label class="choice" data-name={(t.named?.name ?? "").toLowerCase()}><input type="checkbox" name="team" value={t.id} checked={askedTeams.has(t.id)} /><TeamAsked team={t} link={false} /></label>)}
                 </fieldset>
                 <button type="submit" class="btn btn-sm">Apply reviewers</button>
               </form>

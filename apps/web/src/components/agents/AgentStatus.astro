@@ -250,12 +250,12 @@ const idleMine = idle !== null && idleForYou(a, viewer) !== null;
     {idle !== null && (idleMine ? (
       <div class="sr-fault sr-wait">
         <Icon name="alert" />
-        <div class="sr-why"><p><strong>Goal not done.</strong> Its turn ended <Time at={idle} format="words" />{a.window === undefined ? <>, and nothing is in its way. Write to {shown}, or change its goal.</> : <>. {windowWords(shown, a.window)}</>}</p></div>
+        <div class="sr-why"><p><strong>Goal not done.</strong> It left off <Time at={idle} format="words" />{a.window === undefined ? <>, and it goes on when you write to it. You can also change its goal.</> : <>. {windowWords(shown, a.window)}</>}</p></div>
         {box === null && (writable
           ? <a class="sr-act" href={steer.href} data-write-open={a.login}>Write<span class="sr-only"> to {shown}</span></a>
           : mayAct && <a class="sr-act" href={`${accountPath(a.login, "agent")}#write-text`}>Write<span class="sr-only"> to {shown}</span></a>)}
       </div>
-    ) : <p class="sr-chosen">Goal not done. Its turn ended <Time at={idle} format="words" />.</p>)}
+    ) : <p class="sr-chosen">Goal not done. It left off <Time at={idle} format="words" />.{a.goal !== null && a.goal.setBy !== "" && <> It's <a href={accountPath(a.goal.setBy, a.goal.setBy.includes("/") ? "agent" : "user")}>{agentShown(a.goal.setBy, owner)}</a>'s move: {agentShown(a.goal.setBy, owner)} set the goal{a.goal.setBy.includes("/") && ", and was told that it stopped"}.</>}</p>)}
     {a.wroteBack !== null && <p class="sr-back"><WroteBack back={a.wroteBack} self={selfId} shown={shown} offline={trouble?.kind === "away" ? trouble : null} onGithost={a.onGithost} /></p>}
     {inboxAsk !== undefined && (
       <div class="sr-asked">
@@ -268,6 +268,7 @@ const idleMine = idle !== null && idleForYou(a, viewer) !== null;
         <p class="ink-links">{held !== null ? <>{held.line}</> : asked !== null ? <><a href={accountPath(a.login, "agent")}>Wrote to you</a> <Time at={asked.at} format="words" />: <q>{gist(asked.text)}</q></> : askedAt !== null ? <>Asked you on <a href={askedAt}>{askedOn}</a> <Time at={a.asks!.since} format="words" />{askedWords !== undefined ? <>: <q>{askShown(statusWords(askedWords.words))}</q></> : "."}</> : <>Asked you in a {a.asks?.on === null || a.asks?.on === "message" ? "message" : "comment"} <Time at={a.asks!.since} format="words" />. <a href={accountPath(a.login, "agent")}>See what it asked</a></>}</p>
         {asksMe && held === null && (a.asks?.on === "message" || (askedTwice && asked !== null)) ? <QuestionActs login={a.login} shown={shown} on={asked === null ? null : messageAsked(asked.id)} since={askedTwice && asked !== null ? asked.at : a.asks!.since}>{answerHere !== null && <a class="sr-act" href={answerHere}>Answer<span class="sr-only"> {shown}</span></a>}</QuestionActs>
           : answerHere !== null && <a class="sr-act" href={answerHere}>Answer<span class="sr-only"> {shown}</span></a>}
+        {held?.asked !== undefined && <p class="ink-links">You asked: <q>{gist(held.asked, 160)}</q></p>}
         {held !== null && held.at !== null && <a class="sr-act" href={held.at.href}>{held.at.label}<span class="sr-only"> for {shown}</span></a>}
         {!askedTwice && askedAt !== null && <QuestionActs login={a.login} shown={shown} on={askedAt} since={a.asks!.since}><a class="sr-act" href={toAnswer(askedAt)}>Answer there<span class="sr-only"> {shown}, on {askedOn}</span></a></QuestionActs>}
       </div>

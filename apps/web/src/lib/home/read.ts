@@ -50,7 +50,17 @@ import { readStatusLinks } from "../status-links.ts";
 import { goalWords, onlyRef, refKey } from "../status-refs.ts";
 import { readVersion } from "../instance-version";
 import * as HomeRest from "@githost/rest/home";
-import { doneBeside, doneOf, type Done } from "./done.ts";
+import {
+  doneBeside,
+  doneOf,
+  askedBeside,
+  jobsBeside,
+  jobsOf,
+  leftJobsOf,
+  type LeftJob,
+  type Done,
+  type DoneJob,
+} from "./done.ts";
 import { toTryOf, type ToTry } from "./to-try.ts";
 import {
   answeredInMessage,
@@ -121,12 +131,21 @@ export interface Home {
   readonly failing: readonly Failing[] | Unread;
   /** What the viewer's agents finished since that they can use now (./to-try.ts), a few. */
   readonly toTry: readonly ToTry[];
-  /** What else got done since, newest first, in repositories the viewer reads now: a few (./done.ts). */
-  readonly done: readonly Done[];
+  /** What's done of all the viewer asked for themselves, the last week's too, past what Home lists. */
+  readonly yoursDone: readonly (Done | DoneJob)[];
+  /** And what they asked for that ended without being done. */
+  readonly yoursLeft: readonly LeftJob[];
+  /** What else got done since, newest first: issues closed in repositories the viewer reads now, and what they asked for themselves: a few (./done.ts). */
+  readonly done: readonly (Done | DoneJob)[];
   /** How many more got done than `done` and `toTry` show: 0 for none, null where there are some and nobody counted them. */
   readonly doneLeft: number | null;
   /** How much got done since, what's ready to use included, and whether there's more than was read. */
-  readonly finished: { readonly count: number; readonly more: boolean };
+  readonly finished: {
+    readonly count: number;
+    /** Of those, how many were no issue, but something the viewer asked an agent for. */
+    readonly jobs: number;
+    readonly more: boolean;
+  };
   /** The newest release fixing a security fault this githost has, for a site administrator; null for anyone else, or none, or unread. */
   readonly fix: string | null;
   /** The worst that a step stuck in this githost may mean to people, for a site administrator; null as `fix` is. */
@@ -176,6 +195,16 @@ export async function readHome(
   const teams = readsOf(s);
   // A page left open all night asks again for itself, and still "since you last looked" is since they did (githost#746).
   const visit = opened ? orUnread(visitSince(s)) : Promise.resolve(undefined);
+  /** When Home tells from: 0 where that's simply where things stand. */
+  const from = visit.then(
+    (v) =>
+      sinceWhen(
+        back,
+        v === UNREAD ? undefined : v,
+        currentZone(),
+        Date.now(),
+      ) ?? 0,
+  );
   const [ready, seen, saying, totals, needs, version] = await Promise.all([
     orUnread(readReady(s, viewer)),
     visit,
@@ -183,23 +212,12 @@ export async function readHome(
     teams.then((t) => agentsSaid(s, t, viewer)),
     // And beside the words, once the visit says where "since" is, one call to each owner and their
     // names: what they spent, and what a merge got done since.
-    Promise.all([teams, visit]).then(([t, v]) =>
+    Promise.all([teams, from]).then(([t, since]) =>
       t.owners === null
         ? t.unread
           ? UNREAD
           : null
-        : orUnread(
-            totalsOf(
-              s,
-              t.owners,
-              sinceWhen(
-                back,
-                v === UNREAD ? undefined : v,
-                currentZone(),
-                Date.now(),
-              ) ?? 0,
-            ),
-          ),
+        : orUnread(totalsOf(s, t.owners, since)),
     ),
     teams.then((t) =>
       t.owners === null ? (t.unread ? UNREAD : null) : orUnread(needsOf(s)),
@@ -233,6 +251,10 @@ export async function readHome(
   /** The pull requests whose merge finished what's offered: whoever merged one themselves needn't be told of it first (githost#1085). */
   const closings =
     totals === null || totals === UNREAD ? [] : totals.done.closed;
+  const askedFor =
+    totals === null || totals === UNREAD ? [] : totals.asked_for.jobs;
+  const askedLeft =
+    totals === null || totals === UNREAD ? [] : totals.asked_for.left;
   const mergeOf = (o: (typeof offers)[number]): number | null =>
     o.pull_number ??
     closings.find(
@@ -252,8 +274,11 @@ export async function readHome(
         ...owners,
         ...told.map((a) => a.agentId),
         ...offers.map((o) => o.author_id),
+        ...askedFor.map((j) => j.agent_id),
+        ...askedLeft.map((j) => j.agent_id),
         ...saying.led.finished.map((a) => a.agentId),
         ...saying.led.sentBack.map((a) => a.agentId),
+        ...saying.led.asked.map((a) => a.agentId),
         ...saying.led.away.flatMap((c) => [
           ...c.agents,
           ...(c.name === null && c.of !== null ? [c.of] : []),
@@ -285,6 +310,7 @@ export async function readHome(
             ...(totals === null || totals === UNREAD
               ? []
               : totals.done.closed.map((c) => c.repository_id)),
+            ...askedFor.flatMap((j) => j.issue?.repository_id ?? []),
             ...offers.map((o) => o.repository_id),
           ]),
         ]),
@@ -301,11 +327,16 @@ export async function readHome(
             ...saying.led.agents,
             ...saying.led.finished,
             ...saying.led.sentBack,
+            ...saying.led.asked,
           ]),
-          ...saidRefs([...saying.led.agents, ...saying.led.sentBack]),
+          ...saidRefs([
+            ...saying.led.agents,
+            ...saying.led.sentBack,
+            ...saying.led.asked,
+          ]),
           // What the rest that wait were asked for may be an issue, which its title says.
           ...[...saying.led.askedFor.values()].flatMap(
-            (sentence) => onlyRef(sentence) ?? [],
+            ({ sentence }) => onlyRef(sentence) ?? [],
           ),
         ].map((issue) => ({ text: "", issue })),
         {
@@ -337,10 +368,25 @@ export async function readHome(
   const names =
     readable === UNREAD ? new Map<number, string>() : readable.names;
 
-  const done =
+  const closed =
     totals === null || totals === UNREAD
       ? []
       : doneOf(totals.done.closed, names);
+  const agentLogin = (id: number): string | undefined => {
+    const { type, login } = who(id);
+    return type === "Bot" ? login : undefined;
+  };
+  const theirs = jobsOf(askedFor, names, agentLogin, origin);
+  const alone = jobsBeside(theirs, closed);
+  // The last week's come too, for the list of all they asked for (./yours.ts): only what's since is news.
+  const since = await from;
+  const jobs = alone.filter((j) => j.at > since);
+  const moreJobs =
+    totals !== null &&
+    totals !== UNREAD &&
+    totals.asked_for.more &&
+    alone.length === jobs.length;
+  const done = askedBeside(closed, theirs);
   const toTry = toTryOf(
     offers,
     names,
@@ -388,6 +434,10 @@ export async function readHome(
     since: doneSince(a.said, links),
     pushed: pushedReadable(a.pushed, names),
   }));
+  const asking = issuesReadable(saying.led.asked, names).map((a) => ({
+    ...goalNamed(a, links),
+    since: doneSince(a.said, links),
+  }));
   const needing =
     needs === null || needs === UNREAD
       ? needs
@@ -414,13 +464,15 @@ export async function readHome(
       messages,
       answered,
       askedFor: new Map(
-        [...saying.led.askedFor].map(([id, sentence]) => {
+        [...saying.led.askedFor].map(([id, { sentence, byYou, setAt }]) => {
           const words = goalWords(sentence, links);
           return [
             id,
             {
               sentence: words,
               ...(words === sentence ? {} : { titled: true as const }),
+              byYou,
+              ...(setAt === undefined ? {} : { setAt }),
             },
           ] as const;
         }),
@@ -452,6 +504,7 @@ export async function readHome(
       agents: led,
       finished,
       sentBack,
+      asked: asking,
       askedIn: names,
     },
     agentsUnread: saying.unread,
@@ -459,17 +512,21 @@ export async function readHome(
     orders,
     failing: readable === UNREAD ? UNREAD : readable.failing,
     toTry,
+    yoursDone: [...done.filter((d) => d.asked !== undefined), ...alone],
+    yoursLeft: leftJobsOf(askedLeft, agentLogin),
     ...doneBeside(
       done,
+      jobs,
       toTry,
-      totals !== null && totals !== UNREAD && totals.done.more,
+      totals !== null && totals !== UNREAD && (totals.done.more || moreJobs),
     ),
     finished: {
-      count: offeredAlone.length + done.length,
+      count: offeredAlone.length + done.length + jobs.length,
+      jobs: jobs.length,
       more:
         totals !== null &&
         totals !== UNREAD &&
-        (totals.done.more || totals.to_try.more),
+        (totals.done.more || totals.to_try.more || moreJobs),
     },
     fix:
       version === null || version === UNREAD

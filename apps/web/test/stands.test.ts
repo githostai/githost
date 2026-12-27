@@ -146,6 +146,11 @@ void test("what it waits for: a command by its own time, or whatever else its tu
     until: 2_000,
     who: null,
   });
+  // Its goal isn't done, and it goes on as that ends. Two hours on, its plugin says that it rests on nothing.
+  const server = { ...own({ started }), goal: IDLE };
+  assert.deepEqual(says(server), ["Running a command", 280]);
+  const idle = { kind: "idle", since: 300 } as const;
+  assert.deepEqual(says({ ...server, resting: idle }), ["Goal not done", 300]);
   const review = {
     kind: "review",
     words: "for a review",
@@ -158,6 +163,7 @@ void test("what it waits for: a command by its own time, or whatever else its tu
     awaited: null,
     question: null,
     wrote: null,
+    told: null,
   };
   const resting = {
     kind: "waiting",

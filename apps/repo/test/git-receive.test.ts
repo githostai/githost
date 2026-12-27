@@ -6964,6 +6964,8 @@ describe("RepoService /imports", () => {
     expect(calls).toHaveLength(1);
     expect(calls[0]?.object).toBe(`r${String(r.repoId)}/${id}`);
     expect(calls[0]?.tips).toEqual([]);
+    // What a bundle may lean on is what a read by its id may be given.
+    expect(calls[0]?.readable).toEqual({ reach: null, fresh: [] });
     // What's coming counts toward the engine's size: an empty repository's is too small for a large one.
     expect(calls[0]?.bytes).toBe(bytes.byteLength);
     expect(

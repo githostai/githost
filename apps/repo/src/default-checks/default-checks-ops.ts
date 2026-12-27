@@ -16,14 +16,18 @@
 // - `newer` is about the newest commit: whether its checks are running, or it has none that say anything.
 // - The check named is the one that failed on the newest commit, and stays while it's as new as any. `since` stands
 //   while the branch fails; `commit` and the check's page are what it was named for, and `last` is its last failure.
+//   What else stands failed is `others`: the first to finish is named, and a longer one may fail after it.
 // - Who's on it: while it fails, each issue, pull request and comment written here is read for a commit
 //   that failed since the branch turned, or a run on one. An issue or pull request's own words count too where
-//   they say the branch and the failed check are failing, which is how people and agents mostly put it
-//   (githost#388): "`gate` fails on main". GitHub's `referenced` event is the other direction (a commit naming
+//   they say the branch and a check that stands failed are failing, whichever is named here, which is how people and
+//   agents mostly put it (githost#388): "`gate` fails on main". GitHub's `referenced` event is the other direction (a commit naming
 //   an issue), so nothing else records this. What was written before the branch turned isn't found.
 //
 // Every function runs inside its caller's transaction and reads only this repository's rows.
 import type { SqlStorage } from "@cloudflare/workers-types";
+import { closingReferences } from "@githost/lib/closing-words";
+import * as IssuesSql from "../issues/issues-sql.ts";
+import * as Issues from "../issues/issues.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
 import type * as Repo from "../repo/repo.ts";
@@ -36,12 +40,16 @@ type Context = Pick<Repo.Context, "sql" | "entity">;
 const MAX_TIPS = 20;
 /** The most checks kept as failed at once: past it, another isn't noted until one of them has ended. */
 const MAX_STANDING = 50;
+/** The most of the other failed checks that are named beside the first: the rest are counted. */
+const MAX_OTHERS = 3;
 /** An older commit's late failure is held against this many newer ones: past them, it counts. */
 const MAX_LATER = 100;
 /** The most failed commits a link is matched against: the one that turned it, and the newest. */
 const MAX_FAILED = 20;
 /** The most commits and runs of one text that are looked up. */
 const MAX_NAMED = 20;
+/** The latest references to an issue looked at for a pull request that would close it. */
+const MAX_NAMING = 30;
 /** A longer URL isn't kept: the row stays small in every stream that carries it. */
 const MAX_URL = 2_000;
 
@@ -231,11 +239,11 @@ function looked(
   return i === 0 && code !== row.decided ? { ...row, newer: got } : row;
 }
 
-/** Which of the checks that stand failed is named: one on the newest commit any failed on, `was` where it's among them. */
-function namedOf(
+/** The checks that stand failed, the one to name first: one on the newest commit any failed on, `was` where it's among them. */
+function inOrder(
   standing: readonly Standing[],
   was: string | null,
-): Standing | undefined {
+): readonly Standing[] {
   return standing.toSorted((a, b) =>
     a.seq !== b.seq
       ? b.seq - a.seq
@@ -248,7 +256,7 @@ function namedOf(
             : a.name < b.name
               ? -1
               : 1,
-  )[0];
+  );
 }
 
 /**
@@ -259,7 +267,7 @@ function turned(
   { row, standing }: Kept,
   passedOn: { readonly commit: string; readonly at: number | null } | null,
 ): DefaultChecksSql.Row {
-  const named = namedOf(standing, row.check?.name ?? null);
+  const [named] = inOrder(standing, row.check?.name ?? null);
   if (named === undefined) {
     // Who was on the failure stays: the next failing stretch reads only links since it turned, and
     // putLink's cap ages the old ones out. So a turn writes no link, however many there were.
@@ -292,11 +300,39 @@ function turned(
     : { ...row, failed, commit: named.commit, check };
 }
 
-function valueOf(sql: SqlStorage, { row, standing }: Kept): DefaultChecks.Val {
-  const named =
-    row.state === "failing"
-      ? namedOf(standing, row.check?.name ?? null)
-      : undefined;
+/** What's about the failure, and the open pull request that would close it, by an owner, member or collaborator. */
+function onOf(
+  { sql, entity }: Context,
+  row: DefaultChecksSql.Row,
+): DefaultChecks.On | null {
+  const on = DefaultChecksSql.selectOn(sql, row.since ?? 0);
+  if (on === null || on.isPull) return on;
+  const own = entity.name.toLowerCase();
+  const fix = IssuesSql.selectNamingPulls(
+    sql,
+    entity.repoId,
+    on.number,
+    entity.defaultBranch,
+    MAX_NAMING,
+  ).find(
+    (p) =>
+      p.state === "open" &&
+      // Anybody may open one that says it closes this, and Home says this one is the fix.
+      Issues.WRITERS.has(p.relation) &&
+      // It names the issue here, as the reference says, so its owner's name needs no look.
+      closingReferences(p.body).some(
+        (r) =>
+          r.number === on.number &&
+          (r.repo === null || r.repo.toLowerCase().endsWith("/" + own)),
+      ),
+  );
+  return fix === undefined ? on : { ...on, fix: fix.number };
+}
+
+function valueOf(context: Context, { row, standing }: Kept): DefaultChecks.Val {
+  const { sql } = context;
+  const [named, ...others] =
+    row.state === "failing" ? inOrder(standing, row.check?.name ?? null) : [];
   return {
     state: row.state,
     since: row.since,
@@ -310,6 +346,11 @@ function valueOf(sql: SqlStorage, { row, standing }: Kept): DefaultChecks.Val {
             at: named.at,
             url: named.url,
             run: named.run,
+            workflow: named.workflow,
+            byHand:
+              named.workflow === null
+                ? null
+                : DefaultChecksSql.byHand(sql, named.workflow),
             again: named.running
               ? "running"
               : named.commit === row.tips[0]
@@ -317,12 +358,18 @@ function valueOf(sql: SqlStorage, { row, standing }: Kept): DefaultChecks.Val {
                 : "no",
           },
         }),
+    ...(others.length === 0
+      ? {}
+      : {
+          others: {
+            count: others.length,
+            names: others.slice(0, MAX_OTHERS).map((s) => s.name),
+            running: others.some((s) => s.running),
+          },
+        }),
     // A branch nothing has ever finished on has no older answer for a commit to be newer than.
     newer: row.state === "none" && row.newer === "unchecked" ? null : row.newer,
-    on:
-      row.state === "failing"
-        ? DefaultChecksSql.selectOn(sql, row.since ?? 0)
-        : null,
+    on: row.state === "failing" ? onOf(context, row) : null,
   };
 }
 
@@ -335,7 +382,7 @@ function keep(
   now: number,
 ): void {
   const { sql } = context;
-  const value = valueOf(sql, next);
+  const value = valueOf(context, next);
   const sent = JSON.stringify(value);
   const row = { ...next.row, sent };
   // Most checks change nothing here: they write nothing.
@@ -623,12 +670,15 @@ const hasName = (text: string, name: string): boolean =>
     "i",
   ).test(text);
 
-/** Whether an issue's or pull request's own words say that this branch and this check are failing. */
-const saysSo = (words: string, row: DefaultChecksSql.Row): boolean =>
-  row.check !== null &&
+/** Whether an issue's or pull request's own words say that this branch and one of these checks are failing. */
+const saysSo = (
+  words: string,
+  branch: string,
+  checks: ReadonlySet<string>,
+): boolean =>
   FAILS.test(words) &&
-  hasName(words, row.branch) &&
-  hasName(words, row.check.name);
+  hasName(words, branch) &&
+  [...checks].some((name) => hasName(words, name));
 
 /** Who's on it may be another now. */
 function linked(
@@ -655,24 +705,40 @@ function written(
   now: number,
 ): void {
   const row = DefaultChecksSql.select(context.sql);
+  if (row?.state !== "failing") return;
+  // Any check that stands failed, and not only the one that's named: which of them is, is who finished first.
+  const standing = DefaultChecksSql.selectStanding(context.sql, row.sent) ?? [];
+  const failed = [
+    ...new Set([...row.failed, ...standing.map((s) => s.commit)]),
+  ];
+  const checks = new Set([
+    ...(row.check === null ? [] : [row.check.name]),
+    ...standing.map((s) => s.name),
+  ]);
   if (
-    row?.state !== "failing" ||
-    !(
-      names(context, title, row.failed, false) ||
-      names(context, text, row.failed, comment) ||
-      (!comment && saysSo(title + "\n" + text, row))
-    )
+    !names(context, title, failed, false) &&
+    !names(context, text, failed, comment) &&
+    (comment || !saysSo(title + "\n" + text, row.branch, checks))
   )
     return;
   DefaultChecksSql.putLink(context.sql, number, now);
   linked(context, row, now);
 }
 
-/** Issue or pull request `number` was closed, reopened or retitled: who's on it may be another, or read otherwise. */
+/**
+ * Issue or pull request `number` was closed, reopened, retitled or assigned, or a pull request here named it: who's on it
+ * may be another, or read otherwise. A pull request counts too where it names an issue that's about the failure.
+ */
 function itemChanged(context: Context, number: number, now: number): void {
-  if (!DefaultChecksSql.hasLink(context.sql, number)) return;
-  const row = DefaultChecksSql.select(context.sql);
-  if (row !== undefined) linked(context, row, now);
+  const { sql, entity } = context;
+  const row = DefaultChecksSql.select(sql);
+  if (row?.state !== "failing") return;
+  if (
+    !DefaultChecksSql.hasLink(sql, number) &&
+    !DefaultChecksSql.namesLinked(sql, entity.repoId, number)
+  )
+    return;
+  linked(context, row, now);
 }
 
 export {

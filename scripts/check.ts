@@ -46,6 +46,7 @@ import {
 } from "./bearing.ts";
 import { changedFiles } from "./changed.ts";
 import { migrationsSaid } from "./migrations-said.ts";
+import { NODE_TEST } from "./node-test.ts";
 import { quoting } from "./quoted.ts";
 
 const root = join(import.meta.dirname, "..");
@@ -356,10 +357,13 @@ const PLUGIN = "plugins/githost/hooks/";
 if (!noTests && changed.some((f) => f.startsWith(PLUGIN)))
   for (const t of globSync("plugins/githost/test/**/*.test.ts", { cwd: root }))
     chosen.add(t);
-// The web's pages against the web suite's ceilings and requests, from the files alone, in under a second.
+// The web's pages and server islands against the web suite's ceilings and requests, from the files alone, in under a
+// second. Any .astro file can draw an island.
 if (
   !noTests &&
-  changed.some((f) => /^(?:apps\/web\/src\/pages\/|tests\/web\/)/.test(f))
+  changed.some((f) =>
+    /^(?:apps\/web\/src\/(?:pages\/|.*\.astro$)|tests\/web\/)/.test(f),
+  )
 )
   chosen.add("tests/build/pages-asked.test.ts");
 // The docs name routes, tools and shots that code serves, so either side can break them: a doc naming a route,
@@ -441,7 +445,7 @@ for (const [name, { dir, workerd, at }] of byRunner)
     "pnpm",
     ...(dir === "." ? [] : ["--filter", `./${dir}`]),
     "exec",
-    ...(workerd ? ["vitest", "run"] : ["node", "--test"]),
+    ...(workerd ? ["vitest", "run"] : ["node", ...NODE_TEST]),
     ...at,
   );
 if (!noTests && changed.some((f) => f.endsWith(".sql")))
@@ -470,7 +474,7 @@ if (
       ),
     ))
 )
-  step("config", "node", "--test", "config/check.ts");
+  step("config", "node", ...NODE_TEST, "config/check.ts");
 if (
   changed.some((f) => /^(?:crates\/|Cargo\.|\.cargo\/|rust-toolchain)/.test(f))
 ) {

@@ -212,6 +212,31 @@ async function standing(
   return asked === undefined ? standingHere(context, self) : asked.answer;
 }
 
+/**
+ * Whose budget it would spend from now, for whoever reads its own (1 call for each passed on to; none with
+ * its own). What it last spent from may have gone on since, and only its next spend writes that down. One
+ * that can't be reached: that last one.
+ */
+async function payerOf(context: Account.Context, rid: string): Promise<number> {
+  const from = LedgerSql.from(context);
+  const { accountId: self, retiredAt } = context.entity;
+  if (from === self || retiredAt !== null) return from;
+  const { chain } = BudgetOps.treeOf(context);
+  try {
+    const { at } = await follow<Budget.Standing>(
+      context,
+      rid,
+      from,
+      (access, ref) =>
+        BudgetClient.askBelow(access, ref, { agentId: self, chain }),
+    );
+    return at === "here" ? self : at;
+  } catch (error) {
+    console.error(failureLine(`budget: whose ${String(self)} uses`, error));
+    return from;
+  }
+}
+
 /** A budget's standing as it was asked, read again when it's this agent's own: no call. */
 const again = (
   context: Account.Context,
@@ -1395,6 +1420,7 @@ export {
   spend,
   spendBelow,
   standing,
+  payerOf,
   standingHere,
   unreachable,
   closesBefore,

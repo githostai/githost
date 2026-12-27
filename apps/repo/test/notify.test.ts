@@ -7,6 +7,7 @@ import * as ActsSql from "../src/acts/acts-sql.ts";
 import * as EventsSql from "../src/events/events-sql.ts";
 import type * as Queue from "@githost/lib/queue";
 import type * as Inbox from "../src/inbox/inbox.ts";
+import * as InboxJson from "../src/inbox/inbox-json.ts";
 import * as IssuesDelete from "../src/issues/issues-delete.ts";
 import * as IssuesOps from "../src/issues/issues-ops.ts";
 import * as IssuesSql from "../src/issues/issues-sql.ts";
@@ -741,7 +742,52 @@ describe("notify at ingest: the recorder", () => {
       words: "Looked at it.\n\n@person can you take the parser?",
       more: false,
       passages: ["@person can you take the parser?"],
+      paragraphs: 2,
     });
+  });
+
+  it("keeps a long comment whole for whoever it names, and only then or from a person (#1160)", async () => {
+    const kept = await withCollab((access) => {
+      const { sql } = access.context;
+      const n = IssuesOps.openIssue(
+        access,
+        owner,
+        { create: { title: "Camp" }, mentions: [] },
+        T0,
+      ).number;
+      const says = (who: typeof owner, body: string, mentions: number[]) => {
+        const after = EventsSql.lastSeq(sql);
+        IssuesOps.commentOn(access, who, { number: n, body, mentions }, T0 + 1);
+        const puts = recordAll(access, after).flatMap((e) =>
+          e.type === "issues.comment_created" ? e.puts : [],
+        );
+        for (const { item } of puts) {
+          for (const [k, v] of Object.entries(item.delivery.state?.now ?? {}))
+            if (k.startsWith("wrote:")) return InboxJson.wroteOf(k, v);
+        }
+        return undefined;
+      };
+      const long = "The page follows the notes. ".repeat(12);
+      const asks = "**Please check one date:** June 13 is a Sunday.";
+      return [
+        says(owner, `@person the page is pushed.\n\n${long}\n\n${asks}`, [
+          PERSON,
+        ]),
+        says(owner, "@person " + "x".repeat(5_000), [PERSON]),
+        says(owner, "@person short.\n\nWhich date?", [PERSON]),
+      ];
+    });
+    expect(kept[0]?.whole?.text).toContain("June 13 is a Sunday");
+    expect(kept[0]).toMatchObject({ paragraphs: 3, whole: { more: false } });
+    expect(kept[1]?.whole?.more).toBe(true);
+    expect(kept[1]?.whole?.text).toHaveLength(4_000);
+    // A short one is whole in its words already.
+    expect(kept[2]).toMatchObject({
+      words: "@person short.\n\nWhich date?",
+      more: false,
+      paragraphs: 2,
+    });
+    expect(kept[2]?.whole).toBeUndefined();
   });
 
   it("says who waits on whom it mentions: a person, or an agent that asks, until they write there (githost#793)", async () => {
@@ -786,7 +832,7 @@ describe("notify at ingest: the recorder", () => {
     expect(answers(PERSON)).toEqual([where, undefined, where, ""]);
   });
 
-  it("quotes the paragraph that has the question, where whoever names a person says they ask (githost#976)", async () => {
+  it("quotes the paragraph that asks, where the one naming a person doesn't (githost#976, githost#1160)", async () => {
     const quoted = async (body: string, asks?: true): Promise<unknown> => {
       const out = await withCollab((access) => {
         const n = IssuesOps.openIssue(
@@ -821,8 +867,19 @@ describe("notify at ingest: the recorder", () => {
     expect(await quoted(body, true)).toEqual([
       "@person … One question: which shop?",
     ]);
-    // Only a mention; asked where the name is; and asked without a question mark.
-    expect(await quoted(body)).toEqual([greeting]);
+    // Whether or not it's marked as asking, which gh has no way to.
+    expect(await quoted(body)).toEqual(["@person … One question: which shop?"]);
+    // And without a question mark: the one that lost a wrong date (githost#1160).
+    const asks =
+      "**Please check one date before parents see it:** June 13, 2027 is a Sunday. Tell me which date is right and I'll change the line.";
+    expect(
+      await quoted(
+        `@person the camp page is pushed.\n\nIt follows the notes.\n\n${asks}`,
+      ),
+    ).toEqual(["@person … " + asks]);
+    expect(
+      await quoted(`${greeting}\n\nLet me know if you need anything else.`),
+    ).toEqual([greeting]);
     // All it asks, or whoever reads one answers one (githost#1089): "…" where something between was left out.
     expect(await quoted("@person which shop?\n\nOr both?", true)).toEqual([
       "@person which shop? Or both?",
@@ -839,9 +896,11 @@ describe("notify at ingest: the recorder", () => {
         true,
       ),
     ).toEqual(["@person which shop? …"]);
+    // Marked, and none reads as a question: the last, where whoever reports first asks.
     expect(await quoted(`${greeting}\n\nPick a shop.`, true)).toEqual([
-      greeting,
+      "@person … Pick a shop.",
     ]);
+    expect(await quoted(`${greeting}\n\nPick a shop.`)).toEqual([greeting]);
   });
 
   it("tells the author of a close as a state change", async () => {

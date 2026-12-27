@@ -648,6 +648,48 @@ export async function home(
       more: r.read.some(({ a }) => a.done.more),
       left_out: r.leftOut,
     },
+    // What the person asked for themselves that's done, by any agent of these owners' (githost#1154).
+    asked_for: {
+      jobs: r.read
+        .flatMap(({ a }) => a.askedFor?.jobs ?? [])
+        .toSorted((x, y) => y.at - x.at)
+        .map((j) => ({
+          agent_id: j.accountId,
+          set_at: j.setAt,
+          words: j.words,
+          issue:
+            j.issue === null
+              ? null
+              : {
+                  repository_id: j.issue.repoId,
+                  number: j.issue.number,
+                  title: j.issue.title,
+                },
+          shown: j.shown,
+          done_at: whenOf(j.at),
+        })),
+      // And that ended without being done (githost#1130).
+      left: r.read
+        .flatMap(({ a }) => a.askedFor?.left ?? [])
+        .map((j) => ({
+          agent_id: j.accountId,
+          set_at: j.setAt,
+          words: j.words,
+          issue:
+            j.issue === null
+              ? null
+              : {
+                  repository_id: j.issue.repoId,
+                  number: j.issue.number,
+                  title: j.issue.title,
+                },
+          ended: j.ended,
+          by_you: j.byYou === true,
+          claimed: j.claimed,
+          said: j.said,
+        })),
+      more: r.read.some(({ a }) => a.askedFor?.more === true),
+    },
     to_try: {
       offers: [...own, ...offers.filter((o) => o.openedBy !== me)].map((o) => ({
         repository_id: o.repoId,

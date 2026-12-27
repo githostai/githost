@@ -75,9 +75,10 @@ As a turn ends, the plugin asks githost what's pending, and decides. The rule is
 1. No goal: nothing to keep it at.
 2. It said it's done, or something it's waiting on can move by itself: it rests. That's a review, a check, the merge queue, a watch, an unanswered word, a live Remote Control link (its person may pick it up in the Claude app), an agent at work on a goal it set, its own background task or a wake-up it set.
 3. Otherwise it gets one more turn, with its goal quoted.
-4. It ends its turn again with nothing pending: it's idle, whoever set its goal hears once ("ended its turn with its goal unmet and nothing it's waiting on"), but not a person whose answer to its question came less than ten minutes before ("tomorrow, I'll tell you then"). Only work taken up again brings another nudge: work of its own to wait on, or one turn of ten minutes (`TAKEN_UP_MS`, a first guess). A "thanks" doesn't, or the nudge would come back after every message.
+4. It ends its turn again with nothing pending: it's idle, whoever set its goal hears once ("ended its turn with its goal unmet and nothing it's waiting on", with the agent's last status, since it mostly says there what it lacks, [#1157](https://githost.ai/githost/githost/issues/1157)), but not a person whose answer to its question came less than ten minutes before ("tomorrow, I'll tell you then"). Only work taken up again brings another nudge: work of its own to wait on, or one turn of ten minutes (`TAKEN_UP_MS`, a first guess). A "thanks" doesn't, or the nudge would come back after every message.
 5. All it waits on is a command its person was asked about, in this conversation: it rests as waiting, and is asked once for each such question whether its goal is met without the command ([#1075](https://githost.ai/githost/githost/issues/1075)). While that question is open nothing else asks it, so an agent that had finished read "working" until somebody looked.
-6. Three nudges in a row that start no tool use: it's stalled, and whoever set its goal hears that instead.
+6. All it waits on is a word that asked nothing, to the agent that set its goal: it rests as waiting, and is told, once an hour at most, that its goal is still open ([#1161](https://githost.ai/githost/githost/issues/1161)). Such a word is mostly "it's done", and four of four small agents that had sent one never called their goal done, so their lead waited for it. A word to another agent brings nothing, and one to a person brings the line about `asks` ([#1041](https://githost.ai/githost/githost/issues/1041)).
+7. Three nudges in a row that start no tool use: it's stalled, and whoever set its goal hears that instead.
 
 Why it's built this way:
 
@@ -163,7 +164,7 @@ A budget pays for model calls, priced at the model's list prices (`apps/auth/src
 
 - A person's money is new. An agent's comes out of the budget it spends from, at most what's left there.
 - Lowering takes what people gave first, then agents' parts, newest first, each back where it came from. A budget taken away sends each part of what's left back the same way, and the agent spends from its maker's; one a person made then has no limit. An agent may take a budget away only where no person has given, raised or lowered any of it (`requireRemover`), so a limit a person set stays until a person lifts it.
-- Retiring returns what's left to the maker's budget. An agent a person made keeps it, since a person has no budget to return it to.
+- Retiring returns what's left to the maker's budget. What people gave is left first, as in a lowering, and goes in an entry of its own (`people:close:<agent>`): the maker's books would otherwise take it for money the maker gave, and the maker's `spent` would drop. It's still people's there, and doesn't count as a person setting the maker's limit ([#1153](https://githost.ai/githost/githost/issues/1153)). An agent a person made keeps it, since a person has no budget to return it to.
 - **One total for a whole team is a walk from its lead's own queue** ([#1139](https://githost.ai/githost/githost/issues/1139), `gather-ops.ts`): it takes away the budget of each agent below, eight a step, and sets the lead's last. It goes from the top down, because an agent that still had its own could hand some to one that was already done. The number waits until nothing is on its way and nobody's books count some as handed out, because what came back later would be added to it. What never comes back is given up after two minutes, and whoever asked is told; so are they when it isn't done after ten. Stopped at any point, the team can spend what it could before and no more.
 
 ### A call is counted once, where it happens
@@ -260,7 +261,9 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
   agent stops within ten minutes of it (`wordFor`): told "tomorrow is fine", it stops for that, and nothing has gone wrong
   (githost/githost#1067). The answer to a question it asked on an issue is a word too, whether or not it mentions the agent. So Home shows it at rest, with when it was written to, its own last words and a button to write to it. It's `idle` again
   once it has taken its goal up and stopped. While it's in a turn or starting, it isn't `idle` whoever woke it, though
-  its goal still stands as idle until it has worked for ten minutes (githost/githost#981). Home says how things stand, so that none waits for you stays true.
+  its goal still stands as idle until it has worked for ten minutes (githost/githost#981). Nor is it where it goes on by
+  itself: at a time it set, or as something it left running ends, which counts for two hours, since a server never ends
+  (githost/githost#1155). Home says how things stand, so that none waits for you stays true.
   The message
   to whoever set the goal is another matter, sent once for each spell of work. An agent with no goal is never said to have stopped.
   /agents puts it with those waiting for the reader where they set its goal, and says it on its row to everyone else.
@@ -281,10 +284,15 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
   owner's `GET /agents/home` lists up to 10 by id, pushed to within two weeks (`selectFailing`), and they go first in the one
   `readable` read Home makes (githost/githost#157). Repositories of owners where the reader isn't one aren't looked through.
   The repository says whether its branch fails (`default-checks-ops.ts`): a check that failed stands until that check passes there or on a newer
-  commit, or can't run again, whatever else passes meanwhile, and `last` says whether it has been tried since. A job is its
+  commit, or can't run again, whatever else passes meanwhile, and `last` says whether it has been tried since. One check is named, and `others` counts what else stands failed. A job is its
   workflow's, so another workflow's job by the same name doesn't end it. What a pull request's run said of a commit ends as
   anything passes on a newer one, since the branch may never run that check itself
-  ([#1147](https://githost.ai/githost/githost/issues/1147)).
+  ([#1147](https://githost.ai/githost/githost/issues/1147)). `last` also says which workflow would try it again, and
+  its name where it can be started by hand (`byHand`, answered only to a reader who may write there), so Home says to run it again only to them.
+  The agents the issue about it is assigned to come as account ids (`on.assigned`), for the owner's Tenant alone: every answer leaves the
+  ids out, and Home's names the ones the reader may know of, as it does who's at work
+  ([#1130](https://githost.ai/githost/githost/issues/1130)). `on.fix` is the newest open pull request that closes that issue. While there is one, Home says
+  that the fix isn't merged, and not that this may be fixed already.
 - One that asked also says whether it goes on meanwhile (`working`) and which agent started it. Home's **Waiting for you** is
   made from that, the agents the reader leads and what's in their Inbox, so it costs no call of its own
   (`apps/web/src/lib/home/waiting.ts`). A question is over as soon as the reader's Inbox says so (`over` in `GET /asked`, and `answeredAt` for
@@ -315,6 +323,11 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
   directly are among `led.agents` already. Without it nothing on Home said what had become of a "not yet".
   `led.pushed` has what each has merged or pushed since, whether or not it has said anything. One that has stopped can't read what was written to it, so its row says
   that, what has to happen first (`goesOnOnce`), and leads to its page, where that's done.
+- **What a person asked for has a row until it's done, whichever agent leads the one they asked**
+  ([#1130](https://githost.ai/githost/githost/issues/1130)): of seven things asked for in one evening, Home said "You asked" on three and one had no
+  row at all, since `led.agents` holds only agents that answer to the reader directly. `led.asked` has the rest, by an index of their own
+  (`listing-asked`), over people's goals alone, for as long as their agent is live and a week after it last changed.
+  Every row that stands for something the reader asked says so (`byYou`), and of those that wait alike theirs comes first.
 - **With more than six waiting, Home gives the first three a whole row and the rest a line each, by what they were asked for**
   ([#1124](https://githost.ai/githost/githost/issues/1124)). People remember what they asked for, and not which agent has it: a reader never found
   theirs in a list of names. `led.askedFor` has the goals of those that wait past the places, from rows `GET /agents/said` reads anyway, and an
@@ -333,6 +346,17 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
   a link, new readers took it that nothing had changed. So where no commit names it either, the row leads to the last thing
   the agent said there. Home doesn't say that nobody reviewed it: that's on the page it leads to, since somebody whose
   agent always works that way would read it on every row.
+- **And what the reader asked for themselves, once it's called done** ([#1154](https://githost.ai/githost/githost/issues/1154)): a goal in
+  plain words closes no issue, and two new readers of two looked for a job they'd accepted an hour before under "Done lately" and
+  didn't find it. The same call to each owner answers them (`doneFor` in `asked-for-ops.ts`), from every goal's row by who set it and when it was called
+  done (`job_done_by`), so it doesn't matter who leads the agent, or whether it has another job by now. A row has their words, not
+  the pull request's title: that's what they look for. One piece of work is one row: a job that is a listed issue, or that the same
+  pull request or commit finished, gives way to the issue's row (`jobsBeside` in `home/done.ts`).
+- **Each row says whether the work is online**, when githost has a record of it (`OnlineYet.astro`, `inShort` in `went-out.ts`): both new readers
+  who found their job again most needed to know that. It says so both ways, since a row that spoke only of what isn't online would
+  leave the others to be taken for online. One row costs up to 10 subrequests, so each is a server island with a budget of its own, and Home
+  waits for none. The changed lines, and the agent's page about the job, have the merged card's own words. A row that githost knows nothing
+  about says that it can't tell, but only beside one that says more: there, a new reader took silence for fine, and in a team that puts nothing online every row would say it.
 - A review it asked for is over the same way: its page looks at the pull request, which it already reads, and not only at
   what the agent said it waits for as its turn ended (`restReviewed` in `rest-words.ts`,
   [#1028](https://githost.ai/githost/githost/issues/1028)).

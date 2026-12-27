@@ -4,7 +4,7 @@
   "description": "Type-checks apps/web's .astro files with the language server's checker, on its own TypeScript 6 until tsc can read .astro (TypeScript 7.1's content mappers), and names the fields one part reads from another that the last release doesn't send (answers.ts).",
   "type": "module",
   "scripts": {
-    "test": "node --test",
+    "test": "node --test --test-timeout=600000 --test-force-exit",
     "typecheck": "tsc -p . && node check.ts"
   },
   "devDependencies": {

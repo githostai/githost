@@ -14,9 +14,10 @@
  *
  * @example <Troubles troubles={troublesOf(stops, me.name)} failing={home.failing} said={saidBy} />
  */
-import { isWrong, moreWords, type Trouble } from "../../lib/home/answer";
-import { FAILING_SHOWN, failedAt, failingTitle, type Failing } from "../../lib/home/failing";
+import { foldedOf, isWrong, moreWords, type Trouble } from "../../lib/home/answer";
+import { FAILING_SHOWN, failedAt, failedWhen, failingTitle, failsLonger, fixWaiting, newerSaid, othersSaid, runsSaid, type Failing } from "../../lib/home/failing";
 import { agentPath, codespaceSecretsPath, issuePath, needsPath, pullPath, runnersPath, sessionsPath, whoFixesPath } from "../../lib/format";
+import { gist } from "../../lib/feedrows";
 import Icon from "../Icon.astro";
 import IdentityMark from "../IdentityMark.astro";
 import Time from "../Time.astro";
@@ -26,13 +27,19 @@ interface Props {
   failing?: readonly Failing[];
   /** What each agent last said, by login: its words alone (lib/status-html.ts statusWords). */
   said: ReadonlyMap<string, string>;
+  /** What the reader asked for themselves that isn't done yet, by whom they asked, by login: "its goal" alone told nobody that it was theirs (githost#1130). */
+  asked?: ReadonlyMap<string, string>;
 }
 const { troubles, said } = Astro.props;
 const failing = Astro.props.failing ?? [];
+const askedOf = (t: Trouble) => (t.agent === null ? undefined : Astro.props.asked?.get(t.agent));
 const branchesShown = failing.slice(0, FAILING_SHOWN);
 const branchesMore = failing.length - branchesShown.length;
-const SHOWN = 3;
+/** How many the quiet line names. */
+const CALM_SHOWN = 3;
 const nameOf = (login: string) => login.split("/").at(-1) ?? login;
+/** Who has a failing branch: those at work on it, else those it was given to, so handing it over shows here (githost#1130). */
+const onIt = (f: Failing): readonly string[] => (f.working.length > 0 ? f.working : f.assigned);
 /** Just the agents it's about. */
 const thoseIn = (t: Trouble) => t.incident.need === null ? "/agents" : needsPath(t.incident.need, t.incident.cause);
 /** The one thing a person could do: the whole act, and its verb alone for a phone, where the title beside it has said whom. */
@@ -68,23 +75,25 @@ const alone = (counted ? wrong.length : troubles.length) + failing.length === 1;
 const quiet = (t: Trouble) => t.act === null || (t.kind !== "wrong" && t.kind !== "idle");
 /** Not among what's counted as wrong, where something is. */
 const calm = counted ? troubles.filter((t) => !isWrong(t)) : [];
-const calmShown = calm.slice(0, SHOWN);
+const calmShown = calm.slice(0, CALM_SHOWN);
 const entered = counted ? wrong : troubles;
-const groups = [entered.slice(0, SHOWN), entered.slice(SHOWN)];
+const groups = foldedOf(entered);
 ---
 <section class:list={["tr", alone && "tr-alone"]} aria-labelledby="wrong-h">
   <h2 id="wrong-h" class="sr-only">What's gone wrong</h2>
   {branchesShown.length > 0 && (
     <ul class:list={["sheet", "tr-list", `n${branchesShown.length}`]}>
       {branchesShown.map((f) => (
-        <li class:list={["tr-one", f.on === null ? "tr-two" : "tr-on"]}>
+        <li class="tr-one tr-branch">
           <span class="tr-tile"><Icon name="x-circle" /></span>
           <div class="tr-main">
             <h3>{failingTitle(f)}</h3>
-            <p class="tr-why ink-links"><Time at={f.since} format="words" />.{" "}{f.check !== null ? <><a href={failedAt(f)}>{f.check.name}</a> failed.</> : "Its checks failed."}{f.checking && " A newer commit is being checked."}</p>
+            <p class="tr-why ink-links"><Time at={failedWhen(f)} format="words" />.{" "}{f.check !== null ? <><a href={failedAt(f)}>{f.check.name}</a>{othersSaid(f)} failed.</> : "Its checks failed."}{failsLonger(f) && <> The branch began failing <Time at={f.since} format="words" />.</>}</p>
+            {newerSaid(f) !== undefined && <p class="tr-newer ink-links">{newerSaid(f)}{runsSaid(f) !== undefined && <>{" "}{runsSaid(f)?.before}<a href={runsSaid(f)?.href}>{runsSaid(f)?.link}</a>.</>}</p>}
+            {fixWaiting(f) !== undefined && <p class="tr-newer ink-links">The fix, <a href={pullPath(f.repo, fixWaiting(f) ?? 0)}>#{fixWaiting(f)}</a>, isn't merged yet.</p>}
             <p class="tr-said ink-links">{f.on !== null
-              ? <>{f.working.length === 0 ? "About it" : <>{f.working.map((a, i) => <>{i > 0 && (i === f.working.length - 1 ? " and " : ", ")}<a href={agentPath(a)}><IdentityMark name={a} kind="agent" size={16} /> {nameOf(a)}</a></>)}{f.working.length === 1 ? " is on it" : " are on it"}</>}: <a href={(f.on.isPull ? pullPath : issuePath)(f.repo, f.on.number)}>{f.on.title} #{f.on.number}</a></>
-              : "No open issue or pull request is about it."}</p>
+              ? <>{onIt(f).length === 0 ? "About it" : <>{onIt(f).map((a, i, all) => <>{i > 0 && (i === all.length - 1 ? " and " : ", ")}<a href={agentPath(a)}><IdentityMark name={a} kind="agent" size={16} /> {nameOf(a)}</a></>)}{onIt(f).length === 1 ? " is" : " are"} {f.working.length > 0 ? "on it" : "assigned"}</>}: <a href={(f.on.isPull ? pullPath : issuePath)(f.repo, f.on.number)}>{f.on.title} #{f.on.number}</a></>
+              : "No open issue or pull request is about it, so githost can't tell whether anybody is on it."}</p>
             <p class="tr-act">{f.on !== null
               ? <a class:list={["btn", "btn-sm", alone && "btn-primary"]} href={(f.on.isPull ? pullPath : issuePath)(f.repo, f.on.number)}>Open #{f.on.number}</a>
               : <><a class:list={["btn", "btn-sm", alone && "btn-primary"]} href={whoFixesPath(f.repo)}>Put somebody on it</a> <a class="btn btn-sm btn-invisible" href={failedAt(f)}>See why</a></>}</p>
@@ -102,7 +111,10 @@ const groups = [entered.slice(0, SHOWN), entered.slice(SHOWN)];
           <li class="tr-one">
             <span class:list={["tr-tile", quiet(t) && "quiet"]}><Icon name={quiet(t) ? "clock" : "alert"} /></span>
             <div class="tr-main">
+              <div class="tr-what">
               <h3>{t.title}</h3>
+              {askedOf(t) !== undefined && <p class="tr-asked">You asked: <q>{gist(askedOf(t) ?? "", 160)}</q></p>}
+              </div>
               <p class="tr-why"><Time at={Date.parse(t.incident.since)} format="words" />.{t.detail !== null && <>{" "}{t.detail}</>}</p>
               {t.agent !== null && words !== undefined && (
                 <p class="tr-said ink-links"><a href={agentPath(t.agent)}><IdentityMark name={t.agent} kind="agent" size={16} /> {nameOf(t.agent)}</a> was on: “{words}”</p>
@@ -127,6 +139,7 @@ const groups = [entered.slice(0, SHOWN), entered.slice(SHOWN)];
   .tr-tile.quiet { background: var(--bg-neutral); color: var(--fg-muted); }
   .tr-main { min-width: 0; display: flex; flex-direction: column; gap: var(--space-pair); }
   .tr-main h3 { margin: 0; font-size: var(--text-body); font-weight: var(--fw-semibold); line-height: 1.4; overflow-wrap: anywhere; }
+  .tr-what { display: flex; flex-direction: column; gap: var(--space-pair); min-width: 0; }
   .tr-main p { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
   .tr-why::first-letter { text-transform: uppercase; }
   .tr-main .tr-said { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
@@ -141,13 +154,14 @@ const groups = [entered.slice(0, SHOWN), entered.slice(SHOWN)];
     .tr:not(.tr-alone) .tr-one { align-items: center; padding: var(--pad-row); }
     .tr:not(.tr-alone) .tr-main { flex: 1; flex-direction: row; align-items: center; justify-content: space-between; gap: var(--space-parts); }
     .tr:not(.tr-alone) .tr-main :is(.tr-why, .tr-said) { display: none; }
+    /* A failing branch says when, and since when: failed an hour ago and a week ago ask for different things. */
+    .tr:not(.tr-alone) .tr-branch .tr-why { display: block; }
     .tr:not(.tr-alone) .tr-main .tr-act { margin-top: 0; flex: none; }
-    .tr:not(.tr-alone) .tr-on .tr-main { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-pair) var(--space-parts); }
-    .tr:not(.tr-alone) .tr-on .tr-said { display: -webkit-box; grid-column: 1; -webkit-line-clamp: 2; line-clamp: 2; }
-    .tr:not(.tr-alone) .tr-on .tr-act { grid-column: 2; grid-row: 1 / span 2; }
-    /* Two buttons leave no room for a title beside them. */
-    .tr:not(.tr-alone) .tr-two { align-items: flex-start; }
-    .tr:not(.tr-alone) .tr-two .tr-main { flex-direction: column; align-items: flex-start; gap: var(--space-inline); }
+    /* It has several lines, so its buttons stand under them, and its mark beside its title. */
+    .tr:not(.tr-alone) .tr-branch { align-items: flex-start; }
+    .tr:not(.tr-alone) .tr-branch .tr-main { flex-direction: column; align-items: flex-start; gap: var(--space-pair); }
+    .tr:not(.tr-alone) .tr-branch .tr-act { margin-top: var(--space-inline); }
+    .tr:not(.tr-alone) .tr-branch .tr-said:has(a) { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; }
     .tr:not(.tr-alone) .tr-act-whole { display: none; }
     .tr:not(.tr-alone) .tr-act-verb { display: inline; }
   }
@@ -156,6 +170,10 @@ const groups = [entered.slice(0, SHOWN), entered.slice(SHOWN)];
     .tr-list.n1 { grid-template-columns: minmax(0, 1fr); }
     .tr-list.n2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .tr-one + .tr-one { border-top: 0; border-left: 1px solid var(--border-muted); }
+    /* Four stand two by two. */
+    .tr-list.n4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .tr-list.n4 .tr-one:nth-child(3) { border-left: 0; }
+    .tr-list.n4 .tr-one:nth-child(n + 3) { border-top: 1px solid var(--border-muted); }
     .tr-more .tr-list { grid-template-columns: minmax(0, 1fr); }
     .tr-more .tr-one + .tr-one { border-left: 0; border-top: 1px solid var(--border-muted); }
   }

@@ -92,6 +92,13 @@ type IssueAuthorRelation =
   | "first-time"
   | "none";
 
+/** The relations that may usually write in a repository, and so merge there. */
+const WRITERS: ReadonlySet<string> = new Set<IssueAuthorRelation>([
+  "owner",
+  "member",
+  "collaborator",
+]);
+
 /** What a number was given to: the one sequence is shared. */
 type IssueNumberKind = "issue" | "pull";
 
@@ -1443,6 +1450,15 @@ interface IssueDeleted {
   readonly purged: boolean;
 }
 
+/** `GET /issues/:number/still-assigned`: how it stands for an agent whose start waited. */
+interface IssueStanding {
+  /** Open, and still assigned to that agent. */
+  readonly stands: boolean;
+  readonly open: boolean;
+  /** When it was closed, ms; null while it's open, and for one that's gone. */
+  readonly closedAt: number | null;
+}
+
 export type {
   Restorable,
   IssueDeleted as Deleted,
@@ -1555,8 +1571,10 @@ export type {
   IssueListed as Listed,
   IssueLinkFacts as LinkFacts,
   IssueRestore as Restore,
+  IssueStanding as Standing,
 };
 export {
+  WRITERS,
   SUBSCRIBED_BY,
   NOBODY,
   MAX_ASSIGNEES,

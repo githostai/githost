@@ -238,6 +238,10 @@ const canRerun = Astro.locals.me !== null && viewerCan(found.detail, "actions:wr
   .job-log table.log tr:last-child td { padding-bottom: var(--space-inline); }
   @media (max-width: 37.49rem) {
     .job-log table.log td { white-space: pre; overflow-wrap: normal; }
+    /* Why it failed is read whole: a line marked as an error wraps within the screen, whatever the longest line's width.
+       A code frame's lines aren't marked, so they keep theirs. */
+    .job-log .step-body { container-type: inline-size; }
+    .job-log .log-why { display: block; max-inline-size: calc(100cqi - 4rem); white-space: pre-wrap; overflow-wrap: anywhere; }
   }
   .job-log table.log td.ln { white-space: nowrap; position: sticky; left: 0; background: var(--bg-canvas); padding: 0; }
   /* The whole number cell is the link's target, at least 24px tall on touch. With no padding there's no margin to

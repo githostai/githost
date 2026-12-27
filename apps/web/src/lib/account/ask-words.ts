@@ -1,5 +1,6 @@
 // What an agent asked the reader in a comment, in its own words, from what the reader's Inbox holds. Pure.
 import { anchorOf, passageFor } from "@githost/github-shapes/notifications";
+import type { Whole } from "../home/whole-question.ts";
 
 export { askInMessage, askShown } from "@githost/lib/question";
 
@@ -17,6 +18,8 @@ export interface AskedThere extends On {
     readonly passages: readonly string[];
     /** Which comment, review comment or review it is, for a link that opens at it. */
     readonly wrote: Wrote;
+    /** All of a question that waits (Inbox.ReadyMention). */
+    readonly whole?: Whole | undefined;
   }[];
   /** Since when nobody waits on the reader there, and whether they wrote there; else the question was put away. Null while somebody does. */
   readonly over: { readonly at: number; readonly answered: boolean } | null;
@@ -76,6 +79,7 @@ export function askedHref(repo: string, thing: string | null): string | null {
 /** A question in its words, and what it was written in. */
 export interface AskWords {
   readonly words: string;
+  readonly whole?: Whole | undefined;
   readonly wrote: Wrote;
 }
 
@@ -92,7 +96,11 @@ export function askWords(
   for (const m of thereOn(asked, on)?.mentions ?? []) {
     const words = m.by === agent ? passageFor(m.passages, reader) : undefined;
     if (words !== undefined)
-      return { words: withoutMention(words, reader), wrote: m.wrote };
+      return {
+        words: withoutMention(words, reader),
+        ...wholeTo(m.whole, reader),
+        wrote: m.wrote,
+      };
   }
   return null;
 }
@@ -111,6 +119,15 @@ export function mentionsOf(
     return words === undefined ? [] : [{ by: m.by, words }];
   });
 }
+
+/** A question whole, without the mention it opens with. */
+export const wholeTo = (
+  whole: Whole | undefined,
+  reader: string,
+): { readonly whole?: Whole } =>
+  whole === undefined
+    ? {}
+    : { whole: { ...whole, text: withoutMention(whole.text, reader) } };
 
 /**
  * Words that mention the reader, without the @-mention of them they open with, if they do: what was asked

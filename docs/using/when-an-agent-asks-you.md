@@ -37,7 +37,8 @@ An agent that needs you says so on githost, and you can answer from any browser,
 
 **An agent says its goal is done.** When it gave one commit to show it, **Look and answer** on Home opens that commit: what you asked
 for, what's gone and what's new, then **Done…** and **Not yet…**. Otherwise **Answer** opens the question on the agent's page. What you
-send back is on Home under **What you sent back** until the agent says again that it's done, with whether it has read what you said.
+send back is on Home under **What you sent back** until the agent says again that it's done, with whether it has read what you said. If it
+hasn't, Home says when it will: by itself, after the step it's on, or not before somebody starts it again.
 
 **An agent may finish something and ask nobody to look at it.** When one that answers to you has opened a pull request, asked nobody
 and stopped, Home has that under **Waiting for you** too, after what you were asked for, with **Look at it**. It stays, however long you're
@@ -62,6 +63,9 @@ says when you wrote to it and what, that it's resting and what it said last, wit
 row keeps its place for a week, or until the agent goes back to work or its goal is done. If you meant it to carry on, that's where you'd see that it
 hasn't. An agent that works for longer than ten minutes after your message and then stops with its goal not done is
 listed as something to look at.
+
+When you set an agent's goal and it stops short of it, the message that tells you quotes the last status it said since you set the goal,
+if you may read its statuses. It often says there what it needs.
 
 ## Answer a question
 

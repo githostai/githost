@@ -931,6 +931,74 @@ describe("RepoService /code", () => {
     ]);
   });
 
+  it("names the pull request that a commit was merged with, however it was, while the default branch holds the merge (githost#1130)", async () => {
+    const oid = (n: number): string => n.toString(16).padStart(40, "0");
+    await repository(3184, "merged-heads", "public", REFS, () => ({
+      ok: true,
+      value: { commits: [], next: null, scanned: 0 },
+    }));
+    const write = async (
+      query: string,
+      ...values: (string | number | null)[]
+    ) =>
+      await runInDurableObject(stub(3184), (_o, state) => {
+        state.storage.sql.exec(query, ...values);
+      });
+    const moved = async (old: number, to: number, replaced = 0) =>
+      await write(
+        "INSERT INTO ref_log (ref, old, new, act, reason, at, replaced) VALUES ('refs/heads/main', ?, ?, 0, 'push', 6000, ?)",
+        oid(old),
+        oid(to),
+        replaced,
+      );
+    /** Pull `n`, whose head is commit `n`, merged as commit `n + 10`; or still open. */
+    const pull = async (n: number, base: string, method: string | null) =>
+      await write(
+        "INSERT INTO pulls (number, head_ref, head_oid, head_repo_id, base_ref, base_oid, merged_oid, merged_at, merge_method, act) VALUES (?, 'work', ?, 3184, ?, ?, ?, ?, ?, 0)",
+        n,
+        oid(n),
+        base,
+        oid(99),
+        method === null ? null : oid(n + 10),
+        method === null ? null : 1,
+        method,
+      );
+    await pull(1, "main", "merge");
+    await pull(2, "main", "push");
+    await pull(3, "main", "squash");
+    await pull(4, "main", "rebase");
+    await pull(5, "next", "merge");
+    await pull(6, "main", null);
+    // Merged, by its own record, as a commit that the branch never had.
+    await pull(7, "main", "merge");
+    for (const [old, to] of [
+      [99, 11],
+      [11, 12],
+      [12, 13],
+      [13, 14],
+    ] as const)
+      await moved(old, to);
+    const all = async (): Promise<unknown[]> =>
+      await Promise.all(
+        [1, 2, 3, 4, 5, 6, 7].map(async (n) => {
+          const out = await codeClient.read(
+            access(stranger, serviceEngine([])),
+            {
+              repo: { owner: "acme", name: "merged-heads" },
+              action: "history",
+              params: { path: "a.html", ref: oid(n), whose: true },
+            },
+          );
+          if (!("ok" in out) || !out.ok) throw new Error("history failed");
+          return out.value.mergedPull;
+        }),
+      );
+    expect(await all()).toEqual([1, 2, 3, 4, undefined, undefined, undefined]);
+    // Taken back by a force push.
+    await moved(14, 15, 1);
+    expect((await all()).every((n) => n === undefined)).toBe(true);
+  });
+
   it("hands the engine a history's filters, each kept answer its own, and refuses what isn't one (githost#840)", async () => {
     const calls = await repository(3180, "filtered", "public", REFS, () => ({
       ok: true,

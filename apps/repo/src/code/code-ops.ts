@@ -582,14 +582,33 @@ function cameBy(
   return out;
 }
 
+/** The most pulls of one head whose merge is looked for on the default branch: nearly always there's one. */
+const MAX_MERGED_HEAD = 5;
+
 /**
- * Whether the default branch has had commit `oid` as its tip and still holds it, by the ref log alone (githost#1142).
- * Anybody can open a commit at a repository's address, a fork's too, so one that the log doesn't show isn't said to be
- * there. Not by commit_pushes: a push that moved one branch and was refused another records all of its commits as the
- * one's. Rather a page that says "maybe" of a commit below a push's tip than one that vouches for a stranger's.
+ * How the default branch came by commit `oid`, by what githost recorded alone (githost#1142): it has had it as its tip,
+ * or merged a pull request whose last head it was, and hasn't been replaced since. That pull is named, squashed or
+ * rebased too: its changes are there, if not that commit (githost#1130). Anybody can open a commit at a repository's
+ * address, a fork's too, so one that neither shows isn't said to be there. Not by commit_pushes: a push that moved one
+ * branch and was refused another records all of its commits as the one's. Rather a page that says "maybe" of a commit
+ * below a push's tip than one that vouches for a stranger's.
  */
-const hasLanded = ({ sql, entity }: Repo.Context, oid: Repo.Oid): boolean =>
-  RefsSql.hasHeld(sql, "refs/heads/" + entity.defaultBranch, oid);
+function landing(
+  { sql, entity }: Repo.Context,
+  oid: Repo.Oid,
+): Pick<CodeActions["history"]["answer"], "landed" | "mergedPull"> {
+  const branch = entity.defaultBranch;
+  const held = (tip: Repo.Oid): boolean =>
+    RefsSql.hasHeld(sql, "refs/heads/" + branch, tip);
+  const pull = PullsSql.selectMergedAtHead(
+    sql,
+    branch,
+    oid,
+    MAX_MERGED_HEAD,
+  ).find((p) => held(p.mergedOid));
+  if (pull !== undefined) return { mergedPull: pull.number };
+  return held(oid) ? { landed: true } : {};
+}
 
 type BlameCommits = CodeActions["blame"]["answer"]["commits"];
 
@@ -1175,7 +1194,7 @@ async function history(call: CodeCall, p: Params): Answer<"history"> {
   return {
     ...h,
     commits: commits.map((c) => ({ ...c, came: came.get(c.oid) })),
-    ...(hasLanded(call.context, oid) ? { landed: true } : {}),
+    ...landing(call.context, oid),
   };
 }
 

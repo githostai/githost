@@ -163,11 +163,11 @@ const counted = data.total === null ? "Runs" : `${data.total.toLocaleString("en-
       {viewerCan(repo, "secrets:write") && <p class="wf-more small"><a href={repoSettingsPath(name, "actions")}>Secrets and variables</a></p>}
     </nav>
     <div class="stack-lg">
-      {note && <div data-live-part="pressed"><Flash variant={note.kind === "ok" ? "success" : "danger"} title={theirs !== undefined ? "Started." : note.kind === "ok" ? "Done." : "Not done."} focus>{theirs === undefined ? note.text : <><a href={runPath(name, theirs.id)}>{`${theirs.name} #${String(theirs.run_number)}`}</a> is listed below.</>}</Flash></div>}
+      {note && <div data-live-part="pressed"><Flash variant={note.kind !== "ok" ? "danger" : since !== undefined ? "default" : "success"} icon={note.kind === "ok" && since !== undefined ? "play" : undefined} title={theirs !== undefined ? "Started." : note.kind !== "ok" ? "Not done." : since !== undefined ? "Starting." : "Done."} focus>{theirs === undefined ? note.text : <><a href={runPath(name, theirs.id)}>{`${theirs.name} #${String(theirs.run_number)}`}</a> is listed below.</>}</Flash></div>}
       <PageHeader title={title}>
         {wf && canTurn && <div slot="actions" class="wf-acts">
           <form method="post" action={at({ workflow: String(wf.id) })}><input type="hidden" name="action" value={wf.off === null ? "off" : "on"} /><Button type="submit">{wf.off === null ? "Turn off" : "Turn on"}</Button></form>
-          {inputs !== null && defaultBranch !== null && <RunWorkflow action={at({ workflow: String(wf.id) })} branch={defaultBranch} inputs={inputs} refused={refused} />}
+          {inputs !== null && defaultBranch !== null && <RunWorkflow action={at({ workflow: String(wf.id) })} branch={defaultBranch} inputs={inputs} refused={refused} open={q.get("run") === "1"} />}
         </div>}
         {wf && <Fragment slot="description"><span class="mono">{wf.path}</span></Fragment>}
       </PageHeader>

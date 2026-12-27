@@ -73,11 +73,11 @@ const linked = me !== null;
 const straight = read.straightIn;
 /** The longest words of a goal that read as a title. */
 const TITLE_MOST = 100;
-const manyCommits = straight?.job !== undefined;
 const request = straight?.asked?.requests[0]?.number;
 const title = subject(c.message) || "(no message)";
 // Where several commits did one job, the page is named by what was asked for: under the title of its tidy-up, readers
-// thought they'd opened the wrong thing. The commit's own title is over what's its own.
+// thought they'd opened the wrong thing. Under the request's title alone, so did one who had pressed the commit's own
+// (githost#1135), so that one comes right after it, and again over what's its own.
 // A goal that had stood for days may be about something else, so it names nothing.
 const goalFor = straight?.goal?.issue?.title ?? straight?.goal?.words;
 const jobFor = straight?.job === undefined || straight.goalDays !== undefined ? undefined
@@ -119,8 +119,9 @@ const loadDiff = parent === undefined || from !== undefined ? undefined : (path:
 <div class="stack-lg">
   <header class="ch">
     <h1 class="ch-title">{jobFor ?? title}</h1>
+    {jobFor !== undefined && jobFor !== title && straight?.job !== undefined && <p class="ch-one-of">One of {straight.job.atLeast ? "at least " : ""}{plural(straight.job.others + 1, "commit")} for this: <strong>{title}</strong></p>}
     {mergedIn !== undefined && <p class="ch-merged"><Icon name="git-merge" size={16} />Merged in <a href={pullPath(name, mergedIn)}>#{mergedIn}</a></p>}
-    {read.places.length > 0 && <WentOut repo={name} places={read.places} />}
+    {read.places.length > 0 && <WentOut repo={name} places={read.places} who={read.placedBy} />}
     {failed.length > 0 && (
       <p class="ch-failed ink-links"><Icon name="x-circle" size={16} /><span><a href="#checks">{failed.length === 1 ? `${failed[0]?.name ?? ""} failed` : `${plural(failed.length, "check")} failed`}</a>{failed.length === 1
         ? failed[0]?.said !== undefined && <>: <q>{failed[0].said}</q></>
@@ -152,7 +153,7 @@ const loadDiff = parent === undefined || from !== undefined ? undefined : (path:
   </header>
   {straight !== undefined && (straight.goal !== undefined || straight.asked !== undefined) && (
     <StandingGoal days={straight.goal !== undefined || straight.byGoal ? straight.goalDays : undefined} agent={agent}>
-      {straight.goal !== undefined ? <AskedByGoal goal={straight.goal} agent={straight.by} many={manyCommits} /> : straight.asked !== undefined && <AskedFor asked={straight.asked} repo={name} author={{ login: straight.by, type: "Bot" }} history={() => undefined} because={straight.byGoal ? `${straight.job === undefined ? "The commit doesn't" : "The commits don't"} name this request. ${agent} had it as its goal when it pushed.` : undefined} />}
+      {straight.goal !== undefined ? <AskedByGoal goal={straight.goal} agent={straight.by} standing={straight.goalDays !== undefined} /> : straight.asked !== undefined && <AskedFor asked={straight.asked} repo={name} author={{ login: straight.by, type: "Bot" }} history={() => undefined} because={straight.byGoal ? straight.goalDays === undefined ? `${agent} was working on this when it pushed.` : `This was ${agent}'s goal when it pushed.` : undefined} />}
     </StandingGoal>
   )}
   {straight?.words !== undefined && <WordsChanged changed={straight.words} files={straight.job === undefined ? "#changes-h" : comparePath(name, straight.job.old, straight.job.new)} pageAt={one ? undefined : pageAt} part={!straight.whole} />}
@@ -196,6 +197,8 @@ const loadDiff = parent === undefined || from !== undefined ? undefined : (path:
      they act for and the session behind it) on the left, and its ids on the right; the claims
      (author, committer) under the pusher, quieter. The body reads as the author wrote it. */
   .ch { display: flex; flex-direction: column; gap: var(--gap-rows); }
+  .ch-one-of { margin: 0; font-size: var(--text-md); overflow-wrap: anywhere; }
+  .ch-one-of strong { font-weight: var(--fw-semibold); }
   .ch-merged { margin: 0; display: flex; align-items: baseline; gap: var(--space-pair); color: var(--fg-muted); font-size: var(--text-sm); }
   .ch-merged > :global(svg) { color: var(--fg-done); align-self: center; } /* global: an icon this page draws (Icon's svg carries no scope) */
   .ch-failed { margin: 0; display: flex; align-items: baseline; gap: var(--space-pair); overflow-wrap: anywhere; }

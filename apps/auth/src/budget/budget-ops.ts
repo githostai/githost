@@ -338,8 +338,9 @@ async function getBudget(
   const page = parsePage(params);
   const { context } = access;
   const now = Date.now();
-  const [state, { time, below }] = await Promise.all([
+  const [state, spendsFrom, { time, below }] = await Promise.all([
     askShownState(context, access.rid),
+    BudgetSpendOps.payerOf(context, access.rid),
     timeOf(context, access.rid, page.spentSince),
   ]);
   const books = LedgerSql.booksOf(context);
@@ -386,7 +387,7 @@ async function getBudget(
     funded: Ledger.partsOf(books)
       .filter((p) => p.microUsd !== 0)
       .map((p) => ({ by: p.by, part: p.microUsd })),
-    spendsFrom: LedgerSql.from(context),
+    spendsFrom,
     time,
     gathering: GatherSql.view(context.sql, context.entity.accountId),
     gatheredWithout: GatherSql.short(context.sql, context.entity.accountId),

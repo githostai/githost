@@ -4,6 +4,7 @@ import { test } from "node:test";
 import {
   asksFirst,
   asksHeading,
+  listedBeforeLive,
   tickOf,
   tickValue,
 } from "../src/lib/merge-asks.ts";
@@ -24,6 +25,26 @@ void test("the words name who asks, but for the reader's own", () => {
   );
   assert.equal(
     asksHeading({ ...asks, open: 0 }, true, "tide-tables"),
+    "You've done all that tide-tables asked:",
+  );
+});
+
+void test("once the change is live, a list from before that doesn't ask for it again (githost#1136)", () => {
+  const live = [{ now: "live" as const, at: 50 }];
+  assert.equal(listedBeforeLive(live, undefined), true);
+  assert.equal(listedBeforeLive([{ now: "going", at: 50 }], undefined), false);
+  assert.equal(listedBeforeLive([], undefined), false);
+  // Its author has been over the list since; somebody else only ticked a box.
+  assert.equal(listedBeforeLive(live, { at: 60, byAuthor: true }), false);
+  assert.equal(listedBeforeLive(live, { at: 40, byAuthor: true }), true);
+  assert.equal(listedBeforeLive(live, { at: 60, byAuthor: false }), true);
+  const asks = { items: [], more: 0, open: 1 };
+  assert.equal(
+    asksHeading(asks, true, "tide-tables", true),
+    "tide-tables listed this before the change went live:",
+  );
+  assert.equal(
+    asksHeading({ ...asks, open: 0 }, true, "tide-tables", true),
     "You've done all that tide-tables asked:",
   );
 });

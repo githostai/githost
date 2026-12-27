@@ -66,6 +66,7 @@ import * as TellingOps from "../../src/session/telling-ops.ts";
 import * as SessionQueue from "../../src/session/session-queue.ts";
 import type * as Place from "../../src/place/place.ts";
 import * as PlaceSql from "../../src/place/place-sql.ts";
+import { withBrief, withEarlierStart } from "@githost/lib/start-words";
 import type { RemoteControlCause } from "@githost/lib/remote-control";
 import * as SessionSql from "../../src/session/session-sql.ts";
 import { mintTunnelToken } from "../../src/session/tunnel-token.ts";
@@ -13559,6 +13560,142 @@ describe("the owner's list", () => {
     expect(new Set(now).size).toBe(2);
   });
 
+  /** Its start is held on its person's laptop, which is off. */
+  const held = async (lasts: boolean): Promise<void> => {
+    const ask = {
+      account: ACCOUNTS.person,
+      on: "computer",
+      reason: "offline",
+      runner: { name: "laptop", displayName: "laptop" },
+      at: Date.now(),
+      ...(lasts ? { lasts: true } : {}),
+    };
+    const answer = await call(
+      AGENT,
+      await serviceSeal("auth", "runner-queue/moved", { for: AGENT }),
+      "PUT",
+      "/session/machine-ask",
+      { ask },
+    );
+    expect(answer.status, JSON.stringify(answer.body)).toBe(204);
+  };
+
+  it("says a start its person asked for lasts, and calls it off only while nothing has taken it (githost/githost#1156)", async () => {
+    await world();
+    const id = await started();
+    const asked = (words: string | null, by: number): Promise<unknown> =>
+      inAccount(AGENT, (c) =>
+        c.sql.exec(
+          "UPDATE Session SET message = ?, goalSetBy = ? WHERE id = ?",
+          words,
+          by,
+          id,
+        ),
+      );
+    // How what they asked for begins goes with it, cut here however long it was.
+    const long = `Build the site tonight. ${"And check each page. ".repeat(40)}`;
+    await asked(long, ACCOUNTS.person);
+    await held(true);
+    const run = await lastRun();
+    expect(run).toMatchObject({ asksThing: "offline", asksLasts: true });
+    const said = String(field(run, "asksWords"));
+    expect(said).toMatch(/^Build the site tonight\. .*…$/);
+    expect(said.length).toBeLessThanOrEqual(200);
+    // Their words, and not the goal's brief before them, nor what somebody else said with a start that never ran.
+    const askedAnew = async (words: string): Promise<unknown> => {
+      await held(false);
+      await asked(words, ACCOUNTS.person);
+      await held(true);
+      return await lastRun();
+    };
+    expect(
+      await askedAnew(withBrief("Carry on.", "Cut the rows.", true) ?? ""),
+    ).toMatchObject({ asksWords: "Carry on." });
+    expect(
+      await askedAnew(withEarlierStart("Try the tides.")),
+    ).not.toHaveProperty("asksWords");
+    // Said anew while it waits, they're told anew.
+    await inAccount(AGENT, (c) =>
+      SessionOps.followGoal(c, {
+        goal: null,
+        message: "Build it tomorrow",
+        by: ACCOUNTS.person,
+        now: Date.now(),
+      }),
+    );
+    expect(await lastRun()).toMatchObject({ asksWords: "Build it tomorrow" });
+    // One that ends by itself says none.
+    await held(false);
+    expect(await lastRun()).not.toHaveProperty("asksWords");
+    // Theirs is the computer, and somebody else asked: those words aren't told to them.
+    await asked("Build the site tonight", ACCOUNTS.person + 1);
+    await held(true);
+    expect(await lastRun()).toMatchObject({ asksLasts: true });
+    expect(await lastRun()).not.toHaveProperty("asksWords");
+    const listed = await call(
+      AGENT,
+      await seal("person"),
+      "GET",
+      "/session/list",
+      null,
+    );
+    expect(field(listed.body, "held")).toMatchObject({ lasts: true });
+    const callOff = async () =>
+      await call(
+        AGENT,
+        await seal("person"),
+        "DELETE",
+        "/session?unbegun=1",
+        null,
+      );
+    // Its computer came back a moment before the press: what has begun goes on.
+    await move(moveOf(id, 1, "running"));
+    const late = await callOff();
+    expect(late.status).toBe(409);
+    expect(JSON.stringify(late.body)).toContain("begun");
+    expect(await newest()).toMatchObject({ id, state: "running" });
+  });
+
+  it("tells nobody's Home what somebody else asked for before, as a start takes their words over (githost/githost#1156)", async () => {
+    await world();
+    const first = await started({ goal: null, message: "Try the tides." });
+    // Asked by somebody else, on a computer that's gone since.
+    await inAccount(AGENT, (c) =>
+      c.sql.exec(
+        "UPDATE Session SET state = 'ended', stopCause = 'stopped', endedAt = since, nativeId = 'n1', runner = 'gone', " +
+          "startedBy = ?, goalSetBy = ? WHERE id = ?",
+        ACCOUNTS.person + 1,
+        ACCOUNTS.person + 1,
+        first,
+      ),
+    );
+    const next = await started({ goal: null, message: null, resume: true });
+    expect(next).not.toBe(first);
+    const kept = await inAccount(
+      AGENT,
+      (c) => SessionSql.selectNewest(c.sql, AGENT)?.message,
+    );
+    expect(kept).toBe("Try the tides.");
+    await held(true);
+    const run = await lastRun();
+    expect(run).toMatchObject({ asksThing: "offline", asksLasts: true });
+    expect(JSON.stringify(run)).not.toContain("tides");
+  });
+
+  it("calls off a start nothing has taken (githost/githost#1156)", async () => {
+    await world();
+    const id = await started();
+    const off = await call(
+      AGENT,
+      await seal("person"),
+      "DELETE",
+      "/session?unbegun=1",
+      null,
+    );
+    expect(off.status, JSON.stringify(off.body)).toBe(204);
+    expect(await newest()).toMatchObject({ id, state: "stopping" });
+  });
+
   it("is told a start held on its person while it's starting, once for each change (githost/program#474)", async () => {
     await world();
     const id = await started();
@@ -13827,6 +13964,26 @@ describe("the owner's list", () => {
         started: { count: 1, kind: "command", since: 1_000 },
       },
     });
+    // Two hours on, its plugin says that it rests on nothing: a server runs for good (githost#1155).
+    const restAs = (as: "idle" | "waiting", on: string[]) =>
+      inAccount(AGENT, (c) => {
+        const live = SessionSql.selectLive(c.sql, AGENT);
+        if (live === undefined) throw new Error("no session");
+        SessionOps.keepRest(c, live, {
+          as,
+          on,
+          what: [],
+          personOnly: false,
+          at: Date.now(),
+          wakeAt: null,
+          lookAt: null,
+        });
+        SessionOps.recordNow(c);
+      });
+    await restAs("idle", []);
+    expect(await lastRun()).toMatchObject({ rests: { started: null } });
+    await restAs("waiting", ["background"]);
+    expect(await lastRun()).toMatchObject({ rests: { started: { count: 1 } } });
     // It set itself a time to look again, and runs nothing meanwhile.
     const wakeAt = Date.now() + 3_600_000;
     await report("idle", { waits: "started", wakeAt });

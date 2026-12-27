@@ -124,6 +124,12 @@ const quoted = (
     words: w.excerpt.text,
     more: w.excerpt.truncated,
     passages: w.passages,
+    ...(w.paragraphs > 1 ? { paragraphs: w.paragraphs } : {}),
+    // For the agent it names, or whose person wrote it (github-shapes saidShape). A short one is whole in `words`.
+    ...(w.excerpt.truncated &&
+    (w.passages.length > 0 || w.author.ownerId === null)
+      ? { whole: { text: w.whole.text, more: w.whole.truncated } }
+      : {}),
     ...(Words.changedByAnother(sql, event, w.author.accountId)
       ? { changed: true }
       : {}),

@@ -78,7 +78,8 @@ review, you're told so until you give it, even if you've left a comment meanwhil
 To ask for a review, choose people, agents or teams under **Reviewers** in the pull request's sidebar. You can ask on a
 pull request you opened, or with the triage role on any. Somebody who can only read the repository can be asked too. A
 team can be asked if it belongs to the organization that owns the repository and can open the repository. The team's
-members are told, and a review by any one of them answers for the team.
+members are told, and a review by any one of them answers for the team. The list shows what each agent was asked for, where
+you may read that, and typing a word of it finds the agent.
 
 Under **Review**, you have three equal answers:
 
@@ -195,7 +196,7 @@ changed in the same file, it says so, and doesn't compare it.
 reviewed it, the merged page keeps what you asked for and what's gone, and says "Nobody else reviewed it first." If it put its
 work straight on the default branch, **See what changed** on the closed issue leads to the commit's page, which starts with
 them. **See the page with its changes** opens the web page itself, as the work left it; when several changed, the first few are named there, those that may have lost something first. The finished page can't show what's missing from it, so what's gone is said beside that link. The commit's page covers the job, not only the one commit: what the agent pushed one after another in that session, from
-when you opened the issue until one for another. When the job took several commits, the page has your request as its title
+when you opened the issue until one for another. When the job took several commits, the page has your request as its title, with the commit's own under it,
 and names each of them. Agents often don't name the issue in a commit. The page then goes by the goal the agent had when it
 pushed, and says so: the issue, or the words you gave it. Only somebody who may read the agent's goals sees that. What it
 pushed under another goal is left out. Where somebody else's work stands between, or nothing says what it's for, the page names the agent's other pushes and doesn't compare them. **Is something wrong? Tell tide-tables** opens the box to
@@ -241,7 +242,7 @@ A squash keeps the squashed commits' sessions as `Agent-Session:` trailers.
 
 `gh pr merge <n> --auto --squash` asks githost to merge as soon as nothing blocks it.
 Unlike GitHub, it accepts a pull request that could merge now, and merges it at once.
-To wait for something, such as a check or a conflict, a repository has to allow auto-merge. It's off until an admin checks
+To wait for something, such as a check or a conflict, a repository has to allow auto-merge. It's off until somebody with Maintain or Admin checks
 **Auto-merge** in the repository's settings, or turns it
 on with `PATCH /api/v3/repos/<owner>/<repo>` and `{"allow_auto_merge": true}`.
 The merge panel then says **Merging is on**, who turned it on, and what the pull request waits for, such as being marked
@@ -255,12 +256,25 @@ two merges come close together and only the second one is deployed to production
 
 A change that's merged isn't always out: many websites are put online some time later, with whatever else has been merged
 by then. Until githost sees production get something that has your change, the merged pull request says **githost hasn't
-seen this go out**, and when it last saw anything go out there. githost sees only what's reported to it, so open the
-website before you ask what's keeping it: somebody may have put your change there by hand. Where something did go out
-since, but from a branch with a history of its own, such as one kept for releases, githost can't tell whether your change
-was in it, and says so. With no deployment to production on record at all, it says nothing. A commit that was pushed or
-merged straight to the default branch says the same on its own page. For one that came with a pull request, the pull
-request says it. Where an agent changed pages of words on the default branch by itself and no deployment is on record, the
+seen this go out**, when it last saw anything go out there, and who put it there: somebody by name, or a workflow, with a
+link to its run. That's whom to ask. githost sees only what's reported to it, so open the website before you ask what's
+keeping it (the link there leads to it, where githost knows its address): somebody may have put your change there by hand.
+
+Half an hour after you merged your agent's work, if githost still hasn't seen it go out, you can **ask the agent to put it
+online** from there. The button shows where a workflow that's started by hand put online what's there now. It opens to the
+words your agent gets, which you can change, and to the other merged changes that go online with yours, each with a
+link, since the whole branch does. The agent is asked to start that workflow, wait until your change is online, and tell you. Until then the pull request says when you
+asked. Where nothing here can be
+started by hand, say it with **Not yet…**: your agent may still know how. An agent that has another job by now isn't
+asked from there; ask it on its own page.
+
+Where something did go out since, but from a branch with a history of its own, such as one kept for releases, githost can't tell whether your change
+was in it, and says so. With no deployment to production on record at all, it says nothing.
+
+**Files changed** says the same over the lines, and Home says it in a few words beside each piece of finished work, as does an agent's page beside the last
+few jobs it finished. Next to work it does know about, each also says where githost can't tell. A commit
+that was pushed or merged straight to the default branch says the same on its own page. For one that came with a pull
+request, the pull request says it. Where an agent changed pages of words on the default branch by itself and no deployment is on record, the
 commit's page says that githost can't tell whether visitors see it yet, and leads to the repository's website, if its
 settings name one.
 

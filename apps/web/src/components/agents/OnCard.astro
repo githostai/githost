@@ -73,6 +73,12 @@ interface Props {
   afresh?: boolean | undefined;
   /** When the reader wrote the word it rests on, so its status is told as before or after that (githost#1067); null where the reader wrote none. */
   wrote?: number | null | undefined;
+  /** When the reader set the goal it's on, so that a status from before is never read as being about it (githost#1130); null where they didn't. */
+  asked?: number | null | undefined;
+  /** When that ended, where it has another job now, or none: what it said in between is about theirs, not how things stand. */
+  askedOver?: number | null | undefined;
+  /** It left off with its goal not done, which the header says: "Resting" beside that reads as if all were well (githost#1155). */
+  leftOff?: boolean | undefined;
   /** Since when it has done nothing in its session; null while it's at work (last-words.ts). */
   stopped?: number | null | undefined;
   /** The last thing it said there, where that's newer than its status. Under a message here already, that message leads. */
@@ -80,7 +86,7 @@ interface Props {
   /** Its status before this one, shown under the notes when there are some. */
   before?: StreamStatus | null | undefined;
 }
-const { status, links, login, short, state: shown, showState = true, viewer, canAct = false, keyOf, yourLogin = false, notes = [], under, computers, comments = [], wrote = null, before = null, live, afresh = false, stopped: stoppedAt = null, words = null } = Astro.props;
+const { status, links, login, short, state: shown, showState = true, viewer, canAct = false, keyOf, yourLogin = false, notes = [], under, computers, comments = [], wrote = null, asked = null, askedOver = null, leftOff = false, before = null, live, afresh = false, stopped: stoppedAt = null, words = null } = Astro.props;
 const gone = shown.label === "Retired" || shown.label === "Revoked";
 // Remote Control: the link only reaches whoever the session reads it to (its person); others see
 // that it's on. Only while its session is up: a link that goes nowhere is never shown (githost#145).
@@ -138,6 +144,8 @@ const next =
 const last = (!shown.live || unfunded) && status !== null;
 // Said before it stopped, its status isn't what it's on now, though the words may say "Next: …" (githost#157).
 const old = !gone && stoppedAt !== null && status !== null && status.at <= stoppedAt;
+const onAsked = !gone && asked !== null && askedOver !== null && status !== null && status.at >= asked && status.at < askedOver;
+const beforeAsked = !gone && asked !== null && status !== null && status.at < asked;
 const quiet = !gone && stoppedAt !== null && atRest(shown) ? stoppedAt : null;
 // What its status names that was merged or closed since, as Home says it: the words may still wait for that (githost#1032).
 const since = gone || status === null ? [] : doneSince(status, links);
@@ -160,7 +168,9 @@ const silent = gone && status === null && lines.length === 0 && box === "";
   {/* Its last words under a message lead the card with it: its status, from before them, would read as where it stands (githost#1032). */}
   {(here ? NOTES_FIRST : SAID_FIRST).map((part) => part === "said" ? (
     <>
-      {words === null && old && quiet !== null && <p class="on-stopped">Resting <Time at={quiet} format="lasting" />. {wrote === null ? "Before that" : status !== null && status.at > wrote ? "After you wrote" : "Before you wrote"}, it said:</p>}
+      {words === null && onAsked && !(old && quiet !== null) && <p class="on-stopped">While it was on what you asked for, it said:</p>}
+      {words === null && beforeAsked && !(old && quiet !== null) && <p class="on-stopped">Before you asked for this, it said:</p>}
+      {words === null && old && quiet !== null && <p class="on-stopped">{!leftOff && <>Resting <Time at={quiet} format="lasting" />. </>}{beforeAsked ? "Before you asked for this, it said" : onAsked ? "While it was on what you asked for, it said" : wrote !== null ? `${status !== null && status.at > wrote ? "After" : "Before"} you wrote, it said` : leftOff ? "The last thing it said" : "Before that, it said"}:</p>}
       {!gone && words !== null && !here && (
         <div data-last-words>
           <div class="on-text"><StatusText text={words.cut ? `${words.text}…` : words.text} links={links} /></div>
@@ -168,7 +178,7 @@ const silent = gone && status === null && lines.length === 0 && box === "";
           <p class="on-meta"><a href={words.at === null ? sessionPath(login, words.session) : sessionAtPath(login, words.session, words.at, "answer")}>{words.cut ? "Read all of it in its session" : "In its session"}</a>{words.at !== null && <>, <Time at={words.at} /></>}</p>
         </div>
       )}
-      {!gone && words !== null && status !== null && <p class="on-stopped">{words.at !== null && status.at > words.at ? "After that, it gave its status:" : "Before that, its status was:"}</p>}
+      {!gone && words !== null && status !== null && <p class="on-stopped">{words.at !== null && status.at > words.at ? "After that, it gave its status:" : beforeAsked ? "Before you asked for this, its status was:" : "Before that, its status was:"}</p>}
       {status !== null ? (
         <>
           <WithLinks said={status} links={links}><div class:list={["on-text", { "on-old": !gone && words !== null }]}><StatusText text={status.text} home={status.issue?.repo} links={links} /></div></WithLinks>

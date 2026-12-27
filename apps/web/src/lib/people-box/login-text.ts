@@ -31,13 +31,15 @@ export const MOST = 10;
 export type AgentsFrom =
   /**
    * Who can work in this repository (`owner/name`); with `readers`, whoever has any access to it, and with `people`,
-   * the people who have too. With `asked`, each says what it was asked for, and is found by it.
+   * the people who have too. With `asked`, each says what it was asked for, and is found by it; with `every`, it's for
+   * a list of who can be assigned: people too, and as many as it shows, not a box's ten.
    */
   | {
       readonly in: string;
       readonly readers?: boolean;
       readonly people?: boolean;
       readonly asked?: boolean;
+      readonly every?: boolean;
     }
   /** This account's own. */
   | { readonly of: string };

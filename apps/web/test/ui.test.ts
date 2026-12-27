@@ -580,10 +580,12 @@ void describe("server rendering", () => {
         headers: { cookie: `githost_session=${SESSION}` },
       })
     ).text();
-    assert.match(week, /In the last 7 days, 3 issues were finished\./);
+    const text = (s: string) => s.replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
+    assert.match(text(week), /In the last 7 days, 3 issues were finished\./);
+    // Which leads to them (githost#1154).
+    assert.match(week, /href="#done-h"[^>]*>3\s+issues were finished</);
     // The opening line is the answer: the cause first, and spend far past usual with it. One entry a
     // cause, with the one thing a person could do, never a name it can't back.
-    const text = (s: string) => s.replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
     assert.match(
       text(html.split("<h1")[1]?.split("</h1>")[0] ?? ""),
       /2 agents are out of budget\. Spend is three times the usual\./,
@@ -630,7 +632,7 @@ void describe("server rendering", () => {
     );
     assert.match(
       text(done),
-      /Keep a line break inside quotes ?Closed Parse quoted newlines.*acceptance\/atlas/s,
+      /Keep a line break inside quotes ?Finished Parse quoted newlines.*acceptance\/atlas/s,
     );
     // One that an agent closed with no change anybody knows of leads to what it said.
     assert.match(
@@ -652,7 +654,7 @@ void describe("server rendering", () => {
     // tick (githost#1084). Nobody waits for it, so it isn't in that list, nor counted.
     assert.match(
       text(section("still-h")),
-      /Left with you.*old-bot.*The map loads at once.*You merged Cache the tiles.*so this is done\..*Still yours to do, says old-bot: ?Tell the readers ?and 1 more/,
+      /Left with you.*old-bot.*The map loads at once.*You merged Cache the tiles.*so this is done\..*old-bot left you this for after the merge: ?Tell the readers ?and 1 more/,
     );
     assert.doesNotMatch(html, /when you(?:'|&#39;)re ready/);
     assert.match(
@@ -1391,10 +1393,10 @@ void describe("server rendering", () => {
       on,
       /role="tab"[^>]*>Comment on #3 <small[^>]*>\((anyone can read it|not private)\)<\/small></,
     );
-    // What it's for, one quiet line at the top, set by the viewer; opened, its issue and its brief.
+    // What the viewer asked it for comes first, in their words; opened, its issue and its brief.
     assert.match(
       page,
-      /class="goal-sentence"[^>]*>Atlas(?:'|&#39;)s index loads in under a second</,
+      /class="al-words"[^>]*>Atlas(?:'|&#39;)s index loads in under a second</,
     );
     assert.match(page, /Set by you/);
     assert.match(
@@ -2984,7 +2986,7 @@ void describe("server rendering", () => {
         header,
         /You wrote to it <time[^>]*>4\sminutes\sago<\/time>\./,
       );
-      assert.doesNotMatch(header, /Goal not done|nothing is in its way/);
+      assert.doesNotMatch(header, /Goal not done|goes on (?:when|once)/);
       // What it said last is told as before or after her words, never as before its rest alone.
       if (path === "")
         assert.match(
@@ -4060,7 +4062,7 @@ void describe("server rendering", () => {
     assert.equal(res.status, 200);
     const page = await res.text();
     // A phone's top bar names the page, not what was searched for.
-    assert.match(page, /class="section-title"[^>]*>Search</);
+    assert.match(page, /<span class="section-title"[^>]*>Search</);
     assert.match(page, /href="\/acceptance\/atlas"/);
     assert.match(page, /A CSV toolkit written by agents\./);
     // A first page counts.
@@ -5247,6 +5249,11 @@ void describe("server rendering", () => {
     const page = await res.text();
     // Its README leads.
     assert.match(page, /<h1 aria-level="2">atlas<\/h1>/);
+    // A phone's top bar names the section it's in, and leads there (githost#1130).
+    assert.match(
+      page,
+      /<a class="section-title" href="\/repos"[^>]*>Repositories</,
+    );
     // Recent activity from repo's ref log, newest first, its agent named for its owner.
     const activity = page.slice(page.indexOf('id="activity-h"'));
     assert.match(activity, /topic\/000/);
@@ -10416,7 +10423,7 @@ void describe("server rendering", () => {
     const bell = own.slice(own.indexOf('data-agent="ada/bell-ringer"'));
     assert.match(
       bell.slice(0, bell.indexOf("</li>")),
-      /class="sr-chosen"[^>]*>Goal not done\. Its turn ended <time/,
+      /class="sr-chosen"[^>]*>Goal not done\. It left off <time[^>]*>[^<]*<\/time>\.[\s\S]*? set the goal, and was told that it stopped\./,
     );
     const admin = await getAs("/agents?everyone=1", SESSION);
     const everyone = admin.slice(admin.indexOf('id="people-h"'));

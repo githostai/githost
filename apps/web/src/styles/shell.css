@@ -457,7 +457,13 @@ summary.avatar-btn {
     flip-block,
     flip-inline,
     flip-block flip-inline,
+    --pop-across,
     --pop-fit;
+}
+/* Wider than either side of its button leaves, as a form is on a phone: in the middle of the screen, off both edges. */
+@position-try --pop-across {
+  position-area: block-end span-all;
+  justify-self: center;
 }
 @position-try --pop-fit {
   max-block-size: calc(100% - var(--space-2));
@@ -669,6 +675,14 @@ html:has(.drawer[open]) {
   /* No rule and no extra room: the mark and the section's name read as one group. */
   /* The brand's own padding is in the header's gap, so take it back: mark to name is the brand's gap. */
   margin-left: calc(-1 * var(--space-pair));
+}
+a.section-title {
+  padding-block: var(--space-pair);
+  color: inherit;
+  text-decoration: none;
+}
+a.section-title:hover {
+  text-decoration: underline;
 }
 
 @media (max-width: 63.24rem) {

@@ -1316,6 +1316,28 @@ describe("an agent that stopped with its goal not done", () => {
     expect(await idleOn(ORG, WORKER)).toBe(since);
   });
 
+  it("isn't said while it goes on by itself, at a time it set or as its command ends (githost#1155)", async () => {
+    const rested = (over: object): Said =>
+      run({
+        state: "running",
+        since: 1_000,
+        resting: 1_100,
+        rests: { on: [], until: null, started: null, ...over },
+      });
+    await say(ORG, WORKER, goal({ setBy: ADA, state: "idle" }), rested({}));
+    const since = await idleOn(ORG, WORKER);
+    expect(await brief(ADA)).toEqual(quiet);
+    const started = { count: 1, kind: "command", since: 1_050 } as const;
+    for (const over of [{ until: 9_000 }, { started }]) {
+      await say(ORG, WORKER, rested(over));
+      expect(await brief(ADA)).toEqual([]);
+      // What it waited for is over, and it stopped again.
+      await say(ORG, WORKER, rested({}));
+      expect(await brief(ADA)).toEqual(quiet);
+      expect(await idleOn(ORG, WORKER)).toBe(since);
+    }
+  });
+
   it("says that it's asleep in a window githost can't open, and names the computer only to whose it is (githost#981)", async () => {
     const asleep = (over: Partial<Ingest.AccountRunEvent> = {}): Said =>
       run({ state: "asleep", since: 1_000, waits: false, ...over });

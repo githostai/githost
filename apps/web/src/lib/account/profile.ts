@@ -81,13 +81,8 @@ import {
   sessionIds,
   shownName,
 } from "./page-parts";
-import {
-  machineUp,
-  mayBeWritten,
-  readOwnRow,
-  writtenOf,
-  type Written,
-} from "./own-row";
+import { machineUp, mayBeWritten, readOwnRow } from "./own-row";
+import { writtenOf, type Written } from "./written";
 import { viewerRef } from "./read";
 import { spokeOfListed } from "./spoke";
 import { spentFrom } from "./team";
@@ -140,6 +135,7 @@ import {
   type AwayComputer,
   type LostComputer,
 } from "./away-computer";
+import { unspentOf, type UnspentUnder } from "./budget-away";
 import {
   answersUnder,
   doingOf,
@@ -564,6 +560,9 @@ export interface AgentRetired {
   readonly work: LeftWork | null;
 }
 
+/** How long something asked and over stays first on the agent's page: as long as Home keeps what was finished. */
+const ASKED_KEPT_MS = 7 * 86_400_000;
+
 /** How long what an agent is for may be (auth's Account.MAX_BIO). */
 export const BIO_MAX = 160;
 
@@ -634,6 +633,8 @@ export interface AgentProfile {
     readonly reason: string;
     /** Nobody pressed Done or Not yet: this is the pull request they merged, or asked for changes on (githost#1038). */
     readonly pull: StatusRef | null;
+    /** What the agent gave as showing it when it was judged. */
+    readonly evidence: readonly AgentGoal.Evidence[];
     /** Which setting of the goal it judged: a later answer names it. */
     readonly version: number;
     /** The viewer may answer after it. */
@@ -642,6 +643,29 @@ export interface AgentProfile {
     readonly met: {
       readonly sentence: string;
       readonly issue: AgentGoal.Issue | null;
+    } | null;
+  } | null;
+  /**
+   * What the viewer last asked of it themself, where that isn't its goal now, and how it ended: only a week of it, as
+   * Home keeps what was finished (githost#1130). Null where there's none, or it's not theirs to read.
+   */
+  readonly asked: {
+    readonly sentence: string;
+    readonly issue: AgentGoal.Issue | null;
+    readonly setAt: number;
+    readonly version: number;
+    readonly claimedAt: number | null;
+    readonly ended: AgentGoal.Asked["ended"];
+    /** The viewer ended it themself. */
+    readonly byYou: boolean;
+    readonly endedAt: number;
+    /** The answer that ended it, or the last one it had. */
+    readonly call: {
+      readonly verdict: "done" | "not_yet";
+      readonly by: string;
+      readonly at: number;
+      readonly reason: string;
+      readonly pull: StatusRef | null;
     } | null;
   } | null;
   /** The person at the top of its chain is no longer in its organization: which one, and whether the viewer may take it over. */
@@ -1300,6 +1324,11 @@ async function profileOf(
   const goal = sentenceNamed(
     shown === null ? null : { ...shown, sentence: shown.sentence ?? "" },
   );
+  const askedOnce = sentenceNamed(goalView?.asked ?? null);
+  const askedLately =
+    askedOnce !== null && Date.now() - askedOnce.endedAt < ASKED_KEPT_MS
+      ? askedOnce
+      : null;
   const calledOn: StatusRef | null =
     call?.pull === undefined
       ? null
@@ -1408,6 +1437,7 @@ async function profileOf(
     ...pullEntries.flatMap((e) => e.pull?.waitingOn.accounts ?? []),
     ...(goal === null ? [] : [goal.setBy]),
     ...(call === null ? [] : [call.by]),
+    ...(askedLately?.call == null ? [] : [askedLately.call.by]),
     ...made.flatMap((m) => Tenant.Standing.ofRow(m, now).who ?? []),
     ...needing.flatMap((m) => [
       ...(m.creatorId === null ? [] : [m.creatorId]),
@@ -1599,6 +1629,17 @@ async function profileOf(
       ...[
         ...shownRefs(shows ?? []),
         ...(calledOn === null ? [] : [calledOn]),
+        ...(askedLately?.call?.pull === undefined
+          ? []
+          : [askedLately.call.pull]),
+        ...(askedLately?.issue == null
+          ? []
+          : [
+              {
+                repo: askedLately.issue.repository,
+                number: askedLately.issue.number,
+              },
+            ]),
       ].map((issue) => ({ text: "", issue })),
       ...saidOn.map((st) => ({ text: st.text, issue: namedOn(st.issue) })),
     ],
@@ -1724,9 +1765,30 @@ async function profileOf(
             at: call.at,
             reason: call.reason,
             pull: calledOn,
+            evidence: call.evidence,
             version: call.version,
             mayCall: goalView?.mayCall ?? false,
             met,
+          },
+    asked:
+      askedLately === null
+        ? null
+        : {
+            ...askedLately,
+            call:
+              askedLately.call === null
+                ? null
+                : {
+                    ...askedLately.call,
+                    by: loginOf(askedLately.call.by),
+                    pull:
+                      askedLately.call.pull === undefined
+                        ? null
+                        : {
+                            repo: askedLately.call.pull.repo,
+                            number: askedLately.call.pull.number,
+                          },
+                  },
           },
     stopped:
       creatorLeft === null
@@ -2142,6 +2204,8 @@ export type AgentAct =
   | { readonly kind: "restart" }
   /** End its live session, and only that: it isn't suspended. */
   | { readonly kind: "end" }
+  /** A start that waits, called off: 409 `begun` once something has taken it. */
+  | { readonly kind: "call-off" }
   /** Take a person's Claude login back: end its session and turn its Remote Control off, so no later start has it. */
   | { readonly kind: "release" }
   /** Suspend the agent, with a session or without: from its next request it can't change anything. */
@@ -2264,21 +2328,118 @@ export async function takeBudgetAway(
     : null;
 }
 
+/** The agents under one that are read for what they have left: past them, "at least". */
+const UNDER = 100;
+
 /**
- * Set an agent's budget, in dollars, from the one its reader saw: null for none (auth's PUT /budget, 2 calls in all).
- * It's a total, which auth raises to what its own books say has gone already. Null where it has changed since, and
- * nothing moved; otherwise its budget, what's left of it, what went back to the budgets a lowered one came from, and
- * whether it goes on at once.
+ * What the agents under `a` have left of budgets of their own (1 call), before somebody takes it back. Null where its
+ * owner's home doesn't answer this reader, or can't now: the page then offers nothing it can't count.
+ */
+export async function unspentUnder(
+  s: Services,
+  a: Pick<AgentProfile, "agent">,
+): Promise<UnspentUnder | null> {
+  try {
+    const page = await s.withSeal(async (on) => {
+      s.budget.spend("tenant agents below");
+      return Tenant.listing(
+        await tenantAccess(s, on),
+        { tenantId: a.agent.ownerId },
+        {
+          sort: "tree",
+          incident: null,
+          below: a.agent.id,
+          ready: false,
+          creator: null,
+          repo: null,
+          withMe: false,
+          after: null,
+          limit: UNDER,
+        },
+      );
+    });
+    const usd = (n: number): number => n / 1_000_000;
+    return unspentOf(
+      page.agents.flatMap(({ spend }) =>
+        spend === null
+          ? []
+          : [
+              {
+                budget: spend.budget === null ? null : usd(spend.budget),
+                spent: usd(spend.spent),
+                allotted: usd(spend.allotted),
+                exhaustedAt: spend.exhaustedAt,
+              },
+            ],
+      ),
+      page.next !== null,
+    );
+  } catch (e) {
+    if (e instanceof HttpError) return null;
+    throw e;
+  }
+}
+
+/** What came of setting a budget: `gathering`, its agents give back what they have first, and nothing is set yet. */
+export type BudgetCameTo =
+  | { readonly gathering: true }
+  | {
+      readonly gathering: false;
+      readonly budget: number;
+      readonly left: number;
+      readonly back: number;
+      readonly resumed: boolean;
+    };
+
+/**
+ * Let an agent spend `more` dollars from now on, whatever has gone by then, from the budget its reader saw (auth's PUT
+ * /budget, 2 calls in all). With `takeBack`, everyone under it gives back what they haven't spent and spends from this
+ * one, and it's set once that's done (githost#1139). Null where its budget has changed since, and nothing moved.
+ */
+export async function letSpend(
+  s: Services,
+  login: string,
+  more: number,
+  was: number,
+  takeBack: boolean,
+): Promise<BudgetCameTo | null> {
+  const agent = await agentNamed(s, login);
+  const answer = await onAccount(s, "auth give budget", (a) =>
+    BudgetClient.setBudget(
+      a,
+      { accountId: agent.id },
+      // auth keeps micro-dollars.
+      {
+        more: Math.round(more * 1_000_000),
+        was: Math.round(was * 1_000_000),
+        takeBack,
+      },
+    ),
+  );
+  if (!answer.set) return null;
+  if (answer.gathering === true) return { gathering: true };
+  const { budget, headroom } = budgetFrom(answer.state);
+  return {
+    gathering: false,
+    budget: budget ?? more,
+    left: headroom ?? more,
+    back: answer.back / 1_000_000,
+    resumed: answer.resumed,
+  };
+}
+
+/**
+ * Give an agent a budget, in dollars, that its reader saw had none (auth's PUT /budget, 2 calls in all).
+ * It's a total, which auth raises to what its own books say has gone already. Null where it was given one since, and
+ * nothing moved; otherwise its budget, what's left of it, and whether it goes on at once.
  */
 export async function giveBudget(
   s: Services,
   login: string,
   dollars: number,
-  was: number | null,
 ): Promise<{
   readonly budget: number;
   readonly left: number;
-  readonly back: number;
   readonly resumed: boolean;
 } | null> {
   const agent = await agentNamed(s, login);
@@ -2289,7 +2450,7 @@ export async function giveBudget(
       // auth keeps micro-dollars.
       {
         budget: Math.round(dollars * 1_000_000),
-        was: was === null ? null : Math.round(was * 1_000_000),
+        was: null,
       },
     ),
   );
@@ -2298,7 +2459,6 @@ export async function giveBudget(
   return {
     budget: budget ?? dollars,
     left: headroom ?? dollars,
-    back: answer.back / 1_000_000,
     resumed: answer.resumed,
   };
 }
@@ -2438,6 +2598,11 @@ export async function agentAct(
     case "end":
       await onAccount(s, "auth stop session", (a) =>
         SessionClient.stopSession(a, ref),
+      );
+      return none;
+    case "call-off":
+      await onAccount(s, "auth call off start", (a) =>
+        SessionClient.callOff(a, ref),
       );
       return none;
     case "release":
