@@ -297,12 +297,8 @@ export default async function walk(w: Walk): Promise<void> {
   );
   // What the last reader went to each agent's page for: the boats pictured so far, and the links left.
   const behind = await all
-    .locator("li:has(.yr-going, .yr-stopped)")
-    .evaluateAll((rows) =>
-      rows
-        .filter((row) => row.querySelector(".yr-words") === null)
-        .map((row) => row.textContent),
-    );
+    .locator("li:has(.yr-going, .yr-stopped):not(:has(.yr-words))")
+    .allInnerTexts();
   check(
     "each at work or left off says how far it came",
     ASKED.every((a) => !behind.some((t) => t.includes(a.words))),
