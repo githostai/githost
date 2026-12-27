@@ -1601,6 +1601,7 @@ void test("what the viewer did on the pull request that shows a goal done answer
   assert.deepEqual(saidNotYet(changed), {
     ...word,
     on: { ...word.on, title: null },
+    reason: "",
   });
   assert.equal(
     saidNotYet(goalNamed(changed, now({})))?.on?.title,
@@ -1627,8 +1628,9 @@ void test("what the viewer did on the pull request that shows a goal done answer
         1,
       )!,
     );
-  assert.deepEqual(heard(1), { at: 9, on: { ...word.on, title: null } });
-  assert.deepEqual(heard(1, 9, false), { at: 9, on: null });
+  const small = { at: 9, reason: "Too small.", read: undefined };
+  assert.deepEqual(heard(1), { ...small, on: { ...word.on, title: null } });
+  assert.deepEqual(heard(1, 9, false), { ...small, on: null });
   assert.equal(heard(1, 3), null);
   assert.equal(heard(2), null);
   const merged = after(says(), {
@@ -1789,4 +1791,11 @@ void test("what the viewer sent back stays, whoever leads its agent, until it sa
     [4, 3],
   );
   assert.equal(led.agents.length, 0);
+  // With what they said is missing.
+  assert.deepEqual(led.sentBack[0]?.goal?.notYet, {
+    at: NOW - 2,
+    on: null,
+    reason: "One rule is gone",
+    read: undefined,
+  });
 });

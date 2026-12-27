@@ -136,6 +136,10 @@ export interface NotYet {
   readonly at: number;
   /** Null where they pressed Not yet. */
   readonly on: (StatusRef & { readonly title: string | null }) | null;
+  /** What they said is missing: its first line. */
+  readonly reason: string;
+  /** When the agent read that, null while it hasn't; undefined where nobody can say (githost#1142). */
+  readonly read?: { readonly at: number | null } | undefined;
 }
 
 /** The merge that made a goal done. */
@@ -523,7 +527,7 @@ export function goalAnswered(
           state: "open",
           shows: [],
           askedAt: at,
-          notYet: { at, on: { ...pull, title: null } },
+          notYet: { at, on: { ...pull, title: null }, reason: "" },
         },
       }
     : a;
@@ -717,6 +721,8 @@ function goalOf(
                   last.pull === undefined
                     ? null
                     : { ...last.pull, title: null },
+                reason: last.reason.trim(),
+                read: last.read,
               },
             }
           : {}),

@@ -2146,6 +2146,49 @@ describe("an agent's goal", () => {
       expect(JSON.stringify(events)).not.toContain(WORDS.body);
     });
 
+    it("hears when it read a Not yet, for whoever sent it back, and nothing as it reads any other goal (githost#1142)", async () => {
+      const facts = async () =>
+        (await sentTo(env.TenantDomain, HOME))
+          .filter((s) => s.path === "/replication/deliver")
+          .flatMap((s) => (s.body as { events: { type: string }[] }).events)
+          .filter((e) => e.type === "account/goal")
+          .map((e) => {
+            const call: unknown = Reflect.get(e, "lastCall");
+            return call === null
+              ? null
+              : (Reflect.get(Object(call) as object, "read") as unknown);
+          });
+      const reads = async () => {
+        const at = await inAgent((c) => {
+          const goal = GoalSql.select(c.sql, AGENT);
+          return goal === undefined ? 0 : Goal.asOf(goal);
+        });
+        await call("agent", "POST", "/goal/answered", {
+          wrote: [],
+          goalAt: at,
+        });
+        await runDurableObjectAlarm(stubOf("agent"));
+        return at;
+      };
+      await set(named("Find the boat"));
+      await reads();
+      expect(await facts()).toEqual([null]);
+      await claim();
+      await judge("not_yet");
+      await runDurableObjectAlarm(stubOf("agent"));
+      expect((await facts()).at(-1)).toEqual({ at: null });
+      const sent = await facts();
+      const at = await reads();
+      const read = await facts();
+      expect(read.length).toBe(sent.length + 1);
+      expect(
+        Number(Reflect.get(Object(read.at(-1)) as object, "at")),
+      ).toBeGreaterThanOrEqual(at);
+      // Handed over again, it was read already.
+      await reads();
+      expect((await facts()).length).toBe(read.length);
+    });
+
     // How each itself stood: that another took its place is for its home to see, which has them all.
     it("asked to by an administrator, its account tells each again with what came of it, a page at a time", async () => {
       await set(named("Finished"));

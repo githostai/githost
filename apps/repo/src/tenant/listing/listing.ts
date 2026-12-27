@@ -422,6 +422,8 @@ interface ListingGoalCall {
   readonly pull?:
     | { readonly repo: string; readonly number: number }
     | undefined;
+  /** Of a Not yet it was told, while that stands: when it read it, null while it hasn't (githost#1142). Absent where that isn't known. */
+  readonly read?: { readonly at: number | null } | undefined;
 }
 
 /** The goal it was last set (account/goal). */

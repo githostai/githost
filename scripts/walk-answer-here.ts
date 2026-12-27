@@ -243,7 +243,9 @@ export default async function walk(w: Walk): Promise<void> {
   check(
     "Home keeps what was sent back, and says that it was",
     kept.includes("Put the opening hours") &&
-      kept.includes("You said “Not yet”"),
+      kept.includes(
+        "You said it isn't done yet just now: The rule about life jackets is gone. tide-tables hasn't read that yet.",
+      ),
     kept,
   );
   check(
@@ -263,6 +265,25 @@ export default async function walk(w: Walk): Promise<void> {
     }
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ colorScheme: "light" });
+  // Its session is handed what came of it, and Home then says that it has read it.
+  for (let i = 0; i < 3; i++) {
+    const { delivery } = await tool(team, token, "take_delivery", { wait: 5 });
+    if (typeof delivery !== "object" || delivery === null) break;
+    console.log(`HEARD ${JSON.stringify(delivery).slice(0, 600)}`);
+    const id: unknown = Reflect.get(delivery, "id");
+    await tool(team, token, "ack_delivery", { id });
+  }
+  let read = "";
+  for (let i = 0; i < 15 && !read.includes("read that just now"); i++) {
+    await page.waitForTimeout(1_000);
+    read = await onHome("What you sent back", true);
+  }
+  check(
+    "once it has read that, Home says so",
+    read.includes("tide-tables read that just now"),
+    read,
+  );
+  await shot("home-read-390", true);
   const back = await seen(oid);
   check(
     "sent back, nothing waits, and a word to it is offered again",
