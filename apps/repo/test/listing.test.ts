@@ -2408,6 +2408,21 @@ describe("the owner's listing row", () => {
     expect(await asked()).toEqual([id(6)]);
     await asksFor("idle", A.person, 6);
     expect(await asked()).toEqual([id(6)]);
+    // One of a lead's that asked them something says so until it reads the answer: left out, it was nowhere once they'd answered.
+    const asksThem = (state: string | null, who: number | null) =>
+      within((sql) => {
+        sql.exec(
+          "UPDATE agent_listing SET goal_state = ?, goal_sentence = 'Draw it', goal_set_by = ?, goal_set_at = 1, run_asks = ?, run_asks_at = ? WHERE account_id = ?",
+          state,
+          who,
+          who,
+          who === null ? null : Date.now(),
+          id(3),
+        );
+      });
+    await asksThem("working", A.person);
+    expect(await asked()).toEqual([id(6), id(3)]);
+    await asksThem(null, null);
     // Stopped for longer, it's what's gone wrong that has it.
     await asksFor("idle", A.person, 8);
     expect(await asked()).toEqual([]);

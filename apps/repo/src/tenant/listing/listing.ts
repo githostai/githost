@@ -283,7 +283,8 @@ interface ListingLed {
   /**
    * Whichever agent leads them, the newest MAX_LED not in `agents` or `sentBack` on a goal the caller set, a person, that isn't
    * done yet: where they answer to another agent, nothing said that what the caller asked for was being worked on (githost#1130).
-   * None that waits for the caller, or has been still longer than KEEPS_FINISHED_MS. Absent from an answer by a release before it.
+   * None that has been still longer than KEEPS_FINISHED_MS. Those that last asked the caller something come after the
+   * rest: whether that's answered, the reader's own Inbox knows. Absent from an answer by a release before it.
    */
   readonly asked?: readonly ListingListed[] | undefined;
   /** Of `agents`, what each that has never said anything has opened here, where the caller may read it. */
