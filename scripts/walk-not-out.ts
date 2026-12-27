@@ -324,6 +324,8 @@ export default async function walk(w: Walk): Promise<void> {
   await page.locator(".gh-found .mb-out").waitFor();
   const there = await said(".gh-found .mb-out");
   check("and whether that's online", there === out, there);
+  const beside = page.locator(".gh-item", { hasText: ASKED_BEFORE });
+  await beside.getByText("githost can't tell").waitFor({ timeout: 15_000 });
   for (const width of [1440, 390])
     for (const colorScheme of ["light", "dark"] as const) {
       await page.setViewportSize({ width, height: 844 });
