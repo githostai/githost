@@ -429,9 +429,18 @@ function repoCount(
 /** What a token or a grant must hold to read whether a branch passes: the check, and what's on it. */
 const CHECKS_NEED = ["checks", "issues", "pull_requests"] as const;
 
-/** A branch's checks as a reader is answered them: without the accounts that `on` is assigned to, whose names are judged first. */
-function checksFor(json: string): DefaultChecks.Val {
-  const { on, ...checks } = JSON.parse(json) as DefaultChecks.Val;
+/**
+ * A branch's checks as a reader is answered them: without the accounts that `on` is assigned to, whose names are judged
+ * first; and with `byHand` only for one who could start the workflow (`writes`), since to anyone else it's no way to find out.
+ */
+function checksFor(json: string, writes: boolean): DefaultChecks.Val {
+  const { on, last, ...said } = JSON.parse(json) as DefaultChecks.Val;
+  const checks = {
+    ...said,
+    ...(last === undefined
+      ? {}
+      : { last: { ...last, byHand: writes && last.byHand } }),
+  };
   if (on === null) return { ...checks, on };
   const { assigned: _, ...rest } = on;
   return { ...checks, on: rest };
@@ -498,7 +507,15 @@ function byName(
         // A public repository shows any credential what it shows a visitor.
         ...(seesChecks || r.visibility === "public"
           ? {
-              checks: r.checks === null ? null : checksFor(r.checks),
+              checks:
+                r.checks === null
+                  ? null
+                  : checksFor(
+                      r.checks,
+                      reader.kind === "account" &&
+                        (granted === null || granted.includes(r.repoId)) &&
+                        r.rank >= ReachSql.rankOf("write"),
+                    ),
             }
           : {}),
       })),

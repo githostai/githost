@@ -14,8 +14,8 @@ interface On {
   readonly title: string;
   readonly isPull: boolean;
   /**
-   * The accounts it's assigned to, the first few. For the owner's Tenant alone, which says which of them are agents the
-   * reader may know of (asked-for-ops.ts withWorking); no reader is answered these. Absent where it's nobody's.
+   * The agents it's assigned to, the first few by id. For the owner's Tenant alone, which says which of them the reader may
+   * know of (asked-for-ops.ts withWorking); no reader is answered these. Absent where it's no agent's.
    */
   readonly assigned?: readonly number[] | undefined;
 }
@@ -30,7 +30,7 @@ interface Last {
   readonly run: number | null;
   /** The workflow it's a job of, whose runs say whether it has been tried since; null for any other check. */
   readonly workflow: number | null;
-  /** Whether that workflow can be started by hand, as the default branch has it. */
+  /** Whether that workflow can be started by hand, as the default branch has it. A reader is answered yes only where they could start it. */
   readonly byHand: boolean;
   /**
    * `running`: it's running again, there or on a newer commit. `no`: there are newer commits, and it hasn't finished on

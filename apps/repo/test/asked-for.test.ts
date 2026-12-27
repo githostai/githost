@@ -1299,6 +1299,15 @@ it("says who's at work on what's about a failing branch, and to whoever may not 
               isPull: false,
               ...(assigned.length === 0 ? {} : { assigned }),
             },
+      last: {
+        commit: "a".repeat(40),
+        at: 5,
+        url: null,
+        run: 7,
+        workflow: 3,
+        byHand: true,
+        again: "no",
+      },
     },
   });
   const byName = async (seal: string): Promise<string> => {
@@ -1408,6 +1417,10 @@ it("says who's at work on what's about a failing branch, and to whoever may not 
     before.set(who, await byName(seal));
   expect(await working(mine)).toEqual([undefined]);
 
+  // Its workflow can be started by hand, which is said to whoever could.
+  expect(await byName(owner)).toContain('"byHand":true');
+  expect(before.get("visitor")).toContain('"byHand":false');
+
   // Given to it, whatever it's on: said to the same readers as who's at work, and nothing to any other, not an id.
   await deliver("repo", HELD, checks(23, [helper, MINE]));
   for (const [who, seal] of Object.entries({ person: mine, owner }))
@@ -1461,6 +1474,20 @@ it("says who's at work on what's about a failing branch, and to whoever may not 
   await deliver("account", helper, goalOf(helper, "Something else"));
   await run(helper, "octo-org/held#24");
   expect(await working(mine)).toEqual([undefined]);
+
+  // Assigned to three, and nobody at work: within it too.
+  const three = [helper];
+  while (three.length < 3)
+    three.push(await agentOf([MINE], "octo-org/held#24"));
+  await deliver("repo", HELD, checks(23, three));
+  expect(await assignedTo(mine)).toEqual([
+    [expect.anything(), expect.anything(), expect.anything()],
+  ]);
+  const given = await ownRowsOf(org, () => byName(mine));
+  await deliver("repo", HELD, checks(23));
+  const nobody = await ownRowsOf(org, () => byName(mine));
+  // Six rows each. With the ten looked at first, and none of them named, that's within the 100 for one branch.
+  expect(given.read - nobody.read).toBeLessThanOrEqual(3 * 6);
 
   // Many at it, and more that were: three are named, within what the route declares.
   for (let i = 0; i < 25; i++) {

@@ -135,8 +135,9 @@ const WORKING = { repos: 3, look: 10, named: 3 } as const;
 
 /**
  * `repos` with who's at work on what's about each failing branch (githost#1132), or, where nobody is, which agents it's
- * assigned to (githost#1130), for whoever may read those goals, as `find` judges it. Somebody outside, a visitor, or a token that doesn't read an agent's words gets `repos` as they are,
- * never a refusal: the repositories are still theirs to read.
+ * assigned to (githost#1130), for whoever may read those goals, as `find` judges it. Somebody outside, a visitor, or a
+ * token that doesn't read an agent's words gets `repos` as they are, never a refusal: the repositories are still theirs to
+ * read.
  */
 function withWorking(
   access: Tenant.ContextAccess,

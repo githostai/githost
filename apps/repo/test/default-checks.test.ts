@@ -1,5 +1,6 @@
 // Whether the default branch passes (default-checks-ops.ts): which commit decides, what stands while a
 // newer one is checked, who's on a failure, and that the Tenant is told only of a change.
+import { AGENT_IDS } from "@githost/directory/read";
 import { describe, expect, it } from "vitest";
 import * as CiOps from "../src/ci/ci-ops.ts";
 import type * as Ci from "../src/ci/ci.ts";
@@ -795,13 +796,15 @@ describe("who's on a failing default branch", () => {
   });
 
   it("says who that's assigned to as it changes, for the owner's Tenant to judge (githost#1130)", async () => {
+    const agent = AGENT_IDS + 44;
     const on = await withCollab((access) => {
       push(access, ZERO_OID, A, T0);
       check(access, A, "gate", "failure", T0 + 1);
       const n = open(access, "gate fails", "At " + A, T0 + 2);
       const nobody = last(access).on;
+      // People's ids come before any agent's, so three of them would leave it out.
       const assign = (mode: "add" | "remove", now: number) => {
-        IssuesOps.assignIssue(access, owner, n, [AGENT], mode, now);
+        IssuesOps.assignIssue(access, owner, n, [1, 2, 3, agent], mode, now);
         return last(access).on;
       };
       return {
@@ -811,7 +814,7 @@ describe("who's on a failing default branch", () => {
       };
     });
     expect(on.nobody).not.toHaveProperty("assigned");
-    expect(on.given).toMatchObject({ assigned: [AGENT] });
+    expect(on.given).toMatchObject({ assigned: [agent] });
     expect(on.taken).toEqual(on.nobody);
   });
 

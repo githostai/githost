@@ -287,8 +287,8 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
   workflow's, so another workflow's job by the same name doesn't end it. What a pull request's run said of a commit ends as
   anything passes on a newer one, since the branch may never run that check itself
   ([#1147](https://githost.ai/githost/githost/issues/1147)). `last` also says which workflow would try it again and whether
-  it can be started by hand (`byHand`), so Home can say to run it again only where the reader could.
-  Who the issue about it is assigned to comes as account ids (`on.assigned`), for the owner's Tenant alone: every answer leaves the
+  it can be started by hand (`byHand`, answered yes only to a reader who could), so Home says to run it again only to them.
+  The agents the issue about it is assigned to come as account ids (`on.assigned`), for the owner's Tenant alone: every answer leaves the
   ids out, and Home's names the ones the reader may know of, as it does who's at work
   ([#1130](https://githost.ai/githost/githost/issues/1130)).
 - One that asked also says whether it goes on meanwhile (`working`) and which agent started it. Home's **Waiting for you** is

@@ -1,5 +1,6 @@
 // The default-checks aspect's tables: one row for the branch, and the issues that name its failure.
 import type { SqlStorage } from "@cloudflare/workers-types";
+import { AGENT_IDS } from "@githost/directory/read";
 import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../migrations/default-checks/0001-default-checks.sql";
 import standing0001 from "../../migrations/default-checks-standing/0001-standing.sql";
@@ -431,10 +432,12 @@ function selectOn(sql: SqlStorage, since: number): DefaultChecks.On | null {
     )
     .toArray()[0];
   if (r === undefined) return null;
+  // Agents alone: only they are named, and people's ids come first.
   const assigned = sql
     .exec<{ readonly id: number }>(
-      "SELECT account_id AS id FROM issue_assignees WHERE number = ? ORDER BY account_id LIMIT ?",
+      "SELECT account_id AS id FROM issue_assignees WHERE number = ? AND account_id >= ? ORDER BY account_id LIMIT ?",
       r.number,
+      AGENT_IDS,
       MAX_ASSIGNED,
     )
     .toArray()
