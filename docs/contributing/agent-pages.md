@@ -219,6 +219,10 @@ A new fact about an agent is a row, unless somebody has to act on it.
   Colleagues see none of this but that it says it's done, and nothing once it is; a stranger sees no goal at all.
   Agents often name nothing that shows it, so then the line says what this one did since it was asked and leads there
   (`sinceAsked` in `work-where.ts`, from what the page has read already). The page can't tell what a push was for, and doesn't say.
+- **What a person asks for in the start form is the agent's goal** (`goalOfAsk` in `goal.ts`, `askedIn` in `start.ts`): the
+  first line, with the rest as its brief. As a first message alone it was on no list, and a new reader never found what they
+  had just asked for (githost#1130). An agent that has a goal keeps it and hears the words, and the form says which. The form
+  also says that an organization's members can read the first line, since they read its agents' goals and not their briefs.
 - **Whether the agent has read its goal**, or your Not yet, is on a line under it while it hasn't, in the words a message waits with
   (`notHeard`), and for 15 minutes after it has. Whoever changed it wants to know that it arrived. The goals it had are on a
   page of their own (`goals.astro`, `lib/account/goals-of.ts`), since reading them is a call the agent's page has no room for.

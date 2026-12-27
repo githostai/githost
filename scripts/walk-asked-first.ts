@@ -153,6 +153,28 @@ export default async function walk(w: Walk): Promise<void> {
           kept.includes("Six boats came back late so far."),
         kept,
       );
+      if (width !== 390) continue;
+      // Sent, it's hers on Home and first on its own page, as anything she asked for is.
+      await page.getByRole("button", { name: /^Start, with/ }).click();
+      await page.waitForURL(/sessions\//);
+      const sought = (notes?.words ?? "?").slice(0, 30);
+      let rows: string[] = [];
+      for (let i = 0; i < 15 && !rows.some((r) => r.includes(sought)); i++) {
+        await page.waitForTimeout(2_000);
+        await page.goto(`${base}/`);
+        rows = (await page.locator(".yr li").allTextContents())
+          .map((r) => r.replace(/\s+/g, " "))
+          .filter((r) => r.includes("late-boats-390"));
+      }
+      check(
+        "asked for again, it's on Home's list by her words",
+        rows.some((r) => r.includes(sought)),
+        rows,
+      );
+      await four("again-started", "harbor/late-boats-390", [
+        notes?.words ?? "?",
+      ]);
+      await page.setViewportSize({ width, height: PHONE });
     }
     // The goals it has had, where Home's row leads, and the form that would take the new job away.
     for (const [width, colorScheme] of [

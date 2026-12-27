@@ -5,6 +5,7 @@ import { describe, test } from "node:test";
 import {
   GOAL_TEXT_MAX,
   goalInput,
+  goalOfAsk,
   goalOfKey,
   goalWords,
   parseGoal,
@@ -42,6 +43,36 @@ void describe("a goal typed in a form", () => {
       "Make the login page load in under a second",
     ])
       assert.equal(goalInput(parseGoal(typed) ?? null), typed);
+  });
+});
+
+void describe("what somebody asks a new agent for", () => {
+  void test("is a goal by its first line, with the rest as the brief", () => {
+    assert.equal(goalOfAsk(" \n "), null);
+    assert.deepEqual(goalOfAsk("  Count the  lamps\t"), {
+      goal: { text: "Count the lamps" },
+      brief: null,
+    });
+    assert.deepEqual(
+      goalOfAsk("Count the lamps\r\n\r\nThe north pier too.\n- twice"),
+      {
+        goal: { text: "Count the lamps" },
+        brief: "The north pier too.\n- twice",
+      },
+    );
+    // Words, whatever they look like: an issue has a box of its own.
+    assert.deepEqual(goalOfAsk("mona/site#12")?.goal, { text: "mona/site#12" });
+  });
+
+  void test("too long for a goal, it's cut there and whole in the brief", () => {
+    const long = "Count every lamp. ".repeat(200).trim();
+    const asked = goalOfAsk(long);
+    const goal = asked?.goal ?? { text: "" };
+    assert.ok(goal.text?.endsWith("…"));
+    assert.ok((goal.text?.length ?? 0) <= GOAL_TEXT_MAX);
+    assert.equal(asked?.brief, long);
+    const most = "x".repeat(GOAL_TEXT_MAX);
+    assert.deepEqual(goalOfAsk(most), { goal: { text: most }, brief: null });
   });
 });
 

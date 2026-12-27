@@ -54,6 +54,26 @@ export function parseGoal(v: string): Goal | null | undefined {
 /** Most a goal's words may be, as auth takes them (Session.MAX_GOAL_TEXT). */
 export const GOAL_TEXT_MAX = 2_000;
 
+/**
+ * What somebody asks an agent for in a box of its own, as a goal: its first line, and the rest as the brief. A first line
+ * longer than a goal may be is cut, and all of it is the brief. Null where nothing was written.
+ */
+export function goalOfAsk(
+  words: string,
+): { readonly goal: Goal; readonly brief: string | null } | null {
+  const all = words.trim();
+  if (all === "") return null;
+  const [first = ""] = all.split("\n", 1);
+  const text = first.replace(/\s+/g, " ").trim();
+  if (text.length > GOAL_TEXT_MAX)
+    return {
+      goal: { text: `${text.slice(0, GOAL_TEXT_MAX - 1).trimEnd()}…` },
+      brief: all,
+    };
+  const brief = all.slice(first.length).trim();
+  return { goal: { text }, brief: brief === "" ? null : brief };
+}
+
 /** A goal as a form shows it again: parseGoal reads it back the same. */
 export const goalInput = (g: Goal | null) => {
   if (g === null) return "";

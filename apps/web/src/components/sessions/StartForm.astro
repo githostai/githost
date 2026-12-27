@@ -87,6 +87,10 @@ interface Props {
   asked: { readonly goal: Goal | null; readonly message: string | null } | null;
   /** What its last start was asked, where that never began (githost#983): in the form again, to send or change; null for none. */
   before: string | null;
+  /** What it was asked last time is still its goal, and the viewer's own: what they send now takes its place. */
+  beforeIsGoal: boolean;
+  /** It has a goal, which stays as it is whatever is written here (lib/account/start.ts askedIn). */
+  keepsGoal: boolean;
   /** What they asked another agent for, in the box for them to change; null for nothing. */
   ask: AskedAgain | null;
   /** Its organization's owners have heard that it waits. */
@@ -95,7 +99,7 @@ interface Props {
   page: string;
   cancel: string;
 }
-const { short, owner, runners, codespaces, inCodespaces, newCodespace, repo, claude, keys, maySet, left, budget, place, on, runsOn, runsOnNoRole, roles, had, keepsUnread, first, values, refused, action, again, unbegun, waits, asked, before, ask, told, page, cancel } = Astro.props;
+const { short, owner, runners, codespaces, inCodespaces, newCodespace, repo, claude, keys, maySet, left, budget, place, on, runsOn, runsOnNoRole, roles, had, keepsUnread, first, values, refused, action, again, unbegun, waits, asked, before, beforeIsGoal, keepsGoal, ask, told, page, cancel } = Astro.props;
 const containers = claude?.containers === true;
 const state = claude?.credential?.state ?? null;
 // githost is a choice when a start there would go, or when the viewer can make it go in another tab first: the start
@@ -182,7 +186,8 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
     {!waiting && <div class="field">
       <label for="start-message">What should it do?</label>
       <textarea id="start-message" name="message" rows={ask === null ? 3 : 8} maxlength={START_MAX} aria-describedby="start-message-hint">{values?.what ?? before ?? ask?.words ?? ""}</textarea>
-      <span class="hint" id="start-message-hint">{before !== null && values === null ? `What ${short} was asked last time, and never began on. Change it as you like.` : ask !== null && values === null ? `What you asked ${ask.of} for. Change it as you like.${ask.briefLeft ? " Its brief is too long to go along: the page of that agent's goals has it." : ""}` : first === null ? "It starts on this." : <>{first.opensPulls && "It opens a pull request when there's something to look at. "}Its page shows how it's going.</>}</span>
+      <span class="hint" id="start-message-hint">{before !== null && values === null ? `What ${short} was asked last time, and never began on. Change it as you like.` : ask !== null && values === null ? `What you asked ${ask.of} for. Change it as you like.${ask.briefLeft ? " Its brief is too long to go along: the page of that agent's goals has it." : ""}` : keepsGoal ? "It reads this as it starts, and keeps the goal it has." : first === null ? "It starts on this." : <>{first.opensPulls && "It opens a pull request when there's something to look at. "}Its page shows how it's going.</>}{owner.org && (beforeIsGoal || !keepsGoal) && ` Everyone in ${owner.login} can read the first line.`}</span>
+      {beforeIsGoal && <input type="hidden" name="asked-before" value="1" />}
     </div>}
     {!waiting && (
     <details class="form-more" open={roles !== null || (byRepo !== null && waits) || (values !== null && values.goal !== "")}>

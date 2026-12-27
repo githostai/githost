@@ -5,9 +5,11 @@
 //
 // Bounds, in subrequests: claudeHere 1; startPost at most 9: the agent by its login 1, whether it opens its goal's
 // repository 1, whether the viewer reads that 1, adding the agent there 1, its role 1 (2 in another repository), the
-// budget 1, where it runs 1 and the start 1. A failed one draws the Sessions tab after them, in the same page's limit.
+// budget 1, where it runs 1 and the start 1. With no goal typed, the one it has 1, in place of the first three about one. A failed one draws the Sessions tab after them, in the same page's limit.
 
 import * as ClaudeClient from "@githost/auth/claude-client";
+import type { Read as GoalView } from "@githost/auth/goal";
+import * as GoalClient from "@githost/auth/goal-client";
 import { HttpError } from "@githost/lib/http-error";
 import { amountWords, dollars } from "../amounts";
 import type { Services } from "../services/request";
@@ -19,7 +21,7 @@ import {
   rolesUnread,
   type RolesHere,
 } from "../roles";
-import { parseGoal, type Goal } from "../sessions";
+import { goalOfAsk, parseGoal, type Goal } from "../goal";
 import {
   choiceOf,
   IN_CODESPACES,
@@ -39,6 +41,7 @@ import { addKnown } from "./agents";
 import { opens } from "./goal-opens";
 import { addRole, nowHas } from "./may-do";
 import { readableRepo, rolesOf } from "./roles";
+import { agentNamed } from "./sessions";
 
 export { amountWords, dollars };
 
@@ -186,6 +189,43 @@ function beganWords(
 }
 
 /**
+ * What a start with words and no goal typed sets the agent on. What a person asks for is its goal, so that Home lists it
+ * among what they asked for, and its page leads with it: as its first message alone, a new reader asked for something and
+ * never found it again (githost#1130). An agent that has a goal keeps it, and hears the words with the start. `again`:
+ * the form showed them what they had asked last time, which never began, so what they send now takes its place.
+ */
+async function askedIn(
+  s: Services,
+  agent: string,
+  what: string,
+  again: boolean,
+): Promise<{ readonly goal: Goal | null; readonly message: string | null }> {
+  const asked = goalOfAsk(what);
+  if (asked === null) return { goal: null, message: null };
+  const { id } = await agentNamed(s, agent);
+  let has: GoalView["goal"];
+  try {
+    ({ goal: has } = await s.withSeal(async (on) => {
+      s.budget.spend("auth goal");
+      return GoalClient.getGoal(
+        {
+          AccountDomain: (await s.env()).AccountDomain,
+          token: on ?? undefined,
+        },
+        { accountId: id },
+      );
+    }));
+  } catch (e) {
+    // Not told what it's on, nothing takes that away: the start judges whether they may start it at all.
+    if (!(e instanceof HttpError) || e.status >= 500) throw e;
+    return { goal: null, message: what };
+  }
+  return has === null || (again && has.setBy === s.viewerId)
+    ? { goal: asked.goal, message: asked.brief }
+    : { goal: null, message: what };
+}
+
+/**
  * The start form's POST: the budget, then the start. Throws what
  * isn't a refusal (a 5xx) for the page's error.
  */
@@ -306,6 +346,10 @@ export async function startPost(
       });
     joined = `${nowHas(shortOf(to.agent), role, r.added)}. `;
   }
+  const on =
+    goal === null
+      ? await askedIn(s, to.agent, values.what, field("asked-before") !== "")
+      : { goal, message: values.what === "" ? null : values.what };
   // The money goes first, so whatever refuses after it says that it went, once it has said why.
   let added: number | null = null;
   const didnt = (why: string): StartOutcome =>
@@ -359,8 +403,8 @@ export async function startPost(
     const r = await agentAct(s, to.agent, {
       kind: "start",
       runner: kept ? null : named,
-      goal,
-      message: values.what === "" ? null : values.what,
+      goal: on.goal,
+      message: on.message,
       model: runsOn.model,
       effort: runsOn.effort,
       // With no role on the form, it goes on in the one it had, if it had one.
