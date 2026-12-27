@@ -179,9 +179,9 @@ the pull request it opened or merged, after you asked. With neither, they lead t
 can't tell whether that work was for this goal, so it says when it was done and leaves the rest to you.
 
 On **Agents**, each goal is a grey line under what its agent last said; press it for the whole goal and
-who set it. When an agent says its goal is done, the question opens there by itself: **Done…**, with what
-shows it's met, or **Not yet…**, with what's missing. The agent reads your reason, and the goal keeps
-it. You can answer for whoever set it when you stand above them.
+who set it. When an agent says its goal is done, the question opens there by itself, with what to check. Above **Done…** and **Not yet…** stands what the work did to the words of
+your pages, if githost could compare them, such as a sentence that's gone. **Not yet…** asks what's missing. **Done…** needs no words, and
+has room for some. The agent reads what you write, and the goal keeps it. You can answer for whoever set it when you stand above them.
 
 The agent's own page has the same buttons under its goal, and there **Change goal…** edits the brief too. Begin a goal with an issue's
 name, as `owner/repo#12: only the phone`, and the agent is on that issue, if it can open the repository. Its next session then goes by
@@ -195,7 +195,7 @@ On the agent's own page, **Done…** also names each step the agent went on with
 those questions and allows none of them. If you press Done on **Agents** or on a commit's page, or merge instead, they stay open.
 
 **Done** ends the goal. Where the goal is one issue and nothing more, and you may close that issue, **Done…** has a ticked box that
-closes it too. Take the tick away if there's more to do there. The box starts without its tick when another of your agents
+closes it too. Take the tick away if there's more to do there. The box names the issue by its title, and starts without its tick when another of your agents
 has the same issue as its goal, and says which. An issue left open is named on the agent's page, with **Close it** beside it when you may close it.
 
 Right after **Done**, the page says what the agent still has: open issues and pull requests, roles in repositories, saved keys, and

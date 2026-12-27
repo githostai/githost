@@ -250,3 +250,14 @@ void test("a read that fails says that it can't be told, and never that nothing 
     console.error = said;
   }
 });
+
+void test("a page where a link's address changed is named for it", async () => {
+  const got = await host([file("rates.html"), file("hut.html")], {
+    "old rates.html": `<p>Open.</p><a href="/pay">Pay</a>`,
+    "new rates.html": `<p>Open.</p><a href="/other">Pay</a>`,
+    "old hut.html": "<p>Open.</p>",
+    "new hut.html": "<p>Open.</p><p>All year.</p>",
+  }).read();
+  assert.ok(got !== undefined && got !== "unread");
+  assert.deepEqual(got.besides, ["rates.html"]);
+});

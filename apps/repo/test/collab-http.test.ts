@@ -7343,3 +7343,220 @@ describe("what a reader may not change on an issue", () => {
     expect(await react(OWNER, "heart")).toBe(201);
   });
 });
+
+describe("what a reader may not change on a pull request", () => {
+  const ROLES = new Map<number, Reach.RoleAnswer["role"]>([
+    [MEMBER, "write"],
+    [OTHER, "read"],
+  ]);
+  interface World {
+    readonly stub: DurableObjectStub<RepoDomain>;
+    readonly review: number;
+    readonly comment: number;
+    readonly discarded: number;
+  }
+  /**
+   * The owner's pull request 1, a member's review of it with a comment on a line, and the review the member
+   * wrote and threw away. Everything on it has an earlier version.
+   */
+  async function world(): Promise<World> {
+    const { stub, repoId } = await repo("public", fakes(ROLES));
+    const did = async (
+      who: number,
+      method: string,
+      path: string,
+      body?: unknown,
+    ) => {
+      const made = await call(stub, who, method, path, body);
+      expect(
+        made.status,
+        `${method} ${path} ${JSON.stringify(made.body)}`,
+      ).toBeLessThan(300);
+      return made.body;
+    };
+    await did(OWNER, "POST", "/pulls", {
+      title: "Wrap the header",
+      head: { ref: "wrap", oid: B, repoId },
+      base: { ref: "main", oid: A, repoId },
+    });
+    for (const draft of [true, false])
+      await did(OWNER, "PATCH", "/pulls/1", { draft });
+    for (const method of ["POST", "DELETE", "POST"])
+      await did(OWNER, method, "/pulls/1/requested_reviewers", {
+        reviewers: [MEMBER],
+      });
+    const comments = [{ path: "a.ts", line: 1, body: "Hmm." }];
+    await did(MEMBER, "POST", "/pulls/1/reviews", { comments });
+    const drafted = (await did(
+      MEMBER,
+      "GET",
+      "/pulls/1/reviews/pending",
+    )) as Pulls.PendingReviewVal;
+    await did(MEMBER, "DELETE", "/pulls/1/reviews/pending");
+    const { reviewId: review } = (await did(
+      MEMBER,
+      "POST",
+      "/pulls/1/reviews",
+      { event: "REQUEST_CHANGES", body: "Not yet.", comments },
+    )) as { reviewId: number };
+    await did(MEMBER, "PUT", `/pulls/1/reviews/${String(review)}`, {
+      body: "Not yet, again.",
+    });
+    const listed = (await did(OWNER, "GET", "/pulls/1/comments")) as {
+      items: readonly { commentId: number }[];
+    };
+    const [on] = listed.items;
+    if (on === undefined) throw new Error("no comment on a line");
+    await did(MEMBER, "PATCH", `/pulls/comments/${String(on.commentId)}`, {
+      body: "Hmm, why?",
+    });
+    for (const resolved of [true, false])
+      await did(
+        OWNER,
+        "PUT",
+        `/pulls/comments/${String(on.commentId)}/resolution`,
+        { resolved },
+      );
+    return {
+      stub,
+      review,
+      comment: on.commentId,
+      discarded: drafted.review.reviewId,
+    };
+  }
+
+  type Ask = (
+    w: World,
+  ) => readonly [method: string, path: string, body?: unknown];
+  const things: readonly (readonly [what: string, (w: World) => string])[] = [
+    ["a review", (w) => "review/" + String(w.review)],
+    ["a comment on a line", (w) => "review-comment/" + String(w.comment)],
+    ["a thread", (w) => "thread/" + String(w.comment)],
+    ["who's asked to review", () => "pull/1/reviewers"],
+    ["whether it's a draft", () => "pull/1/draft"],
+  ];
+  const rows: readonly (readonly [what: string, ask: Ask])[] = [
+    ["whether it's a draft", () => ["PATCH", "/pulls/1", { draft: true }]],
+    [
+      "who's asked to review",
+      () => ["DELETE", "/pulls/1/requested_reviewers", { reviewers: [MEMBER] }],
+    ],
+    [
+      "somebody else's review",
+      (w) => ["PUT", `/pulls/1/reviews/${String(w.review)}`, { body: "Yes." }],
+    ],
+    [
+      "whether somebody else's review stands",
+      (w) => [
+        "PUT",
+        `/pulls/1/reviews/${String(w.review)}/dismissals`,
+        { message: "Done." },
+      ],
+    ],
+    [
+      "somebody else's comment on a line",
+      (w) => ["PATCH", `/pulls/comments/${String(w.comment)}`, { body: "Yes" }],
+    ],
+    [
+      "whether somebody else's comment on a line stays",
+      (w) => ["DELETE", `/pulls/comments/${String(w.comment)}`],
+    ],
+    [
+      "whether a thread is settled",
+      (w) => [
+        "PUT",
+        `/pulls/comments/${String(w.comment)}/resolution`,
+        { resolved: true },
+      ],
+    ],
+    ...things.map(([what, thingId]): readonly [string, Ask] => [
+      what + ", put back",
+      (w) => [
+        "POST",
+        "/pulls/versions/restore",
+        { thingId: thingId(w), version: 1 },
+      ],
+    ]),
+  ];
+  it.each(rows)("%s", async (_, ask) => {
+    const w = await world();
+    const [method, path, body] = ask(w);
+    expect((await call(w.stub, OTHER, method, path, body)).status).toBe(403);
+    const letIn = await call(w.stub, MEMBER, method, path, body);
+    expect(letIn.status, JSON.stringify(letIn.body)).toBeLessThan(300);
+  });
+
+  it("the words of a review, even to who owns the repository", async () => {
+    const w = await world();
+    const at = `/pulls/1/reviews/${String(w.review)}`;
+    const words = async () =>
+      ((await call(w.stub, null, "GET", at)).body as { body: string }).body;
+    expect(
+      (await call(w.stub, OWNER, "PUT", at, { body: "Yes." })).status,
+    ).toBe(403);
+    const back = { thingId: `review/${String(w.review)}`, version: 1 };
+    expect(
+      (await call(w.stub, OWNER, "POST", "/pulls/versions/restore", back))
+        .status,
+    ).toBe(403);
+    expect(await words()).toBe("Not yet, again.");
+  });
+
+  it("a dismissed review, given its verdict back", async () => {
+    const w = await world();
+    const review = String(w.review);
+    await call(w.stub, OWNER, "PUT", `/pulls/1/reviews/${review}/dismissals`, {
+      message: "Done.",
+    });
+    const back = async (who: number) =>
+      (
+        await call(w.stub, who, "POST", "/pulls/versions/restore", {
+          thingId: "review/" + review,
+          version: 2,
+        })
+      ).status;
+    expect(await back(OTHER)).toBe(403);
+    expect(await back(MEMBER)).toBe(204);
+  });
+
+  it.each(things)(
+    "the earlier versions of %s, which they don't see",
+    async (_, thingId) => {
+      const w = await world();
+      const thing = thingId(w);
+      const read = async (who: number) =>
+        (await call(w.stub, who, "GET", "/pulls/versions?thing=" + thing))
+          .status;
+      const remove = async (who: number) =>
+        (
+          await call(w.stub, who, "POST", "/pulls/versions/delete", {
+            thingId: thing,
+            version: 1,
+          })
+        ).status;
+      expect([await read(OTHER), await remove(OTHER)]).toEqual([404, 404]);
+      expect([await read(MEMBER), await remove(MEMBER)]).toEqual([200, 204]);
+    },
+  );
+
+  it("a review somebody threw away, which only they find, whoever else asks", async () => {
+    const w = await world();
+    const thing = "pending/" + String(w.discarded);
+    const version = async (who: number, what: "restore" | "delete") =>
+      (
+        await call(w.stub, who, "POST", "/pulls/versions/" + what, {
+          thingId: thing,
+          version: 1,
+        })
+      ).status;
+    // Read, put back, then taken out of the history.
+    const ask = async (who: number) => [
+      (await call(w.stub, who, "GET", "/pulls/versions?thing=" + thing)).status,
+      await version(who, "restore"),
+      await version(who, "delete"),
+    ];
+    for (const who of [OWNER, OTHER])
+      expect(await ask(who)).toEqual([404, 403, 404]);
+    expect(await ask(MEMBER)).toEqual([200, 204, 204]);
+  });
+});

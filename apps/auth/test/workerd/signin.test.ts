@@ -2,6 +2,7 @@
 // an identity at a provider that's off is no way in, and an invitation is the administrators'.
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
+import { SERVICE_ROUTES } from "../../src/routes.ts";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
 import { SERVICE_FIXTURES } from "../fixtures/service.ts";
 import { makeWorld, seedSignIn, send, type AnyFixture } from "./replay.ts";
@@ -144,5 +145,44 @@ describe("inviting", () => {
     await makeWorld(invite);
     const bad = await send({ ...invite, body: { email: "hubot" } });
     expect(bad.status).toBe(422);
+  });
+});
+
+describe("what a site administrator alone may ask of auth", () => {
+  const admins = SERVICE_ROUTES.filter((r) =>
+    r.accepts.some((a) => a.kind === "service" && a.purpose === "admin"),
+  ).map((r) => `${r.method} ${r.path}`);
+  // The fixture an administrator is let in by, for each.
+  const fixtures: readonly AnyFixture[] = [
+    ...Object.values(SERVICE_FIXTURES),
+    {
+      ...SERVICE_FIXTURES.settings,
+      route: "/service/signin/accounts/:login/identities",
+      path: "/service/signin/accounts/person/identities",
+    },
+  ];
+
+  it.each(admins)("%s", async (name) => {
+    const theirs = fixtures.find(
+      (f) => `${f.method} ${f.route}` === name && f.status < 300,
+    );
+    if (theirs === undefined || theirs.caller.kind !== "service")
+      throw new Error(`no fixture of an administrator's ${name}`);
+    await makeWorld(theirs);
+    const { on, ...caller } = theirs.caller;
+    const refused = await send({
+      ...theirs,
+      caller:
+        on === undefined
+          ? { ...caller, for: "person" }
+          : { ...caller, on: "person" },
+      status: 403,
+    });
+    expect([refused.status, messageOf(refused.body)]).toEqual([
+      403,
+      "Must be a site administrator",
+    ]);
+    // The administrator is let in, whether or not what they name is there.
+    expect([200, 201, 204, 404]).toContain((await send(theirs)).status);
   });
 });
