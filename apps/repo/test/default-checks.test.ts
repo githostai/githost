@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 import * as CiOps from "../src/ci/ci-ops.ts";
 import type * as Ci from "../src/ci/ci.ts";
+import * as CiSql from "../src/ci/ci-sql.ts";
 import * as DefaultChecksOps from "../src/default-checks/default-checks-ops.ts";
 import type * as DefaultChecks from "../src/default-checks/default-checks.ts";
 import * as IssuesOps from "../src/issues/issues-ops.ts";
@@ -229,6 +230,7 @@ describe("whether the default branch passes", () => {
       check(access, B, "overlaps", "neutral", T0 + 5);
       const skipped = last(access);
       check(access, B, "unit", "success", T0 + 6);
+      status(access, B, "success", T0 + 7);
       return { none, skipped, passed: last(access) };
     });
     expect(out.none).toMatchObject({ state: "none" });
@@ -282,6 +284,283 @@ describe("whether the default branch passes", () => {
       newer: "unchecked",
       on: null,
     });
+  });
+});
+
+/** A run of the workflow at `path` on `oid`, over, with these jobs, as the ci aspect leaves it: heard job by job, then as it ends. */
+function ran(
+  access: Repo.ContextAccess,
+  path: string,
+  oid: string,
+  jobs: readonly {
+    readonly name: string;
+    readonly key?: string;
+    readonly conclusion: Ci.Conclusion;
+  }[],
+  now: number,
+): void {
+  const { context } = access;
+  const { sql } = context;
+  sql.exec(
+    "INSERT OR IGNORE INTO ci_workflows (path, name, created_at, updated_at) VALUES (?1, ?1, 0, 0)",
+    path,
+  );
+  const { workflowId } = sql
+    .exec<{ workflowId: number }>(
+      "SELECT workflow_id AS workflowId FROM ci_workflows WHERE path = ?",
+      path,
+    )
+    .one();
+  const { runId, suiteId } = sql
+    .exec<{ runId: number; suiteId: number }>(
+      "INSERT INTO ci_runs (workflow_id, run_number, event, head_oid, actor_id, triggering_actor_id, act, status, suite_id, " +
+        "created_at, updated_at, started_at) VALUES (?1, (SELECT count(*) + 1 FROM ci_runs), 'push', ?2, 1, 1, 1, 'completed', 1, 0, 0, 0) " +
+        "RETURNING run_id AS runId, suite_id AS suiteId",
+      workflowId,
+      oid,
+    )
+    .one();
+  for (const { name, key = name, conclusion } of jobs) {
+    CiSql.insertCheck(
+      sql,
+      context.entity.repoId,
+      {
+        kind: "job",
+        headOid: oid,
+        headBranch: "main",
+        name,
+        creator: { accountId: OWNER, ownerId: null },
+        status: "completed",
+        conclusion,
+        detailsUrl: null,
+        externalId: null,
+        startedAt: now,
+        completedAt: now,
+        output: null,
+        job: { runId, suiteId, attempt: 1, key, needs: [], perms: {} },
+      },
+      now,
+    );
+    DefaultChecksOps.checksChanged(context, oid, name, now);
+  }
+  DefaultChecksOps.runEnded(
+    context,
+    { runId, workflowId, attempt: 1, headOid: oid },
+    now,
+  );
+}
+
+describe("a check that failed, when others pass on a newer commit (githost#1147)", () => {
+  it("still fails until that check has its say again, and says that it hasn't been tried", async () => {
+    const out = await withCollab((access) => {
+      push(access, ZERO_OID, A, T0);
+      check(access, A, "lint", "success", T0 + 1);
+      check(access, A, "nightly", "failure", T0 + 2);
+      const failed = last(access);
+      push(access, A, B, T0 + 3);
+      check(access, B, "lint", "success", T0 + 4);
+      const other = last(access);
+      status(access, B, "pending", T0 + 5, "nightly");
+      const running = last(access);
+      status(access, B, "success", T0 + 6, "nightly");
+      return { failed, other, running, passed: last(access) };
+    });
+    expect(out.failed).toMatchObject({
+      state: "failing",
+      check: { name: "nightly" },
+      last: { commit: A, at: T0 + 2, again: null },
+    });
+    expect(out.other).toMatchObject({
+      state: "failing",
+      since: T0 + 2,
+      commit: A,
+      check: { name: "nightly" },
+      last: { commit: A, at: T0 + 2, again: "no" },
+      newer: null,
+    });
+    expect(out.running).toMatchObject({
+      state: "failing",
+      last: { again: "running" },
+    });
+    expect(out.passed).toMatchObject({
+      state: "passing",
+      since: T0 + 6,
+      commit: B,
+      check: null,
+    });
+    expect(out.passed).not.toHaveProperty("last");
+  });
+
+  it("remembers each that failed, whichever is named, and one that passed in between is over", async () => {
+    const out = await withCollab((access) => {
+      push(access, ZERO_OID, A, T0);
+      check(access, A, "nightly", "failure", T0 + 1);
+      push(access, A, B, T0 + 2);
+      check(access, B, "lint", "failure", T0 + 3);
+      const both = last(access);
+      push(access, B, C, T0 + 4);
+      check(access, C, "lint", "success", T0 + 5);
+      const one = last(access);
+      check(access, C, "unit", "failure", T0 + 6);
+      check(access, C, "nightly", "success", T0 + 7);
+      push(access, C, D, T0 + 8);
+      check(access, D, "unit", "success", T0 + 9);
+      return { both, one, none: last(access) };
+    });
+    expect(out.both).toMatchObject({ commit: B, check: { name: "lint" } });
+    expect(out.one).toMatchObject({
+      state: "failing",
+      since: T0 + 1,
+      commit: A,
+      check: { name: "nightly" },
+    });
+    expect(out.none).toMatchObject({ state: "passing", commit: D });
+  });
+
+  it("counts a long test that ends after newer commits have passed theirs, unless it passed on one of them", async () => {
+    const out = await withCollab((access) => {
+      push(access, ZERO_OID, A, T0);
+      check(access, A, "lint", "success", T0 + 1);
+      push(access, A, B, T0 + 2);
+      check(access, B, "lint", "success", T0 + 3);
+      check(access, A, "nightly", "failure", T0 + 4);
+      const late = last(access);
+      check(access, B, "nightly", "success", T0 + 5);
+      check(access, A, "nightly", "failure", T0 + 6);
+      return { late, now: last(access) };
+    });
+    expect(out.late).toMatchObject({
+      state: "failing",
+      check: { name: "nightly" },
+      last: { commit: A, again: "no" },
+    });
+    expect(out.now).toMatchObject({ state: "passing" });
+  });
+
+  it("ends one whose job isn't in its workflow any more, and not a matrix's that was skipped whole", async () => {
+    const out = await withCollab((access) => {
+      push(access, ZERO_OID, A, T0);
+      ran(
+        access,
+        "ci.yml",
+        A,
+        [
+          { name: "old", conclusion: "failure" },
+          { name: "test (18)", conclusion: "failure" },
+        ],
+        T0 + 1,
+      );
+      push(access, A, B, T0 + 2);
+      // Another workflow's run says nothing of these.
+      ran(
+        access,
+        "docs.yml",
+        B,
+        [{ name: "d", conclusion: "success" }],
+        T0 + 3,
+      );
+      const other = last(access);
+      ran(
+        access,
+        "ci.yml",
+        B,
+        [
+          { name: "new", conclusion: "success" },
+          { name: "test", conclusion: "skipped" },
+        ],
+        T0 + 4,
+      );
+      const renamed = last(access);
+      push(access, B, C, T0 + 5);
+      ran(
+        access,
+        "ci.yml",
+        C,
+        [
+          { name: "new", conclusion: "success" },
+          { name: "test (20)", conclusion: "success" },
+        ],
+        T0 + 6,
+      );
+      return { other, renamed, now: last(access) };
+    });
+    expect(out.other).toMatchObject({
+      state: "failing",
+      check: { name: "old" },
+    });
+    expect(out.renamed).toMatchObject({
+      state: "failing",
+      check: { name: "test (18)" },
+    });
+    expect(out.now).toMatchObject({ state: "passing", commit: C });
+  });
+
+  it("ends one whose workflow is turned off, or gone from the branch, and no other's", async () => {
+    const out = await withCollab((access) => {
+      const { context } = access;
+      const states: string[] = [];
+      const see = (): void => {
+        const { state, check: named } = last(access);
+        states.push(state + " " + (named?.name ?? ""));
+      };
+      push(access, ZERO_OID, A, T0);
+      ran(access, "a.yml", A, [{ name: "a", conclusion: "failure" }], T0 + 1);
+      ran(access, "b.yml", A, [{ name: "b", conclusion: "failure" }], T0 + 1);
+      status(access, A, "failure", T0 + 1, "outside");
+      see();
+      DefaultChecksOps.workflowOff(context, "a.yml", T0 + 2);
+      see();
+      DefaultChecksOps.workflowsRead(context, new Set(["b.yml"]), T0 + 3);
+      see();
+      DefaultChecksOps.workflowsRead(context, new Set(), T0 + 4);
+      see();
+      return states;
+    });
+    expect(out).toEqual([
+      "failing a",
+      "failing b",
+      "failing b",
+      "failing outside",
+    ]);
+  });
+
+  it("finds what an earlier release forgot, or didn't hear end, at the branch's next check", async () => {
+    const out = await withCollab((access) => {
+      const { sql } = access.context;
+      push(access, ZERO_OID, A, T0);
+      check(access, A, "nightly", "failure", T0 + 1);
+      push(access, A, B, T0 + 2);
+      check(access, B, "lint", "success", T0 + 3);
+      // As that release left it: its row passes, and it never had the list.
+      const row = JSON.stringify({ state: "passing" });
+      sql.exec(
+        "UPDATE default_checks SET state = 'passing', commit_oid = ?, check_name = NULL, failed = '[]', sent = ?",
+        B,
+        row,
+      );
+      sql.exec("DELETE FROM default_checks_standing");
+      check(access, B, "unit", "success", T0 + 4);
+      const found = last(access);
+      // It went back to that release, which heard the check pass and kept only its own row.
+      sql.exec("UPDATE default_checks SET sent = ?", row);
+      sql.exec(
+        "UPDATE ci_check_latest SET rank = 2 WHERE name = 'nightly' AND head_oid = ?",
+        A,
+      );
+      sql.exec(
+        "UPDATE ci_checks SET conclusion = 'success' WHERE name = 'nightly'",
+      );
+      check(access, B, "more", "success", T0 + 5);
+      return { found, over: last(access) };
+    });
+    expect(out.found).toMatchObject({
+      state: "failing",
+      since: T0 + 1,
+      commit: A,
+      check: { name: "nightly" },
+      last: { again: "no" },
+    });
+    expect(out.over).toMatchObject({ state: "passing" });
   });
 });
 
@@ -517,7 +796,7 @@ describe("what it costs", () => {
         );
       for (let i = 0; i < 60; i++) open(access, "Seen", A, T0 + 2 + i);
       const same = rows(access, (a) => {
-        DefaultChecksOps.checksChanged(a.context, A, T0 + 99);
+        DefaultChecksOps.checksChanged(a.context, A, "ci/00", T0 + 99);
       });
       const links = access.context.sql
         .exec("SELECT * FROM default_checks_links")
@@ -527,7 +806,7 @@ describe("what it costs", () => {
           access,
           acting(AGENT, "write", OWNER),
           B,
-          { state: "success", context: "ci/" + String(i) },
+          { state: "success", context: "ci/" + String(i).padStart(2, "0") },
           T0 + 100,
         );
       const turned = rows(access, (a) => {
@@ -541,9 +820,10 @@ describe("what it costs", () => {
     expect(out.now).toMatchObject({ state: "passing", commit: B });
     expect(out.links).toBe(50);
     expect(out.kept).toBe(50);
-    // The push and the turn together, measured at 64 read and 36 written with 50 links kept.
-    expect(out.turned.written).toBeLessThanOrEqual(36);
-    expect(out.turned.read).toBeLessThanOrEqual(64);
+    // The push and the turn together, with 50 links kept and the most failures there can be, 50, ending at once: measured
+    // at 156 read, two seeks for each of them. The list of them is one row, however many end.
+    expect(out.turned.written).toBeLessThanOrEqual(38);
+    expect(out.turned.read).toBeLessThanOrEqual(160);
     expect(out.same.written).toBe(0);
     expect(out.same.read).toBeLessThanOrEqual(12);
   });
