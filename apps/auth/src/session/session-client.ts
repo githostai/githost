@@ -56,6 +56,15 @@ async function takeLoginBack(
   await Client.callAccount(access, ref, "DELETE", path, null);
 }
 
+/** `DELETE /session?unbegun=1`: call off a start that nothing has taken yet; 409 `begun` once something has. */
+async function callOff(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+): Promise<void> {
+  const path = "/session?unbegun=1";
+  await Client.callAccount(access, ref, "DELETE", path, null);
+}
+
 /** `PUT /stop`: stop the agent, with a session or without; answers once its home Tenant has it. */
 async function stopAgent(
   access: Client.AccountAccess,
@@ -1101,6 +1110,7 @@ export {
   stopAgent,
   stopSession,
   takeLoginBack,
+  callOff,
   setSessionGoal,
   setSessionRole,
   wakeSession,

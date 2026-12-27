@@ -76,6 +76,8 @@ function waitsWords(on: On, waits: Waits): string {
     on: "computer",
     name: on.name ?? "its computer",
     waits: isComputerWaits(waits) ? waits : "offline",
+    // A person's own start, which this is, waits however long it takes (githost/githost#1156).
+    lasts: true,
   }).line;
 }
 

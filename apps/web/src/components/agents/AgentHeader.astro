@@ -30,6 +30,7 @@ import type { RestShown } from "../../lib/account/rest-words";
 import type { Outran } from "../../lib/account/spend-since";
 import LostComputer from "./LostComputer.astro";
 import CloseQuestion from "./CloseQuestion.astro";
+import CallItOff from "./CallItOff.astro";
 import Resting from "./Resting.astro";
 import type { Started } from "../../lib/started";
 import { agentPath, agentShown, codespacesPath, dayOf, profilePath, sessionPath, sessionsPath } from "../../lib/format";
@@ -445,6 +446,7 @@ const hasActs = (closes !== undefined && !closedNow) || steer || (answerAt !== n
           <Button type="submit" name="action" value="on-githost" icon="play">Start it on githost instead</Button>
         </form>
       )}
+          {steer && !halted && heldHere?.lasts === true && <CallItOff login={login} shown={short} size="md" />}
           {mayRestore && <Button data-live-key="restore" href={`${here}?confirm=restore#restore`} icon="history">Restore…</Button>}
           {actsSlot !== "" && <Fragment set:html={actsSlot} />}
           {hasMore && <Menu label="More" caret class="ah-more" panelClass="ah-more-panel">

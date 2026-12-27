@@ -615,6 +615,39 @@ void test("a start queued on its person's own computer that's off waits for them
     heldOf({ ...queued, state: "running" }, queued, [laptop], "ada"),
     null,
   );
+  // Asked for by a person, it waits however long that takes, and can be called off (githost/githost#1156).
+  const lasts = heldOf(queued, queued, [laptop], "ada", true);
+  assert.equal(lasts?.lasts, true);
+  assert.match(lasts.words.line, /It starts by itself then, however long/);
+});
+
+void test("a start that wasn't wanted once its computer was back says why (githost/githost#1156)", () => {
+  const dropped: AgentSession = {
+    ...endedSession,
+    runner: "r1",
+    endedWhy: "failed: called off: its issue was closed while it waited",
+    stopCause: "called-off",
+    endedBy: null,
+  };
+  const { state } = headerOf(
+    facts({
+      sessions: {
+        sessions: [dropped],
+        compact: { state: "none", since: null, session: null },
+        live: undefined,
+        budget: null,
+        yourLogin: false,
+      },
+    }),
+    { id: 1, login: "ada" },
+    { fundedAt: null, now: 3_000 },
+    [],
+  );
+  assert.equal(state.label, "Didn't start");
+  assert.equal(
+    state.why,
+    "It wasn't started: its issue was closed while it waited",
+  );
 });
 
 void test("a start nobody took within the deadline says it didn't start, and what to do (githost#666)", () => {

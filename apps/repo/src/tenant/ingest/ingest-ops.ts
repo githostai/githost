@@ -663,6 +663,9 @@ function parseEvent(v: unknown): StreamEvent | null {
             asksThing: v.asks === null ? null : v.asksThing,
             asksMachine: v.asks === null ? null : v.asksMachine,
             asksMachineName: v.asks === null ? null : v.asksMachineName,
+            ...(v.asks !== null && v.asksLasts === true
+              ? { asksLasts: true }
+              : {}),
             answered: v.answered,
             answeredAt: v.answeredAt,
             // Not said, it isn't known, so nothing is made of it.
@@ -1287,6 +1290,7 @@ function applyEvent(
           thing: e.asksThing,
           machine: e.asksMachine,
           machineName: e.asksMachineName,
+          lasts: e.asksLasts === true,
         },
         e.answered === null || e.answeredAt === null
           ? null

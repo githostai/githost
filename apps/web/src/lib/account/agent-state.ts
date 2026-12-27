@@ -840,17 +840,22 @@ export function agentState(f: AgentStateFacts): AgentState {
     e.cause === "retired" ||
     e.cause === "revoked" ||
     e.cause === "closed" ||
+    e.cause === "called-off" ||
     e.cause === "codespace-deleted"
   )
     // Its session ended (End session, a renew): the agent isn't stopped, and starting it again goes
     // on from it. Stopped is a suspension's word alone, which the page says from the agent's halt.
     return {
       state: "none",
-      label: didntStart(newest) ? DIDNT_START : "Session ended",
+      label:
+        didntStart(newest) || e?.cause === "called-off"
+          ? DIDNT_START
+          : "Session ended",
       at: newest.endedAt,
       live: false,
       by: e?.cause === "stopped" ? newest.endedBy : null,
-      why: null,
+      // It waited for its computer, and what it was asked for was over by then: whoever asked is owed which (githost/githost#1156).
+      why: e?.cause === "called-off" ? `It ${e.why}` : null,
       session: newest.id,
       next: newest.deletedWith !== null ? "restart" : (e?.next ?? "restart"),
       ...(onMachine(newest.runner) ? { windowEnded: true as const } : {}),

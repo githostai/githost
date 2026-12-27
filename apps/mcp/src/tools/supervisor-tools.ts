@@ -1760,6 +1760,7 @@ const startAgent: Tool = {
                   ? "sign-in"
                   : undefined
                 : started.waits,
+              ctx.principal.kind !== "agent",
             )
           : "Started " +
             report.login +
@@ -1817,29 +1818,36 @@ function placeWords(started: Pick<Session.Started, "on" | "runner">): string {
 /**
  * A start accepted and not yet running, said so it can't be read as running: what it waits for,
  * how to watch it, and that one that can't finish says so (agents read this answer literally). What githost
- * still does by itself is in the answer's `pending`.
+ * still does by itself is in the answer's `pending`. `person`: a person asked, so it waits for a computer that's off
+ * however long that takes, and an agent's ends (githost/githost#1156).
  */
 function startingWords(
   login: string,
   place: string,
   waits: Session.StartWaits | undefined,
+  person: boolean,
 ): string {
   return (
     "Accepted, not yet running: " +
     login +
     " is starting " +
     place +
-    waitsHow(waits)
+    waitsHow(waits, person)
   );
 }
 
 /** After the runner it starts on: what the start waits for there. */
-function waitsHow(waits: Session.StartWaits | undefined): string {
+function waitsHow(
+  waits: Session.StartWaits | undefined,
+  person: boolean,
+): string {
   switch (waits) {
     case undefined:
       return " and runs when its runner takes it. Watch it with `agent`. A start that can't finish within ten minutes ends failed, `agent` says why, and its maker is told.";
     case "offline":
-      return ", which is off: the start waits 15 minutes for it, then ends failed. `agent` says how it stands.";
+      return person
+        ? ", which is off: the start waits until it's back, however long that takes. `agent` says how it stands, and `cancel_session` calls it off."
+        : ", which is off: the start waits 15 minutes for it, then ends failed. `agent` says how it stands.";
     case "full":
       return ", which is full: the start waits for room. `agent` says how it stands.";
     case "sign-in":
@@ -2425,7 +2433,12 @@ const renewAgent: Tool = {
       "Renewed " +
         report.login +
         ". " +
-        startingWords(report.login, placeWords(renewed), renewed.waits),
+        startingWords(
+          report.login,
+          placeWords(renewed),
+          renewed.waits,
+          ctx.principal.kind !== "agent",
+        ),
     );
   },
 };

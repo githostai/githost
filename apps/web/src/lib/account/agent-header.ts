@@ -355,7 +355,13 @@ export function headerOf(
   const held =
     gone || halt !== null || personLeft
       ? null
-      : (heldOf(live, newest, runners, viewer.login) ??
+      : (heldOf(
+          live,
+          newest,
+          runners,
+          viewer.login,
+          a.machineHeld?.lasts === true,
+        ) ??
         // Its computer went offline without a word: `lost` says so, and whether it moves elsewhere.
         (a.lost !== null && a.machineHeld?.reason === "offline"
           ? null
@@ -848,6 +854,8 @@ export interface HeldShown {
   readonly putBack?: MachineNamed | undefined;
   /** It's asleep on this computer, which is off, and goes on there: what's sent is read once it's back. */
   readonly offOn?: string | undefined;
+  /** It waits however long that takes, so there's a way to call it off (githost/githost#1156). */
+  readonly lasts?: true | undefined;
   /** It waits for room where its conversation is: whoever may start it can have it on githost now, without that. */
   readonly elsewhere?: "githost" | undefined;
 }
@@ -856,13 +864,14 @@ export interface HeldShown {
  * Whether its start waits on a computer that's off, full or where no agent can start now, from the runners the page already read
  * (githost#666): its live session starting, not yet taken, on one of its owner's computers. Or whether its last
  * start gave up, never taken (repo's runner queue, `never-taken`). A codespace's held start comes from its
- * person's ask instead (askedOf).
+ * person's ask instead (askedOf). `lasts`: that hold says its start waits however long it takes.
  */
 export function heldOf(
   live: AgentSession | undefined,
   newest: AgentSession | undefined,
   runners: readonly HeaderRunner[],
   viewer: string,
+  lasts = false,
 ): HeldShown | null {
   if (live !== undefined) {
     // Starting, not taken yet: `queued` is another wait, for a place among its owner's agents.
@@ -877,11 +886,13 @@ export function heldOf(
           name: r.name,
           waits: "offline",
           mine,
+          lasts,
         }),
         yours: mine,
         who: r.owner,
         waitsOn: "somebody",
         didnt: false,
+        ...(lasts ? { lasts } : {}),
       };
     if (r.cannotStart !== null)
       return {
@@ -965,6 +976,7 @@ export function askedOf(
     person,
     mine,
     asleep: live.state === "asleep",
+    lasts: held.lasts,
   });
   const nobodys = asksNobody(held.reason);
   const waitsOn = saysToAll(held.reason)

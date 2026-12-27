@@ -4317,6 +4317,7 @@ describe("the owner's listing row", () => {
       state: "starting" | "running",
       reason: string | null,
       account: number = A.person,
+      more: Partial<Ingest.AccountRunEvent> = {},
     ): Ingest.StreamEvent => ({
       type: "account/run",
       seq,
@@ -4341,6 +4342,7 @@ describe("the owner's listing row", () => {
       goal: null,
       stopped: null,
       offline: null,
+      ...more,
     });
     await deliver(AGENT, [
       {
@@ -4413,6 +4415,23 @@ describe("the owner's listing row", () => {
     expect((await row())?.asks).toBeNull();
     await deliver(AGENT, [held(8, "starting", null)]);
     expect((await row())?.asks).toBeNull();
+    // Its person asked for it, so it waits for their computer however long that takes: told to them alone, and gone
+    // with the ask, so that the agent's next one doesn't inherit it (githost/githost#1156).
+    const lasting = { asksOn: "computer", asksLasts: true } as const;
+    await deliver(AGENT, [held(20, "starting", "offline", A.person, lasting)]);
+    expect((await row())?.asks).toMatchObject({
+      thing: "offline",
+      lasts: true,
+    });
+    expect(await listed()).toMatchObject({ asks: { lasts: true } });
+    await deliver(AGENT, [
+      held(21, "starting", "offline", A.person + 1, lasting),
+    ]);
+    expect(await listed()).not.toMatchObject({ asks: { lasts: true } });
+    await deliver(AGENT, [held(22, "starting", null)]);
+    await deliver(AGENT, [held(23, "starting", "offline")]);
+    expect((await row())?.asks).toMatchObject({ thing: "offline" });
+    expect((await row())?.asks).not.toHaveProperty("lasts");
   });
 
   it("counts the team's money again with revoked agents left out", async () => {

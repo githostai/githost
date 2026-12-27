@@ -1085,6 +1085,7 @@ function Starting({
     person: null,
     mine: held.mine,
     asleep: false,
+    lasts: held.lasts,
   });
   // What the heading has said isn't said again: "Waiting for room on studio. It starts…", "…start studio: turn it on…".
   const said = [". ", ": ", " to come back. "].find((p) =>

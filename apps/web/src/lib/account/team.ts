@@ -310,6 +310,7 @@ export async function readMembers(
               repoId: x.repoId,
               thing: x.thing,
               machine: machineOf(x),
+              lasts: x.lasts,
             },
             asleep,
           },

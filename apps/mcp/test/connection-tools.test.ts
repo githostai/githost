@@ -238,10 +238,10 @@ describe("what a person's connection says of stopping, in their words", () => {
         others: [{ kind: "codespace", name: "harbor" }],
       },
     });
-    expect(waiting).toMatch(/waits 15 minutes for it/);
+    expect(waiting).toMatch(/waits until it's back, however long that takes/);
     expect(waiting).not.toContain("ten minutes");
     expect(waiting).toMatch(
-      /Tell them: "Waiting for studio to come back\. It starts by itself if studio connects within 15 minutes\. After that, start it again\." Ask whether to wait or start it somewhere else now: their codespace harbor, or githost's own container/,
+      /Tell them: "Waiting for studio to come back\. It starts by itself then, however long that takes\." Ask whether to wait or start it somewhere else now: their codespace harbor, or githost's own container/,
     );
     expect(waiting).toContain("an API key there is billed");
     expect(waiting).toMatch(/`cancel_session` first.*same goal and message/);

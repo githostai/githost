@@ -438,6 +438,7 @@ void test("heldAsk: a start held on the viewer's codespace or computer, in heldW
     head: "Waiting for you to sign in to Claude in garden",
     line: "Claude needs you to sign in, in garden's terminal. Type githost-runner there if the sign-in isn't open. It starts by itself then.",
     at: { href: "/codespaces/fuzzy-garden-7x9", label: "Open garden" },
+    lasts: false,
   });
   // Theirs to put right; to somebody else, the same computer says only what's wrong (githost#639).
   assert.equal(
@@ -453,6 +454,7 @@ void test("heldAsk: a start held on the viewer's codespace or computer, in heldW
     head: "Waiting for garden",
     line: "Waiting for garden, which can't start: your cloud machines have reached this month's limit. It can start when the month turns, or once the limit is raised.",
     at: { href: "/settings/billing", label: "See the limit" },
+    lasts: false,
   });
   assert.equal(heldAsk(held("codespace", "limit"), 8)?.head, "Waiting");
   assert.equal(
@@ -469,12 +471,23 @@ void test("heldAsk: a start held on the viewer's codespace or computer, in heldW
     head: "Waiting for you to start garden",
     line: "Waiting for you to start garden: turn it on and run githost-runner there. It starts by itself if garden connects within 15 minutes. After that, start it again.",
     at: { href: "/settings/runners", label: "Open garden" },
+    lasts: false,
   });
+  // Asked for by its person, it waits however long that takes, and can be called off (githost/githost#1156).
+  const theirs = held("computer", "offline");
+  assert.partialDeepStrictEqual(
+    heldAsk({ ...theirs, asks: { ...theirs.asks, lasts: true } }, 7),
+    {
+      line: "Waiting for you to start garden: turn it on and run githost-runner there. It starts by itself then, however long that takes.",
+      lasts: true,
+    },
+  );
   // Asleep there, its wake is what waits, and no wake gives up after 15 minutes (githost#932).
   assert.deepEqual(heldAsk(held("computer", "offline", true), 7), {
     head: "Waiting for you to start garden",
     line: "Waiting for you to start garden: turn it on and run githost-runner there. It carries on by itself then.",
     at: { href: "/settings/runners", label: "Open garden" },
+    lasts: false,
   });
   // Words it said aren't a held start.
   assert.equal(
@@ -517,6 +530,7 @@ void test("heldAsk: an organization's computer is named to everyone and nobody's
     head: "Waiting for laptop",
     line: "Waiting for laptop to come back. It starts by itself if laptop connects within 15 minutes. After that, start it again.",
     at: null,
+    lasts: false,
   });
   assert.equal(
     heldAsk(held("computer", "offline", "laptop", true), 8)?.line,
@@ -526,28 +540,33 @@ void test("heldAsk: an organization's computer is named to everyone and nobody's
     head: "Waiting",
     line: "Waiting for mara before it can start. It starts by itself then.",
     at: null,
+    lasts: false,
   });
   // For room: named to the person whose machine it is, said to anyone, and nobody's to answer.
   assert.deepEqual(heldAsk(held("computer", "full", "laptop"), 7), {
     head: "Waiting for room on laptop",
     line: "Waiting for room on laptop. It starts by itself when another agent there finishes or has rested for a while.",
     at: null,
+    lasts: false,
   });
   assert.deepEqual(heldAsk(held("codespace", "full", null), 8, "mara"), {
     head: "Waiting for room",
     line: "Waiting for room where it runs. It starts by itself when another agent there finishes or has rested for a while.",
     at: null,
+    lasts: false,
   });
   // For its codespace's setup: the same.
   assert.deepEqual(heldAsk(held("codespace", "setup", "harbor"), 7), {
     head: "Waiting for harbor to finish setting up",
     line: "Waiting for harbor to finish setting up. It starts by itself then.",
     at: null,
+    lasts: false,
   });
   assert.deepEqual(heldAsk(held("codespace", "setup", null), 8, "mara"), {
     head: "Waiting for its codespace to finish setting up",
     line: "Waiting for its codespace to finish setting up. It starts by itself then.",
     at: null,
+    lasts: false,
   });
   const waits = {
     ...spoke(1, "harbor/maps", 1, "On it."),

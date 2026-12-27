@@ -2138,6 +2138,8 @@ export type AgentAct =
   | { readonly kind: "restart" }
   /** End its live session, and only that: it isn't suspended. */
   | { readonly kind: "end" }
+  /** A start that waits, called off: 409 `begun` once something has taken it. */
+  | { readonly kind: "call-off" }
   /** Take a person's Claude login back: end its session and turn its Remote Control off, so no later start has it. */
   | { readonly kind: "release" }
   /** Suspend the agent, with a session or without: from its next request it can't change anything. */
@@ -2530,6 +2532,11 @@ export async function agentAct(
     case "end":
       await onAccount(s, "auth stop session", (a) =>
         SessionClient.stopSession(a, ref),
+      );
+      return none;
+    case "call-off":
+      await onAccount(s, "auth call off start", (a) =>
+        SessionClient.callOff(a, ref),
       );
       return none;
     case "release":

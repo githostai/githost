@@ -100,13 +100,16 @@ async function postSession(
   );
 }
 
-/** DELETE /session: end the agent's session, and only that: the agent isn't suspended. With ?remoteControl=off, that too. */
+/** DELETE /session: end the agent's session, and only that: the agent isn't suspended. With ?remoteControl=off, that too; with ?unbegun=1, only a start nothing has taken. */
 async function deleteSession(
   access: Account.ContextAccess,
   request: Request,
 ): Promise<Response> {
-  const off = new URL(request.url).searchParams.get("remoteControl") === "off";
-  await SessionOps.endSession(access, Date.now(), off);
+  const asked = new URL(request.url).searchParams;
+  await SessionOps.endSession(access, Date.now(), {
+    remoteControlOff: asked.get("remoteControl") === "off",
+    unbegun: asked.get("unbegun") === "1",
+  });
   return new Response(null, { status: 204 });
 }
 

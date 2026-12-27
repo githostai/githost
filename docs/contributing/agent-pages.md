@@ -221,14 +221,16 @@ A new fact about an agent is a row, unless somebody has to act on it.
 - **A start held on its computer says so in place of Working** (`agent-header.ts` heldOf, from the runners the page
   already reads): queued on its person's own computer that's off, the amber **Waiting for you**, and settings-pages'
   line under it ("Waiting for you to start laptop: turn it on and run githost-runner there…", `lib/where.ts`
-  heldWords); on anyone else's, or one that's full, a plain **Waiting** with its line. A start no computer took within
-  repo's 15 minutes reads **Didn't start**, with what to do. A start held on its person's codespace (githost-runner
+  heldWords); on anyone else's, or one that's full, a plain **Waiting** with its line. A start its person asked for waits
+  however long that takes (the hold's `lasts`, githost/githost#1156), so it says that, with **Call it off** beside it here and
+  on Home (`CallItOff.astro`), which ends only a start nothing has taken yet (auth's `DELETE /session?unbegun=1`). An agent's
+  start that no computer took within repo's 15 minutes reads **Didn't start**, with what to do. A start held on its person's codespace (githost-runner
   not standing by, or not signed in to Claude), or their computer where the page has no runners, comes from the hold
   its sessions' list carries (auth's `held`, chosen as its home's row is), so the two agree (`agent-header.ts`
   askedOf). To that person it's **Waiting for you** with settings-pages' words; to anyone else above it, a plain
   **Waiting** on them, never the machine or why, which auth tells that person alone. An organization's
   computer is named to them all, as a plain **Waiting**.
-- **A wake held on a computer that's off promises no end.** Repo gives up on a start after 15 minutes, and never on a
+- **A wake held on a computer that's off promises no end.** Repo gives up on an agent's start after 15 minutes, and never on a
   wake, so where the session is asleep the line ends "It carries on by itself then." (`held-words.ts`), and the box
   says that what's written is read once the computer is back. A computer that went offline without a word is `lost`,
   which says instead whether the agent moves (githost#932).

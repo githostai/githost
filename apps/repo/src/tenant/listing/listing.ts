@@ -513,6 +513,8 @@ interface ListingAsks {
   /** The machine a held start waits on: its name (the link's) and the name it shows. Null otherwise. */
   readonly machine: string | null;
   readonly machineName: string | null;
+  /** The start waits for that computer however long it takes; absent where it ends by itself after a while (githost/githost#1156). */
+  readonly lasts?: true | undefined;
 }
 
 /** Whoever it asked having written back, before it has gone on: whom, and when. */
@@ -559,6 +561,7 @@ function asksHeardBy(
         thing: saysToAll(asks.thing) ? asks.thing : null,
         machine: null,
         machineName: null,
+        lasts: undefined,
       };
 }
 
