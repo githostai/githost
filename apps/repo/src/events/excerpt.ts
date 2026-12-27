@@ -45,14 +45,16 @@ const PASSAGES = 3;
  * a mention inside a code block counts too, as GitHub doesn't notify for it but a reader sees it.
  * Where the paragraph naming somebody asks nothing and another does, they're quoted that one, after their name and "…"
  * (githost#976), and with it any other question, where they fit (githost#1089): whether or not its author marked the
- * comment as asking, which `gh` has no way to (githost#1160).
+ * comment as asking, which `gh` has no way to (githost#1160). `asks`: it was, so where none reads as a question it's the
+ * last one, as who reports and then asks does it at the end.
  */
-function passagesOf(body: string): string[] {
-  const paragraphs = paragraphsOf(body);
-  const question = questionIn(paragraphs);
-  return namingIn(body).map((p) => {
+function passagesOf(body: string, asks: boolean): string[] {
+  const paragraphs = paragraphsOf(body.trim());
+  const question =
+    questionIn(paragraphs) ?? (asks ? paragraphs.at(-1) : undefined);
+  return namingIn(body.trim()).map((p) => {
     if (question === undefined) return cutOf(p);
-    if (questionIn([p]) !== undefined)
+    if (p.trim() === question.trim() || questionIn([p]) !== undefined)
       return cutOf(withOtherQuestions(paragraphs, p, ASK_SHOWN));
     const names = `${namesIn(p).join(" ")} … `;
     return cutOf(

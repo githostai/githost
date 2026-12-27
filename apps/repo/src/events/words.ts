@@ -75,19 +75,22 @@ const saidIn = (row: {
 }): string =>
   row.authorId === MODS_ID ? row.body.replace(LABEL, "") : row.body;
 
-const wordsOf = (row: {
-  readonly authorId: number;
-  readonly authorOwnerId: number | null;
-  readonly body: string;
-  readonly createdAt?: number;
-  readonly submittedAt?: number;
-  readonly deletedAt?: number | null;
-}): Written => ({
+const wordsOf = (
+  row: {
+    readonly authorId: number;
+    readonly authorOwnerId: number | null;
+    readonly body: string;
+    readonly createdAt?: number;
+    readonly submittedAt?: number;
+    readonly deletedAt?: number | null;
+  },
+  asks: boolean,
+): Written => ({
   at: row.createdAt ?? row.submittedAt ?? 0,
   author: { accountId: row.authorId, ownerId: row.authorOwnerId },
   // A deleted comment says nothing, whatever its tombstone keeps for a restore.
   excerpt: excerptOf((row.deletedAt ?? null) === null ? saidIn(row) : ""),
-  passages: (row.deletedAt ?? null) === null ? passagesOf(row.body) : [],
+  passages: (row.deletedAt ?? null) === null ? passagesOf(row.body, asks) : [],
   whole: wholeOf((row.deletedAt ?? null) === null ? saidIn(row) : ""),
   paragraphs: countParagraphs(saidIn(row)),
 });
@@ -98,7 +101,9 @@ function written(
   event: Pick<Events.Def, "subject" | "payload">,
 ): Written | undefined {
   const row = rowOf(sql, event);
-  return row === undefined ? undefined : wordsOf(row);
+  return row === undefined
+    ? undefined
+    : wordsOf(row, event.payload.asks === true);
 }
 
 function rowOf(
