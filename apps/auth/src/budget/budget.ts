@@ -53,6 +53,8 @@ type BudgetKind =
   | "fund"
   | "return"
   | "returned"
+  /** What people had given an agent that retired, and it left to this one. */
+  | "left"
   | "removed";
 
 /** The budget, spent and allotted a ledger line leaves: the state after it. */
