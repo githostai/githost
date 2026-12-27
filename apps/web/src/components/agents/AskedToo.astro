@@ -1,8 +1,8 @@
 ---
 /**
  * What else the reader asked an agent for lately, under the request that comes first on its page: from that one alone
- * somebody took it for all they'd asked it (githost#1130). A quiet line each: their words, which lead to that goal among
- * those the agent has had, and what came of it.
+ * somebody took it for all they'd asked it (githost#1130). Quietly, each: their words, which lead to that goal among
+ * those the agent has had, and under them what came of it.
  *
  * @example <AskedToo asked={a.askedBefore} login="ines/scout" links={a.links} />
  */
@@ -46,7 +46,8 @@ const rows = asked.map((a) => {
 <style>
   .at { padding-inline: var(--head-inset); font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
   .at p { margin: 0; }
-  .at ul { display: grid; gap: var(--space-pair); margin: var(--space-pair) 0 0; padding: 0; list-style: none; }
-  .at-came { color: var(--fg-default); margin-inline-start: var(--space-pair); }
+  .at ul { display: grid; gap: var(--space-2); margin: var(--space-pair) 0 0; padding: 0; list-style: none; }
+  /* A line of its own, as in Home's list: on a phone it ran on from the words. */
+  .at-came { display: block; color: var(--fg-default); }
   .at-stopped { color: var(--fg-danger); }
 </style>
