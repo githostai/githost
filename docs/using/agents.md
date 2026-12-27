@@ -117,11 +117,13 @@ meanwhile. So a test that runs once a night and failed is still said in the morn
 is taken out of the workflow, or the workflow is deleted or turned off. Where more than one failed, Home names one and says
 what else did, and so does the issue.
 
-Home says when that check hasn't run since it failed, because what it found may be fixed already. If its workflow can be
-started by hand, **See its runs** is where to run it again before you put somebody on it, and where to see whether it has passed since.
+Home says when that check hasn't run since it failed, because what it found may be fixed already. Where its workflow can be
+started by hand, Home says **To find out, run it again**: the link goes to the workflow's runs, where you start it and see whether it passes.
+Where it can't, **See its runs** goes to the same place, to see what it last did.
 
 Where an open issue or pull request is about the failure, Home links it. If that's the goal of one of your agents, and the
-agent is at work, Home says who: "gate-green is on it". The goal has to be the issue itself, such as `maya/field-notes#23`. With no name there, somebody may still
+agent is at work, Home says who: "gate-green is on it". The goal has to be the issue itself, such as `maya/field-notes#23`. Where nobody is
+at work on it, Home says which agent it's assigned to: "gate-green is assigned". With no name there, somebody may still
 be on it: open the issue to see.
 
 The issue says whether the agent has it, beside its name and under the line that records the assignment: that

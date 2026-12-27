@@ -15,7 +15,7 @@
  * @example <Troubles troubles={troublesOf(stops, me.name)} failing={home.failing} said={saidBy} />
  */
 import { isWrong, moreWords, type Trouble } from "../../lib/home/answer";
-import { FAILING_SHOWN, failedAt, failedWhen, failingTitle, failsLonger, newerSaid, othersSaid, runsOf, type Failing } from "../../lib/home/failing";
+import { FAILING_SHOWN, failedAt, failedWhen, failingTitle, failsLonger, newerSaid, othersSaid, runsSaid, type Failing } from "../../lib/home/failing";
 import { agentPath, codespaceSecretsPath, issuePath, needsPath, pullPath, runnersPath, sessionsPath, whoFixesPath } from "../../lib/format";
 import Icon from "../Icon.astro";
 import IdentityMark from "../IdentityMark.astro";
@@ -33,6 +33,8 @@ const branchesShown = failing.slice(0, FAILING_SHOWN);
 const branchesMore = failing.length - branchesShown.length;
 const SHOWN = 3;
 const nameOf = (login: string) => login.split("/").at(-1) ?? login;
+/** Who has a failing branch: those at work on it, else those it was given to, so handing it over shows here (githost#1130). */
+const onIt = (f: Failing): readonly string[] => (f.working.length > 0 ? f.working : f.assigned);
 /** Just the agents it's about. */
 const thoseIn = (t: Trouble) => t.incident.need === null ? "/agents" : needsPath(t.incident.need, t.incident.cause);
 /** The one thing a person could do: the whole act, and its verb alone for a phone, where the title beside it has said whom. */
@@ -82,9 +84,9 @@ const groups = [entered.slice(0, SHOWN), entered.slice(SHOWN)];
           <div class="tr-main">
             <h3>{failingTitle(f)}</h3>
             <p class="tr-why ink-links"><Time at={failedWhen(f)} format="words" />.{" "}{f.check !== null ? <><a href={failedAt(f)}>{f.check.name}</a>{othersSaid(f)} failed.</> : "Its checks failed."}{failsLonger(f) && <> The branch began failing <Time at={f.since} format="words" />.</>}</p>
-            {newerSaid(f) !== undefined && <p class="tr-newer ink-links">{newerSaid(f)}{runsOf(f) !== undefined && <>{" "}<a href={runsOf(f)}>See its runs</a>.</>}</p>}
+            {newerSaid(f) !== undefined && <p class="tr-newer ink-links">{newerSaid(f)}{runsSaid(f) !== undefined && <>{" "}{runsSaid(f)?.before}<a href={runsSaid(f)?.href}>{runsSaid(f)?.link}</a>.</>}</p>}
             <p class="tr-said ink-links">{f.on !== null
-              ? <>{f.working.length === 0 ? "About it" : <>{f.working.map((a, i) => <>{i > 0 && (i === f.working.length - 1 ? " and " : ", ")}<a href={agentPath(a)}><IdentityMark name={a} kind="agent" size={16} /> {nameOf(a)}</a></>)}{f.working.length === 1 ? " is on it" : " are on it"}</>}: <a href={(f.on.isPull ? pullPath : issuePath)(f.repo, f.on.number)}>{f.on.title} #{f.on.number}</a></>
+              ? <>{onIt(f).length === 0 ? "About it" : <>{onIt(f).map((a, i, all) => <>{i > 0 && (i === all.length - 1 ? " and " : ", ")}<a href={agentPath(a)}><IdentityMark name={a} kind="agent" size={16} /> {nameOf(a)}</a></>)}{onIt(f).length === 1 ? " is" : " are"} {f.working.length > 0 ? "on it" : "assigned"}</>}: <a href={(f.on.isPull ? pullPath : issuePath)(f.repo, f.on.number)}>{f.on.title} #{f.on.number}</a></>
               : "No open issue or pull request is about it, so githost can't tell whether anybody is on it."}</p>
             <p class="tr-act">{f.on !== null
               ? <a class:list={["btn", "btn-sm", alone && "btn-primary"]} href={(f.on.isPull ? pullPath : issuePath)(f.repo, f.on.number)}>Open #{f.on.number}</a>

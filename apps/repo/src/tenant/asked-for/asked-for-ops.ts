@@ -134,8 +134,8 @@ interface Search {
 const WORKING = { repos: 3, look: 10, named: 3 } as const;
 
 /**
- * `repos` with who's at work on what's about each failing branch (githost#1132), for whoever may read those goals, as
- * `find` judges it. Somebody outside, a visitor, or a token that doesn't read an agent's words gets `repos` as they are,
+ * `repos` with who's at work on what's about each failing branch (githost#1132), or, where nobody is, which agents it's
+ * assigned to (githost#1130), for whoever may read those goals, as `find` judges it. Somebody outside, a visitor, or a token that doesn't read an agent's words gets `repos` as they are,
  * never a refusal: the repositories are still theirs to read.
  */
 function withWorking(
@@ -163,8 +163,9 @@ function withWorking(
     )
     .toSorted((a, b) => a.since - b.since)
     .slice(0, WORKING.repos);
-  const working = new Map(
-    failing.flatMap(({ repoId, issue }) => {
+  type Who = Pick<Directory.NamedEntry, "working" | "assigned">;
+  const on = new Map<number, Who>(
+    failing.flatMap(({ repoId, issue }): (readonly [number, Who])[] => {
       if (!reads(repoId)) return [];
       const found: Directory.NamedWorker[] = [];
       for (const a of ListingSql.selectOnIssue(
@@ -175,13 +176,22 @@ function withWorking(
         if (ListingOps.readsStatus(access, a.accountId)) found.push(a);
         if (found.length === WORKING.named) break;
       }
-      return found.length === 0 ? [] : [[repoId, found] as const];
+      if (found.length > 0) return [[repoId, { working: found }]];
+      const assigned = DirectorySql.selectAssigned(
+        access.context.sql,
+        repoId,
+      ).flatMap((id): Directory.NamedWorker[] => {
+        const agent = ListingSql.select(access.context.sql, id);
+        return agent === undefined ||
+          agent.revokedAt !== null ||
+          !ListingOps.readsStatus(access, id)
+          ? []
+          : [{ accountId: id, login: agent.login }];
+      });
+      return assigned.length === 0 ? [] : [[repoId, { assigned }]];
     }),
   );
-  return repos.map((r) => {
-    const found = working.get(r.repoId);
-    return found === undefined ? r : { ...r, working: found };
-  });
+  return repos.map((r) => ({ ...r, ...on.get(r.repoId) }));
 }
 
 /** Whether one is an earlier asking of what a later one of its agent's, in `later`, asks in nearly the same words. */

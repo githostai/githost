@@ -14,8 +14,8 @@ import Layout from "../../../../../layouts/Layout.astro";
 import { viewerCan } from "../../../../../lib/can";
 import { abilities } from "../../../../../lib/collab";
 import { failure } from "../../../../../lib/collab-forms";
-import { agentShown, issuePath, pullPath, repoActionsPath, repoIssuesPath, repoParam } from "../../../../../lib/format";
-import { failedAt, failingTitle, issueAbout, issueOf, mayBeFixed, newerSaid, othersSaid, runsOf } from "../../../../../lib/home/failing";
+import { agentShown, issuePath, pullPath, repoIssuesPath, repoParam } from "../../../../../lib/format";
+import { failedAt, failingTitle, issueAbout, issueOf, mayBeFixed, newerSaid, othersSaid, runsSaid } from "../../../../../lib/home/failing";
 import { readableRepos } from "../../../../../lib/home/read";
 import { loadFound } from "../../../../../lib/page";
 import { agentsHere } from "../../../../../lib/people-box/agents-here";
@@ -37,6 +37,7 @@ const owner = full.split("/")[0] ?? full;
 const standing = await loadFound(Astro, "How this repository's branch stands", () => readableRepos(s, [found.repoId]));
 if (standing instanceof Response) return standing;
 const failing = standing.failing[0];
+const runs = failing === undefined ? undefined : runsSaid(failing);
 // Somebody who can't assign anyone can still say it's failing.
 const can = abilities(me, repo, { user: { login: me.name, type: "User" }, state: "open", locked: false } as never);
 if (failing !== undefined && !can.can_label.ok) return Astro.redirect(issueAbout(failing, Astro.url.origin), 303);
@@ -74,7 +75,7 @@ const isPusher = (login: string) => login.toLowerCase() === pusher?.toLowerCase(
       <>
         <PageHeader title="Who should fix it?" />
         <p class="wf-what ink-links">{failingTitle(failing)}: {failing.check === null ? <a href={failedAt(failing)}>its checks failed</a> : <><a href={failedAt(failing)}>{failing.check.name}</a>{othersSaid(failing)} failed</>}. One of these agents may be on it already, so read what each last said. Whoever you choose is given an issue about it, from you.</p>
-        {mayBeFixed(failing) && <p class="wf-what ink-links">{newerSaid(failing)} {(failing.last === undefined ? failing.newer === "unchecked" : failing.last.again === "no") ? <>If its workflow can be started by hand, check it again under <a href={runsOf(failing) ?? repoActionsPath(name)}>{runsOf(failing) === undefined ? "Actions" : "its runs"}</a> first.</> : "Its answer may come before you need anybody."}</p>}
+        {mayBeFixed(failing) && <p class="wf-what ink-links">{newerSaid(failing)} {failing.last?.again === "running" ? "Its answer may come before you need anybody." : runs !== undefined && <>{runs.byHand ? "To find out before you ask anybody, " : runs.before}<a href={runs.href}>{runs.link}</a>.</>}</p>}
         {error !== null && <Flash variant="danger" title="Not given to anybody." focus>{error}</Flash>}
         <form class="wf-find" role="search" method="get">
           <label for="wf-q" class="sr-only">Find an agent by its name or what it was asked for</label>

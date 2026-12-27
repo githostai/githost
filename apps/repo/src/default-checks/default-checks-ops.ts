@@ -312,6 +312,9 @@ function valueOf(sql: SqlStorage, { row, standing }: Kept): DefaultChecks.Val {
             url: named.url,
             run: named.run,
             workflow: named.workflow,
+            byHand:
+              named.workflow !== null &&
+              DefaultChecksSql.byHand(sql, named.workflow),
             again: named.running
               ? "running"
               : named.commit === row.tips[0]
@@ -325,6 +328,7 @@ function valueOf(sql: SqlStorage, { row, standing }: Kept): DefaultChecks.Val {
           others: {
             count: others.length,
             names: others.slice(0, MAX_OTHERS).map((s) => s.name),
+            running: others.some((s) => s.running),
           },
         }),
     // A branch nothing has ever finished on has no older answer for a commit to be newer than.
@@ -688,7 +692,7 @@ function written(
   linked(context, row, now);
 }
 
-/** Issue or pull request `number` was closed, reopened or retitled: who's on it may be another, or read otherwise. */
+/** Issue or pull request `number` was closed, reopened, retitled or assigned: who's on it may be another, or read otherwise. */
 function itemChanged(context: Context, number: number, now: number): void {
   if (!DefaultChecksSql.hasLink(context.sql, number)) return;
   const row = DefaultChecksSql.select(context.sql);

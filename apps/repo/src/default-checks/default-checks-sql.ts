@@ -71,6 +71,9 @@ type Stored = {
   readonly sent: string | null;
 };
 
+/** The most of an issue's assignees that are told. */
+const MAX_ASSIGNED = 3;
+
 /** The most links kept: the newest ones. */
 const MAX_LINKS = 50;
 
@@ -296,6 +299,19 @@ function workflowPath(sql: SqlStorage, workflowId: number): string | undefined {
     .toArray()[0]?.path;
 }
 
+/** Whether a workflow can be started by hand, as the default branch's file last said (ci_workflows.asks). */
+function byHand(sql: SqlStorage, workflowId: number): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM ci_workflows w, json_each(w.asks) a WHERE w.workflow_id = ? " +
+          "AND json_extract(a.value, '$[0]') = 'workflow_dispatch' LIMIT 1",
+        workflowId,
+      )
+      .toArray().length > 0
+  );
+}
+
 /** The checks that stand failed; undefined where that isn't known as of `sent`, what the Tenant has. */
 function selectStanding(
   sql: SqlStorage,
@@ -414,9 +430,21 @@ function selectOn(sql: SqlStorage, since: number): DefaultChecks.On | null {
       since,
     )
     .toArray()[0];
-  return r === undefined
-    ? null
-    : { number: r.number, title: r.title, isPull: r.isPull !== 0 };
+  if (r === undefined) return null;
+  const assigned = sql
+    .exec<{ readonly id: number }>(
+      "SELECT account_id AS id FROM issue_assignees WHERE number = ? ORDER BY account_id LIMIT ?",
+      r.number,
+      MAX_ASSIGNED,
+    )
+    .toArray()
+    .map(({ id }) => id);
+  return {
+    number: r.number,
+    title: r.title,
+    isPull: r.isPull !== 0,
+    ...(assigned.length === 0 ? {} : { assigned }),
+  };
 }
 
 /** The commit workflow run `runId` ran on. */
@@ -429,6 +457,7 @@ function selectRunHead(sql: SqlStorage, runId: number): string | undefined {
 }
 
 export {
+  byHand,
   clearLinks,
   failing,
   finished,

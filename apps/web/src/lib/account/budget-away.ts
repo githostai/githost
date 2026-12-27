@@ -216,7 +216,7 @@ export function takingBack(short: string, u: UnspentUnder): string[] {
  * goes away counts on its being for everyone.
  */
 export const sharedBy = (short: string): string =>
-  `Everyone under ${short} spends from this, unless a person gave them a budget of their own.`;
+  `Everyone under ${short} spends from this, until a person gives one of them a budget of its own.`;
 
 /** While it's under way: how far it has got, what they'll have, and what holds until then. */
 export function gatheringSaid(

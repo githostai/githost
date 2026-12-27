@@ -46,6 +46,8 @@ export interface Failing {
    * may not know of one, so it never says that nobody is (githost#1132).
    */
   readonly working: readonly string[];
+  /** Where nobody is known to be at work on it: the agents it's assigned to, told and left out alike. */
+  readonly assigned: readonly string[];
   /** The branch's newest commit, where it isn't the one that failed: it's being checked, or nothing has checked it. Either way it may be fixed already. */
   readonly newer: "checking" | "unchecked" | null;
   /** The check's last failure, and whether it has been tried since; undefined where the repository hasn't told it yet. */
@@ -56,12 +58,17 @@ export interface Failing {
         readonly url: string | null;
         readonly run: number | null;
         readonly workflow: number | null;
+        readonly byHand: boolean;
         readonly again: "running" | "no" | null;
       }
     | undefined;
   /** What else failed and hasn't passed since: how many, and the first few by name. */
   readonly others:
-    | { readonly count: number; readonly names: readonly string[] }
+    | {
+        readonly count: number;
+        readonly names: readonly string[];
+        readonly running: boolean;
+      }
     | undefined;
 }
 
@@ -85,6 +92,9 @@ export function failingOf(repos: readonly Found[]): Failing[] {
     .flatMap((r): Failing[] => {
       const c = r.checks;
       if (c?.state !== "failing" || c.since === null) return [];
+      // The owner's own agents: where an agent has the repository, its owner's are its person's.
+      const owner = r.ownerLogin.split("/")[0] ?? r.ownerLogin;
+      const whole = (a: { readonly login: string }) => `${owner}/${a.login}`;
       return [
         {
           repo: `${r.ownerLogin}/${r.name}`,
@@ -93,10 +103,8 @@ export function failingOf(repos: readonly Found[]): Failing[] {
           check: c.check,
           commit: c.commit,
           on: c.on,
-          // The owner's own agents: where an agent has the repository, its owner's are its person's.
-          working: (r.working ?? []).map(
-            (a) => `${r.ownerLogin.split("/")[0] ?? r.ownerLogin}/${a.login}`,
-          ),
+          working: (r.working ?? []).map(whole),
+          assigned: (r.assigned ?? []).map(whole),
           newer: c.newer,
           last: c.last,
           others: c.others,
@@ -132,9 +140,15 @@ export function newerSaid(f: Failing): string | undefined {
   if (f.last !== undefined) {
     const check =
       f.check === null ? "The check that failed" : `The ${f.check.name} check`;
-    return f.last.again === "running"
-      ? `${check} is running again now.`
-      : `${check} hasn't run since it failed, so this may be fixed already.`;
+    if (f.last.again === "running") return `${check} is running again now.`;
+    // The line above this one names them all, so one that spoke of the first alone would leave the rest open (githost#1130).
+    const since =
+      f.others === undefined || f.others.running
+        ? `${check} hasn't run since it failed`
+        : f.others.count === 1
+          ? "Neither has run since"
+          : "None of them has run since";
+    return `${since}, so this may be fixed already.`;
   }
   return f.newer === "checking"
     ? "A newer commit is being checked."
@@ -156,9 +170,37 @@ export function othersSaid(f: Failing): string {
 }
 
 /** The runs of the workflow whose check failed: whether it has been tried since, and where to run it by hand. Undefined where it's no workflow's job. */
-export function runsOf(f: Failing): string | undefined {
+function runsOf(f: Failing): string | undefined {
   const workflow = f.last?.workflow ?? null;
   return workflow === null ? undefined : actionsPath(f.repo, { workflow });
+}
+
+/**
+ * What to do about a failure that may be old: run it again, where it's a workflow that can be started by hand, or see
+ * whether it ran. The words before the link, and its own. Undefined where there's nowhere to go.
+ */
+export function runsSaid(f: Failing):
+  | {
+      readonly before: string;
+      readonly link: string;
+      readonly href: string;
+      readonly byHand: boolean;
+    }
+  | undefined {
+  const href = runsOf(f);
+  if (href === undefined || !mayBeFixed(f)) return undefined;
+  return f.last?.again === "no" && f.last.byHand
+    ? {
+        before: "To find out, ",
+        // One workflow is one check of several.
+        link:
+          f.others === undefined || f.check === null
+            ? "run it again"
+            : `run ${f.check.name} again`,
+        href,
+        byHand: true,
+      }
+    : { before: "", link: "See its runs", href, byHand: false };
 }
 
 /** When its check last failed: a branch that has failed every night for a week turned a week ago. */

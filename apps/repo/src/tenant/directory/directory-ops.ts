@@ -429,6 +429,14 @@ function repoCount(
 /** What a token or a grant must hold to read whether a branch passes: the check, and what's on it. */
 const CHECKS_NEED = ["checks", "issues", "pull_requests"] as const;
 
+/** A branch's checks as a reader is answered them: without the accounts that `on` is assigned to, whose names are judged first. */
+function checksFor(json: string): DefaultChecks.Val {
+  const { on, ...checks } = JSON.parse(json) as DefaultChecks.Val;
+  if (on === null) return { ...checks, on };
+  const { assigned: _, ...rest } = on;
+  return { ...checks, on: rest };
+}
+
 /** Rows by a condition, ranked for the reader (≤ `limit`; the caller's condition bounds them). */
 function rankedWhere(
   context: Tenant.Context,
@@ -490,10 +498,7 @@ function byName(
         // A public repository shows any credential what it shows a visitor.
         ...(seesChecks || r.visibility === "public"
           ? {
-              checks:
-                r.checks === null
-                  ? null
-                  : (JSON.parse(r.checks) as DefaultChecks.Val),
+              checks: r.checks === null ? null : checksFor(r.checks),
             }
           : {}),
       })),

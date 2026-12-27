@@ -371,6 +371,7 @@ function lastOf(v: unknown): DefaultChecks.Last | undefined {
     url: v.url,
     run: v.run,
     workflow,
+    byHand: v.byHand === true,
     again,
   };
 }
@@ -381,7 +382,7 @@ function othersOf(v: unknown): DefaultChecks.Others | undefined {
     isInt(v.count) &&
     Array.isArray(v.names) &&
     v.names.every(isStr)
-    ? { count: v.count, names: v.names }
+    ? { count: v.count, names: v.names, running: v.running === true }
     : undefined;
 }
 
@@ -399,7 +400,12 @@ function onOf(v: unknown): DefaultChecks.On | undefined {
     isInt(v.number) &&
     isStr(v.title) &&
     typeof v.isPull === "boolean"
-    ? { number: v.number, title: v.title, isPull: v.isPull }
+    ? {
+        number: v.number,
+        title: v.title,
+        isPull: v.isPull,
+        ...(isIds(v.assigned) ? { assigned: v.assigned } : {}),
+      }
     : undefined;
 }
 

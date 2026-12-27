@@ -21233,9 +21233,10 @@ describe("repository facts, and the updated and pushed orders", () => {
         url: null,
         run: 4,
         workflow: 5,
+        byHand: true,
         again: "no",
       },
-      others: { count: 2, names: ["gate", "links"] },
+      others: { count: 2, names: ["gate", "links"], running: false },
     };
     const named = async (
       who: keyof typeof A,
@@ -21253,11 +21254,22 @@ describe("repository facts, and the updated and pushed orders", () => {
       ]),
     ).toEqual({ acked: 3, refused: [] });
     expect((await named("person"))[0]?.checks).toEqual(checks);
+    // Whose it is comes as ids, which no reader is answered (asked-for.test.ts has the names).
+    await deliver(t(), { kind: "repo", id: REPOS.orgRepo }, [
+      {
+        type: "repo/checks",
+        seq: 4,
+        at: 9,
+        repoId: REPOS.orgRepo,
+        checks: { ...checks, on: { ...checks.on, assigned: [A.person] } },
+      },
+    ]);
+    expect((await named("person"))[0]?.checks).toEqual(checks);
     expect(await named("stranger")).toEqual([]);
     // And whether it's archived, as its facts last said.
     expect((await named("person"))[0]?.archived).toBe(false);
     await deliver(t(), { kind: "repo", id: REPOS.orgRepo }, [
-      { ...facts(4, REPOS.orgRepo, 10, 10), archived: true },
+      { ...facts(5, REPOS.orgRepo, 10, 10), archived: true },
     ]);
     expect((await named("person"))[0]?.archived).toBe(true);
     // As many names as it takes, in one statement.

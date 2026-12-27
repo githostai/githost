@@ -13,6 +13,11 @@ interface On {
   readonly number: number;
   readonly title: string;
   readonly isPull: boolean;
+  /**
+   * The accounts it's assigned to, the first few. For the owner's Tenant alone, which says which of them are agents the
+   * reader may know of (asked-for-ops.ts withWorking); no reader is answered these. Absent where it's nobody's.
+   */
+  readonly assigned?: readonly number[] | undefined;
 }
 
 /** A check's last failure on the branch, and whether it has been tried since. */
@@ -25,6 +30,8 @@ interface Last {
   readonly run: number | null;
   /** The workflow it's a job of, whose runs say whether it has been tried since; null for any other check. */
   readonly workflow: number | null;
+  /** Whether that workflow can be started by hand, as the default branch has it. */
+  readonly byHand: boolean;
   /**
    * `running`: it's running again, there or on a newer commit. `no`: there are newer commits, and it hasn't finished on
    * one, so it may be fixed already. Null: it failed on the newest commit.
@@ -36,6 +43,8 @@ interface Last {
 interface Others {
   readonly count: number;
   readonly names: readonly string[];
+  /** Any of them is running again. */
+  readonly running: boolean;
 }
 
 interface DefaultChecks {

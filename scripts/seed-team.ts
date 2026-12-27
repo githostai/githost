@@ -3575,6 +3575,8 @@ await step("the runner's report", async () => {
     })),
     disk_free: 182_400_000_000,
     budgets: true,
+    // Two of its agents stopped for this (Home says so), and its page has to agree.
+    claude_signed_in: false,
   });
 });
 

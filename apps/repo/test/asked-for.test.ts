@@ -1281,7 +1281,7 @@ it("costs what it declares, however many agents have the words", async () => {
 }, 60_000);
 
 it("says who's at work on what's about a failing branch, and to whoever may not know, what it says when nobody is", async () => {
-  const checks = (on: number | null) => ({
+  const checks = (on: number | null, assigned: readonly number[] = []) => ({
     type: "repo/checks",
     repoId: HELD,
     checks: {
@@ -1290,7 +1290,15 @@ it("says who's at work on what's about a failing branch, and to whoever may not 
       commit: "a".repeat(40),
       check: { name: "test", url: null, run: 7 },
       newer: null,
-      on: on === null ? null : { number: on, title: "It fails", isPull: false },
+      on:
+        on === null
+          ? null
+          : {
+              number: on,
+              title: "It fails",
+              isPull: false,
+              ...(assigned.length === 0 ? {} : { assigned }),
+            },
     },
   });
   const byName = async (seal: string): Promise<string> => {
@@ -1309,6 +1317,12 @@ it("says who's at work on what's about a failing branch, and to whoever may not 
         repos: { working?: { accountId: number }[] }[];
       }
     ).repos.map((r) => r.working?.map((a) => a.accountId));
+  const assignedTo = async (seal: string): Promise<unknown> =>
+    (
+      JSON.parse(await byName(seal)) as {
+        repos: { assigned?: { accountId: number; login: string }[] }[];
+      }
+    ).repos.map((r) => r.assigned);
   /** Its session is up, on `issue`, or it has none. */
   const run = (accountId: number, issue: string | null) =>
     inOrg((sql) => {
@@ -1394,6 +1408,15 @@ it("says who's at work on what's about a failing branch, and to whoever may not 
     before.set(who, await byName(seal));
   expect(await working(mine)).toEqual([undefined]);
 
+  // Given to it, whatever it's on: said to the same readers as who's at work, and nothing to any other, not an id.
+  await deliver("repo", HELD, checks(23, [helper, MINE]));
+  for (const [who, seal] of Object.entries({ person: mine, owner }))
+    expect(await assignedTo(seal), who).toMatchObject([
+      [{ accountId: helper }],
+    ]);
+  for (const [who, seal] of Object.entries(others))
+    expect(await byName(seal), who).toBe(before.get(who));
+
   // In words of its own, as a lead asks: the issue is beside them.
   const goal = goalOf(helper, "Get main passing again");
   await deliver("account", helper, goal);
@@ -1407,6 +1430,9 @@ it("says who's at work on what's about a failing branch, and to whoever may not 
     "a token for all of it": await token(MINE, "all", words),
   }))
     expect(await working(seal), who).toEqual([[helper]]);
+  // At work on it, that's said in its place.
+  expect(await assignedTo(mine)).toEqual([undefined]);
+  await deliver("repo", HELD, checks(23));
   for (const [who, seal] of Object.entries(others))
     expect(await byName(seal), who).toBe(before.get(who));
   expect(before.get("visitor")).toContain('"state":"failing"');

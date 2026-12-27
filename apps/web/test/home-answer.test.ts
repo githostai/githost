@@ -24,7 +24,7 @@ import {
   failsLonger,
   newerSaid,
   othersSaid,
-  runsOf,
+  runsSaid,
   failingTitle,
   issueAbout,
   issueOf,
@@ -602,6 +602,7 @@ const failing = (
   commit: null,
   on,
   working: [],
+  assigned: [],
   newer: null,
   last: undefined,
   others: undefined,
@@ -745,6 +746,7 @@ void test("a check that failed and hasn't run since says so, whatever passed mea
     url: null,
     run: null,
     workflow: null,
+    byHand: false,
     again: null,
   } as const;
   assert.equal(newerSaid({ ...one, last }), undefined);
@@ -756,11 +758,41 @@ void test("a check that failed and hasn't run since says so, whatever passed mea
     newerSaid({ ...one, last: { ...last, again: "running" } }),
     "The test check is running again now.",
   );
-  // Its workflow's runs say whether it has been tried since.
-  assert.equal(runsOf({ ...one, last }), undefined);
+  // Where to look, or to run it again where it can be started by hand, on the runs of its workflow.
+  const href = "/harbor/host/actions?workflow=5";
+  const no = { ...last, workflow: 5, again: "no" } as const;
+  assert.equal(runsSaid({ ...one, last: { ...last, again: "no" } }), undefined);
+  assert.equal(runsSaid({ ...one, last: { ...no, again: null } }), undefined);
+  assert.deepEqual(runsSaid({ ...one, last: no }), {
+    before: "",
+    link: "See its runs",
+    href,
+    byHand: false,
+  });
+  const byHand = { ...one, last: { ...no, byHand: true } };
+  assert.deepEqual(runsSaid(byHand), {
+    before: "To find out, ",
+    link: "run it again",
+    href,
+    byHand: true,
+  });
+  // Of several, one workflow is one check, and the line is about them all.
+  const several = (count: number, running = false) => ({
+    ...byHand,
+    others: { count, names: ["gate"], running },
+  });
+  assert.equal(runsSaid(several(1))?.link, "run test again");
   assert.equal(
-    runsOf({ ...one, last: { ...last, workflow: 5 } }),
-    "/harbor/host/actions?workflow=5",
+    newerSaid(several(1)),
+    "Neither has run since, so this may be fixed already.",
+  );
+  assert.equal(
+    newerSaid(several(2)),
+    "None of them has run since, so this may be fixed already.",
+  );
+  assert.equal(
+    newerSaid(several(1, true)),
+    "The test check hasn't run since it failed, so this may be fixed already.",
   );
   // Failing for a week, it last failed last night, and that night's run is where to look, never the first one's.
   const week = {
@@ -815,7 +847,7 @@ void test("what else failed is said beside the check that's named, by name where
   const one = failing("harbor/host", 1);
   const others = (count: number, names: readonly string[]) => ({
     ...one,
-    others: { count, names },
+    others: { count, names, running: false },
   });
   assert.equal(othersSaid(one), "");
   assert.equal(othersSaid(others(1, ["gate"])), " and gate");

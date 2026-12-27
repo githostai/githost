@@ -4,6 +4,7 @@
 // nothing, so sections go to the steps that ran, in order. Pure: the job page renders with it
 // on the server and the live island with it in the browser.
 import type { CiStep } from "./ci";
+import { ciState } from "./format.ts";
 
 /** A run of text in one style: `c` is space-separated classes (a-red, a-b, …), or absent for plain. */
 export interface Span {
@@ -268,6 +269,29 @@ export function sections(all: LogLine[], steps: CiStep[]): LogSection[] {
   )
     out.shift();
   return out;
+}
+
+/** Whether a section's step has begun: one that's skipped, or waits, has a section too. */
+const hasRun = ({ step }: LogSection): boolean =>
+  step === null || (step.conclusion !== "skipped" && step.status !== "queued");
+
+/**
+ * The state of the section at `i`: its step's; for the setup, which is no step, done once a step has begun. A job that
+ * failed before any did failed there, so it says so and opens, with why in it (githost#1130).
+ */
+export function sectionState(
+  secs: readonly LogSection[],
+  i: number,
+  job: { readonly status: string; readonly conclusion: string | null },
+): string {
+  const s = secs[i];
+  if (s === undefined) return "neutral";
+  if (s.step !== null) return ciState(s.step.status, s.step.conclusion);
+  if (secs.slice(i + 1).some(hasRun)) return "success";
+  if (job.status !== "completed") return "in_progress";
+  return job.conclusion === "success" || s.key !== 0
+    ? "neutral"
+    : ciState(job.status, job.conclusion);
 }
 
 /** How much of a long log its page's "Go to the end" opens: one range of repo's log read. */

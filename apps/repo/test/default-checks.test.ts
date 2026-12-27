@@ -442,7 +442,7 @@ describe("a check that failed, when others pass on a newer commit (githost#1147)
     expect(out.alone).not.toHaveProperty("others");
     expect(out.two).toMatchObject({
       check: { name: "quick" },
-      others: { count: 1, names: ["gate"] },
+      others: { count: 1, names: ["gate"], running: false },
     });
     expect(out.five).toMatchObject({
       check: { name: "quick" },
@@ -532,6 +532,40 @@ describe("a check that failed, when others pass on a newer commit (githost#1147)
       check: { name: "test (18)" },
     });
     expect(out.now).toMatchObject({ state: "passing", commit: C });
+  });
+
+  it("names the workflow of the one that failed, and whether it can be started by hand", async () => {
+    const out = await withCollab((access) => {
+      const { sql } = access.context;
+      push(access, ZERO_OID, A, T0);
+      ran(
+        access,
+        "night.yml",
+        A,
+        [{ name: "all", conclusion: "failure" }],
+        T0 + 1,
+      );
+      const { id } = sql
+        .exec<{ id: number }>("SELECT workflow_id AS id FROM ci_workflows")
+        .one();
+      const not = last(access).last;
+      sql.exec(
+        "UPDATE ci_workflows SET asks = ?",
+        JSON.stringify([
+          ["schedule", null],
+          ["workflow_dispatch", null],
+        ]),
+      );
+      push(access, A, B, T0 + 2);
+      check(access, B, "lint", "success", T0 + 3);
+      return { id, not, can: last(access).last };
+    });
+    expect(out.not).toMatchObject({ workflow: out.id, byHand: false });
+    expect(out.can).toMatchObject({
+      workflow: out.id,
+      byHand: true,
+      again: "no",
+    });
   });
 
   it("ends one whose workflow is turned off, or gone from the branch, and no other's", async () => {
@@ -758,6 +792,27 @@ describe("who's on a failing default branch", () => {
     // Kept, not deleted: turning writes no link.
     expect(out.left).toBe(2);
     expect(out.anew).toMatchObject({ state: "failing", commit: D, on: null });
+  });
+
+  it("says who that's assigned to as it changes, for the owner's Tenant to judge (githost#1130)", async () => {
+    const on = await withCollab((access) => {
+      push(access, ZERO_OID, A, T0);
+      check(access, A, "gate", "failure", T0 + 1);
+      const n = open(access, "gate fails", "At " + A, T0 + 2);
+      const nobody = last(access).on;
+      const assign = (mode: "add" | "remove", now: number) => {
+        IssuesOps.assignIssue(access, owner, n, [AGENT], mode, now);
+        return last(access).on;
+      };
+      return {
+        nobody,
+        given: assign("add", T0 + 3),
+        taken: assign("remove", T0 + 4),
+      };
+    });
+    expect(on.nobody).not.toHaveProperty("assigned");
+    expect(on.given).toMatchObject({ assigned: [AGENT] });
+    expect(on.taken).toEqual(on.nobody);
   });
 
   it("counts an issue or pull request that says the branch and the check are failing, and no comment that does (githost#388)", async () => {
