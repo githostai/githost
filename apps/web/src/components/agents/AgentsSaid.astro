@@ -16,7 +16,7 @@ import type { GoalActed } from "../../lib/account/goal-row";
 import type { Sent, Writing } from "../../lib/account/steer-row";
 import type { Question } from "../../lib/home/ready";
 import type { SpokePage, StoppedNow } from "../../lib/account/spoke";
-import { asksYou, byDay, goalWaitsOn, idleForYou, justAnswered, mentionOf, spokeAt, waitsOnYou, type Spoke } from "../../lib/account/spoke-words";
+import { asksYou, byDay, goalAnsweredNow, goalWaitsOn, idleForYou, justAnswered, mentionOf, spokeAt, waitsOnYou, type Spoke } from "../../lib/account/spoke-words";
 import { accountPath, agentNamed, agentShown, dayHeading, pageWhere } from "../../lib/format";
 import type { RefsNow } from "../../lib/status-refs";
 
@@ -68,7 +68,12 @@ const steerOf = (a: Spoke) => ({
 /** What came of closing a question from here (QuestionActs). */
 const note = flash(Astro.url);
 // A question the reader has answered isn't theirs any more, though the agent hasn't read it yet (githost#388).
-const rows = (page?.rows ?? []).map((r) => asLeft(r, askedIn, selfId));
+// Nor is a goal they've just answered from here, though the list hasn't heard of the answer yet (githost#1142).
+const heard = (r: Spoke): Spoke =>
+  r.goal === null || called?.called !== "sent" || called.verdict === undefined || called.at === undefined || !same(called.agent, r.login)
+    ? r
+    : { ...r, goal: goalAnsweredNow(r.goal, called.verdict, self, called.at) };
+const rows = (page?.rows ?? []).map((r) => heard(asLeft(r, askedIn, selfId)));
 const ownerOf = (login: string) => login.slice(0, login.indexOf("/"));
 // Whose an agent is, said only where this page holds more than one owner's.
 const several = new Set(rows.map((r) => ownerOf(r.login).toLowerCase())).size > 1;

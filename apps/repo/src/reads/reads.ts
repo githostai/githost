@@ -283,7 +283,11 @@ interface ReadableAnswer {
 }
 
 /** An issue or pull request: its repository as words name it, or by its id, and its number. */
-type NamedRef = { readonly number: number } & (
+type NamedRef = {
+  readonly number: number;
+  /** The page offers to close it: its repository is asked for the reader's exact role, and whose goal it is. */
+  readonly closing?: true | undefined;
+} & (
   | { readonly owner: string; readonly name: string }
   | { readonly repoId: number }
 );
@@ -292,6 +296,15 @@ type NamedRef = { readonly number: number } & (
 const MAX_NAMED = 100;
 /** The repositories one named read asks: those named first. */
 const MAX_NAMED_REPOS = 8;
+
+/** What landed for an issue, with the agent whose words those are by login: absent where that can't be read. */
+type NamedLanded = Omit<Said.Landed, "said"> & {
+  readonly said?:
+    | (NonNullable<Said.Landed["said"]> & {
+        readonly login?: string | undefined;
+      })
+    | undefined;
+};
 
 /** `POST /reads/named`: what these references point to, for the reader. At most MAX_NAMED, the ones that matter most first. */
 interface NamedBody {
@@ -318,7 +331,9 @@ interface NamedAnswer {
     readonly closedAt: number | null;
     /** Of an open issue the reader may close. */
     readonly mayClose?: true | undefined;
-    readonly landed?: Said.Landed | undefined;
+    /** With it: agents that answer to the reader and have the issue as their goal, by login (Said.IssueNow's `goalOf`). */
+    readonly goalOf?: readonly string[] | undefined;
+    readonly landed?: NamedLanded | undefined;
     readonly mergedByYou?: boolean | undefined;
     readonly changesByYou?: number | undefined;
     readonly left?: Said.IssueNow["left"];
@@ -436,6 +451,7 @@ export type {
   AssignableAnswer,
   NamedAnswer,
   NamedBody,
+  NamedLanded,
   NamedRef,
   ReadableBody,
   ReadableAnswer,
