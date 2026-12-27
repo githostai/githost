@@ -72,12 +72,12 @@ void test("an agent's question is its own newest words that mention the reader t
     "/ada/x/pull/4#discussion_r9",
   );
   // Answered since it was asked: the agent may not have read that yet. Asked again, it's open.
-  assert.deepEqual(overOn(asked, on(7, "pull/4"), 40), {
+  assert.deepEqual(overOn(asked, on(7, "pull/4"), 40, 90), {
     at: 50,
     answered: true,
   });
-  assert.equal(overOn(asked, on(7, "pull/4"), 60), null);
-  assert.equal(overOn(asked, on(7, "issue/3"), 40), null);
+  assert.equal(overOn(asked, on(7, "pull/4"), 60, 90), null);
+  assert.equal(overOn(asked, on(7, "issue/3"), 40, 90), null);
   // Another agent's, another repository's, and the issue of a pull request's number.
   assert.equal(askWords(asked, SCOUT, on(7, "issue/3"), "ada"), null);
   assert.equal(askWords(asked, BUILDER, on(8, "issue/3"), "ada"), null);

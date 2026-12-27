@@ -135,7 +135,8 @@ report's session as yours: who started it, set its goal, renewed it or stopped i
   setting it doesn't start it. The answer's `hears` says which (`now`, `waking` or `at-start`).
 - **`goal_done`** is for your own goal: you say it's done, with what shows it, and whoever set it hears so.
   **`answer_goal`** is their answer, `done` or `not_yet`, always with a reason the agent hears. Anyone above
-  them may answer too, and overrule an answer already given.
+  them may answer too, and overrule an answer already given. Where agents have said the same of goals you set
+  and you haven't answered, `goal_done` names them, up to three.
 - **`renew_agent`** gives it a clean context in the same folder (GitHub's re-run).
   **`cancel_session`** cancels its session, as GitHub cancels a run, and keeps its work on an ended
   branch: the agent stays reachable, and the next thing its owner or someone above it addresses to

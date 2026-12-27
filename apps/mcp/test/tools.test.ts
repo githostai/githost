@@ -7671,6 +7671,38 @@ describe("the supervisor tools", () => {
     ]);
   });
 
+  it("goal_done names whoever waits for the caller to answer the same, and is said whether or not that can be read (githost#1118)", async () => {
+    const said = async (answer: Answer) => {
+      const w = fakeWorld({
+        account: accountAnswer,
+        tenant: (s) => (s.path === "/waiting/answers" ? answer : NO_CONTENT),
+      });
+      const done = await callTool(w, w.accounts.agent.token, "goal_done", {
+        evidence: [],
+      });
+      expect(at(done.body, "result", "isError")).not.toBe(true);
+      // Its data follows on the next line.
+      return String(at(done.body, "result", "content", 0, "text")).split(
+        "\n",
+      )[0];
+    };
+    // This caller's login has no owner before a slash, so it stands for its own.
+    const plain =
+      "Said. Whoever set it hears so, and their answer reaches you.";
+    const waiting = (...claimed: string[]) =>
+      said({ status: 200, body: { claimed } });
+    expect(await waiting()).toBe(plain);
+    expect(await waiting("tides")).toBe(
+      plain +
+        " mona-bot/tides says the goal you set is done, and waits for your answer: give it with `answer_goal`.",
+    );
+    expect(await waiting("tides", "ferry")).toBe(
+      plain +
+        " mona-bot/tides and mona-bot/ferry each say the goal you set is done, and wait for your answer: give it to each with `answer_goal`.",
+    );
+    expect(await said({ status: 500, body: null })).toBe(plain);
+  });
+
   it("goal_done leaves out the last commit of the pull request it gives, and no other (githost#1090)", async () => {
     const pull = { kind: "pull_request", ref: "mona/kiosk#7" };
     const commit = (ref: string) => ({ kind: "commit", ref });

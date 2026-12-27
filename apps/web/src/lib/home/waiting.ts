@@ -518,7 +518,7 @@ function needsRow(
   if (a.need !== "asks" || a.lead !== null || login === null) return null;
   const since = Date.parse(a.since);
   const on = onNeeds(a);
-  if (on !== null && overOn(from.asked, on, since) !== null) return null;
+  if (on !== null && overOn(from.asked, on, since, id) !== null) return null;
   if (answeredInMessage(a, from.answered) !== null) return null;
   // Held on their organization's computer, which asks nobody by name: the list of those they lead says which and why.
   const led = from.led.find((l) => l.login === login);

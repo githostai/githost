@@ -106,6 +106,17 @@ interface Waiting {
   readonly elsewhere: readonly number[];
 }
 
+/**
+ * `GET /waiting/answers`: the names of the agents that say the goal the agent acting set them is done and wait for its
+ * answer, the longest first, at most MAX_CLAIMED (githost#1118).
+ */
+interface WaitingAnswers {
+  readonly claimed: readonly string[];
+}
+
+/** How many of them it's told of: once it answers these, whoever's left has told it too. */
+const MAX_CLAIMED = 3;
+
 /** How many open questions an agent is reminded of. */
 const MAX_QUESTIONS = 3;
 
@@ -148,6 +159,7 @@ function oneOfEach(facts: readonly WaitingFact[]): WaitingFact[] {
 }
 
 export {
+  MAX_CLAIMED,
   MAX_ELSEWHERE,
   MAX_QUESTIONS,
   keyWaitsFor,
@@ -157,6 +169,7 @@ export {
 };
 export type {
   Waiting,
+  WaitingAnswers as Answers,
   WaitingClosed as Closed,
   WaitingFact as Fact,
   WaitingKey as Key,
