@@ -1254,6 +1254,7 @@ interface RecentRun {
   readonly runId: number;
   readonly workflowId: number;
   readonly headBranch: string | null;
+  readonly event: string;
   readonly pulls: readonly number[];
   readonly conclusion: string | null;
   readonly triggeredBy: Repo.AccountId;
@@ -1268,12 +1269,13 @@ function selectRecent(sql: SqlStorage, workflowId: number): RecentRun[] {
       readonly runId: number;
       readonly workflowId: number;
       readonly headBranch: string | null;
+      readonly event: string;
       readonly pulls: string;
       readonly conclusion: string | null;
       readonly triggeredBy: number;
       readonly updatedAt: number;
     }>(
-      "SELECT run_id AS runId, workflow_id AS workflowId, head_branch AS headBranch, pulls, conclusion, " +
+      "SELECT run_id AS runId, workflow_id AS workflowId, head_branch AS headBranch, event, pulls, conclusion, " +
         "triggering_actor_id AS triggeredBy, updated_at AS updatedAt FROM ci_runs " +
         "WHERE workflow_id = ? ORDER BY run_id DESC LIMIT ?",
       workflowId,
