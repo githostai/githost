@@ -130,6 +130,11 @@ const CAUSE_TABLE = {
   "no-place": { ...waits, move: "nobody" },
   /** No machine ever took its start. */
   "never-taken": { ...failed, move: "person" },
+  /**
+   * It waited for its person's computer, and wasn't wanted any more when that was back: its issue was closed, say
+   * (githost#1156). It never ran, and nothing went wrong.
+   */
+  "called-off": asked,
   /** Its machine has no working credential for its model provider. */
   credential: { ...failed, move: "person", onceGiven: true },
   /**

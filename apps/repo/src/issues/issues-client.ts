@@ -1038,19 +1038,19 @@ async function pickedUp(
   });
 }
 
-/** `GET /issues/:number/still-assigned`: whether the agent auth's claim acts for is still to do it. */
+/** `GET /issues/:number/still-assigned`: whether it's open, and still the agent's whom auth's claim acts for. */
 async function stillAssigned(
   access: CollabAccess,
   repoId: number,
   number: number,
-): Promise<boolean> {
+): Promise<Issues.Standing> {
   const response = await callRepo(
     access,
     repoId,
     "GET",
     issuePath(number) + "/still-assigned",
   );
-  return (await response.json<{ readonly stands: boolean }>()).stands;
+  return await response.json<Issues.Standing>();
 }
 
 /** `DELETE …/reactions/:content`: the caller's own. */

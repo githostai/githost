@@ -1702,6 +1702,7 @@ const sameMachineAsk = (
     : a.account === b.account &&
       a.on === b.on &&
       a.reason === b.reason &&
+      a.lasts === b.lasts &&
       a.runner.name === b.runner.name &&
       a.runner.displayName === b.runner.displayName;
 
@@ -3129,6 +3130,11 @@ async function startAs(
       native_id: resumes?.nativeId ?? undefined,
       goal: goal ?? undefined,
       message: message ?? undefined,
+      // A person's own, on a computer: it waits there until that's back, and an agent hears within minutes that its
+      // couldn't start (githost#1156).
+      ...(was.asked && !isAgentId(by.id) && on.kind === "computer"
+        ? { lasts: true as const }
+        : {}),
       ...(movedOff === undefined ? { stopped_on: from } : { moved_from: from }),
       taken_over: taken,
       // Told that what stands under its name is its own. Not one taken over, which is told whom it answers to now.
@@ -4698,7 +4704,7 @@ async function assignOver(
     m.repo.repoId,
     m.issue,
   );
-  return stands
+  return stands.stands
     ? undefined
     : {
         why: "it was closed, or given to somebody else, before there was somewhere to run",
@@ -7446,6 +7452,7 @@ function startingFor(
               reason: held.reason,
               mine: held.person === by,
               machine: held.machine,
+              ...(held.lasts === true ? { lasts: true } : {}),
             } satisfies Session.MachineHeld,
           }),
     },
@@ -8409,6 +8416,7 @@ function heldOf(
         ? { name: ask.runner.name, displayName: ask.runner.displayName }
         : null,
     since: ask.at,
+    ...(ask.lasts === true ? { lasts: true } : {}),
   };
 }
 
@@ -12279,6 +12287,7 @@ export {
   takeAnswers,
   takeMerge,
   requireActingFor,
+  runnerQueueAccess,
   tellRested,
   tellUnheard,
   tellLink,

@@ -2561,6 +2561,18 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   {
     aspect: "session",
     method: "POST",
+    path: "/session/stands",
+    accepts: [service(["auth"], "runner-queue/moved")],
+    // Who asked for it and what they may do (2), its goal's repository and the issue there (2), its answer to the
+    // queue (1), and the line to who asked, when it isn't wanted (1).
+    subrequests: 6,
+    rows: { read: 60, written: 20 },
+    summary:
+      "The computer a start of the agent's waited for is back (githost-session-moved's runner/stands, githost#1156), and its queue asks whether a person's start is still wanted: it's told so (RunnerQueue's POST /jobs/:jobId/stands), or why not, and then it ends without running and whoever asked hears why. It isn't once its session is over, the agent was stopped, whoever asked may no longer start it, its goal was marked done or taken off since, or the goal's issue was closed since, or, assigned, given to somebody else. Asked twice, it answers twice. 204.",
+  },
+  {
+    aspect: "session",
+    method: "POST",
     path: "/session/claude-saved",
     accepts: [service(["auth"], "runner-queue/moved")],
     // The budget it spends from (≤ 7), the owner's pick for its own container (1, and what it can use, 1 there),
