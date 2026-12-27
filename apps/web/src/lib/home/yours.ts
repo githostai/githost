@@ -11,7 +11,10 @@ import {
   plural,
 } from "../format.ts";
 import type { Done, DoneJob } from "./done.ts";
-import type { LedAgent } from "./led.ts";
+import { leadWords, type LedAgent } from "./led.ts";
+import { askShown } from "../account/ask-words.ts";
+import { statusWords } from "../status-html.ts";
+import type { Finished } from "../went-out.ts";
 import { briefOf, saysDone, type WaitingRow } from "./waiting.ts";
 
 /** The order they're listed in: what only the reader can move first. */
@@ -33,6 +36,13 @@ export interface Asked {
   readonly came: Came;
   /** What came of it, plainly: "Ready for you to check". */
   readonly says: string;
+  /**
+   * Its agent's own latest words on it, on one line, or what it asks; null for none since. "Still being worked on" sent a
+   * reader to each agent's page for "Nine of the 14 boats have a picture now" (githost#1130).
+   */
+  readonly words: string | null;
+  /** What finished it, for whether that's online: "Done" alone was nearly told a meeting as live. Null for anything else. */
+  readonly work: Finished | null;
   /** When they asked, in ms: which of what they've asked this is, for whoever remembers seven and reads nine. Null where nobody knows. */
   readonly askedAt: number | null;
 }
@@ -46,16 +56,32 @@ const waits = (r: WaitingRow): CameOf =>
         ? CAME.asks
         : CAME.waits;
 
+/** What an agent last said, where that was after it was asked: from before, it's about another job. */
+const saidSince = (
+  said: Said | undefined,
+  askedAt: number | null,
+): string | null =>
+  said === undefined || (askedAt !== null && said.at < askedAt)
+    ? null
+    : askShown(statusWords(leadWords(said.text)));
+
 /** One that doesn't wait for the reader: at work, or why not. */
-function stands(a: LedAgent): CameOf {
+function stands(a: LedAgent, askedAt: number): CameOf {
   if (a.stopped !== null)
     return a.stopped.act === "fund" ? CAME.budget : CAME.stopped;
   if (a.rests !== null)
     return a.rests.happened
       ? CAME.leftOff
-      : { came: "going", says: a.rests.words };
+      : a.rests.ended && !a.rests.forReader && a.rests.since < askedAt
+        ? CAME.unbegun
+        : { came: "going", says: a.rests.words };
   // One on a token of its own may be at work where githost can't see it.
   return a.unstarted ? CAME.unstarted : a.working ? CAME.going : CAME.noSign;
+}
+
+interface Said {
+  readonly text: string;
+  readonly at: number;
 }
 
 /** All of it, once each: an agent has one goal at a time, and what waits for the reader says the most of it. */
@@ -64,6 +90,8 @@ export function yoursOf(from: {
   /** The agents Home has read that the reader leads, or asked for something. */
   readonly agents: readonly (LedAgent & { readonly login: string })[];
   readonly done: readonly (Done | DoneJob)[];
+  /** What each agent Home has read last said, by login. */
+  readonly said: ReadonlyMap<string, Said>;
 }): readonly Asked[] {
   const rows = new Map<string, Asked>();
   for (const r of from.waiting)
@@ -74,6 +102,11 @@ export function yoursOf(from: {
         href,
         agent: r.who,
         ...waits(r),
+        words:
+          r.quote !== null
+            ? askShown(statusWords(r.quote))
+            : saidSince(from.said.get(r.who), r.askedAt ?? null),
+        work: null,
         askedAt: r.askedAt ?? null,
       });
     }
@@ -88,7 +121,10 @@ export function yoursOf(from: {
           ? accountPath(login, "agent")
           : issuePath(goal.on.repo, goal.on.number),
       agent: login,
-      ...stands(a),
+      ...stands(a, goal.setAt),
+      words:
+        a.rests?.itsWords?.text ?? saidSince(from.said.get(login), goal.setAt),
+      work: null,
       askedAt: goal.setAt,
     });
   }
@@ -102,6 +138,8 @@ export function yoursOf(from: {
             href: d.kind === "job" ? d.href : issuePath(d.repo, d.number),
             agent,
             ...CAME.done,
+            words: null,
+            work: d.kind === "job" ? (d.shown?.work ?? null) : d.work,
             askedAt: d.askedAt ?? null,
           },
         ];

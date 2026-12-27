@@ -139,6 +139,11 @@ export default async function walk(w: Walk): Promise<void> {
     "Mended 14 of the 31 broken links",
   ]);
   check(
+    "it says that it hasn't begun on what was asked just now",
+    again.includes(CAME.unbegun.says),
+    again.slice(0, 600),
+  );
+  check(
     "its last words are said to be from before",
     /Before you asked for this, it said/.test(again),
     again.slice(0, 600),
@@ -188,6 +193,18 @@ export default async function walk(w: Walk): Promise<void> {
     "it says who gave it the other",
     /lead asked for/.test(replaced),
     replaced.slice(0, 600),
+  );
+  // And whoever didn't ask reads of the job it has now.
+  const after = await four(
+    "colleague-after",
+    "harbor/notes-sweep",
+    ["Count the life jackets in the shed"],
+    herPage,
+  );
+  check(
+    "a colleague isn't left with the job it had",
+    !after.includes(notes?.words ?? "?"),
+    after.slice(0, 600),
   );
   await hers.close();
 }

@@ -10,6 +10,7 @@ import { CAME } from "../../lib/came-of";
 import { gist } from "../../lib/feedrows";
 import { goalSetPath, issuePath, profilePath, pullPath } from "../../lib/format";
 import { refKey, type RefsNow } from "../../lib/status-refs";
+import OnlineYet from "../collab/OnlineYet.astro";
 import Time from "../Time.astro";
 import AskedLead from "./AskedLead.astro";
 
@@ -34,6 +35,8 @@ const reason = call === null ? "" : gist(call.reason);
 <div class="ao ink-links">
   <p><AskedLead at={asked.setAt} words={gist(words, 200)} came={came} /></p>
   {call !== null && <p class="ao-more">{call.by === viewer ? "You" : <a href={profilePath(call.by)}>{call.by}</a>} {call.pull !== null ? <>{call.verdict === "done" ? "merged" : "asked for changes on"} {pull === undefined ? "its pull request" : <a href={pullPath(call.pull.repo, call.pull.number)}>{pull.title}</a>}</> : call.verdict === "done" ? "called it done" : "said not yet"} <Time at={call.at} format="words" />{call.pull === null && reason !== "" ? <>: “{reason}”</> : "."}</p>}
+  {/* "Done" alone was nearly told a meeting as live. */}
+  {asked.ended === "done" && call?.pull != null && pull !== undefined && <div class="ao-more" data-live-keep="asked-online"><OnlineYet server:defer work={{ repo: call.pull.repo, pull: call.pull.number }} as="line" /></div>}
   {asked.ended !== "done" && asked.claimedAt !== null && (call === null || asked.claimedAt > call.at) && <p class="ao-more">{short} said it was done <Time at={asked.claimedAt} format="words" />, and nobody answered.</p>}
   <p class="ao-more">{on !== undefined && issue !== null && <><a href={issuePath(issue.repository, issue.number)}>{named}</a> · </>}<a href={goalSetPath(login, asked.setAt)}>What {short} said then</a></p>
 </div>

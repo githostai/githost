@@ -740,7 +740,7 @@ const metYours = a !== null && a.goal === null && a.goalCall?.verdict === "done"
 const startAsks = goalYours || live === undefined || head?.held?.lasts !== true || live.goalSetBy !== me.name ? "" : (wordsOfStarter(live.message ?? "")?.trim() ?? "");
 const goalFirst = goalWaitsHere || goalChanging || goalYours || metYours;
 /** What came of it, in Home's words; null where the goal isn't the reader's own, and its line reads as it always has. */
-const came = a === null || head === null ? null : metYours ? CAME.done : goalYours ? (goalWaitsHere ? CAME.check : cameOf(head.stands, me.name)) : null;
+const came = a === null || head === null ? null : metYours ? CAME.done : goalYours ? (goalWaitsHere ? CAME.check : cameOf(head.stands, me.name, a.goal?.setAt ?? null)) : null;
 const askedAt = goalYours ? (a.goal?.setAt ?? null) : (askedOver?.setAt ?? null);
 // The header has Answer, the one act that stands out, so Send beside it is plain.
 // Not once they have just closed its question: then there is nothing to answer (githost#886).

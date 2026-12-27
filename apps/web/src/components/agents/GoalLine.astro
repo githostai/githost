@@ -27,7 +27,9 @@ import type { GoalActed } from "../../lib/account/goal-row";
 import { issuePath, profilePath, pullPath } from "../../lib/format";
 import { refKey, type RefsNow } from "../../lib/status-refs";
 import AskedLead from "./AskedLead.astro";
-import type { CameOf } from "../../lib/came-of";
+import { CAME, type CameOf } from "../../lib/came-of";
+import { shownPaths } from "../../lib/account/shows-done";
+import OnlineYet from "../collab/OnlineYet.astro";
 import ShownDone from "./ShownDone.astro";
 import { showsDone } from "../../lib/account/shows-done";
 import { readmeHtml } from "@githost/lib/project-markdown";
@@ -119,6 +121,11 @@ const onPull = call?.pull == null ? null : links.get(refKey(call.pull)) ?? null;
 // Whoever changed it wants to know the agent has it: said while it hasn't, and for a while after it has.
 const heard = goal === null || claims ? null : goal.heard;
 const READ_SHOWN = 15 * 60_000;
+/** Done, to whoever asked, is taken for "visitors can see it" (githost#1130): what finished it, which says whether they can. */
+const shown = call?.verdict === "done" && call.evidence.length === 1 ? call.evidence[0] : undefined;
+const online = came !== CAME.done || call === null ? null
+  : call.pull !== null ? (onPull === null ? null : { repo: call.pull.repo, pull: call.pull.number })
+  : shown === undefined ? null : (shownPaths(shown, Astro.url.origin)?.work ?? null);
 // A Not yet is read as the goal is: the goal then says nothing more of its own.
 const answer = heard !== null && call?.verdict === "not_yet" && call.pull === null && (heard.at === null || heard.at >= call.at);
 const justRead = heard !== null && heard.at !== null && Date.now() - heard.at < READ_SHOWN;
@@ -171,6 +178,7 @@ const justRead = heard !== null && heard.at !== null && Date.now() - heard.at < 
 ) : (
   <p class="goal-line goal-call" {...calledNow}>{caller === "You" ? "You" : <a href={profilePath(call.by)}>{call.by}</a>} {call.verdict === "done" ? "called it done" : "said not yet"} <Time at={call.at} format="words" />{callLead !== "" && <>: “{callLead}”</>}</p>
 ))}
+{online !== null && <div class="goal-line goal-call" data-live-keep="goal-online"><OnlineYet server:defer work={online} as="line" /></div>}
 {answer && heard?.at === null && <p class="goal-line goal-call"><span class="goal-dot" aria-hidden="true"></span>{unread}</p>}
 {answer && justRead && heard !== null && heard.at !== null && <p class="goal-line goal-call">{short} read that <Time at={heard.at} format="words" />.</p>}
 {toCheck !== null && toCheck.length > 0 && (

@@ -17,25 +17,34 @@ const stands = (over: Partial<Stands<string>>): Stands<string> => ({
 
 void test("never says that it's done: only its asker does", () => {
   for (const is of STANDINGS)
-    assert.notEqual(cameOf(stands({ is }), "mara")?.came, "done", is);
-  assert.equal(cameOf(stands({ is: "says-done" }), "mara"), CAME.check);
+    assert.notEqual(cameOf(stands({ is }), "mara", null)?.came, "done", is);
+  assert.equal(cameOf(stands({ is: "says-done" }), "mara", null), CAME.check);
 });
 
 void test("says whose move it is", () => {
   const asking = stands({ is: "asking", who: "Mara" });
-  assert.equal(cameOf(asking, "mara"), CAME.asks);
-  assert.deepEqual(cameOf(asking, "jo")?.came, "going");
+  assert.equal(cameOf(asking, "mara", null), CAME.asks);
+  assert.deepEqual(cameOf(asking, "jo", null)?.came, "going");
   assert.equal(
-    cameOf(stands({ is: "waiting", who: "mara" }), "mara"),
+    cameOf(stands({ is: "waiting", who: "mara" }), "mara", null),
     CAME.waits,
   );
-  assert.equal(cameOf(stands({ is: "goal-not-done" }), "mara"), CAME.leftOff);
   assert.equal(
-    cameOf(stands({ is: "stuck", cause: "budget" }), "mara"),
+    cameOf(stands({ is: "goal-not-done" }), "mara", null),
+    CAME.leftOff,
+  );
+  assert.equal(
+    cameOf(stands({ is: "stuck", cause: "budget" }), "mara", null),
     CAME.budget,
   );
 });
 
+void test("at rest since before it was asked, it hasn't begun", () => {
+  const resting = stands({ is: "resting", since: 5 });
+  assert.equal(cameOf(resting, "mara", 9), CAME.unbegun);
+  assert.equal(cameOf(resting, "mara", 3)?.says, "Resting");
+});
+
 void test("says nothing where nobody knows how it stands", () => {
-  assert.equal(cameOf(null, "mara"), null);
+  assert.equal(cameOf(null, "mara", null), null);
 });
