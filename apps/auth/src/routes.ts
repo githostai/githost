@@ -2083,10 +2083,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/goal",
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 2,
-    // Measured in auth's own tests (rows-from-units.ts): at most 0 read and 0 written past the floor.
-    rows: { read: 10, written: 0 },
+    // Goal.ASKED_AMONG of its acts at most, where its goal now isn't the reader's own.
+    rows: { read: 60, written: 0 },
     summary:
-      "Its goal, the last call on one, and whether the caller may call it now, and why its live session rests (whoever may read its sessions, 2; a colleague gets the sentence alone, 1 more). `goal` is null when it has none: never set, cleared or called done.",
+      "Its goal, the last call on one, and whether the caller may call it now, and why its live session rests (whoever may read its sessions, 2; a colleague gets the sentence alone, 1 more). `goal` is null when it has none: never set, cleared or called done. `asked`, to whoever may read its sessions, is what they last asked of it themselves, where that isn't its goal now, and how it ended.",
   },
   {
     aspect: "goal",

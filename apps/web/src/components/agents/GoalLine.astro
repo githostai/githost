@@ -26,11 +26,16 @@ import type { SinceAsked } from "../../lib/account/work-where";
 import type { GoalActed } from "../../lib/account/goal-row";
 import { issuePath, profilePath, pullPath } from "../../lib/format";
 import { refKey, type RefsNow } from "../../lib/status-refs";
+import AskedLead from "./AskedLead.astro";
+import type { CameOf } from "../../lib/came-of";
 import ShownDone from "./ShownDone.astro";
 import { showsDone } from "../../lib/account/shows-done";
 import { readmeHtml } from "@githost/lib/project-markdown";
 
 interface Props {
+  /** What came of it, for the reader who asked: the goal then leads the page in their words (AskedLead). */
+  came?: CameOf | null | undefined;
+  askedAt?: number | null | undefined;
   goal: AgentProfile["goal"];
   /** The last call on it that says where it stands (profile.ts goalCall). */
   call: AgentProfile["goalCall"];
@@ -53,7 +58,7 @@ interface Props {
   /** The agent's page, where closing the goal's issue posts; null for a reader who doesn't act on it. */
   action: string | null;
 }
-const { goal, call, viewer, links, shows = null, since = null, short, unread, earlier, acted, action } = Astro.props;
+const { goal, call, viewer, links, shows = null, since = null, short, unread, earlier, acted, action, came = null, askedAt = null } = Astro.props;
 // An answer shows on the line that says who called it; a goal set now, on the goal itself.
 const sent = acted?.called === "sent";
 const setNow = sent && acted.verdict === undefined ? { "data-focus-on-load": "" } : {};
@@ -118,7 +123,20 @@ const READ_SHOWN = 15 * 60_000;
 const answer = heard !== null && call?.verdict === "not_yet" && call.pull === null && (heard.at === null || heard.at >= call.at);
 const justRead = heard !== null && heard.at !== null && Date.now() - heard.at < READ_SHOWN;
 ---
-{goal === null ? (
+{came !== null && of !== null ? (
+  <details class="goal-line goal-lead">
+    <summary {...setNow}><AskedLead at={askedAt} words={cut ?? sentence} came={came} /></summary>
+    <div class="goal-whole">
+      {cut !== null && <p class="goal-full">{sentence}</p>}
+      <p class="goal-meta">
+        {issueHref !== null && <><a href={issueHref}>{issueText}</a> · </>}
+        {askedAt !== null && <>Set by you <Time at={askedAt} /></>}{claims && goal.claimedAt !== null && <>; {short} said it's done <Time at={goal.claimedAt} /></>}{heard !== null && heard.at !== null && <>; {short} read it <Time at={heard.at} /></>}
+      </p>
+      {brief !== undefined && brief !== null && <div class="goal-body markdown" set:html={brief} />}
+      {earlier !== null && <p class="goal-meta"><a href={earlier}>The goals it had before</a></p>}
+    </div>
+  </details>
+) : goal === null ? (
   of !== null && (cut === null
     ? <p class="goal-line goal-plain"><span class="goal-label">{asked}</span> <span>{issueHref === null ? sentence : <a href={issueHref}>{sentence}</a>}<span class="goal-says">{stands}</span></span></p>
     : <details class="goal-line">
@@ -187,6 +205,7 @@ const justRead = heard !== null && heard.at !== null && Date.now() - heard.at < 
   .goal-line > summary::-webkit-details-marker { display: none; }
   /* Its chevron hangs into the inset, so "Asked for" starts where "Its work" does, a row without one. */
   .goal-line > summary::before { margin-inline-start: calc(-1 * (var(--chevron) + 0.25em + var(--space-inline))); } /* spacing: the chevron's own width and its gap, taken back */
+  .goal-lead > summary { align-items: flex-start; }
   .goal-says { color: var(--fg-default); font-weight: var(--fw-medium); }
   /* Under its goal, not a section of its own: it takes back the column's gap, as the goal's buttons do. */
   .goal-call { margin: calc(var(--space-inline) - var(--gap-section)) 0 0; }

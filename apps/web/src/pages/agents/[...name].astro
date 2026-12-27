@@ -13,8 +13,10 @@
 // A POST 2 (agentAct). Restore… posts to ./[...name]/restore.astro, which shows its new token once. Signed out: pages/-/profile.
 import { endDay } from "@githost/lib/end-day";
 import { HttpError } from "@githost/lib/http-error";
+import AskedOver from "../../components/agents/AskedOver.astro";
 import WorkWhere from "../../components/agents/WorkWhere.astro";
 import WriteBox from "../../components/agents/WriteBox.astro";
+import { CAME, cameOf } from "../../lib/came-of";
 import { movesOf } from "../../lib/account/moved";
 import { wentOnOf } from "../../lib/account/went-on";
 import OnCard from "../../components/agents/OnCard.astro";
@@ -728,7 +730,14 @@ const goalOpen = goalChanging ? "change" : goalAsked === "not-yet" ? "not_yet" :
 const goalWaitsHere = a !== null && a.goal !== null && goalWaitsOn(a.goal, a.creator, me.name);
 /** What the viewer asked of it themself: they came to read what became of that, whatever its last status is about (githost#1130). */
 const goalYours = a?.goal != null && me.name !== null && a.goal.setBy.toLowerCase() === me.name.toLowerCase();
-const goalFirst = goalWaitsHere || goalChanging || goalYours;
+/** Or what they asked before, finished or replaced: `a.asked` is null while its goal now is theirs. */
+const askedOver = a?.asked ?? null;
+/** The goal it was last done with is theirs, so the goal's own line has what came of it, and Not yet. */
+const metYours = a !== null && a.goal === null && a.goalCall?.verdict === "done" && askedOver !== null && askedOver.version === a.goalCall.version;
+const goalFirst = goalWaitsHere || goalChanging || goalYours || metYours;
+/** What came of it, in Home's words; null where the goal isn't the reader's own, and its line reads as it always has. */
+const came = a === null || head === null ? null : metYours ? CAME.done : goalYours ? (goalWaitsHere ? CAME.check : cameOf(head.stands, me.name)) : null;
+const askedAt = goalYours ? (a.goal?.setAt ?? null) : (askedOver?.setAt ?? null);
 // The header has Answer, the one act that stands out, so Send beside it is plain.
 // Not once they have just closed its question: then there is nothing to answer (githost#886).
 const headAnswers = head !== null && me.name !== null && !justClosedOne(Astro.url, login, Date.now()) && (head.asksNow?.login === me.name || (head.state.state === "asking" && head.state.label === "Waiting for you"));
@@ -1308,9 +1317,10 @@ const haltRunner = live === undefined ? null : (() => {
       <SinceLooked agent={login} />
       {a.sessions !== null && !gone && <AskedHere asked={asked} short={short} on={askedOn} stopped={halt !== null} working={head?.stands?.is === "working"} about={askedFor === null ? null : gist(askedFor)} at={codespace ? `${itsMachine}${itsMachine.includes("?") ? "&" : "?"}view=session` : null} action={here} />}
       {/* A goal they set, one that waits for their Done or Not yet, or that they're changing, is what they came for: before all else. */}
-      {goalFirst && <AgentGoal agent={a} viewer={me.name} short={short} login={login} live={live} state={st} here={here} acted={goalActed} mayAct={!gone && !isSelf} asks={asked?.unanswered ?? []} since={sinceGoal} open={goalOpen} />}
+      {askedOver !== null && !metYours && <AskedOver asked={askedOver} login={login} short={short} viewer={me.name} links={a.links} />}
+      {goalFirst && <AgentGoal came={came} askedAt={askedAt} agent={a} viewer={me.name} short={short} login={login} live={live} state={st} here={here} acted={goalActed} mayAct={!gone && !isSelf} asks={asked?.unanswered ?? []} since={sinceGoal} open={goalOpen} />}
       {on !== null && (
-        <OnCard status={on.latest} leftOff={head?.stands?.is === "goal-not-done"} wrote={head?.word?.yours === true ? head.word.at : null} asked={goalYours ? (a.goal?.setAt ?? null) : null} stopped={on.rest.stopped} words={on.rest.last} under={on.rest.under} computers={computers} links={a.links} login={login} short={short} state={st} showState={false} viewer={me.name} canAct={canAct && !revoked} keyOf={canAct && !revoked && startOwner?.org === true && !keyMine ? startOwner.login : undefined} yourLogin={sess?.yourLogin === true} notes={on.notes} comments={a.saidTo ?? []} before={on.before} live={live} afresh={a.afresh}>
+        <OnCard status={on.latest} leftOff={head?.stands?.is === "goal-not-done"} wrote={head?.word?.yours === true ? head.word.at : null} asked={askedAt} stopped={on.rest.stopped} words={on.rest.last} under={on.rest.under} computers={computers} links={a.links} login={login} short={short} state={st} showState={false} viewer={me.name} canAct={canAct && !revoked} keyOf={canAct && !revoked && startOwner?.org === true && !keyMine ? startOwner.login : undefined} yourLogin={sess?.yourLogin === true} notes={on.notes} comments={a.saidTo ?? []} before={on.before} live={live} afresh={a.afresh}>
           {waitingFor !== null && <WaitingWhy slot="why" {...waitingFor} />}
           {a.saidTo === null && <CouldntRead what={`what you said to ${short} in comments`} />}
           {mayWrite && <WriteBox all={messagesPath(login)} to={writeTo} title={writeTitle} login={login} short={short} action={here} tab={writeTab} draft={writeDraft} chain={readersChain} viewer={me.name} writerAgent={me.kind === "agent"} waits={waitsSaid} keys={keysThen === undefined ? null : { ...keysThen, href: startForKeys }} quiet={(idleNew || headAnswers) && a.answering === null} inCard saidHere answering={a.answering} />}

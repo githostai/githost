@@ -159,6 +159,7 @@ describe("an agent's goal", () => {
       goal: null,
       lastCall: null,
       met: null,
+      asked: null,
       mayCall: false,
       rest: null,
     });
@@ -723,6 +724,54 @@ describe("an agent's goal", () => {
       acts: [{ kind: "call" }, { kind: "claim" }, { kind: "set", goal: WORDS }],
       next: null,
     });
+  });
+
+  it("says what the reader last asked of it themself, where that isn't its goal now, and to nobody else (githost#1130)", async () => {
+    const asked = async (as: As = "person"): Promise<unknown> =>
+      Reflect.get(Object((await call(as, "GET", "/goal")).body), "asked");
+    await start(null);
+    expect(await asked()).toBeNull();
+    await inAgent((c) => {
+      c.sql
+        .exec(
+          "INSERT INTO AgentTree (accountId, creatorId, chain) VALUES (?1, ?2, ?3) " +
+            "ON CONFLICT (accountId) DO UPDATE SET creatorId = ?2, chain = ?3 RETURNING accountId",
+          AGENT,
+          LEAD,
+          JSON.stringify([LEAD, ACCOUNTS.person]),
+        )
+        .toArray();
+    });
+    // Theirs still: the goal itself says it.
+    await set();
+    await claim();
+    expect(await asked()).toBeNull();
+    // Given another by somebody else, before anybody answered.
+    const other = { sentence: "Count the boats", body: "", issue: null };
+    expect((await set(other, "lead")).status).toBeLessThan(300);
+    expect(await asked()).toMatchObject({
+      sentence: WORDS.sentence,
+      version: 1,
+      claimedAt: expect.any(Number) as number,
+      call: null,
+      ended: "replaced",
+    });
+    expect(await asked("lead")).toBeNull();
+    // Taken away, and done: each as it ended, whatever came after.
+    await set();
+    await set(null, "lead");
+    expect(await asked()).toMatchObject({ version: 3, ended: "taken-away" });
+    await set();
+    await claim();
+    await judge("done");
+    expect(await asked()).toMatchObject({
+      version: 4,
+      ended: "done",
+      call: { verdict: "done", by: ACCOUNTS.person, reason: "Because." },
+    });
+    await set(other, "lead");
+    expect(await asked()).toMatchObject({ version: 4, ended: "done" });
+    expect(JSON.stringify(await asked())).not.toContain(WORDS.body);
   });
 
   it("needs no words with a person's done, and does with a not yet or an agent's (githost#1142)", async () => {

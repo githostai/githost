@@ -1,0 +1,69 @@
+// What came of something the reader asked an agent for, in one set of words: first on that agent's own page, and against
+// each of theirs on Home (githost#1130). Pure.
+import { standingWords, type Stands } from "@githost/lib/standing";
+
+/** Whose move it is: what only the reader can move, what stopped, what's going on, and what's done. */
+export type Came = "waits" | "stopped" | "going" | "done";
+
+export interface CameOf {
+  readonly came: Came;
+  /** Plainly, with no full stop: "Ready for you to check". */
+  readonly says: string;
+}
+
+/** Said to be done isn't done: "someone in a hurry would tell the meeting it's done, and it isn't". */
+export const CAME = {
+  check: { came: "waits", says: "Ready for you to check" },
+  asks: { came: "waits", says: "Asks you something" },
+  startWaits: { came: "waits", says: "Hasn't started, and waits for you" },
+  waits: { came: "waits", says: "Waits for you" },
+  stopped: { came: "stopped", says: "Stopped" },
+  budget: { came: "stopped", says: "Stopped: out of budget" },
+  leftOff: { came: "stopped", says: "Left off, and isn't done" },
+  unstarted: { came: "stopped", says: "Hasn't started yet" },
+  noSign: { came: "stopped", says: "No sign of work now" },
+  going: { came: "going", says: "Still being worked on" },
+  done: { came: "done", says: "Done" },
+  replaced: { came: "stopped", says: "Not done: it was given another job" },
+  takenAway: { came: "stopped", says: "Not done: the job was taken back" },
+} as const satisfies Readonly<Record<string, CameOf>>;
+
+/** What came of the goal an agent has now, by how the agent stands; null where nobody knows how it does. */
+export function cameOf(
+  stands: Stands<string> | null,
+  viewer: string,
+): CameOf | null {
+  if (stands === null) return null;
+  const yours = stands.who?.toLowerCase() === viewer.toLowerCase();
+  const { label } = standingWords(stands, yours ? stands.who : viewer);
+  switch (stands.is) {
+    case "says-done":
+      return CAME.check;
+    case "asking":
+      return yours ? CAME.asks : { came: "going", says: label };
+    case "working":
+    case "starting":
+      return CAME.going;
+    case "goal-not-done":
+    case "ended":
+      return CAME.leftOff;
+    case "not-started":
+    case "didnt-start":
+      return CAME.unstarted;
+    case "stopped":
+      return CAME.stopped;
+    case "stuck":
+      return stands.cause === "budget"
+        ? CAME.budget
+        : { came: "stopped", says: label };
+    case "waiting":
+    case "goes-on":
+    case "resting":
+      return yours ? CAME.waits : { came: "going", says: label };
+    case "unheard":
+    case "revoked":
+    case "retired":
+    case "unavailable":
+      return { came: "stopped", says: label };
+  }
+}
