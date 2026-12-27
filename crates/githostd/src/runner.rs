@@ -14634,9 +14634,14 @@ fn taken_line(taken: &crate::api::TakenOver) -> String {
 }
 
 /// What an agent whose start waited for this computer is told (githost#1156): when it was asked for, as "tonight" may
-/// have passed by now.
+/// have passed by now. By this computer's clock: given it in UTC, a Claude told its person the wrong night.
 fn late_line(at: &str, by: Option<&str>, now: i64) -> String {
-    let hours = crate::util::parse_time(at).map_or(0, |then| (now - then) / 3600);
+    let then = crate::util::parse_time(at);
+    let when = then.and_then(crate::util::day_and_time).map_or_else(
+        || format!("at {at}"),
+        |here| format!("on {here}, by this computer's clock"),
+    );
+    let hours = then.map_or(0, |then| (now - then) / 3600);
     let ago = match hours {
         ..1 => String::new(),
         1 => ", about an hour ago".into(),
@@ -14644,7 +14649,7 @@ fn late_line(at: &str, by: Option<&str>, now: i64) -> String {
         _ => format!(", about {} days ago", hours / 24),
     };
     format!(
-        "\n{} asked for this at {at}{ago}. It waited for this computer to be back. A time in what you were asked, such \
+        "\n{} asked for this {when}{ago}. It waited for this computer to be back. A time in what you were asked, such \
          as \"tonight\", was meant from then, so it may have passed: say so on githost where that changes what to do.",
         by.unwrap_or("Someone")
     )
@@ -15266,22 +15271,24 @@ mod tests {
     fn an_agent_whose_start_waited_is_told_when_it_was_asked() {
         let at = "2026-12-25T21:00:00.000Z";
         let then = crate::util::parse_time(at).unwrap();
+        // The day and hour are this computer's, whichever zone that's in.
+        let when = crate::util::day_and_time(then).map_or_else(
+            || format!("at {at}"),
+            |here| format!("on {here}, by this computer's clock"),
+        );
+        assert!(!cfg!(unix) || when.contains("December 2"), "{when}");
         let said = |hours: i64| late_line(at, Some("mona"), then + hours * 3600);
-        assert!(
-            said(1).starts_with(&format!(
-                "\nmona asked for this at {at}, about an hour ago."
-            )),
-            "{}",
-            said(1)
-        );
-        assert!(said(9).contains(", about 9 hours ago."), "{}", said(9));
-        assert!(said(71).contains(", about 2 days ago."), "{}", said(71));
-        // A clock that's behind githost's says only when.
-        assert!(
-            said(-1).contains(&format!("{at}. It waited")),
-            "{}",
-            said(-1)
-        );
+        for (hours, ago) in [
+            (1, ", about an hour ago."),
+            (9, ", about 9 hours ago."),
+            (71, ", about 2 days ago."),
+            // A clock that's behind githost's says only when.
+            (-1, "."),
+        ] {
+            let line = said(hours);
+            let begins = format!("\nmona asked for this {when}{ago} It waited");
+            assert!(line.starts_with(&begins), "{line}");
+        }
     }
 
     #[test]
