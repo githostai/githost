@@ -17,7 +17,7 @@ const AGENT = "tide-tables";
 const LOGIN = `harbor/${AGENT}`;
 const REPO = "harbor/host";
 /** Another of the harbor's, given the same issue. */
-const OTHER = "harbor/docs-lead";
+const OTHER = "harbor/architect";
 const LOST = "Children under 12 wear a life jacket for the whole trip.";
 const RULES = ["Bring the boat back by six.", LOST, "Dogs are welcome."];
 const pageOf = (rules: readonly string[]): string =>
@@ -243,7 +243,7 @@ export default async function walk(w: Walk): Promise<void> {
     "another agent has the issue as its goal: the box isn't ticked, and says which",
     !ticked &&
       (await page.locator(".gf-closes").first().innerText()).includes(
-        "It's also what docs-lead has to finish",
+        "It's also what architect has to finish",
       ),
   );
   await shot("box-other-390");
