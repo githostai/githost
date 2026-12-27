@@ -40,6 +40,8 @@ export const pushedByMe = (
  *   own work (`came` "own"). Not "Made by": a file's history doesn't follow a rename, so the agent may have copied it.
  * - What the reader pushed says "Put here by you" ("pushed" is a word for people who know git), with "Not a githost page" under it. Never "Made by you": that would
  *   go by the commit's email, which anybody can type. Where the commit names somebody else, it says whom.
+ * - What anybody else put in a repository the reader works in says who first, and "Not a githost page" under it: two people
+ *   took it for a warning, on a page they had written themselves (githost#1142).
  * - Everything else says "Not a githost page" first, then who pushed it and where. A commit githost made from others',
  *   such as a merged pull request, says whose pull request that was, and never whoever pressed the button.
  */
@@ -51,6 +53,8 @@ export function lineOf(i: {
   readonly all: boolean;
   /** The version is one that the default branch holds, by githost's own record. */
   readonly landed: boolean;
+  /** The reader may change the repository: its pages are theirs and their colleagues'. */
+  readonly works?: boolean | undefined;
   /** The signed-in reader's login. */
   readonly me: string | null;
   /** What the reader is called: their login, and the name on their profile. */
@@ -122,6 +126,12 @@ export function lineOf(i: {
     by = `${pushed} ${login === me ? "you" : agent !== null ? `your agent ${mine(agent)}` : shown(login)}`;
     if (agent !== null) says = claim([login, agent]);
   }
+  if (from === null && by !== null && i.works === true)
+    return {
+      own: false,
+      first: by,
+      then: `${NOT_OURS}, ${place}.${says}`,
+    };
   return {
     own: false,
     first: NOT_OURS,

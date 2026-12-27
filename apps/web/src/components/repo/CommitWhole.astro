@@ -12,7 +12,7 @@ import Time from "../Time.astro";
 import Session from "../Session.astro";
 import Who from "../Who.astro";
 import Icon from "../Icon.astro";
-import { bodyOf, commitColorsPath, commitPath, short, pullCommitPath, comparePath, pullPath, subject, treePath } from "../../lib/format";
+import { askedAt, bodyOf, commitColorsPath, commitPath, short, pullCommitPath, comparePath, pullPath, subject, treePath } from "../../lib/format";
 import { shownOwner } from "../../lib/collab";
 import { withParam } from "../../lib/paging";
 import { withView, type DiffChoice } from "../../lib/diff-view";
@@ -88,7 +88,11 @@ const tell = straight === undefined || !linked || answer !== undefined ? undefin
   : request !== undefined ? `${issuePath(name, request)}?${new URLSearchParams({ tell: straight.by })}#comment-body`
   : `${newIssuePath(name)}?${new URLSearchParams({ body: `@${straight.by} In ${c.oid}: ` })}`;
 // What most people came for is the page itself, as this work left it, so it's at the top, however long the request under it.
-const pageAt = (path: string) => (straight === undefined ? undefined : pageAfter({ repo: name, oid: straight.head }, path));
+const pageAt = (path: string) => {
+  const page = straight === undefined ? undefined : pageAfter({ repo: name, oid: straight.head }, path);
+  // They judge on the page itself, and the question is here (githost#1142).
+  return page === undefined || answer === undefined || me === null ? page : askedAt(page, c.oid);
+};
 /** The most pages that are named there. */
 const PAGES = 3;
 const pages = straight?.pages ?? [];

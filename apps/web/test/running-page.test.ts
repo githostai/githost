@@ -151,11 +151,13 @@ const line = (
     version = "refs/heads/main",
     all = true,
     landed = false,
+    works = false,
   }: {
     me?: string | null;
     version?: string;
     all?: boolean;
     landed?: boolean;
+    works?: boolean;
   } = {},
 ) => {
   const said = lineOf({
@@ -164,6 +166,7 @@ const line = (
     changes,
     all,
     landed,
+    works,
     me,
     called: ["Ada Lovelace"],
     shown: (l) => l,
@@ -401,6 +404,20 @@ void test("a commit that githost recorded on the default branch is in the reposi
     NOT,
     "From commit 0123456, maybe not part of ada/trip. Put here by bo.",
   ]);
+  // Whoever works there is told who first: it's their page, or a colleague's. What may be anybody's still says so first.
+  assert.deepEqual(
+    line([change(packer), change("ada")], {
+      version,
+      landed: true,
+      works: true,
+    }),
+    [
+      "",
+      "Last put here by your agent packer",
+      `${NOT}, in ada/trip, as of commit 0123456.`,
+    ],
+  );
+  assert.equal(line([change("bo")], { version, works: true })[1], NOT);
   // Only a commit has it: a pull request's page says that it isn't merged, whatever came with it.
   assert.equal(
     standing("ada/trip", "refs/pull/9/head", true).place,

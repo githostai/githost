@@ -44,7 +44,8 @@ export default async function walk(w: Walk): Promise<void> {
     const r = await fetch(`${base}/api/v3${path}`, {
       method,
       headers: {
-        authorization: `Bearer ${seed.token}`,
+        // As she does it herself: by a token, her request would say "via" its name.
+        authorization: `Bearer ${seed.session}`,
         "content-type": "application/json",
       },
       body: JSON.stringify(body),
@@ -83,7 +84,11 @@ export default async function walk(w: Walk): Promise<void> {
     return (await page.locator("main").innerText()).replace(/\s+/g, " ");
   };
 
-  await commit("The boats page", "hire/boats.html", pageOf(RULES), null);
+  // Hers: a new reader whose page the agent seemed to have written that day doubted that it was the right one.
+  await api("PUT", `/repos/${REPO}/contents/hire/boats.html`, {
+    message: "The boats page",
+    content: Buffer.from(pageOf(RULES)).toString("base64"),
+  });
   const wanted = await ask(
     "Put the opening hours on the boats page",
     "People keep ringing to ask when we're open. We open at 9 and close at 6.",
@@ -153,6 +158,36 @@ export default async function walk(w: Walk): Promise<void> {
   await page.getByRole("link", { name: "what changed", exact: true }).click();
   await page.waitForTimeout(500);
   await shot("led-there-390");
+  // They judge on the page itself, which leads back to the question while it's asked, and says whose it is before anything
+  // that a new reader took for a warning.
+  await page
+    .getByRole("link", { name: "See the page with its changes" })
+    .click();
+  await page.waitForURL(/\/blob\?/);
+  const bar = (await page.locator(".rp-who").innerText()).replace(/\s+/g, " ");
+  check(
+    "the page's line says who put it there first, to whoever works there",
+    bar.startsWith(`Last put here by the agent ${AGENT}`) ||
+      bar.startsWith("Last put here by the agent harbor/"),
+    bar,
+  );
+  for (const width of [390, 1440])
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.emulateMedia({ colorScheme });
+      await page.waitForTimeout(500);
+      await shot(`page-${String(width)}-${colorScheme}`);
+    }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.getByRole("link", { name: "Say whether it's done" }).click();
+  await page.waitForURL(/#answer-h$/);
+  check(
+    "and from the page it's one press to the question",
+    await page.getByRole("heading", { name: "Is this done?" }).isVisible(),
+  );
+  await page.waitForTimeout(500);
+  await shot("back-to-the-question-390");
   const say = async (what: string, words: string, send: string) => {
     const form = page.locator("details.gf-open", { hasText: what }).first();
     await form.locator("summary").click();
