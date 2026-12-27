@@ -360,8 +360,12 @@ export function restWords(
       w?.account == null || !isAgentId(w.account)
         ? undefined
         : of.wrote?.(w.account, w.at ?? rest.at);
+    // Its last word to somebody counts for a while without being a question, as one that takes a question back.
+    const asks = (k !== "message" && k !== "mention") || w?.asks === true;
     const says =
-      stands === undefined ? null : awaitedWords(stands, writer !== undefined);
+      stands === undefined
+        ? null
+        : awaitedWords(stands, writer !== undefined || !asks);
     const wrote = writer === undefined ? undefined : who(writer);
     const clause: RestClause = {
       ...clauseOf(k, from, thing, rest.wakeAt),
@@ -370,11 +374,13 @@ export function restWords(
           ? null
           : { ...says, login: person.login },
       question:
-        k === "message" && person !== undefined && w?.account != null
+        k === "message" && asks && person !== undefined && w?.account != null
           ? (of.asked?.(w.account) ?? null)
           : null,
       wrote:
-        wrote === undefined ? null : { text: wrote.login, href: wrote.href },
+        wrote === undefined || !asks
+          ? null
+          : { text: wrote.login, href: wrote.href },
     };
     return k === "key"
       ? {
@@ -430,6 +436,26 @@ export function restWords(
         wroteBack,
         reviewed,
       };
+}
+
+/**
+ * The rest of one that says its goal is done: an answer from another agent isn't waited for any more, whether or not it
+ * took its question back (githost#1148). What it asked a person is still theirs to answer.
+ */
+export function restOnceDone(rest: RestShown | null): RestShown | null {
+  if (rest?.kind !== "waiting") return rest;
+  const { asking } = rest;
+  return {
+    ...rest,
+    clauses: rest.clauses.filter(
+      (c) =>
+        !(
+          (c.kind === "message" || c.kind === "mention") &&
+          c.from?.text.includes("/") === true
+        ),
+    ),
+    asking: asking?.includes("/") === true ? null : asking,
+  };
 }
 
 /** An ask of a repository's or an account's, in a rest's `thing`. */

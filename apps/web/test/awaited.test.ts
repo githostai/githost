@@ -8,6 +8,7 @@ import {
   type AwaitedStands,
 } from "../src/lib/account/awaited.ts";
 import {
+  restOnceDone,
   restWords,
   type RestRead,
   type RestWhat,
@@ -127,7 +128,7 @@ void test("what it asked whoever it waits for is quoted: the newest, and never t
   );
   const who = (id: number) => ({ login: `harbor/${String(id)}`, href: "/" });
   const clause = (on: string, words?: string) => {
-    const w = restWords(rest(what({ on })), who, () => undefined, {
+    const w = restWords(rest(what({ on, asks: true })), who, () => undefined, {
       asked: () => words,
     });
     return w?.kind === "waiting" ? w.clauses[0]?.question : undefined;
@@ -163,7 +164,7 @@ void test("once somebody has written to it since it asked, nobody is told to sta
   const forYou = stands({ is: "asking", forYou: true });
   assert.deepEqual(awaitedWords(forYou, true), awaitedWords(forYou));
   const shown = restWords(
-    rest(what({ on: "message", at: 10 })),
+    rest(what({ on: "message", asks: true, at: 10 })),
     (id) => ({ login: `harbor/${String(id)}`, href: "/" }),
     () => undefined,
     {
@@ -174,4 +175,29 @@ void test("once somebody has written to it since it asked, nobody is told to sta
   const clause = shown?.kind === "waiting" ? shown.clauses[0] : undefined;
   assert.equal(clause?.wrote?.text, "harbor/5");
   assert.equal(clause.awaited?.held, false);
+});
+
+void test("a question taken back isn't quoted, and one that says it's done waits for no other agent", () => {
+  const shown = (o: Partial<RestWhat>) =>
+    restWords(
+      rest(what({ on: "message", ...o })),
+      (id) => ({
+        login: id === LEAD ? "harbor/lead" : "mara",
+        href: "/",
+      }),
+      () => undefined,
+      { stands: () => stands({ is: "stopped" }), asked: () => "Which zone?" },
+    );
+  const first = (r: ReturnType<typeof shown>) =>
+    r?.kind === "waiting" ? r.clauses[0] : undefined;
+  // Its last word to the other, which asks nothing: how that one is, and nothing that has to be done.
+  const told = first(shown({}));
+  assert.deepEqual([told?.question, told?.awaited?.then], [null, ""]);
+  const asked = shown({ asks: true });
+  assert.equal(first(asked)?.question, "Which zone?");
+  assert.equal(first(restOnceDone(asked)), undefined);
+  assert.equal(
+    first(restOnceDone(shown({ asks: true, account: 5 })))?.from?.text,
+    "mara",
+  );
 });

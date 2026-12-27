@@ -122,15 +122,16 @@ const lasting = (says: string, since: number | null): AwaitedWords => ({
 const START = ", so this won't move until somebody starts it";
 
 /**
- * Null where there's nothing to say that the reader could use. `wrote`: somebody has written to the one that waits since,
- * and may have settled it, so how the other stands is still said, and what it would take is no longer known.
+ * Null where there's nothing to say that the reader could use. `unsure`: it isn't known to be held up on the other. Somebody
+ * has written to it since and may have settled it, or it only wrote to the other and asked nothing. How the other stands is
+ * still said, and what it would take isn't.
  */
 export function awaitedWords(
   s: AwaitedStands,
-  wrote = false,
+  unsure = false,
 ): AwaitedWords | null {
   const words = standsWords(s);
-  return !wrote || words === null || words.then === ""
+  return !unsure || words === null || words.then === ""
     ? words
     : plain(words.says);
 }

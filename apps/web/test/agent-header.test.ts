@@ -1395,6 +1395,45 @@ void test("a review is news until the agent says again that its goal is done (gi
   assert.equal(head("says_done"), null);
 });
 
+void test("once it says it's done it waits for whoever answers that, and for no agent it had asked (githost#1148)", () => {
+  const live: AgentSession = {
+    ...endedSession,
+    state: "asleep",
+    endedAt: null,
+    endedWhy: null,
+    stopCause: null,
+    endedBy: null,
+  };
+  const head = (state: "working" | "says_done", asking: string) =>
+    seen({
+      goal: { state, stateAt: 2_000, setBy: "ines" },
+      resting: {
+        kind: "waiting",
+        clauses: [],
+        since: 2_000,
+        asking,
+        asked: null,
+        wroteBack: null,
+        reviewed: null,
+      },
+      sessions: {
+        sessions: [live],
+        compact: { state: "asleep", since: 2_000, session: "s1" },
+        live,
+        budget: null,
+        yourLogin: false,
+      },
+    }).stands;
+  const seenAs = (...of: Parameters<typeof head>) => {
+    const stands = head(...of);
+    return [stands?.is, stands?.who];
+  };
+  assert.deepEqual(seenAs("working", "ada/scout"), ["asking", "ada/scout"]);
+  assert.deepEqual(seenAs("says_done", "ada/scout"), ["says-done", "ines"]);
+  // What it asked a person is still theirs to answer.
+  assert.deepEqual(seenAs("says_done", "ada"), ["asking", "ada"]);
+});
+
 void test("written to just before it stopped with its goal open, it rests, and says when and by whom to whoever set it (githost#1067)", () => {
   const asleep: AgentSession = {
     ...endedSession,
