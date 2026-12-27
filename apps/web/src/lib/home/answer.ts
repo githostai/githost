@@ -804,6 +804,21 @@ export function needSaid(
   };
 }
 
+/** How many entries show before the rest fold. */
+const TROUBLES_SHOWN = 3;
+
+/**
+ * The entries shown, and those a press away. One alone is never folded: the line that says there's one more takes a
+ * phone as much room as the entry, and hid the one agent its reader had asked for something (githost#1130).
+ */
+export function foldedOf(
+  entries: readonly Trouble[],
+): readonly [readonly Trouble[], readonly Trouble[]] {
+  const shown =
+    entries.length === TROUBLES_SHOWN + 1 ? entries.length : TROUBLES_SHOWN;
+  return [entries.slice(0, shown), entries.slice(shown)];
+}
+
 /** What the entries past the first few are, for the press that shows them: "Also: 5 agents not getting messages, 2 waiting for a limit". */
 export function moreWords(more: readonly Trouble[]): string {
   const wrong = more.filter(isWrong).length;
