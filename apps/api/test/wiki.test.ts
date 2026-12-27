@@ -35,9 +35,26 @@ describe("a wiki over REST", () => {
       ["DELETE", ""],
     ] as const;
     for (const [method, sub] of routes)
-      for (const who of ["signed out", "person"] as const) {
+      for (const who of ["signed out", "person", "outsider"] as const) {
         const answer = async (name: string) => {
-          const w = fakeWorld({ repos });
+          const w = fakeWorld({
+            repos,
+            // What the owner's Tenant says each may read: `person` the wiki's repository, `outsider` nothing.
+            tenant: (s) =>
+              s.path === "/projects/standing"
+                ? {
+                    status: 200,
+                    body: {
+                      standing: "outside",
+                      cap: null,
+                      membersOnly: null,
+                      unasked: [],
+                      teams: [],
+                      readable: who === "person" ? [501] : [],
+                    },
+                  }
+                : undefined,
+          });
           const r = await call(
             w,
             method,
@@ -78,11 +95,21 @@ describe("a wiki over REST", () => {
           who,
           ...never,
         });
-        expect({ method, sub, who, ...wiki }).toEqual({
+        const { directory: missing, ...nothing } = await answer("nothing.wiki");
+        expect({ method, sub, who, ...asAny }).toEqual({
           method,
           sub,
           who,
-          ...(await answer("nothing.wiki")),
+          ...nothing,
+        });
+        // Who may read it is settled before a delete does anything (rest/silent-http.ts), and there a name nothing has
+        // ends, as a wiki does for whoever can't read it. For somebody who can, the delete goes on to find no such name.
+        const goesOn = method === "DELETE" && who === "person";
+        expect({ method, sub, who, directory: wiki.directory }).toEqual({
+          method,
+          sub,
+          who,
+          directory: goesOn ? missing + 1 : missing,
         });
         expect(wiki.repo).toBe(0);
       }
