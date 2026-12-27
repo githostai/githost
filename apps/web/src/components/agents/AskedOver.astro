@@ -6,7 +6,7 @@
  * @example <AskedOver asked={a.asked} login="ines/scout" short="scout" viewer="ines" links={a.links} />
  */
 import type { AgentProfile } from "../../lib/account/profile";
-import { CAME } from "../../lib/came-of";
+import { CAME, endedWithout } from "../../lib/came-of";
 import { gist } from "../../lib/feedrows";
 import { goalSetPath, issuePath, profilePath, pullPath } from "../../lib/format";
 import { refKey, type RefsNow } from "../../lib/status-refs";
@@ -27,14 +27,16 @@ const on = issue === null ? undefined : (links.get(refKey({ repo: issue.reposito
 const named = issue === null ? null : `${issue.repository}#${String(issue.number)}`;
 const said = asked.sentence.trim();
 const words = said !== "" && said !== named ? said : (on?.title ?? "An issue you can't read");
-const came = { done: CAME.done, replaced: CAME.replaced, "taken-away": CAME.takenAway }[asked.ended];
+/** It said it was done, and nobody has answered that. */
+const claimed = asked.ended !== "done" && asked.claimedAt !== null && (call === null || asked.claimedAt > call.at);
+const came = asked.ended === "done" ? CAME.done : endedWithout(asked.ended, claimed);
 const pull = call?.pull == null ? undefined : (links.get(refKey(call.pull)) ?? undefined);
 const reason = call === null ? "" : gist(call.reason);
 ---
 <div class="ao ink-links">
   <p><AskedLead at={asked.setAt} words={gist(words, 200)} came={came} work={asked.ended === "done" && call?.pull != null && pull !== undefined ? { repo: call.pull.repo, pull: call.pull.number } : null} /></p>
   {call !== null && <p class="ao-more">{call.by === viewer ? "You" : <a href={profilePath(call.by)}>{call.by}</a>} {call.pull !== null ? <>{call.verdict === "done" ? "merged" : "asked for changes on"} {pull === undefined ? "its pull request" : <a href={pullPath(call.pull.repo, call.pull.number)}>{pull.title}</a>}</> : call.verdict === "done" ? "called it done" : "said not yet"} <Time at={call.at} format="words" />{call.pull === null && reason !== "" ? <>: “{reason}”</> : "."}</p>}
-  {asked.ended !== "done" && asked.claimedAt !== null && (call === null || asked.claimedAt > call.at) && <p class="ao-more">{short} said it was done <Time at={asked.claimedAt} format="words" />, and nobody answered.</p>}
+  {claimed && asked.claimedAt !== null && <p class="ao-more">{short} said it was done <Time at={asked.claimedAt} format="words" />, and nobody answered.</p>}
   <p class="ao-more">{on !== undefined && issue !== null && <><a href={issuePath(issue.repository, issue.number)}>{named}</a> · </>}<a href={goalSetPath(login, asked.setAt)}>What {short} said then</a></p>
 </div>
 <style>

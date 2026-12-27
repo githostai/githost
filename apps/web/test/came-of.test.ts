@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { STANDINGS, type Stands } from "@githost/lib/standing";
-import { CAME, cameOf } from "../src/lib/came-of.ts";
+import { CAME, cameOf, endedWithout } from "../src/lib/came-of.ts";
 
 const stands = (over: Partial<Stands<string>>): Stands<string> => ({
   is: "working",
@@ -47,4 +47,10 @@ void test("at rest since before it was asked, it hasn't begun", () => {
 
 void test("says nothing where nobody knows how it stands", () => {
   assert.equal(cameOf(null, "mara", null), null);
+});
+
+void test("one said to be done that nobody looked at isn't called not done", () => {
+  assert.match(endedWithout("replaced", false).says, /^Not done/);
+  for (const ended of ["replaced", "retired"] as const)
+    assert.match(endedWithout(ended, true).says, /^Its agent said it was done/);
 });

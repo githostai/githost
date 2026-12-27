@@ -26,8 +26,6 @@ export const CAME = {
   unbegun: { came: "going", says: "Hasn't begun on it" },
   going: { came: "going", says: "Still being worked on" },
   done: { came: "done", says: "Done" },
-  replaced: { came: "stopped", says: "Not done: it was given another job" },
-  takenAway: { came: "stopped", says: "Not done: the job was taken back" },
 } as const satisfies Readonly<Record<string, CameOf>>;
 
 /** What came of the goal an agent has now, by how the agent stands and when it was asked; null where nobody knows how it stands. */
@@ -67,10 +65,32 @@ export function cameOf(
         : askedAt !== null && stands.since !== null && stands.since < askedAt
           ? CAME.unbegun
           : { came: "going", says: label };
+    case "retired":
+      return endedWithout("retired", false);
     case "unheard":
     case "revoked":
-    case "retired":
     case "unavailable":
       return { came: "stopped", says: label };
   }
+}
+
+/**
+ * How a request ended whose agent was taken off it. Said to be done and never answered (`claimed`) isn't "not done": nobody
+ * looked.
+ */
+export function endedWithout(
+  ended: "replaced" | "retired" | "taken-away",
+  claimed: boolean,
+): CameOf {
+  const says =
+    ended === "taken-away"
+      ? "Not done: the job was taken back"
+      : ended === "retired"
+        ? claimed
+          ? "Its agent said it was done, and retired"
+          : "Not done: its agent has retired"
+        : claimed
+          ? "Its agent said it was done, and was given another job"
+          : "Not done: its agent was given another job";
+  return { came: "stopped", says };
 }

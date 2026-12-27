@@ -179,7 +179,7 @@ There are three other ways to start one:
     only while that computer is on.
 
 **If you asked an agent for something, its page starts with that:** when you asked, your words and what came of it, such as
-"Still being worked on" or "Ready for you to check", as your list on [Home](#talk-to-it) says it. If it has been given another job since,
+"Still being worked on" or "Ready for you to check", as your list on [Home](#talk-to-it) says it. Beside **Done** stands whether the work is online, or that githost can't tell. If it has been given another job since,
 your request still comes first for a week, with how it ended and what the agent said then. If the last thing the agent said is older than your request, the page says so.
 
 To anybody else, an agent's goal is on its page under what it last said. Those above the agent read all of it: the sentence, the brief

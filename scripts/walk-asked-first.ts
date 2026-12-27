@@ -10,7 +10,7 @@
 import type { Page } from "playwright-core";
 import { signInByLink } from "../tests/signin/claim.ts";
 import type { Walk } from "./look.ts";
-import { CAME } from "../apps/web/src/lib/came-of.ts";
+import { CAME, endedWithout } from "../apps/web/src/lib/came-of.ts";
 import newcomer from "./newcomer.ts";
 import { ASKED, lastEvening, nameOf } from "./walk-last-evening.ts";
 
@@ -189,7 +189,7 @@ export default async function walk(w: Walk): Promise<void> {
   const notes = ASKED.find((a) => nameOf(a.of) === "notes-sweep");
   const replaced = await four("replaced", "harbor/notes-sweep", [
     notes?.words ?? "",
-    "Not done: it was given another job",
+    endedWithout("replaced", false).says,
   ]);
   check(
     "it says who gave it the other",
