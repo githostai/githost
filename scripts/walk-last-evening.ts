@@ -295,6 +295,32 @@ export default async function walk(w: Walk): Promise<void> {
     count.startsWith(`You asked for ${String(list.length)} things`),
     count,
   );
+  // What the last reader went to each agent's page for: the boats pictured so far, and the links left.
+  const behind = await all
+    .locator("li:has(.yr-going, .yr-stopped):not(:has(.yr-words))")
+    .allInnerTexts();
+  check(
+    "each at work or left off says how far it came",
+    ASKED.every((a) => !behind.some((t) => t.includes(a.words))),
+    behind,
+  );
+  // From one of them and back, it's as they left it.
+  await all.locator("li a").first().click();
+  await page.waitForLoadState();
+  await page.goBack();
+  await page.waitForTimeout(600);
+  check(
+    "it's still open for whoever comes back to it",
+    await all.locator("li").first().isVisible(),
+  );
+  await all.locator("summary").click();
+  await page.waitForTimeout(200);
+  await page.reload();
+  await page.waitForTimeout(600);
+  check(
+    "folded, it stays folded",
+    !(await all.locator("li").first().isVisible()),
+  );
   await whereabouts("/?since=today");
   await whereabouts("/agents");
   for (const width of [1440, 390])
@@ -310,7 +336,8 @@ export default async function walk(w: Walk): Promise<void> {
       await page.setViewportSize({ width, height: 844 });
       await page.emulateMedia({ colorScheme });
       await page.goto(`${base}/`);
-      await all.locator("summary").click();
+      if (!(await all.locator("li").first().isVisible()))
+        await all.locator("summary").click();
       const over = await page.evaluate<number>(
         "document.documentElement.scrollWidth - innerWidth",
       );

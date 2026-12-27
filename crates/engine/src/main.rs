@@ -57,6 +57,7 @@ mod tags;
 mod forks;
 mod code;
 mod owners;
+mod pace;
 mod pathgrant;
 mod make;
 mod markdown;
@@ -371,6 +372,7 @@ fn main() {
     flight::builds();
     let cfg = Cfg { data, gateway, inbound, egress: String::new(), grants: Arc::default(), fill: Arc::default(), wait: crate::flight::WAIT_CAP };
     highlight::warm();
+    pace::at_start();
     let server = tiny_http::Server::http(&listen).expect("listen");
     println!("engine listening on {}{}", server.server_addr().to_ip().expect("ip address"), if is_reader { " as a reader" } else { "" });
     std::io::stdout().flush().ok();
