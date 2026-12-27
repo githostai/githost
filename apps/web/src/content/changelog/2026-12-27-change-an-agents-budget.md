@@ -1,7 +1,7 @@
 ---
 title: "Say how much more an agent may spend"
 date: "2026-12-27"
-order: 7
+order: 8
 added: "2026-12-27T14:00:00Z"
 docs:
   label: "Budgets"
