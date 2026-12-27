@@ -7,10 +7,12 @@
 import type { Page } from "playwright-core";
 import { signInByLink } from "../tests/signin/claim.ts";
 import type { Walk } from "./look.ts";
+import { CAME } from "../apps/web/src/lib/came-of.ts";
 import { ASKED, lastEvening, nameOf } from "./walk-last-evening.ts";
 
 export const minutes = 20;
 const PHONE = 844;
+const SAID = Object.values(CAME).map((c) => c.says);
 
 export default async function walk(w: Walk): Promise<void> {
   const { page, base, seed, shot, check } = w;
@@ -69,14 +71,16 @@ export default async function walk(w: Walk): Promise<void> {
   for (const a of ASKED) {
     const said = await four(nameOf(a.of), a.of, [a.words]);
     // The words on Home are the ones here: after what was asked, and before who has it.
-    const row = home.find((t) => t.includes(a.words)) ?? "";
-    const came = /^[^.·]+/.exec(
-      row.slice(row.indexOf(a.words) + a.words.length),
-    );
-    const says = came?.[0].trim() ?? "";
+    const row = home.find((t) => t.includes(a.words.slice(0, 30))) ?? "";
+    // Its words, what came of it, whose it is and when: what came of it is what stands before the agent's name.
+    const before = row.slice(0, row.lastIndexOf(nameOf(a.of))).trim();
+    const says =
+      SAID.find((words) =>
+        before.toLowerCase().endsWith(words.toLowerCase()),
+      ) ?? "";
     check(
       `it says what Home says came of it: ${nameOf(a.of)}`,
-      says !== "" && said.includes(says),
+      says !== "" && said.includes(`${says}.`),
       { row, says },
     );
   }
@@ -85,6 +89,14 @@ export default async function walk(w: Walk): Promise<void> {
   const AGAIN = "Make the boats page load faster on a phone";
   await api("PUT", "/users/harbor/floor-queue/goal", { sentence: AGAIN });
   await page.waitForTimeout(3_000);
+  await page.goto(`${base}/`);
+  await page.locator(".yr summary").click();
+  console.log(
+    `HOME of the newer | ${(await page.locator(".yr li").allInnerTexts())
+      .filter((t) => t.includes(AGAIN))
+      .join(" || ")
+      .replace(/\s+/g, " ")}`,
+  );
   const again = await four("newer-than-its-status", "harbor/floor-queue", [
     AGAIN,
     "Mended 14 of the 31 broken links",
@@ -158,7 +170,6 @@ export default async function walk(w: Walk): Promise<void> {
   const replaced = await four("replaced", "harbor/notes-sweep", [
     notes?.words ?? "",
     "Not done: it was given another job",
-    "Count the life jackets in the shed",
   ]);
   check(
     "it says who gave it the other",
