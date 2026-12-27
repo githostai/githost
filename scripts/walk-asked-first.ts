@@ -95,7 +95,7 @@ export default async function walk(w: Walk): Promise<void> {
     again.slice(0, 600),
   );
 
-  // Somebody else in the organization, who asked for none of it, and then gives one of the agents another job.
+  // Somebody else in the organization, who asked for none of it.
   const send = async (
     method: string,
     path: string,
@@ -124,9 +124,9 @@ export default async function walk(w: Walk): Promise<void> {
     "ines",
     "ines",
   );
-  const joins = (role: string): Promise<unknown> =>
-    send("PUT", "/api/admin/orgs/harbor/members/ines", seed.token, { role });
-  await joins("member");
+  await send("PUT", "/api/admin/orgs/harbor/members/ines", seed.token, {
+    role: "member",
+  });
   const browser = page.context().browser();
   if (browser === null) throw new Error("no browser");
   const hers = await browser.newContext();
@@ -146,10 +146,13 @@ export default async function walk(w: Walk): Promise<void> {
     !/You asked/.test(colleague),
     colleague.slice(0, 600),
   );
-  await joins("owner");
-  await send("PUT", "/api/v3/users/harbor/notes-sweep/goal", ines.token, {
-    sentence: "Count the life jackets in the shed",
-  });
+  // The agent that leads it gives it another job, before the first was finished.
+  await send(
+    "PUT",
+    "/api/v3/users/harbor/notes-sweep/goal",
+    seed.agents["harbor/lead"] ?? "",
+    { sentence: "Count the life jackets in the shed" },
+  );
   await page.waitForTimeout(3_000);
   const notes = ASKED.find((a) => nameOf(a.of) === "notes-sweep");
   const replaced = await four("replaced", "harbor/notes-sweep", [
@@ -158,15 +161,9 @@ export default async function walk(w: Walk): Promise<void> {
     "Count the life jackets in the shed",
   ]);
   check(
-    "it says who has it now",
-    /ines/.test(replaced),
+    "it says who gave it the other",
+    /lead asked for/.test(replaced),
     replaced.slice(0, 600),
-  );
-  await four(
-    "asker-of-the-newer",
-    "harbor/notes-sweep",
-    ["Count the life jackets in the shed"],
-    herPage,
   );
   await hers.close();
 }
