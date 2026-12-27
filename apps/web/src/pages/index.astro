@@ -407,7 +407,7 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
                 <li class="item-row">
                   <div class="item-main">
                     {/* An issue's title names what was wrong, and alone under "Done" it reads as if that were still so (githost#1135). */}
-                    <span class="hm-closed">Closed:</span> <a class="item-title" href={issuePath(d.repo, d.number)}>{d.title !== "" ? d.title : `Issue #${String(d.number)}`}</a>
+                    <p class="hm-closed-line"><span class="hm-closed">Closed:</span> <a class="item-title" href={issuePath(d.repo, d.number)}>{d.title !== "" ? d.title : `Issue #${String(d.number)}`}</a></p>
                     <p class="meta-line facts-line"><span><a href={repoPath(d.repo)}>{d.repo}</a></span>{d.see !== null && <span><a href={d.see.href}>{d.see.words}<span class="sr-only">: {d.title !== "" ? d.title : `issue #${String(d.number)}`}</span></a></span>}<span><Time at={d.at} format="words" /></span></p>
                   </div>
                 </li>
@@ -516,6 +516,8 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
   }
   .hm-move-first { display: inline-block; }
   .hm-move-first::first-letter { text-transform: uppercase; }
+  .hm-closed-line { margin: 0; }
+  .hm-closed-line .item-title { display: inline; }
   .hm-closed { color: var(--fg-muted); }
   .hm-done-left { padding: var(--pad-sheet); border-top: 1px solid var(--border-muted); font-size: var(--text-sm); color: var(--fg-muted); }
   /* The issue is what a row here is about: beside its repository's link and the pull request's, it has to look like one too (githost#1087). */
