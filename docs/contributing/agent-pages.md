@@ -231,7 +231,7 @@ A new fact about an agent is a row, unless somebody has to act on it.
   **Waiting** on them, never the machine or why, which auth tells that person alone. An organization's
   computer is named to them all, as a plain **Waiting**.
 - **A wake held on a computer that's off promises no end.** Repo gives up on an agent's start after 15 minutes, and never on a
-  wake, so where the session is asleep the line ends "It carries on by itself then." (`held-words.ts`), and the box
+  wake, so where the session is asleep the line ends "The agent carries on by itself then." (`held-words.ts`), and the box
   says that what's written is read once the computer is back. A computer that went offline without a word is `lost`,
   which says instead whether the agent moves (githost#932).
 - **A session that ended, with nothing else holding the agent,** says under its state, to whoever may write to it:

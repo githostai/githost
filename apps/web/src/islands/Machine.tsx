@@ -1097,7 +1097,7 @@ function Starting({
     left === "" ? words.line : left.charAt(0).toUpperCase() + left.slice(1)
   )
     // After how many work there, "It" would be the codespace.
-    .replace(/^It /, `${short} `);
+    .replace(/^(?:It|The agent) /, `${short} `);
   return (
     <>
       {/* Somebody may have come by a link: the heading says who waits. */}

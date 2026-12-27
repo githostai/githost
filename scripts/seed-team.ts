@@ -2807,8 +2807,12 @@ function held(): void {
     });
   });
   at(13, "start night-build on it, turned off", async () => {
+    // Asked for in words, so that whoever comes back to it can tell whether they still want it (githost/githost#1156).
     await call("POST", `/api/v3/users/${P}/night-build/sessions`, maraToken, {
       runner: hers,
+      goal: "The site is built from main and no page is over 200 KB",
+      message:
+        "Build the site tonight from main. If a page is over 200 KB, say which and what makes it large, and don't change anything yet.",
     });
   });
   // And one on the organization's laptop, which is off too: it waits for that, and for nobody (githost#763).

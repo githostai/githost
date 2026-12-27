@@ -469,7 +469,7 @@ void test("heldAsk: a start held on the viewer's codespace or computer, in heldW
   assert.equal(heldAsk(held("codespace", "sandbox"), 7)?.at, null);
   assert.deepEqual(heldAsk(held("computer", "offline"), 7), {
     head: "Waiting for you to start garden",
-    line: "Waiting for you to start garden: turn it on and run githost-runner there. It starts by itself if garden connects within 15 minutes. After that, start it again.",
+    line: "Waiting for you to start garden: turn it on and run githost-runner there. The agent starts by itself if garden connects within 15 minutes. After that, start it again.",
     at: { href: "/settings/runners", label: "Open garden" },
     lasts: false,
   });
@@ -484,13 +484,13 @@ void test("heldAsk: a start held on the viewer's codespace or computer, in heldW
     lasts: true,
   } as const;
   assert.partialDeepStrictEqual(heldAsk({ asks: lasting, asleep: false }, 7), {
-    line: "Waiting for you to start garden: turn it on and run githost-runner there. It starts by itself then, even days from now.",
+    line: "Waiting for you to start garden: turn it on and run githost-runner there. The agent starts by itself then, even days from now.",
     lasts: true,
   });
   // Asleep there, its wake is what waits, and no wake gives up after 15 minutes (githost#932).
   assert.deepEqual(heldAsk(held("computer", "offline", true), 7), {
     head: "Waiting for you to start garden",
-    line: "Waiting for you to start garden: turn it on and run githost-runner there. It carries on by itself then.",
+    line: "Waiting for you to start garden: turn it on and run githost-runner there. The agent carries on by itself then.",
     at: { href: "/settings/runners", label: "Open garden" },
     lasts: false,
   });
@@ -533,13 +533,13 @@ void test("heldAsk: an organization's computer is named to everyone and nobody's
   });
   assert.deepEqual(heldAsk(held("computer", "offline", "laptop"), 8), {
     head: "Waiting for laptop",
-    line: "Waiting for laptop to come back. It starts by itself if laptop connects within 15 minutes. After that, start it again.",
+    line: "Waiting for laptop to come back. The agent starts by itself if laptop connects within 15 minutes. After that, start it again.",
     at: null,
     lasts: false,
   });
   assert.equal(
     heldAsk(held("computer", "offline", "laptop", true), 8)?.line,
-    "Waiting for laptop to come back. It carries on by itself then.",
+    "Waiting for laptop to come back. The agent carries on by itself then.",
   );
   assert.deepEqual(heldAsk(held("computer", null, null), 8, "mara"), {
     head: "Waiting",

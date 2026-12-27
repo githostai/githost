@@ -112,12 +112,13 @@ export function heldWords(h: Held): HeldWords {
   const cannot = h.on === "computer" ? cannotStartOf(h.waits) : null;
   if (cannot !== null)
     return CANNOT_START[cannot](n, h.on === "computer" && h.mine === true);
+  // Never "It", which would read as the computer the words before it are about.
   const then =
     h.on === "computer" && h.asleep === true
-      ? "It carries on by itself then."
+      ? "The agent carries on by itself then."
       : h.on === "computer" && h.lasts === true
-        ? "It starts by itself then, even days from now."
-        : `It starts by itself if ${n} connects within 15 minutes. After that, start it again.`;
+        ? "The agent starts by itself then, even days from now."
+        : `The agent starts by itself if ${n} connects within 15 minutes. After that, start it again.`;
   if (h.on === "computer" && h.waits === "offline" && h.mine === true)
     return {
       head: `Waiting for you to start ${n}`,
