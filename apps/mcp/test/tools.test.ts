@@ -5169,6 +5169,8 @@ describe("the watch tools", () => {
       environment: "shop",
     });
     expect(at(answer, "says")).toContain("Merged isn't live yet");
+    // The argument by its own name: one agent passed `watch_until_live` itself, and was refused (githost#1138).
+    expect(at(answer, "says")).toContain('`live`: "' + MERGED + '"');
   });
 
   it("watch on an issue or pull request with a why waits for it once instead of subscribing, and unwatch by id removes that", async () => {
@@ -9326,6 +9328,7 @@ describe("turn_end and turn_rest", () => {
     issue: { repository: "mona/kiosk", number: 7 },
     version: 3,
     state: "working",
+    setBy: 7,
   };
   const until = Date.UTC(2026, 11, 18, 9);
   const facts = [
@@ -9437,6 +9440,7 @@ describe("turn_end and turn_rest", () => {
         sentence: "Index the field notes",
         version: 3,
         state: "working",
+        set_by: 7,
       },
       waiting: [
         {

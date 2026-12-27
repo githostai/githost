@@ -1718,6 +1718,7 @@ describe("an agent's goal", () => {
         issue: null,
         version: 1,
         state: "working",
+        setBy: ACCOUNTS.person,
       },
       moved: false,
       remoteControlLive: false,
@@ -1809,7 +1810,7 @@ describe("an agent's goal", () => {
     expect(await ends({ usedTool: true })).toBe("idle");
     await been(60, "working", 11);
     expect((await turn(null)).body).toMatchObject({
-      goal: { state: "working", version: 1 },
+      goal: { state: "working", version: 1, setBy: ACCOUNTS.person },
     });
     expect(await goalState()).toBe("working");
   });
