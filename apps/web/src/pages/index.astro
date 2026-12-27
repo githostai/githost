@@ -533,6 +533,8 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
   .hm-done .item-main { text-wrap: pretty; }
   /* Until it comes, and where githost has no record, there's nothing to set apart from the rest. */
   .hm-online:not(:has(.oy)) { display: none; }
+  /* That githost can't tell is worth a row's words only beside one that says more (OnlineYet.astro). */
+  .hm-done:not(:has(.oy:not(.oy-none))) .hm-online { display: none; }
   .hm-done .item-title { text-decoration: underline; text-decoration-color: var(--link-underline); }
   .hm-done .item-title:hover { text-decoration-color: currentColor; }
   /* On a phone a card's title has two lines before it's cut, since it's what the card is for; its state

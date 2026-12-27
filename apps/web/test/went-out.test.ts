@@ -202,6 +202,9 @@ void test("where it isn't, who put there what is, and from which branch, is said
   };
   const [unseen] = put({}, "before");
   assert.equal(unseen?.by, 7);
+  // To look for oneself, since githost only knows what it's told.
+  assert.equal(unseen.site?.href, later.environmentUrl);
+  assert.equal(unseen.open, undefined);
   // The deployment names its commit alone.
   assert.equal(unseen.from, undefined);
   const workflow = put(

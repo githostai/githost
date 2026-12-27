@@ -257,12 +257,13 @@ A change that's merged isn't always out: many websites are put online some time 
 by then. Until githost sees production get something that has your change, the merged pull request says **githost hasn't
 seen this go out**, when it last saw anything go out there, and who put it there: somebody by name, or a workflow, with a
 link to its run. That's whom to ask. githost sees only what's reported to it, so open the website before you ask what's
-keeping it: somebody may have put your change there by hand. Half an hour after you merged your agent's work, if githost
+keeping it (the link there leads to it, where githost knows its address): somebody may have put your change there by hand. Half an hour after you merged your agent's work, if githost
 still hasn't seen it go out, **Not yet…** also offers to ask the agent to put it online. Where something did go out
 since, but from a branch with a history of its own, such as one kept for releases, githost can't tell whether your change
 was in it, and says so. With no deployment to production on record at all, it says nothing.
 
-**Files changed** says the same over the lines, and Home says it in a few words beside each piece of finished work. A commit
+**Files changed** says the same over the lines, and Home says it in a few words beside each piece of finished work, as does an agent's page about a job you asked it for. Beside work that
+it does know about, Home also says where githost can't tell. A commit
 that was pushed or merged straight to the default branch says the same on its own page. For one that came with a pull
 request, the pull request says it. Where an agent changed pages of words on the default branch by itself and no deployment is on record, the
 commit's page says that githost can't tell whether visitors see it yet, and leads to the repository's website, if its

@@ -24,7 +24,7 @@ export const minutes = NEWCOMER ? 90 : 12;
 const AGENT = "tide-tables";
 const REPO = "harbor/host";
 const ASKED = "Put the opening hours on the boats page: 9 to 6";
-// Nothing puts this repository's pages online that githost knows of, so Home's row for this job says nothing about that.
+// Nothing puts this repository's pages online that githost knows of.
 const UNRECORDED = "harbor/program";
 const ASKED_BEFORE = "Put our phone number on the parking page";
 const DAY = 86_400_000;
@@ -267,13 +267,14 @@ export default async function walk(w: Walk): Promise<void> {
         : "githost hasn't seen it go online"),
     short,
   );
+  // Beside a row that says something, one that said nothing was taken for fine (githost#1154).
   const before = page.locator(".hm-done li", { hasText: ASKED_BEFORE });
+  await before.locator(".oy-none").waitFor({ timeout: 15_000 });
+  const none = (await before.locator(".oy").innerText()).trim();
   check(
-    "a job githost knows no more of says nothing about being online",
-    (await before.count()) === 1 &&
-      !/online/.test(await before.innerText()) &&
-      (await before.locator(".oy").count()) === 0,
-    await before.allInnerTexts(),
+    "a job githost has no record of putting online says that it can't tell",
+    none === "githost can't tell whether it's online",
+    none,
   );
   for (const width of [1440, 390])
     for (const colorScheme of ["light", "dark"] as const) {
@@ -320,7 +321,20 @@ export default async function walk(w: Walk): Promise<void> {
     came.includes(ASKED),
     came.slice(0, 200),
   );
-  await shot("goal-390-dark");
+  await page.locator(".gh-found .mb-out").waitFor();
+  const there = await said(".gh-found .mb-out");
+  check("and whether that's online", there === out, there);
+  for (const width of [1440, 390])
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.emulateMedia({ colorScheme });
+      await page.waitForTimeout(400);
+      await shot(`goal-${String(width)}-${colorScheme}`);
+    }
+  await page.goto(`${base}/`);
+  await before.getByRole("link", { name: ASKED_BEFORE, exact: true }).click();
+  await page.locator(".gh-found", { hasText: "can't tell" }).waitFor();
+  await shot("goal-none-390-dark");
   const { merge_commit_sha } = await api<{ merge_commit_sha: string }>(
     "GET",
     `repos/${REPO}/pulls/${n}`,

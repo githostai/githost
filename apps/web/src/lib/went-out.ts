@@ -25,6 +25,8 @@ export interface WentOut {
     | "unsure";
   /** Where to open it, only while it's what's there. */
   readonly open: { readonly href: string; readonly host: string } | undefined;
+  /** For `unseen` and `unsure`: the website that's there, to look at for oneself. */
+  readonly site?: WentOut["open"];
   /** What the deployment wrote as it went, where it said. */
   readonly log: string | undefined;
   /** When its deployment began; for `unseen` and `unsure`, the one that's there. */
@@ -211,6 +213,7 @@ export function stillThere(
         environment,
         now: it === "parted" && createdAt >= landed.at ? "unsure" : "unseen",
         open: undefined,
+        site: opens(a.there.environmentUrl),
         log: web(a.there.logUrl)?.href,
         at: createdAt,
         by: typeof said === "object" ? said.accountId : said,
@@ -232,6 +235,9 @@ export interface InShort {
   /** Where to open it, while it's what's there. */
   readonly open?: WentOut["open"];
 }
+
+/** For a row whose work githost has no record of putting anywhere. */
+export const CANT_TELL = "githost can't tell whether it's online";
 
 /** " on staging", for a place that isn't the one everybody means by online. */
 const onPlace = (environment: string): string =>

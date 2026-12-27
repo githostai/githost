@@ -342,7 +342,8 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
 - **Each row says whether the work is online**, when githost has a record of it (`OnlineYet.astro`, `inShort` in `went-out.ts`): both new readers
   who found their job again most needed to know that. It says so both ways, since a row that spoke only of what isn't online would
   leave the others to be taken for online. One row costs up to 10 subrequests, so each is a server island with a budget of its own, and Home
-  waits for none. The changed lines, which the row leads to, have the merged card's own words over them.
+  waits for none. The changed lines, and the agent's page about the job, have the merged card's own words. A row that githost knows nothing
+  about says that it can't tell, but only beside one that says more: there, a new reader took silence for fine, and in a team that puts nothing online every row would say it.
 - A review it asked for is over the same way: its page looks at the pull request, which it already reads, and not only at
   what the agent said it waits for as its turn ended (`restReviewed` in `rest-words.ts`,
   [#1028](https://githost.ai/githost/githost/issues/1028)).
