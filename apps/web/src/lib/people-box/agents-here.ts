@@ -16,7 +16,7 @@ import type { Assignable } from "@githost/directory/read";
 import * as Tenant from "@githost/repo/tenant";
 import type { Listing } from "@githost/repo/tenant";
 import { onTenant } from "../account/on-tenant";
-import { assignableAgents, withRole } from "../repo/assignable";
+import { assignableAgents, listable, withRole } from "../repo/assignable";
 import type { Services } from "../services/request";
 import { gist } from "../feedrows";
 import { statusWords } from "../status-html";
@@ -119,17 +119,26 @@ const saysAsked = (
   from: Extract<AgentsFrom, { readonly in: string }>,
 ): boolean => from.people === true || from.asked === true;
 
-/** Who `typed` finds in the repository: its agents, and with `people` whoever else has a role there. */
+/** Who `typed` finds in the repository: its agents, with `people` whoever else has a role there, and with `every` whoever its list holds. */
 const inRepo = async (
   s: Services,
   from: Extract<AgentsFrom, { readonly in: string }>,
   typed: string,
   first?: readonly number[],
 ) =>
-  from.people === true
-    ? withRole(s, from.in, typed, first)
-    : (await assignableAgents(s, from.in, typed, from.readers === true, first))
-        .agents;
+  from.every === true
+    ? listable(s, from.in, typed, from.readers === true, first)
+    : from.people === true
+      ? withRole(s, from.in, typed, first)
+      : (
+          await assignableAgents(
+            s,
+            from.in,
+            typed,
+            from.readers === true,
+            first,
+          )
+        ).agents;
 
 /** `all`, those `near` names first and in its order, the rest as they were. */
 function nearFirst<T>(

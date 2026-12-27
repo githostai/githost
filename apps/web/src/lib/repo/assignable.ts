@@ -17,7 +17,7 @@ import type { Services } from "../services/request";
 /** The most a picker lists: repo's own limit. */
 export const ASSIGNABLE_LISTED = 100;
 
-/** Who may be assigned, and whether the Tenant stopped at its bound with some left out. */
+/** Who may be assigned, and whether some may be left out: the Tenant stopped at its bound, or a hundred were listed. */
 export interface AssignablePeople {
   readonly items: User[];
   /** Who can be asked to review, where that was asked (`reviewersQ`). */
@@ -92,7 +92,8 @@ export async function assignable(
       id: t.teamId,
       named: { org: owner, slug: t.slug, name: t.name },
     })),
-    more: answer.more,
+    // A list as long as it can be may have left some out, and doesn't say.
+    more: answer.more || answer.assignees.length >= ASSIGNABLE_LISTED,
   };
 }
 
@@ -139,6 +140,28 @@ export async function assignableAgents(
     agents: listed.filter((a) => a.type === "Bot"),
     more: more || listed.length >= ASSIGNABLE_LISTED,
   };
+}
+
+/**
+ * Who a list of assignees, or with `readers` of reviewers, in `fullName` may hold: people and agents, whose login starts
+ * with `q` or, an agent's, whose own name has it, those `first` before the rest.
+ */
+export async function listable(
+  s: Services,
+  fullName: string,
+  q: string,
+  readers: boolean,
+  first?: readonly number[],
+): Promise<readonly Assignable[]> {
+  const { assignees, reviewers } = await read(
+    s,
+    true,
+    fullName,
+    q,
+    readers ? q : undefined,
+    first,
+  );
+  return readers ? (reviewers ?? assignees) : assignees;
 }
 
 /** The agent `typed` names among those who can work in `fullName`: its login, or its own name alone. */

@@ -356,7 +356,7 @@ const mayRequest = (can.can_label.ok || me?.name === pull.user.login) && pull.st
 const reviewersQ = menuFilter(Astro.url, "reviewers");
 const assignees = can.can_label.ok || mayRequest ? await load(Astro, () => assignable(s, me !== null, repo.full_name ?? name, menuQ.assignees, mayRequest ? reviewersQ : undefined)) : { items: [], reviewers: [], teams: [], more: false };
 if (assignees instanceof Response) return assignees;
-const people = menuList<User>(assignees.items, assignees.items.length + (assignees.more ? 1 : 0));
+const people = assignees.more ? { items: assignees.items, page: 1, next: 2, last: 1 } : menuList<User>(assignees.items, assignees.items.length);
 // While it's open, a link in its description to a file it changes opens the file with its changes (githost#1097).
 const toDefault = repo.defaultBranch !== null && shortRef(repo.defaultBranch) === pull.base.ref;
 const bodyHtml = pull.body_html === undefined || pull.state !== "open" || pull.merged || page.changes === undefined

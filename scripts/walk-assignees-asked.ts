@@ -2,6 +2,7 @@
 // on an issue, a new issue and a pull request. The agents and their work are made up.
 //
 //   SEED_MORNING=1 node scripts/look.ts --walk scripts/walk-assignees-asked.ts
+import { signInByLink } from "../tests/signin/claim.ts";
 import type { Walk } from "./look.ts";
 
 export const minutes = 10;
@@ -54,6 +55,15 @@ export default async function walk(w: Walk): Promise<void> {
     const row = sec.locator(`.choice:has(input[value="${who}"])`);
     const shown = sec.locator(".choice:not([hidden])");
     const find = sec.locator("input[type=search]");
+    /** Types it, and waits for what's found by what was asked. */
+    const search = async (typed: string): Promise<void> => {
+      const words = new URLSearchParams({ text: typed }).toString();
+      await Promise.all([
+        page.waitForResponse((r) => r.url().includes(words)),
+        find.fill(typed),
+      ]);
+      await page.waitForTimeout(400);
+    };
     let reads = 0;
     const count = (r: { url: () => string }): void => {
       if (r.url().includes("/-/read/agents")) reads += 1;
@@ -63,25 +73,28 @@ export default async function walk(w: Walk): Promise<void> {
     check(`${name}: nothing is asked before it's opened`, reads === 0, reads);
     await sec.locator("summary").first().click();
     await sec.locator(".choice-asked").first().waitFor();
-    const words = (await row.locator(".choice-asked").allInnerTexts()).join();
-    const over = await sec.locator(".choice").evaluateAll(
-      (all) =>
-        all.slice(1).filter((one, i) => {
-          const above = all[i]?.getBoundingClientRect();
-          return (above?.bottom ?? 0) > one.getBoundingClientRect().top + 1;
-        }).length,
+    const words = await sec.locator(".choice-asked").allInnerTexts();
+    const over = await page.evaluate<number>(
+      `(() => {
+        const all = [...document.querySelectorAll("section:has(> ${menu}) .choice")];
+        return all.slice(1).filter((one, i) => all[i].getBoundingClientRect().bottom > one.getBoundingClientRect().top + 1).length;
+      })()`,
     );
     check(`${name}: no row lies over another`, over === 0, over);
-    check(`${name}: it says what was asked`, words.includes(ASKED), words);
+    check(
+      `${name}: agents say what they were asked for`,
+      words.some((t) => t.startsWith("You asked: ")),
+      words.length,
+    );
     const all = await shown.count();
     await four(`${name}-open`, menu);
     for (const typed of ["ferry", "last ferry", "tide-ta"]) {
-      await find.fill(typed);
-      await page.waitForTimeout(1200);
+      await search(typed);
       const left = await shown.allInnerTexts();
       check(
         `${name}: “${typed}” finds it`,
-        left.length < all && left.some((t) => t.includes("tide-tables")),
+        left.length < all &&
+          left.some((t) => t.includes("tide-tables") && t.includes(ASKED)),
         left,
       );
       if (typed === "last ferry") await four(`${name}-found`, menu);
@@ -91,8 +104,7 @@ export default async function walk(w: Walk): Promise<void> {
     await find.fill("");
     await page.waitForTimeout(400);
     check(`${name}: cleared, all are back`, (await shown.count()) >= all, all);
-    await find.fill("ferry");
-    await page.waitForTimeout(1200);
+    await search("ferry");
     await row.locator(`input[name=${box}]`).check();
     if (name === "new") {
       const line = await sec.locator(".side-chosen").innerText();
@@ -110,4 +122,45 @@ export default async function walk(w: Walk): Promise<void> {
     }
     page.off("request", count);
   }
+
+  // ines may assign there, and doesn't answer for the agent: she's told its name, and nothing of what it was asked.
+  const asked = await fetch(`${base}/api/admin/signin/links`, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${seed.session}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({ login: "ines" }),
+  });
+  check("a link signs ines in", asked.ok, asked.status);
+  const link = (await asked.json()) as { url: string };
+  const ines = await signInByLink(base, link.url, "ines", "ines");
+  await page.context().clearCookies();
+  await page
+    .context()
+    .addCookies([{ name: "githost_session", value: ines.session, url: base }]);
+  await page.goto(`${base}/${REPO}/issues/${String(number)}`);
+  const sec = page.locator("section:has(> #side-assignees)");
+  const answer = (): Promise<unknown> =>
+    page.waitForResponse((r) => r.url().includes("/-/read/agents"));
+  await Promise.all([answer(), sec.locator("summary").first().click()]);
+  await page.waitForTimeout(400);
+  const row = sec.locator(`.choice:has(input[value="${who}"])`);
+  check("ines: the agent is listed", (await row.count()) === 1);
+  const under = await row.locator(".choice-asked").allInnerTexts();
+  check(
+    "ines: nothing of what it was asked",
+    !/ferry/.test(under.join()),
+    under,
+  );
+  await Promise.all([
+    answer(),
+    sec.locator("input[type=search]").fill("last ferry"),
+  ]);
+  await sec.getByText("Nobody matches").waitFor();
+  check(
+    "ines: “last ferry” finds nobody",
+    (await sec.locator(".choice:not([hidden])").count()) === 0,
+  );
+  await shot("ines-finds-nobody");
 }

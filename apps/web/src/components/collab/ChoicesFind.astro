@@ -32,8 +32,10 @@ const label = agents ? "Name, or what you asked for" : "Find a person";
 <style is:global>
   .choices-find { width: 100%; }
   .choices-none:empty { display: none; }
+  /* A row of two or three lines is told from the next by more room than there is inside it. */
+  .side-edit fieldset:has(.choice-asked) { gap: var(--space-inline); }
   /* Under the name, a line of its own, from where the name starts. Two lines, since the word somebody remembers may come late. */
-  .choice:has(> .choice-asked) { flex: none; flex-wrap: wrap; }
+  .choice:has(> .choice-asked) { flex: none; flex-wrap: wrap; row-gap: 0; }
   .choice:has(> .choice-asked) > .choice-what { flex: 1; min-width: 0; }
   .choice-asked { flex: 0 0 100%; padding-inline-start: calc(1rem + var(--space-inline)); color: var(--fg-muted); font-size: var(--text-meta); line-height: var(--lh-normal); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 </style>

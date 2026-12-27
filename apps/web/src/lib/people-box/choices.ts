@@ -24,6 +24,11 @@ const keyOf = (login: string): string => login.toLowerCase();
 const rowsOf = (list: List): HTMLElement[] => [
   ...list.rows.querySelectorAll<HTMLElement>(".choice[data-name]"),
 ];
+/** Whose row it is, by lowercased login; a team's has none. */
+const whoseOf = (row: HTMLElement): string => {
+  const box = row.querySelector<HTMLInputElement>("input[type=checkbox]");
+  return box === null ? "" : keyOf(box.value);
+};
 const byKey = (
   people: readonly Suggestion[],
 ): ReadonlyMap<string, Suggestion> =>
@@ -53,7 +58,7 @@ function say(row: HTMLElement, one: Suggestion | undefined): void {
 /** A row for `one`, who can be chosen and is past the first hundred the page listed. */
 function rowFor(list: List, one: Suggestion): HTMLElement | undefined {
   const like = list.rows.querySelector<HTMLInputElement>(
-    ".choice[data-name*='/'] input[type=checkbox]",
+    ".choice[data-name] input:is([name=assignee], [name=reviewer])",
   );
   if (like === null) return undefined;
   const row = document.createElement("label");
@@ -64,8 +69,8 @@ function rowFor(list: List, one: Suggestion): HTMLElement | undefined {
   box.name = like.name;
   box.value = one.login;
   const what = words("choice-what", "");
-  const who = words("who who-agent", "");
-  who.append(...mark(one.login, true), words("who-name", one.login));
+  const who = words(one.agent ? "who who-agent" : "who", "");
+  who.append(...mark(one.login, one.agent), words("who-name", one.login));
   what.append(who);
   row.append(box, what);
   return row;
@@ -100,10 +105,11 @@ function show(
   let shown = 0;
   for (const row of rowsOf(list)) {
     const name = row.dataset["name"] ?? "";
-    const here = typed === "" || name.includes(typed) || found.has(name);
+    const whose = whoseOf(row);
+    const here = typed === "" || name.includes(typed) || found.has(whose);
     row.hidden = !here;
     if (here) shown += 1;
-    say(row, found.get(name) ?? list.first.get(name));
+    say(row, found.get(whose) ?? list.first.get(whose));
   }
   return shown;
 }
@@ -136,12 +142,18 @@ async function opened(rows: HTMLElement): Promise<void> {
   if (lists.has(rows)) return;
   const list = listOf(rows);
   const find = findOf(rows);
-  if (find !== null) find.hidden = false;
+  if (find !== null) {
+    find.hidden = false;
+    // The filter of a list past its first hundred finds names alone until there's a script.
+    if (rows.querySelector(".choice[data-name*='/']") !== null) {
+      find.placeholder = "Name, or what you asked for";
+      find.ariaLabel = "Find by name, or by what an agent was asked for";
+    }
+  }
   const people = await ask(list, "");
   if (people === undefined) return;
   list.first = byKey(people);
-  for (const row of rowsOf(list))
-    say(row, list.first.get(row.dataset["name"] ?? ""));
+  for (const row of rowsOf(list)) say(row, list.first.get(whoseOf(row)));
 }
 
 async function typed(rows: HTMLElement): Promise<void> {
@@ -154,11 +166,12 @@ async function typed(rows: HTMLElement): Promise<void> {
     if (none != null && none.textContent !== words) none.textContent = words;
   };
   window.clearTimeout(list.timer);
-  show(list, text, new Map());
+  const named = show(list, text, new Map());
   if (text.length < FEWEST) {
     tell("");
     return;
   }
+  if (named === 0) tell("Looking…");
   await new Promise<void>((done) => {
     list.timer = window.setTimeout(done, PAUSE_MS);
   });
@@ -166,7 +179,7 @@ async function typed(rows: HTMLElement): Promise<void> {
   // Somebody typed on: what's in the field now has its own answer coming.
   if (typedIn(rows) !== text) return;
   const found = byKey(people ?? []);
-  const there = new Set(rowsOf(list).map((r) => r.dataset["name"]));
+  const there = new Set(rowsOf(list).map(whoseOf));
   for (const [key, one] of found) {
     if (there.has(key)) continue;
     const row = rowFor(list, one);
@@ -191,6 +204,35 @@ export function followChoices(): void {
     const rows = rowsAt(e.target);
     if (rows !== null && e.target === findOf(rows)) void typed(rows);
   });
+  // What a filter's button would load again, by name alone, is on the page already. In a form that's being filled in, the
+  // field and its button are the form's own (SideChoice), so they're stopped before they send it.
+  const stops = (e: Event, from: EventTarget | null): void => {
+    const rows = rowsAt(from);
+    if (rows === null || !lists.has(rows)) return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
+  document.addEventListener("submit", (e) => {
+    if (e.target instanceof HTMLFormElement && e.target.matches(".menu-filter"))
+      stops(e, e.target);
+  });
+  document.addEventListener(
+    "keydown",
+    (e) => {
+      const rows = e.key === "Enter" ? rowsAt(e.target) : null;
+      if (rows !== null && e.target === findOf(rows)) stops(e, e.target);
+    },
+    true,
+  );
+  document.addEventListener(
+    "click",
+    (e) => {
+      const at = e.target instanceof Element ? e.target : null;
+      const button = at?.closest("button[name=find]") ?? null;
+      if (button !== null) stops(e, button);
+    },
+    true,
+  );
   for (const rows of document.querySelectorAll<HTMLElement>(
     "details[open] fieldset[data-choices]",
   ))

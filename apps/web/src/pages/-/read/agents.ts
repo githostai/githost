@@ -2,7 +2,7 @@
 // answers {people} as people.ts does, those who can work in the repository (with `readers=1`, whoever has any access
 // to it; with `people=1`, the people who have some too, for the name after a comment's @, and the viewer never), and `?of=<owner>` that account's own. At most ten, by name; nothing typed answers the first of them, and in a repository any that `near` names
 // (logins, with commas) come first. With `asked=1`, for a list of who can be assigned or asked to review
-// (lib/people-box/choices.ts): each says what it was asked for, `text` may be words of that, and as many answer as such a list shows. A
+// (lib/people-box/choices.ts): each says what it was asked for, `text` may be words of that, and people answer too, as many as such a list shows. A
 // repository this viewer can't see has none. Signed out, 401 (the middleware).
 //
 // Bounds, in subrequests: 3, or with `people=1` or `asked=1` 6 (lib/people-box/agents-here.ts).
