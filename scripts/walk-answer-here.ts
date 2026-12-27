@@ -669,8 +669,34 @@ export default async function walk(w: Walk): Promise<void> {
     finishing,
   );
   await shot("home-finishing-390", true);
-  // Its computer sees that within a minute or two.
-  const stopped = await homeSays("Start it again on its page", 150);
+  // Its computer ends the session, as githostd would.
+  const runner = async (path: string, body: object): Promise<unknown> => {
+    const r = await fetch(`${base}/api/runner${path}`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${team.runner}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+    if (!r.ok) throw new Error(`${path}: ${String(r.status)}`);
+    const text = await r.text();
+    return text === "" ? null : JSON.parse(text);
+  };
+  for (let i = 0; i < 20; i++) {
+    const taken = await runner("/jobs/take", { wait: 1 });
+    const job: unknown =
+      typeof taken === "object" && taken !== null
+        ? Reflect.get(taken, "job")
+        : null;
+    if (typeof job !== "object" || job === null) break;
+    await runner(`/jobs/${String(Reflect.get(job, "id"))}/ack`, {
+      ok: true,
+      kept: [],
+    });
+    if (Reflect.get(job, "session") === seed.sessions[AGENT]) break;
+  }
+  const stopped = await homeSays("Start it again on its page", 60);
   check(
     "once its session has ended, it leads to where it's started, and what she wrote is still there",
     stopped.includes(cant) &&
