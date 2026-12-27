@@ -869,10 +869,12 @@ async function said(
       (r) =>
         !isShown.has(r.accountId) &&
         !isBack.has(r.accountId) &&
-        !waitsOnCaller(r) &&
         (Listing.isLiveRun(r.run.state) ||
           r.changedAt >= now - Listing.KEEPS_FINISHED_MS),
     )
+    // One that asked the caller something says so until it reads the answer, so once they've answered it had a row nowhere.
+    // After the rest, since one still unanswered has its row among those that wait.
+    .toSorted((a, b) => Number(waitsOnCaller(a)) - Number(waitsOnCaller(b)))
     .slice(0, led);
   const isAsked = new Set(asked.map((r) => r.accountId));
   const listed = await listedOf(

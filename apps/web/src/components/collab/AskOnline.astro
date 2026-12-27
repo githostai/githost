@@ -36,7 +36,7 @@ const others = asked?.others;
 const more = (others?.length ?? 0) - NAMED;
 const field = `ask-online-${String(change.number)}`;
 ---
-{asked === undefined ? <p class="ao-not">Want it online? Say so with Not yet.</p> : (
+{asked === undefined ? <p class="ao-not">Need it online? Press Not yet and say so.</p> : (
   <details class="ao">
     <summary class="btn btn-sm">Ask {agent.shown} to put it online…</summary>
     <form class="ao-form" method="post" action={agentPath(agent.login)} data-awaits>

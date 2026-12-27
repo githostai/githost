@@ -191,6 +191,56 @@ void test("every owner's are one list, whoever spoke last first, and say when th
   assert.equal(cut.more, true);
 });
 
+void test("one the viewer asked for something has a row however many they lead, and whichever owner's it is (githost#1130)", () => {
+  const page = (agents: Listing.Listed[]): Listing.Led => ({
+    agents,
+    more: false,
+    quiet: 0,
+    quietIds: [],
+    whole: true,
+    teams: [],
+    away: [],
+    finished: [],
+    opened: [],
+  });
+  const at = (n: number, more: Partial<Listing.Listed> = held("working")) =>
+    row(n, 100 - n, more);
+  const sent = held("working").held;
+  assert.ok(sent != null);
+  const list = ledOf(
+    [
+      page([1, 2, 3, 4, 5].map((n) => at(n))),
+      page([
+        at(6),
+        at(7),
+        // Sent back, it's among those.
+        at(8, {
+          held: {
+            ...sent,
+            lastCall: {
+              verdict: "not_yet",
+              by: 1,
+              at: 5,
+              reason: "",
+              evidence: [],
+            },
+          },
+        }),
+        // Somebody else asked for this one, and this one is done.
+        at(9, { held: { ...sent, setBy: 2 } }),
+        at(10, held("done")),
+      ]),
+    ],
+    null,
+    1,
+  );
+  const ids = (of: readonly { readonly agentId: number }[]) =>
+    of.map((a) => a.agentId);
+  assert.deepEqual(ids(list.agents), [1, 2, 3, 4, 5, 6]);
+  assert.deepEqual(ids(list.asked), [7]);
+  assert.deepEqual(ids(list.sentBack), [8]);
+});
+
 void test("its goal is the sentence it was set, and whether it's done; a cleared one, or an issue its session is on, is none", () => {
   assert.deepEqual(one(held("working"))?.goal, {
     sentence: "Orders never fail",
