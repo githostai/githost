@@ -311,7 +311,11 @@ void test("a window's session, once ended, waits for somebody to type there: no 
 
 void test("an agent whose codespace was deleted didn't fail, and waits for a press: no message starts it (githost#860)", () => {
   const deleted = { why: "person", at: 2, found: null } as const;
-  const of = (stopCause: string, nativeId: string | null = "n1") =>
+  const of = (
+    stopCause: string,
+    nativeId: string | null = "n1",
+    resumes: string | null = null,
+  ) =>
     headerOf(
       facts({
         sessions: {
@@ -319,6 +323,7 @@ void test("an agent whose codespace was deleted didn't fail, and waits for a pre
             {
               ...endedSession,
               nativeId,
+              resumes,
               message: "Read the tide tables",
               endedWhy: "its codespace was deleted",
               stopCause,
@@ -355,6 +360,11 @@ void test("an agent whose codespace was deleted didn't fail, and waits for a pre
   assert.deepEqual(unbegun.state.neverBegan, {
     asked: { words: "Read the tide tables", by: null, at: 500 },
   });
+  // Unless it was to go on with an earlier conversation, which the next start still does.
+  assert.equal(
+    of("codespace-deleted", null, "s0").state.neverBegan?.goesOn,
+    true,
+  );
 });
 
 void test("writing wakes a resting agent for those it answers to, and for the rest once it has a budget (githost#902)", () => {
