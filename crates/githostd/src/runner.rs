@@ -14843,7 +14843,7 @@ fn to_show(kept: bool, chrome: bool) -> String {
              githost's in it, such as one you made, open `${{process.env.GITHOST_SIGNIN}}?next=${{encodeURIComponent(\"/its/path\")}}`: \
              that signs the browser in as you and goes there.\nWhen you've changed a website's pages, put pictures of \
              them on the pull request, with the `images` that `open_pull_request` and `comment` take: first the page \
-             least like the others you changed, then an ordinary one."
+             you had to handle differently from the rest, if there is one, then an ordinary one."
         );
     }
     p += "\nTo give your person a page they can use, make it one HTML file with everything in it and push it: \
@@ -15345,7 +15345,7 @@ mod tests {
         // Where work is judged, a picture in the conversation isn't seen (githost#1112); the plugin says the same.
         assert!(told.contains("put the picture there too, with `images`"));
         // A site's pages are pictured unasked, the odd one first, only where there's a browser to do it with.
-        let site = "put pictures of them on the pull request, with the `images` that `open_pull_request` and `comment` take: first the page least like the others";
+        let site = "put pictures of them on the pull request, with the `images` that `open_pull_request` and `comment` take: first the page you had to handle differently from the rest, if there is one";
         assert!(told.contains(site));
         assert!(to_show(false, true).contains(site));
         assert!(!to_show(true, false).contains("website's pages"));
