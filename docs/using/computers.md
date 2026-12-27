@@ -315,7 +315,7 @@ agent's session there and saves anything not yet pushed to an `ended/<agent>/<ti
 repository. Then it removes the computer from githost and takes off what `githost-runner` added: its
 credential, its settings, and what `~/.claude.json` holds about the agents' folders. Your computer list shows it
 as removed by itself. The agents' folders stay, and it says where, so you can delete them once you've
-kept what you want.
+kept what you want. An agent you start there after joining again works in its old folder, if you left it.
 
 **Only what's in a repository is saved.** `leave` names files it finds that aren't in one, such as notes an agent
 kept beside its clone, and files over 90 MB. It also names work githost didn't take when an agent's session ended,
