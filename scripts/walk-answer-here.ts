@@ -319,7 +319,7 @@ export default async function walk(w: Walk): Promise<void> {
     "Home keeps what was sent back, and says that it was",
     sentBack.includes("Put the opening hours") &&
       sentBack.includes(
-        "You sent it back just now: The rule about life jackets is gone. tide-tables hasn't read that yet.",
+        "You sent it back just now: The rule about life jackets is gone. tide-tables hasn't read that yet. It goes on by itself, unless its computer is off.",
       ),
     sentBack,
   );

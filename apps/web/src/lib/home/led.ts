@@ -542,21 +542,32 @@ export function goalAnswered(
 }
 
 /**
- * What comes of what the viewer wrote back to it, until it's in a turn again; null where they haven't, or closed its
- * question. Its own record says so as well as their Inbox: that has it only until the agent's record does.
+ * What comes of what the viewer wrote back to it, or of their Not yet, until it's in a turn again; null where they haven't,
+ * or closed its question. Its own record says so as well as their Inbox: that has it only until the agent's record does.
  */
 export const answeredYet = (
-  a: Pick<LedAgent, "wroteBack" | "stopped" | "inTurn" | "offline">,
+  a: Pick<LedAgent, "wroteBack" | "stopped" | "inTurn" | "offline" | "goal">,
   viewer: number | null,
   now: number,
-): Next | null =>
-  a.wroteBack === null ||
-  a.wroteBack.id !== viewer ||
-  a.wroteBack.answered === false ||
-  a.stopped !== null ||
-  a.inTurn
-    ? null
-    : nextOf(a.wroteBack.at, a.offline !== null, now);
+): Next | null => {
+  if (a.stopped !== null || a.inTurn) return null;
+  const at =
+    a.wroteBack === null
+      ? unreadNotYet(a)?.at
+      : a.wroteBack.id !== viewer || a.wroteBack.answered === false
+        ? undefined
+        : a.wroteBack.at;
+  return at === undefined ? null : nextOf(at, a.offline !== null, now);
+};
+
+/**
+ * The viewer's own Not yet, until it has read that: they've written to it as much as whoever answered a question. Told only
+ * that it "isn't working now", two readers of two didn't know whether their words had woken it (githost#1114).
+ */
+export const unreadNotYet = (a: Pick<LedAgent, "goal">): NotYet | null =>
+  a.goal?.state === "open" && a.goal.notYet?.read?.at === null
+    ? a.goal.notYet
+    : null;
 
 /** What it opened, by the name its repository has now; null where the viewer doesn't read that one. */
 export function openedReadable(

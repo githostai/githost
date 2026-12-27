@@ -910,7 +910,13 @@ void test("one that has said nothing says what it opened, where the viewer reads
 void test("one the viewer wrote back to says what comes of it until it's in a turn, by its own record as by their Inbox (githost#1089)", () => {
   // As the agent's own record has it, which can't say whether it was an answer: what Home reads once a few seconds are past.
   const wroteBack = { id: 1, at: 5 };
-  const between = { wroteBack, stopped: null, inTurn: false, offline: null };
+  const between = {
+    wroteBack,
+    stopped: null,
+    inTurn: false,
+    offline: null,
+    goal: null,
+  };
   assert.equal(answeredYet(between, 1, 6), "soon");
   assert.equal(answeredYet(between, 1, 6 + 10 * 60_000), "late");
   assert.equal(
@@ -929,6 +935,45 @@ void test("one the viewer wrote back to says what comes of it until it's in a tu
     null,
   );
   assert.equal(answeredYet({ ...between, wroteBack: null }, 1, 6), null);
+});
+
+void test("one the viewer sent back says what comes of that until it has read it (githost#1114)", () => {
+  const back = (
+    read: { at: number | null } | undefined,
+    state: "open" | "says_done" = "open",
+  ) => ({
+    wroteBack: null,
+    stopped: null,
+    inTurn: false,
+    offline: null,
+    goal: {
+      sentence: "Put the opening hours on the boats page",
+      setAt: 1,
+      state,
+      shows: [],
+      askedAt: 5,
+      doneBy: null,
+      notYet: { at: 5, on: null, reason: "The rule is gone", read },
+    },
+  });
+  assert.equal(answeredYet(back({ at: null }), 1, 6), "soon");
+  assert.equal(answeredYet(back({ at: null }), 1, 6 + 10 * 60_000), "late");
+  assert.equal(
+    answeredYet(
+      { ...back({ at: null }), offline: { computer: "cedar" } },
+      1,
+      6,
+    ),
+    "offline",
+  );
+  // Read, at work on it, said to be done again, or nobody can say.
+  assert.equal(answeredYet(back({ at: 5 }), 1, 6), null);
+  assert.equal(
+    answeredYet({ ...back({ at: null }), inTurn: true }, 1, 6),
+    null,
+  );
+  assert.equal(answeredYet(back({ at: null }, "says_done"), 1, 6), null);
+  assert.equal(answeredYet(back(undefined), 1, 6), null);
 });
 
 void test("one that isn't at work says so, and since when: its status is from before that (githost#157)", () => {
