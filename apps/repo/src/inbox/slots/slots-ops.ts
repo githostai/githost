@@ -500,6 +500,12 @@ function deliverSlot(
   const seen: Held = row === undefined ? {} : SlotsSql.heldOf(row.seen);
   const now: Held = row === undefined ? {} : SlotsSql.heldOf(row.now);
   const held: Held = { ...now };
+  // Another question asked there would hide that they ended the one before it.
+  const over =
+    row === undefined || st.now[Asks.ANSWER] === undefined
+      ? null
+      : Asks.overOf({ now, ask: row.ask, askAt: row.askAt });
+  if (over !== null) Asks.keepOver(seen, now, over);
   const waiting = row !== undefined && differing(seen, now).length > 0;
   let moved = false;
   let earlier = false;
@@ -513,8 +519,8 @@ function deliverSlot(
         question[3] === d.actor?.accountId &&
         Asks.awaited(now) !== undefined
       ) {
-        now[k] = ["", st.v, "r"];
-        seen[k] = ["", st.v, "r"];
+        now[k] = ["", st.v, Asks.TOOK_BACK];
+        seen[k] = ["", st.v, Asks.TOOK_BACK];
         moved = true;
       }
       continue;
@@ -645,6 +651,7 @@ function lookSlot(context: Ctx.Context, d: Inbox.Delivery, t: number): void {
     if (n0 === undefined || n0[1] < st.v)
       now[k] = [value, st.v, n0?.[2] ?? row.reason];
   }
+  wroteThere(seen, now, st, d.at);
   answered(seen, now);
   keepLook(sql, row, seen, now, t);
 }
@@ -664,6 +671,20 @@ function keepLook(
   AsksSql.forget(sql, key);
   ThreadsSql.readKeys(sql, [key], t);
 }
+
+/**
+ * The owner wrote there at `at`, which answers everybody who had asked by then: also one whose question the slot no longer
+ * holds, another having asked before this was handled. Whether the slot changed.
+ */
+const wroteThere = (
+  seen: Held,
+  now: Held,
+  st: Inbox.SlotState,
+  at: number,
+): boolean =>
+  st.now[Asks.ANSWER] === "" &&
+  now[Asks.ANSWER] !== undefined &&
+  Asks.keepOver(seen, now, { at, answered: true });
 
 /**
  * The principal called the goal `by.from` works on here, at `by.at`. What it had written to them by then is
@@ -714,6 +735,7 @@ function judgedElsewhere(
     (row.ask === "mention" ? (row.askAt ?? row.at) : row.at) <= by.at
   ) {
     now[Asks.ANSWER] = ["", question[1], by.closed ? Asks.CLOSED : question[2]];
+    Asks.keepOver(seen, now, { at: by.at, answered: !by.closed }, by.from);
     if (reads) wrote.add(question[1]);
     moved = true;
   }
@@ -768,8 +790,12 @@ function rewriteKey(
   // A question its author took back waits on nobody.
   const question = Asks.awaited(now);
   if (question !== undefined && st.now[question] === "") {
-    now[Asks.ANSWER] = ["", st.v, "r"];
-    seen[Asks.ANSWER] = ["", st.v, "r"];
+    // Whoever asked may not have heard yet that nobody can answer it.
+    const asker = now[Asks.ANSWER]?.[3];
+    now[Asks.ANSWER] = ["", st.v, Asks.TOOK_BACK];
+    seen[Asks.ANSWER] = ["", st.v, Asks.TOOK_BACK];
+    if (asker !== undefined)
+      Asks.keepOver(seen, now, { at: t, answered: false }, asker);
     held = true;
   }
   for (const [k, value] of Object.entries(st.now)) {
@@ -862,6 +888,7 @@ function quietSlot(context: Ctx.Context, d: Inbox.Delivery): void {
     now[k] = heldBy(k, value, st.v, row.reason, d.actor);
     moved = true;
   }
+  moved = wroteThere(seen, now, st, d.at) || moved;
   if (!moved) return;
   answered(seen, now);
   // Asked when it happened, as what a delivery asks is, so the two are in one order.
