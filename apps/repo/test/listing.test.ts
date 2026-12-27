@@ -4490,6 +4490,8 @@ describe("the owner's listing row", () => {
       sentence: "Keep main green",
       mayAnswer: true,
     });
+    // An agent that waits for this one says how it stands, and that it's the reader who can move it (githost#1148).
+    expect((await now())?.stands).toMatchObject({ forYou: true });
   });
 
   it("answers where a page of agents stands, with their words, in a few rows each and one call (githost#910)", async () => {

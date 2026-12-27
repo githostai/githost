@@ -1,0 +1,106 @@
+// How an agent that another waits for stands, in half a sentence beside that wait (githost#1148): somebody who reads
+// "Waiting for a review from hooks-lead" wants to know whether anything is held up, and shouldn't have to open
+// hooks-lead's page for it. One step and no further: whom that one waits for is on its own page. Pure.
+import { isAgentId } from "@githost/directory/read";
+import { ranOut, type Stands } from "@githost/lib/standing";
+import type { RestRead } from "./rest-words.ts";
+
+/** How one stands, as its home says it to a reader of its statuses. */
+export type AwaitedStands = Pick<Stands, "is" | "since" | "cause"> & {
+  /** It waits for the reader. */
+  readonly forYou: boolean;
+};
+
+/** What follows its name: words, then for how long where that's said, then the rest. */
+export interface AwaitedWords {
+  readonly says: string;
+  /** Since when it's been so, in ms. */
+  readonly at: number | null;
+  readonly then: string;
+}
+
+/** The most agents a page asks after: a rest names one, as a rule. */
+const MOST = 5;
+
+/** The agents it still waits for, by id: none who has answered or reviewed since. */
+export const awaitedIds = (rest: RestRead | null): readonly number[] =>
+  rest === null || rest.as !== "waiting"
+    ? []
+    : [
+        ...new Set(
+          (rest.what ?? []).flatMap((w) =>
+            w.account !== null &&
+            isAgentId(w.account) &&
+            w.answeredAt === undefined &&
+            w.reviewed === undefined
+              ? [w.account]
+              : [],
+          ),
+        ),
+      ].slice(0, MOST);
+
+const plain = (says: string, then = ""): AwaitedWords => ({
+  says,
+  at: null,
+  then,
+});
+
+const lasting = (says: string, since: number | null): AwaitedWords => ({
+  says,
+  at: since,
+  then: "",
+});
+
+const START = ", so this won't move until somebody starts it";
+
+/** Null where there's nothing to say that the reader could use. */
+export function awaitedWords(s: AwaitedStands): AwaitedWords | null {
+  // The one who can move it is the reader: that's worth more than why.
+  if (s.forYou && s.is !== "working") return plain("is waiting for you");
+  switch (s.is) {
+    case "working":
+      return plain("is at work");
+    case "starting":
+      return plain("is starting");
+    case "asking":
+    case "says-done":
+    case "waiting":
+      return lasting("has been waiting too", s.since);
+    case "resting":
+    case "goal-not-done":
+      return lasting("has been resting", s.since);
+    case "goes-on":
+      return plain("is held up, and goes on by itself");
+    case "stuck":
+      return s.cause === "budget"
+        ? plain("is out of budget", ", so this won't move until it has more")
+        : ranOut(s.cause)
+          ? plain(
+              s.cause === "limit"
+                ? "is out of Claude usage"
+                : "is out of machine time",
+              ", so this won't move until it has more",
+            )
+          : plain(
+              "can't go on",
+              ", so this won't move until somebody puts that right",
+            );
+    case "unheard":
+      return plain(
+        "isn't getting messages",
+        ", so it may not know that it's waited for",
+      );
+    case "ended":
+    case "didnt-start":
+    case "not-started":
+      return plain("isn't running", START);
+    case "stopped":
+      return plain("is stopped", START);
+    case "revoked":
+      return plain("is revoked", ", so somebody else has to do this");
+    case "retired":
+      return plain("is retired", ", so somebody else has to do this");
+    case "unavailable":
+      return null;
+  }
+}

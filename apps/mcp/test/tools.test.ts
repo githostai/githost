@@ -1663,6 +1663,7 @@ function tenantAnswer(s: Sent): Answer {
             agentId: SCOUT_FAILED.agentId,
             now: SCOUT_FAILED.now,
             waitsForPlace: false,
+            stands: null,
             asks: null,
             said: {
               text: "Reading the logs",
@@ -6530,6 +6531,7 @@ describe("the supervisor tools", () => {
                     agentId: SCOUT_FAILED.agentId,
                     now: null,
                     waitsForPlace: true,
+                    stands: null,
                     asks: null,
                     said: null,
                     lastActiveAt: null,
@@ -6565,6 +6567,7 @@ describe("the supervisor tools", () => {
                     agentId: SCOUT_FAILED.agentId,
                     now: null,
                     waitsForPlace: false,
+                    stands: null,
                     asks: {
                       account: 102,
                       at: Date.UTC(2026, 11, 3),

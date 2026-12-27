@@ -11,6 +11,11 @@ import {
   runPath,
 } from "../format.ts";
 import { onOf, overOn, type AskedThere, type On } from "./ask-words.ts";
+import {
+  awaitedWords,
+  type AwaitedStands,
+  type AwaitedWords,
+} from "./awaited.ts";
 
 /** One thing it waits on, by id, as auth keeps it (githost/githost#155). */
 export interface RestWhat {
@@ -248,6 +253,8 @@ export interface RestClause {
   readonly at: number | null;
   /** Where whoever it's from answers it, linked from the words for them alone; null where the page has nowhere. */
   readonly answerAt: string | null;
+  /** How the agent it waits for stands, by its login; null for a person, or where the reader isn't told (./awaited.ts). */
+  readonly awaited: (AwaitedWords & { readonly login: string }) | null;
 }
 
 export type RestShown =
@@ -308,6 +315,8 @@ export function restWords(
     id: number,
   ) => { readonly login: string; readonly href: string } | undefined,
   repo: (id: number) => string | undefined,
+  /** How an agent it waits for stands; undefined for one the reader isn't told of. */
+  standsNow: (id: number) => AwaitedStands | undefined = () => undefined,
 ): RestShown | null {
   if (rest.as !== "waiting") return { kind: rest.as, since: rest.at };
   const what = rest.what ?? [];
@@ -333,7 +342,15 @@ export function restWords(
       person === undefined ? null : { text: person.login, href: person.href };
     const name = w?.repoId == null ? undefined : repo(w.repoId);
     const thing = name === undefined ? null : thingOf(name, w?.thing ?? null);
-    const clause = clauseOf(k, from, thing, rest.wakeAt);
+    const stands = w?.account == null ? undefined : standsNow(w.account);
+    const says = stands === undefined ? null : awaitedWords(stands);
+    const clause: RestClause = {
+      ...clauseOf(k, from, thing, rest.wakeAt),
+      awaited:
+        person === undefined || says === null
+          ? null
+          : { ...says, login: person.login },
+    };
     return k === "key"
       ? {
           ...clause,
@@ -480,6 +497,7 @@ function clauseOf(
     after: o.after ?? "",
     at: null,
     answerAt: null,
+    awaited: null,
   });
   switch (k) {
     case "call":
@@ -553,6 +571,7 @@ export function restShown(
   rest: RestRead | null,
   who: (id: number) => string,
   repo: (id: number) => string | undefined = () => undefined,
+  standsNow?: (id: number) => AwaitedStands | undefined,
 ): RestShown | null {
   if (rest === null) return null;
   return restWords(
@@ -564,5 +583,6 @@ export function restShown(
       return { login, href: profilePath(login) };
     },
     repo,
+    standsNow,
   );
 }

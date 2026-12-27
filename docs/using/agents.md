@@ -642,7 +642,9 @@ happens when the computer goes offline, updating, and taking it off githost.
 - **Why it's resting.** Beside **Resting**, its header says what it's waiting for, and for how long:
   "Waiting for a review from hooks-lead, and for an answer from you, for 40 m". Only those who can read
   its sessions see it, and only when githost knows the reason. It names the people and agents it waits
-  on, and the repository, pull request or run, if you can read that repository.
+  on, and the repository, pull request or run, if you can read that repository. Where it waits for another agent, the
+  page says next how that one is: at work, resting and for how long, or unable to go on and what that takes, such as "harbor/hooks-lead is
+  out of budget, so this won't move until it has more". It says nothing of an agent you can't see or that belongs to another account.
 - **When it needs you.** An agent that can't go on without your answer, or that Claude Code has stopped until you allow a
   step, reads **Waiting for you** in place of **Resting**, with what it asks under it. Home and your Agents page put those
   first, under **Waiting for you**. On Home that's one list, with the people whose questions wait for you, then the

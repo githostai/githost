@@ -1,0 +1,86 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  awaitedIds,
+  awaitedWords,
+  type AwaitedStands,
+} from "../src/lib/account/awaited.ts";
+import {
+  restWords,
+  type RestRead,
+  type RestWhat,
+} from "../src/lib/account/rest-words.ts";
+
+const LEAD = 2 ** 40 + 7;
+const what = (o: Partial<RestWhat> = {}): RestWhat => ({
+  on: "review",
+  account: LEAD,
+  repoId: null,
+  thing: null,
+  ...o,
+});
+const rest = (...of: readonly RestWhat[]): RestRead => ({
+  as: "waiting",
+  on: of.map((w) => w.on),
+  at: 1,
+  wakeAt: null,
+  what: of,
+});
+const stands = (o: Partial<AwaitedStands>): AwaitedStands => ({
+  is: "resting",
+  since: null,
+  cause: null,
+  forYou: false,
+  ...o,
+});
+const said = (o: Partial<AwaitedStands>): string => {
+  const w = awaitedWords(stands(o));
+  return w === null
+    ? ""
+    : w.says + (w.at === null ? "" : ` for ${String(w.at)}`) + w.then;
+};
+
+void test("a page asks only after the agents that the wait is still for (githost#1148)", () => {
+  assert.deepEqual(awaitedIds(rest(what(), what({ on: "message" }))), [LEAD]);
+  // A person, and an agent that has written back.
+  assert.deepEqual(awaitedIds(rest(what({ account: 7 }))), []);
+  assert.deepEqual(awaitedIds(rest(what({ answeredAt: 5 }))), []);
+  assert.deepEqual(awaitedIds({ ...rest(what()), as: "idle" }), []);
+  assert.deepEqual(awaitedIds(null), []);
+});
+
+void test("it says whether whoever an agent waits for is at work, resting, or can't go on (githost#1148)", () => {
+  assert.equal(said({ is: "working", since: 3 }), "is at work");
+  assert.equal(said({ since: 3 }), "has been resting for 3");
+  assert.equal(said({ is: "waiting", since: 3 }), "has been waiting too for 3");
+  assert.equal(said({ is: "asking", forYou: true }), "is waiting for you");
+  // It asked the reader something and went on.
+  assert.equal(said({ is: "working", forYou: true }), "is at work");
+  assert.equal(
+    said({ is: "stuck", cause: "budget" }),
+    "is out of budget, so this won't move until it has more",
+  );
+  // Over, it takes somebody to start it: it isn't resting (githost#1144).
+  assert.equal(
+    said({ is: "ended", since: 3 }),
+    "isn't running, so this won't move until somebody starts it",
+  );
+  assert.equal(said({ is: "unavailable" }), "");
+});
+
+void test("where the reader isn't told how it stands, the page reads as it did", () => {
+  const who = (id: number) =>
+    id === LEAD
+      ? { login: "harbor/lead", href: "/agents/harbor/lead" }
+      : undefined;
+  const clause = (now?: (id: number) => AwaitedStands | undefined) => {
+    const w = restWords(rest(what()), who, () => undefined, now);
+    return w?.kind === "waiting" ? w.clauses[0] : undefined;
+  };
+  assert.equal(clause()?.awaited, null);
+  assert.equal(clause(() => undefined)?.awaited, null);
+  assert.equal(
+    clause(() => stands({ is: "working" }))?.awaited?.login,
+    "harbor/lead",
+  );
+});
