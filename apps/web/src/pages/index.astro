@@ -225,7 +225,7 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
     </div>
     {!firstRun && mine === null && (seen === undefined ? newsWords : sinceWords) + (latest?.login ?? "") !== "" && (
       <p class="hm-lede">
-        {seen !== undefined && <>{far === "today" ? "Today" : far === "week" ? "In the last 7 days" : <>Since your last visit, <Time at={seen} format="words" /></>}{sinceWords !== "" ? <>, {sinceWords}.</> : "."}</>}
+        {seen !== undefined && <>{far === "today" ? "Today" : far === "week" ? "In the last 7 days" : <>Since your last visit, <Time at={seen} format="words" /></>}{/* Somebody in a hurry wanted to press it, and the list was several screens down (githost#1154). */}{sinceWords === "" ? "." : <>, {finished !== "" && home.done.length > 0 ? <a class="hm-latest" href="#done-h">{finished}</a> : sinceWords}.</>}</>}
         {seen === undefined && newsWords !== "" && <>In the last hour, {newsWords}.</>}
         {latest !== undefined && <>{seen !== undefined && " "}<a class="hm-latest" href={accountPath(latest.login, "agent")}>{agentShown(latest.login, latest.owner)}</a> spoke last, <Time at={latest.said.at} format="words" />.</>}
       </p>
@@ -425,7 +425,7 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
               )}
             </ul>
           {/* A reader set these beside the day's spend, whose costliest jobs were merged and still open, and took them for all of it (githost#1135). */}
-          <p class="hint">Closed issues, and what you asked an agent for yourself. Other work may have been merged too.</p>
+          <p class="hint">What you asked an agent for yourself, and issues that were closed. Other merged work isn't here.</p>
         </section>
       )}
 

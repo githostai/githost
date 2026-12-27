@@ -580,10 +580,12 @@ void describe("server rendering", () => {
         headers: { cookie: `githost_session=${SESSION}` },
       })
     ).text();
-    assert.match(week, /In the last 7 days, 3 issues were finished\./);
+    const text = (s: string) => s.replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
+    assert.match(text(week), /In the last 7 days, 3 issues were finished\./);
+    // Which leads to them (githost#1154).
+    assert.match(week, /href="#done-h"[^>]*>3\s+issues were finished</);
     // The opening line is the answer: the cause first, and spend far past usual with it. One entry a
     // cause, with the one thing a person could do, never a name it can't back.
-    const text = (s: string) => s.replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
     assert.match(
       text(html.split("<h1")[1]?.split("</h1>")[0] ?? ""),
       /2 agents are out of budget\. Spend is three times the usual\./,

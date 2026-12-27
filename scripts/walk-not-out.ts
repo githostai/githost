@@ -235,6 +235,17 @@ export default async function walk(w: Walk): Promise<void> {
       check(`Home fits ${String(width)}`, over <= 0, over);
       await shot(`home-${String(width)}-${colorScheme}`);
     }
+  await page.goto(`${base}/?since=today`);
+  await page
+    .getByRole("link", { name: /^\d+ jobs? (was|were) finished$/ })
+    .click();
+  check(
+    "the count of what's done leads to the list",
+    page.url().endsWith("#done-h"),
+    page.url(),
+  );
+  await page.waitForTimeout(400);
+  await shot("home-finished-390-dark");
   await row.getByRole("link", { name: "See what changed" }).click();
   await page.waitForURL(`**/${REPO}/pull/${n}/files`);
   await page.goBack();
