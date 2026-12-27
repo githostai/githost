@@ -1,6 +1,7 @@
 // What one page's changes come to, in a line: "1 sentence gone, 30 changed, 2 new" (githost#1095, #1103). Pure.
 import { counted } from "./format.ts";
-import type { ChangedWords } from "./changed-words.ts";
+import type { ChangedWords, Run } from "./changed-words.ts";
+import { textKind } from "./gone-and-new.ts";
 import {
   type PageWords,
   pagesIn,
@@ -58,33 +59,142 @@ export function pagesInShort(pages: readonly PageWords[]): string {
   ].join(", ");
 }
 
+/** What the top of a page says of the words a change touched: a sentence, and the one it's about where there's only one. */
+export interface WordsAtTop {
+  readonly says: string;
+  /** The one sentence that's gone. */
+  readonly gone?: string | undefined;
+  /** The one that was changed, with what went and what came. */
+  readonly changed?: readonly Run[] | undefined;
+  /** "No sentence is gone", after what was changed, where that's known. */
+  readonly none?: string | undefined;
+  /** Something besides the words changed in the pages it speaks of. */
+  readonly besides: boolean;
+  /** Files of other things than sentences that it deleted, and that it changed, such as a script or a style. */
+  readonly deleted: readonly string[];
+  readonly uncompared: readonly string[];
+}
+
+/** "1 sentence is gone, 2 are in fewer places, and 3 were changed" */
+const listed = (parts: readonly string[]): string =>
+  parts.length < 3
+    ? parts.join(", and ")
+    : `${parts.slice(0, -1).join(", ")}, and ${parts.at(-1) ?? ""}`;
+
 /**
- * What's gone, for beside the link to the finished page, which can't show what's missing from it (githost#1114): a sentence
- * lost on several pages is one, and where that's all, `only` is the sentence. Undefined where nothing is known to be gone,
- * which is never said: a page may not have been compared.
+ * For beside the link to the finished page, which can't show what's missing from it (githost#1114). Something gone comes
+ * first, then what was changed: a rule turned round by one word is in neither the page's look nor what's gone. A sentence
+ * lost or changed on several pages is one.
+ *
+ * Where nothing is gone it says that too, since a new reader took silence for something still to check (githost#1142).
+ * It's what makes people stop looking, so it comes after what was changed, and is said only where all of it was compared:
+ * `whole` has it that these files are all of the work, from where its branch stood before. And it's said only of the
+ * file: a sentence can still be in it and be hidden on the page, so `besides` is said with it. Otherwise undefined.
  */
-export function goneInShort(
+export function wordsAtTop(
   words: WordsChanged | "unread" | undefined,
-): { readonly says: string; readonly only: string | undefined } | undefined {
+  /** The files changed, and whether they're all of the work. */
+  work: {
+    readonly files: readonly {
+      readonly path: string;
+      readonly status: string;
+    }[];
+    readonly whole: boolean;
+  },
+): WordsAtTop | undefined {
   if (words === undefined || words === "unread") return undefined;
-  const lost = words.pages.filter(
-    (p) => p.is === "compared" && p.words.gone.length > 0,
+  const pages = words.pages.filter((p) => p.is === "compared");
+  const touched = pages.filter(
+    (p) => p.words.gone.length + p.words.changed.length > 0,
   );
-  const gone = new Set(
-    lost.flatMap((p) => (p.is === "compared" ? p.words.gone : [])),
-  );
-  const files = words.pages.filter((p) => p.is === "deleted").length;
-  const noun = lost.every((p) => p.is === "compared" && p.byLine)
-    ? "line"
-    : "sentence";
-  const all = gone.size + files;
-  if (all === 0) return undefined;
-  const parts = [
-    ...(gone.size > 0 ? [counted(gone.size, noun)] : []),
-    ...(files > 0 ? [counted(files, "whole file")] : []),
+  const noun =
+    pages.length > 0 &&
+    (touched.length > 0 ? touched : pages).every((p) => p.byLine)
+      ? "line"
+      : "sentence";
+  const gone = [
+    ...new Set(
+      pages.flatMap((p) => p.words.gone.filter((s) => !p.still.includes(s))),
+    ),
   ];
+  const fewer = [...new Set(pages.flatMap((p) => p.still))].filter(
+    (s) => !gone.includes(s),
+  );
+  const changed = [
+    ...new Map(
+      pages
+        .flatMap((p) => p.words.changed)
+        .map((runs) => [JSON.stringify(runs), runs] as const),
+    ).values(),
+  ];
+  const files = words.pages.filter((p) => p.is === "deleted").length;
+  const priced = words.numbers.reduce((sum, list) => sum + list.pages, 0);
+  const n = (many: number): string => many.toLocaleString("en-US");
+  const be = (many: number): string => (many === 1 ? "is" : "are");
+  const were = (many: number): string => (many === 1 ? "was" : "were");
+  const others = work.files.filter((f) => textKind(f.path) === undefined);
+  const deleted = others
+    .filter((f) => f.status === "deleted")
+    .map((f) => f.path);
+  const besides = words.besides.length > 0;
+  const all = gone.length + files;
+  const parts: string[] = [];
+  if (all > 0)
+    parts.push(
+      `${[
+        ...(gone.length > 0 ? [counted(gone.length, noun)] : []),
+        ...(files > 0 ? [counted(files, "whole file")] : []),
+      ].join(" and ")} ${be(all)} gone`,
+    );
+  // The first number of sentences says that it's of sentences.
+  let first = gone.length === 0;
+  const add = (many: number, does: string): void => {
+    if (many === 0) return;
+    parts.push(`${first ? counted(many, noun) : n(many)} ${does}`);
+    first = false;
+  };
+  add(fewer.length, `${be(fewer.length)} in fewer places than before`);
+  add(changed.length, `${were(changed.length)} changed`);
+  if (priced > 0)
+    parts.push(
+      `${parts.length === 0 ? "Numbers" : "numbers"} were changed on ${counted(priced, "page")}`,
+    );
+  if (all + fewer.length > 0)
+    return {
+      says: listed(parts),
+      gone: all + fewer.length === 1 ? (gone[0] ?? fewer[0]) : undefined,
+      besides: false,
+      deleted,
+      uncompared: [],
+    };
+  const compared =
+    work.whole && words.more === 0 && pages.length === words.pages.length;
+  const uncompared = compared
+    ? others
+        .filter((f) => !["added", "copied", "deleted"].includes(f.status))
+        .map((f) => f.path)
+    : [];
+  const rest = { besides, deleted, uncompared };
+  const none = compared ? `No ${noun} is gone` : undefined;
+  if (parts.length > 0)
+    return {
+      says: listed(parts),
+      changed: changed.length === 1 && priced === 0 ? changed[0] : undefined,
+      none,
+      ...rest,
+    };
+  if (!compared || pages.length === 0) return undefined;
+  const alike = pages.reduce((sum, p) => sum + p.words.alike, 0);
+  if (alike > 0)
+    return {
+      says: `${counted(alike, noun)} ${alike === 1 ? "differs" : "differ"} only in punctuation or capitals`,
+      none,
+      ...rest,
+    };
+  const fresh = new Set(pages.flatMap((p) => p.words.fresh)).size;
+  const one = pages.reduce((sum, p) => sum + pagesIn(p), 0) === 1;
   return {
-    says: `${parts.join(" and ")} ${all === 1 ? "is" : "are"} gone`,
-    only: all === 1 ? [...gone][0] : undefined,
+    says: `Every ${noun} that was in the ${one ? "file" : "files"} is still ${one ? "in it" : "there"}, word for word, and ${fresh === 0 ? "none is" : `${n(fresh)} ${be(fresh)}`} new`,
+    ...rest,
   };
 }

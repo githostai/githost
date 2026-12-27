@@ -17,7 +17,7 @@
  *
  * @example <WordsChanged changed={await wordsChanged(code, name, …)} files={pullFilesPath(name, n)} />
  */
-import { pagesIn, type WordsChanged } from "../../lib/repo/words-changed";
+import { pagesIn, type PageWords, type WordsChanged } from "../../lib/repo/words-changed";
 import { plural } from "../../lib/format";
 import { inShort, pagesInShort } from "../../lib/words-in-short";
 import WordsOfPage from "./WordsOfPage.astro";
@@ -42,6 +42,7 @@ const LINES = 2;
 const upTo = pages.findIndex((p) => p === open) + 1 + LINES;
 const own = pages.length - upTo > 1 ? pages.slice(0, upTo) : pages;
 const rest = pages.slice(own.length);
+const besides = (p: PageWords & { is: "compared" }): boolean => changed !== "unread" && [p.path, ...p.also].some((path) => changed.besides.includes(path));
 const uncompared = changed === "unread" ? { named: [], unnamed: 0 } : { named: changed.others, unnamed: changed.more - changed.others.length };
 ---
 <section class="words" aria-labelledby="words-h">
@@ -56,7 +57,7 @@ const uncompared = changed === "unread" ? { named: [], unnamed: 0 } : { named: c
         {x.all.map((p) => p.is === "compared" && p !== open ? (
           <details class="words-page words-short">
             <summary><h3 class="words-file" title={p.path}>{file(p.path)}</h3> <span>{p.also.length > 0 && <>and {plural(p.also.length, "more page")}: </>}{inShort(p.words, p.byLine)}</span></summary>
-            <div class="words-in"><SeePage name={file(p.path)} href={pageAt(p.path)} /><Same also={p.also} /><WordsOfPage page={p} files={files} part={part} /></div>
+            <div class="words-in"><SeePage name={file(p.path)} href={pageAt(p.path)} /><Same also={p.also} /><WordsOfPage page={p} files={files} part={part} besides={besides(p)} /></div>
           </details>
         ) : (
           <div class="words-page">
@@ -65,7 +66,7 @@ const uncompared = changed === "unread" ? { named: [], unnamed: 0 } : { named: c
               <p class="words-says">This deletes the whole file.</p>
             ) : p.is === "unread" ? (
               <p class="words-says">githost can't tell: the file is too long to compare, or isn't text.</p>
-            ) : <><Same also={p.also} /><WordsOfPage page={p} files={files} part={part} /></>}
+            ) : <><Same also={p.also} /><WordsOfPage page={p} files={files} part={part} besides={besides(p)} /></>}
           </div>
         ))}
       </Wrap>
