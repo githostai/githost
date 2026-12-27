@@ -1,0 +1,61 @@
+---
+/**
+ * How many things the reader asked for themselves and what came of them, under Home's opening line, and pressed, each in
+ * one line by their own words, under the day they asked (lib/home/yours.ts, githost#1130). It leads to where each stands, and offers nothing itself.
+ *
+ * @example <Yours asked={yours} more={false} />
+ */
+import type { Asked } from "../../lib/home/yours";
+import { byDay, yoursLead, yoursWords } from "../../lib/home/yours";
+import { agentShown, plural, searchPath } from "../../lib/format";
+import { gist } from "../../lib/feedrows";
+import OnlineYet from "../collab/OnlineYet.astro";
+import Time from "../Time.astro";
+
+interface Props {
+  asked: readonly Asked[];
+  /** There may be more than Home has read. */
+  more: boolean;
+}
+const { asked, more } = Astro.props;
+const days = byDay(asked);
+/** The latest few finished ones say whether they're online, each in a request of its own (OnlineYet.astro). */
+const ONLINE_SAID = 5;
+const saysOnline = new Set(days.flatMap((d) => d.asked).filter((a) => a.work !== null).slice(0, ONLINE_SAID));
+---
+<details class="yr" data-live-key="yours">
+  <summary><strong>{yoursLead(days, more)}</strong> {yoursWords(asked)}</summary>
+  {days.map((d) => (<>
+  {days.length > 1 && <h2 class="yr-day">{d.day ?? "Before that"}<span class="yr-n">{plural(d.asked.length, "thing")}</span></h2>}
+  <ul class="sheet">
+    {d.asked.map((a) => (
+      <li class="item-row">
+        <div class="item-main">
+          {/* The one thing to press in the line, and it looks it: in plain ink, only the agent's name did (githost#1130). */}
+          <p class="ink-links yr-what"><a href={a.href}>{gist(a.title, 160)}</a></p>
+          <p class="meta-line facts-line"><span class:list={["yr-came", `yr-${a.came}`]}>{a.says}</span><span title={a.agent}>{agentShown(a.agent, a.agent.split("/").at(0) ?? a.agent)}</span>{a.askedAt !== null && <span><Time at={a.askedAt} format="time" /></span>}</p>
+          {a.words !== null && <p class="yr-words">{a.words}</p>}
+          {a.work !== null && saysOnline.has(a) && <p class="yr-words" data-live-keep={`asked-online:${a.href}`}><OnlineYet server:defer work={a.work} as="line" /></p>}
+        </div>
+      </li>
+    ))}
+  </ul>
+  </>))}
+  <p class="hint yr-old ink-links">What was done more than a week ago isn't here. <a href={searchPath()}>Search</a> finds it by your words.</p>
+</details>
+<script>
+  import { keepAsLeft } from "../../lib/kept-open";
+  keepAsLeft("details.yr", "githost:home-asked");
+</script>
+<style>
+  .yr > summary { cursor: pointer; color: var(--fg-muted); text-wrap: pretty; }
+  .yr > summary strong { color: var(--fg-default); font-weight: var(--fw-medium); }
+  .yr .item-row { grid-template-columns: minmax(0, 1fr); }
+  .yr-day { display: flex; align-items: baseline; gap: var(--space-inline); margin: var(--space-parts) 0 var(--space-inline); font-size: var(--text-body); }
+  .yr-n { color: var(--fg-muted); font-size: var(--text-sm); font-weight: var(--fw-normal); }
+  .yr-old { margin-top: var(--space-inline); }
+  .yr-what { font-size: var(--text-body); overflow-wrap: anywhere; }
+  .yr-words { font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
+  .yr-came { color: var(--fg-default); font-weight: var(--fw-medium); }
+  .yr-stopped { color: var(--fg-danger); }
+</style>

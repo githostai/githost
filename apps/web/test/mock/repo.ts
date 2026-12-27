@@ -1631,7 +1631,14 @@ export default {
             ...(body.landedSince === undefined ||
             body.landedSince % 86_400_000 !== 0
               ? {}
-              : { landed: { pulls: 1, commits: 12, more: false } }),
+              : {
+                  landed: {
+                    pulls: 3,
+                    commits: 12,
+                    more: false,
+                    pull: { number: 9, title: "Search a folder in one pass" },
+                  },
+                }),
           },
         ],
         [
@@ -1697,10 +1704,16 @@ export default {
     if (body.repo.owner !== "acceptance" || body.repo.name !== "atlas")
       return json({ refused: "not-found", message: "repository not found" });
     // The test's switch for atlas's code (`__fail` on the object "code"): an answer this many ms late, or a
-    // status under 600 (githost#796).
+    // status under 600 (githost#796). 422 is the engine's, of a repository too large for the read (githost#411).
     const told = FAILING.get(`code POST /code/${action}`);
     if (told !== undefined && told >= 600)
       await new Promise((r) => setTimeout(r, told));
+    else if (told === 422)
+      return json({
+        ok: false,
+        status: 422,
+        value: { type: "repository-too-large", error: "too large, as asked" },
+      });
     else if (told !== undefined)
       return json({ type: "unavailable", message: "Failing, as asked" }, told);
     if (action === "archive") return archive(body.params);
@@ -7227,6 +7240,7 @@ function agentsHome(url: URL, org: boolean): Response {
               issue: 8,
               pull: 9,
               title: "Parse quoted newlines",
+              pullTitle: "Keep a line break inside quotes",
               closedAt: Date.now() - 2 * 3_600_000,
             },
             {

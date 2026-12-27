@@ -233,6 +233,9 @@ function portsFromEnv(env: Env): Ctx.Ports {
     async sendHelds(messages) {
       await env.SessionMovedQueue.sendBatch(messages.map((body) => ({ body })));
     },
+    async sendStands(messages) {
+      await env.SessionMovedQueue.sendBatch(messages.map((body) => ({ body })));
+    },
     async sendAnswer(message) {
       await env.SessionMovedQueue.send(message);
     },

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Commit } from "../src/lib/api.ts";
-import { lineOf, standing } from "../src/lib/code/whose-page.ts";
+import { lineOf, standing, type Landed } from "../src/lib/code/whose-page.ts";
 import { COPY_MAX, KEEPS_MAX } from "../src/lib/code/page-frame.ts";
 import { LEFT, forgetPages, keptBeside } from "../src/lib/page-store.ts";
 import {
@@ -150,13 +150,23 @@ const line = (
     me = "ada",
     version = "refs/heads/main",
     all = true,
-  }: { me?: string | null; version?: string; all?: boolean } = {},
+    landed = false,
+    works = false,
+  }: {
+    me?: string | null;
+    version?: string;
+    all?: boolean;
+    landed?: Landed;
+    works?: boolean;
+  } = {},
 ) => {
   const said = lineOf({
     repo: "ada/trip",
     version,
     changes,
     all,
+    landed,
+    works,
     me,
     called: ["Ada Lovelace"],
     shown: (l) => l,
@@ -206,6 +216,7 @@ void test("lineOf: in the menu every name is whole, the reader's own agents' too
       version,
       changes,
       all: true,
+      landed: false,
       me: "ada",
       called: [],
       shown: () => "cut",
@@ -351,25 +362,94 @@ void test("startsIn: the newest pages, and nothing of what isn't one", () => {
 });
 
 void test("standing: a pull request's version and a bare commit aren't said to be the repository's", () => {
-  assert.deepEqual(standing("ada/trip", "refs/heads/main"), {
+  assert.deepEqual(standing("ada/trip", "refs/heads/main", false), {
     from: null,
     place: "in ada/trip",
   });
-  assert.deepEqual(standing("ada/trip", "refs/pull/9/head"), {
+  assert.deepEqual(standing("ada/trip", "refs/pull/9/head", false), {
     from: "With pull request #9's changes",
     place: "not merged yet",
   });
-  assert.deepEqual(standing("ada/trip", "refs/reviews/x"), {
+  assert.deepEqual(standing("ada/trip", "refs/reviews/x", false), {
     from: "From refs/reviews/x",
     place: "maybe not part of ada/trip",
   });
   for (const mine of ["refs/tags/v1", "trip", ""])
-    assert.equal(standing("ada/trip", mine).from, null);
+    assert.equal(standing("ada/trip", mine, false).from, null);
   for (const id of ["0123456789abcdef0123456789abcdef01234567", "0123456"])
-    assert.deepEqual(standing("ada/trip", id), {
+    assert.deepEqual(standing("ada/trip", id, false), {
       from: "From commit 0123456",
       place: "maybe not part of ada/trip",
     });
+});
+
+void test("a commit that githost recorded on the default branch is in the repository, and any other may not be", () => {
+  const version = "0123456789abcdef0123456789abcdef01234567";
+  assert.deepEqual(line([change(packer)], { version, landed: true }), [
+    "own",
+    "From your agent packer",
+    "ada/trip, as of commit 0123456",
+  ]);
+  // Merged with a pull request: that's what it says, as it said "not merged yet" before.
+  assert.deepEqual(line([change(packer)], { version, landed: { pull: 9 } }), [
+    "own",
+    "From your agent packer",
+    "ada/trip, merged with pull request #9",
+  ]);
+  assert.deepEqual(
+    line([change("harbor/tide")], {
+      version,
+      landed: { pull: 9 },
+      works: true,
+    }),
+    [
+      "",
+      "Put here by the agent harbor/tide",
+      `${NOT}, in ada/trip, merged with pull request #9.`,
+    ],
+  );
+  // The person's own page, which the agent changed.
+  assert.deepEqual(
+    line([change(packer), change("ada")], { version, landed: true }),
+    [
+      "",
+      NOT,
+      "Last put here by your agent packer, in ada/trip, as of commit 0123456.",
+    ],
+  );
+  assert.deepEqual(line([change("bo")], { version }), [
+    "",
+    NOT,
+    "From commit 0123456, maybe not part of ada/trip. Put here by bo.",
+  ]);
+  // Whoever works there is told who first: it's their page, or a colleague's. What may be anybody's still says so first.
+  assert.deepEqual(
+    line([change(packer), change("ada")], {
+      version,
+      landed: true,
+      works: true,
+    }),
+    [
+      "",
+      "Last put here by your agent packer",
+      `${NOT}, in ada/trip, as of commit 0123456.`,
+    ],
+  );
+  assert.equal(line([change("bo")], { version, works: true })[1], NOT);
+  // Anybody may open a pull request, under a login they chose: it never heads the line, unless it was the reader's own.
+  const merged = (who: string | null) =>
+    line([change("ada", { kind: "made", pull: { number: 7, by: who } })], {
+      works: true,
+    })[1];
+  assert.equal(merged("bo"), NOT);
+  assert.equal(merged(null), NOT);
+  assert.equal(merged(packer), `From pull request #7 by the agent ${packer}`);
+  assert.equal(merged("ada"), "From pull request #7 by you");
+  // Only a commit has it: a pull request's page says that it isn't merged, whatever came with it.
+  assert.equal(
+    standing("ada/trip", "refs/pull/9/head", true).place,
+    "not merged yet",
+  );
 });
 
 void test("signing out forgets what pages remembered for whoever was signed in", () => {

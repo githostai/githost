@@ -2558,16 +2558,26 @@ describe("an assignment that waited for somewhere to run", () => {
       });
       return res.status === 200 ? await res.json() : res.status;
     };
-    expect(await stands(AGENT)).toEqual({ stands: true });
-    expect(await stands(AGENT + 1)).toEqual({ stands: false });
-    expect(await stands(AGENT, "/issues/9999")).toEqual({ stands: false });
+    const open = { open: true, closedAt: null };
+    expect(await stands(AGENT)).toEqual({ stands: true, ...open });
+    // Another's to do, and still to be done.
+    expect(await stands(AGENT + 1)).toEqual({ stands: false, ...open });
+    expect(await stands(AGENT, "/issues/9999")).toEqual({
+      stands: false,
+      open: false,
+      closedAt: null,
+    });
     expect(
       (await call(stub, OWNER, "GET", path + "/still-assigned")).status,
     ).toBeGreaterThanOrEqual(401);
     await call(stub, OWNER, "PATCH", path, { state: "closed" });
-    expect(await stands(AGENT)).toEqual({ stands: false });
+    expect(await stands(AGENT)).toEqual({
+      stands: false,
+      open: false,
+      closedAt: expect.any(Number) as unknown,
+    });
     await call(stub, OWNER, "PATCH", path, { state: "open", assignees: [] });
-    expect(await stands(AGENT)).toEqual({ stands: false });
+    expect(await stands(AGENT)).toEqual({ stands: false, ...open });
   });
 });
 
@@ -3014,6 +3024,7 @@ describe("references over HTTP", () => {
       "/statuses/issues": [
         "?number=1&number=2",
         "?number=1&number=2&since=1&leftSince=1",
+        "?number=1&number=2&closing=1",
       ],
       "/pulls": ["", "?numbers=1,2", "?status=all"],
       "/overlaps": ["?ref=wrap", "?path=README.md"],
@@ -3405,6 +3416,95 @@ describe("reach over HTTP", () => {
       review: now,
       person: now,
     });
+  });
+});
+
+describe("changing a repository's settings", () => {
+  const SAYS: readonly Repo.Edit[] = [
+    { description: "Tide tables" },
+    { homepage: "https://example.com" },
+    { topics: ["tides"] },
+    { settings: { allowMergeCommit: false } },
+    { settings: { allowSquashMerge: false } },
+    { settings: { allowRebaseMerge: false, allowSquashMerge: true } },
+    { settings: { allowAutoMerge: true } },
+    { settings: { allowUpdateBranch: true } },
+    { settings: { deleteBranchOnMerge: true } },
+  ];
+  /** What decides who gets in, what's shown to whom and what runs, by GitHub's name for each. */
+  const ADMINS: readonly (readonly [string, Repo.Edit])[] = [
+    ["name", { name: "another" }],
+    ["visibility", { visibility: "private" }],
+    ["default_branch", { defaultBranch: "main" }],
+    ["archived", { settings: { archived: true } }],
+    ["has_wiki", { settings: { hasWiki: false } }],
+    ["has_issues", { settings: { hasIssues: false } }],
+    ["has_projects", { settings: { hasProjects: false } }],
+    ["is_template", { settings: { isTemplate: true } }],
+    ["public_agent_statuses", { settings: { publicStatuses: true } }],
+    [
+      "secret_scanning_push_protection",
+      { settings: { secretScanningPushProtection: false } },
+    ],
+  ];
+
+  it("lets Maintain change what it says of itself and how it merges, and names what takes Admin (githost#1143)", async () => {
+    const { stub } = await repo(
+      "public",
+      fakes(
+        new Map([
+          [MEMBER, "maintain"],
+          [OTHER, "write"],
+        ]),
+      ),
+    );
+    const edit = (who: number, body: Repo.Edit) =>
+      call(stub, who, "PATCH", "/", body);
+    for (const says of SAYS) {
+      expect((await edit(OTHER, says)).status, JSON.stringify(says)).toBe(403);
+      expect((await edit(MEMBER, says)).status, JSON.stringify(says)).toBe(200);
+    }
+    const before = (await call(stub, OWNER, "GET", "/")).body;
+    for (const [field, body] of ADMINS)
+      for (const asked of [body, { ...body, description: "Not this either" }]) {
+        const refused = await edit(MEMBER, asked);
+        expect(refused, field).toMatchObject({
+          status: 403,
+          body: {
+            message: `changing this repository's ${field} needs the admin role (you have maintain)`,
+          },
+        });
+      }
+    expect((await edit(MEMBER, {})).status).toBe(403);
+    expect((await call(stub, OWNER, "GET", "/")).body).toEqual(before);
+  });
+
+  it("leaves an archived repository's to Admin", async () => {
+    const { stub } = await repo(
+      "public",
+      fakes(new Map([[MEMBER, "maintain"]])),
+    );
+    const says = { description: "Tide tables" };
+    const caches = (who: number) =>
+      call(stub, who, "PUT", "/ci/caches/policy", { bytes: 8 });
+    expect((await caches(MEMBER)).status).toBe(200);
+    await call(stub, OWNER, "PATCH", "/", { settings: { archived: true } });
+    expect(await caches(MEMBER)).toMatchObject({
+      status: 403,
+      body: {
+        message:
+          "changing an archived repository's cache limit needs the admin role (you have maintain)",
+      },
+    });
+    expect((await caches(OWNER)).status).toBe(200);
+    expect(await call(stub, MEMBER, "PATCH", "/", says)).toMatchObject({
+      status: 403,
+      body: {
+        message:
+          "changing an archived repository's description needs the admin role (you have maintain)",
+      },
+    });
+    expect((await call(stub, OWNER, "PATCH", "/", says)).status).toBe(200);
   });
 });
 
@@ -5379,6 +5479,147 @@ describe("what agents said, over HTTP", () => {
     expect(await may(MEMBER)).toEqual([]);
   });
 
+  it("says to whoever may close an issue which of their own agents have it as their goal, by their exact role, and to nobody else (githost#1142)", async () => {
+    const TRIAGE = 77;
+    const { stub } = await repo(
+      "public",
+      fakes(
+        new Map([
+          [MEMBER, "read"],
+          [OTHER, "write"],
+          [TRIAGE, "triage"],
+        ]),
+      ),
+    );
+    for (const by of [OWNER, OTHER])
+      await call(stub, by, "POST", "/issues", { title: "Tides" });
+    await runInDurableObject(stub, (_i: unknown, state: DurableObjectState) => {
+      // The owner's, somebody else's, one the owner set a stranger's agent, a goal that has ended, and one OTHER set.
+      for (const [agent, owner, number, setBy, at] of [
+        [AGENT_IDS + 1, OWNER, 1, OWNER, 1],
+        [AGENT_IDS + 2, MEMBER, 1, MEMBER, 2],
+        [AGENT_IDS + 3, 99, 1, OWNER, 3],
+        [AGENT_IDS + 4, OWNER, null, null, 4],
+        [AGENT_IDS + 5, 99, 2, OTHER, 5],
+      ] as const)
+        state.storage.sql.exec(
+          "INSERT INTO agent_goals (agent_id, owner_id, number, set_by, at) VALUES (?, ?, ?, ?, ?)",
+          agent,
+          owner,
+          number,
+          setBy,
+          at,
+        );
+    });
+    const told = async (who: number, more = "&closing=1") => {
+      const { body } = await call(
+        stub,
+        who,
+        "GET",
+        "/statuses/issues?number=1&number=2" + more,
+      );
+      const { issues } = body as {
+        issues: { mayClose?: true; goalOf?: number[] }[];
+      };
+      return issues.map((i) => (i.mayClose === true ? (i.goalOf ?? []) : null));
+    };
+    expect(await told(OWNER)).toEqual([[AGENT_IDS + 3, AGENT_IDS + 1], []]);
+    expect(await told(OTHER)).toEqual([[], [AGENT_IDS + 5]]);
+    // Triage may close both, and hears nothing of agents that aren't theirs.
+    expect(await told(TRIAGE)).toEqual([[], []]);
+    // Their own agent has it, and they may not close it: there's nothing to say.
+    expect(await told(MEMBER)).toEqual([null, null]);
+    // Nor is an agent's goal for the owner's own token that reads issues alone.
+    const res = await stub.fetch(
+      "https://repo/statuses/issues?number=1&closing=1",
+      {
+        headers: {
+          Authorization: "Bearer " + (await narrowed({ issues: "write" })),
+        },
+      },
+    );
+    expect(await res.text()).not.toContain("goalOf");
+    // Not asked for, nothing says whose goal one is, and a public repository answers by who opened it.
+    expect(await told(OTHER, "")).toEqual([null, []]);
+  });
+
+  it("says what an agent last said of an issue that nothing merged for, to those with a role here alone, and only words that name no other repository (githost#1133)", async () => {
+    const { stub, repoId } = await repo(
+      "public",
+      fakes(new Map([[MEMBER, "read"]])),
+    );
+    for (let i = 0; i < 6; i++)
+      await call(stub, OWNER, "POST", "/issues", { title: String(i + 1) });
+    await runInDurableObject(stub, (_i: unknown, state: DurableObjectState) => {
+      const { sql } = state.storage;
+      // Newest last. Of 1, the newest was taken back. Of 6, it names another repository: what came before isn't the last.
+      for (const [id, number, at, text, names, removed] of [
+        [1, 1, 2_000, "Read the tables.\n\n- the map is next", "[]", null],
+        [2, 1, 3_000, "", "[]", 3_500],
+        [3, 6, 2_000, "Nearly done", "[]", null],
+        // Before the days asked.
+        [4, 2, 500, "Began", "[]", null],
+        // One that a pull request merged for: its title says it.
+        [5, 3, 2_000, "Opened it", "[]", null],
+        // What it names can't be told.
+        [6, 5, 2_000, "On something", "", null],
+        [7, 6, 4_000, "Waits for acme/vault#2", "[99]", null],
+      ] as const)
+        sql.exec(
+          "INSERT INTO said (home_id, status_id, agent_id, at, text, issue_number, names, visibility, removed_by, removed_at) " +
+            "VALUES (1, ?1, 9, ?2, ?3, ?4, ?5, 'public', iif(?6 IS NULL, NULL, 9), ?6)",
+          id,
+          at,
+          text,
+          number,
+          names,
+          removed,
+        );
+      sql.exec(
+        "UPDATE issues SET is_pull = 1, merged_at = 2000 WHERE number = 4",
+      );
+      sql.exec(
+        "INSERT INTO issue_events (number, event, actor_id, at, data) VALUES (3, 'cross-referenced', NULL, 1500, ?)",
+        JSON.stringify({ sourceRepoId: repoId, sourceNumber: 4 }),
+      );
+    });
+    const PATH =
+      "/statuses/issues?since=1000&number=1&number=2&number=3&number=5&number=6";
+    const landedIn = (body: unknown) =>
+      (body as { readonly issues: readonly Said.IssueNow[] }).issues.map(
+        (i) => [i.issue.number, i.landed?.said, i.landed?.pull?.title],
+      );
+    const landed = async (who: number | null) =>
+      landedIn((await call(stub, who, "GET", PATH)).body);
+    const without = (title: string | undefined) => [
+      [1, undefined, undefined],
+      [2, undefined, undefined],
+      [3, undefined, title],
+      [5, undefined, undefined],
+      [6, undefined, undefined],
+    ];
+    const said = { by: 9, at: 2_000, text: "Read the tables." };
+    for (const who of [OWNER, MEMBER])
+      expect(await landed(who)).toEqual([
+        [1, said, undefined],
+        ...without("4").slice(1),
+      ]);
+    // Being public gives no role.
+    for (const who of [null, OTHER])
+      expect(await landed(who)).toEqual(without("4"));
+    // Nor are they for a token that reads issues alone, which reads the pull request's title only as any visitor does.
+    const narrow = async () => {
+      const seal = await narrowed({ issues: "read" });
+      const res = await stub.fetch("https://repo" + PATH, {
+        headers: { Authorization: "Bearer " + seal },
+      });
+      return landedIn(await res.json());
+    };
+    expect(await narrow()).toEqual(without("4"));
+    await call(stub, OWNER, "PATCH", "/", { visibility: "private" });
+    expect(await narrow()).toEqual(without(undefined));
+  });
+
   it("says what landed for an issue since an instant, within the rows it declares: merged pulls and commits that name it", async () => {
     const { stub, repoId } = await repo(
       "private",
@@ -5452,12 +5693,15 @@ describe("what agents said, over HTTP", () => {
     const { issues } = answer as { readonly issues: readonly Said.IssueNow[] };
     const landed = (n: number) =>
       issues.find((x) => x.issue.number === n)?.landed;
-    expect(landed(1)).toEqual({ pulls: 1, commits: 2, more: false });
+    // It names the pull request, by its title.
+    const pull = { number: 31, title: "30" };
+    expect(landed(1)).toEqual({ pulls: 1, commits: 2, more: false, pull });
     expect(landed(2)).toEqual({ pulls: 0, commits: 0, more: false });
     expect(landed(3)).toEqual({
       pulls: 1,
       commits: Said.LANDED_LOOK,
       more: true,
+      pull,
     });
     // Past the first thirty nobody says, and no pull request does.
     expect(landed(35)).toBeUndefined();
@@ -7056,5 +7300,362 @@ describe("a send with its box's id (githost#787)", () => {
     const { stub } = await repo("private", fakes());
     await call(stub, OWNER, "POST", "/issues", { title: "A", sentId: ID });
     expect((await settle(stub, OTHER)).status).toBe(404);
+  });
+});
+
+// A public repository's issues are open to everybody: they open them, comment on them and react. What orders the
+// work, and what somebody else wrote, isn't theirs to change. Each row is asked by somebody with no more than that,
+// who is refused, and then by somebody with triage, who isn't: so a row that would fail for everybody is seen.
+describe("what a reader may not change on an issue", () => {
+  const ROLES = new Map<number, Reach.RoleAnswer["role"]>([
+    [MEMBER, "triage"],
+    [OTHER, "read"],
+  ]);
+  /** The owner's: issue 1 (labeled, assigned, in a milestone, above 2), 2 (blocked by 1) and 3, and a comment on 1. */
+  async function world(): Promise<{
+    readonly stub: DurableObjectStub<RepoDomain>;
+    readonly comment: number;
+    readonly label: number;
+  }> {
+    const { stub } = await repo("public", fakes(ROLES));
+    const mine = async (method: string, path: string, body?: unknown) => {
+      const made = await call(stub, OWNER, method, path, body);
+      expect(made.status, method + " " + path).toBeLessThan(300);
+      return made.body;
+    };
+    await mine("PUT", "/labels/bug", { color: "ff0000" });
+    await mine("PUT", "/labels/bug", { color: "00ff00" });
+    await mine("POST", "/milestones", { title: "One" });
+    await mine("PATCH", "/milestones/1", { title: "First" });
+    for (const title of ["A", "B", "C"])
+      await mine("POST", "/issues", { title });
+    await mine("PATCH", "/issues/1", { title: "A again", milestone: 1 });
+    await mine("PATCH", "/issues/1", { state: "closed" });
+    await mine("PATCH", "/issues/1", { state: "open" });
+    await mine("PUT", "/issues/1/labels", { labels: ["bug"] });
+    await mine("PUT", "/issues/1/labels", { labels: [] });
+    await mine("PUT", "/issues/1/labels", { labels: ["bug"] });
+    await mine("POST", "/issues/1/assignees", { assignees: [OWNER] });
+    await mine("POST", "/issues/1/sub_issues", { sub_issue_id: 2 });
+    await mine("POST", "/issues/2/dependencies/blocked_by", { issue_id: 1 });
+    const at = "/issues/1/comments";
+    const { commentId } = (await mine("POST", at, { body: "Said" })) as {
+      commentId: number;
+    };
+    await mine("PATCH", "/issues/comments/" + String(commentId), {
+      body: "Said again",
+    });
+    const { labelId } = (await mine("GET", "/labels/bug")) as {
+      labelId: number;
+    };
+    return { stub, comment: commentId, label: labelId };
+  }
+
+  type Ask = (w: {
+    readonly comment: number;
+    readonly label: number;
+  }) => readonly [method: string, path: string, body?: unknown];
+  const restore =
+    (thing: (w: Parameters<Ask>[0]) => string): Ask =>
+    (w) => [
+      "POST",
+      "/issues/versions/restore",
+      { thingId: thing(w), version: 1 },
+    ];
+  const rows: readonly (readonly [what: string, ask: Ask])[] = [
+    ["its title", () => ["PATCH", "/issues/1", { title: "Theirs" }]],
+    ["its text", () => ["PATCH", "/issues/1", { body: "Theirs" }]],
+    ["whether it's open", () => ["PATCH", "/issues/1", { state: "closed" }]],
+    ["its labels", () => ["PUT", "/issues/1/labels", { labels: [] }]],
+    ["a label it has", () => ["DELETE", "/issues/1/labels/bug"]],
+    [
+      "who it's assigned to",
+      () => ["POST", "/issues/1/assignees", { assignees: [MEMBER] }],
+    ],
+    [
+      "who it's taken from",
+      () => ["DELETE", "/issues/1/assignees", { assignees: [OWNER] }],
+    ],
+    ["its lock", () => ["PUT", "/issues/1/lock", {}]],
+    [
+      "what's under it",
+      () => ["POST", "/issues/1/sub_issues", { sub_issue_id: 3 }],
+    ],
+    [
+      "what's taken from under it",
+      () => ["DELETE", "/issues/1/sub_issue", { sub_issue_id: 2 }],
+    ],
+    [
+      "what blocks it",
+      () => ["POST", "/issues/3/dependencies/blocked_by", { issue_id: 1 }],
+    ],
+    [
+      "what no longer blocks it",
+      () => ["DELETE", "/issues/2/dependencies/blocked_by/1"],
+    ],
+    [
+      "somebody else's comment",
+      (w) => [
+        "PATCH",
+        "/issues/comments/" + String(w.comment),
+        { body: "Theirs" },
+      ],
+    ],
+    [
+      "whether somebody else's comment stays",
+      (w) => ["DELETE", "/issues/comments/" + String(w.comment)],
+    ],
+    [
+      "which comment is pinned",
+      (w) => ["PUT", "/issues/comments/" + String(w.comment) + "/pin"],
+    ],
+    ["a new label", () => ["PUT", "/labels/new", { color: "123456" }]],
+    ["a label's color", () => ["PUT", "/labels/bug", { color: "123456" }]],
+    ["whether a label stays", () => ["DELETE", "/labels/bug"]],
+    ["a new milestone", () => ["POST", "/milestones", { title: "Two" }]],
+    ["a milestone", () => ["PATCH", "/milestones/1", { title: "Theirs" }]],
+    ["whether a milestone stays", () => ["DELETE", "/milestones/1"]],
+    ["its title, put back", restore(() => "issue/1/title")],
+    ["its state, put back", restore(() => "issue/1/state")],
+    ["its labels, put back", restore(() => "issue/1/labels")],
+    ["a comment, put back", restore((w) => "comment/" + String(w.comment))],
+    ["a label, put back", restore((w) => "label/" + String(w.label))],
+    ["a milestone, put back", restore(() => "milestone/1")],
+  ];
+  it.each(rows)("%s", async (_, ask) => {
+    const w = await world();
+    const [method, path, body] = ask(w);
+    expect((await call(w.stub, OTHER, method, path, body)).status).toBe(403);
+    const letIn = await call(w.stub, MEMBER, method, path, body);
+    expect(letIn.status, JSON.stringify(letIn.body)).toBeLessThan(300);
+  });
+
+  it("a reaction, once the conversation is locked", async () => {
+    const w = await world();
+    const react = async (who: number, content: string) => {
+      const at = "/issues/comments/" + String(w.comment) + "/reactions";
+      return (await call(w.stub, who, "POST", at, { content })).status;
+    };
+    expect(await react(OTHER, "+1")).toBe(201);
+    await call(w.stub, OWNER, "PUT", "/issues/1/lock", {});
+    expect(await react(OTHER, "heart")).toBe(403);
+    expect(await react(OWNER, "heart")).toBe(201);
+  });
+});
+
+describe("what a reader may not change on a pull request", () => {
+  const ROLES = new Map<number, Reach.RoleAnswer["role"]>([
+    [MEMBER, "write"],
+    [OTHER, "read"],
+  ]);
+  interface World {
+    readonly stub: DurableObjectStub<RepoDomain>;
+    readonly review: number;
+    readonly comment: number;
+    readonly discarded: number;
+  }
+  /**
+   * The owner's pull request 1, a member's review of it with a comment on a line, and the review the member
+   * wrote and threw away. Everything on it has an earlier version.
+   */
+  async function world(): Promise<World> {
+    const { stub, repoId } = await repo("public", fakes(ROLES));
+    const did = async (
+      who: number,
+      method: string,
+      path: string,
+      body?: unknown,
+    ) => {
+      const made = await call(stub, who, method, path, body);
+      expect(
+        made.status,
+        `${method} ${path} ${JSON.stringify(made.body)}`,
+      ).toBeLessThan(300);
+      return made.body;
+    };
+    await did(OWNER, "POST", "/pulls", {
+      title: "Wrap the header",
+      head: { ref: "wrap", oid: B, repoId },
+      base: { ref: "main", oid: A, repoId },
+    });
+    for (const draft of [true, false])
+      await did(OWNER, "PATCH", "/pulls/1", { draft });
+    for (const method of ["POST", "DELETE", "POST"])
+      await did(OWNER, method, "/pulls/1/requested_reviewers", {
+        reviewers: [MEMBER],
+      });
+    const comments = [{ path: "a.ts", line: 1, body: "Hmm." }];
+    await did(MEMBER, "POST", "/pulls/1/reviews", { comments });
+    const drafted = (await did(
+      MEMBER,
+      "GET",
+      "/pulls/1/reviews/pending",
+    )) as Pulls.PendingReviewVal;
+    await did(MEMBER, "DELETE", "/pulls/1/reviews/pending");
+    const { reviewId: review } = (await did(
+      MEMBER,
+      "POST",
+      "/pulls/1/reviews",
+      { event: "REQUEST_CHANGES", body: "Not yet.", comments },
+    )) as { reviewId: number };
+    await did(MEMBER, "PUT", `/pulls/1/reviews/${String(review)}`, {
+      body: "Not yet, again.",
+    });
+    const listed = (await did(OWNER, "GET", "/pulls/1/comments")) as {
+      items: readonly { commentId: number }[];
+    };
+    const [on] = listed.items;
+    if (on === undefined) throw new Error("no comment on a line");
+    await did(MEMBER, "PATCH", `/pulls/comments/${String(on.commentId)}`, {
+      body: "Hmm, why?",
+    });
+    for (const resolved of [true, false])
+      await did(
+        OWNER,
+        "PUT",
+        `/pulls/comments/${String(on.commentId)}/resolution`,
+        { resolved },
+      );
+    return {
+      stub,
+      review,
+      comment: on.commentId,
+      discarded: drafted.review.reviewId,
+    };
+  }
+
+  type Ask = (
+    w: World,
+  ) => readonly [method: string, path: string, body?: unknown];
+  const things: readonly (readonly [what: string, (w: World) => string])[] = [
+    ["a review", (w) => "review/" + String(w.review)],
+    ["a comment on a line", (w) => "review-comment/" + String(w.comment)],
+    ["a thread", (w) => "thread/" + String(w.comment)],
+    ["who's asked to review", () => "pull/1/reviewers"],
+    ["whether it's a draft", () => "pull/1/draft"],
+  ];
+  const rows: readonly (readonly [what: string, ask: Ask])[] = [
+    ["whether it's a draft", () => ["PATCH", "/pulls/1", { draft: true }]],
+    [
+      "who's asked to review",
+      () => ["DELETE", "/pulls/1/requested_reviewers", { reviewers: [MEMBER] }],
+    ],
+    [
+      "somebody else's review",
+      (w) => ["PUT", `/pulls/1/reviews/${String(w.review)}`, { body: "Yes." }],
+    ],
+    [
+      "whether somebody else's review stands",
+      (w) => [
+        "PUT",
+        `/pulls/1/reviews/${String(w.review)}/dismissals`,
+        { message: "Done." },
+      ],
+    ],
+    [
+      "somebody else's comment on a line",
+      (w) => ["PATCH", `/pulls/comments/${String(w.comment)}`, { body: "Yes" }],
+    ],
+    [
+      "whether somebody else's comment on a line stays",
+      (w) => ["DELETE", `/pulls/comments/${String(w.comment)}`],
+    ],
+    [
+      "whether a thread is settled",
+      (w) => [
+        "PUT",
+        `/pulls/comments/${String(w.comment)}/resolution`,
+        { resolved: true },
+      ],
+    ],
+    ...things.map(([what, thingId]): readonly [string, Ask] => [
+      what + ", put back",
+      (w) => [
+        "POST",
+        "/pulls/versions/restore",
+        { thingId: thingId(w), version: 1 },
+      ],
+    ]),
+  ];
+  it.each(rows)("%s", async (_, ask) => {
+    const w = await world();
+    const [method, path, body] = ask(w);
+    expect((await call(w.stub, OTHER, method, path, body)).status).toBe(403);
+    const letIn = await call(w.stub, MEMBER, method, path, body);
+    expect(letIn.status, JSON.stringify(letIn.body)).toBeLessThan(300);
+  });
+
+  it("the words of a review, even to who owns the repository", async () => {
+    const w = await world();
+    const at = `/pulls/1/reviews/${String(w.review)}`;
+    const words = async () =>
+      ((await call(w.stub, null, "GET", at)).body as { body: string }).body;
+    expect(
+      (await call(w.stub, OWNER, "PUT", at, { body: "Yes." })).status,
+    ).toBe(403);
+    const back = { thingId: `review/${String(w.review)}`, version: 1 };
+    expect(
+      (await call(w.stub, OWNER, "POST", "/pulls/versions/restore", back))
+        .status,
+    ).toBe(403);
+    expect(await words()).toBe("Not yet, again.");
+  });
+
+  it("a dismissed review, given its verdict back", async () => {
+    const w = await world();
+    const review = String(w.review);
+    await call(w.stub, OWNER, "PUT", `/pulls/1/reviews/${review}/dismissals`, {
+      message: "Done.",
+    });
+    const back = async (who: number) =>
+      (
+        await call(w.stub, who, "POST", "/pulls/versions/restore", {
+          thingId: "review/" + review,
+          version: 2,
+        })
+      ).status;
+    expect(await back(OTHER)).toBe(403);
+    expect(await back(MEMBER)).toBe(204);
+  });
+
+  it.each(things)(
+    "the earlier versions of %s, which they don't see",
+    async (_, thingId) => {
+      const w = await world();
+      const thing = thingId(w);
+      const read = async (who: number) =>
+        (await call(w.stub, who, "GET", "/pulls/versions?thing=" + thing))
+          .status;
+      const remove = async (who: number) =>
+        (
+          await call(w.stub, who, "POST", "/pulls/versions/delete", {
+            thingId: thing,
+            version: 1,
+          })
+        ).status;
+      expect([await read(OTHER), await remove(OTHER)]).toEqual([404, 404]);
+      expect([await read(MEMBER), await remove(MEMBER)]).toEqual([200, 204]);
+    },
+  );
+
+  it("a review somebody threw away, which only they find, whoever else asks", async () => {
+    const w = await world();
+    const thing = "pending/" + String(w.discarded);
+    const version = async (who: number, what: "restore" | "delete") =>
+      (
+        await call(w.stub, who, "POST", "/pulls/versions/" + what, {
+          thingId: thing,
+          version: 1,
+        })
+      ).status;
+    // Read, put back, then taken out of the history.
+    const ask = async (who: number) => [
+      (await call(w.stub, who, "GET", "/pulls/versions?thing=" + thing)).status,
+      await version(who, "restore"),
+      await version(who, "delete"),
+    ];
+    for (const who of [OWNER, OTHER])
+      expect(await ask(who)).toEqual([404, 403, 404]);
+    expect(await ask(MEMBER)).toEqual([200, 204, 204]);
   });
 });

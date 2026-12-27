@@ -6,8 +6,8 @@ import { sessionToken, turn, type Team } from "./play-agent.ts";
 
 export interface PlayedComputer {
   readonly team: Team;
-  /** Starts an agent of the account's there, in its first turn, and answers its token. */
-  readonly start: (name: string) => Promise<string>;
+  /** Starts an agent of the account's there, in its first turn, and answers its token. Null: with no word from them, on its goal alone. */
+  readonly start: (name: string, message?: string | null) => Promise<string>;
   /** Whom it has been told to start since it ran `known`: an agent whose name was taken gets another. */
   readonly next: (known: ReadonlySet<string>) => Promise<string>;
   /** Its session is up again, as once its computer has woken it. */
@@ -161,10 +161,10 @@ export async function playComputer(
   }
   return {
     team,
-    start: async (agent) => {
+    start: async (agent, message = "Go ahead.") => {
       await must(`/users/${me}%2F${agent}/sessions`, {
         runner: field(got, "id"),
-        message: "Go ahead.",
+        ...(message === null ? {} : { message }),
       });
       for (let i = 0; i < 60 && sessions[agent] === undefined; i++)
         await nap(1_000);

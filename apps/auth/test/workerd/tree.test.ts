@@ -34,6 +34,7 @@ import {
   serviceSeal,
   setMembers,
   setTeams,
+  storeRunner,
   stubOf,
 } from "./replay.ts";
 
@@ -454,6 +455,118 @@ describe("revoking and restoring an agent", () => {
         .status,
     ).toBe(202);
     expect((await adopt("person")).status).toBe(409);
+  });
+
+  it("tells what one person said to it to nobody else who starts it, but for whoever it answers to", async () => {
+    await makeWorld(AGENTS_FIXTURES.create);
+    for (const account of ["org", "stranger"] as const)
+      expect((await construct(account)).status).toBe(201);
+    await setMembers("org", ["person", "stranger"], []);
+    await storeRunner("org", false);
+    const made = await call(stubOf("org"), "stranger", "POST", "/agents", {
+      name: "deployer",
+      displayName: null,
+      budget: null,
+      given: null,
+    });
+    const id = field(made.body, "agent", "accountId");
+    if (typeof id !== "number") throw new Error("no agent");
+    await runInDurableObject(stubOf("org"), (_i, state) => {
+      for (const starts of [ACCOUNTS.person, ACCOUNTS.stranger, ACCOUNTS.admin])
+        state.storage.sql.exec(
+          "INSERT INTO RunnerAllowed (accountId, runnerId, allowedId, addedBy, addedAt) VALUES (?, 'r1', ?, ?, 0)",
+          ACCOUNTS.org,
+          starts,
+          ACCOUNTS.person,
+        );
+    });
+    /** What the session says it was asked, in the start's own answer and read again. */
+    const begin = async (as: "person" | "stranger", message: string | null) => {
+      const started = await call(agentStub(id), as, "POST", "/session", {
+        runner: null,
+        goal: null,
+        message,
+        fresh: false,
+        resume: true,
+      });
+      expect(started.status, JSON.stringify(started.body)).toBe(202);
+      const read = await call(agentStub(id), as, "GET", "/session");
+      expect(field(read.body, "message")).toBe(field(started.body, "message"));
+      return field(read.body, "message");
+    };
+    const asks = async (as: "person" | "stranger") =>
+      field((await call(agentStub(id), as, "GET", "/session")).body, "message");
+    const kept = () =>
+      runInDurableObject(
+        agentStub(id),
+        (_i, state) => SessionSql.selectNewest(state.storage.sql, id)?.message,
+      );
+    /** Stopped, on a computer that's gone since: the next start is told what this one was. */
+    const ended = () =>
+      runInDurableObject(agentStub(id), (_i, state) => {
+        state.storage.sql
+          .exec(
+            "UPDATE Session SET state = 'ended', stopCause = 'stopped', endedAt = since, nativeId = 'n1', runner = 'gone' " +
+              "WHERE endedAt IS NULL RETURNING id",
+          )
+          .toArray();
+      });
+
+    // Its maker's words go with the next start, whoever makes that and however many there are.
+    expect(await begin("stranger", "Try the tides.")).toBe("Try the tides.");
+    for (const _ of [1, 2]) {
+      await ended();
+      expect(await begin("person", null)).toBeNull();
+      expect(await kept()).toBe("Try the tides.");
+      expect(await asks("stranger")).toBe("Try the tides.");
+    }
+    // A start's own words are its own, and its maker, whom it answers to, reads them too.
+    await ended();
+    expect(await begin("person", "Now the moon.")).toBe("Now the moon.");
+    expect(await asks("stranger")).toBe("Now the moon.");
+    await ended();
+    expect(await begin("stranger", null)).toBe("Now the moon.");
+    expect(await asks("person")).toBe("Now the moon.");
+    await ended();
+
+    // A goal's brief before them stays whoever set it's.
+    const body = "Only the web, and say nothing of the price.";
+    const set = await call(agentStub(id), "stranger", "PUT", "/goal", {
+      goal: { sentence: "Ship it", body, issue: null },
+    });
+    expect(set.status, JSON.stringify(set.body)).toBe(200);
+    expect(await begin("person", "Go on.")).toBe("Go on.");
+    expect(await kept()).toContain(body);
+    expect(await asks("stranger")).toContain(body);
+    await ended();
+    expect(await begin("person", null)).toBe("Go on.");
+    expect(await kept()).toContain(body);
+    await ended();
+    const other = await call(agentStub(id), "stranger", "PUT", "/goal", {
+      goal: { sentence: "Ship it all", body, issue: null },
+    });
+    expect(other.status, JSON.stringify(other.body)).toBe(200);
+    expect(await begin("person", null)).toBeNull();
+    expect(await kept()).toBe(body);
+    await ended();
+
+    // Nor is it told to whoever said Not yet since: they're answered that, and the agent has both.
+    const judged = await call(agentStub(id), "admin", "POST", "/goal/calls", {
+      verdict: "not_yet",
+      reason: "The web is slow.",
+    });
+    expect(judged.status, JSON.stringify(judged.body)).toBe(201);
+    const again = await call(agentStub(id), "admin", "POST", "/session", {
+      runner: null,
+      goal: null,
+      message: null,
+      fresh: false,
+      resume: true,
+    });
+    expect(again.status, JSON.stringify(again.body)).toBe(202);
+    expect(field(again.body, "message")).toBe("Not yet: The web is slow.");
+    expect(await kept()).toContain(body);
+    expect(await asks("stranger")).toContain(body);
   });
 
   it("is read by its adopter from the adoption on: its transcripts, briefs and goals; its maker is told, and reads no more", async () => {

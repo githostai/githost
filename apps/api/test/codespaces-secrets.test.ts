@@ -244,6 +244,28 @@ describe("an account's codespace secrets over REST", () => {
       ? { status: 200, body: { totalCount: repoIds.length, repoIds } }
       : keys(s);
 
+  it("is given only to agents there are: any other id is refused, and nothing is kept", async () => {
+    const scout = 2 ** 40 + 1025;
+    for (const [id, status, kept] of [
+      [scout, 204, 1],
+      [2 ** 40 + 7777, 422, 0],
+    ] as const)
+      for (const [path, body] of [
+        [MINE + "/agents", { selected_agent_ids: [id] }],
+        [MINE + "/agents/" + String(id), undefined],
+      ] as const) {
+        const w = world();
+        const r = await call(w, "PUT", path, {
+          auth: "Bearer " + w.accounts.person.token,
+          ...(body === undefined ? {} : { body }),
+        });
+        expect([
+          r.status,
+          w.sent.filter((s) => s.to === "keys").length,
+        ]).toEqual([status, kept]);
+      }
+  });
+
   it("is selected only for repositories its person reads: one they can't is refused as an id nothing has, and nothing is kept", async () => {
     const select = async (
       method: string,
@@ -300,6 +322,37 @@ describe("an account's codespace secrets over REST", () => {
           : undefined,
     });
     expect([unread.r.status, unread.kept]).toEqual([503, []]);
+  });
+
+  it("of an organization's is selected only for its own repositories: another's is refused as an id nothing has, and nothing is kept", async () => {
+    // mona's own, which the caller reads: reading it isn't enough.
+    const MONAS = { id: 889, owner_id: 101, name: "notes", private: 0 };
+    for (const kind of ["actions", "codespaces"]) {
+      const secret = `/api/v3/orgs/acceptance/${kind}/secrets/DEPLOY_TOKEN`;
+      const select = async (id: number, one: boolean) => {
+        const w = fakeWorld({ account, keys, repos: [MONAS] });
+        const r = await call(
+          w,
+          "PUT",
+          secret + "/repositories" + (one ? "/" + String(id) : ""),
+          {
+            auth: "Bearer " + w.accounts.admin.token,
+            ...(one ? {} : { body: { selected_repository_ids: [id] } }),
+          },
+        );
+        return {
+          status: r.status,
+          said: JSON.stringify(r.body).replaceAll(String(id), "<id>"),
+          kept: w.sent.filter((s) => s.to === "keys").length,
+        };
+      };
+      for (const one of [false, true]) {
+        const theirs = await select(MONAS.id, one);
+        expect(theirs).toMatchObject({ status: 422, kept: 0 });
+        expect(theirs).toEqual(await select(ABSENT, one));
+        expect(await select(501, one)).toMatchObject({ status: 204, kept: 1 });
+      }
+    }
   });
 
   it("lists by name only what the caller reads now, and counts the rest", async () => {

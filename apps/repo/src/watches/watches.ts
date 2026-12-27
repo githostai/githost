@@ -17,8 +17,11 @@ const CHANGED_MAX = 1000;
 /** A watch's id, as the caller names it in the URL (the Inbox's own pattern). */
 const WATCH_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
-/** A thing a watch can wait on, once, and its id: `run/41`, `commit/<sha>`, `issue/12`, `pull/7`. */
-type WatchThingKind = "run" | "commit" | "issue" | "pull";
+/**
+ * A thing a watch can wait on, once, and its id: `run/41`, `commit/<sha>`, `issue/12`, `pull/7`, or
+ * `live/<environment>/<sha>`, a commit to go out there (githost#1138), its environment percent-encoded.
+ */
+type WatchThingKind = "run" | "commit" | "issue" | "pull" | "live";
 type WatchThing = `${WatchThingKind}/${string}`;
 /** Characters of the watcher's reason at most. */
 const WHY_MAX = 500;
@@ -45,6 +48,16 @@ interface WatchDone {
   readonly how: string;
   /** Who did it, as the record has it. */
   readonly by: Repo.Actor | null;
+}
+
+/** What stood in an environment as somebody asked to wait for a commit there, and what came of it if it has the commit. */
+interface WatchSeen {
+  readonly environment: string;
+  /** The one judged; undefined where there was none, or it couldn't be. */
+  readonly deploymentId: number | undefined;
+  readonly done: WatchDone | undefined;
+  /** The newest build that was to deploy there, where it ended before it did. */
+  readonly unsent: number | undefined;
 }
 
 /** Which watch: its watcher and the id they named it. */
@@ -103,6 +116,7 @@ export type {
   WatchThing as Thing,
   WatchThingKind as ThingKind,
   WatchOnce as Once,
+  WatchSeen as Seen,
   WatchDone as Done,
   WatchOnceAnswer as OnceAnswer,
 };

@@ -1,6 +1,6 @@
 // The words of where the money went (pages/agents/spend.astro): the days it was, and what for.
 import type { Spent, SpentOn } from "@githost/rest/spent";
-import { issuePath, plural } from "../format.ts";
+import { issuePath, plural, pullPath } from "../format.ts";
 import { usd, usdDown } from "../money.ts";
 import { refKey, type RefsNow, type StatusRef } from "../status-refs.ts";
 
@@ -250,8 +250,61 @@ export function onWords(on: SpentOn, links: RefsNow): OnWords {
 }
 
 /**
+ * What the money gave, in its author's own words: the title of the pull request that closed the issue, or else of the
+ * first merged for it in the days asked. An issue's title says what somebody wanted, and three new readers looked for
+ * what they'd got (githost#1133). `others`: how many more merged for it, "and 2 more". Undefined where none did, and
+ * where the viewer may not read pull requests.
+ */
+export function mergedFor(
+  on: SpentOn,
+  links: RefsNow,
+):
+  | { readonly title: string; readonly href: string; readonly others: string }
+  | undefined {
+  if (on.kind !== "issue") return undefined;
+  const now = links.get(refKey({ repo: on.repository, number: on.number }));
+  const pull = now?.landed?.pull;
+  if (now?.landed === undefined || pull === undefined) return undefined;
+  const { pulls, more } = now.landed;
+  return {
+    title: pull.title,
+    href: pullPath(now.repo, pull.number),
+    others:
+      pulls > 1
+        ? ` and ${more ? "at least " : ""}${String(pulls - 1)} more`
+        : "",
+  };
+}
+
+/**
+ * With nothing merged to name, what an agent last said it was doing for the issue in the days asked, on one line, and who,
+ * where that could be read.
+ */
+export function lastSaidOf(
+  on: SpentOn,
+  links: RefsNow,
+):
+  | {
+      readonly at: number;
+      readonly text: string;
+      readonly login: string | undefined;
+    }
+  | undefined {
+  if (on.kind !== "issue") return undefined;
+  const said = links.get(refKey({ repo: on.repository, number: on.number }))
+    ?.landed?.said;
+  return said === undefined
+    ? undefined
+    : {
+        at: said.at,
+        text: said.text.replace(/\s+/g, " ").trim(),
+        login: said.login,
+      };
+}
+
+/**
  * What landed for an issue in the days asked, to judge the amount beside it by: "3 pull requests merged, 12 commits on
- * the default branch". Where nothing did it says so, as a costly goal with nothing to show is what somebody most needs to
+ * the default branch", without the pull requests where mergedFor names one. Where nothing did it says so, as a costly goal with nothing to show is what somebody most needs to
  * see. In those words, since work in another repository, or that never named the issue, isn't counted: it's no verdict
  * on research. Undefined where githost didn't ask, or looked at only some.
  */
@@ -259,9 +312,12 @@ export function landedWords(on: SpentOn, links: RefsNow): string | undefined {
   if (on.kind !== "issue") return undefined;
   const now = links.get(refKey({ repo: on.repository, number: on.number }));
   if (now?.landed === undefined) return undefined;
-  const { pulls, commits, more } = now.landed;
+  const { pulls, commits, more, pull } = now.landed;
+  if (pull !== undefined && commits === 0) return undefined;
   const parts = [
-    pulls > 0 ? `${plural(pulls, "pull request")} merged` : undefined,
+    pulls > 0 && pull === undefined
+      ? `${plural(pulls, "pull request")} merged`
+      : undefined,
     commits > 0
       ? `${plural(commits, "commit")} on the default branch`
       : undefined,

@@ -31,8 +31,7 @@ import * as ReplicationOps from "../replication/replication-ops.ts";
 import * as ProjectItemsOps from "../project-items/project-items-ops.ts";
 import type * as Events from "../events/events.ts";
 import { isAgentId } from "@githost/directory/read";
-import * as GoalsSql from "../goals/goals-sql.ts";
-import type * as Goals from "../goals/goals.ts";
+import * as GoalsHeld from "../goals/goals-held.ts";
 import { HttpError } from "@githost/lib/http-error";
 import { onlyTicked } from "@githost/lib/task-boxes";
 import { rank, type Role } from "../repo/actions.ts";
@@ -516,6 +515,7 @@ function setAssignees(
     );
   }
   IssuesSql.update(sql, { number: row.number, updatedAt: now });
+  DefaultChecksOps.itemChanged(access.context, row.number, now);
 }
 
 /** Set or clear an issue's milestone (a live one), with a version and a timeline event. */
@@ -1160,6 +1160,8 @@ function applyIssueEdit(
         body,
         now,
       );
+      // It may close another issue than it did, or none.
+      DefaultChecksOps.itemChanged(context, row.number, now);
       // The version it kept, never the words: anyone who reads here reads the event.
       changes.body = { version };
     }
@@ -1434,7 +1436,7 @@ type ItemRow = Pick<
  * - Each agent assigned to it that is the writer's own, or that the writer gave it to (gaveIt, githost#1106). Any
  *   other assigned agent `waits`: it hears the comment at its next turn.
  * - Each agent whose goal it is, for its own person, for whoever set the goal and, where that's an agent, for the
- *   person above it (setIt, githost#1131). It never `waits`: that would tell a colleague whose goal this is.
+ *   person above it (goals-held.ts, githost#1131). It never `waits`: that would tell a colleague whose goal this is.
  * - The agent that opened it, for its own person (githost#1062, #1074), unless an issue is somebody else's to do.
  */
 function hearUnnamed(
@@ -1466,16 +1468,8 @@ function hearUnnamed(
         gaveIt(acting, acts.get(a.act))
       )
         now.add(a.accountId);
-    const answersTo =
-      acting.ofOrg === undefined || acting.ofOrg === by
-        ? [by]
-        : [by, acting.ofOrg];
-    const held = GoalsSql.selectOn(sql, row.number, answersTo).filter(
-      (h) =>
-        h.agentId !== by &&
-        (isTheirs(acting, h.agentId, h.ownerId) || setIt(acting, h)),
-    );
-    for (const h of held.slice(0, GoalsSql.MAX_HELD)) now.add(h.agentId);
+    for (const h of GoalsHeld.answering(sql, row.number, askerOf(acting)))
+      now.add(h.agentId);
   }
   return {
     now: [...now],
@@ -1508,24 +1502,19 @@ function hearLater(
   return agents.filter((id) => !quiet.has(id));
 }
 
-/**
- * Is agent `agentId`, whose owner is `ownerId`, the writer's own? Its person is its owner, whatever their role
- * here. An organization's agent has none this repository knows of, so there it's any person who can write. Never
- * an agent's own words, or two agents would wake each other without end.
- */
-function isTheirs(
+/** The writer, as goals-held.ts judges whose agents are theirs. */
+const askerOf = (acting: Issues.Acting): GoalsHeld.Asker => ({
+  accountId: acting.actor.accountId,
+  ofOrg: acting.ofOrg,
+  writes: atLeast(acting, "write"),
+});
+
+/** Is agent `agentId`, whose owner is `ownerId`, the writer's own (goals-held.ts)? */
+const isTheirs = (
   acting: Issues.Acting,
   agentId: Repo.AccountId,
   ownerId: Repo.AccountId | null,
-): boolean {
-  const by = acting.actor.accountId;
-  return (
-    isAgentId(agentId) &&
-    ownerId !== null &&
-    !isAgentId(by) &&
-    (by === ownerId || (acting.ofOrg === ownerId && atLeast(acting, "write")))
-  );
-}
+): boolean => GoalsHeld.isTheirs(askerOf(acting), agentId, ownerId);
 
 /**
  * Did the writer give an agent the work that `act` assigned it? They did it themselves, or an agent of theirs did.
@@ -1540,16 +1529,6 @@ function gaveIt(acting: Issues.Acting, act: Acts.Def | undefined): boolean {
     return !isAgentId(by);
   return act.accountId === by || isTheirs(acting, act.accountId, act.ownerId);
 }
-
-/**
- * Did the writer set the goal an agent `held` has here? They did it themselves, or an agent of theirs did. As with an
- * assignment (gaveIt), only from somebody who can write here now. Only those above an agent set its goal, so two
- * agents never wake each other by it.
- */
-const setIt = (acting: Issues.Acting, held: Goals.Held): boolean =>
-  atLeast(acting, "write") &&
-  (held.setBy === acting.actor.accountId ||
-    isTheirs(acting, held.setBy, held.setByPerson));
 
 /**
  * hearUnnamed, for what the comment says. Naming somebody says who the words are for, and a name wakes whom it names

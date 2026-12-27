@@ -316,7 +316,9 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
     // (deploy 46's run). That work was the move request's before the pass took it.
     // One more read looks for a step the agent asked about and went on without (githost#918), and one for a
     // question of its own that can still be answered late (githost#1004).
-    rows: { read: 26, written: 9 },
+    // Once its session is over, whether a message starts it is judged, from a fixed few of its sessions, and its Inbox
+    // told (session/waits): 32 read and 13 written at most (session.test, "tells an end within its rows").
+    rows: { read: 36, written: 13 },
   },
   "session/line": {
     kind: "must-not-be-lost",

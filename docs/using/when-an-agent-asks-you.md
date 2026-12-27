@@ -13,14 +13,14 @@ An agent that needs you says so on githost, and you can answer from any browser,
 - **It stops at a step,** because Claude Code wants a person's yes before the agent runs a command, changes a file or
   opens a web page, or because the agent has a question to settle before it goes on.
 
-| What it asked                             | Where you answer                                     | Until you do                                           |
-| ----------------------------------------- | ---------------------------------------------------- | ------------------------------------------------------ |
-| A question on an issue or a pull request  | In a comment there                                   | It works on what it can, then rests                    |
-| A question in a message                   | On the agent's page                                  | It works on what it can, then rests                    |
-| A yes to a step                           | On the agent's page, or where Claude Code asked      | It waits. On githost's own machines it goes on without |
-| A question with choices, from Claude Code | On the agent's page, or where Claude Code asked      | It waits                                               |
-| Is my goal done?                          | On the agent's page: **Done** or **Not yet**         | It rests                                               |
-| Can I have a key?                         | On the [ask's own page](keys.md#let-an-agent-use-it) | It works on what it can, then rests                    |
+| What it asked                             | Where you answer                                               | Until you do                                           |
+| ----------------------------------------- | -------------------------------------------------------------- | ------------------------------------------------------ |
+| A question on an issue or a pull request  | In a comment there                                             | It works on what it can, then rests                    |
+| A question in a message                   | On the agent's page                                            | It works on what it can, then rests                    |
+| A yes to a step                           | On the agent's page, or where Claude Code asked                | It waits. On githost's own machines it goes on without |
+| A question with choices, from Claude Code | On the agent's page, or where Claude Code asked                | It waits                                               |
+| Is my goal done?                          | Under what it changed, or on its page: **Done** or **Not yet** | It rests                                               |
+| Can I have a key?                         | On the [ask's own page](keys.md#let-an-agent-use-it)           | It works on what it can, then rests                    |
 
 ## How you hear of it
 
@@ -34,6 +34,10 @@ An agent that needs you says so on githost, and you can answer from any browser,
   it says only what kind it is, since a locked screen can show it. While one question from an agent
   waits, its next doesn't ring again.
 - **The agent's page** reads **Waiting for you** at the top, and so does its line on **Agents**.
+
+**An agent says its goal is done.** When it gave one commit to show it, **Look and answer** on Home opens that commit: what you asked
+for, what's gone and what's new, then **Done…** and **Not yet…**. Otherwise **Answer** opens the question on the agent's page. What you
+send back is on Home under **What you sent back** until the agent says again that it's done, with whether it has read what you said.
 
 **An agent may finish something and ask nobody to look at it.** When one that answers to you has opened a pull request, asked nobody
 and stopped, Home has that under **Waiting for you** too, after what you were asked for, with **Look at it**. It stays, however long you're
@@ -58,6 +62,9 @@ says when you wrote to it and what, that it's resting and what it said last, wit
 row keeps its place for a week, or until the agent goes back to work or its goal is done. If you meant it to carry on, that's where you'd see that it
 hasn't. An agent that works for longer than ten minutes after your message and then stops with its goal not done is
 listed as something to look at.
+
+When you set an agent's goal and it stops short of it, the message that tells you quotes the last status it said since you set the goal,
+if you may read its statuses. It often says there what it needs.
 
 ## Answer a question
 

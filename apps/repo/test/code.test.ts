@@ -38,6 +38,7 @@ import * as PacksSql from "../src/packs/packs-sql.ts";
 import * as ReclaimOps from "../src/packs/reclaim-ops.ts";
 import * as ActsSql from "../src/acts/acts-sql.ts";
 import * as ProvenanceSql from "../src/provenance/provenance-sql.ts";
+import * as RefsSql from "../src/refs/refs-sql.ts";
 import * as Rules from "./fixtures/rules.ts";
 import type * as Engine from "../src/repo/engine-port.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
@@ -341,6 +342,17 @@ describe("RepoService /code", () => {
     const first = await read("lazy-first");
     expect(first.granted.scope.keys).toEqual([visible, hidden]);
     expect(first.granted.lazy).toEqual([hidden]);
+    // With what they hold: this may be the first call the repository's engine gets, as in a fork of a large one.
+    const listed = await runInDurableObject(
+      stub(3191),
+      (_: RepoDomain, state: DurableObjectState) =>
+        PacksSql.select(state.storage.sql),
+    );
+    expect(first.granted.bytes).toBe(listed.reduce((n, p) => n + p.bytes, 0));
+    expect(first.granted.bytes).toBeGreaterThan(2000);
+    expect(first.granted.objects).toBe(
+      listed.reduce((n, p) => n + p.objects, 0),
+    );
     // An API write (a web commit, a merge, a revert) moves a ref through applyRefs, which marks the
     // hidden packs: the new tip may reach into one, so a cold read fills them all again.
     await runInDurableObject(
@@ -853,6 +865,138 @@ describe("RepoService /code", () => {
     ]);
     // Only who asks hears it.
     expect((await read({ path: "a.html" }))[0]).not.toHaveProperty("came");
+  });
+
+  it("says that a commit has landed only where it's been the default branch's tip, which still holds it (githost#1142)", async () => {
+    const oid = (n: number): string => n.toString(16).padStart(40, "0");
+    await repository(3183, "on-main", "public", REFS, () => ({
+      ok: true,
+      value: { commits: [], next: null, scanned: 0 },
+    }));
+    const moved = async (
+      ref: string,
+      old: number,
+      to: number,
+      replaced = 0,
+    ): Promise<void> =>
+      await runInDurableObject(stub(3183), (_o, state) => {
+        state.storage.sql.exec(
+          "INSERT INTO ref_log (ref, old, new, act, reason, at, replaced) VALUES (?, ?, ?, 0, 'push', 6000, ?)",
+          ref,
+          oid(old),
+          oid(to),
+          replaced,
+        );
+      });
+    await moved("refs/heads/main", 0, 1);
+    await moved("refs/heads/next", 1, 2);
+    await moved("refs/heads/main", 1, 3);
+    // A push that moved main and was refused another branch: its record says that main brought both.
+    await runInDurableObject(stub(3183), (_o, state) => {
+      ProvenanceSql.recordCommits(
+        state.storage.sql,
+        [oid(3), oid(4)],
+        {
+          act: actOf(12, null, { login: "bo" }),
+          reason: "push",
+          session: null,
+        },
+        RefsSql.lastLogSeq(state.storage.sql),
+        5_000,
+        "push",
+        "refs/heads/main",
+      );
+    });
+    const landed = async (n: number, whose = true): Promise<unknown> => {
+      const out = await codeClient.read(access(stranger, serviceEngine([])), {
+        repo: { owner: "acme", name: "on-main" },
+        action: "history",
+        params: { path: "a.html", ref: oid(n), ...(whose ? { whose } : {}) },
+      });
+      if (!("ok" in out) || !out.ok) throw new Error("history failed");
+      return out.value.landed;
+    };
+    const all = async (): Promise<unknown[]> =>
+      await Promise.all([1, 2, 3, 4, 5].map((n) => landed(n)));
+    expect(await all()).toEqual([true, undefined, true, undefined, undefined]);
+    expect(await landed(1, false)).toBe(undefined);
+    // Taken back by a force push.
+    await moved("refs/heads/main", 3, 5, 1);
+    expect(await all()).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      true,
+    ]);
+  });
+
+  it("names the pull request that a commit was merged with, however it was, while the default branch holds the merge (githost#1130)", async () => {
+    const oid = (n: number): string => n.toString(16).padStart(40, "0");
+    await repository(3184, "merged-heads", "public", REFS, () => ({
+      ok: true,
+      value: { commits: [], next: null, scanned: 0 },
+    }));
+    const write = async (
+      query: string,
+      ...values: (string | number | null)[]
+    ) =>
+      await runInDurableObject(stub(3184), (_o, state) => {
+        state.storage.sql.exec(query, ...values);
+      });
+    const moved = async (old: number, to: number, replaced = 0) =>
+      await write(
+        "INSERT INTO ref_log (ref, old, new, act, reason, at, replaced) VALUES ('refs/heads/main', ?, ?, 0, 'push', 6000, ?)",
+        oid(old),
+        oid(to),
+        replaced,
+      );
+    /** Pull `n`, whose head is commit `n`, merged as commit `n + 10`; or still open. */
+    const pull = async (n: number, base: string, method: string | null) =>
+      await write(
+        "INSERT INTO pulls (number, head_ref, head_oid, head_repo_id, base_ref, base_oid, merged_oid, merged_at, merge_method, act) VALUES (?, 'work', ?, 3184, ?, ?, ?, ?, ?, 0)",
+        n,
+        oid(n),
+        base,
+        oid(99),
+        method === null ? null : oid(n + 10),
+        method === null ? null : 1,
+        method,
+      );
+    await pull(1, "main", "merge");
+    await pull(2, "main", "push");
+    await pull(3, "main", "squash");
+    await pull(4, "main", "rebase");
+    await pull(5, "next", "merge");
+    await pull(6, "main", null);
+    // Merged, by its own record, as a commit that the branch never had.
+    await pull(7, "main", "merge");
+    for (const [old, to] of [
+      [99, 11],
+      [11, 12],
+      [12, 13],
+      [13, 14],
+    ] as const)
+      await moved(old, to);
+    const all = async (): Promise<unknown[]> =>
+      await Promise.all(
+        [1, 2, 3, 4, 5, 6, 7].map(async (n) => {
+          const out = await codeClient.read(
+            access(stranger, serviceEngine([])),
+            {
+              repo: { owner: "acme", name: "merged-heads" },
+              action: "history",
+              params: { path: "a.html", ref: oid(n), whose: true },
+            },
+          );
+          if (!("ok" in out) || !out.ok) throw new Error("history failed");
+          return out.value.mergedPull;
+        }),
+      );
+    expect(await all()).toEqual([1, 2, 3, 4, undefined, undefined, undefined]);
+    // Taken back by a force push.
+    await moved(14, 15, 1);
+    expect((await all()).every((n) => n === undefined)).toBe(true);
   });
 
   it("hands the engine a history's filters, each kept answer its own, and refuses what isn't one (githost#840)", async () => {

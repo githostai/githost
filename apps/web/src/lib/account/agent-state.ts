@@ -85,7 +85,11 @@ export interface AgentState {
    * Its last start ended before a conversation began in it, whatever ended it (githost#983): what it was asked, whole,
    * where the reader may read that. Null for nothing in words, for words too long to be kept whole, or not theirs to read.
    */
-  readonly neverBegan?: { readonly asked: AskedBefore | null };
+  readonly neverBegan?: {
+    readonly asked: AskedBefore | null;
+    /** That start was to go on with an earlier conversation, which is still there to go on with. */
+    readonly goesOn?: true;
+  };
   /** Its person stopped githost-runner on its computer while it worked: that computer, where it waits unless a press starts it elsewhere. */
   readonly stoppedOn?: string;
   /** A question open in its session holds it (githost#760): in the header's line, with the way to answer it. */
@@ -113,6 +117,8 @@ export interface AgentState {
    * on another model, since the one it has isn't there.
    */
   readonly refused?: "wake" | "restart" | "model";
+  /** It reads as at work, and its session is only starting: it's on no step that a message waits behind (githost#1148). */
+  readonly begins?: true;
 }
 
 /** What somebody asked of a start that never began: their words, who they are, and when. */
@@ -461,6 +467,8 @@ export function notHeard(st: AgentState, sentAt: number): string {
     return st.held.didnt
       ? "Not read yet. It reads this when it's started again."
       : "Not read yet. It reads this once it starts.";
+  if (st.begins === true)
+    return "Not read yet. It's starting, and reads this once it has.";
   // Sent before it started, as what woke it was: it's on no step this waits behind (githost#200).
   if (st.state === "running")
     return st.at !== null && sentAt <= st.at
@@ -793,6 +801,9 @@ export function agentState(f: AgentStateFacts): AgentState {
       ...(compact.state === "unheard" && compact.since !== null && !out
         ? { unheard: compact.since }
         : {}),
+      ...(compact.state === "starting" && !out
+        ? { begins: true as const }
+        : {}),
       by: null,
       why: out
         ? "Its budget is spent: it waits, its memory kept, until it's funded"
@@ -833,17 +844,22 @@ export function agentState(f: AgentStateFacts): AgentState {
     e.cause === "retired" ||
     e.cause === "revoked" ||
     e.cause === "closed" ||
+    e.cause === "called-off" ||
     e.cause === "codespace-deleted"
   )
     // Its session ended (End session, a renew): the agent isn't stopped, and starting it again goes
     // on from it. Stopped is a suspension's word alone, which the page says from the agent's halt.
     return {
       state: "none",
-      label: didntStart(newest) ? DIDNT_START : "Session ended",
+      label:
+        didntStart(newest) || e?.cause === "called-off"
+          ? DIDNT_START
+          : "Session ended",
       at: newest.endedAt,
       live: false,
       by: e?.cause === "stopped" ? newest.endedBy : null,
-      why: null,
+      // It waited for its computer, and what it was asked for was over by then: whoever asked is owed which (githost/githost#1156).
+      why: e?.cause === "called-off" ? `It ${e.why}` : null,
       session: newest.id,
       next: newest.deletedWith !== null ? "restart" : (e?.next ?? "restart"),
       ...(onMachine(newest.runner) ? { windowEnded: true as const } : {}),
@@ -897,5 +913,6 @@ function neverBeganOf(s: AgentSession): AgentState["neverBegan"] {
       words === "" || (s.message?.length ?? 0) >= Session.MAX_MESSAGE
         ? null
         : { words, by: s.goalSetBy, at: s.goalSetAt ?? s.startedAt },
+    ...(s.resumes === null ? {} : { goesOn: true as const }),
   };
 }

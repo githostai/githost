@@ -364,6 +364,8 @@ export const codespacePath = (login: string) => `${agentPath(login)}/codespace`;
 export const messagesPath = (login: string) => `${agentPath(login)}/messages`;
 /** The goals it has had. */
 export const goalsPath = (login: string) => `${agentPath(login)}/goals`;
+/** Where its reader says whether its goal is done: what it changed, or else its own page. */
+export const answerGoalPath = (login: string) => `${agentPath(login)}/answer`;
 /** The goal an agent was given at `setAt`, among those it had. */
 export const goalSetPath = (login: string, setAt: number) =>
   `${goalsPath(login)}?goal=${String(setAt)}#asked-${String(setAt)}`;
@@ -528,6 +530,14 @@ export const activityPath = () => "/activity";
 /** Target: `/<owner>/<repo>/commit/<sha>`. */
 export const commitPath = (repo: string, oid: string) =>
   `${repoPath(repo)}/commit/${oid}`;
+/** The commit a page's link says to answer about (`?asked=`, askedAt): undefined for none. The commit's own page decides whether it asks. */
+export const askedIn = (url: URL): string | undefined =>
+  /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.exec(
+    url.searchParams.get("asked") ?? "",
+  )?.[0];
+/** A page of the work commit `oid` brought, with the way back to say whether it's done. */
+export const askedAt = (page: string, oid: string): string =>
+  `${page}&${new URLSearchParams({ asked: oid }).toString()}`;
 /**
  * A commit of pull request `pull`: commitPath's page, and for one from a fork the pull's number too,
  * since until it's merged the commit is only in the fork.

@@ -130,6 +130,11 @@ const CAUSE_TABLE = {
   "no-place": { ...waits, move: "nobody" },
   /** No machine ever took its start. */
   "never-taken": { ...failed, move: "person" },
+  /**
+   * It waited for its person's computer, and wasn't wanted any more when that was back: its issue was closed, say
+   * (githost#1156). It never ran, and nothing went wrong.
+   */
+  "called-off": asked,
   /** Its machine has no working credential for its model provider. */
   credential: { ...failed, move: "person", onceGiven: true },
   /**
@@ -271,6 +276,15 @@ const isHeldOnPerson = (v: string): v is HeldOnPerson =>
 /** Claude Code has a question open in the agent's session: what's sent waits behind it (githost#760). */
 const QUESTION_OPEN = "question-open";
 
+/**
+ * Its session is over with none after it, so only the words of whoever may start it do (githost#1144). Its Inbox says so
+ * to anyone else; those it answers to are told nothing, or of its budget where that's spent as well, or, where it ended
+ * by itself, as when its window was closed, that no message starts it.
+ */
+const NOT_RUNNING = "not-running";
+const NOT_RUNNING_SPENT = "not-running-budget";
+const NOT_RUNNING_START = "not-running-start";
+
 /** The kind that's no question: nobody is signed in to Claude on the agent's computer (session-asking.ts). */
 const SIGN_IN = "sign-in";
 
@@ -290,6 +304,8 @@ function waitWords(cause: string, on?: string): string | undefined {
           ? "is asking for your permission"
           : "has a question open for you") +
           ": it reads this once you've answered";
+  if (cause === NOT_RUNNING)
+    return "isn't running, and a message from you doesn't start it: it reads this only once its person, or an agent above it, starts it again. Ask one of them, or do without it";
   if (isHeldOnPerson(cause))
     return HELD_ON_PERSON[cause](
       on ?? (cause.startsWith("computer-") ? "a computer" : "a codespace"),
@@ -388,6 +404,9 @@ export {
   GITHOST_AWAY,
   GOAL_UNASKED,
   agentWaits,
+  NOT_RUNNING,
+  NOT_RUNNING_SPENT,
+  NOT_RUNNING_START,
   QUESTION_OPEN,
   causeOfWire,
   causeRow,

@@ -4,12 +4,12 @@
  * another repository, on the page of a commit it put on the default branch. As AskedFor.astro, which has an issue's words.
  * Only for somebody who may read the agent's goals: anybody else gets AskedFor's own line.
  *
- * @example <AskedByGoal goal={straight.goal} agent={straight.by} many={false} />
+ * @example <AskedByGoal goal={straight.goal} agent={straight.by} standing={false} />
  */
 import { readmeHtml } from "@githost/lib/project-markdown";
 import { askedHeading } from "../../lib/asked-heading";
 import { kindOf } from "../../lib/collab";
-import { agentNamed, goalsPath, issuePath, pageWhere, plural } from "../../lib/format";
+import { agentNamed, goalSetPath, issuePath, pageWhere, plural } from "../../lib/format";
 import type { AskedByGoal } from "../../lib/repo/commit-read";
 import Time from "../Time.astro";
 import Who from "../Who.astro";
@@ -18,18 +18,18 @@ interface Props {
   goal: AskedByGoal;
   /** The agent whose goal it was, as `owner/name`. */
   agent: string;
-  /** The work took several commits. */
-  many: boolean;
+  /** It was days old by then, and so maybe not what the agent was working on. */
+  standing: boolean;
 }
-const { goal, agent, many } = Astro.props;
+const { goal, agent, standing } = Astro.props;
 const me = Astro.locals.me;
 const named = (login: string): string => agentNamed(login, undefined, pageWhere(Astro.params, Astro.url.pathname), me).shown;
-const whole = `${goalsPath(agent)}#goal-${String(goal.seq)}`;
+const whole = goalSetPath(agent, goal.at);
 ---
 <section class="asked" aria-labelledby="asked-h">
   <h2 id="asked-h" class="asked-h">{askedHeading([goal], agent, me?.name, named)}</h2>
   <div class="asked-one">
-    <p class="asked-says asked-quiet">{many ? "The commits don't" : "The commit doesn't"} name a request. This was {named(agent)}'s <a href={whole}>goal</a> when it pushed.</p>
+    <p class="asked-says asked-quiet">{standing ? <>This was {named(agent)}'s <a href={whole}>goal</a></> : <>{named(agent)} was working on <a href={whole}>this</a></>} when it pushed.</p>
     {goal.issue !== undefined && <h3 class="asked-title"><a href={issuePath(goal.issue.repo, goal.issue.number)}>{goal.issue.title} <span class="asked-n">{goal.issue.repo}#{goal.issue.number}</span></a></h3>}
     <p class="asked-by"><Who name={goal.by.login} kind={kindOf(goal.by)} showKind /> · <Time at={goal.at} /></p>
     {goal.words !== undefined && <blockquote class="asked-words">{goal.words}</blockquote>}

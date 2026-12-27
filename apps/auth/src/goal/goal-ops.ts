@@ -131,19 +131,20 @@ function parseClaimBody(body: unknown): Goal.ClaimBody {
   };
 }
 
-/** POST /goal/calls's body. */
+const noReason =
+  "reason: why, in at most " + String(Goal.MAX_REASON) + " characters";
+
+/** POST /goal/calls's body. A done may say nothing here: whether it must is by who calls it (call). */
 function parseCallBody(body: unknown): Goal.CallBody {
   const { verdict, reason, version, questions } = isRecord(body) ? body : {};
   if (verdict !== "done" && verdict !== "not_yet")
     throw invalid("verdict: done or not_yet");
   if (
     typeof reason !== "string" ||
-    reason.trim() === "" ||
+    (reason.trim() === "" && verdict !== "done") ||
     reason.length > Goal.MAX_REASON
   )
-    throw invalid(
-      "reason: why, in at most " + String(Goal.MAX_REASON) + " characters",
-    );
+    throw invalid(noReason);
   const named: unknown = questions ?? [];
   const ids: readonly unknown[] = Array.isArray(named) ? named : [null];
   if (
@@ -177,7 +178,9 @@ function parseTurnBody(body: unknown): Goal.TurnBody {
 
 /** POST /goal/rest's body. */
 function parseRestBody(body: unknown): Goal.RestBody {
-  const { as, on, what, personOnly, wakeAt, lookAt, version } = isRecord(body)
+  const { as, on, what, personOnly, wakeAt, lookAt, version, said } = isRecord(
+    body,
+  )
     ? body
     : {};
   const of = parseVersion(version);
@@ -209,8 +212,18 @@ function parseRestBody(body: unknown): Goal.RestBody {
     wakeAt: parseTime(wakeAt, "wakeAt: when to wake it, in ms"),
     lookAt: parseTime(lookAt, "lookAt: when to ask it to look again, in ms"),
     version: of,
+    said: parseSaid(said),
   };
 }
+
+/** A status it was said to have: none where there isn't one, or it's not that shape, since a rest counts without. */
+const parseSaid = (said: unknown): Goal.Said | null =>
+  isRecord(said) &&
+  typeof said.text === "string" &&
+  said.text.trim() !== "" &&
+  typeof said.at === "number"
+    ? { text: said.text, at: said.at }
+    : null;
 
 /** POST /goal/asked's body. */
 function parseAskedBody(body: unknown): Goal.AskedBody {
@@ -602,6 +615,36 @@ async function opens(
   return { opens: said.opens };
 }
 
+/** An issue's name that a goal's sentence is, or begins with: `owner/name#3: only the phone`. */
+const LEADING_ISSUE =
+  /^([^/\s#:]+\/[^/\s#:]+)#([1-9]\d{0,14})(?=$|[\s:;,.!?)\]—–-])/;
+
+/**
+ * The goal with the issue it's on. One given is refused where the agent can't open it. One that only its sentence begins
+ * with is its issue too, as somebody types it into a form, but stays words where the agent can't open it, or nobody
+ * knows: they may have meant no more than to mention it (2 either way, none for words alone).
+ */
+async function onItsIssue(
+  access: Account.ContextAccess,
+  words: Goal.Words,
+): Promise<Goal.Words> {
+  if (words.issue !== null) {
+    await GoalRepoOps.requireOpens(access, words.issue.repository);
+    return words;
+  }
+  const [, repository, number] = LEADING_ISSUE.exec(words.sentence) ?? [];
+  if (repository === undefined || number === undefined) return words;
+  try {
+    const { opens } = await GoalRepoOps.ask(access, repository);
+    return opens
+      ? { ...words, issue: { repository, number: Number(number) } }
+      : words;
+  } catch (error) {
+    console.error(failureLine("goal: the repository its words name", error));
+    return words;
+  }
+}
+
 /**
  * PUT /goal: set it anew, or clear it, with a session or without one. A live session's goal follows,
  * and its agent hears it from its queue; an asleep one is woken (1).
@@ -615,9 +658,7 @@ async function set(
   const { context } = access;
   const { sql } = context;
   const { accountId } = SessionOps.refreshAgent(context);
-  const words = body.goal;
-  if (words !== null && words.issue !== null)
-    await GoalRepoOps.requireOpens(access, words.issue.repository);
+  const words = body.goal === null ? null : await onItsIssue(access, body.goal);
   const followed = AuditActs.byCaller(access, now, () => {
     const before = GoalSql.select(sql, accountId);
     if (words === null && (before === undefined || !Goal.isHeld(before.state)))
@@ -761,8 +802,7 @@ function callAs(
         login +
         "'s goal was overruled, " +
         verdictSaid(verdict) +
-        ": " +
-        reason,
+        (reason === "" ? "." : ": " + reason),
     });
   const done = verdict === "done";
   // Whoever calls it has read what they were told of it and what it wrote them on its issue, and by done has
@@ -904,6 +944,8 @@ async function call(
   now: number,
 ): Promise<Goal.View> {
   const by = await SessionOps.requireMayRun(access);
+  // A person has looked, and needn't prove it (githost#1142). An agent answers for what it judged, so it says why.
+  if (body.reason === "" && isAgentId(by.id)) throw invalid(noReason);
   const { context } = access;
   const { sql } = context;
   const agent = SessionOps.refreshAgent(context);
@@ -990,7 +1032,7 @@ function turn(
       };
     if (goal.heardAt === 0) {
       const began = beganOn(live, goal);
-      if (began !== undefined) GoalSql.noteHeard(sql, accountId, began);
+      if (began !== undefined) GoalToldOps.heard(context, goal, began, now);
     }
     const { sentence, issue, version } = goal;
     const takenUp =
@@ -1157,9 +1199,13 @@ function answered(
   const { accountId } = context.entity;
   SessionOps.takeAnswers(context, body.wrote);
   if (body.goalAt === null) return;
-  const goal = GoalSql.select(context.sql, accountId);
-  if (goal?.heardAt === 0 && body.goalAt >= Goal.asOf(goal))
-    GoalSql.noteHeard(context.sql, accountId, Date.now());
+  const { goalAt } = body;
+  context.storage.transactionSync(() => {
+    const goal = GoalSql.select(context.sql, accountId);
+    const now = Date.now();
+    if (goal?.heardAt === 0 && goalAt >= Goal.asOf(goal))
+      GoalToldOps.heard(context, goal, now, now);
+  });
 }
 
 /**
@@ -1208,9 +1254,10 @@ function rest(
     if (!held || goal.version !== body.version) return;
     const ownWork = as === "waiting" && on.some(isOwnWork);
     // Idle already, it has had its nudge for this spell of work, so there's nothing to look again for
-    // until work of its own moves.
+    // until work of its own moves. What it left running counts for a time all the same (lookAgain).
     const lookAt =
-      as === "waiting" && (goal.state === "working" || ownWork)
+      as === "waiting" &&
+      (goal.state === "working" || ownWork || on.includes("background"))
         ? body.lookAt
         : null;
     // Read before this rest takes the place of the one it answers.
@@ -1244,8 +1291,39 @@ function rest(
           ? " ended its turn with its goal unmet and nothing it's waiting on: "
           : " ended its turn again when asked to go on, and got nothing done. Its goal is unmet: ") +
         goal.sentence,
+      saidWords(goal, body.said, now),
     );
   });
+}
+
+/** How much of a status such a message carries: the rest is on its page. */
+const SAID_SHOWN = 1_000;
+
+/**
+ * What it last said it was on, for whoever is told that it stopped: mostly what keeps it, which they'd have to look up
+ * otherwise (githost#1157). Nothing said before the goal was set, which is of something else. Whether they may read
+ * it is asked as the message goes (readsWhatItSays).
+ */
+function saidWords(
+  goal: Goal.Val,
+  said: Goal.Said | null,
+  now: number,
+): string {
+  if (said === null || said.at < goal.setAt) return "";
+  const minutes = Math.floor((now - said.at) / 60_000);
+  const before =
+    minutes < 1
+      ? "just before"
+      : minutes < 120
+        ? `${String(minutes)} ${minutes === 1 ? "minute" : "minutes"} before`
+        : `${String(Math.floor(minutes / 60))} hours before`;
+  const text = said.text.trim();
+  const words =
+    text.length > SAID_SHOWN ? text.slice(0, SAID_SHOWN).trimEnd() + "…" : text;
+  return `\n\nIts last status, said ${before}:\n${words
+    .split("\n")
+    .map((line) => "> " + line)
+    .join("\n")}`;
 }
 
 /** An agent that stops this soon after its person's answer stopped for it, as their Home has it (repo's listing-sql.ts). */
@@ -1282,6 +1360,9 @@ function justAnswered(
  * Asleep, it isn't woken for what it had left running alone: that stopped with its machine, and it would start the same
  * server again and rest on it, time after time (githost#984). Where its computer is only offline, a wake would start it
  * somewhere else. It's idle, and whoever set its goal hears.
+ *
+ * Its goal idle already, it isn't asked and nobody is told: both have been. It only no longer reads as going on by
+ * itself, which a server left running would have it do for good (githost#1155).
  */
 function lookAgain(
   context: Account.Context,
@@ -1295,11 +1376,23 @@ function lookAgain(
     entity.type !== "Bot" ||
     live === undefined ||
     live.id !== message.session ||
-    goal?.state !== "working" ||
+    (goal?.state !== "working" && goal?.state !== "idle") ||
     StopOps.markOf(context) !== undefined ||
     rest?.lookAt !== message.at
   )
     return;
+  if (goal.state === "idle") {
+    context.storage.transactionSync(() => {
+      SessionOps.setRest(context, live, {
+        ...rest,
+        as: "idle",
+        on: [],
+        lookAt: null,
+      });
+      SessionOps.recordNow(context);
+    });
+    return;
+  }
   const gone =
     live.state === "asleep" &&
     rest.on.length > 0 &&
@@ -1362,11 +1455,13 @@ function enqueueNews(
   goal: Goal.Val,
   at: number,
   text: string,
+  /** Its last status, as the message adds it; "" for none. */
+  said = "",
 ): void {
   const from = context.entity.accountId;
   enqueueMessage(
     context,
-    { to: goal.setBy, from, at, text },
+    { to: goal.setBy, from, at, text, ...(said === "" ? {} : { said }) },
     Inbound.goalMessageId(from, at),
   );
 }
@@ -1394,7 +1489,30 @@ function retired(context: Account.Context, now: number): void {
   );
 }
 
-/** goal/message: into the Inbox of who it's for (1), under its own id, so a repeat lands once. */
+/**
+ * Whether `id` may read now what the agent says, as its home judges it (repo's status-ops.ts requireAgent): somebody in its
+ * chain, and for a person and an organization's agent, one who's still a member (1 call to its Tenant). Whoever set a goal
+ * may have handed the agent on since, or left (githost#1157).
+ */
+async function readsWhatItSays(
+  context: Account.Context,
+  id: number,
+): Promise<boolean> {
+  const { ownerId } = context.entity;
+  if (!chainOf(context).includes(id)) return false;
+  if (ownerId === null || isAgentId(id) || id === ownerId) return true;
+  try {
+    const rid = crypto.randomUUID();
+    return (await AccountOps.orgStandingOf({ context, rid }, ownerId, id))
+      .member;
+  } catch (error) {
+    // Refused for good, it's a no. Any other failure has the whole message tried again.
+    if (SessionOps.isFinalRefusal(error)) return false;
+    throw error;
+  }
+}
+
+/** goal/message: into the Inbox of who it's for (1), under its own id, so a repeat lands once; and with a status, whether they may read it (1). */
 async function tellMessage(
   context: Account.Context,
   message: GoalActor.GoalMessage,
@@ -1410,6 +1528,11 @@ async function tellMessage(
     return;
   const byAgent = isAgentId(message.from);
   try {
+    const { said } = message;
+    const text =
+      said !== undefined && (await readsWhatItSays(context, message.to))
+        ? message.text + said
+        : message.text;
     const token = await signService({
       keys: context.env.SERVICE_KEYS,
       purpose: "deliver",
@@ -1440,7 +1563,7 @@ async function tellMessage(
         watch: null,
         state: {
           v: message.at,
-          now: { message: message.text },
+          now: { message: text },
           was: { message: "" },
         },
         look: false,

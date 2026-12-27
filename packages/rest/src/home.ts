@@ -640,12 +640,35 @@ export async function home(
         repository_id: o.repoId,
         issue: { number: o.issue, title: o.title },
         pull_number: o.pull,
+        pull_title: o.pullTitle ?? null,
         commit_id: o.commit ?? null,
         comment_id: o.comment ?? null,
         closed_at: whenOf(o.closedAt),
       })),
       more: r.read.some(({ a }) => a.done.more),
       left_out: r.leftOut,
+    },
+    // What the person asked for themselves that's done, by any agent of these owners' (githost#1154).
+    asked_for: {
+      jobs: r.read
+        .flatMap(({ a }) => a.askedFor?.jobs ?? [])
+        .toSorted((x, y) => y.at - x.at)
+        .map((j) => ({
+          agent_id: j.accountId,
+          set_at: j.setAt,
+          words: j.words,
+          issue:
+            j.issue === null
+              ? null
+              : {
+                  repository_id: j.issue.repoId,
+                  number: j.issue.number,
+                  title: j.issue.title,
+                },
+          shown: j.shown,
+          done_at: whenOf(j.at),
+        })),
+      more: r.read.some(({ a }) => a.askedFor?.more === true),
     },
     to_try: {
       offers: [...own, ...offers.filter((o) => o.openedBy !== me)].map((o) => ({

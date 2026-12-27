@@ -61,6 +61,7 @@ pub fn handle(cfg: &Cfg, action: &str, body: &[u8], max_objects: Option<u64>) ->
     // Whether the view was the visible packs alone, with hidden ones left out (`lazy`).
     let narrowed = std::cell::Cell::new(false);
     // For a slow read's line: whose it is, how long having its packs took, and how often it ran.
+    let on_processor = super::pace::thread_time();
     let (asked, slow_repo) = (std::time::Instant::now(), std::cell::RefCell::new(String::new()));
     let (having, runs) = (std::cell::Cell::new(std::time::Duration::ZERO), std::cell::Cell::new(0));
     let run = |whole: bool| -> Res<Out> {
@@ -86,12 +87,18 @@ pub fn handle(cfg: &Cfg, action: &str, body: &[u8], max_objects: Option<u64>) ->
             having.set(having.get() + t.elapsed());
             view
         };
+        // Whether a pack the read would fill isn't here: any, for a read by prefix (`view_for`), else a visible one.
+        let cold = |every: bool| !packs.iter().filter(|k| every || !lazy.contains(k)).all(|k| super::cached(cfg, repo, k));
         // Markdown text → sanitized HTML (release notes). The repository is read only to resolve
         // `shas` (commit id prefixes the caller found in the text, for autolinks).
         if action == "markdown" {
-            let shas: Vec<&str> = o.get("shas").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).take(MAX_SHAS).collect();
-            let mut commits = serde_json::Map::new();
-            if !shas.is_empty() {
+            let commits = if !o.get("shas").and_then(Value::as_array).is_some_and(|a| !a.is_empty()) {
+                serde_json::Map::new()
+            } else if cold(true)
+                && let Some(Out::Json(200, Value::Object(found))) = by_range::read(cfg, repo, action, &o, &packs)?
+            {
+                found
+            } else {
                 let view = view_of()?;
                 let g = api::open(view.dir())?;
                 // A commit no read by id may be given links nowhere, as one that isn't stored.
@@ -99,20 +106,13 @@ pub fn handle(cfg: &Cfg, action: &str, body: &[u8], max_objects: Option<u64>) ->
                     Some(r) => Some(Judge::of(cfg, repo, &view, &r)?),
                     None => None,
                 };
-                for s in shas {
-                    let found = (s.len() >= 7 && s.len() <= 40 && s.bytes().all(|b| b.is_ascii_hexdigit()))
-                        .then(|| g.rev_parse_single(s).ok())
-                        .flatten()
-                        .and_then(|id| id.object().ok())
-                        .filter(|obj| obj.kind == gix::object::Kind::Commit)
-                        .map(|obj| obj.id);
-                    let full = match (found, &judge) {
-                        (Some(id), Some(j)) if !j.holds(&id)? => None,
-                        (found, _) => found,
-                    };
-                    commits.insert(s.to_string(), full.map_or(Value::Null, |id| Value::String(id.to_string())));
-                }
-            }
+                sha_commits(
+                    &o,
+                    |prefixes| prefixes.iter().map(|p| stored_ids(&g, *p)).collect(),
+                    |id| Ok(g.try_find_header(*id)?.map(|h| h.kind())),
+                    |id| Ok(judge.as_ref().map_or(Ok(true), |j| j.holds(id))?),
+                )?
+            };
             // A conversation's references (`refs`: the repository, its issues and the accounts the
             // caller looked up) are linked in the renderer, with the commit ids resolved here.
             let refs = match o.get("refs") {
@@ -134,7 +134,7 @@ pub fn handle(cfg: &Cfg, action: &str, body: &[u8], max_objects: Option<u64>) ->
         // packs not all here (the lazy ones are never filled for a read that doesn't need them);
         // by range it reads every pack, lazy ones too, since a hidden one costs a few gets there.
         if by_range::ACTIONS.contains(&action)
-            && !packs.iter().filter(|k| !lazy.contains(k)).all(|k| super::cached(cfg, repo, k))
+            && cold(action == PREFIX)
             && let Some(out) = by_range::read(cfg, repo, action, &o, &packs)?
         {
             return Ok(out);
@@ -281,7 +281,7 @@ pub fn handle(cfg: &Cfg, action: &str, body: &[u8], max_objects: Option<u64>) ->
     let out = match first {
         // The backstop: by the hidden packs' rule (nothing visible depends on one) this never runs.
         // If it does, it's a bug to hear about, and the reader still gets an answer.
-        Err(e) if narrowed.get() && !e.is::<readable::SetChanged>() => {
+        Err(e) if narrowed.get() && !e.is::<readable::SetChanged>() && !e.is::<super::evict::TooLarge>() => {
             eprintln!("code {action}: failed on the visible packs alone ({e}); BUG: run again with the hidden ones");
             run(true)
         }
@@ -296,7 +296,8 @@ pub fn handle(cfg: &Cfg, action: &str, body: &[u8], max_objects: Option<u64>) ->
     // read: "no common ancestor" would be a wrong answer, and kept (code-cache.ts).
     let out = out.and_then(|o| if NO_BASE.replace(false) { Err("a commit the merge base's walk needs couldn't be read".into()) } else { Ok(o) });
     if asked.elapsed() >= SLOW {
-        eprintln!("code {action} {}: slow, {:?} in all, {:?} of it having its packs, run {} times", slow_repo.borrow(), asked.elapsed(), having.get(), runs.get());
+        eprintln!("code {action} {}: slow, {:?} in all, {:?} of it having its packs, {:?} on the processor, run {} times", slow_repo.borrow(), asked.elapsed(), having.get(), super::pace::thread_time().saturating_sub(on_processor), runs.get());
+        super::pace::beside_slow();
     }
     match out {
         Ok(o) => o,
@@ -305,7 +306,7 @@ pub fn handle(cfg: &Cfg, action: &str, body: &[u8], max_objects: Option<u64>) ->
                 return Out::ReachChanged(changed.clone());
             }
             eprintln!("code {action}: failed: {e}");
-            Out::Json(500, json!({"error": e.to_string()}))
+            api::failed(&*e)
         }
     }
 }
@@ -328,11 +329,15 @@ pub(crate) fn or_missed<T, E: std::fmt::Display>(what: &str, r: Result<T, E>) ->
     .ok()
 }
 
-/// `read`'s answer, or None when it went on without something it couldn't read (`or_missed`).
+/// `read`'s answer, or None when it went on without something it couldn't read (`or_missed`): then what it noted of a
+/// merge base goes with it.
 pub(crate) fn unmissed<T>(read: impl FnOnce() -> Res<T>) -> Res<Option<T>> {
-    let before = MISSED.replace(false);
+    let (before, no_base) = (MISSED.replace(false), NO_BASE.get());
     let out = read();
     let missed = MISSED.replace(before);
+    if missed || out.is_err() {
+        NO_BASE.set(no_base);
+    }
     out.map(|out| (!missed).then_some(out))
 }
 
@@ -393,14 +398,42 @@ fn commits_by_prefix(cfg: &Cfg, repo: &str, view: &View, o: &Value) -> Res<Out> 
     };
     prefix_answer(
         o,
-        |prefix| {
-            let mut found = HashSet::new();
-            g.objects.lookup_prefix(prefix, Some(&mut found)).map_err(|e| format!("prefix: {e}"))?;
-            Ok(found.into_iter().collect())
-        },
+        |prefix| stored_ids(&g, prefix),
         |id| Ok(g.try_find_header(*id)?.map(|h| h.kind())),
         |id| Ok(judge.as_ref().map_or(Ok(true), |j| j.holds(id))?),
     )
+}
+
+/// Every stored id that starts with `prefix`, in a view of filled packs.
+fn stored_ids(g: &gix::Repository, prefix: gix::hash::Prefix) -> Res<Vec<ObjectId>> {
+    let mut found = HashSet::new();
+    g.objects.lookup_prefix(prefix, Some(&mut found)).map_err(|e| format!("prefix: {e}"))?;
+    Ok(found.into_iter().collect())
+}
+
+/// The commit each of a text's `shas` names (commit ids or their prefixes, 7 to 40 hex digits, at most MAX_SHAS), or
+/// null: none, more than one, or one that may not be read by its id. Wherever the objects are read, as `prefix_answer`;
+/// `candidates` is asked for all the prefixes at once.
+pub(crate) fn sha_commits(
+    o: &Value,
+    candidates: impl FnOnce(&[gix::hash::Prefix]) -> Res<Vec<Vec<ObjectId>>>,
+    kind: impl Fn(&ObjectId) -> Res<Option<gix::object::Kind>>,
+    readable: impl Fn(&ObjectId) -> Res<bool>,
+) -> Res<serde_json::Map<String, Value>> {
+    let asked: Vec<&str> = o.get("shas").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).take(MAX_SHAS).collect();
+    let mut commits: serde_json::Map<String, Value> = asked.iter().map(|s| ((*s).to_owned(), Value::Null)).collect();
+    let named: Vec<(&str, gix::hash::Prefix)> = asked
+        .into_iter()
+        .filter(|s| (7..=40).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_hexdigit()))
+        .map(|s| Ok((s, gix::hash::Prefix::from_hex(&s.to_ascii_lowercase()).map_err(|e| format!("prefix: {e}"))?)))
+        .collect::<Res<_>>()?;
+    let found = candidates(&named.iter().map(|(_, p)| *p).collect::<Vec<_>>())?;
+    for ((s, _), ids) in named.iter().zip(found) {
+        if let Some([one]) = commits_among(ids, &kind, &readable)?.as_deref() {
+            commits.insert((*s).to_owned(), Value::String(one.clone()));
+        }
+    }
+    Ok(commits)
 }
 
 /// The `prefix` action's answer, wherever the objects are read: `candidates` lists the ids that
@@ -1361,7 +1394,7 @@ fn sums(files: &Value) -> (u64, u64) {
 ///
 /// With `wasOnto` too, the tip of the branch it went into as somebody read it at `base`: what merging it into `onto` does now
 /// that it didn't as they read it, whichever of the two moved (`rebased`).
-fn compare(cfg: &Cfg, g: &gix::Repository, o: &Value) -> Res<Out> {
+pub(crate) fn compare(cfg: &Cfg, g: &gix::Repository, o: &Value) -> Res<Out> {
     compare_capped(cfg, g, o, COMPARE_TIME, COMPARE_COMMITS)
 }
 
@@ -1741,11 +1774,11 @@ fn blobs(g: &gix::Repository, o: &Value) -> Res<Out> {
 }
 
 /// `.githost/config`'s bytes past which it isn't read: as the push hooks' (pushhooks.rs).
-const MAX_CONFIG: usize = 64 * 1024;
+pub(crate) const MAX_CONFIG: usize = 64 * 1024;
 
 /// `{commit}` → `{config}`: `.githost/config` at the commit as config.rs parses it, or null where
 /// there's none. One tree lookup and one blob.
-fn config(g: &gix::Repository, o: &Value) -> Res<Value> {
+pub(crate) fn config(g: &gix::Repository, o: &Value) -> Res<Value> {
     let commit = api::oid(o, "commit")?;
     let root = g.find_commit(commit)?.tree()?;
     let Some(e) = root.lookup_entry_by_path(".githost/config")?.filter(|e| e.mode().is_blob()) else {
@@ -1762,9 +1795,9 @@ fn config(g: &gix::Repository, o: &Value) -> Res<Value> {
 }
 
 /// Workflow files a commit carries, at most.
-const MAX_WORKFLOWS: usize = 100;
+pub(crate) const MAX_WORKFLOWS: usize = 100;
 /// Bytes of one workflow file, and of all of them, at most.
-const MAX_WORKFLOW_BYTES: usize = 512 * 1024;
+pub(crate) const MAX_WORKFLOW_BYTES: usize = 512 * 1024;
 const MAX_WORKFLOWS_BYTES: usize = 4 << 20;
 
 /// Changed paths an answer to `workflows` lists, at most: past it they're not known.
@@ -1780,7 +1813,7 @@ const MAX_CHANGED_PATHS: usize = 20_000;
 /// with `fork_point` from where the commit left `since` (a pull request's), or from the first
 /// parent without `since`. It's null when no file asks, and when it can't be known (`since` isn't
 /// stored, or the change is past a cap), which passes every filter, as on GitHub.
-fn workflows(g: &gix::Repository, o: &Value) -> Res<Value> {
+pub(crate) fn workflows(g: &gix::Repository, o: &Value) -> Res<Value> {
     let id = api::oid(o, "commit")?;
     let commit = g.find_object(id)?.peel_to_commit()?;
     let tree = commit.tree()?;

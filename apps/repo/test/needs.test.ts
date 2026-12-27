@@ -446,6 +446,53 @@ describe("how a person's agents stand", () => {
     expect(await brief(ADA)).toEqual([]);
   });
 
+  it("counts a goal said done as waiting for whoever set it, whatever its agent had asked another (githost#1152)", async () => {
+    await made(ORG, WORKER, ADA);
+    await made(ORG, OTHER, ADA);
+    const goal = (
+      state: "says_done" | "working",
+      setBy: number = ADA,
+    ): Said => ({
+      type: "account/goal",
+      state,
+      sentence: "Ship it",
+      setBy,
+      setAt: 3,
+      claim: state === "working" ? null : { at: 12, evidence: [] },
+      lastCall: null,
+      version: 1,
+    });
+    const asks = (who: number): Said =>
+      run({ asks: who, asksAt: 8, asksOn: "message" });
+    await say(ORG, OTHER, stands("ada"));
+    await say(ORG, WORKER, goal("working"), asks(OTHER));
+    expect(await brief(ADA)).toEqual([[ORG, WORKER, "asks", "message", OTHER]]);
+    await say(ORG, WORKER, goal("says_done"));
+    const done = [[ORG, WORKER, "asks", Needs.GOAL, null]];
+    expect(await brief(ADA)).toEqual(done);
+    expect((await told(ADA)).standings[0]?.agents[0]?.since).toBe(12);
+    // Its next turn's end says again what it had asked.
+    await say(ORG, WORKER, asks(OTHER));
+    expect(await brief(ADA)).toEqual(done);
+    // Nor does it matter that the one it asked set its goal: what that agent has to do is answer the claim.
+    await made(ORG, LEAD, ADA);
+    await say(ORG, LEAD, stands("ada"));
+    await say(ORG, WORKER, goal("says_done", LEAD), asks(LEAD));
+    const lead = (await told(ADA)).standings[0]?.agents[0];
+    expect([lead?.why, lead?.since, lead?.lead]).toEqual([
+      Needs.GOAL,
+      12,
+      LEAD,
+    ]);
+    await say(ORG, WORKER, goal("says_done"));
+    // What it asked a person is still theirs to answer.
+    await say(ORG, WORKER, asks(BO));
+    expect(await brief(BO)).toEqual([[ORG, WORKER, "asks", "message", null]]);
+    // Sent back, it waits for the other again.
+    await say(ORG, WORKER, asks(OTHER), goal("working"));
+    expect(await brief(ADA)).toEqual([[ORG, WORKER, "asks", "message", OTHER]]);
+  });
+
   it("says whether one that asked goes on meanwhile, and which agent started it", async () => {
     await made(ORG, LEAD, ADA);
     await made(ORG, WORKER, LEAD, ADA);
@@ -1269,6 +1316,28 @@ describe("an agent that stopped with its goal not done", () => {
     expect(await idleOn(ORG, WORKER)).toBe(since);
   });
 
+  it("isn't said while it goes on by itself, at a time it set or as its command ends (githost#1155)", async () => {
+    const rested = (over: object): Said =>
+      run({
+        state: "running",
+        since: 1_000,
+        resting: 1_100,
+        rests: { on: [], until: null, started: null, ...over },
+      });
+    await say(ORG, WORKER, goal({ setBy: ADA, state: "idle" }), rested({}));
+    const since = await idleOn(ORG, WORKER);
+    expect(await brief(ADA)).toEqual(quiet);
+    const started = { count: 1, kind: "command", since: 1_050 } as const;
+    for (const over of [{ until: 9_000 }, { started }]) {
+      await say(ORG, WORKER, rested(over));
+      expect(await brief(ADA)).toEqual([]);
+      // What it waited for is over, and it stopped again.
+      await say(ORG, WORKER, rested({}));
+      expect(await brief(ADA)).toEqual(quiet);
+      expect(await idleOn(ORG, WORKER)).toBe(since);
+    }
+  });
+
   it("says that it's asleep in a window githost can't open, and names the computer only to whose it is (githost#981)", async () => {
     const asleep = (over: Partial<Ingest.AccountRunEvent> = {}): Said =>
       run({ state: "asleep", since: 1_000, waits: false, ...over });
@@ -1360,6 +1429,41 @@ describe("an agent that stopped with its goal not done", () => {
         { id: WORKER, needs: "idle", who: ADA },
         { id: OTHER, needs: "stuck", who: null },
       ]);
+    });
+  });
+
+  it("mends those kept as needing an agent they had asked, though they say it's done (githost#1152)", async () => {
+    await made(ORG, LEAD, ADA);
+    await made(ORG, OTHER, ADA);
+    const done = goal({ setBy: ADA, state: "says_done" });
+    const asks = (who: number) =>
+      run({ asks: who, asksAt: 8, asksOn: "message" });
+    await say(ORG, WORKER, done, asks(OTHER));
+    // This one hasn't said it's done: it does wait for the other.
+    await say(ORG, LEAD, goal({ setBy: ADA }), asks(OTHER));
+    await within(ORG, ({ storage }) => {
+      storage.sql.exec(
+        "UPDATE agent_listing SET needs_who = ? WHERE account_id = ?",
+        OTHER,
+        WORKER,
+      );
+      const fill = ListingSql.migrations.find(
+        (m) => m.aspect === "listing-needs" && m.version === 6,
+      );
+      if (fill === undefined || !("run" in fill)) throw new Error("no fill");
+      fill.run(storage);
+      expect(
+        storage.sql
+          .exec(
+            "SELECT account_id AS id, needs, needs_who AS who FROM agent_listing WHERE needs IS NOT NULL ORDER BY 1",
+          )
+          .toArray(),
+      ).toEqual(
+        [
+          { id: WORKER, needs: "asks", who: ADA },
+          { id: LEAD, needs: "asks", who: OTHER },
+        ].sort((x, y) => x.id - y.id),
+      );
     });
   });
 });

@@ -116,8 +116,10 @@ export default async function walk(w: Walk): Promise<void> {
     .replaceAll("’", "'");
   check(
     "the Agents list says it stopped, and why",
-    /Ran out of budget: harbor\/runner-pool/.test(list) &&
-      /ran out of budget.{0,400}Add to its budget/.test(list),
+    // The row that offers it is runner-pool's: its lead's words about its budget are quoted between the two.
+    /Out of budget, \d+ \w+ ago.{0,400}runner-pool is out of budget.{0,100}Add to its budget/.test(
+      list,
+    ),
     list
       .split(UNDER)
       .slice(1)
@@ -131,16 +133,38 @@ export default async function walk(w: Walk): Promise<void> {
   await page.waitForTimeout(800);
   await shot("agent-under-lead", true);
 
-  // Claude refuses the lead's turn, and the lead above isn't getting messages (nothing takes them for the seed's agents): one line,
-  // about the one at the top, with everyone who waits for it.
+  // Claude refuses the lead's turn: whoever waits for it comes to her at once, on its line. That it stopped is its own
+  // lead's to put right for an hour (needs-ops.ts), so nothing says that it did.
+  const top = "lead";
+  let down: readonly string[] = [LEAD];
+  // Said again and again: the computer the scene plays says every minute that all of its sessions run.
+  const holds = setInterval(() => {
+    for (const agent of down) report(agent, refused).catch(() => undefined);
+  }, 2_000);
   await report(LEAD, refused);
-  const waits =
-    /^lead isn't getting messages, and 2 agents are waiting for lead$/m;
+  const under = /, and runner-pool is waiting for runner-cloud$/m;
+  const below = await until((h) => under.test(h));
+  check(
+    "a lead that can't act brings those under it to her",
+    under.test(below),
+    {
+      below,
+      told: await told(),
+    },
+  );
+  // Then the lead at the top, which answers to nobody but her: its own line, with whoever waits for it.
+  down = [LEAD, top];
+  await report(top, refused);
+  const waits = /, and (runner-cloud is|\d+ agents are) waiting for lead$/m;
   const ill = await until((h) => waits.test(h));
-  check("a lead that can't act brings those under it to her", waits.test(ill), {
-    ill,
-    told: await told(),
-  });
+  check(
+    "and so does the one at the top, with who waits for it",
+    waits.test(ill),
+    {
+      ill,
+      told: await told(),
+    },
+  );
   await views("needs-lead-refused");
   await page.goto(`${base}/`);
   await page.getByRole("link", { name: "Restart lead" }).click();
@@ -152,6 +176,10 @@ export default async function walk(w: Walk): Promise<void> {
     page.url(),
   );
   await shot("restart-lead", true);
+  clearInterval(holds);
+  down = [];
+  await report(top, { state: "running" });
+  await report(LEAD, { state: "running" });
   await page.goto(`${base}/`);
   const count = Number(
     /(\d+) things are waiting for you/.exec(await heading())?.[1],
@@ -256,7 +284,7 @@ export default async function walk(w: Walk): Promise<void> {
       ...(on === undefined ? {} : { on: [on] }),
     });
   };
-  const says = /^tide-lead ended its turn with its goal not done$/m;
+  const says = /^tide-lead left off with its goal not done$/m;
   await goal("The tide tables are right for every harbor we list.");
   await rests("idle");
   const quiet = await until((h) => says.test(h));

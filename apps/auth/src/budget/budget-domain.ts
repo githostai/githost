@@ -6,6 +6,7 @@ import * as BudgetLowOps from "./budget-low-ops.ts";
 import * as BudgetMessages from "./budget-messages.ts";
 import * as BudgetMoneyOps from "./budget-money-ops.ts";
 import * as BudgetOps from "./budget-ops.ts";
+import * as GatherOps from "./gather-ops.ts";
 import * as BudgetSpendOps from "./budget-spend-ops.ts";
 
 /** GET /budget?before=&limit=: how it stands and a page of the ledger. */
@@ -146,6 +147,27 @@ async function postLand(
   return AccountOps.json(BudgetMoneyOps.land(access, body, Date.now()));
 }
 
+/** POST /budget/gather: give back what's left of this agent's own budget, with everyone under the one that asks. */
+async function postGather(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  const body = BudgetMessages.parseGather(await AccountOps.readJson(request));
+  return AccountOps.json(await GatherOps.take(access, body, Date.now()));
+}
+
+/** POST /budget/gathered: that's done, and this agent hears what they share. */
+async function postGathered(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  GatherOps.heard(
+    access,
+    BudgetMessages.parseGathered(await AccountOps.readJson(request)),
+  );
+  return new Response(null, { status: 204 });
+}
+
 export {
   getBudget,
   getReader,
@@ -159,6 +181,8 @@ export {
   postBelowSpend,
   postFund,
   postFundable,
+  postGather,
+  postGathered,
   postGive,
   postLand,
   putBudget,

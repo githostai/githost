@@ -102,6 +102,15 @@ function ownsMergePath(path: string): boolean {
   return MERGE_ROUTES.some((r) => matchPath(r.path, path) !== undefined);
 }
 
+/** Whether the caller may read deployments, as themselves. The merge is done: whatever goes wrong asking only leaves them out. */
+async function readsDeployments(access: Repo.ContextAccess): Promise<boolean> {
+  try {
+    return (await can(access, "deployments:read")).visitor !== true;
+  } catch {
+    return false;
+  }
+}
+
 async function routeMerge(
   access: Repo.ContextAccess,
   routing: Routing<Env>,
@@ -149,17 +158,20 @@ async function routeMerge(
     case "PUT /pulls/:number(\\d+)/merge": {
       const req = parseMerge(await readBody(request));
       const answer = await can(access, "pulls:merge", { ref });
+      const out = await MergePath.merge(
+        access,
+        {
+          acting: actingOf(access, answer),
+          past: answer.past,
+          paths: answer.paths,
+        },
+        number,
+        req,
+      );
+      if (!out.ok || out.production === undefined) return mergeAnswer(out);
+      const { production, ...done } = out;
       return mergeAnswer(
-        await MergePath.merge(
-          access,
-          {
-            acting: actingOf(access, answer),
-            past: answer.past,
-            paths: answer.paths,
-          },
-          number,
-          req,
-        ),
+        (await readsDeployments(access)) ? { ...done, production } : done,
       );
     }
     case "PUT /pulls/:number(\\d+)/update-branch":

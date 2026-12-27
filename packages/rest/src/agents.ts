@@ -550,6 +550,10 @@ export interface WaitingForHeld {
     readonly name: string;
     readonly display_name: string;
   } | null;
+  /** It waits for that computer however long it takes; absent where the start ends by itself after a while. */
+  readonly lasts?: true | undefined;
+  /** With `lasts`, how what was asked begins (200 characters at most): to the person who asked alone, with a full credential. */
+  readonly asked?: string | undefined;
 }
 
 function waitingForOf(
@@ -570,6 +574,8 @@ function waitingForOf(
               name: asks.machine,
               display_name: asks.machineName ?? asks.machine,
             },
+      ...(asks.lasts === true ? { lasts: true } : {}),
+      ...(asks.words === undefined ? {} : { asked: asks.words }),
     };
   return {
     id: asks.account,

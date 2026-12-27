@@ -148,6 +148,29 @@ void test("what it watches: a run to finish, an issue to close", () => {
   );
 });
 
+void test("a commit it waits to see live, and where (#1138)", () => {
+  assert.equal(
+    said(
+      restWords(
+        rest({
+          on: ["watch"],
+          what: [
+            {
+              on: "watch",
+              account: null,
+              repoId: 1,
+              thing: `live/east%2Fblue/${"a".repeat(40)}`,
+            },
+          ],
+        }),
+        who,
+        repo,
+      ),
+    ),
+    "for aaaaaaa in harbor/host to go out to east/blue",
+  );
+});
+
 void test("the agent still at work on a goal it set, by name where the page has one", () => {
   const on = (account: number) =>
     said(

@@ -716,8 +716,8 @@ const CI_ROUTES: readonly Route[] = [
     accepts: jobWrite,
     subrequests: 1,
     summary:
-      "A workflow_dispatch (actions:write): {workflow (a registered workflow's id, a file name under .github/workflows, or its path), ref (a branch or tag, not a sha), inputs (at most 25, 65,535 bytes as JSON)}. A dispatch the runner reads the workflow at, sent like any. 201 Ci.WorkflowDispatched; 404 no such workflow; 422 a sha, an unknown ref, a disabled workflow, too many inputs.",
-    rows: { read: 10, written: 12 },
+      "A workflow_dispatch (actions:write): {workflow (a registered workflow's id, a file name under .github/workflows, or its path), ref (a branch or tag, not a sha), inputs (at most 25, 65,535 bytes as JSON)}. A dispatch the runner reads the workflow at, sent like any. 201 Ci.WorkflowDispatched; 404 no such workflow; 422 a sha, an unknown ref, a disabled workflow, one on the default branch known to have no such trigger, too many inputs.",
+    rows: { read: 12, written: 12 },
   },
   {
     aspect: "ci",
@@ -975,7 +975,7 @@ const CI_ROUTES: readonly Route[] = [
     accepts: write,
     subrequests: 1,
     summary:
-      "{bytes}: set the cache cap, 1 to MAX_CACHE_BYTES (settings:write), else 422. Ci.CachePolicy.",
+      "{bytes}: set the cache cap, 1 to MAX_CACHE_BYTES (settings:write; an administrator, where it's archived), else 422. Ci.CachePolicy.",
     rows: { read: 10, written: 4 },
   },
   {

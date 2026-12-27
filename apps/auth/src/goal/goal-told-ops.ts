@@ -31,6 +31,16 @@ const callTold = (
     : { pull: { repo: call.pull.repo, number: call.pull.number } }),
 });
 
+/** Whether it has read the Not yet it still has to answer, for whoever sent it back (githost#1142). */
+const readTold = (
+  goal: Goal.Val,
+): Pick<TenantClient.Listing.GoalCall, "read"> => {
+  const call = Goal.standingNotYet(goal);
+  return call === undefined || !Goal.isToldNotYet(call) || goal.heardAt === null
+    ? {}
+    : { read: { at: goal.heardAt === 0 ? null : goal.heardAt } };
+};
+
 /** Its goal changed: its home hears it as it stands, and its issue's repository where that's new (goal-issue-ops.ts). In the transaction of the change; never set, nothing. */
 function changed(context: Account.Context, now: number): void {
   const { accountId, type } = context.entity;
@@ -49,12 +59,24 @@ function changed(context: Account.Context, now: number): void {
       setBy: goal.setBy,
       setAt: goal.setAt,
       claim: goal.claim,
-      lastCall: call === null ? null : callTold(call),
+      lastCall: call === null ? null : { ...callTold(call), ...readTold(goal) },
       version: goal.version,
     },
     now,
   );
   StreamOps.schedulePending(context, now);
+}
+
+/** It has read its goal as it is now, first said `at`: where that's a Not yet, its home hears so (githost#1142). In a transaction. */
+function heard(
+  context: Account.Context,
+  goal: Goal.Val,
+  at: number,
+  now: number,
+): void {
+  GoalSql.noteHeard(context.sql, context.entity.accountId, at);
+  const call = Goal.standingNotYet(goal);
+  if (call !== undefined && Goal.isToldNotYet(call)) changed(context, now);
 }
 
 /** A goal it was given, with what came of it, from its acts: `after` are those on it since it was set, newest first. */
@@ -187,4 +209,4 @@ async function tellAgain(
   });
 }
 
-export { askTellAgain, changed, isTelling, tellAgain };
+export { askTellAgain, changed, heard, isTelling, tellAgain };

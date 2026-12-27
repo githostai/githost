@@ -62,6 +62,29 @@ interface During {
   }[];
 }
 
+/** A goal the reader set that was called done, for Home (githost#1154). */
+interface DoneJob {
+  readonly accountId: number;
+  readonly setAt: number;
+  /** As it was asked, cut to a line's length. */
+  readonly words: string;
+  /** The issue it is, where it's only that. */
+  readonly issue: OnIssue | null;
+  /** When it was called done, by whoever did or by the merge that finished it. */
+  readonly at: number;
+  /** What showed it: the pull request that was merged, or else the first pull request or commit its agent gave, as `owner/name#n` or `owner/name@sha`. */
+  readonly shown: {
+    readonly kind: "pull_request" | "commit";
+    readonly ref: string;
+  } | null;
+}
+
+/** What Home shows of them: the newest, and whether there are more. */
+interface DoneJobs {
+  readonly jobs: readonly DoneJob[];
+  readonly more: boolean;
+}
+
 /** An issue as a goal names it: its owner's login in lower case. */
 interface Named {
   readonly owner: string;
@@ -119,6 +142,8 @@ interface Kept {
 }
 
 export type {
+  DoneJob,
+  DoneJobs,
   During,
   Earlier,
   Ended,

@@ -1,5 +1,5 @@
 // An agent's budget ledger as its page reads it: a row, the state before it, and what it did.
-import { usdExact } from "./money.ts";
+import { usdBudget } from "./money.ts";
 
 export interface LedgerEntry {
   id: string;
@@ -12,6 +12,7 @@ export interface LedgerEntry {
     | "fund"
     | "return"
     | "returned"
+    | "left"
     | "removed";
   amount: number;
   by: string | null;
@@ -51,7 +52,7 @@ export function ledgerChange(e: LedgerEntry): {
   const before = e.before;
   if (e.kind === "set") {
     const from = before?.budget ?? null;
-    const to = usdExact(e.budget ?? e.amount);
+    const to = usdBudget(e.budget ?? e.amount);
     if (from === null || e.budget === null || from === e.budget)
       return { set: { verb: "Budget set to", to, delta: null }, spent: null };
     return {

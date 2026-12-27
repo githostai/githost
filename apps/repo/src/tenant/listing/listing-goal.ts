@@ -52,6 +52,10 @@ const pullOf = (v: unknown): Pick<Listing.GoalCall, "pull"> =>
     ? { pull: { repo: v.repo, number: v.number } }
     : {};
 
+/** When it read a Not yet; nothing where that isn't told. */
+const readOf = (v: unknown): Pick<Listing.GoalCall, "read"> =>
+  isObject(v) && (v.at === null || isInt(v.at)) ? { read: { at: v.at } } : {};
+
 function callOf(v: unknown): Listing.GoalCall | undefined {
   if (
     !isObject(v) ||
@@ -72,6 +76,7 @@ function callOf(v: unknown): Listing.GoalCall | undefined {
         reason: v.reason,
         evidence,
         ...pullOf(v.pull),
+        ...readOf(v.read),
       };
 }
 

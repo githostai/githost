@@ -2,6 +2,7 @@ import type { AgentSize } from "@githost/lib/agent-size";
 import { causeOfWire, type Cause } from "@githost/lib/causes";
 import { asksNobody, saysToAll } from "@githost/lib/held-words";
 import type { MachineState } from "@githost/lib/machine-state";
+import type * as AskedFor from "../asked-for/asked-for.ts";
 import type * as MachineTime from "../machine-time/machine-time.ts";
 import type * as Outcomes from "../outcomes/outcomes.ts";
 import type * as Spent from "../spent/spent.ts";
@@ -107,6 +108,12 @@ const MAX_INCIDENTS = 20;
 
 /** Most agents one answer names as the caller's own to lead: the rest are on the Agents page. */
 const MAX_LED = 6;
+
+/**
+ * How many of those on a goal the caller set Home's read looks at for MAX_LED it hasn't shown: past MAX_LED and what
+ * waits to be looked at, and with room for the ones that wait for the caller or stopped long ago, which have no row there.
+ */
+const ASKED_SCAN = 40;
 
 /** How many of the agents a caller leads Home's read looks at to pick MAX_LED: one point read each. */
 const LED_SCAN = 20;
@@ -226,6 +233,8 @@ interface ListingHome {
   readonly month: readonly number[];
   /** The issues closed as done since `since`, the newest the caller may read (outcomes-ops.ts). */
   readonly done: Outcomes.Done;
+  /** What the caller asked for themselves that was called done since `since` (asked-for-ops.ts doneFor). */
+  readonly askedFor: AskedFor.DoneJobs;
   /** What there is to try, from the issues closed as done since `since` (outcomes-ops.ts toTry). */
   readonly toTry: Outcomes.ToTry;
   /** What the account's cloud machines cost this month, as its Usage page has it (machine-time). */
@@ -266,6 +275,17 @@ interface ListingLed {
    * caller set or called done, and a merge made done within KEEPS_FINISHED_MS: what that merge still leaves to do is the repository's to say (githost#1084).
    */
   readonly finished: readonly ListingListed[];
+  /**
+   * Whichever agent leads them, the newest MAX_LED not in `agents` that the caller said "not yet" to, however long ago, and
+   * that haven't said they're done since: nothing waits for the caller, who would otherwise find no trace of what they sent back (githost#1142). Absent from an answer by a release before it.
+   */
+  readonly sentBack?: readonly ListingListed[] | undefined;
+  /**
+   * Whichever agent leads them, the newest MAX_LED not in `agents` or `sentBack` on a goal the caller set, a person, that isn't
+   * done yet: where they answer to another agent, nothing said that what the caller asked for was being worked on (githost#1130).
+   * None that waits for the caller, or has been still longer than KEEPS_FINISHED_MS. Absent from an answer by a release before it.
+   */
+  readonly asked?: readonly ListingListed[] | undefined;
   /** Of `agents`, what each that has never said anything has opened here, where the caller may read it. */
   readonly opened: readonly ListingOpened[];
   /**
@@ -275,7 +295,8 @@ interface ListingLed {
   readonly unasked?: readonly ListingUnasked[] | undefined;
   /**
    * Of `agents`, the pull request each last merged itself, or else its newest push, where it says its goal is done and gave
-   * nothing that shows it, and the caller may call it done: made since it was last asked, whatever it was for (githost#1114). Absent from an answer by a release before it.
+   * nothing that shows it, and the caller may call it done: made since it was last asked, whatever it was for (githost#1114).
+   * And of `agents` and `sentBack`, what each that the caller said "not yet" to has made since they did (githost#1142). Absent from an answer by a release before it.
    */
   readonly pushed?: readonly ListingPushed[] | undefined;
   /**
@@ -289,6 +310,8 @@ interface ListingLed {
 interface ListingAskedFor {
   readonly accountId: number;
   readonly sentence: string;
+  /** When the caller set it, where they did. Absent from an answer by a release before it too. */
+  readonly youSetAt?: number | undefined;
 }
 
 /** Whether any agent below `accountId` is in a turn or starting; null where none is among the TEAM_LOOK looked at, of more with a session up. */
@@ -417,6 +440,8 @@ interface ListingGoalCall {
   readonly pull?:
     | { readonly repo: string; readonly number: number }
     | undefined;
+  /** Of a Not yet it was told, while that stands: when it read it, null while it hasn't (githost#1142). Absent where that isn't known. */
+  readonly read?: { readonly at: number | null } | undefined;
 }
 
 /** The goal it was last set (account/goal). */
@@ -502,6 +527,10 @@ interface ListingAsks {
   /** The machine a held start waits on: its name (the link's) and the name it shows. Null otherwise. */
   readonly machine: string | null;
   readonly machineName: string | null;
+  /** The start waits for that computer however long it takes; absent where it ends by itself after a while (githost/githost#1156). */
+  readonly lasts?: true | undefined;
+  /** With `lasts`: how what that person asked for begins, in their own words. Told to them alone (asksHeardBy). */
+  readonly words?: string | undefined;
 }
 
 /** Whoever it asked having written back, before it has gone on: whom, and when. */
@@ -531,23 +560,29 @@ const stopUnsaid = <S extends { readonly why?: string | undefined }>(
  * judges its own readers). `organization` is the agents' owner, where that's one. A start held on a person
  * says to them alone which machine and why (githost/program#474); anyone else hears that it's held, and on
  * whom, or that it waits for room, which asks nothing of them. One held on the organization's own computer says so whole to them all: nobody's in particular (githost#763).
+ * What the person asked for goes to them alone, whoever else hears the rest, and only where `words` says that the
+ * reader reads what's said to an agent, which takes a full credential: a service gets none (githost/githost#1156).
  */
 function asksHeardBy(
   asks: ListingAsks | null,
   reader: number | null,
   organization: number | null,
+  words: boolean,
 ): ListingAsks | null {
-  return asks === null ||
-    !isHeldOn(asks.on) ||
+  if (asks === null) return null;
+  const heard =
+    words && reader === asks.account ? asks : { ...asks, words: undefined };
+  return !isHeldOn(asks.on) ||
     reader === null ||
     reader === asks.account ||
     asks.account === organization
-    ? asks
+    ? heard
     : {
-        ...asks,
+        ...heard,
         thing: saysToAll(asks.thing) ? asks.thing : null,
         machine: null,
         machineName: null,
+        lasts: undefined,
       };
 }
 
@@ -971,6 +1006,7 @@ export {
 };
 export {
   ANSWERED_SCAN,
+  ASKED_SCAN,
   WORDS_SCAN,
   FINISHED_SCAN,
   KEEPS_FINISHED_MS,

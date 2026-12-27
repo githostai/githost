@@ -103,7 +103,8 @@ function closing(
     number,
     defaultBranch,
     CLOSING_NAMED,
-  ).flatMap(({ body, ...p }) => {
+  ).flatMap((named) => {
+    const { body, relation: _, ...p } = named;
     if (seen.has(p.number) || !closesHere(body, as).includes(number)) return [];
     seen.add(p.number);
     return [p];

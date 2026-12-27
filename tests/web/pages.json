@@ -97,6 +97,12 @@
   "../components/agents/StillOn.astro": [
     "runners and sessions: register a runner (credential once), start an agent on it, its Sessions tab and session page (transcript, acts), stop it, the runner's page, remove it; an org's runners; axe-clean"
   ],
+  "../components/agents/WorkWords.astro": [
+    "Done on an agent's goal: over it, its page says which of its person's words the whole job took away; axe-clean"
+  ],
+  "../components/collab/OnlineYet.astro": [
+    "a merged pull request's changed files: over them, whether the change is online, in each place it went to; axe-clean"
+  ],
   "../components/collab/SideProjects.astro": [
     "projects v2: settings save, close and delete; a draft opened, edited and converted in the item panel"
   ],
@@ -107,6 +113,9 @@
     "mods: a reader sees what runs in a repository, who answers for it and when each schedule next runs; so does a stranger to a public one; only who can write there reads why one failed; the Overview opens the page; axe-clean"
   ],
   "../components/repo/LateModTrial.astro": [
+    "mods: a reader sees what runs in a repository, who answers for it and when each schedule next runs; so does a stranger to a public one; only who can write there reads why one failed; the Overview opens the page; axe-clean"
+  ],
+  "../components/repo/ModsHere.astro": [
     "mods: a reader sees what runs in a repository, who answers for it and when each schedule next runs; so does a stranger to a public one; only who can write there reads why one failed; the Overview opens the page; axe-clean"
   ],
   "../components/spend/IssueSpent.astro": [
@@ -231,8 +240,8 @@
     "a commit its agent put on main says what its goal was, in the words it was set in, to whoever may read its goals: signed out or passing by, there's not a word of them",
     "an agent's goal that's an issue in a private repository is named on its commit's page only to whoever can read that one: its organization's other owner reads neither the name nor the brief",
     "compare highlights a diff as escaped text: markup in a blob stays text",
-    "page /acceptance/atlas/commit/1bfaeb74f537d5701c7be9684a80f156d00760af renders CI and is axe-clean",
-    "page /acceptance/atlas/commit/1bfaeb74f537d5701c7be9684a80f156d00760af renders real data and is axe-clean",
+    "page /acceptance/atlas/commit/94a81b586a7da85bd5249290b0780158e83c36d5 renders CI and is axe-clean",
+    "page /acceptance/atlas/commit/94a81b586a7da85bd5249290b0780158e83c36d5 renders real data and is axe-clean",
     "search: Repositories, Commits and Issues tabs show results, axe-clean",
     "signed out: a public repository's pages read, with nothing about the viewer or its people; private reads as missing; writes and people sign in; page views are limited per client",
     "work an agent put on main by itself leads to the page it changed: a commit at its top, and a pull request it merged itself by each page's name"
@@ -390,6 +399,9 @@
   "[owner]/[repo]/issues/new/choose.astro": [
     "Issue templates: New issue goes to the chooser, which offers each template, its links and a blank issue; a template fills the form; axe-clean"
   ],
+  "[owner]/[repo]/issues/new/who.astro": [
+    "a failing default branch is given to an agent in one press, in githost's own words, by whoever may assign"
+  ],
   "[owner]/[repo]/labels.astro": [
     "a repository's labels and milestones are made, changed and deleted from their pages, and a deleted one is offered back"
   ],
@@ -433,6 +445,7 @@
     "a check run's annotation shows on the files tab at its diff line, escaped, axe-clean; one off the diff doesn't",
     "a comment on a whole file, from its head on the files tab: at the top of the file, and in the conversation (githost#811)",
     "a line comment from the files tab, a reply in its thread, and the conversation shows both",
+    "a merged pull request's changed files: over them, whether the change is online, in each place it went to; axe-clean",
     "a pending review from the files tab: comments only you see, edited, then sent as one review",
     "a reader sees no Settings tab and no merge controls, and a verdict that says it won't count",
     "a review that was asked for says it was sent: approve and request changes, each sent directly and by finishing a pending review",
@@ -696,6 +709,7 @@
   ],
   "agents/[...name].astro": [
     "Done on an agent's goal: its page says what the agent still has, and leads to the question that retires it; axe-clean",
+    "Done on an agent's goal: over it, its page says which of its person's words the whole job took away; axe-clean",
     "Restore…: a revoked agent's page offers it to its person, behind a confirmation; restored, a page of its own shows its new token once, and the token works; axe-clean",
     "a burst of pushes to one branch is one feed row, each push behind a disclosure, and stays axe-clean",
     "a profile with no activity shows a blank slate, never \"latest 0 events\"",
@@ -712,6 +726,12 @@
     "settings: your agents (create, revoke: sticky, minting refused; restore) and an editable profile; axe-clean"
   ],
   "agents/[...name]/again.astro": [
+    "runners and sessions: register a runner (credential once), start an agent on it, its Sessions tab and session page (transcript, acts), stop it, the runner's page, remove it; an org's runners; axe-clean"
+  ],
+  "agents/[...name]/answer.ts": [
+    "agent page: words to an agent are a message, shown as said to it and on its messages page, which writes the next; a new issue assigned to it; then, once its status names that issue, a comment there that mentions it; and the goals it has had, on their page; axe-clean"
+  ],
+  "agents/[...name]/call-off.ts": [
     "runners and sessions: register a runner (credential once), start an agent on it, its Sessions tab and session page (transcript, acts), stop it, the runner's page, remove it; an org's runners; axe-clean"
   ],
   "agents/[...name]/close.ts": [
@@ -1150,6 +1170,7 @@
     "Danger zone: an admin sees it on General, an acceptance repository can't be deleted, a writer sees no settings",
     "Lock conversation from the sidebar: triage locks with a reason, the page says it, a reader isn't offered it, and Unlock opens it again",
     "a commit its agent put on main says what its goal was, in the words it was set in, to whoever may read its goals: signed out or passing by, there's not a word of them",
+    "a failing default branch is given to an agent in one press, in githost's own words, by whoever may assign",
     "a full-access token: made on the Tokens page from a session signed in through the provider, shown once, makes an org's agent where a fine-grained one gets 403; it makes another, a fine-grained one doesn't; another site's form is refused",
     "a locked issue or pull request says so once, where the composer would be, and a reader gets nothing to compose",
     "a new repository's first commit is a README written in the browser; only a writer is offered it",

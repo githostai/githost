@@ -277,6 +277,8 @@ interface MergeDone {
   readonly merged: true;
   /** What of the base's rule the merger skipped (an admin's or a listed bypasser's); null: nothing. */
   readonly bypass: Issues.Bypass | null;
+  /** Merged into the default branch: where production is, if anything ever went out there, so whoever merged can wait for it. */
+  readonly production?: string | undefined;
 }
 
 /**

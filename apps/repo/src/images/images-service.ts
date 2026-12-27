@@ -21,6 +21,7 @@ import { HttpError } from "@githost/lib/http-error";
 import { SNIFF_BYTES, sniffType } from "@githost/lib/image-type";
 import type { Routing } from "@githost/lib/routing";
 import type { Env } from "../cloudflare.ts";
+import { exactBody } from "../exact-body.ts";
 import * as Parse from "../issues/issues-parse.ts";
 import {
   actingOf,
@@ -172,21 +173,7 @@ async function uploadImage(
     purpose: PURPOSE,
     for: reserved.image.uploader.accountId,
   } as const;
-  const { readable, writable } = new FixedLengthStream(bytes);
-  let received = 0;
-  const counted = new TransformStream<Uint8Array, Uint8Array>({
-    transform(chunk, controller) {
-      received += chunk.byteLength;
-      controller.enqueue(chunk);
-    },
-  });
-  const piped = whole
-    .pipeThrough(counted)
-    .pipeTo(writable)
-    .then(
-      () => received === bytes,
-      () => false,
-    );
+  const { readable, whole: allCame } = exactBody(whole, bytes);
   // A failed upload is removed at once, its bytes uncounted, within the route's 3 calls: reserve,
   // put, and this in place of the complete. The reserve's expiry removes it later all the same.
   const abort = async (): Promise<void> => {
@@ -207,10 +194,10 @@ async function uploadImage(
     });
   } catch (error) {
     await abort();
-    if (!(await piped)) return shortBody(bytes);
+    if (!(await allCame)) return shortBody(bytes);
     throw error;
   }
-  if (!(await piped)) {
+  if (!(await allCame)) {
     await abort();
     return shortBody(bytes);
   }

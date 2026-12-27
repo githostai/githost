@@ -27,6 +27,7 @@ import { iso } from "@githost/github-shapes/time";
 import { HttpError } from "@githost/lib/http-error";
 import { codeClient } from "@githost/repo/code-client";
 import type { CodeAnswered, CodeFailed, Refused } from "@githost/repo/packs";
+import { failureType } from "./code.ts";
 import type { Deps } from "./deps.ts";
 
 /**
@@ -78,7 +79,7 @@ function answered<T>(r: CodeAnswered<T> | CodeFailed | Refused): T {
     throw new HttpError({
       // An unknown ref is GitHub's 422 "No commit found for SHA".
       status: r.status === 404 ? 422 : r.status,
-      type: r.status === 404 ? "validation" : "unavailable",
+      type: r.status === 404 ? "validation" : failureType(r, "unavailable"),
       message:
         r.status === 404 ? "No commit found for SHA: " + message : message,
     });

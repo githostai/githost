@@ -214,6 +214,14 @@ interface GoalRestBody extends Pick<
 > {
   /** The goal's version it rested on; null with no goal, when `as` is waiting. */
   readonly version: number | null;
+  /** Its last status, idle or stalled: whoever set the goal is told it, since it mostly says what's missing (githost#1157). */
+  readonly said: GoalSaid | null;
+}
+
+/** What it last said it was on, and when. */
+interface GoalSaid {
+  readonly text: string;
+  readonly at: number;
 }
 
 /**
@@ -351,10 +359,11 @@ function leadOf(reason: string): string {
 /**
  * That its goal was called done, and why, as the agent's Inbox says it on one line: whole where that fits,
  * else its lead and where the rest is. githost's plugin knows the line by its first words, and gives it room
- * (register.ts lineOf; plugin.test.ts holds the two together).
+ * (register.ts lineOf; plugin.test.ts holds the two together). A person may have said nothing with it.
  */
 function doneWords(reason: string, login: string): string {
   const line = reason.replace(/\s+/g, " ").trim();
+  if (line === "") return "called done: with no words.";
   return (
     "called done: " +
     (line.length <= MAX_LEAD
@@ -500,10 +509,13 @@ function standingNotYet(goal: GoalVal): GoalLastCall | undefined {
 
 /**
  * What the agent hears of a Not yet: that it is one, and why, in their own words. A conversation that
- * knows nothing of the goal has its brief before them.
+ * knows nothing of the goal has its brief before them, which says where somebody else wrote it.
  */
-const notYetWords = (reason: string, brief: string | null): string =>
-  afterBrief("Not yet: " + reason, brief);
+const notYetWords = (
+  reason: string,
+  brief: string | null,
+  briefIsTheirs = false,
+): string => afterBrief("Not yet: " + reason, brief, briefIsTheirs);
 
 export type {
   GoalAct as Act,
@@ -521,6 +533,7 @@ export type {
   GoalIssue as Issue,
   GoalLastCall as LastCall,
   GoalRestBody as RestBody,
+  GoalSaid as Said,
   GoalAsk as Ask,
   GoalAskedAt as AskedAt,
   GoalAskedBody as AskedBody,

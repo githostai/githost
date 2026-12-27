@@ -457,7 +457,13 @@ summary.avatar-btn {
     flip-block,
     flip-inline,
     flip-block flip-inline,
+    --pop-across,
     --pop-fit;
+}
+/* Wider than either side of its button leaves, as a form is on a phone: in the middle of the screen, off both edges. */
+@position-try --pop-across {
+  position-area: block-end span-all;
+  justify-self: center;
 }
 @position-try --pop-fit {
   max-block-size: calc(100% - var(--space-2));

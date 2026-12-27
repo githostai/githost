@@ -635,7 +635,7 @@ function editOf(b: Body): RepoEdit {
 
 /**
  * `PATCH /repos/:owner/:repo {name?, description?, homepage?, private?, visibility?,
- * default_branch?, and GitHub's settings: has_issues?, allow_auto_merge?, delete_branch_on_merge?, …}`: the Repo edits it on the caller's seal, holding members:admin, an existing
+ * default_branch?, and GitHub's settings: has_issues?, allow_auto_merge?, delete_branch_on_merge?, …}`: the Repo edits it on the caller's seal, holding who may (Maintain what it says of itself and how it merges, Admin the rest), an existing
  * default branch, a fork's visibility and the acceptance org's privacy; the repository answered as
  * GitHub's. Calls: directory repoByName (1), the Repo's PATCH / (1), its GET / (1).
  */
@@ -680,7 +680,7 @@ export async function getTopics(
 
 /**
  * `PUT /repos/:owner/:repo/topics {names}`: the whole list, replacing what was there, as GitHub's;
- * an empty list clears them. The Repo edits it on the caller's seal (members:admin), lowercasing
+ * an empty list clears them. The Repo edits it on the caller's seal (Maintain), lowercasing
  * each and refusing one GitHub wouldn't take (422). Calls: directory repoByName (1), the Repo's
  * PATCH / (2).
  */

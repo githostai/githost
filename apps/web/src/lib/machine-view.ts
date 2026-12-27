@@ -136,6 +136,7 @@ export function heldStartOf(body: unknown): Session.MachineHeld | undefined {
     reason,
     mine: Reflect.get(held, "mine") === true,
     machine: namedOf(held, "machine") ?? null,
+    ...(Reflect.get(held, "lasts") === true ? { lasts: true } : {}),
   };
 }
 

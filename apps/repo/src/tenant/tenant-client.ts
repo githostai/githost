@@ -2400,8 +2400,8 @@ async function tenantSpent(
   ).json<Older<Spent.Val, "budgets">>();
 }
 
-/** Home's answer, from a Tenant that may not say yet who has no limit. */
-type OlderHome = Omit<Listing.Home, "spend"> & {
+/** Home's answer, from a Tenant that may not say yet who has no limit, or what the caller asked for that's done. */
+type OlderHome = Omit<Older<Listing.Home, "askedFor">, "spend"> & {
   readonly spend: Older<Listing.Spending, "noLimit">;
 };
 
@@ -2538,12 +2538,20 @@ async function tenantTellGoals(
   await callTenant(access, ref, "PUT", "/agents/goals", body);
 }
 
+/** Its answer, also from a home that doesn't say yet how each stands (githost#1148). */
+interface AgentsNowRead extends Omit<Feed.AgentsNowAnswer, "agents"> {
+  readonly agents: readonly Older<
+    Feed.AgentsNowAnswer["agents"][number],
+    "stands"
+  >[];
+}
+
 /** Where each of `ids` stands now, for the agents the caller reads statuses of; the rest refused. */
 async function tenantFeedAgentsNow(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
   ids: readonly number[],
-): Promise<Feed.AgentsNowAnswer> {
+): Promise<AgentsNowRead> {
   return (
     await callTenant(
       access,
@@ -2551,7 +2559,7 @@ async function tenantFeedAgentsNow(
       "GET",
       "/feed/agents/now?ids=" + ids.join(","),
     )
-  ).json<Feed.AgentsNowAnswer>();
+  ).json<AgentsNowRead>();
 }
 
 // reviews

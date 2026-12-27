@@ -4,6 +4,7 @@
 // the change isn't in it, the page says that githost hasn't seen it go out, never that it isn't out (githost#1136): it may
 // have been put there by hand, or as a copy.
 import type * as Deployments from "@githost/repo/deployments";
+import { shortRef } from "./format.ts";
 
 /** Where it stands in one place. */
 export interface WentOut {
@@ -24,10 +25,16 @@ export interface WentOut {
     | "unsure";
   /** Where to open it, only while it's what's there. */
   readonly open: { readonly href: string; readonly host: string } | undefined;
+  /** For `unseen` and `unsure`: the website that's there, to look at for oneself. */
+  readonly site?: WentOut["open"];
   /** What the deployment wrote as it went, where it said. */
   readonly log: string | undefined;
   /** When its deployment began; for `unseen` and `unsure`, the one that's there. */
   readonly at: number;
+  /** For `unseen` and `unsure`: who put there what's there, whom to ask; undefined where that isn't known. */
+  readonly by?: "workflow" | number | undefined;
+  /** For those two: the branch or tag it was put there from, where its deployment says one. */
+  readonly from?: string | undefined;
 }
 
 type Deployed = Pick<
@@ -49,6 +56,8 @@ export type Standing = Pick<
   | "logUrl"
   | "production"
   | "createdAt"
+  | "ref"
+  | "said"
 >;
 
 /** Places the card names; the rest are counted, and the Deployments page has them. */
@@ -107,6 +116,23 @@ export function wentOut(deployed: readonly Deployed[]): readonly WentOut[] {
       };
     });
 }
+
+/** How long after a change landed it's taken to be on its way: many sites go out by themselves some minutes after a merge. */
+const ON_ITS_WAY_MS = 30 * 60_000;
+
+/** Whether githost hasn't seen a change that landed at `at` anywhere, long enough since for somebody to want it put online. */
+export const stillNotSeen = (
+  places: readonly Pick<WentOut, "now">[],
+  at: number,
+  now: number,
+): boolean =>
+  places.length > 0 &&
+  places.every((p) => p.now === "unseen" || p.now === "unsure") &&
+  now - at >= ON_ITS_WAY_MS;
+
+/** Who put there what's there, for whoever names them. */
+export const broughtBy = (places: readonly WentOut[]): readonly number[] =>
+  places.flatMap((p) => (typeof p.by === "number" ? [p.by] : []));
 
 const placeOf = (d: { readonly environment: string }): string =>
   d.environment.toLowerCase();
@@ -181,16 +207,63 @@ export function stillThere(
     const it = has(a);
     if (it === "has") return [liveIn(a.there)];
     if (it === undefined || !landed.onDefault) return [];
-    const { environment, createdAt } = a.there;
+    const { environment, createdAt, ref, sha, said } = a.there;
     return [
       {
         environment,
         now: it === "parted" && createdAt >= landed.at ? "unsure" : "unseen",
         open: undefined,
-        log: undefined,
+        site: opens(a.there.environmentUrl),
+        log: web(a.there.logUrl)?.href,
         at: createdAt,
+        by: typeof said === "object" ? said.accountId : said,
+        from: ref === sha ? undefined : shortRef(ref),
       },
     ];
   });
   return [...other, ...own.map(asIs)];
+}
+
+/** What finished a piece of work: a merged pull request, or a commit on the default branch. */
+export type Finished =
+  | { readonly repo: string; readonly pull: number }
+  | { readonly repo: string; readonly oid: string };
+
+/** Where a change is, in a few words for a row of a list. */
+export interface InShort {
+  readonly words: string;
+  /** Where to open it, while it's what's there. */
+  readonly open?: WentOut["open"];
+}
+
+/** For a row whose work githost has no record of putting anywhere. */
+export const CANT_TELL = "githost can't tell whether it's online";
+
+/** " on staging", for a place that isn't the one everybody means by online. */
+const onPlace = (environment: string): string =>
+  environment.toLowerCase() === "production" ? "" : ` on ${environment}`;
+
+/**
+ * Whether a change is online, for a list of finished work: production first, and any other place only where production has
+ * nothing. It says so both ways, since a row that spoke only of what hasn't gone out would leave the others to be taken for
+ * online (githost#1154). Undefined where githost has no record of it.
+ */
+export function inShort(places: readonly WentOut[]): InShort | undefined {
+  const [first] = places;
+  if (first === undefined) return undefined;
+  const on = onPlace(first.environment);
+  const words: Record<WentOut["now"], string> = {
+    live: `online${on} now`,
+    going: `going online${on} now`,
+    waits: `waiting to go online${on}`,
+    failed: `not online${on}: putting it there failed`,
+    unseen: `githost hasn't seen it go online${on}`,
+    unsure: `githost can't tell whether it's online${on}`,
+    replaced: `it went online${on}, and something else has since`,
+    over: `it was online${on}, and isn't now`,
+  };
+  return {
+    words: words[first.now],
+    ...(first.open === undefined ? {} : { open: first.open }),
+  };
 }

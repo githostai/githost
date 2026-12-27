@@ -4,10 +4,16 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  changedIt,
+  changingIt,
+  gatheringSaid,
+  setWithout,
   gaveItOne,
   givingItOne,
+  takingBack,
   takingItAway,
   tookItAway,
+  unspentOf,
   type BudgetToTake,
 } from "../src/lib/account/budget-away.ts";
 
@@ -149,5 +155,100 @@ void test("given one: what's left, and that a total already used leaves nothing"
   assert.equal(
     said(25, 22, true),
     "ada/scout has a budget of $25.00. $22.00 of it is left. It had run out: it's going on in the same session, with its memory.",
+  );
+});
+
+void test("changed by how much more it may spend: what's left, and what its agents were given stays theirs", () => {
+  const says = (left: number, spent: number, gave: number): string =>
+    changingIt({ short: "lead", left, spent, gave });
+  assert.equal(says(5, 3, 0), "lead has $5.00 left now, and has spent $3.00.");
+  assert.equal(
+    says(0, 222.2, 4_976),
+    "lead has nothing left now, and has spent $222.20. Its agents keep the $4,976 it gave them: change theirs on their own pages.",
+  );
+});
+
+void test("changed: what it may spend from here, and what a lower one gave back", () => {
+  const r = { budget: 6_198.2, left: 1_000, back: 0, resumed: false };
+  assert.equal(
+    changedIt("ada/lead", r),
+    "ada/lead may spend $1,000 more. Its budget is $6,198.20, counting what it has spent or given its agents.",
+  );
+  assert.equal(
+    changedIt("ada/scout", { budget: 10, left: 4, back: 15, resumed: true }),
+    "ada/scout may spend $4.00 more. Its budget is $10.00, counting what it has spent or given its agents. $15.00 went back to the budgets it came from. It had run out: it's going on in the same session, with its memory.",
+  );
+  assert.equal(
+    changedIt("ada/lead", { ...r, left: 0 }),
+    "ada/lead has nothing left to spend: more has gone since you opened this.",
+  );
+});
+
+void test("one number for a whole team: what comes back, who goes on, and that more agents than were read may have more", () => {
+  const agent = (
+    budget: number | null,
+    spent: number,
+    allotted = 0,
+    exhaustedAt: number | null = null,
+  ) => ({ budget, spent, allotted, exhaustedAt });
+  const team = [
+    agent(100, 20, 30),
+    agent(30, 5),
+    agent(null, 9),
+    agent(10, 11, 0, 5),
+  ];
+  assert.deepEqual(unspentOf(team, false), {
+    unspent: 75,
+    budgets: 3,
+    out: 1,
+    more: false,
+  });
+  const [back, most, out, ends] = takingBack("lead", unspentOf(team, false));
+  assert.equal(
+    back,
+    "Its agents have $75.00 that they haven't spent. That's taken back, and everyone under lead spends from this one budget.",
+  );
+  assert.match(most ?? "", /^They can spend this much more in all, and then/);
+  assert.equal(out, "1 agent that had run out goes on.");
+  assert.match(ends ?? "", /doesn't come back/);
+  const many = takingBack("lead", unspentOf(team, true)).join(" ");
+  assert.match(many, /have at least \$75\.00 /);
+  assert.match(many, /At least 1 agent that had run out goes on\./);
+  assert.equal(takingBack("lead", unspentOf([], false)).length, 3);
+});
+
+void test("while it's under way: how far it has got, and what holds until then", () => {
+  const g = { more: 1_000, agents: 40, waiting: 12, kept: 0, silent: [] };
+  assert.deepEqual(gatheringSaid("lead", g), {
+    now: "28 of 40 agents have given back what they had.",
+    rest: "Until all have, each can spend what it could before. Then everyone under lead can spend $1,000 more in all. You can close this page: it goes on without you.",
+  });
+  assert.equal(
+    gatheringSaid("lead", { ...g, waiting: 39 }).now,
+    "1 of 40 agents has given back what it had.",
+  );
+  assert.equal(
+    gatheringSaid("lead", { ...g, agents: 0, waiting: 0 }).now,
+    "Asking its agents.",
+  );
+  assert.match(
+    gatheringSaid("lead", { ...g, kept: 1, silent: ["ada/scout"] }).rest,
+    /It still waits for ada\/scout, and keeps trying by itself\. 1 keeps a budget of its own, on top of that\.$/,
+  );
+});
+
+void test("set without some of its team's money: how much, whose, and what to do", () => {
+  const w = { usd: 4, agents: 1, login: "ada/scout" };
+  assert.deepEqual(setWithout("lead", w), {
+    now: "Up to $4.00 may be spent on top of this budget.",
+    rest: "It was handed to ada/scout, and githost couldn't take it back. To have everyone under lead spend that much less, press Change it… and say a lower number.",
+  });
+  assert.match(
+    setWithout("lead", { ...w, agents: 3 }).rest,
+    /^It was handed to 3 of its agents,/,
+  );
+  assert.match(
+    setWithout("lead", { ...w, login: null }).rest,
+    /^It was handed to one of its agents,/,
   );
 });

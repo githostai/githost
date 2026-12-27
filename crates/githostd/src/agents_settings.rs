@@ -78,6 +78,19 @@ pub fn under(githost: Value, mut theirs: Map<String, Value>, closed: &[String]) 
     out
 }
 
+/// Whether the person has Claude Code's sandbox on in their own settings, which their agents' sessions are under too.
+pub fn sandboxed(claude: &Path) -> bool {
+    std::fs::read(claude.join("settings.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+        .is_some_and(|own| own["sandbox"]["enabled"] == true)
+}
+
+/// The rule against Claude Code reading `path` (a file, or a pattern).
+pub fn no_read(path: &Path) -> String {
+    format!("Read({})", whole(path))
+}
+
 /// The rule against Claude Code changing `path` (a file, or a pattern).
 pub fn no_edit(path: &Path) -> String {
     format!("Edit({})", whole(path))

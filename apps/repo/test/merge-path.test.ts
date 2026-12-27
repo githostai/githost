@@ -18,6 +18,7 @@ import { AGENT_IDS } from "@githost/directory/read";
 import { describe, expect, it, vi } from "vitest";
 import { HttpError } from "@githost/lib/http-error";
 import { BRANCH_LOCKED } from "../src/repo/can.ts";
+import * as DeploymentsSql from "../src/deployments/deployments-sql.ts";
 import * as MergeActor from "../src/merge/merge-actor.ts";
 import * as EventsSql from "../src/events/events-sql.ts";
 import * as IssuesSql from "../src/issues/issues-sql.ts";
@@ -1241,6 +1242,32 @@ describe("MergePath", () => {
     expect(plain.events).toEqual([{ event: "merged", commitOid: C }]);
   });
 
+  it("says where production is, once something has gone out there (#1138)", async () => {
+    const answers = await withCollab(async (base) => {
+      const w = world(base, () => merged());
+      const { sql, entity } = w.access.context;
+      DeploymentsSql.ensureEnvironment(sql, entity.repoId, "shop", T0);
+      DeploymentsSql.insertDeployment(sql, {
+        repoId: entity.repoId,
+        sha: A,
+        ref: "main",
+        task: "deploy",
+        payload: {},
+        environment: "shop",
+        description: "",
+        creatorId: OWNER,
+        creatorOwnerId: null,
+        transient: false,
+        production: true,
+        createdAt: T0,
+      });
+      return MergePath.merge(w.access, asOwner, openPull(w.access), {
+        method: "merge",
+      });
+    });
+    expect(answers).toMatchObject({ ok: true, production: "shop" });
+  });
+
   it("names the rule a merge skipped, not one over the same branch that it met", async () => {
     const rule = {
       ...Protection.MIGRATED,
@@ -1965,6 +1992,37 @@ describe("MergePath", () => {
     });
     expect(out.tip).toBe(C);
     expect(out.by).not.toBeNull();
+  });
+
+  it("merge/auto waits for the base's rule, though whoever turned it on may go past it (githost#1143)", async () => {
+    const out = await withCollab(async (base) => {
+      const w = world(base, () => merged());
+      const { context } = w.access;
+      const n = openPull(w.access);
+      // One review it hasn't had, which an administrator pressing Merge may go past.
+      Rules.put(
+        context.sql,
+        "main",
+        { ...Protection.MIGRATED, enforceAdmins: false },
+        OWNER,
+        T0,
+      );
+      MergeOps.enableAutoMerge(
+        w.access,
+        acting(OWNER, "admin"),
+        n,
+        { method: "merge" },
+        T0,
+      );
+      for (const type of ["merge/compute", "merge/auto"] as const)
+        await MergeActor.receive({ context }, { type, number: n });
+      return {
+        tip: tipOf(w.access),
+        merged: PullsSql.selectRow(context.sql, n)?.mergedAt,
+        on: MergeSql.selectAutoMerge(context.sql, n) !== null,
+      };
+    });
+    expect(out).toEqual({ tip: A, merged: null, on: true });
   });
 
   it("merge/auto turns itself off, with why, once the base's rule refuses its method", async () => {

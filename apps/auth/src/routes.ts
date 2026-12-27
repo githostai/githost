@@ -1877,7 +1877,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 4,
     summary:
-      "End the agent's session, and only that (404 no-session without one): whoever may suspend it. Its runner's stop job (1) pushes its work and ends it; its owner's list hears (1). The agent isn't suspended: its other tokens go on, and the agents it made stay its own. With ?remoteControl=off, by a person, its Remote Control goes off with it, session or none, so its next start isn't given the person's Claude login.",
+      "End the agent's session, and only that (404 no-session without one): whoever may suspend it. Its runner's stop job (1) pushes its work and ends it; its owner's list hears (1). The agent isn't suspended: its other tokens go on, and the agents it made stay its own. With ?remoteControl=off, by a person, its Remote Control goes off with it, session or none, so its next start isn't given the person's Claude login. With ?unbegun=1, only a start that nothing has taken yet: 409 begun otherwise.",
     rows: { read: 13, written: 10 },
   },
   {
@@ -2107,7 +2107,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // Measured in auth's own tests (rows-from-units.ts): at most 49 read and 26 written past the floor.
     rows: { read: 80, written: 35 },
     summary:
-      "{goal: {sentence, body?, issue?} | null}: set its goal anew or clear it, with a session or without one (mayRun, 2). One on an issue in a repository the agent can't read is refused, 422 goal-unread (the directory 1, the Repo's GET /starts/transcripts 1; one that doesn't answer refuses nothing). A live session's goal follows: the agent hears it from its queue (session/line), and an asleep session gets RunnerQueue's wake (1).",
+      "{goal: {sentence, body?, issue?} | null}: set its goal anew or clear it, with a session or without one (mayRun, 2). One on an issue in a repository the agent can't read is refused, 422 goal-unread (the directory 1, the Repo's GET /starts/transcripts 1; one that doesn't answer refuses nothing). Without an issue, one its sentence begins with is its issue, where the agent can read it (the same 2). A live session's goal follows: the agent hears it from its queue (session/line), and an asleep session gets RunnerQueue's wake (1).",
   },
   {
     aspect: "goal",
@@ -2160,10 +2160,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     summary:
       "{nudged?: {usedTool}, live?}: the agent itself, as a turn of its ended: its goal as it stands, or null with none. With `live`, the generation of the window that asks, `moved` is true when the agent's live session isn't that window's, and no goal is said. A nudge is counted on its live session. A goal it's idle on stays so, unless this turn, ten minutes long or more, took it up again.",
     // Written past 2 (a nudge, and once that it read its goal) only where an idle goal is taken up again: its state, and
-    // its home told. Read past 20 only where
+    // its home told, or as it first reads a Not yet, which its home hears (githost#1142). Read past 20 only where
     // steps it was allowed and hasn't run stand before one nobody has answered: an index entry and a row each, at
     // most Permission.MAX_OPEN of them.
-    rows: { read: 20 + 2 * 20, written: 3 },
+    rows: { read: 20 + 2 * 20, written: 6 },
   },
   {
     aspect: "goal",
@@ -2172,7 +2172,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 0,
     summary:
-      "{version, as: waiting | idle | stalled, on?, what?, personOnly?, wakeAt?, lookAt?}: the agent itself, resting with its goal unmet, or waiting with no goal (`version` null), of which only what it waits on is kept. Kept on its live session; wakeAt is when a timer of its own is next due, for whoever reads it (PUT /timers wakes it); at lookAt it's asked to look at its goal again, if it still rests on that (goal/look). Idle or stalled, whoever set the goal hears so once (goal/message). Waiting on work of its own (a review, a check, the merge queue, a watch, an agent on a goal it set), an idle goal is worked on again. 204, also for a goal changed since.",
+      "{version, as: waiting | idle | stalled, on?, what?, personOnly?, wakeAt?, lookAt?, said?: {text, at}}: the agent itself, resting with its goal unmet, or waiting with no goal (`version` null), of which only what it waits on is kept. Kept on its live session; wakeAt is when a timer of its own is next due, for whoever reads it (PUT /timers wakes it); at lookAt it's asked to look at its goal again, if it still rests on that (goal/look). Idle or stalled, whoever set the goal hears so once (goal/message), with its last status (`said`) where that was said since the goal was set. Waiting on work of its own (a review, a check, the merge queue, a watch, an agent on a goal it set), an idle goal is worked on again. 204, also for a goal changed since.",
     rows: { read: 30, written: 12 },
   },
   {
@@ -2193,7 +2193,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "{wrote: [{by, at, on: {repoId, number} | null}], goalAt?}: the agent itself, as a delivery hands it what others wrote, at most 20: whom it had asked and who wrote since, it waits for no more, and its home hears (account/run). `goalAt`: when the goal change that delivery tells it of was made, so its goal says it was read. Written only where one of them was asked, or the goal wasn't read yet. 204.",
-    rows: { read: 30, written: 12 },
+    // Past 12 only as it first reads a Not yet, which its home then hears (githost#1142).
+    rows: { read: 30, written: 15 },
   },
   {
     aspect: "goal",
@@ -2556,6 +2557,18 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     rows: { read: 70, written: 22 },
     summary:
       "A computer whose going offline stopped the agent is back (githost-session-moved's runner/back, githost#229): an agent asleep on it for that alone waits for it no more, and its home hears (githost#944). The line that whoever made the agent got, and the person whose own computer it is, \"<computer> went offline…\", says \"<computer> is back online\" and leaves their list, linking to the computer's page: its owner's login from the directory (1), and a delivery to each (2), which changes only a line that's there. Nothing for a maker that's an agent, whose line doesn't fold. 204.",
+  },
+  {
+    aspect: "session",
+    method: "POST",
+    path: "/session/stands",
+    accepts: [service(["auth"], "runner-queue/moved")],
+    // Who asked for it and what they may do (2), its goal's repository and the issue there (2), its answer to the
+    // queue (1), and the line to who asked, when it isn't wanted (1).
+    subrequests: 6,
+    rows: { read: 60, written: 20 },
+    summary:
+      "The computer a start of the agent's waited for is back (githost-session-moved's runner/stands, githost#1156), and its queue asks whether a person's start is still wanted: it's told so (RunnerQueue's POST /jobs/:jobId/stands), or why not, and then it ends without running and whoever asked hears why. It isn't once its session is over, the agent was stopped, whoever asked may no longer start it, its goal was marked done or taken off since, or the goal's issue was closed since, or, assigned, given to somebody else. Asked twice, it answers twice. 204.",
   },
   {
     aspect: "session",
@@ -3097,11 +3110,12 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/budget",
     accepts: [principal, service(FRONTS, "budget")],
-    subrequests: 3,
+    subrequests: 14,
     summary:
-      "The budget, its spend and its allotments, with a page of its ledger: the agent itself, its person owner, an account in its chain or or an owner of its organization (the organization's Tenant says, 1). No agent outside its chain (githost#530). With `time`, what was used besides model calls over the same agents and span (its owner's Tenant, 1): absent where that couldn't be asked (githost#456).",
-    // What it spent itself is carried by model: a row for each.
-    rows: { read: 20, written: 0 },
+      "The budget, its spend and its allotments, with a page of its ledger: the agent itself, its person owner, an account in its chain or an owner of its organization (the organization's Tenant says, 1). No agent outside its chain (githost#530). With `time`, what was used besides model calls over the same agents and span (its owner's Tenant, 1): absent where that couldn't be asked (githost#456). For one without a budget of its own, what each budget it spent from says it used (6 at most), and whose it would spend from now (1 for each passed on to, 6 at most; githost#1158).",
+    // What it spent itself is carried by model: a row for each. While what its agents haven't spent is taken
+    // back, a row for each of them.
+    rows: { read: 22, written: 0, each: { read: 2, written: 0, most: 1000 } },
   },
   {
     aspect: "budget",
@@ -3229,13 +3243,41 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "budget")],
     subrequests: 8,
     summary:
-      "Set the budget to a number, from the one the caller saw (`was`; changed since, nothing moves): its person owner, an owner of its organization, a person in its chain or a site administrator (as POST /budget/fund, 2), or the agent that made it, lowering only. Never below what it spent and handed on, which a lower number is set to instead, stopping it. `budget` null takes it away: what's left goes back as a lowering's does, and it spends from its maker's budget, or with no limit where a person made it; an agent takes away only one it and no person gave. A lowering takes what people gave first, then what agents gave, newest first, each back to the budget it came from, from its queue (budget/land). The agent hears it on its Inbox, from its queue (budget/tell).",
+      "Set the budget to a number, from the one the caller saw (`was`; changed since, nothing moves): its person owner, an owner of its organization, a person in its chain or a site administrator (as POST /budget/fund, 2), or the agent that made it, lowering only. Never below what it spent and handed on, which a lower number is set to instead, stopping it. `budget` null takes it away: what's left goes back as a lowering's does, and it spends from its maker's budget, or with no limit where a person made it; an agent takes away only one it and no person gave. A lowering takes what people gave first, then what agents gave, newest first, each back to the budget it came from, from its queue (budget/land). The agent hears it on its Inbox, from its queue (budget/tell). `more` in place of `budget`: what it may still spend, whatever is gone as it's set. With `takeBack`, a person's alone, everyone under it gives back what they haven't spent first and spends from this one (githost#1139): its queue asks them (budget/gather), and the number is set once it's all back; GET /budget says how far that is (`gathering`).",
     // Taken away from three funders, measured at 51 read and 22 written (funders.test): 40 and 16 as
     // it was, and the caller's act in the audit log (its row and name), its funds entry and the copy
     // queued for its home, the act each return carries (githost#732), and the looks that recompact takes
     // for an open question (githost#841), for one that nothing holds (githost#918) and for one that can still be
     // answered late (githost#1004).
-    rows: { read: 51, written: 22 },
+    // `takeBack` writes a row and three index entries for each agent it made itself.
+    // And the look for a walk to call off.
+    rows: {
+      read: 52,
+      written: 22,
+      each: { read: 6, written: 6, most: 1000 },
+    },
+  },
+  {
+    aspect: "budget",
+    method: "POST",
+    path: "/budget/gather",
+    accepts: [service(["auth"], "budget")],
+    subrequests: 1,
+    summary:
+      "At an agent, from the queue of one above it whose team is to spend from its one budget (auth `budget`, for that one; githost#1139): this agent's own budget is taken away as PUT /budget with null does it, and it names a page of the agents it made (Gather.TakeBody), and which of them its books still count as holding some it gave. Asked again, it says whether what it gave back has landed. 404 once it's out from under that one with nothing on the way. With another owner than that one's, it judges whoever asked itself (its organization's Tenant, 1), and keeps its budget if they may not take it.",
+    // PUT /budget's, and a page of 50 agents; and one for each agent its books count as holding some. Calling off
+    // a walk of its own takes 15 read and 4 written more.
+    rows: { read: 125, written: 26, each: { read: 1, written: 0, most: 1000 } },
+  },
+  {
+    aspect: "budget",
+    method: "POST",
+    path: "/budget/gathered",
+    accepts: [service(["auth"], "budget")],
+    subrequests: 0,
+    summary:
+      "At an agent, from the same queue once the number is set: at work, or waiting for money, it hears on its Inbox, from its queue (budget/tell), that it spends from that one's budget and what's left to share. 204.",
+    rows: { read: 30, written: 8 },
   },
   {
     aspect: "budget",

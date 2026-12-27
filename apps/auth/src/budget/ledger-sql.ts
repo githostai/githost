@@ -15,6 +15,7 @@ import carry0001 from "../../migrations/ledger-carry/0001-carry.sql";
 import asks0001 from "../../migrations/ledger-asks/0001-asks.sql";
 import spentOn0001 from "../../migrations/ledger-spent-on/0001-spent-on.sql";
 import used0001 from "../../migrations/ledger-used/0001-used.sql";
+import gather0001 from "../../migrations/ledger-gather/0001-gather.sql";
 import * as Ledger from "./ledger.ts";
 
 /** The ledger aspect's migrations, spread into the Domain's list. Append only. */
@@ -35,6 +36,8 @@ const ledgerMigrations: readonly Migration[] = [
   },
   // When it last used Claude (githost#910): a column of SpendTold.
   { aspect: "ledger-used", version: 1, name: "used", sql: used0001 },
+  // Taking back what a whole team hasn't spent (githost#1139): the walk's own tables (gather-sql.ts).
+  { aspect: "ledger-gather", version: 1, name: "gather", sql: gather0001 },
 ];
 
 const COLUMNS =

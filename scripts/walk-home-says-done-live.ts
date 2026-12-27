@@ -141,19 +141,32 @@ export default async function walk(w: LiveWalk): Promise<void> {
       page.locator(".wt-row", {
         has: page.locator(`.wt-name[title$="/${a.name}"]`),
       });
-    const leads = async (a: Working, sha: string): Promise<void> => {
+    const leads = async (
+      a: Working,
+      href: string,
+      what: string,
+    ): Promise<void> => {
       const row = rowOf(a);
       const said = flat(await row.innerText());
       console.log(`SAID ${a.name}: ${said}`);
       check(
-        `${a.name}: its row leads to the commit`,
-        (await row.locator(`a.btn[href$="/${repo}/commit/${sha}"]`).count()) ===
-          1,
+        `${a.name}: its row leads to ${what}`,
+        (await row.locator(`a.btn[href$="${href}"]`).count()) === 1,
         said,
       );
     };
-    await leads(hall, cut);
-    await leads(rates, put);
+    await leads(hall, `/${repo}/commit/${cut}`, "the commit");
+    // The one commit it gave to show it: one button to the commit, with the question on it (githost#1142).
+    await leads(
+      rates,
+      `/agents/${me}/${rates.name}/answer`,
+      "its commit and the question at once",
+    );
+    await rowOf(rates)
+      .getByRole("link", { name: /^Look and answer/ })
+      .click();
+    await page.waitForURL(new RegExp(`/commit/${put}\\?answer=`));
+    await page.goto(`${base}/`);
     const mergedRow = flat(await rowOf(hours).innerText());
     check(
       `${hours.name}: its row leads to the pull request it merged`,

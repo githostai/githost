@@ -71,6 +71,12 @@ function refusal(r: Refused): HttpError {
 const failureMessage = (f: CodeFailed): string =>
   "error" in f.value ? f.value.error : f.value.message;
 
+/** A repository too large for the read, which the engine names (crates/engine/src/evict.rs TOO_LARGE), else `type`. */
+export const failureType = (f: CodeFailed, type: string): string =>
+  "type" in f.value && f.value["type"] === "repository-too-large"
+    ? "repository-too-large"
+    : type;
+
 /** A code read's value; a refusal, an unknown ref or path (404) or a failure as its HttpError. */
 export function answered<T>(r: CodeAnswered<T> | CodeFailed | Refused): T {
   if ("refused" in r) throw refusal(r);
@@ -78,7 +84,7 @@ export function answered<T>(r: CodeAnswered<T> | CodeFailed | Refused): T {
     if (r.status === 404) throw notFound();
     throw new HttpError({
       status: r.status >= 500 ? 502 : 422,
-      type: r.status >= 500 ? "unavailable" : "validation",
+      type: r.status >= 500 ? "unavailable" : failureType(r, "validation"),
       message: failureMessage(r),
     });
   }

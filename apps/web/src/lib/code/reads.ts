@@ -38,6 +38,7 @@ import { fileQuery, repoPath } from "../format.ts";
 import { shownHtml } from "../shown-html.ts";
 import type { Person } from "../directory/people.ts";
 import type { TreeCommits } from "../api.ts";
+import type { Landed } from "./whose-page.ts";
 import { unpublishedOf, type SavedWork } from "../repo/saved.ts";
 import {
   INLINE,
@@ -386,7 +387,7 @@ export function codeReads(d: CodeReadDeps) {
         path: string;
         limit?: number | undefined;
         cursor?: string | undefined;
-        /** Say of each change how it came to be here (`came`). */
+        /** Say of each change how it came to be here (`came`), and whether the version has `landed`. */
         whose?: boolean | undefined;
       },
     ) => {
@@ -402,7 +403,9 @@ export function codeReads(d: CodeReadDeps) {
           whose: q.whose,
         }),
       );
-      return { commits: h.commits, next: h.next };
+      const landed: Landed =
+        h.mergedPull === undefined ? h.landed === true : { pull: h.mergedPull };
+      return { commits: h.commits, next: h.next, landed };
     },
     tree: (
       r: string,

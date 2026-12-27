@@ -26,10 +26,11 @@ const CALLER_CALLS = 1 + 1 + FOUND_RETRIES;
 
 /**
  * What a refusal under a repository's path costs past its route's number: rest/unseen.ts's two (the
- * directory's repoByName, and the Repo's GET / as the caller); and where that or the route got no answer,
+ * directory's repoByName, and the Repo's GET / as the caller), and two more to find the caller again
+ * when the request outlasted their seal (rest-ops.ts renewed); and where that or the route got no answer,
  * rest/silent-http.ts silenceFor's three (the directory's two reads of the name, and the facts or the owner's Tenant).
  */
-const REFUSAL_CALLS = 2 + 3;
+const REFUSAL_CALLS = 2 + 2 + 3;
 
 /**
  * What a request under a repository's path costs past its route's number (rest/silent-http.ts): the
@@ -6598,7 +6599,7 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "{budget_usd, was_usd}: set the agent's budget to a number, or take it away (budget_usd null), from the one the caller saw (409 with it as it stands when that changed): the agent by login (1), auth's PUT /budget (1), which decides who may; or, an agent raising one it made, auth's PUT /budget/children/:id (1).",
+      "{budget_usd, was_usd}: set the agent's budget to a number, or take it away (budget_usd null), from the one the caller saw (409 with it as it stands when that changed), or with more_usd to what is gone and that much more, take_back having everyone under it give back what they have not spent first: the agent by login (1), auth's PUT /budget (1), which decides who may; or, an agent raising one it made, auth's PUT /budget/children/:id (1).",
   },
   {
     aspect: "principals",

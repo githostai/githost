@@ -302,6 +302,23 @@ describe("making a person's full-access token", () => {
     });
   });
 
+  it("signs a browser in on no other credential: not a fine-grained token, nor another browser's session", async () => {
+    await makeWorld(ACCOUNT_FIXTURES.theAccountItselfSeesEverything);
+    for (const kind of ["fine-grained", "session"] as const) {
+      const r = await stubOf("person").fetch("https://auth/sessions", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + (await rawToken("person", kind, "person")),
+        },
+        body: "{}",
+      });
+      expect([r.status, await r.text()], kind).toEqual([
+        401,
+        expect.not.stringContaining("gho_"),
+      ]);
+    }
+  });
+
   it("refuses an agent, its token and a session that token opened", async () => {
     await makeWorld(AGENTS_FIXTURES.mayStartOff);
     const token = await rawToken("agent", "personal", "agent");

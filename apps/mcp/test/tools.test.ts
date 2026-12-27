@@ -1663,6 +1663,7 @@ function tenantAnswer(s: Sent): Answer {
             agentId: SCOUT_FAILED.agentId,
             now: SCOUT_FAILED.now,
             waitsForPlace: false,
+            stands: null,
             asks: null,
             said: {
               text: "Reading the logs",
@@ -5114,6 +5115,61 @@ describe("the watch tools", () => {
     });
   });
 
+  it("watch waits for a commit to go live, on production or where it's told", async () => {
+    const w = fakeWorld({ repo: repoAnswer });
+    const live = "b".repeat(40);
+    const ask = (more: Record<string, unknown>) =>
+      callTool(w, w.accounts.agent.token, "watch", {
+        repo: "mona/kiosk",
+        id: "fix",
+        why: "then look at the page",
+        ...more,
+      });
+    await ask({ live });
+    await ask({ live, environment: "east/blue" });
+    expect(repoWork(w).map((s) => at(s.body, "thing"))).toEqual([
+      "live//" + live,
+      "live/east%2Fblue/" + live,
+    ]);
+    for (const wrong of [
+      { live: "bbbbbbb" },
+      { live, commit: live },
+      { commit: live, environment: "production" },
+    ])
+      expect(at((await ask(wrong)).body, "result", "isError")).toBe(true);
+  });
+
+  it("merge_pull_request says how to wait until it's live, where something has gone out before", async () => {
+    const w = fakeWorld({
+      repo: (s) =>
+        s.path === "/pulls/7/merge"
+          ? {
+              status: 200,
+              body: {
+                ok: true,
+                oid: MERGED,
+                method: "merge",
+                merged: true,
+                bypass: null,
+                production: "shop",
+              } satisfies Merge.Done,
+            }
+          : repoAnswer(s),
+    });
+    const r = await callTool(w, w.accounts.person.token, "merge_pull_request", {
+      repo: "mona/kiosk",
+      number: 7,
+    });
+    const answer = at(r.body, "result", "structuredContent");
+    expect(at(answer, "watch_until_live")).toEqual({
+      repo: "mona/kiosk",
+      id: "live-7",
+      live: MERGED,
+      environment: "shop",
+    });
+    expect(at(answer, "says")).toContain("Merged isn't live yet");
+  });
+
   it("watch on an issue or pull request with a why waits for it once instead of subscribing, and unwatch by id removes that", async () => {
     const w = fakeWorld({ repo: repoAnswer });
     const done = await callTool(w, w.accounts.agent.token, "watch", {
@@ -6513,6 +6569,7 @@ describe("the supervisor tools", () => {
                     agentId: SCOUT_FAILED.agentId,
                     now: null,
                     waitsForPlace: true,
+                    stands: null,
                     asks: null,
                     said: null,
                     lastActiveAt: null,
@@ -6548,6 +6605,7 @@ describe("the supervisor tools", () => {
                     agentId: SCOUT_FAILED.agentId,
                     now: null,
                     waitsForPlace: false,
+                    stands: null,
                     asks: {
                       account: 102,
                       at: Date.UTC(2026, 11, 3),
@@ -9717,7 +9775,13 @@ describe("turn_end and turn_rest", () => {
       ]);
       return sent[2]?.body;
     };
-    const rest = { version: null, as: "waiting", wakeAt: null, lookAt: null };
+    const rest = {
+      version: null,
+      as: "waiting",
+      wakeAt: null,
+      lookAt: null,
+      said: null,
+    };
     // A report, as far as anyone knows: not waited on.
     expect(await kept(message)).toEqual({
       ...rest,
@@ -9817,6 +9881,7 @@ describe("turn_end and turn_rest", () => {
       personOnly: false,
       wakeAt: until,
       lookAt: until + 3_600_000,
+      said: null,
     });
     for (const bad of [
       { version: 3, as: "asleep" },
@@ -9832,6 +9897,32 @@ describe("turn_end and turn_rest", () => {
         bad,
       );
       expect(at(refused.body, "result", "isError")).toBe(true);
+    }
+  });
+});
+
+describe("turn_rest, stopping short", () => {
+  it("passes on what the agent last said, and stops all the same where that can't be read (githost#1157)", async () => {
+    const own = { id: 5, text: "Waiting for the depths.", at: 1_000 };
+    const since = { own, acted: [], more: false, retainedSince: 0 };
+    for (const [tenant, said] of [
+      [
+        { status: 200, body: since },
+        { text: own.text, at: own.at },
+      ],
+      [{ status: 200, body: { ...since, own: null } }, null],
+      [{ status: 503, body: { type: "unavailable", message: "down" } }, null],
+    ] as const) {
+      const w = fakeWorld({
+        account: () => ({ status: 204, body: null }),
+        tenant: () => tenant,
+      });
+      await callTool(w, w.accounts.agent.token, "turn_rest", {
+        version: 3,
+        as: "idle",
+      });
+      const rests = w.repoCalls().filter((s) => s.path === "/goal/rest");
+      expect(rests.map((s) => at(s.body, "said"))).toEqual([said]);
     }
   });
 });

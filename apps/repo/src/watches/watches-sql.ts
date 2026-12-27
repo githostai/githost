@@ -269,6 +269,43 @@ function selectWaiting(
     .filter(isOnce);
 }
 
+/** Every wait for a commit to go out to `environment`, by its commit: one range of watches_thing (githost#1138). */
+const liveIn = (environment: string): string =>
+  "live/" + encodeURIComponent(environment) + "/";
+
+/** The next thing after `after` ("" from the first) that is a wait for a commit to go live, whatever the environment. One seek. */
+function nextLiveThing(
+  sql: SqlStorage,
+  after: string,
+): Watches.Thing | undefined {
+  return sql
+    .exec<{ thing: string }>(
+      "SELECT thing FROM watches WHERE thing > ? AND thing < 'live0' ORDER BY thing LIMIT 1",
+      after === "" ? "live/" : after,
+    )
+    .toArray()[0]?.thing as Watches.Thing | undefined;
+}
+
+/**
+ * The next commit after `after` ("" from the first) that anyone waits to see live in `environment`. One seek: a
+ * commit is hex, so all of them sort before the prefix and "g".
+ */
+function nextLive(
+  sql: SqlStorage,
+  environment: string,
+  after: string,
+): Repo.Oid | undefined {
+  const prefix = liveIn(environment);
+  return sql
+    .exec<{ thing: string }>(
+      "SELECT thing FROM watches WHERE thing > ? AND thing < ? ORDER BY thing LIMIT 1",
+      prefix + after,
+      prefix + "g",
+    )
+    .toArray()[0]
+    ?.thing.slice(prefix.length);
+}
+
 /** The watches whose time is up at `now`, the longest over first, at most `limit`. */
 function selectExpired(sql: SqlStorage, now: number, limit: number): OnceVal[] {
   return sql
@@ -555,6 +592,8 @@ export {
   putWatch as put,
   deleteWatch as delete,
   anyWaiting,
+  nextLive,
+  nextLiveThing,
   selectWaiting,
   selectExpired,
   selectNextExpiry,

@@ -1009,6 +1009,10 @@ const SESSION_CASES: Readonly<Record<keyof typeof SessionF, Case>> = {
     f: SessionF.back,
     call: (sent) => CALLS["POST /session/back"](SessionF.back, sent),
   },
+  stands: {
+    f: SessionF.stands,
+    call: (sent) => CALLS["POST /session/stands"](SessionF.stands, sent),
+  },
   claudeSaved: {
     f: SessionF.claudeSaved,
     call: (sent) =>
@@ -1172,6 +1176,14 @@ const SESSION_CASES: Readonly<Record<keyof typeof SessionF, Case>> = {
   setBudget: {
     f: SessionF.setBudget,
     call: (sent) => CALLS["PUT /budget"](SessionF.setBudget, sent),
+  },
+  gather: {
+    f: SessionF.gather,
+    call: (sent) => CALLS["POST /budget/gather"](SessionF.gather, sent),
+  },
+  gathered: {
+    f: SessionF.gathered,
+    call: (sent) => CALLS["POST /budget/gathered"](SessionF.gathered, sent),
   },
   above: {
     f: SessionF.above,

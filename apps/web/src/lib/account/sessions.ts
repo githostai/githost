@@ -425,7 +425,10 @@ export function sessionFrom(
  */
 export function budgetFrom(
   b: Budget.State,
-  view?: Pick<Budget.View, "lowAt" | "pace" | "spentBelow" | "below">,
+  view?: Pick<
+    Budget.View,
+    "lowAt" | "pace" | "spentBelow" | "below" | "gathering" | "gatheredWithout"
+  >,
 ): WebBudget {
   const usd = (n: number) => n / 1_000_000;
   return {
@@ -447,6 +450,27 @@ export function budgetFrom(
         : {
             spent: usd(view.below.microUsd),
             since: countedFrom(view.below.since, spentFrom()),
+          },
+    gathering:
+      view?.gathering === undefined
+        ? undefined
+        : {
+            more: usd(view.gathering.more),
+            by: view.gathering.by,
+            agents: view.gathering.agents,
+            waiting: view.gathering.waiting,
+            kept: view.gathering.kept,
+            silent: view.gathering.silent.flatMap(({ login }) =>
+              login === null ? [] : [login],
+            ),
+          },
+    gatheredWithout:
+      view?.gatheredWithout === undefined
+        ? undefined
+        : {
+            usd: usd(view.gatheredWithout.microUsd),
+            agents: view.gatheredWithout.agents,
+            login: view.gatheredWithout.login,
           },
   };
 }

@@ -339,12 +339,13 @@ function troubleOf(
     case "never-taken":
       return {
         ...base,
-        title: `${who} couldn't start`,
+        // Why is in the title, which is all a phone shows beside Start: pressed with the computer still off, it only waits again.
+        title: `${who} couldn't start: ${i.cause === "no-machine" ? "no computer was free" : n === 1 ? "its computer was off" : i.machine !== null ? "their computer was off" : "their computers were off"}`,
         detail:
           i.cause === "no-machine"
-            ? "No computer was free."
-            : `The computer ${n === 1 ? "it runs" : "they run"} on was off.`,
-        act: many,
+            ? `Start ${n > 1 ? "them" : one !== null ? "it" : "the agent"} again.`
+            : `Once ${n > 1 && i.machine === null ? "those are" : "that's"} on, start ${n > 1 ? "them" : one !== null ? shortOf(one) : "the agent"} again.`,
+        act: one !== null ? { kind: "restart", agent: one } : many,
       };
     default:
       // Held on a machine that's full (githost#157): no cause, since nothing went wrong.
@@ -608,7 +609,7 @@ export function troublesOf(
         {
           incident: incidentOf(g, n, agent, viewer),
           kind: "idle",
-          title: `${who} ended ${n === 1 ? "its turn with its goal" : "their turns with their goals"} not done`,
+          title: `${who} left off with ${n === 1 ? "its goal" : "their goals"} not done`,
           detail:
             agent === null
               ? `${someOf(named, n)}${closedOf(named, n)}`
@@ -801,6 +802,21 @@ export function needSaid(
           ? act
           : null,
   };
+}
+
+/** How many entries show before the rest fold. */
+const TROUBLES_SHOWN = 3;
+
+/**
+ * The entries shown, and those a press away. One alone is never folded: the line that says there's one more takes a
+ * phone as much room as the entry, and hid the one agent its reader had asked for something (githost#1130).
+ */
+export function foldedOf(
+  entries: readonly Trouble[],
+): readonly [readonly Trouble[], readonly Trouble[]] {
+  const shown =
+    entries.length === TROUBLES_SHOWN + 1 ? entries.length : TROUBLES_SHOWN;
+  return [entries.slice(0, shown), entries.slice(shown)];
 }
 
 /** What the entries past the first few are, for the press that shows them: "Also: 5 agents not getting messages, 2 waiting for a limit". */

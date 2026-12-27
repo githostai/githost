@@ -1,0 +1,21 @@
+---
+/**
+ * Once on a page that shows an agent's answers (Answer.astro): a picture in one opens over the page when it's pressed.
+ * An answer may come while the page is open, so this listens for all of them. Without it, or with a key held down for a
+ * new tab, the link leads to the picture itself.
+ *
+ * @example <PicturesOpen />
+ */
+---
+<script>
+  document.addEventListener("click", (e) => {
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    const link = e.target instanceof Element ? e.target.closest("a[data-picture]") : null;
+    if (!(link instanceof HTMLAnchorElement)) return;
+    e.preventDefault();
+    import("../../islands/open-picture.tsx").then(
+      ({ openPicture }) => openPicture(link),
+      () => location.assign(link.href),
+    );
+  });
+</script>

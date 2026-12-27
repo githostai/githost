@@ -834,7 +834,9 @@ function selectMergedBodies(
 /**
  * What landed for issue `number` since `since`: the pull requests here that name it and merged since, and the
  * commits on the default branch that name it or closed it. At most `look` of each are looked at, by the indexes
- * issue_events_xref, _referenced and _closed_by, whose expressions these repeat.
+ * issue_events_xref, _referenced and _closed_by, whose expressions these repeat. `pull` is the one to name of those
+ * pull requests: the one that closed the issue, or else the first merged, since the last is often a small mend
+ * (githost#1133).
  */
 function selectLanded(
   sql: SqlStorage,
@@ -846,14 +848,35 @@ function selectLanded(
   readonly pulls: number;
   readonly commits: number;
   readonly more: boolean;
+  readonly pull?: { readonly number: number; readonly title: string };
 } {
   type Count = { readonly n: number; readonly looked: number };
+  // It may have been closed, and opened again, more than once: the newest pull request that did is the highest number.
+  const closed = sql
+    .exec<Count & { readonly pull: number | null }>(
+      "SELECT coalesce(sum(at >= ?1), 0) AS n, count(*) AS looked, max(CASE WHEN at >= ?1 THEN pull END) AS pull " +
+        "FROM (SELECT at, json_extract(data, '$.pull') AS pull FROM issue_events " +
+        "INDEXED BY issue_events_closed_by WHERE event = 'closed' AND number = ?2 " +
+        "AND json_extract(data, '$.commitOid') IS NOT NULL LIMIT 10)",
+      since,
+      number,
+    )
+    .one();
+  // SQLite takes the columns beside a lone min() from the row that has it.
   const pulls = sql
-    .exec<Count>(
-      "SELECT count(DISTINCT p.number) AS n, count(*) AS looked FROM (" +
+    .exec<
+      Count & {
+        readonly first: number | null;
+        readonly pull: number | null;
+        readonly title: string | null;
+      }
+    >(
+      "SELECT count(DISTINCT p.number) AS n, count(*) AS looked, " +
+        "min(CASE WHEN p.number = ? THEN 0 ELSE p.merged_at END) AS first, p.number AS pull, p.title FROM (" +
         "SELECT json_extract(data, '$.sourceNumber') AS source FROM issue_events INDEXED BY issue_events_xref " +
         "WHERE event = 'cross-referenced' AND number = ? AND json_extract(data, '$.sourceRepoId') = ? LIMIT ?" +
         ") x LEFT JOIN issues p ON p.number = x.source AND p.is_pull = 1 AND p.merged_at >= ?",
+      closed.pull,
       number,
       repoId,
       look,
@@ -869,20 +892,13 @@ function selectLanded(
       look,
     )
     .one();
-  // It may have been closed, and opened again, more than once.
-  const closed = sql
-    .exec<Count>(
-      "SELECT coalesce(sum(at >= ?), 0) AS n, count(*) AS looked FROM (SELECT at FROM issue_events " +
-        "INDEXED BY issue_events_closed_by WHERE event = 'closed' AND number = ? " +
-        "AND json_extract(data, '$.commitOid') IS NOT NULL LIMIT 10)",
-      since,
-      number,
-    )
-    .one();
   return {
     pulls: pulls.n,
     commits: named.n + closed.n,
     more: pulls.looked === look || named.looked === look,
+    ...(pulls.pull === null || pulls.title === null
+      ? {}
+      : { pull: { number: pulls.pull, title: pulls.title } }),
   };
 }
 
@@ -1149,7 +1165,11 @@ function selectNamingPulls(
   number: number,
   base: string,
   limit: number,
-): (Issues.ClosingPull & { readonly body: string })[] {
+): (Issues.ClosingPull & {
+  readonly body: string;
+  /** How its author stood as they wrote it. */
+  readonly relation: string;
+})[] {
   return sql
     .exec<{
       readonly number: number;
@@ -1159,9 +1179,10 @@ function selectNamingPulls(
       readonly draft: number;
       readonly authorId: number;
       readonly authorOwnerId: number | null;
+      readonly relation: string;
       readonly body: string;
     }>(
-      "SELECT p.number, p.title, p.state, p.merged_at AS mergedAt, d.draft, p.author_id AS authorId, p.author_owner_id AS authorOwnerId, p.body " +
+      "SELECT p.number, p.title, p.state, p.merged_at AS mergedAt, d.draft, p.author_id AS authorId, p.author_owner_id AS authorOwnerId, p.author_relation AS relation, p.body " +
         "FROM (SELECT event_id, json_extract(data, '$.sourceNumber') AS source FROM issue_events " +
         "WHERE event = 'cross-referenced' AND number = ? AND json_extract(data, '$.sourceRepoId') = ? " +
         "ORDER BY event_id DESC LIMIT ?) e " +
@@ -1180,6 +1201,7 @@ function selectNamingPulls(
       merged: r.mergedAt !== null,
       draft: r.draft !== 0,
       author: actorOf(r.authorId, r.authorOwnerId),
+      relation: r.relation,
       body: r.body,
     }));
 }

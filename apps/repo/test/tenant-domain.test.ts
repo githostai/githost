@@ -20074,6 +20074,12 @@ describe("the feed and reviews, as a reader sees them", () => {
           agentId: A.orgAgent,
           now: null,
           waitsForPlace: false,
+          stands: {
+            is: "not-started",
+            since: null,
+            cause: null,
+            forYou: false,
+          },
           asks: null,
           said: null,
           lastActiveAt: null,
@@ -20106,6 +20112,12 @@ describe("the feed and reviews, as a reader sees them", () => {
           agentId: A.orgAgent,
           now: null,
           waitsForPlace: true,
+          stands: {
+            is: "goes-on",
+            since: 1,
+            cause: "no-place",
+            forYou: false,
+          },
           asks: null,
           said: null,
           lastActiveAt: null,
@@ -21207,13 +21219,25 @@ describe("repository facts, and the updated and pushed orders", () => {
   });
 
   it("keeps whether the default branch passes as its Repo says it, for a reader who may read checks", async () => {
-    const checks: DefaultChecks.Val = {
+    const on = { number: 4, title: "Main is red", isPull: false, fix: 6 };
+    // Every field of it, so one the Tenant doesn't copy fails here.
+    const checks: Required<DefaultChecks.Val> = {
       state: "failing",
       since: 7,
       commit: "a".repeat(40),
       check: { name: "ci/test", url: null, run: 3 },
       newer: "checking",
-      on: { number: 4, title: "Main is red", isPull: false },
+      on,
+      last: {
+        commit: "b".repeat(40),
+        at: 8,
+        url: null,
+        run: 4,
+        workflow: 5,
+        byHand: "Nightly",
+        again: "no",
+      },
+      others: { count: 2, names: ["gate", "links"], running: false },
     };
     const named = async (
       who: keyof typeof A,
@@ -21231,11 +21255,22 @@ describe("repository facts, and the updated and pushed orders", () => {
       ]),
     ).toEqual({ acked: 3, refused: [] });
     expect((await named("person"))[0]?.checks).toEqual(checks);
+    // Whose it is comes as ids, which no reader is answered (asked-for.test.ts has the names).
+    await deliver(t(), { kind: "repo", id: REPOS.orgRepo }, [
+      {
+        type: "repo/checks",
+        seq: 4,
+        at: 9,
+        repoId: REPOS.orgRepo,
+        checks: { ...checks, on: { ...on, assigned: [A.person] } },
+      },
+    ]);
+    expect((await named("person"))[0]?.checks).toEqual(checks);
     expect(await named("stranger")).toEqual([]);
     // And whether it's archived, as its facts last said.
     expect((await named("person"))[0]?.archived).toBe(false);
     await deliver(t(), { kind: "repo", id: REPOS.orgRepo }, [
-      { ...facts(4, REPOS.orgRepo, 10, 10), archived: true },
+      { ...facts(5, REPOS.orgRepo, 10, 10), archived: true },
     ]);
     expect((await named("person"))[0]?.archived).toBe(true);
     // As many names as it takes, in one statement.
@@ -25407,6 +25442,8 @@ describe("an organization its owner deleted (githost/githost#362)", () => {
               thing: null,
               machine: null,
               machineName: null,
+              lasts: false,
+              words: null,
             },
             null,
             null,
@@ -25460,6 +25497,8 @@ describe("an organization its owner deleted (githost/githost#362)", () => {
             thing: null,
             machine: null,
             machineName: null,
+            lasts: false,
+            words: null,
           },
           null,
           null,

@@ -217,7 +217,9 @@ const DOMAIN_ROUTES: readonly Route[] = [
     subrequests: FORWARD,
     summary:
       "A code read, forwarded to the Container (FORWARD); archive's is below.",
-    rows: { read: 20, written: 0 },
+    // Forwarded through send(), as the actions above: a read says what the repository holds too, and
+    // its size is written only when that's more than is known here, so most reads write nothing.
+    rows: { read: 20, written: 2 },
   },
   {
     aspect: "code",
@@ -227,7 +229,8 @@ const DOMAIN_ROUTES: readonly Route[] = [
     subrequests: 2 * (FORWARD + 1) + 1,
     summary:
       "Built, then once more forced if its tmp object is gone: each pass a FORWARD and an R2 head; then the get it streams.",
-    rows: { read: 20, written: 0 },
+    // A code read's: its second pass says the same size, so it writes nothing more.
+    rows: { read: 20, written: 2 },
   },
   {
     aspect: "code",

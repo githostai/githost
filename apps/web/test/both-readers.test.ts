@@ -125,6 +125,9 @@ const clause = (kind: string, from: Name | null = null) => ({
   after: "",
   at: null,
   answerAt: null,
+  awaited: null,
+  question: null,
+  wrote: null,
 });
 const resting = (
   over: Partial<{
@@ -182,6 +185,20 @@ const MOMENTS: Readonly<
     account(session(), { ...goal("idle", 300), writtenSince: true }),
     row(heldGoal("idle", 300, null)),
     "Resting",
+  ],
+  "its goal not done, and a time it set to look again": [
+    account(
+      session({ usage: usage("idle", { waits: "started", wakeAt: 900 }) }),
+      {
+        ...goal("idle", 200),
+        ...resting({ clauses: [clause("wake")] }),
+      },
+    ),
+    row({
+      ...heldGoal("idle", 200),
+      run: rest({ rests: { on: [], until: 900, started: null } }),
+    }),
+    "Waiting",
   ],
   "it says it's done": [
     account(session(), goal("says_done", 290)),

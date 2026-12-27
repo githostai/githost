@@ -434,7 +434,7 @@ void describe("heldWords", () => {
       heldWords({ on: "computer", name: "studio", waits: "offline" }),
       {
         head: "Waiting for studio",
-        line: "Waiting for studio to come back. It starts by itself if studio connects within 15 minutes. After that, start it again.",
+        line: "Waiting for studio to come back. The agent starts by itself if studio connects within 15 minutes. After that, start it again.",
       },
     );
     assert.equal(

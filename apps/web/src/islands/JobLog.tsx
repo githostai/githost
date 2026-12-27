@@ -12,6 +12,7 @@ import { ciState, ciWord, span } from "../lib/format";
 import {
   holdLines,
   LOG_CUT,
+  sectionState,
   type LogLine,
   type LogSection,
   type Sgr,
@@ -72,13 +73,6 @@ function StateIcon({ state }: { state: string }) {
   );
 }
 
-/** A section's state: its step's; for the setup (no step), done once a step has started. */
-function stepState(s: LogSection, jobDone: boolean, last: boolean): string {
-  if (s.step !== null) return ciState(s.step.status, s.step.conclusion);
-  if (!last) return "success";
-  return jobDone ? "neutral" : "in_progress";
-}
-
 /** A step opens by itself when it failed or is running. */
 const opensItself = (state: string) =>
   state === "failure" ||
@@ -125,7 +119,13 @@ export function Lines({ lines }: { lines: LogLine[] }) {
               ) : l.level === "warning" ? (
                 <span className="sr-only">Warning: </span>
               ) : null}
-              <Text l={l} />
+              {l.level === "error" ? (
+                <span className="log-why">
+                  <Text l={l} />
+                </span>
+              ) : (
+                <Text l={l} />
+              )}
             </td>
           </tr>
         ))}
@@ -392,7 +392,7 @@ export default function JobLog({
         </p>
       ) : (
         secs.map((s, i) => {
-          const state = stepState(s, done, i === secs.length - 1);
+          const state = sectionState(secs, i, job);
           const open = chosen[s.key] ?? opensItself(state);
           return (
             <Section
