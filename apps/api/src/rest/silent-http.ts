@@ -182,14 +182,18 @@ async function unlessSilent(
   const missing = (): never => {
     throw notFound();
   };
-  /** Whether somebody signed in may not know of it; undefined where nothing has the name or its owner's Tenant doesn't say. */
+  /**
+   * Whether somebody signed in may not know of it: true for a name nothing has, asked of the primary before it's
+   * said to be none (directory's `found`), so one made a moment ago is found. Undefined where its owner's Tenant
+   * doesn't say.
+   */
   const hiddenTo = async ({
     principal,
     seal,
   }: RestCaller): Promise<boolean | undefined> => {
     if (principal === undefined) return false;
     const repo = await named();
-    if (repo === undefined) return undefined;
+    if (repo === undefined) return true;
     if (principal.id === repo.ownerId && principal.token === null) return false;
     const may = await silentTo(
       { TenantDomain: env.TenantDomain, token: seal },
