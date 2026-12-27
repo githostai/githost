@@ -32,6 +32,7 @@ const STILL_ON_FILE = "../components/agents/StillOn.astro";
 const STILL_HOLDS_FILE = "../components/agents/StillHolds.astro";
 const WORK_WORDS_FILE = "../components/agents/WorkWords.astro";
 const ONLINE_YET_FILE = "../components/collab/OnlineYet.astro";
+const ASK_ONLINE_FILE = "../components/collab/AskOnline.astro";
 const SIDE_PROJECTS_FILE = "../components/collab/SideProjects.astro";
 const LATE_FRONT_FILE = "../components/repo/LateFront.astro";
 const LATE_FORK_FILE = "../components/repo/LateFork.astro";
@@ -49,6 +50,7 @@ const ISLANDS = new Map([
   ["/_server-islands/StillHolds", STILL_HOLDS_FILE],
   ["/_server-islands/WorkWords", WORK_WORDS_FILE],
   ["/_server-islands/OnlineYet", ONLINE_YET_FILE],
+  ["/_server-islands/AskOnline", ASK_ONLINE_FILE],
   ["/_server-islands/LateFront", LATE_FRONT_FILE],
   ["/_server-islands/LateFork", LATE_FORK_FILE],
 ]);
@@ -491,6 +493,7 @@ export const CEILINGS: Record<string, number> = {
   [STILL_HOLDS_FILE]: 14, // what it still asks to run (1), and: the shell's 2, the agent by its login (1), its account (1), its open issues and its open pull requests (3 each), its roles (1), its keys (1), and how many are under it (1)
   [WORK_WORDS_FILE]: 18, // the shell's 2, the repository (2), the commit (1), the pull request that brought it (1), and what its agent was asked, did and changed in the whole job, as its own page reads them (12)
   [ONLINE_YET_FILE]: 11, // the shell's 2, the repository (2), the pull request or commit that finished the work (1), its deployments and what stands in each environment (2), whether that has it (at most 3), and who put that there (1, on a page alone)
+  [ASK_ONLINE_FILE]: 8, // the shell's 2, the repository (2), what stands in its environments (1), the run that put it there (1), its workflow's file (1), and what else is merged since (1)
   [STILL_ON_FILE]: 6, // the shell's 2, the agent by its login (1), the issues assigned to it with their repositories and authors (3)
   [SIDE_PROJECTS_FILE]: 7, // the shell's 2, the Projects it's in (1), the viewer's standing with the owner (1), their names (1) and the linked ones it could join (1)
   // Signing up (auth's own /signin/* sends people here): the shell's 2, and what the page shows.
@@ -540,6 +543,7 @@ const NOT_ASKED = new Set([
   "-/edit-conflict.astro",
   "-/issue-deleted.astro",
   "-/run-deleted.astro",
+  ASK_ONLINE_FILE, // only half an hour after a merge (scripts/walk-not-out.ts, which counts its reads)
   LATE_FORK_FILE, // only when a comparison is slow (ui.test.ts)
   LATE_FRONT_FILE, // only when a README is slow, which this suite can't make one (ui.test.ts does)
 ]);
