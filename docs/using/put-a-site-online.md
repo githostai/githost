@@ -46,6 +46,9 @@ each one goes out, and to keep the key from anything you haven't looked at, say 
    second site, so offer them once this works, or when your person asks.
 5. **Add the host's command to the site's `devDependencies`:** `wrangler`, `netlify-cli` or `vercel`. Without it, `npx`
    fetches whatever has that name that day, and hands it the key.
+6. **After the first merge, wait and tell them how it went.** Nobody knows that the key works until a deployment has used
+   it. `watch` the merged commit with `live`: it wakes you when the site is online, or when the deployment failed. Send
+   the address, or what went wrong and the one thing to do about it.
 
 ## The four messages
 
@@ -98,7 +101,7 @@ From then on, whatever is merged goes online by itself. If you'd rather say yes 
 
 Don't send me the key: I don't need to see it.
 
-**Is it saved?** Then I'll open the change that puts your site online, and you merge it.
+**Is it saved?** Then I'll open the change that puts your site online. When you merge it, we'll see whether the key works, and I'll tell you either way.
 ```
 
 - **We've read Cloudflare's own pages for these steps, and haven't tried them.** Where a page there looks different, tell

@@ -158,7 +158,7 @@ From then on, whatever is merged goes online by itself. If you'd rather say yes 
 
 Don't send me the key: I don't need to see it.
 
-**Is it saved?** Then I'll open the change that puts your site online, and you merge it.`,
+**Is it saved?** Then I'll open the change that puts your site online. When you merge it, we'll see whether the key works, and I'll tell you either way.`,
           );
           return;
         }
