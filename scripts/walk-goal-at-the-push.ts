@@ -267,7 +267,9 @@ export default async function walk(w: Walk): Promise<void> {
         (await words
           .getByRole("link", { name: "See the page, hut.html" })
           .isVisible()) &&
-          (await page.locator(".ch-see").allInnerTexts()).join(" / ") ===
+          (await page.locator(".ch-see, .wt-top").allInnerTexts()).join(
+            " / ",
+          ) ===
             `See the pages with their changes: hut.html, rates.html / 1 sentence is gone: ${LOST}`,
         (await words.innerText()).slice(0, 600),
       );
