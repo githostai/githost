@@ -7,6 +7,8 @@ import { sessionToken, tool, turn, type Team } from "./play-agent.ts";
 
 export const minutes = 15;
 const WAITS = "tide-tables";
+/** Whom it's given to: no lead of the other's. */
+const LEAD = "architect";
 /** One with no question of its own open: the seed's architect waits for an answer too. */
 const OTHER = "floor-queue";
 
@@ -102,4 +104,33 @@ export default async function walk(w: Walk): Promise<void> {
     stopped,
   );
   await four("stopped");
+
+  // Its own lead, which may read it and not the other: the page says only what it said before.
+  await put(`${WAITS}/reassign`, "POST", { to: `harbor/${LEAD}` });
+  const signed = await fetch(`${base}/signin`, {
+    method: "POST",
+    headers: { origin: base },
+    body: new URLSearchParams({
+      name: `harbor/${LEAD}`,
+      token: seed.agents[`harbor/${LEAD}`] ?? "",
+    }),
+    redirect: "manual",
+  });
+  const session = /githost_session=([^;]+)/.exec(
+    signed.headers.get("set-cookie") ?? "",
+  )?.[1];
+  check("its lead signs in", session !== undefined, signed.status);
+  await w.context.addCookies([
+    { name: "githost_session", value: session ?? "", url: base },
+  ]);
+  const others = await page.goto(`${base}/agents/harbor/${OTHER}`);
+  console.log(`the other's page, to its lead: ${String(others?.status())}`);
+  const toLead = await says("Waiting for an answer from", 40);
+  check(
+    "to a lead who may not read how the other stands, it says only whom it waits for",
+    toLead.includes(`Waiting for an answer from harbor/${OTHER}`) &&
+      !/stopped|won't move|is at work|resting/.test(toLead),
+    toLead,
+  );
+  await four("to-its-lead");
 }
