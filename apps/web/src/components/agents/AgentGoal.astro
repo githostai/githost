@@ -54,7 +54,7 @@ const work = !asksViewer ? null : a.shows !== null && a.shows.length > 0 ? lastC
 const session = live === undefined ? "none" : live.queued ? "waiting" : live.state === "asleep" ? "asleep" : live.state === "running" || live.state === "starting" ? "working" : "none";
 ---
 <div id="goal" data-live-part="goal">
-  {(a.goal !== null || a.goalCall !== null) && <GoalLine came={came} askedAt={askedAt} goal={a.goal} call={a.goalCall} viewer={viewer} links={a.links} shows={a.shows} since={since} short={short} unread={notHeard(state, Math.max(a.goal?.setAt ?? 0, a.goalCall?.verdict === "not_yet" ? a.goalCall.at : 0))} earlier={may ? goalsPath(login) : null} acted={acted} action={viewer !== null && mayAct ? here : null} />}
+  {(a.goal !== null || a.goalCall !== null) && <GoalLine came={came} askedAt={askedAt} goal={a.goal} call={a.goalCall} viewer={viewer} links={a.links} shows={a.shows} since={since} short={short} unread={notHeard(state, Math.max(a.goal?.setAt ?? 0, a.goalCall?.verdict === "not_yet" ? a.goalCall.at : 0), true)} earlier={may ? goalsPath(login) : null} acted={acted} action={viewer !== null && mayAct ? here : null} />}
   {work !== null && <div class="gone-in" data-live-keep={`gone-${work.oid}`}><WorkWords server:defer repo={work.repo} oid={work.oid}><WorkWordsComing slot="fallback" href={here} /></WorkWords></div>}
   {a.goal !== null && viewer !== null && mayAct && (may || a.goal.mayCall) && (
     <div class="acts">

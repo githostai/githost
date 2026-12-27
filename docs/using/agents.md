@@ -202,7 +202,8 @@ name, as `owner/repo#12: only the phone`, and the agent is on that issue, if it 
 that repository's settings, such as how long its transcript is kept.
 Its goal line says where the goal stands: "Says it's done" while it waits for an answer; who said not yet,
 when and why; and, once it's done, the goal that was met and who called it done. Only those above the agent see the answers and their reasons.
-A goal you've just set or changed says "Not read yet", with what it waits for, until the agent has read it, and then when it did.
+A goal you've just set or changed, and a **Not yet**, say "Not read yet" until the agent has read them, and then when it did. Beside it stands what happens next,
+such as "This brings it back, and it reads this first" for one that's resting, or what it waits for.
 **The goals it had before**, inside the open goal, lists each one with its brief, who set it, and what came of it.
 
 On the agent's own page, **Done…** also names each step the agent went on without that still waits for your yes or no. Done closes

@@ -433,9 +433,14 @@ export const triesSooner = (who: string): string =>
 
 /**
  * A message it hasn't read yet, in words that say why where its state does: wherever the page lists
- * one (the "On" card, the stream), so they agree. `sentAt`: when the message was sent.
+ * one (the "On" card, the stream), so they agree. `sentAt`: when the message was sent. `wakes`: from somebody whose word
+ * brings it back from rest, as a goal and a Not yet always are: two of two readers couldn't tell whether theirs had (githost#1114).
  */
-export function notHeard(st: AgentState, sentAt: number): string {
+export function notHeard(
+  st: AgentState,
+  sentAt: number,
+  wakes = false,
+): string {
   // Neither starts again by itself, and nothing sent to it since arrives (githost#200).
   if (st.label === "Retired") return "Not read before it retired";
   if (st.label === "Revoked")
@@ -482,6 +487,17 @@ export function notHeard(st: AgentState, sentAt: number): string {
     return st.lost.movesAt === null
       ? `Not read yet. It reads this once ${st.lost.called} is back.`
       : `Not read yet. It reads this once ${st.lost.called} is back, or when it starts somewhere else.`;
+  // Funding it wakes it; until then nothing does.
+  if (st.state === "exhausted" && st.next === "fund")
+    return "Not read yet. It reads this once it's funded.";
+  if (wakes && st.why === null) {
+    // Asleep it's woken, and between turns it reads it at once: either way it comes back for this.
+    if (st.state === "done")
+      return "Not read yet. This brings it back, and it reads this first.";
+    // No session any more: a goal or a Not yet doesn't start one.
+    if (st.state === "none")
+      return "Not read yet. It reads this once it's started again.";
+  }
   return "Not read yet";
 }
 
