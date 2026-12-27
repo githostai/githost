@@ -123,6 +123,12 @@ import {
   withMessages,
   type RestShown,
 } from "./rest-words";
+import {
+  awaitedIds,
+  questionsTo,
+  wroteSince,
+  type AwaitedStands,
+} from "./awaited";
 import { agentNamed, budgetFrom, sessionFrom } from "./sessions";
 import { readAgentKeys, type AgentKeys } from "./agent-keys";
 import {
@@ -134,6 +140,7 @@ import {
   type AwayComputer,
   type LostComputer,
 } from "./away-computer";
+import { unspentOf, type UnspentUnder } from "./budget-away";
 import {
   answersUnder,
   doingOf,
@@ -163,6 +170,8 @@ const accountAccess = async (
 });
 
 /** An Account's read, on the viewer's seal. `reason`: why a site administrator makes a change there. */
+const NOBODY_AWAITED: ReadonlyMap<number, AwaitedStands> = new Map();
+
 export const onAccount = <T>(
   s: Services,
   why: string,
@@ -1438,7 +1447,9 @@ async function profileOf(
     streamRead === null || newest === undefined
       ? null
       : stoppedSince(sessionFrom(newest, agent.login, String));
-  const [{ who, personRevoked }, repo, said, inInbox, ownRow] =
+  const awaited = awaitedIds(restNow);
+  const itAsked = questionsTo(streamRead?.events ?? [], s.viewerId);
+  const [{ who, personRevoked }, repo, said, inInbox, ownRow, standsNow] =
     await Promise.all([
       peopleStanding(s, ids),
       repoNames(s, [
@@ -1469,6 +1480,27 @@ async function profileOf(
         ],
       ).catch(() => NOTHING_ASKED),
       ownRowRead,
+      // Whether an agent it waits for is at work, at this one's own home (1, only where it waits for one). One the
+      // viewer may not read, or of another home, isn't in the answer, and a read that failed says nothing either.
+      awaited.length === 0
+        ? Promise.resolve(NOBODY_AWAITED)
+        : s
+            .withSeal(async (on) => {
+              s.budget.spend("tenant agents it waits for");
+              const { agents } = await Tenant.feedAgentsNow(
+                await tenantAccess(s, on),
+                home,
+                awaited,
+              );
+              return new Map(
+                agents.flatMap((a) =>
+                  a.stands === undefined || a.stands === null
+                    ? []
+                    : [[a.agentId, a.stands] as const],
+                ),
+              );
+            })
+            .catch(() => NOBODY_AWAITED),
     ] as const);
   const loginOf = (id: number): string => namedOf(who(id)).name;
   // The reader's own Inbox has it, so nobody else's message can be named here. Answered already, there's nothing to answer.
@@ -1744,6 +1776,11 @@ async function profileOf(
       (id) => {
         const name = repo(id);
         return name !== undefined && reads(name) ? name : undefined;
+      },
+      {
+        stands: (id) => standsNow.get(id),
+        asked: (id) => itAsked.get(id),
+        wrote: (id, since) => wroteSince(streamRead?.events ?? [], id, since),
       },
     ),
     machineHeld: list?.held ?? null,
@@ -2228,21 +2265,118 @@ export async function takeBudgetAway(
     : null;
 }
 
+/** The agents under one that are read for what they have left: past them, "at least". */
+const UNDER = 100;
+
 /**
- * Set an agent's budget, in dollars, from the one its reader saw: null for none (auth's PUT /budget, 2 calls in all).
- * It's a total, which auth raises to what its own books say has gone already. Null where it has changed since, and
- * nothing moved; otherwise its budget, what's left of it, what went back to the budgets a lowered one came from, and
- * whether it goes on at once.
+ * What the agents under `a` have left of budgets of their own (1 call), before somebody takes it back. Null where its
+ * owner's home doesn't answer this reader, or can't now: the page then offers nothing it can't count.
+ */
+export async function unspentUnder(
+  s: Services,
+  a: Pick<AgentProfile, "agent">,
+): Promise<UnspentUnder | null> {
+  try {
+    const page = await s.withSeal(async (on) => {
+      s.budget.spend("tenant agents below");
+      return Tenant.listing(
+        await tenantAccess(s, on),
+        { tenantId: a.agent.ownerId },
+        {
+          sort: "tree",
+          incident: null,
+          below: a.agent.id,
+          ready: false,
+          creator: null,
+          repo: null,
+          withMe: false,
+          after: null,
+          limit: UNDER,
+        },
+      );
+    });
+    const usd = (n: number): number => n / 1_000_000;
+    return unspentOf(
+      page.agents.flatMap(({ spend }) =>
+        spend === null
+          ? []
+          : [
+              {
+                budget: spend.budget === null ? null : usd(spend.budget),
+                spent: usd(spend.spent),
+                allotted: usd(spend.allotted),
+                exhaustedAt: spend.exhaustedAt,
+              },
+            ],
+      ),
+      page.next !== null,
+    );
+  } catch (e) {
+    if (e instanceof HttpError) return null;
+    throw e;
+  }
+}
+
+/** What came of setting a budget: `gathering`, its agents give back what they have first, and nothing is set yet. */
+export type BudgetCameTo =
+  | { readonly gathering: true }
+  | {
+      readonly gathering: false;
+      readonly budget: number;
+      readonly left: number;
+      readonly back: number;
+      readonly resumed: boolean;
+    };
+
+/**
+ * Let an agent spend `more` dollars from now on, whatever has gone by then, from the budget its reader saw (auth's PUT
+ * /budget, 2 calls in all). With `takeBack`, everyone under it gives back what they haven't spent and spends from this
+ * one, and it's set once that's done (githost#1139). Null where its budget has changed since, and nothing moved.
+ */
+export async function letSpend(
+  s: Services,
+  login: string,
+  more: number,
+  was: number,
+  takeBack: boolean,
+): Promise<BudgetCameTo | null> {
+  const agent = await agentNamed(s, login);
+  const answer = await onAccount(s, "auth give budget", (a) =>
+    BudgetClient.setBudget(
+      a,
+      { accountId: agent.id },
+      // auth keeps micro-dollars.
+      {
+        more: Math.round(more * 1_000_000),
+        was: Math.round(was * 1_000_000),
+        takeBack,
+      },
+    ),
+  );
+  if (!answer.set) return null;
+  if (answer.gathering === true) return { gathering: true };
+  const { budget, headroom } = budgetFrom(answer.state);
+  return {
+    gathering: false,
+    budget: budget ?? more,
+    left: headroom ?? more,
+    back: answer.back / 1_000_000,
+    resumed: answer.resumed,
+  };
+}
+
+/**
+ * Give an agent a budget, in dollars, that its reader saw had none (auth's PUT /budget, 2 calls in all).
+ * It's a total, which auth raises to what its own books say has gone already. Null where it was given one since, and
+ * nothing moved; otherwise its budget, what's left of it, and whether it goes on at once.
  */
 export async function giveBudget(
   s: Services,
   login: string,
   dollars: number,
-  was: number | null,
 ): Promise<{
   readonly budget: number;
   readonly left: number;
-  readonly back: number;
   readonly resumed: boolean;
 } | null> {
   const agent = await agentNamed(s, login);
@@ -2253,7 +2387,7 @@ export async function giveBudget(
       // auth keeps micro-dollars.
       {
         budget: Math.round(dollars * 1_000_000),
-        was: was === null ? null : Math.round(was * 1_000_000),
+        was: null,
       },
     ),
   );
@@ -2262,7 +2396,6 @@ export async function giveBudget(
   return {
     budget: budget ?? dollars,
     left: headroom ?? dollars,
-    back: answer.back / 1_000_000,
     resumed: answer.resumed,
   };
 }

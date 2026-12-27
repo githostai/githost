@@ -980,7 +980,7 @@ function settle(access: Repo.ContextAccess, number: number, now: number): void {
 }
 
 /**
- * A check changed at `oid` (the ci aspect calls this, in its transaction): queue groups there are
+ * The check or status `name` changed at `oid`, or any there where it's null (the ci aspect calls this, in its transaction): queue groups there are
  * settled, auto-merges at a head there reconsidered (MergeOps.checksChanged), and whether the default
  * branch passes (DefaultChecksOps).
  */
@@ -988,10 +988,11 @@ function checksChanged(
   access: Repo.ContextAccess,
   path: Path.Path,
   oid: Repo.Oid,
+  name: string | null,
   now: number,
 ): void {
   MergeOps.checksChanged(access, oid, now);
-  DefaultChecksOps.checksChanged(access.context, oid, now);
+  DefaultChecksOps.checksChanged(access.context, oid, name, now);
   const bases = new Set<string>();
   for (const e of MergeQueueSql.selectGroupsAt(access.context.sql, oid)) {
     settle(access, e.number, now);

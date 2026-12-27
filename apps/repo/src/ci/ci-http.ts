@@ -759,7 +759,12 @@ async function routeCi(
       return json(CiCachesOps.policy(access.context, undefined));
     }
     case "PUT /ci/caches/policy": {
-      await can(access, "settings:write");
+      // As every setting of an archived repository is (repo-ops.ts toEdit).
+      if (access.context.entity.settings.archived)
+        await can(access, "members:admin", {
+          does: "changing an archived repository's cache limit",
+        });
+      else await can(access, "settings:write");
       return json(CiCachesOps.policy(access.context, await readBody(request)));
     }
     case "GET /ci/secrets/public-key": {

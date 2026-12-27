@@ -1994,6 +1994,37 @@ describe("MergePath", () => {
     expect(out.by).not.toBeNull();
   });
 
+  it("merge/auto waits for the base's rule, though whoever turned it on may go past it (githost#1143)", async () => {
+    const out = await withCollab(async (base) => {
+      const w = world(base, () => merged());
+      const { context } = w.access;
+      const n = openPull(w.access);
+      // One review it hasn't had, which an administrator pressing Merge may go past.
+      Rules.put(
+        context.sql,
+        "main",
+        { ...Protection.MIGRATED, enforceAdmins: false },
+        OWNER,
+        T0,
+      );
+      MergeOps.enableAutoMerge(
+        w.access,
+        acting(OWNER, "admin"),
+        n,
+        { method: "merge" },
+        T0,
+      );
+      for (const type of ["merge/compute", "merge/auto"] as const)
+        await MergeActor.receive({ context }, { type, number: n });
+      return {
+        tip: tipOf(w.access),
+        merged: PullsSql.selectRow(context.sql, n)?.mergedAt,
+        on: MergeSql.selectAutoMerge(context.sql, n) !== null,
+      };
+    });
+    expect(out).toEqual({ tip: A, merged: null, on: true });
+  });
+
   it("merge/auto turns itself off, with why, once the base's rule refuses its method", async () => {
     const out = await withCollab(async (base) => {
       const w = world(base, () => merged());

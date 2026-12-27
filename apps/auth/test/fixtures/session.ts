@@ -1,6 +1,7 @@
 // The session, usage, transcript, budget, plan, billing and notice aspects' contract fixtures.
 
 import type * as Budget from "../../src/budget/budget.ts";
+import type * as Gather from "../../src/budget/gather.ts";
 import type * as Ledger from "../../src/budget/ledger.ts";
 import type * as Plan from "../../src/plan/plan.ts";
 import type * as Inbound from "@githost/lib/inbound";
@@ -1181,6 +1182,45 @@ const above = {
   match: [],
 } satisfies Fixture<Budget.AboveBody, null>;
 
+/** The world's person made the world's agent, so it isn't under another: nothing of its is taken. */
+const gather = {
+  name: "an agent out from under the one whose team shares a budget",
+  method: "POST",
+  route: "/budget/gather",
+  path: "/budget/gather",
+  account: "agent",
+  caller: { kind: "service", iss: "auth", purpose: "budget", for: "agent" },
+  body: {
+    root: { id: ACCOUNTS.agent, ownerId: ACCOUNTS.person },
+    by: { id: ACCOUNTS.person, login: "mona", admin: false },
+    at: 1_700_000_000_000,
+    after: 0,
+    cause: null,
+  },
+  status: 404,
+  answer: { type: "not-found", message: "Not Found" },
+  match: ["type", "message"],
+} satisfies Fixture<Gather.TakeBody, unknown>;
+
+/** The world's agent has no session at work, so it hears nothing. */
+const gathered = {
+  name: "an agent hears it shares one budget with those beside it",
+  method: "POST",
+  route: "/budget/gathered",
+  path: "/budget/gathered",
+  account: "agent",
+  caller: { kind: "service", iss: "auth", purpose: "budget", for: "agent" },
+  body: {
+    root: { id: ACCOUNTS.agent, login: "mona/scout" },
+    by: ACCOUNTS.person,
+    left: 1_500_000,
+    at: 1_700_000_000_000,
+  },
+  status: 204,
+  answer: null,
+  match: [],
+} satisfies Fixture<Gather.ToldBody, null>;
+
 const setPlan = {
   name: "an administrator sets a plan",
   method: "PUT",
@@ -1382,6 +1422,8 @@ const SESSION_FIXTURES = {
   usedFrom,
   fundable,
   above,
+  gather,
+  gathered,
   setBudget,
   budgetSpare,
   budgetAbove,

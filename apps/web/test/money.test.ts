@@ -2,7 +2,7 @@
 // the ledger; the ledger's exact figure kept for its title.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { usd, usdExact, usdRow } from "../src/lib/money.ts";
+import { usd, usdBudget, usdExact, usdRow } from "../src/lib/money.ts";
 
 void test("cents, never four places", () => {
   assert.equal(usd(1.8791), "$1.88");
@@ -15,4 +15,12 @@ void test("a ledger row too small for cents says so, and its title keeps the exa
   assert.equal(usdRow(0), "$0.00");
   assert.equal(usdRow(0.9164), "$0.92");
   assert.equal(usdExact(0.9164), "$0.9164");
+});
+
+void test("a budget is shown as it was set, without the part of a cent that what's gone adds", () => {
+  assert.equal(usdBudget(6000), "$6,000.00");
+  assert.equal(usdBudget(12.5), "$12.50");
+  assert.equal(usdBudget(0.125), "$0.125");
+  assert.equal(usdBudget(2520.2401), "$2,520.24");
+  assert.equal(usdBudget(1.29), "$1.29");
 });

@@ -92,7 +92,7 @@ export default async function walk({ page, base, shot, check }: Walk) {
     await page.locator("section[aria-labelledby=spend-h]").innerText(),
   );
   await page.getByRole("link", { name: "Which agents, and on what" }).click();
-  await page.waitForURL("**/agents/spend");
+  await page.waitForURL("**/agents/spend\\?days=1");
   const dollars = (text: string): number =>
     Number(/\$([\d,.]+)/.exec(text)?.[1]?.replaceAll(",", "") ?? 0);
   for (const [name, link] of [

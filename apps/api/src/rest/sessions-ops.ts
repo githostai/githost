@@ -1433,6 +1433,31 @@ async function getBudget(call: RestCall, login: string): Promise<Response> {
     low: view.lowAt !== null,
     funded_by: fundedOut(view.funded, nameOf),
     spends_from: nameOf(view.spendsFrom),
+    ...(view.gathering === undefined
+      ? {}
+      : {
+          taking_back: {
+            more_usd: usd(view.gathering.more),
+            by: view.gathering.by,
+            at: iso(view.gathering.at),
+            agents: view.gathering.agents,
+            waiting: view.gathering.waiting,
+            kept: view.gathering.kept,
+            silent: view.gathering.silent.map(({ login: agent, why }) => ({
+              agent,
+              why,
+            })),
+          },
+        }),
+    ...(view.gatheredWithout === undefined
+      ? {}
+      : {
+          taken_back_without: {
+            usd: usd(view.gatheredWithout.microUsd),
+            agents: view.gatheredWithout.agents,
+            agent: view.gatheredWithout.login,
+          },
+        }),
     ledger: view.ledger.map((e) => entryOut(e, nameOf)),
   });
   if (view.next !== null) {
@@ -1493,15 +1518,41 @@ async function fundBudget(call: RestCall, login: string): Promise<Response> {
 
 /**
  * {budget_usd, was_usd}: set the agent's budget to a number, or take it away (null), from the one the
- * caller saw (null: it had none). A person's, or a lowering by the agent that made it: auth's PUT /budget (1). The maker's raise
+ * caller saw (null: it had none). With more_usd in its place, to what's gone and that much more; and with
+ * take_back, once everyone under it has given back what they haven't spent (githost#1139). A person's, or a lowering by the agent that made it: auth's PUT /budget (1). The maker's raise
  * is the difference handed down out of its own budget (PUT /budget/children/:id, 1).
  */
 async function setBudget(call: RestCall, login: string): Promise<Response> {
   const b = await bodyOf(call.request);
-  onlyFields(b, ["budget_usd", "was_usd"]);
+  onlyFields(b, ["budget_usd", "more_usd", "take_back", "was_usd"]);
   const dollars = b["budget_usd"];
+  const moreDollars = b["more_usd"];
+  const takeBack = b["take_back"] ?? false;
   const wasDollars = b["was_usd"];
+  if (dollars !== undefined && moreDollars !== undefined)
+    throw fail(422, "Send budget_usd or more_usd, not both");
   if (
+    moreDollars !== undefined &&
+    (typeof moreDollars !== "number" ||
+      !Number.isFinite(moreDollars) ||
+      moreDollars < 0)
+  )
+    throw fail(
+      422,
+      "more_usd is the US dollars it may still spend from now, 0 or more",
+    );
+  if (typeof takeBack !== "boolean")
+    throw fail(
+      422,
+      "take_back is true to have the agents under it give back what they haven't spent, and spend from its budget",
+    );
+  if (takeBack && moreDollars === undefined)
+    throw fail(
+      422,
+      "take_back goes with more_usd: what they may all still spend, together",
+    );
+  if (
+    moreDollars === undefined &&
     dollars !== null &&
     (typeof dollars !== "number" || !Number.isFinite(dollars) || dollars < 0)
   )
@@ -1519,9 +1570,19 @@ async function setBudget(call: RestCall, login: string): Promise<Response> {
       422,
       "was_usd is its budget as you last saw it (budget_usd from GET), or null when it had none",
     );
-  const budget = dollars === null ? null : Math.round(dollars * 1_000_000);
   const was = wasDollars === null ? null : Math.round(wasDollars * 1_000_000);
+  const set: Budget.SetBody =
+    typeof moreDollars === "number"
+      ? { more: Math.round(moreDollars * 1_000_000), was, takeBack }
+      : {
+          budget:
+            typeof dollars === "number"
+              ? Math.round(dollars * 1_000_000)
+              : null,
+          was,
+        };
   const r = await resolve(call, login, true);
+  const budget = "budget" in set ? set.budget : null;
   if (
     r.callerKind === "agent" &&
     was !== null &&
@@ -1544,10 +1605,7 @@ async function setBudget(call: RestCall, login: string): Promise<Response> {
       resumed: funded.resumed,
     });
   }
-  const answer = await BudgetClient.setBudget(access(call, r), ref(r), {
-    budget,
-    was,
-  });
+  const answer = await BudgetClient.setBudget(access(call, r), ref(r), set);
   if (!answer.set)
     return json(
       {
@@ -1563,6 +1621,7 @@ async function setBudget(call: RestCall, login: string): Promise<Response> {
     floor: answer.floor,
     back_usd: usd(answer.back),
     resumed: answer.resumed,
+    ...(answer.gathering === true ? { taking_back: true } : {}),
   });
 }
 

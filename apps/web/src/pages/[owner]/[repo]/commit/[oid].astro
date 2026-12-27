@@ -5,9 +5,11 @@ import { load } from "../../../../lib/page";
 import { repoPage } from "../../../../lib/repo/page";
 import { readCommit } from "../../../../lib/repo/commit-read";
 import { LATE, orLate } from "../../../../lib/repo/front";
+import { websiteLink } from "../../../../lib/repo/website";
 import CommitWhole from "../../../../components/repo/CommitWhole.astro";
 import CommitSaid from "../../../../components/repo/CommitSaid.astro";
 import LateCommit from "../../../../components/repo/LateCommit.astro";
+import { answeredOnIts, answersFor, takesAnswer } from "../../../../lib/account/answers-for";
 import { diffView } from "../../../../lib/diff-view";
 
 const name = repoParam(Astro.params);
@@ -17,8 +19,11 @@ const dv = diffView(Astro.url, (c) => Astro.cookies.get(c)?.value);
 if (dv.redirect !== null) return Astro.redirect(dv.redirect, 302);
 // For the log, should the page be answered not found: which step refused (lib/page.ts load).
 const step = (s: string) => (/^[0-9a-f]{7,40}$/.test(oid) ? `commit ${oid}, ${s}` : undefined);
+/** The agent whose work this was opened to answer for (githost#1142). Where this page can't take the answer, the agent's own can. */
+const answers = answersFor(Astro.url);
+const orItsAgents = (r: Response): Response => (answers !== undefined && r.status >= 400 ? Astro.redirect(answeredOnIts(answers), 302) : r);
 const found = await repoPage(Astro, name, step("its repository"), "changes");
-if (found instanceof Response) return found;
+if (found instanceof Response) return orItsAgents(found);
 const code = await Astro.locals.services.code();
 // The pull request it's read from (pullCommitPath): a fork's commit is only there until it's merged.
 const pullParam = Astro.url.searchParams.get("pull") ?? "";
@@ -38,17 +43,21 @@ const s = Astro.locals.services;
 // request's fork is only found by its whole id, as every link to it has.
 if (!/^[0-9a-f]{40}$/.test(oid)) {
   const whole = await load(Astro, async () => (await code.commits(name, { ref: oid, limit: 1 }))[0], step("its whole id"));
-  if (whole instanceof Response) return whole;
+  if (whole instanceof Response) return orItsAgents(whole);
   if (whole !== undefined && whole.oid !== oid) return Astro.redirect(commitPath(name, whole.oid) + Astro.url.search, 302);
 }
 const branch = found.detail.defaultBranch ?? undefined;
+const website = websiteLink(found.detail.homepage);
 const reading = readCommit(s, { name, repoId: found.repoId, oid, from, hidden: dv.hidden, checksAfter, branch });
 // Nearly always it's here in under a second. One that takes longer (a large one, or a repository whose
 // engine has to start) comes after the rest of the page, in the same response (LateCommit.astro).
 /** Longer than a front page gives its README: a commit is what the page is, and a late one costs a call more and goes uncompressed. */
 const COMMIT_WITHIN_MS = 1_000;
-const read = await load(Astro, () => orLate(reading, COMMIT_WITHIN_MS), step("its page"));
-if (read instanceof Response) return read;
+/** Opened to answer: longer, since once the page has begun it can't lead anywhere else. */
+const ANSWER_WITHIN_MS = 3_000;
+const read = await load(Astro, () => orLate(reading, answers === undefined ? COMMIT_WITHIN_MS : ANSWER_WITHIN_MS), step("its page"));
+if (read instanceof Response) return orItsAgents(read);
+if (answers !== undefined && read !== LATE && !takesAnswer(read.straightIn, answers)) return Astro.redirect(answeredOnIts(answers), 302);
 // Late, it may yet turn out not to be there, under a 200, so nobody keeps such a page. And it goes out
 // uncompressed (no-transform): compressing held its first part back until the whole was ready.
 if (read === LATE) Astro.response.headers.set("cache-control", "private, no-store, no-transform");
@@ -68,9 +77,9 @@ const title = read === LATE ? `Commit ${short(oid)}` : `${subject(read.commit.me
         <p class="muted">Reading what it changed…</p>
       </div>
       {said !== null && <CommitSaid oid={oid} said={said} />}
-      <LateCommit name={name} oid={oid} from={from} dv={dv} reading={reading} branch={branch} />
+      <LateCommit name={name} oid={oid} from={from} dv={dv} reading={reading} branch={branch} answers={answers} website={website} />
     </>
-  ) : <CommitWhole name={name} from={from} dv={dv} read={read} branch={branch} />}
+  ) : <CommitWhole name={name} from={from} dv={dv} read={read} branch={branch} website={website} />}
 </Layout>
 <style>
   .commit-coming { min-block-size: 50vh; }

@@ -2585,8 +2585,7 @@ jobs:
       // Inbox zero only when nothing else reached ada: its blankslate is checked then.
       if (!after.html.includes('name="id"'))
         expect(
-          after.html.includes("You&#39;re caught up") ||
-            after.html.includes("You're caught up"),
+          after.html.includes("No unread notifications"),
           "no blankslate at inbox zero",
         );
       const v2 = await audit("/notifications", after.html);
@@ -3343,6 +3342,13 @@ jobs:
         ...ada$,
         body: { sentence: "The index is one page." },
       });
+      // What Home's Answer opens: with no work it gave to look at, its own page takes the answer (githost#1142).
+      const toAnswer = await b.get(`${page}/answer`);
+      expect(
+        toAnswer.status === 302 &&
+          toAnswer.location?.endsWith("#goal") === true,
+        `where its goal is answered: ${toAnswer.status} ${toAnswer.location}`,
+      );
       const goals = await b.get(`${page}/goals`);
       expect(
         goals.html.includes("Every note is in the index.") &&
@@ -5779,7 +5785,7 @@ jobs:
       ] as const) {
         const r = await as.get(at);
         expect(r.status === 200, `${who}: ${String(r.status)}`);
-        for (const never of [words, brief, "goal when it pushed"])
+        for (const never of [words, brief, "when it pushed"])
           expect(!r.html.includes(never), `${who} reads "${never}"`);
         expect(
           /This doesn(?:'|&#39;)t say which request it(?:'|&#39;)s for\./.test(
@@ -16683,15 +16689,20 @@ export function register(on) {
       );
       // Change it: the form asks how much more it may spend, on top of the $5 it gave the one it made, and says that stays
       // theirs. A budget that changed since stands.
-      const changing = await b.get(`${tab}&change=1`);
+      // What its agents have left is the list's word, which hears of a budget a moment after it's given.
+      const changing = await until(
+        () => b.get(`${tab}&change=1`),
+        (x) => plain(x.html).includes("Its agents have $5.00 that they haven"),
+        "the form that changes its budget says what its agents have left",
+      );
       v = await audit(`${tab}&change=1`, changing.html);
       expect(
         (await b.get(tab)).html.includes("Change it…") &&
           v.length === 0 &&
           /name="was"[^>]*value="25"/.test(changing.html) &&
-          /name="gone"[^>]*value="5"/.test(changing.html) &&
           /id="change-amount"[^>]*value="20.00"/.test(changing.html) &&
-          plain(changing.html).includes("Its agents keep the $5.00"),
+          plain(changing.html).includes("Its agents keep the $5.00") &&
+          /type="radio" name="whose" value="one" checked/.test(changing.html),
         `${tab}&change=1: ${changing.status} ${v.join("\n    ")}`,
       );
       for (const [was, amount, says, stands] of [
@@ -16704,7 +16715,6 @@ export function register(on) {
         const set = await b.post(tab, {
           action: "budget",
           was,
-          gone: "5",
           amount,
         });
         expect(
@@ -16725,6 +16735,38 @@ export function register(on) {
           );
         }
       }
+      // One number for it and everyone under it (githost#1139): what the one it made hasn't spent comes back first, and
+      // the page says so until the number is set.
+      const team = await b.post(tab, {
+        action: "budget",
+        was: "25",
+        amount: "12",
+        whose: "all",
+      });
+      expect(
+        team.status === 303 && team.location === `${tab}#ledger-h`,
+        `one number for its team: ${team.status} ${team.location}`,
+      );
+      await until(
+        () => b.get(tab),
+        (x) => {
+          const now = plain(x.html);
+          expect(
+            / of \$12\.00/.test(now) ||
+              now.includes("can spend $12.00 more in all"),
+            "one number for its team: neither under way nor set",
+          );
+          return (
+            / of \$12\.00/.test(now) && !now.includes("Given to its agents")
+          );
+        },
+        "one number for its team, set",
+      );
+      const again = await b.get(`${tab}&change=1`);
+      expect(
+        !again.html.includes('name="whose"'),
+        "with nothing handed out, it still asks whose number it is",
+      );
       // What it's for, written on its page and read there by anyone.
       const about = await b.post("/agents/ada/ada-runs", {
         action: "bio",

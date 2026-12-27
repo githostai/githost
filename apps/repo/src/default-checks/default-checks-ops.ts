@@ -1,15 +1,21 @@
 // The default-checks aspect's ops: whether the default branch passes (Home's answer), kept in the
 // transaction of whatever changes it, and sent to the owner's Tenant only when it changes.
 //
-// - The newest commit the branch has pointed at whose checks have all finished decides. A push still
-//   running its checks leaves the last answer standing, with `newer` beside it. A commit inside a push
-//   of several doesn't decide, and neither does one whose only failures were cancelled: a run stopped
-//   because a newer push replaced it says nothing about the code.
-// - A commit passes when none of its checks failed and at least one succeeded. Skipped and neutral ones
-//   alone (every job filtered out, githost's own `overlaps`) say nothing of the code, so they don't decide.
-// - `since`, the commit and the check are what turned it, and stand while the branch stays as it is. A
-//   later failing commit keeps them while that check still fails, and takes its own otherwise, so the
-//   check named is always one that fails.
+// - A check's last say on the branch counts, whatever has passed since: one that failed stands until it finishes again
+//   on that commit or a newer one and passes (githost#1147). A long test that runs once a night isn't mended because a
+//   small check passes at the next push. The branch fails while any check stands failed. A job is its workflow's: two
+//   workflows may each have a `test`.
+// - What a pull request's run said of a commit that then came to the branch ends as anything passes on a newer one:
+//   the branch may never run that check itself.
+// - Skipped, neutral and cancelled say nothing of the code: a run stopped because a newer push replaced it, a job
+//   filtered out, githost's own `overlaps`. Time doesn't end a failure either: that would be a false all-clear, later.
+// - One that can't have another say ends too: its workflow finished on a newer commit with no job of that name, or is
+//   turned off, or its file is gone (runEnded, workflowOff, workflowsRead). A status or an app's check that's never
+//   reported again stands: githost can't know that it's gone.
+// - An older commit's check that finishes late counts, unless the same check has had its say on a newer one.
+// - `newer` is about the newest commit: whether its checks are running, or it has none that say anything.
+// - The check named is the one that failed on the newest commit, and stays while it's as new as any. `since` stands
+//   while the branch fails; `commit` and the check's page are what it was named for, and `last` is its last failure.
 // - Who's on it: while it fails, each issue, pull request and comment written here is read for a commit
 //   that failed since the branch turned, or a run on one. An issue or pull request's own words count too where
 //   they say the branch and the failed check are failing, which is how people and agents mostly put it
@@ -28,6 +34,10 @@ type Context = Pick<Repo.Context, "sql" | "entity">;
 
 /** The most commits kept waiting for their checks: past it the oldest can no longer decide. */
 const MAX_TIPS = 20;
+/** The most checks kept as failed at once: past it, another isn't noted until one of them has ended. */
+const MAX_STANDING = 50;
+/** An older commit's late failure is held against this many newer ones: past them, it counts. */
+const MAX_LATER = 100;
 /** The most failed commits a link is matched against: the one that turned it, and the newest. */
 const MAX_FAILED = 20;
 /** The most commits and runs of one text that are looked up. */
@@ -41,98 +51,272 @@ const COMMIT_LINK = /\/commits?\/([0-9a-f]{7,40})(?![0-9a-z])/gi;
 /** A run's page: `…/<owner>/<name>/actions/runs/<id>`, as a link to one of its jobs starts too. */
 const RUN = /\/([\w.-]+)\/actions\/runs\/(\d{1,15})/g;
 
-type Verdict =
-  | { readonly kind: "checking" }
-  | { readonly kind: "unchecked" }
-  | { readonly kind: "passing" }
-  | {
-      readonly kind: "failing";
-      readonly check: DefaultChecks.Check;
-      /** When the check finished. */
-      readonly at: number | null;
-    };
+type Standing = DefaultChecksSql.Standing;
 
-/** What `code`'s checks say; `was`: the check that's failing already, named again if it still is. */
-function judge(sql: SqlStorage, code: string, was: string | null): Verdict {
-  if (DefaultChecksSql.running(sql, code)) return { kind: "checking" };
-  const failed = DefaultChecksSql.failing(sql, code, was);
-  if (failed !== undefined) {
-    const { name, url, run, at } = failed;
-    return {
-      kind: "failing",
-      check: {
-        name,
-        url: url !== null && url !== "" && url.length <= MAX_URL ? url : null,
-        run,
-      },
-      at,
-    };
-  }
-  const { passed, cancelled } = DefaultChecksSql.finished(sql, code);
-  return { kind: passed && !cancelled ? "passing" : "unchecked" };
+/** The branch as it's kept: its row, and the checks that stand failed. */
+interface Kept {
+  readonly row: DefaultChecksSql.Row;
+  readonly standing: readonly Standing[];
 }
 
-/** `row` with what the commit at `tips[i]` says now; `now` null: it turned when its checks finished. */
-function judged(
+/** A check failed at a commit, as it stands from now. */
+const stood = (
+  said: DefaultChecksSql.Said,
+  commit: string,
+  seq: number,
+): Standing => ({
+  name: said.name,
+  commit,
+  seq,
+  at: said.at,
+  url:
+    said.url !== null && said.url !== "" && said.url.length <= MAX_URL
+      ? said.url
+      : null,
+  run: said.run,
+  workflow: said.workflow,
+  event: said.event,
+  key: said.key,
+  running: false,
+});
+
+/** Conclusions that say nothing of the code. A run waiting for approval hasn't run. */
+const QUIET: ReadonlySet<string | null> = new Set([
+  "action_required",
+  "cancelled",
+  "skipped",
+  "neutral",
+  "stale",
+]);
+
+const isFailure = ({ conclusion }: DefaultChecksSql.Said): boolean =>
+  conclusion !== null && conclusion !== "success" && !QUIET.has(conclusion);
+
+/** Runs that judge a pull request: the branch may never have such a check of its own. */
+const isPulls = ({ event }: Standing): boolean =>
+  event === "pull_request" || event === "pull_request_target";
+
+/**
+ * `standing` once the check `name` was heard at `commit`, move `seq`; and whether it passed there. A job speaks for its
+ * own workflow's alone: a nightly `test` that failed isn't mended by the `test` of every push.
+ */
+function heard(
+  sql: SqlStorage,
+  ref: string,
+  before: readonly Standing[],
+  name: string,
+  commit: string,
+  seq: number,
+): { readonly standing: readonly Standing[]; readonly passed: boolean } {
+  const said = DefaultChecksSql.saidBy(sql, commit, name);
+  let standing = before;
+  let passed = false;
+  for (const workflow of new Set(said.map((s) => s.workflow))) {
+    const own = said.filter((s) => s.workflow === workflow);
+    const failure = own.find(isFailure);
+    const isRunning = own.some((s) => s.conclusion === null);
+    const isPassed =
+      failure === undefined &&
+      !isRunning &&
+      own.some((s) => s.conclusion === "success");
+    passed ||= isPassed;
+    const was = standing.find(
+      (s) => s.name === name && s.workflow === workflow,
+    );
+    if (was === undefined) {
+      if (
+        failure !== undefined &&
+        standing.length < MAX_STANDING &&
+        !DefaultChecksSql.saidSince(sql, ref, seq, failure, MAX_LATER)
+      )
+        standing = [...standing, stood(failure, commit, seq)];
+      continue;
+    }
+    // It failed on a newer commit than this one, which says no more of it.
+    if (was.seq > seq) continue;
+    const next =
+      failure !== undefined
+        ? stood(failure, commit, seq)
+        : isPassed
+          ? undefined
+          : { ...was, running: isRunning };
+    // In its place, so a list that says the same is the same.
+    standing = standing.flatMap((s) =>
+      s !== was ? [s] : next === undefined ? [] : [next],
+    );
+  }
+  return { standing: passed ? pullsOver(standing, seq) : standing, passed };
+}
+
+/** Something passed on the commit of move `seq`: what a pull request's run said of an older one is over. */
+const pullsOver = (
+  standing: readonly Standing[],
+  seq: number,
+): readonly Standing[] =>
+  standing.some((s) => isPulls(s) && s.seq < seq)
+    ? standing.filter((s) => !isPulls(s) || s.seq >= seq)
+    : standing;
+
+/** `standing` once all that `commit` holds was heard: what stands there, and what failed. */
+function heardAll(
+  sql: SqlStorage,
+  ref: string,
+  before: readonly Standing[],
+  commit: string,
+  seq: number,
+): readonly Standing[] {
+  const names = new Set([
+    ...before.map((s) => s.name),
+    ...DefaultChecksSql.failing(sql, commit, MAX_STANDING),
+  ]);
+  let standing = before;
+  for (const name of names)
+    standing = heard(sql, ref, standing, name, commit, seq).standing;
+  return standing.some((s) => isPulls(s) && s.seq < seq) &&
+    DefaultChecksSql.finished(sql, commit).passed
+    ? pullsOver(standing, seq)
+    : standing;
+}
+
+/**
+ * The checks that stand failed, worked out from the commits the branch last pointed at, the oldest first, and `decided`,
+ * the last whose checks finished, which may be from before them.
+ */
+function standingNow(
+  sql: SqlStorage,
+  ref: string,
+  decided: string | null,
+): readonly Standing[] {
+  const tips = DefaultChecksSql.selectTips(sql, ref, MAX_TIPS).toReversed();
+  if (decided !== null && !tips.some((t) => t.oid === decided)) {
+    const seq = DefaultChecksSql.movedTo(sql, ref, decided);
+    if (seq !== undefined) tips.unshift({ oid: decided, seq });
+  }
+  let standing: readonly Standing[] = [];
+  for (const { oid, seq } of tips)
+    standing = heardAll(sql, ref, standing, oid, seq);
+  return standing;
+}
+
+/** How far a commit's own checks have got. `finished`: at least one passed or failed, and none is still to. */
+function lookedAt(
+  sql: SqlStorage,
+  code: string,
+): "checking" | "unchecked" | "finished" {
+  if (DefaultChecksSql.running(sql, code)) return "checking";
+  const { passed, cancelled } = DefaultChecksSql.finished(sql, code);
+  return (passed && !cancelled) ||
+    DefaultChecksSql.failing(sql, code, 1).length > 0
+    ? "finished"
+    : "unchecked";
+}
+
+/** `row` with how far the commit at `tips[i]` has got. One that finished is the last to look back to. */
+function looked(
   sql: SqlStorage,
   row: DefaultChecksSql.Row,
   i: number,
-  now: number | null,
 ): DefaultChecksSql.Row {
   const code = row.tips[i];
   if (code === undefined) return row;
-  const verdict = judge(sql, code, row.check?.name ?? null);
-  if (verdict.kind === "checking" || verdict.kind === "unchecked")
-    // The commit that decided, checked again: its answer stands until it has another.
-    return i === 0 && code !== row.decided
-      ? { ...row, newer: verdict.kind }
-      : row;
-  const at = {
-    ...row,
-    tips: row.tips.slice(0, i + 1),
-    decided: code,
-    newer: i === 0 ? null : row.newer,
-  };
-  if (verdict.kind === "passing") {
+  const got = lookedAt(sql, code);
+  if (got === "finished")
+    return {
+      ...row,
+      tips: row.tips.slice(0, i + 1),
+      decided: code,
+      newer: i === 0 ? null : row.newer,
+    };
+  // The commit that finished last, checked again, isn't a newer one.
+  return i === 0 && code !== row.decided ? { ...row, newer: got } : row;
+}
+
+/** Which of the checks that stand failed is named: one on the newest commit any failed on, `was` where it's among them. */
+function namedOf(
+  standing: readonly Standing[],
+  was: string | null,
+): Standing | undefined {
+  return standing.toSorted((a, b) =>
+    a.seq !== b.seq
+      ? b.seq - a.seq
+      : a.name === b.name
+        ? 0
+        : a.name === was
+          ? -1
+          : b.name === was
+            ? 1
+            : a.name < b.name
+              ? -1
+              : 1,
+  )[0];
+}
+
+/**
+ * The branch's state from the checks that stand failed. `passedOn`: a commit something passed on, for a branch with
+ * no answer yet or whose last failure just ended, and when it turned.
+ */
+function turned(
+  { row, standing }: Kept,
+  passedOn: { readonly commit: string; readonly at: number | null } | null,
+): DefaultChecksSql.Row {
+  const named = namedOf(standing, row.check?.name ?? null);
+  if (named === undefined) {
     // Who was on the failure stays: the next failing stretch reads only links since it turned, and
     // putLink's cap ages the old ones out. So a turn writes no link, however many there were.
-    if (row.state === "passing") return at;
+    if (row.state === "passing" || passedOn === null) return row;
     return {
-      ...at,
+      ...row,
       state: "passing",
-      since: now ?? DefaultChecksSql.passedAt(sql, code),
-      commit: code,
+      since: passedOn.at,
+      commit: passedOn.commit,
       check: null,
       failed: [],
     };
   }
+  const check = { name: named.name, url: named.url, run: named.run };
   if (row.state !== "failing")
     return {
-      ...at,
+      ...row,
       state: "failing",
-      since: now ?? verdict.at,
-      commit: code,
-      check: verdict.check,
-      failed: [code],
+      since: named.at,
+      commit: named.commit,
+      check,
+      failed: [named.commit],
     };
-  const [first = code, ...rest] = row.failed;
-  const failed = row.failed.includes(code)
+  const [first = named.commit, ...rest] = row.failed;
+  const failed = row.failed.includes(named.commit)
     ? row.failed
-    : [first, ...rest.slice(-(MAX_FAILED - 2)), code];
-  return verdict.check.name === row.check?.name
-    ? { ...at, failed }
-    : { ...at, failed, commit: code, check: verdict.check };
+    : [first, ...rest.slice(-(MAX_FAILED - 2)), named.commit];
+  return named.name === row.check?.name
+    ? { ...row, failed }
+    : { ...row, failed, commit: named.commit, check };
 }
 
-function valueOf(
-  sql: SqlStorage,
-  row: DefaultChecksSql.Row,
-): DefaultChecks.Val {
+function valueOf(sql: SqlStorage, { row, standing }: Kept): DefaultChecks.Val {
+  const named =
+    row.state === "failing"
+      ? namedOf(standing, row.check?.name ?? null)
+      : undefined;
   return {
     state: row.state,
     since: row.since,
     commit: row.commit,
     check: row.check,
+    ...(named === undefined
+      ? {}
+      : {
+          last: {
+            commit: named.commit,
+            at: named.at,
+            url: named.url,
+            run: named.run,
+            again: named.running
+              ? "running"
+              : named.commit === row.tips[0]
+                ? null
+                : "no",
+          },
+        }),
     // A branch nothing has ever finished on has no older answer for a commit to be newer than.
     newer: row.state === "none" && row.newer === "unchecked" ? null : row.newer,
     on:
@@ -142,33 +326,45 @@ function valueOf(
   };
 }
 
-/** Keep `row`, and send its value if it isn't the one the Tenant has. `was`: the row as stored. */
+/** Keep the branch as `next`, and send its value if it isn't the one the Tenant has. `was`: as stored. */
 function keep(
   context: Context,
   was: DefaultChecksSql.Row | undefined,
-  row: DefaultChecksSql.Row,
+  stoodBefore: readonly Standing[] | undefined,
+  next: Kept,
   now: number,
 ): void {
-  const value = valueOf(context.sql, row);
+  const { sql } = context;
+  const value = valueOf(sql, next);
   const sent = JSON.stringify(value);
-  const next = { ...row, sent };
+  const row = { ...next.row, sent };
   // Most checks change nothing here: they write nothing.
-  if (JSON.stringify(next) === JSON.stringify(was)) return;
-  DefaultChecksSql.put(context.sql, next);
+  if (JSON.stringify(row) !== JSON.stringify(was))
+    DefaultChecksSql.put(sql, row);
+  if (
+    sent !== was?.sent ||
+    JSON.stringify(next.standing) !== JSON.stringify(stoodBefore)
+  )
+    DefaultChecksSql.putStanding(sql, next.standing, sent);
   if (sent !== was?.sent) ReplicationOps.recordChecks(context, value, now);
 }
 
+const refOf = ({ entity }: Context): string =>
+  "refs/heads/" + entity.defaultBranch;
+
 /**
  * The row of a branch there's none for yet: a first push, or another default branch. It starts from the checks
- * already held, at the newest of the commits the branch last pointed at whose checks have finished, and it turned
- * when they did. Undefined: no tip.
+ * already held, at the commits the branch last pointed at, and it turned when they finished. Undefined: no tip.
  */
-function begun(context: Context): DefaultChecksSql.Row | undefined {
+function begun(context: Context): Kept | undefined {
   const { sql, entity } = context;
-  const ref = "refs/heads/" + entity.defaultBranch;
+  const ref = refOf(context);
   const tip = RefsSql.select(sql, ref)?.oid;
   if (tip === undefined) return undefined;
-  const oids = [tip, ...DefaultChecksSql.selectTips(sql, ref, MAX_TIPS)];
+  const oids = [
+    tip,
+    ...DefaultChecksSql.selectTips(sql, ref, MAX_TIPS).map((t) => t.oid),
+  ];
   const tips = [...new Set(oids)].slice(0, MAX_TIPS);
   let row: DefaultChecksSql.Row = {
     branch: entity.defaultBranch,
@@ -183,8 +379,18 @@ function begun(context: Context): DefaultChecksSql.Row | undefined {
     sent: null,
   };
   for (let i = 0; i < tips.length && row.decided === null; i++)
-    row = judged(sql, row, i, null);
-  return row;
+    row = looked(sql, row, i);
+  const { decided } = row;
+  const standing = standingNow(sql, ref, decided);
+  return {
+    row: turned(
+      { row, standing },
+      decided === null
+        ? null
+        : { commit: decided, at: DefaultChecksSql.passedAt(sql, decided) },
+    ),
+    standing,
+  };
 }
 
 /** The default branch moved, or is another one. Its new tip often has its checks: a queue's landing does. */
@@ -194,30 +400,185 @@ function tipMoved(context: Context, now: number): void {
   if (entity.wikiOf !== null) return;
   const was = DefaultChecksSql.select(sql);
   if (was?.branch !== entity.defaultBranch) {
-    const row = begun(context);
-    if (row === undefined) return;
+    const next = begun(context);
+    if (next === undefined) return;
     // Another branch's failure, and who was on it, say nothing of this one.
     if (was !== undefined) DefaultChecksSql.clearLinks(sql);
-    keep(context, was, { ...row, sent: was?.sent ?? null }, now);
+    keep(
+      context,
+      was,
+      undefined,
+      { ...next, row: { ...next.row, sent: was?.sent ?? null } },
+      now,
+    );
     return;
   }
-  const tip = RefsSql.select(sql, "refs/heads/" + was.branch)?.oid;
-  if (tip === undefined) return;
-  if (was.tips[0] === tip) return;
-  const row = { ...was, tips: [tip, ...was.tips].slice(0, MAX_TIPS) };
-  keep(context, was, judged(sql, row, 0, now), now);
+  const ref = refOf(context);
+  const tip = RefsSql.select(sql, ref)?.oid;
+  if (tip === undefined || was.tips[0] === tip) return;
+  const stands = DefaultChecksSql.selectStanding(sql, was.sent);
+  const seq = DefaultChecksSql.movedTo(sql, ref, tip);
+  const standing =
+    stands === undefined || seq === undefined
+      ? standingNow(sql, ref, was.decided)
+      : heardAll(sql, ref, stands, tip, seq);
+  const row = looked(
+    sql,
+    { ...was, tips: [tip, ...was.tips].slice(0, MAX_TIPS) },
+    0,
+  );
+  const passed = DefaultChecksSql.finished(sql, tip).passed;
+  keep(
+    context,
+    was,
+    stands,
+    {
+      row: turned(
+        { row, standing },
+        passed || was.state === "failing" ? { commit: tip, at: now } : null,
+      ),
+      standing,
+    },
+    now,
+  );
 }
 
-/** A check or a status changed at `oid`. */
-function checksChanged(context: Context, oid: Repo.Oid, now: number): void {
-  const was = DefaultChecksSql.select(context.sql);
+/** A check or a status changed at `oid`: `name`, or any of them where that isn't said. */
+function checksChanged(
+  context: Context,
+  oid: Repo.Oid,
+  name: string | null,
+  now: number,
+): void {
+  const { sql } = context;
+  const was = DefaultChecksSql.select(sql);
   // No row yet: it starts from all it holds, this check too.
   if (was === undefined) {
     tipMoved(context, now);
     return;
   }
+  const ref = refOf(context);
+  const seq = DefaultChecksSql.movedTo(sql, ref, oid);
+  // A commit the default branch never pointed at, as a pull request's is.
+  if (seq === undefined || was.branch !== context.entity.defaultBranch) return;
+  const stands = DefaultChecksSql.selectStanding(sql, was.sent);
+  const before = stands ?? standingNow(sql, ref, was.decided);
+  const { standing, passed } =
+    name === null
+      ? { standing: heardAll(sql, ref, before, oid, seq), passed: false }
+      : heard(sql, ref, before, name, oid, seq);
   const i = was.tips.indexOf(oid);
-  if (i !== -1) keep(context, was, judged(context.sql, was, i, now), now);
+  const row = i === -1 ? was : looked(sql, was, i);
+  keep(
+    context,
+    was,
+    stands,
+    {
+      row: turned(
+        { row, standing },
+        passed || was.state === "failing" ? { commit: oid, at: now } : null,
+      ),
+      standing,
+    },
+    now,
+  );
+}
+
+/** The failures that `isOver` says can't have another say end. Nothing where none stands. */
+function over(
+  context: Context,
+  isOver: (s: Standing) => boolean,
+  now: number,
+): void {
+  const { sql } = context;
+  const was = DefaultChecksSql.select(sql);
+  if (was?.state !== "failing") return;
+  const stands = DefaultChecksSql.selectStanding(sql, was.sent);
+  if (stands === undefined) return;
+  const standing = stands.filter((s) => !isOver(s));
+  const [tip] = was.tips;
+  if (standing.length === stands.length || tip === undefined) return;
+  keep(
+    context,
+    was,
+    stands,
+    {
+      row: turned({ row: was, standing }, { commit: tip, at: now }),
+      standing,
+    },
+    now,
+  );
+}
+
+/** A workflow run as it ended. */
+interface Ended {
+  readonly runId: number;
+  readonly workflowId: number;
+  readonly attempt: number;
+  /** What started it. */
+  readonly event: string;
+  readonly headOid: Repo.Oid;
+}
+
+/**
+ * A run ended, and wasn't cancelled: a job of its workflow that failed before it and isn't among its jobs was
+ * renamed or taken out, and its failure ends. Not where it may only not have been made: a matrix that was
+ * skipped is one job by another name, and a workflow may make other jobs for a push than for its schedule, so only
+ * a run that the same event started says so.
+ */
+function runEnded(context: Context, run: Ended, now: number): void {
+  const { sql } = context;
+  let seq: number | undefined | null = null;
+  over(
+    context,
+    (s) => {
+      if (
+        s.workflow !== run.workflowId ||
+        s.event !== run.event ||
+        s.key === null
+      )
+        return false;
+      if (seq === null)
+        seq = DefaultChecksSql.movedTo(sql, refOf(context), run.headOid);
+      return (
+        seq !== undefined &&
+        seq > s.seq &&
+        !DefaultChecksSql.saidBy(sql, run.headOid, s.name).some(
+          (said) => said.workflow === s.workflow,
+        ) &&
+        !DefaultChecksSql.skippedFor(sql, run.runId, run.attempt, s.key)
+      );
+    },
+    now,
+  );
+}
+
+/** The workflow at `path` was turned off: nothing runs it again. */
+function workflowOff(context: Context, path: string, now: number): void {
+  over(
+    context,
+    (s) =>
+      s.workflow !== null &&
+      DefaultChecksSql.workflowPath(context.sql, s.workflow) === path,
+    now,
+  );
+}
+
+/** The default branch's workflows were read, and are the files at `paths`: one that isn't among them is gone. */
+function workflowsRead(
+  context: Context,
+  paths: ReadonlySet<string>,
+  now: number,
+): void {
+  over(
+    context,
+    (s) => {
+      if (s.workflow === null) return false;
+      const path = DefaultChecksSql.workflowPath(context.sql, s.workflow);
+      return path !== undefined && !paths.has(path);
+    },
+    now,
+  );
 }
 
 /**
@@ -269,6 +630,18 @@ const saysSo = (words: string, row: DefaultChecksSql.Row): boolean =>
   hasName(words, row.branch) &&
   hasName(words, row.check.name);
 
+/** Who's on it may be another now. */
+function linked(
+  context: Context,
+  row: DefaultChecksSql.Row,
+  now: number,
+): void {
+  const stands = DefaultChecksSql.selectStanding(context.sql, row.sent);
+  const standing =
+    stands ?? standingNow(context.sql, refOf(context), row.decided);
+  keep(context, row, stands, { row, standing }, now);
+}
+
 /**
  * Issue or pull request `number` was opened, edited or commented on with `text` (a comment's, with
  * `comment`), under `title`.
@@ -292,14 +665,22 @@ function written(
   )
     return;
   DefaultChecksSql.putLink(context.sql, number, now);
-  keep(context, row, row, now);
+  linked(context, row, now);
 }
 
 /** Issue or pull request `number` was closed, reopened or retitled: who's on it may be another, or read otherwise. */
 function itemChanged(context: Context, number: number, now: number): void {
   if (!DefaultChecksSql.hasLink(context.sql, number)) return;
   const row = DefaultChecksSql.select(context.sql);
-  if (row !== undefined) keep(context, row, row, now);
+  if (row !== undefined) linked(context, row, now);
 }
 
-export { checksChanged, itemChanged, tipMoved, written };
+export {
+  checksChanged,
+  itemChanged,
+  runEnded,
+  tipMoved,
+  workflowOff,
+  workflowsRead,
+  written,
+};

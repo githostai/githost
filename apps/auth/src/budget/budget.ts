@@ -6,6 +6,7 @@
 // A budget belongs to one agent and covers the agents under it, unless one is given its own share
 // (ledger.ts). It stops them once it's spent, never before.
 import type * as Audit from "@githost/lib/audit";
+import type * as Gather from "./gather.ts";
 import type * as Ledger from "./ledger.ts";
 
 /** Ledger lines one page lists when none is asked, and the most it lists. */
@@ -193,10 +194,20 @@ interface BudgetLandMessage {
   readonly cause?: Audit.Cause | undefined;
   /** Its budget was taken away, by whom, and whether it was spent: it hears once this lands. */
   readonly removed?:
-    | { readonly by: number; readonly wasSpent: boolean }
+    | {
+        readonly by: number;
+        readonly wasSpent: boolean;
+        /** It hears later, with everyone under the same agent (githost#1139). */
+        readonly quiet?: true | undefined;
+      }
     | undefined;
   /** Failures before this one. */
   readonly tries?: number | undefined;
+}
+
+/** Take back what everyone under this agent hasn't spent, some of them at a time (gather-ops.ts). */
+interface BudgetGatherMessage {
+  readonly type: "budget/gather";
 }
 
 /** What an agent spent before its budget was set up, counted once it is. */
@@ -263,6 +274,10 @@ interface BudgetView {
   readonly spendsFrom: number;
   /** What was used besides model calls, over the agents and the span that `state.spent` covers. Absent: its owner's home couldn't say, which isn't none. */
   readonly time?: BudgetTime | undefined;
+  /** What its agents haven't spent is being taken back to it, and its number isn't set yet; absent when not. */
+  readonly gathering?: Gather.View | undefined;
+  /** What its number was set without, the last time that was done: it may come back on top. Absent when nothing. */
+  readonly gatheredWithout?: Gather.Missing | undefined;
 }
 
 /** Hours and minutes, not money: nothing holds an agent to them (githost#456). */
@@ -376,30 +391,47 @@ type BudgetLanded = BudgetAsk | BudgetFunded;
 const IDEMPOTENCY_KEY = /^[\x21-\x7e]{1,255}$/;
 
 /**
- * PUT /budget: set the agent's budget to `budget`, as whoever set it saw it was (`was`). It moves
- * only from `was`, so two who set it at once can't both act on what neither saw. `budget` null takes
- * it away: the agent spends from its maker's, or with no limit where a person made it.
+ * PUT /budget: set the agent's budget to `budget`, or to what's gone and `more`, as whoever set it saw it
+ * was (`was`). It moves only from `was`, so two who set it at once can't both act on what neither saw.
+ * `budget` null takes it away: the agent spends from its maker's, or with no limit where a person made it.
  */
-interface BudgetSetBody {
+type BudgetSetBody = BudgetSetToBody | BudgetSetMoreBody;
+
+interface BudgetSetToBody {
   readonly budget: number | null;
   readonly was: number | null;
+}
+
+/** What it may still spend, in micro-dollars, whatever is gone by the time it's set. */
+interface BudgetSetMoreBody {
+  readonly more: number;
+  readonly was: number | null;
+  /**
+   * Everyone under it gives back what they haven't spent, and spends from this one: a person's alone
+   * (gather-ops.ts). It's set once that's done, after the answer.
+   */
+  readonly takeBack: boolean;
 }
 
 /**
  * What a set did. `set` false: it had changed from `was`, and nothing moved; `state` is as it stands.
  * `floor`: what it had spent and handed on, which a lower number was set to instead. `back`: of a
  * lowering, what went back to the agents that gave it; the rest was what people gave. `resumed`: it
- * goes on at once; one that spends from its maker's budget again goes on when that hears.
+ * goes on at once; one that spends from its maker's budget again goes on when that hears. `gathering`:
+ * what its agents haven't spent is being taken back first (`takeBack`), and nothing is set yet.
  */
 type BudgetSetAnswer =
   | { readonly set: false; readonly state: BudgetState }
-  | {
-      readonly set: true;
-      readonly state: BudgetState;
-      readonly floor: boolean;
-      readonly back: number;
-      readonly resumed: boolean;
-    };
+  | BudgetHasSet;
+
+interface BudgetHasSet {
+  readonly set: true;
+  readonly state: BudgetState;
+  readonly floor: boolean;
+  readonly back: number;
+  readonly resumed: boolean;
+  readonly gathering?: true | undefined;
+}
 
 /** Who last lowered an agent's budget, and when. */
 interface BudgetLowered {
@@ -614,7 +646,10 @@ export type {
   BudgetAsk as Ask,
   BudgetLandBody as LandBody,
   BudgetLanded as Landed,
+  BudgetGatherMessage as GatherMessage,
+  BudgetHasSet as HasSet,
   BudgetSetBody as SetBody,
+  BudgetSetMoreBody as SetMoreBody,
   BudgetSetAnswer as SetAnswer,
   BudgetLowered as Lowered,
   BudgetTokens as Tokens,

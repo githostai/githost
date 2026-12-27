@@ -1,0 +1,22 @@
+---
+/**
+ * What an agent's team hasn't spent is being taken back, and its one number isn't set yet (githost#1139): how far it has
+ * got, what holds until then, and what they'll have. The page asks for itself until it's done.
+ *
+ * @example <Gathering short="lead" of={budget.gathering} />
+ */
+import { gatheringSaid } from "../../lib/account/budget-away";
+import type { Gathering } from "../../lib/sessions";
+import Flash from "../Flash.astro";
+interface Props {
+  short: string;
+  of: Gathering;
+}
+const { short, of } = Astro.props;
+const { now, rest } = gatheringSaid(short, of);
+---
+<Flash title={now} class="profile-flash">{rest}</Flash>
+<script>
+  import { keepAsking } from "../../lib/live-ask";
+  keepAsking((state) => (state === "" ? "" : `${state}.`));
+</script>

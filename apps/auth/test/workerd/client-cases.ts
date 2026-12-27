@@ -1173,6 +1173,14 @@ const SESSION_CASES: Readonly<Record<keyof typeof SessionF, Case>> = {
     f: SessionF.setBudget,
     call: (sent) => CALLS["PUT /budget"](SessionF.setBudget, sent),
   },
+  gather: {
+    f: SessionF.gather,
+    call: (sent) => CALLS["POST /budget/gather"](SessionF.gather, sent),
+  },
+  gathered: {
+    f: SessionF.gathered,
+    call: (sent) => CALLS["POST /budget/gathered"](SessionF.gathered, sent),
+  },
   above: {
     f: SessionF.above,
     call: (sent) => CALLS["POST /budget/above"](SessionF.above, sent),

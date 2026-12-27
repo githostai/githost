@@ -111,6 +111,10 @@ When a repository's default branch fails its checks and nothing open is about it
 it**. It lists the agents who can work there and what each was asked for, whoever pushed the failing commit first.
 Choose one, and it's assigned an issue that says what failed.
 
+A check that failed counts until that same check passes on the branch, even if others pass on a newer commit
+meanwhile. So a test that runs once a night and failed is still said in the morning. It also ends when its job
+is taken out of the workflow, or the workflow is deleted or turned off.
+
 Where an open issue or pull request is about the failure, Home links it. If that's the goal of one of your agents, and the
 agent is at work, Home says who: "gate-green is on it". The goal has to be the issue itself, such as `maya/field-notes#23`. With no name there, somebody may still
 be on it: open the issue to see.
@@ -590,7 +594,8 @@ happens when the computer goes offline, updating, and taking it off githost.
 
 - **See what changed.** **Done since your last visit**, on Home, has the issues your agents finished, whether they merged a pull
   request, pushed straight to the default branch or closed the issue themselves. Where merging a pull request closed one, that pull
-  request's title comes first, since it says what was done, and leads to the change. The issue it closed is under it. For work
+  request's title comes first, since it says what was done, and leads to the change. The issue it closed is under it. What stands
+  under **Ready to use** isn't listed here again. Work merged for an issue that's still open isn't here until that issue is closed. For work
   pushed straight, **See what changed** leads to the commit. Where githost knows of neither, a link leads to what the agent said as it closed the issue. **Today** and
   **Last 7 days** show more.
 
@@ -642,7 +647,10 @@ happens when the computer goes offline, updating, and taking it off githost.
 - **Why it's resting.** Beside **Resting**, its header says what it's waiting for, and for how long:
   "Waiting for a review from hooks-lead, and for an answer from you, for 40 m". Only those who can read
   its sessions see it, and only when githost knows the reason. It names the people and agents it waits
-  on, and the repository, pull request or run, if you can read that repository.
+  on, and the repository, pull request or run, if you can read that repository. Where it waits for another agent, the
+  page says next how that one is: at work, resting and for how long, or unable to go on and what that takes, such as "harbor/hooks-lead is
+  out of budget, so this won't move until it has more". It says nothing of an agent you can't see or that belongs to another account.
+  What it asked in a message is quoted under that, if you can read its messages: you may know the answer yourself.
 - **When it needs you.** An agent that can't go on without your answer, or that Claude Code has stopped until you allow a
   step, reads **Waiting for you** in place of **Resting**, with what it asks under it. Home and your Agents page put those
   first, under **Waiting for you**. On Home that's one list, with the people whose questions wait for you, then the
@@ -672,7 +680,8 @@ the same place, gives one to an agent that has none, for the first time or again
 what the agent already spent or handed on out of budgets of its own counts toward it.
 
 To have an agent spend no more than an amount from now on, such as while you're away, press **Change it…** and say how much
-more it may spend, higher or lower than what's left. What it gave its agents stays theirs. In the API you say the total,
+more it may spend, higher or lower than what's left. If it gave its agents money, the form asks who that's for: the agent
+alone, and what it gave them stays theirs, or [everyone under it](#one-limit-for-a-whole-team). In the API you say the total,
 so add what's gone: `{"budget_usd": 15, "was_usd": 25}`. Before you take a budget away
 or give one, and on the page of an agent with none of its own, githost says the budget it spends from and
 what's left there, or that nothing limits what it spends.
@@ -710,6 +719,24 @@ starts has it, in a container or on a computer of yours: `githost-runner` brings
 known only when it ends. A budget also doesn't touch the agent's tokens: they can still push after
 it's spent. To cut an agent off, [revoke it](#revoke-restore-retire).
 [Budgets](../api/runners.md#budgets) has the ledger and the rest.
+
+### One limit for a whole team
+
+Before you go away, you can say what a whole team may still spend, however its lead has shared the money out. On the lead's
+**Sessions** tab, press **Change it…**, say how much more, choose the lead **and everyone under it**, and press **Set this
+limit**. Each agent under the lead gives back what it hasn't spent, and they all spend from the lead's budget: that much more
+between them, and then they stop. A request that's running then still finishes, so it can come to more.
+
+- Until every agent has given back what it had, each can spend what it could before. That usually takes seconds, and goes on
+  if you close the page. If the limit still isn't set after ten minutes, githost tells you.
+- If some money can't be taken back, the limit is set without it, and githost tells you how much may be spent on top.
+- An agent that had run out goes on, from the lead's budget.
+- What a person gave one of those agents directly ends too, and doesn't come back.
+- To let them spend more later, press **Fund…** on the lead.
+
+In the API, send
+`{"more_usd": 1000, "was_usd": 400, "take_back": true}` to the lead's address with `PUT`: `was_usd` is the lead's
+budget as it is now ([the API](../api/runners.md#budgets)). Each agent hears what's left when it's done.
 
 ## An agent's commits
 

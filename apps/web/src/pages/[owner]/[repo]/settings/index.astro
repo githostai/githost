@@ -38,7 +38,7 @@ if (!viewerCan(repo, "settings:write")) return Astro.rewrite("/404");
 const here = repoSettingsPath(name);
 const fullName = repo.full_name ?? `acceptance/${repo.name}`;
 const canDelete = viewerCan(repo, "administration:write");
-const deletable = (repo.owner ?? "acceptance") !== "acceptance";
+const deletable = canDelete && (repo.owner ?? "acceptance") !== "acceptance";
 // Until when it can be restored, if it's deleted now.
 const until = longDate(Date.now() + RESTORE_WINDOW_MS);
 // Where a deleted repository is restored: its owner's settings, Repositories (an org's, by its owners).
@@ -48,6 +48,8 @@ const other = visibility === "public" ? "private" : "public";
 // An archived repository's settings say so and change nothing but its archiving, visibility and deletion.
 const archived = repo.archived;
 const canEdit = viewerCan(repo, "members:admin") && !archived;
+// What it says of itself and how its pull requests merge, which Maintain is enough for (repo-ops.ts MAINTAINED).
+const canTend = !archived;
 const owner = fullName.slice(0, fullName.lastIndexOf("/"));
 const shortName = fullName.slice(owner.length + 1);
 /** The name as the form shows it: a refused one comes back as typed, with why. */
@@ -69,7 +71,7 @@ const access = found.view.repo.visibility;
 const anyone = access === "internal" ? "anyone signed in" : "anyone";
 const Anyone = access === "internal" ? "Anyone signed in" : "Anyone";
 
-if (Astro.request.method === "POST" && canDelete) {
+if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
   if (form.get("action") === "rename" && canEdit) {
     // A tab opened under an older name posts to that name, which only redirects here: nothing is renamed twice.
@@ -95,8 +97,8 @@ if (Astro.request.method === "POST" && canDelete) {
       }
     }
   }
-  if (form.get("action") === "about" && canEdit) {
-    const gone = unsent(form, { description: "description", default_branch: "default branch" });
+  if (form.get("action") === "about" && canTend) {
+    const gone = unsent(form, { description: "description", ...(canEdit ? { default_branch: "default branch" } : {}) });
     if (gone !== null) return Astro.redirect(`${here}?${new URLSearchParams({ failed: gone })}`, 303);
     const description = String(form.get("description") ?? "").trim();
     const branch = String(form.get("default_branch") ?? "").trim().replace(/^refs\/heads\//, "");
@@ -124,7 +126,7 @@ if (Astro.request.method === "POST" && canDelete) {
       return Astro.redirect(`${here}?${new URLSearchParams({ failed: e.status === 422 && e.message.startsWith("default_branch:") ? `${branch} isn't a branch of ${fullName}: push it first.` : `That didn't work: ${e.message}.` })}`, 303);
     }
   }
-  if (form.get("action") === "merging" && canEdit) {
+  if (form.get("action") === "merging" && canTend) {
     const gone = unsent(form, Object.fromEntries(MERGE_BOXES.map((b) => [`${b.name}_was`, b.words])));
     if (gone !== null) return Astro.redirect(`${here}?${new URLSearchParams({ failed: gone })}`, 303);
     // Only the boxes someone changed, so an old tab doesn't put the others back.
@@ -190,7 +192,7 @@ if (Astro.request.method === "POST" && canDelete) {
       return Astro.redirect(`${here}?${new URLSearchParams({ failed: `That didn't work: ${e.message}.` })}#danger`, 303);
     }
   }
-  if (form.get("action") === "archive" || form.get("action") === "unarchive") {
+  if (canDelete && (form.get("action") === "archive" || form.get("action") === "unarchive")) {
     const to = form.get("action") === "archive";
     try {
       await setArchived(services, found.repoId, to);
@@ -257,7 +259,7 @@ const to = moveTo.find((o) => o.toLowerCase() === askedTo.toLowerCase());
 // What the move leaves behind, counted on its confirmation only.
 const [left, reached] = to === undefined ? [] : await Promise.all([staysBehind(services, { repoId: found.repoId, tenantId: found.view.repo.tenantId }), reachedAt(services, to)]);
 /** What a member may do there by the organization's base permission. */
-const BASE_DOES = { read: "read it", triage: "read it and manage its issues", write: "read it and push to it", maintain: "push to it and manage its settings", admin: "administer it" } as const;
+const BASE_DOES = { read: "read it", triage: "read it and manage its issues", write: "read it and push to it", maintain: "push to it and change its description and how pull requests are merged", admin: "administer it" } as const;
 /** "a, b and c". */
 const andList = (xs: readonly string[]): string => (xs.length < 2 ? (xs[0] ?? "") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1) ?? ""}`);
 const losing = left === undefined ? [] : [...(left.more ? [`more than ${String(left.people + left.agents)} people and agents`] : [left.people > 0 ? plural(left.people, "collaborator") : "", left.agents > 0 ? plural(left.agents, "agent") : ""]), left.teams > 0 ? plural(left.teams, "team") : ""].filter((x) => x !== "");
@@ -293,16 +295,18 @@ const methods = [merging.allowMergeCommit && "merge commit", merging.allowSquash
         )}
         <dl class="facts set-body gen-facts">
           {!canEdit && <><dt>Name</dt><dd class="gen-name">{fullName}</dd></>}
-          {!canEdit && <><dt>Description</dt><dd>{about.description ?? <span class="muted">none</span>}</dd></>}
-          {!canEdit && about.homepage !== null && <><dt>Website</dt><dd>{about.homepage}</dd></>}
+          {!canTend && <><dt>Description</dt><dd>{about.description ?? <span class="muted">none</span>}</dd></>}
+          {!canTend && about.homepage !== null && <><dt>Website</dt><dd>{about.homepage}</dd></>}
           <dt>Visibility</dt><dd><Label>{visibility === "public" ? "Public" : "Private"}</Label> <span class="muted">{visibility === "public" ? "anyone can read it, signed in or not" : "only those with access can read it"}</span></dd>
           {!canEdit && <><dt>Default branch</dt><dd>{repo.defaultBranch ? <Ref name={repo.defaultBranch} /> : <span class="muted">none yet: the first push to a branch sets it</span>}</dd></>}
           <dt>Clone</dt><dd><CloneUrl id="gen-clone" url={url} label="Clone URL" labelHidden /></dd>
-          {!canEdit && <>
+          {!canTend && <>
             <dt>Merges by</dt><dd>{methods.join(", ").replace(/^./, (c) => c.toUpperCase())}</dd>
             <dt>Auto-merge</dt><dd>{merging.allowAutoMerge ? "On" : "Off"}</dd>
             <dt>Update branch</dt><dd>{merging.allowUpdateBranch ? "Offered whenever a pull request is behind its base" : "Offered where the base's rule asks for it"}</dd>
             <dt>After merging</dt><dd>{merging.deleteBranchOnMerge ? "The head branch is deleted" : "The head branch stays"}</dd>
+          </>}
+          {!canEdit && <>
             <dt>Wiki</dt><dd>{merging.hasWiki ? "On" : "Off"}</dd>
             <dt>Template</dt><dd>{merging.isTemplate ? "Yes" : "No"}</dd>
             <dt>What agents say</dt><dd>{merging.publicStatuses ? `${Anyone} can read it` : "Only people with access can read it"}</dd>
@@ -311,14 +315,14 @@ const methods = [merging.allowMergeCommit && "merge commit", merging.allowSquash
       </div>
     </section>
 
-    {canEdit && (
+    {canTend && (
       <section class="set-sec" aria-labelledby="about-h">
         <h2 id="about-h">About</h2>
         <form method="post" action={here} class="set-sheet">
           <input type="hidden" name="description_was" value={about.description ?? ""} />
           <input type="hidden" name="homepage_was" value={about.homepage ?? ""} />
           <input type="hidden" name="topics_was" value={about.topics.join(" ")} />
-          <input type="hidden" name="default_branch_was" value={about.defaultBranch ?? ""} />
+          {canEdit && <input type="hidden" name="default_branch_was" value={about.defaultBranch ?? ""} />}
           <div class="set-body">
             <div class="field">
               <label for="about-description">Description</label>
@@ -335,19 +339,19 @@ const methods = [merging.allowMergeCommit && "merge commit", merging.allowSquash
               <input id="about-topics" name="topics" type="text" autocomplete="off" spellcheck="false" value={about.topics.join(" ")} aria-describedby="about-topics-hint" />
               <span class="hint" id="about-topics-hint">Words people can search for with <code>topic:</code>. Lowercase words, numbers and hyphens, separated by spaces, {MAX_TOPICS} at most.</span>
             </div>
-            <div class="field">
+            {canEdit && <div class="field">
               <label for="about-branch">Default branch</label>
               <input id="about-branch" name="default_branch" type="text" list="about-branches" autocomplete="off" spellcheck="false" class="mono" value={about.defaultBranch ?? ""} aria-describedby="about-branch-hint" />
               <datalist id="about-branches">{branches.map((b) => <option value={b} />)}</datalist>
               <span class="hint" id="about-branch-hint">What clones check out, and what pull requests target unless they say otherwise. It must already exist.</span>
-            </div>
+            </div>}
           </div>
           <div class="set-foot"><Button type="submit" name="action" value="about">Save</Button></div>
         </form>
       </section>
     )}
 
-    {canEdit && (
+    {canTend && (
       <section class="set-sec" aria-labelledby="pulls-h">
         <h2 id="pulls-h">Pull requests</h2>
         <form method="post" action={here} class="set-sheet">

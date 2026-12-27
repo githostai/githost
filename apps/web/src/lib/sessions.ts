@@ -14,11 +14,11 @@ import type {
 } from "@githost/lib/remote-control";
 import type { SessionSetup } from "@githost/lib/session-setup";
 import { issuePath } from "./format";
-import { usd, usdDown, usdExact, usdRow } from "./money";
+import { usd, usdBudget, usdDown, usdExact, usdRow } from "./money";
 import type { Goal } from "./goal";
 import type { StartCause } from "./started";
 
-export { usd, usdDown, usdExact, usdRow };
+export { usd, usdBudget, usdDown, usdExact, usdRow };
 export { sessionWords } from "./session-words.ts";
 export { ledgerChange, type LedgerEntry, type LedgerState } from "./ledger.ts";
 
@@ -291,6 +291,34 @@ export interface Budget {
    * began, where that's later. Null: the page didn't ask, or its owner's home couldn't say.
    */
   below: { spent: number; since: number | null } | null;
+  /** What its agents haven't spent is being taken back to it, and its number isn't set yet (githost#1139). */
+  gathering?: Gathering | undefined;
+  /** What that number was set without, since it couldn't be taken back; absent when nothing. */
+  gatheredWithout?: GatheredWithout | undefined;
+}
+
+/** Money a team's one number was set without: it may still be spent on top. */
+export interface GatheredWithout {
+  /** In dollars, and of how many agents. */
+  readonly usd: number;
+  readonly agents: number;
+  /** One of them, by login; null where nobody has a name for it. */
+  readonly login: string | null;
+}
+
+/** How far taking back what everyone under an agent hasn't spent has got. */
+export interface Gathering {
+  /** What they may spend in all once it's done, in dollars. */
+  readonly more: number;
+  /** Whoever pressed, by login. */
+  readonly by: string;
+  /** Agents found so far, and how many of them still have something to give back. */
+  readonly agents: number;
+  readonly waiting: number;
+  /** How many keep a budget of their own. */
+  readonly kept: number;
+  /** The first of those it waits for longest, by login; one nobody has a name for is left out. */
+  readonly silent: readonly string[];
 }
 
 /**
@@ -306,7 +334,7 @@ export function budgetWords(b: Budget): {
   const gone = b.spent + b.allotted;
   const over = gone > total;
   return {
-    spent: `${usdDown(b.spent)} spent of ${usdExact(total)}`,
+    spent: `${usdDown(b.spent)} spent of ${usdBudget(total)}`,
     rest: over
       ? `${usd(gone - total)} over`
       : `${usdDown(b.headroom ?? total - gone)} left`,
