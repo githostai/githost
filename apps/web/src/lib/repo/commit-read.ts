@@ -28,6 +28,7 @@ import {
   type GoalThen,
   issuesOf,
   jobOf,
+  showsAll,
   since,
 } from "./one-job.ts";
 import { commitPulls, commitPullsOf, readRepo } from "./read.ts";
@@ -82,6 +83,8 @@ export interface StraightIn {
   readonly top: WordsAtTop | undefined;
   /** Whether what's compared is all the agent did there then, as far as githost knows. */
   readonly whole: boolean;
+  /** The comparison can't show all of it: a push was forced, or it changes more files than are listed. */
+  readonly missed: boolean;
   /** The commit its pages are seen at: the last of the job. */
   readonly head: string;
   /** The web pages it left changed or new, those likeliest to have lost something first; `pagesMore` where there may be others. */
@@ -343,13 +346,21 @@ async function straightIn(
     between === undefined
       ? code
       : { changedFiles: () => between, texts: code.texts };
-  const [files, words, itsGoal, may] = await Promise.all([
+  const [compared, words, itsGoal, may] = await Promise.all([
     between === undefined
-      ? commit.files
+      ? {
+          files: commit.files,
+          listed: commit.totalFiles < FILES,
+          from: parent,
+        }
       : between.then(
-          (read) => read.files,
+          (read) => ({
+            files: read.files,
+            listed: read.files.length < FILES,
+            from: read.mergeBase,
+          }),
           // The words say that they couldn't be read.
-          () => [],
+          () => ({ files: [], listed: false, from: null }),
         ),
     wordsChanged(reads, at.name, {
       number: undefined,
@@ -364,6 +375,7 @@ async function straightIn(
       ? undefined
       : mayAnswer(s, push.by.id, push.by.login, waits),
   ]);
+  const { files } = compared;
   // Before the issue was opened, or under another goal, it was at something else.
   const apart = [...push.apart, ...(job?.beside ?? [])]
     .filter(
@@ -380,13 +392,12 @@ async function straightIn(
     whole !== undefined &&
     together.length === PUSHED &&
     whole.old === first?.old;
-  // Compared from what the branch held before it: after a forced push it isn't, and what that threw away is in neither.
-  const before = from?.push.old ?? mine?.old;
-  const fromThere =
-    words === undefined ||
-    words === "unread" ||
-    (words.listed && words.from === before);
-  const complete = apart.length === 0 && !pagesMore && !atLeast && fromThere;
+  // Where no page of words changed it's asked too: one may be past the files listed, or in what a forced push threw away.
+  // And its other pushes are known to be there, where their commits couldn't be read.
+  const missed =
+    (job === undefined && push.run.length > 1) ||
+    !showsAll(compared, from?.push ?? mine);
+  const complete = apart.length === 0 && !pagesMore && !atLeast && !missed;
   return {
     by: push.by.login,
     gone: read?.gone,
@@ -400,6 +411,7 @@ async function straightIn(
     words,
     top: wordsAtTop(words, { files, whole: complete }),
     whole: complete,
+    missed,
     head: whole?.new ?? commit.oid,
     pages: pagesLeft(files, words),
     pagesMore,
@@ -519,7 +531,7 @@ export async function wordsIn(
   const straight =
     pulls.length > 0 ? undefined : await straightIn(s, at, commit);
   if (straight === undefined) return "apart";
-  if (straight.words === undefined) return "wordless";
+  if (straight.words === undefined) return straight.whole ? "wordless" : "part";
   if (straight.words === "unread") return "unread";
   return straight.top ?? "part";
 }

@@ -168,10 +168,7 @@ export function wordsAtTop(
       uncompared: [],
     };
   const compared =
-    work.whole &&
-    words.listed &&
-    words.more === 0 &&
-    pages.length === words.pages.length;
+    work.whole && words.more === 0 && pages.length === words.pages.length;
   const uncompared = compared
     ? others
         .filter((f) => !["added", "copied", "deleted"].includes(f.status))

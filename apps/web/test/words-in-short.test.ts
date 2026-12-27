@@ -116,8 +116,6 @@ const top = (
       more: 0,
       others: [],
       besides: [],
-      listed: true,
-      from: "old",
       ...read,
     },
     { files, whole },
@@ -176,7 +174,7 @@ void test("what was changed comes before that nothing is gone, which is said onl
     said.changed?.filter((r) => r.is !== "same").map((r) => r.text.trim()),
     ["an", "no"],
   );
-  for (const less of [{ whole: false }, { listed: false }, { more: 1 }]) {
+  for (const less of [{ whole: false }, { more: 1 }]) {
     const part = top([TURNED], less);
     assert.equal(part?.says, "1 sentence was changed");
     assert.equal(part.none, undefined);
@@ -220,7 +218,6 @@ void test("that every sentence is there is said only where all of it was compare
   const unread = { is: "unread", path: "long.html" } as const;
   assert.equal(top([added], { whole: false }), undefined);
   assert.equal(top([added], { more: 1 }), undefined);
-  assert.equal(top([added], { listed: false }), undefined);
   assert.equal(top([added, unread]), undefined);
   // The same words with other capitals aren't there word for word.
   const alike = top([compared(["We keep a deposit."], ["We keep a Deposit!"])]);

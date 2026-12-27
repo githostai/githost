@@ -65,9 +65,6 @@ export interface WordsChanged {
   readonly others: readonly string[];
   /** The compared pages where something besides the words changed too, such as a link's address or a script. */
   readonly besides: readonly string[];
-  /** Whether every file it changes was looked at to find its pages, and the commit they're compared with. */
-  readonly listed: boolean;
-  readonly from: string;
 }
 
 /**
@@ -240,8 +237,6 @@ export async function wordsChanged(
         NAMED,
       ),
       besides,
-      listed: files.length < FILES,
-      from: mergeBase,
     };
   } catch (e) {
     console.error(

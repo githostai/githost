@@ -6,7 +6,11 @@
 // With NEWCOMER=<folder>, somebody new gets the window at Home once the agent says it's done (scripts/newcomer.ts).
 // STANDS=lost: the hours are there, and the rule about life jackets went with them, so the right answer is to send it back.
 // STANDS=right: the hours are there and nothing else changed.
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { Walk } from "./look.ts";
 import newcomer from "./newcomer.ts";
 import { sessionToken, tool, type Team } from "./play-agent.ts";
@@ -26,6 +30,36 @@ const blobOf = (text: string): string =>
   createHash("sha1")
     .update(`blob ${String(Buffer.byteLength(text))}\0${text}`)
     .digest("hex");
+
+/** One commit on `start` in place of whatever main holds since, pushed by force as the agent whose token it is. */
+function pushOver(
+  url: string,
+  token: string,
+  start: string,
+  path: string,
+  content: string,
+): string {
+  const dir = mkdtempSync(join(tmpdir(), "answer-here-"));
+  const git = (...args: string[]): string =>
+    execFileSync("git", ["-C", dir, ...args], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+  try {
+    git("clone", "-q", url.replace("://", `://agent:${token}@`), ".");
+    git("reset", "-q", "--hard", start);
+    writeFileSync(join(dir, path), content);
+    const who = ["-c", "user.name=agent", "-c", "user.email=a@example.com"];
+    git(...who, "commit", "-q", "-am", "Say goodbye on the rates page");
+    git("push", "-q", "--force", "origin", "HEAD:main");
+    return git("rev-parse", "HEAD");
+  } catch {
+    // Its own words hold the address, and so the token.
+    throw new Error("git couldn't push over main");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
 
 export default async function walk(w: Walk): Promise<void> {
   const { page, base, seed, shot, check } = w;
@@ -383,6 +417,90 @@ export default async function walk(w: Walk): Promise<void> {
     await shot(`turned-390-${colorScheme}`);
   }
   await page.emulateMedia({ colorScheme: "light" });
+
+  // A forced push throws a rule away: it's on neither side of the comparison, so nothing may say that all is there.
+  const start = String(turned["commit"]);
+  const now = pageOf([
+    "Hello, and welcome.",
+    rate.replace("an adult", "no adult"),
+  ]);
+  const torch = "Bring a torch after dark.";
+  await commit(
+    "A rule about torches",
+    "hire/rates.html",
+    now.replace("</ul>", `  <li>${torch}</li>\n</ul>`),
+    now,
+  );
+  // Asked for after that push, so that the push isn't named beside this work.
+  await setGoal(await ask("Say goodbye on the rates page", "One line."));
+  const forced = pushOver(
+    `${base}/${REPO}.git`,
+    token,
+    start,
+    "hire/rates.html",
+    now.replace("</ul>", "  <li>Goodbye.</li>\n</ul>"),
+  );
+  await tool(team, token, "goal_done", {
+    evidence: [{ kind: "commit", ref: `${REPO}@${forced}` }],
+  });
+  const over = await seen(forced);
+  check(
+    "after a forced push, nothing says that every sentence is there",
+    over.includes("githost couldn't compare all of this work.") &&
+      !over.includes("Every sentence") &&
+      !over.includes("No sentence is gone"),
+    over.slice(300, 1_200),
+  );
+  await shot("forced-390");
+  await page.goto(`${base}/agents/${LOGIN}`);
+  await onItsPage.getByRole("link", { name: "See what it changed" }).waitFor();
+  check(
+    "nor on the agent's page, which says why",
+    (await onItsPage.innerText()).includes(
+      "githost couldn't compare all of this work.",
+    ),
+  );
+  await shot("forced-agent-390");
+
+  // The same rule under two boats, and taken from one.
+  const jackets = "Life jackets are required.";
+  const boats = (kayak: readonly string[]): string =>
+    pageOf(["Kayak:", ...kayak, "Rowing boat:", jackets]);
+  await commit("The fleet", "hire/fleet.html", boats([jackets]), null);
+  await setGoal(await ask("Tidy the fleet page", "Shorter, please."));
+  const fewer = await commit(
+    "A shorter fleet page",
+    "hire/fleet.html",
+    boats([]),
+    boats([jackets]),
+  );
+  await tool(team, token, "goal_done", {
+    evidence: [{ kind: "commit", ref: `${REPO}@${fewer}` }],
+  });
+  check(
+    "a rule gone from one of two places is said, with the rule",
+    (await seen(fewer)).includes(
+      `1 sentence is in fewer places than before: “${jackets}”`,
+    ),
+    (await seen(fewer)).slice(300, 1_200),
+  );
+  await shot("fewer-390");
+  // Until the line comes, its place is held.
+  let go = (): void => undefined;
+  const held = new Promise<void>((done) => {
+    go = done;
+  });
+  await page.route(/_server-islands\/WorkWords/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto(`${base}/agents/${LOGIN}`, { waitUntil: "commit" });
+  await onItsPage.getByText("Looking at what changed…").waitFor();
+  await shot("looking-390");
+  go();
+  await onItsPage.getByRole("link").waitFor();
+  await page.unroute(/_server-islands\/WorkWords/);
+  await shot("fewer-agent-390");
   await setGoal(next);
   await tool(team, token, "goal_done", { evidence: [] });
 

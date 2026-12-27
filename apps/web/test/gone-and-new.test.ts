@@ -170,6 +170,10 @@ void test("what changed besides the words is noticed, wherever it hides", () => 
       `<div hidden><p class="rule">No dogs.</p></div>`,
     ],
     [`<p class="rule">No dogs.</p>`, `<p class="rule"><s>No dogs.</s></p>`],
+    [
+      `<p class="rule">No dogs.</p>`,
+      `<noscript><p class="rule">No dogs.</p></noscript>`,
+    ],
     [`<script>`, `<style>.rule { display: none }</style><script>`],
     ["<title>Hire", "<title>Boats"],
   ] as const)

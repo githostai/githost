@@ -251,22 +251,13 @@ void test("a read that fails says that it can't be told, and never that nothing 
   }
 });
 
-void test("what it was compared from, whether every file was listed, and what changed besides words are said", async () => {
-  const texts = {
+void test("a page where a link's address changed is named for it", async () => {
+  const got = await host([file("rates.html"), file("hut.html")], {
     "old rates.html": `<p>Open.</p><a href="/pay">Pay</a>`,
     "new rates.html": `<p>Open.</p><a href="/other">Pay</a>`,
-  };
-  const few = await host([file("rates.html")], texts).read();
-  assert.ok(few !== undefined && few !== "unread");
-  assert.deepEqual(
-    [few.from, few.listed, few.besides],
-    ["old", true, ["rates.html"]],
-  );
-  const many = [
-    file("rates.html"),
-    ...Array.from({ length: 99 }, (_, i) => file(`src/a${String(i)}.ts`)),
-  ];
-  const got = await host(many, texts).read();
+    "old hut.html": "<p>Open.</p>",
+    "new hut.html": "<p>Open.</p><p>All year.</p>",
+  }).read();
   assert.ok(got !== undefined && got !== "unread");
-  assert.equal(got.listed, false);
+  assert.deepEqual(got.besides, ["rates.html"]);
 });

@@ -131,6 +131,7 @@ const loadDiff = parent === undefined || from !== undefined ? undefined : (path:
         {pages.length > 0 && <p class="ch-see ink-links">{one ? <a href={pageAt(pages[0] ?? "")}>See the page with its changes</a> : <>See the pages with their changes: {pages.slice(0, PAGES).map((path, i) => <>{i > 0 && ", "}<a href={pageAt(path)} title={path}>{fileOf(path)}</a></>)}{straight.pagesMore ? " and others" : morePages > 0 && ` and ${plural(morePages, "other")}`}</>}</p>}
         {/* The finished page can't show what's missing from it, and a hurried reader may look at nothing else. */}
         {straight.top !== undefined && <WordsAtTop top={straight.top} href="#words-h" />}
+        {straight.missed && straight.words !== "unread" && <p>githost couldn't compare all of this work.</p>}
         {straight.job !== undefined && (
           <>
             <p>The work took <a href={comparePath(name, straight.job.old, straight.job.new)}>{straight.job.atLeast ? "at least " : ""}{plural(straight.job.others + 1, "commit")}</a>{straight.words !== undefined && ", compared here as one"}:</p>

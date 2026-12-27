@@ -212,7 +212,7 @@ const INLINE = new Set(
 );
 
 /** Elements that turn or fold the words inside them, and attributes that hide or restyle them. */
-const TURNING = new Set("del s strike details dialog".split(" "));
+const TURNING = new Set("del s strike details dialog noscript".split(" "));
 const HIDING = /\bhidden\b|\binert\b|\bstyle\s*=/i;
 
 /** A cell ends with a mark, so that a row reads as one: "Marigold · $49.50". */
