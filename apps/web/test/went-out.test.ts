@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Has } from "@githost/repo/deployments";
 import {
+  broughtBy,
   mayHaveIt,
+  stillNotSeen,
   stillThere,
   wentOut,
   type Landed,
@@ -77,6 +79,8 @@ const later: Standing = {
   logUrl: "",
   production: true,
   createdAt: 200,
+  ref: "b".repeat(40),
+  said: { accountId: 7, ownerId: null },
 };
 const over = wentOut([{ ...one, state: "inactive" }]);
 const landed: Landed = {
@@ -188,4 +192,43 @@ void test("what's live, waiting or going out isn't looked into, and at most thre
     environment,
   }));
   assert.equal(mayHaveIt([], many, landed).length, 3);
+});
+
+void test("where it isn't, who put there what is, and from which branch, is said: that's whom to ask (githost#1136)", () => {
+  const put = (over: Partial<Standing>, has: Has) => {
+    const there = [{ ...later, ...over }];
+    return stillThere([], mayHaveIt([], there, landed), landed, () => has);
+  };
+  const [unseen] = put({}, "before");
+  assert.equal(unseen?.by, 7);
+  // The deployment names its commit alone.
+  assert.equal(unseen.from, undefined);
+  const workflow = put(
+    { ref: "refs/heads/release", said: "workflow", logUrl: one.logUrl },
+    "parted",
+  );
+  assert.equal(workflow[0]?.now, "unsure");
+  assert.equal(workflow[0].by, "workflow");
+  assert.equal(workflow[0].from, "release");
+  assert.equal(workflow[0].log, one.logUrl);
+  // Only an account is there to name, and nobody where the change is what's there.
+  assert.deepEqual(broughtBy(put({}, "before")), [7]);
+  assert.deepEqual(broughtBy(workflow), []);
+  assert.deepEqual(broughtBy(put({}, "has")), []);
+});
+
+void test("its agent is offered to put it online only once it's had time to go out by itself", () => {
+  const HALF_AN_HOUR = 30 * 60_000;
+  const unseen = [{ now: "unseen" }] as const;
+  assert.equal(stillNotSeen(unseen, 0, HALF_AN_HOUR - 1), false);
+  assert.equal(stillNotSeen(unseen, 0, HALF_AN_HOUR), true);
+  assert.equal(stillNotSeen([{ now: "unsure" }], 0, HALF_AN_HOUR), true);
+  for (const now of ["live", "going", "waits", "failed", "over"] as const)
+    assert.equal(
+      stillNotSeen([...unseen, { now }], 0, HALF_AN_HOUR),
+      false,
+      now,
+    );
+  // Nothing on record anywhere: githost has nothing to go by.
+  assert.equal(stillNotSeen([], 0, HALF_AN_HOUR), false);
 });

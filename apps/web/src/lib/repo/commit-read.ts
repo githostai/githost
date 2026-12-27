@@ -34,7 +34,7 @@ import {
 import { commitPulls, commitPullsOf, readRepo } from "./read.ts";
 import { type WordsAtTop, wordsAtTop } from "../words-in-short.ts";
 import { pagesLeft } from "./pages-left.ts";
-import type { WentOut } from "../went-out.ts";
+import { broughtBy, type WentOut } from "../went-out.ts";
 import { readWentOut } from "./went-out.ts";
 import { FILES, type WordsChanged, wordsChanged } from "./words-changed.ts";
 
@@ -127,6 +127,8 @@ export interface CommitRead {
   readonly straightIn?: StraightIn | undefined;
   /** Where it went out, and where githost hasn't seen it go: only for one that's on the default branch. */
   readonly places: readonly WentOut[];
+  /** Names whoever put there what's in those, where the commit isn't. */
+  readonly placedBy?: People | undefined;
   /** It's on the default branch, and githost has no record of anything it went out to. False where that couldn't be read. */
   readonly unplaced: boolean;
 }
@@ -481,13 +483,13 @@ async function readAsked(
   };
 }
 
-/** Where a commit went out, once it's on the default branch, and whether that's nowhere known: at most 5 calls (went-out.ts), and none for another. */
+/** Where a commit went out, once it's on the default branch, and whether that's nowhere known: at most 5 calls (went-out.ts), 1 more to name who put something else there, and none for another. */
 async function placesOf(
   s: Services,
   at: { readonly name: string; readonly repoId: number },
   commit: CommitRead["commit"],
   branch: string | undefined,
-): Promise<Pick<CommitRead, "places" | "unplaced">> {
+): Promise<Pick<CommitRead, "places" | "placedBy" | "unplaced">> {
   const { pushedBy } = commit;
   if (
     branch === undefined ||
@@ -501,7 +503,12 @@ async function placesOf(
     { repoId: at.repoId, full: at.name },
     { oid: commit.oid, head: commit.oid, at: pushedBy.at, onDefault: true },
   );
-  return { places, unplaced: places.length === 0 && siteHere !== undefined };
+  const by = broughtBy(places);
+  return {
+    places,
+    placedBy: by.length === 0 ? undefined : await people(s, by),
+    unplaced: places.length === 0 && siteHere !== undefined,
+  };
 }
 
 /**
