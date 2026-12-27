@@ -97,7 +97,7 @@ const people = [...assignees, ...issue.assignees.filter((a) => !assignees.some((
         {fa && <MenuFilter name="assignees_q" value={fa.q} label="Filter people" shown={assignees.length} total={fa.total} noun={["person", "people"]} hash={id("side-assignees")} />}
         <form method="post" class="stack-sm">
           <input type="hidden" name="action" value="assignees" />
-          <ChoicesFind repo={repo} pull={pull} shown={people.length} filtered={fa !== undefined && fa !== null} agents={people.some((a) => kindOf(a) === "Bot" || a.login.includes("/"))} />
+          <ChoicesFind shown={people.length} agents={people.some((a) => a.login.includes("/"))} filtered={fa !== null} what={pull ? "pull request" : "issue"} act="assign" />
           <fieldset data-choices={repo}><legend class="sr-only">Assignees</legend>
             {people.map((a) => <label class="choice" data-name={a.login.toLowerCase()}><input type="checkbox" name="assignee" value={a.login} checked={assigned.has(a.login)} /><span class="choice-what"><Who name={a.login} kind={kindOf(a)} link={false} showKind /></span></label>)}
           </fieldset>

@@ -1,0 +1,39 @@
+---
+/**
+ * Above a list of who can be assigned or asked to review: what choosing an agent does, and, once there's a script and the
+ * list is long, a field that finds somebody by name or by what they were asked for (lib/people-box/choices.ts). The list
+ * is the `fieldset` after it, with `data-choices` its repository, each `.choice` with its lowercased login as `data-name`.
+ *
+ * @example <ChoicesFind shown={people.length} agents what="issue" act="assign" />
+ */
+interface Props {
+  /** How many the list shows. */
+  shown: number;
+  /** An agent is among them. */
+  agents: boolean;
+  /** The menu has a field already (MenuFilter), which this uses. */
+  filtered: boolean;
+  what: "issue" | "pull request";
+  act: "assign" | "ask";
+}
+const { shown, agents, filtered, what, act } = Astro.props;
+/** A list this long is searched, as a new issue's is. */
+const LONG = 8;
+const label = agents ? "Name, or what you asked for" : "Find a person";
+---
+{agents && <p class="hint choices-hint">An agent you {act} is told, and reads this {what} when it's next at work.</p>}
+{!filtered && shown > LONG && <input type="search" class="choices-find" placeholder={label} aria-label={agents ? "Find by name, or by what an agent was asked for" : label} autocomplete="off" spellcheck="false" maxlength="100" hidden />}
+<p class="hint choices-none" data-choices-none aria-live="polite"></p>
+<script>
+  import { followChoices } from "../../lib/people-box/choices";
+
+  followChoices();
+</script>
+<style is:global>
+  .choices-find { width: 100%; }
+  .choices-none:empty { display: none; }
+  /* Under the name, a line of its own, from where the name starts. Two lines, since the word somebody remembers may come late. */
+  .choice:has(> .choice-asked) { flex: none; flex-wrap: wrap; }
+  .choice:has(> .choice-asked) > .choice-what { flex: 1; min-width: 0; }
+  .choice-asked { flex: 0 0 100%; padding-inline-start: calc(1rem + var(--space-inline)); color: var(--fg-muted); font-size: var(--text-meta); line-height: var(--lh-normal); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+</style>

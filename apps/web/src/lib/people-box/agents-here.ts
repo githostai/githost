@@ -210,10 +210,10 @@ async function latest(
     .map((a) =>
       a.type === "Bot" ? offered(a.login, byId.get(a.id)) : person(a.login),
     );
-  if (!saysAsked(from)) return all.slice(0, mostOf(from));
+  if (!saysAsked(from)) return all.slice(0, MOST);
   return withAsked(
     s,
-    hearersFirst(all, near).slice(0, mostOf(from)),
+    hearersFirst(all, near).slice(0, MOST),
     byLogin(found, byId),
   );
 }
@@ -285,7 +285,9 @@ export async function agentsHere(
   except?: string,
 ): Promise<Suggestion[]> {
   const owner = "of" in from ? from.of : (from.in.split("/")[0] ?? "");
-  if (typed === "") return latest(s, from, owner, near, except);
+  // A whole list is told of everybody on it, so it's read by who they are, whenever their work last changed.
+  if (typed === "" && mostOf(from) === MOST)
+    return latest(s, from, owner, near, except);
   if ("of" in from) {
     const { agents, rows } = await tellable(
       s,
