@@ -1307,6 +1307,137 @@ async function main(): Promise<void> {
       },
     );
 
+  // What a person asks for while their computer is off (githost#1156).
+  await check(
+    "starts a person asks for while the computer is off wait for it: back, one begins by itself, one whose issue was closed meanwhile doesn't and says why, and one called off is over at once",
+    async () => {
+      const names = ["waits", "closed", "off"] as const;
+      type Waiting = Session & {
+        held?: { reason: string; lasts?: boolean } | null;
+      };
+      const before = net.opened();
+      await stopGroup(current);
+      await until("gone", 60, async () => {
+        const v = await call<{ online: boolean }>(
+          "GET",
+          "/api/runner",
+          joined.token,
+        );
+        return v.json.online ? undefined : true;
+      });
+      const asked = new Map<
+        string,
+        { login: string; path: string; id: string; issue: number }
+      >();
+      for (const name of names) {
+        const { login } = await ok<{ login: string }>(
+          "POST",
+          "/api/v3/user/agents",
+          person.token,
+          {
+            name: `${name}-${R}`,
+            repositories: [repo.full_name],
+            role: "read",
+          },
+        );
+        const at = join(home, "agents", login);
+        mkdirSync(at, { recursive: true });
+        writeFileSync(
+          join(at, ".fake-claude.json"),
+          JSON.stringify({ sh: ["true"], idleMs: 600_000 }),
+        );
+        const { number } = await ok<{ number: number }>(
+          "POST",
+          `/api/v3/repos/${repo.full_name}/issues`,
+          person.token,
+          { title: `Tonight: ${name}` },
+        );
+        const path = `/api/v3/users/${login}/sessions`;
+        const { id } = await ok<Session>("POST", path, person.token, {
+          runner: runner.id,
+          goal: { repo: repo.full_name, number },
+          message: "Tonight, please.",
+        });
+        asked.set(name, { login, path, id, issue: number });
+      }
+      const of = (name: (typeof names)[number]) =>
+        must1(asked.get(name), name + " wasn't started");
+      const now = async (name: (typeof names)[number]) => {
+        const { path, id } = of(name);
+        const list = await ok<Sessions & Pick<Waiting, "held">>(
+          "GET",
+          path,
+          person.token,
+        );
+        return {
+          held: list.held,
+          session: must1(
+            list.sessions.find((x) => x.id === id),
+            name + "'s session isn't listed",
+          ),
+        };
+      };
+      for (const name of names)
+        await until(name + " held for the computer", 60, async () => {
+          const { held } = await now(name);
+          return held?.reason === "offline" && held.lasts === true
+            ? true
+            : undefined;
+        });
+      await ok(
+        "PATCH",
+        `/api/v3/repos/${repo.full_name}/issues/${of("closed").issue}`,
+        person.token,
+        { state: "closed" },
+      );
+      await ok(
+        "POST",
+        `${of("off").path}/${of("off").id}/cancel`,
+        person.token,
+      );
+      await until("called off with the computer still off", 30, async () =>
+        (await now("off")).session.state === "ended" ? true : undefined,
+      );
+      must(
+        (await now("waits")).session.state === "starting",
+        "the one still waiting isn't starting",
+      );
+      const backAt = Date.now();
+      current = startGithostd();
+      await connected(before);
+      await until("the one still wanted running", 180, async () =>
+        (await now("waits")).session.state === "running" ? true : undefined,
+      );
+      console.log(
+        `  began ${String(Math.round((Date.now() - backAt) / 1000))} s after githost-runner was started`,
+      );
+      const { session: dropped } = await until(
+        "the one whose issue was closed ended",
+        60,
+        async () => {
+          const x = await now("closed");
+          return x.session.state === "ended" ? x : undefined;
+        },
+      );
+      must(
+        dropped.native_id === null &&
+          String(dropped.ended_why).includes(
+            "its issue was closed while it waited",
+          ),
+        `it ended as ${JSON.stringify(dropped)}`,
+      );
+      must(
+        (await now("off")).session.native_id === null,
+        "the one called off ran",
+      );
+      const { path, id } = of("waits");
+      await ok("POST", `${path}/${id}/cancel`, person.token);
+      await until("stopped again", 120, async () =>
+        (await now("waits")).session.state === "ended" ? true : undefined,
+      );
+    },
+  );
+
   await check(
     "stop: ended, by the person, with the unpushed work on ended/<agent>/<time>",
     async () => {

@@ -12,7 +12,7 @@
 //
 // Interleaving
 // - await sendStands: a job may be answered, stopped or removed meanwhile, and its answer finds it so.
-import * as Inbound from "@githost/lib/inbound";
+import type * as Inbound from "@githost/lib/inbound";
 import { failureLine } from "@githost/lib/failure-line";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";

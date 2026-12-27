@@ -5,7 +5,8 @@
 import type { CommentOrder } from "./comment-order.ts";
 import type { DomainResponse, DomainStub } from "@githost/lib/domain-fetch";
 import { fetchDomain, formatAuthorization } from "@githost/lib/domain-fetch";
-import { fromHttpErrorResponse } from "@githost/lib/http-error";
+import { fromHttpErrorResponse, HttpError } from "@githost/lib/http-error";
+import type { Older } from "@githost/lib/older";
 import type { VersionListed } from "@githost/lib/versions";
 import {
   type Since,
@@ -1050,7 +1051,17 @@ async function stillAssigned(
     "GET",
     issuePath(number) + "/still-assigned",
   );
-  return await response.json<Issues.Standing>();
+  const standing =
+    await response.json<Older<Issues.Standing, "open" | "closedAt">>();
+  const { stands, open = stands ? true : undefined, closedAt } = standing;
+  // Read as neither open nor closed, it would say the issue is gone, and end a start for that: it's asked again.
+  if (open === undefined || (closedAt === undefined && !open))
+    throw new HttpError({
+      status: 503,
+      type: "older",
+      message: "The repository can't say yet whether the issue is open",
+    });
+  return { stands, open, closedAt: closedAt ?? null };
 }
 
 /** `DELETE …/reactions/:content`: the caller's own. */
