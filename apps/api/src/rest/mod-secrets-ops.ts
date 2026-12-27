@@ -44,6 +44,8 @@ async function repoRoute(
   if (more.length > 0) return notFound();
   const deps = await depsOf(call, WRITE_METER);
   signedIn(deps);
+  // Before the name is looked up, as every other route reads it (rest/silent-http.ts unlessSilent).
+  const body = method === "PUT" ? await bodyOf(call.request) : {};
   const id = (await repoByName(deps.directory, owner, repo))?.id ?? notFound();
   if (name === undefined) {
     if (method !== "GET") return notAllowed();
@@ -63,12 +65,7 @@ async function repoRoute(
     return new Response(null, { status: 204 });
   }
   if (method !== "PUT") return notAllowed();
-  const made = await grantModSecret(
-    deps.collab,
-    id,
-    name,
-    await bodyOf(call.request),
-  );
+  const made = await grantModSecret(deps.collab, id, name, body);
   return made ? json({}, 201) : new Response(null, { status: 204 });
 }
 
