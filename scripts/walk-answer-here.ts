@@ -127,7 +127,9 @@ export default async function walk(w: Walk): Promise<void> {
     working.slice(0, 1_200),
   );
 
-  await tool(team, token, "goal_done", { evidence: [] });
+  await tool(team, token, "goal_done", {
+    evidence: [{ kind: "commit", ref: `${REPO}@${oid}` }],
+  });
   const waits = await seen(oid);
   check(
     "once it says it's done, Done and Not yet are the only ways to answer",
@@ -188,6 +190,45 @@ export default async function walk(w: Walk): Promise<void> {
   );
   await page.waitForTimeout(500);
   await shot("back-to-the-question-390");
+  // From Home it's one press to what changed and the question, wherever its row is (githost#1142).
+  /** Its row on Home, once the lists there have heard: `there` or gone. */
+  const onHome = async (under: string, there: boolean): Promise<string> => {
+    const section = page.locator("section", {
+      has: page.getByRole("heading", { name: under, exact: true }),
+    });
+    for (let i = 0; ; i++) {
+      await page.goto(`${base}/`);
+      const said =
+        (await section.count()) === 0
+          ? ""
+          : (await section.first().innerText()).replace(/\s+/g, " ");
+      if (said.includes("Put the opening hours") === there || i === 20)
+        return said;
+      await page.waitForTimeout(1_000);
+    }
+  };
+  const fromHome = async (): Promise<void> => {
+    const row = page
+      .locator(".wt li", { hasText: "Put the opening hours on the boats page" })
+      .last();
+    await row.locator('a[href$="/answer"]').first().click();
+    await page.waitForURL((u) => u.pathname !== "/");
+  };
+  const waiting = await onHome("Waiting for you", true);
+  check(
+    "Home says that it's done and waits",
+    waiting.includes("Put the opening hours"),
+    waiting,
+  );
+  await shot("home-waits-390", true);
+  await fromHome();
+  check(
+    "one press on Home opens what changed, with the question under it",
+    page.url().includes(`/commit/${oid}?answer=`) &&
+      (await page.getByRole("heading", { name: "Is this done?" }).count()) ===
+        1,
+    page.url(),
+  );
   const say = async (what: string, words: string, send: string) => {
     const form = page.locator("details.gf-open", { hasText: what }).first();
     await form.locator("summary").click();
@@ -198,6 +239,30 @@ export default async function walk(w: Walk): Promise<void> {
   };
   await say("Not yet…", "The rule about life jackets is gone.", "Send it back");
   await shot("not-yet-said-390", true);
+  const kept = await onHome("What you sent back", true);
+  check(
+    "Home keeps what was sent back, and says that it was",
+    kept.includes("Put the opening hours") &&
+      kept.includes("You said “Not yet”"),
+    kept,
+  );
+  check(
+    "and it no longer waits for her",
+    !(await onHome("Waiting for you", false)).includes("Put the opening hours"),
+  );
+  for (const width of [390, 1440])
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.emulateMedia({ colorScheme });
+      await page.goto(`${base}/`);
+      const over = await page.evaluate<number>(
+        "document.documentElement.scrollWidth - innerWidth",
+      );
+      check(`Home fits ${String(width)}`, over <= 0, over);
+      await shot(`home-back-${String(width)}-${colorScheme}`, true);
+    }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: "light" });
   const back = await seen(oid);
   check(
     "sent back, nothing waits, and a word to it is offered again",
@@ -208,6 +273,19 @@ export default async function walk(w: Walk): Promise<void> {
   check(
     "said again with nothing pushed since, the work that was sent back isn't asked about",
     !(await seen(oid)).includes("Is this done?"),
+  );
+  check(
+    "said again, it waits on Home, and isn't among what was sent back",
+    (await onHome("Waiting for you", true)).includes("Put the opening hours") &&
+      !(await onHome("What you sent back", false)).includes(
+        "Put the opening hours",
+      ),
+  );
+  await fromHome();
+  check(
+    "with nothing given that shows it, its own page takes the answer",
+    page.url().endsWith(`/agents/${LOGIN}#goal`),
+    page.url(),
   );
   const mended = await commit(
     "The rule about life jackets is back",

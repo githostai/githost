@@ -3343,6 +3343,13 @@ jobs:
         ...ada$,
         body: { sentence: "The index is one page." },
       });
+      // What Home's Answer opens: with no work it gave to look at, its own page takes the answer (githost#1142).
+      const toAnswer = await b.get(`${page}/answer`);
+      expect(
+        toAnswer.status === 302 &&
+          toAnswer.location?.endsWith("#goal") === true,
+        `where its goal is answered: ${toAnswer.status} ${toAnswer.location}`,
+      );
       const goals = await b.get(`${page}/goals`);
       expect(
         goals.html.includes("Every note is in the index.") &&
