@@ -1,7 +1,7 @@
 ---
 /**
  * Jobs that agents had before the one they're on, found by the words they were asked in (lib/account/find-agents.ts,
- * githost#1127): what was asked and when, what came of it, and whose it was, which may have retired since. Each leads to
+ * githost#1127): what was asked and when, what came of it, its agent's answer first, and whose it was, which may have retired since. Each leads to
  * that goal among the goals its agent had, and never to what the agent is on now.
  *
  * @example <EarlierJobs earlier={found.earlier} text="insurance" level={3} labelledby="agents-h" after />
@@ -36,17 +36,30 @@ const UNFINISHED = {
   retired: "It retired before it said this was done.",
 } as const;
 const openEnd = (j: FoundJob): string | null => (j.ended === "done" ? null : j.claimedAt !== null && j.ended !== "taken-away" ? null : UNFINISHED[j.ended]);
+/** So much of an answer past its first sentence is shown with it: folded, one line about what the insurance leaves out looked like nothing more to say. */
+const WHOLE = 280;
 const saidOf = (j: FoundJob) => (j.said === null ? null : statusInTwo(j.said.text));
 ---
 <section class:list={["ej", { "ej-after": after }]} aria-labelledby={level === null ? labelledby : "earlier-h"}>
   {level !== null && <Heading id="earlier-h" class="ej-h">Earlier jobs</Heading>}
-  {!after && <p class="ej-note">No agent is on this now. Asked before:</p>}
+  {!after && <p class="ej-note">Asked before, and no agent is on it now:</p>}
   <ol class="ej-list">
     {earlier.jobs.map((j) => {
       const owner = ownerOf(j.login);
       const end = openEnd(j);
       const last = saidOf(j);
       const { called } = j;
+      /** Its answer, before what anybody made of it, unless it said more after that. */
+      const answer = last !== null && (
+        <div class="ej-said">
+          <p class="ej-by">What it last said then:</p>
+          {last.lead !== "" && <p class="markdown status-md" set:html={last.lead} />}
+          {last.rest !== "" && (last.restWords.length <= WHOLE
+            ? <div class="ej-rest markdown status-md" set:html={last.rest} />
+            : <details class="ej-later"><summary>More<span class="sr-only"> of what {agentShown(j.login, owner)} said</span></summary><div class="ej-rest markdown status-md" set:html={last.rest} /></details>)}
+        </div>
+      );
+      const first = called === null || (j.said !== null && j.said.at <= called.at);
       return (
         <li class="ej-row">
           <div class="ej-who">
@@ -59,11 +72,11 @@ const saidOf = (j: FoundJob) => (j.said === null ? null : statusInTwo(j.said.tex
           <div class="ej-job">
             <p class="ej-by">{j.yours ? "You asked" : <><a href={profilePath(j.by)}>{j.by}</a> asked</>} <Time at={j.at} format="words" />{j.issue !== null && <> · <a href={issuePath(j.issue.repo, j.issue.number)}>{`${j.issue.repo}#${String(j.issue.number)}`}</a></>}</p>
             <p class="ej-words"><a href={goalSetPath(j.login, j.at)}>{gist(fromTyped(j.words, text))}</a></p>
+            {first && answer}
             {called !== null && <p class="ej-end">{called.yours ? "You" : <a href={profilePath(called.by)}>{called.by}</a>} {called.onPull ? (called.verdict === "done" ? "merged its pull request" : "asked for changes on its pull request") : called.verdict === "done" ? "said it was done" : "said it wasn't done yet"} <Time at={called.at} format="words" />{!called.onPull && called.reason.trim() !== "" ? <>: <q>{called.reason.trim()}</q></> : "."}</p>}
+            {!first && answer}
             {called?.verdict !== "done" && j.claimedAt !== null && <p class="ej-end">It said it was done <Time at={j.claimedAt} format="words" />, and nobody answered.</p>}
             {end !== null && <p class="ej-end">{end}</p>}
-            {last !== null && last.lead !== "" && <p class="ej-last">What it last said then: <span class="markdown status-md" set:html={last.lead} /></p>}
-            {last !== null && last.lead !== "" && last.rest !== "" && <details class="ej-later"><summary>More<span class="sr-only"> of what {agentShown(j.login, owner)} said</span></summary><div class="ej-rest markdown status-md" set:html={last.rest} /></details>}
           </div>
         </li>
       );
@@ -90,10 +103,10 @@ const saidOf = (j: FoundJob) => (j.said === null ? null : statusInTwo(j.said.tex
   .ej-words { font-size: var(--text-md); line-height: var(--lh-normal); font-weight: var(--fw-semibold); }
   .ej-words a { color: var(--fg-default); text-decoration: underline; text-decoration-color: var(--link-underline); text-underline-offset: 3px; }
   .ej-end { font-size: var(--text-body); }
-  .ej-last { font-size: var(--text-body); color: var(--fg-muted); }
-  .ej-last :global(p) { display: inline; }
+  /* The answer is what they came for: in full ink, before what anybody made of it. */
+  .ej-said { display: flex; flex-direction: column; }
   .ej-later > summary { width: fit-content; min-height: 24px; cursor: pointer; color: var(--fg-muted); font-size: var(--text-sm); }
-  .ej-rest { max-width: 40rem; font-size: var(--text-body); color: var(--fg-muted); overflow-wrap: anywhere; }
+  .ej-said .markdown { max-width: 40rem; font-size: var(--text-body); overflow-wrap: anywhere; }
   @media (max-width: 48rem) { .ej-row { grid-template-columns: minmax(0, 1fr); gap: var(--space-inline); } }
   /* As .said-list, which these stand under: the words get the whole screen's width. */
   @media (max-width: 40rem) { .ej-list { margin-inline: calc(var(--page-pad) * -1); border-radius: 0; border-inline: 0; } .ej-row { padding: var(--gap-rows); } }
