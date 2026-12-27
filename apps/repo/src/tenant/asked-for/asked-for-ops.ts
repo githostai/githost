@@ -35,6 +35,15 @@ const JUDGED = 500;
 /** The longest `q` read. */
 const MAX_QUERY = 256;
 
+/** How many of a reader's own that are done Home hears of an owner, as many as of its closed issues (outcomes-ops.ts). */
+const DONE = 8;
+/** The newest of them read to find those; past them, the answer says there's more. */
+const DONE_SCAN = 10;
+/** How far back Home looks for them, as for closed issues. */
+const DONE_MS = 9 * 86_400_000;
+/** The rows GET /agents/home reads for them, at most (asked-for.test.ts): each, and whether the reader still reads its agent and its issue's repository. */
+const DONE_ROWS = 100;
+
 const invalid = (message: string): HttpError =>
   new HttpError({ status: 422, type: "invalid", message });
 
@@ -382,6 +391,65 @@ function during(
       };
 }
 
+/** What showed a goal done: the pull request whose merge did, or the first pull request or commit given as showing it. */
+function shownBy(call: Listing.GoalCall): AskedFor.DoneJob["shown"] {
+  if (call.pull !== undefined)
+    return {
+      kind: "pull_request",
+      ref: `${call.pull.repo}#${String(call.pull.number)}`,
+    };
+  for (const kind of ["pull_request", "commit"] as const) {
+    const given = call.evidence.find((e) => e.kind === kind);
+    if (given !== undefined) return { kind, ref: given.ref };
+  }
+  return null;
+}
+
+/**
+ * What the reader asked for themselves here that was called done since `since`, the latest first, for Home: of any agent,
+ * whoever leads it, that they may still read. One they set and may no longer read isn't there, nor told of.
+ */
+function doneFor(
+  access: Tenant.ContextAccess,
+  since: number,
+  now: number,
+): AskedFor.DoneJobs {
+  if (StatusOps.lacksForWords(access).length > 0)
+    return { jobs: [], more: false };
+  const { sql } = access.context;
+  const scanned = AskedForSql.selectDoneBy(
+    sql,
+    TenantAuth.principalOf(access).id,
+    Math.max(since, now - DONE_MS),
+    DONE_SCAN,
+  );
+  const repo = readsRepo(access);
+  const jobs = scanned.flatMap((j): AskedFor.DoneJob[] => {
+    const call = ListingGoal.callOf(jsonOf(j.called));
+    return call?.verdict !== "done" ||
+      !ListingOps.readsStatus(access, j.accountId) ||
+      (j.repoId !== null && !repo(j.repoId))
+      ? []
+      : [
+          {
+            accountId: j.accountId,
+            setAt: j.setAt,
+            words: j.words.slice(0, ListingGoal.MAX_WORDS),
+            issue:
+              j.repoId === null || j.number === null
+                ? null
+                : { repoId: j.repoId, number: j.number, title: j.title ?? "" },
+            at: call.at,
+            shown: shownBy(call),
+          },
+        ];
+  });
+  return {
+    jobs: jobs.slice(0, DONE),
+    more: jobs.length > DONE || scanned.length === DONE_SCAN,
+  };
+}
+
 /** The issue a goal is, where it's an issue's name and nothing else, as a page shows its title for it. */
 function namedIn(goal: string): AskedFor.Named | undefined {
   const [, owner, name, number] =
@@ -614,6 +682,8 @@ function deleted({ sql }: Tenant.Context, accountId: number): void {
 export {
   chained,
   deleted,
+  DONE_ROWS,
+  doneFor,
   during,
   find,
   queryOf,

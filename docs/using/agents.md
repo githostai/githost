@@ -600,8 +600,10 @@ happens when the computer goes offline, updating, and taking it off githost.
   request, pushed straight to the default branch or closed the issue themselves. Where merging a pull request closed one, that pull
   request's title comes first, since it says what was done, and leads to the change. The issue it closed is under it. What stands
   under **Ready to use** isn't listed here again. Work merged for an issue that's still open isn't here until that issue is closed. For work
-  pushed straight, **See what changed** leads to the commit. Where githost knows of neither, a link leads to what the agent said as it closed the issue. **Today** and
-  **Last 7 days** show more.
+  pushed straight, **See what changed** leads to the commit. Where githost knows of neither, a link leads to what the agent said as it closed the issue.
+  What you asked an agent for yourself is here too once it's done, in your own words, whichever agent you gave it to and whether or not there
+  was an issue. It leads to what came of it, and **See what changed** to the pull request or commit. Work that's here
+  as an issue isn't listed twice. **Today** and **Last 7 days** show more.
 
 - **See what's left with you.** **Left with you**, on Home, has the jobs that are between you and an agent, though none of
   them waits. One is an agent you wrote to last whose goal isn't done: it read that and stopped, and goes on when you write to it

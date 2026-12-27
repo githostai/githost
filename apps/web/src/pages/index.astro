@@ -66,10 +66,10 @@ const seenRead = home.seen !== UNREAD;
 const far = backOf(Astro.url.searchParams.get("since"));
 const lastVisit = home.seen === UNREAD ? undefined : home.seen;
 const seen = sinceWhen(far, lastVisit, currentZone(), Date.now());
-// The issues closed as done since then, by a merge, a push or an agent, newest first (githost#218); work that closed none isn't here: as far back as the owners' Tenants keep it, 9 days.
+// The issues closed as done since then, by a merge, a push or an agent, and what the reader asked an agent for themselves that's done, newest first (githost#218, githost#1154); work that was neither isn't here: as far back as the owners' Tenants keep it, 9 days.
 const doneHeading = far === "today" ? "Done today" : far === "week" ? "Done in the last 7 days" : lastVisit === undefined ? "Done lately" : "Done since your last visit";
 // Whose repositories those are in: Search lists everything of one owner's, and without one only what involves the viewer (githost#929).
-const doneIn = [...new Set(home.done.map((d) => d.repo.split("/")[0] ?? d.repo))];
+const doneIn = [...new Set(home.done.flatMap((d) => (d.kind === "job" ? [] : [d.repo.split("/")[0] ?? d.repo])))];
 const views = [
   { label: lastVisit === undefined ? "Latest" : "Since your last visit", href: "/", current: far === null },
   { label: "Today", href: "/?since=today", current: far === "today" },
@@ -143,7 +143,7 @@ const newsExact = !(othersToo && (seen !== undefined || (home.readBackTo ?? 0) >
 const newsWords = news.length > 0 && newsExact ? `${plural(news.length, "agent")} said what ${news.length === 1 ? "it's" : "they're"} on` : "";
 const latest = newsExact ? undefined : news[0];
 /** What got done since then says more than who spoke. Counted here only where the page says since when. */
-const finished = home.finished.count === 0 ? "" : `${home.finished.more ? "more than " : ""}${plural(home.finished.count, "issue")} ${home.finished.count === 1 ? "was" : "were"} finished`;
+const finished = home.finished.count === 0 ? "" : `${home.finished.more ? "more than " : ""}${plural(home.finished.count, home.finished.jobs > 0 ? "job" : "issue")} ${home.finished.count === 1 ? "was" : "were"} finished`;
 const sinceWords = finished !== "" ? finished : newsWords;
 
 // Somebody who works with people and has no agents (githost#388): what's ready for them, then their own pull
@@ -396,7 +396,15 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
           <div class="sec-head"><h2 id="done-h">{doneHeading}</h2></div>
           <ul class="sheet hm-done">
               {/* What was done leads, by its pull request's title, and the issue it closed says what was wanted. */}
-              {home.done.map((d) => d.pull !== null ? (
+              {home.done.map((d) => d.kind === "job" ? (
+                <li class="item-row">
+                  <div class="item-main">
+                    {/* In the words they asked it in: that's what somebody back an hour later looks for (githost#1154). */}
+                    <a class="item-title" href={d.href}>{d.title}</a>
+                    <p class="meta-line facts-line"><span>You asked <a href={accountPath(d.agent, "agent")} title={d.agent}>{agentShown(d.agent, ownerOfLogin(d.agent))}</a></span>{d.see !== null && <span><a href={d.see}>See what changed<span class="sr-only">: {d.title}</span></a></span>}<span>done <Time at={d.at} format="words" /></span></p>
+                  </div>
+                </li>
+              ) : d.pull !== null ? (
                 <li class="item-row">
                   <div class="item-main">
                     <a class="item-title" href={d.pull.href}>{d.pull.title}</a>
@@ -413,11 +421,11 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
                 </li>
               ))}
               {home.doneLeft !== 0 && (
-                <li class="hm-done-left ink-links">{home.doneLeft === null ? "And more" : `And ${String(home.doneLeft)} more`}: {doneIn.map((o, i) => <>{i > 0 && ", "}<a href={searchPath(`is:issue is:closed user:${o}`, "issues")}>all closed in {o}</a></>)}</li>
+                <li class="hm-done-left ink-links">{home.doneLeft === null ? "And more" : `And ${String(home.doneLeft)} more`}{doneIn.length > 0 && <>: {doneIn.map((o, i) => <>{i > 0 && ", "}<a href={searchPath(`is:issue is:closed user:${o}`, "issues")}>all closed in {o}</a></>)}</>}.{home.finished.jobs > 0 && <>{" "}<a href={searchPath()}>Search</a> finds what you asked an agent for, by its words.</>}</li>
               )}
             </ul>
           {/* A reader set these beside the day's spend, whose costliest jobs were merged and still open, and took them for all of it (githost#1135). */}
-          <p class="hint">Only issues that are closed. One that's still open may have had work merged.</p>
+          <p class="hint">Issues that are closed, and what you asked an agent for yourself. An issue that's still open may have had work merged.</p>
         </section>
       )}
 
@@ -494,7 +502,7 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
   .hm-begin p { margin: 0; max-inline-size: var(--measure); }
   .hm-start-after { margin: var(--space-parts) 0 0; color: var(--fg-muted); font-size: var(--text-sm); }
   .hm-start-lede { margin: 0 0 var(--space-parts); color: var(--fg-muted); font-size: var(--text-sm); }
-  /* What got done: the issue and its facts, nothing to press but the links. */
+  /* What got done: the issue or the job and its facts, nothing to press but the links. */
   .hm-mine .item-row, .hm-done .item-row { grid-template-columns: minmax(0, 1fr); }
   /* Theirs to move: in ink, where the rest is muted. */
   .hm-yours { color: var(--fg-default); font-weight: var(--fw-medium); }

@@ -2400,8 +2400,8 @@ async function tenantSpent(
   ).json<Older<Spent.Val, "budgets">>();
 }
 
-/** Home's answer, from a Tenant that may not say yet who has no limit. */
-type OlderHome = Omit<Listing.Home, "spend"> & {
+/** Home's answer, from a Tenant that may not say yet who has no limit, or what the caller asked for that's done. */
+type OlderHome = Omit<Older<Listing.Home, "askedFor">, "spend"> & {
   readonly spend: Older<Listing.Spending, "noLimit">;
 };
 

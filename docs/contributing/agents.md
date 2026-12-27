@@ -333,6 +333,12 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
   a link, new readers took it that nothing had changed. So where no commit names it either, the row leads to the last thing
   the agent said there. Home doesn't say that nobody reviewed it: that's on the page it leads to, since somebody whose
   agent always works that way would read it on every row.
+- **And what the reader asked for themselves, once it's called done** ([#1154](https://githost.ai/githost/githost/issues/1154)): a goal in
+  plain words closes no issue, and two new readers of two looked for a job they'd accepted an hour before under "Done lately" and
+  didn't find it. The same call to each owner answers them (`doneFor` in `asked-for-ops.ts`), from every goal's row by who set it and when it was called
+  done (`job_done_by`), so it doesn't matter who leads the agent, or whether it has another job by now. A row has their words, not
+  the pull request's title: that's what they look for. One piece of work is one row: a job that is a listed issue, or that the same
+  pull request or commit finished, gives way to the issue's row (`jobsBeside` in `home/done.ts`).
 - A review it asked for is over the same way: its page looks at the pull request, which it already reads, and not only at
   what the agent said it waits for as its turn ended (`restReviewed` in `rest-words.ts`,
   [#1028](https://githost.ai/githost/githost/issues/1028)).

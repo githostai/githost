@@ -103,6 +103,17 @@ export function onlyCommit(
     : commitNamed(shown.ref, origin);
 }
 
+/** Where the pull request or commit that `shown` names opens here; null for one that's somewhere else, or no name of one. */
+export function shownPath(
+  shown: Pick<Goal.Evidence, "kind" | "ref">,
+  origin: string,
+): string | null {
+  const pull = onlyPull([shown], origin);
+  return pull === null
+    ? (commitNamed(shown.ref, origin)?.href ?? null)
+    : pullPath(pull.repo, pull.number);
+}
+
 /** The issues and pull requests they name, for the page's one lookup of titles. */
 export const shownRefs = (
   evidence: readonly Pick<Goal.Evidence, "ref">[],
