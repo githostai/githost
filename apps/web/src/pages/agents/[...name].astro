@@ -991,7 +991,7 @@ const giveKey = a === null || a.uses.keys === null || !asPerson ? null : (() => 
 const appSaid = a === null ? null : appLine(a.apps, live?.id, { computer: live === undefined ? null : (runners.find((r) => r.id === live.runner && r.kind === "local")?.name ?? null), opens: codespace });
 // To the machine's terminals, whose bar lists its apps: a phone shows one thing at a time, and would show its files.
 // One that stopped is asked for in the message box: its machine's page would wake the machine and not the agent.
-const itsApps = appSaid !== null && appSaid.ask !== null ? `${here}?${new URLSearchParams({ draft: appSaid.ask }).toString()}#write-text` : `${itsMachine}${itsMachine.includes("?") ? "&" : "?"}view=terminal`;
+const itsApps = appSaid !== null && appSaid.ask !== null ? `${here}?write=app#write-text` : `${itsMachine}${itsMachine.includes("?") ? "&" : "?"}view=terminal`;
 const app = appSaid === null ? null : { line: appSaid.line, act: appSaid.act === null ? null : { text: appSaid.act, href: itsApps } };
 const NOTES_WITHOUT_STATUS = 3;
 // The "On" card (OnCard): its newest status, and the notes sent since its status before that, with
@@ -1082,8 +1082,8 @@ const keysThen = startsOn === null || refusedStart !== null || place === null ||
 /** The start form with a place picked where its keys work, or none picked. */
 const startForKeys = sessionsPath(name, { start: "1", on: FOR_KEYS });
 const writeTo = !mayWrite || a.writeTo === null || (a.writeTo.kind === "open" && a.writeTo.repos.length === 0) ? null : a.writeTo;
-// Words another page wrote for them to send (the codespace page's "Tell it…"): filled in, never sent.
-const writeDraft = (Astro.url.searchParams.get("draft") ?? "").slice(0, 16384);
+// An app of its that stopped is asked for in words this page writes: filled in, never sent.
+const writeDraft = Astro.url.searchParams.get("write") === "app" ? (appSaid?.ask ?? "") : "";
 const writeTab = Astro.url.searchParams.get("write") === "comment" ? "comment" : "message";
 // The thread's title, from what the page already read of it.
 const writeTitle = writeTo?.kind !== "thread" ? null : (() => {

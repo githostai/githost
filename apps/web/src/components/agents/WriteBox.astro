@@ -36,7 +36,7 @@ interface Props {
   action: string;
   /** The tab shown first: the page's `?write=`, Message unless it says comment. */
   tab?: "message" | "comment";
-  /** Words to start with, from a page that links here having written them (the codespace page's "Tell it…"). */
+  /** Words to start with, which the page has written or that a send left. */
   draft?: string;
   /**
    * Everyone above it now, by login: each is named, the viewer left out, and the send is refused if

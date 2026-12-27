@@ -69,6 +69,17 @@ export function kept(
   return d?.login === login ? d : undefined;
 }
 
+/** Words for `login` to send from the message box at `at`, unless they've typed something there themselves. */
+export function offer(
+  store: Store,
+  at: string,
+  login: string,
+  text: string,
+): void {
+  if (kept(store, at, login) === undefined)
+    keep(store, at, { login, text, title: "", tab: "message" });
+}
+
 /** Whether `texts` are what's kept in the box on the page at `pathname`. */
 export function holdsAll(
   store: Store,
