@@ -165,6 +165,14 @@ export default async function walk(w: LiveWalk): Promise<void> {
       says,
     );
     console.log(`GOAL ${flat(await page.locator("#goal").innerText())}`);
+    const lost = page.locator("#goal .gone-in");
+    await lost.getByRole("link").waitFor();
+    const over = flat(await lost.innerText());
+    check(
+      "and the line over Done says what's gone (githost#1142)",
+      over.includes("1 sentence is gone") && over.includes(LOST),
+      over,
+    );
     await four("goal", "#goal");
     await line.getByRole("link", { name: "See what it changed" }).click();
     await page.waitForURL(/\/commit\//);
@@ -175,6 +183,10 @@ export default async function walk(w: LiveWalk): Promise<void> {
     );
 
     step("finds the sentence that's gone");
+    const asked = page.locator(".wt-top").first();
+    await asked.waitFor();
+    const gone = flat(await asked.innerText());
+    check("the commit's own page says it too", gone.includes(LOST), gone);
     for (const width of [390, 1440])
       for (const colorScheme of ["light", "dark"] as const) {
         const as = `${String(width)}-${colorScheme}`;
