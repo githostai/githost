@@ -12,6 +12,7 @@ export interface LedgerEntry {
     | "fund"
     | "return"
     | "returned"
+    | "left"
     | "removed";
   amount: number;
   by: string | null;

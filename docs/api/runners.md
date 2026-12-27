@@ -1365,11 +1365,11 @@ or lower its roles.
   the budget it came out of (`back_usd` in the answer says how much did), whose headroom grows by it;
   people's simply stops being there.
 - **Returned on retire.** Retiring hands a budget back too: what's left returns to its maker's
-  budget, what it spent stays spent, and the agents it made move up, those with a budget of their own
+  budget, what people gave it first and apart from what the maker did; what it spent stays spent, and the agents it made move up, those with a budget of their own
   keeping it. An agent a person made keeps what it had. Stopping is a pause: a stopped agent keeps its
   budget.
 - **Recorded.** `GET /api/v3/users/<agent>/budget` shows it, with a ledger row at each change
-  (`set`, `spend`, `allot`, `release`, `fund`, `return`, `returned`, `removed`) and the state after it, newest
+  (`set`, `spend`, `allot`, `release`, `fund`, `return`, `returned`, `left`, `removed`) and the state after it, newest
   first. What an agent spent in one session on one day is one `spend` row, with its tokens by what they
   cost, at its latest use; `agent` names who spent it when it's another that spends from this budget. A change that isn't a
   spend also carries `before`, the state before it, so it reads on its own: a `set`'s `amount_usd` is
@@ -1377,7 +1377,8 @@ or lower its roles.
   `removed`'s is what was left when its budget was taken away, and its `budget_usd` is null, and what an
   agent it had given some sends back after that goes on to the budget it spends from now, as a `return`; a
   `returned`'s `amount_usd` is what came back to this agent, and its `spent_usd` less `before`'s is
-  what the retired agent spent of what this one gave it. `before` is null for a spend and for the
+  what the retired agent spent of what this one gave it; a `left` is what the retired agent had left of what
+  people gave it, which raises this one's budget. `before` is null for a spend and for the
   first row. The agent's own `whoami`, over MCP, shows its budget too.
 - **`spent_below_usd`** is the part of `spent_usd` that agents below it spent from its budget, retired ones included.
 - **Its repository's hooks hear it too.** When a budget is used up by work on an issue, the issue's
