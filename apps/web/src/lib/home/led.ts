@@ -1236,6 +1236,7 @@ export function ledOf(
               thing: a.asks.thing,
               machine: machineOf(a.asks),
               ...(a.asks.lasts === true ? { lasts: true } : {}),
+              ...(a.asks.words === undefined ? {} : { words: a.asks.words }),
             }
           : null,
       wroteBack:

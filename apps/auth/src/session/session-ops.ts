@@ -1221,6 +1221,24 @@ function standing(
   return kept !== null && kept.at >= live.since - CLOCKS_APART_MS ? kept : null;
 }
 
+/** How much of what was asked goes to the agent's home, cut here so that a long request never leaves its account whole. */
+const MAX_ASKED = 200;
+
+/**
+ * How what its person asked for begins, while the start waits for their computer: so that Home can say what they'd be
+ * calling off (githost/githost#1156). Only where the person it waits on is the one who asked: somebody else's words
+ * aren't theirs to read for owning the computer.
+ */
+const wordsAsked = (
+  held: Session.MachineAsk,
+  live: Session.Val | undefined,
+): { readonly asksWords?: string } => {
+  const words = live?.message?.trim() ?? "";
+  return held.lasts === true && words !== "" && live?.goalSetBy === held.account
+    ? { asksWords: Ending.cutTo(words, MAX_ASKED) }
+    : {};
+};
+
 /**
  * Tell the agent's home Tenant its run (account/run): its compact state and what its live session
  * is on, where either changes. The listing row's run until step 5's run transitions replace it.
@@ -1281,6 +1299,7 @@ function recordRun(
             asksMachine: held.runner.name,
             asksMachineName: held.runner.displayName,
             ...(held.lasts === true ? { asksLasts: true } : {}),
+            ...wordsAsked(held, live),
           }
         : {
             asks: asks?.account ?? null,

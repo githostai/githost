@@ -146,6 +146,8 @@ export interface WaitingRow {
   readonly closes: string | null | undefined;
   /** Its start waits for a computer however long that takes, and the reader may call it off (githost/githost#1156). */
   readonly callsOff?: true | undefined;
+  /** With `callsOff`: how what the reader asked for begins, in their own words, where they asked in any. */
+  readonly asked?: string | undefined;
 }
 
 /** What each kind in the reader's Inbox says of who asked, before its title. */
@@ -313,7 +315,7 @@ const heldRow = (
   login: string,
 ): Pick<
   WaitingRow,
-  "quote" | "words" | "on" | "act" | "closes" | "callsOff"
+  "quote" | "words" | "on" | "act" | "closes" | "callsOff" | "asked"
 > => ({
   quote: null,
   words: held.line,
@@ -321,6 +323,7 @@ const heldRow = (
   act: held.at ?? { label: "Open its page", href: accountPath(login, "agent") },
   closes: undefined,
   ...(held.lasts ? { callsOff: true } : {}),
+  ...(held.asked === undefined ? {} : { asked: held.asked }),
 });
 
 /**

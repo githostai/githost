@@ -540,6 +540,7 @@ describe("the owner's listing row", () => {
           machine: null,
           machineName: null,
           lasts: false,
+          words: null,
         },
         null,
         null,
@@ -1242,6 +1243,7 @@ describe("the owner's listing row", () => {
               machine: null,
               machineName: null,
               lasts: false,
+              words: null,
             },
             null,
             s,
@@ -1768,6 +1770,7 @@ describe("the owner's listing row", () => {
       machine: null,
       machineName: null,
       lasts: false,
+      words: null,
     };
     const run = (
       sql: SqlStorage,
@@ -1926,6 +1929,7 @@ describe("the owner's listing row", () => {
           machine: null,
           machineName: null,
           lasts: false,
+          words: null,
         },
         null,
         null,
@@ -4436,6 +4440,31 @@ describe("the owner's listing row", () => {
     await deliver(AGENT, [held(23, "starting", "offline")]);
     expect((await row())?.asks).toMatchObject({ thing: "offline" });
     expect((await row())?.asks).not.toHaveProperty("lasts");
+    // How what they asked for begins goes with it, to them and nobody else, and leaves the row with it too.
+    const worded = { ...lasting, asksWords: "Build the site tonight" };
+    await deliver(AGENT, [held(24, "starting", "offline", A.person, worded)]);
+    expect(await listed()).toMatchObject({
+      asks: { words: "Build the site tonight" },
+    });
+    await deliver(AGENT, [
+      held(25, "starting", "offline", A.person + 1, worded),
+    ]);
+    expect((await row())?.asks).toMatchObject({
+      words: "Build the site tonight",
+    });
+    expect(JSON.stringify(await listed())).not.toContain("tonight");
+    await deliver(AGENT, [held(26, "starting", null)]);
+    await deliver(AGENT, [held(27, "starting", "offline", A.person, lasting)]);
+    expect((await row())?.asks).not.toHaveProperty("words");
+    // Longer than its account ever sends, they aren't kept, and the rest is.
+    await deliver(AGENT, [
+      held(28, "starting", "offline", A.person, {
+        ...lasting,
+        asksWords: "x".repeat(201),
+      }),
+    ]);
+    expect((await row())?.asks).toMatchObject({ lasts: true });
+    expect((await row())?.asks).not.toHaveProperty("words");
   });
 
   it("counts the team's money again with revoked agents left out", async () => {
@@ -4908,6 +4937,7 @@ describe("the owner's listing row", () => {
           machine: null,
           machineName: null,
           lasts: false,
+          words: null,
         },
         null,
         null,

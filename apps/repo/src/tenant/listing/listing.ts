@@ -515,6 +515,8 @@ interface ListingAsks {
   readonly machineName: string | null;
   /** The start waits for that computer however long it takes; absent where it ends by itself after a while (githost/githost#1156). */
   readonly lasts?: true | undefined;
+  /** With `lasts`: how what that person asked for begins, in their own words. Told to them alone (asksHeardBy). */
+  readonly words?: string | undefined;
 }
 
 /** Whoever it asked having written back, before it has gone on: whom, and when. */
@@ -544,20 +546,25 @@ const stopUnsaid = <S extends { readonly why?: string | undefined }>(
  * judges its own readers). `organization` is the agents' owner, where that's one. A start held on a person
  * says to them alone which machine and why (githost/program#474); anyone else hears that it's held, and on
  * whom, or that it waits for room, which asks nothing of them. One held on the organization's own computer says so whole to them all: nobody's in particular (githost#763).
+ * What the person asked for goes to them alone, whoever else hears the rest, and only where `words` says that the
+ * reader's token reads what's said to an agent: a service isn't told that it's there (githost/githost#1156).
  */
 function asksHeardBy(
   asks: ListingAsks | null,
   reader: number | null,
   organization: number | null,
+  words: boolean,
 ): ListingAsks | null {
-  return asks === null ||
-    !isHeldOn(asks.on) ||
+  if (asks === null) return null;
+  const heard =
+    words && reader === asks.account ? asks : { ...asks, words: undefined };
+  return !isHeldOn(asks.on) ||
     reader === null ||
     reader === asks.account ||
     asks.account === organization
-    ? asks
+    ? heard
     : {
-        ...asks,
+        ...heard,
         thing: saysToAll(asks.thing) ? asks.thing : null,
         machine: null,
         machineName: null,

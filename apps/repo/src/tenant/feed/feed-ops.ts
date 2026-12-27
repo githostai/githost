@@ -610,6 +610,8 @@ function agentNow(
       row?.asks ?? null,
       reader,
       entity.kind === "Organization" ? entity.tenantId : null,
+      // What it was asked isn't said here, to anybody.
+      false,
     ),
     stands: stands === null ? null : standsFor(stands, reader),
     said:

@@ -1025,6 +1025,19 @@ void test("a start that waits for the reader's computer can be called off, and i
   assert.equal(rowsOf()[0]?.callsOff, undefined);
   const rows = rowsOf(true);
   assert.equal(rows[0]?.callsOff, true);
+  assert.equal(rows[0].asked, undefined);
+  // What they'd be calling off, as they asked for it.
+  const [worded] = waitingOf(
+    from({
+      led: [
+        led("mara/night-build", {
+          asksYou: T0,
+          ask: { ...ask(true), words: "Build the site tonight" },
+        }),
+      ],
+    }),
+  );
+  assert.equal(worded?.asked, "Build the site tonight");
   const closedAt = T0 + HOUR;
   const page = new URL(
     afterClose(

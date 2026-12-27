@@ -545,7 +545,14 @@ async function listedOf(
           ? row.stop
           : Listing.stopUnsaid(row.stop),
       // Whom it waits on is why it waits: for whoever is told that.
-      asks: told ? Listing.asksHeardBy(row.asks, reader, organization) : null,
+      asks: told
+        ? Listing.asksHeardBy(
+            row.asks,
+            reader,
+            organization,
+            words.has(row.accountId),
+          )
+        : null,
       wroteBack: told ? row.wroteBack : null,
       incident: told ? row.incident : null,
       offline: told

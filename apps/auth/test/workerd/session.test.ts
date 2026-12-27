@@ -13580,11 +13580,32 @@ describe("the owner's list", () => {
       );
       expect(answer.status, JSON.stringify(answer.body)).toBe(204);
     };
+    const asked = (words: string | null, by: number): Promise<unknown> =>
+      inAccount(AGENT, (c) =>
+        c.sql.exec(
+          "UPDATE Session SET message = ?, goalSetBy = ? WHERE id = ?",
+          words,
+          by,
+          id,
+        ),
+      );
+    // How what they asked for begins goes with it, cut here however long it was.
+    const long = `Build the site tonight. ${"And check each page. ".repeat(40)}`;
+    await asked(long, ACCOUNTS.person);
     await held(true);
-    expect(await lastRun()).toMatchObject({
-      asksThing: "offline",
-      asksLasts: true,
-    });
+    const run = await lastRun();
+    expect(run).toMatchObject({ asksThing: "offline", asksLasts: true });
+    const said = String(field(run, "asksWords"));
+    expect(said).toMatch(/^Build the site tonight\. .*…$/);
+    expect(said.length).toBeLessThanOrEqual(200);
+    // One that ends by itself says none.
+    await held(false);
+    expect(await lastRun()).not.toHaveProperty("asksWords");
+    // Theirs is the computer, and somebody else asked: those words aren't told to them.
+    await asked("Build the site tonight", ACCOUNTS.person + 1);
+    await held(true);
+    expect(await lastRun()).toMatchObject({ asksLasts: true });
+    expect(await lastRun()).not.toHaveProperty("asksWords");
     const listed = await call(
       AGENT,
       await seal("person"),

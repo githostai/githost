@@ -666,6 +666,13 @@ function parseEvent(v: unknown): StreamEvent | null {
             ...(v.asks !== null && v.asksLasts === true
               ? { asksLasts: true }
               : {}),
+            // Longer than auth cuts them, they aren't kept: the row says nothing of what was asked, and the rest stands.
+            ...(v.asks !== null &&
+            v.asksLasts === true &&
+            isStr(v.asksWords) &&
+            v.asksWords.length <= MAX_ASK_PART
+              ? { asksWords: v.asksWords }
+              : {}),
             answered: v.answered,
             answeredAt: v.answeredAt,
             // Not said, it isn't known, so nothing is made of it.
@@ -1291,6 +1298,7 @@ function applyEvent(
           machine: e.asksMachine,
           machineName: e.asksMachineName,
           lasts: e.asksLasts === true,
+          words: e.asksWords ?? null,
         },
         e.answered === null || e.answeredAt === null
           ? null

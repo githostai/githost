@@ -858,7 +858,8 @@ A start, resume or renewal that a person asked for waits on a computer until tha
 long it takes. Then githost checks that it's still wanted: the goal still stands, its issue is open, and whoever asked
 may still start the agent. If so, the runner gets the job. If not, the session ends as `called-off`, without running.
 Meanwhile the session is `starting`, and `waiting_for` in your agents' listing rows (`GET /user/agents?sort=tree`) has
-`lasts: true`, as `held` does in how the agent stands for a message.
+`lasts: true`, as `held` does in how the agent stands for a message. To the person who asked, and to nobody else, it also
+has `asked`: how what they asked for begins, in their own words, 200 characters at most.
 
 Any other, such as one another agent sent, doesn't wait forever. Fifteen minutes after it was
 queued, if its computer hasn't reported in the last five, it ends as a failed start, `never started`,

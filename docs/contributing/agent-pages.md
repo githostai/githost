@@ -223,7 +223,9 @@ A new fact about an agent is a row, unless somebody has to act on it.
   line under it ("Waiting for you to start laptop: turn it on and run githost-runner there…", `lib/where.ts`
   heldWords); on anyone else's, or one that's full, a plain **Waiting** with its line. A start its person asked for waits
   however long that takes (the hold's `lasts`, githost/githost#1156), so it says that, with **Call it off** beside it here and
-  on Home (`CallItOff.astro`), which ends only a start nothing has taken yet (auth's `DELETE /session?unbegun=1`). An agent's
+  on Home (`CallItOff.astro`), which ends only a start nothing has taken yet (auth's `DELETE /session?unbegun=1`). Home and Agents say how what they asked
+  for begins, since a new reader couldn't tell from Home what they'd be calling off. Those words are kept in the listing's row
+  only where the person it waits for is the one who asked, and told to them alone (`Listing.asksHeardBy`). An agent's
   start that no computer took within repo's 15 minutes reads **Didn't start**, with what to do. A start held on its person's codespace (githost-runner
   not standing by, or not signed in to Claude), or their computer where the page has no runners, comes from the hold
   its sessions' list carries (auth's `held`, chosen as its home's row is), so the two agree (`agent-header.ts`
