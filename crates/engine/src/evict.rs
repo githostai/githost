@@ -139,7 +139,13 @@ pub(crate) fn make_room_for(cfg: &Cfg, repo: &str, bytes: u64) -> Result<(), NoR
         eprintln!("evict: {repo}'s own copies left the cache for a pack of {} MB coming into it", bytes >> 20);
     }
     // Without the margin it may still fit: only what surely can't is refused.
-    if space(&cfg.data).is_some_and(|(free, _)| free < bytes) { Err(NoRoom::Now) } else { Ok(()) }
+    match space(&cfg.data) {
+        Some((free, _)) if free < bytes => {
+            eprintln!("evict: no room for a pack of {} MB coming into {repo}: {} MB free, and what's there is in use", bytes >> 20, free >> 20);
+            Err(NoRoom::Now)
+        }
+        _ => Ok(()),
+    }
 }
 
 /// Whether a pack of `bytes` and its index don't fit in `free`: an index is mostly a tenth of its pack, and more where
