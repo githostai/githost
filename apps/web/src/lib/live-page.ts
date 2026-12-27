@@ -67,6 +67,16 @@ export const refusedMs = (retryAfter: string | null): number => {
   return Number.isFinite(told) ? Math.max(REFUSED_MS, told * 1000) : REFUSED_MS;
 };
 
+/**
+ * How long a page waits after an ask that got no answer, and whether it says so. Once is a passing hiccup: a phone
+ * just woken, or Safari, which drops a page's asks as its reader follows a link, where the line pushed down what they
+ * were pressing (githost#1130). So it asks again soon, and only missed twice in a row says that what's shown may be old.
+ */
+export const missedAsk = (
+  missed: number,
+): { readonly wait: number; readonly say: boolean } =>
+  missed < 2 ? { wait: LIVE_MS, say: false } : { wait: REFUSED_MS, say: true };
+
 /** What a page says while it isn't kept up to date; `until` (ms) where it was told when it may ask again. */
 export const notLive = (until: number | undefined): string =>
   until === undefined
