@@ -2497,8 +2497,18 @@ void describe("server rendering", () => {
     // Stopped as it went to sleep: asked for in the message box, which wakes the agent.
     assert.match(
       await page("ada/ledger-bot"),
-      /Its app stopped after it had rested for a while\. <a href="\/agents\/ada\/ledger-bot\?draft=Please\+start\+your\+app[^"]*#write-text"[^>]*>Start it again<\/a>/,
+      /Its app stopped after it had rested for a while\. <a href="\/agents\/ada\/ledger-bot\?write=app#write-text"[^>]*>Start it again<\/a>/,
     );
+    const box = async (at: string) =>
+      /<textarea id="write-text"[^>]*>([^<]*)<\/textarea>/.exec(
+        await page(at),
+      )?.[1];
+    assert.match(
+      (await box("ada/ledger-bot?write=app")) ?? "no box",
+      /^Please start your app on port /,
+    );
+    assert.equal(await box("ada/builder-1?write=app"), "");
+    assert.equal(await box("ada/ledger-bot?draft=anything"), "");
   });
 
   void test("a live agent's page says what an earlier session left in a codespace, and opens it", async () => {
