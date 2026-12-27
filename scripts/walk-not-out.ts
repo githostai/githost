@@ -492,17 +492,17 @@ export default async function walk(w: Walk): Promise<void> {
         await page.waitForTimeout(400);
         await shot(`asked-${String(width)}-${colorScheme}`);
       }
-    const goal = await api<{ state: string; last_call: unknown }>(
-      "GET",
-      `users/harbor%2F${AGENT}/goal`,
-    );
-    const sent = JSON.stringify(goal);
+    const { goal, last_call: call } = await api<{
+      goal: { state: string } | null;
+      last_call: { reason: string } | null;
+    }>("GET", `users/harbor%2F${AGENT}/goal`);
+    const sent = call?.reason ?? "";
     check(
       "its agent is back at it, with the reader's words and githost's",
-      goal.state === "working" &&
+      goal?.state === "working" &&
         sent.includes("Please put the hours online today.") &&
         sent.includes("gh workflow run deploy.yml"),
-      sent,
+      { state: goal?.state, sent },
     );
     await page.goto(`${base}/${REPO}/pull/${n}`);
     check(

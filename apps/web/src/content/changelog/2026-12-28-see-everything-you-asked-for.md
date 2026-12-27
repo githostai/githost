@@ -14,7 +14,7 @@ says how many wait for you, have stopped, are being worked on or are done.
 Press it for the list, by the day you asked. Each request is there once, in your own words, with what came of it and the last thing its agent
 said, or what it asks you. The latest five that are done also say whether they're online, where githost can tell.
 
-The line appears once you've asked for two things or more, and finished ones stay in the list for a week. If you leave the list open, it's
+The line appears once you've asked for two things or more, and finished ones stay in the list for a week. So does a request that its agent was taken off before it was done, and the list says so. If you leave the list open, it's
 still open when you come back to Home.
 
 Further down on Home, whatever you asked for yourself says **You asked**, so you can tell it from what your agents asked of each other.
