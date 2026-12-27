@@ -5735,7 +5735,8 @@ describe("the pull request tools", () => {
     const says = async (
       who: "agent" | "person",
       more: Record<string, unknown> = {},
-      answered: Record<string, unknown> = { siteNotOnline: true },
+      answered: Record<string, unknown> = { siteNotOnline: "yes" },
+      top: readonly string[] | "refused" = [],
     ) => {
       const w = fakeWorld({
         repo: (s) =>
@@ -5745,6 +5746,30 @@ describe("the pull request tools", () => {
                 body: { ...Object(repoAnswer(s).body), ...answered },
               }
             : repoAnswer(s),
+        reads: () =>
+          top === "refused"
+            ? { status: 503, body: { error: "not now" } }
+            : {
+                status: 200,
+                body: {
+                  ok: true,
+                  value: {
+                    ref: "fix",
+                    commit: "a".repeat(40),
+                    path: "",
+                    entries: top.map((name) => ({
+                      name,
+                      path: name,
+                      type: "blob",
+                      mode: "100644",
+                      oid: "c".repeat(40),
+                      size: 9,
+                    })),
+                    truncated: false,
+                    total: top.length,
+                  },
+                },
+              },
         account: accountAnswer,
       });
       const r = await callTool(w, w.accounts[who].token, "open_pull_request", {
@@ -5762,7 +5787,7 @@ describe("the pull request tools", () => {
       /^opened #7\. Nothing on githost puts this site online.*Can they see it anywhere yet\?.*list it in `after_merge`\. How to put it online: https?:\/\/\S+\/docs\/using\/put-a-site-online\. /,
     );
     const after_merge = [
-      "See whether people can open this online: nothing on githost puts it there. If they can't, ask me",
+      "Nothing on githost puts this site online yet. If people can't see it anywhere, ask me to set that up",
     ];
     expect(asked.endsWith(oneCall({ after_merge }))).toBe(true);
     // Beside whom to ask and what may have to come first: a site's change often waits for a day (githost#1110).
@@ -5780,9 +5805,25 @@ describe("the pull request tools", () => {
     expect(await says("person")).toBe("opened #7");
     // A repository's object still at the release before says nothing of it.
     expect(await says("agent", {}, {})).not.toContain(quiet);
-    expect(await says("agent", {}, { siteNotOnline: false })).not.toContain(
+    expect(await says("agent", {}, { siteNotOnline: "no" })).not.toContain(
       quiet,
     );
+    // A calendar's page can be all script: it's a site's change where the repository has a page.
+    const script = { siteNotOnline: "if-a-page" };
+    for (const page of [
+      "index.html",
+      ".eleventy.js",
+      "eleventy.config.mjs",
+      "astro.config.ts",
+      "_config.yml",
+      "hugo.toml",
+    ])
+      expect(
+        await says("agent", {}, script, ["README.md", page]),
+        page,
+      ).toContain(quiet);
+    for (const top of [["next.md", "server.js"], "refused"] as const)
+      expect(await says("agent", {}, script, top)).not.toContain(quiet);
   });
 
   it("open_pull_request asks an agent that names a day to come, or whose issue does, whether to wait for it (githost#1110)", async () => {

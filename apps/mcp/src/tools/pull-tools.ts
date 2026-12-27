@@ -53,6 +53,7 @@ import {
   viaField,
   editedField,
 } from "./collab-kit.ts";
+import { CODE_PURPOSE, readCode } from "./code-tools.ts";
 import { comingDay } from "./coming-day.ts";
 import { toConfirm } from "./to-confirm.ts";
 import {
@@ -522,6 +523,41 @@ interface JustOpened {
   readonly site: boolean;
 }
 
+/** A page, or the settings of what builds one: Eleventy, Astro, Next, Jekyll, Hugo and their like. */
+const MAKES_A_PAGE =
+  /\.html?$|^\.?(?:eleventy|astro|next|nuxt|svelte|gatsby|docusaurus)[.-](?:config\.)?[cm]?[jt]s$|^_config\.ya?ml$|^hugo\.(?:toml|ya?ml|json)$/i;
+
+/**
+ * Whether the repository has a page at its top, or what builds one, at commit `ref`: a script, a text or a picture that's
+ * changed is then part of a site. A page kept only in a folder isn't looked for, and a top that can't be read counts as
+ * none. One call.
+ */
+async function hasAPage(
+  ctx: ToolContext,
+  repo: { readonly owner: string; readonly name: string },
+  ref: string,
+): Promise<boolean> {
+  try {
+    const top = await readCode(
+      ctx,
+      repo,
+      "tree",
+      { ref, recursive: false, limit: 500 },
+      "open_pull_request",
+    );
+    return (
+      "entries" in top &&
+      top.entries.some((e) => e.type === "blob" && MAKES_A_PAGE.test(e.name))
+    );
+  } catch (error) {
+    // It's open all the same.
+    console.error(
+      failureLine("open_pull_request: whether there's a page", error),
+    );
+    return false;
+  }
+}
+
 /**
  * What an agent that opened a pull request may still have to say about it, in the order it matters, and the one call that
  * says it. Smaller models stop once it's open: nobody hears that it's ready (githost#1113), a day it has to wait for or a
@@ -614,7 +650,7 @@ async function stillToSay(ctx: ToolContext, it: JustOpened): Promise<string> {
     ...(it.site
       ? {
           after_merge: [
-            "See whether people can open this online: nothing on githost puts it there. If they can't, ask me",
+            "Nothing on githost puts this site online yet. If people can't see it anywhere, ask me to set that up",
           ],
         }
       : {}),
@@ -652,7 +688,7 @@ const openPullRequest: Tool = {
         'What only whoever merges can do, and has to do first, each in a short line: ["Move the old photos to the archive"]. When it shouldn\'t go in yet, say so here too, with the day: ["Wait until January 1 to merge: these are next year\'s prices"]. githost adds it to the end of the description. What you can do or check yourself is yours. Leave it out when there\'s nothing for them to do or wait for.',
       ),
       after_merge: mergeLines(
-        "The same, for what's left for them to do once it's merged. When it changes a website or an app and you found nothing that puts `main` online, that's one: [\"Put the new index.html online: I found nothing here that does\"].",
+        "The same, for what's left for them to do once it's merged. When it changes a website or an app and you found nothing that puts `main` online, that's one: [\"Nothing on githost puts this site online yet. If people can't see it anywhere, ask me to set that up\"].",
       ),
       images: IMAGES_SCHEMA,
       draft: { type: "boolean" },
@@ -663,10 +699,11 @@ const openPullRequest: Tool = {
   ),
   annotations: { title: "Open a pull request", ...WRITE_ONCE },
   purpose: COLLAB_PURPOSE,
-  otherPurposes: [GOAL_PURPOSE],
+  otherPurposes: [GOAL_PURPOSE, CODE_PURPOSE],
   // The directory batch, the write; a fork's head adds its directory read and its tip. Then a write
   // for the reviewers asked or the name of whoever set the agent's goal, that goal and its issue (stillToSay). One upload an image.
-  bound: 7 + MAX_IMAGES,
+  // A script changed adds the top folder, to see whether there's a page (hasAPage).
+  bound: 8 + MAX_IMAGES,
   write: true,
   tells: true,
   async handler(a, ctx) {
@@ -758,7 +795,11 @@ const openPullRequest: Tool = {
               words: title + "\n" + (said ?? ""),
               alone: askedIds.length === 0,
               listed: before !== undefined,
-              site: after === undefined && opened.siteNotOnline === true,
+              site:
+                after === undefined &&
+                (opened.siteNotOnline === "yes" ||
+                  (opened.siteNotOnline === "if-a-page" &&
+                    (await hasAPage(ctx, r, opened.head.oid)))),
             })),
     );
   },
