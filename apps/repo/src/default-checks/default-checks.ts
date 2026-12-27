@@ -23,6 +23,8 @@ interface Last {
   /** Its page and its run there, as Check has them. */
   readonly url: string | null;
   readonly run: number | null;
+  /** The workflow it's a job of, whose runs say whether it has been tried since; null for any other check. */
+  readonly workflow: number | null;
   /**
    * `running`: it's running again, there or on a newer commit. `no`: there are newer commits, and it hasn't finished on
    * one, so it may be fixed already. Null: it failed on the newest commit.

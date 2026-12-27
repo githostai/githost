@@ -13827,6 +13827,26 @@ describe("the owner's list", () => {
         started: { count: 1, kind: "command", since: 1_000 },
       },
     });
+    // Two hours on, its plugin says that it rests on nothing: a server runs for good (githost#1155).
+    const restAs = (as: "idle" | "waiting", on: string[]) =>
+      inAccount(AGENT, (c) => {
+        const live = SessionSql.selectLive(c.sql, AGENT);
+        if (live === undefined) throw new Error("no session");
+        SessionOps.keepRest(c, live, {
+          as,
+          on,
+          what: [],
+          personOnly: false,
+          at: Date.now(),
+          wakeAt: null,
+          lookAt: null,
+        });
+        SessionOps.recordNow(c);
+      });
+    await restAs("idle", []);
+    expect(await lastRun()).toMatchObject({ rests: { started: null } });
+    await restAs("waiting", ["background"]);
+    expect(await lastRun()).toMatchObject({ rests: { started: { count: 1 } } });
     // It set itself a time to look again, and runs nothing meanwhile.
     const wakeAt = Date.now() + 3_600_000;
     await report("idle", { waits: "started", wakeAt });

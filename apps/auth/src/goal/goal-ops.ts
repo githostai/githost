@@ -1242,9 +1242,10 @@ function rest(
     if (!held || goal.version !== body.version) return;
     const ownWork = as === "waiting" && on.some(isOwnWork);
     // Idle already, it has had its nudge for this spell of work, so there's nothing to look again for
-    // until work of its own moves.
+    // until work of its own moves. What it left running counts for a time all the same (lookAgain).
     const lookAt =
-      as === "waiting" && (goal.state === "working" || ownWork)
+      as === "waiting" &&
+      (goal.state === "working" || ownWork || on.includes("background"))
         ? body.lookAt
         : null;
     // Read before this rest takes the place of the one it answers.
@@ -1316,6 +1317,9 @@ function justAnswered(
  * Asleep, it isn't woken for what it had left running alone: that stopped with its machine, and it would start the same
  * server again and rest on it, time after time (githost#984). Where its computer is only offline, a wake would start it
  * somewhere else. It's idle, and whoever set its goal hears.
+ *
+ * Its goal idle already, it isn't asked and nobody is told: both have been. It only no longer reads as going on by
+ * itself, which a server left running would have it do for good (githost#1155).
  */
 function lookAgain(
   context: Account.Context,
@@ -1329,11 +1333,23 @@ function lookAgain(
     entity.type !== "Bot" ||
     live === undefined ||
     live.id !== message.session ||
-    goal?.state !== "working" ||
+    (goal?.state !== "working" && goal?.state !== "idle") ||
     StopOps.markOf(context) !== undefined ||
     rest?.lookAt !== message.at
   )
     return;
+  if (goal.state === "idle") {
+    context.storage.transactionSync(() => {
+      SessionOps.setRest(context, live, {
+        ...rest,
+        as: "idle",
+        on: [],
+        lookAt: null,
+      });
+      SessionOps.recordNow(context);
+    });
+    return;
+  }
   const gone =
     live.state === "asleep" &&
     rest.on.length > 0 &&
