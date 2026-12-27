@@ -480,7 +480,7 @@ export default async function walk(w: Walk): Promise<void> {
   check(
     "a rule gone from one of two places is said, with the rule",
     (await seen(fewer)).includes(
-      `1 sentence is in fewer places than before: “${jackets}”`,
+      `1 sentence is in fewer places than before: ${jackets}`,
     ),
     (await seen(fewer)).slice(300, 1_200),
   );
