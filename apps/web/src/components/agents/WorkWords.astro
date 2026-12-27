@@ -2,17 +2,18 @@
 /**
  * What an agent's work did to the words of the pages it changed, beside Done… on the agent's own page (githost#1142), in the words
  * at the top of the commit's page, which the line leads to. A new reader who had sent work back said that here "I wouldn't
- * have known". Nothing where that page says nothing of them. It's a server island: the agent's page is near its own limit, and waits for none of this.
+ * have known". Where there's no such line it says why, since nobody who hasn't seen one could know that it's missing.
+ * It's a server island: the agent's page is near its own limit, and waits for none of this. WorkWordsComing holds its place, so that Done… doesn't move under a thumb.
  *
  * Subrequests, at most 18: the shell's two, and lib/repo/commit-read.ts wordsIn's 16.
  *
- * @example <WorkWords server:defer repo="harbor/host" oid={oid} />
+ * @example <WorkWords server:defer repo="harbor/host" oid={oid}><WorkWordsComing slot="fallback" href={here} /></WorkWords>
  */
 import { failureLine } from "@githost/lib/failure-line";
 import { HttpError } from "@githost/lib/http-error";
 import { commitPath } from "../../lib/format";
 import WordsAtTop from "../collab/WordsAtTop.astro";
-import { wordsIn } from "../../lib/repo/commit-read";
+import { type WorkSaid, wordsIn } from "../../lib/repo/commit-read";
 
 interface Props {
   /** owner/name, and the commit the agent showed its goal is done by. */
@@ -22,10 +23,19 @@ interface Props {
 const { repo, oid } = Astro.props;
 // What a viewer can read differs by viewer: never shared from a cache.
 Astro.response.headers.set("cache-control", "private, no-store");
-const top = await wordsIn(Astro.locals.services, repo, oid).catch((e: unknown) => {
-  // Not there, or not theirs to read: its own page says so.
+const said = await wordsIn(Astro.locals.services, repo, oid).catch((e: unknown): WorkSaid => {
   if (!(e instanceof HttpError && e.status === 404)) console.error(failureLine("what its work did to the words: couldn't be read", e));
-  return undefined;
+  return "unread";
 });
+const WHY = {
+  part: "githost couldn't compare all of this work.",
+  unread: "githost couldn't compare this work.",
+  wordless: "This work changed no page of words that githost could compare.",
+  apart: "githost doesn't compare this work here.",
+} as const;
+const href = commitPath(repo, oid);
 ---
-{top !== undefined && <WordsAtTop top={top} href={`${commitPath(repo, oid)}#words-h`} />}
+{typeof said === "string" ? <p class="ink-links ww-why">{WHY[said]} <a href={href}>See what it changed</a></p> : <WordsAtTop top={said} href={`${href}#words-h`} />}
+<style>
+  .ww-why { margin: 0; font-size: var(--text-md); }
+</style>

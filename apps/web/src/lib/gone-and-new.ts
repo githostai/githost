@@ -10,6 +10,8 @@ export type TextKind = "html" | "markdown" | "lines";
 export interface GoneAndNew {
   readonly gone: readonly string[];
   readonly fresh: readonly string[];
+  /** Those of `gone` that stand somewhere else in it still: there twice and now once, one is gone from its place. */
+  readonly still: readonly string[];
   /** How many different sentences the old version has: what `gone` is measured against. */
   readonly was: number;
 }
@@ -28,11 +30,64 @@ export function goneAndNew(
 ): GoneAndNew {
   const old = sentences(before, kind);
   const now = sentences(after, kind);
-  const notIn = (
-    a: ReadonlyMap<string, string>,
-    b: ReadonlyMap<string, string>,
-  ): string[] => [...a].flatMap(([key, words]) => (b.has(key) ? [] : [words]));
-  return { gone: notIn(old, now), fresh: notIn(now, old), was: old.size };
+  const gone = [...old].filter(
+    ([key, { times }]) => (now.get(key)?.times ?? 0) < times,
+  );
+  return {
+    gone: gone.map(([, { words }]) => words),
+    fresh: [...now].flatMap(([key, { words }]) =>
+      old.has(key) ? [] : [words],
+    ),
+    still: gone.flatMap(([key, { words }]) => (now.has(key) ? [words] : [])),
+    was: old.size,
+  };
+}
+
+/**
+ * Whether something besides its words was changed or taken away: a link's address, a picture, a script, a style, or what
+ * hides or strikes out a sentence that's still in the file. `goneAndNew` sees none of it. A paragraph that's only added
+ * is no such thing.
+ */
+export function besidesWords(
+  before: string,
+  after: string,
+  kind: TextKind,
+): boolean {
+  const old = besides(before, kind);
+  const now = besides(after, kind);
+  const missing = (a: readonly string[], b: readonly string[]): boolean => {
+    const left = counts(b);
+    return [...counts(a)].some(([is, times]) => (left.get(is) ?? 0) < times);
+  };
+  return (
+    missing(old.kept, now.kept) ||
+    missing(old.same, now.same) ||
+    missing(now.same, old.same)
+  );
+}
+
+function counts(all: readonly string[]): ReadonlyMap<string, number> {
+  const out = new Map<string, number>();
+  for (const one of all) out.set(one, (out.get(one) ?? 0) + 1);
+  return out;
+}
+
+/** What's in a text besides its words: `kept` should all be in the next version too, and `same` be neither more nor less. */
+interface Besides {
+  readonly kept: string[];
+  readonly same: string[];
+}
+
+function besides(text: string, kind: TextKind): Besides {
+  const out: Besides = { kept: [], same: [] };
+  if (kind === "html") ofHtml(text, out);
+  if (kind === "markdown") {
+    out.kept.push(...(text.match(/\]\([^)]*\)/g) ?? []));
+    out.same.push(
+      ...(text.match(/^\s*[-*+]\s+\[[xX]\]\s/gm) ?? []).map(() => "x"),
+    );
+  }
+  return out;
 }
 
 /** What a page calls itself, likeliest first: its first heading, then its title. None where it's a list. */
@@ -104,9 +159,15 @@ export function leastLikeLast(
     .map((x) => x.s);
 }
 
-/** Each different sentence of `text`, by what tells it from another: not its case, its quotes or its last full stop. */
-function sentences(text: string, kind: TextKind): ReadonlyMap<string, string> {
-  const out = new Map<string, string>();
+/**
+ * Each different sentence of `text` and how many times it's there, by what tells it from another: not its case, its
+ * quotes or its last full stop.
+ */
+function sentences(
+  text: string,
+  kind: TextKind,
+): ReadonlyMap<string, { readonly words: string; times: number }> {
+  const out = new Map<string, { readonly words: string; times: number }>();
   for (const block of blocks(text, kind))
     for (const words of kind === "lines" ? [block] : split(block)) {
       const key = words
@@ -116,7 +177,10 @@ function sentences(text: string, kind: TextKind): ReadonlyMap<string, string> {
         .replace(/[.:;,\s]+$/, "")
         .toLowerCase();
       // Punctuation alone, such as a rule of dashes, says nothing that could be lost.
-      if (/[\p{L}\p{N}]/u.test(key) && !out.has(key)) out.set(key, words);
+      if (!/[\p{L}\p{N}]/u.test(key)) continue;
+      const before = out.get(key);
+      if (before === undefined) out.set(key, { words, times: 1 });
+      else before.times++;
     }
   return out;
 }
@@ -147,11 +211,15 @@ const INLINE = new Set(
   ),
 );
 
+/** Elements that turn or fold the words inside them, and attributes that hide or restyle them. */
+const TURNING = new Set("del s strike details dialog".split(" "));
+const HIDING = /\bhidden\b|\binert\b|\bstyle\s*=/i;
+
 /** A cell ends with a mark, so that a row reads as one: "Marigold · $49.50". */
 const CELL = "\u0001";
 
-/** In one pass, each letter looked at once, so that no page can make it slow. */
-function ofHtml(html: string): string[] {
+/** In one pass, each letter looked at once, so that no page can make it slow. What isn't words goes to `aside`. */
+function ofHtml(html: string, aside?: Besides): string[] {
   const lower = html.toLowerCase();
   let words = "";
   let at = 0;
@@ -175,7 +243,15 @@ function ofHtml(html: string): string[] {
     if (UNREAD.has(name) && !closes) {
       const end = lower.indexOf(`</${name}`, at);
       at = end < 0 ? html.length : tagEnd(html, end + 1);
-    } else if (name === "td" || name === "th") words += closes ? CELL : "";
+      aside?.same.push(flat(html.slice(open, at)));
+      continue;
+    }
+    if (aside !== undefined && !closes) {
+      const tag = flat(html.slice(open, at));
+      if (TURNING.has(name) || HIDING.test(tag)) aside.same.push(tag);
+      else if (/\s[^\s/>]/.test(tag)) aside.kept.push(tag);
+    }
+    if (name === "td" || name === "th") words += closes ? CELL : "";
     else if (!INLINE.has(name)) words += "\n";
   }
   words += space(html.slice(at));

@@ -66,18 +66,30 @@ export interface WordsAtTop {
   readonly gone?: string | undefined;
   /** The one that was changed, with what went and what came. */
   readonly changed?: readonly Run[] | undefined;
-  /** Files it changed too that hold other things than sentences, such as a script or a style. */
+  /** "No sentence is gone", after what was changed, where that's known. */
+  readonly none?: string | undefined;
+  /** Something besides the words changed in the pages it speaks of. */
+  readonly besides: boolean;
+  /** Files of other things than sentences that it deleted, and that it changed, such as a script or a style. */
+  readonly deleted: readonly string[];
   readonly uncompared: readonly string[];
 }
+
+/** "1 sentence is gone, 2 are in fewer places, and 3 were changed" */
+const listed = (parts: readonly string[]): string =>
+  parts.length < 3
+    ? parts.join(", and ")
+    : `${parts.slice(0, -1).join(", ")}, and ${parts.at(-1) ?? ""}`;
 
 /**
  * For beside the link to the finished page, which can't show what's missing from it (githost#1114). Something gone comes
  * first, then what was changed: a rule turned round by one word is in neither the page's look nor what's gone. A sentence
  * lost or changed on several pages is one.
  *
- * Where nothing is gone or changed it says that too, since a new reader took silence for something still to check
- * (githost#1142). It's what makes people stop looking, so it's said only where all of it was compared, as `whole` has it,
- * and only of the file: a sentence can still be in it and be hidden on the page. Otherwise undefined, and nothing is said.
+ * Where nothing is gone it says that too, since a new reader took silence for something still to check (githost#1142).
+ * It's what makes people stop looking, so it comes after what was changed, and is said only where all of it was compared:
+ * `whole` has it that these files are all of the work, from where its branch stood before. And it's said only of the
+ * file: a sentence can still be in it and be hidden on the page, so `besides` is said with it. Otherwise undefined.
  */
 export function wordsAtTop(
   words: WordsChanged | "unread" | undefined,
@@ -100,7 +112,14 @@ export function wordsAtTop(
     (touched.length > 0 ? touched : pages).every((p) => p.byLine)
       ? "line"
       : "sentence";
-  const gone = [...new Set(pages.flatMap((p) => p.words.gone))];
+  const gone = [
+    ...new Set(
+      pages.flatMap((p) => p.words.gone.filter((s) => !p.still.includes(s))),
+    ),
+  ];
+  const fewer = [...new Set(pages.flatMap((p) => p.still))].filter(
+    (s) => !gone.includes(s),
+  );
   const changed = [
     ...new Map(
       pages
@@ -109,48 +128,76 @@ export function wordsAtTop(
     ).values(),
   ];
   const files = words.pages.filter((p) => p.is === "deleted").length;
+  const priced = words.numbers.reduce((sum, list) => sum + list.pages, 0);
   const n = (many: number): string => many.toLocaleString("en-US");
-  const were = (many: number): string =>
-    `${n(many)} ${many === 1 ? "was" : "were"} changed`;
-  const all = gone.length + files;
-  const uncompared = work.files
-    .filter(
-      (f) =>
-        f.status !== "added" &&
-        f.status !== "copied" &&
-        textKind(f.path) === undefined,
-    )
+  const be = (many: number): string => (many === 1 ? "is" : "are");
+  const were = (many: number): string => (many === 1 ? "was" : "were");
+  const others = work.files.filter((f) => textKind(f.path) === undefined);
+  const deleted = others
+    .filter((f) => f.status === "deleted")
     .map((f) => f.path);
-  if (all > 0) {
-    const parts = [
-      ...(gone.length > 0 ? [counted(gone.length, noun)] : []),
-      ...(files > 0 ? [counted(files, "whole file")] : []),
-    ];
+  const besides = words.besides.length > 0;
+  const all = gone.length + files;
+  const parts: string[] = [];
+  if (all > 0)
+    parts.push(
+      `${[
+        ...(gone.length > 0 ? [counted(gone.length, noun)] : []),
+        ...(files > 0 ? [counted(files, "whole file")] : []),
+      ].join(" and ")} ${be(all)} gone`,
+    );
+  // The first number of sentences says that it's of sentences.
+  let first = gone.length === 0;
+  const add = (many: number, does: string): void => {
+    if (many === 0) return;
+    parts.push(`${first ? counted(many, noun) : n(many)} ${does}`);
+    first = false;
+  };
+  add(fewer.length, `${be(fewer.length)} in fewer places than before`);
+  add(changed.length, `${were(changed.length)} changed`);
+  if (priced > 0)
+    parts.push(
+      `${parts.length === 0 ? "Numbers" : "numbers"} were changed on ${counted(priced, "page")}`,
+    );
+  if (all + fewer.length > 0)
     return {
-      says: `${parts.join(" and ")} ${all === 1 ? "is" : "are"} gone${changed.length > 0 ? `, and ${were(changed.length)}` : ""}`,
-      gone: all === 1 ? gone[0] : undefined,
+      says: listed(parts),
+      gone: all + fewer.length === 1 ? (gone[0] ?? fewer[0]) : undefined,
+      besides: false,
+      deleted,
       uncompared: [],
     };
-  }
   const compared =
     work.whole &&
+    words.listed &&
     words.more === 0 &&
-    words.pages.length > 0 &&
-    pages.length === words.pages.length &&
-    words.numbers.length === 0;
-  if (changed.length > 0)
+    pages.length === words.pages.length;
+  const uncompared = compared
+    ? others
+        .filter((f) => !["added", "copied", "deleted"].includes(f.status))
+        .map((f) => f.path)
+    : [];
+  const rest = { besides, deleted, uncompared };
+  const none = compared ? `No ${noun} is gone` : undefined;
+  if (parts.length > 0)
     return {
-      says: compared
-        ? `No ${noun} is gone, and ${were(changed.length)}`
-        : `${counted(changed.length, noun)} ${changed.length === 1 ? "was" : "were"} changed`,
-      changed: changed.length === 1 ? changed[0] : undefined,
-      uncompared: compared ? uncompared : [],
+      says: listed(parts),
+      changed: changed.length === 1 && priced === 0 ? changed[0] : undefined,
+      none,
+      ...rest,
     };
-  if (!compared || pages.some((p) => p.words.alike > 0)) return undefined;
+  if (!compared || pages.length === 0) return undefined;
+  const alike = pages.reduce((sum, p) => sum + p.words.alike, 0);
+  if (alike > 0)
+    return {
+      says: `${counted(alike, noun)} ${alike === 1 ? "differs" : "differ"} only in punctuation or capitals`,
+      none,
+      ...rest,
+    };
   const fresh = new Set(pages.flatMap((p) => p.words.fresh)).size;
   const one = pages.reduce((sum, p) => sum + pagesIn(p), 0) === 1;
   return {
-    says: `Every ${noun} that was in the ${one ? "file" : "files"} is still ${one ? "in it" : "there"}, word for word, and ${fresh === 0 ? "none is" : `${n(fresh)} ${fresh === 1 ? "is" : "are"}`} new`,
-    uncompared,
+    says: `Every ${noun} that was in the ${one ? "file" : "files"} is still ${one ? "in it" : "there"}, word for word, and ${fresh === 0 ? "none is" : `${n(fresh)} ${be(fresh)}`} new`,
+    ...rest,
   };
 }

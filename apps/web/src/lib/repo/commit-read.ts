@@ -35,7 +35,7 @@ import { type WordsAtTop, wordsAtTop } from "../words-in-short.ts";
 import { pagesLeft } from "./pages-left.ts";
 import type { WentOut } from "../went-out.ts";
 import { readWentOut } from "./went-out.ts";
-import { type WordsChanged, wordsChanged } from "./words-changed.ts";
+import { FILES, type WordsChanged, wordsChanged } from "./words-changed.ts";
 
 /**
  * What somebody would have judged a commit by, had its agent asked first (githost#1114): it put this on the default branch
@@ -244,9 +244,6 @@ async function byItsGoal(
   };
 }
 
-/** A job's changed files that are read, as `changedFiles` asks for them: with this many there may be more. */
-const FILES = 100;
-
 /** At most 12 calls, and none for a commit that a person pushed, or a pull request brought. */
 async function straightIn(
   s: Services,
@@ -383,7 +380,13 @@ async function straightIn(
     whole !== undefined &&
     together.length === PUSHED &&
     whole.old === first?.old;
-  const complete = apart.length === 0 && !pagesMore && !atLeast;
+  // Compared from what the branch held before it: after a forced push it isn't, and what that threw away is in neither.
+  const before = from?.push.old ?? mine?.old;
+  const fromThere =
+    words === undefined ||
+    words === "unread" ||
+    (words.listed && words.from === before);
+  const complete = apart.length === 0 && !pagesMore && !atLeast && fromThere;
   return {
     by: push.by.login,
     gone: read?.gone,
@@ -490,24 +493,35 @@ async function placesOf(
 }
 
 /**
+ * What's said of the words that a job changed: the line, or why there's none. "part": nothing is known to be gone, and not
+ * all of it was compared. "wordless": it changed no page of words that was there before. "apart": an agent didn't put it
+ * on the default branch by itself, so its page compares nothing.
+ */
+export type WorkSaid = WordsAtTop | "part" | "unread" | "wordless" | "apart";
+
+/**
  * What the job that a commit was part of did to the words of its pages, as the top of its page says it (githost#1142), for
- * beside Done… on its agent's own page. Undefined where an agent didn't put it on the default branch by itself, or
- * there's nothing to say. At most 16 calls: the repository (2), the commit, its pull requests, and straightIn's.
+ * beside Done… on its agent's own page. At most 16 calls: the repository (2), the commit, its pull requests, and straightIn's.
  */
 export async function wordsIn(
   s: Services,
   name: string,
   oid: string,
-): Promise<WordsAtTop | undefined> {
+): Promise<WorkSaid> {
   const found = await readRepo(s, name);
-  if (found.moved) return undefined;
+  if (found.moved) return "apart";
   const at = { name: found.detail.name, repoId: found.repoId };
   const code = await s.code();
   const [commit, pulls] = await Promise.all([
     code.commit(at.name, oid),
     commitPullsOf(s, at.repoId, oid),
   ]);
-  return pulls.length > 0 ? undefined : (await straightIn(s, at, commit))?.top;
+  const straight =
+    pulls.length > 0 ? undefined : await straightIn(s, at, commit);
+  if (straight === undefined) return "apart";
+  if (straight.words === undefined) return "wordless";
+  if (straight.words === "unread") return "unread";
+  return straight.top ?? "part";
 }
 
 /**

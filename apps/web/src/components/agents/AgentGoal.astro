@@ -13,6 +13,7 @@ import GoalForms from "./GoalForms.astro";
 import GoalLine from "./GoalLine.astro";
 import StillHolds from "./StillHolds.astro";
 import WorkWords from "./WorkWords.astro";
+import WorkWordsComing from "./WorkWordsComing.astro";
 import { notHeard, type AgentState } from "../../lib/account/agent-state";
 import { goalsPath } from "../../lib/format";
 import { lastCommit } from "../../lib/account/shows-done";
@@ -50,7 +51,7 @@ const session = live === undefined ? "none" : live.queued ? "waiting" : live.sta
 ---
 <div id="goal" data-live-part="goal">
   {(a.goal !== null || a.goalCall !== null) && <GoalLine goal={a.goal} call={a.goalCall} viewer={viewer} links={a.links} shows={a.shows} since={since} short={short} unread={notHeard(state, Math.max(a.goal?.setAt ?? 0, a.goalCall?.verdict === "not_yet" ? a.goalCall.at : 0))} earlier={may ? goalsPath(login) : null} acted={acted} action={viewer !== null && mayAct ? here : null} />}
-  {work !== null && <div class="gone-in" data-live-keep={`gone-${work.oid}`}><WorkWords server:defer repo={work.repo} oid={work.oid} /></div>}
+  {work !== null && <div class="gone-in" data-live-keep={`gone-${work.oid}`}><WorkWords server:defer repo={work.repo} oid={work.oid}><WorkWordsComing slot="fallback" href={here} /></WorkWords></div>}
   {a.goal !== null && viewer !== null && mayAct && (may || a.goal.mayCall) && (
     <div class="acts">
       <GoalForms goal={{ state: a.goal.state, sentence: a.goal.sentence, setBy: a.goal.setBy, version: a.goal.version, mayCall: a.goal.mayCall, body: a.goal.body }} login={login} agentId={a.agent.id} shown={short} viewer={viewer.toLowerCase()} mayChange={may} session={session} action={here} acted={acted} cancel={here} asks={asks} open={open} closing={closing} />
@@ -71,8 +72,6 @@ const session = live === undefined ? "none" : live.queued ? "waiting" : live.sta
   /* A box of its own, or a link to #goal has nothing to scroll to (githost#1061), and none while it's empty, which would take a gap from the page's column. */
   #goal { display: flex; flex-direction: column; gap: var(--gap-section); min-width: 0; scroll-margin-top: var(--space-5); }
   #goal:not(:has(> *)) { display: none; }
-  /* Until something is known to be gone it takes no gap. */
-  .gone-in:not(:has(p)) { display: none; }
   .gone-in { margin-top: calc(var(--space-inline) - var(--gap-section)); padding-inline: var(--head-inset); }
   .holds-in { padding-inline: var(--head-inset); }
   .acts { margin-top: calc(var(--space-inline) - var(--gap-section)); padding-inline: var(--head-inset); }

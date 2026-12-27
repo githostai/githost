@@ -21,6 +21,7 @@ import type { GoalActed } from "../../lib/account/goal-row";
 import GoalForms from "./GoalForms.astro";
 import StillHolds from "./StillHolds.astro";
 import WorkWords from "./WorkWords.astro";
+import WorkWordsComing from "./WorkWordsComing.astro";
 import { lastCommit } from "../../lib/account/shows-done";
 import { accountPath, agentPath, agentShown, commitPath, issuePath, profilePath, pullPath } from "../../lib/format";
 import { closingOf, goalWords, onlyRef, refKey, type RefsNow } from "../../lib/status-refs";
@@ -93,7 +94,7 @@ const Who = (login: string) => (me(login) ? "You" : nameOf(login));
     )}
     {call?.verdict === "not_yet" && g.state !== "done" && <p class="gl-by" {...calledNow}>{Who(call.by)} {call.pull === null ? "said not yet" : <>asked for changes on <a href={pullPath(call.pull.repository, call.pull.number)}>{onPull}</a></>} <Time at={call.at} format="words" />{call.pull === null && call.reason !== "" ? <>: “{call.reason}”</> : "."}</p>}
     {toCheck && <p class="gl-check ink-links">To check it, see {work === null ? <a href={`${agentPath(login)}#goal`}>what {shown} did</a> : <a href={commitPath(work.repo, work.oid)}>what it changed in {work.repo}</a>}.</p>}
-    {work !== null && <div class="gl-gone" data-live-keep={`gone-${work.oid}`}><WorkWords server:defer repo={work.repo} oid={work.oid} /></div>}
+    {work !== null && <div class="gl-gone" data-live-keep={`gone-${work.oid}`}><WorkWords server:defer repo={work.repo} oid={work.oid}><WorkWordsComing slot="fallback" href={action} /></WorkWords></div>}
     <GoalForms goal={{ ...g, body: undefined }} login={login} agentId={agentId} shown={shown} viewer={viewer} mayChange={mayChange} session={session} action={action} acted={acted} closing={closingOf(g, links, login)} />
     {/* Here and not in GoalForms: a page with an island among its parts holds back its first words until every part is ready,
         and a commit's page, which has the forms too, says at once that a slow commit is coming. */}
@@ -122,7 +123,6 @@ const Who = (login: string) => (me(login) ? "You" : nameOf(login));
   .gl-sentence { font-size: var(--text-body); line-height: 1.5; color: var(--fg-default); overflow-wrap: anywhere; }
   .gl-check { color: var(--fg-default); overflow-wrap: anywhere; }
   .gl-gone { color: var(--fg-default); }
-  .gl-gone:not(:has(p)) { display: none; }
   .gl-by { font-size: var(--text-meta); overflow-wrap: anywhere; }
   .gl-by a { color: inherit; font-weight: var(--fw-semibold); }
   @container status (max-width: 42rem) {

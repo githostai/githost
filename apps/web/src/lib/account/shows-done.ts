@@ -101,14 +101,20 @@ export const shownRefs = (
     return at === null ? [] : [{ repo: at.repo, number: at.number }];
   });
 
-/** The commit they show it by, the last where there are several: its page answers for the whole job. Null where they name none. */
+/**
+ * The commit they show it by, the last where there are several: its page answers for the whole job. Null where they name
+ * none, or name some in two repositories: one page would speak for half of it.
+ */
 export const lastCommit = (
   evidence: readonly Pick<Goal.Evidence, "ref">[],
   origin: string,
-): { readonly repo: string; readonly oid: string } | null =>
-  evidence
-    .map(({ ref }) => commitNamed(ref, origin))
-    .findLast((c) => c !== null) ?? null;
+): { readonly repo: string; readonly oid: string } | null => {
+  const named = evidence.flatMap(({ ref }) => commitNamed(ref, origin) ?? []);
+  const last = named.at(-1);
+  return last === undefined || named.some((c) => c.repo !== last.repo)
+    ? null
+    : last;
+};
 
 /** The one pull request or issue that's all they gave to show it, as auth's `answeredOn` takes it; null for anything else. */
 export function onlyPull(

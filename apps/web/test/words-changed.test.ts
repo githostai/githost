@@ -250,3 +250,23 @@ void test("a read that fails says that it can't be told, and never that nothing 
     console.error = said;
   }
 });
+
+void test("what it was compared from, whether every file was listed, and what changed besides words are said", async () => {
+  const texts = {
+    "old rates.html": `<p>Open.</p><a href="/pay">Pay</a>`,
+    "new rates.html": `<p>Open.</p><a href="/other">Pay</a>`,
+  };
+  const few = await host([file("rates.html")], texts).read();
+  assert.ok(few !== undefined && few !== "unread");
+  assert.deepEqual(
+    [few.from, few.listed, few.besides],
+    ["old", true, ["rates.html"]],
+  );
+  const many = [
+    file("rates.html"),
+    ...Array.from({ length: 99 }, (_, i) => file(`src/a${String(i)}.ts`)),
+  ];
+  const got = await host(many, texts).read();
+  assert.ok(got !== undefined && got !== "unread");
+  assert.equal(got.listed, false);
+});

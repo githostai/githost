@@ -27,6 +27,9 @@ void test("those likeliest to have lost something come first, and the rest keep 
     numbers: [],
     more: 0,
     others: [],
+    besides: [],
+    listed: true,
+    from: "old",
   } as const;
   assert.deepEqual(
     pagesLeft(

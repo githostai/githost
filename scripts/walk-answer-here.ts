@@ -371,8 +371,10 @@ export default async function walk(w: Walk): Promise<void> {
   const round = await seen(String(turned["commit"]));
   check(
     "a rule turned round by one word is said at the top, and what wasn't compared",
-    round.includes("No sentence is gone, and 1 was changed: ") &&
-      round.includes("board. Changed too, and not compared: site.css."),
+    round.includes("1 sentence was changed: ") &&
+      round.includes(
+        "board. No sentence is gone. Changed too, and not compared: site.css.",
+      ),
     round.slice(300, 1_200),
   );
   for (const colorScheme of ["light", "dark"] as const) {
