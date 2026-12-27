@@ -31,12 +31,12 @@ export default async function walk(w: Walk): Promise<void> {
     args: { repo: "harbor/host", number: issue, markdown, asks: true },
   });
   const asks = {
-    "tide-tables": comments([REPORT, FACTS, DATE].join("\n\n")),
+    "pack-upkeep": comments([REPORT, FACTS, DATE].join("\n\n")),
     "floor-queue": {
       name: "send",
       args: { to: "mara", text: LIST, asks: true },
     },
-    "pack-upkeep": comments(
+    "row-meter": comments(
       [`@mara: the berths are listed.`, LONG, LONG, DATE].join("\n\n"),
     ),
   };
@@ -74,7 +74,7 @@ export default async function walk(w: Walk): Promise<void> {
     }
     return said;
   };
-  const visit = await says("tide-tables", "Please check one date");
+  const visit = await says("pack-upkeep", "Please check one date");
   check(
     "a comment's report and its question are both there",
     visit.includes("The camp page is pushed to main") &&
@@ -89,7 +89,7 @@ export default async function walk(w: Walk): Promise<void> {
       (await row("floor-queue").locator("ol > li").count()) === 2,
     color,
   );
-  const berths = await says("pack-upkeep", "Please check one date");
+  const berths = await says("row-meter", "Please check one date");
   check(
     "a long one has its question, and says how much more there is",
     berths.includes("3 more paragraphs") && !berths.includes("old books"),
@@ -104,12 +104,12 @@ export default async function walk(w: Walk): Promise<void> {
         "document.documentElement.scrollWidth - innerWidth",
       );
       check(`Home fits ${String(width)}`, over <= 0, over);
-      for (const name of ["tide-tables", "pack-upkeep"]) {
+      for (const name of ["pack-upkeep", "row-meter"]) {
         await row(name).scrollIntoViewIfNeeded();
         await shot(`${name}-${String(width)}-${colorScheme}`);
       }
     }
-  await row("pack-upkeep")
+  await row("row-meter")
     .getByRole("link", { name: /3 more paragraphs/ })
     .click();
   await page.waitForURL(/#issuecomment-/);
