@@ -53,7 +53,9 @@ import {
   viaField,
   editedField,
 } from "./collab-kit.ts";
+import { CODE_PURPOSE, readCode } from "./code-tools.ts";
 import { comingDay } from "./coming-day.ts";
+import { toConfirm } from "./to-confirm.ts";
 import {
   IMAGES_SCHEMA,
   MAX_IMAGES,
@@ -507,108 +509,160 @@ const mergeLines = (description: string) => ({
 /** What an agent's goal is read under (its own Account's `GET /goal`). */
 const GOAL_PURPOSE = "session";
 
-/**
- * Said to an agent that opened a pull request and asked nobody to look: smaller models often stop there, not knowing
- * whom to ask, and their person never hears that the work is ready (githost#1113). It says what the agent did, since
- * code owners are asked by themselves, a moment later. An agent that asked nobody has seldom read what the tool says of
- * itself, so what may have to come before the merge is said here too, unless it `listed` that (githost#1110). 2 calls.
- */
-async function nobodyAsked(ctx: ToolContext, listed: boolean): Promise<string> {
-  if (ctx.principal.kind !== "agent") return "";
-  const { id } = ctx.principal;
-  let setter: string | undefined;
-  try {
-    const { goal } = await ctx.call(
-      "auth",
-      (token) =>
-        GoalClient.getGoal(
-          { AccountDomain: ctx.bindings.AccountDomain, token },
-          { accountId: id },
-        ),
-      GOAL_PURPOSE,
-    );
-    if (goal !== null && goal.setBy !== id) {
-      const named = await namedByIds(ctx.directory, [goal.setBy]);
-      setter =
-        named.accounts.has(goal.setBy) || named.agents.has(goal.setBy)
-          ? (loginOf(named, goal.setBy) ?? undefined)
-          : undefined;
-    }
-  } catch (error) {
-    // It's open all the same, and the sentence stands without a name.
-    console.error(failureLine("open_pull_request: whose goal it is", error));
-  }
-  return (
-    ". You haven't asked anybody to look at it. Once it's ready for somebody to look at or merge, ask " +
-    (setter === undefined
-      ? "whoever gave you the work: update_pull_request with their login in `reviewers`"
-      : `@${setter}, who set your goal: update_pull_request with \`reviewers\`: ["${setter}"]`) +
-    (listed
-      ? ""
-      : '. If it shouldn\'t be merged before some day, or they have to do something first, say that in the same call, with `before_merge`: ["Wait until March 3"]')
-  );
+/** What an agent just opened, as far as what it's still to say about it goes. */
+interface JustOpened {
+  readonly repo: Resolved["repo"];
+  readonly number: number;
+  /** Its title and description, as the agent wrote them. */
+  readonly words: string;
+  /** It asked nobody to look at it. */
+  readonly alone: boolean;
+  /** It listed what comes before the merge, if only that nothing does. */
+  readonly listed: boolean;
+  /** Nothing on githost puts the site it changes online (pulls-site.ts), and it listed nothing for after the merge. */
+  readonly site: boolean;
 }
 
-/**
- * Said to an agent whose pull request changes a website that nothing on githost puts online (the repository says so as
- * it opens: pulls-site.ts), and that listed nothing for after the merge (githost#1111). A small agent never tells its
- * person that a merged page isn't one others can see, and never finds the guide. A host may still be watching from
- * outside githost, so it's asked, and what it's to list is something a person can answer.
- */
-const siteToAsk = (ctx: ToolContext): string =>
-  `. Nothing on githost puts this site online, so after the merge people may still not see it. Can they see it anywhere yet? If you don't know, ask your person. If they can't, tell your person so, and list it with update_pull_request, \`after_merge\`: ["Nobody else can see this online yet. If you'd like them to, ask me"]. How to put it online: ${ctx.links}/docs/using/put-a-site-online`;
+/** A page, or the settings of what builds one: Eleventy, Astro, Next, Jekyll, Hugo and their like. */
+const MAKES_A_PAGE =
+  /\.html?$|^\.?(?:eleventy|astro|next|nuxt|svelte|gatsby|docusaurus)[.-](?:config\.)?[cm]?[jt]s$|^_config\.ya?ml$|^hugo\.(?:toml|ya?ml|json)$/i;
 
 /**
- * Said to an agent that asked somebody to look and listed nothing to do first, where the pull request or its goal's issue
- * names a day to come: that day may be when it's to go in, and whoever merges it would do so today (githost#1110). Said to
- * every agent, they'd learn to skip it. 2 calls at most: its goal, and that goal's issue where it's in this repository.
+ * Whether the repository has a page at its top, or what builds one, at commit `ref`: a script, a text or a picture that's
+ * changed is then part of a site. A page kept only in a folder isn't looked for, and a top that can't be read counts as
+ * none. One call.
  */
-async function dayToCome(
+async function hasAPage(
   ctx: ToolContext,
-  repo: Resolved["repo"],
-  words: string,
-): Promise<string> {
-  if (ctx.principal.kind !== "agent") return "";
-  const { id } = ctx.principal;
-  const now = Date.now();
-  const hint = (where: string, day: string): string =>
-    `. ${where} speaks of "${day}". If this shouldn't be merged before then, say so with update_pull_request, \`before_merge\`: ["Wait until ${day}"]. If that day is about something else, leave it`;
-  const own = comingDay(words, now);
-  if (own !== undefined) return hint("It", own);
+  repo: { readonly owner: string; readonly name: string },
+  ref: string,
+): Promise<boolean> {
   try {
-    const { goal } = await ctx.call(
-      "auth",
-      (token) =>
-        GoalClient.getGoal(
-          { AccountDomain: ctx.bindings.AccountDomain, token },
-          { accountId: id },
-        ),
-      GOAL_PURPOSE,
+    const top = await readCode(
+      ctx,
+      repo,
+      "tree",
+      { ref, recursive: false, limit: 500 },
+      "open_pull_request",
     );
-    if (goal === null) return "";
-    const asked = comingDay(goal.sentence + "\n" + goal.body, now);
-    if (asked !== undefined) return hint("Your goal", asked);
-    if (
-      goal.issue === null ||
-      goal.issue.repository.toLowerCase() !==
-        (repo.owner + "/" + repo.name).toLowerCase()
-    )
-      return "";
-    const { number } = goal.issue;
-    const issue = await ctx.call("repo", (token) =>
-      IssuesClient.get(collab(ctx, token), repo.id, number),
+    return (
+      "entries" in top &&
+      top.entries.some((e) => e.type === "blob" && MAKES_A_PAGE.test(e.name))
     );
-    const there = comingDay(issue.title + "\n" + issue.body, now);
-    return there === undefined
-      ? ""
-      : hint(`Your goal's issue, #${String(number)},`, there);
   } catch (error) {
     // It's open all the same.
     console.error(
-      failureLine("open_pull_request: the day it waits for", error),
+      failureLine("open_pull_request: whether there's a page", error),
     );
-    return "";
+    return false;
   }
+}
+
+/**
+ * What an agent that opened a pull request may still have to say about it, in the order it matters, and the one call that
+ * says it. Smaller models stop once it's open: nobody hears that it's ready (githost#1113), a day it has to wait for or a
+ * guess to confirm stays in the middle of its description (githost#1110), and nobody learns that a merged page isn't one
+ * others can see (githost#1111). They've seldom read what the tool says of itself, but they do act on its answer. Each part
+ * is said only where there's reason to: said to every agent, they'd learn to skip it. Asked here which page came out odd,
+ * none of six added its picture (githost#1112), so that isn't asked. 3 calls at most: its goal, whoever set that, and its issue where that's in this repository.
+ */
+async function stillToSay(ctx: ToolContext, it: JustOpened): Promise<string> {
+  const { id } = ctx.principal;
+  const now = Date.now();
+  const full = it.repo.owner + "/" + it.repo.name;
+  let setter: string | undefined;
+  let day = it.listed ? undefined : comingDay(it.words, now);
+  let where = "It";
+  if (it.alone || (!it.listed && day === undefined))
+    try {
+      const { goal } = await ctx.call(
+        "auth",
+        (token) =>
+          GoalClient.getGoal(
+            { AccountDomain: ctx.bindings.AccountDomain, token },
+            { accountId: id },
+          ),
+        GOAL_PURPOSE,
+      );
+      if (it.alone && goal !== null && goal.setBy !== id) {
+        const named = await namedByIds(ctx.directory, [goal.setBy]);
+        if (named.accounts.has(goal.setBy) || named.agents.has(goal.setBy))
+          setter = loginOf(named, goal.setBy) ?? undefined;
+      }
+      if (!it.listed && day === undefined && goal !== null) {
+        where = "Your goal";
+        day = comingDay(goal.sentence + "\n" + goal.body, now);
+        if (
+          day === undefined &&
+          goal.issue !== null &&
+          goal.issue.repository.toLowerCase() === full.toLowerCase()
+        ) {
+          const { number } = goal.issue;
+          const issue = await ctx.call("repo", (token) =>
+            IssuesClient.get(collab(ctx, token), it.repo.id, number),
+          );
+          where = `Your goal's issue, #${String(number)},`;
+          day = comingDay(issue.title + "\n" + issue.body, now);
+        }
+      }
+    } catch (error) {
+      // It's open all the same, and what's known is said without it.
+      console.error(failureLine("open_pull_request: its goal", error));
+    }
+  const confirm = it.listed ? undefined : toConfirm(it.words);
+  const waits = [
+    ...(day === undefined ? [] : ["Wait until " + day]),
+    ...(confirm === undefined ? [] : [confirm]),
+  ];
+  const parts: string[] = [];
+  if (it.alone)
+    parts.push(
+      "You haven't asked anybody to look at it. Once it's ready for somebody to look at or merge, ask " +
+        (setter === undefined
+          ? "whoever gave you the work, with their login in `reviewers`"
+          : `@${setter}, who set your goal`),
+    );
+  if (waits.length > 0)
+    parts.push(
+      "Is there something your person has to know or do before this is merged? " +
+        [
+          ...(day === undefined ? [] : [`${where} speaks of "${day}".`]),
+          ...(confirm === undefined ? [] : [`You wrote: “${confirm}”`]),
+        ].join(" ") +
+        " If merging without that could put something wrong in front of people, list it in `before_merge`, which stands over Merge. If not, or if it's about something else, leave it out",
+    );
+  else if (it.alone && !it.listed)
+    parts.push(
+      'If it shouldn\'t be merged before some day, or they have to do something first, say that in the same call, with `before_merge`: ["Wait until March 3"]',
+    );
+  if (it.site)
+    parts.push(
+      `Nothing on githost puts this site online, so after the merge people may still not see it. Can they see it anywhere yet? Unless you know they can, ask your person, and list it in \`after_merge\`. How to put it online: ${ctx.links}/docs/using/put-a-site-online`,
+    );
+  if (parts.length === 0) return "";
+  // Shown whole, as it's to be sent: agents given several things to do each did one or two of them. Whom to ask is always
+  // in it, with a blank to fill in where nobody's known: one told to leave out what doesn't apply left that out.
+  const call = {
+    repo: full,
+    number: it.number,
+    ...(it.alone ? { reviewers: [setter ?? "<their login>"] } : {}),
+    ...(waits.length === 0 ? {} : { before_merge: waits }),
+    ...(it.site
+      ? {
+          after_merge: [
+            "Nothing on githost puts this site online yet. If people can't see it anywhere, ask me to set that up",
+          ],
+        }
+      : {}),
+  };
+  return (
+    ". " +
+    parts.join(". ") +
+    (waits.length > 0 || it.site
+      ? ". Send it in one call, without the `before_merge` or `after_merge` lines that don't apply: update_pull_request "
+      : ": update_pull_request ") +
+    JSON.stringify(call)
+  );
 }
 
 const openPullRequest: Tool = {
@@ -634,7 +688,7 @@ const openPullRequest: Tool = {
         'What only whoever merges can do, and has to do first, each in a short line: ["Move the old photos to the archive"]. When it shouldn\'t go in yet, say so here too, with the day: ["Wait until January 1 to merge: these are next year\'s prices"]. githost adds it to the end of the description. What you can do or check yourself is yours. Leave it out when there\'s nothing for them to do or wait for.',
       ),
       after_merge: mergeLines(
-        "The same, for what's left for them to do once it's merged. When it changes a website or an app and you found nothing that puts `main` online, that's one: [\"Put the new index.html online: I found nothing here that does\"].",
+        "The same, for what's left for them to do once it's merged. When it changes a website or an app and you found nothing that puts `main` online, that's one: [\"Nothing on githost puts this site online yet. If people can't see it anywhere, ask me to set that up\"].",
       ),
       images: IMAGES_SCHEMA,
       draft: { type: "boolean" },
@@ -645,10 +699,11 @@ const openPullRequest: Tool = {
   ),
   annotations: { title: "Open a pull request", ...WRITE_ONCE },
   purpose: COLLAB_PURPOSE,
-  otherPurposes: [GOAL_PURPOSE],
-  // The directory batch, the write; a fork's head adds its directory read and its tip. Reviewers asked add a write,
-  // and the agent's goal and its issue (dayToCome); nobody asked, whoever set its goal and their name. One upload an image.
-  bound: 7 + MAX_IMAGES,
+  otherPurposes: [GOAL_PURPOSE, CODE_PURPOSE],
+  // The directory batch, the write; a fork's head adds its directory read and its tip. Then a write
+  // for the reviewers asked or the name of whoever set the agent's goal, that goal and its issue (stillToSay). One upload an image.
+  // A script changed adds the top folder, to see whether there's a page (hasAPage).
+  bound: 8 + MAX_IMAGES,
   write: true,
   tells: true,
   async handler(a, ctx) {
@@ -702,10 +757,6 @@ const openPullRequest: Tool = {
         ...mentionsAmong(names, body, full),
       }),
     );
-    const site =
-      ctx.principal.kind === "agent" &&
-      after === undefined &&
-      opened.siteNotOnline === true;
     // Refused, it's open all the same: said, so nobody opens it again.
     let refused: string | undefined;
     if (askedIds.length > 0)
@@ -735,12 +786,21 @@ const openPullRequest: Tool = {
         String(opened.number) +
         (refused !== undefined
           ? `, but nobody was asked to look at it: ${refused}. Ask with update_pull_request's \`reviewers\``
-          : askedIds.length === 0 && !opened.draft
-            ? await nobodyAsked(ctx, before !== undefined)
-            : before === undefined && !opened.draft
-              ? await dayToCome(ctx, names.repo, title + "\n" + (said ?? ""))
-              : "") +
-        (site ? siteToAsk(ctx) : ""),
+          : "") +
+        (ctx.principal.kind !== "agent" || opened.draft
+          ? ""
+          : await stillToSay(ctx, {
+              repo: names.repo,
+              number: opened.number,
+              words: title + "\n" + (said ?? ""),
+              alone: askedIds.length === 0,
+              listed: before !== undefined,
+              site:
+                after === undefined &&
+                (opened.siteNotOnline === "yes" ||
+                  (opened.siteNotOnline === "if-a-page" &&
+                    (await hasAPage(ctx, r, opened.head.oid)))),
+            })),
     );
   },
 };

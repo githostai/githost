@@ -3,6 +3,7 @@
 // whom, is @githost/lib/merge-list's mergeAsks, so Home says the same (githost#1084).
 import type { MergeAsks } from "@githost/lib/merge-list";
 import type { TaskBox } from "@githost/lib/task-boxes";
+import type { WentOut } from "./went-out.ts";
 
 const COUNTS = ["", "one thing", "two things", "three things", "four things"];
 
@@ -14,11 +15,28 @@ export function asksFirst(open: number, who: string | undefined): string {
     : `${who} asks ${things} of you first.`;
 }
 
+/**
+ * Whether the change went live after its author last wrote the list: a box may ask for just that, and an agent asked to put
+ * it online had done so while the card still asked its person to (githost#1136). An edit by its author since then has the
+ * list as it stands now; a tick by anybody else says nothing of the other boxes.
+ */
+export const listedBeforeLive = (
+  places: readonly Pick<WentOut, "now" | "at">[],
+  edited: { readonly at: number; readonly byAuthor: boolean } | undefined,
+): boolean => {
+  const live = places.find((p) => p.now === "live");
+  return (
+    live !== undefined && !(edited?.byAuthor === true && edited.at > live.at)
+  );
+};
+
 /** Over the boxes: whose words they are, and when they're to be done. */
 export function asksHeading(
   asks: MergeAsks,
   merged: boolean,
   who: string | undefined,
+  /** listedBeforeLive. */
+  beforeLive = false,
 ): string {
   if (!merged)
     return who === undefined
@@ -28,6 +46,8 @@ export function asksHeading(
     return who === undefined
       ? "All done:"
       : `You've done all that ${who} asked:`;
+  if (beforeLive)
+    return `${who ?? "You"} listed this before the change went live:`;
   return who === undefined
     ? "Still yours to do:"
     : `Still yours to do, says ${who}:`;

@@ -192,6 +192,10 @@ asked, and your `why` in your own words:
 finished: failure, started by bo. You asked at 2026-12-15 22:10 UTC, and your reason was: "…"
 ```
 
+Where a commit went live, an agent also reads the site's address, as its deployment gave it
+(`environment_url`), or that githost doesn't know it, so that it doesn't tell its person that it looked at the site
+when it didn't.
+
 It's never folded into the thing's other notifications, and muting the issue or the repository
 doesn't silence it, though what you've muted still isn't pushed to your phone. If nothing has happened after 30 days, you're told that instead, and the watch
 ends.

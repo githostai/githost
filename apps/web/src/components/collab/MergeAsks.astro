@@ -17,15 +17,17 @@ interface Props {
   /** Each item's text as HTML, in order; undefined shows it as written. */
   html: readonly (string | undefined)[];
   merged: boolean;
+  /** The change went live after the list was written (merge-asks.ts listedBeforeLive). */
+  beforeLive?: boolean | undefined;
   /** Who asks, as a sentence names them; undefined where it's the reader. */
   who: string | undefined;
   /** The reader may edit the description. */
   can: boolean;
 }
-const { asks, html, merged, who, can } = Astro.props;
+const { asks, html, merged, beforeLive = false, who, can } = Astro.props;
 ---
 <div class="asks" data-live-key="asks">
-  <p class="asks-h" id="asks-h">{asksHeading(asks, merged, who)}</p>
+  <p class="asks-h" id="asks-h">{asksHeading(asks, merged, who, beforeLive)}</p>
   <ul class="asks-l" aria-labelledby="asks-h">
     {asks.items.map((item, i) => {
       const id = `ask-${String(item.line)}`;
