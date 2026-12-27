@@ -54,7 +54,7 @@ import { writeToAgent } from "../../lib/account/write-to";
 import { answeredFor, looksAgainAt, mayHaveAsked, readBefore } from "../../lib/account/asked-to-run";
 import { answerAsked, askedOf } from "../../lib/account/questions";
 import { longer } from "../../lib/account/ending";
-import { changedIt, changingIt, gaveItOne, givingItOne, leftOf, setWithout, takingBack, takingItAway, tookItAway } from "../../lib/account/budget-away";
+import { changedIt, changingIt, gaveItOne, givingItOne, leftOf, setWithout, sharedBy, takingBack, takingItAway, tookItAway } from "../../lib/account/budget-away";
 import Blankslate from "../../components/Blankslate.astro";
 import CouldntRead from "../../components/CouldntRead.astro";
 import Box from "../../components/Box.astro";
@@ -1735,6 +1735,7 @@ const haltRunner = live === undefined ? null : (() => {
         <div><dt>Left</dt><dd class="facts-line"><span>{usdDown(Math.max(0, budget.headroom ?? 0))}</span>{over > 0 && <span class="out-ink">{usd(over)} over</span>}{budget.exhausted && <span class="out-ink">out since {budget.exhaustedAt !== null ? <Time at={budget.exhaustedAt} /> : "its last turn"}</span>}</dd></div>
         {budget.unpriced.length > 0 && <div><dt>Priced at the dearest model</dt><dd>{budget.unpriced.join(", ")}</dd></div>}
       </dl>}
+      {limited && budget.allotted === 0 && gathering === undefined && a !== null && a.started.length > 0 && <p class="pf-quiet">{sharedBy(short)}</p>}
       {/* Who paid, only where an agent above paid part: set by people alone, the changes below already name them. */}
       {funded.some((f) => f.by !== null) && (
         <>
