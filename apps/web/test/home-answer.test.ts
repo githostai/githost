@@ -24,6 +24,7 @@ import {
   failsLonger,
   newerSaid,
   othersSaid,
+  runsOf,
   failingTitle,
   issueAbout,
   issueOf,
@@ -743,6 +744,7 @@ void test("a check that failed and hasn't run since says so, whatever passed mea
     at: 1,
     url: null,
     run: null,
+    workflow: null,
     again: null,
   } as const;
   assert.equal(newerSaid({ ...one, last }), undefined);
@@ -753,6 +755,12 @@ void test("a check that failed and hasn't run since says so, whatever passed mea
   assert.equal(
     newerSaid({ ...one, last: { ...last, again: "running" } }),
     "The test check is running again now.",
+  );
+  // Its workflow's runs say whether it has been tried since.
+  assert.equal(runsOf({ ...one, last }), undefined);
+  assert.equal(
+    runsOf({ ...one, last: { ...last, workflow: 5 } }),
+    "/harbor/host/actions?workflow=5",
   );
   // Failing for a week, it last failed last night, and that night's run is where to look, never the first one's.
   const week = {

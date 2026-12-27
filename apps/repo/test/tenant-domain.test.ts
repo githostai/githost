@@ -21227,7 +21227,14 @@ describe("repository facts, and the updated and pushed orders", () => {
       check: { name: "ci/test", url: null, run: 3 },
       newer: "checking",
       on: { number: 4, title: "Main is red", isPull: false },
-      last: { commit: "b".repeat(40), at: 8, url: null, run: 4, again: "no" },
+      last: {
+        commit: "b".repeat(40),
+        at: 8,
+        url: null,
+        run: 4,
+        workflow: 5,
+        again: "no",
+      },
       others: { count: 2, names: ["gate", "links"] },
     };
     const named = async (

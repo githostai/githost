@@ -311,6 +311,7 @@ function valueOf(sql: SqlStorage, { row, standing }: Kept): DefaultChecks.Val {
             at: named.at,
             url: named.url,
             run: named.run,
+            workflow: named.workflow,
             again: named.running
               ? "running"
               : named.commit === row.tips[0]

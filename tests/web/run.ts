@@ -7103,6 +7103,19 @@ export function register(on) {
           !granted.html.includes("not-for-the-page"),
         "a writer doesn't see what may go where",
       );
+      // The Overview's own box of them, which comes after its page.
+      const box = await owns.get(
+        must(
+          /fetch\("(\/_server-islands\/ModsHere\?[^"]+)"/.exec(
+            (await owns.get(P)).html,
+          )?.[1],
+          "the Overview's box of mods",
+        ),
+      );
+      expect(
+        box.status === 200 && box.html.includes('id="mods-here-h"'),
+        `the Overview's box of mods: ${String(box.status)} ${box.html.slice(0, 300)}`,
+      );
       const asking = `${P}/mods?confirm=take-back&name=CHAT_TOKEN`;
       const w2 = [
         ...(await audit(`${P}/mods`, granted.html)),

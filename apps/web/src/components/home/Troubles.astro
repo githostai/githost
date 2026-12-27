@@ -15,7 +15,7 @@
  * @example <Troubles troubles={troublesOf(stops, me.name)} failing={home.failing} said={saidBy} />
  */
 import { isWrong, moreWords, type Trouble } from "../../lib/home/answer";
-import { FAILING_SHOWN, failedAt, failedWhen, failingTitle, failsLonger, newerSaid, othersSaid, type Failing } from "../../lib/home/failing";
+import { FAILING_SHOWN, failedAt, failedWhen, failingTitle, failsLonger, newerSaid, othersSaid, runsOf, type Failing } from "../../lib/home/failing";
 import { agentPath, codespaceSecretsPath, issuePath, needsPath, pullPath, runnersPath, sessionsPath, whoFixesPath } from "../../lib/format";
 import Icon from "../Icon.astro";
 import IdentityMark from "../IdentityMark.astro";
@@ -82,7 +82,7 @@ const groups = [entered.slice(0, SHOWN), entered.slice(SHOWN)];
           <div class="tr-main">
             <h3>{failingTitle(f)}</h3>
             <p class="tr-why ink-links"><Time at={failedWhen(f)} format="words" />.{" "}{f.check !== null ? <><a href={failedAt(f)}>{f.check.name}</a>{othersSaid(f)} failed.</> : "Its checks failed."}{failsLonger(f) && <> The branch began failing <Time at={f.since} format="words" />.</>}</p>
-            {newerSaid(f) !== undefined && <p class="tr-newer">{newerSaid(f)}</p>}
+            {newerSaid(f) !== undefined && <p class="tr-newer ink-links">{newerSaid(f)}{runsOf(f) !== undefined && <>{" "}<a href={runsOf(f)}>See its runs</a>.</>}</p>}
             <p class="tr-said ink-links">{f.on !== null
               ? <>{f.working.length === 0 ? "About it" : <>{f.working.map((a, i) => <>{i > 0 && (i === f.working.length - 1 ? " and " : ", ")}<a href={agentPath(a)}><IdentityMark name={a} kind="agent" size={16} /> {nameOf(a)}</a></>)}{f.working.length === 1 ? " is on it" : " are on it"}</>}: <a href={(f.on.isPull ? pullPath : issuePath)(f.repo, f.on.number)}>{f.on.title} #{f.on.number}</a></>
               : "No open issue or pull request is about it, so githost can't tell whether anybody is on it."}</p>
