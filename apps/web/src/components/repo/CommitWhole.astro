@@ -76,7 +76,8 @@ const TITLE_MOST = 100;
 const request = straight?.asked?.requests[0]?.number;
 const title = subject(c.message) || "(no message)";
 // Where several commits did one job, the page is named by what was asked for: under the title of its tidy-up, readers
-// thought they'd opened the wrong thing. The commit's own title is over what's its own.
+// thought they'd opened the wrong thing. Under the request's title alone, so did one who had pressed the commit's own
+// (githost#1135), so that one comes right after it, and again over what's its own.
 // A goal that had stood for days may be about something else, so it names nothing.
 const goalFor = straight?.goal?.issue?.title ?? straight?.goal?.words;
 const jobFor = straight?.job === undefined || straight.goalDays !== undefined ? undefined
@@ -118,6 +119,7 @@ const loadDiff = parent === undefined || from !== undefined ? undefined : (path:
 <div class="stack-lg">
   <header class="ch">
     <h1 class="ch-title">{jobFor ?? title}</h1>
+    {jobFor !== undefined && jobFor !== title && straight?.job !== undefined && <p class="ch-own">One of {straight.job.atLeast ? "at least " : ""}{plural(straight.job.others + 1, "commit")} for this: <strong>{title}</strong></p>}
     {mergedIn !== undefined && <p class="ch-merged"><Icon name="git-merge" size={16} />Merged in <a href={pullPath(name, mergedIn)}>#{mergedIn}</a></p>}
     {read.places.length > 0 && <WentOut repo={name} places={read.places} who={read.placedBy} />}
     {failed.length > 0 && (
@@ -195,6 +197,8 @@ const loadDiff = parent === undefined || from !== undefined ? undefined : (path:
      they act for and the session behind it) on the left, and its ids on the right; the claims
      (author, committer) under the pusher, quieter. The body reads as the author wrote it. */
   .ch { display: flex; flex-direction: column; gap: var(--gap-rows); }
+  .ch-own { margin: 0; font-size: var(--text-md); overflow-wrap: anywhere; }
+  .ch-own strong { font-weight: var(--fw-semibold); }
   .ch-merged { margin: 0; display: flex; align-items: baseline; gap: var(--space-pair); color: var(--fg-muted); font-size: var(--text-sm); }
   .ch-merged > :global(svg) { color: var(--fg-done); align-self: center; } /* global: an icon this page draws (Icon's svg carries no scope) */
   .ch-failed { margin: 0; display: flex; align-items: baseline; gap: var(--space-pair); overflow-wrap: anywhere; }

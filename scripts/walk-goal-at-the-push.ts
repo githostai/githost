@@ -110,7 +110,10 @@ export default async function walk(w: Walk): Promise<void> {
             t.includes(`Gone ${LOST}`) &&
             t.includes("The work took 2 commits, compared here as one:") &&
             !t.includes("Add a map") &&
-            (await page.locator("h1.ch-title").innerText()) === TITLE,
+            (await page.locator("h1.ch-title").innerText()) === TITLE &&
+            (await page.locator(".ch-own").innerText()).startsWith(
+              "One of 2 commits for this: ",
+            ),
           t.slice(0, 900),
         );
         const over = await page.evaluate<number>(
