@@ -2562,8 +2562,9 @@ describe("an agent's goal", () => {
       // Its state, its rest (the one before it read, as above, and once more for whether its person had just answered, #1067),
       // the look taken back, its home told, and the word to whoever set the goal.
       idle: [19, 8],
-      // Its state, its home told, and once that it read the Not yet its session began with.
-      takenUp: [16, 3],
+      // Its state, its home told, and once that it read the Not yet its session began with, which its home hears too,
+      // so that whoever sent it back does (githost#1142).
+      takenUp: [26, 4],
     });
   });
 

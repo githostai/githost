@@ -1963,6 +1963,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
     const repo = v.claim.repo;
     const key = field("key");
     const object = field("object");
+    const size = field("size");
     const tips = field("tips");
     if (
       v.claim.write !== repo ||
@@ -1981,6 +1982,8 @@ export class EngineDomain extends DurableObject<EngineEnv> {
       !tips.every((t): t is string => typeof t === "string")
     )
       throw new HttpError({ status: 400, message: "tips must be ids" });
+    if (typeof size !== "number" || !Number.isSafeInteger(size) || size <= 0)
+      throw new HttpError({ status: 400, message: "size must be its bytes" });
     const egress = await this.egressFor(v, true);
     const headers = new Headers({
       "content-type": "application/json",
@@ -2034,6 +2037,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
       headers,
       JSON.stringify({
         object,
+        size,
         key,
         packs: v.scope.keys,
         tips,
