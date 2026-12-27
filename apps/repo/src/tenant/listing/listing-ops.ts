@@ -516,6 +516,8 @@ async function listedOf(
           rows.filter((r) => !words.has(r.accountId)),
         );
   const organization = entity.kind === "Organization" ? entity.tenantId : null;
+  // A fine-grained token has no message of anyone's, its own person's neither (withMeOf, and auth's readsBrief).
+  const full = reader !== null && TenantAuth.principalOf(access).token === null;
   return rows.map((row) => {
     const reads = answers.has(row.accountId);
     // One that never said anything has no words to withhold; it says so only to who reads the agent's.
@@ -550,7 +552,7 @@ async function listedOf(
             row.asks,
             reader,
             organization,
-            words.has(row.accountId),
+            full && words.has(row.accountId),
           )
         : null,
       wroteBack: told ? row.wroteBack : null,

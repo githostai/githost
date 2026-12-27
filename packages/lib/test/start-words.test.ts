@@ -5,6 +5,7 @@ import {
   newestWords,
   withBrief,
   withEarlierStart,
+  wordsOfStarter,
 } from "../src/start-words.ts";
 
 void test("the goal's brief comes first and the newest words last, which a page can show alone (githost#913)", () => {
@@ -38,4 +39,13 @@ void test("an earlier start's words are said once to be somebody else's, however
   assert.match(once, /somebody else/);
   assert.equal(withEarlierStart(once), once);
   assert.equal(newestWords(once), "Try the tides.");
+});
+
+void test("only their own words are quoted as what somebody asked (githost/githost#1156)", () => {
+  assert.equal(wordsOfStarter("Try the tides."), "Try the tides.");
+  assert.equal(
+    wordsOfStarter(withBrief("Carry on.", "Cut the rows.", true) ?? ""),
+    "Carry on.",
+  );
+  assert.equal(wordsOfStarter(withEarlierStart("Try the tides.")), null);
 });

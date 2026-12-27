@@ -552,7 +552,7 @@ export interface WaitingForHeld {
   } | null;
   /** It waits for that computer however long it takes; absent where the start ends by itself after a while. */
   readonly lasts?: true | undefined;
-  /** With `lasts`, how what was asked begins (200 characters at most): to the person who asked alone, where their token reads it. */
+  /** With `lasts`, how what was asked begins (200 characters at most): to the person who asked alone, with a full credential. */
   readonly asked?: string | undefined;
 }
 

@@ -13,6 +13,7 @@
  *
  * @example <AgentHeader login="ines/builder-7" short="builder-7" state={s} viewer="ines" … />
  */
+import { wordsOfStarter } from "@githost/lib/start-words";
 import { toAnswer } from "../../lib/answering";
 import { onMachine } from "@githost/auth/machine";
 import { gist } from "../../lib/feedrows";
@@ -237,7 +238,8 @@ const reviewWhat = reviews.length === 1 ? reviews[0]! : null;
 // Working in a Claude Code window on somebody's computer, which githost can end the session of and not close (githost#818).
 const inWindow = live !== undefined && onMachine(live.runner);
 /** What the start that waits was asked, for whoever may read it; null where it was given no words. */
-const askedLive = live?.message == null || live.message.trim() === "" ? null : { words: live.message, by: live.goalSetBy };
+const askedWords = wordsOfStarter(live?.message ?? "")?.trim() ?? "";
+const askedLive = live == null || askedWords === "" ? null : { words: askedWords, by: live.goalSetBy };
 const fresh = live === undefined ? null : beganFresh(short, live, Date.now());
 const mayRestart = steer && !halted && (state.unheard !== undefined || state.refused === "restart") && !inWindow;
 // Its computer's words, for whoever may act on them.

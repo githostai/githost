@@ -547,7 +547,7 @@ const stopUnsaid = <S extends { readonly why?: string | undefined }>(
  * says to them alone which machine and why (githost/program#474); anyone else hears that it's held, and on
  * whom, or that it waits for room, which asks nothing of them. One held on the organization's own computer says so whole to them all: nobody's in particular (githost#763).
  * What the person asked for goes to them alone, whoever else hears the rest, and only where `words` says that the
- * reader's token reads what's said to an agent: a service isn't told that it's there (githost/githost#1156).
+ * reader reads what's said to an agent, which takes a full credential: a service gets none (githost/githost#1156).
  */
 function asksHeardBy(
   asks: ListingAsks | null,

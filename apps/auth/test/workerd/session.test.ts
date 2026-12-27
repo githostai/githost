@@ -66,6 +66,7 @@ import * as TellingOps from "../../src/session/telling-ops.ts";
 import * as SessionQueue from "../../src/session/session-queue.ts";
 import type * as Place from "../../src/place/place.ts";
 import * as PlaceSql from "../../src/place/place-sql.ts";
+import { withBrief, withEarlierStart } from "@githost/lib/start-words";
 import type { RemoteControlCause } from "@githost/lib/remote-control";
 import * as SessionSql from "../../src/session/session-sql.ts";
 import { mintTunnelToken } from "../../src/session/tunnel-token.ts";
@@ -13598,6 +13599,29 @@ describe("the owner's list", () => {
     const said = String(field(run, "asksWords"));
     expect(said).toMatch(/^Build the site tonight\. .*…$/);
     expect(said.length).toBeLessThanOrEqual(200);
+    // Their words, and not the goal's brief before them, nor what somebody else said with a start that never ran.
+    const askedAnew = async (words: string): Promise<unknown> => {
+      await held(false);
+      await asked(words, ACCOUNTS.person);
+      await held(true);
+      return await lastRun();
+    };
+    expect(
+      await askedAnew(withBrief("Carry on.", "Cut the rows.", true) ?? ""),
+    ).toMatchObject({ asksWords: "Carry on." });
+    expect(
+      await askedAnew(withEarlierStart("Try the tides.")),
+    ).not.toHaveProperty("asksWords");
+    // Said anew while it waits, they're told anew.
+    await inAccount(AGENT, (c) =>
+      SessionOps.followGoal(c, {
+        goal: null,
+        message: "Build it tomorrow",
+        by: ACCOUNTS.person,
+        now: Date.now(),
+      }),
+    );
+    expect(await lastRun()).toMatchObject({ asksWords: "Build it tomorrow" });
     // One that ends by itself says none.
     await held(false);
     expect(await lastRun()).not.toHaveProperty("asksWords");

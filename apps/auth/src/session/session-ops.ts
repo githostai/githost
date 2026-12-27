@@ -19,7 +19,11 @@
 // queued in the change's transaction (session/line) and sent from the agent's queue after the
 // request, so the request's calls stay as its row says.
 import { failureLine, wordsShown } from "@githost/lib/failure-line";
-import { withBrief, withEarlierStart } from "@githost/lib/start-words";
+import {
+  withBrief,
+  withEarlierStart,
+  wordsOfStarter,
+} from "@githost/lib/start-words";
 import { type DiskFolder, diskLargestOf } from "@githost/lib/disk-largest";
 import type * as Audit from "@githost/lib/audit";
 import * as Ending from "./ending.ts";
@@ -1233,7 +1237,7 @@ const wordsAsked = (
   held: Session.MachineAsk,
   live: Session.Val | undefined,
 ): { readonly asksWords?: string } => {
-  const words = live?.message?.trim() ?? "";
+  const words = wordsOfStarter(live?.message ?? "")?.trim() ?? "";
   return held.lasts === true && words !== "" && live?.goalSetBy === held.account
     ? { asksWords: Ending.cutTo(words, MAX_ASKED) }
     : {};
@@ -6882,8 +6886,11 @@ function followGoal(
     now: to.now,
   });
   if (set === undefined) return undefined;
-  // Its owner's listing shows what it's on: told when that changed.
-  if (Session.goalKey(set.goal) !== Session.goalKey(live.goal))
+  // Its owner's listing shows what it's on, and what was asked while its start waits: told when either changed.
+  if (
+    Session.goalKey(set.goal) !== Session.goalKey(live.goal) ||
+    set.message !== live.message
+  )
     recordNow(context);
   if (to.by !== accountId)
     TellingOps.enqueueLine(context, {

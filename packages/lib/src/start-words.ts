@@ -45,3 +45,10 @@ export function newestWords(message: string): string {
   }
   return message;
 }
+
+/**
+ * The words of whoever set a session going, alone, to quote as theirs (githost/githost#1156): what they said now, without
+ * a goal's brief before it. Null where the session has only what somebody else said with an earlier start.
+ */
+export const wordsOfStarter = (message: string): string | null =>
+  message.startsWith(EARLIER) ? null : newestWords(message);

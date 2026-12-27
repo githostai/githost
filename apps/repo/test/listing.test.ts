@@ -49,15 +49,18 @@ const AGENT = A.agent;
 /** A second agent of person's, made by the first. */
 const CHILD = 2 ** 40 + 900;
 
-function personSeal(): Promise<string> {
+function personSeal(token: Principal["token"] = null): Promise<string> {
   const sub: Principal = {
     kind: "user",
     id: A.person,
     login: "mona",
     owner: null,
     chain: [],
-    token: null,
-    credential: { kind: "signed-in" },
+    token,
+    credential:
+      token === null
+        ? { kind: "signed-in" }
+        : { kind: "token", id: token.id, expiresAt: null },
     session: null,
     grantVersion: null,
   };
@@ -4446,6 +4449,22 @@ describe("the owner's listing row", () => {
     expect(await listed()).toMatchObject({
       asks: { words: "Build the site tonight" },
     });
+    // Their fine-grained token hears that it waits, and none of the words, whatever it may read of issues.
+    const limited = await ok(
+      "GET",
+      "/agents/listing?sort=changed",
+      await personSeal({
+        id: "t-limited",
+        scopes: { metadata: "read", issues: "read", pull_requests: "read" },
+        repos: "all",
+        refs: null,
+        paths: null,
+        expiresAt: null,
+        agentsOrg: null,
+      }),
+    );
+    expect(JSON.stringify(limited)).toContain('"lasts":true');
+    expect(JSON.stringify(limited)).not.toContain("tonight");
     await deliver(AGENT, [
       held(25, "starting", "offline", A.person + 1, worded),
     ]);
