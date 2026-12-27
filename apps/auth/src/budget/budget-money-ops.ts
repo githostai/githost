@@ -1292,7 +1292,9 @@ function construct(
 /**
  * At an agent as it retires (tree-ops retire, in its transaction): what's left of its own budget goes to
  * the budget of the agent that made it, and whoever spent from it spends from that one. Other budgets
- * that gave it some hear it's over. A person's agent keeps what's left, whoever gave it.
+ * that gave it some hear it's over. What's left is people's first, as when a budget is taken away, and
+ * goes there apart (Ledger.PEOPLES), since that one's books can't tell it from what they gave. A person's
+ * agent keeps what's left, whoever gave it.
  */
 function close(context: Account.Context, by: number | null, now: number): void {
   const books = LedgerSql.booksOf(context);
@@ -1319,11 +1321,23 @@ function close(context: Account.Context, by: number | null, now: number): void {
   if (above === null) return;
   LedgerSql.setFrom(context.sql, self, above, now);
   if (left === null) return;
+  const peoples = Math.min(
+    Math.max(0, left),
+    Ledger.partsOf(books).find((p) => p.from === null)?.microUsd ?? 0,
+  );
   queueLand(context, above, {
     ...ended,
-    microUsd: left,
+    microUsd: left - peoples,
     otherId: self,
   });
+  if (peoples > 0)
+    queueLand(context, above, {
+      ...ended,
+      id: Ledger.PEOPLES + id,
+      kind: "transfer",
+      microUsd: peoples,
+      otherId: self,
+    });
 }
 
 /**
