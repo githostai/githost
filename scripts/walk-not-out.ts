@@ -322,6 +322,15 @@ export default async function walk(w: Walk): Promise<void> {
       ),
       opened,
     );
+    const along: string[] = [];
+    for (const link of await asking.locator("ul a").all())
+      along.push((await link.getAttribute("href")) ?? "");
+    check(
+      "each leads to what it changed: a pull request, or a commit",
+      /\/pull\/\d+$/.test(along[0] ?? "") &&
+        /\/commit\/[0-9a-f]{40}$/.test(along[1] ?? ""),
+      along,
+    );
     const words = await asking.locator("textarea").inputValue();
     check(
       "and asks in words the reader can change",
@@ -509,6 +518,12 @@ export default async function walk(w: Walk): Promise<void> {
       "and the card doesn't offer to ask again",
       (await asking.count()) === 0,
       await said("#merge"),
+    );
+    const since = await said("#merge");
+    check(
+      "it says that she asked, and when",
+      since.includes(`You asked ${AGENT} to put it online`),
+      since,
     );
     await page.locator("#merge").scrollIntoViewIfNeeded();
     await shot("asked-card-390-dark");

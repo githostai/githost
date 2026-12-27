@@ -16,7 +16,7 @@ import type { Assignable } from "@githost/directory/read";
 import * as Tenant from "@githost/repo/tenant";
 import type { Listing } from "@githost/repo/tenant";
 import { onTenant } from "../account/on-tenant";
-import { assignableAgents, withRole } from "../repo/assignable";
+import { assignableAgents, listable, withRole } from "../repo/assignable";
 import type { Services } from "../services/request";
 import { gist } from "../feedrows";
 import { statusWords } from "../status-html";
@@ -110,22 +110,35 @@ const person = (login: string): Suggestion => ({
   here: false,
 });
 
+/** How many are offered. */
+const mostOf = (from: AgentsFrom): number =>
+  "in" in from && from.every === true ? RANKED : MOST;
+
 /** Whether those offered say what they were asked for, and those who'd hear come first. */
 const saysAsked = (
   from: Extract<AgentsFrom, { readonly in: string }>,
 ): boolean => from.people === true || from.asked === true;
 
-/** Who `typed` finds in the repository: its agents, and with `people` whoever else has a role there. */
+/** Who `typed` finds in the repository: its agents, with `people` whoever else has a role there, and with `every` whoever its list holds. */
 const inRepo = async (
   s: Services,
   from: Extract<AgentsFrom, { readonly in: string }>,
   typed: string,
   first?: readonly number[],
 ) =>
-  from.people === true
-    ? withRole(s, from.in, typed, first)
-    : (await assignableAgents(s, from.in, typed, from.readers === true, first))
-        .agents;
+  from.every === true
+    ? listable(s, from.in, typed, from.readers === true, first)
+    : from.people === true
+      ? withRole(s, from.in, typed, first)
+      : (
+          await assignableAgents(
+            s,
+            from.in,
+            typed,
+            from.readers === true,
+            first,
+          )
+        ).agents;
 
 /** `all`, those `near` names first and in its order, the rest as they were. */
 function nearFirst<T>(
@@ -281,7 +294,9 @@ export async function agentsHere(
   except?: string,
 ): Promise<Suggestion[]> {
   const owner = "of" in from ? from.of : (from.in.split("/")[0] ?? "");
-  if (typed === "") return latest(s, from, owner, near, except);
+  // A whole list is told of everybody on it, so it's read by who they are, whenever their work last changed.
+  if (typed === "" && mostOf(from) === MOST)
+    return latest(s, from, owner, near, except);
   if ("of" in from) {
     const { agents, rows } = await tellable(
       s,
@@ -314,7 +329,7 @@ export async function agentsHere(
   const suggested = found.map((a) =>
     a.type === "Bot" ? offered(a.login, byId.get(a.id)) : person(a.login),
   );
-  if (!saysAsked(from)) return suggested.slice(0, MOST);
+  if (!saysAsked(from)) return suggested.slice(0, mostOf(from));
   const already = new Set([...all.map((a) => a.login), except]);
   return withAsked(
     s,
@@ -326,7 +341,7 @@ export async function agentsHere(
         ),
       ],
       near,
-    ).slice(0, MOST),
+    ).slice(0, mostOf(from)),
     new Map([...asked, ...byLogin(found, byId)]),
     typed,
   );
