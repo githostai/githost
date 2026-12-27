@@ -3,6 +3,8 @@
 // another job, and once you've asked another for something newer than its last status. Somebody who didn't ask finds
 // what the agent is for and what it's on (githost/githost#1130).
 //
+// ONLY_AFTER=1 leaves out the seven as they stood, and ONLY_AGAIN=1 all but the one asked again.
+//
 //   SEED_MORNING=1 SEED_TRIALS=0 SEED_TAIL=0 SEED_TRANSCRIPT=20 node scripts/look.ts --walk scripts/walk-asked-first.ts
 //
 // With NEWCOMER=<folder>, START=/agents/harbor/notes-sweep and LOOK_PHONE=1, somebody new gets the window once the pictures are taken
@@ -101,7 +103,9 @@ export default async function walk(w: Walk): Promise<void> {
   };
 
   // ONLY_AFTER=1 leaves the seven as they stood out, for a look at what happened to them since.
-  for (const a of process.env["ONLY_AFTER"] === undefined ? ASKED : []) {
+  for (const a of ["ONLY_AFTER", "ONLY_AGAIN"].some((k) => k in process.env)
+    ? []
+    : ASKED) {
     const said = await four(nameOf(a.of), a.of, [a.words]);
     // The words on Home are the ones here: after what was asked, and before who has it.
     const row = home.find((t) => t.includes(a.words.slice(0, 30))) ?? "";
@@ -120,6 +124,55 @@ export default async function walk(w: Walk): Promise<void> {
       says !== "" && [`${says}.`, `${says} ·`].some((t) => said.includes(t)),
       { row, says },
     );
+  }
+
+  const notes = ASKED.find((a) => nameOf(a.of) === "notes-sweep");
+  /** The same asked again, of a new agent: her words go along to the box she sends them from. */
+  const askedAgain = async (): Promise<void> => {
+    for (const [width, colorScheme] of [
+      [390, "light"],
+      [1440, "dark"],
+    ] as const) {
+      await page.setViewportSize({ width, height: PHONE });
+      await page.emulateMedia({ colorScheme });
+      await page.goto(`${base}/agents/harbor/notes-sweep`);
+      await page.waitForTimeout(1_200);
+      await shot(`again-page-${String(width)}-${colorScheme}`);
+      await page.getByRole("link", { name: "Ask for this again" }).click();
+      await page.locator("#agent-login").fill(`late-boats-${String(width)}`);
+      await shot(`again-new-${String(width)}-${colorScheme}`);
+      await page.getByRole("button", { name: "Create agent" }).click();
+      const box = page.locator("#start-message");
+      await box.waitFor();
+      await page.waitForTimeout(1_200);
+      await shot(`again-start-${String(width)}-${colorScheme}`);
+      const kept = await box.inputValue();
+      check("her words are in the box", kept === notes?.words, kept);
+    }
+    await page.goto(`${base}/agents/harbor/notes-sweep`);
+    check(
+      "the agent keeps the job it has",
+      (await page.locator("main").innerText()).includes(
+        "Count the life jackets in the shed",
+      ),
+    );
+    for (const [name, path] of [
+      ["agents-list", "/agents"],
+      ["agents-harbor", "/orgs/harbor/agents"],
+    ] as const)
+      for (const width of [390, 1440]) {
+        await page.setViewportSize({ width, height: PHONE });
+        await page.goto(`${base}${path}`);
+        await page.waitForTimeout(1_200);
+        await shot(`${name}-${String(width)}`);
+      }
+  };
+  // ONLY_AGAIN=1: that, and nothing else.
+  if (process.env["ONLY_AGAIN"] !== undefined) {
+    await replaces();
+    await page.waitForTimeout(3_000);
+    await askedAgain();
+    return;
   }
 
   // Done says whether visitors can see it, once its own request has answered.
@@ -217,7 +270,6 @@ export default async function walk(w: Walk): Promise<void> {
   );
   await replaces();
   await page.waitForTimeout(3_000);
-  const notes = ASKED.find((a) => nameOf(a.of) === "notes-sweep");
   const replaced = await four("replaced", "harbor/notes-sweep", [
     notes?.words ?? "",
     endedWithout("replaced", false).says,
@@ -229,42 +281,7 @@ export default async function walk(w: Walk): Promise<void> {
       !/Working on Count/.test(replaced),
     replaced.slice(0, 600),
   );
-  // The same asked again, of a new agent: her words go along to the box she sends them from.
-  for (const [width, colorScheme] of [
-    [390, "light"],
-    [1440, "dark"],
-  ] as const) {
-    await page.setViewportSize({ width, height: PHONE });
-    await page.emulateMedia({ colorScheme });
-    await page.goto(`${base}/agents/harbor/notes-sweep`);
-    await page.getByRole("link", { name: "Ask for this again" }).click();
-    await page.locator("#agent-login").fill(`late-boats-${String(width)}`);
-    await shot(`again-new-${String(width)}-${colorScheme}`);
-    await page.getByRole("button", { name: "Create agent" }).click();
-    const box = page.locator("#start-message");
-    await box.waitFor();
-    await page.waitForTimeout(1_200);
-    await shot(`again-start-${String(width)}-${colorScheme}`);
-    const kept = await box.inputValue();
-    check("her words are in the box", kept === notes?.words, kept);
-  }
-  await page.goto(`${base}/agents/harbor/notes-sweep`);
-  check(
-    "the agent keeps the job it has",
-    (await page.locator("main").innerText()).includes(
-      "Count the life jackets in the shed",
-    ),
-  );
-  for (const [name, path] of [
-    ["agents-list", "/agents"],
-    ["agents-harbor", "/orgs/harbor/agents"],
-  ] as const)
-    for (const width of [390, 1440]) {
-      await page.setViewportSize({ width, height: PHONE });
-      await page.goto(`${base}${path}`);
-      await page.waitForTimeout(1_200);
-      await shot(`${name}-${String(width)}`);
-    }
+  await askedAgain();
   // And whoever didn't ask reads of the job it has now.
   const after = await four(
     "colleague-after",
