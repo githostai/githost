@@ -111,7 +111,7 @@ export default async function walk(w: Walk): Promise<void> {
   check(
     "the other is its lead's to see to, who knows",
     its ===
-      `Its turn ended, and it goes on once somebody writes to it. It's ${LEAD}'s move: ${LEAD} set its goal, and was told that it stopped.`,
+      `Its turn ended. It's ${LEAD}'s move: ${LEAD} set its goal, and was told that it stopped. It goes on once somebody writes to it.`,
     its,
   );
   if (NEWCOMER) {
