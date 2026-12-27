@@ -2539,7 +2539,7 @@ async function tenantTellGoals(
 }
 
 /** Its answer, also from a home that doesn't say yet how each stands (githost#1148). */
-interface AgentsNowRead {
+interface AgentsNowRead extends Omit<Feed.AgentsNowAnswer, "agents"> {
   readonly agents: readonly Older<
     Feed.AgentsNowAnswer["agents"][number],
     "stands"
