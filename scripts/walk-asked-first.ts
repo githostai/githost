@@ -240,7 +240,7 @@ export default async function walk(w: Walk): Promise<void> {
     await page.getByRole("link", { name: "Ask for this again" }).click();
     await page.locator("#agent-login").fill(`late-boats-${String(width)}`);
     await shot(`again-new-${String(width)}-${colorScheme}`);
-    await page.getByRole("button", { name: /^Create/ }).click();
+    await page.getByRole("button", { name: "Create agent" }).click();
     const box = page.locator("#start-message");
     await box.waitFor();
     await page.waitForTimeout(1_200);

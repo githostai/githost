@@ -752,6 +752,12 @@ const startOwner = a === null ? null : { id: a.agent.ownerId, login: a.agent.own
 // A person's own agent, with no codespace of theirs yet: the start form offers to make one,
 // and comes back to this page after (program#474).
 const onRepo = startOwner?.mine === true && startOwner.org !== true ? onlyOwn(a?.roles ?? null, startOwner.login) : null;
+/** Where what somebody else put aside is asked of a new agent, which works where this one does if that's one place. */
+const askAgainAt = !asPerson || startOwner === null ? null : (ask: string): string => {
+  const works = onlyOwn(a?.roles ?? null, startOwner.login);
+  const q = { new: "1", ask, ...(works === null ? {} : { repo: works }) };
+  return startOwner.org && may.manages ? orgAgentsSettingsPath(startOwner.login, q) : `${settingsPath("agents")}?${new URLSearchParams(q)}`;
+};
 const newCodespace =
   startOwner?.mine === true && startOwner.org !== true && codespaces.length === 0
     ? `/codespaces/new?${new URLSearchParams({ next: Astro.url.pathname + Astro.url.search, ...(onRepo === null ? {} : { repo: onRepo }) }).toString()}`
@@ -1322,7 +1328,7 @@ const haltRunner = live === undefined ? null : (() => {
       {a.sessions !== null && !gone && <AskedHere asked={asked} short={short} on={askedOn} stopped={halt !== null} working={head?.stands?.is === "working"} about={askedFor === null ? null : gist(askedFor)} at={codespace ? `${itsMachine}${itsMachine.includes("?") ? "&" : "?"}view=session` : null} action={here} />}
       {/* A goal they set, one that waits for their Done or Not yet, or that they're changing, is what they came for: before all else. */}
       {startAsks !== "" && live !== undefined && <p class="ap-start"><AskedLead at={live.goalSetAt} words={gist(startAsks, 200)} came={CAME.startWaits} /></p>}
-      {startAsks === "" && askedOver !== null && !metYours && <AskedOver asked={askedOver} login={login} short={short} viewer={me.name} goal={a.goal} links={a.links} again={asPerson ? (ask) => (startOwner?.org === true && may.manages ? orgAgentsSettingsPath(startOwner.login, { new: "1", ask }) : `${settingsPath("agents")}?${new URLSearchParams({ new: "1", ask })}`) : null} />}
+      {startAsks === "" && askedOver !== null && !metYours && <AskedOver asked={askedOver} login={login} short={short} viewer={me.name} goal={a.goal} links={a.links} again={askAgainAt} />}
       {goalFirst && <AgentGoal came={came} askedAt={youAskedAt} agent={a} viewer={me.name} short={short} login={login} live={live} state={st} here={here} acted={goalActed} mayAct={!gone && !isSelf} asks={asked?.unanswered ?? []} since={sinceGoal} open={goalOpen} />}
       {on !== null && (
         <OnCard status={on.latest} leftOff={head?.stands?.is === "goal-not-done"} wrote={head?.word?.yours === true ? head.word.at : null} asked={youAskedAt} askedOver={askedOver === null || metYours ? null : askedOver.endedAt} stopped={on.rest.stopped} words={on.rest.last} under={on.rest.under} computers={computers} links={a.links} login={login} short={short} state={st} showState={false} viewer={me.name} canAct={canAct && !revoked} keyOf={canAct && !revoked && startOwner?.org === true && !keyMine ? startOwner.login : undefined} yourLogin={sess?.yourLogin === true} notes={on.notes} comments={a.saidTo ?? []} before={on.before} live={live} afresh={a.afresh}>
