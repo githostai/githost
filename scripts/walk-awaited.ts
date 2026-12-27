@@ -22,7 +22,7 @@ import {
 
 const STANDS = process.env["STANDS"] ?? "";
 export const minutes = STANDS === "" ? 15 : 90;
-const MIN = 60_000;
+const DAY = 86_400_000;
 const WAITS = "tide-tables";
 /** Another that waits for it too, whose own lead leads neither of them. */
 const TOO = "agent-page";
@@ -82,7 +82,6 @@ export default async function walk(w: Walk): Promise<void> {
       }
   };
 
-  const from = Date.now();
   const mine = await sessionToken(team, WAITS);
   const theirs = await sessionToken(team, OTHER);
   await put(`${WAITS}/goal`, "PUT", {
@@ -107,7 +106,8 @@ export default async function walk(w: Walk): Promise<void> {
     }
     await page.waitForTimeout(5_000);
     await w.whileDown((state) => {
-      // All of that was an hour ago (scripts/seed-team-clock.ts).
+      // All of that was an hour ago, and what came before it an hour earlier too: a session that seems to have come up
+      // since it began to wait reads as at work (scripts/seed-team-clock.ts).
       const dir = mkdtempSync(join(tmpdir(), "awaited-"));
       const file = join(dir, "clock.json");
       const to = Date.now();
@@ -115,7 +115,7 @@ export default async function walk(w: Walk): Promise<void> {
         file,
         JSON.stringify({
           clock: {
-            started: from + 5 * MIN,
+            started: Date.now() - 14 * DAY,
             points: [
               [to, 60],
               [to + 1, 0],
@@ -130,7 +130,9 @@ export default async function walk(w: Walk): Promise<void> {
       );
       rmSync(dir, { recursive: true });
     });
-    console.log(`the page says: ${await says("for 1 hour", 30)}`);
+    const told = STANDS === "stopped" ? "is stopped" : "for 1 hour";
+    const reads = await says(told, 30);
+    check("the page says how the other one is", reads.includes(told), reads);
     await newcomer(w);
     return;
   }
