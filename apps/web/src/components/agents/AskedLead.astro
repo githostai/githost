@@ -1,0 +1,36 @@
+---
+/**
+ * What the reader asked an agent for, first on its page: when, their own words, and what came of it, as Home's list of
+ * what they asked for has it (githost#1130). Phrasing alone, so it sits in a summary as in a paragraph.
+ *
+ * @example <AskedLead at={goal.setAt} words="Mend every broken link" came={CAME.going} />
+ */
+import type { CameOf } from "../../lib/came-of";
+import type { Finished } from "../../lib/went-out";
+import OnlineYet from "../collab/OnlineYet.astro";
+import Time from "../Time.astro";
+
+interface Props {
+  /** When they asked, in ms; null where nobody knows. */
+  at: number | null;
+  words: string;
+  came: CameOf;
+  /** What finished it, for whether that's online, in Home's few words: "Done" alone was nearly told a meeting as live. */
+  work?: Finished | null | undefined;
+}
+const { at, words, came, work = null } = Astro.props;
+---
+<span class="al">
+  <span class="al-when">You asked{at !== null && <> <Time at={at} format="words" /></>}</span>
+  <span class="al-words">{words}</span>
+  <span class:list={["al-came", `al-${came.came}`]}>{came.says}{work === null ? "." : <span class="al-online" data-live-keep="asked-online"> · <OnlineYet server:defer work={work} as="words" /></span>}</span>
+</span>
+<style>
+  .al { display: flex; flex-direction: column; gap: var(--space-pair); min-width: 0; max-width: 40rem; color: var(--fg-default); overflow-wrap: anywhere; text-wrap: pretty; }
+  .al-when { font-size: var(--text-meta); color: var(--fg-muted); }
+  .al-words { font-size: var(--text-md); line-height: var(--lh-normal); font-weight: var(--fw-semibold); }
+  .al-came { font-size: var(--text-body); font-weight: var(--fw-medium); }
+  .al-online { font-weight: var(--fw-normal); color: var(--fg-default); }
+  /* Done isn't green: a hurried reader stops at it, before whether it's online. */
+  .al-stopped { color: var(--fg-danger); }
+</style>

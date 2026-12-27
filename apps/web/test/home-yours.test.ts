@@ -128,15 +128,31 @@ void test("what ended without being done is there too, and says how (githost#113
   });
   assert.equal(one?.came, "stopped");
   assert.equal(one.words, "Counted 40 so far.");
-  assert.equal(said({}), "Not done: its agent was given another job");
+  assert.equal(said({}), "Not done: the agent was given another job");
   assert.equal(
     said({ claimed: true }),
-    "Its agent said it was done, and was given another job",
+    "The agent said it was done, and was given another job",
   );
-  assert.equal(said({ ended: "retired" }), "Not done: its agent has retired");
+  assert.equal(said({ ended: "retired" }), "Not done: the agent has retired");
   assert.equal(
     said({ ended: "taken-away" }),
     "Not done: the job was taken back",
+  );
+  // Theirs to know already: neither red nor counted as stopped.
+  const [own] = yoursOf({
+    waiting: [],
+    agents: [],
+    done: [],
+    left: [{ ...left, byYou: true }],
+    said: new Map(),
+  });
+  assert.deepEqual(
+    [own?.came, own?.says],
+    ["aside", "You gave the agent another job"],
+  );
+  assert.equal(
+    yoursWords([one, own ?? one]),
+    "1 has stopped and you replaced 1.",
   );
 });
 

@@ -596,6 +596,26 @@ void test("a message it hasn't heard says it's on its way while it wakes", () =>
     notHeard({ ...st, why: "As many are running as may" }, 2),
     "Not read yet",
   );
+  // At rest, a goal or a Not yet brings it back, and somebody else's comment may not (githost#1114).
+  const rests = { ...st, state: "done", label: "Resting" } as const;
+  assert.equal(
+    notHeard(rests, 2, true, 3),
+    "Not read yet. This brings it back, and it reads this first.",
+  );
+  assert.equal(notHeard(rests, 2, true, 2 + 3 * 60_000), "Not read yet");
+  assert.equal(notHeard(rests, 2), "Not read yet");
+  assert.equal(
+    notHeard({ ...rests, state: "none", live: false }, 2, true),
+    "Not read yet. It reads this once it's started again.",
+  );
+  assert.equal(
+    notHeard({ ...rests, state: "exhausted", next: "fund" }, 2),
+    "Not read yet. It reads this once it's funded.",
+  );
+  assert.equal(
+    notHeard({ ...rests, sendWaits: true }, 2, true),
+    "Not read yet. It reads this when it's started again.",
+  );
 });
 
 void test("started again and not up yet, it's on no step that a message would wait behind (githost#1148)", () => {
