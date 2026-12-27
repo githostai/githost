@@ -107,6 +107,7 @@ void test("what ended without being done is there too, and says how (githost#113
     agent: "mara/ropes",
     askedAt: 4,
     ended: "replaced" as const,
+    byYou: false,
     claimed: false,
     said: "Counted **40** so far.",
   };
