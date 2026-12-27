@@ -89,13 +89,11 @@ function heard(
   seq: number,
 ): { readonly standing: readonly Standing[]; readonly passed: boolean } {
   const was = standing.find((s) => s.name === name);
-  const as = (next: Standing | undefined, passed = false) => ({
-    standing: [
-      ...standing.filter((s) => s !== was),
-      ...(next === undefined ? [] : [next]),
-    ],
-    passed,
-  });
+  // In its place: a list that's the same is written once.
+  const as = (next: Standing) =>
+    was === undefined
+      ? [...standing, next]
+      : standing.map((s) => (s === was ? next : s));
   const said = DefaultChecksSql.saidBy(sql, commit, name);
   const failure = said.find(isFailure);
   const isRunning = said.some((s) => s.rank === 1);
@@ -112,13 +110,15 @@ function heard(
         DefaultChecksSql.saidSince(sql, ref, seq, name, MAX_LATER))
     )
       return { standing, passed };
-    return as(stood(failure, commit, seq));
+    return { standing: as(stood(failure, commit, seq)), passed };
   }
   if (was === undefined) return { standing, passed };
-  if (passed) return as(undefined, true);
-  return was.running === isRunning
-    ? { standing, passed }
-    : as({ ...was, running: isRunning });
+  if (passed) return { standing: standing.filter((s) => s !== was), passed };
+  return {
+    standing:
+      was.running === isRunning ? standing : as({ ...was, running: isRunning }),
+    passed,
+  };
 }
 
 /** `standing` once all that `commit` holds was heard: what stands there, and what failed. */
@@ -212,7 +212,7 @@ function namedOf(
 
 /**
  * The branch's state from the checks that stand failed. `passedOn`: a commit something passed on, for a branch with
- * no answer yet or whose last failure just ended. `now` null: it turned when its checks finished.
+ * no answer yet or whose last failure just ended, and when it turned.
  */
 function turned(
   { row, standing }: Kept,
