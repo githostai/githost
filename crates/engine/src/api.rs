@@ -61,8 +61,16 @@ pub fn handle(cfg: &Cfg, repo: &str, action: &str, body: &[u8]) -> Out {
         })
     })() {
         Ok(o) => o,
-        Err(e) => Out::Json(500, json!({"error": e.to_string()})),
+        Err(e) => failed(&*e),
     }
+}
+
+/// A read that failed: 422 where the repository is too large for it, which another try won't change, else 500.
+pub(crate) fn failed(e: &(dyn std::error::Error + Send + Sync + 'static)) -> Out {
+    if e.is::<crate::evict::TooLarge>() {
+        return Out::Json(422, json!({"type": crate::evict::TOO_LARGE, "error": e.to_string()}));
+    }
+    Out::Json(500, json!({"error": e.to_string()}))
 }
 
 pub(crate) fn not_found(what: &str) -> Out {
