@@ -28,6 +28,7 @@ import {
   goalRefs,
   saidRefs,
   ledAsLeft,
+  waitsSince,
   LEFT_SHOWN_MS,
   leftOf,
   openedReadable,
@@ -235,7 +236,7 @@ export async function readHome(
     totals === null || totals === UNREAD ? [] : totals.to_try.offers;
   // Where their agents asked them in a comment: those they lead, and those that somebody else started.
   const places = [
-    ...saying.led.agents.flatMap(
+    ...[...saying.led.agents, ...saying.led.asked].flatMap(
       (a) => onOf(a.ask?.repoId ?? null, a.ask?.thing ?? null) ?? [],
     ),
     ...(needs === null || needs === UNREAD ? [] : placesAsked(needs)),
@@ -296,7 +297,9 @@ export async function readHome(
               : totals.failing.repository_ids),
             ...told.flatMap((a) => a.said?.issue?.repoId ?? []),
             // What one that has said nothing opened: its row says so in place of words.
-            ...saying.led.agents.flatMap((a) => a.opened?.repoId ?? []),
+            ...[...saying.led.agents, ...saying.led.asked].flatMap(
+              (a) => a.opened?.repoId ?? [],
+            ),
             // What one left open with nobody asked to look at it.
             ...saying.led.agents.flatMap((a) => a.unasked?.repoId ?? []),
             // Where one that says it's done, and gave nothing that shows it, last pushed.
@@ -349,7 +352,7 @@ export async function readHome(
                 : [{ repoId: o.repository_id, number }];
             }),
             // What a row says its agent opened may be closed since.
-            ...saying.led.agents.flatMap((a) =>
+            ...[...saying.led.agents, ...saying.led.asked].flatMap((a) =>
               a.said !== null || a.opened === null
                 ? []
                 : [{ repoId: a.opened.repoId, number: a.opened.number }],
@@ -434,10 +437,22 @@ export async function readHome(
     since: doneSince(a.said, links),
     pushed: pushedReadable(a.pushed, names),
   }));
-  const asking = issuesReadable(saying.led.asked, names).map((a) => ({
-    ...goalNamed(a, links),
-    since: doneSince(a.said, links),
-  }));
+  const asking = issuesReadable(saying.led.asked, names)
+    .map((a) =>
+      goalAnswered(
+        ledAsLeft(a, asked, s.viewerId, inMessage.get(a.agentId) ?? null),
+        links,
+        s.viewerId,
+        origin,
+      ),
+    )
+    // One that still waits for the viewer has its row among those that do.
+    .filter((a) => waitsSince(a) === null && a.goal?.state !== "done")
+    .map((a) => ({
+      ...goalNamed(a, links),
+      since: doneSince(a.said, links),
+      opened: openedReadable(a.opened, names, links),
+    }));
   const needing =
     needs === null || needs === UNREAD
       ? needs
