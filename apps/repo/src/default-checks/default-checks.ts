@@ -20,6 +20,9 @@ interface Last {
   readonly commit: string;
   /** When it finished, where that's known. */
   readonly at: number | null;
+  /** Its page and its run there, as Check has them. */
+  readonly url: string | null;
+  readonly run: number | null;
   /**
    * `running`: it's running again, there or on a newer commit. `no`: there are newer commits, and it hasn't finished on
    * one, so it may be fixed already. Null: it failed on the newest commit.

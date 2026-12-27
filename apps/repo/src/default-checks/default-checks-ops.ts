@@ -3,7 +3,10 @@
 //
 // - A check's last say on the branch counts, whatever has passed since: one that failed stands until it finishes again
 //   on that commit or a newer one and passes (githost#1147). A long test that runs once a night isn't mended because a
-//   small check passes at the next push. The branch fails while any check stands failed.
+//   small check passes at the next push. The branch fails while any check stands failed. A job is its workflow's: two
+//   workflows may each have a `test`.
+// - What a pull request's run said of a commit that then came to the branch ends as anything passes on a newer one:
+//   the branch may never run that check itself.
 // - Skipped, neutral and cancelled say nothing of the code: a run stopped because a newer push replaced it, a job
 //   filtered out, githost's own `overlaps`. Time doesn't end a failure either: that would be a false all-clear, later.
 // - One that can't have another say ends too: its workflow finished on a newer commit with no job of that name, or is
@@ -72,54 +75,87 @@ const stood = (
       : null,
   run: said.run,
   workflow: said.workflow,
+  event: said.event,
   key: said.key,
   running: false,
 });
 
-const isFailure = (s: DefaultChecksSql.Said): boolean =>
-  s.rank === 0 && s.conclusion !== "cancelled";
+/** Conclusions that say nothing of the code. A run waiting for approval hasn't run. */
+const QUIET: ReadonlySet<string | null> = new Set([
+  "action_required",
+  "cancelled",
+  "skipped",
+  "neutral",
+  "stale",
+]);
 
-/** `standing` once the check `name` was heard at `commit`, move `seq`; and whether it passed there. */
+const isFailure = ({ conclusion }: DefaultChecksSql.Said): boolean =>
+  conclusion !== null && conclusion !== "success" && !QUIET.has(conclusion);
+
+/** Runs that judge a pull request: the branch may never have such a check of its own. */
+const isPulls = ({ event }: Standing): boolean =>
+  event === "pull_request" || event === "pull_request_target";
+
+/**
+ * `standing` once the check `name` was heard at `commit`, move `seq`; and whether it passed there. A job speaks for its
+ * own workflow's alone: a nightly `test` that failed isn't mended by the `test` of every push.
+ */
 function heard(
   sql: SqlStorage,
   ref: string,
-  standing: readonly Standing[],
+  before: readonly Standing[],
   name: string,
   commit: string,
   seq: number,
 ): { readonly standing: readonly Standing[]; readonly passed: boolean } {
-  const was = standing.find((s) => s.name === name);
-  // In its place: a list that's the same is written once.
-  const as = (next: Standing) =>
-    was === undefined
-      ? [...standing, next]
-      : standing.map((s) => (s === was ? next : s));
   const said = DefaultChecksSql.saidBy(sql, commit, name);
-  const failure = said.find(isFailure);
-  const isRunning = said.some((s) => s.rank === 1);
-  const passed =
-    failure === undefined &&
-    !isRunning &&
-    said.some((s) => s.conclusion === "success");
-  // It failed on a newer commit than this one, which says no more of it.
-  if (was !== undefined && was.seq > seq) return { standing, passed: false };
-  if (failure !== undefined) {
-    if (
-      was === undefined &&
-      (standing.length >= MAX_STANDING ||
-        DefaultChecksSql.saidSince(sql, ref, seq, name, MAX_LATER))
-    )
-      return { standing, passed };
-    return { standing: as(stood(failure, commit, seq)), passed };
+  let standing = before;
+  let passed = false;
+  for (const workflow of new Set(said.map((s) => s.workflow))) {
+    const own = said.filter((s) => s.workflow === workflow);
+    const failure = own.find(isFailure);
+    const isRunning = own.some((s) => s.conclusion === null);
+    const isPassed =
+      failure === undefined &&
+      !isRunning &&
+      own.some((s) => s.conclusion === "success");
+    passed ||= isPassed;
+    const was = standing.find(
+      (s) => s.name === name && s.workflow === workflow,
+    );
+    if (was === undefined) {
+      if (
+        failure !== undefined &&
+        standing.length < MAX_STANDING &&
+        !DefaultChecksSql.saidSince(sql, ref, seq, failure, MAX_LATER)
+      )
+        standing = [...standing, stood(failure, commit, seq)];
+      continue;
+    }
+    // It failed on a newer commit than this one, which says no more of it.
+    if (was.seq > seq) continue;
+    const next =
+      failure !== undefined
+        ? stood(failure, commit, seq)
+        : isPassed
+          ? undefined
+          : { ...was, running: isRunning };
+    // In its place, so a list that says the same is the same.
+    standing = standing.flatMap((s) =>
+      s !== was ? [s] : next === undefined ? [] : [next],
+    );
   }
-  if (was === undefined) return { standing, passed };
-  if (passed) return { standing: standing.filter((s) => s !== was), passed };
-  return {
-    standing:
-      was.running === isRunning ? standing : as({ ...was, running: isRunning }),
-    passed,
-  };
+  return { standing: passed ? pullsOver(standing, seq) : standing, passed };
 }
+
+/** Something passed on the commit of move `seq`: what a pull request's run said of an older one is over. */
+const pullsOver = (
+  standing: readonly Standing[],
+  seq: number,
+): readonly Standing[] =>
+  standing.some((s) => isPulls(s) && s.seq < seq)
+    ? standing.filter((s) => !isPulls(s) || s.seq >= seq)
+    : standing;
 
 /** `standing` once all that `commit` holds was heard: what stands there, and what failed. */
 function heardAll(
@@ -131,12 +167,15 @@ function heardAll(
 ): readonly Standing[] {
   const names = new Set([
     ...before.map((s) => s.name),
-    ...DefaultChecksSql.failing(sql, commit, MAX_STANDING).map((f) => f.name),
+    ...DefaultChecksSql.failing(sql, commit, MAX_STANDING),
   ]);
   let standing = before;
   for (const name of names)
     standing = heard(sql, ref, standing, name, commit, seq).standing;
-  return standing;
+  return standing.some((s) => isPulls(s) && s.seq < seq) &&
+    DefaultChecksSql.finished(sql, commit).passed
+    ? pullsOver(standing, seq)
+    : standing;
 }
 
 /**
@@ -200,13 +239,15 @@ function namedOf(
   return standing.toSorted((a, b) =>
     a.seq !== b.seq
       ? b.seq - a.seq
-      : a.name === was
-        ? -1
-        : b.name === was
-          ? 1
-          : a.name < b.name
-            ? -1
-            : 1,
+      : a.name === b.name
+        ? 0
+        : a.name === was
+          ? -1
+          : b.name === was
+            ? 1
+            : a.name < b.name
+              ? -1
+              : 1,
   )[0];
 }
 
@@ -254,7 +295,7 @@ function turned(
 function valueOf(sql: SqlStorage, { row, standing }: Kept): DefaultChecks.Val {
   const named =
     row.state === "failing"
-      ? standing.find((s) => s.name === row.check?.name)
+      ? namedOf(standing, row.check?.name ?? null)
       : undefined;
   return {
     state: row.state,
@@ -267,6 +308,8 @@ function valueOf(sql: SqlStorage, { row, standing }: Kept): DefaultChecks.Val {
           last: {
             commit: named.commit,
             at: named.at,
+            url: named.url,
+            run: named.run,
             again: named.running
               ? "running"
               : named.commit === row.tips[0]
@@ -472,13 +515,16 @@ interface Ended {
   readonly runId: number;
   readonly workflowId: number;
   readonly attempt: number;
+  /** What started it. */
+  readonly event: string;
   readonly headOid: Repo.Oid;
 }
 
 /**
  * A run ended, and wasn't cancelled: a job of its workflow that failed before it and isn't among its jobs was
  * renamed or taken out, and its failure ends. Not where it may only not have been made: a matrix that was
- * skipped is one job by another name.
+ * skipped is one job by another name, and a workflow may make other jobs for a push than for its schedule, so only
+ * a run that the same event started says so.
  */
 function runEnded(context: Context, run: Ended, now: number): void {
   const { sql } = context;
@@ -486,13 +532,20 @@ function runEnded(context: Context, run: Ended, now: number): void {
   over(
     context,
     (s) => {
-      if (s.workflow !== run.workflowId || s.key === null) return false;
+      if (
+        s.workflow !== run.workflowId ||
+        s.event !== run.event ||
+        s.key === null
+      )
+        return false;
       if (seq === null)
         seq = DefaultChecksSql.movedTo(sql, refOf(context), run.headOid);
       return (
         seq !== undefined &&
         seq > s.seq &&
-        DefaultChecksSql.saidBy(sql, run.headOid, s.name).length === 0 &&
+        !DefaultChecksSql.saidBy(sql, run.headOid, s.name).some(
+          (said) => said.workflow === s.workflow,
+        ) &&
         !DefaultChecksSql.skippedFor(sql, run.runId, run.attempt, s.key)
       );
     },

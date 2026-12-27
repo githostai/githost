@@ -48,8 +48,9 @@ interface Standing {
   readonly at: number | null;
   readonly url: string | null;
   readonly run: number | null;
-  /** A workflow's job: the workflow, and the job's key in it. */
+  /** A workflow's job: the workflow, what started its run, and the job's key in it. Null for any other check. */
   readonly workflow: number | null;
+  readonly event: string | null;
   readonly key: string | null;
   /** It's running again, there or on a newer commit. */
   readonly running: boolean;
@@ -149,61 +150,76 @@ function running(sql: SqlStorage, code: string): boolean {
   );
 }
 
-/** What the check or status `name` says at a commit, with what a failure needs kept. */
+/** What a check says at a commit, with what a failure needs kept. */
 type Said = Omit<Standing, "commit" | "seq" | "running"> & {
-  /** 0 failing, 1 not finished, 2 passing, as the ci aspect ranks them. */
-  readonly rank: number;
-  /** A cancelled check ranks with the failing for the merge gate, and says nothing about the code. */
+  /** Null while it hasn't finished. A status's is its state. */
   readonly conclusion: string | null;
 };
 
-const CHECK_SAID =
-  "SELECT l.name AS name, l.rank AS rank, COALESCE(c.conclusion, '') AS conclusion, c.details_url AS url, c.run_id AS run, " +
-  "c.completed_at AS at, r.workflow_id AS workflow, c.job_key AS key FROM ci_check_latest l ";
-const CHECK_JOINS =
-  "CROSS JOIN ci_checks c ON c.check_id = l.check_id LEFT JOIN ci_runs r ON r.run_id = c.run_id ";
-const STATUS_SAID =
-  "SELECT l.context AS name, l.rank AS rank, s.state AS conclusion, s.target_url AS url, NULL AS run, " +
-  "s.created_at AS at, NULL AS workflow, NULL AS key FROM ci_status_latest l ";
-const STATUS_JOINS = "CROSS JOIN ci_statuses s ON s.status_id = l.status_id ";
+/** The most reports of one name at a commit that are looked through: re-runs, and other workflows' jobs by that name. */
+const MAX_SAID = 50;
 
-/** What `name` says at `code`: a check run's, a status's, or both. A seek of each one's key. */
+/**
+ * What the checks and the status named `name` last said at `code`: one for each workflow with a job of that name, one
+ * for a check that isn't a job, and one for a status. Two workflows may each have a `test`, and neither speaks for the
+ * other, so this reads ci_checks: ci_check_latest has the newest of a name alone.
+ */
 function saidBy(sql: SqlStorage, code: string, name: string): Said[] {
-  return sql
+  const checks = sql
     .exec<Said>(
-      CHECK_SAID +
-        CHECK_JOINS +
-        "WHERE l.head_oid = ?1 AND l.name = ?2 UNION ALL " +
-        STATUS_SAID +
-        STATUS_JOINS +
-        "WHERE l.oid = ?1 AND l.context = ?2",
+      "SELECT c.name AS name, CASE c.status WHEN 'completed' THEN c.conclusion END AS conclusion, c.details_url AS url, " +
+        "c.run_id AS run, c.completed_at AS at, r.workflow_id AS workflow, r.event AS event, c.job_key AS key " +
+        "FROM ci_checks c LEFT JOIN ci_runs r ON r.run_id = c.run_id " +
+        "WHERE c.head_oid = ? AND c.name = ? ORDER BY c.check_id DESC LIMIT ?",
+      code,
+      name,
+      MAX_SAID,
+    )
+    .toArray();
+  const seen = new Set<number | null>();
+  const newest = checks.filter((c) => {
+    if (seen.has(c.workflow)) return false;
+    seen.add(c.workflow);
+    return true;
+  });
+  const status = sql
+    .exec<Said>(
+      "SELECT l.context AS name, CASE s.state WHEN 'pending' THEN NULL ELSE s.state END AS conclusion, s.target_url AS url, " +
+        "NULL AS run, s.created_at AS at, NULL AS workflow, NULL AS event, NULL AS key " +
+        "FROM ci_status_latest l CROSS JOIN ci_statuses s ON s.status_id = l.status_id WHERE l.oid = ? AND l.context = ?",
       code,
       name,
     )
     .toArray();
+  return [...newest, ...status];
 }
 
 /**
- * What failed at `code`, by name, at most `limit`: seeks of the rank indexes, so a commit's many checks that
- * passed cost nothing (named, because SQLite would otherwise walk the primary key past every one of them).
+ * The names of what failed at `code`, at most `limit`: seeks of the rank indexes, so a commit's many checks that passed
+ * cost nothing (named, because SQLite would otherwise walk the primary key past every one of them), and the jobs of the
+ * runs that failed there, which a job of another workflow by the same name may have passed after.
  */
-function failing(sql: SqlStorage, code: string, limit: number): Said[] {
-  return sql
-    .exec<Said>(
-      "SELECT * FROM (SELECT * FROM (" +
-        CHECK_SAID +
-        "INDEXED BY ci_check_latest_rank " +
-        CHECK_JOINS +
+function failing(
+  sql: SqlStorage,
+  code: string,
+  limit: number,
+): readonly string[] {
+  const names = sql
+    .exec<{ readonly name: string }>(
+      "SELECT * FROM (SELECT l.name AS name FROM ci_check_latest l INDEXED BY ci_check_latest_rank " +
+        "CROSS JOIN ci_checks c ON c.check_id = l.check_id " +
         "WHERE l.head_oid = ?1 AND l.rank = 0 AND COALESCE(c.conclusion, '') <> 'cancelled' ORDER BY l.name LIMIT ?2) " +
-        "UNION ALL SELECT * FROM (" +
-        STATUS_SAID +
-        "INDEXED BY ci_status_latest_rank " +
-        STATUS_JOINS +
-        "WHERE l.oid = ?1 AND l.rank = 0 ORDER BY l.context LIMIT ?2)) ORDER BY name LIMIT ?2",
+        "UNION ALL SELECT * FROM (SELECT context AS name FROM ci_status_latest INDEXED BY ci_status_latest_rank " +
+        "WHERE oid = ?1 AND rank = 0 ORDER BY context LIMIT ?2) " +
+        "UNION ALL SELECT * FROM (SELECT c.name AS name FROM ci_runs r INDEXED BY ci_runs_head " +
+        "CROSS JOIN ci_checks c INDEXED BY ci_checks_run ON c.run_id = r.run_id AND c.attempt = r.attempt " +
+        "WHERE r.head_oid = ?1 AND r.conclusion IN ('failure', 'timed_out') AND c.conclusion IN ('failure', 'timed_out') LIMIT ?2)",
       code,
       limit,
     )
-    .toArray();
+    .toArray()
+    .map((r) => r.name);
+  return [...new Set(names)].toSorted().slice(0, limit);
 }
 
 /** Where `code` stands among the moves of `ref`, its last one there; undefined when it never pointed at it. A seek of ref_log_new. */
@@ -221,25 +237,30 @@ function movedTo(
     .toArray()[0]?.seq;
 }
 
-/** Whether `name` passed or failed on any of the newest `limit` commits `ref` pointed at after `seq`: a few seeks each. */
+/**
+ * Whether the check `name`, a job of `workflow` or of none, passed or failed on any of the newest `limit` commits `ref`
+ * pointed at after `seq`: a few seeks each.
+ */
 function saidSince(
   sql: SqlStorage,
   ref: string,
   seq: number,
-  name: string,
+  { name, workflow }: Pick<Standing, "name" | "workflow">,
   limit: number,
 ): boolean {
   return (
     sql
       .exec(
         "SELECT 1 FROM (SELECT new AS oid FROM ref_log WHERE ref = ?1 AND seq > ?2 ORDER BY seq DESC LIMIT ?4) t " +
-          "WHERE EXISTS (SELECT 1 FROM ci_check_latest l CROSS JOIN ci_checks c ON c.check_id = l.check_id " +
-          "WHERE l.head_oid = t.oid AND l.name = ?3 AND (c.conclusion = 'success' OR (l.rank = 0 AND c.conclusion <> 'cancelled'))) " +
-          "OR EXISTS (SELECT 1 FROM ci_status_latest WHERE oid = t.oid AND context = ?3 AND rank <> 1) LIMIT 1",
+          "WHERE EXISTS (SELECT 1 FROM ci_checks c LEFT JOIN ci_runs r ON r.run_id = c.run_id " +
+          "WHERE c.head_oid = t.oid AND c.name = ?3 AND r.workflow_id IS ?5 AND c.status = 'completed' " +
+          "AND c.conclusion NOT IN ('action_required', 'cancelled', 'skipped', 'neutral', 'stale')) " +
+          "OR (?5 IS NULL AND EXISTS (SELECT 1 FROM ci_status_latest WHERE oid = t.oid AND context = ?3 AND rank <> 1)) LIMIT 1",
         ref,
         seq,
         name,
         limit,
+        workflow,
       )
       .toArray().length > 0
   );
