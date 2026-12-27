@@ -1176,6 +1176,8 @@ export interface Led {
   readonly sentBack: readonly LedAgent[];
   /** Those in none of the others that the viewer asked for something that isn't done yet, the newest first: another agent leads them (githost#1130). */
   readonly asked: readonly LedAgent[];
+  /** An owner may have more of those than it answers. */
+  readonly askedMore: boolean;
   /** What each of those looked at was asked for, `agents` or not, by the agent's id (githost#1124), and whether the viewer asked. */
   readonly askedFor: ReadonlyMap<number, Pick<LedGoal, "sentence" | "byYou">>;
 }
@@ -1331,6 +1333,7 @@ export function ledOf(
       .flatMap((p) => p.asked ?? [])
       .map(agentOf)
       .toSorted((a, b) => (b.goal?.setAt ?? 0) - (a.goal?.setAt ?? 0)),
+    askedMore: pages.some((p) => (p.asked?.length ?? 0) >= Listing.MAX_LED),
     askedFor: new Map<number, Pick<LedGoal, "sentence" | "byYou">>([
       ...pages.flatMap((p) =>
         (p.askedFor ?? []).map(

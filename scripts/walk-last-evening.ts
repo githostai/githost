@@ -273,6 +273,25 @@ export default async function walk(w: Walk): Promise<void> {
   };
   await page.setViewportSize({ width: 390, height: 844 });
   await whereabouts("/");
+  // How many there are, and what came of each, in one place.
+  const all = page.locator(".yr");
+  await page.goto(`${base}/`);
+  const count = (await all.locator("summary").innerText()).replace(/\s+/g, " ");
+  console.log(`COUNT | ${count}`);
+  await all.locator("summary").click();
+  const list = await all.locator("li").allInnerTexts();
+  console.log(`LIST | ${list.join(" || ").replace(/\s+/g, " ")}`);
+  for (const a of ASKED)
+    check(
+      `it's among all she asked for: ${a.now}`,
+      list.filter((t) => t.includes(a.words)).length === 1,
+      list,
+    );
+  check(
+    "each is counted",
+    count.startsWith(`You asked for ${String(list.length)} things`),
+    count,
+  );
   await whereabouts("/?since=today");
   await whereabouts("/agents");
   for (const width of [1440, 390])
@@ -282,6 +301,18 @@ export default async function walk(w: Walk): Promise<void> {
       await page.goto(`${base}/`);
       await page.waitForTimeout(800);
       await shot(`home-${String(width)}-${colorScheme}`, true);
+    }
+  for (const width of [1440, 390])
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.emulateMedia({ colorScheme });
+      await page.goto(`${base}/`);
+      await all.locator("summary").click();
+      const over = await page.evaluate<number>(
+        "document.documentElement.scrollWidth - innerWidth",
+      );
+      check(`the list fits ${String(width)}`, over <= 0, over);
+      await shot(`all-${String(width)}-${colorScheme}`);
     }
   await page.goto(`${base}/agents`);
   await page.waitForTimeout(800);

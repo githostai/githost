@@ -129,6 +129,8 @@ export interface Home {
   readonly failing: readonly Failing[] | Unread;
   /** What the viewer's agents finished since that they can use now (./to-try.ts), a few. */
   readonly toTry: readonly ToTry[];
+  /** All that's done of what the viewer asked for themselves, past what Home lists too. */
+  readonly yoursDone: readonly (Done | DoneJob)[];
   /** What else got done since, newest first: issues closed in repositories the viewer reads now, and what they asked for themselves: a few (./done.ts). */
   readonly done: readonly (Done | DoneJob)[];
   /** How many more got done than `done` and `toTry` show: 0 for none, null where there are some and nobody counted them. */
@@ -499,6 +501,7 @@ export async function readHome(
     orders,
     failing: readable === UNREAD ? UNREAD : readable.failing,
     toTry,
+    yoursDone: [...done.filter((d) => d.asked !== undefined), ...jobs],
     ...doneBeside(
       done,
       jobs,

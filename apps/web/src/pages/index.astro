@@ -26,6 +26,8 @@ import SubNav from "../components/SubNav.astro";
 import ToTry from "../components/home/ToTry.astro";
 import Troubles from "../components/home/Troubles.astro";
 import Waiting from "../components/home/Waiting.astro";
+import Yours from "../components/home/Yours.astro";
+import { yoursOf } from "../lib/home/yours";
 import { answerOf, troublesOf, SEE_TEAM, SEE_TEAMS } from "../lib/home/answer";
 import { backOf, sinceWhen } from "../lib/home/back";
 import { readMine } from "../lib/home/mine";
@@ -102,6 +104,8 @@ const askedElsewhere = home.led.asked.filter((a) => home.who(a.agentId).type ===
 const atWork = [...theirs.filter((a) => !stillWithYou(a) && !sentBack.includes(a)), ...askedElsewhere];
 /** What they asked for themselves that isn't done yet, by whom they asked. */
 const askedOf = new Map([...led, ...home.led.asked, ...home.led.sentBack].flatMap((a) => (a.goal?.byYou === true && a.goal.state !== "done" ? [[home.who(a.agentId).login, a.goal.sentence] as const] : [])));
+/** All they asked for themselves, wherever on this page it stands: how many there are, and what came of each. */
+const yours = yoursOf({ waiting, agents: [...led, ...home.led.asked, ...home.led.sentBack].map((a) => ({ ...a, login: home.who(a.agentId).login })), done: home.yoursDone });
 /** Finished ones back in the list for what a merge left the reader to do: no longer among those only counted. */
 const quiet = home.led.quiet - [...withYou, ...sentBack, ...askedElsewhere].filter((a) => home.led.quietIds.includes(a.agentId)).length;
 /** Whose rows wait for the reader, whatever they ask: each is counted once, and never among the others (githost#981). */
@@ -235,6 +239,10 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
         {latest !== undefined && <>{seen !== undefined && " "}<a class="hm-latest" href={accountPath(latest.login, "agent")}>{agentShown(latest.login, latest.owner)}</a> spoke last, <Time at={latest.said.at} format="words" />.</>}
       </p>
     )}
+    {/* One alone has its row, and that's all there is to say of it. */}
+    <div class="hm-live" data-live-part="yours">
+    {!firstRun && yours.length > 1 && <Yours asked={yours} more={home.led.askedMore || (home.totals !== UNREAD && home.totals !== null && home.totals.asked_for.more)} />}
+    </div>
     {!firstRun && anyAgents && <SubNav label="How far back" items={views} />}
     {!firstRun && home.totals === UNREAD && <CouldntRead what="what your agents spent" />}
     {!firstRun && !seenRead && <CouldntRead what="when your last visit was" />}

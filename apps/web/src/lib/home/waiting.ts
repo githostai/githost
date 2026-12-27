@@ -791,7 +791,7 @@ export interface Brief {
   readonly says: string;
 }
 
-const saysDone = (r: WaitingRow): boolean =>
+export const saysDone = (r: WaitingRow): boolean =>
   r.done === true || r.words.endsWith(FOR_DONE);
 
 /** `words` as they go on from a name, with nothing that led on to a title. */
