@@ -725,6 +725,18 @@ describe("an agent's goal", () => {
     });
   });
 
+  it("needs no words with a person's done, and does with a not yet or an agent's (githost#1142)", async () => {
+    await start(null);
+    await set();
+    await claim();
+    const none = { reason: " " };
+    expect((await judge("not_yet", "person", none)).status).toBe(422);
+    expect((await judge("done", "person", none)).body).toMatchObject({
+      goal: null,
+      lastCall: { verdict: "done", reason: "" },
+    });
+  });
+
   it("called done or cleared, lets a sleeping agent sleep: it reads so at its next turn, and a new goal or not yet still wakes it (githost#819)", async () => {
     await start(null);
     /** The line it's told a change by, and whether its session was woken for it. */

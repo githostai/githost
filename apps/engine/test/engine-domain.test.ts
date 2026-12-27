@@ -1689,6 +1689,7 @@ void describe("engine clients", () => {
     const call = async (
       obj: string,
       updates: [string, string, string][] | null = null,
+      size = 1000,
     ): Promise<Response> =>
       client("importPack", {
         grant: await grant("push", scope, REPO),
@@ -1696,6 +1697,7 @@ void describe("engine clients", () => {
         objects: 0,
         bytes: 0,
         object: obj,
+        size,
         key,
         tips: [],
         updates,
@@ -1718,6 +1720,9 @@ void describe("engine clients", () => {
     assert.deepEqual(checked.protected, [
       { ref: "refs/heads/main", forced: false, merges: false },
     ]);
+    // Room is made for the size it's told: more than any disk holds is refused before the pack is read.
+    const huge = await call(object, null, 1e15);
+    assert.match(await huge.text(), /githost can take in at most/);
     const other = await call("r999999/00000000-0000-4000-8000-000000000001");
     await assertGrantRefused(other);
     await r2.delete(`tmp/imports/${object}`);
@@ -1746,6 +1751,7 @@ void describe("engine clients", () => {
         objects: 0,
         bytes: 0,
         object,
+        size: 1000,
         key,
         tips: [],
         updates: null,

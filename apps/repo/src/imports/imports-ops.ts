@@ -368,6 +368,7 @@ async function finish(
       // of disk would otherwise come again on every try, at the size an empty repository gets.
       bytes: packs.reduce((n, p) => n + p.bytes, size),
       object: importObject(prefix, id),
+      size,
       key,
       tips: [...req.tips],
       ...checks,

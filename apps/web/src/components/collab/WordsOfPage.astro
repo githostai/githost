@@ -20,8 +20,10 @@ interface Props {
   files: string;
   /** What's compared may not be all that was done to it. */
   part: boolean;
+  /** Something besides its words changed too. */
+  besides: boolean;
 }
-const { page, files, part } = Astro.props;
+const { page, files, part, besides } = Astro.props;
 /**
  * How many sentences of each list stand open. A rule put wholly another way is under Gone, so the new words that keep it
  * have to be in sight, or it looks lost; and a lost one can resemble a new sentence, so what's gone does too: folded after
@@ -53,6 +55,7 @@ const nothing = gone.length + changed.length === 0;
 {rewritten && <p class="words-says">Mostly rewritten: {gone.length.toLocaleString("en-US")} of its {counted(page.was, noun)} are gone, and {fresh.length.toLocaleString("en-US")} are new.</p>}
 {nothing && part && fresh.length === 0 && <p class="words-says">No {noun} changed in what's compared here.</p>}
 {nothing && !part && <p class="words-says">Every {noun} that was in the file is still in it{fresh.length === 0 ? ", and none is new" : ""}.</p>}
+{besides && <p class="words-says">Something besides the words changed too, such as a link, a picture or code. It isn't compared here.</p>}
 {plain.map((l) => (
   <>
     {l.says === "Gone" && changed.length > 0 && (
@@ -79,11 +82,11 @@ const nothing = gone.length + changed.length === 0;
         {l.rest.length > 0 && (
           <details>
             <summary>{l.rest.length.toLocaleString("en-US")} more</summary>
-            <ul>{(l.first ? l.rest.slice(0, FOLD) : l.rest.slice(-FOLD)).map((s) => <li><q>{cut(s)}</q></li>)}</ul>
+            <ul>{(l.first ? l.rest.slice(0, FOLD) : l.rest.slice(-FOLD)).map((s) => <li><q>{cut(s)}</q>{!l.first && page.still.includes(s) && " It's still in another place."}</li>)}</ul>
             {l.rest.length > FOLD && <p class="words-says"><a href={files}>See the rest on Files changed</a></p>}
           </details>
         )}
-        {!l.first && <ul>{l.shown.map((s) => <li><q>{cut(s)}</q></li>)}</ul>}
+        {!l.first && <ul>{l.shown.map((s) => <li><q>{cut(s)}</q>{page.still.includes(s) && " It's still in another place."}</li>)}</ul>}
       </div>
     )}
   </>
