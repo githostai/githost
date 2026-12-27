@@ -179,10 +179,21 @@ export default async function walk(w: Walk): Promise<void> {
   const sec = page.locator("section:has(> #side-assignees)");
   const answer = (): Promise<unknown> =>
     page.waitForResponse((r) => r.url().includes("/-/read/agents"));
-  await Promise.all([answer(), sec.locator("summary").first().click()]);
+  // Who can be assigned is told to her once harbor has heard that she's joined.
+  const edit = sec.locator("summary").first();
+  for (let i = 0; i < 30 && !(await edit.isVisible()); i++) {
+    await page.waitForTimeout(1_000);
+    await page.reload();
+  }
+  check("ines: she may assign", await edit.isVisible());
+  await Promise.all([answer(), edit.click()]);
   await page.waitForTimeout(400);
   const row = sec.locator(`.choice:has(input[value="${who}"])`);
-  check("ines: the agent is listed", (await row.count()) === 1);
+  await Promise.all([
+    answer(),
+    sec.locator("input[type=search]").fill("tide-tables"),
+  ]);
+  await row.waitFor();
   const under = await row.locator(".choice-asked").allInnerTexts();
   check(
     "ines: nothing of what it was asked",
