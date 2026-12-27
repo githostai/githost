@@ -5,6 +5,7 @@ import { load } from "../../../../lib/page";
 import { repoPage } from "../../../../lib/repo/page";
 import { readCommit } from "../../../../lib/repo/commit-read";
 import { LATE, orLate } from "../../../../lib/repo/front";
+import { websiteLink } from "../../../../lib/repo/website";
 import CommitWhole from "../../../../components/repo/CommitWhole.astro";
 import CommitSaid from "../../../../components/repo/CommitSaid.astro";
 import LateCommit from "../../../../components/repo/LateCommit.astro";
@@ -46,6 +47,7 @@ if (!/^[0-9a-f]{40}$/.test(oid)) {
   if (whole !== undefined && whole.oid !== oid) return Astro.redirect(commitPath(name, whole.oid) + Astro.url.search, 302);
 }
 const branch = found.detail.defaultBranch ?? undefined;
+const website = websiteLink(found.detail.homepage);
 const reading = readCommit(s, { name, repoId: found.repoId, oid, from, hidden: dv.hidden, checksAfter, branch });
 // Nearly always it's here in under a second. One that takes longer (a large one, or a repository whose
 // engine has to start) comes after the rest of the page, in the same response (LateCommit.astro).
@@ -75,9 +77,9 @@ const title = read === LATE ? `Commit ${short(oid)}` : `${subject(read.commit.me
         <p class="muted">Reading what it changed…</p>
       </div>
       {said !== null && <CommitSaid oid={oid} said={said} />}
-      <LateCommit name={name} oid={oid} from={from} dv={dv} reading={reading} branch={branch} answers={answers} />
+      <LateCommit name={name} oid={oid} from={from} dv={dv} reading={reading} branch={branch} answers={answers} website={website} />
     </>
-  ) : <CommitWhole name={name} from={from} dv={dv} read={read} branch={branch} />}
+  ) : <CommitWhole name={name} from={from} dv={dv} read={read} branch={branch} website={website} />}
 </Layout>
 <style>
   .commit-coming { min-block-size: 50vh; }
