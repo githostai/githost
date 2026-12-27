@@ -473,7 +473,7 @@ export function ledAsLeft(
   const on = onOf(a.ask.repoId, a.ask.thing);
   const over =
     on !== null
-      ? overOn(asked, on, a.ask.since)
+      ? overOn(asked, on, a.ask.since, a.agentId)
       : a.ask.on === "message" && inMessage !== null
         ? { at: inMessage, answered: true }
         : null;
