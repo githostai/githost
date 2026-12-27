@@ -20,6 +20,7 @@ import Who from "../Who.astro";
 import MenuFilter from "../MenuFilter.astro";
 import IssueLabel from "./IssueLabel.astro";
 import Assigned from "./Assigned.astro";
+import ChoicesFind from "./ChoicesFind.astro";
 import type { AskedOf } from "../../lib/repo/assigned";
 import type { Away } from "../../lib/repo/away";
 import SideDependencies from "./SideDependencies.astro";
@@ -96,8 +97,9 @@ const people = [...assignees, ...issue.assignees.filter((a) => !assignees.some((
         {fa && <MenuFilter name="assignees_q" value={fa.q} label="Filter people" shown={assignees.length} total={fa.total} noun={["person", "people"]} hash={id("side-assignees")} />}
         <form method="post" class="stack-sm">
           <input type="hidden" name="action" value="assignees" />
-          <fieldset><legend class="sr-only">Assignees</legend>
-            {people.map((a) => <label class="choice"><input type="checkbox" name="assignee" value={a.login} checked={assigned.has(a.login)} /><Who name={a.login} kind={kindOf(a)} link={false} showKind /></label>)}
+          <ChoicesFind shown={people.length} agents={people.some((a) => a.login.includes("/"))} filtered={fa !== null} what={pull ? "pull request" : "issue"} act="assign" />
+          <fieldset data-choices={repo}><legend class="sr-only">Assignees</legend>
+            {people.map((a) => <label class="choice" data-name={a.login.toLowerCase()}><input type="checkbox" name="assignee" value={a.login} checked={assigned.has(a.login)} /><span class="choice-what"><Who name={a.login} kind={kindOf(a)} link={false} showKind /></span></label>)}
           </fieldset>
           <button type="submit" class="btn btn-sm">Apply assignees</button>
         </form>
