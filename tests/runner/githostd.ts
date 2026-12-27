@@ -1312,8 +1312,10 @@ async function main(): Promise<void> {
     "starts a person asks for while the computer is off wait for it: back, one begins by itself, one whose issue was closed meanwhile doesn't and says why, and one called off is over at once",
     async () => {
       const names = ["waits", "closed", "off"] as const;
-      type Waiting = Session & {
-        held?: { reason: string; lasts?: boolean } | null;
+      /** The person's list of agents, whose waiting start says what it waits for. */
+      type Listed = {
+        login: string;
+        waiting_for: { reason?: string; lasts?: boolean } | null;
       };
       const before = net.opened();
       await stopGroup(current);
@@ -1364,23 +1366,23 @@ async function main(): Promise<void> {
         must1(asked.get(name), name + " wasn't started");
       const now = async (name: (typeof names)[number]) => {
         const { path, id } = of(name);
-        const list = await ok<Sessions & Pick<Waiting, "held">>(
-          "GET",
-          path,
-          person.token,
+        const { sessions } = await ok<Sessions>("GET", path, person.token);
+        return must1(
+          sessions.find((x) => x.id === id),
+          name + "'s session isn't listed",
         );
-        return {
-          held: list.held,
-          session: must1(
-            list.sessions.find((x) => x.id === id),
-            name + "'s session isn't listed",
-          ),
-        };
       };
       for (const name of names)
         await until(name + " held for the computer", 60, async () => {
-          const { held } = await now(name);
-          return held?.reason === "offline" && held.lasts === true
+          const agents = await ok<Listed[]>(
+            "GET",
+            "/api/v3/user/agents?per_page=100",
+            person.token,
+          );
+          const waits = agents.find(
+            (a) => a.login === of(name).login,
+          )?.waiting_for;
+          return waits?.reason === "offline" && waits.lasts === true
             ? true
             : undefined;
         });
@@ -1396,27 +1398,27 @@ async function main(): Promise<void> {
         person.token,
       );
       await until("called off with the computer still off", 30, async () =>
-        (await now("off")).session.state === "ended" ? true : undefined,
+        (await now("off")).state === "ended" ? true : undefined,
       );
       must(
-        (await now("waits")).session.state === "starting",
+        (await now("waits")).state === "starting",
         "the one still waiting isn't starting",
       );
       const backAt = Date.now();
       current = startGithostd();
       await connected(before);
       await until("the one still wanted running", 180, async () =>
-        (await now("waits")).session.state === "running" ? true : undefined,
+        (await now("waits")).state === "running" ? true : undefined,
       );
       console.log(
         `  began ${String(Math.round((Date.now() - backAt) / 1000))} s after githost-runner was started`,
       );
-      const { session: dropped } = await until(
+      const dropped = await until(
         "the one whose issue was closed ended",
         60,
         async () => {
           const x = await now("closed");
-          return x.session.state === "ended" ? x : undefined;
+          return x.state === "ended" ? x : undefined;
         },
       );
       must(
@@ -1426,14 +1428,11 @@ async function main(): Promise<void> {
           ),
         `it ended as ${JSON.stringify(dropped)}`,
       );
-      must(
-        (await now("off")).session.native_id === null,
-        "the one called off ran",
-      );
+      must((await now("off")).native_id === null, "the one called off ran");
       const { path, id } = of("waits");
       await ok("POST", `${path}/${id}/cancel`, person.token);
       await until("stopped again", 120, async () =>
-        (await now("waits")).session.state === "ended" ? true : undefined,
+        (await now("waits")).state === "ended" ? true : undefined,
       );
     },
   );
