@@ -104,8 +104,7 @@ export default async function walk(w: Walk): Promise<void> {
         await shot(as, true);
         check(
           `${as}: the request from its goal, how that's known, and the lost rule`,
-          t.includes("The commits don't name this request.") &&
-            t.includes("had it as its goal when it pushed.") &&
+          t.includes("was working on this when it pushed.") &&
             t.includes("You asked for") &&
             t.includes(KEEP) &&
             t.includes(`Gone ${LOST}`) &&
@@ -180,7 +179,7 @@ export default async function walk(w: Walk): Promise<void> {
   await shot("next-goal", true);
   check(
     "what it pushed under the next goal is for that one, alone",
-    t.includes("The commit doesn't name this request.") &&
+    t.includes("was working on this when it pushed.") &&
       t.includes("A map of the harbor") &&
       !t.includes(LOST) &&
       !t.includes("The work took"),
