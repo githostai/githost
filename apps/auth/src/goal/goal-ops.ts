@@ -1290,10 +1290,8 @@ function rest(
         (as === "idle"
           ? " ended its turn with its goal unmet and nothing it's waiting on: "
           : " ended its turn again when asked to go on, and got nothing done. Its goal is unmet: ") +
-        goal.sentence +
-        (chainOf(context).includes(goal.setBy)
-          ? saidWords(goal, body.said, now)
-          : ""),
+        goal.sentence,
+      saidWords(goal, body.said, now),
     );
   });
 }
@@ -1303,8 +1301,8 @@ const SAID_SHOWN = 1_000;
 
 /**
  * What it last said it was on, for whoever is told that it stopped: mostly what keeps it, which they'd have to look up
- * otherwise (githost#1157). Nothing said before the goal was set, which is of something else. Only for somebody in its
- * chain: whoever set the goal and handed the agent on since doesn't read what it says any more.
+ * otherwise (githost#1157). Nothing said before the goal was set, which is of something else. Whether they may read
+ * it is asked as the message goes (readsWhatItSays).
  */
 function saidWords(
   goal: Goal.Val,
@@ -1457,11 +1455,13 @@ function enqueueNews(
   goal: Goal.Val,
   at: number,
   text: string,
+  /** Its last status, as the message adds it; "" for none. */
+  said = "",
 ): void {
   const from = context.entity.accountId;
   enqueueMessage(
     context,
-    { to: goal.setBy, from, at, text },
+    { to: goal.setBy, from, at, text, ...(said === "" ? {} : { said }) },
     Inbound.goalMessageId(from, at),
   );
 }
@@ -1489,7 +1489,30 @@ function retired(context: Account.Context, now: number): void {
   );
 }
 
-/** goal/message: into the Inbox of who it's for (1), under its own id, so a repeat lands once. */
+/**
+ * Whether `id` may read now what the agent says, as its home judges it (repo's status-ops.ts requireAgent): somebody in its
+ * chain, and for a person and an organization's agent, one who's still a member (1 call to its Tenant). Whoever set a goal
+ * may have handed the agent on since, or left (githost#1157).
+ */
+async function readsWhatItSays(
+  context: Account.Context,
+  id: number,
+): Promise<boolean> {
+  const { ownerId } = context.entity;
+  if (!chainOf(context).includes(id)) return false;
+  if (ownerId === null || isAgentId(id) || id === ownerId) return true;
+  try {
+    const rid = crypto.randomUUID();
+    return (await AccountOps.orgStandingOf({ context, rid }, ownerId, id))
+      .member;
+  } catch (error) {
+    // Refused for good, it's a no. Any other failure has the whole message tried again.
+    if (SessionOps.isFinalRefusal(error)) return false;
+    throw error;
+  }
+}
+
+/** goal/message: into the Inbox of who it's for (1), under its own id, so a repeat lands once; and with a status, whether they may read it (1). */
 async function tellMessage(
   context: Account.Context,
   message: GoalActor.GoalMessage,
@@ -1505,6 +1528,11 @@ async function tellMessage(
     return;
   const byAgent = isAgentId(message.from);
   try {
+    const { said } = message;
+    const text =
+      said !== undefined && (await readsWhatItSays(context, message.to))
+        ? message.text + said
+        : message.text;
     const token = await signService({
       keys: context.env.SERVICE_KEYS,
       purpose: "deliver",
@@ -1535,7 +1563,7 @@ async function tellMessage(
         watch: null,
         state: {
           v: message.at,
-          now: { message: message.text },
+          now: { message: text },
           was: { message: "" },
         },
         look: false,

@@ -2025,9 +2025,13 @@ describe("an agent's goal", () => {
           )
           .toArray(),
       );
-      const texts = payloads.map(({ payload }) =>
-        String((JSON.parse(payload) as { text?: string }).text),
-      );
+      const texts = payloads.map(({ payload }) => {
+        const { text: told = "", said = "" } = JSON.parse(payload) as {
+          text?: string;
+          said?: string;
+        };
+        return told + said;
+      });
       return texts.find((t) => t.includes(`Harbor ${String(version)} `)) ?? "";
     };
     const hears = async (as: "idle" | "stalled", said: object | null) => {
@@ -2048,16 +2052,48 @@ describe("an agent's goal", () => {
     // Said of another goal, or nothing said.
     for (const said of [{ text, at: 1 }, { text: " ", at: later }, null])
       expect(await hears("idle", said)).toMatch(/has a map$/);
-    // Whoever set it has handed the agent on since.
-    version++;
-    await set({ ...WORDS, sentence: `Harbor ${String(version)} has a map` });
-    await inAgent((c) =>
-      c.sql.exec("UPDATE Goal SET setBy = ?", ACCOUNTS.admin).toArray(),
-    );
-    await rest({ version, as: "idle", said: { text, at: later } });
-    expect(await message()).toMatch(/has a map$/);
     const long = await hears("idle", { text: "a".repeat(3_000), at: later });
     expect(long).toHaveLength(long.indexOf("> ") + 2 + 1_000 + 1);
+  });
+
+  it("tells what it last said only to somebody who may read that as the message is sent (githost#1157)", async () => {
+    const { person, admin, org } = ACCOUNTS;
+    const reaches = async (to: number, ownerId: number): Promise<string> => {
+      const id = `said-${String(to)}-${crypto.randomUUID()}`;
+      await inAgent((c) =>
+        GoalOps.tellMessage(
+          { ...c, entity: { ...c.entity, ownerId } } as typeof c,
+          {
+            type: "goal/message",
+            id,
+            to,
+            from: AGENT,
+            at: Date.now(),
+            text: "It stopped.",
+            said: " Only ada has the depths.",
+          },
+        ),
+      );
+      const heard = await sentTo(env.InboxDomain, "i" + String(to));
+      return JSON.stringify(heard.find((s) => JSON.stringify(s).includes(id)));
+    };
+    const members = (ids: number[]) =>
+      runInDurableObject(
+        env.TenantDomain.getByName("t" + String(org)),
+        (_, state) => state.storage.put("members", ids),
+      );
+    expect(await reaches(person, person)).toContain("Only ada");
+    // Out of its chain, as whoever handed it on is.
+    const out = await reaches(admin, person);
+    expect(out).toContain("It stopped.");
+    expect(out).not.toContain("Only ada");
+    // An organization's agent, whose maker is a member, and then has left while still heading its chain.
+    await members([person]);
+    expect(await reaches(person, org)).toContain("Only ada");
+    await members([]);
+    const left = await reaches(person, org);
+    expect(left).toContain("It stopped.");
+    expect(left).not.toContain("Only ada");
   });
 
   it("tells whoever set the goal, and wakes nobody, where it slept on nothing but what it had left running (githost#984)", async () => {
