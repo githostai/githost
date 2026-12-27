@@ -13560,27 +13560,29 @@ describe("the owner's list", () => {
     expect(new Set(now).size).toBe(2);
   });
 
+  /** Its start is held on its person's laptop, which is off. */
+  const held = async (lasts: boolean): Promise<void> => {
+    const ask = {
+      account: ACCOUNTS.person,
+      on: "computer",
+      reason: "offline",
+      runner: { name: "laptop", displayName: "laptop" },
+      at: Date.now(),
+      ...(lasts ? { lasts: true } : {}),
+    };
+    const answer = await call(
+      AGENT,
+      await serviceSeal("auth", "runner-queue/moved", { for: AGENT }),
+      "PUT",
+      "/session/machine-ask",
+      { ask },
+    );
+    expect(answer.status, JSON.stringify(answer.body)).toBe(204);
+  };
+
   it("says a start its person asked for lasts, and calls it off only while nothing has taken it (githost/githost#1156)", async () => {
     await world();
     const id = await started();
-    const held = async (lasts: boolean): Promise<void> => {
-      const ask = {
-        account: ACCOUNTS.person,
-        on: "computer",
-        reason: "offline",
-        runner: { name: "laptop", displayName: "laptop" },
-        at: Date.now(),
-        ...(lasts ? { lasts: true } : {}),
-      };
-      const answer = await call(
-        AGENT,
-        await serviceSeal("auth", "runner-queue/moved", { for: AGENT }),
-        "PUT",
-        "/session/machine-ask",
-        { ask },
-      );
-      expect(answer.status, JSON.stringify(answer.body)).toBe(204);
-    };
     const asked = (words: string | null, by: number): Promise<unknown> =>
       inAccount(AGENT, (c) =>
         c.sql.exec(
@@ -13652,6 +13654,32 @@ describe("the owner's list", () => {
     expect(late.status).toBe(409);
     expect(JSON.stringify(late.body)).toContain("begun");
     expect(await newest()).toMatchObject({ id, state: "running" });
+  });
+
+  it("tells nobody's Home what somebody else asked for before, as a start takes their words over (githost/githost#1156)", async () => {
+    await world();
+    const first = await started({ goal: null, message: "Try the tides." });
+    // Asked by somebody else, on a computer that's gone since.
+    await inAccount(AGENT, (c) =>
+      c.sql.exec(
+        "UPDATE Session SET state = 'ended', stopCause = 'stopped', endedAt = since, nativeId = 'n1', runner = 'gone', " +
+          "startedBy = ?, goalSetBy = ? WHERE id = ?",
+        ACCOUNTS.person + 1,
+        ACCOUNTS.person + 1,
+        first,
+      ),
+    );
+    const next = await started({ goal: null, message: null, resume: true });
+    expect(next).not.toBe(first);
+    const kept = await inAccount(
+      AGENT,
+      (c) => SessionSql.selectNewest(c.sql, AGENT)?.message,
+    );
+    expect(kept).toBe("Try the tides.");
+    await held(true);
+    const run = await lastRun();
+    expect(run).toMatchObject({ asksThing: "offline", asksLasts: true });
+    expect(JSON.stringify(run)).not.toContain("tides");
   });
 
   it("calls off a start nothing has taken (githost/githost#1156)", async () => {

@@ -11,7 +11,7 @@ docs:
 Start an agent on your own computer while that's off, and the start now waits until the computer is back, however long that
 takes. Until now, githost gave up after 15 minutes, so what you asked for at night was still undone in the morning.
 
-While it waits, it's under **Waiting for you** on Home. If you don't want it anymore, press **Call it off** there or on the
+While it waits, it's under **Waiting for you** on Home, with what you asked for in your own words. If you don't want it anymore, press **Call it off** there or on the
 agent's page. When your computer is back, githost also checks that the work is still wanted: if its issue was closed meanwhile,
 the agent doesn't start, and githost tells you why.
 

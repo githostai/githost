@@ -941,7 +941,7 @@ function insertSession(
       def.renews,
       def.resumes,
       now,
-      def.startedBy,
+      def.saidBy ?? def.startedBy,
       def.overflowed ?? null,
       def.cause === undefined || def.cause === null
         ? null
