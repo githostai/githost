@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Walk } from "./look.ts";
 import newcomer from "./newcomer.ts";
-import { sessionToken, tool, type Team } from "./play-agent.ts";
+import { sessionToken, tool, turn, type Team } from "./play-agent.ts";
 
 const STANDS = process.env["STANDS"] ?? "";
 export const minutes = STANDS === "" ? 12 : 90;
@@ -319,7 +319,7 @@ export default async function walk(w: Walk): Promise<void> {
     "Home keeps what was sent back, and says that it was",
     sentBack.includes("Put the opening hours") &&
       sentBack.includes(
-        "You sent it back just now: The rule about life jackets is gone. tide-tables hasn't read that yet. It goes on by itself, unless its computer is off.",
+        "You sent it back just now: The rule about life jackets is gone. tide-tables hasn't read that yet. It does after the step it's on.",
       ),
     sentBack,
   );
@@ -340,6 +340,21 @@ export default async function walk(w: Walk): Promise<void> {
     }
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ colorScheme: "light" });
+  // Between turns, what she wrote is what starts it again. Its row hears that a turn is over once that has lasted 45 seconds.
+  await turn(team, token, AGENT, "over");
+  let rests = "";
+  for (let i = 0; i < 35 && !rests.includes("goes on by itself"); i++) {
+    await page.waitForTimeout(2_000);
+    rests = await onHome("What you sent back", true);
+  }
+  check(
+    "once its turn is over, Home says that it goes on by itself",
+    rests.includes(
+      "tide-tables hasn't read that yet. It goes on by itself, unless its computer is off.",
+    ),
+    rests,
+  );
+  await shot("home-back-rests-390", true);
   // Its session is handed what came of it, and Home then says that it has read it.
   for (let i = 0; i < 3; i++) {
     const { delivery } = await tool(team, token, "take_delivery", { wait: 5 });
