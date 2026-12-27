@@ -1000,6 +1000,45 @@ void test("a question they closed a moment ago isn't counted as waiting, though 
   assert.deepEqual(stillWaiting(rows, page, closedAt + HOUR), rows);
 });
 
+void test("a start that waits for the reader's computer can be called off, and its row goes then (githost/githost#1156)", () => {
+  const ask = (lasts?: true) => ({
+    id: 1,
+    since: T0,
+    on: "computer",
+    repoId: null,
+    thing: "offline",
+    machine: { name: "laptop", displayName: "laptop" },
+    lasts,
+  });
+  const rowsOf = (lasts?: true) =>
+    waitingOf(
+      from({
+        led: [
+          led("mara/night-build", {
+            asksYou: T0,
+            ask: ask(lasts),
+          }),
+        ],
+      }),
+    );
+  // An agent's start ends by itself after a while, so there's nothing to call off.
+  assert.equal(rowsOf()[0]?.callsOff, undefined);
+  const rows = rowsOf(true);
+  assert.equal(rows[0]?.callsOff, true);
+  const closedAt = T0 + HOUR;
+  const page = new URL(
+    afterClose(
+      "/",
+      { done: "x" },
+      { login: "mara/night-build", on: null },
+      closedAt,
+    ),
+    "http://page",
+  );
+  assert.deepEqual(stillWaiting(rows, page, closedAt + 1000), []);
+  assert.deepEqual(stillWaiting(rows, page, closedAt + HOUR), rows);
+});
+
 void test("a title that ends a sentence itself gets no second period (githost#388)", () => {
   assert.equal(endOf("Stream large files"), ".");
   assert.equal(endOf("acceptance/atlas#4"), ".");

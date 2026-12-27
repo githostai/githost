@@ -232,6 +232,8 @@ async function moveOne(env: Env, message: RunnerMessage): Promise<void> {
     await SessionClient.limitPassed(access, ref, message);
   else if (message.kind === "repo/stands")
     await RepoStandsClient.tell(access, ref, message);
+  else if (message.kind === "runner/stands")
+    await SessionClient.runnerStands(access, ref, message);
   else if (message.kind === "runner/held")
     await SessionClient.setMachineAsk(access, ref, message.ask);
   else await SessionClient.sessionMoved(access, ref, message);
@@ -255,6 +257,7 @@ type RunnerMessage =
   | Inbound.KeyDeclinedMessage
   | Inbound.RunnerKeyMessage
   | Inbound.RepoStandsMessage
+  | Inbound.RunnerStandsMessage
   | Inbound.RunnerHeldMessage;
 
 const isRunnerMessage = (v: unknown): v is RunnerMessage =>
@@ -273,6 +276,7 @@ const isRunnerMessage = (v: unknown): v is RunnerMessage =>
   Inbound.isKeyGivenMessage(v) ||
   Inbound.isKeyDeclinedMessage(v) ||
   Inbound.isRunnerKeyMessage(v) ||
+  Inbound.isRunnerStandsMessage(v) ||
   Inbound.isRepoStandsMessage(v) ||
   Inbound.isRunnerHeldMessage(v);
 

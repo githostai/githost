@@ -13559,6 +13559,70 @@ describe("the owner's list", () => {
     expect(new Set(now).size).toBe(2);
   });
 
+  it("says a start its person asked for lasts, and calls it off only while nothing has taken it (githost/githost#1156)", async () => {
+    await world();
+    const id = await started();
+    const held = async (lasts: boolean): Promise<void> => {
+      const ask = {
+        account: ACCOUNTS.person,
+        on: "computer",
+        reason: "offline",
+        runner: { name: "laptop", displayName: "laptop" },
+        at: Date.now(),
+        ...(lasts ? { lasts: true } : {}),
+      };
+      const answer = await call(
+        AGENT,
+        await serviceSeal("auth", "runner-queue/moved", { for: AGENT }),
+        "PUT",
+        "/session/machine-ask",
+        { ask },
+      );
+      expect(answer.status, JSON.stringify(answer.body)).toBe(204);
+    };
+    await held(true);
+    expect(await lastRun()).toMatchObject({
+      asksThing: "offline",
+      asksLasts: true,
+    });
+    const listed = await call(
+      AGENT,
+      await seal("person"),
+      "GET",
+      "/session/list",
+      null,
+    );
+    expect(field(listed.body, "held")).toMatchObject({ lasts: true });
+    const callOff = async () =>
+      await call(
+        AGENT,
+        await seal("person"),
+        "DELETE",
+        "/session?unbegun=1",
+        null,
+      );
+    // Its computer came back a moment before the press: what has begun goes on.
+    await move(moveOf(id, 1, "running"));
+    const late = await callOff();
+    expect(late.status).toBe(409);
+    expect(JSON.stringify(late.body)).toContain("begun");
+    expect(await newest()).toMatchObject({ id, state: "running" });
+  });
+
+  it("calls off a start nothing has taken (githost/githost#1156)", async () => {
+    await world();
+    const id = await started();
+    const off = await call(
+      AGENT,
+      await seal("person"),
+      "DELETE",
+      "/session?unbegun=1",
+      null,
+    );
+    expect(off.status, JSON.stringify(off.body)).toBe(204);
+    expect(await newest()).toMatchObject({ id, state: "stopping" });
+  });
+
   it("is told a start held on its person while it's starting, once for each change (githost/program#474)", async () => {
     await world();
     const id = await started();

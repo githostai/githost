@@ -1280,6 +1280,7 @@ function recordRun(
             asksThing: held.reason,
             asksMachine: held.runner.name,
             asksMachineName: held.runner.displayName,
+            ...(held.lasts === true ? { asksLasts: true } : {}),
           }
         : {
             asks: asks?.account ?? null,
@@ -1702,6 +1703,7 @@ const sameMachineAsk = (
     : a.account === b.account &&
       a.on === b.on &&
       a.reason === b.reason &&
+      a.lasts === b.lasts &&
       a.runner.name === b.runner.name &&
       a.runner.displayName === b.runner.displayName;
 
@@ -3129,6 +3131,11 @@ async function startAs(
       native_id: resumes?.nativeId ?? undefined,
       goal: goal ?? undefined,
       message: message ?? undefined,
+      // A person's own, on a computer: it waits there until that's back, and an agent hears within minutes that its
+      // couldn't start (githost#1156).
+      ...(was.asked && !isAgentId(by.id) && on.kind === "computer"
+        ? { lasts: true as const }
+        : {}),
       ...(movedOff === undefined ? { stopped_on: from } : { moved_from: from }),
       taken_over: taken,
       // Told that what stands under its name is its own. Not one taken over, which is told whom it answers to now.
@@ -4698,7 +4705,7 @@ async function assignOver(
     m.repo.repoId,
     m.issue,
   );
-  return stands
+  return stands.stands
     ? undefined
     : {
         why: "it was closed, or given to somebody else, before there was somewhere to run",
@@ -5907,11 +5914,14 @@ interface SessionStopParams {
  * `remoteControlOff`: its Remote Control goes off in the same write, by a person (requireMaySetRemoteControl). Ending
  * the session alone leaves it on, and the agent's next start is given the person's Claude login again. With no open
  * session that's all it does.
+ *
+ * `unbegun`: only a start nothing has taken yet (409 `begun` once something has), so that calling one off as its
+ * computer comes back never ends what has begun (githost/githost#1156).
  */
 async function endSession(
   access: Account.ContextAccess,
   now: number,
-  remoteControlOff = false,
+  { remoteControlOff = false, unbegun = false } = {},
 ): Promise<void> {
   const by = await StopOps.standingOf(access);
   if (remoteControlOff) requireMaySetRemoteControl(access, by, false);
@@ -5926,6 +5936,12 @@ async function endSession(
     });
     return;
   }
+  if (unbegun && open.state !== "starting")
+    throw new HttpError({
+      status: 409,
+      type: "begun",
+      message: "It isn't waiting to start anymore",
+    });
   const overdue = Session.isOverdue(open, now);
   const changed = AuditActs.byCaller(access, now, () => {
     if (remoteControlOff)
@@ -7446,6 +7462,7 @@ function startingFor(
               reason: held.reason,
               mine: held.person === by,
               machine: held.machine,
+              ...(held.lasts === true ? { lasts: true } : {}),
             } satisfies Session.MachineHeld,
           }),
     },
@@ -8409,6 +8426,7 @@ function heldOf(
         ? { name: ask.runner.name, displayName: ask.runner.displayName }
         : null,
     since: ask.at,
+    ...(ask.lasts === true ? { lasts: true } : {}),
   };
 }
 
@@ -12279,6 +12297,7 @@ export {
   takeAnswers,
   takeMerge,
   requireActingFor,
+  runnerQueueAccess,
   tellRested,
   tellUnheard,
   tellLink,

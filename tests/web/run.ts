@@ -16518,9 +16518,15 @@ export function register(on) {
         /<q[^>]*>Find why the index is slow<\/q>/.test(r.html),
         `${page} doesn't say its goal in words`,
       );
-      const job = (await runner("POST", "/jobs/take", { wait: 0 })).job as {
-        id: string;
-      } | null;
+      // A person's start, asked for before this computer was ever on: githost asks whether it's still wanted before
+      // it hands it over, a moment after the computer is first heard from (githost/githost#1156).
+      let job: { id: string } | null = null;
+      for (let i = 0; job === null && i < 100; i++) {
+        if (i > 0) await new Promise((done) => setTimeout(done, 200));
+        job = (await runner("POST", "/jobs/take", { wait: 0 })).job as {
+          id: string;
+        } | null;
+      }
       expect(job !== null, "the runner got no start job");
       await runner("POST", `/jobs/${job.id}/ack`, {
         ok: true,
@@ -16957,6 +16963,16 @@ export function register(on) {
         () => browser().get("/agents/ada/ada-runs"),
         (x) => x.html.includes("Keeps the runs going."),
         "what it's for, signed out",
+      );
+      // Calling off a start from a page that was open since before it began ends nothing (githost/githost#1156).
+      const late = await b.post("/agents/ada/ada-runs/call-off", {
+        back: "/agents/ada/ada-runs",
+      });
+      expect(
+        late.status === 303 &&
+          late.location!.includes("failed=") &&
+          late.location!.includes("nothing+was+called+off"),
+        `calling off what has begun: ${late.status} ${late.location}`,
       );
       // End session is one press, and ends the session alone: it lands on the agent's page, which says that it's
       // ending until it has, and the agent isn't stopped (no panel; githost#146, githost#902).

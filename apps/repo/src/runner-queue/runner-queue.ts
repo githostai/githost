@@ -450,6 +450,11 @@ interface Job {
   readonly message?: string | undefined;
   /** A start's, when its agent moved here: the session it left, and the computer that went offline. */
   readonly moved_from?: JobMovedFrom | undefined;
+  /**
+   * githost's own note on a start, resume or renewal a person asked for: on their computer it waits until that's
+   * back, however long that takes, and begins if it's still wanted (githost#1156).
+   */
+  readonly lasts?: true | undefined;
   /** Where the agent was stopped, for a start on another machine, which has none of that conversation (githost#742). */
   readonly stopped_on?: JobMovedFrom | undefined;
   /** A start's or a renew's, of an agent somebody took over since its last conversation began (githost#835). */
@@ -655,6 +660,11 @@ interface JobResult {
    */
   readonly ended?: RenewedOld | undefined;
 }
+
+/** `POST /jobs/:jobId/stands`: whether a start that waited for its computer is still wanted; if not, why, after "called off: ". */
+type StandsBody =
+  | { readonly stands: true }
+  | { readonly stands: false; readonly why: string };
 
 /** What a renewal's runner did with the old session (JobResult.ended). */
 type RenewedOld =
@@ -1012,6 +1022,7 @@ export type {
   TakeAnswer,
   JobResult,
   RenewedOld,
+  StandsBody,
   SessionState,
   QueueSession,
   StoredJob,

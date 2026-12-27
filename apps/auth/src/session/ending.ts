@@ -51,6 +51,9 @@ const folds = (cause: Cause): boolean => !causeRow(cause).asked;
 const NO_MODEL =
   /(?:^|: )(?:There's no model named (\S+) that it can use|Its model wasn't found)\.$/;
 
+/** What the runner's queue says of a start that wasn't wanted any more once its computer was back, and why. */
+const CALLED_OFF = /^(?:failed: )?called off: (.+)$/;
+
 /**
  * The text of an end or a failure read for a cause, first match wins: for a session whose runner reported none, and
  * for an end githost made itself. Each pattern is what githost or githostd says.
@@ -95,6 +98,8 @@ const PATTERNS: readonly (readonly [RegExp, Cause])[] = [
   [/has used [\d,]+ minutes|minutes are used/i, "machine-minutes"],
   [/cloud machines (have )?reached their limit/i, "machine-limit"],
   [/never started: no runner took it/i, "never-taken"],
+  // stands-ops.ts, by way of the runner's queue.
+  [CALLED_OFF, "called-off"],
   [/machine stopped in the middle of its turn/i, "machine-stopped"],
   // The runner queue's CRASHED (cut-ops.ts), alone or in a third stop in a row; before machine-lost's.
   [/Claude Code crashed in the middle of its turn/i, "harness-failed"],
@@ -258,6 +263,10 @@ function sentence(
       return "waiting for another of its owner's agents to finish: as many are running as may at once";
     case "never-taken":
       return "couldn't start: its computer was off";
+    case "called-off": {
+      const why = CALLED_OFF.exec(text)?.[1];
+      return "wasn't started" + (why === undefined ? "" : ": " + why);
+    }
     case "credential":
       return its + " isn't signed in to Claude";
     case "key-refused":
@@ -410,6 +419,8 @@ const TOLD: Readonly<Record<Cause, Told>> = {
     words: "couldn't start: its computer was off",
     act: "start",
   },
+  // Whoever asked hears why from the Account that called it off (stands-ops.ts).
+  "called-off": { words: null, act: "start" },
   credential: {
     words: "can't use your Claude login",
     act: "login",
