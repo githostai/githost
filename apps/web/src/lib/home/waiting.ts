@@ -42,6 +42,7 @@ import {
   issuePath,
   pullPath,
 } from "../format.ts";
+import { gist } from "../feedrows.ts";
 import { visibleTextParts } from "../visible-name.ts";
 import { justClosed, messageAsked } from "../account/closed-question.ts";
 import {
@@ -807,7 +808,8 @@ export function briefOf(r: WaitingRow): Brief {
     title: title ?? (r.who === null ? r.words : r.who),
     href: (agent ? r.act?.href : undefined) ?? r.on?.href ?? r.act?.href ?? "",
     says: saysDone(r)
-      ? "says it's done"
+      ? // "Says it's done" alone was nearly reported as done (githost#1130).
+        "says it's done, and waits for you to check"
       : r.quote !== null
         ? `asks: “${askShown(statusWords(r.quote))}”`
         : r.stands === "left"
@@ -899,6 +901,10 @@ export function waitingOf(from: WaitingFrom): readonly WaitingRow[] {
     .map((r) => ({
       ...r,
       ...(r.who === null ? {} : goals.get(r.who)),
+      // Asked in words and with no goal, that's what it was asked for.
+      ...(r.asked === undefined
+        ? {}
+        : { askedFor: gist(r.asked, 80), byYou: true as const }),
     }))
     .sort((a, b) =>
       place(a) === place(b)

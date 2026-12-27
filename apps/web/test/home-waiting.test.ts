@@ -540,7 +540,10 @@ void test("past six, all but the first three are a line each, by what they were 
     ).map((r) => [r.who ?? "", briefOf(r)] as const),
   );
   assert.equal(brief["mara/hall"]?.title, "Make the hall's page shorter");
-  assert.equal(brief["mara/hall"].says, "says it's done");
+  assert.equal(
+    brief["mara/hall"].says,
+    "says it's done, and waits for you to check",
+  );
   assert.equal(brief["mara/buoys"]?.title, "Choose the buoys' color");
   assert.equal(
     brief["mara/buoys"].says,
@@ -1069,6 +1072,9 @@ void test("a start that waits for the reader's computer can be called off, and i
     }),
   );
   assert.equal(worded?.asked, "Build the site tonight");
+  // Theirs like any other, and named by their words where it has one line (githost#1130).
+  assert.equal(worded.byYou, true);
+  assert.equal(briefOf(worded).title, "Build the site tonight");
   const closedAt = T0 + HOUR;
   const page = new URL(
     afterClose(

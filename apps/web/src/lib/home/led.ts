@@ -290,7 +290,7 @@ function notAtWork(
   return {
     words:
       stands.is === "goal-not-done"
-        ? "Ended its turn with its goal not done"
+        ? "Left off with its goal not done"
         : standingWords(stands, viewerId).label,
     since: stands.since,
     happened,

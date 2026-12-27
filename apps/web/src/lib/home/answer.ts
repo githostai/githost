@@ -609,7 +609,7 @@ export function troublesOf(
         {
           incident: incidentOf(g, n, agent, viewer),
           kind: "idle",
-          title: `${who} ended ${n === 1 ? "its turn with its goal" : "their turns with their goals"} not done`,
+          title: `${who} left off with ${n === 1 ? "its goal" : "their goals"} not done`,
           detail:
             agent === null
               ? `${someOf(named, n)}${closedOf(named, n)}`
