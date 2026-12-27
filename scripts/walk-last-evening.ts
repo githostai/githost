@@ -159,7 +159,7 @@ export default async function walk(w: Walk): Promise<void> {
   });
   await tool(team, await sessionToken(team, "runner-cloud"), "set_goal", {
     agent: "harbor/runner-hosted",
-    goal: { sentence: "A hosted runner starts in under a minute" },
+    goal: { text: "A hosted runner starts in under a minute" },
   });
   const address = await makes(
     team,
