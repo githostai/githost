@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Commit } from "../src/lib/api.ts";
-import { lineOf, standing } from "../src/lib/code/whose-page.ts";
+import { lineOf, standing, type Landed } from "../src/lib/code/whose-page.ts";
 import { COPY_MAX, KEEPS_MAX } from "../src/lib/code/page-frame.ts";
 import { LEFT, forgetPages, keptBeside } from "../src/lib/page-store.ts";
 import {
@@ -156,7 +156,7 @@ const line = (
     me?: string | null;
     version?: string;
     all?: boolean;
-    landed?: boolean;
+    landed?: Landed;
     works?: boolean;
   } = {},
 ) => {
@@ -390,6 +390,24 @@ void test("a commit that githost recorded on the default branch is in the reposi
     "From your agent packer",
     "ada/trip, as of commit 0123456",
   ]);
+  // Merged with a pull request: that's what it says, as it said "not merged yet" before.
+  assert.deepEqual(line([change(packer)], { version, landed: { pull: 9 } }), [
+    "own",
+    "From your agent packer",
+    "ada/trip, merged with pull request #9",
+  ]);
+  assert.deepEqual(
+    line([change("harbor/tide")], {
+      version,
+      landed: { pull: 9 },
+      works: true,
+    }),
+    [
+      "",
+      "Put here by the agent harbor/tide",
+      `${NOT}, in ada/trip, merged with pull request #9.`,
+    ],
+  );
   // The person's own page, which the agent changed.
   assert.deepEqual(
     line([change(packer), change("ada")], { version, landed: true }),
