@@ -513,7 +513,11 @@ async function requireReader(access: Account.ContextAccess): Promise<Reading> {
   return readingOf(access);
 }
 
-/** Whether the caller may read its sessions, as requireReader judges it (2 calls at most). */
+/**
+ * Whether the caller may read its sessions, as requireReader judges it (2 calls at most). But for the agent itself it's
+ * the rule for who may start it (StopOps.standingsOf), and the front says by it whether assigning the agent starts it
+ * (packages/rest reach.ts `can_start`): change one, and look at the other.
+ */
 async function isReader(access: Account.ContextAccess): Promise<boolean> {
   const { context } = access;
   if (context.entity.type !== "Bot") return false;

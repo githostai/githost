@@ -20,6 +20,7 @@ import {
   makeWorld,
   principalSeal,
   serviceSeal,
+  setMembers,
   storeRunner,
 } from "./replay.ts";
 
@@ -243,5 +244,29 @@ describe("GET /session/reach", () => {
       AccountSql.update(sql, { accountId: AGENT, retiredAt: 2 });
     });
     expect((await reach("person")).status).toBe(404);
+  });
+
+  // `sees` is what a front says "assigning it starts it" by (packages/rest reach.ts `can_start`), so it has to follow
+  // who may start an agent (StopOps.standingsOf), which `manage` doesn't.
+  it("of an organization's agent: an owner outside its chain sees it, and its maker no more once they've left", async () => {
+    await makeWorld(SESSION_FIXTURES.start);
+    await storeRunner("person", false);
+    await inAgent((sql) => {
+      sql.exec("UPDATE Account SET ownerId = ?", ACCOUNTS.org);
+    });
+    await setMembers("org", ["stranger"], ["person"]);
+    expect((await reach("stranger")).body).toMatchObject({
+      manage: false,
+      sees: true,
+    });
+    expect((await reach("person")).body).toMatchObject({
+      manage: true,
+      sees: true,
+    });
+    await setMembers("org", ["stranger"], []);
+    expect((await reach("person")).body).toMatchObject({
+      manage: true,
+      sees: false,
+    });
   });
 });
