@@ -152,6 +152,7 @@ export const goalAnsweredNow = (
         ...goal,
         state: verdict === "done" ? "done" : "working",
         claimedAt: null,
+        shows: [],
         lastCall: { verdict, by: viewer, at, reason: "", pull: null },
       };
 
@@ -447,6 +448,8 @@ export interface HeldGoal {
   readonly version: number | null;
   /** When the agent said it's done; null where it hasn't. */
   readonly claimedAt: number | null;
+  /** What it gave then to show it; empty where it gave nothing, or hasn't said so. */
+  readonly shows: readonly { readonly ref: string }[];
   /** Since when it has been stopped with this goal not done, and nobody it answers to has written to it; null where it isn't. */
   readonly idleSince: number | null;
   /** The last answer anyone gave it. */
