@@ -1,4 +1,4 @@
-// Last evening mara asked for eight things, two of one agent, and each has come to something else by the morning: what
+// Last evening mara asked for nine things, two of one agent, and each has come to something else by the morning: what
 // came of what she asked for? Where each stands on Home, and whether it says that it's hers (githost/githost#1130).
 //
 //   SEED_MORNING=1 SEED_TRIALS=0 SEED_TAIL=0 SEED_TRANSCRIPT=20 node scripts/look.ts --walk scripts/walk-last-evening.ts
@@ -58,6 +58,8 @@ const ASKED = [
 ] as const;
 /** An eighth, asked of tide-tables before its hours: merged and put online, so one finished job is online and one isn't. */
 const ONLINE = "Put our address on the page about finding us";
+/** A ninth, asked of keys-web, whose own lead gave it another job before the night was over. Nobody told her. */
+const REPLACED = "Count the boats that still need a lamp";
 const nameOf = (login: string): string => login.split("/")[1] ?? login;
 const wordsOf = (name: string): string =>
   ASKED.find((a) => nameOf(a.of) === name)?.words ?? "";
@@ -148,6 +150,17 @@ export default async function walk(w: Walk): Promise<void> {
     await hear(team, token);
   }
   const tokenOf = (name: string): string => tokens[name] ?? "";
+  await api("PUT", "/users/harbor/keys-web/goal", { sentence: REPLACED });
+  const counting = await sessionToken(team, "keys-web");
+  await turn(team, counting, "keys-web", "working");
+  await hear(team, counting);
+  await tool(team, counting, "status", {
+    text: "Counted 40 of the 62 boats. 11 of them need a lamp.",
+  });
+  await tool(team, await sessionToken(team, "keys-lead"), "set_goal", {
+    agent: "harbor/keys-web",
+    goal: "The keys page says who made each key",
+  });
   const address = await makes(
     team,
     tokenOf("tide-tables"),
@@ -331,6 +344,15 @@ export default async function walk(w: Walk): Promise<void> {
     "each at work or left off says how far it came",
     ASKED.every((a) => !behind.some((t) => t.includes(a.words))),
     behind,
+  );
+  const dropped = list.filter((t) => t.includes(REPLACED));
+  check(
+    "what its agent was taken off is there too, and says so (githost#1130)",
+    dropped.length === 1 &&
+      dropped[0]?.includes("Not done: its agent was given another job") ===
+        true &&
+      dropped[0].includes("Counted 40 of the 62 boats."),
+    dropped,
   );
   // Done says whether customers can see it: one is online, and the other was merged after that went out.
   const done = async (words: string): Promise<string> => {

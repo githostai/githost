@@ -9,7 +9,7 @@ import {
   issuePath,
   plural,
 } from "../format.ts";
-import type { Done, DoneJob } from "./done.ts";
+import type { Done, DoneJob, LeftJob } from "./done.ts";
 import { leadWords, type LedAgent } from "./led.ts";
 import { askShown } from "../account/ask-words.ts";
 import { statusWords } from "../status-html.ts";
@@ -89,12 +89,19 @@ interface Said {
   readonly at: number;
 }
 
+/** How one ended without being done. Said to be done and never answered isn't "not done": nobody looked. */
+const leftSays = ({ ended, claimed }: LeftJob): string =>
+  ended === "taken-away"
+    ? "Not done: the job was taken back"
+    : `${claimed ? "Its agent said it was done, and" : "Not done: its agent"} ${ended === "retired" ? (claimed ? "retired" : "has retired") : "was given another job"}`;
+
 /** All of it, once each: an agent has one goal at a time, and what waits for the reader says the most of it. */
 export function yoursOf(from: {
   readonly waiting: readonly WaitingRow[];
   /** The agents Home has read that the reader leads, or asked for something. */
   readonly agents: readonly (LedAgent & { readonly login: string })[];
   readonly done: readonly (Done | DoneJob)[];
+  readonly left: readonly LeftJob[];
   /** What each agent Home has read last said, by login. */
   readonly said: ReadonlyMap<string, Said>;
 }): readonly Asked[] {
@@ -151,7 +158,17 @@ export function yoursOf(from: {
           },
         ];
   });
-  return [...rows.values(), ...done].toSorted(
+  const left = from.left.map((j): Asked => ({
+    title: j.title,
+    href: j.href,
+    agent: j.agent,
+    came: "stopped",
+    says: leftSays(j),
+    words: j.said === null ? null : askShown(statusWords(leadWords(j.said))),
+    work: null,
+    askedAt: j.askedAt,
+  }));
+  return [...rows.values(), ...left, ...done].toSorted(
     (a, b) => CAME.indexOf(a.came) - CAME.indexOf(b.came),
   );
 }
