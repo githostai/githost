@@ -1768,7 +1768,7 @@ const haltRunner = live === undefined ? null : (() => {
                     {set !== null ? <>{set.verb} {set.to}</> : e.agent === null ? (LEDGER_UNNAMED[e.kind] ?? LEDGER[e.kind]) : LEDGER[e.kind]}{(e.kind === "allot" || e.kind === "release" || e.kind === "return" || e.kind === "returned" || e.kind === "left") && e.agent !== null && <> <a href={agentPath(e.agent)}>{e.agent}</a></>}
                   {e.kind === "spend" && e.agent !== null && <> by <a href={agentPath(e.agent)}>{e.agent}</a></>}
                   {e.kind === "spend" && e.session !== null && <> in <a href={sessionPath(e.agent ?? name, e.session)}>{sessionLabel(e.session)}</a></>}
-                    {e.by !== null && e.kind !== "spend" && <span class="muted">{e.kind === "release" || e.kind === "returned" || e.kind === "left" ? "," : ""} by {e.by}</span>}
+                    {e.by !== null && e.kind !== "spend" && e.kind !== "left" && <span class="muted">{e.kind === "release" || e.kind === "returned" ? "," : ""} by {e.by}</span>}
                   </span>
                   {e.tokens !== null && <span class="muted">{usageWords([e.tokens])}</span>}
                   {change.spent !== null && <span class="muted">it spent {usdExact(change.spent)} of what it was given</span>}
