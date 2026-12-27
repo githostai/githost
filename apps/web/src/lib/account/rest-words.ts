@@ -260,6 +260,8 @@ export interface RestClause {
   readonly question: string | null;
   /** Who has written to it since it began to wait for another agent, and may have settled it (./awaited.ts wroteSince). */
   readonly wrote: RestLink | null;
+  /** It wrote to another agent without saying that it asks, and when: a report as often as a question, so no wait is claimed (githost#1161). */
+  readonly told: number | null;
 }
 
 /** What the page knows of the agents it waits for, each by its account's id; undefined where it knows nothing. */
@@ -381,6 +383,10 @@ export function restWords(
         wrote === undefined || !asks
           ? null
           : { text: wrote.login, href: wrote.href },
+      told:
+        asks || w?.account == null || !isAgentId(w.account)
+          ? null
+          : (w.at ?? rest.at),
     };
     return k === "key"
       ? {
@@ -551,6 +557,7 @@ function clauseOf(
     awaited: null,
     question: null,
     wrote: null,
+    told: null,
   });
   switch (k) {
     case "call":
