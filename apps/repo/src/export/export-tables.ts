@@ -515,6 +515,8 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
 
   // Whether the default branch passes: worked out from checks, which aren't carried.
   default_checks: "derived: worked out again from the branch's next checks",
+  default_checks_standing:
+    "derived: which checks last failed on the branch, worked out again with it",
   default_checks_links:
     "derived: the issues that name a failure, while it lasts",
 

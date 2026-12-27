@@ -10,6 +10,9 @@
 //
 // A deploy's changeover isn't an error either: githost is updating, and the page reloads itself.
 //
+// A repository too large for what the page needs isn't one either, and trying again never helps: it says
+// what still opens (lib/too-large.ts).
+//
 // Asked for directly (/500, which the ui gate loads to look at it), it's the plain error page.
 import { HttpError } from "@githost/lib/http-error";
 import Button from "../components/Button.astro";
@@ -19,6 +22,7 @@ import Layout from "../layouts/Layout.astro";
 import { COPY } from "../lib/brand-copy";
 import { dashboardPath } from "../lib/format";
 import { TOP_LEVEL } from "../lib/nav";
+import { isTooLarge } from "../lib/too-large";
 import { NOT_SAVED, UPDATING_RELOAD_S, isChangeover } from "../lib/changeover";
 interface Props { error?: unknown }
 const { error } = Astro.props;
@@ -35,7 +39,8 @@ const referer = Astro.request.headers.get("referer");
 const from = referer !== null && URL.canParse(referer) && new URL(referer).origin === Astro.url.origin
   ? new URL(referer).pathname + new URL(referer).search
   : undefined;
-const status = updating ? 503 : error instanceof HttpError && (error.status === 403 || error.status === 404) ? error.status : 500;
+const tooLarge = isTooLarge(error);
+const status = updating ? 503 : tooLarge ? 422 : error instanceof HttpError && (error.status === 403 || error.status === 404) ? error.status : 500;
 Astro.response.status = status;
 if (updating) {
   Astro.response.headers.set("retry-after", String(UPDATING_RELOAD_S));
@@ -72,6 +77,14 @@ const backHref = within === undefined || `/${within}` === Astro.url.pathname ? u
   <ErrorState status={404} title={COPY.notFound.title} icon="alert">
     <p>{signedIn ? COPY.notFound.body : COPY.notFound.bodySignedOut}</p>
     <Fragment slot="actions">{backHref !== undefined && <Button variant="primary" href={backHref}>Back to {within}</Button>}<Button variant={backHref === undefined ? "primary" : "default"} href={signedIn ? dashboardPath() : "/docs"}>{signedIn ? "Go home" : "Docs"}</Button></Fragment>
+  </ErrorState>
+</Layout>
+) : tooLarge ? (
+<Layout title="Too large to show">
+  <ErrorState status={422} title="This repository is too large for this page" icon="alert">
+    <p>This page needs the repository's whole history, and it's more than githost can open at once. Trying again won't help.</p>
+    <p>You can still open a file or a commit, see the list of commits, push, and clone the whole repository. <a href="/docs/using/repositories#how-large-a-repository-can-be">How large a repository can be</a></p>
+    <Fragment slot="actions">{backHref !== undefined && <Button variant="primary" href={backHref}>Back to {within}</Button>}</Fragment>
   </ErrorState>
 </Layout>
 ) : (

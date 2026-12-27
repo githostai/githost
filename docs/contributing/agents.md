@@ -164,6 +164,7 @@ A budget pays for model calls, priced at the model's list prices (`apps/auth/src
 - A person's money is new. An agent's comes out of the budget it spends from, at most what's left there.
 - Lowering takes what people gave first, then agents' parts, newest first, each back where it came from. A budget taken away sends each part of what's left back the same way, and the agent spends from its maker's; one a person made then has no limit. An agent may take a budget away only where no person has given, raised or lowered any of it (`requireRemover`), so a limit a person set stays until a person lifts it.
 - Retiring returns what's left to the maker's budget. An agent a person made keeps it, since a person has no budget to return it to.
+- **One total for a whole team is a walk from its lead's own queue** ([#1139](https://githost.ai/githost/githost/issues/1139), `gather-ops.ts`): it takes away the budget of each agent below, eight a step, and sets the lead's last. It goes from the top down, because an agent that still had its own could hand some to one that was already done. The number waits until nothing is on its way and nobody's books count some as handed out, because what came back later would be added to it. What never comes back is given up after two minutes, and whoever asked is told; so are they when it isn't done after ten. Stopped at any point, the team can spend what it could before and no more.
 
 ### A call is counted once, where it happens
 
@@ -279,6 +280,11 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
 - Home also names the reader's repositories whose default branch is failing, whether or not anybody's words name them: each
   owner's `GET /agents/home` lists up to 10 by id, pushed to within two weeks (`selectFailing`), and they go first in the one
   `readable` read Home makes (githost/githost#157). Repositories of owners where the reader isn't one aren't looked through.
+  The repository says whether its branch fails (`default-checks-ops.ts`): a check that failed stands until that check passes there or on a newer
+  commit, or can't run again, whatever else passes meanwhile, and `last` says whether it has been tried since. A job is its
+  workflow's, so another workflow's job by the same name doesn't end it. What a pull request's run said of a commit ends as
+  anything passes on a newer one, since the branch may never run that check itself
+  ([#1147](https://githost.ai/githost/githost/issues/1147)).
 - One that asked also says whether it goes on meanwhile (`working`) and which agent started it. Home's **Waiting for you** is
   made from that, the agents the reader leads and what's in their Inbox, so it costs no call of its own
   (`apps/web/src/lib/home/waiting.ts`). A question is over as soon as the reader's Inbox says so (`over` in `GET /asked`, and `answeredAt` for

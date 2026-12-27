@@ -5,6 +5,7 @@ import { HttpError } from "@githost/lib/http-error";
 import * as AccountOps from "../account/account-ops.ts";
 import * as BudgetOps from "./budget-ops.ts";
 import * as Budget from "./budget.ts";
+import type * as Gather from "./gather.ts";
 import * as Ledger from "./ledger.ts";
 
 const invalid = (message: string): HttpError =>
@@ -52,18 +53,27 @@ function parseFund(body: unknown): Budget.FundBody & Budget.AllotBody {
   return { amount, was: parseWas(was), key: parseKey(key) };
 }
 
-/** PUT /budget's body. */
+/** PUT /budget's body: a number, null for none, or what may still be spent. */
 function parseSet(body: unknown): Budget.SetBody {
-  const { budget, was } = record(body);
+  const { budget, more, was, takeBack } = record(body);
+  if (was !== null && !isMicros(was))
+    throw invalid(
+      "was: the budget as you saw it, in micro-dollars, or null for none",
+    );
+  if (more !== undefined) {
+    if (budget !== undefined) throw invalid("budget, or more: not both");
+    if (!isMicros(more) || more > Budget.MAX_AMOUNT)
+      throw invalid(
+        "more: whole micro-dollars, at most " + Budget.usd(Budget.MAX_AMOUNT),
+      );
+    if (typeof takeBack !== "boolean") throw invalid("takeBack: true or false");
+    return { more, was, takeBack };
+  }
   if (budget !== null && (!isMicros(budget) || budget > Budget.MAX_AMOUNT))
     throw invalid(
       "budget: whole micro-dollars, at most " +
         Budget.usd(Budget.MAX_AMOUNT) +
         ", or null for none",
-    );
-  if (was !== null && !isMicros(was))
-    throw invalid(
-      "was: the budget as you saw it, in micro-dollars, or null for none",
     );
   return { budget, was };
 }
@@ -260,6 +270,40 @@ function parseAbove(body: unknown): Budget.AboveBody {
   return { budgetId: agentId(budgetId, "budgetId"), left, at };
 }
 
+/** POST /budget/gather's body. */
+function parseGather(body: unknown): Gather.TakeBody {
+  const b = record(body);
+  const root = record(b["root"]);
+  const by = record(b["by"]);
+  const { ownerId } = root;
+  const { id, login, admin } = by;
+  const { at, after } = b;
+  if (ownerId !== null && !isId(ownerId))
+    throw invalid("root.ownerId: an account id, or null");
+  if (!isId(id) || typeof login !== "string" || typeof admin !== "boolean")
+    throw invalid("by: {id, login, admin}");
+  if (!isMicros(at)) throw invalid("at: a time in milliseconds");
+  if (!isMicros(after)) throw invalid("after: an account id, or 0");
+  return {
+    root: { id: agentId(root["id"], "root.id"), ownerId },
+    by: { id, login, admin },
+    at,
+    after,
+    cause: Audit.parseCause(b["cause"]),
+  };
+}
+
+/** POST /budget/gathered's body. */
+function parseGathered(body: unknown): Gather.ToldBody {
+  const { root, by, left, at } = record(body);
+  const { id, login } = record(root);
+  if (typeof login !== "string") throw invalid("root: {id, login}");
+  if (!isId(by)) throw invalid("by: an account id");
+  if (left !== null && !isWhole(left)) throw invalid("left: micro-dollars");
+  if (!isMicros(at)) throw invalid("at: a time in milliseconds");
+  return { root: { id: agentId(id, "root.id"), login }, by, left, at };
+}
+
 export {
   parseAbove,
   parseAsk,
@@ -268,6 +312,8 @@ export {
   parseChildId,
   parseFund,
   parseFundable,
+  parseGather,
+  parseGathered,
   parseGive,
   parseLand,
   parseSet,

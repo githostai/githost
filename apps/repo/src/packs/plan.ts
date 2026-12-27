@@ -16,6 +16,7 @@ import {
   MAX_CONCAT,
   MAX_CONCAT_GETS,
   MAX_STREAM_BYTES,
+  type Sizing,
 } from "@githost/engine/contract";
 import * as PacksSql from "./packs-sql.ts";
 
@@ -186,6 +187,11 @@ function objectsOf(packs: readonly PacksSql.Val[]): number {
 
 function bytesOf(packs: readonly PacksSql.Val[]): number {
   return packs.reduce((n, p) => n + p.bytes, 0);
+}
+
+/** What `packs` hold, which the engine that opens them is sized by. */
+function sizeOf(packs: readonly PacksSql.Val[]): Sizing {
+  return { objects: objectsOf(packs), bytes: bytesOf(packs) };
 }
 
 /**
@@ -403,8 +409,10 @@ export {
   mergedCut,
   objectsOf,
   planClone,
+  bytesOf,
   planStream,
   reclaimPick,
   reheadDeclined,
   repackPlan,
+  sizeOf,
 };

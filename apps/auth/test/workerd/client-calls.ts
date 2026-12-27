@@ -11,6 +11,7 @@ import * as AgentsClient from "../../src/agents/agents-client.ts";
 import * as NoticeClient from "../../src/notice/notice-client.ts";
 import type * as Budget from "../../src/budget/budget.ts";
 import * as BudgetClient from "../../src/budget/budget-client.ts";
+import type * as Gather from "../../src/budget/gather.ts";
 import type * as Connector from "../../src/connector/connector.ts";
 import * as ConnectorClient from "../../src/connector/connector-client.ts";
 import type * as Credential from "../../src/credential/credential.ts";
@@ -1599,6 +1600,10 @@ const CALLS = {
     const ref = refOf(f);
     return BudgetClient.raisedAbove(access, ref, f.body);
   },
+  "POST /budget/gather": (f: Fixture<Gather.TakeBody, unknown>, sent: Sent[]) =>
+    BudgetClient.gather(account(f, sent), refOf(f), f.body),
+  "POST /budget/gathered": (f: Fixture<Gather.ToldBody, null>, sent: Sent[]) =>
+    BudgetClient.gathered(account(f, sent), refOf(f), f.body),
   "GET /plan/usage": (f: AnyFixture, sent: Sent[]) => {
     const access = account(f, sent);
     const ref = refOf(f);

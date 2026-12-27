@@ -23,6 +23,7 @@ import * as Acts from "../acts/acts.ts";
 import * as ActsSql from "../acts/acts-sql.ts";
 import { codeGrant } from "../code/code-ops.ts";
 import type * as Events from "../events/events.ts";
+import * as DefaultChecksOps from "../default-checks/default-checks-ops.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import type * as Repo from "../repo/repo.ts";
 import { eventBody } from "../webhooks/webhooks-body.ts";
@@ -380,6 +381,11 @@ async function learn(
     }
     CiRunsSql.putAsks(sql, asks);
     CiDefaultSql.putListeners(sql, listeners);
+    DefaultChecksOps.workflowsRead(
+      context,
+      new Set(files.map((f) => f.path)),
+      now,
+    );
     for (const s of gone.values()) CiDefaultSql.deleteSchedule(sql, s);
     CiDefaultSql.setRead(sql, next);
     if (runsSchedules(entity)) arm(sql);
@@ -624,6 +630,7 @@ function fireDue(
           now,
         );
         stop(sql, s.path);
+        DefaultChecksOps.workflowOff(context, s.path, now);
         continue;
       }
       CiDefaultSql.setNext(sql, s, runAfter(s, s.nextAt ?? now, now));
@@ -668,7 +675,11 @@ function setEnabled(
     by,
     now,
   );
-  if (!enabled) return stop(sql, path);
+  if (!enabled) {
+    stop(sql, path);
+    DefaultChecksOps.workflowOff(context, path, now);
+    return;
+  }
   CiDefaultSql.markActive(sql, now);
   start(sql, path, now);
   if (runsSchedules(context.entity)) arm(sql);

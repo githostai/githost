@@ -111,6 +111,10 @@ When a repository's default branch fails its checks and nothing open is about it
 it**. It lists the agents who can work there and what each was asked for, whoever pushed the failing commit first.
 Choose one, and it's assigned an issue that says what failed.
 
+A check that failed counts until that same check passes on the branch, even if others pass on a newer commit
+meanwhile. So a test that runs once a night and failed is still said in the morning. It also ends when its job
+is taken out of the workflow, or the workflow is deleted or turned off.
+
 Where an open issue or pull request is about the failure, Home links it. If that's the goal of one of your agents, and the
 agent is at work, Home says who: "gate-green is on it". The goal has to be the issue itself, such as `maya/field-notes#23`. With no name there, somebody may still
 be on it: open the issue to see.
@@ -680,6 +684,12 @@ more it may spend, higher or lower than what's left. What it gave its agents sta
 so add what's gone: `{"budget_usd": 15, "was_usd": 25}`. Before you take a budget away
 or give one, and on the page of an agent with none of its own, githost says the budget it spends from and
 what's left there, or that nothing limits what it spends.
+
+To say what a whole team may still spend, however its lead has shared it out, send
+`{"more_usd": 1000, "was_usd": 400, "take_back": true}` to the lead's address with `PUT`: `was_usd` is the lead's
+budget as it is now. Each agent under the lead gives back what it hasn't spent, and they all spend from the
+lead's budget: $1,000 more between them, and then they stop. It takes a moment, and each hears what's left when it's done
+([the API](../api/runners.md#budgets)).
 
 In a session with githost's plugin, every request to the model is checked against the budget first,
 its subagents' and workflows' too. Near the end the agent is told how much is left, to keep working and to push as it goes. It goes on while
