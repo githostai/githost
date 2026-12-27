@@ -762,7 +762,6 @@ describe("notify at ingest: the recorder", () => {
           e.type === "issues.comment_created" ? e.puts : [],
         );
         for (const { item } of puts) {
-          if (item.type !== "inbox/delivery") continue;
           for (const [k, v] of Object.entries(item.delivery.state?.now ?? {}))
             if (k.startsWith("wrote:")) return InboxJson.wroteOf(k, v);
         }
@@ -897,9 +896,11 @@ describe("notify at ingest: the recorder", () => {
         true,
       ),
     ).toEqual(["@person which shop? …"]);
+    // Marked, and none reads as a question: the last, where whoever reports first asks.
     expect(await quoted(`${greeting}\n\nPick a shop.`, true)).toEqual([
-      greeting,
+      "@person … Pick a shop.",
     ]);
+    expect(await quoted(`${greeting}\n\nPick a shop.`)).toEqual([greeting]);
   });
 
   it("tells the author of a close as a state change", async () => {
