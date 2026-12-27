@@ -3078,7 +3078,7 @@ describe("budget", () => {
           id: "close:" + String(c1),
           kind: "close",
           at: Date.now(),
-          microUsd: 300_000,
+          microUsd: 0,
           agentId: c1,
           otherId: c1,
         }),
@@ -3095,7 +3095,7 @@ describe("budget", () => {
     const gives = async (from: number, to: number, amount: number) => {
       const given = await call(
         from,
-        await serviceSeal("api", "budget", { for: from }),
+        from === LEAD ? await seal("agent") : await agentSeal(from),
         "PUT",
         "/budget/children/" + String(to),
         { amount },
@@ -3219,11 +3219,11 @@ describe("budget", () => {
       const removed = await call(
         SCOUT,
         await seal("person"),
-        "DELETE",
+        "PUT",
         "/budget",
-        null,
+        { budget: null, was: 40e6 },
       );
-      expect(removed.status).toBe(200);
+      expect(removed.body).toMatchObject({ set: true });
       await runs(SCOUT, "budget/land");
       await retires(RELAY);
       await runs(SCOUT, "budget/land");
