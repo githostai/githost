@@ -137,7 +137,8 @@ export default async function walk(w: LiveWalk): Promise<void> {
     await page.locator(".merge-box.merged").waitFor();
     await until(
       "what the merge left is on Home",
-      (m) => m.includes("Still yours to do") && m.includes(FIRST),
+      (m) =>
+        m.includes("left you this for after the merge") && m.includes(FIRST),
     );
     console.log(`line after the merge: ${await line()}`);
     check(
@@ -148,7 +149,9 @@ export default async function walk(w: LiveWalk): Promise<void> {
     await four("left");
 
     step("ticks the first where it stands");
-    const row = main.locator(".hl-agent", { hasText: "Still yours to do" });
+    const row = main.locator(".hl-agent", {
+      hasText: "left you this for after the merge",
+    });
     await row.locator(".asks-t").first().click();
     await row.locator('button.asks-b[value^="off:"]').first().waitFor();
     await shot("ticked", true);

@@ -240,6 +240,26 @@ export default async function walk(w: Walk): Promise<void> {
     left.join(" | "),
   );
   await four("merged", "#merge .asks");
+  // Online since: the list is from before, and doesn't ask her to put it there again (githost#1136).
+  const { id } = await api<{ id: number }>("deployments", "POST", {
+    ref: "main",
+    environment: "production",
+    required_contexts: [],
+    auto_merge: false,
+  });
+  await api(`deployments/${String(id)}/statuses`, "POST", {
+    state: "success",
+    environment_url: "https://harbor.example/tides",
+  });
+  const beforeLive = `${AGENT} listed this before the change went live:`;
+  await until(
+    "once it's live, the card says that the list is from before",
+    async () => {
+      await page.goto(at);
+      return flat(await asks.locator(".asks-h").innerText()) === beforeLive;
+    },
+  );
+  await four("merged-live", "#merge .asks");
   await page.goto(at);
   await box(0).click();
   await until(

@@ -79,9 +79,23 @@ interface DoneJob {
   } | null;
 }
 
+/** A goal the reader set that stopped being its agent's before it was done, for Home (githost#1130). */
+interface LeftJob extends Pick<
+  DoneJob,
+  "accountId" | "setAt" | "words" | "issue"
+> {
+  readonly ended: Exclude<Ended, "done">;
+  /** Its agent had said that it was done. */
+  readonly claimed: boolean;
+  /** What the agent last said while it had this goal. */
+  readonly said: Job["said"];
+}
+
 /** What Home shows of them: the newest, and whether there are more. */
 interface DoneJobs {
   readonly jobs: readonly DoneJob[];
+  /** Those that ended without being done, set in the last week; absent for none. */
+  readonly left?: readonly LeftJob[] | undefined;
   readonly more: boolean;
 }
 
@@ -150,6 +164,7 @@ export type {
   Found,
   Job,
   Kept,
+  LeftJob,
   Named,
   OnIssue,
   Query,

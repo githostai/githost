@@ -166,7 +166,8 @@ const rows = agents.flatMap((a) => {
           )}
           {r.left !== null && (
             <div class="hl-left" data-live-key="left">
-              <p class="hl-left-h ink-links">Still yours to do{r.goal?.merged === undefined && <> after <a href={pullPath(r.left.repo, r.left.number)}>{r.left.title}</a></>}, says {r.shown}:</p>
+              {/* It may be done by now, by the agent too, and Home can't tell: whose word it is and when it's from, not that it's still to do (githost#1136). */}
+              <p class="hl-left-h ink-links">{r.shown} left you this for after the merge{r.goal?.merged === undefined && <> of <a href={pullPath(r.left.repo, r.left.number)}>{r.left.title}</a></>}:</p>
               <form data-tick="home" method="post" action={pullPath(r.left.repo, r.left.number)} class="hl-left-i">
                 <input type="hidden" name="action" value="tick" /><input type="hidden" name="at" value="merge" /><input type="hidden" name="return" value={here} /><input type="hidden" name="title" value={r.left.title} />
                 <TickBox item={r.left.first} words={`left-${String(r.agentId)}`} can />

@@ -668,6 +668,25 @@ export async function home(
           shown: j.shown,
           done_at: whenOf(j.at),
         })),
+      // And that ended without being done (githost#1130).
+      left: r.read
+        .flatMap(({ a }) => a.askedFor?.left ?? [])
+        .map((j) => ({
+          agent_id: j.accountId,
+          set_at: j.setAt,
+          words: j.words,
+          issue:
+            j.issue === null
+              ? null
+              : {
+                  repository_id: j.issue.repoId,
+                  number: j.issue.number,
+                  title: j.issue.title,
+                },
+          ended: j.ended,
+          claimed: j.claimed,
+          said: j.said,
+        })),
       more: r.read.some(({ a }) => a.askedFor?.more === true),
     },
     to_try: {
