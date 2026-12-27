@@ -113,6 +113,10 @@ export default async function walk(w: Walk): Promise<void> {
           left.some((t) => t.includes("tide-tables") && t.includes(ASKED)),
         left,
       );
+      check(
+        `${name}: with “${typed}” it no longer says that it's the first 100`,
+        !(await sec.locator(".menu-filter-note").isVisible()),
+      );
       if (typed === "last ferry") await four(`${name}-found`, menu);
     }
     await find.fill("zeppelin");

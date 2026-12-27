@@ -284,7 +284,7 @@ const keptMilestone = values.milestone !== "" && !milestones.items.some((m) => S
             <div class="field">
               <label for="body">Description</label>
               <MarkdownBox><textarea id="body" name="body" data-keep={keepAs("body")} rows="14" aria-describedby="body-hint">{values.body}</textarea></MarkdownBox>
-              <span class="hint" id="body-hint">Markdown. Mention someone with @name to notify them.</span>
+              <span class="hint" id="body-hint">{can.can_label.ok ? "Markdown. Type @ to notify somebody, by name or by what you asked an agent for." : "Markdown. Mention someone with @name to notify them."}</span>
             </div>
           )}
           {!can.can_label.ok && <p class="hint">{template !== undefined && setsWhat.length > 0 ? <>The <strong>{template.name}</strong> template sets this issue's {setsWhat.length < 3 ? setsWhat.join(" and ") : "labels, assignees and type"}.</> : can.can_label.why}</p>}

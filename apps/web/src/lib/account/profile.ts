@@ -560,6 +560,9 @@ export interface AgentRetired {
   readonly work: LeftWork | null;
 }
 
+/** How long something asked and over stays first on the agent's page: as long as Home keeps what was finished. */
+const ASKED_KEPT_MS = 7 * 86_400_000;
+
 /** How long what an agent is for may be (auth's Account.MAX_BIO). */
 export const BIO_MAX = 160;
 
@@ -630,6 +633,8 @@ export interface AgentProfile {
     readonly reason: string;
     /** Nobody pressed Done or Not yet: this is the pull request they merged, or asked for changes on (githost#1038). */
     readonly pull: StatusRef | null;
+    /** What the agent gave as showing it when it was judged. */
+    readonly evidence: readonly AgentGoal.Evidence[];
     /** Which setting of the goal it judged: a later answer names it. */
     readonly version: number;
     /** The viewer may answer after it. */
@@ -638,6 +643,29 @@ export interface AgentProfile {
     readonly met: {
       readonly sentence: string;
       readonly issue: AgentGoal.Issue | null;
+    } | null;
+  } | null;
+  /**
+   * What the viewer last asked of it themself, where that isn't its goal now, and how it ended: only a week of it, as
+   * Home keeps what was finished (githost#1130). Null where there's none, or it's not theirs to read.
+   */
+  readonly asked: {
+    readonly sentence: string;
+    readonly issue: AgentGoal.Issue | null;
+    readonly setAt: number;
+    readonly version: number;
+    readonly claimedAt: number | null;
+    readonly ended: AgentGoal.Asked["ended"];
+    /** The viewer ended it themself. */
+    readonly byYou: boolean;
+    readonly endedAt: number;
+    /** The answer that ended it, or the last one it had. */
+    readonly call: {
+      readonly verdict: "done" | "not_yet";
+      readonly by: string;
+      readonly at: number;
+      readonly reason: string;
+      readonly pull: StatusRef | null;
     } | null;
   } | null;
   /** The person at the top of its chain is no longer in its organization: which one, and whether the viewer may take it over. */
@@ -1296,6 +1324,11 @@ async function profileOf(
   const goal = sentenceNamed(
     shown === null ? null : { ...shown, sentence: shown.sentence ?? "" },
   );
+  const askedOnce = sentenceNamed(goalView?.asked ?? null);
+  const askedLately =
+    askedOnce !== null && Date.now() - askedOnce.endedAt < ASKED_KEPT_MS
+      ? askedOnce
+      : null;
   const calledOn: StatusRef | null =
     call?.pull === undefined
       ? null
@@ -1404,6 +1437,7 @@ async function profileOf(
     ...pullEntries.flatMap((e) => e.pull?.waitingOn.accounts ?? []),
     ...(goal === null ? [] : [goal.setBy]),
     ...(call === null ? [] : [call.by]),
+    ...(askedLately?.call == null ? [] : [askedLately.call.by]),
     ...made.flatMap((m) => Tenant.Standing.ofRow(m, now).who ?? []),
     ...needing.flatMap((m) => [
       ...(m.creatorId === null ? [] : [m.creatorId]),
@@ -1595,6 +1629,17 @@ async function profileOf(
       ...[
         ...shownRefs(shows ?? []),
         ...(calledOn === null ? [] : [calledOn]),
+        ...(askedLately?.call?.pull === undefined
+          ? []
+          : [askedLately.call.pull]),
+        ...(askedLately?.issue == null
+          ? []
+          : [
+              {
+                repo: askedLately.issue.repository,
+                number: askedLately.issue.number,
+              },
+            ]),
       ].map((issue) => ({ text: "", issue })),
       ...saidOn.map((st) => ({ text: st.text, issue: namedOn(st.issue) })),
     ],
@@ -1720,9 +1765,30 @@ async function profileOf(
             at: call.at,
             reason: call.reason,
             pull: calledOn,
+            evidence: call.evidence,
             version: call.version,
             mayCall: goalView?.mayCall ?? false,
             met,
+          },
+    asked:
+      askedLately === null
+        ? null
+        : {
+            ...askedLately,
+            call:
+              askedLately.call === null
+                ? null
+                : {
+                    ...askedLately.call,
+                    by: loginOf(askedLately.call.by),
+                    pull:
+                      askedLately.call.pull === undefined
+                        ? null
+                        : {
+                            repo: askedLately.call.pull.repo,
+                            number: askedLately.call.pull.number,
+                          },
+                  },
           },
     stopped:
       creatorLeft === null

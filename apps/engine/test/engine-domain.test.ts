@@ -7,7 +7,7 @@
 // - The clients (engine-client.ts), run in workerd by a Worker that binds the engine as repo does
 //   (test/worker/client-worker.ts): a push, a fetch the engine builds (upload-pack, its pack streamed), a
 //   streamed clone (concat), and collection (list, delete). git itself checks every pack.
-import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -48,8 +48,12 @@ const SPLIT = {
 
 const keys = makeKeys();
 let mf: Miniflare;
-let engine: ChildProcess;
+/** What ends each thing `before` started, newest last: it may fail halfway, and whatever's left running holds node open. */
+const ends: (() => unknown)[] = [];
 const tmp = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "engine-domain-"));
+ends.push(() => {
+  rmSync(tmp, { recursive: true, force: true });
+});
 
 function freePort(): Promise<number> {
   return new Promise((ok, fail) => {
@@ -196,8 +200,6 @@ before(async () => {
     stdio: "pipe",
   });
   const enginePort = await freePort();
-  const egressPort = await freePort();
-  egressUrl = `http://127.0.0.1:${egressPort}`;
   const engineRing = keys.service.engine;
   assert.ok(engineRing !== undefined);
   const o = workerOptions(built, {
@@ -272,7 +274,8 @@ before(async () => {
         ...o,
         dev: {
           unsafeDirectSockets: [
-            { host: "127.0.0.1", port: egressPort, entrypoint: "EngineEgress" },
+            // A port of its own choosing: one picked here first could be taken by another test before it's used.
+            { host: "127.0.0.1", port: 0, entrypoint: "EngineEgress" },
           ],
         },
       },
@@ -280,7 +283,9 @@ before(async () => {
     cf: false,
     enableDevRegistry: false,
   });
-  await mf.ready;
+  ends.push(() => mf.dispose());
+  egressUrl = (await mf.unsafeGetDirectURL(built.config.name, "EngineEgress"))
+    .origin;
   const secrets = secretsOf(engineRing);
   egressSecrets = secrets;
   const bin = join(
@@ -288,7 +293,7 @@ before(async () => {
     "debug",
     "githost-engine",
   );
-  engine = spawn(
+  const engine = spawn(
     bin,
     [
       "--listen",
@@ -296,16 +301,21 @@ before(async () => {
       "--data",
       join(tmp, "engine"),
       "--gateway",
-      `http://127.0.0.1:${egressPort}`,
+      egressUrl,
     ],
     {
       env: {
         ...process.env,
         GITHOST_ENGINE_SECRET: await engineInbound(secrets),
       },
-      stdio: "ignore",
+      stdio: ["ignore", "ignore", "pipe"],
     },
   );
+  ends.push(() => engine.kill("SIGTERM"));
+  let said = "";
+  engine.stderr.setEncoding("utf8").on("data", (more: string) => {
+    said = (said + more).slice(-4_000);
+  });
   for (let i = 0; i < 100; i++) {
     try {
       if ((await fetch(`http://127.0.0.1:${enginePort}/health`)).ok) return;
@@ -314,13 +324,13 @@ before(async () => {
     }
     await new Promise((r) => setTimeout(r, 100));
   }
-  throw new Error("the native engine didn't start");
+  throw new Error(
+    `the native engine didn't start (exit ${String(engine.exitCode)}): ${said}`,
+  );
 });
 
 after(async () => {
-  engine.kill("SIGTERM");
-  await mf.dispose();
-  rmSync(tmp, { recursive: true, force: true });
+  for (const end of ends.reverse()) await end();
 });
 
 const work = join(tmp, "work");

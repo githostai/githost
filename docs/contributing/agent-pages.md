@@ -164,7 +164,7 @@ Most people open an agent's page to see how it's going and to say something to i
 state, the one thing it needs or that's wrong, its spend and its buttons, and nothing else. What it last said comes next, with
 the box to write to it. Under those, and what's ready for you below it, stand the rows of what it's for, its goal, its work, its
 role and what it has running (`AgentRuns.astro`: its app, its helpers, its timer, its keys, its machine time and who started
-it). A goal that waits for the viewer's Done or Not yet, or that they're changing, comes before all of it (`AgentGoal.astro`).
+it). A goal that waits for the viewer's Done or Not yet, or that they're changing or set themselves, comes before all of it (`AgentGoal.astro`).
 A new fact about an agent is a row, unless somebody has to act on it.
 
 ### What the parts say
@@ -191,6 +191,13 @@ A new fact about an agent is a row, unless somebody has to act on it.
   and has no role in is named there too, since that may be what stopped it.
 - **Opening its page starts nothing.** An agent that's asleep stays asleep while it's looked at: a start spends, and adds a
   turn to its history that nobody asked for. A message, a comment that names it, or **Wake** starts it.
+- **What the reader asked for comes first, to them alone.** Whoever set its goal opens the page to read what came of that, and
+  found it under what the agent last said, which may be about an older job
+  ([#1130](https://githost.ai/githost/githost/issues/1130)). So their own words lead (`AskedLead.astro`), with what came of it in the words Home's list
+  has (`lib/came-of.ts`, which both read). Where it has another goal now, or none, auth's `GET /goal` gives `asked`: the
+  last thing this reader set, how it ended and who answered (`AskedOver.astro`), for a week after it ended. It costs the page no call. It goes only
+  to whoever may read the agent's sessions, and holds only their own request. A status from before the request says that it is.
+  Everybody else's page is in the order below.
 - **What it's for** is a line above its goal (`WhatItsFor.astro`), and stays true from one goal to the next. Anyone can read
   it, so its form says so. With none written, only those who may write it see that.
 - **Its goal is what someone asked for,** in their words: "You asked for: …" to whoever set it, "ines asked for: …" to

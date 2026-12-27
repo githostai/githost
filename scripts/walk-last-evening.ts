@@ -19,7 +19,7 @@ const REPO = "harbor/host";
 const DAY = 86_400_000;
 
 /** What she asked, whom, and what came of it. An agent of harbor's answers to another agent; one of hers, to her. */
-const ASKED = [
+export const ASKED = [
   {
     of: "harbor/tide-tables",
     words: "Put the opening hours on the boats page: 9 to 6",
@@ -60,14 +60,21 @@ const ASKED = [
 const ONLINE = "Put our address on the page about finding us";
 /** A ninth, asked of runner-hosted, whose own lead gave it another job before the night was over. Nobody told her. */
 const REPLACED = "Count the boats that still need a lamp";
-const nameOf = (login: string): string => login.split("/")[1] ?? login;
+export const nameOf = (login: string): string => login.split("/")[1] ?? login;
 const wordsOf = (name: string): string =>
   ASKED.find((a) => nameOf(a.of) === name)?.words ?? "";
 
-export default async function walk(w: Walk): Promise<void> {
-  const { page, base, seed, shot, check } = w;
+type Api = (
+  method: string,
+  path: string,
+  body?: unknown,
+) => Promise<{ status: number; body: unknown }>;
+
+/** The seven asked for, and the night after. Answers mara's own calls. */
+export async function lastEvening(w: Walk): Promise<Api> {
+  const { page, base, seed, check } = w;
   page.setDefaultTimeout(60_000);
-  const api = async (
+  const api: Api = async (
     method: string,
     path: string,
     body?: unknown,
@@ -277,6 +284,12 @@ export default async function walk(w: Walk): Promise<void> {
     rmSync(dir, { recursive: true });
   });
   await computer.connect();
+  return api;
+}
+
+export default async function walk(w: Walk): Promise<void> {
+  const { page, base, shot, check } = w;
+  await lastEvening(w);
   if (NEWCOMER) {
     await newcomer(w);
     return;
@@ -345,14 +358,38 @@ export default async function walk(w: Walk): Promise<void> {
     ASKED.every((a) => !behind.some((t) => t.includes(a.words))),
     behind,
   );
+  // Its link leads to a computer that says nothing of the build, so the row says what the computer has to do with it.
+  check(
+    "the build that waits for her computer says to start it",
+    list.some(
+      (t) =>
+        t.includes("Build the site tonight") &&
+        t.includes("Waiting for you to start mara-laptop"),
+    ),
+    list.filter((t) => t.includes("Build the site")),
+  );
+  check(
+    "each time says that it's when she asked",
+    list.every((t) => /\basked\s+\d/.test(t)),
+    list.filter((t) => !/\basked\s+\d/.test(t)),
+  );
   const dropped = list.filter((t) => t.includes(REPLACED));
   check(
     "what its agent was taken off is there too, and says so (githost#1130)",
     dropped.length === 1 &&
-      dropped[0]?.includes("Not done: its agent was given another job") ===
+      dropped[0]?.includes("Not done: the agent was given another job") ===
         true &&
       dropped[0].includes("Counted 40 of the 62 boats."),
     dropped,
+  );
+  const own = list.filter((t) =>
+    t.includes("Show people what their agents are doing"),
+  );
+  check(
+    "what she took it off herself says so, and isn't told as gone wrong",
+    own.length === 1 &&
+      own[0]?.includes("You gave the agent another job") === true,
+    own,
   );
   // Done says whether customers can see it: one is online, and the other was merged after that went out.
   const done = async (words: string): Promise<string> => {
@@ -370,6 +407,15 @@ export default async function walk(w: Walk): Promise<void> {
   ];
   console.log(`DONE | ${out} || ${notOut}`);
   check("the one that's online says so", /online/i.test(out), out);
+  // The next thing to do is there, on the card that has the button to ask for it.
+  const asks = all
+    .locator("li", { has: page.locator('a[href$="#merge"]') })
+    .first();
+  check(
+    "one that isn't leads to its pull request",
+    (await asks.count()) === 1 && !(await asks.innerText()).includes(ONLINE),
+    await all.locator('a[href$="#merge"]').count(),
+  );
   check(
     "the one that isn't says that, in other words",
     /online/i.test(notOut) &&

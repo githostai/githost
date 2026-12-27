@@ -128,15 +128,46 @@ void test("what ended without being done is there too, and says how (githost#113
   });
   assert.equal(one?.came, "stopped");
   assert.equal(one.words, "Counted 40 so far.");
-  assert.equal(said({}), "Not done: its agent was given another job");
+  assert.equal(said({}), "Not done: the agent was given another job");
   assert.equal(
     said({ claimed: true }),
-    "Its agent said it was done, and was given another job",
+    "The agent said it was done, and was given another job",
   );
-  assert.equal(said({ ended: "retired" }), "Not done: its agent has retired");
+  assert.equal(said({ ended: "retired" }), "Not done: the agent has retired");
   assert.equal(
     said({ ended: "taken-away" }),
     "Not done: the job was taken back",
+  );
+  // Theirs to know already: neither red nor counted as stopped.
+  const [own] = yoursOf({
+    waiting: [],
+    agents: [],
+    done: [],
+    left: [{ ...left, byYou: true }],
+    said: new Map(),
+  });
+  assert.deepEqual(
+    [own?.came, own?.says],
+    ["aside", "You gave the agent another job"],
+  );
+  assert.equal(
+    yoursWords([{ day: "Last night", asked: [one, own ?? one] }]),
+    "1 has stopped and you replaced 1.",
+  );
+  // Of several days, which day's: it was taken for one of last night's.
+  assert.equal(
+    yoursWords([
+      { day: "Last night", asked: [one] },
+      { day: "Yesterday", asked: [own ?? one] },
+    ]),
+    "1 has stopped and you replaced 1 from yesterday.",
+  );
+  assert.equal(
+    yoursWords([
+      { day: "Last night", asked: [own ?? one] },
+      { day: "Dec 20", asked: [own ?? one] },
+    ]),
+    "you replaced 2.",
   );
 });
 
@@ -145,6 +176,10 @@ void test("each thing asked for is there once, what waits for the reader first",
     waiting: [
       row("mara/parking", "Our number", { done: true }),
       row("mara/note", "The note", { quote: "What does it cost?" }),
+      row("mara/build", "Build it tonight", {
+        callsOff: true,
+        words: "Waiting for you to start mara-laptop: turn it on.",
+      }),
       // A second row of the same agent's, and one nobody here asked for.
       row("mara/note", "The note", { key: "review" }),
       row("mara/other", "Not theirs", { byYou: undefined }),
@@ -174,6 +209,13 @@ void test("each thing asked for is there once, what waits for the reader first",
     [
       ["Our number", "waits", "Ready for you to check", 2, "It's on the page."],
       ["The note", "waits", "Asks you something", 2, "What does it cost?"],
+      [
+        "Build it tonight",
+        "waits",
+        "Hasn't started, and waits for you",
+        2,
+        "Waiting for you to start mara-laptop: turn it on.",
+      ],
       ["Broken links", "stopped", "Left off, and isn't done", 1, null],
       [
         "Late boats",
@@ -187,13 +229,16 @@ void test("each thing asked for is there once, what waits for the reader first",
   );
   assert.deepEqual(
     asked.map((a) => a.work),
-    [null, null, null, null, { repo: "mara/host", pull: 30 }],
+    [null, null, null, null, null, { repo: "mara/host", pull: 30 }],
   );
   assert.equal(
-    yoursWords(asked),
-    "2 wait for you, 1 has stopped, 1 is being worked on and 1 is done.",
+    yoursWords([{ day: null, asked }]),
+    "3 wait for you, 1 has stopped, 1 is being worked on and 1 is done.",
   );
-  assert.equal(yoursWords(asked.slice(0, 2)), "2 wait for you.");
+  assert.equal(
+    yoursWords([{ day: null, asked: asked.slice(0, 2) }]),
+    "2 wait for you.",
+  );
 });
 
 void test("they stand by when they were asked for, a night whole, and the count names the latest", () => {
