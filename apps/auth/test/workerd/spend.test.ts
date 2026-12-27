@@ -3237,6 +3237,54 @@ describe("budget", () => {
     });
   });
 
+  it("says whose budget an agent spends from as budgets above it come and go, before it spends (githost#1158)", async () => {
+    await world();
+    await funded(10e6);
+    const LEAD = ACCOUNTS.agent;
+    const MID = LEAD + 125;
+    const LEAF = LEAD + 126;
+    await child(MID, LEAD);
+    await child(LEAF, MID, [LEAD]);
+    const gives = async (
+      from: number,
+      as: string,
+      to: number,
+      amount: number,
+    ) => {
+      const given = await call(
+        from,
+        as,
+        "PUT",
+        "/budget/children/" + String(to),
+        { amount },
+      );
+      expect(given.body).toMatchObject({ allotted: true });
+    };
+    const sets = async (
+      id: number,
+      budget: number | null,
+      was: number | null,
+    ) => {
+      const answer = await call(id, await seal("person"), "PUT", "/budget", {
+        budget,
+        was,
+      });
+      expect(answer.body).toMatchObject({ set: true });
+      await runs(id, "budget/land");
+    };
+    const payer = async () => field(await budgetOf(LEAF), "spendsFrom");
+    await gives(LEAD, await seal("agent"), MID, 5e6);
+    await gives(MID, await agentSeal(MID), LEAF, 2e6);
+    expect(await payer()).toBe(LEAF);
+    await sets(MID, null, 5e6);
+    await sets(LEAF, null, 2e6);
+    expect(await payer()).toBe(LEAD);
+    await sets(MID, 3e6, null);
+    expect(await payer()).toBe(MID);
+    // Reading it moves nothing: its next spend is what goes on.
+    expect(await inAgent(LEAF, (context) => LedgerSql.from(context))).toBe(MID);
+  });
+
   it("goes below nothing when a child comes back with less than it was given, and stops", async () => {
     await world();
     await funded(1_000_000);
