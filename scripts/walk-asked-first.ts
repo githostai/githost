@@ -15,7 +15,7 @@ import newcomer from "./newcomer.ts";
 import { ASKED, lastEvening, nameOf } from "./walk-last-evening.ts";
 
 const NEWCOMER = process.env["NEWCOMER"] !== undefined;
-export const minutes = NEWCOMER ? 110 : 20;
+export const minutes = NEWCOMER ? 110 : 40;
 const PHONE = 844;
 const SAID = Object.values(CAME).map((c) => c.says);
 
@@ -100,7 +100,8 @@ export default async function walk(w: Walk): Promise<void> {
     return said;
   };
 
-  for (const a of ASKED) {
+  // ONLY_AFTER=1 leaves the seven as they stood out, for a look at what happened to them since.
+  for (const a of process.env["ONLY_AFTER"] === undefined ? ASKED : []) {
     const said = await four(nameOf(a.of), a.of, [a.words]);
     // The words on Home are the ones here: after what was asked, and before who has it.
     const row = home.find((t) => t.includes(a.words.slice(0, 30))) ?? "";
@@ -155,6 +156,31 @@ export default async function walk(w: Walk): Promise<void> {
     /Before you asked for this, it said/.test(again),
     again.slice(0, 600),
   );
+
+  // Taken back by whoever asked: said as what they did, not as something gone wrong.
+  await send(
+    "DELETE",
+    "/api/v3/users/harbor/floor-queue/goal",
+    seed.token,
+    undefined,
+  );
+  await page.waitForTimeout(3_000);
+  await four("taken-back", "harbor/floor-queue", [
+    AGAIN,
+    endedWithout("taken-away", false, true).says,
+  ]);
+  // Home, with one that somebody else replaced and one she replaced herself.
+  for (const [width, colorScheme] of [
+    [390, "light"],
+    [1440, "dark"],
+  ] as const) {
+    await page.setViewportSize({ width, height: PHONE });
+    await page.emulateMedia({ colorScheme });
+    await page.goto(`${base}/`);
+    await page.locator(".yr[open] li").first().waitFor();
+    await page.waitForTimeout(1_200);
+    await shot(`home-${String(width)}-${colorScheme}`, true);
+  }
 
   // Somebody else in the organization, who asked for none of it.
   await send("PUT", "/api/admin/accounts/ines", seed.token, { token: false });

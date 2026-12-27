@@ -684,6 +684,7 @@ export async function home(
                   title: j.issue.title,
                 },
           ended: j.ended,
+          by_you: j.byYou === true,
           claimed: j.claimed,
           said: j.said,
         })),

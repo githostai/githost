@@ -647,6 +647,7 @@ happens when the computer goes offline, updating, and taking it off githost.
   or are done. Press it for the list, by the day you asked. Each line has where that job stands and what its agent said last, or what it asks you.
   The latest few that are done say whether they're online, where githost can tell. The list stays open when you come back to it.
   A job its agent was taken off before it was done is there too, for a week, and says so: **Not done: the agent was given another job**.
+  Where you gave it that other job yourself, it says that instead, and isn't counted among those that have stopped.
   What was done more than a week ago isn't in it: [search](search.md) finds that by your words.
 
 - **See what's left with you.** **Left with you**, on Home, has the jobs that are between you and an agent, though none of

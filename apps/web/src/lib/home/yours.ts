@@ -150,7 +150,7 @@ export function yoursOf(from: {
     title: j.title,
     href: j.href,
     agent: j.agent,
-    ...endedWithout(j.ended, j.claimed),
+    ...endedWithout(j.ended, j.claimed, j.byYou),
     words: j.said === null ? null : askShown(statusWords(leadWords(j.said))),
     work: null,
     askedAt: j.askedAt,

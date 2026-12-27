@@ -367,6 +367,15 @@ export default async function walk(w: Walk): Promise<void> {
       dropped[0].includes("Counted 40 of the 62 boats."),
     dropped,
   );
+  const own = list.filter((t) =>
+    t.includes("Show people what their agents are doing"),
+  );
+  check(
+    "what she took it off herself says so, and isn't told as gone wrong",
+    own.length === 1 &&
+      own[0]?.includes("You gave the agent another job") === true,
+    own,
+  );
   // Done says whether customers can see it: one is online, and the other was merged after that went out.
   const done = async (words: string): Promise<string> => {
     const row = all.locator("li").filter({ hasText: words });
