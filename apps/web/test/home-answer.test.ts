@@ -5,6 +5,7 @@ import { test } from "node:test";
 import {
   answerOf,
   isWrong,
+  foldedOf,
   moreWords,
   needSaid,
   lessOver,
@@ -1097,6 +1098,23 @@ void test("what a press would show is said: the kinds of entry, and how many age
     moreWords(more.filter((t) => t.kind === "waits")),
     "Also: 2 agents waiting for a limit",
   );
+});
+
+void test("one entry past the first three is shown with them, and two or more fold", () => {
+  const some = (n: number) =>
+    troublesOf(
+      needs(
+        ["disk-full", "machine-lost", "no-machine", "never-taken", "no-key"]
+          .slice(0, n)
+          .map((why) => group(why, 1)),
+      ),
+      "mara",
+      when,
+    );
+  const counts = (n: number) => foldedOf(some(n)).map((l) => l.length);
+  assert.deepEqual(counts(3), [3, 0]);
+  assert.deepEqual(counts(4), [4, 0]);
+  assert.deepEqual(counts(5), [3, 2]);
 });
 
 void test("a list of one need says what Home's entry says, whoever could put it right, and leaves out those that wait for a lead", () => {
