@@ -62,6 +62,9 @@ export default async function walk(w: Walk): Promise<void> {
         page.waitForResponse((r) => r.url().includes(words)),
         find.fill(typed),
       ]);
+      await sec
+        .locator("[data-choices-none]", { hasNotText: "Looking" })
+        .waitFor({ state: "attached" });
       await page.waitForTimeout(400);
     };
     let reads = 0;
@@ -87,6 +90,19 @@ export default async function walk(w: Walk): Promise<void> {
       words.length,
     );
     const all = await shown.count();
+    if (name === "pull") {
+      // A pull request's page asks for itself again as it's read: the words are still there after that.
+      await page.waitForResponse((r) => r.url() === page.url(), {
+        timeout: 90_000,
+      });
+      await page.waitForTimeout(1_000);
+      const still = await sec.locator(".choice-asked").count();
+      check(
+        "pull: the words outlive the page's next reading",
+        still > 0,
+        still,
+      );
+    }
     await four(`${name}-open`, menu);
     for (const typed of ["ferry", "last ferry", "tide-ta"]) {
       await search(typed);
@@ -124,17 +140,37 @@ export default async function walk(w: Walk): Promise<void> {
   }
 
   // ines may assign there, and doesn't answer for the agent: she's told its name, and nothing of what it was asked.
-  const asked = await fetch(`${base}/api/admin/signin/links`, {
-    method: "POST",
-    headers: {
-      authorization: `Bearer ${seed.session}`,
-      "content-type": "application/json",
-    },
-    body: JSON.stringify({ login: "ines" }),
-  });
-  check("a link signs ines in", asked.ok, asked.status);
-  const link = (await asked.json()) as { url: string };
+  const admin = async (
+    method: string,
+    path: string,
+    token: string,
+    body: unknown,
+  ): Promise<string> => {
+    const r = await fetch(`${base}${path}`, {
+      method,
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+    const text = await r.text();
+    check(`${method} ${path}`, r.ok, r.ok ? r.status : text.slice(0, 200));
+    return text;
+  };
+  await admin("PUT", "/api/admin/accounts/ines", seed.token, { token: false });
+  const link = JSON.parse(
+    await admin("POST", "/api/admin/signin/links", seed.session, {
+      login: "ines",
+    }),
+  ) as { url: string };
   const ines = await signInByLink(base, link.url, "ines", "ines");
+  await admin("PUT", "/api/admin/orgs/harbor/members/ines", seed.token, {
+    role: "member",
+  });
+  await admin("PUT", `/api/v3/repos/${REPO}/collaborators/ines`, seed.token, {
+    permission: "push",
+  });
   await page.context().clearCookies();
   await page
     .context()

@@ -3,7 +3,8 @@
 // seldom which agent has it. The words come from the read a comment's @ uses (pages/-/read/agents.ts), once the list is opened,
 // so a page nobody assigns from asks nothing, and a goal this reader may not read is neither shown nor found.
 //
-// It listens on the document: a page that follows what changes on it may draw the list again.
+// It listens on the document, and holds the list while it's open: a page that follows what changes on it (lib/live-page.ts)
+// would draw it again without the words. Opened again, it asks again.
 import type { Suggestion } from "./login-text.ts";
 import { FEWEST } from "./login-text.ts";
 import { mark, pictures, read, words } from "./rows.ts";
@@ -141,6 +142,7 @@ const typedIn = (rows: HTMLElement): string =>
 async function opened(rows: HTMLElement): Promise<void> {
   if (lists.has(rows)) return;
   const list = listOf(rows);
+  rows.dataset["liveHold"] = "";
   const find = findOf(rows);
   if (find !== null) {
     find.hidden = false;
@@ -154,6 +156,15 @@ async function opened(rows: HTMLElement): Promise<void> {
   if (people === undefined) return;
   list.first = byKey(people);
   for (const row of rowsOf(list)) say(row, list.first.get(whoseOf(row)));
+  if (typedIn(rows) !== "") await typed(rows);
+}
+
+function closed(rows: HTMLElement): void {
+  const list = lists.get(rows);
+  list?.asking?.abort();
+  window.clearTimeout(list?.timer);
+  lists.delete(rows);
+  delete rows.dataset["liveHold"];
 }
 
 async function typed(rows: HTMLElement): Promise<void> {
@@ -187,7 +198,13 @@ async function typed(rows: HTMLElement): Promise<void> {
     if (row !== undefined) rows.append(row);
   }
   const shown = show(list, text, found);
-  tell(shown === 0 ? `Nobody matches “${text}”.` : "");
+  tell(
+    shown > 0
+      ? ""
+      : people === undefined
+        ? "Couldn't look just now. Try again in a moment."
+        : `Nobody matches “${text}”.`,
+  );
 }
 
 /** Starts it on this page, once. */
@@ -198,6 +215,7 @@ export function followChoices(): void {
       const rows = rowsAt(e.target);
       if (rows !== null && e.target instanceof HTMLDetailsElement)
         if (e.target.open) void opened(rows);
+        else closed(rows);
     },
     true,
   );
