@@ -618,7 +618,7 @@ void test("a start queued on its person's own computer that's off waits for them
   // Asked for by a person, it waits however long that takes, and can be called off (githost/githost#1156).
   const lasts = heldOf(queued, queued, [laptop], "ada", true);
   assert.equal(lasts?.lasts, true);
-  assert.match(lasts.words.line, /It starts by itself then, however long/);
+  assert.match(lasts.words.line, /It starts by itself then, even days/);
 });
 
 void test("a start that wasn't wanted once its computer was back says why (githost/githost#1156)", () => {

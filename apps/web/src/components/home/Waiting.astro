@@ -158,8 +158,8 @@ const written = (p: NamePart) => ("text" in p ? p.text : p.code);
   .wt .wt-quote, .wt .wt-words { margin-top: var(--space-pair); font-size: var(--text-body); line-height: 1.5; color: var(--fg-default); overflow-wrap: anywhere; }
   .wt .wt-on { margin-top: var(--space-pair); font-size: var(--text-sm); color: var(--fg-muted); }
   .wt-act { margin-top: var(--space-inline); }
-  .wt-act:has(> form) { display: flex; flex-wrap: wrap; gap: var(--space-pair) 0; }
-  .wt-act > .btn + .btn { margin-inline-start: var(--space-inline); }
+  .wt-act:has(> form) { display: flex; flex-wrap: wrap; gap: var(--space-pair) var(--space-inline); }
+  .wt-act:not(:has(> form)) > .btn + .btn { margin-inline-start: var(--space-inline); }
   /* Seen to while the page is open: it keeps its room, so nothing moves under a hand, and offers nothing (live-page.ts). */
   .wt-over { display: none; }
   .wt-row[data-live-over] .wt-over { display: inline; }

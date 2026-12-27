@@ -478,7 +478,7 @@ void test("heldAsk: a start held on the viewer's codespace or computer, in heldW
   assert.partialDeepStrictEqual(
     heldAsk({ ...theirs, asks: { ...theirs.asks, lasts: true } }, 7),
     {
-      line: "Waiting for you to start garden: turn it on and run githost-runner there. It starts by itself then, however long that takes.",
+      line: "Waiting for you to start garden: turn it on and run githost-runner there. It starts by itself then, even days from now.",
       lasts: true,
     },
   );
