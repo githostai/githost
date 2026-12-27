@@ -176,6 +176,12 @@ async function typed(rows: HTMLElement): Promise<void> {
   const tell = (words: string): void => {
     if (none != null && none.textContent !== words) none.textContent = words;
   };
+  // "The first 100" is of the whole list. One the address filtered keeps its line, whose link clears that.
+  const note = rows
+    .closest("details")
+    ?.querySelector<HTMLElement>(".menu-filter-note");
+  if (note != null && note.querySelector("a") === null)
+    note.hidden = text !== "";
   window.clearTimeout(list.timer);
   const named = show(list, text, new Map());
   if (text.length < FEWEST) {

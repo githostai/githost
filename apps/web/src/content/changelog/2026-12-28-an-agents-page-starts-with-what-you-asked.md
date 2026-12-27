@@ -1,7 +1,7 @@
 ---
 title: "An agent's page starts with what you asked it for"
 date: "2026-12-28"
-order: 8
+order: 5
 added: "2026-12-28T15:00:00Z"
 docs:
   label: "Give it work"

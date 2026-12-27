@@ -94,7 +94,7 @@ const people = [...assignees, ...issue.assignees.filter((a) => !assignees.some((
     {can.ok && (people.length > 0 || fa) && (
       <details class="side-edit" open={fa?.q || (assigning && !top) ? true : undefined}>
         <summary>Edit<span class="sr-only"> assignees</span></summary>
-        {fa && <MenuFilter name="assignees_q" value={fa.q} label="Filter people" shown={assignees.length} total={fa.total} noun={["person", "people"]} hash={id("side-assignees")} />}
+        {fa && <MenuFilter name="assignees_q" value={fa.q} label="Filter people and agents" shown={assignees.length} total={fa.total} noun={["person or agent", "people and agents"]} hash={id("side-assignees")} />}
         <form method="post" class="stack-sm">
           <input type="hidden" name="action" value="assignees" />
           <ChoicesFind shown={people.length} agents={people.some((a) => a.login.includes("/"))} filtered={fa !== null} what={pull ? "pull request" : "issue"} act="assign" />

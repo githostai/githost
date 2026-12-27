@@ -250,7 +250,7 @@ export async function moreWindow<T>(
 /**
  * What a long picker says under its field (components/MenuFilter.astro, collab/SideChoice.astro):
  * how much of the list is shown and that typing finds the rest ("100 of 130 labels. Type to find
- * the rest."), or what a search found. None for a list shown whole with no search in force.
+ * the rest.", or "The first 100 people and agents." where nobody has counted them), or what a search found. None for a list shown whole with no search in force.
  */
 export function menuNote(
   shown: number,
@@ -260,8 +260,12 @@ export function menuNote(
 ): string | null {
   const word = total.exact && total.n === 1 ? noun[0] : noun[1];
   if (value !== "" && total.n === 0) return `No ${noun[1]} match "${value}".`;
-  if (shown < total.n || !total.exact)
-    return `${shown} of ${tallyText(total)} ${word}${value !== "" ? ` matching "${value}"` : ""}. Type to find the rest.`;
+  const matching = value !== "" ? ` matching "${value}"` : "";
+  // How many there are isn't known: "100 of 100+" would only puzzle.
+  if (!total.exact)
+    return `The first ${shown} ${word}${matching}. Type to find the rest.`;
+  if (shown < total.n)
+    return `${shown} of ${tallyText(total)} ${word}${matching}. Type to find the rest.`;
   if (value !== "") return `${tallyText(total)} ${word} matching "${value}".`;
   return null;
 }
