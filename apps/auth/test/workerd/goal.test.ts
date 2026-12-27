@@ -1982,6 +1982,37 @@ describe("an agent's goal", () => {
     expect(await looks()).toEqual([]);
   });
 
+  it("only stops counting what an agent whose goal is idle left running, and asks and tells nobody (githost#1155)", async () => {
+    await start(null);
+    await set();
+    await moveTo("running");
+    const { goal } = (await turn(null)).body as { goal: { version: number } };
+    const { version } = goal;
+    await rest({ version });
+    expect(await goalState()).toBe("idle");
+    const at = Date.now() + 7_200_000;
+    await rest({ version, as: "waiting", on: ["background"], lookAt: at });
+    expect(await goalState()).toBe("idle");
+    expect(await looksQueued()).toEqual([at]);
+    const news = () =>
+      inAgent(
+        (c) =>
+          c.sql
+            .exec("SELECT 1 FROM actor_queue WHERE type = 'goal/message'")
+            .toArray().length,
+      );
+    const told = await news();
+    await inAgent((c) => {
+      const session = SessionSql.selectLive(c.sql, AGENT)?.id ?? "";
+      GoalOps.lookAgain(c, { type: "goal/look", session, at });
+    });
+    expect(await lastRest()).toMatchObject({ as: "idle", on: [] });
+    expect(await goalState()).toBe("idle");
+    expect(await news()).toBe(told);
+    await pass();
+    expect(await looks()).toEqual([]);
+  });
+
   it("tells whoever set the goal, and wakes nobody, where it slept on nothing but what it had left running (githost#984)", async () => {
     await start(null);
     await set();
