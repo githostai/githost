@@ -7,10 +7,9 @@
  */
 import { briefOf, endOf, wholeRows, type WaitingRow } from "../../lib/home/waiting";
 import type { News } from "../../lib/home/ready";
-import { askShown } from "../../lib/account/ask-words";
+import { questionShown } from "../../lib/home/whole-question";
 import { shownLines } from "../../lib/account/shown-lines";
 import type { NamePart } from "../../lib/visible-name";
-import { statusWords } from "../../lib/status-html";
 import { gist } from "../../lib/feedrows";
 import { accountPath, agentShown, plural, repoPath } from "../../lib/format";
 import ShownDone from "../agents/ShownDone.astro";
@@ -21,6 +20,7 @@ import Icon from "../Icon.astro";
 import HeardYou from "./HeardYou.astro";
 import Mentions from "./Mentions.astro";
 import IdentityMark from "../IdentityMark.astro";
+import StatusText from "../StatusText.astro";
 import Time from "../Time.astro";
 
 interface Props {
@@ -65,6 +65,8 @@ const written = (p: NamePart) => ("text" in p ? p.text : p.code);
         const name = r.who === null ? null : nameOf(r.who);
         const about = r.on === null ? "" : `, ${r.on.title}`;
         const inRepo = r.repo !== null && !(r.on?.title ?? "").startsWith(`${r.repo}#`);
+        const asked = r.quote === null ? null : questionShown(r.quote, r.whole);
+        const leftAt = r.on?.href ?? r.act?.href;
         const last = r.who !== null && r.on !== null && !inRepo && (r.then ?? "") === "" ? r.on.title : "";
         return (
           <li class="item-row wt-row" data-live-key={r.key} data-live-row={name ?? r.on?.title ?? "Something"} data-live-waits="">
@@ -76,7 +78,8 @@ const written = (p: NamePart) => ("text" in p ? p.text : p.code);
                 {r.since !== null && <span class="wt-since">{r.computer === "several" ? "the newest first used " : r.computer === "one" ? "first used " : r.going ? "working, asked " : "waiting "}<Time at={r.since} format={r.going || r.computer !== undefined ? "words" : "lasting"} /></span>}
                 {r.act === null && <span class="wt-over">not waiting for you anymore</span>}
               </p>
-              {r.quote !== null && <p class="wt-quote">“{askShown(statusWords(r.quote))}”</p>}
+              {asked !== null && (asked.line !== undefined ? <p class="wt-quote">“{asked.line}”</p> : <div class="wt-whole"><StatusText text={asked.text} /></div>)}
+              {asked !== null && asked.left > 0 && leftAt !== undefined && <p class="wt-on ink-links"><a href={leftAt}>{plural(asked.left, "more paragraph")}<span class="sr-only"> from {name ?? "them"}</span></a></p>}
               {(r.words !== "" || (r.who !== null && r.on !== null)) && (
                 <p class:list={["ink-links", r.quote !== null ? "wt-on" : "wt-words"]}>{r.who === null && r.computer === undefined ? r.words.replace(/^./, (c) => c.toUpperCase()) : r.words}{r.who !== null && r.on !== null && <>{" "}<a href={r.on.href}>{r.on.title}</a></>}{r.repo !== null && inRepo && <>{(r.who !== null && r.on !== null) || /[^.]$/.test(r.words) ? " in " : " In "}<a href={repoPath(r.repo)}>{r.repo}</a></>}{(r.then ?? "") !== "" && `, ${r.then}`}{(r.who !== null && r.on !== null) || r.repo !== null ? endOf(last) : ""}{r.others > 0 && ` ${plural(r.others, "more question")} waiting.`}</p>
               )}
@@ -162,6 +165,8 @@ const written = (p: NamePart) => ("text" in p ? p.text : p.code);
   .wt-word { display: inline-block; max-width: 100%; text-indent: 0; }
   /* The question is what a person comes for: in ink, at reading size. What it was asked on is under it, quieter. */
   .wt .wt-quote, .wt .wt-words { margin-top: var(--space-pair); font-size: var(--text-body); line-height: 1.5; color: var(--fg-default); overflow-wrap: anywhere; }
+  /* A question whole, as it was written, with its paragraphs and lists: a rule beside it in place of quotation marks. */
+  .wt-whole { margin-top: var(--space-pair); padding-inline-start: var(--space-inline); border-inline-start: 2px solid var(--border-default); font-size: var(--text-body); line-height: 1.5; color: var(--fg-default); overflow-wrap: anywhere; }
   .wt .wt-on { margin-top: var(--space-pair); font-size: var(--text-sm); color: var(--fg-muted); }
   .wt-act { margin-top: var(--space-inline); }
   .wt-act:has(> form) { display: flex; flex-wrap: wrap; gap: var(--space-pair) var(--space-inline); }

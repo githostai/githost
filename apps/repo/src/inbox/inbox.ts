@@ -1187,6 +1187,10 @@ interface ReadyMention {
   readonly passages: readonly string[];
   /** Which comment, review comment or review it is: a link opens there. */
   readonly wrote: { readonly what: WroteWhat; readonly id: number };
+  /** The question somebody waits on, all of it to WHOLE_CHARS, and its paragraphs' count (githost#1160). Absent for any other, and where only its beginning was kept. */
+  readonly whole?:
+    | { readonly text: string; readonly paragraphs: number }
+    | undefined;
 }
 
 /** `GET /ready`'s groups: one kind in one repository, the newest asked first, at most 3 each. */

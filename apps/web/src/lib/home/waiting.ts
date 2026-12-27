@@ -16,6 +16,7 @@ import {
 } from "../account/shows-done.ts";
 import type { RefsNow } from "../status-refs.ts";
 import { statusWords } from "../status-html.ts";
+import type { Whole } from "./whole-question.ts";
 import {
   askInMessage,
   askShown,
@@ -111,6 +112,8 @@ export interface WaitingRow {
   readonly stands: Stands;
   /** What it asks, in its own words as it wrote them; null where they aren't here, or it asked for something with a name of its own. */
   readonly quote: string | null;
+  /** All that it wrote there, where that's here: the row shows it whole (githost#1160). */
+  readonly whole?: Whole | undefined;
   /** It has a question open in its session: which one, the reader's Inbox says (githost#841). */
   readonly session?: true | undefined;
   /** The command or the file it asks to be allowed, as it is, or the start of its first line; undefined for any other question. */
@@ -253,7 +256,10 @@ function askedIn(
   from: WaitingFrom,
   agent: { readonly id: number; readonly login: string },
   on: On | null,
-): Pick<WaitingRow, "quote" | "words" | "on" | "act" | "closes"> | null {
+): Pick<
+  WaitingRow,
+  "quote" | "whole" | "words" | "on" | "act" | "closes"
+> | null {
   const repo = on === null ? undefined : from.names.get(on.repoId);
   if (on === null || repo === undefined) return null;
   const page = (on.type === "PullRequest" ? pullPath : issuePath)(
@@ -266,6 +272,7 @@ function askedIn(
   const line = from.ready.find((l) => l.href.split("#")[0] === page);
   return {
     quote: said?.words ?? null,
+    whole: said?.whole,
     words: said === null ? "Asked you on" : "On",
     on: { title: line?.title ?? `${repo}#${String(on.number)}`, href },
     act: { label: "Answer there", href: toAnswer(href) },
@@ -279,7 +286,7 @@ function onIts(
   login: string,
   why: string | null,
   goal: AskedFor | null = null,
-): Pick<WaitingRow, "quote" | "words" | "on" | "act" | "closes"> {
+): Pick<WaitingRow, "quote" | "whole" | "words" | "on" | "act" | "closes"> {
   const { words, label, at } = onItsPage(why);
   const need = from.needs?.agents.find(
     (a) => a.agent.login === login && a.need === "asks" && a.why === why,
@@ -297,6 +304,10 @@ function onIts(
     why === "message" && text !== undefined ? askInMessage(text) : null;
   return {
     quote,
+    whole:
+      quote === null || text === undefined
+        ? undefined
+        : { text, paragraphs: 1 },
     words:
       done !== null
         ? `It ${saysDoneWords(done)}${FOR_DONE}`
@@ -647,6 +658,7 @@ function readyRow(l: ReadyLine, look: Asked | null = null): WaitingRow {
     going: false,
     stands: l.kind === "mention" ? "until-you" : "asked",
     quote: l.quote,
+    whole: l.whole,
     words:
       look !== null
         ? "Asks you to look at"

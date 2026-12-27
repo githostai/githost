@@ -89,6 +89,14 @@ function mentionsIn(
       by: w.by,
       passages: w.passages,
       wrote: { what: w.what, id: w.id },
+      ...(w.asks && (w.whole !== undefined || !w.more)
+        ? {
+            whole: {
+              text: w.whole?.text ?? w.words,
+              paragraphs: w.paragraphs ?? 1,
+            },
+          }
+        : {}),
     }));
 }
 

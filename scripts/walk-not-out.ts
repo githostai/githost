@@ -275,7 +275,7 @@ export default async function walk(w: Walk): Promise<void> {
       ? /^Something went out to production .+ from release, by you ?, and githost can't tell whether this was in it\./.test(
           out,
         )
-      : /^githost hasn't seen this go out to production yet\. The last time it saw anything go out there was 6 hours ago, .*workflow/.test(
+      : /^githost hasn't seen this go out to production yet\. The last time it saw anything go out there was 6 hours ago, by a workflow, and this wasn't in it\./.test(
           out,
         ),
     out,
