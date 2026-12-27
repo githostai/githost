@@ -239,6 +239,67 @@ void describe("threads", () => {
     assert.equal(about("m-7")?.about_message, "m-7");
     assert.equal("about_message" in (about(undefined) ?? {}), false);
   });
+  void it("sends a comment whole to an agent it names or whose person wrote it, and quotes the rest (#1160)", () => {
+    const passage = "@ana the camp page is pushed.";
+    const text =
+      passage + "\n\nLong part.\n\n**Please check one date:** it's a Sunday.";
+    const wrote = (id: number, more: object = {}) => ({
+      kind: "wrote" as const,
+      what: "comment" as const,
+      id,
+      by: 8,
+      at: id,
+      words: text.slice(0, 40),
+      more: true,
+      passages: [passage],
+      paragraphs: 3,
+      whole: { text, more: false },
+      ...more,
+    });
+    const said = (reader: string, ...items: ReturnType<typeof wrote>[]) =>
+      deliveryShape(
+        {
+          deliveryId: "d1",
+          more: 0,
+          threads: [
+            {
+              ...thread,
+              repo: null,
+              reach: null,
+              relation: null,
+              change: { by: [], items, text: "" },
+            },
+          ],
+        },
+        {
+          origin: ORIGIN,
+          repository: () => undefined,
+          people: lookup,
+          reader,
+        },
+      )?.lines[0]?.said?.map((w) => ("whole" in w ? w.whole : w.quote)) ?? [];
+    const whole = { text, more: false };
+    assert.deepEqual(said("ana", wrote(1)), [whole]);
+    // Somebody it doesn't name, unless their person wrote it.
+    assert.deepEqual(said("bo", wrote(1)), [text.slice(0, 40)]);
+    assert.deepEqual(said("bo", wrote(1, { from: "your_person" })), [whole]);
+    // Whoever can't write there gets a short quote and no more.
+    assert.deepEqual(said("ana", wrote(1, { from: "cannot_write" })), [
+      passage,
+    ]);
+    // The three latest, and no more in one delivery than a message may have.
+    assert.deepEqual(said("ana", wrote(1), wrote(2), wrote(3), wrote(4)), [
+      passage,
+      whole,
+      whole,
+      whole,
+    ]);
+    const big = { whole: { text: "@ana " + "x".repeat(9_000), more: false } };
+    assert.deepEqual(said("ana", wrote(1, big), wrote(2, big)), [
+      passage,
+      big.whole,
+    ]);
+  });
   void it("answers a build's thread with no API url, as GitHub answers a CheckSuite's", () => {
     const t = threadShape(
       {

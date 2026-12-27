@@ -25,6 +25,17 @@ function excerptOf(body: string): Excerpt {
     : { text: points.join(""), truncated: false };
 }
 
+/** Characters of a comment that reach an agent it's addressed to: room for nearly all of them whole (githost#1160). */
+const WHOLE_CHARS = 4_000;
+
+/** `body` as an agent it's addressed to gets it: whole to WHOLE_CHARS. */
+function wholeOf(body: string): Excerpt {
+  const points = Array.from(body.trim());
+  return points.length > WHOLE_CHARS
+    ? { text: points.slice(0, WHOLE_CHARS).join(""), truncated: true }
+    : { text: points.join(""), truncated: false };
+}
+
 /** Passages a notification keeps at most: a comment naming more people than this is rare. */
 const PASSAGES = 3;
 
@@ -32,17 +43,11 @@ const PASSAGES = 3;
  * The paragraphs of `body` that @mention someone, each cut as an excerpt is, at most PASSAGES: a
  * notification quotes the one naming its reader (githost#96). Paragraphs are split at blank lines;
  * a mention inside a code block counts too, as GitHub doesn't notify for it but a reader sees it.
+ * Where the paragraph naming somebody asks nothing and another does, they're quoted that one, after their name and "…"
+ * (githost#976), and with it any other question, where they fit (githost#1089): whether or not its author marked the
+ * comment as asking, which `gh` has no way to (githost#1160).
  */
 function passagesOf(body: string): string[] {
-  return namingIn(body).map(cutOf);
-}
-
-/**
- * The same of a comment whose author says it asks: where the paragraph naming somebody has no question in it, they're
- * quoted the one that has, after their name and "…" (githost#976), and with it any other the comment asks, where they fit
- * (githost#1089). With no question mark anywhere, as passagesOf.
- */
-function askedPassagesOf(body: string): string[] {
   const paragraphs = paragraphsOf(body);
   const question = questionIn(paragraphs);
   return namingIn(body).map((p) => {
@@ -62,6 +67,10 @@ function askedPassagesOf(body: string): string[] {
 }
 
 const paragraphsOf = (body: string): string[] => body.split(/\n\s*\n/);
+
+/** How many paragraphs `body` has. */
+const countParagraphs = (body: string): number =>
+  body.trim() === "" ? 0 : paragraphsOf(body.trim()).length;
 
 const namingIn = (body: string): string[] =>
   paragraphsOf(body)
@@ -101,8 +110,10 @@ export {
   EXCERPT_CHARS,
   PASSAGES,
   POSTED_SQL,
+  WHOLE_CHARS,
+  countParagraphs,
   excerptIn,
   excerptOf,
-  askedPassagesOf,
   passagesOf,
+  wholeOf,
 };

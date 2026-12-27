@@ -202,6 +202,19 @@ interface Wrote {
   readonly words: string;
   readonly more: boolean;
   readonly passages: readonly string[];
+  /** How many paragraphs it has, where it's more than one: what a quote left out is said with it. */
+  readonly paragraphs?: number | undefined;
+  /**
+   * All of it, to WHOLE_CHARS, where `words` isn't: for an agent it names or whose person wrote it, which acts on what
+   * it reads and seldom opens the rest (githost#1160).
+   */
+  readonly whole?: WroteWhole | undefined;
+}
+
+/** A comment's whole text, and whether even that was cut. */
+interface WroteWhole {
+  readonly text: string;
+  readonly more: boolean;
 }
 
 /** The issue whose closing left nothing open blocking the subject (githost#640). */
