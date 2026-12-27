@@ -68,6 +68,7 @@ function deploy(
   sha: string,
   state: Deployments.State,
   environment = "production",
+  site = "",
 ): number {
   const { sql, entity } = access.context;
   DeploymentsSql.ensureEnvironment(sql, entity.repoId, environment, T0);
@@ -85,7 +86,7 @@ function deploy(
     production: environment === "production",
     createdAt: T0,
   });
-  say(access, deploymentId, state, environment);
+  say(access, deploymentId, state, environment, site);
   return deploymentId;
 }
 
@@ -94,6 +95,7 @@ function say(
   deploymentId: number,
   state: Deployments.State,
   environment = "production",
+  site = "",
 ): void {
   const { sql, entity } = access.context;
   addStatus(
@@ -106,7 +108,7 @@ function say(
       environment,
       targetUrl: "",
       logUrl: "",
-      environmentUrl: "",
+      environmentUrl: site,
       byJob: false,
       autoInactive: true,
     },
@@ -190,6 +192,7 @@ describe("a wait for a commit to go live", () => {
           how: "deployed",
           askedAt: T0,
           why: "look at the page",
+          site: "",
         },
       ]);
     });
@@ -212,9 +215,10 @@ describe("a wait for a commit to go live", () => {
       expect(await wait(access)).toMatchObject({
         waitsFor: expect.stringContaining("newest one there failed") as unknown,
       });
-      deploy(access, LATER, "success");
+      const site = "https://bread.example/";
+      deploy(access, LATER, "success", "production", site);
       expect(await wait(access, undefined, "w2")).toMatchObject({
-        done: { what: "live on production", by: { accountId: OTHER } },
+        done: { what: "live on production", by: { accountId: OTHER }, site },
       });
     });
   });

@@ -402,6 +402,7 @@ function tell(
     how: done.how,
     askedAt: w.updatedAt,
     why,
+    ...(done.site === undefined ? {} : { site: done.site }),
   };
   const delivery: Inbox.Delivery = {
     event:

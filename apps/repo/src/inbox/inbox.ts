@@ -153,6 +153,11 @@ interface DoneFacet {
   readonly how: string;
   readonly askedAt: number;
   readonly why: string;
+  /**
+   * For a commit that went live: the site's address, as its deployment gave it; "" where it gave none. Absent for any
+   * other answer (githost#1138).
+   */
+  readonly site?: string | undefined;
 }
 
 /**

@@ -58,6 +58,7 @@ const wentOut = (d: Deployments.Val, environment: string): Watches.Done => ({
   what: "live on " + environment,
   how: "deployed",
   by: d.creator,
+  site: d.environmentUrl,
 });
 
 const failedOut = (d: Deployments.Val, environment: string): Watches.Done => ({
