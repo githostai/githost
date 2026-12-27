@@ -164,7 +164,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
       const others = n - 1;
       check(
         `it counts ${String(n)}, and lists ${others > 5 ? "five beside the one to use, and says how many are left" : "as many beside the one to use"}`,
-        said.includes(`${String(n)} things were finished`) &&
+        said.includes(`${String(n)} issues were finished`) &&
           !list.includes(OFFERED) &&
           listed === Math.min(others, 5) &&
           list.includes(`And ${String(others - 5)} more: all closed in`) ===
@@ -173,6 +173,34 @@ export default async function walk(w: LiveWalk): Promise<void> {
       );
     }
     await four("seven");
+    check(
+      "a pull request by its issue's title says it once",
+      /Closed issue #\d+/.test(await words()) &&
+        !(await words()).includes(`Closed ${String(MORE.at(-1))}`),
+      await words(),
+    );
+
+    step("closes one with no pull request");
+    const found = "The price list has last year's prices";
+    const closed = Number(
+      field(
+        await must("POST", `/repos/${repo}/issues`, { title: found }),
+        "number",
+      ),
+    );
+    await tool(playing, token, "comment", {
+      repo,
+      number: closed,
+      markdown:
+        "These are this year's: I checked each against the shop's list.",
+    });
+    await tool(playing, token, "update_issue", {
+      repo,
+      number: closed,
+      state: "closed",
+    });
+    await until("it's on Home, as an issue that's closed", `Closed: ${found}`);
+    await four("closed");
     await page.goto(`${base}/`);
     console.log(`Latest: ${await words()}`);
   } finally {

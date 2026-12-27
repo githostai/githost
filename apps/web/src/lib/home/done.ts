@@ -82,3 +82,7 @@ export function doneBeside(
     doneLeft: more ? null : Math.max(0, rest.length - DONE_SHOWN),
   };
 }
+
+/** Whether a pull request goes by its issue's title: then the row says it once (githost#1135). */
+export const sameTitle = (issue: string, pull: string): boolean =>
+  issue.trim().toLowerCase() === pull.trim().toLowerCase();

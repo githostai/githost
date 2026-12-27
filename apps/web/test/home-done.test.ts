@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { DONE_SHOWN, doneBeside, type Done } from "../src/lib/home/done.ts";
+import {
+  DONE_SHOWN,
+  doneBeside,
+  sameTitle,
+  type Done,
+} from "../src/lib/home/done.ts";
 
 const one = (number: number): Done => ({
   repo: "ada/trip",
@@ -33,4 +38,10 @@ void test("what's ready to use isn't listed again as done, and the list says how
   );
   // More than anybody counted.
   assert.equal(doneBeside(some(3), ready, true).doneLeft, null);
+});
+
+void test("a pull request that goes by its issue's title is known, so it's said once (githost#1135)", () => {
+  assert.equal(sameTitle("Add a map", "Add a map "), true);
+  assert.equal(sameTitle("Add a map", "add a map"), true);
+  assert.equal(sameTitle("People can't find us", "Add a map"), false);
 });

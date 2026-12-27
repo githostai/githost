@@ -29,6 +29,7 @@ import { answerOf, troublesOf, SEE_TEAM, SEE_TEAMS } from "../lib/home/answer";
 import { backOf, sinceWhen } from "../lib/home/back";
 import { readMine } from "../lib/home/mine";
 import { computerCalled } from "../lib/account/after-answer";
+import { sameTitle } from "../lib/home/done";
 import { answeredYet, LEFT_SAID_MS, movingOf, onceDone, onYourWord, wroteAndRests, saidAbove, stillWithYou, waitsSince, wasSentBack, withLeft } from "../lib/home/led";
 import { mineAnswer } from "../lib/home/mine-words";
 import { orUnread, readHome, UNREAD } from "../lib/home/read";
@@ -142,7 +143,7 @@ const newsExact = !(othersToo && (seen !== undefined || (home.readBackTo ?? 0) >
 const newsWords = news.length > 0 && newsExact ? `${plural(news.length, "agent")} said what ${news.length === 1 ? "it's" : "they're"} on` : "";
 const latest = newsExact ? undefined : news[0];
 /** What got done since then says more than who spoke. Counted here only where the page says since when. */
-const finished = home.finished.count === 0 ? "" : `${home.finished.more ? "more than " : ""}${plural(home.finished.count, "thing")} ${home.finished.count === 1 ? "was" : "were"} finished`;
+const finished = home.finished.count === 0 ? "" : `${home.finished.more ? "more than " : ""}${plural(home.finished.count, "issue")} ${home.finished.count === 1 ? "was" : "were"} finished`;
 const sinceWords = finished !== "" ? finished : newsWords;
 
 // Somebody who works with people and has no agents (githost#388): what's ready for them, then their own pull
@@ -399,7 +400,7 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
                 <li class="item-row">
                   <div class="item-main">
                     <a class="item-title" href={d.pull.href}>{d.pull.title}</a>
-                    <p class="meta-line facts-line"><span>Closed <a href={issuePath(d.repo, d.number)}>{d.title !== "" ? d.title : `issue #${String(d.number)}`}</a></span><span><a href={repoPath(d.repo)}>{d.repo}</a></span><span><Time at={d.at} format="words" /></span></p>
+                    <p class="meta-line facts-line"><span>Closed <a href={issuePath(d.repo, d.number)}>{d.title !== "" && !sameTitle(d.title, d.pull.title) ? d.title : `issue #${String(d.number)}`}</a></span><span><a href={repoPath(d.repo)}>{d.repo}</a></span><span><Time at={d.at} format="words" /></span></p>
                   </div>
                 </li>
               ) : (
@@ -415,6 +416,8 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
                 <li class="hm-done-left ink-links">{home.doneLeft === null ? "And more" : `And ${String(home.doneLeft)} more`}: {doneIn.map((o, i) => <>{i > 0 && ", "}<a href={searchPath(`is:issue is:closed user:${o}`, "issues")}>all closed in {o}</a></>)}</li>
               )}
             </ul>
+          {/* A reader set these beside the day's spend, whose costliest jobs were merged and still open, and took them for all of it (githost#1135). */}
+          <p class="hint">Only issues that are closed. One that's still open may have had work merged.</p>
         </section>
       )}
 
