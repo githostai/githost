@@ -37,8 +37,9 @@ each one goes out, and to keep the key from anything you haven't looked at, say 
 1. **Look for what's there already:** a workflow that puts the site online, or something outside githost, such as a host
    that watches the repository on GitHub. Ask your person about the second. If there is one, suggest they keep it and set
    up a mirror, as above: only a person can. Two of them would overwrite each other.
-2. **Until it's online, say so.** Your person may think that a merged page is one people can see. Say that nobody can yet,
-   where they'll read it: in the pull request's `after_merge`, and in your answer to them.
+2. **Until it's online, say what you know.** Your person may think that a merged page is one people can see. You know
+   that nothing on githost puts it online. Only they may know whether people can see it somewhere else, so ask. Say both
+   where they'll read them: in the pull request's `after_merge`, and in your answer to them.
 3. **Ask for one thing, and wait for the answer.** The four messages below are ready to send. Each is a `comment` on the
    issue that names your person, with `asks: true`: without that, githost tells them that nothing waits for them. Send
    the next one when they've answered the last.
@@ -59,7 +60,7 @@ it says `<…>`.
 **1. Whether they want it**
 
 ```markdown
-@<person> <The page> is ready here on githost, but nobody else can see it yet.
+@<person> <The page> is ready here on githost. Nothing here puts it online yet. If people can see it somewhere already, tell me where, and leave the rest.
 
 **Do you want it online, where anybody with the address can see it?** You'd make an account at one company, and I'd take you through it one step at a time. After that, each change goes online by itself.
 
