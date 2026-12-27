@@ -20,9 +20,11 @@ const QUOTED = 160;
 const NAMED = 2;
 const file = (path: string): string => path.split("/").at(-1) ?? path;
 const more = top.uncompared.length - NAMED;
-const said = top.gone !== undefined || top.changed !== undefined;
+// What ends the line: a sentence that's quoted has its own full stop, most often.
+const last = top.gone ?? top.changed?.at(-1)?.text;
+const stop = last !== undefined && /[.!?…]\s*$/.test(last) ? "" : ".";
 ---
-<p class="ink-links wt-top"><a href={href}>{top.says}</a>{top.gone !== undefined && <>: <q>{top.gone.length > QUOTED ? `${top.gone.slice(0, QUOTED - 1)}…` : top.gone}</q></>}{top.changed !== undefined && <>: <q><MarkedWords runs={top.changed} /></q></>}{(!said || top.uncompared.length > 0) && "."}{top.uncompared.length > 0 && <> Changed too, and not compared: {top.uncompared.slice(0, NAMED).map((path, i) => <>{i > 0 && (more > 0 ? ", " : " and ")}<span class="mono" title={path}>{file(path)}</span></>)}{more > 0 && ` and ${plural(more, "other file")}`}.</>}</p>
+<p class="ink-links wt-top"><a href={href}>{top.says}</a>{top.gone !== undefined && <>: <q>{top.gone.length > QUOTED ? `${top.gone.slice(0, QUOTED - 1)}…` : top.gone}</q></>}{top.changed !== undefined && <>: <q><MarkedWords runs={top.changed} /></q></>}{stop}{top.uncompared.length > 0 && <> Changed too, and not compared: {top.uncompared.slice(0, NAMED).map((path, i) => <>{i > 0 && (more > 0 ? ", " : " and ")}<span class="mono" title={path}>{file(path)}</span></>)}{more > 0 && ` and ${plural(more, "other file")}`}.</>}</p>
 <style>
   .wt-top { margin: 0; font-size: var(--text-md); overflow-wrap: anywhere; }
 </style>

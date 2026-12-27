@@ -372,7 +372,7 @@ export default async function walk(w: Walk): Promise<void> {
   check(
     "a rule turned round by one word is said at the top, and what wasn't compared",
     round.includes("No sentence is gone, and 1 was changed: ") &&
-      round.includes("Changed too, and not compared: site.css."),
+      round.includes("board. Changed too, and not compared: site.css."),
     round.slice(300, 1_200),
   );
   for (const colorScheme of ["light", "dark"] as const) {
