@@ -32,6 +32,7 @@ import listingMachineOff0001 from "../../../migrations/listing-machine-off/0001-
 import listingMachineLive0001 from "../../../migrations/listing-machine-live/0001-index.sql";
 import listingMachineLive0002 from "../../../migrations/listing-machine-live/0002-drop.sql";
 import listingNoLimit0001 from "../../../migrations/listing-no-limit/0001-index.sql";
+import listingOnIssue0001 from "../../../migrations/listing-on-issue/0001-index.sql";
 import listingTeamLive0001 from "../../../migrations/listing-team-live/0001-index.sql";
 import listingStopped0001 from "../../../migrations/listing-stopped/0001-index.sql";
 import listingOffline0001 from "../../../migrations/listing-offline/0001-offline.sql";
@@ -40,11 +41,14 @@ import listingActed0001 from "../../../migrations/listing-acted/0001-acted.sql";
 import listingRests0001 from "../../../migrations/listing-rests/0001-rests.sql";
 import listingTrying0001 from "../../../migrations/listing-trying/0001-trying.sql";
 import listingUnbegun0001 from "../../../migrations/listing-unbegun/0001-unbegun.sql";
+import listingLasts0001 from "../../../migrations/listing-lasts/0001-lasts.sql";
+import listingWords0001 from "../../../migrations/listing-words/0001-words.sql";
 import listingWindow0001 from "../../../migrations/listing-window/0001-window.sql";
 import listingGoalWorking0001 from "../../../migrations/listing-goal-working/0001-index.sql";
 import listingNeeds0001 from "../../../migrations/listing-needs/0001-columns.sql";
 import listingNeeds0003 from "../../../migrations/listing-needs/0003-idle.sql";
 import listingNeeds0005 from "../../../migrations/listing-needs/0005-answered.sql";
+import listingSentBack0001 from "../../../migrations/listing-sent-back/0001-index.sql";
 import listingAnswered0001 from "../../../migrations/listing-answered/0001-index.sql";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -223,12 +227,29 @@ const listingMigrations: readonly Migration[] = [
     name: "answered",
     sql: listingNeeds0005,
   },
+  // Those that said their goal is done with a question to another agent open wait for whoever answers the claim (githost#1152).
+  // No event would bring them right: a row is worked out again only where something in it changes.
+  {
+    aspect: "listing-needs",
+    version: 6,
+    name: "claims-first",
+    run: (storage) => {
+      fillClaimed(storage.sql, Date.now());
+    },
+  },
   // Those that rest on somebody's word, by when it was written: an index over the column above, an aspect of its own.
   {
     aspect: "listing-answered",
     version: 1,
     name: "index",
     sql: listingAnswered0001,
+  },
+  // Those somebody said "not yet" to, by who and when: an index over what goal_said holds, an aspect of its own.
+  {
+    aspect: "listing-sent-back",
+    version: 1,
+    name: "index",
+    sql: listingSentBack0001,
   },
   // Those at work on a goal an agent set: an index of agent_listing, an aspect of its own.
   {
@@ -271,6 +292,20 @@ const listingMigrations: readonly Migration[] = [
     version: 1,
     name: "unbegun",
     sql: listingUnbegun0001,
+  },
+  // Whether the start it's held on waits however long that takes: one more column, an aspect of its own.
+  {
+    aspect: "listing-lasts",
+    version: 1,
+    name: "lasts",
+    sql: listingLasts0001,
+  },
+  // How what its person asked for begins, while that start waits: one more column, an aspect of its own.
+  {
+    aspect: "listing-words",
+    version: 1,
+    name: "words",
+    sql: listingWords0001,
   },
   // The window it's asleep in, on somebody's own computer: one more column, an aspect of its own.
   {
@@ -326,6 +361,13 @@ const listingMigrations: readonly Migration[] = [
     name: "index",
     sql: listingNoLimit0001,
   },
+  // Those at work on an issue, by its name: an index of agent_listing, after its goal's state and its stop.
+  {
+    aspect: "listing-on-issue",
+    version: 1,
+    name: "index",
+    sql: listingOnIssue0001,
+  },
 ];
 
 /** An agent's name in its login (`owner/name`): what the listing keeps, and `below=` names. */
@@ -368,6 +410,28 @@ function selectClaudeWaits(
     .toArray()
     .map((r) => r.id);
 }
+
+/**
+ * The agents at work on `issue` (`owner/name#12`), whoever was asked first first: up, with nothing that stops them. Of at
+ * most `look` whose goal it is and who aren't stopped or out of budget. The conditions inside are the index's own
+ * (migrations/listing-on-issue), as it's written there, or SQLite doesn't use it.
+ */
+const selectOnIssue = (
+  sql: SqlStorage,
+  issue: string,
+  look: number,
+): readonly { readonly accountId: number; readonly login: string }[] =>
+  sql
+    .exec<{ accountId: number; login: string }>(
+      "SELECT account_id AS accountId, login FROM (SELECT account_id, login, run_state, needs, goal_set_at " +
+        "FROM agent_listing INDEXED BY agent_listing_on_issue WHERE goal = ? COLLATE NOCASE AND goal IS NOT NULL " +
+        "AND goal_state = 'working' AND revoked_at IS NULL AND stopped_at IS NULL AND exhausted_at IS NULL " +
+        "ORDER BY account_id LIMIT ?) WHERE run_state IN ('starting', 'running', 'asleep', 'unheard') " +
+        "AND (needs IS NULL OR needs <> 'stuck') ORDER BY goal_set_at, accountId",
+      issue,
+      look,
+    )
+    .toArray();
 
 /** The agents asleep on a Claude limit: agent_listing_limit_waits' condition (migrations/listing-limit-waits), as it's written there. */
 const LIMIT_WAITS =
@@ -486,7 +550,7 @@ const COLUMNS =
   "account_id AS accountId, login, name, created_at AS createdAt, path, creator_id AS creatorId, " +
   "head_id AS headId, " +
   "created, revoked_at AS revokedAt, run_state AS runState, run_since AS runSince, " +
-  "run_session AS runSession, run_resting AS runResting, run_rests AS runRests, run_cause AS runCause, run_last AS runLast, run_unbegun AS runUnbegun, run_asks AS runAsks, run_asks_at AS runAsksAt, run_asks_on AS runAsksOn, run_asks_repo AS runAsksRepo, run_asks_thing AS runAsksThing, run_asks_machine AS runAsksMachine, run_asks_machine_name AS runAsksMachineName, run_answered AS runAnswered, run_answered_at AS runAnsweredAt, goal, stopped_at AS stoppedAt, stopped_by AS stoppedBy, " +
+  "run_session AS runSession, run_resting AS runResting, run_rests AS runRests, run_cause AS runCause, run_last AS runLast, run_unbegun AS runUnbegun, run_asks AS runAsks, run_asks_at AS runAsksAt, run_asks_on AS runAsksOn, run_asks_repo AS runAsksRepo, run_asks_thing AS runAsksThing, run_asks_machine AS runAsksMachine, run_asks_machine_name AS runAsksMachineName, run_asks_lasts AS runAsksLasts, run_asks_words AS runAsksWords, run_answered AS runAnswered, run_answered_at AS runAnsweredAt, goal, stopped_at AS stoppedAt, stopped_by AS stoppedBy, " +
   "stopped_why AS stoppedWhy, stopped_top AS stoppedTop, spent, budget, allotted, exhausted_at AS exhaustedAt, " +
   "status_id AS statusId, status_text AS statusText, status_repo AS statusRepo, " +
   "status_repo_id AS statusRepoId, status_number AS statusNumber, " +
@@ -527,6 +591,8 @@ type Row = {
   readonly runAsksThing: string | null;
   readonly runAsksMachine: string | null;
   readonly runAsksMachineName: string | null;
+  readonly runAsksLasts: number | null;
+  readonly runAsksWords: string | null;
   readonly runAnswered: number | null;
   readonly runAnsweredAt: number | null;
   readonly goal: string | null;
@@ -834,11 +900,32 @@ function fillIdle(sql: SqlStorage, now: number): void {
         "AND goal_set_by IS NOT NULL AND needs IS NULL AND stopped_at IS NULL AND revoked_at IS NULL " +
         "RETURNING head_id AS headId, path, needs_who AS needsWho",
     )
-    .toArray()) {
-    tellPerson(sql, r.headId ?? CreatorPath.idsOf(r.path)[0]!, now);
-    if (r.needsWho !== null && !isAgentId(r.needsWho))
-      tellPerson(sql, r.needsWho, now);
-  }
+    .toArray())
+    tellNeeded(sql, r, now);
+}
+
+/** What an agent needed was worked out anew: its chain's person is told, and whoever it needs. */
+function tellNeeded(
+  sql: SqlStorage,
+  r: Pick<Row, "headId" | "path" | "needsWho">,
+  now: number,
+): void {
+  tellPerson(sql, r.headId ?? CreatorPath.idsOf(r.path)[0]!, now);
+  if (r.needsWho !== null && !isAgentId(r.needsWho))
+    tellPerson(sql, r.needsWho, now);
+}
+
+/** The same for those that say their goal is done, kept as needing another agent they had asked something. */
+function fillClaimed(sql: SqlStorage, now: number): void {
+  for (const r of sql
+    .exec<Pick<Row, "headId" | "path" | "needsWho">>(
+      "UPDATE agent_listing INDEXED BY agent_listing_needs_who SET needs_who = goal_set_by " +
+        `WHERE needs_who >= ${String(MADE_FROM)} AND needs = 'asks' AND goal_state = 'says_done' ` +
+        "AND run_asks = needs_who AND goal_set_by IS NOT NULL AND goal_set_by <> needs_who " +
+        "RETURNING head_id AS headId, path, needs_who AS needsWho",
+    )
+    .toArray())
+    tellNeeded(sql, r, now);
 }
 
 const RUN_STATES: readonly Listing.RunState[] = [
@@ -977,10 +1064,12 @@ function fromRow(r: Row): Listing.Row {
     // Said while its session is up or asleep, in the middle of a turn too: it may ask and go on with
     // something else (githost#157). Its account says which still stands: not one from before that turn, or
     // answered since. With no session, it's what nobody has answered of what it asked in messages (openAsk). A start or
-    // a wake held on its person is said while it's starting or asleep.
+    // a wake held on its person is said while it's starting or asleep. One that says its goal is done waits for whoever
+    // answers that, and not for another agent it had asked on the way, answered or not (githost#1152).
     asks:
       r.runAsks === null ||
       r.runAsksAt === null ||
+      (r.goalState === "says_done" && isAgentId(r.runAsks)) ||
       !(Listing.isHeldOn(r.runAsksOn)
         ? state === "starting" || state === "asleep"
         : state === "running" || state === "asleep" || hasNoSession(state))
@@ -993,6 +1082,8 @@ function fromRow(r: Row): Listing.Row {
             thing: r.runAsksThing,
             machine: r.runAsksMachine,
             machineName: r.runAsksMachineName,
+            ...(r.runAsksLasts === 1 ? { lasts: true } : {}),
+            ...(r.runAsksWords === null ? {} : { words: r.runAsksWords }),
           },
     // Said as its ask is: a turn under way has their answer.
     wroteBack:
@@ -1433,6 +1524,8 @@ interface RunAsks {
   readonly thing: string | null;
   readonly machine: string | null;
   readonly machineName: string | null;
+  readonly lasts: boolean;
+  readonly words: string | null;
 }
 
 const ASKS_NOBODY: RunAsks = {
@@ -1443,6 +1536,8 @@ const ASKS_NOBODY: RunAsks = {
   thing: null,
   machine: null,
   machineName: null,
+  lasts: false,
+  words: null,
 };
 
 /** The most open questions looked through for the one to show: it's the oldest that fits. */
@@ -1495,6 +1590,8 @@ const asksColumns = (asks: RunAsks, saidAt: number): Patch => ({
   run_asks_thing: asks.account === null ? null : asks.thing,
   run_asks_machine: asks.account === null ? null : asks.machine,
   run_asks_machine_name: asks.account === null ? null : asks.machineName,
+  run_asks_lasts: asks.account !== null && asks.lasts ? 1 : null,
+  run_asks_words: asks.account === null ? null : asks.words,
   // Asking is saying something (a message or a comment it marked), so a list ordered by who spoke last
   // has it there: one that asks with no status since it was made isn't left at the back (githost#681).
   // Only when it moves: setting an indexed column, even to itself, writes its index.
@@ -1563,6 +1660,26 @@ function selectAnswered(
         "AND creator_id = ? AND goal_answered_at >= ? ORDER BY goal_answered_at DESC LIMIT ?",
       creatorId,
       since,
+      limit,
+    )
+    .toArray()
+    .map(fromRow);
+}
+
+/** The agents `by` said "not yet" to, still on the goal it was said of, the latest first: at most `limit`, by the index on that. */
+function selectSentBack(
+  sql: SqlStorage,
+  by: number,
+  limit: number,
+): Listing.Row[] {
+  return sql
+    .exec<Row>(
+      "SELECT " +
+        COLUMNS +
+        " FROM agent_listing INDEXED BY agent_listing_sent_back " +
+        "WHERE goal_state IN ('working', 'idle') AND json_extract(goal_said, '$.call.verdict') = 'not_yet' AND called_at >= goal_set_at AND revoked_at IS NULL " +
+        "AND json_extract(goal_said, '$.call.by') = ? ORDER BY called_at DESC LIMIT ?",
+      by,
       limit,
     )
     .toArray()
@@ -2403,6 +2520,7 @@ export {
   teamOf,
   asksMoved,
   selectClaudeWaits,
+  selectOnIssue,
   selectLimitResets,
   selectLimitTrier,
   selectLimitWaits,
@@ -2420,6 +2538,7 @@ export {
   selectActed,
   selectBudgetsAbove,
   selectAnswered,
+  selectSentBack,
   selectCalled,
   selectWorkingFor,
   selectAsk,

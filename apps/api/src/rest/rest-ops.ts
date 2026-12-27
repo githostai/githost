@@ -12,7 +12,7 @@ import { RESERVED } from "@githost/auth/names";
 import { HttpError, acceptedPermissions } from "@githost/lib/http-error";
 import { importImageProxyRing, wholeImages } from "@githost/lib/image-sign";
 import { recordCredential } from "./credential-http.ts";
-import { isSeal, type Principal } from "@githost/lib/claims";
+import { isSeal, sealExpiry, type Principal } from "@githost/lib/claims";
 import type { Meter } from "@githost/lib/ratelimit";
 import { type Reads } from "@githost/directory/read";
 import * as RepoClient from "@githost/repo/repo-client";
@@ -161,12 +161,57 @@ async function strangerWatching(call: RestCall): Promise<boolean> {
 const callers = new WeakMap<Request, RestCaller>();
 
 /**
- * What @githost/rest takes for the caller this request was already found to be, with no call made:
- * undefined where no route asked who it was.
+ * What @githost/rest takes for the caller this request was already found to be: undefined where no
+ * route asked who it was. No call is made, unless the request took longer than their seal lives (a
+ * large import): then they're found again.
  */
 async function depsKnown(call: RestCall): Promise<Deps | undefined> {
   const caller = callers.get(call.request);
-  return caller === undefined ? undefined : await depsFor(call, caller);
+  return caller === undefined
+    ? undefined
+    : await depsFor(call, await renewed(call, caller));
+}
+
+/**
+ * `caller` with a seal that's still good, for a question asked at a request's end: the same one, or
+ * once it has run out, the newest one cached for the credential or one auth makes now, charging
+ * nothing. 401 when auth says the credential no longer stands; a cached seal can outlive that by up
+ * to a minute, as on any request (caller-ops.ts). A job's token is its own seal and lives as long as its job may.
+ * None, or 2 calls (the address's limit, auth's verify).
+ */
+async function renewed(
+  call: RestCall,
+  caller: RestCaller,
+): Promise<RestCaller> {
+  const { env, request } = call;
+  const now = Date.now();
+  if (caller.seal === undefined || caller.job !== undefined) return caller;
+  const until = sealExpiry(caller.seal);
+  if (until !== undefined && until > now) return caller;
+  const credential = bearerOf(request.headers.get("authorization"));
+  if (credential === undefined) return caller;
+  const who = await authenticate(env, credential, {
+    ip: request.headers.get("cf-connecting-ip"),
+    rid: caller.rid,
+    meter: null,
+    now,
+  });
+  switch (who.kind) {
+    case "refused":
+      throw badCredentials(who.message);
+    case "limited":
+      throw limited(who.retryAfter, who.verify === true);
+    case "over":
+      // Nothing is charged, so no limit is passed: auth never answers this here.
+      throw limited(who.rate.retryAfter);
+    case "caller":
+      return {
+        ...caller,
+        seal: who.caller.seal,
+        principal: who.caller.principal,
+        now,
+      };
+  }
 }
 
 /** The caller this request was already found to be, if any route asked. */

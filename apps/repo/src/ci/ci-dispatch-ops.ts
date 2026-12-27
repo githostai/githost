@@ -643,6 +643,7 @@ async function sendDue(context: Repo.Context, now: number): Promise<void> {
           access,
           MergeQueuePath.domainPath,
           d.body.sha,
+          null,
           now,
         );
     const next = CiDispatchSql.selectNextDue(sql);

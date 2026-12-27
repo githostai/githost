@@ -175,8 +175,13 @@ function beganWords(
     }).line;
   }
   if (isComputerWaits(r.waits))
-    return heldWords({ on: "computer", name: "its computer", waits: r.waits })
-      .line;
+    // Whoever presses Start is a person, whose start waits however long it takes (githost/githost#1156).
+    return heldWords({
+      on: "computer",
+      name: "its computer",
+      waits: r.waits,
+      lasts: true,
+    }).line;
   return `Started. ${agent} starts when its computer takes it, in a few seconds.`;
 }
 

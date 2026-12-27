@@ -578,6 +578,57 @@ describe("connecting an OAuth client to mcp", () => {
     );
   });
 
+  it("refuses a code or a refresh token another client brings, which still work for their own", async () => {
+    const code = await approvedCode();
+    const theirs = await tokenCall({
+      client_id: LYING_CLIENT_ID,
+      grant_type: "authorization_code",
+      code,
+      redirect_uri: CLIENT_REDIRECT,
+      code_verifier: VERIFIER,
+    });
+    expect([theirs.status, field(theirs.body, "error_description")]).toEqual([
+      400,
+      "code issued to another client",
+    ]);
+    const pair = await exchangeCode(code);
+    const refresh = String(field(pair.body, "refresh_token"));
+    const refreshed = await tokenCall({
+      client_id: LYING_CLIENT_ID,
+      grant_type: "refresh_token",
+      refresh_token: refresh,
+    });
+    expect([
+      refreshed.status,
+      field(refreshed.body, "error_description"),
+      field(refreshed.body, "refresh_token"),
+    ]).toEqual([400, "refresh token issued to another client", undefined]);
+    expect(
+      (await tokenCall({ grant_type: "refresh_token", refresh_token: refresh }))
+        .status,
+    ).toBe(200);
+  });
+
+  it("refuses a code that has run out, and one kind of token as another", async () => {
+    const code = await approvedCode();
+    await runInDurableObject(stubOf("person"), (_i, { storage }) => {
+      storage.sql.exec("UPDATE ConnectorCode SET expiresAt = ?", Date.now());
+    });
+    expect(field((await exchangeCode(code)).body, "error_description")).toBe(
+      "code expired",
+    );
+    const pair = await exchangeCode(await approvedCode());
+    const refresh = String(field(pair.body, "refresh_token"));
+    const access = String(field(pair.body, "access_token"));
+    expect((await exchangeCode(refresh)).status).toBe(400);
+    for (const not of [access, await approvedCode()])
+      expect(
+        (await tokenCall({ grant_type: "refresh_token", refresh_token: not }))
+          .status,
+      ).toBe(400);
+    expect((await verify(access)).status).toBe(200);
+  });
+
   it("rotates refresh tokens, allows one retry, and revokes on any other reuse", async () => {
     const pair = await exchangeCode(await approvedCode());
     const refresh = String(field(pair.body, "refresh_token"));

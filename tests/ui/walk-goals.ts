@@ -32,7 +32,7 @@ export default async function walk({
   await Promise.all([
     page.waitForURL(/answered=/),
     row("agents-routes")
-      .getByRole("button", { name: "Mark the goal met" })
+      .getByRole("button", { name: "Done", exact: true })
       .click(),
   ]);
   await page.waitForLoadState("load");

@@ -1,0 +1,25 @@
+---
+/**
+ * Call it off, for a start that waits for a computer however long that takes (githost/githost#1156): what was asked
+ * last night may not be wanted this morning. Quieter than the way to get it going, which it stands after.
+ *
+ * @example <CallItOff login="mara/night-build" shown="night-build" />
+ */
+import { agentPath } from "../../lib/format";
+import Button from "../Button.astro";
+
+interface Props {
+  login: string;
+  /** Its name as the page says it. */
+  shown: string;
+  size?: "sm" | "md";
+}
+const { login, shown, size = "sm" } = Astro.props;
+---
+<form method="post" action={`${agentPath(login)}/call-off`} data-live-key="call-off">
+  <input type="hidden" name="back" value={Astro.url.pathname + Astro.url.search} />
+  <Button type="submit" size={size} variant="invisible">Call it off<span class="sr-only">: {shown} won't start</span></Button>
+</form>
+<style>
+  form { margin: 0; }
+</style>

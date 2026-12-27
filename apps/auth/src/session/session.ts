@@ -813,12 +813,14 @@ interface SessionListHeld {
   } | null;
   /** Since when, in ms. */
   readonly since: number;
+  /** Its computer is offline and a person asked for it, so it waits however long that takes. Absent: it ends after 15 minutes (githost#1156). */
+  readonly lasts?: true | undefined;
 }
 
 /** What holds a start, as its machine's `starting` answer says it to whoever opened the page. */
 interface SessionMachineHeld extends Pick<
   SessionListHeld,
-  "on" | "reason" | "machine"
+  "on" | "reason" | "machine" | "lasts"
 > {
   /** It waits on them: their codespace, or their computer. */
   readonly mine: boolean;
@@ -1465,6 +1467,18 @@ interface AnswerWords {
   readonly from: number;
 }
 
+/** The pictures the agent's tools gave it between a message and its last words after it, that are still kept. */
+interface AnswerPictures {
+  /** The last few, oldest first: GET /transcripts/:session/pictures/:id, and its size where that's known. */
+  readonly newest: readonly {
+    readonly id: string;
+    readonly width?: number | undefined;
+    readonly height?: number | undefined;
+  }[];
+  /** How many came before them; 0 too where one of these is gone, since the ones before went first. */
+  readonly more: number;
+}
+
 /**
  * What the agent answered to a message from a person (GET /answers, githost/githost#874). With neither `first` nor
  * `last`, it has read it and said nothing: yet, or at all once `over`.
@@ -1474,6 +1488,8 @@ interface AnswerView extends AnswerAsk {
   readonly first?: AnswerWords | undefined;
   /** The last it said in the turn that read it, as far as it has arrived, once the agent rests and where that isn't `first`. */
   readonly last?: AnswerWords | undefined;
+  /** What it looked at in that turn, once it rests and has said something (githost/githost#1145). Left out: none that githost knows of. */
+  readonly pictures?: AnswerPictures | undefined;
   /** The turn that read it, or its session, has ended, and what it said has had time to arrive: no more comes. */
   readonly over: boolean;
   /**
@@ -1543,6 +1559,8 @@ interface SessionDef extends SessionRef {
   readonly startedBy: number;
   readonly goal: SessionGoal | null;
   readonly message: string | null;
+  /** Who said `message`, where that isn't its starter: a start with nothing to say keeps an earlier one's words. */
+  readonly saidBy?: number | undefined;
   readonly renews: string | null;
   readonly resumes: string | null;
   /** A mod's start; left out, by hand. */
@@ -2092,6 +2110,8 @@ interface SessionMachineAsk {
   readonly runner: { readonly name: string; readonly displayName: string };
   /** Since when it has been held on them. */
   readonly at: number;
+  /** Offline, and a person asked for the start, so it waits however long that takes. Absent: it ends after 15 minutes (githost#1156). */
+  readonly lasts?: true | undefined;
 }
 
 const isMachineName = (v: unknown): v is string =>
@@ -2128,7 +2148,16 @@ function machineAskOf(v: unknown): SessionMachineAsk | null {
       (reason === "offline" || cannotStartOf(reason) !== null)
   )
     return null;
-  return { account, on, reason, runner: { name, displayName }, at };
+  return {
+    account,
+    on,
+    reason,
+    runner: { name, displayName },
+    at,
+    ...(reason === "offline" && Reflect.get(v, "lasts") === true
+      ? { lasts: true as const }
+      : {}),
+  };
 }
 
 /** `PUT /session/machine-ask`'s body: the ask, or null when nothing holds a start on a person now. */
@@ -2488,6 +2517,7 @@ export type {
   SubagentState,
   SubagentTaken,
   AnswerAsk,
+  AnswerPictures,
   AnswerView,
   AnswerWords,
   Answers,

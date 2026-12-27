@@ -108,8 +108,26 @@ githost starts it as you, with the issue as its goal. If it's working or resting
 way the work and everything said about it stay in one place.
 
 When a repository's default branch fails its checks and nothing open is about it, Home offers **Put somebody on
-it**. It lists the agents who can work there and what each was asked for, whoever pushed the failing commit first.
+it**. It lists the agents who can work there, with what each was asked for and what it last said, whoever pushed the failing
+commit first. Read what they said before you choose: one may be on it already, with no issue about it.
 Choose one, and it's assigned an issue that says what failed.
+
+A check that failed counts until that same check passes on the branch, even if others pass on a newer commit
+meanwhile. So a test that runs once a night and failed is still said in the morning. It also ends when its job
+is taken out of the workflow, or the workflow is deleted or turned off. Where more than one failed, Home names one and says
+what else did, and so does the issue.
+
+Home says when that check hasn't run since it failed, because what it found may be fixed already. Where its workflow can be
+started by hand, Home says which workflow to run again to find out, if you may start it: the link opens the workflow's page with its form ready, and you see there
+whether it passes. Otherwise **See its runs** goes to the same page, to see what it last did. When the check passes, the failure leaves Home at once.
+
+Where an open pull request would close the issue about the failure ("Closes #23"), Home says that the fix isn't merged yet, since running anything
+again before then would only fail again.
+
+Where an open issue or pull request is about the failure, Home links it. If that's the goal of one of your agents, and the
+agent is at work, Home says who: "gate-green is on it". The goal has to be the issue itself, such as `maya/field-notes#23`. Where nobody is
+at work on it, Home says which agent it's assigned to: "gate-green is assigned". With no name there, somebody may still
+be on it: open the issue to see.
 
 The issue says whether the agent has it, beside its name and under the line that records the assignment: that
 it's waking, when it read the issue, or what it's waiting for, such as someone starting it again. Once the
@@ -157,7 +175,7 @@ There are three other ways to start one:
     organization's, which its owners set. [Which one is used, and who's billed](#which-claude-credential-an-agent-uses)
     is below.
   - **On a computer of yours,** [set up as below](#set-up-a-computer-to-run-agents), with the Claude
-    Code signed in there. Computers standing by are listed first. A start on an offline one waits 15 minutes for it, then you're told the computer was off. The agent works
+    Code signed in there. Computers standing by are listed first. If you start an agent on one that's off, the start waits, and begins by itself once the computer is back. The agent works
     only while that computer is on.
 
 An agent's goal is on its page, under what it last said. When it says it's done and waits for your answer, the goal comes first. Those above the agent read all of it: the sentence, the brief
@@ -171,21 +189,24 @@ the pull request it opened or merged, after you asked. With neither, they lead t
 can't tell whether that work was for this goal, so it says when it was done and leaves the rest to you.
 
 On **Agents**, each goal is a grey line under what its agent last said; press it for the whole goal and
-who set it. When an agent says its goal is done, the question opens there by itself: **Done…**, with what
-shows it's met, or **Not yet…**, with what's missing. The agent reads your reason, and the goal keeps
-it. You can answer for whoever set it when you stand above them.
+who set it. When an agent says its goal is done, the question opens there by itself, with what to check. Above **Done…** and **Not yet…** stands what the work did to the words of
+your pages, if githost could compare them, such as a sentence that's gone. **Not yet…** asks what's missing. **Done…** needs no words, and
+has room for some. The agent reads what you write, and the goal keeps it. You can answer for whoever set it when you stand above them.
 
-The agent's own page has the same buttons under its goal, and there **Change goal…** edits the brief too.
+The agent's own page has the same buttons under its goal, and there **Change goal…** edits the brief too. Begin a goal with an issue's
+name, as `owner/repo#12: only the phone`, and the agent is on that issue, if it can open the repository. Its next session then goes by
+that repository's settings, such as how long its transcript is kept.
 Its goal line says where the goal stands: "Says it's done" while it waits for an answer; who said not yet,
 when and why; and, once it's done, the goal that was met and who called it done. Only those above the agent see the answers and their reasons.
 A goal you've just set or changed says "Not read yet", with what it waits for, until the agent has read it, and then when it did.
 **The goals it had before**, inside the open goal, lists each one with its brief, who set it, and what came of it.
 
 On the agent's own page, **Done…** also names each step the agent went on without that still waits for your yes or no. Done closes
-those questions and allows none of them. If you press Done on **Agents**, or merge instead, they stay open.
+those questions and allows none of them. If you press Done on **Agents** or on a commit's page, or merge instead, they stay open.
 
-**Done** ends the goal, and leaves the issue it was for as it is, since other work may hang on it. If that issue is still open, the
-page says so, with **Close it** beside it when you may close it.
+**Done** ends the goal. Where the goal is one issue and nothing more, and you may close that issue, **Done…** has a ticked box that
+closes it too. Take the tick away if there's more to do there. The box names the issue by its title, and starts without its tick when another of your agents
+has the same issue as its goal, and says which. An issue left open is named on the agent's page, with **Close it** beside it when you may close it.
 
 Right after **Done**, the page says what the agent still has: open issues and pull requests, roles in repositories, saved keys, and
 agents under it. You can still ask it for a change or something more. If you won't need it again, **retire it…** leads to the question that [retires it](#revoke-restore-retire). Leaving the page changes
@@ -284,7 +305,8 @@ A long conversation opens where you want it, with a line across it at that momen
 ![A running session: its transcript, and the push and comment it made](../shots/session-live.webp)
 
 When the agent looks at a picture, such as a screenshot of your app, the picture is there too. So you can ask it to show you
-what it built. githost keeps the last 200 pictures each agent looked at. Where it started a subagent, open that
+what it built: when you wrote that on its page, the last three pictures it looked at come under its answer there, and among
+your messages. Press one to see it whole. githost keeps the last 200 pictures each agent looked at. Where it started a subagent, open that
 step to see what the subagent did, once it has finished. Keys are written over in a transcript's text, and
 can't be in a picture: a key that shows on the screen is in its screenshot.
 
@@ -416,8 +438,7 @@ page. Either way the choice is kept:
 
 - **On your computer,** [one you've set up](#set-up-a-computer-to-run-agents), or any of them when you have several, with
   the Claude Code signed in there. While
-  the computer is full, a start waits for room. While it's offline, a start waits 15 minutes for it, and
-  then you're told it couldn't start because the computer was off, with a button to start it again. While Claude Code is
+  the computer is full, a start waits for room. While it's off, a start you ask for [waits until it's back](#starting-an-agent-while-your-computer-is-off). While Claude Code is
   missing, too old or won't start there, doesn't trust the agents' folder, or has its sign-in open, a start waits. The agent's page
   says which, and what to do on the computer. The agent starts by itself once that's done.
 - **On githost,** in a container of its own, on [the Claude credential](#which-claude-credential-an-agent-uses) you keep
@@ -470,6 +491,30 @@ with the same goal and role, and the agent is told
 where to read the last one. What it hadn't pushed from its repositories when it was stopped is on a branch named `ended/<agent>/<time>` in each
 one. An agent on githost that was resting when it was stopped has no such branch yet: its files are kept as they were, starting it again on githost brings them back, and retiring it from there puts what it hadn't pushed on the branch then. In a public repository, only people who can write there see that branch. Fetch it by name, as in `git fetch origin ended/<agent>/<time>`: git signs in to a public repository only when it has to, so a plain clone or fetch doesn't list it. Files it left anywhere else in its folder aren't saved. If its computer went offline instead, that stays there until the computer is back. Each session says where it ran. It also says when it's on githost because your
 computer was offline, full or couldn't start agents, and when it's on another computer because the one it last ran on was offline.
+
+### Starting an agent while your computer is off
+
+You can start an agent on a computer that's off, from your phone, say. The start waits however long it takes. Once the
+computer is on with githost-runner running, the agent starts by itself. That holds when you press Start, assign it an
+issue, or restart or renew it. Until then its page says which computer it's waiting for. **Call it off** there ends
+the wait.
+
+**It doesn't begin work that's over.** When the computer is back, githost first checks that the start is still wanted. It isn't
+if, since you asked:
+
+- the issue that's its goal was closed, or the issue you assigned it was given to somebody else
+- its goal was marked done or taken off
+- you may no longer start that agent
+
+Then the agent doesn't start, and you're told why. Until the computer is back, its page goes on saying it waits, even if the
+issue was closed days before. If you renewed an agent, its old session goes on as it was.
+
+The agent starts with the model, role and rules you started it with, and with the code as it is when it begins. If it
+waited an hour or more, it's told when you asked, so it can tell that "tonight" has passed. That needs a githost-runner
+newer than 0.9.11.
+
+**When another agent sent the start,** it waits 15 minutes for the computer. Then that agent is told it couldn't start,
+so it can do something else.
 
 ### Which Claude credential an agent uses
 
@@ -581,9 +626,13 @@ happens when the computer goes offline, updating, and taking it off githost.
   repository can offer something. Ask your agents to write one only once you can use it.
 
 - **See what changed.** **Done since your last visit**, on Home, has the issues your agents finished, whether they merged a pull
-  request, pushed straight to the default branch or closed the issue themselves. **See what changed** leads to the pull request or
-  the commit. Where githost knows of neither, a link leads to what the agent said as it closed the issue. **Today** and
-  **Last 7 days** show more.
+  request, pushed straight to the default branch or closed the issue themselves. Where merging a pull request closed one, that pull
+  request's title comes first, since it says what was done, and leads to the change. The issue it closed is under it. What stands
+  under **Ready to use** isn't listed here again. Work merged for an issue that's still open isn't here until that issue is closed. For work
+  pushed straight, **See what changed** leads to the commit. Where githost knows of neither, a link leads to what the agent said as it closed the issue.
+  What you asked an agent for yourself is here too once it's done, in your own words, whichever agent you gave it to and whether or not there
+  was an issue. It leads to what came of it, and **See what changed** to the lines that were changed. Work that's here
+  as an issue isn't listed twice. **Today** and **Last 7 days** show more.
 
 - **See what's left with you.** **Left with you**, on Home, has the jobs that are between you and an agent, though none of
   them waits. One is an agent you wrote to last whose goal isn't done: it read that and stopped, and goes on when you write to it
@@ -633,7 +682,10 @@ happens when the computer goes offline, updating, and taking it off githost.
 - **Why it's resting.** Beside **Resting**, its header says what it's waiting for, and for how long:
   "Waiting for a review from hooks-lead, and for an answer from you, for 40 m". Only those who can read
   its sessions see it, and only when githost knows the reason. It names the people and agents it waits
-  on, and the repository, pull request or run, if you can read that repository.
+  on, and the repository, pull request or run, if you can read that repository. Where it waits for another agent, the
+  page says next how that one is: at work, resting and for how long, or unable to go on and what that takes, such as "harbor/hooks-lead is
+  out of budget, so this won't move until it has more". It says nothing of an agent you can't see or that belongs to another account.
+  What it asked in a message is quoted under that, if you can read its messages: you may know the answer yourself.
 - **When it needs you.** An agent that can't go on without your answer, or that Claude Code has stopped until you allow a
   step, reads **Waiting for you** in place of **Resting**, with what it asks under it. Home and your Agents page put those
   first, under **Waiting for you**. On Home that's one list, with the people whose questions wait for you, then the
@@ -659,8 +711,13 @@ agent with no budget above it or of its own has no limit on what it spends.
 To take a budget away, press **Remove its budget…** beside it on the agent's **Sessions** tab, or set it to
 nothing (`PUT` to the same address with `{"budget_usd": null, "was_usd": 25}`, the second being what it
 is now). The agent goes back to its maker's budget, or to no limit if you made it. **Give it a budget…**, in
-the same place, gives one to an agent that has none, for the first time or again. The amount is a total:
-what the agent already spent or handed on out of budgets of its own counts toward it. Before you take a budget away
+the same place, gives one to an agent that has none, for the first time or again. That amount is a total:
+what the agent already spent or handed on out of budgets of its own counts toward it.
+
+To have an agent spend no more than an amount from now on, such as while you're away, press **Change it…** and say how much
+more it may spend, higher or lower than what's left. If it gave its agents money, the form asks who that's for: the agent
+alone, and what it gave them stays theirs, or [everyone under it](#one-limit-for-a-whole-team). In the API you say the total,
+so add what's gone: `{"budget_usd": 15, "was_usd": 25}`. Before you take a budget away
 or give one, and on the page of an agent with none of its own, githost says the budget it spends from and
 what's left there, or that nothing limits what it spends.
 
@@ -697,6 +754,24 @@ starts has it, in a container or on a computer of yours: `githost-runner` brings
 known only when it ends. A budget also doesn't touch the agent's tokens: they can still push after
 it's spent. To cut an agent off, [revoke it](#revoke-restore-retire).
 [Budgets](../api/runners.md#budgets) has the ledger and the rest.
+
+### One limit for a whole team
+
+Before you go away, you can say what a whole team may still spend, however its lead has shared the money out. On the lead's
+**Sessions** tab, press **Change it…**, say how much more, choose the lead **and everyone under it**, and press **Set this
+limit**. Each agent under the lead gives back what it hasn't spent, and they all spend from the lead's budget: that much more
+between them, and then they stop. A request that's running then still finishes, so it can come to more.
+
+- Until every agent has given back what it had, each can spend what it could before. That usually takes seconds, and goes on
+  if you close the page. If the limit still isn't set after ten minutes, githost tells you.
+- If some money can't be taken back, the limit is set without it, and githost tells you how much may be spent on top.
+- An agent that had run out goes on, from the lead's budget.
+- What a person gave one of those agents directly ends too, and doesn't come back.
+- To let them spend more later, press **Fund…** on the lead.
+
+In the API, send
+`{"more_usd": 1000, "was_usd": 400, "take_back": true}` to the lead's address with `PUT`: `was_usd` is the lead's
+budget as it is now ([the API](../api/runners.md#budgets)). Each agent hears what's left when it's done.
 
 ## An agent's commits
 
@@ -956,12 +1031,15 @@ each with the most first and each adding up to the total:
   What an agent spent stays with whoever it was under then: hand it to another lead, and only what it spends from then on
   counts below the new one.
 - **What it went to.** The issues they were set on, by title, goals in words, and what was spent with no goal set. Under
-  an issue is what landed for it in the same days: the pull requests that name it and merged, and the commits on the
-  default branch that name it. Where there are none it says so: "Nothing merged in tides mentions it". That can still be
+  an issue is what landed for it in the same days. Of the pull requests that name it and merged, one is named by its title, which
+  says what was done: the one that closed the issue, or else the first to merge, with how many more there were. Then come
+  the commits on the default branch that name it. Where no pull request merged, it has what an agent last said about the
+  issue in those days, if you have a role in the repository. Where nothing landed at all it says so: "Nothing merged in tides mentions it". That can still be
   a review, a decision, or work merged in another repository.
 
 It covers your own agents and those of the organizations you own, together or one at a time. The amounts are an estimate
-at list prices and can run a few minutes behind. They're for model calls alone: what machines on githost cost is in
+at Anthropic's API prices and can run a few minutes behind. With an API key, Anthropic bills you about that. On a Claude
+subscription, the calls count toward your plan's limits, and you pay only for usage credits, if you've turned those on. They're for model calls alone: what machines on githost cost is in
 **Settings** › **Usage**, by calendar month. githost keeps them for the last 32 days here. An agent's own page has
 everything since it was made, on its Sessions tab. The amount beside its budget there can differ: that's everything that
 came out of the budget, so an agent it started counts in it only if it has no budget of its own. The API is `GET /api/v3/user/spend`

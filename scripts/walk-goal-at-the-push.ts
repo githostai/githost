@@ -104,14 +104,16 @@ export default async function walk(w: Walk): Promise<void> {
         await shot(as, true);
         check(
           `${as}: the request from its goal, how that's known, and the lost rule`,
-          t.includes("The commits don't name this request.") &&
-            t.includes("had it as its goal when it pushed.") &&
+          t.includes("was working on this when it pushed.") &&
             t.includes("You asked for") &&
             t.includes(KEEP) &&
             t.includes(`Gone ${LOST}`) &&
             t.includes("The work took 2 commits, compared here as one:") &&
             !t.includes("Add a map") &&
-            (await page.locator("h1.ch-title").innerText()) === TITLE,
+            (await page.locator("h1.ch-title").innerText()) === TITLE &&
+            (await page.locator(".ch-one-of").innerText()).startsWith(
+              "One of 2 commits for this: ",
+            ),
           t.slice(0, 900),
         );
         const over = await page.evaluate<number>(
@@ -131,12 +133,56 @@ export default async function walk(w: Walk): Promise<void> {
     page.url().includes("rates.html") && page.url().includes(tidy),
     page.url(),
   );
+  // Its line says whose page it is, and doubts only what githost hasn't recorded on main (githost#1142).
+  const barOf = async (): Promise<string> =>
+    (await page.locator(".rp-who").innerText()).replace(/\s+/g, " ");
+  const finished = page.url();
+  for (const width of [390, 1440])
+    for (const colorScheme of ["light", "dark"] as const) {
+      const as = `the-page-${String(width)}-${colorScheme}`;
+      await page.setViewportSize({ width, height: 844 });
+      await page.emulateMedia({ colorScheme });
+      await page.goto(finished);
+      await page.waitForTimeout(800);
+      await shot(as);
+      const said = await barOf();
+      check(
+        `${as}: its line says that it's in the repository, as of that commit`,
+        said.includes(`in ${REPO}, as of commit ${tidy.slice(0, 7)}`) &&
+          !said.includes("maybe"),
+        said,
+      );
+    }
+  const aside = String(
+    (
+      await tool(team, token, "commit_files", {
+        repo: REPO,
+        branch: `aside-${HIRE}`,
+        from: "main",
+        message: "Another one",
+        edits: [
+          { path: `${HIRE}/aside.html`, content: pageOf(RULES), base: null },
+        ],
+      })
+    )["commit"],
+  );
+  await page.goto(
+    `${base}/${REPO}/blob?ref=${aside}&path=${encodeURIComponent(`${HIRE}/aside.html`)}`,
+  );
+  await shot("aside");
+  check(
+    "a commit that's only on another branch may not be part of it, as before",
+    (await barOf()).includes(
+      `From commit ${aside.slice(0, 7)}, maybe not part of ${REPO}`,
+    ),
+    await barOf(),
+  );
   await page.goto(`${base}/${REPO}/commit/${map}`);
   const t = (await page.locator("main").innerText()).replace(/\s+/g, " ");
   await shot("next-goal", true);
   check(
     "what it pushed under the next goal is for that one, alone",
-    t.includes("The commit doesn't name this request.") &&
+    t.includes("was working on this when it pushed.") &&
       t.includes("A map of the harbor") &&
       !t.includes(LOST) &&
       !t.includes("The work took"),
@@ -221,7 +267,9 @@ export default async function walk(w: Walk): Promise<void> {
         (await words
           .getByRole("link", { name: "See the page, hut.html" })
           .isVisible()) &&
-          (await page.locator(".ch-see").allInnerTexts()).join(" / ") ===
+          (await page.locator(".ch-see, .wt-top").allInnerTexts()).join(
+            " / ",
+          ) ===
             `See the pages with their changes: hut.html, rates.html / 1 sentence is gone: ${LOST}`,
         (await words.innerText()).slice(0, 600),
       );

@@ -93,13 +93,36 @@ const MAX_LANDED = 30;
 /** Pull requests, and commits, one of them looks at. */
 const LANDED_LOOK = 50;
 
+/** Of an issue's statuses, the newest looked at for one that names it first and wasn't taken back. */
+const LAST_SAID_LOOK = 5;
+/** Characters of it answered, at most. */
+const LAST_SAID_TEXT = 400;
+
 /** What landed for an issue since an instant: work on the default branch that names it. */
 interface SaidLanded {
   readonly pulls: number;
   readonly commits: number;
   /** Where there's more than LANDED_LOOK of either to look at, so each count is at least that many. */
   readonly more: boolean;
+  /**
+   * The one of those pull requests to name: the one that closed the issue, or else the first merged. Absent where
+   * none merged, and where the caller may not read pull requests.
+   */
+  readonly pull?:
+    | { readonly number: number; readonly title: string }
+    | undefined;
+  /**
+   * With no such pull request: the last thing an agent said it was doing for the issue, where that was since then: its
+   * first paragraph, LAST_SAID_TEXT of it at most. Only for a caller with a role here who reads issues and pull requests,
+   * and absent where those words name another repository: never an earlier one in its place.
+   */
+  readonly said?:
+    | { readonly by: number; readonly at: number; readonly text: string }
+    | undefined;
 }
+
+/** How many agents an issue somebody may close says have it as their goal: the one whose goal is being answered, and two more. */
+const MAX_GOAL_OF = 3;
 
 /** Of the pull requests a `GET /statuses/issues?leftSince=` names, how many say what's left to do, or that the caller asked for changes: the first of each. */
 const MAX_LEFT = 30;
@@ -114,6 +137,11 @@ interface SaidIssueNow {
   readonly closedAt: number | null;
   /** Only of an open issue the caller may close, by their role or as its author. */
   readonly mayClose?: true | undefined;
+  /**
+   * Only where it was asked for, with `mayClose`, of the first MAX_LANDED: agents whose goal it is, at most MAX_GOAL_OF, where they answer to
+   * the caller (goals-held.ts): closing it would close it under them. Absent where there's none to tell.
+   */
+  readonly goalOf?: readonly number[] | undefined;
   /** Only where it was asked for, of an issue. */
   readonly landed?: SaidLanded | undefined;
   /** Only where it was asked for, of a pull request merged since then: the caller merged it. */
@@ -140,4 +168,14 @@ export type {
   SaidList as List,
   SaidNow as Now,
 };
-export { LANDED_LOOK, MAX_ISSUES, MAX_LANDED, MAX_LEFT, MAX_PAGE, NOW_AGENTS };
+export {
+  LANDED_LOOK,
+  LAST_SAID_LOOK,
+  LAST_SAID_TEXT,
+  MAX_GOAL_OF,
+  MAX_ISSUES,
+  MAX_LANDED,
+  MAX_LEFT,
+  MAX_PAGE,
+  NOW_AGENTS,
+};

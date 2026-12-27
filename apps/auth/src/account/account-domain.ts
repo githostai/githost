@@ -1019,6 +1019,8 @@ class AccountDomain extends DurableObject<Env> {
         return await SessionDomain.postRemoved(access, request);
       case "POST /session/back":
         return await SessionDomain.postBack(access, request);
+      case "POST /session/stands":
+        return await SessionDomain.postStands(access, request);
       case "POST /session/claude-saved":
         return await SessionDomain.postClaudeSaved(access, request);
       case "POST /session/limit-passed":
@@ -1180,6 +1182,10 @@ class AccountDomain extends DurableObject<Env> {
         return await BudgetDomain.postFund(access, request);
       case "POST /budget/above":
         return await BudgetDomain.postAbove(access, request);
+      case "POST /budget/gather":
+        return await BudgetDomain.postGather(access, request);
+      case "POST /budget/gathered":
+        return await BudgetDomain.postGathered(access, request);
       case "PUT /budget":
         return await BudgetDomain.putBudget(access, request);
       case "POST /connector/codes":

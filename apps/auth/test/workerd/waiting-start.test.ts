@@ -251,7 +251,10 @@ async function issueStands(stands: boolean): Promise<void> {
     env.RepoDomain.getByName("r" + String(REPO)),
     async (_instance, state) => {
       await state.storage.put("answers:GET /issues/7/still-assigned", [
-        { status: 200, body: { stands } },
+        {
+          status: 200,
+          body: { stands, open: stands, closedAt: stands ? null : WROTE_AT },
+        },
       ]);
     },
   );

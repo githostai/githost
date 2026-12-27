@@ -1864,6 +1864,46 @@ describe("the merged reads", () => {
       ],
       unread: [],
     });
+    // One the reader may close says which of their agents have it as their goal, by name, and none that's retired (githost#1142).
+    await runInDurableObject(
+      env.RepoDomain.getByName("r" + String(REPOS.personRepo)),
+      (_i: RepoDomain, { storage: { sql } }: DurableObjectState) => {
+        sql.exec(
+          "INSERT INTO issue_numbers (number, kind, at) VALUES (4, 'issue', 1)",
+        );
+        sql.exec(
+          "INSERT INTO issues (number, is_pull, title, body, author_id, author_relation, state, created_at, updated_at) VALUES (4, 0, 'Mend the drawer', '', ?, 'none', 'open', 1, 1)",
+          A.member,
+        );
+        for (const id of [2 ** 30 + 9101, 2 ** 30 + 9102])
+          sql.exec(
+            "INSERT INTO agent_goals (agent_id, owner_id, number, set_by, at) VALUES (?, ?, 4, ?, 1)",
+            id,
+            A.member,
+            A.member,
+          );
+      },
+    );
+    await addAccount(env.directory, { id: A.member, login: "lisa" });
+    for (const [id, name, retired] of [
+      [2 ** 30 + 9101, "drawer", null],
+      [2 ** 30 + 9102, "rested", 5],
+    ] as const)
+      await env.directory
+        .prepare(
+          "INSERT OR REPLACE INTO agents (id, owner_id, name, name_lc, maker_id, retired_at) VALUES (?1, ?2, ?3, ?3, ?2, ?4)",
+        )
+        .bind(id, A.member, name, retired)
+        .run();
+    const mine = await service(
+      "POST",
+      "/reads/named",
+      await readsClaim("member"),
+      { refs: [{ owner: "mona", name: "kiosk", number: 4, closing: true }] },
+    );
+    const [found] = (await mine.json<Reads.NamedAnswer>()).found;
+    expect(found?.mayClose).toBe(true);
+    expect(found?.goalOf).toEqual(["lisa/drawer"]);
     // Not a member: the private repository's issue is as absent as the one that isn't there.
     const stranger = await testSeal({
       iss: "api",
@@ -3475,6 +3515,37 @@ describe("what a merge got done, for Home (githost#218)", () => {
     ).toEqual([
       [7, 12],
       [1, 5],
+    ]);
+  });
+
+  it("says what the pull request that closed it is called, where it's known (githost#1133)", async () => {
+    await runInDurableObject(
+      env.TenantDomain.getByName("t" + String(A.org)),
+      (_: TenantDomain, state: DurableObjectState) => {
+        // 6 is an issue: nothing calls it a pull request.
+        for (const [number, kind] of [
+          [5, "pull"],
+          [6, "issue"],
+        ] as const)
+          state.storage.sql.exec(
+            "INSERT INTO reviews (repo_id, number, kind, state, title, author_id, involved, updated_at) " +
+              "VALUES (?, ?, ?, 'closed', 'Show tomorrow''s tides', ?, '[]', 0)",
+            REPOS.orgRepo,
+            number,
+            kind,
+            A.person,
+          );
+      },
+    );
+    await deliver(A.org, { kind: "repo", id: REPOS.orgRepo }, [
+      closed(1, REPOS.orgRepo, 1, 5),
+      closed(2, REPOS.orgRepo, 2, 6),
+    ]);
+    expect(
+      (await doneFor("person")).closed.map((o) => [o.issue, o.pullTitle]),
+    ).toEqual([
+      [2, undefined],
+      [1, "Show tomorrow's tides"],
     ]);
   });
 

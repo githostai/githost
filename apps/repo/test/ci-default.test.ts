@@ -1466,6 +1466,22 @@ describe("the default branch's events", () => {
 });
 
 describe("what a push to the default branch writes of its workflows", () => {
+  it("is a name no longer than a run keeps, and the file's path where it has none", async () => {
+    const file = (n: string, name: string) => ({
+      path: `.github/workflows/${n}.yml`,
+      content: `name: ${name}\non: [push]\n`,
+    });
+    const w = await withFiles([file("a", "x".repeat(400)), file("b", '""')]);
+    await drain(w, Date.now());
+    const names = await withAccess(w, ({ context }) =>
+      context.sql
+        .exec<{ name: string }>("SELECT name FROM ci_workflows ORDER BY path")
+        .toArray()
+        .map((r) => r.name),
+    );
+    expect(names).toEqual(["x".repeat(255), ".github/workflows/b.yml"]);
+  });
+
   it("is what changed in them, and nothing when they're as they were", async () => {
     const files = (types: string) =>
       ["a", "b", "c", "d"].map((n) => ({

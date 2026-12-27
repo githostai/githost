@@ -1,7 +1,14 @@
 // What an agent gave as showing that its goal is done, as whoever decides Done or Not yet reads it (githost/githost#157):
 // what to call each thing, and where it opens. The agent names them itself, as `owner/name#12` or an address. Pure.
 import type * as Goal from "@githost/auth/goal";
-import { commitPath, issuePath, pullPath, short } from "../format.ts";
+import {
+  commitPath,
+  issuePath,
+  pullFilesPath,
+  pullPath,
+  short,
+} from "../format.ts";
+import type { Finished } from "../went-out.ts";
 import { refKey, type RefsNow, type StatusRef } from "../status-refs.ts";
 
 /** One thing that shows it, as a page says it. */
@@ -71,6 +78,7 @@ export function commitNamed(
 ): {
   readonly name: string;
   readonly repo: string;
+  readonly oid: string;
   readonly href: string;
 } | null {
   const url = addressOf(ref);
@@ -86,7 +94,48 @@ export function commitNamed(
     : {
         name: `${short(oid.toLowerCase())} in ${repo}`,
         repo,
+        oid: oid.toLowerCase(),
         href: commitPath(repo, oid.toLowerCase()),
+      };
+}
+
+/** The one commit that's all they gave to show it; null for anything else. */
+export function onlyCommit(
+  evidence: readonly Pick<Goal.Evidence, "ref">[],
+  origin: string,
+): ReturnType<typeof commitNamed> {
+  const [shown, ...more] = evidence;
+  return shown === undefined || more.length > 0
+    ? null
+    : commitNamed(shown.ref, origin);
+}
+
+/** Where what showed a goal done opens. */
+export interface ShownPaths {
+  readonly page: string;
+  readonly changes: string;
+  readonly work: Finished;
+}
+
+/** The page here of the pull request or commit that `shown` names, and where what it changed is; null for one that's somewhere else, or no name of one. */
+export function shownPaths(
+  shown: Pick<Goal.Evidence, "kind" | "ref">,
+  origin: string,
+): ShownPaths | null {
+  const pull = onlyPull([shown], origin);
+  if (pull !== null)
+    return {
+      page: pullPath(pull.repo, pull.number),
+      work: { repo: pull.repo, pull: pull.number },
+      changes: pullFilesPath(pull.repo, pull.number),
+    };
+  const commit = commitNamed(shown.ref, origin);
+  return commit === null
+    ? null
+    : {
+        page: commit.href,
+        changes: commit.href,
+        work: { repo: commit.repo, oid: commit.oid },
       };
 }
 
@@ -98,6 +147,21 @@ export const shownRefs = (
     const at = namedBy(ref);
     return at === null ? [] : [{ repo: at.repo, number: at.number }];
   });
+
+/**
+ * The commit they show it by, the last where there are several: its page answers for the whole job. Null where they name
+ * none, or name some in two repositories: one page would speak for half of it.
+ */
+export const lastCommit = (
+  evidence: readonly Pick<Goal.Evidence, "ref">[],
+  origin: string,
+): { readonly repo: string; readonly oid: string } | null => {
+  const named = evidence.flatMap(({ ref }) => commitNamed(ref, origin) ?? []);
+  const last = named.at(-1);
+  return last === undefined || named.some((c) => c.repo !== last.repo)
+    ? null
+    : last;
+};
 
 /** The one pull request or issue that's all they gave to show it, as auth's `answeredOn` takes it; null for anything else. */
 export function onlyPull(

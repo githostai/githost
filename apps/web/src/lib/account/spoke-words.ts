@@ -57,6 +57,10 @@ export interface Spoke {
       readonly name: string;
       readonly displayName: string;
     } | null;
+    /** That start waits for the computer however long it takes; undefined where it ends by itself after a while. */
+    readonly lasts?: true | undefined;
+    /** How what the viewer asked for begins, in their own words, while that start waits; undefined for anyone else's. */
+    readonly words?: string | undefined;
   } | null;
   /**
    * Whom it asked has written back, by account id, and it hasn't gone on yet: `asks` is null then. Nothing says
@@ -136,6 +140,27 @@ export const justAnswered = (
   (asks.on === null || asks.on === "message");
 
 /**
+ * A goal as it stands once `viewer`'s own Done or Not yet, sent at `at` from this page, is counted: the list hears of the
+ * answer a moment after it's sent, and until then the row would ask them again (githost#1142). Their reason isn't known
+ * here, so it's empty. A goal the agent said is done again since then waits for them anew.
+ */
+export const goalAnsweredNow = (
+  goal: HeldGoal,
+  verdict: "done" | "not_yet",
+  viewer: string,
+  at: number,
+): HeldGoal =>
+  goal.state !== "says_done" || goal.claimedAt === null || goal.claimedAt > at
+    ? goal
+    : {
+        ...goal,
+        state: verdict === "done" ? "done" : "working",
+        claimedAt: null,
+        shows: [],
+        lastCall: { verdict, by: viewer, at, reason: "", pull: null },
+      };
+
+/**
  * Whether a goal said to be met waits for `viewer`'s Done or Not yet: they set it, or its agent answers to them
  * directly. One that an agent above it set is that agent's to answer, as on Home (githost#157): anyone above may still
  * answer it where it's shown, and if that agent can't, that agent itself needs them. `creator` is whom it answers to.
@@ -151,6 +176,19 @@ export const goalWaitsOn = (
   [goal.setBy, creator].some(
     (who) => who?.toLowerCase() === viewer.toLowerCase(),
   );
+
+/**
+ * At rest after saying its goal is met, which waits for `viewer`: a list's row marks it as theirs, like one that asked
+ * them something (githost#1152). One still at work is said to be working, as one that asked and goes on is.
+ */
+export const restsForAnswer = (
+  a: Pick<Spoke, "working" | "retired" | "goal" | "creator">,
+  viewer: string | null,
+): boolean =>
+  !a.working &&
+  !a.retired &&
+  a.goal !== null &&
+  goalWaitsOn(a.goal, a.creator, viewer);
 
 /**
  * An agent that needs whoever answers for it: something stopped it, it isn't getting what's sent, it waits for the
@@ -252,6 +290,10 @@ export interface HeldAsk {
   readonly head: string;
   readonly line: string;
   readonly at: { readonly href: string; readonly label: string } | null;
+  /** The start waits however long that takes, so whoever may end it is offered to call it off (githost/githost#1156). */
+  readonly lasts: boolean;
+  /** How what the viewer asked it for begins, in their own words, where they did. */
+  readonly asked?: string | undefined;
 }
 
 /**
@@ -278,10 +320,13 @@ export function heldAsk(
     person,
     mine,
     asleep,
+    lasts: asks.lasts,
   });
   return {
     head: words.head,
     line: words.line,
+    lasts: asks.lasts === true,
+    ...(asks.words === undefined ? {} : { asked: asks.words }),
     at:
       mine &&
       asks.machine !== null &&
@@ -427,6 +472,8 @@ export interface HeldGoal {
   readonly version: number | null;
   /** When the agent said it's done; null where it hasn't. */
   readonly claimedAt: number | null;
+  /** What it gave then to show it; empty where it gave nothing, or hasn't said so. */
+  readonly shows: readonly { readonly ref: string }[];
   /** Since when it has been stopped with this goal not done, and nobody it answers to has written to it; null where it isn't. */
   readonly idleSince: number | null;
   /** The last answer anyone gave it. */

@@ -311,7 +311,11 @@ void test("a window's session, once ended, waits for somebody to type there: no 
 
 void test("an agent whose codespace was deleted didn't fail, and waits for a press: no message starts it (githost#860)", () => {
   const deleted = { why: "person", at: 2, found: null } as const;
-  const of = (stopCause: string, nativeId: string | null = "n1") =>
+  const of = (
+    stopCause: string,
+    nativeId: string | null = "n1",
+    resumes: string | null = null,
+  ) =>
     headerOf(
       facts({
         sessions: {
@@ -319,6 +323,7 @@ void test("an agent whose codespace was deleted didn't fail, and waits for a pre
             {
               ...endedSession,
               nativeId,
+              resumes,
               message: "Read the tide tables",
               endedWhy: "its codespace was deleted",
               stopCause,
@@ -355,6 +360,11 @@ void test("an agent whose codespace was deleted didn't fail, and waits for a pre
   assert.deepEqual(unbegun.state.neverBegan, {
     asked: { words: "Read the tide tables", by: null, at: 500 },
   });
+  // Unless it was to go on with an earlier conversation, which the next start still does.
+  assert.equal(
+    of("codespace-deleted", null, "s0").state.neverBegan?.goesOn,
+    true,
+  );
 });
 
 void test("writing wakes a resting agent for those it answers to, and for the rest once it has a budget (githost#902)", () => {
@@ -410,6 +420,10 @@ void test("its box says when it reads what's written: working, resting, and noth
       state: { ...head.state, state, why: null, ...over },
     });
   assert.equal(at("running"), "scout reads this after the step it's on.");
+  assert.equal(
+    at("running", { begins: true }),
+    "scout is starting. It reads this once it has.",
+  );
   // ines doesn't have it answer to her, and it has no budget: her words wait for its next turn (githost#902).
   assert.equal(at("done"), "scout is resting. It reads this in its next turn.");
   assert.equal(at("starting"), "scout is waking. It reads this as it starts.");
@@ -611,6 +625,39 @@ void test("a start queued on its person's own computer that's off waits for them
     heldOf({ ...queued, state: "running" }, queued, [laptop], "ada"),
     null,
   );
+  // Asked for by a person, it waits however long that takes, and can be called off (githost/githost#1156).
+  const lasts = heldOf(queued, queued, [laptop], "ada", true);
+  assert.equal(lasts?.lasts, true);
+  assert.match(lasts.words.line, /The agent starts by itself then, even days/);
+});
+
+void test("a start that wasn't wanted once its computer was back says why (githost/githost#1156)", () => {
+  const dropped: AgentSession = {
+    ...endedSession,
+    runner: "r1",
+    endedWhy: "failed: called off: its issue was closed while it waited",
+    stopCause: "called-off",
+    endedBy: null,
+  };
+  const { state } = headerOf(
+    facts({
+      sessions: {
+        sessions: [dropped],
+        compact: { state: "none", since: null, session: null },
+        live: undefined,
+        budget: null,
+        yourLogin: false,
+      },
+    }),
+    { id: 1, login: "ada" },
+    { fundedAt: null, now: 3_000 },
+    [],
+  );
+  assert.equal(state.label, "Didn't start");
+  assert.equal(
+    state.why,
+    "It wasn't started: its issue was closed while it waited",
+  );
 });
 
 void test("a start nobody took within the deadline says it didn't start, and what to do (githost#666)", () => {
@@ -790,7 +837,7 @@ void test("asleep on a computer that's off, its wake waits for as long as that t
   const head = of(null);
   assert.equal(
     head.held?.words.line,
-    "Waiting for you to start studio: turn it on and run githost-runner there. It carries on by itself then.",
+    "Waiting for you to start studio: turn it on and run githost-runner there. The agent carries on by itself then.",
   );
   assert.equal(waitsFor(head), "scout reads this once studio is back.");
   // It went offline without a word: the page says that, and that it may move.
@@ -916,6 +963,9 @@ void test("asked in a turn it's still working on, it's said to work, with what i
     after: "",
     at: null,
     answerAt: null,
+    awaited: null,
+    question: null,
+    wrote: null,
   } as const;
   const head = (
     asking: string | null,
@@ -1386,6 +1436,45 @@ void test("a review is news until the agent says again that its goal is done (gi
     }).reviewed;
   assert.deepEqual(head("working"), reviewed);
   assert.equal(head("says_done"), null);
+});
+
+void test("once it says it's done it waits for whoever answers that, and for no agent it had asked (githost#1148)", () => {
+  const live: AgentSession = {
+    ...endedSession,
+    state: "asleep",
+    endedAt: null,
+    endedWhy: null,
+    stopCause: null,
+    endedBy: null,
+  };
+  const head = (state: "working" | "says_done", asking: string) =>
+    seen({
+      goal: { state, stateAt: 2_000, setBy: "ines" },
+      resting: {
+        kind: "waiting",
+        clauses: [],
+        since: 2_000,
+        asking,
+        asked: null,
+        wroteBack: null,
+        reviewed: null,
+      },
+      sessions: {
+        sessions: [live],
+        compact: { state: "asleep", since: 2_000, session: "s1" },
+        live,
+        budget: null,
+        yourLogin: false,
+      },
+    }).stands;
+  const seenAs = (...of: Parameters<typeof head>) => {
+    const stands = head(...of);
+    return [stands?.is, stands?.who];
+  };
+  assert.deepEqual(seenAs("working", "ada/scout"), ["asking", "ada/scout"]);
+  assert.deepEqual(seenAs("says_done", "ada/scout"), ["says-done", "ines"]);
+  // What it asked a person is still theirs to answer.
+  assert.deepEqual(seenAs("says_done", "ada"), ["asking", "ada"]);
 });
 
 void test("written to just before it stopped with its goal open, it rests, and says when and by whom to whoever set it (githost#1067)", () => {

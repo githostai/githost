@@ -8,7 +8,7 @@
  * It names who pushed the file's newest change, or whose pull request it came of, and says "Not a githost page" for
  * all but a page wholly the reader's own agents' (lib/code/whose-page.ts `lineOf`). A commit that came in within a push
  * of others has nobody recorded, and then it says only where the page is. A pull request's version, or a bare
- * commit's, isn't said to be the repository's.
+ * commit's, isn't said to be the repository's, unless githost recorded that commit on the default branch.
  *
  * Nothing in it moves the page as it's used: what shows only once the page has saved something ("Saved in this browser,
  * not on githost", for the neighbor who fills in a list and thinks everybody sees it) has its room from the start, or on
@@ -28,7 +28,7 @@ import { viewerAccount } from "../lib/account/read";
 import type { Commit } from "../lib/api";
 import { lineOf, pushedByMe } from "../lib/code/whose-page";
 import type { Note } from "../lib/page";
-import { agentNamed, blobPath, framePath, openPath, pullFilesPath, rawPath, treePath } from "../lib/format";
+import { agentNamed, askedAt, blobPath, commitPath, framePath, openPath, pullFilesPath, rawPath, treePath } from "../lib/format";
 interface Props {
   repo: string;
   /** The repository's id: what the page keeps stays its own when the repository is renamed. */
@@ -48,15 +48,21 @@ interface Props {
   changes: readonly Commit[];
   /** Those are all its changes. */
   allChanges: boolean;
+  /** The default branch holds this version, by githost's own record. */
+  landed: boolean;
   fills?: boolean;
+  /** The reader may change the repository. */
+  works: boolean;
+  /** The commit whose page brought them here and asks whether its work is done (`?asked=`): the way back to that question. */
+  asked?: string | undefined;
   /** What was just done, as the file's page says above this: on a phone this covers it, so it's said here. */
   note?: Note | null;
 }
-const { repo, repoId, open, ref, version, commit = ref, pull, path, changes, allChanges, fills = false, note = null } = Astro.props;
+const { repo, repoId, open, ref, version, commit = ref, pull, path, changes, allChanges, landed, works, asked, fills = false, note = null } = Astro.props;
 const me = Astro.locals.me;
 // What they're called, one read, only where the commit's name is weighed against it. Unread, it's said as another's.
 const called = pushedByMe(changes, me?.name ?? null) && changes[0]?.author.name !== me?.name ? await viewerAccount(Astro.locals.services).then((u) => [u.name], () => []) : [];
-const about = { repo, version, changes, all: allChanges, me: me?.name ?? null, called, shown: (login: string) => agentNamed(login, undefined, undefined, me).shown };
+const about = { repo, version, changes, all: allChanges, landed, works, me: me?.name ?? null, called, shown: (login: string) => agentNamed(login, undefined, undefined, me).shown };
 const line = lineOf(about);
 const named = lineOf({ ...about, whole: true });
 const file = path.split("/").at(-1) ?? path;
@@ -85,13 +91,14 @@ const back = pull === undefined ? { href: treePath(repo, ref, folder), says: `Ba
       </Menu>
     </div>
     <Button size="sm" class="rp-code" href={code}>See its code</Button>
-    {!fills && <Button size="sm" class="rp-open" href={openPath(repo, ref, path, pull)}>Open it</Button>}
+    {!fills && <Button size="sm" class="rp-open" href={asked === undefined ? openPath(repo, ref, path, pull) : askedAt(openPath(repo, ref, path, pull), asked)}>Open it</Button>}
   </div>
   {note !== null && (
     <div class="rp-done" tabindex="-1" data-done>
       <Flash variant={note.kind === "ok" ? "success" : "danger"} live>{note.text}<AfterCommit repo={repo} ref={ref} path={path} url={Astro.url} /><button slot="actions" type="button" class="icon-btn" aria-label="Close" data-done-close><Icon name="x" /></button></Flash>
     </div>
   )}
+  {asked !== undefined && <p class="rp-asked ink-links"><a href={`${commitPath(repo, asked)}#answer-h`}>Say whether it's done</a> once you've looked.</p>}
   <p class="rp-says" role="status" data-says hidden></p>
   <div class="rp-page" data-page>
     <noscript><p class="panel-pad muted">This page runs with JavaScript, which is off in your browser. <a href={code}>See its code</a>.</p></noscript>
@@ -119,6 +126,7 @@ const back = pull === undefined ? { href: treePath(repo, ref, folder), says: `Ba
   .rp-named { padding-inline: var(--space-inline); overflow-wrap: anywhere; }
   .rp-see { display: none; }
   .rp-says { flex: none; margin: 0; padding: var(--space-inline) var(--pad-inline); font-size: var(--text-sm); background: var(--bg-attention-subtle); border-block-end: 1px solid var(--border-default); overflow-wrap: anywhere; }
+  .rp-asked { flex: none; margin: 0; padding: var(--space-inline) var(--pad-inline); font-size: var(--text-sm); border-block-end: 1px solid var(--border-default); }
   .rp-done { display: none; flex: none; padding: var(--space-inline) var(--pad-inline); }
   .rp-page { flex: 1; min-block-size: 0; }
   .rp-page :global(iframe) { display: block; inline-size: 100%; block-size: 100%; border: 0; background: #fff; color-scheme: normal; } /* global: the script makes the frame. White, as a browser's own page is before a page says otherwise */

@@ -20,6 +20,7 @@ const MAX_VIEWS: typeof Projects.MAX_VIEWS = 50;
 const MAX_PASTE: typeof Projects.MAX_PASTE = 50;
 const MAX_PASTE_REPOS: typeof Projects.MAX_PASTE_REPOS = 5;
 const MAX_COLLABORATORS: typeof Projects.MAX_COLLABORATORS = 100;
+const MAX_TEAMS: typeof Projects.MAX_TEAM_COLLABORATORS = 100;
 const MAX_OPTIONS: typeof Projects.MAX_OPTIONS = 50;
 const MAX_ITERATIONS_SAVED: typeof Projects.MAX_ITERATIONS_SAVED = 100;
 const MAX_COPIED_DRAFTS: typeof Projects.MAX_COPIED_DRAFTS = 100;
@@ -81,7 +82,8 @@ const GRID_ROWS =
 const READ = [anonymous, principal, MCP];
 const WRITE = [principal, MCP];
 
-const PROJECTS_ROUTES: readonly Route[] = [
+/** Each route with the rows it reads beside its Project's teams, which `withTeams` adds. */
+const ROUTES: readonly Route[] = [
   {
     aspect: "projects",
     method: "POST",
@@ -921,7 +923,8 @@ const PROJECTS_ROUTES: readonly Route[] = [
     path: "/base-role",
     accepts: WRITE,
     subrequests: 7,
-    rows: { read: 50 + 4 * MAX_COLLABORATORS, written: 30 },
+    // Every collaborator and team before and after: 737 read beside 100 of each (projects-rows.test.ts).
+    rows: { read: 50 + 4 * MAX_COLLABORATORS + 4 * MAX_TEAMS, written: 30 },
     summary:
       "{role: none | read | write | admin} (an admin's, an organization's Project): what every member may do here, recorded in the audit log → Projects.BaseRoleSet. 422 on a person's Project. The Tenant (1), and again for who has left or is blocked (1), the directory for its agents (1), and for items from other owners the directory (1) and two more owners' Tenants (2), then the directory, whose lists show members the Project by it (1).",
   },
@@ -931,10 +934,10 @@ const PROJECTS_ROUTES: readonly Route[] = [
     path: "/collaborators",
     accepts: WRITE,
     subrequests: 7,
-    // Every collaborator before and after, and a row and its index each changed: 323 read beside 100
-    // (projects-rows.test.ts).
+    // Every collaborator and team before and after, and a row and its index each changed: 836 read
+    // beside 100 of each (projects-rows.test.ts).
     rows: {
-      read: 100 + 5 * MAX_COLLABORATORS,
+      read: 100 + 5 * MAX_COLLABORATORS + 4 * MAX_TEAMS,
       written: 20 + 4 * MAX_COLLABORATORS,
     },
     summary:
@@ -948,9 +951,13 @@ const PROJECTS_ROUTES: readonly Route[] = [
     subrequests: 7,
     summary:
       "{teams: [{teamId, role}]} (an admin's, an organization's Project): each of its organization's teams given a role here, or none to take it away; a member of the team holds at least that role, as a person, never an agent → Projects.FramedCollaborators. At most MAX_TEAM_COLLABORATORS teams (422). 422 on a person's Project. The Tenant (1), and again for who has left or is blocked (1), the directory for its agents (1), and for items from other owners the directory (1) and two more owners' Tenants (2), then the directory's copy, for its lists and the team's page (1).",
-    // The Project, its fields, collaborators (≤ 100) and teams (≤ 100, read three times); written:
-    // each team changed (≤ 100) and its audit entry.
-    rows: { read: 800, written: 250 },
+    // Every collaborator and team before and after, and each team looked up as it's written; written:
+    // each team changed, and its audit entry, with their indexes: 1,624 read and 904 written for 100
+    // teams given a role at once (projects-rows.test.ts).
+    rows: {
+      read: 100 + 5 * MAX_COLLABORATORS + 13 * MAX_TEAMS,
+      written: 50 + 10 * MAX_TEAMS,
+    },
   },
 
   {
@@ -988,5 +995,17 @@ const PROJECTS_ROUTES: readonly Route[] = [
     rows: { read: 100 + 212, written: 0 },
   },
 ];
+
+/**
+ * What a caller's role costs besides: a team may have one here, so the Project's teams are read to say
+ * what the caller may do, on every route that takes a person or an agent. Added in one place, since a
+ * route that left it out held only for a Project without teams.
+ */
+const withTeams = (route: Route): Route =>
+  route.rows !== undefined && route.accepts.includes(principal)
+    ? { ...route, rows: { ...route.rows, read: route.rows.read + MAX_TEAMS } }
+    : route;
+
+const PROJECTS_ROUTES: readonly Route[] = ROUTES.map(withTeams);
 
 export { CONSTRUCT, PROJECTS_ROUTES, underMcp };

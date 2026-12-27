@@ -28,6 +28,7 @@ export async function readStatusLinks(
     ids = [],
     landedSince,
     leftSince,
+    closing = [],
   }: {
     readonly as?: "viewer" | "anyone";
     readonly ids?:
@@ -37,6 +38,8 @@ export async function readStatusLinks(
     readonly landedSince?: number | undefined;
     /** Ask what each pull request merged since then still leaves the reader to do too. */
     readonly leftSince?: number | undefined;
+    /** Those the page offers to close (closingOf), among the ones `said` names: whether the reader may by their exact role, and whose goal each is. */
+    readonly closing?: readonly StatusRef[] | undefined;
   } = {},
 ): Promise<RefsNow> {
   const refs = [
@@ -45,13 +48,19 @@ export async function readStatusLinks(
     ).values(),
   ].slice(0, ReadsClient.MAX_NAMED);
   const byId = ids.slice(0, ReadsClient.MAX_NAMED - refs.length);
+  const closes = new Set(closing.map(refKey));
   if (refs.length + byId.length === 0) return new Map();
   const answer = await s
     .withSeal(async (on) => {
       s.budget.spend("repo reads named");
       const { reads } = await s.rest(as === "anyone" ? null : on);
       return ReadsClient.named(reads, {
-        refs: [...refs.map(asked), ...byId],
+        refs: [
+          ...refs.map((r) =>
+            closes.has(refKey(r)) ? { ...asked(r), closing: true } : asked(r),
+          ),
+          ...byId,
+        ],
         landedSince,
         leftSince,
       });

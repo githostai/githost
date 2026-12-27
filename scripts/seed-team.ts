@@ -946,6 +946,7 @@ const PRS: Pr[] = [
     m: 30,
     checks: "pending",
     issue: "mainred",
+    closes: true,
     title: "The /agents system test reads the ready-for-you page",
     body: "Since the ready-for-you page merged, main's system test still looked for the roster's list and failed. It now reads the page's four parts.",
     files: {
@@ -2806,8 +2807,11 @@ function held(): void {
     });
   });
   at(13, "start night-build on it, turned off", async () => {
+    // Asked for in words and with no goal, which is the one Home can't say what it's for (githost/githost#1156).
     await call("POST", `/api/v3/users/${P}/night-build/sessions`, maraToken, {
       runner: hers,
+      message:
+        "Build the site tonight from main. If a page is over 200 KB, say which and what makes it large, and don't change anything yet.",
     });
   });
   // And one on the organization's laptop, which is off too: it waits for that, and for nobody (githost#763).
@@ -3575,6 +3579,8 @@ await step("the runner's report", async () => {
     })),
     disk_free: 182_400_000_000,
     budgets: true,
+    // Two of its agents stopped for this (Home says so), and its page has to agree.
+    claude_signed_in: false,
   });
 });
 

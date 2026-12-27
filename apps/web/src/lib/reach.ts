@@ -70,6 +70,8 @@ export interface ReachRead {
     reason: Session.MachineAskReason;
     /** Which one: to that person alone. */
     machine: { name: string; display_name: string } | null;
+    /** It waits however long that takes; absent where the start ends by itself after a while. */
+    lasts?: true | undefined;
   } | null;
   /** When the Claude usage limit it's waiting on resets; null: none, or not the viewer's to know. */
   limited_until: string | null;
@@ -467,6 +469,7 @@ function heldPieces(
     person: person === "" ? null : person,
     mine: person === viewer,
     asleep: state === "asleep",
+    lasts: held.lasts,
   }).line;
   if (machine === null || on !== "codespace" || asksNobody(reason))
     return [{ text: line }];

@@ -15,7 +15,7 @@ import { type Cause, causeRow } from "./causes.ts";
  * - `asking`: it can't go on until somebody answers.
  * - `says-done`: it says its goal is done, and waits for a Done or Not yet.
  * - `goal-not-done`: its turn ended with its goal not done, nothing is in its way, and nobody it answers to has
- *   written since. A word to it is all it takes.
+ *   written since. A word to it is all it takes. One that will go on by itself is `waiting`.
  * - `waiting`: between turns, for what `waits` names: something it started, somebody's review, a time it set.
  * - `goes-on`: something holds it, and it goes on by itself, at `until` where that's known.
  * - `stuck`: it can't go on until somebody puts right what `cause` names.
@@ -217,6 +217,14 @@ function waitsNow<W extends Who>({
     : { ...waits, started };
 }
 
+/** Whether something will wake it that nobody has to do: a time it set, or what it started coming to an end. */
+const goesOnByItself = (waits: StandingWaits<Who> | null): boolean =>
+  waits !== null && (waits.until !== null || waits.started !== null);
+
+/** Whether its session is one that such a thing would wake. */
+const goesOnFrom = (state: StandingFacts["session"]["state"]): boolean =>
+  state === "running" || state === "asleep";
+
 /** How an agent is at `now`, and what it needs. */
 function standsOf<W extends Who>(f: StandingFacts<W>, now: number): Stands<W> {
   const { session, turn } = f;
@@ -273,8 +281,16 @@ function standsOf<W extends Who>(f: StandingFacts<W>, now: number): Stands<W> {
   if (session.state === "starting")
     return { ...NOTHING, is: "starting", since: session.since };
   if (inTurn) return { ...NOTHING, is: "working", since: turn.since };
-  // A goal goes idle as a turn ends, so this holds where nothing says whether another has begun.
-  if (goal !== null && goal.state === "idle" && f.writtenSince !== true)
+  const waits = waitsNow(f);
+  // A goal goes idle as a turn ends, so this holds where nothing says whether another has begun. A later turn may have
+  // set a time to look again, or left something running: it goes on by itself then, and nobody has to write to it
+  // (githost#1155). A word of its own that it waits on isn't enough: a "thanks" is one too.
+  if (
+    goal !== null &&
+    goal.state === "idle" &&
+    f.writtenSince !== true &&
+    !(goesOnFrom(session.state) && goesOnByItself(waits))
+  )
     return {
       ...NOTHING,
       is: "goal-not-done",
@@ -293,7 +309,6 @@ function standsOf<W extends Who>(f: StandingFacts<W>, now: number): Stands<W> {
     return { ...NOTHING, is: "ended", since: session.since };
   const rested =
     session.state === "running" ? (turn?.since ?? null) : session.since;
-  const waits = waitsNow(f);
   if (waits !== null)
     return {
       ...NOTHING,

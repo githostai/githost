@@ -17,6 +17,7 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { HttpError } from "@githost/lib/http-error";
 import { mergeLeft } from "@githost/lib/merge-list";
+import * as GoalsHeld from "../goals/goals-held.ts";
 import * as ActedSql from "../acted/acted-sql.ts";
 import type { Answer as CanAnswer } from "../repo/can.ts";
 import { can, canEither, withheldBy } from "../repo/can.ts";
@@ -301,14 +302,58 @@ async function remove(
 }
 
 /**
+ * What landed for `number` since `since`, naming no pull request to a caller who may not read them. Where there's none to
+ * name, what an agent last said of the issue: somebody asking what the money gave has nothing else to go by
+ * (githost#1133). It's shown to fewer than list() shows it to, so that it needs no call: a role here, a credential that
+ * reads both kinds, and words that name no other repository.
+ */
+function landedOf(
+  context: Repo.Context,
+  number: number,
+  since: number,
+  { withheld, inside, lacks }: Pick<CanAnswer, "withheld" | "inside" | "lacks">,
+): Said.Landed {
+  const { sql, entity } = context;
+  const { pull, ...landed } = IssuesSql.selectLanded(
+    sql,
+    entity.repoId,
+    number,
+    since,
+    Said.LANDED_LOOK,
+  );
+  if (withheld.includes("pulls")) return landed;
+  if (pull !== undefined) return { ...landed, pull };
+  if (!inside || lacks.length > 0) return landed;
+  const last = SaidSql.list(sql, {
+    of: { kind: "issue", number },
+    before: null,
+    limit: Said.LAST_SAID_LOOK,
+  }).find(({ said }) => said.removed === null && said.first === null);
+  if (last === undefined || last.said.at < since) return landed;
+  // Not an earlier one in its place: it would read as the last thing said, and may no longer be so.
+  const names = namesOf(context, last);
+  if (names === "hidden" || names.length > 0) return landed;
+  const { agentId, at, text } = last.said;
+  const [first = ""] = text.trim().split(/\n\s*\n/);
+  return {
+    ...landed,
+    said: { by: agentId, at, text: first.slice(0, Said.LAST_SAID_TEXT) },
+  };
+}
+
+/**
  * `GET /statuses/issues`, without what's `withheld` from the caller, and which open issues they may close: with `since`, what landed for the first of them since then, and
  * with `left`, what the first pull requests merged since its `since` still leave for the caller, by what can() answered,
- * and when the caller asked for changes on the first open ones.
+ * and when the caller asked for changes on the first open ones. With `closing`, `caller` is their exact role, and the
+ * first ones they may close say whose goal they are.
  */
 function issues(
-  { context: { sql, entity } }: Repo.ContextAccess,
+  { context }: Repo.ContextAccess,
   numbers: readonly number[],
-  { withheld, role, subject }: Pick<CanAnswer, "withheld" | "role" | "subject">,
+  caller: Pick<
+    CanAnswer,
+    "withheld" | "role" | "subject" | "inside" | "lacks" | "byOrg"
+  >,
   since: number | undefined,
   left:
     | {
@@ -316,7 +361,10 @@ function issues(
         readonly caller: Pick<CanAnswer, "pushes" | "subject">;
       }
     | undefined,
+  closing: boolean,
 ): Said.IssueNow[] {
+  const { sql, entity } = context;
+  const { withheld, role, subject } = caller;
   const first = new Set(numbers.slice(0, Said.MAX_LANDED));
   const titles = IssuesSql.selectTitles(sql, numbers).filter(
     (t) => !withheld.includes(t.isPull ? "pulls" : "issues"),
@@ -368,24 +416,35 @@ function issues(
     subject.accountId !== null &&
     !entity.settings.archived &&
     (rank(role) >= rank("triage") || subject.accountId === authorId);
+  // Whoever is about to close it hears which of their agents it would be closed under (githost#1142).
+  const goalOf = (number: number): Pick<Said.IssueNow, "goalOf"> => {
+    if (!closing || subject.accountId === null || !first.has(number)) return {};
+    // A goal is told only to a credential that reads both kinds, as what an agent said is (landedOf).
+    if (caller.lacks.length > 0) return {};
+    const held = GoalsHeld.answering(
+      sql,
+      number,
+      {
+        accountId: subject.accountId,
+        ofOrg: caller.byOrg ? entity.ownerId : undefined,
+        writes: rank(role) >= rank("write"),
+      },
+      Said.MAX_GOAL_OF,
+    );
+    return held.length === 0 ? {} : { goalOf: held.map((h) => h.agentId) };
+  };
   return titles.map(({ number, authorId, ...now }) => ({
     issue: { number },
     ...now,
     ...(!now.isPull && now.state === "open" && closes(authorId)
-      ? { mayClose: true as const }
+      ? { mayClose: true as const, ...goalOf(number) }
       : {}),
     ...lefts.get(number),
     ...changes.get(number),
     ...(since === undefined || now.isPull || !first.has(number)
       ? {}
       : {
-          landed: IssuesSql.selectLanded(
-            sql,
-            entity.repoId,
-            number,
-            since,
-            Said.LANDED_LOOK,
-          ),
+          landed: landedOf(context, number, since, caller),
         }),
   }));
 }

@@ -257,8 +257,9 @@ describe("funding by an organization's agents", () => {
     await sendsBack(target.id);
     for (const f of [funders[0]!, funders[1]!])
       expect(await money(f)).toEqual({ spent: 1, allotted: 0, headroom: 9 });
+    // Of the $2.50 left, $2 is what people gave, new to f3, and $0.50 is what's left of f3's dollar.
     expect(await money(funders[2]!)).toEqual({
-      spent: 0,
+      spent: 0.5,
       allotted: 0,
       headroom: 11.5,
     });

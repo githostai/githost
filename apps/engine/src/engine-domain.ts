@@ -61,6 +61,7 @@ import type {
   MirrorResult,
   PackJobReport,
   ReachChanged,
+  Readable,
   TokensRule,
   Purpose,
   ReceiveHead,
@@ -278,6 +279,19 @@ function lazyOf(body: unknown, keys: readonly string[]): readonly string[] {
   return lazy;
 }
 
+/** What `body` says the repository holds (Sizing), as the headers a call to the engine is sized by (send). */
+function sizesOf(body: unknown): [string, number][] {
+  return (
+    [
+      [OBJECTS, "objects"],
+      [BYTES, "bytes"],
+    ] as const
+  ).flatMap(([name, f]): [string, number][] => {
+    const n: unknown = Reflect.get(Object(body), f);
+    return count(n) ? [[name, n]] : [];
+  });
+}
+
 /** A code search segment's R2 key (search.rs key_name), and an index build's prefix for its new one. */
 const SEGMENT_KEY = /^search\/[^/]+\/[A-Za-z0-9-]+\.seg$/;
 const SEGMENT_PREFIX = /^search\/[^/]+\/[A-Za-z0-9-]+$/;
@@ -295,6 +309,39 @@ const isSegment = (x: unknown, repo: string): x is SearchSegment => {
     count(Reflect.get(x, "bytes"))
   );
 };
+
+/**
+ * What a read by id is checked against (Readable, less its ids), of `repo`, whose listed packs are `live`; or what's
+ * wrong with it.
+ */
+function readableOf(
+  given: unknown,
+  repo: string,
+  live: ReadonlySet<string>,
+): Omit<Readable, "ids"> | string {
+  if (typeof given !== "object" || given === null)
+    return "readable is an object";
+  const reach: unknown = Reflect.get(given, "reach");
+  const fresh: unknown = Reflect.get(given, "fresh");
+  const sha256: unknown = Reflect.get(given, "reachSha256");
+  if (
+    reach !== null &&
+    (typeof reach !== "string" ||
+      !validReachKey(reach) ||
+      !reach.startsWith(`${repo}/`))
+  )
+    return "reach isn't a set of this repository";
+  if (!strings(fresh) || !fresh.every((k) => live.has(k)))
+    return "fresh packs are live packs";
+  // A set is read only with its hash, so one goes with the other.
+  if (reach === null)
+    return sha256 === undefined
+      ? { reach, fresh }
+      : "readable names no set, and gives a reachSha256";
+  if (typeof sha256 !== "string" || !/^[0-9a-f]{64}$/.test(sha256))
+    return "reachSha256 is its set's SHA-256 in hex";
+  return { reach, reachSha256: sha256, fresh };
+}
 
 /**
  * The job, checked against the grant: a repack merges only live packs (its scope's keys); a
@@ -393,33 +440,13 @@ function jobOf(raw: unknown, v: Verified): Job {
         return bad("A repack merges live packs");
       const given = get("readable");
       if (given === undefined) return { kind, merge, key: newKey() };
-      if (typeof given !== "object" || given === null)
-        return bad("A repack's readable is an object");
-      const reach: unknown = Reflect.get(given, "reach");
-      const fresh: unknown = Reflect.get(given, "fresh");
-      if (
-        reach !== null &&
-        (typeof reach !== "string" ||
-          !validReachKey(reach) ||
-          !reach.startsWith(`${v.claim.repo}/`))
-      )
-        return bad("A repack's reach isn't a set of this repository");
-      const sha256: unknown = Reflect.get(given, "reachSha256");
-      // A set is read only with its hash, so one goes with the other.
-      let reachSha256: string | undefined;
-      if (reach === null) {
-        if (sha256 !== undefined)
-          return bad("A repack that names no set gives no reachSha256");
-      } else if (typeof sha256 === "string" && /^[0-9a-f]{64}$/.test(sha256))
-        reachSha256 = sha256;
-      else return bad("A repack's reachSha256 is its set's SHA-256 in hex");
-      if (!strings(fresh) || !fresh.every((k) => live.has(k)))
-        return bad("A repack's fresh packs are live packs");
+      const readable = readableOf(given, v.claim.repo, live);
+      if (typeof readable === "string") return bad(`A repack's ${readable}`);
       return {
         kind,
         merge,
         key: newKey(),
-        readable: { reach, reachSha256, fresh },
+        readable,
       };
     }
     case "scan": {
@@ -1227,10 +1254,11 @@ export class EngineDomain extends DurableObject<EngineEnv> {
     const own: Record<string, unknown> =
       typeof params === "object" && params !== null ? { ...params } : {};
     const lazy = lazyOf(body, v.scope.keys);
-    if (action === "archive") return this.archive(v, own, lazy);
+    const sizes = sizesOf(body);
+    if (action === "archive") return this.archive(v, own, lazy, sizes);
     if (action === "merge" || action === "make")
-      return this.writing(v, action, own, lazy);
-    return this.codeCall(v, action, own, null, lazy);
+      return this.writing(v, action, own, lazy, sizes);
+    return this.codeCall(v, action, own, null, lazy, sizes);
   }
 
   /**
@@ -1244,6 +1272,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
     action: "merge" | "make",
     own: Record<string, unknown>,
     lazy: readonly string[],
+    sizes: readonly [string, number][],
   ): Promise<Response> {
     const repo = v.claim.repo;
     const key = own["key"];
@@ -1261,13 +1290,14 @@ export class EngineDomain extends DurableObject<EngineEnv> {
           action +
           " writes only on a push grant, under its repository's prefix",
       });
-    return this.codeCall(v, action, own, repo, lazy);
+    return this.codeCall(v, action, own, repo, lazy, sizes);
   }
 
   /**
    * The Container's code action, with the packs and the egress grants added, and the prefix it may
    * write: a merge's or a made object's, null for every read. `lazy` are the packs it fills only
-   * if the read names an object the others lack (lazyOf).
+   * if the read names an object the others lack (lazyOf). `sizes` (sizesOf): the first read of a repository may be
+   * the first call its engine gets, as a fork's is, and it starts at the size that holds the packs.
    */
   private async codeCall(
     v: Verified,
@@ -1275,6 +1305,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
     own: Record<string, unknown>,
     write: string | null,
     lazy: readonly string[],
+    sizes: readonly [string, number][],
   ): Promise<Response> {
     const egress = await this.egressFor(v, write !== null);
     const payload = JSON.stringify({
@@ -1287,6 +1318,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
     } satisfies Record<string, unknown>);
     const headers = new Headers({ "content-type": "application/json" });
     headers.set("x-githost-egress", egress.token);
+    for (const [name, n] of sizes) headers.set(name, String(n));
     return this.forward(
       v,
       `/engine/code/${encodeURIComponent(action)}`,
@@ -1367,6 +1399,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
     v: Verified,
     own: Record<string, unknown>,
     lazy: readonly string[],
+    sizes: readonly [string, number][],
   ): Promise<Response> {
     const { head, ...params } = own;
     const commit = params.commit;
@@ -1378,6 +1411,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
         { ...params, force },
         null,
         lazy,
+        sizes,
       );
       if (!built.ok) return built;
       const a: unknown = await built.json();
@@ -1470,6 +1504,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
               merge: job.merge,
               key: job.key,
               packs: v.scope.keys,
+              apart: job.apart,
               readable: job.readable,
             },
           }
@@ -1962,6 +1997,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
     const repo = v.claim.repo;
     const key = field("key");
     const object = field("object");
+    const size = field("size");
     const tips = field("tips");
     if (
       v.claim.write !== repo ||
@@ -1980,6 +2016,8 @@ export class EngineDomain extends DurableObject<EngineEnv> {
       !tips.every((t): t is string => typeof t === "string")
     )
       throw new HttpError({ status: 400, message: "tips must be ids" });
+    if (typeof size !== "number" || !Number.isSafeInteger(size) || size <= 0)
+      throw new HttpError({ status: 400, message: "size must be its bytes" });
     const egress = await this.egressFor(v, true);
     const headers = new Headers({
       "content-type": "application/json",
@@ -1988,14 +2026,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
         .map(([p, g]) => `${p}:${g}`)
         .join(","),
     });
-    for (const [name, f] of [
-      [OBJECTS, "objects"],
-      [BYTES, "bytes"],
-    ] as const) {
-      const n = field(f);
-      if (typeof n === "number" && Number.isSafeInteger(n) && n >= 0)
-        headers.set(name, String(n));
-    }
+    for (const [name, n] of sizesOf(body)) headers.set(name, String(n));
     // The repository's own facts for the checks a push gets (ImportRequest), passed on as the
     // native import takes them: the strings receive-pack's headers carry. A malformed one is the
     // caller's bug: refused, never dropped (dropping it would pass the import unchecked).
@@ -2008,6 +2039,12 @@ export class EngineDomain extends DurableObject<EngineEnv> {
     const head = field("head") ?? null;
     const pathGrant = field("pathGrant") ?? null;
     const tokens = tokensRuleOf(field("tokens"));
+    const readable = readableOf(field("readable"), repo, new Set(v.scope.keys));
+    if (typeof readable === "string")
+      throw new HttpError({
+        status: 400,
+        message: `An import's ${readable}`,
+      });
     if (
       !(
         updates === null ||
@@ -2033,8 +2070,10 @@ export class EngineDomain extends DurableObject<EngineEnv> {
       headers,
       JSON.stringify({
         object,
+        size,
         key,
         packs: v.scope.keys,
+        readable,
         tips,
         updates,
         current,
@@ -2337,6 +2376,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
     if (h.deepenNot.length > 0)
       headers.set("x-githost-deepen-not", h.deepenNot.join(","));
     if (h.follow === true) headers.set("x-githost-follow", "1");
+    for (const [name, n] of sizesOf(h)) headers.set(name, String(n));
     for (const [k, val] of Object.entries(this.waitHeaders(v, req)))
       headers.set(k, val);
     const body = joined(

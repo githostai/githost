@@ -110,14 +110,15 @@ commits aren't here lists none in GraphQL, where its `files` are `null`.
 
 ### Imports: `/api/repos/:owner/:repo/imports` (writers)
 
-A repository's history can arrive as an import: a git bundle (v2 or v3) or a pack of any size,
+A repository's history can arrive as an import: a git bundle (v2 or v3) or a pack,
 uploaded in parts, then checked and applied like a push. The ref
 updates go through the same rules, compare-and-swap and ref log as a push, credited to the caller.
 [Imports](../using/repositories.md#imports) shows it end to end with `curl`.
 
 - `POST …/imports` `{size}` → `201 {id, size, partSize, parts, direct}`. `size` is the upload's
   bytes, and counts against the owner's storage from now until the import is applied or goes: past
-  the storage limit, `403`. `partSize` is 64 MiB, and the upload is `parts` parts: each exactly
+  the storage limit, `403`. An import that would make the repository
+  [too large to open](../using/repositories.md#how-large-a-repository-can-be) is `422`, with the sizes. `partSize` is 64 MiB, and the upload is `parts` parts: each exactly
   `partSize`, the last what's left. `direct` is true when parts can go straight to storage.
 - `GET …/imports/:id/parts/:n`, when `direct` → `{partNumber, method, bytes, url, expires}`: `PUT`
   the part's `bytes` bytes to `url`, with no credentials, before `expires` (an hour). The URL is
@@ -132,7 +133,8 @@ updates go through the same rules, compare-and-swap and ref log as a push, credi
   refs are the updates, and `old` defaults to the ref's current value. Imports update refs directly:
   for review, push to `refs/for/*` instead. `messages` is what git prints after a push of the same, a
   sentence each: how many files are kept in Git LFS, say. A pack the engine rejects (missing objects, say) is
-  `422 import rejected: …`, and nothing is kept. An import that holds a githost token is refused
+  `422 import rejected: …`, and nothing is kept. A bundle may build on commits the repository has
+  (`git bundle create rest.bundle main ^<commit>`): one it doesn't have is a `422` that names it. An import that holds a githost token is refused
   as a push is, and a live token is revoked: `messages` says where each one is, and where you can
   allow it. Then `complete` the same import again.
 

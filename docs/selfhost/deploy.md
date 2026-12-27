@@ -454,13 +454,13 @@ lifecycle API replaces the whole set at once.
 needs it and sleeps after two idle minutes (`ENGINE_IDLE_MS`). Streamed clones don't need it. Its
 disk is a cache: it refills from R2. Its size follows the repository's:
 
-| Instance     | The repository has at most                                                         |
-| ------------ | ---------------------------------------------------------------------------------- |
-| `basic`      | 2 million objects and 1.6 GB of packs                                              |
-| `standard-1` | 12 million and 3.5 GB                                                              |
-| `standard-2` | 18 million and 6.5 GB; also an empty repository, or one whose size isn't known yet |
-| `standard-3` | 24 million and 10 GB                                                               |
-| `standard-4` | anything larger, though past about 15 GB of packs its disk can run out             |
+| Instance     | The repository has at most                                                                                                         |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `basic`      | 2 million objects and 1.6 GB of packs                                                                                              |
+| `standard-1` | 12 million and 3.5 GB                                                                                                              |
+| `standard-2` | 18 million and 6.5 GB; also an empty repository, or one whose size isn't known yet                                                 |
+| `standard-3` | 24 million and 10 GB                                                                                                               |
+| `standard-4` | anything larger, up to about 15 GB: [past that](../using/repositories.md#how-large-a-repository-can-be) much of it can't be opened |
 
 A push that outgrows its engine is refused with "push again", and the retry starts the larger size.
 `ENGINE_CLASS_OBJECTS` and `ENGINE_CLASS_BYTES` change the limits.

@@ -116,6 +116,7 @@ import {
 import * as LfsBorrow from "../lfs/lfs-borrow.ts";
 import type * as LfsSql from "../lfs/lfs-sql.ts";
 import { overLimitWords } from "../repo/over-limit.ts";
+import { sizeLines } from "../repo/too-large.ts";
 import type * as TenantPort from "../repo/tenant-port.ts";
 
 /** An import's refs/for refs: an import brings history, and opens no pull request. */
@@ -1527,6 +1528,11 @@ function applyReceive(
           ];
     const twice = o.twice === null ? [] : [twiceLine(o.twice)];
     const took = applied.length + proposed.heads.length > 0;
+    // The entity is as it was before this push's pack was listed.
+    const large =
+      took && o.stored
+        ? sizeLines(context.entity.gitBytes, context.entity.gitBytes + o.bytes)
+        : [];
     let lfs: string[] = [];
     if (o.lfs !== null && took) {
       countItems(o.lfs.named.length);
@@ -1562,6 +1568,7 @@ function applyReceive(
         ignored.length +
         lfs.length +
         twice.length +
+        large.length +
         refusedLines.length +
         gone.length ===
       0
@@ -1572,6 +1579,7 @@ function applyReceive(
               ...refusedLines,
               // A rule that can't be checked may be for this.
               ...twice,
+              ...large,
               ...gone.map(() => "warning: deleting a non-existent ref"),
               ...bypassed,
               ...closing,

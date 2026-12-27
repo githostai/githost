@@ -6,6 +6,8 @@ import {
   endsOf,
   onWords,
   landedWords,
+  lastSaidOf,
+  mergedFor,
   mostOf,
   overWords,
   periodOf,
@@ -186,6 +188,72 @@ void describe("where the money went, in words", () => {
     );
     assert.equal(landedWords(on, new Map()), undefined);
     assert.equal(landedWords({ kind: "none" }, new Map()), undefined);
+  });
+
+  void it("names the pull request that did it, and how many more there were", () => {
+    const on = { kind: "issue", repository: "Ada/tides", number: 4 } as const;
+    const links = (pulls: number, commits: number, more = false) =>
+      new Map([
+        [
+          "ada/tides#4",
+          {
+            repo: "ada/tides",
+            title: "Tides",
+            isPull: false,
+            state: "closed",
+            landed: {
+              pulls,
+              commits,
+              more,
+              pull: { number: 7, title: "Show tomorrow's tides" },
+            },
+          } as const,
+        ],
+      ]);
+    const named = { title: "Show tomorrow's tides", href: "/ada/tides/pull/7" };
+    assert.deepEqual(mergedFor(on, links(1, 0)), { ...named, others: "" });
+    assert.equal(mergedFor(on, links(3, 0))?.others, " and 2 more");
+    assert.equal(
+      mergedFor(on, links(3, 0, true))?.others,
+      " and at least 2 more",
+    );
+    // What it names isn't counted again.
+    assert.equal(landedWords(on, links(3, 0)), undefined);
+    assert.equal(
+      landedWords(on, links(1, 2)),
+      "2 commits on the default branch",
+    );
+    assert.equal(mergedFor(on, new Map()), undefined);
+    assert.equal(mergedFor({ kind: "none" }, links(1, 0)), undefined);
+  });
+
+  void it("gives an agent's last words, on one line, where it has them", () => {
+    const on = { kind: "issue", repository: "ada/tides", number: 4 } as const;
+    const links = new Map([
+      [
+        "ada/tides#4",
+        {
+          repo: "ada/tides",
+          title: "Tides",
+          isPull: false,
+          state: "open",
+          landed: {
+            pulls: 0,
+            commits: 0,
+            more: false,
+            said: {
+              by: 8,
+              login: "ada/chart",
+              at: 5,
+              text: "Read the tables.\n\nThe map is next.",
+            },
+          },
+        } as const,
+      ],
+    ]);
+    const words = { at: 5, text: "Read the tables. The map is next." };
+    assert.deepEqual(lastSaidOf(on, links), { ...words, login: "ada/chart" });
+    assert.equal(lastSaidOf(on, new Map()), undefined);
   });
 
   void it("says who spent what went to a goal, and that others did too", () => {

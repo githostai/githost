@@ -14,6 +14,7 @@ import * as ForgetActor from "../boot/forget-actor.ts";
 import * as CodespaceSql from "../codespace/codespace-sql.ts";
 import { cannotStart, isHeld } from "../codespace/standing-by.ts";
 import * as HeldOps from "../held/held-ops.ts";
+import * as HeldSql from "../held/held-sql.ts";
 import * as MachineOps from "../machine-ops.ts";
 import * as AnswerActor from "./answer-actor.ts";
 import * as JobsSql from "./jobs-sql.ts";
@@ -441,16 +442,26 @@ type HandMode =
       readonly busy: number;
     };
 
+/** A start handed over this long after it was asked for says when that was: "tonight" may have passed (githost#1156). */
+const LATE_MS = 3_600_000;
+
 /**
  * A job as its runner is handed it, first or again: what was asked, with what's decided only now, its
  * machine's idle timeout (idle-timeout.ts).
  */
-function handed(j: JobsSql.JobRow, until: number): RunnerQueue.Job {
+function handed(
+  j: JobsSql.JobRow,
+  until: number,
+  now: number,
+): RunnerQueue.Job {
   const spec = JobsSql.stored(j).spec;
   const idle = idleTimeoutOf(spec);
   return {
     ...spec,
     ...(idle === undefined ? {} : { idle_timeout_minutes: idle }),
+    ...(spec.lasts === true && now - j.createdAt >= LATE_MS
+      ? { asked_at: new Date(j.createdAt).toISOString() }
+      : {}),
     id: j.id,
     lease_until: until,
   };
@@ -506,7 +517,7 @@ function hand(
     SessionsSql.selectSession(sql, leased.session)?.state === "asleep"
   )
     SessionsOps.moveSession(context, leased.session, "running", now);
-  return handed(leased, until);
+  return handed(leased, until, now);
 }
 
 /**
@@ -557,7 +568,7 @@ function push(
   if (context.entity.revokedAt !== null) return [];
   const jobs: RunnerQueue.Job[] = again
     ? JobsSql.renewHeld(context.sql, now, now + JobsSql.SILENT_MS).map((j) =>
-        handed(j, j.leaseUntil ?? now),
+        handed(j, j.leaseUntil ?? now, now),
       )
     : [];
   // Counted once, not for each job handed: it reads every session running. Each job that takes or keeps a
@@ -689,7 +700,7 @@ function enqueueWorkflow(
   const until = now + WORKFLOW_HOLD_MS;
   return {
     jobId: id,
-    job: handed(JobsSql.lease(sql, inserted.seq, until), until),
+    job: handed(JobsSql.lease(sql, inserted.seq, until), until, now),
   };
 }
 
@@ -1078,6 +1089,37 @@ function failUntaken(
 }
 
 /**
+ * `POST /jobs/:jobId/stands`: whether a start that waited for its computer is still wanted, as its agent's Account
+ * says (githost#1156). Wanted, it's in line again; unless the computer has gone again, when it waits on, and is asked
+ * about once that's back. Not wanted, it ends as one that couldn't start does, and a renewal's old session goes back
+ * to what it was. One that isn't waiting so any more (stopped, or answered before) is left as it is. False: it isn't
+ * a job of `agentId`'s here.
+ */
+function stands(
+  context: Ctx.Context,
+  id: string,
+  agentId: number,
+  body: RunnerQueue.StandsBody,
+  now: number,
+): boolean {
+  const { sql, entity } = context;
+  const job = JobsSql.selectJob(sql, id);
+  if (job?.agentId !== agentId) return false;
+  if (entity.kind !== "local" || !JobsSql.isWaitingSo(sql, id)) return true;
+  if (!body.stands)
+    finish(
+      context,
+      job,
+      { ok: false, error: "called off: " + body.why, cause: "called-off" },
+      now,
+      false,
+    );
+  else if (HeldSql.selectState(sql) !== "offline" && JobsSql.letJobGo(sql, id))
+    HeldOps.queueSweep(context);
+  return true;
+}
+
+/**
  * `POST /sessions/stop`: the runner's owner stops every session it runs, as removing its computer asks
  * first (githost#245). Each is a stop as an agent's own would be (its work pushed, then ended), queued
  * as `by` asked it, and told to its agent's Account as stopping now, with who asked: that Account
@@ -1133,6 +1175,7 @@ export {
   settleOverdue,
   settleWaited,
   stopsDone,
+  stands,
   stopAll,
   take,
   workflowsRefused,

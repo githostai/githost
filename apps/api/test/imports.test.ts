@@ -1,7 +1,9 @@
 // Imports through api (src/rest/imports-ops.ts): the routing, both name forms, S(api, imports) on
 // the caller's seal on the one RepoService call, what only api checks (401 before any call, a
 // part's length), and RepoService's answer passed on as it came (409 here).
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { sealExpiry } from "@githost/lib/claims";
+import { apiMaxSubrequests } from "../src/routes.ts";
 import { claimAt, fakeWorld } from "./fakes.ts";
 import { call } from "./http.ts";
 
@@ -140,5 +142,48 @@ describe("imports", () => {
     );
     expect(part.status).toBe(411);
     expect(w.sent.filter((s) => s.to === "repo-service")).toEqual([]);
+  });
+
+  it("refuses a start as RepoService does, never as one that began", async () => {
+    for (const status of [409, 422]) {
+      const said = { type: "x", message: "why" };
+      const w = fakeWorld({ service: () => ({ status, body: said }) });
+      const r = await call(w, "POST", "/api/repos/acceptance/pin/imports", {
+        auth: "Bearer " + w.accounts.person.token,
+        body: { size: 100e9 },
+      });
+      expect(r).toMatchObject({ status, body: said });
+    }
+  });
+
+  // A large import's last step can take longer than the caller's seal lives (a minute), and api asks
+  // who sees the repository before a refusal goes out (unseen.ts).
+  it("says why an import was refused, however long that took", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const error = "import rejected: missing objects";
+    const w = fakeWorld({
+      service: (s) => {
+        if (!s.path.endsWith("/complete")) return undefined;
+        vi.setSystemTime(Date.now() + 10 * 60_000);
+        return { status: 422, body: { error } };
+      },
+    });
+    const r = await call(
+      w,
+      "POST",
+      `/api/repos/acceptance/pin/imports/${ID}/complete`,
+      { auth: "Bearer " + w.accounts.person.token, body: { parts: [] } },
+    );
+    expect(r).toMatchObject({ status: 422, body: { error } });
+    expect(w.subrequests()).toBeLessThanOrEqual(apiMaxSubrequests());
+    // What asks is still good then: with the seal the request began with, the answer was
+    // "The seal has expired", in place of why.
+    const asked = w.sent.find((x) => x.to === "repo" && x.path === "/");
+    const seal = asked?.authorization?.replace(/^Bearer /, "") ?? "";
+    expect(sealExpiry(seal)).toBeGreaterThan(Date.now());
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 });

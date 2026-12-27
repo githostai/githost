@@ -23,6 +23,7 @@ import * as JobsSql from "../jobs/jobs-sql.ts";
 import * as SessionsSql from "../sessions/sessions-sql.ts";
 import * as LinkOps from "../link/link-ops.ts";
 import * as MachineOps from "../machine-ops.ts";
+import * as StandsActor from "../jobs/stands-actor.ts";
 import * as HeldSql from "./held-sql.ts";
 
 /** A computer that reported this recently is in touch, as untaken-actor.ts counts it. */
@@ -218,10 +219,17 @@ function queueSweep(context: Ctx.Context): void {
  * does, those its person's Stop holds are held for that, and every other released. While it's full, those that
  * need room are held for that, beside those a Stop holds; while it's being set up, all but those. Then the send queued for
  * what changed. Bounded by the runner's open jobs (MAX_OPEN_JOBS).
+ *
+ * On a computer nothing is stopped so: what's held a job at a time there is what a person asked for while it was out
+ * of touch (githost#1156). Back, those say they wait for it until their agents' Accounts have said they're still
+ * wanted, which is asked now.
  */
 function sweep(context: Ctx.Context, now: number): void {
   const { sql } = context;
   const reason = stateOf(context);
+  const computer = context.entity.kind === "local";
+  if (computer && reason === "offline") JobsSql.holdLasting(sql, now);
+  else if (computer) StandsActor.ask(context);
   let written: number;
   if (reason === null || reason === "full" || reason === "setup") {
     const stopped = JobsSql.selectHeldStarts(sql);
@@ -234,7 +242,7 @@ function sweep(context: Ctx.Context, now: number): void {
           : [];
     const still = new Set([...stopped, ...waiting].map((s) => s.id));
     written =
-      HeldSql.hold(sql, stopped, "stopped", now) +
+      HeldSql.hold(sql, stopped, computer ? "offline" : "stopped", now) +
       (reason === null ? 0 : HeldSql.hold(sql, waiting, reason, now)) +
       HeldSql.release(
         sql,
@@ -283,6 +291,8 @@ function enqueued(
   if (!STARTS.includes(job.kind)) return;
   const reason = stateOf(context);
   if (reason === "full" && !JobsSql.NEEDS_ROOM.includes(job.kind)) return;
+  if (reason === "offline" && JobsSql.isLasting(context.sql, job.id))
+    JobsSql.holdJob(context.sql, job.id, now);
   if (reason === null || HeldSql.hold(context.sql, [job], reason, now) === 0)
     return;
   context.held.untold = true;

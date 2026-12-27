@@ -1236,11 +1236,14 @@ async function routeIssues(
           message: "Only for the agent it was assigned to",
         });
       const issue = IssuesSql.selectRow(sql, number());
+      const open = issue?.state === "open";
       return json({
         stands:
-          issue?.state === "open" &&
+          open &&
           IssuesSql.selectAssignees(sql, number()).includes(claims.acting.id),
-      });
+        open,
+        closedAt: open ? null : (issue?.closedAt ?? null),
+      } satisfies Issues.Standing);
     }
     case "POST /issues/:number(\\d+)/picked-up": {
       const { claims } = access;

@@ -40,6 +40,9 @@ export const pushedByMe = (
  *   own work (`came` "own"). Not "Made by": a file's history doesn't follow a rename, so the agent may have copied it.
  * - What the reader pushed says "Put here by you" ("pushed" is a word for people who know git), with "Not a githost page" under it. Never "Made by you": that would
  *   go by the commit's email, which anybody can type. Where the commit names somebody else, it says whom.
+ * - What anybody else put in a repository the reader works in says who first, and "Not a githost page" under it: two people
+ *   took it for a warning, on a page they had written themselves (githost#1142). A merged pull request's does only where it
+ *   was the reader's or their agent's: anybody may open one, under a login they chose, and it would head the line.
  * - Everything else says "Not a githost page" first, then who pushed it and where. A commit githost made from others',
  *   such as a merged pull request, says whose pull request that was, and never whoever pressed the button.
  */
@@ -49,6 +52,10 @@ export function lineOf(i: {
   readonly changes: readonly Commit[];
   /** Those are all its changes. */
   readonly all: boolean;
+  /** The version is one that the default branch holds, by githost's own record. */
+  readonly landed: boolean;
+  /** The reader may change the repository: its pages are theirs and their colleagues'. */
+  readonly works?: boolean | undefined;
   /** The signed-in reader's login. */
   readonly me: string | null;
   /** What the reader is called: their login, and the name on their profile. */
@@ -64,7 +71,7 @@ export function lineOf(i: {
   const shown = (login: string): string =>
     (login.includes("/") ? "the agent " : "") +
     (whole ? login : i.shown(login));
-  const { from, place } = standing(repo, i.version, whole);
+  const { from, place } = standing(repo, i.version, i.landed, whole);
   const newest = changes[0];
   const login = pusher(newest);
   const agentOf = (by: string | null): string | null =>
@@ -94,7 +101,7 @@ export function lineOf(i: {
           : agents.length === 2 || whole
             ? `From your agents ${agents.map(mine).join(" and ")}`
             : `From ${String(agents.length)} of your agents`,
-      then: repo,
+      then: place.replace(/^in /, ""),
     };
 
   const named = nameSaid(newest?.author.name ?? "");
@@ -112,14 +119,27 @@ export function lineOf(i: {
 
   let by: string | null = null;
   let says = "";
+  /** Whoever `by` names could write here, or is the reader's own. */
+  let known = false;
   if (newest?.came?.kind === "made") {
     const { pull } = newest.came;
+    known =
+      pull !== null &&
+      me !== null &&
+      (pull.by === me || agentOf(pull.by) !== null);
     if (pull !== null)
       by = `From pull request #${String(pull.number)}${pull.by === null ? "" : ` by ${pull.by === me ? "you" : shown(pull.by)}`}`;
   } else if (login !== null && newest?.came !== undefined) {
+    known = true;
     by = `${pushed} ${login === me ? "you" : agent !== null ? `your agent ${mine(agent)}` : shown(login)}`;
     if (agent !== null) says = claim([login, agent]);
   }
+  if (from === null && by !== null && known && i.works === true)
+    return {
+      own: false,
+      first: by,
+      then: `${NOT_OURS}, ${place}.${says}`,
+    };
   return {
     own: false,
     first: NOT_OURS,
@@ -133,11 +153,14 @@ export function lineOf(i: {
 /**
  * Where a version of a page stands: `version` is the branch or tag's full name where the repository lists it, else
  * what the link named. A pull request's head and a bare commit open at the repository's address and may be anybody's,
- * a fork's included, so neither is said to be in it.
+ * a fork's included, so neither is said to be in it. But where githost recorded that the default branch got that commit
+ * (`landed`), it is: somebody who came from their agent's finished work read "maybe not part of" their own repository,
+ * and doubted the page (githost#1142).
  */
 export function standing(
   repo: string,
   version: string,
+  landed: boolean,
   whole = false,
 ): { readonly from: string | null; readonly place: string } {
   const pull = /^refs\/pull\/(\d+)\//.exec(version)?.[1];
@@ -147,6 +170,11 @@ export function standing(
       from: `With pull request #${pull}'s changes`,
       // On a phone the name alone pushed who put it here off the line, so only the menu's whole one has it.
       place: whole ? `not in ${repo} until merged` : "not merged yet",
+    };
+  if (/^[0-9a-f]{4,64}$/i.test(version) && landed)
+    return {
+      from: null,
+      place: `in ${repo}, as of commit ${version.slice(0, 7)}`,
     };
   if (/^[0-9a-f]{4,64}$/i.test(version))
     return {

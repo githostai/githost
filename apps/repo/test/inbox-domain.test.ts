@@ -7874,6 +7874,25 @@ describe("what a credential's permissions show", () => {
     expect(one.status).toBe(404);
     await one.text();
 
+    // What it can't see, it can't mark read, keep for later or be done with. What it can see, it can.
+    const shown = whole.threads.find((t) => t.subject.title === "Issue 3");
+    const mark = async (thread: number | undefined, how: string) => {
+      const res = await stubOf(name).fetch(
+        "https://inbox.local/threads/" + String(thread) + "/" + how,
+        {
+          method: "POST",
+          headers: { Authorization: "Bearer " + (await tokenSeal("all")) },
+        },
+      );
+      await res.text();
+      return [how, res.status];
+    };
+    for (const how of ["read", "unread", "done"])
+      expect(await mark(hidden?.threadId, how)).toEqual([how, 404]);
+    for (const how of ["read", "unread"])
+      expect(await mark(shown?.threadId, how)).toEqual([how, 204]);
+    expect((await threadsOf(name, "person")).threads).toHaveLength(4);
+
     // An ack of everything, by a token that may see one line, acknowledges that one.
     const taken = takenOf(
       Reflect.get(
@@ -9364,6 +9383,21 @@ describe("who's asking", () => {
       expect(await message("person")).toMatchObject({ waits: "budget" });
       await waits(null, 20);
       expect(await message("person")).not.toHaveProperty("waits");
+      // Its session is over: what its person writes starts it, unless its budget is spent too (githost#1144).
+      await waits("not-running", 24);
+      expect(await message("person")).not.toHaveProperty("waits");
+      await waits("not-running-budget", 26);
+      expect(await message("person")).toMatchObject({ waits: "budget" });
+      // It ended by itself, as a window its person closed: nobody's message starts it, theirs neither.
+      await ok(name, "POST", "/asleep", auth("asleep"), {
+        sessionId: "s-1",
+        at: 0,
+        ended: true,
+      });
+      await waits("not-running-start", 28);
+      expect(await message("person")).toMatchObject({
+        waits: "not-running-start",
+      });
       await waits("stopped", 30);
       expect(await message("person")).toMatchObject({ waits: "stopped" });
       // Held on a person, on their machine: they hear which, and anyone else only that it's held.
@@ -9391,6 +9425,41 @@ describe("who's asking", () => {
       // On another limit it doesn't.
       await waits("machine-limit", 80);
       expect(await message("person")).toMatchObject({ waits: "machine-limit" });
+    });
+
+    it("tells a colleague once its session is over that their message doesn't start it, budget spent or not, and not while it listens (#1144)", async () => {
+      await addAccount(env.directory, { id: A.org, login: LOGINS.org });
+      // Another agent of the same owner's, neither above the other.
+      await env.directory
+        .prepare(
+          "INSERT OR REPLACE INTO agents (id, owner_id, name, name_lc) VALUES (?, ?, 'helper', 'helper')",
+        )
+        .bind(A.agent, A.org)
+        .run();
+      const name = await gone();
+      const message = (): Promise<unknown> =>
+        ok(name, "POST", "/messages", as("orgAgent"), {
+          text: "Where does the second table go?",
+          repoId: null,
+        });
+      const waits = (cause: string | null, at: number): Promise<unknown> =>
+        ok(name, "POST", "/waits", auth("waits"), { waits: cause, at });
+      await ok(name, "POST", "/asleep", auth("asleep"), {
+        sessionId: "s-1",
+        at: 0,
+        ended: true,
+      });
+      await waits("not-running", 10);
+      expect(await message()).toMatchObject({ waits: "not-running" });
+      // Funded, it still wouldn't read this, so its budget isn't what they're told of.
+      await waits("not-running-budget", 20);
+      expect(await message()).toMatchObject({ waits: "not-running" });
+      await waits("budget", 30);
+      expect(await message()).toMatchObject({ waits: "budget" });
+      // It works outside githost on its own token: it hears them.
+      await waits("not-running", 40);
+      await take(name);
+      expect(await message()).not.toHaveProperty("waits");
     });
 
     it("keeps a stranger's comment on what it's in, a message and a watch's answer too", async () => {

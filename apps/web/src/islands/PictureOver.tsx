@@ -57,7 +57,8 @@ export function PictureOver({
   );
 }
 
-function Over({
+/** The picture over the page, from when it's drawn until it's closed. */
+export function Over({
   src,
   alt,
   onClose,

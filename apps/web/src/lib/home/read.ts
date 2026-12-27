@@ -44,12 +44,20 @@ import { sinceWhen, type Back } from "./back";
 import { people, type People } from "../repo/collab";
 import { onOf } from "../account/ask-words.ts";
 import { askedWords, NOTHING_ASKED } from "../account/asked-there.ts";
-import { commitPath, issuePath, currentZone, pullPath } from "../format";
+import { currentZone } from "../format";
 import type { StuckTold } from "@githost/lib/stuck-words";
 import { readStatusLinks } from "../status-links.ts";
 import { goalWords, onlyRef, refKey } from "../status-refs.ts";
 import { readVersion } from "../instance-version";
 import * as HomeRest from "@githost/rest/home";
+import {
+  doneBeside,
+  doneOf,
+  jobsBeside,
+  jobsOf,
+  type Done,
+  type DoneJob,
+} from "./done.ts";
 import { toTryOf, type ToTry } from "./to-try.ts";
 import {
   answeredInMessage,
@@ -120,69 +128,23 @@ export interface Home {
   readonly failing: readonly Failing[] | Unread;
   /** What the viewer's agents finished since that they can use now (./to-try.ts), a few. */
   readonly toTry: readonly ToTry[];
-  /** What got done since, newest first, in repositories the viewer reads now: a few (doneOf). */
-  readonly done: readonly Done[];
-  /** More got done than these, or than each owner's Tenant shows. */
-  readonly doneMore: boolean;
+  /** What else got done since, newest first: issues closed in repositories the viewer reads now, and what they asked for themselves: a few (./done.ts). */
+  readonly done: readonly (Done | DoneJob)[];
+  /** How many more got done than `done` and `toTry` show: 0 for none, null where there are some and nobody counted them. */
+  readonly doneLeft: number | null;
   /** How much got done since, what's ready to use included, and whether there's more than was read. */
-  readonly finished: { readonly count: number; readonly more: boolean };
+  readonly finished: {
+    readonly count: number;
+    /** Of those, how many were no issue, but something the viewer asked an agent for. */
+    readonly jobs: number;
+    readonly more: boolean;
+  };
   /** The newest release fixing a security fault this githost has, for a site administrator; null for anyone else, or none, or unread. */
   readonly fix: string | null;
   /** The worst that a step stuck in this githost may mean to people, for a site administrator; null as `fix` is. */
   readonly stuck: StuckTold | null;
   /** Names the agents' ids (and the rest Home read). */
   readonly who: People;
-}
-
-/** An issue that's done, where Home shows it. */
-export interface Done {
-  readonly repo: string;
-  readonly number: number;
-  readonly title: string;
-  /**
-   * What there is to see: what changed, in the pull request or the commit, or where githost knows of neither, what the
-   * agent that closed it last said there. Null where it said nothing. New readers took a row with no link to mean that
-   * nothing had changed (githost#1114).
-   */
-  readonly see: { readonly href: string; readonly words: string } | null;
-  /** When it was closed, in ms. */
-  readonly at: number;
-}
-
-/** How many of what got done Home lists; past them, a link to the rest (each owner's Tenant answers a few more). */
-export const DONE_SHOWN = 5;
-
-const CHANGED = "See what changed";
-
-/** Of what the owners' Tenants say got done, those in repositories the viewer reads now, by name. */
-function doneOf(
-  closed: HomeRest.Home["done"]["closed"],
-  names: ReadonlyMap<number, string>,
-): Done[] {
-  return closed.flatMap((c) => {
-    const repo = names.get(c.repository_id);
-    return repo === undefined
-      ? []
-      : [
-          {
-            repo,
-            number: c.issue.number,
-            title: c.issue.title,
-            see:
-              c.pull_number !== null
-                ? { href: pullPath(repo, c.pull_number), words: CHANGED }
-                : c.commit_id !== null
-                  ? { href: commitPath(repo, c.commit_id), words: CHANGED }
-                  : c.comment_id !== null
-                    ? {
-                        href: `${issuePath(repo, c.issue.number)}#issuecomment-${String(c.comment_id)}`,
-                        words: "See what the agent said",
-                      }
-                    : null,
-            at: Date.parse(c.closed_at),
-          },
-        ];
-  });
 }
 
 /** Which of the viewer's agents need somebody: their own Tenant, which every other tells, and the names. */
@@ -283,6 +245,8 @@ export async function readHome(
   /** The pull requests whose merge finished what's offered: whoever merged one themselves needn't be told of it first (githost#1085). */
   const closings =
     totals === null || totals === UNREAD ? [] : totals.done.closed;
+  const askedFor =
+    totals === null || totals === UNREAD ? [] : totals.asked_for.jobs;
   const mergeOf = (o: (typeof offers)[number]): number | null =>
     o.pull_number ??
     closings.find(
@@ -302,7 +266,9 @@ export async function readHome(
         ...owners,
         ...told.map((a) => a.agentId),
         ...offers.map((o) => o.author_id),
+        ...askedFor.map((j) => j.agent_id),
         ...saying.led.finished.map((a) => a.agentId),
+        ...saying.led.sentBack.map((a) => a.agentId),
         ...saying.led.away.flatMap((c) => [
           ...c.agents,
           ...(c.name === null && c.of !== null ? [c.of] : []),
@@ -325,6 +291,8 @@ export async function readHome(
             ...saying.led.agents.flatMap((a) => a.unasked?.repoId ?? []),
             // Where one that says it's done, and gave nothing that shows it, last pushed.
             ...saying.led.agents.flatMap((a) => a.pushed?.repoId ?? []),
+            // Where one they sent back has pushed since.
+            ...saying.led.sentBack.flatMap((a) => a.pushed?.repoId ?? []),
             // Where an agent asked them in a comment: its row says where.
             ...saying.led.agents.flatMap((a) => a.ask?.repoId ?? []),
             ...places.map((on) => on.repoId),
@@ -332,6 +300,7 @@ export async function readHome(
             ...(totals === null || totals === UNREAD
               ? []
               : totals.done.closed.map((c) => c.repository_id)),
+            ...askedFor.flatMap((j) => j.issue?.repository_id ?? []),
             ...offers.map((o) => o.repository_id),
           ]),
         ]),
@@ -344,8 +313,12 @@ export async function readHome(
       readStatusLinks(
         s,
         [
-          ...goalRefs([...saying.led.agents, ...saying.led.finished]),
-          ...saidRefs(saying.led.agents),
+          ...goalRefs([
+            ...saying.led.agents,
+            ...saying.led.finished,
+            ...saying.led.sentBack,
+          ]),
+          ...saidRefs([...saying.led.agents, ...saying.led.sentBack]),
           // What the rest that wait were asked for may be an issue, which its title says.
           ...[...saying.led.askedFor.values()].flatMap(
             (sentence) => onlyRef(sentence) ?? [],
@@ -384,6 +357,18 @@ export async function readHome(
     totals === null || totals === UNREAD
       ? []
       : doneOf(totals.done.closed, names);
+  const jobs = jobsBeside(
+    jobsOf(
+      askedFor,
+      names,
+      (id) => {
+        const { type, login } = who(id);
+        return type === "Bot" ? login : undefined;
+      },
+      origin,
+    ),
+    done,
+  );
   const toTry = toTryOf(
     offers,
     names,
@@ -426,6 +411,11 @@ export async function readHome(
     ...goalNamed(a, links),
     left: leftOf(a, links),
   }));
+  const sentBack = issuesReadable(saying.led.sentBack, names).map((a) => ({
+    ...goalNamed(a, links),
+    since: doneSince(a.said, links),
+    pushed: pushedReadable(a.pushed, names),
+  }));
   const needing =
     needs === null || needs === UNREAD
       ? needs
@@ -445,6 +435,7 @@ export async function readHome(
     needs: needing,
     waiting: waitingOf({
       led: led.map((a) => ({ ...a, login: who(a.agentId).login })),
+      sentBack: new Set(sentBack.map((a) => who(a.agentId).login)),
       needs: needing === UNREAD ? null : needing,
       ready: lines,
       asked,
@@ -488,6 +479,7 @@ export async function readHome(
       ...saying.led,
       agents: led,
       finished,
+      sentBack,
       askedIn: names,
     },
     agentsUnread: saying.unread,
@@ -495,17 +487,22 @@ export async function readHome(
     orders,
     failing: readable === UNREAD ? UNREAD : readable.failing,
     toTry,
-    done: done.slice(0, DONE_SHOWN),
+    ...doneBeside(
+      done,
+      jobs,
+      toTry,
+      totals !== null &&
+        totals !== UNREAD &&
+        (totals.done.more || totals.asked_for.more),
+    ),
     finished: {
-      count: offeredAlone.length + done.length,
+      count: offeredAlone.length + done.length + jobs.length,
+      jobs: jobs.length,
       more:
         totals !== null &&
         totals !== UNREAD &&
-        (totals.done.more || totals.to_try.more),
+        (totals.done.more || totals.to_try.more || totals.asked_for.more),
     },
-    doneMore:
-      done.length > DONE_SHOWN ||
-      (totals !== null && totals !== UNREAD && totals.done.more),
     fix:
       version === null || version === UNREAD
         ? null

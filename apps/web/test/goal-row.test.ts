@@ -62,3 +62,52 @@ void test("Done sends the questions its form named, and Not yet none", async () 
     questions: [],
   });
 });
+
+const { goalAnsweredNow } = await import("../src/lib/account/spoke-words.ts");
+
+void test("a list that hasn't heard of an answer just sent counts it, and not one the agent said done again since", () => {
+  const said = {
+    state: "says_done",
+    sentence: "Put the prices on the boats page",
+    setBy: "ada",
+    setAt: 100,
+    version: 3,
+    claimedAt: 200,
+    shows: [],
+    idleSince: null,
+    lastCall: null,
+    mayCall: true,
+  } as const;
+  const done = goalAnsweredNow(said, "done", "ada", 300);
+  assert.equal(done.state, "done");
+  assert.deepEqual(done.lastCall, {
+    verdict: "done",
+    by: "ada",
+    at: 300,
+    reason: "",
+    pull: null,
+  });
+  assert.equal(goalAnsweredNow(said, "not_yet", "ada", 300).state, "working");
+  // Said again after the answer: it waits anew.
+  assert.equal(goalAnsweredNow(said, "not_yet", "ada", 150), said);
+  // The list has heard: its own words stand, with the reason.
+  const heard = { ...said, state: "done" } as const;
+  assert.equal(goalAnsweredNow(heard, "done", "ada", 300), heard);
+});
+
+void test("an answer's address is believed only just after it went", async () => {
+  const none: Partial<Services> = {};
+  const read = async (at: string) => {
+    const url = new URL(
+      `https://githost.test/agents?answered=ada/scout&verdict=done&answered_at=${at}`,
+    );
+    const came = await goalAnswer(none as Services, null, url, () => "/back");
+    assert.ok(came !== null && "agent" in came);
+    return came.at;
+  };
+  const now = Date.now();
+  assert.equal(await read(String(now)), now);
+  assert.equal(await read(String(now - 600_000)), undefined);
+  assert.equal(await read(String(now + 600_000)), undefined);
+  assert.equal(await read("soon"), undefined);
+});

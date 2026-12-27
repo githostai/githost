@@ -192,6 +192,54 @@ function holdJob(sql: SqlStorage, id: string, at: number): boolean {
   );
 }
 
+/**
+ * The starts and renewals a person asked for that no runner has are held from `at`: their computer is out of touch,
+ * and they're handed to it only once they're known to be wanted still (stands-actor.ts). Through jobs_open.
+ */
+function holdLasting(sql: SqlStorage, at: number): void {
+  sql.exec(
+    "UPDATE jobs INDEXED BY jobs_open SET held_at = ? WHERE state != 'done' AND state = 'queued' AND held_at IS NULL " +
+      "AND kind IN ('start', 'resume', 'fresh') AND json_extract(spec, '$.lasts') = 1",
+    at,
+  );
+}
+
+/** Whether it's a start a person asked for, which waits for its computer (one row). */
+function isLasting(sql: SqlStorage, id: string): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM jobs WHERE job_id = ? AND json_extract(spec, '$.lasts') = 1",
+        id,
+      )
+      .toArray().length > 0
+  );
+}
+
+/** Whether it's held and no runner has it (one row). */
+function isWaitingSo(sql: SqlStorage, id: string): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM jobs WHERE job_id = ? AND state = 'queued' AND held_at IS NOT NULL",
+        id,
+      )
+      .toArray().length > 0
+  );
+}
+
+/** This one goes on, if no runner has it and it was held. Whether that changed anything. */
+function letJobGo(sql: SqlStorage, id: string): boolean {
+  return (
+    sql
+      .exec(
+        "UPDATE jobs SET held_at = NULL WHERE job_id = ? AND state = 'queued' AND held_at IS NOT NULL RETURNING seq",
+        id,
+      )
+      .toArray().length > 0
+  );
+}
+
 /** The held jobs go on: all of them, or one agent's held before `before`. How many. */
 function letGo(
   sql: SqlStorage,
@@ -848,6 +896,10 @@ export {
   sayPressed,
   selectAgent,
   holdJob,
+  holdLasting,
+  isLasting,
+  isWaitingSo,
+  letJobGo,
   holdOpen,
   holdsAnything,
   renewHeld,

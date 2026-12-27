@@ -23,7 +23,7 @@ export const PERMISSIONS = [
   {
     key: "maintain",
     label: "Maintain",
-    hint: "also changes its settings, but not who has access",
+    hint: "also changes its description and how pull requests are merged, but not who has access",
   },
   {
     key: "admin",

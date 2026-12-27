@@ -232,6 +232,8 @@ const report = async (): Promise<void> => {
       folders: live.map((l) => ({ agent: l.agent, bytes: 60_000_000 })),
       disk_free: 182_400_000_000,
       budgets: true,
+      // As seed-team.ts's last report says: two of its agents stopped for this.
+      claude_signed_in: false,
     });
     const stopped = await ofStopped();
     ending = live.map((l) => l.session).filter((id) => stopped.has(id));

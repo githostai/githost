@@ -564,6 +564,8 @@ describe("a computer added with a person's token", () => {
       full: false,
       revoked: false,
       tokenId: "t-fine",
+      // It ends, as one that holds a computer must: being limited is all that's wrong with it.
+      expiresAt: Date.now() + HOUR,
     });
     const hold = async (tokenId: string) =>
       await atObject(

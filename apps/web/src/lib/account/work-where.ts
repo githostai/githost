@@ -72,10 +72,13 @@ export function whereOf(
 export interface SinceAsked {
   readonly href: string;
   readonly at: number;
-  /** Its pull request, or the branch it pushed to: then `href` is all it changed there since. */
+  /** Its pull request, or the branch it pushed to, and the commit there now: then `href` is all it changed there since. */
   readonly on:
     | { readonly pull: string; readonly merged: boolean }
-    | { readonly branch: string };
+    | {
+        readonly branch: string;
+        readonly commit: { readonly repo: string; readonly oid: string };
+      };
 }
 
 /**
@@ -127,7 +130,10 @@ export function sinceAsked(
       ? comparePath(last.repo, first.old, newest.new)
       : commitPath(last.repo, newest.new),
     at: newest.at,
-    on: { branch: last.branch },
+    on: {
+      branch: last.branch,
+      commit: { repo: last.repo, oid: newest.new },
+    },
   };
 }
 

@@ -580,10 +580,12 @@ void describe("server rendering", () => {
         headers: { cookie: `githost_session=${SESSION}` },
       })
     ).text();
-    assert.match(week, /In the last 7 days, 3 things were finished\./);
+    const text = (s: string) => s.replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
+    assert.match(text(week), /In the last 7 days, 3 issues were finished\./);
+    // Which leads to them (githost#1154).
+    assert.match(week, /href="#done-h"[^>]*>3\s+issues were finished</);
     // The opening line is the answer: the cause first, and spend far past usual with it. One entry a
     // cause, with the one thing a person could do, never a name it can't back.
-    const text = (s: string) => s.replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
     assert.match(
       text(html.split("<h1")[1]?.split("</h1>")[0] ?? ""),
       /2 agents are out of budget\. Spend is three times the usual\./,
@@ -621,8 +623,8 @@ void describe("server rendering", () => {
       section("spend-h"),
       /href="\/orgs\/acceptance\/settings\/billing#machines"/,
     );
-    // What got done (githost#218), newest first, each issue with its repository and where to see what changed: the pull
-    // request, or the commit that was pushed (githost#1114); one in a repository the viewer doesn't read isn't there, title and all.
+    // What got done (githost#218), newest first, each issue with its repository and where to see what changed (home-done.test.ts
+    // has the commit that was pushed); one in a repository the viewer doesn't read isn't there, title and all.
     const done = section("done-h");
     assert.match(
       html,
@@ -630,9 +632,8 @@ void describe("server rendering", () => {
     );
     assert.match(
       text(done),
-      /Parse quoted newlines.*acceptance\/atlas.*See what changed: Parse quoted newlines/s,
+      /Keep a line break inside quotes ?Finished Parse quoted newlines.*acceptance\/atlas/s,
     );
-    assert.match(done, /href="\/acceptance\/atlas\/commit\/e{40}"/);
     // One that an agent closed with no change anybody knows of leads to what it said.
     assert.match(
       done,
@@ -647,8 +648,8 @@ void describe("server rendering", () => {
       section("try-h"),
       /class="btn btn-sm" href="https:\/\/www\.atlas\.example\/try"[\s\S]*?<img src="\/acceptance\/atlas\/images\/header"/,
     );
-    // Listed too, so the list holds as many as the page says (githost#1086).
-    assert.match(done, /Read a header row/);
+    // Said once: it isn't under Done as well (githost#1135).
+    assert.doesNotMatch(done, /Read a header row/);
     // old-bot's merge finished its goal and left her something: its words from before are gone, and the box is here to
     // tick (githost#1084). Nobody waits for it, so it isn't in that list, nor counted.
     assert.match(
@@ -667,10 +668,15 @@ void describe("server rendering", () => {
     );
     assert.doesNotMatch(html, /open the vault/);
     assert.match(done, /href="\/acceptance\/atlas\/issues\/8"/);
-    // The title goes to the issue, "See what changed" to the pull request, and its name says whose, after the words it shows.
+    // What a merge did leads, by its pull request's title, and goes there (githost#1133). With no pull request the title is the
+    // issue's, and the link beside it says whose it is after the words it shows.
     assert.match(
       done,
-      /href="\/acceptance\/atlas\/pull\/9"[^>]*>See what changed<span class="sr-only"[^>]*>: Parse quoted newlines<\/span><\/a>/,
+      /href="\/acceptance\/atlas\/pull\/9"[^>]*>Keep a line break inside quotes<\/a>/,
+    );
+    assert.match(
+      done,
+      />See what the agent said<span class="sr-only"[^>]*>: Find the slowest file<\/span><\/a>/,
     );
     assert.doesNotMatch(html, /Rotate the signing keys/);
     // Leaving out one the viewer can't read isn't "more": nothing more is theirs to see.
@@ -2980,7 +2986,7 @@ void describe("server rendering", () => {
         header,
         /You wrote to it <time[^>]*>4\sminutes\sago<\/time>\./,
       );
-      assert.doesNotMatch(header, /Goal not done|nothing is in its way/);
+      assert.doesNotMatch(header, /Goal not done|goes on (?:when|once)/);
       // What it said last is told as before or after her words, never as before its rest alone.
       if (path === "")
         assert.match(
@@ -3052,11 +3058,11 @@ void describe("server rendering", () => {
 
   void test("Spend: which agents spent the most and on what, each list adding up to the total, over the days asked", async () => {
     const headers = { cookie: `githost_session=${SESSION}; tz=UTC` };
-    // Home and the Agents page lead to it.
+    // Home and the Agents page lead to it: Home, which says today's, to today.
     for (const from of ["/", "/agents"])
       assert.match(
         await (await fetch(`${base}${from}`, { headers })).text(),
-        /href="\/agents\/spend"/,
+        /href="\/agents\/spend(?:\?days=1)?"/,
         from,
       );
     const page = async (q: string) => {
@@ -3075,11 +3081,13 @@ void describe("server rendering", () => {
       /href="\/acceptance\/atlas\/issues\/3"[^>]*>Search is slow</,
     );
     // What came of the money, to judge it by, where there's something.
-    assert.equal(
-      week.match(/1 pull request merged, 12 commits on the default branch/g)
-        ?.length,
-      1,
+    assert.match(
+      week,
+      /Merged: <a href="\/acceptance\/atlas\/pull\/9"[^>]*>Search a folder in one pass<\/a> and 2 more</,
     );
+    assert.equal(week.match(/12 commits on the default branch/g)?.length, 1);
+    // Whether anybody is charged for it.
+    assert.match(week, /On a Claude subscription, they count toward/);
     // What the agents it started spent is said beside its own, once, and not for one that started none.
     assert.equal(week.match(/and \$5\.00 by agents below it/g)?.length, 1);
     // One removed since still counts, a goal's words are words, and the rest says it's the rest.
@@ -5415,6 +5423,22 @@ void describe("server rendering", () => {
     const page = await res.text();
     assert.match(page, /This page didn(’|'|&#39;)t load/);
     assert.doesNotMatch(page, /Something went wrong/);
+  });
+
+  void test("a page that needs all of a repository too large to open says so, and what still opens", async () => {
+    await failRead("code", "POST", "/code/tree", 422);
+    try {
+      const res = await fetch(
+        `${base}/acceptance/atlas/tree?ref=refs/heads/main&path=src`,
+        { headers: { cookie: `githost_session=${SESSION}` } },
+      );
+      const page = await res.text();
+      assert.match(page, /This repository is too large for this page/);
+      assert.match(page, /href="\/acceptance\/atlas"[^>]*>\s*Back to/);
+      assert.doesNotMatch(page, /Trying again often works|Try again/);
+    } finally {
+      await failRead("code", "POST", "/code/tree", null);
+    }
   });
 
   void test("a repository that doesn't answer: its reader is told by name, anyone else reads not found, and Home opens", async () => {
@@ -10137,7 +10161,7 @@ void describe("server rendering", () => {
     // Each answer asks its reason, which the agent reads and the goal keeps.
     assert.match(
       part("builder-1"),
-      /Done…[\s\S]*name="verdict" value="done"[\s\S]*What shows it(&#39;|')s done\?[\s\S]*name="reason"[\s\S]*Not yet…[\s\S]*name="verdict" value="not_yet"/,
+      /Done…[\s\S]*name="verdict" value="done"[\s\S]*Anything to tell builder-1\? \(optional\)[\s\S]*name="reason"[\s\S]*Not yet…[\s\S]*name="verdict" value="not_yet"/,
     );
     assert.match(
       part("builder-1"),
@@ -10164,7 +10188,7 @@ void describe("server rendering", () => {
     assert.doesNotMatch(part("scribe"), /You said so|Merged acceptance/);
     assert.doesNotMatch(part("quiet"), /class="gl/);
     // "Done" goes to auth with its reason and back to the row, opened; an answer with no reason asks
-    // for one; an answer auth refuses says so on the row.
+    // for one, where it's not yet; an answer auth refuses says so on the row.
     const answer = (fields: Record<string, string>) =>
       fetch(`${base}/agents`, {
         method: "POST",
@@ -10179,20 +10203,31 @@ void describe("server rendering", () => {
       reason: "It loads in 0.4 s on the big index.",
     });
     assert.equal(done.status, 303);
-    assert.equal(
-      done.headers.get("location"),
-      "/agents?answered=ada%2Fbuilder-1&verdict=done#a-builder-1",
+    const wentTo = done.headers.get("location") ?? "";
+    assert.match(
+      wentTo,
+      /^\/agents\?answered=ada%2Fbuilder-1&verdict=done&answered_at=\d+#a-builder-1$/,
+    );
+    // The list here never hears of it, as for a moment after a real one: the row counts it, and doesn't ask again
+    // (githost#1142). A link that says it went long ago isn't believed.
+    const rowAt = async (path: string) =>
+      /<article[^>]*id="a-builder-1"[\s\S]*?<\/article>|<li[^>]*id="a-builder-1"[\s\S]*?(?=id="a-)/.exec(
+        await getAs(path, SESSION),
+      )?.[0] ?? "";
+    const counted = await rowAt(wentTo);
+    assert.match(counted, /Its goal is done[\s\S]*You said so/);
+    assert.doesNotMatch(counted, /It says its goal is done/);
+    assert.match(
+      await rowAt(wentTo.replace(/answered_at=\d+/, "answered_at=300")),
+      /It says its goal is done/,
     );
     const bareDone = await answer({
       agent: String(2 ** 40 + 1),
       login: "ada/builder-1",
       verdict: "done",
     });
-    assert.equal(bareDone.status, 200);
-    assert.match(
-      await bareDone.text(),
-      /<details class="gf-open" open[\s\S]*<textarea[^>]* data-focus-on-load[\s\S]*Say what shows it/,
-    );
+    // Whoever presses Done has looked, and needn't say what shows it (githost#1142).
+    assert.equal(bareDone.status, 303);
     const bare = await answer({
       agent: String(2 ** 40 + 1),
       login: "ada/builder-1",
@@ -10383,7 +10418,7 @@ void describe("server rendering", () => {
     const bell = own.slice(own.indexOf('data-agent="ada/bell-ringer"'));
     assert.match(
       bell.slice(0, bell.indexOf("</li>")),
-      /class="sr-chosen"[^>]*>Goal not done\. Its turn ended <time/,
+      /class="sr-chosen"[^>]*>Goal not done\. It left off <time[^>]*>[^<]*<\/time>\.[\s\S]*? set the goal, and was told that it stopped\./,
     );
     const admin = await getAs("/agents?everyone=1", SESSION);
     const everyone = admin.slice(admin.indexOf('id="people-h"'));

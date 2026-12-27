@@ -133,13 +133,13 @@ void test("with nothing given to show it's done, what it did since it was asked"
   assert.deepEqual(sinceAsked([], [mine(4), mine(6)], 5), {
     href: `/harbor/tides/commit/${tip}`,
     at: 6,
-    on: { branch: "main" },
+    on: { branch: "main", commit: { repo: "harbor/tides", oid: tip } },
   });
   const often = [mine(8, { old: "c".repeat(40) }), mine(6, { new: "c" })];
   assert.deepEqual(sinceAsked([], often, 5), {
     href: `/harbor/tides/compare?base=${was}&head=${tip}`,
     at: 8,
-    on: { branch: "main" },
+    on: { branch: "main", commit: { repo: "harbor/tides", oid: tip } },
   });
   // A new branch has nothing before its first push.
   assert.equal(

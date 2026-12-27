@@ -65,6 +65,11 @@ NEWCOMER=<folder> START=/ SEED_MORNING=1 node scripts/look.ts --walk scripts/new
 When it says that the window is open, start an agent that knows nothing of githost, and give it `<folder>/desk`. The steps, with a picture of
 each, are in `<folder>/trail`.
 
+An agent you start may know more than you told it. What starts it can hand it your own goal or brief, as that stood when your session began, and it
+sees folder names and commit titles. So first start one that you won't use, and ask it to quote what it was handed about a goal and to say what it
+thinks you're working on. If it can tell what's being tested, or what you hope to see, a newcomer would know that too (githost/githost#1135).
+Start both from the same folder: each begins in the one you're in, and can be handed that repository's instructions.
+
 `SEED_MORNING=1` gives mara a morning to come back to. `SEED_LONG_ISSUE=1` gives her an issue of 105 comments that she opened yesterday, with 15 of
 them since (`scripts/seed-long-issue.ts`, whose header says what was decided, and where). `SEED_LONG_ISSUE=pinned` pins the two comments that decide.
 `SEED_NIGHT=1` has four agents pushing to harbor/host all night (`scripts/seed-night.ts`, whose header says what happened between two and three). It has
@@ -77,6 +82,9 @@ about keys, roles and computers something to find, and needs the whole team.
 nobody tells them what to look for. One of the agents finished a page that has broken since, and one wants a command allowed. With `SEED_BREAKFAST=2` the page works, and took away something they'd asked to keep, and a pull request is back with them because its agent replied to their review. While they're at it, you
 play the agents: `heard.txt` in the folder has what each was sent, and `scripts/play-agent.ts` answers in its name. Read all of a message before you do
 what it says, and answer only from what that agent could know.
+
+To see how a page reads with words that nobody wrote for it, lay a real night of agents' work into a githost served here. The wiki has
+[how, and what that can't show](https://githost.ai/githost/githost/wiki/Showing-a-page-on-a-real-night).
 
 The window is mara's, unless the walk says `export const as = "jo"`. With `SEED_ACCESS=1`, jo has just joined and has nothing yet, for a round
 about somebody's first repository, key or agent. A walk of your own can set that and then call `scripts/newcomer.ts`.

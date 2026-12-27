@@ -364,6 +364,24 @@ async function round({ items: size, wide }: Shape): Promise<void> {
 
   await at("GET /access", () => call(P, me, "GET", "/access"));
   await at("GET /assignable", () => call(P, me, "GET", "/assignable"));
+  // As many teams as a Project may have, on the widest: each has a role there from here on.
+  const teams: { readonly teamId: number; readonly role: "read" }[] = [];
+  for (let i = 0; i < (wide ? Projects.MAX_TEAM_COLLABORATORS : 1); i++) {
+    const { teamId } = await call<{ readonly teamId: number }>(
+      T,
+      me,
+      "POST",
+      "/reach/teams",
+      {
+        slug: `t-${String(made)}-${String(i)}`,
+        name: `T${String(made)} ${String(i)}`,
+      },
+    );
+    teams.push({ teamId, role: "read" });
+  }
+  await at("PUT /collaborators/teams", () =>
+    call(P, me, "PUT", "/collaborators/teams", { teams }),
+  );
   await at("PUT /collaborators", () =>
     call(P, me, "PUT", "/collaborators", {
       collaborators: [
@@ -667,5 +685,5 @@ it("keeps each Project route within the rows it declares, on every shape", async
         );
   }
   expect(over).toEqual([]);
-  expect(measured.size).toBe(52);
+  expect(measured.size).toBe(53);
 }, 900_000);

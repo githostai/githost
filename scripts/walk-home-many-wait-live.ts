@@ -155,8 +155,12 @@ export default async function walk(w: LiveWalk): Promise<void> {
     await shot("hall", true);
 
     step("twenty-one do");
-    for (const [i, title] of MORE.entries())
+    // Each makes an issue, an agent and a goal: a fast machine runs into the account's limit on requests, and couldn't
+    // take away what it made either.
+    for (const [i, title] of MORE.entries()) {
       await waits(computer, { name: `more-${String(i)}`, title });
+      await page.waitForTimeout(6_000);
+    }
     await look("many", [...JOBS.map((j) => j.title), ...MORE]);
     const more = page.locator(".wt-rest > summary");
     if ((await more.count()) > 0) {

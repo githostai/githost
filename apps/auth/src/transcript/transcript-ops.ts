@@ -1095,6 +1095,21 @@ async function lastWords(
       };
 }
 
+/** Those of an answer's pictures that are still kept; undefined for none. Their bytes are read by requireReader's rule again. */
+function picturesKept(
+  sql: Account.Context["sql"],
+  ref: Transcript.Ref,
+  pictures: AnswersSql.Pictures | null,
+): Session.AnswerPictures | undefined {
+  if (pictures === null) return undefined;
+  const newest = pictures.newest.filter(
+    (p) => PicturesSql.select(sql, ref, p.id) !== undefined,
+  );
+  if (newest.length === 0) return undefined;
+  const all = newest.length === pictures.newest.length;
+  return { newest, more: all ? pictures.count - newest.length : 0 };
+}
+
 /**
  * GET /answers?of=&last=: what the agent answered to messages people sent it (transcript-answers.ts), read from the
  * transcripts of the sessions that took them in, by whoever may read each: requireReader for each session, whose
@@ -1153,11 +1168,16 @@ async function readAnswers(
       ]);
       // Said, and gone since: that isn't having said nothing.
       if (firstWords === undefined || lastWords === undefined) return [];
+      const pictures =
+        turn === "working" || last === null
+          ? undefined
+          : picturesKept(sql, ref, noted.pictures);
       return [
         {
           ...ask,
           ...(firstWords === null ? {} : { first: firstWords }),
           ...(lastWords === null ? {} : { last: lastWords }),
+          ...(pictures === undefined ? {} : { pictures }),
           over: turn === "over",
           ...(noted.keptBack ? { keptBack: true } : {}),
         },

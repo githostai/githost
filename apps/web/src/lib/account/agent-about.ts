@@ -16,7 +16,8 @@ import {
   sessionIds,
   shownName,
 } from "./page-parts";
-import { mayBeWritten, readOwnRow, writtenOf, type Written } from "./own-row";
+import { mayBeWritten, readOwnRow } from "./own-row";
+import { writtenOf, type Written } from "./written";
 import { restIds, restShown } from "./rest-words";
 import { budgetFrom, onAccount, sessionFrom } from "./sessions";
 

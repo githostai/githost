@@ -195,6 +195,20 @@ function setFacts(sql: SqlStorage, f: RepoFacts): RepoRow | undefined {
     .toArray()[0];
 }
 
+/** The accounts that what's about a repository's failing branch is assigned to: a row, by its key. */
+function selectAssigned(sql: SqlStorage, repoId: number): readonly number[] {
+  const r = sql
+    .exec<{ readonly assigned: string | null }>(
+      "SELECT json_extract(checks, '$.on.assigned') AS assigned FROM repos WHERE repo_id = ?",
+      repoId,
+    )
+    .toArray()[0];
+  // Written by setChecks alone, from what ingest-ops.ts took in.
+  return r?.assigned === undefined || r.assigned === null
+    ? []
+    : (JSON.parse(r.assigned) as readonly number[]);
+}
+
 /** Whether a listed repository's default branch passes, as its Repo sent it. */
 function setChecks(
   sql: SqlStorage,
@@ -892,6 +906,7 @@ export {
   selectSince,
   selectRetiredAt,
   selectRetired,
+  selectAssigned,
   setChecks,
   setFacts,
   directoryMigrations as migrations,

@@ -105,8 +105,13 @@ async function routeSaid(
         const numbers = parseNumbers(url);
         const since = url.searchParams.get("since");
         const leftSince = url.searchParams.get("leftSince");
-        // What's left after a merge is for whoever may write here, which only can() says.
-        const caller = await canEither(access, leftSince !== null);
+        const closing = url.searchParams.get("closing") === "1";
+        // What's left after a merge is for whoever may write here, what an agent said for whoever has a role, and what
+        // somebody may close goes by their role: only can() says. A public repository answers anybody else as a reader.
+        const caller = await canEither(
+          access,
+          leftSince !== null || since !== null || closing,
+        );
         const left =
           leftSince === null
             ? undefined
@@ -118,6 +123,7 @@ async function routeSaid(
             caller,
             since === null ? undefined : Parse.id(Number(since), "since"),
             left,
+            closing,
           ),
         });
       }

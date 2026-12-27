@@ -142,6 +142,36 @@ describe("REST v3 runners", () => {
     ).toMatchObject({ path: "/runners/" + ID, body: { name: "studio" } });
   });
 
+  it("shows none whose queue says another owner's, or that was removed", async () => {
+    for (const [what, there] of [
+      ["another's", { queued: { ownerId: 101 }, kept: {} }],
+      ["removed", { queued: {}, kept: { revokedAt: 5 } }],
+    ] as const) {
+      const w = fakeWorld({
+        account: (s) =>
+          s.path === "/runners/" + ID && s.method === "GET"
+            ? { status: 200, body: { ...VIEW, ...there.kept } }
+            : account(s),
+        runnerQueue: (s) => {
+          const a = queue(s);
+          if (s.path !== "/" || s.method !== "GET") return a;
+          const body = a?.body as { runner: object };
+          return {
+            status: 200,
+            body: { ...body, runner: { ...body.runner, ...there.queued } },
+          };
+        },
+      });
+      const r = await call(w, "GET", "/api/v3/user/runners/" + ID, {
+        auth: "Bearer " + w.accounts.person.token,
+      });
+      expect([r.status, JSON.stringify(r.body).includes("box")], what).toEqual([
+        404,
+        false,
+      ]);
+    }
+  });
+
   it("adds none on a token: a computer is added with a code", async () => {
     const w = world();
     const r = await call(w, "POST", "/api/v3/user/runners", {

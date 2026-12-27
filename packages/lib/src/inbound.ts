@@ -761,6 +761,23 @@ interface InboundRunnerHeldAsk {
   readonly runner: { readonly name: string; readonly displayName: string };
   /** Since when this start has been held on them. */
   readonly at: number;
+  /** A person asked for it, so it waits for the computer however long that takes (githost#1156). Absent: it ends after 15 minutes. */
+  readonly lasts?: true | undefined;
+}
+
+/**
+ * A start a person asked for has waited for its computer, and the computer is back (RunnerQueue's jobs/stands,
+ * githost#1156): the agent's Account says whether it's still wanted, to the queue's `POST /jobs/:jobId/stands`.
+ * Asked again until it answers.
+ */
+interface InboundRunnerStandsMessage {
+  readonly kind: "runner/stands";
+  readonly agentId: number;
+  readonly runner: string;
+  /** What its person calls the computer. */
+  readonly name: string;
+  readonly job: string;
+  readonly session: string;
 }
 
 /**
@@ -1536,7 +1553,12 @@ function isRunnerHeldMessage(v: unknown): v is InboundRunnerHeldMessage {
     return false;
   const ask = v["ask"];
   if (ask === null) return true;
-  if (!isRecord(ask) || !isId(ask["account"]) || !isBytes(ask["at"]))
+  if (
+    !isRecord(ask) ||
+    !isId(ask["account"]) ||
+    !isBytes(ask["at"]) ||
+    (ask["lasts"] !== undefined && ask["lasts"] !== true)
+  )
     return false;
   const runner = ask["runner"];
   const reason = ask["reason"];
@@ -1556,6 +1578,19 @@ function isRunnerHeldMessage(v: unknown): v is InboundRunnerHeldMessage {
           reason === "stopped" ||
           isCodespaceShut(reason) ||
           reason === "full")))
+  );
+}
+
+/** Is `v` a waiting start's question, whether it's still wanted, which auth's `githost-session-moved` consumer accepts too? */
+function isRunnerStandsMessage(v: unknown): v is InboundRunnerStandsMessage {
+  return (
+    isRecord(v) &&
+    v["kind"] === "runner/stands" &&
+    isId(v["agentId"]) &&
+    typeof v["runner"] === "string" &&
+    typeof v["name"] === "string" &&
+    typeof v["job"] === "string" &&
+    typeof v["session"] === "string"
   );
 }
 
@@ -1698,6 +1733,7 @@ export type {
   InboundRunnerKeyMessage as RunnerKeyMessage,
   InboundRunnerHeldMessage as RunnerHeldMessage,
   InboundRunnerHeldAsk as RunnerHeldAsk,
+  InboundRunnerStandsMessage as RunnerStandsMessage,
   InboundRunnerRemovedMessage as RunnerRemovedMessage,
   InboundSessionMovedMessage as SessionMovedMessage,
   InboundCodespaceLookMessage as CodespaceLookMessage,
@@ -1786,6 +1822,7 @@ export {
   keyNotSetOf,
   isRepoStandsMessage,
   isRunnerHeldMessage,
+  isRunnerStandsMessage,
   isRunnerRemovedMessage,
   isSessionMovedMessage,
   retiredWorkOf,

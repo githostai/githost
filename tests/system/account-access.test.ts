@@ -18,6 +18,7 @@ import { after, before, describe, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { API_ROUTES } from "../../apps/api/src/routes.ts";
 import { sealValue } from "../../apps/web/src/lib/secrets/seal.ts";
+import { TOKEN_PERMISSIONS } from "../../packages/lib/src/claims.ts";
 import { UNTHROTTLED } from "../api/unthrottle.ts";
 import { servePort } from "../port.ts";
 import { joinComputer } from "../runner/join.ts";
@@ -89,6 +90,10 @@ void describe("what others reach of an account, an organization and their Projec
   /** Each with no place in the organization, by token or signed out. */
   const outsiders: Who[] = [];
   const outsidersPages: Who[] = [];
+  /** The owner's limited tokens: one that only sees, and one with every permission on one repository. */
+  const limited: Who[] = [];
+  /** The administrator's own limited token, with every permission. */
+  let limitedAdmin: Who | undefined;
   /** What's there, by the route parameter that names it. */
   const ids = new Map<string, string>();
   /** A visitor's address, a new one each request: strangers are limited by address. */
@@ -189,6 +194,22 @@ void describe("what others reach of an account, an organization and their Projec
         continue;
       const path = fill(r.path);
       const a = await ask(ada, "GET", path);
+      // A delivery that failed is tried again by itself: one asked for is a redelivery, or has a new guid.
+      if (r.path.endsWith("/deliveries")) {
+        const sent: unknown = JSON.parse(a.text);
+        ok(Array.isArray(sent), a.text);
+        out[path] = [
+          ...new Set(
+            sent.map(
+              (d) =>
+                String(field(d, "guid")) + " " + String(field(d, "redelivery")),
+            ),
+          ),
+        ]
+          .sort()
+          .join(", ");
+        continue;
+      }
       out[path] =
         `${String(a.status)} ` +
         a.text.replace(
@@ -500,6 +521,34 @@ void describe("what others reach of an account, an organization and their Projec
       `/api/admin/users/${encodeURIComponent(STRANGER + "/sniff")}/rate_limit`,
       { rate_limit: UNTHROTTLED },
     );
+    const narrow = async (
+      session: string,
+      name: string,
+      permissions: Readonly<Record<string, string>>,
+      repositories: "all" | readonly string[],
+    ): Promise<Who> => ({
+      name,
+      token: String(
+        field(
+          await did(
+            { name, token: session, never: [] },
+            "POST",
+            "/api/v3/user/tokens",
+            { name, permissions, repositories },
+          ),
+          "token",
+        ),
+      ),
+      never: [],
+    });
+    const everything = Object.fromEntries(
+      TOKEN_PERMISSIONS.map((p) => [p, p === "metadata" ? "read" : "write"]),
+    );
+    limited.push(
+      await narrow(owner.session, "sees", { metadata: "read" }, "all"),
+      await narrow(owner.session, "one", everything, [`${OWNER}/den`]),
+    );
+    limitedAdmin = await narrow(admin.session, "admins", everything, "all");
     outsiders.push(
       { name: "a visitor", token: null, never: NOBODY },
       { ...stranger.api, name: "a stranger" },
@@ -567,6 +616,79 @@ void describe("what others reach of an account, an organization and their Projec
     ok(holding > 40, `only ${String(holding)} answers held anything`);
   });
 
+  void it("shows a limited token what it was given, and no more", async () => {
+    const [sees, one] = limited;
+    ok(sees !== undefined && one !== undefined);
+    const gets = ROUTES.filter((r) => r.method === "GET" && !isAdmins(r.path));
+    /** The routes that told `who` something of `mark`'s. */
+    const toldOf = async (who: Who, mark: string): Promise<string[]> => {
+      const out: string[] = [];
+      await each(gets, async (r) => {
+        const search = /\/search\/(?!index)/.test(r.path);
+        const path = fill(r.path) + (search ? "?q=" + mark : "");
+        const a = await ask(who, "GET", path);
+        if (a.status < 300 && a.text.toLowerCase().includes(mark))
+          out.push(r.path.replace(/^\/api\/v3/, ""));
+      });
+      return out.sort();
+    };
+    // With `metadata: read` alone: the names of repositories, teams and computers, and of nothing inside them.
+    const NAMES = ["/orgs/:org/runners", "/orgs/:org/runners/:runner_id"];
+    deepStrictEqual(await toldOf(sees, INSIDE), [
+      "/orgs/:org/repos",
+      ...NAMES,
+      "/orgs/:org/teams",
+      "/orgs/:org/teams/:team_slug",
+      "/search/repositories",
+      "/user/repos",
+    ]);
+    deepStrictEqual(await toldOf(sees, OWN), [
+      "/repositories/:id",
+      "/search/repositories",
+      "/user/repos",
+      "/user/runners",
+      "/user/runners/:runner_id",
+      "/users/:username/repos",
+    ]);
+    // With every permission on one repository: nothing of the organization's repositories or its agents.
+    const ofOthers = await toldOf(one, INSIDE);
+    deepStrictEqual(
+      ofOthers.filter(
+        (p) => !/^\/orgs\/:org\/(projectsV2|teams|runners)\b/.test(p),
+      ),
+      [],
+    );
+  });
+
+  void it("takes no change from a limited token beyond what it was given", async () => {
+    const before = await held();
+    const writes = ROUTES.filter(
+      (r) => r.method !== "GET" && !isAdmins(r.path),
+    );
+    const [sees, one] = limited;
+    ok(sees !== undefined && one !== undefined);
+    const took: string[] = [];
+    // `sees` holds no write at all, so nothing but its own notifications may answer a change that would stand.
+    await each(writes, async (r) => {
+      const a = await ask(
+        sees,
+        r.method,
+        fill(r.path),
+        bodyFor(r.method, r.path),
+      );
+      if (a.status < 300 && !/\/(notifications|graphql)\b/.test(r.path))
+        took.push(
+          `${r.method} ${r.path}: ${String(a.status)} ${a.text.slice(0, 200)}`,
+        );
+    });
+    deepStrictEqual(took, []);
+    // `one` may write its repository, which these routes aren't about.
+    await each(writes, async (r) => {
+      await ask(one, r.method, fill(r.path), bodyFor(r.method, r.path));
+    });
+    deepStrictEqual(await held(), before);
+  });
+
   void it("takes nobody else's change to it, on every route", async (t) => {
     const before = await held();
     const told: string[] = [];
@@ -602,7 +724,8 @@ void describe("what others reach of an account, an organization and their Projec
       ),
       async (r) => {
         const path = fill(r.path);
-        for (const who of [...outsiders, bob, ada]) {
+        ok(limitedAdmin !== undefined);
+        for (const who of [...outsiders, bob, ada, limitedAdmin]) {
           // A person makes their own full token there, with one of theirs (auth's mint-authority.test.ts).
           if (who === ada && r.path.endsWith("/authorizations")) continue;
           const a = await ask(

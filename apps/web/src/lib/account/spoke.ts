@@ -131,6 +131,7 @@ function goalOf(a: Row): HeldGoal | null {
     setAt: ms(g.set_at) ?? 0,
     version: g.version,
     claimedAt: ms(g.claim?.at ?? null),
+    shows: g.claim?.evidence ?? [],
     idleSince: ms(g.idle_since),
     lastCall:
       g.last_call === null
@@ -194,6 +195,8 @@ export function spokeOf(a: Row): Spoke {
                       name: a.waiting_for.machine.name,
                       displayName: a.waiting_for.machine.display_name,
                     },
+              lasts: a.waiting_for.lasts,
+              words: a.waiting_for.asked,
             }
           : {
               id: a.waiting_for.id,

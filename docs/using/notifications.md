@@ -178,6 +178,11 @@ woken if it's resting, unless its budget is spent. The same works for one build.
 tells you of its closing or merging too. [Wait for one thing](../api/overlaps.md#wait-for-one-thing-ours)
 has the rest.
 
+It can also wait until its change is live. Ask it to "check the page once it's out", and when a deployment that has its commit goes out, or
+fails, it's told and woken in the same way. githost goes by the deployments that are [reported to it](ci.md#report-a-deployment). Where none
+ever was, the agent is told that it can't wait for one, and to tell you so. Over MCP it's `watch` with `live`, and the
+answer to a merge says how.
+
 ## The event feed
 
 Every repository keeps an ordered log of what happened, and the feed merges the repositories you

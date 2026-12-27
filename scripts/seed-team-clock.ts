@@ -51,7 +51,7 @@ const SKIP_TABLE =
 const SKIP_COLUMN = /lease|due|scheduled|until|expire|retry|next|alarm/i;
 const SKIP_CLASS = /^(githost-engine-|miniflare-(KV|Cache|R2))/;
 
-/** The JSON columns whose `at` is moved, in one value or in each of a list: table, column, and the table's key. */
+/** The JSON columns whose `at` or `since` is moved, in one value or in each of a list: table, column, and the table's key. */
 const IN_JSON: readonly (readonly [string, string, readonly string[]])[] = [
   ["GoalRest", "rest", ["accountId", "session"]],
   ["Goal", "claim", ["accountId"]],
@@ -59,6 +59,12 @@ const IN_JSON: readonly (readonly [string, string, readonly string[]])[] = [
   ["job", "claim", ["id"]],
   ["job", "called", ["id"]],
   ["MachineAnswer", "used", ["accountId", "machineId"]],
+  // Since when a repository's default branch fails, as its owner's Tenant keeps it for Home, and as it was last told.
+  ["repos", "checks", ["repo_id"]],
+  ["default_checks", "sent", ["one"]],
+  // When each check that stands failed did so.
+  ["default_checks_standing", "standing", ["one"]],
+  ["default_checks_standing", "sent", ["one"]],
 ];
 
 const files: string[] = [];
@@ -143,9 +149,12 @@ for (const f of files) {
   }
   // Times kept in JSON text: a session's rest (Session.Rest), whose `at` is when it began to wait, and a goal's
   // claim and last call, whose `at` is when its agent said it's done and when that was answered. They're what a page
-  // says an agent has waited "for" since. A rest's wakeAt and lookAt schedule something, and stay.
+  // says an agent has waited "for" since. So is a failing default branch's `since`. A rest's wakeAt and lookAt schedule something, and stay.
   for (const [table, column, keys] of IN_JSON) {
-    if (!tables.some((t) => t.name === table)) continue;
+    const kept = db.prepare(`PRAGMA table_info("${table}")`).all() as {
+      name: string;
+    }[];
+    if (!kept.some((c) => c.name === column)) continue;
     const rows = db
       .prepare(
         `SELECT ${keys.join(", ")}, ${column} AS json FROM ${table} WHERE ${column} IS NOT NULL`,
@@ -158,15 +167,19 @@ for (const f of files) {
       type Timed = Record<string, unknown>;
       const value = JSON.parse(String(r["json"])) as Timed | Timed[];
       const told = (v: Timed): Timed => {
-        const { at, what } = v;
-        return {
-          ...v,
-          // Each thing a rest waits on says when it was asked.
-          ...(Array.isArray(what) ? { what: (what as Timed[]).map(told) } : {}),
-          ...(typeof at !== "number" || at < lo || at > hi
-            ? {}
-            : { at: toStory(at) }),
-        };
+        const now = { ...v };
+        for (const k of ["at", "since"]) {
+          const t = v[k];
+          if (typeof t === "number" && t >= lo && t <= hi) now[k] = toStory(t);
+        }
+        // Each thing a rest waits on says when it was asked.
+        const { what } = v;
+        if (Array.isArray(what)) now["what"] = (what as Timed[]).map(told);
+        // And a failing branch, when its check last failed.
+        const { last } = v;
+        if (typeof last === "object" && last !== null)
+          now["last"] = told(last as Timed);
+        return now;
       };
       const now = Array.isArray(value) ? value.map(told) : told(value);
       const text = JSON.stringify(now);

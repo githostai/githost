@@ -139,10 +139,11 @@ function parseComplete(body: unknown): Releases.AssetComplete {
   return { bytes: bytesOf(Parse.record(body)["bytes"]) };
 }
 
-/** The uploader RepoService's complete claim is for: its `for` id. */
-function uploaderOf(access: Repo.ContextAccess): Repo.AccountId {
+/** The uploader RepoService's complete or abort is for: its `for` id, or null for one that's no account (a job). */
+function uploaderOf(access: Repo.ContextAccess): Repo.AccountId | null {
   const c = access.claims;
   if (c?.kind === "service" && c.acting.kind === "for") return c.acting.id;
+  if (c?.kind === "service" && c.acting.kind === "anonymous") return null;
   throw new HttpError({
     status: 401,
     type: "unauthenticated",
