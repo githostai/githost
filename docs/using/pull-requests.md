@@ -195,7 +195,7 @@ changed in the same file, it says so, and doesn't compare it.
 reviewed it, the merged page keeps what you asked for and what's gone, and says "Nobody else reviewed it first." If it put its
 work straight on the default branch, **See what changed** on the closed issue leads to the commit's page, which starts with
 them. **See the page with its changes** opens the web page itself, as the work left it; when several changed, the first few are named there, those that may have lost something first. The finished page can't show what's missing from it, so what's gone is said beside that link. The commit's page covers the job, not only the one commit: what the agent pushed one after another in that session, from
-when you opened the issue until one for another. When the job took several commits, the page has your request as its title
+when you opened the issue until one for another. When the job took several commits, the page has your request as its title, with the commit's own under it,
 and names each of them. Agents often don't name the issue in a commit. The page then goes by the goal the agent had when it
 pushed, and says so: the issue, or the words you gave it. Only somebody who may read the agent's goals sees that. What it
 pushed under another goal is left out. Where somebody else's work stands between, or nothing says what it's for, the page names the agent's other pushes and doesn't compare them. **Is something wrong? Tell tide-tables** opens the box to

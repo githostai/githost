@@ -6,6 +6,7 @@
 // Tenant hasn't worked it out) carries none, so neither shows.
 import type * as ReadsClient from "@githost/repo/reads";
 import {
+  actionsPath,
   commitPath,
   newIssuePath,
   repoActionsPath,
@@ -54,6 +55,7 @@ export interface Failing {
         readonly at: number | null;
         readonly url: string | null;
         readonly run: number | null;
+        readonly workflow: number | null;
         readonly again: "running" | "no" | null;
       }
     | undefined;
@@ -151,6 +153,12 @@ export function othersSaid(f: Failing): string {
   const [only] = otherNames(f);
   if (count > 1) return ` and ${count} other checks`;
   return only === undefined ? " and 1 other check" : ` and ${only}`;
+}
+
+/** The runs of the workflow whose check failed: whether it has been tried since, and where to run it by hand. Undefined where it's no workflow's job. */
+export function runsOf(f: Failing): string | undefined {
+  const workflow = f.last?.workflow ?? null;
+  return workflow === null ? undefined : actionsPath(f.repo, { workflow });
 }
 
 /** When its check last failed: a branch that has failed every night for a week turned a week ago. */

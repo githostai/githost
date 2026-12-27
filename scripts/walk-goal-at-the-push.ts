@@ -110,7 +110,10 @@ export default async function walk(w: Walk): Promise<void> {
             t.includes(`Gone ${LOST}`) &&
             t.includes("The work took 2 commits, compared here as one:") &&
             !t.includes("Add a map") &&
-            (await page.locator("h1.ch-title").innerText()) === TITLE,
+            (await page.locator("h1.ch-title").innerText()) === TITLE &&
+            (await page.locator(".ch-one-of").innerText()).startsWith(
+              "One of 2 commits for this: ",
+            ),
           t.slice(0, 900),
         );
         const over = await page.evaluate<number>(
@@ -264,7 +267,9 @@ export default async function walk(w: Walk): Promise<void> {
         (await words
           .getByRole("link", { name: "See the page, hut.html" })
           .isVisible()) &&
-          (await page.locator(".ch-see").allInnerTexts()).join(" / ") ===
+          (await page.locator(".ch-see, .wt-top").allInnerTexts()).join(
+            " / ",
+          ) ===
             `See the pages with their changes: hut.html, rates.html / 1 sentence is gone: ${LOST}`,
         (await words.innerText()).slice(0, 600),
       );
