@@ -805,6 +805,37 @@ describe("who's on a failing default branch", () => {
     });
   });
 
+  it("counts an issue about any check that stands failed, by its name or its commit, and not about one that passed since (githost#1147)", async () => {
+    const out = await withCollab((access) => {
+      const branch = access.context.entity.defaultBranch;
+      push(access, ZERO_OID, A, T0);
+      check(access, A, "lint", "failure", T0 + 1);
+      push(access, A, B, T0 + 2);
+      check(access, B, "quick", "failure", T0 + 3);
+      check(access, B, "gate", "failure", T0 + 4);
+      push(access, B, C, T0 + 5);
+      check(access, C, "links", "failure", T0 + 6);
+      const named = last(access).check?.name;
+      const about = (title: string, body = "") => {
+        const n = open(access, title, body, T0 + 7);
+        const found = last(access).on?.number === n;
+        edit(access, n, { state: "closed" }, T0 + 8);
+        return found;
+      };
+      const words = about(`gate fails on ${branch}`);
+      const commit = about("Something broke", "Since " + B + ".");
+      push(access, C, D, T0 + 9);
+      check(access, D, "gate", "success", T0 + 10);
+      return { named, words, commit, passed: about(`gate fails on ${branch}`) };
+    });
+    expect(out).toEqual({
+      named: "links",
+      words: true,
+      commit: true,
+      passed: false,
+    });
+  });
+
   it("counts a comment only where it links the failed commit: one citing its id about other work isn't on it (githost#157)", async () => {
     const out = await withCollab((access) => {
       push(access, ZERO_OID, A, T0);

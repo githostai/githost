@@ -19,8 +19,8 @@
 //   What else stands failed is `others`: the first to finish is named, and a longer one may fail after it.
 // - Who's on it: while it fails, each issue, pull request and comment written here is read for a commit
 //   that failed since the branch turned, or a run on one. An issue or pull request's own words count too where
-//   they say the branch and the failed check are failing, which is how people and agents mostly put it
-//   (githost#388): "`gate` fails on main". GitHub's `referenced` event is the other direction (a commit naming
+//   they say the branch and a check that stands failed are failing, whichever is named here, which is how people and
+//   agents mostly put it (githost#388): "`gate` fails on main". GitHub's `referenced` event is the other direction (a commit naming
 //   an issue), so nothing else records this. What was written before the branch turned isn't found.
 //
 // Every function runs inside its caller's transaction and reads only this repository's rows.
@@ -632,12 +632,15 @@ const hasName = (text: string, name: string): boolean =>
     "i",
   ).test(text);
 
-/** Whether an issue's or pull request's own words say that this branch and this check are failing. */
-const saysSo = (words: string, row: DefaultChecksSql.Row): boolean =>
-  row.check !== null &&
+/** Whether an issue's or pull request's own words say that this branch and one of these checks are failing. */
+const saysSo = (
+  words: string,
+  branch: string,
+  checks: ReadonlySet<string>,
+): boolean =>
   FAILS.test(words) &&
-  hasName(words, row.branch) &&
-  hasName(words, row.check.name);
+  hasName(words, branch) &&
+  [...checks].some((name) => hasName(words, name));
 
 /** Who's on it may be another now. */
 function linked(
@@ -664,13 +667,20 @@ function written(
   now: number,
 ): void {
   const row = DefaultChecksSql.select(context.sql);
+  if (row?.state !== "failing") return;
+  // Any check that stands failed, and not only the one that's named: which of them is, is who finished first.
+  const standing = DefaultChecksSql.selectStanding(context.sql, row.sent) ?? [];
+  const failed = [
+    ...new Set([...row.failed, ...standing.map((s) => s.commit)]),
+  ];
+  const checks = new Set([
+    ...(row.check === null ? [] : [row.check.name]),
+    ...standing.map((s) => s.name),
+  ]);
   if (
-    row?.state !== "failing" ||
-    !(
-      names(context, title, row.failed, false) ||
-      names(context, text, row.failed, comment) ||
-      (!comment && saysSo(title + "\n" + text, row))
-    )
+    !names(context, title, failed, false) &&
+    !names(context, text, failed, comment) &&
+    (comment || !saysSo(title + "\n" + text, row.branch, checks))
   )
     return;
   DefaultChecksSql.putLink(context.sql, number, now);
