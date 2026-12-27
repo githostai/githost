@@ -77,7 +77,7 @@ const groups = [entered.slice(0, SHOWN), entered.slice(SHOWN)];
   {branchesShown.length > 0 && (
     <ul class:list={["sheet", "tr-list", `n${branchesShown.length}`]}>
       {branchesShown.map((f) => (
-        <li class:list={["tr-one", f.on === null ? "tr-two" : "tr-on"]}>
+        <li class="tr-one tr-branch">
           <span class="tr-tile"><Icon name="x-circle" /></span>
           <div class="tr-main">
             <h3>{failingTitle(f)}</h3>
@@ -142,14 +142,14 @@ const groups = [entered.slice(0, SHOWN), entered.slice(SHOWN)];
     .tr:not(.tr-alone) .tr-one { align-items: center; padding: var(--pad-row); }
     .tr:not(.tr-alone) .tr-main { flex: 1; flex-direction: row; align-items: center; justify-content: space-between; gap: var(--space-parts); }
     .tr:not(.tr-alone) .tr-main :is(.tr-why, .tr-said) { display: none; }
+    /* A failing branch says when, and since when: failed an hour ago and a week ago ask for different things. */
+    .tr:not(.tr-alone) .tr-branch .tr-why { display: block; }
     .tr:not(.tr-alone) .tr-main .tr-act { margin-top: 0; flex: none; }
-    .tr:not(.tr-alone) .tr-on .tr-main { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-pair) var(--space-parts); }
-    .tr:not(.tr-alone) .tr-on .tr-said { display: -webkit-box; grid-column: 1; -webkit-line-clamp: 2; line-clamp: 2; }
-    .tr:not(.tr-alone) .tr-on .tr-act { grid-column: 2; grid-row: 1 / span 3; }
-    .tr:not(.tr-alone) .tr-on .tr-newer { grid-column: 1; }
-    /* Two buttons leave no room for a title beside them. */
-    .tr:not(.tr-alone) .tr-two { align-items: flex-start; }
-    .tr:not(.tr-alone) .tr-two .tr-main { flex-direction: column; align-items: flex-start; gap: var(--space-inline); }
+    /* It has several lines, so its buttons stand under them, and its mark beside its title. */
+    .tr:not(.tr-alone) .tr-branch { align-items: flex-start; }
+    .tr:not(.tr-alone) .tr-branch .tr-main { flex-direction: column; align-items: flex-start; gap: var(--space-pair); }
+    .tr:not(.tr-alone) .tr-branch .tr-act { margin-top: var(--space-inline); }
+    .tr:not(.tr-alone) .tr-branch .tr-said:has(a) { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; }
     .tr:not(.tr-alone) .tr-act-whole { display: none; }
     .tr:not(.tr-alone) .tr-act-verb { display: inline; }
   }

@@ -80,7 +80,7 @@ async function look(w: Walk, page: Page, at: string): Promise<void> {
   await shot("why");
 
   await page.goto(`${base}/`);
-  const on = page.locator(".tr-on .tr-said").first();
+  const on = page.locator(".tr-branch .tr-said:has(a)").first();
   check(
     `${at}: Home names the issue about a branch that fails`,
     (await on.isVisible()) &&

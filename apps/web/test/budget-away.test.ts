@@ -172,11 +172,11 @@ void test("changed: what it may spend from here, and what a lower one gave back"
   const r = { budget: 6_198.2, left: 1_000, back: 0, resumed: false };
   assert.equal(
     changedIt("ada/lead", r),
-    "ada/lead may spend $1,000 more. Its budget is $6,198.20, with what's gone.",
+    "ada/lead may spend $1,000 more. Its budget is $6,198.20, counting what it has spent or given its agents.",
   );
   assert.equal(
     changedIt("ada/scout", { budget: 10, left: 4, back: 15, resumed: true }),
-    "ada/scout may spend $4.00 more. Its budget is $10.00, with what's gone. $15.00 went back to the budgets it came from. It had run out: it's going on in the same session, with its memory.",
+    "ada/scout may spend $4.00 more. Its budget is $10.00, counting what it has spent or given its agents. $15.00 went back to the budgets it came from. It had run out: it's going on in the same session, with its memory.",
   );
   assert.equal(
     changedIt("ada/lead", { ...r, left: 0 }),
@@ -209,11 +209,11 @@ void test("one number for a whole team: what comes back, who goes on, and that m
     "Its agents have $75.00 that they haven't spent. That's taken back, and everyone under lead spends from this one budget.",
   );
   assert.match(most ?? "", /^They can spend this much more in all, and then/);
-  assert.equal(out, "1 that had run out goes on.");
+  assert.equal(out, "1 agent that had run out goes on.");
   assert.match(ends ?? "", /doesn't come back/);
   const many = takingBack("lead", unspentOf(team, true)).join(" ");
   assert.match(many, /have at least \$75\.00 /);
-  assert.match(many, /at least 1 that had run out go on\./i);
+  assert.match(many, /At least 1 agent that had run out goes on\./);
   assert.equal(takingBack("lead", unspentOf([], false)).length, 3);
 });
 
