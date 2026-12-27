@@ -129,7 +129,8 @@ export default async function walk(w: Walk): Promise<void> {
   await api("PUT", "/users/harbor/floor-queue/goal", { sentence: AGAIN });
   await page.waitForTimeout(3_000);
   await page.goto(`${base}/`);
-  await page.locator(".yr summary").click();
+  // Home leaves it as they left it: open.
+  await page.locator(".yr[open] li").first().waitFor();
   console.log(
     `HOME of the newer | ${(await page.locator(".yr li").allInnerTexts())
       .filter((t) => t.includes(AGAIN))
