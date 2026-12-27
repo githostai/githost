@@ -172,10 +172,13 @@ export interface Merged {
 export const saysDoneWords = ({
   sentence,
   titled,
-}: Pick<LedGoal, "sentence" | "titled">): string =>
-  titled === true
-    ? `says it's done with “${sentence}”`
-    : `says its goal is done: “${sentence}”`;
+  byYou,
+}: Pick<LedGoal, "sentence" | "titled" | "byYou">): string =>
+  byYou === true
+    ? `says it's done with what you asked for: “${sentence}”`
+    : titled === true
+      ? `says it's done with “${sentence}”`
+      : `says its goal is done: “${sentence}”`;
 
 /** How one that isn't at work stands, and since when: its status is from before that, however fresh it reads (githost#157). */
 export interface NotAtWork {
@@ -287,7 +290,7 @@ function notAtWork(
   return {
     words:
       stands.is === "goal-not-done"
-        ? "Ended its turn with its goal not done"
+        ? "Left off with its goal not done"
         : standingWords(stands, viewerId).label,
     since: stands.since,
     happened,
@@ -1171,8 +1174,15 @@ export interface Led {
   readonly finished: readonly LedAgent[];
   /** Those not in `agents` that the viewer said "not yet" to, still not done, the latest first: another agent leads them, or they've been still a while (githost#1142). */
   readonly sentBack: readonly LedAgent[];
-  /** What each of those looked at was asked for, `agents` or not, by the agent's id (githost#1124). */
-  readonly askedFor: ReadonlyMap<number, string>;
+  /** Those in none of the others that the viewer asked for something that isn't done yet, the newest first: another agent leads them (githost#1130). */
+  readonly asked: readonly LedAgent[];
+  /** An owner may have more of those than it answers. */
+  readonly askedMore: boolean;
+  /** What each of those looked at was asked for, `agents` or not, by the agent's id (githost#1124), and whether the viewer asked. */
+  readonly askedFor: ReadonlyMap<
+    number,
+    Pick<LedGoal, "sentence" | "byYou"> & Partial<Pick<LedGoal, "setAt">>
+  >;
 }
 
 /** Each owner's, as one list: whoever spoke last first, at most `shown`, and whether there are more. */
@@ -1322,14 +1332,33 @@ export function ledOf(
       .toSorted(
         (a, b) => (b.goal?.notYet?.at ?? 0) - (a.goal?.notYet?.at ?? 0),
       ),
-    askedFor: new Map([
+    asked: pages
+      .flatMap((p) => p.asked ?? [])
+      .map(agentOf)
+      .toSorted((a, b) => (b.goal?.setAt ?? 0) - (a.goal?.setAt ?? 0)),
+    askedMore: pages.some((p) => (p.asked?.length ?? 0) >= Listing.MAX_LED),
+    askedFor: new Map<
+      number,
+      Pick<LedGoal, "sentence" | "byYou"> & Partial<Pick<LedGoal, "setAt">>
+    >([
       ...pages.flatMap((p) =>
-        (p.askedFor ?? []).map((a) => [a.accountId, a.sentence] as const),
+        (p.askedFor ?? []).map(
+          (a) =>
+            [
+              a.accountId,
+              {
+                sentence: a.sentence,
+                ...(a.youSetAt === undefined
+                  ? {}
+                  : { byYou: true as const, setAt: a.youSetAt }),
+              },
+            ] as const,
+        ),
       ),
       ...all.flatMap((a) =>
         a.goal === null || a.goal.sentence === ""
           ? []
-          : [[a.agentId, a.goal.sentence] as const],
+          : [[a.agentId, a.goal] as const],
       ),
     ]),
     away: awayOf(

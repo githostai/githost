@@ -1,7 +1,7 @@
 ---
 title: "A test that failed overnight stays on Home until it passes"
 date: "2026-12-28"
-order: 4
+order: 5
 added: "2026-12-28T14:00:00Z"
 docs:
   label: "Give it work"

@@ -24,8 +24,10 @@ import * as PullsSql from "../pulls/pulls-sql.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Ci from "./ci.ts";
+import * as CiAsks from "./ci-asks.ts";
 import * as CiCancelOps from "./ci-cancel-ops.ts";
 import * as CiDefaultOps from "./ci-default-ops.ts";
+import * as CiDefaultSql from "./ci-default-sql.ts";
 import * as CiDispatchOps from "./ci-dispatch-ops.ts";
 import type * as Dispatch from "./ci-dispatch.ts";
 import * as CiDispatchSql from "./ci-dispatch-sql.ts";
@@ -208,7 +210,9 @@ function queueRerun(
  * short (`main`, `v1`); a commit sha is 422, as is a ref that names nothing. The inputs are at most
  * MAX_DISPATCH_INPUTS strings, numbers or booleans, at most MAX_DISPATCH_INPUT_BYTES as JSON. The
  * runner reads the workflow at the ref's commit and types the inputs against its `on.workflow_dispatch`
- * (crates/runner dispatch.rs); a workflow without that trigger runs nothing.
+ * (crates/runner dispatch.rs); a workflow without that trigger runs nothing. So it's refused, as GitHub does, where
+ * that's known already: on the default branch, once its workflows were read at this commit. Taken, whoever asked would
+ * wait for a run that never comes, and an agent could tell its person that their site is on its way (githost#1159).
  */
 function workflowDispatch(
   access: Repo.ContextAccess,
@@ -232,6 +236,20 @@ function workflowDispatch(
     const found = SHA.test(ask.ref) ? undefined : refOf(sql, ask.ref);
     if (found === undefined)
       fail(422, "validation", "No ref found for: " + ask.ref);
+    const asks =
+      found.ref === "refs/heads/" + context.entity.defaultBranch &&
+      found.sha === CiDefaultSql.state(sql).learned
+        ? CiRunsSql.asksAt(sql, path)
+        : undefined;
+    const instead =
+      asks === undefined ? undefined : CiAsks.insteadOfByHand(asks);
+    if (instead !== undefined)
+      fail(
+        422,
+        "validation",
+        "Workflow does not have 'workflow_dispatch' trigger, so it can't be started by hand. What starts it: " +
+          instead.join(", "),
+      );
     const dispatchId = crypto.randomUUID();
     CiDispatchSql.insert(
       sql,

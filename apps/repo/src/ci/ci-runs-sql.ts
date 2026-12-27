@@ -138,6 +138,16 @@ function workflowAt(
   return row === undefined ? undefined : fromWorkflowRow(repoId, row);
 }
 
+/** What the workflow at `path` asks to be started by, as it's stored (ci-asks.ts); undefined for no such workflow. */
+function asksAt(sql: SqlStorage, path: string): string | undefined {
+  return sql
+    .exec<{ asks: string }>(
+      "SELECT asks FROM ci_workflows WHERE path = ?",
+      path,
+    )
+    .toArray()[0]?.asks;
+}
+
 /** The paths of the workflows that are off (ci_workflows_off). */
 function disabledPaths(sql: SqlStorage): ReadonlySet<string> {
   return new Set(
@@ -1244,6 +1254,7 @@ interface RecentRun {
   readonly runId: number;
   readonly workflowId: number;
   readonly headBranch: string | null;
+  readonly event: string;
   readonly pulls: readonly number[];
   readonly conclusion: string | null;
   readonly triggeredBy: Repo.AccountId;
@@ -1258,12 +1269,13 @@ function selectRecent(sql: SqlStorage, workflowId: number): RecentRun[] {
       readonly runId: number;
       readonly workflowId: number;
       readonly headBranch: string | null;
+      readonly event: string;
       readonly pulls: string;
       readonly conclusion: string | null;
       readonly triggeredBy: number;
       readonly updatedAt: number;
     }>(
-      "SELECT run_id AS runId, workflow_id AS workflowId, head_branch AS headBranch, pulls, conclusion, " +
+      "SELECT run_id AS runId, workflow_id AS workflowId, head_branch AS headBranch, event, pulls, conclusion, " +
         "triggering_actor_id AS triggeredBy, updated_at AS updatedAt FROM ci_runs " +
         "WHERE workflow_id = ? ORDER BY run_id DESC LIMIT ?",
       workflowId,
@@ -1291,6 +1303,7 @@ function setApproved(
 }
 
 export {
+  asksAt,
   forgetIssue,
   isIssueDeleted,
   setCalled,

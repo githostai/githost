@@ -2172,7 +2172,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 0,
     summary:
-      "{version, as: waiting | idle | stalled, on?, what?, personOnly?, wakeAt?, lookAt?}: the agent itself, resting with its goal unmet, or waiting with no goal (`version` null), of which only what it waits on is kept. Kept on its live session; wakeAt is when a timer of its own is next due, for whoever reads it (PUT /timers wakes it); at lookAt it's asked to look at its goal again, if it still rests on that (goal/look). Idle or stalled, whoever set the goal hears so once (goal/message). Waiting on work of its own (a review, a check, the merge queue, a watch, an agent on a goal it set), an idle goal is worked on again. 204, also for a goal changed since.",
+      "{version, as: waiting | idle | stalled, on?, what?, personOnly?, wakeAt?, lookAt?, said?: {text, at}}: the agent itself, resting with its goal unmet, or waiting with no goal (`version` null), of which only what it waits on is kept. Kept on its live session; wakeAt is when a timer of its own is next due, for whoever reads it (PUT /timers wakes it); at lookAt it's asked to look at its goal again, if it still rests on that (goal/look). Idle or stalled, whoever set the goal hears so once (goal/message), with its last status (`said`) where that was said since the goal was set. Waiting on work of its own (a review, a check, the merge queue, a watch, an agent on a goal it set), an idle goal is worked on again. 204, also for a goal changed since.",
     rows: { read: 30, written: 12 },
   },
   {
@@ -3110,9 +3110,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/budget",
     accepts: [principal, service(FRONTS, "budget")],
-    subrequests: 3,
+    subrequests: 14,
     summary:
-      "The budget, its spend and its allotments, with a page of its ledger: the agent itself, its person owner, an account in its chain or or an owner of its organization (the organization's Tenant says, 1). No agent outside its chain (githost#530). With `time`, what was used besides model calls over the same agents and span (its owner's Tenant, 1): absent where that couldn't be asked (githost#456).",
+      "The budget, its spend and its allotments, with a page of its ledger: the agent itself, its person owner, an account in its chain or an owner of its organization (the organization's Tenant says, 1). No agent outside its chain (githost#530). With `time`, what was used besides model calls over the same agents and span (its owner's Tenant, 1): absent where that couldn't be asked (githost#456). For one without a budget of its own, what each budget it spent from says it used (6 at most), and whose it would spend from now (1 for each passed on to, 6 at most; githost#1158).",
     // What it spent itself is carried by model: a row for each. While what its agents haven't spent is taken
     // back, a row for each of them.
     rows: { read: 22, written: 0, each: { read: 2, written: 0, most: 1000 } },
