@@ -293,10 +293,14 @@ export default async function walk(w: Walk): Promise<void> {
     },
   );
   const from = Date.now();
-  const letGo = await line.waitFor({ state: "detached", timeout: 90_000 }).then(
-    () => true,
-    () => false,
-  );
+  // Its line keeps its place too, and says that it's over (githost#1160).
+  const letGo = await line
+    .and(page.locator("[data-live-over]"))
+    .waitFor({ timeout: 90_000 })
+    .then(
+      () => true,
+      () => false,
+    );
   check("left open, Home lets go of an answered question", letGo, {
     ms: Date.now() - from,
     told: told.status,
