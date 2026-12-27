@@ -123,7 +123,12 @@ import {
   withMessages,
   type RestShown,
 } from "./rest-words";
-import { awaitedIds, questionsTo, type AwaitedStands } from "./awaited";
+import {
+  awaitedIds,
+  questionsTo,
+  wroteSince,
+  type AwaitedStands,
+} from "./awaited";
 import { agentNamed, budgetFrom, sessionFrom } from "./sessions";
 import { readAgentKeys, type AgentKeys } from "./agent-keys";
 import {
@@ -1771,8 +1776,11 @@ async function profileOf(
         const name = repo(id);
         return name !== undefined && reads(name) ? name : undefined;
       },
-      (id) => standsNow.get(id),
-      (id) => itAsked.get(id),
+      {
+        stands: (id) => standsNow.get(id),
+        asked: (id) => itAsked.get(id),
+        wrote: (id, since) => wroteSince(streamRead?.events ?? [], id, since),
+      },
     ),
     machineHeld: list?.held ?? null,
     machineOn: mayBeUp && machineUp(ownRow),

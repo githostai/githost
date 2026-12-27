@@ -4,6 +4,7 @@ import {
   awaitedIds,
   awaitedWords,
   questionsTo,
+  wroteSince,
   type AwaitedStands,
 } from "../src/lib/account/awaited.ts";
 import {
@@ -83,7 +84,12 @@ void test("where the reader isn't told how it stands, the page reads as it did",
       ? { login: "harbor/lead", href: "/agents/harbor/lead" }
       : undefined;
   const clause = (now?: (id: number) => AwaitedStands | undefined) => {
-    const w = restWords(rest(what()), who, () => undefined, now);
+    const w = restWords(
+      rest(what()),
+      who,
+      () => undefined,
+      now === undefined ? {} : { stands: now },
+    );
     return w?.kind === "waiting" ? w.clauses[0] : undefined;
   };
   assert.equal(clause()?.awaited, null);
@@ -121,17 +127,51 @@ void test("what it asked whoever it waits for is quoted: the newest, and never t
   );
   const who = (id: number) => ({ login: `harbor/${String(id)}`, href: "/" });
   const clause = (on: string, words?: string) => {
-    const w = restWords(
-      rest(what({ on })),
-      who,
-      () => undefined,
-      undefined,
-      () => words,
-    );
+    const w = restWords(rest(what({ on })), who, () => undefined, {
+      asked: () => words,
+    });
     return w?.kind === "waiting" ? w.clauses[0]?.question : undefined;
   };
   assert.equal(clause("message", "Which zone?"), "Which zone?");
   assert.equal(clause("message"), null);
   // A review isn't what it asked in a message.
   assert.equal(clause("review", "Which zone?"), null);
+});
+
+void test("once somebody has written to it since it asked, nobody is told to start the other", () => {
+  const mail = (fromId: number, at: number, steering = true) => ({
+    kind: "message",
+    direction: "received",
+    fromId,
+    at,
+    steering,
+  });
+  assert.equal(wroteSince([mail(5, 20)], LEAD, 10), 5);
+  // Before it asked, from the one it asked, or from somebody it doesn't answer to: none of those settles it.
+  assert.equal(
+    wroteSince([mail(5, 9), mail(LEAD, 20), mail(6, 20, false)], LEAD, 10),
+    undefined,
+  );
+  const stopped = stands({ is: "stopped" });
+  assert.deepEqual(awaitedWords(stopped, true), {
+    says: "is stopped",
+    at: null,
+    then: "",
+    held: false,
+  });
+  // That it waits for the reader is theirs to act on either way.
+  const forYou = stands({ is: "asking", forYou: true });
+  assert.deepEqual(awaitedWords(forYou, true), awaitedWords(forYou));
+  const shown = restWords(
+    rest(what({ on: "message", at: 10 })),
+    (id) => ({ login: `harbor/${String(id)}`, href: "/" }),
+    () => undefined,
+    {
+      stands: () => stopped,
+      wrote: (id, since) => wroteSince([mail(5, 20)], id, since),
+    },
+  );
+  const clause = shown?.kind === "waiting" ? shown.clauses[0] : undefined;
+  assert.equal(clause?.wrote?.text, "harbor/5");
+  assert.equal(clause.awaited?.held, false);
 });

@@ -922,6 +922,7 @@ void test("asked in a turn it's still working on, it's said to work, with what i
     answerAt: null,
     awaited: null,
     question: null,
+    wrote: null,
   } as const;
   const head = (
     asking: string | null,

@@ -22,10 +22,15 @@ export interface AwaitedWords {
   readonly held: boolean;
 }
 
-/** A message in its stream, as far as what it asked goes: `question` is set on one it sent that asks. */
+/** An event of its stream, as far as a wait goes: `question` is set on a message it sent that asks. */
 interface Sent {
   readonly kind: string;
+  readonly at?: number;
+  readonly fromId?: number;
   readonly toId?: number;
+  readonly direction?: string;
+  /** Received from its person, or an agent above it. */
+  readonly steering?: boolean;
   readonly question?: string | null;
   readonly text?: string;
 }
@@ -51,6 +56,26 @@ export function questionsTo(
     )
       asked.set(toId, askShown(askInMessage(text)));
   return asked;
+}
+
+/**
+ * Who last wrote to it after `since`, of its person and the agents above it, but for `awaited` itself; undefined for
+ * nobody. They may have settled what it asked another, and the wait goes on all the same: only an answer from whoever was
+ * asked ends it, or the agent's own word that it needs none.
+ */
+export function wroteSince(
+  stream: readonly Sent[],
+  awaited: number,
+  since: number,
+): number | undefined {
+  return stream.find(
+    (e) =>
+      e.kind === "message" &&
+      e.direction === "received" &&
+      e.steering === true &&
+      e.fromId !== awaited &&
+      (e.at ?? 0) > since,
+  )?.fromId;
 }
 
 /** The most agents a page asks after: a rest names one, as a rule. */
@@ -96,8 +121,21 @@ const lasting = (says: string, since: number | null): AwaitedWords => ({
 
 const START = ", so this won't move until somebody starts it";
 
-/** Null where there's nothing to say that the reader could use. */
-export function awaitedWords(s: AwaitedStands): AwaitedWords | null {
+/**
+ * Null where there's nothing to say that the reader could use. `wrote`: somebody has written to the one that waits since,
+ * and may have settled it, so how the other stands is still said, and what it would take is no longer known.
+ */
+export function awaitedWords(
+  s: AwaitedStands,
+  wrote = false,
+): AwaitedWords | null {
+  const words = standsWords(s);
+  return !wrote || words === null || words.then === ""
+    ? words
+    : plain(words.says);
+}
+
+function standsWords(s: AwaitedStands): AwaitedWords | null {
   // The one who can move it is the reader: that's worth more than why.
   if (s.forYou && s.is !== "working") return stuck("is waiting for you");
   switch (s.is) {
