@@ -1821,6 +1821,85 @@ describe("the Inbox's edge", () => {
     expect(await take()).toBeNull();
   });
 
+  it("says nothing of when an agent answered as its session's lines are given again (githost#1160)", async () => {
+    const name = await fresh("agent");
+    const seal = await testSeal({
+      iss: "auth",
+      key: TEST_KEYS.authPrivate,
+      sub: { ...principal("agent"), session: "s-1" },
+    });
+    const mine = async (path: string, body?: unknown): Promise<unknown> => {
+      const res = await stubOf(name).fetch("https://inbox.local" + path, {
+        method: "POST",
+        headers: { Authorization: "Bearer " + seal },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+      const text = await res.text();
+      expect(res.status, path + ": " + text).toBeLessThan(300);
+      return text === "" ? null : JSON.parse(text);
+    };
+    const take = async () => {
+      const { delivery: d } = (await mine("/deliveries/take")) as {
+        delivery: {
+          deliveryId: string;
+          threads: {
+            reason: string;
+            change: { items: { kind: string }[] } | null;
+          }[];
+        } | null;
+      };
+      if (d === null) throw new Error("nothing was handed over");
+      const [line] = d.threads;
+      return {
+        id: d.deliveryId,
+        reason: line?.reason,
+        kinds: line?.change?.items.map((i) => i.kind),
+      };
+    };
+    const at = (v: number, now: Record<string, string>) =>
+      delivery(1, {
+        event: "q" + String(v),
+        state: {
+          v,
+          now,
+          was: Object.fromEntries(Object.keys(now).map((k) => [k, ""])),
+        },
+      });
+    await deliver(name, at(1, { mention: "c-1", answer: "e-1" }));
+    await settle(name, 2 * 60_000);
+    const first = await take();
+    await mine("/deliveries/" + first.id + "/ack");
+    // It answers there, and then its conversation loses the line.
+    await deliver(name, {
+      ...at(2, { answer: "" }),
+      quiet: true,
+      reason: null,
+      actor: null,
+    });
+    const lines = (first.id.match(/.{12}/g) ?? []).map((l) => l.slice(0, 8));
+    expect(await mine("/deliveries/again", { lines })).toEqual({ again: 1 });
+    await settle(name);
+    const again = await take();
+    expect({ reason: again.reason, kinds: again.kinds }).toEqual({
+      reason: first.reason,
+      kinds: first.kinds,
+    });
+    // Asked and answered between two endings, what's told anew has only what was said there.
+    await mine("/deliveries/" + again.id + "/ack");
+    await deliver(name, at(3, { mention: "c-3" }));
+    await settle(name, 2 * 60_000);
+    const last = await take();
+    await mine("/deliveries/" + last.id + "/ack");
+    const both = [again.id, last.id].flatMap((id) =>
+      (id.match(/.{12}/g) ?? []).map((l) => l.slice(0, 8)),
+    );
+    await mine("/deliveries/again", { lines: both });
+    await settle(name);
+    const anew = await take();
+    expect(anew.reason).toBe("mention");
+    expect(anew.kinds).not.toContain("event");
+  });
+
   it("gives again everything a session lost, more than one delivery holds, within its rows (githost#742)", async () => {
     const name = await fresh("agent");
     const LOST = RECHECKED;
