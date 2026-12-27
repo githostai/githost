@@ -15454,7 +15454,10 @@ export function register(on) {
       const { login } = await api<{ login: string }>(
         "POST",
         `/api/v3/orgs/${org}/agents`,
-        { auth, body: { name: "asked-once" } },
+        {
+          auth: `Bearer ${owner.who.token}`,
+          body: { name: "asked-once" },
+        },
       );
       const at = `/api/v3/users/${encodeURIComponent(login)}/goal`;
       const words = "Oil the garden gate";
@@ -15524,6 +15527,33 @@ export function register(on) {
           box.html,
         ),
         `the box hasn't her words and her brief (${box.status})`,
+      );
+      // Given another job by the other owner: the goals page offers hers again, to her alone, and its change form says whose this one is.
+      await api("PUT", at, {
+        auth: `Bearer ${owner.who.token}`,
+        body: { sentence: "Count the flower pots" },
+      });
+      const had = `/agents/${login}/goals?goal=${String(Date.parse(setAt))}`;
+      const back = await b.get(had);
+      expect(
+        back.status === 200 &&
+          back.html.includes("Ask for this again…") &&
+          back.html
+            .replaceAll("&#38;", "&")
+            .replaceAll("&amp;", "&")
+            .includes(again),
+        `${had} doesn't offer hers again (${back.status})`,
+      );
+      const seen = await audit(had, back.html);
+      expect(seen.length === 0, seen.join("\n    "));
+      expect(
+        !(await owner.as.get(had)).html.includes("Ask for this again"),
+        `${had} offers the other owner what isn't theirs`,
+      );
+      const change = await b.get(`/agents/${login}?goal=1`);
+      expect(
+        change.html.includes("owns-too gave asked-once this job."),
+        "changing somebody else's goal doesn't say whose it is",
       );
     },
   );
