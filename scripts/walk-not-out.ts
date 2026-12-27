@@ -492,10 +492,9 @@ export default async function walk(w: Walk): Promise<void> {
         await page.waitForTimeout(400);
         await shot(`asked-${String(width)}-${colorScheme}`);
       }
-    const goal = await api<{ state: string; last_call: unknown }>(
-      "GET",
-      `users/harbor%2F${AGENT}/goal`,
-    );
+    const { goal } = await api<{
+      goal: { state: string; last_call: unknown };
+    }>("GET", `users/harbor%2F${AGENT}/goal`);
     const sent = JSON.stringify(goal);
     check(
       "its agent is back at it, with the reader's words and githost's",
