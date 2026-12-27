@@ -6274,24 +6274,54 @@ jobs:
       );
       // A commit since that nothing has checked: the failure may be old news (githost#1132).
       expect(
-        !page.html.includes("The newest commit hasn"),
+        !page.html.includes("so this may be fixed already"),
         "the commit that failed is the newest, and the page says otherwise",
       );
-      await api("PUT", `${R}/contents/MEND.md`, {
-        auth: mine,
-        body: {
-          message: "Mend the horn",
-          content: Buffer.from("# mended\n").toString("base64"),
+      const mended = await api<{ commit: { sha: string } }>(
+        "PUT",
+        `${R}/contents/MEND.md`,
+        {
+          auth: mine,
+          body: {
+            message: "Mend the horn",
+            content: Buffer.from("# mended\n").toString("base64"),
+          },
         },
-      });
+      );
       const since = await until(
         () => keeper.as.get(who),
-        (r) => r.html.includes("The newest commit hasn"),
-        "that a newer commit hasn't been checked",
+        (r) => r.html.includes("run since, so this may be fixed already"),
+        "that what failed hasn't run on the newer commit",
       );
       expect(
         since.html.includes("Pushed the commit that failed"),
         "who pushed the commit that failed is still named",
+      );
+      // Another check passes there, and says nothing of the one that failed (githost#1147).
+      await api("POST", `${R}/check-runs`, {
+        auth: pusher,
+        body: {
+          name: "paint",
+          head_sha: mended.commit.sha,
+          status: "completed",
+          conclusion: "success",
+        },
+      });
+      await until(
+        async () =>
+          api<{ total_count: number }>(
+            "GET",
+            `${R}/commits/${mended.commit.sha}/check-runs`,
+            { auth: mine },
+          ),
+        (r) => r.total_count === 1,
+        "the other check",
+      );
+      const still = await keeper.as.get(who);
+      expect(
+        still.html.includes("run since, so this may be fixed already") &&
+          still.html.includes("Pushed the commit that failed"),
+        "another check's pass on a newer commit hid the failure",
       );
       const v = await audit(who, since.html);
       expect(v.length === 0, v.join("\n    "));
