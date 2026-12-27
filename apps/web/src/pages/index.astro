@@ -204,13 +204,14 @@ const TRY = "#try-h";
 /** Where the jobs still between an agent and the reader are. */
 const STILL = "#still-h";
 /**
- * The opening line in parts. Who waits for the reader is a link to them, since that's what only the reader can do; so is
- * what's ready to use, what's still with them, and spend that's high is one to who spent today's: beside a link, a newcomer pressed it and nothing happened (githost#388).
+ * The opening line in parts. Who waits for the reader is a link to them, since that's what only the reader can do. What's gone wrong
+ * is one too: under an open list of what they asked for, it's screens away on a phone (githost#1130). So is what's ready to use,
+ * what's still with them, and spend that's high, to who spent today's: beside a link, a newcomer pressed it and nothing happened (githost#388).
  */
 const answerParts = answer === null ? [] : [{ text: answer.lead, quiet: false }, { text: answer.rest, quiet: true }].flatMap(({ text, quiet }, k) => {
   const plain = (words: string): { words: string; href: string | null; quiet: boolean } => ({ words, href: null, quiet });
   let parts = [plain(k > 0 && text !== "" ? ` ${text}` : text)];
-  for (const [words, href] of [[answer.spends, "/agents/spend?days=1"], [answer.waits, "#waiting-h"], [answer.tries, TRY], [answer.written, STILL], [answer.left, STILL], [SEE_TEAM, "/agents/tree"], [SEE_TEAMS, "/agents/tree"]] as const)
+  for (const [words, href] of [[answer.wrong, "#wrong-h"], [answer.spends, "/agents/spend?days=1"], [answer.waits, "#waiting-h"], [answer.tries, TRY], [answer.written, STILL], [answer.left, STILL], [SEE_TEAM, "/agents/tree"], [SEE_TEAMS, "/agents/tree"]] as const)
     parts = parts.flatMap((p) => {
       const at = words === "" || p.href !== null ? -1 : p.words.indexOf(words);
       return at < 0 ? [p] : [plain(p.words.slice(0, at)), { words, href, quiet: false }, plain(p.words.slice(at + words.length))];
