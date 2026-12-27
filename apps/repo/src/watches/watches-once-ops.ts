@@ -326,7 +326,16 @@ function putOnce(
       there.deploymentId !== seen.deploymentId
     )
       WatchesOnceArm.deployed(sql, seen.environment, there.deploymentId, false);
-    return { watch, waitsFor: standing?.waitsFor ?? "" };
+    return {
+      watch,
+      waitsFor:
+        (standing?.waitsFor ?? "") +
+        (seen?.unsent === undefined
+          ? ""
+          : " (the newest build that deploys there, " +
+            String(seen.unsent) +
+            ", ended before it did)"),
+    };
   });
 }
 
@@ -494,6 +503,7 @@ function expireStep(access: Repo.ContextAccess, now: number): void {
 export {
   TELL_PAGE,
   doneStep,
+  ended,
   expireStep,
   liveOf,
   parseThing,

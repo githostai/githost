@@ -56,6 +56,8 @@ interface WatchSeen {
   /** The one judged; undefined where there was none, or it couldn't be. */
   readonly deploymentId: number | undefined;
   readonly done: WatchDone | undefined;
+  /** The newest build that was to deploy there, where it ended before it did. */
+  readonly unsent: number | undefined;
 }
 
 /** Which watch: its watcher and the id they named it. */
