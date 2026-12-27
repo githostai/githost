@@ -419,10 +419,21 @@ export default async function walk(w: Walk): Promise<void> {
     "and so does the commit's page, with nothing known of where it's live",
     (await page.locator("main").innerText()).includes(kept) &&
       (await page.locator("main").innerText()).includes(
-        "githost can't tell whether visitors see this yet.",
+        "githost can't tell whether visitors see this yet. To find out, open the website itself.",
       ),
   );
   await shot("kept-390");
+  await api("PATCH", `/repos/${REPO}`, { homepage: "https://harbor.example/" });
+  await page.reload();
+  const website = page.getByRole("link", {
+    name: "harbor.example",
+    exact: true,
+  });
+  check(
+    "a repository that says which its website is leads there",
+    (await website.getAttribute("href")) === "https://harbor.example/",
+  );
+  await shot("website-390");
   // Another agent has the same issue as its goal: the box says so, and waits to be ticked. The issue hears it from the
   // agent's account a moment later.
   await setGoal(wanted, OTHER);

@@ -96,6 +96,8 @@ interface CanParams {
   readonly deleted?: boolean | undefined;
   /** An agent deleting or describing a repository it made, while its owner's Tenant says it's its own: write is enough. */
   readonly itsOwn?: boolean | undefined;
+  /** What's asked, in words, where a refusal can say it more nearly than the action does. */
+  readonly does?: string | undefined;
   /** The write replaces the ref's tip with one that doesn't contain it (allow_force_pushes). */
   readonly force?: boolean | undefined;
   /**
@@ -2024,7 +2026,7 @@ async function canAs(
     refuse(
       403,
       "forbidden",
-      `${rule.does} needs the ${min} role (you have ${role})` +
+      `${params.does ?? rule.does} needs the ${min} role (you have ${role})` +
         (capped === null ? "" : ": " + cappedWords(subject, capped)),
       readOnly
         ? "open a pull request or ask an admin for write access"

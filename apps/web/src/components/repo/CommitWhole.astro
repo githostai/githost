@@ -17,6 +17,7 @@ import { shownOwner } from "../../lib/collab";
 import { withParam } from "../../lib/paging";
 import { withView, type DiffChoice } from "../../lib/diff-view";
 import type { CommitRead } from "../../lib/repo/commit-read";
+import type { websiteLink } from "../../lib/repo/website";
 import { pageAfter } from "../../lib/picture-diff";
 import { failedChecks } from "../../lib/ci/failed-checks";
 import { ownCommit } from "../../lib/repo/own-commit";
@@ -39,8 +40,10 @@ interface Props {
   read: CommitRead;
   /** The default branch, for what an agent put there by itself. */
   branch: string | undefined;
+  /** The repository's own website, where somebody has said which it is. */
+  website?: ReturnType<typeof websiteLink>;
 }
-const { name, from, dv, read, branch } = Astro.props;
+const { name, from, dv, read, branch, website } = Astro.props;
 const { commit: c, pulls, checks: checksWin } = read;
 const body = bodyOf(c.message);
 // The pull request this commit landed as (merge, squash or rebase), linked by the title.
@@ -125,8 +128,8 @@ const loadDiff = parent === undefined || from !== undefined ? undefined : (path:
     {straight !== undefined && (
       <div class="ch-straight">
         <p><Who name={straight.by} kind="agent" showKind link={linked} size={16} /> put this straight on <span class="mono">{shortRef(branch ?? "")}</span>. Nobody else reviewed it first.</p>
-        {/* Two new readers of two took "straight on main" for live, or weren't sure (githost#1142). */}
-        {pages.length > 0 && read.unplaced && <p>githost can't tell whether visitors see this yet.</p>}
+        {/* Two new readers of two took "straight on main" for live, or weren't sure, and the next two didn't know how to find out (githost#1142). */}
+        {pages.length > 0 && read.unplaced && <p class="ink-links">githost can't tell whether visitors see this yet. To find out, open {website === undefined ? "the website itself" : <a href={website.href} rel="nofollow noopener">{website.text}</a>}.</p>}
         {pages.length > 0 && <p class="ch-see ink-links">{one ? <a href={pageAt(pages[0] ?? "")}>See the page with its changes</a> : <>See the pages with their changes: {pages.slice(0, PAGES).map((path, i) => <>{i > 0 && ", "}<a href={pageAt(path)} title={path}>{fileOf(path)}</a></>)}{straight.pagesMore ? " and others" : morePages > 0 && ` and ${plural(morePages, "other")}`}</>}</p>}
         {/* The finished page can't show what's missing from it, and a hurried reader may look at nothing else. */}
         {straight.top !== undefined && <WordsAtTop top={straight.top} href="#words-h" />}

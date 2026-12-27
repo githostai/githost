@@ -440,7 +440,7 @@ const COLLAB_FIXTURES = {
     answer: {
       type: "validation",
       message:
-        "auto-merge is turned off for this repository: an admin of it can turn it on, with allow_auto_merge set to true (PATCH /api/v3/repos/{owner}/{repo})",
+        "auto-merge is turned off for this repository: whoever maintains or administers it can turn it on, with allow_auto_merge set to true (PATCH /api/v3/repos/{owner}/{repo})",
     },
     match: ["type", "message"],
   } satisfies Fixture<Merge.AutoMergeEnable, Pulls.AutoMerge>,

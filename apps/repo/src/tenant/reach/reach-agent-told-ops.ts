@@ -246,7 +246,7 @@ const CAN: Readonly<Record<Reach.Role, string>> = {
     "read, comment, and label, assign and close issues and pull requests there",
   write: "push and merge pull requests there",
   maintain:
-    "push, merge, and manage everything there but access, visibility, and deleting or transferring it",
+    "push and merge pull requests there, and change its description and how pull requests are merged",
   admin: "do anything there, including deciding who has access",
 };
 
