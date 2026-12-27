@@ -131,19 +131,20 @@ function parseClaimBody(body: unknown): Goal.ClaimBody {
   };
 }
 
-/** POST /goal/calls's body. */
+const noReason =
+  "reason: why, in at most " + String(Goal.MAX_REASON) + " characters";
+
+/** POST /goal/calls's body. A done may say nothing here: whether it must is by who calls it (call). */
 function parseCallBody(body: unknown): Goal.CallBody {
   const { verdict, reason, version, questions } = isRecord(body) ? body : {};
   if (verdict !== "done" && verdict !== "not_yet")
     throw invalid("verdict: done or not_yet");
   if (
     typeof reason !== "string" ||
-    reason.trim() === "" ||
+    (reason.trim() === "" && verdict !== "done") ||
     reason.length > Goal.MAX_REASON
   )
-    throw invalid(
-      "reason: why, in at most " + String(Goal.MAX_REASON) + " characters",
-    );
+    throw invalid(noReason);
   const named: unknown = questions ?? [];
   const ids: readonly unknown[] = Array.isArray(named) ? named : [null];
   if (
@@ -789,8 +790,7 @@ function callAs(
         login +
         "'s goal was overruled, " +
         verdictSaid(verdict) +
-        ": " +
-        reason,
+        (reason === "" ? "." : ": " + reason),
     });
   const done = verdict === "done";
   // Whoever calls it has read what they were told of it and what it wrote them on its issue, and by done has
@@ -932,6 +932,8 @@ async function call(
   now: number,
 ): Promise<Goal.View> {
   const by = await SessionOps.requireMayRun(access);
+  // A person has looked, and needn't prove it (githost#1142). An agent answers for what it judged, so it says why.
+  if (body.reason === "" && isAgentId(by.id)) throw invalid(noReason);
   const { context } = access;
   const { sql } = context;
   const agent = SessionOps.refreshAgent(context);

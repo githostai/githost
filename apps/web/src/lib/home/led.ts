@@ -926,17 +926,17 @@ export const pushedSinceBack = (
     ? a.pushed
     : null;
 
-/** What has to happen before one that has stopped goes on, or reads anything; null where it goes on by itself. */
+/** Why one that has stopped doesn't go on, nor read anything, and what gets it going; null where it goes on by itself. */
 export const goesOnOnce = (
   s: NonNullable<LedAgent["stopped"]>,
-): string | null =>
+): { readonly not: string; readonly act: string } | null =>
   s.until !== null
     ? null
     : s.act === "fund"
-      ? "it has more budget"
+      ? { not: "until it has more budget", act: "Give it more" }
       : s.chosen || s.act === "start"
-        ? "somebody starts it again"
-        : "somebody takes it over";
+        ? { not: "while it's stopped", act: "Start it again" }
+        : { not: "until somebody takes it over", act: "Take it over" };
 
 /** It has said nothing, and what it opened is the pull request whose merge its row says finished its goal: once is enough. */
 export const openedIsDone = (
