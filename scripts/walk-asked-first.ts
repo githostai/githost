@@ -195,6 +195,12 @@ export default async function walk(w: Walk): Promise<void> {
   const saysOnline = (await online.first().innerText()).replace(/\s+/g, " ");
   check("done says whether it's online", /online/.test(saysOnline), saysOnline);
 
+  await four("asked-two-things", "harbor/tide-tables", [
+    "Put the opening hours on the boats page: 9 to 6",
+    "You also asked it for",
+    "Put our address on the page about finding us",
+  ]);
+
   // Asked for something newer than what it last said: the old words are dated by the new request.
   const AGAIN = "Make the boats page load faster on a phone";
   await api("PUT", "/users/harbor/floor-queue/goal", { sentence: AGAIN });

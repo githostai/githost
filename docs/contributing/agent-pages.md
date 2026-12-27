@@ -196,7 +196,9 @@ A new fact about an agent is a row, unless somebody has to act on it.
   ([#1130](https://githost.ai/githost/githost/issues/1130)). So their own words lead (`AskedLead.astro`), with what came of it in the words Home's list
   has (`lib/came-of.ts`, which both read). Where it has another goal now, or none, auth's `GET /goal` gives `asked`: the
   last thing this reader set, how it ended and who answered (`AskedOver.astro`), for a week after it ended. It costs the page no call. It goes only
-  to whoever may read the agent's sessions, and holds only their own request. A status from before the request says that it is.
+  to whoever may read the agent's sessions, and holds only their own request. The few they asked before that (`askedBefore`) stand
+  under it (`AskedToo.astro`): a reader took the one shown for all they'd asked. A status from before the request isn't shown, only when it was: two readers
+  took it for the answer to theirs.
   Everybody else's page is in the order below.
 - **What it's for** is a line above its goal (`WhatItsFor.astro`), and stays true from one goal to the next. Anyone can read
   it, so its form says so. With none written, only those who may write it see that.
