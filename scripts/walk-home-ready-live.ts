@@ -13,13 +13,14 @@ export const minutes = 15;
 const TAG = `walk-ready-${Date.now().toString(36).slice(-5)}`;
 const AGENT = `${TAG}-shop`;
 const OFFERED = "A page with the price list";
-/** With the one that's offered, one more than the list shows. */
+/** One more than the list shows, beside the one that's offered. */
 const MORE = [
   "Show the phone number",
   "List the boats",
   "Say when the shop opens",
   "Add a map",
   "Spell the harbor's name right",
+  "Show the price of a day",
 ];
 
 const field = (v: unknown, name: string): unknown =>
@@ -144,8 +145,8 @@ export default async function walk(w: LiveWalk): Promise<void> {
       await line(),
     );
     check(
-      "it's in the list of finished issues too",
-      one.split(OFFERED).length > 1 && one.includes("Done today"),
+      "it's there once, and not under Done too",
+      !one.includes("Done today"),
       one,
     );
     await four("one");
@@ -160,15 +161,18 @@ export default async function walk(w: LiveWalk): Promise<void> {
       const list = said.split("Done today")[1] ?? "";
       const listed = finished.filter((t) => list.includes(t)).length;
       const n = finished.length;
+      const others = n - 1;
       check(
-        `it counts ${String(n)}, and lists ${n > 5 ? "five, with a link to the rest" : "as many"}`,
+        `it counts ${String(n)}, and lists ${others > 5 ? "five beside the one to use, and says how many are left" : "as many beside the one to use"}`,
         said.includes(`${String(n)} things were finished`) &&
-          listed === Math.min(n, 5) &&
-          list.includes("All closed in") === n > 5,
+          !list.includes(OFFERED) &&
+          listed === Math.min(others, 5) &&
+          list.includes(`And ${String(others - 5)} more: all closed in`) ===
+            others > 5,
         said,
       );
     }
-    await four("six");
+    await four("seven");
     await page.goto(`${base}/`);
     console.log(`Latest: ${await words()}`);
   } finally {
