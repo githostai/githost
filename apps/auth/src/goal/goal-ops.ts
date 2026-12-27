@@ -1049,6 +1049,7 @@ function turn(
         issue,
         version,
         state: takenUp ? "working" : goal.state,
+        setBy: goal.setBy,
       },
       moved: false,
       remoteControlLive,

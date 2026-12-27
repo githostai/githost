@@ -126,8 +126,15 @@ async function endTurn(
   const response = await Client.callAccount(access, ref, "POST", "/goal/turn", {
     json: body,
   });
-  const turn = await response.json<Older<Goal.Turn, "stepAsked">>();
-  return { ...turn, stepAsked: turn.stepAsked ?? false };
+  const { goal, ...turn } = await response.json<
+    Omit<Goal.Turn, "goal"> & {
+      readonly goal: Older<NonNullable<Goal.Turn["goal"]>, "setBy"> | null;
+    }
+  >();
+  return {
+    ...turn,
+    goal: goal === null ? null : { ...goal, setBy: goal.setBy ?? null },
+  };
 }
 
 /** `POST /goal/rest`: the agent rests, its goal unmet. */

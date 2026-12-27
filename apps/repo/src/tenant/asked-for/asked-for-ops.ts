@@ -510,6 +510,9 @@ function leftFor(
             words: j.words.slice(0, ListingGoal.MAX_WORDS),
             issue: issueOf(j),
             ended,
+            ...(ended === "replaced" && next?.setBy === j.setBy
+              ? { byYou: true }
+              : {}),
             claimed: j.state === "says_done",
             said,
           },

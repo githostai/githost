@@ -77,7 +77,8 @@ As a turn ends, the plugin asks githost what's pending, and decides. The rule is
 3. Otherwise it gets one more turn, with its goal quoted.
 4. It ends its turn again with nothing pending: it's idle, whoever set its goal hears once ("ended its turn with its goal unmet and nothing it's waiting on", with the agent's last status, since it mostly says there what it lacks, [#1157](https://githost.ai/githost/githost/issues/1157)), but not a person whose answer to its question came less than ten minutes before ("tomorrow, I'll tell you then"). Only work taken up again brings another nudge: work of its own to wait on, or one turn of ten minutes (`TAKEN_UP_MS`, a first guess). A "thanks" doesn't, or the nudge would come back after every message.
 5. All it waits on is a command its person was asked about, in this conversation: it rests as waiting, and is asked once for each such question whether its goal is met without the command ([#1075](https://githost.ai/githost/githost/issues/1075)). While that question is open nothing else asks it, so an agent that had finished read "working" until somebody looked.
-6. Three nudges in a row that start no tool use: it's stalled, and whoever set its goal hears that instead.
+6. All it waits on is a word that asked nothing, to the agent that set its goal: it rests as waiting, and is told, once an hour at most, that its goal is still open ([#1161](https://githost.ai/githost/githost/issues/1161)). Such a word is mostly "it's done", and four of four small agents that had sent one never called their goal done, so their lead waited for it. A word to another agent brings nothing, and one to a person brings the line about `asks` ([#1041](https://githost.ai/githost/githost/issues/1041)).
+7. Three nudges in a row that start no tool use: it's stalled, and whoever set its goal hears that instead.
 
 Why it's built this way:
 

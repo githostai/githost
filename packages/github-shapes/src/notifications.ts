@@ -104,6 +104,8 @@ export type ChangeFacts =
       readonly how: string;
       readonly askedAt: number;
       readonly why: string;
+      /** For a commit that went live: the site's address, "" where its deployment gave none; absent otherwise. */
+      readonly site?: string | undefined;
     }
   | { readonly kind: "event"; readonly reason: string };
 
@@ -114,6 +116,8 @@ export type ChangeFacts =
 export function doneWords(
   c: Extract<ChangeFacts, { kind: "done" }>,
   by: readonly string[],
+  /** What goes between the two, for an agent (siteWords). */
+  between = "",
 ): string {
   const who =
     by.length === 0
@@ -123,12 +127,30 @@ export function doneWords(
   return (
     c.what +
     who +
-    ". You asked at " +
+    "." +
+    between +
+    " You asked at " +
     asked.replace("T", " ") +
     ' UTC, and your reason was: "' +
     c.why +
     '"'
   );
+}
+
+/**
+ * What an agent is told of the site once its commit is live, to follow a sentence: where to look, or that it can't.
+ * Without it, two agents took githost's own page of a file for the site, and told their person they had checked it
+ * (githost#1138). `site`: "" where the deployment gave no address, undefined where nothing went live.
+ */
+export function siteWords(site: string | undefined): string {
+  if (site === undefined) return "";
+  // As a URL writes it: whoever deployed gave it, and a space in it could begin a sentence of theirs.
+  return URL.canParse(site)
+    ? " The site is " +
+        new URL(site).href +
+        " . Look at it there before you say that it's right."
+    : " githost doesn't know the site's address, so don't look for it, and don't take a page on githost for it. " +
+        "Tell your person that it went out, and that you haven't seen the site itself.";
 }
 
 /** What a watch's notification covers (Inbox.WatchMatch). */
@@ -966,7 +988,7 @@ function lineShape(
     /** The net change since the agent last read the subject. */
     change:
       done?.kind === "done"
-        ? doneWords(done, by)
+        ? doneWords(done, by, siteWords(done.site))
         : words === ""
           ? t.reason.replace(/_/g, " ")
           : words +

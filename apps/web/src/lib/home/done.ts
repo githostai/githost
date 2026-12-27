@@ -145,6 +145,8 @@ export interface LeftJob {
   readonly agent: string;
   readonly askedAt: number;
   readonly ended: "replaced" | "retired" | "taken-away";
+  /** The reader gave its agent the job that took this one's place: they know, so nothing went wrong. */
+  readonly byYou: boolean;
   /** Its agent had said that it was done. */
   readonly claimed: boolean;
   /** What the agent last said while it had the job. */
@@ -170,6 +172,7 @@ export const leftJobsOf = (
             agent,
             askedAt: j.set_at,
             ended: j.ended,
+            byYou: j.by_you,
             claimed: j.claimed,
             said: j.said?.text ?? null,
           },
