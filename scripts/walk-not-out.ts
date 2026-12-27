@@ -288,7 +288,7 @@ export default async function walk(w: Walk): Promise<void> {
     "and that its agent can be asked to put it online",
     told.includes(
       UNSURE
-        ? "Want it online? Say so with Not yet."
+        ? "Need it online? Press Not yet and say so."
         : `Ask ${AGENT} to put it online…`,
     ) &&
       told.includes(
