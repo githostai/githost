@@ -108,5 +108,17 @@ function unstarted(text: string): Unstarted {
   };
 }
 
+/**
+ * The events that start a workflow which nobody can run by hand, from its stored asks; undefined for one that somebody
+ * can, or that asks for nothing we could read.
+ */
+function insteadOfByHand(text: string): readonly string[] | undefined {
+  const asks = JSON.parse(text) as readonly Ask[];
+  const events = asks.map(([event]) => event);
+  return events.length === 0 || events.includes("workflow_dispatch")
+    ? undefined
+    : events;
+}
+
 export type { Ask, Unstarted };
-export { stored, unstarted };
+export { insteadOfByHand, stored, unstarted };
