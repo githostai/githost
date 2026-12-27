@@ -1,6 +1,7 @@
 // An agent's state as its page says it (journeys 3 and 6): running, asleep, stopped, failed and the
 // rest, from what the page already read (its compact state, its newest session, its budget). The
 // header says it in a line; the "On" card says why it isn't working and offers the one next act.
+import { nextOf } from "./after-answer.ts";
 import * as Ending from "@githost/auth/ending";
 import { onMachine } from "@githost/auth/machine";
 import * as Session from "@githost/auth/session";
@@ -492,7 +493,8 @@ export function notHeard(
     return "Not read yet. It reads this once it's funded.";
   if (wakes && st.why === null) {
     // Asleep it's woken, and between turns it reads it at once: either way it comes back for this.
-    if (st.state === "done")
+    // A real agent begins within seconds, so past that it's no longer promised, as on Home (after-answer.ts).
+    if (st.state === "done" && nextOf(sentAt, false, now) === "soon")
       return "Not read yet. This brings it back, and it reads this first.";
     // No session any more: a goal or a Not yet doesn't start one.
     if (st.state === "none")

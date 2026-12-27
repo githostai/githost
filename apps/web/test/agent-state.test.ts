@@ -599,9 +599,10 @@ void test("a message it hasn't heard says it's on its way while it wakes", () =>
   // At rest, a goal or a Not yet brings it back, and somebody else's comment may not (githost#1114).
   const rests = { ...st, state: "done", label: "Resting" } as const;
   assert.equal(
-    notHeard(rests, 2, true),
+    notHeard(rests, 2, true, 3),
     "Not read yet. This brings it back, and it reads this first.",
   );
+  assert.equal(notHeard(rests, 2, true, 2 + 3 * 60_000), "Not read yet");
   assert.equal(notHeard(rests, 2), "Not read yet");
   assert.equal(
     notHeard({ ...rests, state: "none", live: false }, 2, true),
