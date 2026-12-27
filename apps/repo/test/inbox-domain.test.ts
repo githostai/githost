@@ -4545,6 +4545,134 @@ describe("threads: settling, counts and reads", () => {
     ]);
   });
 
+  describe("the whole texts an unread line keeps (githost#1160)", () => {
+    // JSON writes a control character out as six characters, and seven once it's inside another text.
+    const LONG = "\u0001".repeat(4_000);
+    const KEY = (id: number): string => "wrote:comment:" + String(id);
+    const said = (id: number, by: number, text = LONG): string =>
+      JSON.stringify({
+        by,
+        at: id * 1000,
+        words: "w" + String(id),
+        more: true,
+        passages: ["@mona … " + String(id) + "?"],
+        whole: { text, more: true },
+      });
+    const post = (id: number, by: number, asks = false) =>
+      delivery(6, {
+        event: "w" + String(id),
+        state: {
+          v: id,
+          now: {
+            mention: "c-" + String(id),
+            [KEY(id)]: said(id, by),
+            ...(asks ? { answer: KEY(id) } : {}),
+          },
+          was: { mention: "", [KEY(id)]: "", ...(asks ? { answer: "" } : {}) },
+        },
+        actor: { accountId: by, kind: "User", ownerId: null },
+      });
+    const row = (name: string) =>
+      runInDurableObject(stubOf(name), (_: InboxDomain, state) => {
+        const r = state.storage.sql
+          .exec<{ now: string; seen: string; size: number }>(
+            "SELECT now_facets AS now, seen_facets AS seen, length(CAST(seen_facets AS BLOB)) + length(CAST(now_facets AS BLOB)) + " +
+              "coalesce(length(CAST(said_facets AS BLOB)), 0) + coalesce(length(CAST(change AS BLOB)), 0) AS size FROM slots",
+          )
+          .one();
+        const ids = (held: string): number[] =>
+          Object.entries(JSON.parse(held) as Record<string, [string]>)
+            .filter(([k, [v]]) => k.startsWith("wrote:") && v.includes("whole"))
+            .map(([k]) => Number(k.split(":")[2]))
+            .toSorted((a, b) => a - b);
+        return { size: r.size, whole: ids(r.now), seen: ids(r.seen) };
+      });
+    /** Half the 2 MB a row may hold. */
+    const ROOM = 1_000_000;
+
+    it("are the question's, the latest three and the latest of three authors, however many and long the comments are", async () => {
+      const name = await fresh("person");
+      await deliver(name, post(1, A.member, true));
+      await deliver(name, post(2, A.agent));
+      for (let id = 3; id <= 21; id++)
+        await deliver(name, post(id, A.stranger));
+      await settle(name);
+      const { size, whole } = await row(name);
+      expect(whole).toEqual([1, 2, 19, 20, 21]);
+      expect(size).toBeLessThan(ROOM);
+      // Every one of them edited: only the same ones have it again.
+      for (let id = 2; id <= 21; id++)
+        await deliver(
+          name,
+          delivery(6, {
+            event: "e" + String(id),
+            reason: null,
+            rewrite: true,
+            state: {
+              v: 100 + id,
+              now: { [KEY(id)]: said(id, id === 2 ? A.agent : A.stranger) },
+              was: { [KEY(id)]: "" },
+            },
+          }),
+        );
+      await settle(name);
+      expect((await row(name)).whole).toEqual([1, 2, 19, 20, 21]);
+      // Read, both copies are in the row.
+      for (const t of (await threadsOf(name, "person")).threads)
+        await ok(
+          name,
+          "POST",
+          "/threads/" + String(t.threadId) + "/read",
+          as("person"),
+        );
+      const read = await row(name);
+      expect(read.seen).toEqual([1, 2, 19, 20, 21]);
+      expect(read.size).toBeLessThan(ROOM);
+    });
+
+    it("may go from words a session was handed, which it still hears once", async () => {
+      const name = await fresh("agent");
+      const take = async () =>
+        (await ok(name, "POST", "/deliveries/take", as("agent"))) as {
+          delivery: { deliveryId: string } | null;
+        };
+      const hear = (taken: { delivery: { deliveryId: string } | null }) =>
+        ok(
+          name,
+          "POST",
+          "/deliveries/" + String(taken.delivery?.deliveryId) + "/ack",
+          as("agent"),
+        );
+      for (let id = 1; id <= 3; id++) await deliver(name, post(id, A.stranger));
+      await settle(name);
+      const first = await take();
+      // Two more come while it reads: the first two lose their whole text in the row.
+      for (let id = 4; id <= 5; id++) await deliver(name, post(id, A.stranger));
+      expect((await row(name)).whole).toEqual([3, 4, 5]);
+      await hear(first);
+      await settle(name);
+      const [line] = (await threadsOf(name, "agent")).threads;
+      expect(
+        line?.change?.items.flatMap((c) => (c.kind === "wrote" ? [c.id] : [])),
+      ).toEqual([4, 5]);
+      await hear(await take());
+      await settle(name);
+      expect((await take()).delivery).toBeNull();
+    });
+
+    it("don't include what the reader wrote there", async () => {
+      const name = await fresh("person");
+      await deliver(name, post(1, A.stranger));
+      for (let id = 2; id <= 9; id++)
+        await deliver(name, {
+          ...post(id, A.person),
+          reason: null,
+          look: true,
+        });
+      expect((await row(name)).whole).toEqual([1]);
+    });
+  });
+
   it("rings for a run that waits for approval, once for all its workflows, and stops once it's approved, read or not", async () => {
     const name = await fresh("stranger");
     const runs = (v: number, facets: Record<string, [string, string]>) =>
