@@ -2681,7 +2681,7 @@ export async function agentRestore(
  * has no issue of its own is read as that issue, with what's said after it for its sentence: the goal
  * line names an issue only to a reader who reads its repository.
  */
-function sentenceNamed<
+export function sentenceNamed<
   G extends { sentence: string; issue: AgentGoal.Issue | null },
 >(goal: G | null): G | null {
   if (goal === null || goal.issue !== null) return goal;

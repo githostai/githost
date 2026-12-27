@@ -177,7 +177,7 @@ const id = (part: string) => `goal-${part}-${String(agentId)}`;
       )}
       {brief && <input type="hidden" name="brief" value="1" />}
       {/* A reader who wanted something else done nearly took this away, and nothing said whose it was (githost#1130). */}
-      {!next && !mine && called !== "changed" && <p class="gf-quiet">{nameOf(g.setBy)} gave {shown} this job. Give it another, and {shown} stops working on this one.</p>}
+      {!next && called !== "changed" && <p class="gf-quiet">{mine ? "You" : nameOf(g.setBy)} gave {shown} this job. Give it another, and {shown} stops working on this one.</p>}
       <label for={id("sentence")}>{next ? `What should ${shown} do next?` : `${shown}'s goal`}</label>
       <textarea id={id("sentence")} name="sentence" rows="3" required maxlength={GOAL_SENTENCE_MAX} aria-describedby={`${id("when")}${changing && called !== null ? ` ${id("e")}` : ""}`} data-focus-on-load={changing && acted !== null && called !== "changed" && called !== "sent" ? "" : undefined}>{acted?.typed ?? (next ? "" : g.sentence)}</textarea>
       {called === "no-sentence" && <p class="gf-note" id={id("e")}>Say what it's for, in a sentence.</p>}

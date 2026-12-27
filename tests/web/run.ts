@@ -15544,6 +15544,12 @@ export function register(on) {
             .includes(again),
         `${had} doesn't offer hers again (${back.status})`,
       );
+      expect(
+        /owns-too<\/a> gave asked-once another job <time[^>]*>[^<]*<\/time>: “Count the flower pots”/.test(
+          back.html,
+        ),
+        `${had} doesn't say whose job took its place`,
+      );
       const seen = await audit(had, back.html);
       expect(seen.length === 0, seen.join("\n    "));
       expect(
