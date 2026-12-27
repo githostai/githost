@@ -618,7 +618,7 @@ void test("a start queued on its person's own computer that's off waits for them
   // Asked for by a person, it waits however long that takes, and can be called off (githost/githost#1156).
   const lasts = heldOf(queued, queued, [laptop], "ada", true);
   assert.equal(lasts?.lasts, true);
-  assert.match(lasts.words.line, /It starts by itself then, even days/);
+  assert.match(lasts.words.line, /The agent starts by itself then, even days/);
 });
 
 void test("a start that wasn't wanted once its computer was back says why (githost/githost#1156)", () => {
@@ -827,7 +827,7 @@ void test("asleep on a computer that's off, its wake waits for as long as that t
   const head = of(null);
   assert.equal(
     head.held?.words.line,
-    "Waiting for you to start studio: turn it on and run githost-runner there. It carries on by itself then.",
+    "Waiting for you to start studio: turn it on and run githost-runner there. The agent carries on by itself then.",
   );
   assert.equal(waitsFor(head), "scout reads this once studio is back.");
   // It went offline without a word: the page says that, and that it may move.

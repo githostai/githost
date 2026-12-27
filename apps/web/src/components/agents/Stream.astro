@@ -75,6 +75,9 @@ const placeOf = (e: Session) => places[e.session] ?? null;
 const wentOffline = new Set(stream.entries.flatMap((e) => (e.kind === "session" && e.state === "asleep" && e.cause === "machine-lost" ? [e.session] : [])));
 const movedOff = new Map([...moves.values()].map((m) => [m.left, m.from]));
 type Line = { icon: IconName; words: string; tone: "quiet" | "attention" | "danger"; why?: string | undefined };
+/** Those whose start is in this history and that never ran: ended by somebody, they were called off (githost/githost#1156). */
+const ran = new Set(stream.entries.flatMap((e) => (e.kind === "session" && (e.state === "running" || e.state === "asleep") ? [e.session] : [])));
+const neverRan = new Set(stream.entries.flatMap((e) => (e.kind === "session" && e.first && !ran.has(e.session) ? [e.session] : [])));
 /** Why, as a person reads it (@githost/auth/ending, the one table), for a line that doesn't say it already. */
 const whyOf = (e: Session): string | undefined =>
   e.cause === null ? undefined : Ending.causeWords(e.cause, placeOf(e));
@@ -117,7 +120,7 @@ const line = (e: Session): Line => {
   // Its session ended, which isn't stopping the agent: the header says "Session ended" too.
   switch (e.cause) {
     case "stopped":
-      return { icon: "x-circle", words: "Session ended", tone: "quiet" };
+      return { icon: "x-circle", words: neverRan.has(e.session) ? "Called off before it began" : "Session ended", tone: "quiet" };
     case "repo-deleted":
       return { icon: "stop", words: "Its session ended: its repository was deleted", tone: "quiet" };
     case null:
