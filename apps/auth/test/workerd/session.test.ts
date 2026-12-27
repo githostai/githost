@@ -331,6 +331,17 @@ async function owedSent(): Promise<void> {
       };
       await OwedOps.tell(c, m.to, m.attempt ?? 0);
     }
+    // What an end left where it ran, said for the first time.
+    const lines = c.sql
+      .exec<{ payload: string }>(
+        "DELETE FROM actor_queue WHERE type = 'session/about' AND json_extract(payload, '$.about.attempt') = 0 RETURNING payload",
+      )
+      .toArray();
+    for (const { payload } of lines)
+      await TellingOps.tellAboutAgain(
+        c,
+        (JSON.parse(payload) as { readonly about: Session.About }).about,
+      );
   });
 }
 
@@ -3189,6 +3200,7 @@ describe("starting", () => {
     expect((await start({})).status).toBe(202);
     await stoppedEarlier(lost, 24 * 3600_000);
     await inAccount(AGENT, (c) => SessionOps.tellStop(c, { session: lost }));
+    await owedSent();
     const old = await inAccount(AGENT, (c) =>
       SessionSql.select(c.sql, { accountId: AGENT, id: lost }),
     );
@@ -9691,6 +9703,58 @@ describe("a session's run, for its supervisors", () => {
     ]);
     expect(await heard([folder, left("c", "skipped")])).toEqual([
       "mona/scout's session ended and its folder couldn't be saved, so anything it hadn't pushed may be lost",
+    ]);
+  });
+
+  it("work its runner couldn't push is noted in the step that ends the session, so a request that stops right after it loses nothing (githost#1092)", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    const end = moveOf(id, 2, "ended", {
+      why: "stopped",
+      kept: [
+        {
+          repo: "site",
+          repository: "mona/site",
+          ref: null,
+          sha: null,
+          result: "failed",
+          notes: [],
+        },
+      ],
+    });
+    const caller = {
+      kind: "claims",
+      opened: await open(
+        await serviceSeal("auth", "runner-queue/moved", { for: AGENT }),
+      ),
+    } as const;
+    await inAccount(AGENT, async (c) => {
+      const moving = SessionOps.sessionMoved(
+        {
+          context: c,
+          caller,
+          rid: "test",
+          admitted: { onlyAsAdmin: false, reason: undefined },
+        },
+        end,
+        Date.now(),
+      );
+      // Nothing awaited yet: what's written now is what a stopped request leaves.
+      const written = c.sql
+        .exec(
+          "SELECT (SELECT count(*) FROM actor_queue WHERE type = 'session/about') AS lines, " +
+            "(SELECT state FROM Session WHERE id = ?) AS state",
+          id,
+        )
+        .one();
+      await moving;
+      expect(written).toEqual({ lines: 1, state: "ended" });
+    });
+    // Its runner says it again, as after no answer: the line is said, and once.
+    await move(end);
+    expect(await toMaker()).toEqual([
+      "mona/scout's session ended with work in mona/site that couldn't be pushed: it's only in the agent's folder where it ran",
     ]);
   });
 

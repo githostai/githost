@@ -2217,8 +2217,10 @@ interface SessionAbout {
   readonly kind: string;
   readonly at: number;
   /** What tells its event from another of its kind, where that isn't `at`. */
-  readonly key?: number | undefined;
+  readonly key?: number | string | undefined;
   readonly fold?: SessionFold | undefined;
+  /** What the line said is over: it's marked done, and none is made where there was none. */
+  readonly settled?: boolean | undefined;
   /** Failures before this try. */
   readonly attempt: number;
 }
