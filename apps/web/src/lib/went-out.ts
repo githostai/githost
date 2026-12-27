@@ -237,6 +237,8 @@ export interface InShort {
   readonly words: string;
   /** Where to open it, while it's what's there. */
   readonly open?: WentOut["open"];
+  /** Nobody has it yet, so there's something the reader may do, which the change's own page says. */
+  readonly leftToDo?: true;
 }
 
 /** For a row whose work githost has no record of putting anywhere. */
@@ -268,5 +270,8 @@ export function inShort(places: readonly WentOut[]): InShort | undefined {
   return {
     words: words[first.now],
     ...(first.open === undefined ? {} : { open: first.open }),
+    ...(first.now === "unseen" || first.now === "failed"
+      ? { leftToDo: true as const }
+      : {}),
   };
 }

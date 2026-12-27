@@ -107,7 +107,10 @@ export function yoursOf(from: {
         words:
           r.quote !== null
             ? askShown(statusWords(r.quote))
-            : saidSince(from.said.get(r.who), r.askedAt ?? null),
+            : // What only the reader can do about it: its link led to a computer that says nothing of what they asked for.
+              r.callsOff === true
+              ? r.words
+              : saidSince(from.said.get(r.who), r.askedAt ?? null),
         work: null,
         askedAt: r.askedAt ?? null,
       });
@@ -226,11 +229,22 @@ const SAYS: Readonly<Record<Came, (n: number) => string>> = {
   aside: (n) => `you replaced ${String(n)}`,
 };
 
-/** "3 wait for you, 1 has stopped, 2 are being worked on and 1 is done." */
-export function yoursWords(asked: readonly Asked[]): string {
+/** The day all of those the reader replaced are from, among several: "you replaced 1" was taken for one of last night's, and it was yesterday's (githost#1130). */
+function asideFrom(days: readonly AskedOn[]): string {
+  const [on, ...others] = days.filter((d) =>
+    d.asked.some((a) => a.came === "aside"),
+  );
+  if (days.length < 2 || on === undefined || others.length > 0) return "";
+  if (on.day === null) return "";
+  return ` from ${["Today", "Tonight", "Last night", "Yesterday"].includes(on.day) ? on.day.toLowerCase() : on.day}`;
+}
+
+/** "3 wait for you, 1 has stopped, 2 are being worked on, 1 is done and you replaced 1 from yesterday." */
+export function yoursWords(days: readonly AskedOn[]): string {
+  const asked = days.flatMap((d) => d.asked);
   const parts = ORDER.flatMap((c) => {
     const n = asked.filter((a) => a.came === c).length;
-    return n === 0 ? [] : [SAYS[c](n)];
+    return n === 0 ? [] : [SAYS[c](n) + (c === "aside" ? asideFrom(days) : "")];
   });
   return parts.length < 2
     ? `${parts.join("")}.`
