@@ -113,6 +113,24 @@ export default async function walk(w: Walk): Promise<void> {
     waits.indexOf("What's gone") < waits.indexOf("Is this done?") &&
       waits.indexOf("Is this done?") < waits.indexOf("Authored by"),
   );
+  // Its own page has Done… too, so the lost sentence stands over it there, and leads to the list. It comes a moment later.
+  const onItsPage = page.locator("#goal .gone-in");
+  for (const width of [390, 1440])
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.emulateMedia({ colorScheme });
+      await page.goto(`${base}/agents/${LOGIN}`);
+      await onItsPage.getByRole("link").waitFor();
+      await shot(`agent-${String(width)}-${colorScheme}`);
+    }
+  const warned = (await onItsPage.innerText()).replace(/\s+/g, " ");
+  check(
+    "the agent's own page says what's gone, over Done…",
+    warned.includes("1 sentence is gone") && warned.includes(LOST),
+    warned,
+  );
+  await onItsPage.getByRole("link").click();
+  await page.waitForURL(new RegExp(`/commit/${oid}#words-h$`));
   for (const width of [390, 1440])
     for (const colorScheme of ["light", "dark"] as const) {
       await page.setViewportSize({ width, height: 844 });
@@ -165,6 +183,13 @@ export default async function walk(w: Walk): Promise<void> {
   check(
     "mended, what's pushed since is asked about",
     (await seen(mended)).includes("Is this done?"),
+  );
+  await page.goto(`${base}/agents/${LOGIN}`);
+  await page.waitForLoadState("networkidle");
+  check(
+    "with the rule back, its own page says nothing is gone",
+    (await page.locator("#goal").innerText()).includes("Not yet…") &&
+      (await onItsPage.innerText().catch(() => "")).trim() === "",
   );
   // Another agent has the same issue as its goal: the box says so, and waits to be ticked. The issue hears it from the
   // agent's account a moment later.

@@ -30,7 +30,8 @@ import {
   jobOf,
   since,
 } from "./one-job.ts";
-import { commitPulls } from "./read.ts";
+import { commitPulls, commitPullsOf, readRepo } from "./read.ts";
+import { goneInShort } from "../words-in-short.ts";
 import { pagesLeft } from "./pages-left.ts";
 import type { WentOut } from "../went-out.ts";
 import { readWentOut } from "./went-out.ts";
@@ -472,6 +473,29 @@ async function placesOf(
     { oid: commit.oid, head: commit.oid, at: pushedBy.at, onDefault: true },
   );
   return places;
+}
+
+/**
+ * What's gone from the pages of the job that a commit was part of, as the top of its page says it (githost#1142), for
+ * beside Done… on its agent's own page. Undefined where an agent didn't put it on the default branch by itself, or
+ * nothing is known to be gone. At most 16 calls: the repository (2), the commit, its pull requests, and straightIn's.
+ */
+export async function goneIn(
+  s: Services,
+  name: string,
+  oid: string,
+): Promise<ReturnType<typeof goneInShort>> {
+  const found = await readRepo(s, name);
+  if (found.moved) return undefined;
+  const at = { name: found.detail.name, repoId: found.repoId };
+  const code = await s.code();
+  const [commit, pulls] = await Promise.all([
+    code.commit(at.name, oid),
+    commitPullsOf(s, at.repoId, oid),
+  ]);
+  return pulls.length > 0
+    ? undefined
+    : goneInShort((await straightIn(s, at, commit))?.words);
 }
 
 /**

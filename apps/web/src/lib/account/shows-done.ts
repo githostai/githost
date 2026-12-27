@@ -71,6 +71,7 @@ export function commitNamed(
 ): {
   readonly name: string;
   readonly repo: string;
+  readonly oid: string;
   readonly href: string;
 } | null {
   const url = addressOf(ref);
@@ -86,6 +87,7 @@ export function commitNamed(
     : {
         name: `${short(oid.toLowerCase())} in ${repo}`,
         repo,
+        oid: oid.toLowerCase(),
         href: commitPath(repo, oid.toLowerCase()),
       };
 }
@@ -98,6 +100,15 @@ export const shownRefs = (
     const at = namedBy(ref);
     return at === null ? [] : [{ repo: at.repo, number: at.number }];
   });
+
+/** The commit they show it by, the last where there are several: its page answers for the whole job. Null where they name none. */
+export const lastCommit = (
+  evidence: readonly Pick<Goal.Evidence, "ref">[],
+  origin: string,
+): { readonly repo: string; readonly oid: string } | null =>
+  evidence
+    .map(({ ref }) => commitNamed(ref, origin))
+    .findLast((c) => c !== null) ?? null;
 
 /** The one pull request or issue that's all they gave to show it, as auth's `answeredOn` takes it; null for anything else. */
 export function onlyPull(
