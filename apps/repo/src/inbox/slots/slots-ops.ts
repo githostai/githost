@@ -500,6 +500,12 @@ function deliverSlot(
   const seen: Held = row === undefined ? {} : SlotsSql.heldOf(row.seen);
   const now: Held = row === undefined ? {} : SlotsSql.heldOf(row.now);
   const held: Held = { ...now };
+  // Another question asked there would hide that they ended the one before it.
+  const over =
+    row === undefined || st.now[Asks.ANSWER] === undefined
+      ? null
+      : Asks.overOf({ now, ask: row.ask, askAt: row.askAt });
+  if (over !== null) Asks.keepOver(seen, now, over);
   const waiting = row !== undefined && differing(seen, now).length > 0;
   let moved = false;
   let earlier = false;
@@ -632,6 +638,7 @@ function lookSlot(context: Ctx.Context, d: Inbox.Delivery, t: number): void {
   if (row === undefined) return;
   const seen = SlotsSql.heldOf(row.seen);
   const now = SlotsSql.heldOf(row.now);
+  const asked = Asks.awaited(now) !== undefined;
   for (const [k, n] of Object.entries(now))
     if (n[1] <= st.v) seen[k] = [n[0], n[1], "r"];
   for (const [k, to] of Object.entries(st.now)) {
@@ -645,6 +652,8 @@ function lookSlot(context: Ctx.Context, d: Inbox.Delivery, t: number): void {
     if (n0 === undefined || n0[1] < st.v)
       now[k] = [value, st.v, n0?.[2] ?? row.reason];
   }
+  if (asked && Asks.awaited(now) === undefined)
+    Asks.keepOver(seen, now, { at: t, answered: true });
   answered(seen, now);
   keepLook(sql, row, seen, now, t);
 }
@@ -714,6 +723,7 @@ function judgedElsewhere(
     (row.ask === "mention" ? (row.askAt ?? row.at) : row.at) <= by.at
   ) {
     now[Asks.ANSWER] = ["", question[1], by.closed ? Asks.CLOSED : question[2]];
+    Asks.keepOver(seen, now, { at: t, answered: !by.closed });
     if (reads) wrote.add(question[1]);
     moved = true;
   }
@@ -850,6 +860,7 @@ function quietSlot(context: Ctx.Context, d: Inbox.Delivery): void {
   }
   const seen = SlotsSql.heldOf(row.seen);
   const now = SlotsSql.heldOf(row.now);
+  const asked = Asks.awaited(now) !== undefined;
   let moved = false;
   for (const [k, value] of Object.entries(st.now)) {
     const n0 = now[k];
@@ -863,6 +874,8 @@ function quietSlot(context: Ctx.Context, d: Inbox.Delivery): void {
     moved = true;
   }
   if (!moved) return;
+  if (asked && Asks.awaited(now) === undefined)
+    Asks.keepOver(seen, now, { at: d.at, answered: true });
   answered(seen, now);
   // Asked when it happened, as what a delivery asks is, so the two are in one order.
   SlotsSql.quiet(

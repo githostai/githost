@@ -21,7 +21,7 @@ export interface AskedThere extends On {
     /** All of a question that waits (Inbox.ReadyMention). */
     readonly whole?: Whole | undefined;
   }[];
-  /** Since when nobody waits on the reader there, and whether they wrote there; else the question was put away. Null while somebody does. */
+  /** When the reader last ended a question there, and whether they wrote there; else they put it away. One asked since still waits (`overOn`). Null for never. */
   readonly over: { readonly at: number; readonly answered: boolean } | null;
 }
 

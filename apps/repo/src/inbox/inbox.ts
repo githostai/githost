@@ -1249,8 +1249,8 @@ interface AskedOn {
 interface AskedThere extends AskedOn {
   readonly mentions: readonly ReadyMention[];
   /**
-   * Since when nobody waits on the owner's answer there, and whether they wrote there; else they put the question
-   * away, or it was closed or taken back. Null while somebody waits, and where that isn't known.
+   * When the owner last ended a question there, and whether they wrote there; else they put it away, or it was closed or
+   * taken back. Whoever asked before then waits no more, and whoever asked since does. Null for never, or not known.
    */
   readonly over: { readonly at: number; readonly answered: boolean } | null;
 }

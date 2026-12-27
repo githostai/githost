@@ -11037,11 +11037,74 @@ describe("what's ready (GET /ready)", () => {
     expect(await over()).toBeUndefined();
     await deliver(name, word(11, "", true));
     expect(await over()).toEqual({ at: T0 + 11_000, answered: true });
-    // Asked again, it isn't.
+    // Asked again, it says so of the one before: what's asked since still waits.
     await deliver(name, word(12, "e-12", false));
-    expect(await over()).toBeUndefined();
+    expect(await over()).toEqual({ at: T0 + 11_000, answered: true });
     await read("done");
     expect(await over()).toMatchObject({ answered: false });
+    // Nor does another question hide that they put that one away.
+    await deliver(name, word(13, "e-13", false));
+    expect(await over()).toMatchObject({ answered: false });
+  });
+
+  it("still says that a question was answered once another agent asks there, or while a review stands (githost#1160)", async () => {
+    const name = await fresh("person");
+    const T0 = 1_700_000_000_000;
+    const asks = (v: number, from: number) => ({
+      ...on(
+        REPOS.personRepo,
+        1,
+        v,
+        "mention",
+        { mention: "c-" + String(v), answer: "e-" + String(v) },
+        { mention: "", answer: "" },
+      ),
+      actor: { accountId: from, kind: "Bot", ownerId: A.person } as const,
+      at: T0 + v * 1_000,
+    });
+    const answers = (v: number) => ({
+      ...on(REPOS.personRepo, 1, v, "mention", { answer: "" }, { answer: "" }),
+      quiet: true,
+      reason: null,
+      actor: null,
+      at: T0 + v * 1_000,
+    });
+    const over = async (): Promise<Inbox.AskedThere["over"] | undefined> => {
+      const { asked } = (await ok(
+        name,
+        "GET",
+        `/asked?on=${String(REPOS.personRepo)}.PullRequest.1`,
+        as("person"),
+      )) as Inbox.AskedAnswer;
+      return asked[0]?.over;
+    };
+    await deliver(name, asks(10, A.agent));
+    await deliver(name, answers(11));
+    const first = { at: T0 + 11_000, answered: true };
+    expect(await over(), "at 1").toEqual(first);
+    // The second agent's waits, asked since; the first's was answered all the same.
+    await deliver(name, asks(12, A.orgAgent));
+    expect(await over(), "at 2").toEqual(first);
+    expect(kinds(await ready(name, "?waiting=1"))).toEqual(["mention:1"]);
+    await deliver(name, answers(13));
+    expect(await over(), "at 3").toEqual({ at: T0 + 13_000, answered: true });
+    expect(kinds(await ready(name, "?waiting=1"))).toEqual([]);
+    // A review asked for there stands past the answer, and doesn't hide it.
+    await deliver(
+      name,
+      on(
+        REPOS.personRepo,
+        1,
+        14,
+        "review_requested",
+        { review: "1" },
+        { review: "" },
+      ),
+    );
+    await deliver(name, asks(15, A.agent));
+    await deliver(name, answers(16));
+    expect(kinds(await ready(name))).toEqual(["review:1"]);
+    expect(await over(), "at 4").toEqual({ at: T0 + 16_000, answered: true });
   });
 
   it("gives a list of what waits every question there, however many newer mentions ask nothing (githost#388)", async () => {

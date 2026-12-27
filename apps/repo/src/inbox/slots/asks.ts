@@ -87,11 +87,58 @@ const ANSWER = "answer";
 /** That facet's tag where the owner closed the question without answering: they wrote nothing there (githost#886). */
 const CLOSED = "closed";
 
+/**
+ * The facet that says when the owner last ended a question there, in milliseconds, tagged CLOSED where they wrote nothing.
+ * ANSWER knows the newest question alone, so without this, one they'd answered would wait again as soon as another agent
+ * asked there (githost#1160).
+ */
+const ENDED = "ended";
+
 /** Where the newest question the owner hasn't answered was asked; undefined for none. */
 const awaited = (now: Held): string | undefined => {
   const where = now[ANSWER]?.[0];
   return where === "" ? undefined : where;
 };
+
+/** When a question there was over, and whether the owner wrote there or put it away. */
+interface Over {
+  readonly at: number;
+  readonly answered: boolean;
+}
+
+/**
+ * When the owner last ended a question there; null where they never did, or it isn't known when. Where nothing is ready and
+ * a question was asked, that's since when: Done writes no facet.
+ */
+function overOf(row: {
+  readonly now: Held;
+  readonly ask: string | null;
+  readonly askAt: number | null;
+}): Over | null {
+  const ended = row.now[ENDED];
+  if (ended !== undefined && awaited(row.now) === undefined)
+    return { at: Number(ended[0]), answered: ended[2] !== CLOSED };
+  const question = row.now[ANSWER];
+  if (question !== undefined && row.ask === null && row.askAt !== null)
+    return {
+      at: row.askAt,
+      answered: question[0] === "" && question[2] !== CLOSED,
+    };
+  return ended === undefined
+    ? null
+    : { at: Number(ended[0]), answered: ended[2] !== CLOSED };
+}
+
+/** Keeps in the slot when a question there was over. It's the owner's own doing, so it's never news to them. */
+function keepOver(seen: Held, now: Held, over: Over): void {
+  const held: Held[string] = [
+    String(over.at),
+    now[ANSWER]?.[1] ?? 0,
+    over.answered ? ANSWER : CLOSED,
+  ];
+  seen[ENDED] = held;
+  now[ENDED] = held;
+}
 
 /** What's ready on the slot now, null when nothing is. */
 function askOf(s: AskOf): Inbox.AskKind | null {
@@ -233,6 +280,8 @@ export {
   asks,
   awaited,
   isAskKind,
+  keepOver,
   newestOf,
+  overOf,
   stepOf,
 };

@@ -273,6 +273,14 @@ export default async function walk(w: Walk): Promise<void> {
     heading: await heading(),
     asked: asked.slice(0, 300),
   });
+  // Asked on the issue where mara answered ledger-check, which hasn't read that yet (githost#1160).
+  check(
+    "and ledger-check, answered there before, doesn't wait again",
+    (await page
+      .locator(".wt-row, .wt-lines > li", { hasText: "ledger-check" })
+      .count()) === 0,
+    around(homeSays, "ledger-check"),
+  );
   // The newest to wait, so it may be named under the rows, as the lead was.
   const line = page
     .locator(".wt-row", { hasText: WHICH })
