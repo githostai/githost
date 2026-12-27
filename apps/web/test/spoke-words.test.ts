@@ -423,6 +423,7 @@ void test("heldAsk: a start held on the viewer's codespace or computer, in heldW
     on: string,
     thing: string,
     asleep = false,
+    lasts?: true,
   ): Pick<Spoke, "asks" | "asleep"> => ({
     asks: {
       id: 7,
@@ -431,6 +432,7 @@ void test("heldAsk: a start held on the viewer's codespace or computer, in heldW
       repoId: null,
       thing,
       machine: { name: "fuzzy-garden-7x9", displayName: "garden" },
+      lasts,
     },
     asleep,
   });
@@ -474,9 +476,8 @@ void test("heldAsk: a start held on the viewer's codespace or computer, in heldW
     lasts: false,
   });
   // Asked for by its person, it waits however long that takes, and can be called off (githost/githost#1156).
-  const theirs = held("computer", "offline");
   assert.partialDeepStrictEqual(
-    heldAsk({ ...theirs, asks: { ...theirs.asks, lasts: true } }, 7),
+    heldAsk(held("computer", "offline", false, true), 7),
     {
       line: "Waiting for you to start garden: turn it on and run githost-runner there. It starts by itself then, even days from now.",
       lasts: true,
