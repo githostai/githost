@@ -61,6 +61,7 @@ import { env } from "./env.ts";
 import { pagesReached } from "./bearing.ts";
 import { changedFiles } from "./changed.ts";
 import { rewordedProblem } from "./listed-queries.ts";
+import { NODE_TEST } from "./node-test.ts";
 import { takeTurn, type Turn } from "./turns.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -232,7 +233,7 @@ const SUITES: Suite[] = [
     name: "paths",
     cmd: [
       node,
-      "--test",
+      ...NODE_TEST,
       "--test-reporter=spec",
       ...filesOf(
         "tests/paths/*.test.ts",
@@ -250,7 +251,7 @@ const SUITES: Suite[] = [
     name: "plugin",
     cmd: [
       node,
-      "--test",
+      ...NODE_TEST,
       "--test-reporter=spec",
       ...filesOf("plugins/githost/test/*.test.ts"),
     ],
@@ -263,7 +264,7 @@ const SUITES: Suite[] = [
     name: "brand",
     cmd: [
       node,
-      "--test",
+      ...NODE_TEST,
       "--test-reporter=spec",
       ...filesOf("brand/test/*.test.ts"),
     ],
@@ -278,7 +279,11 @@ const SUITES: Suite[] = [
   // collections as `any` (scripts/astro-types.ts).
   { name: "lint", cmd: ["pnpm", "lint"] },
   // The Workers' config: what it reaches, its bindings, and each route's bound against the subrequest limit.
-  { name: "config", cmd: [node, "--test", "config/check.ts"], build: false },
+  {
+    name: "config",
+    cmd: [node, ...NODE_TEST, "config/check.ts"],
+    build: false,
+  },
   // apps/web's in-browser checks (apps/web/test/ui.test.ts: axe and keyboard), in the platform
   // browser: opt-in (UI_TEST_BROWSER), so a bare test run starts no Chrome.
   {
@@ -461,9 +466,15 @@ const SUITES: Suite[] = [
 const gateBase = env("GATE_BASE") ?? "origin/main";
 
 const args = process.argv.slice(2);
-/** A flag's value; an empty one ("") reads as not given. */
+/** A flag's value; an empty one ("") reads as not given. One given twice is refused: a run of the first alone passed for all. */
 const opt = (k: string): string | undefined => {
   const i = args.indexOf(k);
+  if (args.lastIndexOf(k) !== i) {
+    console.error(
+      `error: ${k} is given twice. Give it once, its values separated by commas: ${k} a,b`,
+    );
+    process.exit(2);
+  }
   const v = i >= 0 ? args[i + 1] : undefined;
   return v === "" ? undefined : v;
 };
