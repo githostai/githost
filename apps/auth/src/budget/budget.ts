@@ -272,7 +272,7 @@ interface BudgetView {
     readonly by: number | null;
     readonly part: number;
   }[];
-  /** Whose budget it spends from; its own id when it has one. */
+  /** Whose budget it would spend from now; its own id when it has one. */
   readonly spendsFrom: number;
   /** What was used besides model calls, over the agents and the span that `state.spent` covers. Absent: its owner's home couldn't say, which isn't none. */
   readonly time?: BudgetTime | undefined;
