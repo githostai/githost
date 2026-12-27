@@ -13,6 +13,8 @@ import {
   moreWords,
   nextPieces,
   nowWords,
+  openedFor,
+  openingPieces,
   readersOf,
   soonestFirst,
   statePieces,
@@ -808,4 +810,75 @@ void test("where a comment names nobody, the agent that reads it soonest comes f
     soonestFirst(rows).map(([login]) => login),
     ["a/works", "a/resting", "a/starts", "a/stopped", "a/limit", "a/asks"],
   );
+});
+
+void test("a new issue is for those ticked, then those it names, once each", () => {
+  const draft = "@builder-7 and @acme/scout, with @ines. @acme/half";
+  assert.deepEqual(
+    openedFor(
+      ["Acme/Builder-7"],
+      draft,
+      draft.length,
+      "acme/orbit",
+    ),
+    [
+      { login: "acme/builder-7", assigned: true },
+      { login: "acme/scout", assigned: false },
+      { login: "ines", assigned: false },
+    ],
+  );
+  assert.deepEqual(openedFor([], "", 0, "acme/orbit"), []);
+});
+
+void test("a new issue says what opening it does for each agent, before it's opened", () => {
+  const says = (
+    r: Partial<ReachRead> | null,
+    assigned = true,
+    writes = true,
+  ): string =>
+    openingPieces(
+      "ines/builder-7",
+      r === null ? null : read(r),
+      assigned,
+      { repo: "acme/orbit", writes },
+      "ines",
+    )
+      .map((p) => p.text)
+      .join("");
+  const starts = " starts on this when you open the issue.";
+  assert.equal(says({ state: "stopped", manage: true }), starts);
+  assert.equal(
+    says({ state: "stopped", manage: true, starts_again: true }),
+    starts,
+  );
+  // Assigned by somebody who couldn't start it, it isn't started.
+  assert.match(
+    says({ state: "stopped", owner: "maya" }),
+    /isn't running\. It reads this when maya starts it\./,
+  );
+  // Stopped by somebody, an assignment doesn't lift that.
+  assert.match(
+    says({ state: "stopped", halted: true, manage: true }),
+    /is stopped\. It reads this when you start it again\./,
+  );
+  assert.match(says({ state: "exhausted", manage: true }), /out of budget/);
+  assert.match(says({ state: "asleep" }), /is resting\. It wakes/);
+  assert.match(says({ state: "working" }), /after the step it's on/);
+  // Named alone, one that never ran isn't started; one that did, by whoever it answers to, is.
+  assert.match(
+    says({ state: "stopped", manage: true }, false),
+    /isn't running\. It reads this when you start it\./,
+  );
+  assert.match(
+    says({ state: "stopped", manage: true, starts_again: true }, false),
+    /Opening the issue starts it again/,
+  );
+  // Nobody below write starts or wakes one, whatever its state, which isn't said.
+  for (const state of ["working", "asleep", "stopped", "exhausted"] as const)
+    assert.equal(
+      says({ state, manage: true }, true, false),
+      " reads this when it next works. Opening the issue doesn't start it.",
+    );
+  // Its state unread, it's assigned all the same, and nothing says that it won't start.
+  assert.match(says(null), /assigned this, and may start/);
 });

@@ -11,16 +11,22 @@
  * (lib/reach.ts reachUrl). Without JavaScript nothing shows, and the comment reaches each agent the
  * same way. Focus stays in the comment box; a polite live region says each row as it appears.
  *
+ * On New issue (`opening`) there's a row for each agent ticked as an assignee too, and each says what opening the issue
+ * does for it: "starts on this when you open the issue". On a phone the
+ * sidebar comes after the button (lib/reach.ts openingPieces).
+ *
  * @example <Reach repo="acme/atlas" here={{ kind: "pull", repo: "acme/atlas", number: 11 }} />
  */
-import type { ReachHere } from "../../lib/reach";
+import type { Opening, ReachHere } from "../../lib/reach";
 interface Props {
   /** The repository the comment is in, for the read. */
   repo: string;
   /** The page's own issue or pull request, so an agent working on it reads "this issue". */
-  here: ReachHere;
+  here?: ReachHere | undefined;
+  /** Or a new issue, not opened yet. */
+  opening?: Opening | undefined;
 }
-const { repo, here } = Astro.props;
+const { repo, here, opening } = Astro.props;
 const viewer = Astro.locals.me?.name ?? "";
 ---
 
@@ -30,8 +36,9 @@ const viewer = Astro.locals.me?.name ?? "";
     data-reach
     data-repo={repo}
     data-viewer={viewer}
-    data-here={JSON.stringify(here)}
-    data-assigned={JSON.stringify([...(here.hears?.asked ?? []), ...(here.hears?.assigned ?? [])])}
+    data-here={here === undefined ? undefined : JSON.stringify(here)}
+    data-opening={opening === undefined ? undefined : JSON.stringify(opening)}
+    data-assigned={JSON.stringify([...(here?.hears?.asked ?? []), ...(here?.hears?.assigned ?? [])])}
   >
     <p class="reach-more" hidden></p>
     <p class="reach-state reach-unheard" hidden></p>
@@ -41,7 +48,7 @@ const viewer = Astro.locals.me?.name ?? "";
 <script>
   import { critter } from "../../lib/critters";
   import { agentPath } from "../../lib/format";
-  import { MAX_READS, MAX_ROWS, moreWords, reachUrl, readersOf, statePieces, cantLook, mentions, soonestFirst, unheardPieces, waitersOf, type OutsideRead, type ReachHere, type ReachRead } from "../../lib/reach";
+  import { MAX_READS, MAX_ROWS, moreOpened, moreWords, openedFor, openingPieces, reachUrl, readersOf, statePieces, cantLook, mentions, soonestFirst, unheardPieces, waitersOf, type Opening, type OutsideRead, type Piece, type ReachHere, type ReachRead } from "../../lib/reach";
   import { localizeAll } from "../../lib/local-times";
   import { draw } from "../../lib/reach-draw";
 
@@ -67,7 +74,7 @@ const viewer = Astro.locals.me?.name ?? "";
   }
 
   /** One agent's row: its state, and when it reads the comment. */
-  function row(login: string, r: ReachRead | OutsideRead, here: ReachHere, viewer: string): HTMLElement {
+  function row(login: string, said: Piece[]): HTMLElement {
     const state = el("p", "reach-state");
     const words = el("span");
     const who = el("a", "reach-who", login);
@@ -75,7 +82,7 @@ const viewer = Astro.locals.me?.name ?? "";
     words.append(who);
     // Links in a sentence, underlined wherever the box is: a line's is in the diff's table, whose links stand alone.
     const rest = el("span", "ink-links");
-    rest.append(...statePieces(login, r, here, viewer).map(draw));
+    rest.append(...said.map(draw));
     words.append(rest);
     localizeAll(words);
     state.append(mark(login), words);
@@ -88,7 +95,9 @@ const viewer = Astro.locals.me?.name ?? "";
   for (const box of document.querySelectorAll<HTMLElement>("[data-reach]")) {
     const form = box.closest("form");
     const text = form?.querySelector("textarea");
-    if (!form || !text) continue;
+    if (!form) continue;
+    const opening = JSON.parse(box.dataset.opening ?? "null") as Opening | null;
+    if (!text && opening === null) continue;
     const repo = box.dataset.repo ?? "";
     const viewer = box.dataset.viewer ?? "";
     // What a row says aloud: its words, without what's only drawn (the mark's letter is aria-hidden).
@@ -116,6 +125,10 @@ const viewer = Astro.locals.me?.name ?? "";
       }
       return p;
     };
+    const spokenNew = (fresh: HTMLElement[], also: string[] = []): void => {
+      const news = [...fresh.map(spoken), ...also].filter((t) => t !== "");
+      if (news.length > 0) live.textContent = news.join(" ");
+    };
     let turn = 0;
     // While something in the form is pressed, and until its click has come, nothing here moves the button from under it.
     let pressed: Promise<void> | undefined;
@@ -131,7 +144,50 @@ const viewer = Astro.locals.me?.name ?? "";
         for (const e of ["pointerup", "pointercancel"]) addEventListener(e, over);
       });
     });
-    const update = async () => {
+    /** New issue: a row for each agent it's assigned to or names, by what opening it does for that agent. */
+    const updateOpening = async (o: Opening): Promise<void> => {
+      const mine = (turn += 1);
+      const ticked = [...form.querySelectorAll<HTMLInputElement>("input[name=assignee]:checked")].map((i) => i.value).filter((l) => l.includes("/"));
+      // A form may ask several questions: a name in any answer counts, and only the box they're in has one unfinished.
+      const texts = [...form.querySelectorAll("textarea")];
+      const active = texts.find((t) => t === document.activeElement);
+      const before = texts.slice(0, active === undefined ? 0 : texts.indexOf(active)).reduce((n, t) => n + t.value.length + 2, 0);
+      const caret = active === undefined ? Number.MAX_SAFE_INTEGER : before + active.selectionStart;
+      const all = openedFor(ticked, texts.map((t) => t.value).join("\n\n"), caret, repo).filter((f) => f.login !== viewer.toLowerCase());
+      // Those assigned are agents, read or not. Only the rows' are read, so a long list asks no more than a short one.
+      const assigned = all.filter((f) => f.assigned);
+      const named = all.filter((f) => !f.assigned && (reads.has(f.login) || reads.size < MAX_READS));
+      const [first, others] = await Promise.all([
+        Promise.all(assigned.slice(0, MAX_ROWS).map(async (f) => ({ ...f, read: await read(f.login) }))),
+        Promise.all(named.map(async (f) => ({ ...f, read: await read(f.login) }))),
+      ]);
+      while (pressed !== undefined) await pressed;
+      if (mine !== turn) return;
+      // One named twice, "@lead" and "@harbor/lead", is one agent; somebody without a read is a person.
+      const also = [...new Map(others.flatMap((f) => (f.read === null ? [] : [[f.read.login.toLowerCase(), f] as const]))).values()];
+      const shown = [...first, ...also].slice(0, MAX_ROWS);
+      const keyed = shown.map((f) => [`${f.login} ${String(f.assigned)}`, f] as const);
+      const fresh: HTMLElement[] = [];
+      for (const [key, r] of rows) if (!keyed.some(([k]) => k === key)) { r.remove(); rows.delete(key); }
+      for (const [key, f] of keyed) {
+        let node = rows.get(key);
+        if (node === undefined) {
+          const login = f.read?.login ?? f.login;
+          node = row(login, openingPieces(login, f.read, f.assigned, o, viewer));
+          rows.set(key, node);
+          fresh.push(node);
+        }
+        box.insertBefore(node, more);
+      }
+      const rest = assigned.length + also.length - shown.length;
+      more.hidden = rest <= 0;
+      more.textContent = rest > 0 ? moreOpened(rest) : "";
+      box.classList.toggle("reach-on", rows.size > 0);
+      spokenNew(fresh, rest > 0 && fresh.length > 0 ? [moreOpened(rest)] : []);
+    };
+    const update = async (): Promise<void> => {
+      if (opening !== null) return updateOpening(opening);
+      if (!text) return;
       const mine = (turn += 1);
       // Reads only for completed mentions, and only so many a draft. A name is finished once the caret
       // has left it; out of the box, nobody is typing, so every name is.
@@ -158,7 +214,7 @@ const viewer = Astro.locals.me?.name ?? "";
       for (const [login, r] of shown) {
         let node = rows.get(login);
         if (node === undefined) {
-          node = row(login, r, here, viewer);
+          node = row(login, statePieces(login, r, here, viewer));
           rows.set(login, node);
           fresh.push(node);
         }
@@ -181,9 +237,15 @@ const viewer = Astro.locals.me?.name ?? "";
         unheard.replaceChildren(...(first === undefined ? [] : [mark(first)]), words);
       }
       box.classList.toggle("reach-on", rows.size > 0 || left !== null);
-      const news = [...fresh.map(spoken), ...(isNew ? [said] : [])].filter((t) => t !== "");
-      if (news.length > 0) live.textContent = news.join(" ");
+      spokenNew(fresh, isNew ? [said] : []);
     };
+    if (opening !== null) {
+      // The whole form is heard: assignees are ticked in the sidebar, and a form's questions are boxes of their own.
+      for (const e of ["input", "change", "keyup", "click", "focusout"]) form.addEventListener(e, () => void update());
+      void update();
+      continue;
+    }
+    if (!text) continue;
     text.addEventListener("input", () => void update());
     // The caret leaving a name finishes it, by arrow, click or leaving the box: nothing typed.
     for (const e of ["keyup", "click", "blur"]) text.addEventListener(e, () => void update());
