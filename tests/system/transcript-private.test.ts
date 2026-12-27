@@ -345,6 +345,13 @@ void describe("an agent's transcript, read from outside its chain", () => {
       capacity: 4,
     });
     const runnerToken = runner.token;
+    const asRunner: Who = { name: "runner", token: runnerToken, cookie: null };
+    // It's running, so it takes the start at once: one that waited for it is checked first, and no issue 1 is there yet
+    // (githost#1156).
+    await did(asRunner, "POST", "/api/runner/report", {
+      sessions: [],
+      folders: [],
+    });
     const made = await did(asSam(), "POST", "/api/v3/user/agents", {
       name: "scribe",
       repositories: [REPO],
@@ -360,7 +367,6 @@ void describe("an agent's transcript, read from outside its chain", () => {
     });
     strictEqual(started.status, 202, started.text);
     session = String(field(JSON.parse(started.text), "id"));
-    const asRunner: Who = { name: "runner", token: runnerToken, cookie: null };
     for (let i = 0; ; i++) {
       const taken = await did(asRunner, "POST", "/api/runner/jobs/take", {
         wait: 0,

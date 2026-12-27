@@ -94,6 +94,12 @@ export async function run(t: Helpers): Promise<void> {
         name: `pl-${R}`,
         capacity: 1,
       });
+      // It's running: a start asked for while it's off waits for it, and one whose goal is taken off meanwhile never
+      // begins (githost#1156).
+      await ok("POST", "/api/runner/report", {
+        auth: bearer(runner),
+        body: { sessions: [], folders: [] },
+      });
       // The agent's own token, narrowed as a program narrows its workers'.
       const minted = await ok<{ token: string }>(
         "POST",
