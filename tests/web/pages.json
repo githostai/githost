@@ -100,6 +100,9 @@
   "../components/agents/WorkWords.astro": [
     "Done on an agent's goal: over it, its page says which of its person's words the whole job took away; axe-clean"
   ],
+  "../components/collab/OnlineYet.astro": [
+    "a merged pull request's changed files: over them, whether the change is online, in each place it went to; axe-clean"
+  ],
   "../components/collab/SideProjects.astro": [
     "projects v2: settings save, close and delete; a draft opened, edited and converted in the item panel"
   ],
@@ -234,8 +237,8 @@
     "a commit its agent put on main says what its goal was, in the words it was set in, to whoever may read its goals: signed out or passing by, there's not a word of them",
     "an agent's goal that's an issue in a private repository is named on its commit's page only to whoever can read that one: its organization's other owner reads neither the name nor the brief",
     "compare highlights a diff as escaped text: markup in a blob stays text",
-    "page /acceptance/atlas/commit/cccf5bb0ab3a575900981391e8ae05b307981a83 renders CI and is axe-clean",
-    "page /acceptance/atlas/commit/cccf5bb0ab3a575900981391e8ae05b307981a83 renders real data and is axe-clean",
+    "page /acceptance/atlas/commit/d494756586938f4e839a2ebdab52d269707e446b renders CI and is axe-clean",
+    "page /acceptance/atlas/commit/d494756586938f4e839a2ebdab52d269707e446b renders real data and is axe-clean",
     "search: Repositories, Commits and Issues tabs show results, axe-clean",
     "signed out: a public repository's pages read, with nothing about the viewer or its people; private reads as missing; writes and people sign in; page views are limited per client",
     "work an agent put on main by itself leads to the page it changed: a commit at its top, and a pull request it merged itself by each page's name"
@@ -702,6 +705,7 @@
   ],
   "agents/[...name].astro": [
     "Done on an agent's goal: its page says what the agent still has, and leads to the question that retires it; axe-clean",
+    "Done on an agent's goal: over it, its page says which of its person's words the whole job took away; axe-clean",
     "Restore…: a revoked agent's page offers it to its person, behind a confirmation; restored, a page of its own shows its new token once, and the token works; axe-clean",
     "a burst of pushes to one branch is one feed row, each push behind a disclosure, and stays axe-clean",
     "a profile with no activity shows a blank slate, never \"latest 0 events\"",

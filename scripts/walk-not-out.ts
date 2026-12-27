@@ -1,5 +1,5 @@
 // A change an agent made is merged, and the website still looks the same (githost#1136). An hour after the merge, its page
-// says that it hasn't been seen to go out, who put online what's there, and that its agent can be asked to.
+// says that it hasn't been seen to go out, who put online what's there, and that its agent can be asked to. Home has the job under what got done (githost#1154).
 //
 //   SEED_MORNING=1 STANDS=waiting node scripts/look.ts --walk scripts/walk-not-out.ts
 //
@@ -23,6 +23,7 @@ const NEWCOMER = process.env["NEWCOMER"] !== undefined;
 export const minutes = NEWCOMER ? 90 : 12;
 const AGENT = "tide-tables";
 const REPO = "harbor/host";
+const ASKED = "Put the opening hours on the boats page: 9 to 6";
 const DAY = 86_400_000;
 const RULES = ["Bring the boat back by six.", "Dogs are welcome."];
 const pageOf = (rules: readonly string[]): string =>
@@ -97,7 +98,7 @@ export default async function walk(w: Walk): Promise<void> {
   await page.waitForTimeout(2_000);
 
   await api("PUT", `users/harbor/${AGENT}/goal`, {
-    sentence: "Put the opening hours on the boats page: 9 to 6",
+    sentence: ASKED,
   });
   const token = await sessionToken(team, AGENT);
   await tool(team, token, "commit_files", {
@@ -208,6 +209,77 @@ export default async function walk(w: Walk): Promise<void> {
       await page.locator(".mb-out").scrollIntoViewIfNeeded();
       await shot(`card-${String(width)}-${colorScheme}`);
     }
+  // Home has the job, though it was no issue and its agent answers to another (githost#1154).
+  await page.goto(`${base}/`);
+  const row = page.locator(".hm-done li", { hasText: ASKED });
+  check(
+    "Home has the job once, in the words it was asked in",
+    (await row.count()) === 1,
+    await row.count(),
+  );
+  const words = (await row.innerText()).replace(/\s+/g, " ");
+  check(
+    "and says who was asked, and what changed",
+    words.includes(`You asked ${AGENT}`) && words.includes("See what changed"),
+    words,
+  );
+  // It comes after the page does.
+  const whether = row.locator(".oy");
+  await whether.waitFor();
+  const short = (await whether.innerText()).replace(/\s+/g, " ").trim();
+  check(
+    "and whether it's online",
+    short ===
+      (UNSURE
+        ? "githost can't tell whether it's online"
+        : "githost hasn't seen it go online"),
+    short,
+  );
+  for (const width of [1440, 390])
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.emulateMedia({ colorScheme });
+      await row.scrollIntoViewIfNeeded();
+      await page.waitForTimeout(400);
+      const over = await page.evaluate<number>(
+        "document.documentElement.scrollWidth - innerWidth",
+      );
+      check(`Home fits ${String(width)}`, over <= 0, over);
+      await shot(`home-${String(width)}-${colorScheme}`);
+    }
+  await page.goto(`${base}/?since=today`);
+  await page
+    .getByRole("link", { name: /^\d+ jobs? (was|were) finished$/ })
+    .click();
+  check(
+    "the count of what's done leads to the list",
+    page.url().endsWith("#done-h"),
+    page.url(),
+  );
+  await page.waitForTimeout(400);
+  await shot("home-finished-390-dark");
+  await row.getByRole("link", { name: "See what changed" }).click();
+  await page.waitForURL(`**/${REPO}/pull/${n}/files`);
+  await page.locator(".oy").waitFor();
+  const over = await said(".oy .mb-out");
+  check("what changed says so over the lines", over === out, over);
+  for (const width of [1440, 390])
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.emulateMedia({ colorScheme });
+      await page.waitForTimeout(400);
+      await shot(`files-${String(width)}-${colorScheme}`);
+    }
+  await page.goBack();
+  await row.getByRole("link", { name: ASKED, exact: true }).click();
+  await page.waitForURL(/goal=\d+/);
+  const came = await page.locator("main").innerText();
+  check(
+    "its words lead to what came of it",
+    came.includes(ASKED),
+    came.slice(0, 200),
+  );
+  await shot("goal-390-dark");
   const { merge_commit_sha } = await api<{ merge_commit_sha: string }>(
     "GET",
     `repos/${REPO}/pulls/${n}`,
@@ -215,4 +287,22 @@ export default async function walk(w: Walk): Promise<void> {
   await page.goto(`${base}/${REPO}/commit/${merge_commit_sha}`);
   const its = await said(".mb-out");
   check("its commit's page says the same", its === out, its);
+  // Put online after all, the row says that too, and leads there.
+  await putOnline("main");
+  await page.goto(`${base}/`);
+  await whether.waitFor();
+  const now = (await whether.innerText()).replace(/\s+/g, " ").trim();
+  check(
+    "once it's online, Home says so and opens it",
+    now === "online now: open harbor.example",
+    now,
+  );
+  for (const width of [1440, 390])
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.emulateMedia({ colorScheme });
+      await row.scrollIntoViewIfNeeded();
+      await page.waitForTimeout(400);
+      await shot(`online-${String(width)}-${colorScheme}`);
+    }
 }

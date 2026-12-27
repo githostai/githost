@@ -7,9 +7,12 @@
 import { HttpError } from "@githost/lib/http-error";
 import * as Deployments from "@githost/repo/deployments";
 import * as DeploymentsClient from "@githost/repo/deployments-client";
+import * as PullsClient from "@githost/repo/pulls-client";
 import type { Services } from "../services/request";
 import { ApiError } from "../api";
+import { shortRef } from "../format";
 import {
+  type Finished,
   mayHaveIt,
   type Asked,
   type Landed,
@@ -20,6 +23,7 @@ import {
 } from "../went-out";
 import { commitsToAsk, type SiteBefore, siteBefore } from "../site-before";
 import { onRepo } from "./collab";
+import { readRepo } from "./read";
 import { ENVIRONMENTS_LISTED } from "./deployments";
 
 /** As many as are read: a commit put in one place again and again still shows where it stands in each other. */
@@ -68,6 +72,61 @@ export async function readWentOut(
     if (e instanceof HttpError) return { places: [], siteHere: undefined };
     throw e;
   }
+}
+
+/**
+ * Where a piece of finished work is, for a page that has only its name. Nothing where it hasn't landed on the default
+ * branch, or its repository has moved. Bounds: the repository (2), the pull request or the commit (1), and readWentOut's.
+ */
+export async function readFinished(
+  s: Services,
+  work: Finished,
+): Promise<readonly WentOut[]> {
+  const found = await readRepo(s, work.repo);
+  if (found.moved) return [];
+  const { repoId } = found;
+  const { name: full, defaultBranch } = found.detail;
+  if (defaultBranch === null) return [];
+  const isDefault = (ref: string): boolean =>
+    shortRef(ref) === shortRef(defaultBranch);
+  const landed = await ("pull" in work
+    ? mergedAs(s, repoId, work.pull, isDefault)
+    : pushedAs(s, full, work.oid, isDefault));
+  return landed === undefined
+    ? []
+    : (await readWentOut(s, { repoId, full }, landed)).places;
+}
+
+async function mergedAs(
+  s: Services,
+  repoId: number,
+  number: number,
+  isDefault: (ref: string) => boolean,
+): Promise<Landed | undefined> {
+  const pull = await onRepo(s, "repo pull", (a) =>
+    PullsClient.get(a, repoId, number),
+  );
+  return pull.merged === null || !isDefault(pull.base.ref)
+    ? undefined
+    : {
+        oid: pull.merged.oid,
+        at: pull.merged.at,
+        head: pull.head.oid,
+        onDefault: pull.commitsGone === undefined,
+      };
+}
+
+async function pushedAs(
+  s: Services,
+  full: string,
+  oid: string,
+  isDefault: (ref: string) => boolean,
+): Promise<Landed | undefined> {
+  const code = await s.code();
+  const { oid: whole, pushedBy } = await code.commit(full, oid);
+  return pushedBy === null || pushedBy.ref === null || !isDefault(pushedBy.ref)
+    ? undefined
+    : { oid: whole, head: whole, at: pushedBy.at, onDefault: true };
 }
 
 /**

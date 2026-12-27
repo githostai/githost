@@ -24,6 +24,7 @@ import Blankslate from "../../../../../components/Blankslate.astro";
 import BaseGone from "../../../../../components/collab/BaseGone.astro";
 import ChangesUnread from "../../../../../components/collab/ChangesUnread.astro";
 import FileDiff from "../../../../../components/collab/FileDiff.astro";
+import OnlineYet from "../../../../../components/collab/OnlineYet.astro";
 import PullHeader from "../../../../../components/collab/PullHeader.astro";
 import ReviewThread from "../../../../../components/collab/ReviewThread.astro";
 import ReviewForm from "../../../../../components/collab/ReviewForm.astro";
@@ -218,6 +219,8 @@ const total = listed.total ?? 0;
   <Opened repoId={found.repoId} type="PullRequest" number={num} at={readAt} />
   <div class="stack-lg">
     <PullHeader canAssign={can.can_label.ok} me={Astro.locals.me?.name} canMerge={can.can_merge.ok} mergesIt={mergesIt} changedPage={changedPage} canWeighIn={can.can_review.ok && viewerCan(repo, "pulls:review")} repo={name} pull={pull} tab="files" note={flash(Astro.url)} files={listed.total ?? null} />
+    {/* Home's list opens this page, past the conversation's card that says it (githost#1154). */}
+    {pull.merged === true && <div data-live-keep="online"><OnlineYet server:defer work={{ repo: name, pull: num }} as="card" /></div>}
     {changes.read !== null && changes.baseGone && <BaseGone repo={name} base={pull.base.ref} oid={page.pull.base.oid} />}
     {changes.read === null ? (
       <ChangesUnread what="files" unread={changes.unread} there={pull.commits_gone === "copied" && found.view.copied !== undefined ? `https://github.com/${found.view.copied.repository}/pull/${pull.number}/files` : undefined} again={here} />

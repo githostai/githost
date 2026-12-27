@@ -3,11 +3,13 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../../migrations/asked-for/0001-tables.sql";
 import migration0002 from "../../../migrations/asked-for/0002-jobs.sql";
+import done0001 from "../../../migrations/asked-for-done/0001-index.sql";
 import type * as AskedFor from "./asked-for.ts";
 
 const askedForMigrations: readonly Migration[] = [
   { aspect: "asked-for", version: 1, name: "tables", sql: migration0001 },
   { aspect: "asked-for", version: 2, name: "jobs", sql: migration0002 },
+  { aspect: "asked-for-done", version: 1, name: "index", sql: done0001 },
 ];
 
 /** How many goals set in one millisecond have an id of their own (0002-jobs.sql). */
@@ -295,6 +297,26 @@ const matching = (
     .toArray()
     .map(keptOf);
 
+/** The goals `setBy` set that were called done after `since`, the latest first: at most `limit`, by the index on that. */
+const selectDoneBy = (
+  sql: SqlStorage,
+  setBy: number,
+  since: number,
+  limit: number,
+): readonly AskedFor.Kept[] =>
+  sql
+    .exec<Row>(
+      "SELECT " +
+        COLUMNS +
+        " FROM job j INDEXED BY job_done_by WHERE state = 'done' AND set_by = ? AND json_extract(called, '$.at') > ? " +
+        "ORDER BY json_extract(called, '$.at') DESC LIMIT ?",
+      setBy,
+      since,
+      limit,
+    )
+    .toArray()
+    .map(keptOf);
+
 /**
  * The ids from `from` on whose entry matches. A range, never a list of ids: FTS5 would go through the whole match again
  * for each of those, seconds for a few hundred (githost#1127). Cast, since a number is bound as a float, and FTS5 takes
@@ -328,6 +350,7 @@ export {
   retitle,
   select,
   selectBetween,
+  selectDoneBy,
   selectNamed,
   saidDuring,
   saidSince,

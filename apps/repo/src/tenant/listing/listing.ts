@@ -2,6 +2,7 @@ import type { AgentSize } from "@githost/lib/agent-size";
 import { causeOfWire, type Cause } from "@githost/lib/causes";
 import { asksNobody, saysToAll } from "@githost/lib/held-words";
 import type { MachineState } from "@githost/lib/machine-state";
+import type * as AskedFor from "../asked-for/asked-for.ts";
 import type * as MachineTime from "../machine-time/machine-time.ts";
 import type * as Outcomes from "../outcomes/outcomes.ts";
 import type * as Spent from "../spent/spent.ts";
@@ -226,6 +227,8 @@ interface ListingHome {
   readonly month: readonly number[];
   /** The issues closed as done since `since`, the newest the caller may read (outcomes-ops.ts). */
   readonly done: Outcomes.Done;
+  /** What the caller asked for themselves that was called done since `since` (asked-for-ops.ts doneFor). */
+  readonly askedFor: AskedFor.DoneJobs;
   /** What there is to try, from the issues closed as done since `since` (outcomes-ops.ts toTry). */
   readonly toTry: Outcomes.ToTry;
   /** What the account's cloud machines cost this month, as its Usage page has it (machine-time). */

@@ -50,7 +50,14 @@ import { readStatusLinks } from "../status-links.ts";
 import { goalWords, onlyRef, refKey } from "../status-refs.ts";
 import { readVersion } from "../instance-version";
 import * as HomeRest from "@githost/rest/home";
-import { doneBeside, doneOf, type Done } from "./done.ts";
+import {
+  doneBeside,
+  doneOf,
+  jobsBeside,
+  jobsOf,
+  type Done,
+  type DoneJob,
+} from "./done.ts";
 import { toTryOf, type ToTry } from "./to-try.ts";
 import {
   answeredInMessage,
@@ -121,12 +128,17 @@ export interface Home {
   readonly failing: readonly Failing[] | Unread;
   /** What the viewer's agents finished since that they can use now (./to-try.ts), a few. */
   readonly toTry: readonly ToTry[];
-  /** What else got done since, newest first, in repositories the viewer reads now: a few (./done.ts). */
-  readonly done: readonly Done[];
+  /** What else got done since, newest first: issues closed in repositories the viewer reads now, and what they asked for themselves: a few (./done.ts). */
+  readonly done: readonly (Done | DoneJob)[];
   /** How many more got done than `done` and `toTry` show: 0 for none, null where there are some and nobody counted them. */
   readonly doneLeft: number | null;
   /** How much got done since, what's ready to use included, and whether there's more than was read. */
-  readonly finished: { readonly count: number; readonly more: boolean };
+  readonly finished: {
+    readonly count: number;
+    /** Of those, how many were no issue, but something the viewer asked an agent for. */
+    readonly jobs: number;
+    readonly more: boolean;
+  };
   /** The newest release fixing a security fault this githost has, for a site administrator; null for anyone else, or none, or unread. */
   readonly fix: string | null;
   /** The worst that a step stuck in this githost may mean to people, for a site administrator; null as `fix` is. */
@@ -233,6 +245,8 @@ export async function readHome(
   /** The pull requests whose merge finished what's offered: whoever merged one themselves needn't be told of it first (githost#1085). */
   const closings =
     totals === null || totals === UNREAD ? [] : totals.done.closed;
+  const askedFor =
+    totals === null || totals === UNREAD ? [] : totals.asked_for.jobs;
   const mergeOf = (o: (typeof offers)[number]): number | null =>
     o.pull_number ??
     closings.find(
@@ -252,6 +266,7 @@ export async function readHome(
         ...owners,
         ...told.map((a) => a.agentId),
         ...offers.map((o) => o.author_id),
+        ...askedFor.map((j) => j.agent_id),
         ...saying.led.finished.map((a) => a.agentId),
         ...saying.led.sentBack.map((a) => a.agentId),
         ...saying.led.away.flatMap((c) => [
@@ -285,6 +300,7 @@ export async function readHome(
             ...(totals === null || totals === UNREAD
               ? []
               : totals.done.closed.map((c) => c.repository_id)),
+            ...askedFor.flatMap((j) => j.issue?.repository_id ?? []),
             ...offers.map((o) => o.repository_id),
           ]),
         ]),
@@ -341,6 +357,18 @@ export async function readHome(
     totals === null || totals === UNREAD
       ? []
       : doneOf(totals.done.closed, names);
+  const jobs = jobsBeside(
+    jobsOf(
+      askedFor,
+      names,
+      (id) => {
+        const { type, login } = who(id);
+        return type === "Bot" ? login : undefined;
+      },
+      origin,
+    ),
+    done,
+  );
   const toTry = toTryOf(
     offers,
     names,
@@ -461,15 +489,19 @@ export async function readHome(
     toTry,
     ...doneBeside(
       done,
+      jobs,
       toTry,
-      totals !== null && totals !== UNREAD && totals.done.more,
+      totals !== null &&
+        totals !== UNREAD &&
+        (totals.done.more || totals.asked_for.more),
     ),
     finished: {
-      count: offeredAlone.length + done.length,
+      count: offeredAlone.length + done.length + jobs.length,
+      jobs: jobs.length,
       more:
         totals !== null &&
         totals !== UNREAD &&
-        (totals.done.more || totals.to_try.more),
+        (totals.done.more || totals.to_try.more || totals.asked_for.more),
     },
     fix:
       version === null || version === UNREAD
