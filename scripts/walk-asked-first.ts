@@ -4,19 +4,56 @@
 // what the agent is for and what it's on (githost/githost#1130).
 //
 //   SEED_MORNING=1 SEED_TRIALS=0 SEED_TAIL=0 SEED_TRANSCRIPT=20 node scripts/look.ts --walk scripts/walk-asked-first.ts
+//
+// With NEWCOMER=<folder>, START=/agents/harbor/notes-sweep and LOOK_PHONE=1, somebody new gets the window (scripts/newcomer.ts).
 import type { Page } from "playwright-core";
 import { signInByLink } from "../tests/signin/claim.ts";
 import type { Walk } from "./look.ts";
 import { CAME } from "../apps/web/src/lib/came-of.ts";
+import newcomer from "./newcomer.ts";
 import { ASKED, lastEvening, nameOf } from "./walk-last-evening.ts";
 
-export const minutes = 20;
+const NEWCOMER = process.env["NEWCOMER"] !== undefined;
+export const minutes = NEWCOMER ? 110 : 20;
 const PHONE = 844;
 const SAID = Object.values(CAME).map((c) => c.says);
 
 export default async function walk(w: Walk): Promise<void> {
   const { page, base, seed, shot, check } = w;
   const api = await lastEvening(w);
+
+  const send = async (
+    method: string,
+    path: string,
+    token: string,
+    body: unknown,
+  ): Promise<unknown> => {
+    const r = await fetch(base + path, {
+      method,
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+    const text = await r.text();
+    check(`${method} ${path}`, r.ok, r.ok ? r.status : text.slice(0, 300));
+    return text === "" ? null : JSON.parse(text);
+  };
+  /** The agent that leads notes-sweep gives it another job, before the first was finished. */
+  const replaces = (): Promise<unknown> =>
+    send(
+      "PUT",
+      "/api/v3/users/harbor/notes-sweep/goal",
+      seed.agents["harbor/lead"] ?? "",
+      { sentence: "Count the life jackets in the shed" },
+    );
+  if (NEWCOMER) {
+    await replaces();
+    await page.waitForTimeout(3_000);
+    await newcomer(w);
+    return;
+  }
 
   /** What Home's list says came of each, by its words. */
   await page.setViewportSize({ width: 390, height: PHONE });
@@ -108,24 +145,6 @@ export default async function walk(w: Walk): Promise<void> {
   );
 
   // Somebody else in the organization, who asked for none of it.
-  const send = async (
-    method: string,
-    path: string,
-    token: string,
-    body: unknown,
-  ): Promise<unknown> => {
-    const r = await fetch(base + path, {
-      method,
-      headers: {
-        authorization: `Bearer ${token}`,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify(body),
-    });
-    const text = await r.text();
-    check(`${method} ${path}`, r.ok, r.ok ? r.status : text.slice(0, 300));
-    return text === "" ? null : JSON.parse(text);
-  };
   await send("PUT", "/api/admin/accounts/ines", seed.token, { token: false });
   const link = await send("POST", "/api/admin/signin/links", seed.session, {
     login: "ines",
@@ -158,13 +177,7 @@ export default async function walk(w: Walk): Promise<void> {
     !/You asked/.test(colleague),
     colleague.slice(0, 600),
   );
-  // The agent that leads it gives it another job, before the first was finished.
-  await send(
-    "PUT",
-    "/api/v3/users/harbor/notes-sweep/goal",
-    seed.agents["harbor/lead"] ?? "",
-    { sentence: "Count the life jackets in the shed" },
-  );
+  await replaces();
   await page.waitForTimeout(3_000);
   const notes = ASKED.find((a) => nameOf(a.of) === "notes-sweep");
   const replaced = await four("replaced", "harbor/notes-sweep", [

@@ -441,6 +441,7 @@ export function notHeard(
   st: AgentState,
   sentAt: number,
   wakes = false,
+  now = Date.now(),
 ): string {
   // Neither starts again by itself, and nothing sent to it since arrives (githost#200).
   if (st.label === "Retired") return "Not read before it retired";
