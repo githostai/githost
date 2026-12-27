@@ -738,7 +738,7 @@ const GITHUB_SAID = { APPROVED: "approved", CHANGES_REQUESTED: "changes requeste
           {mayRequest && (reviewerChoices.length > 0 || teamChoices.length > 0 || reviewersQ !== "") && (
             <details class="side-edit" data-live-key="request" open={Astro.url.searchParams.get("ask") === "1" || reviewersQ !== "" ? true : undefined}>
               <summary>Request<span class="sr-only"> reviews</span></summary>
-              {(reviewersQ !== "" || assignees.more || assignees.reviewers.length >= ASSIGNABLE_LISTED) && <MenuFilter name="reviewers_q" value={reviewersQ} label="Filter people" shown={assignees.reviewers.length} total={{ n: assignees.reviewers.length, exact: !assignees.more && assignees.reviewers.length < ASSIGNABLE_LISTED }} noun={["person", "people"]} hash="side-reviewers" />}
+              {(reviewersQ !== "" || assignees.more || assignees.reviewers.length >= ASSIGNABLE_LISTED) && <MenuFilter name="reviewers_q" value={reviewersQ} label="Filter people and agents" shown={assignees.reviewers.length} total={{ n: assignees.reviewers.length, exact: !assignees.more && assignees.reviewers.length < ASSIGNABLE_LISTED }} noun={["person or agent", "people and agents"]} hash="side-reviewers" />}
               <form method="post" class="stack-sm">
                 <input type="hidden" name="action" value="reviewers" />
                 {pull.requested_reviewers.map((u) => <input type="hidden" name="requested" value={u.login} />)}

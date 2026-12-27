@@ -681,7 +681,7 @@ void test("the box says which agents have this and don't read it now", () => {
   );
   assert.equal(
     says("Hm", { assigned: ["ines/a", "ines/b"] }),
-    "ines/a and ines/b are assigned to this issue, and read this when they next work. To have one look now, write its @name.",
+    "ines/a and ines/b are assigned to this issue, and read this when they next work. To have one look now, type @ and choose it.",
   );
   assert.equal(
     says("Hm", { assigned: ["ines/a", "ines/b", "ines/c"], writes: false }),
@@ -738,7 +738,7 @@ void test("and that no agent reads it now, where one took part and none has it",
       .join("");
   assert.equal(
     says({}),
-    "No agent reads this now. To have one look now, write its @name.",
+    "No agent reads this now. To have one look now, type @ and choose it.",
   );
   assert.equal(says({ writes: false }), "No agent reads this now.");
   assert.equal(says({ tookPart: false }), undefined);
