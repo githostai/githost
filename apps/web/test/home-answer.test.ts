@@ -18,7 +18,10 @@ import {
 import { CAUSES, causeRow } from "@githost/lib/causes";
 import type { Needs, Spend } from "@githost/rest/home";
 import {
+  failedAt,
+  failedWhen,
   failingOf,
+  failsLonger,
   newerSaid,
   failingTitle,
   issueAbout,
@@ -597,6 +600,7 @@ const failing = (
   on,
   working: [],
   newer: null,
+  last: undefined,
 });
 
 void test("one failing branch is said whole, several are counted, and beside anything else all of it is counted", () => {
@@ -691,19 +695,20 @@ void test("only a failing branch is news: passing and not known yet show nothing
       f.working,
     ]),
     [
-      ["harbor/later", "trunk", "checking", null, []],
       ["harbor/first", "trunk", null, 7, []],
-      // The longest failing of the three, and last: an agent is on it.
+      // The longest failing of the three, and after it: an agent is on it.
       ["harbor/in-hand", "trunk", null, 8, ["harbor/gate-green"]],
+      // Last: a newer commit is being checked, so it may be fixed already.
+      ["harbor/later", "trunk", "checking", null, []],
     ],
   );
   assert.equal(
-    failingTitle(found[1]!),
+    failingTitle(found[0]!),
     "harbor/first's trunk branch is failing",
   );
   // The issue it offers names the commit, which is what says afterward that somebody's on it.
   const issue = new URL(
-    issueAbout(found[0]!, "https://githost.ai"),
+    issueAbout(found[2]!, "https://githost.ai"),
     "https://githost.ai",
   );
   assert.equal(issue.pathname, "/harbor/later/issues/new");
@@ -724,6 +729,50 @@ void test("a failure that a newer commit may have mended says so, whether that's
   assert.equal(
     newerSaid({ ...one, newer: "unchecked" }),
     "The newest commit hasn't been checked, so this may be fixed already.",
+  );
+});
+
+void test("a check that failed and hasn't run since says so, whatever passed meanwhile, and after those that fail for certain (githost#1147)", () => {
+  const day = 86_400_000;
+  const one = failing("harbor/host", 1);
+  const last = { commit: "a", at: 1, again: null } as const;
+  assert.equal(newerSaid({ ...one, last }), undefined);
+  assert.equal(
+    newerSaid({ ...one, last: { ...last, again: "no" } }),
+    "test hasn't run since, so this may be fixed already.",
+  );
+  assert.equal(
+    newerSaid({ ...one, last: { ...last, again: "running" } }),
+    "test is running again now.",
+  );
+  // Failing for a week, it last failed last night, and that night's commit is where to look.
+  const week = { ...one, commit: "a", last: { ...last, commit: "b" } };
+  assert.equal(failedAt(week), "/harbor/host/commit/b");
+  assert.equal(failedWhen({ ...week, last: { ...last, at: null } }), 1);
+  assert.equal(failsLonger(week), false);
+  assert.equal(failsLonger({ ...week, last: { ...last, at: 7 * day } }), true);
+  const repo = (name: string, again: "no" | null, on: unknown) =>
+    ({
+      repoId: 1,
+      name,
+      ownerLogin: "harbor",
+      defaultBranch: "main",
+      checks: {
+        state: "failing",
+        since: 1,
+        commit: "a",
+        check: null,
+        newer: null,
+        on,
+        last: { ...last, again },
+      },
+    }) as never;
+  assert.deepEqual(
+    failingOf([
+      repo("may-be-fixed", "no", null),
+      repo("certain", null, { number: 7, title: "Fix it", isPull: false }),
+    ]).map((f) => f.repo),
+    ["harbor/certain", "harbor/may-be-fixed"],
   );
 });
 

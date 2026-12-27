@@ -47,6 +47,14 @@ export interface Failing {
   readonly working: readonly string[];
   /** The branch's newest commit, where it isn't the one that failed: it's being checked, or nothing has checked it. Either way it may be fixed already. */
   readonly newer: "checking" | "unchecked" | null;
+  /** The check's last failure, and whether it has been tried since; undefined where the repository hasn't told it yet. */
+  readonly last:
+    | {
+        readonly commit: string;
+        readonly at: number | null;
+        readonly again: "running" | "no" | null;
+      }
+    | undefined;
 }
 
 /** The most failing branches Home names; past them, how many more. */
@@ -56,7 +64,14 @@ export const FAILING_SHOWN = 3;
 const along = (f: Failing): number =>
   f.on === null ? 0 : f.working.length === 0 ? 1 : 2;
 
-/** Of the repositories read, those whose default branch is failing: first those nobody is known to be on, then the longest failing. */
+/** Whether it may be fixed already: what failed hasn't had its say on the newest commit. */
+export const mayBeFixed = (f: Failing): boolean =>
+  f.last === undefined ? f.newer !== null : f.last.again !== null;
+
+/**
+ * Of the repositories read, those whose default branch is failing: first those that fail for certain and not those that may be
+ * fixed already, of each those nobody is known to be on, then the longest failing.
+ */
 export function failingOf(repos: readonly Found[]): Failing[] {
   return repos
     .flatMap((r): Failing[] => {
@@ -75,16 +90,19 @@ export function failingOf(repos: readonly Found[]): Failing[] {
             (a) => `${r.ownerLogin.split("/")[0] ?? r.ownerLogin}/${a.login}`,
           ),
           newer: c.newer,
+          last: c.last,
         },
       ];
     })
-    .sort((a, b) =>
-      along(a) !== along(b)
-        ? along(a) - along(b)
-        : a.since !== b.since
-          ? a.since - b.since
-          : a.repo.localeCompare(b.repo),
-    );
+    .sort((a, b) => {
+      const by = [
+        Number(mayBeFixed(a)) - Number(mayBeFixed(b)),
+        along(a) - along(b),
+        a.since - b.since,
+        a.repo.localeCompare(b.repo),
+      ];
+      return by.find((n) => n !== 0) ?? 0;
+    });
 }
 
 /**
@@ -96,19 +114,36 @@ export function failingTitle(f: Failing): string {
 }
 
 /**
- * That the branch has a newer commit than the one that failed, whose checks haven't said anything, so the failure may be
- * old news: undefined where the newest commit is the one that failed. A check that runs once a night leaves a mend
- * unchecked all day (githost#1132).
+ * That the failure may be old news: the check that failed hasn't been tried on the newest commit, whatever else passed
+ * there (githost#1147), or it's running now. Undefined where it failed on that very commit. It names the check, since on a
+ * phone it stands without the line that does. A check that runs once a night leaves a mend unchecked all day (githost#1132).
  */
 export function newerSaid(f: Failing): string | undefined {
-  if (f.newer === null) return undefined;
+  if (!mayBeFixed(f)) return undefined;
+  if (f.last !== undefined) {
+    const check = f.check?.name ?? "The check";
+    return f.last.again === "running"
+      ? `${check} is running again now.`
+      : `${check} hasn't run since, so this may be fixed already.`;
+  }
   return f.newer === "checking"
     ? "A newer commit is being checked."
     : "The newest commit hasn't been checked, so this may be fixed already.";
 }
 
+/** When its check last failed: a branch that has failed every night for a week turned a week ago. */
+export const failedWhen = (f: Failing): number => f.last?.at ?? f.since;
+
+const DAY_MS = 86_400_000;
+/** Whether the branch began to fail a day or more before that, which is worth its own words. */
+export const failsLonger = (f: Failing): boolean =>
+  failedWhen(f) - f.since >= DAY_MS;
+
 /** Where the failed check is: its run here, else its own page where that's a web address, else the commit it failed on, which says what it found. */
 export function failedAt(f: Failing): string {
+  // Its page is the first failure's: where it has failed again since, that commit says what it found last.
+  if (f.last !== undefined && f.last.commit !== f.commit)
+    return commitPath(f.repo, f.last.commit);
   if (f.check !== null && f.check.run !== null)
     return runPath(f.repo, f.check.run);
   const url = f.check?.url ?? "";

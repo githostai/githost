@@ -15,6 +15,18 @@ interface On {
   readonly isPull: boolean;
 }
 
+/** A check's last failure on the branch, and whether it has been tried since. */
+interface Last {
+  readonly commit: string;
+  /** When it finished, where that's known. */
+  readonly at: number | null;
+  /**
+   * `running`: it's running again, there or on a newer commit. `no`: there are newer commits, and it hasn't finished on
+   * one, so it may be fixed already. Null: it failed on the newest commit.
+   */
+  readonly again: "running" | "no" | null;
+}
+
 interface DefaultChecks {
   /** `none`: no commit the branch has pointed at has finished its checks. */
   readonly state: "passing" | "failing" | "none";
@@ -25,6 +37,11 @@ interface DefaultChecks {
   /** The check that turned it, while it's failing. */
   readonly check: Check | null;
   /**
+   * The last time the named check failed, while it's failing: it may be on an older commit than the newest, which passed
+   * other checks and not had this one (githost#1147). Absent from a release before this.
+   */
+  readonly last?: Last | undefined;
+  /**
    * The branch's newest commit, when it isn't the one this answer is from: its checks are running, or
    * it has none that finished (no checks, or cancelled ones).
    */
@@ -33,4 +50,4 @@ interface DefaultChecks {
   readonly on: On | null;
 }
 
-export type { Check, DefaultChecks as Val, On };
+export type { Check, DefaultChecks as Val, Last, On };

@@ -373,6 +373,7 @@ function finish(
       access,
       MergeQueuePath.domainPath,
       me.headOid,
+      written.name,
       now,
     );
   }
