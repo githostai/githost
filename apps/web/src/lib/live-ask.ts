@@ -9,6 +9,7 @@ import {
   keepNewest,
   leadToNewest,
   LIVE_MS,
+  missedAsk,
   movedOn,
   NOTHING_HELD,
   notLive,
@@ -193,6 +194,8 @@ export function keepAsking(saying: (state: string) => string): void {
   let past: Element | null = null;
   /** Told to wait until then, it does, whatever its reader does meanwhile. */
   let until = 0;
+  /** How many asks in a row got no answer. */
+  let missed = 0;
   /** The line that says what's shown may be old, while it's there. */
   let off: HTMLElement | null = null;
   const sayNotLive = (
@@ -251,6 +254,7 @@ export function keepAsking(saying: (state: string) => string): void {
         await res.text(),
         "text/html",
       );
+      missed = 0;
       // Where githost itself has trouble its page knows no reader, so only its own answers say it.
       // Signing in again, in this tab or another, is what it waits for: asked again meanwhile, now and then.
       if ((res.ok || res.status === 404) && signedOutSince(document, answer)) {
@@ -368,8 +372,9 @@ export function keepAsking(saying: (state: string) => string): void {
       }
     } catch {
       // Offline for a moment: the next ask catches up.
-      wait = REFUSED_MS;
-      if (past === null) {
+      const after = missedAsk(++missed);
+      wait = after.wait;
+      if (after.say && past === null) {
         const inPlace = holdPlace();
         sayNotLive(notLive(undefined));
         inPlace();
