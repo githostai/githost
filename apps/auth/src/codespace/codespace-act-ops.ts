@@ -810,7 +810,11 @@ async function expire(context: Account.Context, now: number): Promise<void> {
   }
   // Read again: its person may have done something with it while that was asked.
   const [c] = CodespaceSql.listExpired(context.sql, now, 1);
-  if (c !== undefined && c.id === next?.id)
+  if (c !== undefined && c.id === next?.id) {
+    const why =
+      c.accessEndedAt === null && !CodespaceSql.cameBackLate(context.sql, c.id)
+        ? "unused"
+        : "access";
     AuditActs.act(
       context,
       {
@@ -821,17 +825,12 @@ async function expire(context: Account.Context, now: number): Promise<void> {
       () => {
         unkept(context, c, now);
         CodespaceLastOps.goes(context, c, now);
-        removeOne(
-          context,
-          c,
-          now,
-          c.accessEndedAt === null &&
-            !CodespaceSql.cameBackLate(context.sql, c.id)
-            ? "unused"
-            : "access",
-        );
+        removeOne(context, c, now, why);
       },
     );
+    // Nobody pressed anything, so only this says in the log that it went (githost#925).
+    console.log("codespace/expire: deleted", c.id, why);
+  }
   context.storage.transactionSync(() => {
     const soon = CodespaceSql.takeWarned(context.sql, now);
     if (
