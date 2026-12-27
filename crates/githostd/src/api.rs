@@ -169,6 +169,9 @@ pub struct Job {
     /// it (githost#913). Never with `taken_over`: whoever it answers to now may not read what came before.
     #[serde(default)]
     pub worked_before: bool,
+    /// When it was asked for, where it waited long for this computer to come back (githost#1156).
+    #[serde(default)]
+    pub asked_at: Option<String>,
     /// Who asked, for the record and the ended-work commit.
     #[serde(default)]
     pub by: Option<String>,

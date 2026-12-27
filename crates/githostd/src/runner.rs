@@ -6947,6 +6947,9 @@ impl Runner {
         if let Some(from) = &job.stopped_on {
             p += &stopped_line(from, &job.agent.login);
         }
+        if let Some(at) = &job.asked_at {
+            p += &late_line(at, job.by.as_deref(), crate::util::now());
+        }
         if let Some(m) = job.message.as_deref().filter(|m| !m.trim().is_empty()) {
             p += &format!(
                 "\n\nFrom {}, who started you{}:\n{}",
@@ -14630,6 +14633,28 @@ fn taken_line(taken: &crate::api::TakenOver) -> String {
     )
 }
 
+/// What an agent whose start waited for this computer is told (githost#1156): when it was asked for, as "tonight" may
+/// have passed by now. By this computer's clock: given it in UTC, a Claude told its person the wrong night.
+fn late_line(at: &str, by: Option<&str>, now: i64) -> String {
+    let then = crate::util::parse_time(at);
+    let when = then.and_then(crate::util::day_and_time).map_or_else(
+        || format!("at {at}"),
+        |here| format!("on {here}, by this computer's clock"),
+    );
+    let hours = then.map_or(0, |then| (now - then) / 3600);
+    let ago = match hours {
+        ..1 => String::new(),
+        1 => ", about an hour ago".into(),
+        2..48 => format!(", about {hours} hours ago"),
+        _ => format!(", about {} days ago", hours / 24),
+    };
+    format!(
+        "\n{} asked for this {when}{ago}. It waited for this computer to be back. A time in what you were asked, such \
+         as \"tonight\", was meant from then, so it may have passed: say so on githost where that changes what to do.",
+        by.unwrap_or("Someone")
+    )
+}
+
 /// A `resume` whose conversation can't go on here, as the start it becomes: told as one, and not that its conversation
 /// goes on. With no `native_id`, that conversation never began, so there's nothing from it to tell of.
 fn begun_anew(job: &Job) -> Job {
@@ -15240,6 +15265,30 @@ mod tests {
         let said = taken_line(&taken);
         assert!(said.contains("You answer to kim now"), "{said}");
         assert!(said.contains("go by kim."), "{said}");
+    }
+
+    #[test]
+    fn an_agent_whose_start_waited_is_told_when_it_was_asked() {
+        let at = "2026-12-25T21:00:00.000Z";
+        let then = crate::util::parse_time(at).unwrap();
+        // The day and hour are this computer's, whichever zone that's in.
+        let when = crate::util::day_and_time(then).map_or_else(
+            || format!("at {at}"),
+            |here| format!("on {here}, by this computer's clock"),
+        );
+        assert!(!cfg!(unix) || when.contains("December 2"), "{when}");
+        let said = |hours: i64| late_line(at, Some("mona"), then + hours * 3600);
+        for (hours, ago) in [
+            (1, ", about an hour ago."),
+            (9, ", about 9 hours ago."),
+            (71, ", about 2 days ago."),
+            // A clock that's behind githost's says only when.
+            (-1, "."),
+        ] {
+            let line = said(hours);
+            let begins = format!("\nmona asked for this {when}{ago} It waited");
+            assert!(line.starts_with(&begins), "{line}");
+        }
     }
 
     #[test]
