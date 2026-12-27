@@ -1,7 +1,7 @@
 // Everything the reader asked for themselves that Home has, in one line each, by their own words, with what came of it: a
 // new reader who knew the seven things they had asked for found them all in four lists, and thought they'd have missed two
 // had they not known (githost#1130). From what Home has read already, so it costs no call. Pure.
-import { accountPath, issuePath } from "../format.ts";
+import { accountPath, dateValue, issuePath } from "../format.ts";
 import type { Done, DoneJob } from "./done.ts";
 import type { LedAgent } from "./led.ts";
 import { briefOf, saysDone, type WaitingRow } from "./waiting.ts";
@@ -21,8 +21,8 @@ export interface Asked {
   readonly came: Came;
   /** What came of it, plainly: "Ready for you to check". */
   readonly says: string;
-  /** Since when, in ms; null where nobody knows. */
-  readonly at: number | null;
+  /** When they asked, in ms: which of what they've asked this is, for whoever remembers seven and reads nine. Null where nobody knows. */
+  readonly askedAt: number | null;
 }
 
 /** Said to be done isn't done: "someone in a hurry would tell the meeting it's done, and it isn't". */
@@ -38,27 +38,24 @@ const waitsWords = (r: WaitingRow): string =>
 /** One that doesn't wait for the reader: at work, or why not. */
 function standsWords(
   a: LedAgent,
-): Pick<Asked, "says" | "at"> & { readonly came: "stopped" | "going" } {
+): Pick<Asked, "says"> & { readonly came: "stopped" | "going" } {
   if (a.stopped !== null)
     return {
       came: "stopped",
       says: a.stopped.act === "fund" ? "Stopped: out of budget" : "Stopped",
-      at: a.stopped.since,
     };
   if (a.rests !== null)
     return {
       came: a.rests.happened ? "stopped" : "going",
       says: a.rests.happened ? "Left off, and isn't done" : a.rests.words,
-      at: a.rests.since,
     };
   // One on a token of its own may be at work where githost can't see it.
   return a.unstarted || !a.working
     ? {
         came: "stopped",
         says: a.unstarted ? "Hasn't started yet" : "No sign of work now",
-        at: null,
       }
-    : { came: "going", says: "Being worked on", at: null };
+    : { came: "going", says: "Still being worked on" };
 }
 
 /** All of it, once each: an agent has one goal at a time, and what waits for the reader says the most of it. */
@@ -78,7 +75,7 @@ export function yoursOf(from: {
         agent: r.who,
         came: "waits",
         says: waitsWords(r),
-        at: r.since,
+        askedAt: r.askedAt ?? null,
       });
     }
   for (const a of from.agents) {
@@ -93,6 +90,7 @@ export function yoursOf(from: {
           : issuePath(goal.on.repo, goal.on.number),
       agent: login,
       ...standsWords(a),
+      askedAt: goal.setAt,
     });
   }
   const done = from.done.flatMap((d): Asked[] => {
@@ -106,13 +104,29 @@ export function yoursOf(from: {
             agent,
             came: "done",
             says: "Done",
-            at: d.at,
+            askedAt: d.askedAt ?? null,
           },
         ];
   });
   return [...rows.values(), ...done].toSorted(
     (a, b) => CAME.indexOf(a.came) - CAME.indexOf(b.came),
   );
+}
+
+/** Those asked for on one day, and a moment of that day; null for those nobody knows when. */
+export interface AskedOn {
+  readonly at: number | null;
+  readonly asked: readonly Asked[];
+}
+
+/** By the day they asked, the latest first: whoever wonders about last night's sees how many there were (githost#1130). */
+export function byDay(asked: readonly Asked[]): readonly AskedOn[] {
+  const days = Map.groupBy(asked, (a) =>
+    a.askedAt === null ? null : dateValue(a.askedAt),
+  );
+  return [...days.values()]
+    .map((d) => ({ at: d[0]?.askedAt ?? null, asked: d }))
+    .toSorted((a, b) => (b.at ?? 0) - (a.at ?? 0));
 }
 
 const SAYS: Readonly<Record<Came, readonly [one: string, several: string]>> = {

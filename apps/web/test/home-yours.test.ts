@@ -4,7 +4,12 @@ import { test } from "node:test";
 import type { DoneJob } from "../src/lib/home/done.ts";
 import type { LedAgent, LedGoal } from "../src/lib/home/led.ts";
 import type { WaitingRow } from "../src/lib/home/waiting.ts";
-import { yoursOf, yoursWords } from "../src/lib/home/yours.ts";
+import {
+  type Asked,
+  byDay,
+  yoursOf,
+  yoursWords,
+} from "../src/lib/home/yours.ts";
 
 const goal = (sentence: string, over: Partial<LedGoal> = {}): LedGoal => ({
   sentence,
@@ -54,6 +59,7 @@ const row = (
   who,
   askedFor,
   byYou: true,
+  askedAt: 2,
   startedBy: null,
   since: 5,
   going: false,
@@ -84,6 +90,7 @@ const job: DoneJob = {
   agent: "mara/tides",
   issue: null,
   shown: null,
+  askedAt: 3,
   at: 9,
 };
 
@@ -109,13 +116,13 @@ void test("each thing asked for is there once, what waits for the reader first",
     done: [job],
   });
   assert.deepEqual(
-    asked.map((a) => [a.title, a.came, a.says]),
+    asked.map((a) => [a.title, a.came, a.says, a.askedAt]),
     [
-      ["Our number", "waits", "Ready for you to check"],
-      ["The note", "waits", "Asks you something"],
-      ["Broken links", "stopped", "Left off, and isn't done"],
-      ["Late boats", "going", "Being worked on"],
-      ["Opening hours", "done", "Done"],
+      ["Our number", "waits", "Ready for you to check", 2],
+      ["The note", "waits", "Asks you something", 2],
+      ["Broken links", "stopped", "Left off, and isn't done", 1],
+      ["Late boats", "going", "Still being worked on", 1],
+      ["Opening hours", "done", "Done", 3],
     ],
   );
   assert.equal(
@@ -123,4 +130,26 @@ void test("each thing asked for is there once, what waits for the reader first",
     "2 wait for you, 1 has stopped, 1 is being worked on and 1 is done.",
   );
   assert.equal(yoursWords(asked.slice(0, 2)), "2 wait for you.");
+});
+
+void test("they stand by the day they were asked for, the latest first, in the order each day had", () => {
+  const day = (n: number, hour: number): number => Date.UTC(2026, 11, n, hour);
+  const at = (title: string, askedAt: number | null): Asked => ({
+    title,
+    href: "/",
+    agent: "mara/a",
+    came: "going",
+    says: "Still being worked on",
+    askedAt,
+  });
+  assert.deepEqual(
+    byDay([
+      at("a", day(24, 9)),
+      at("b", day(26, 22)),
+      at("c", null),
+      at("d", day(26, 8)),
+      at("e", day(24, 7)),
+    ]).map((d) => d.asked.map((a) => a.title).join("")),
+    ["bd", "ae", "c"],
+  );
 });

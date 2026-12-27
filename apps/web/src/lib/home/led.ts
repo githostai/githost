@@ -1179,7 +1179,10 @@ export interface Led {
   /** An owner may have more of those than it answers. */
   readonly askedMore: boolean;
   /** What each of those looked at was asked for, `agents` or not, by the agent's id (githost#1124), and whether the viewer asked. */
-  readonly askedFor: ReadonlyMap<number, Pick<LedGoal, "sentence" | "byYou">>;
+  readonly askedFor: ReadonlyMap<
+    number,
+    Pick<LedGoal, "sentence" | "byYou"> & Partial<Pick<LedGoal, "setAt">>
+  >;
 }
 
 /** Each owner's, as one list: whoever spoke last first, at most `shown`, and whether there are more. */
@@ -1334,7 +1337,10 @@ export function ledOf(
       .map(agentOf)
       .toSorted((a, b) => (b.goal?.setAt ?? 0) - (a.goal?.setAt ?? 0)),
     askedMore: pages.some((p) => (p.asked?.length ?? 0) >= Listing.MAX_LED),
-    askedFor: new Map<number, Pick<LedGoal, "sentence" | "byYou">>([
+    askedFor: new Map<
+      number,
+      Pick<LedGoal, "sentence" | "byYou"> & Partial<Pick<LedGoal, "setAt">>
+    >([
       ...pages.flatMap((p) =>
         (p.askedFor ?? []).map(
           (a) =>
@@ -1342,7 +1348,9 @@ export function ledOf(
               a.accountId,
               {
                 sentence: a.sentence,
-                ...(a.byYou === true ? { byYou: true as const } : {}),
+                ...(a.youSetAt === undefined
+                  ? {}
+                  : { byYou: true as const, setAt: a.youSetAt }),
               },
             ] as const,
         ),

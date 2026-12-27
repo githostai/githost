@@ -2167,10 +2167,10 @@ const TENANT_ROUTES: readonly Route[] = [
     // GET /agents/spend's 127, the team's month (1), what got done (githost#218): OutcomesOps.READ_ROWS, 82, and what
     // there is to try (githost#716): OutcomesOps.TRY_ROWS, 100. And the month's machines: the limits,
     // what was charged and what runs now by size, at most 8. And the failing default branches (githost#157): 10.
-    // What the caller asked for that's done (githost#1154): AskedForOps.DONE_ROWS, 100.
-    rows: { read: 428, written: 0 },
+    // What the caller asked for that's done (githost#1154): AskedForOps.DONE_ROWS, 320.
+    rows: { read: 648, written: 0 },
     summary:
-      "Home's read 2, what got done since and what there is to try since, in one call: {spend, month, done, askedFor, toTry, machines, failing}, `spend` as GET /agents/spend?at= answers it, `month` what was spent on each day between ?month= bounds (2 to 31; none asked for, none told), `askedFor` what the caller set as a goal themselves that was called done since, whichever agent had it, and `machines` what cloud machines cost this month, {period, usedMicros}, and `failing` the repositories whose default branch is failing, by id. The Tenant's owners.",
+      "Home's read 2, what got done since and what there is to try since, in one call: {spend, month, done, askedFor, toTry, machines, failing}, `spend` as GET /agents/spend?at= answers it, `month` what was spent on each day between ?month= bounds (2 to 31; none asked for, none told), `askedFor` what the caller set as a goal themselves that was called done since, or in the last week where that's longer, whichever agent had it, and `machines` what cloud machines cost this month, {period, usedMicros}, and `failing` the repositories whose default branch is failing, by id. The Tenant's owners.",
   },
   {
     aspect: "listing",

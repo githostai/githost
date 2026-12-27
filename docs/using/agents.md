@@ -638,6 +638,9 @@ happens when the computer goes offline, updating, and taking it off githost.
   wherever it stands: under **Waiting for you** while it needs you, where it comes before what your agents' own agents ask, among what's gone
   wrong if its agent stopped short, under **Your agents** while it's being worked on, and in what was done once it's
   done. That holds whichever agent you gave it to, one that another agent leads too.
+  At the top, **You asked for 9 things** counts them all and says how many wait for you, have stopped, are being worked on
+  or are done. Press it for the list, by the day you asked. What was done more than a week ago isn't in it:
+  [search](search.md) finds that by your words.
 
 - **See what's left with you.** **Left with you**, on Home, has the jobs that are between you and an agent, though none of
   them waits. One is an agent you wrote to last whose goal isn't done: it read that and stopped, and goes on when you write to it

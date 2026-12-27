@@ -310,8 +310,8 @@ interface ListingLed {
 interface ListingAskedFor {
   readonly accountId: number;
   readonly sentence: string;
-  /** The caller set it. Absent from an answer by a release before it. */
-  readonly byYou?: boolean | undefined;
+  /** When the caller set it, where they did. Absent from an answer by a release before it too. */
+  readonly youSetAt?: number | undefined;
 }
 
 /** Whether any agent below `accountId` is in a turn or starting; null where none is among the TEAM_LOOK looked at, of more with a session up. */

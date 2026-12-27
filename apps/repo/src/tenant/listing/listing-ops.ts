@@ -948,7 +948,8 @@ async function said(
                   {
                     accountId: r.accountId,
                     sentence: r.held.sentence,
-                    byYou: r.held.setBy === caller,
+                    youSetAt:
+                      r.held.setBy === caller ? r.held.setAt : undefined,
                   },
                 ]
               : [],

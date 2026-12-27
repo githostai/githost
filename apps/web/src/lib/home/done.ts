@@ -24,6 +24,8 @@ export interface Done {
   readonly work: Finished | null;
   /** The agent the reader asked for this themselves, by login: the row says so, as one of a job alone does (githost#1130). */
   readonly asked?: string | undefined;
+  /** When they did. */
+  readonly askedAt?: number | undefined;
   /** When it was closed, in ms. */
   readonly at: number;
 }
@@ -44,6 +46,8 @@ export interface DoneJob {
    * the change, and was two presses away from it on the conversation (githost#1154). Null where its agent gave neither.
    */
   readonly shown: ShownPaths | null;
+  /** When it was asked, in ms. */
+  readonly askedAt: number;
   /** When it was called done, in ms. */
   readonly at: number;
 }
@@ -126,6 +130,7 @@ export function jobsOf(
             ? null
             : { repo, number: j.issue.number },
         shown: j.shown === null ? null : shownPaths(j.shown, origin),
+        askedAt: j.set_at,
         at: Date.parse(j.done_at),
       },
     ];
@@ -145,7 +150,9 @@ export const askedBeside = (
 ): Done[] =>
   done.map((d) => {
     const job = jobs.find((j) => sameWork(j, d));
-    return job === undefined ? d : { ...d, asked: job.agent };
+    return job === undefined
+      ? d
+      : { ...d, asked: job.agent, askedAt: job.askedAt };
   });
 
 /**
