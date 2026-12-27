@@ -11,7 +11,7 @@ import Button from "../../components/Button.astro";
 import Flash from "../../components/Flash.astro";
 import PageHeader from "../../components/PageHeader.astro";
 import SettingsLayout from "../../layouts/SettingsLayout.astro";
-import { agentsAction, agentsAsked, listOwned, newAgentSecrets, rolesEverywhere, type RefusedAgent, type ShownToken } from "../../lib/account/agents";
+import { agentsAction, askTyped, agentsAsked, listOwned, newAgentSecrets, rolesEverywhere, type RefusedAgent, type ShownToken } from "../../lib/account/agents";
 import { viewerRef } from "../../lib/account/read";
 import { keyAt, keyLinks, keyQuery, nameKey } from "../../lib/paging";
 import { myOrgs } from "../../lib/account/orgs";
@@ -75,6 +75,7 @@ const checking = q.get("check") === "1";
       refused={refused}
       repo={repoTyped(q.get("repo") ?? "")}
       on={q.get("on")}
+      ask={askTyped(q.get("ask"))}
       secrets={secrets}
       owned={orgs.filter((o) => o.role === "owner").map((o) => o.org)}
       confirm={q.get("confirm")}

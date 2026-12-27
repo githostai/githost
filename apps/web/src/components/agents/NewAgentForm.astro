@@ -10,10 +10,11 @@
  *
  * A person's own form says whose the agent will be, since that can't be changed once it's made.
  *
- * @example <NewAgentForm here="/settings/agents" org={null} refused={null} secrets={secrets} repo="ada/site" on={null} owned={["harbor"]} />
+ * @example <NewAgentForm here="/settings/agents" org={null} refused={null} secrets={secrets} repo="ada/site" on={null} ask={null} owned={["harbor"]} />
  */
 import type { RefusedAgent } from "../../lib/account/agents";
 import { ADD_ROLES } from "../../lib/account/may-do";
+import { gist } from "../../lib/feedrows";
 import { orgAgentsSettingsPath } from "../../lib/format";
 import { MOST_NAMED } from "../../lib/new-agent";
 import { NEW_RUNS_ON } from "../../lib/runs-on";
@@ -37,10 +38,12 @@ interface Props {
   repo: string | null;
   /** The computer to start it on, by id, as the page that added one leads here (`?on=`); null for none. */
   on: string | null;
+  /** What it will be asked first, as the page that led here has it (`?ask=`): the start form after this one has it to change. */
+  ask: string | null;
   /** The organizations the person owns, by login, where an agent could be the organization's instead. */
   owned?: readonly string[] | undefined;
 }
-const { here, org, refused, secrets, repo, on, owned = [] } = Astro.props;
+const { here, org, refused, secrets, repo, on, ask, owned = [] } = Astro.props;
 const sent = refused?.sent ?? null;
 const named = sent !== null ? sent.repos : repo !== null ? [{ typed: repo, why: null }] : [];
 const [usual] = ADD_ROLES;
@@ -54,8 +57,10 @@ const boxes = named.length > 0 ? named : [{ typed: "", why: null }];
   )}
   <form method="post" action={here} class="set-sheet" data-awaits>
     {on !== null && <input type="hidden" name="on" value={on} />}
+    {ask !== null && <input type="hidden" name="ask" value={ask} />}
     <div class="set-body">
       {refused !== null && <Flash variant="danger" title={refused.title} focus>{refused.formError}</Flash>}
+      {ask !== null && <p class="na-ask">You'll ask it: “{gist(ask, 200)}”. The next step has your words, for you to change and send.</p>}
       <div class="field">
         <label for="agent-login">Login</label>
         <input id="agent-login" name="login" type="text" required maxlength="39" autocomplete="off" spellcheck="false" autocapitalize="off" pattern="[A-Za-z0-9]+(-[A-Za-z0-9]+)*" class="mono" value={sent?.login} aria-describedby="agent-login-hint" />

@@ -64,6 +64,8 @@ interface Props {
   repo?: string | null;
   /** The computer New agent was opened to start one on (`?on=`), by id. */
   on?: string | null;
+  /** What New agent was opened to ask (`?ask=`). */
+  ask?: string | null;
   /** A person's own agents: the secrets to choose from, null where they couldn't be read. An organization's
    *  has none to choose: its agents use the secrets of the repositories they work in. */
   secrets?: SecretChoices | null | undefined;
@@ -75,7 +77,7 @@ interface Props {
   /** What an owner with no agents reads. */
   empty: string;
 }
-const { page, asked, everywhere, previous, following, at = {}, shown = null, here, tokensFor, manage = false, heading, whose, showForm = false, refused = null, org = null, repo = null, on = null, secrets, owned, confirm = null, confirmLogin = null, empty } = Astro.props;
+const { page, asked, everywhere, previous, following, at = {}, shown = null, here, tokensFor, manage = false, heading, whose, showForm = false, refused = null, org = null, repo = null, on = null, ask = null, secrets, owned, confirm = null, confirmLogin = null, empty } = Astro.props;
 const find = "name" in asked ? asked.name : null;
 const state = "name" in asked ? null : (asked.state ?? null);
 const counts = page.counts ?? null;
@@ -114,7 +116,7 @@ const reach = everywhere === null || revokedOnly || find !== null ? [] : everywh
     <span class="ap-terms">{shown.view.expiresAt !== null ? <>Expires <Time at={shown.view.expiresAt} format="date" /></> : "Doesn't expire"} · <a href={tokensFor(shown.agent)}>change it in Tokens</a></span>
   </Flash>
 )}
-{manage && showForm && <NewAgentForm here={here} org={org} refused={refused} secrets={secrets} repo={repo} on={refused?.sent.on ?? on} owned={owned} />}
+{manage && showForm && <NewAgentForm here={here} org={org} refused={refused} secrets={secrets} repo={repo} on={refused?.sent.on ?? on} ask={refused === null ? ask : refused.sent.ask} owned={owned} />}
 
 <section aria-labelledby="agents-h" class="set-sec">
   <div class="set-head">

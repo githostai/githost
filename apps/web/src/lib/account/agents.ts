@@ -36,6 +36,7 @@ import {
   type NotGiven,
   type NamedRepo,
 } from "../new-agent";
+import { GOAL_SENTENCE_MAX } from "./goal-row";
 import { secretChoices, type SecretChoices } from "../secrets/secrets";
 import { postedRunsOn } from "../runs-on";
 import type { Services } from "../services/request";
@@ -289,6 +290,14 @@ export interface SentAgent {
   readonly secrets: readonly string[];
   /** The computer it was made to start on, by id, which its start form then has chosen. */
   readonly on: string | null;
+  /** What it was made to be asked first, which its start form then has, to change and send. */
+  readonly ask: string | null;
+}
+
+/** What a link or a form says a new agent is to be asked, as long as a goal may be; null for nothing. Never sent by itself. */
+export function askTyped(typed: string | null): string | null {
+  const words = (typed ?? "").trim().slice(0, GOAL_SENTENCE_MAX);
+  return words === "" ? null : words;
 }
 
 /** Why a new agent wasn't made: `why` for the form, unless it's beside the repositories it's about. */
@@ -432,6 +441,7 @@ export async function agentsAction(
     },
     secrets: texts("secret"),
     on: startOn !== "" ? startOn : null,
+    ask: askTyped(formText(form, "ask")),
   };
   const refuse = (formError: string, title = NOT_SAVED) => ({
     refused: { formError, title, sent },
@@ -547,6 +557,7 @@ export async function agentsAction(
           // Named for none, it has nowhere to work: said before it's given any (githost#1002).
           ...(typed.length === 0 ? { nowhere: "1" } : {}),
           ...(sent.on !== null ? { on: sent.on } : {}),
+          ...(sent.ask !== null ? { ask: sent.ask } : {}),
         })}${[...named(notGiven, "without"), ...refusedLater.map((r) => `&refused=${encodeURIComponent(`${r.name}:${r.key}`)}`)].join("")}`,
       };
     }

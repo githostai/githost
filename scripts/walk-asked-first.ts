@@ -229,6 +229,42 @@ export default async function walk(w: Walk): Promise<void> {
       !/Working on Count/.test(replaced),
     replaced.slice(0, 600),
   );
+  // The same asked again, of a new agent: her words go along to the box she sends them from.
+  for (const [width, colorScheme] of [
+    [390, "light"],
+    [1440, "dark"],
+  ] as const) {
+    await page.setViewportSize({ width, height: PHONE });
+    await page.emulateMedia({ colorScheme });
+    await page.goto(`${base}/agents/harbor/notes-sweep`);
+    await page.getByRole("link", { name: "Ask for this again" }).click();
+    await page.locator("#agent-login").fill(`late-boats-${String(width)}`);
+    await shot(`again-new-${String(width)}-${colorScheme}`);
+    await page.getByRole("button", { name: /^Create/ }).click();
+    const box = page.locator("#start-message");
+    await box.waitFor();
+    await page.waitForTimeout(1_200);
+    await shot(`again-start-${String(width)}-${colorScheme}`);
+    const kept = await box.inputValue();
+    check("her words are in the box", kept === notes?.words, kept);
+  }
+  await page.goto(`${base}/agents/harbor/notes-sweep`);
+  check(
+    "the agent keeps the job it has",
+    (await page.locator("main").innerText()).includes(
+      "Count the life jackets in the shed",
+    ),
+  );
+  for (const [name, path] of [
+    ["agents-list", "/agents"],
+    ["agents-harbor", "/orgs/harbor/agents"],
+  ] as const)
+    for (const width of [390, 1440]) {
+      await page.setViewportSize({ width, height: PHONE });
+      await page.goto(`${base}${path}`);
+      await page.waitForTimeout(1_200);
+      await shot(`${name}-${String(width)}`);
+    }
   // And whoever didn't ask reads of the job it has now.
   const after = await four(
     "colleague-after",
