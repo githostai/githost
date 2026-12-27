@@ -118,7 +118,7 @@ is taken out of the workflow, or the workflow is deleted or turned off. Where mo
 what else did, and so does the issue.
 
 Home says when that check hasn't run since it failed, because what it found may be fixed already. Where its workflow can be
-started by hand, Home says **To find out, run its workflow again**, if you may start it: the link opens the workflow's page with its form ready, and you see there
+started by hand, Home says which workflow to run again to find out, if you may start it: the link opens the workflow's page with its form ready, and you see there
 whether it passes. Otherwise **See its runs** goes to the same page, to see what it last did. When the check passes, the failure leaves Home at once.
 
 Where an open pull request would close the issue about the failure ("Closes #23"), Home says that the fix isn't merged yet, since running anything

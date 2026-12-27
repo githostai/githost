@@ -344,7 +344,9 @@ async function learn(
       const on = listeningOf(content);
       // A file that doesn't parse listens for nothing: its push's run says what's wrong with it.
       if (on === null) continue;
-      const name = on.name ?? path;
+      // As a run clips it: Home shows it, so it goes wherever the branch's checks do.
+      const named = CiJobsOps.clip(on.name ?? "").trim();
+      const name = named === "" ? path : named;
       let { state: was } = CiRunsSql.registerWorkflow(
         sql,
         entity.repoId,

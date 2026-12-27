@@ -287,7 +287,7 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
   workflow's, so another workflow's job by the same name doesn't end it. What a pull request's run said of a commit ends as
   anything passes on a newer one, since the branch may never run that check itself
   ([#1147](https://githost.ai/githost/githost/issues/1147)). `last` also says which workflow would try it again and whether
-  it can be started by hand (`byHand`, answered yes only to a reader who could), so Home says to run it again only to them.
+  its name where it can be started by hand (`byHand`, answered only to a reader who may write there), so Home says to run it again only to them.
   The agents the issue about it is assigned to come as account ids (`on.assigned`), for the owner's Tenant alone: every answer leaves the
   ids out, and Home's names the ones the reader may know of, as it does who's at work
   ([#1130](https://githost.ai/githost/githost/issues/1130)). `on.fix` is the newest open pull request that closes that issue. While there is one, Home says

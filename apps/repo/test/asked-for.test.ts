@@ -1420,6 +1420,13 @@ it("says who's at work on what's about a failing branch, and to whoever may not 
   // Its workflow can be started by hand, which is said to whoever could.
   expect(await byName(owner)).toContain('"byHand":"Nightly"');
   expect(before.get("visitor")).toContain('"byHand":null');
+  // A token that can't read Actions isn't told a workflow's name by this either, whoever holds it.
+  expect(await byName(await token(A.person, "all", words))).toContain(
+    '"byHand":null',
+  );
+  expect(
+    await byName(await token(A.person, "all", { ...words, actions: "read" })),
+  ).toContain('"byHand":"Nightly"');
 
   // Given to it, whatever it's on: said to the same readers as who's at work, and nothing to any other, not an id.
   await deliver("repo", HELD, checks(23, [helper, MINE]));

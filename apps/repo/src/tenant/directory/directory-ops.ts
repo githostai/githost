@@ -513,6 +513,8 @@ function byName(
                   : checksFor(
                       r.checks,
                       reader.kind === "account" &&
+                        // A workflow's name is behind this wherever else it's read.
+                        !left.has("actions") &&
                         (granted === null || granted.includes(r.repoId)) &&
                         r.rank >= ReachSql.rankOf("write"),
                     ),
