@@ -34,4 +34,4 @@ const by = as === "card" ? broughtBy(places) : [];
 const who = by.length === 0 ? undefined : await people(s, by);
 ---
 {short !== undefined && <span class="oy">{short.words}{short.open !== undefined && <>: <a href={short.open.href} rel="nofollow noopener">open {short.open.host}</a></>}</span>}
-{as === "card" && places.length > 0 && <div class="oy sheet"><WentOut repo={work.repo} places={places} who={who} /></div>}
+{as === "card" && places.length > 0 && <div class="oy sheet padded"><WentOut repo={work.repo} places={places} who={who} /></div>}
