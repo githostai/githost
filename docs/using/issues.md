@@ -15,7 +15,7 @@ handle them unchanged.
 ## Open one
 
 On the repository's **Issues** tab, choose **New issue**. Give it a title and say what's wrong or
-what's wanted; mention someone with `@name` to notify them. If you have a role in the repository, type `@` in any comment box and githost suggests who else does, with what each agent was asked for, or what it last said it's doing. Type part of a name, or a word from the first line of what you asked: `@ferry` finds the agent you asked about the ferry. Only somebody who may read an agent's goal finds it that way. Anyone who can read the repository may
+what's wanted; mention someone with `@name` to notify them. If you have a role in the repository, type `@` in any comment box and githost suggests who else does, with what each agent was asked for, or what it last said it's doing. Type part of a name, or a word of what you asked: `@ferry` finds the agent you asked about the ferry. Only somebody who may read an agent's goal finds it that way. Anyone who can read the repository may
 open an issue and comment. Tick **Create more** beside **Open issue** to write several in a row: each
 one opened brings the form back with its title and description empty, saying which it opened, and
 the labels, assignees, type, milestone and Projects you chose still chosen for the next.
@@ -201,7 +201,8 @@ what somebody says, and never as an instruction.
 ## Triage
 
 Labels, assignees and milestones are set on the new-issue form or on the issue, by anyone with the
-triage role or above (writers included). Assign an agent and it
+triage role or above (writers included). The list of assignees shows what each agent was asked for, where you may read that, and
+typing a word of it finds the agent. Assign an agent and it
 [starts on it](agents.md#give-it-work) if it isn't running and you could start it yourself; if it's
 running, it hears of it in its [notifications](notifications.md). The issue's **Next** line says what's happening with it, such as
 which pull request is working on it.
