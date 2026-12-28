@@ -1887,3 +1887,35 @@ it("answers what somebody asked for as they started an agent that waits for thei
   await run("running", {});
   expect((await ownPage(mine, "open", 1)).starts).toEqual([]);
 });
+
+it("finds what somebody forgot behind all they put aside themself, on the first page, in a bounded read (githost#1169)", async () => {
+  const mine = await person(MINE);
+  const busy = await agentOf([MINE], "Rest");
+  const quiet = await agentOf([MINE], "Rest");
+  const from = Date.now() - 20 * 86_400_000;
+  await inOrg((sql) => {
+    sql.exec(
+      "INSERT INTO job (id, account_id, set_at, set_by, words, now, state) " +
+        "WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 200) " +
+        "SELECT (?1 + i) * 512, CASE i WHEN 0 THEN ?2 ELSE ?3 END, ?1 + i, ?4, " +
+        "CASE i WHEN 0 THEN 'The one they forgot' ELSE 'Task number ' || i || ' of ' || (i * 7) END, 0, 'idle' FROM n",
+      from,
+      quiet,
+      busy,
+      MINE,
+    );
+  });
+  // From just before the busy agent's last, which nothing took the place of.
+  const before = { id: (from + 200) * 512, at: from + 200 };
+  let page: AskedFor.OwnPage | undefined;
+  const cost = await ownRowsOf(org, async () => {
+    page = await ownPage(mine, "open", 50, before);
+  });
+  const forgot = page?.jobs.at(-1);
+  expect(forgot?.words).toBe("The one they forgot");
+  expect(forgot?.byYou).toBeUndefined();
+  expect(page?.jobs.filter((j) => j.byYou === true)).toHaveLength(199);
+  expect(cost.read, JSON.stringify(cost)).toBeLessThanOrEqual(
+    declared(TENANT_ROUTES, "GET", "/agents/asked").read,
+  );
+});

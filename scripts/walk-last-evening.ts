@@ -289,7 +289,7 @@ export async function lastEvening(w: Walk): Promise<Api> {
 
 export default async function walk(w: Walk): Promise<void> {
   const { page, base, shot, check } = w;
-  await lastEvening(w);
+  const api = await lastEvening(w);
   if (NEWCOMER) {
     await newcomer(w);
     return;
@@ -538,4 +538,37 @@ export default async function walk(w: Walk): Promise<void> {
   await page.goto(`${base}/agents`);
   await page.waitForTimeout(800);
   await shot("agents-390-dark", true);
+  // And much later: with more done since than a page holds, last evening's are a press further back.
+  for (let n = 1; n <= 55; n++) {
+    await api("PUT", "/users/harbor/tide-tables/goal", {
+      sentence: `Paint the name on boat ${String(n)}`,
+    });
+    await api("POST", "/users/harbor/tide-tables/goal/calls", {
+      verdict: "done",
+      reason: "",
+    });
+  }
+  await page.goto(`${base}/agents/asked`);
+  check(
+    "a page has fifty that are done, and all that isn't",
+    (await theDone.count()) === 50 &&
+      (await theUndone.count()) === undone.length,
+    [await theDone.count(), await theUndone.count(), undone.length],
+  );
+  const older = page.getByRole("link", { name: "Older" });
+  await older.scrollIntoViewIfNeeded();
+  await shot("asked-older-390-dark");
+  await older.click();
+  await page.waitForURL("**/agents/asked?*");
+  const further = await theDone.allInnerTexts();
+  check(
+    "the next has the rest, once, and ends there",
+    further.length === 5 + finished.length &&
+      finished.every((f) =>
+        further.some((t) => t.split("\n")[0] === f.split("\n")[0]),
+      ) &&
+      (await older.count()) === 0,
+    further,
+  );
+  await shot("asked-page-2-390-dark", true);
 }

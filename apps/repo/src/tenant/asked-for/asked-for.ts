@@ -105,7 +105,7 @@ interface DoneJobs {
 interface OwnQuery {
   readonly list: "open" | "done";
   readonly before: Place;
-  /** At most Listing.MAX_PAGE. */
+  /** Not counting those the reader put aside themself, which come with the rest: up to four times as many are read. */
   readonly limit: number;
 }
 

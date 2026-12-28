@@ -39,7 +39,7 @@ const orderOf = (list: List, p: Place): number =>
   list === "open" ? p.id : (p.at ?? -1);
 
 /**
- * The owners' pages as one, the latest first, at most `most`, and where each owner's list goes on after it: none for a
+ * The owners' pages as one, the latest first, at most `most` beside those the reader put aside themself, and where each owner's list goes on after it: none for a
  * list that ends. Nothing is shown from before where some owner's reading stopped, since that owner may have more from
  * between. So a page may hold less than `most`, or nothing, and still have one after it. An owner that couldn't be read is
  * asked again from the same place by the next page, so what's its isn't lost from all of them: it comes late instead.
@@ -57,6 +57,7 @@ export function asOne(
     )
     .toSorted((a, b) => b.at - a.at);
   const [stop] = stops;
+  let counted = 0;
   const shown = owners
     .flatMap(({ ownerId, page }) =>
       (page?.jobs ?? []).map((job) => ({
@@ -69,7 +70,11 @@ export function asOne(
       (x) => stop === undefined || x.at > stop.at || x.ownerId === stop.ownerId,
     )
     .toSorted((a, b) => b.at - a.at)
-    .slice(0, most);
+    .filter(({ job }) => {
+      if (counted === most) return false;
+      if (job.byYou !== true) counted++;
+      return true;
+    });
   return {
     jobs: shown.map((x) => x.job),
     rest: owners.flatMap(({ ownerId, from, page }): GoesOn[] => {

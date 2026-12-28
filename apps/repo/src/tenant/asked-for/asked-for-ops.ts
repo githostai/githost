@@ -48,6 +48,11 @@ const LEFT_SCAN = 12;
 const LEFT_ROWS = 160;
 /** The most of a reader's own that one page of all they asked for reads (githost#1169). */
 const OWN = 50;
+/**
+ * How many of what isn't done it reads for each one it's asked for: those the reader put aside themself stand among them,
+ * and a page full of those would hide the one they forgot.
+ */
+const PAST_ASIDE = 4;
 /** The most starts waiting for the reader's own computer beside them. */
 const STARTS = 10;
 /** The rows GET /agents/home reads for them, at most (asked-for.test.ts): each, and whether the reader still reads its agent and its issue's repository. */
@@ -571,7 +576,8 @@ function placeOf(job: AskedFor.Kept): AskedFor.Place {
 
 /**
  * GET /agents/asked: a page of what the reader asked for themselves here, of whichever agent (githost#1169): what isn't
- * done, those asked last first, or what is, those done last first. One they may no longer read isn't there, nor told of;
+ * done, those asked last first, or what is, those done last first. What they put aside themself comes with the rest, and
+ * doesn't count towards how many are asked for. One they may no longer read isn't there, nor told of;
  * one asked again of the same agent in nearly the same words is there as that.
  */
 async function own(
@@ -585,16 +591,21 @@ async function own(
   const me = TenantAuth.principalOf(access).id;
   const scanned =
     list === "open"
-      ? AskedForSql.selectOpenBy(sql, me, before.id, limit + 1)
+      ? AskedForSql.selectOpenBy(sql, me, before.id, limit * PAST_ASIDE + 1)
       : AskedForSql.selectDonePage(sql, me, before, limit + 1);
   const repo = readsRepo(access);
-  const page = scanned.slice(0, limit);
-  const found = page.filter(
-    (j) =>
-      ListingOps.readsStatus(access, j.accountId) &&
-      (j.repoId === null || repo(j.repoId)),
-  );
-  const jobs = found.flatMap((j): AskedFor.Own[] => {
+  const most = list === "open" ? limit * PAST_ASIDE : limit;
+  const jobs: AskedFor.Own[] = [];
+  let read = 0;
+  let counted = 0;
+  for (const j of scanned.slice(0, most)) {
+    if (counted === limit) break;
+    read++;
+    if (
+      !ListingOps.readsStatus(access, j.accountId) ||
+      (j.repoId !== null && !repo(j.repoId))
+    )
+      continue;
     const next =
       j.now || j.state === "done"
         ? undefined
@@ -603,29 +614,27 @@ async function own(
       next !== undefined &&
       nearlySame(next.title ?? next.words, j.title ?? j.words)
     )
-      return [];
+      continue;
     const { claim, called, said, ...job } = jobOf(sql, j);
     const ended = j.now && j.state !== "done" ? null : job.ended;
-    return [
-      {
-        place: placeOf(j),
-        accountId: j.accountId,
-        setAt: j.setAt,
-        words: j.words.slice(0, ListingGoal.MAX_WORDS),
-        issue: issueOf(j),
-        ended,
-        ...(ended !== null && endedByThem(sql, j, ended, next)
-          ? { byYou: true }
-          : {}),
-        claim,
-        called,
-        shown: called?.verdict === "done" ? shownBy(called) : null,
-        said,
-      },
-    ];
-  });
+    const byThem = ended !== null && endedByThem(sql, j, ended, next);
+    if (!byThem) counted++;
+    jobs.push({
+      place: placeOf(j),
+      accountId: j.accountId,
+      setAt: j.setAt,
+      words: j.words.slice(0, ListingGoal.MAX_WORDS),
+      issue: issueOf(j),
+      ended,
+      ...(byThem ? { byYou: true } : {}),
+      claim,
+      called,
+      shown: called?.verdict === "done" ? shownBy(called) : null,
+      said,
+    });
+  }
   const on = jobs.flatMap((j) => (j.ended === null ? [j.accountId] : []));
-  const last = page.at(-1);
+  const last = scanned[read - 1];
   const starts =
     list === "open" && before.id === Number.MAX_SAFE_INTEGER
       ? ListingSql.selectStartsOn(sql, me, STARTS)
@@ -651,7 +660,7 @@ async function own(
         a.asks?.lasts === true &&
         a.asks.words !== undefined,
     ),
-    next: scanned.length > limit && last !== undefined ? placeOf(last) : null,
+    next: scanned.length > read && last !== undefined ? placeOf(last) : null,
   };
 }
 

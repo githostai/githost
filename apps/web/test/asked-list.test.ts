@@ -169,6 +169,18 @@ void test("an owner that answered, with nothing shown yet, isn't asked as for th
   );
 });
 
+void test("what the reader put aside doesn't push what they forgot to a later page", () => {
+  const aside = [9, 8, 7, 6].map((n) => job(n, 1, { byYou: true }));
+  const all = [...aside, job(5, 1), job(4, 1), job(3, 1)];
+  const one = asOne(
+    "open",
+    [pageFrom("open", all, 50)({ ownerId: 7, from: undefined })],
+    2,
+  );
+  assert.equal(one.jobs.length, 6);
+  assert.deepEqual(one.rest, [{ ownerId: 7, from: { id: 4, at: 1 } }]);
+});
+
 void test("an address that names no place is none", () => {
   for (const text of ["", "x", "7.", "7.1", "7.1.2.3", "7,", "-7", "7.1.x"])
     assert.equal(restOf(text), undefined, text);
