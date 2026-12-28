@@ -314,6 +314,71 @@ describe("issues: editing", () => {
   });
 });
 
+describe("issues: labels and assignees changed from an old copy", () => {
+  it("does only what the edit changed of what it began from, and leaves what others did since", async () => {
+    const out = await withCollab((access) => {
+      const n = IssuesOps.openIssue(
+        access,
+        owner,
+        {
+          create: {
+            title: "A",
+            labels: ["bug", "old"],
+            assignees: [PERSON],
+          },
+          mentions: [],
+        },
+        T0,
+      ).number;
+      const edit = (patch: Issues.Patch, at: number) => {
+        const i = IssuesOps.editIssue(
+          access,
+          owner,
+          { number: n, patch, mentions: [] },
+          T0 + at,
+        );
+        return {
+          labels: i.labels.map((l) => l.name).sort(),
+          assignees: [...i.assignees].sort((a, b) => a - b),
+        };
+      };
+      // Meanwhile a mod labels it, somebody takes "old" off, and an agent assigns itself.
+      edit({ labels: ["bug", "triage"], assignees: [PERSON, AGENT_ID] }, 1);
+      return {
+        added: edit(
+          {
+            labels: ["bug", "old", "New"],
+            labelsWas: ["bug", "old"],
+            assignees: [PERSON, OTHER],
+            assigneesWas: [PERSON],
+          },
+          2,
+        ),
+        dropped: edit(
+          {
+            labels: [],
+            labelsWas: ["BUG", "old"],
+            assignees: [],
+            assigneesWas: [PERSON],
+          },
+          3,
+        ),
+        whole: edit({ labels: ["bug"], assignees: [] }, 4),
+      };
+    });
+    expect(out.added.labels).toEqual(["New", "bug", "triage"]);
+    expect(out.added.assignees).toEqual(
+      [PERSON, AGENT_ID, OTHER].sort((a, b) => a - b),
+    );
+    expect(out.dropped.labels).toEqual(["New", "triage"]);
+    expect(out.dropped.assignees).toEqual(
+      [AGENT_ID, OTHER].sort((a, b) => a - b),
+    );
+    // With no copy to begin from, it's the whole set, as GitHub's API has it.
+    expect(out.whole).toEqual({ labels: ["bug"], assignees: [] });
+  });
+});
+
 describe("issues: two people editing the same text", () => {
   it("refuses an edit whose text changed since it was read, whole, and takes one that says what's there now", async () => {
     const out = await withCollab((access) => {

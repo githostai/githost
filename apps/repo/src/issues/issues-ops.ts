@@ -413,6 +413,49 @@ const newLabelNames = (
       : [],
   );
 
+/** The labels an edit leaves: what it names, or, where it says what it began from, those there now with only its own changes made. */
+function labelsAfter(
+  access: Repo.ContextAccess,
+  acting: Issues.Acting,
+  number: number,
+  names: readonly string[],
+  was: readonly string[] | undefined,
+  now: number,
+): readonly Issues.LabelVal[] {
+  if (was === undefined) return labelsNamed(access, acting, names, now);
+  const lower = (all: readonly string[]) =>
+    new Set(all.map((n) => n.toLowerCase()));
+  const [before, after] = [lower(was), lower(names)];
+  const { sql, entity } = access.context;
+  const kept = IssuesSql.selectIssueLabels(sql, entity.repoId, number).filter(
+    ({ name }) =>
+      !before.has(name.toLowerCase()) || after.has(name.toLowerCase()),
+  );
+  const added = labelsNamed(
+    access,
+    acting,
+    names.filter((n) => !before.has(n.toLowerCase())),
+    now,
+  );
+  return [
+    ...kept,
+    ...added.filter((l) => !kept.some((k) => k.labelId === l.labelId)),
+  ];
+}
+
+/** The assignees an edit leaves, as labelsAfter. */
+function assigneesAfter(
+  have: readonly Repo.AccountId[],
+  want: readonly Repo.AccountId[],
+  was: readonly Repo.AccountId[] | undefined,
+): readonly Repo.AccountId[] {
+  if (was === undefined) return want;
+  return [
+    ...have.filter((a) => !was.includes(a) || want.includes(a)),
+    ...want.filter((a) => !was.includes(a)),
+  ];
+}
+
 /** What an event an issue template caused says of it. */
 const byTemplate = (by: ByTemplate | null): { template?: string } =>
   by === null ? {} : { template: by.name };
@@ -1236,7 +1279,14 @@ function applyIssueEdit(
         access,
         acting,
         mustIssueRow(access, edit.number),
-        labelsNamed(access, acting, patch.labels, now),
+        labelsAfter(
+          access,
+          acting,
+          edit.number,
+          patch.labels,
+          patch.labelsWas,
+          now,
+        ),
         now,
       );
     if (patch.assignees !== undefined)
@@ -1244,7 +1294,11 @@ function applyIssueEdit(
         access,
         acting,
         mustIssueRow(access, edit.number),
-        patch.assignees,
+        assigneesAfter(
+          IssuesSql.selectAssignees(access.context.sql, edit.number),
+          patch.assignees,
+          patch.assigneesWas,
+        ),
         now,
       );
     return mustIssue(access, edit.number);

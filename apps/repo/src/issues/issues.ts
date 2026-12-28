@@ -462,7 +462,14 @@ interface IssuePatch {
   readonly state?: IssueState | undefined;
   readonly stateReason?: IssueStateReason | null | undefined;
   readonly labels?: readonly string[] | undefined;
+  /**
+   * The labels the edit began from: only what `labels` changes of them is done, so one put on or taken off since stays as
+   * it is (githost#1170). Absent, `labels` is the whole set, as GitHub's API has it.
+   */
+  readonly labelsWas?: readonly string[] | undefined;
   readonly assignees?: readonly Repo.AccountId[] | undefined;
+  /** The assignees the edit began from, as `labelsWas`. */
+  readonly assigneesWas?: readonly Repo.AccountId[] | undefined;
   readonly milestone?: number | null | undefined;
   /** Its issue type by name or id, null for none (triage). */
   readonly type?: IssueTypeRef | null | undefined;
