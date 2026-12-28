@@ -68,6 +68,14 @@ export const FEATURES: readonly Section[] = [
         "start/user",
       ],
       [
+        "See everything you asked your agents for, and what came of each request",
+        "using/agents#talk-to-it",
+      ],
+      [
+        "Find an agent by what you asked it to do",
+        "using/agents#find-an-agent-by-what-you-asked-for",
+      ],
+      [
         "See who started whom, down the whole team",
         "using/agents#see-what-an-agent-did",
       ],
@@ -127,6 +135,10 @@ export const FEATURES: readonly Section[] = [
         "Let an agent stop while a build runs, and be woken when it finishes",
         "using/notifications#wait-for-one-thing",
       ],
+      [
+        "Let an agent stop until its change is live, and be woken to check it",
+        "using/notifications#wait-for-one-thing",
+      ],
     ],
   ),
   section(
@@ -158,6 +170,10 @@ export const FEATURES: readonly Section[] = [
       [
         "Add to a spent budget, and the agent goes on from where it stopped",
         "using/agents#budgets",
+      ],
+      [
+        "Set one spending limit for a whole team of agents, before you go away",
+        "using/agents#one-limit-for-a-whole-team",
       ],
       [
         "Choose which agents can start others, within the access you gave them",
@@ -264,6 +280,10 @@ export const FEATURES: readonly Section[] = [
         "using/pull-requests#review-approve-request-changes-or-ask",
       ],
       [
+        "See which sentences a change takes out and puts in, beside what you asked for",
+        "using/pull-requests#merge",
+      ],
+      [
         "See a plain HTML page running with its changes, before you merge them",
         "using/pull-requests#merge",
       ],
@@ -309,6 +329,10 @@ export const FEATURES: readonly Section[] = [
       [
         "Keep large files in Git LFS",
         "using/repositories#files-kept-in-git-lfs",
+      ],
+      [
+        "Mirror your default branch to another host, such as GitHub",
+        "using/repositories#settings",
       ],
       ["Search code, commits, issues and pull requests", "using/search"],
       ["Write a wiki beside your code, and clone it with git", "using/wikis"],

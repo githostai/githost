@@ -225,10 +225,10 @@ const PAGES: readonly (readonly [
   ["/issues?filter=created&state=closed", "Issues"],
   ["/issues?filter=mentioned", "Issues"],
   ["/agents", "Agents"],
-  ["/agents/ada/builder-1", "Builder"],
-  ["/agents/ada/builder-1?tab=repositories", "Builder"],
-  ["/agents/ada/builder-1?tab=activity", "Builder"],
-  ["/agents/ada/builder-1?tab=sessions", "Builder"],
+  ["/agents/ada/builder-1", "builder-1"],
+  ["/agents/ada/builder-1?tab=repositories", "builder-1"],
+  ["/agents/ada/builder-1?tab=activity", "builder-1"],
+  ["/agents/ada/builder-1?tab=sessions", "builder-1"],
   ["/ada", "Ada Lovelace"],
   ["/ada?tab=repositories", "Ada Lovelace"],
   ["/ada?tab=activity", "Ada Lovelace"],
@@ -244,8 +244,8 @@ const PAGES: readonly (readonly [
   ["/search?q=atlas", "Search"],
   ["/search?type=issues", "Search"],
   ["/acceptance/atlas/search?q=parse", "Search atlas"],
-  ["/agents/ada/builder-1?confirm=revoke", "Builder"],
-  ["/agents/ada/builder-1?confirm=release", "Builder"],
+  ["/agents/ada/builder-1?confirm=revoke", "builder-1"],
+  ["/agents/ada/builder-1?confirm=release", "builder-1"],
   ["/agents/ada/old-bot", "old-bot"],
   ["/agents/ada/x-sync", "x-sync"],
   ["/acceptance/atlas", "atlas"],
@@ -654,7 +654,7 @@ void describe("server rendering", () => {
     // tick (githost#1084). Nobody waits for it, so it isn't in that list, nor counted.
     assert.match(
       text(section("still-h")),
-      /Left with you.*old-bot.*The map loads at once.*You merged Cache the tiles.*so this is done\..*Still yours to do, says old-bot: ?Tell the readers ?and 1 more/,
+      /Left with you.*old-bot.*The map loads at once.*You merged Cache the tiles.*so this is done\..*old-bot left you this for after the merge: ?Tell the readers ?and 1 more/,
     );
     assert.doesNotMatch(html, /when you(?:'|&#39;)re ready/);
     assert.match(
@@ -1393,10 +1393,10 @@ void describe("server rendering", () => {
       on,
       /role="tab"[^>]*>Comment on #3 <small[^>]*>\((anyone can read it|not private)\)<\/small></,
     );
-    // What it's for, one quiet line at the top, set by the viewer; opened, its issue and its brief.
+    // What the viewer asked it for comes first, in their words; opened, its issue and its brief.
     assert.match(
       page,
-      /class="goal-sentence"[^>]*>Atlas(?:'|&#39;)s index loads in under a second</,
+      /class="al-words"[^>]*>Atlas(?:'|&#39;)s index loads in under a second</,
     );
     assert.match(page, /Set by you/);
     assert.match(
@@ -1591,7 +1591,7 @@ void describe("server rendering", () => {
     assert.match(stream, /Waiting for its Claude usage limit to reset/);
     assert.doesNotMatch(stream, /Making the index load faster/);
     // The header (j3-agent): its name, its state in one line; it's ada's own, so no "for ada".
-    assert.match(page, /<h1 class="ah-name"[^>]*>Builder/);
+    assert.match(page, /<h1 class="ah-name"[^>]*>builder-1/);
     // In the person's terms (githost#145): Working on its goal, never the machine's Running.
     assert.match(
       page,
@@ -2497,8 +2497,18 @@ void describe("server rendering", () => {
     // Stopped as it went to sleep: asked for in the message box, which wakes the agent.
     assert.match(
       await page("ada/ledger-bot"),
-      /Its app stopped after it had rested for a while\. <a href="\/agents\/ada\/ledger-bot\?draft=Please\+start\+your\+app[^"]*#write-text"[^>]*>Start it again<\/a>/,
+      /Its app stopped after it had rested for a while\. <a href="\/agents\/ada\/ledger-bot\?write=app#write-text"[^>]*>Start it again<\/a>/,
     );
+    const box = async (at: string) =>
+      /<textarea id="write-text"[^>]*>([^<]*)<\/textarea>/.exec(
+        await page(at),
+      )?.[1];
+    assert.match(
+      (await box("ada/ledger-bot?write=app")) ?? "no box",
+      /^Please start your app on port /,
+    );
+    assert.equal(await box("ada/builder-1?write=app"), "");
+    assert.equal(await box("ada/ledger-bot?draft=anything"), "");
   });
 
   void test("a live agent's page says what an earlier session left in a codespace, and opens it", async () => {
@@ -4062,7 +4072,7 @@ void describe("server rendering", () => {
     assert.equal(res.status, 200);
     const page = await res.text();
     // A phone's top bar names the page, not what was searched for.
-    assert.match(page, /class="section-title"[^>]*>Search</);
+    assert.match(page, /<span class="section-title"[^>]*>Search</);
     assert.match(page, /href="\/acceptance\/atlas"/);
     assert.match(page, /A CSV toolkit written by agents\./);
     // A first page counts.
@@ -5249,6 +5259,11 @@ void describe("server rendering", () => {
     const page = await res.text();
     // Its README leads.
     assert.match(page, /<h1 aria-level="2">atlas<\/h1>/);
+    // A phone's top bar names the section it's in, and leads there (githost#1130).
+    assert.match(
+      page,
+      /<a class="section-title" href="\/repos"[^>]*>Repositories</,
+    );
     // Recent activity from repo's ref log, newest first, its agent named for its owner.
     const activity = page.slice(page.indexOf('id="activity-h"'));
     assert.match(activity, /topic\/000/);
@@ -9630,7 +9645,7 @@ void describe("server rendering", () => {
     // island tailing it through web's own routes.
     assert.match(live, /<h1 class="ss-title"[^>]*><a [^>]*>[^<]*atlas#3/);
     // Under the agent's own header and tabs, as the rest of its pages.
-    assert.match(live, /<h2 class="ah-name"[^>]*>Builder/);
+    assert.match(live, /<h2 class="ah-name"[^>]*>builder-1/);
     assert.match(live, /id="ah-state"/);
     assert.match(live, /href="\/settings\/runners\/r1"[^>]*>laptop</);
     assert.match(

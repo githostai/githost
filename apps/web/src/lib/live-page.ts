@@ -67,6 +67,16 @@ export const refusedMs = (retryAfter: string | null): number => {
   return Number.isFinite(told) ? Math.max(REFUSED_MS, told * 1000) : REFUSED_MS;
 };
 
+/**
+ * How long a page waits after an ask that got no answer, and whether it says so. Once is a passing hiccup: a phone
+ * just woken, or Safari, which drops a page's asks as its reader follows a link, where the line pushed down what they
+ * were pressing (githost#1130). So it asks again soon, and only missed twice in a row says that what's shown may be old.
+ */
+export const missedAsk = (
+  missed: number,
+): { readonly wait: number; readonly say: boolean } =>
+  missed < 2 ? { wait: LIVE_MS, say: false } : { wait: REFUSED_MS, say: true };
+
 /** What a page says while it isn't kept up to date; `until` (ms) where it was told when it may ask again. */
 export const notLive = (until: number | undefined): string =>
   until === undefined
@@ -415,7 +425,8 @@ function stillOffered(row: Element, next: Element): boolean {
 /**
  * A list of things to press, while its reader is on it: each row says what's so now, in the place it had. One that's
  * gone from it keeps its room, marked `data-live-over`, so that it offers nothing that's past (githost#981). Where that
- * leaves the order as it should be, or rows only come after the last, the rest of the part is written too.
+ * leaves the order as it should be, or rows only come after the last, the rest of the part is written too. One it only
+ * names under them (`data-live-line`, its key) is marked alike.
  */
 function keepStill(part: Element, next: Element): HeldBack {
   if (!waitedThen.has(part)) waitedThen.set(part, waitingIn(part));
@@ -432,6 +443,14 @@ function keepStill(part: Element, next: Element): HeldBack {
       row.toggleAttribute("data-live-over", !stillOffered(row, next));
     else if (!filling(row)) become(row, now);
   }
+  // Those only named under the rows: with a row held, an answered one still read as waiting beside a count that had dropped.
+  const waiting = waitingIn(next);
+  const unread = next.querySelector("[data-live-unread]") !== null;
+  for (const line of part.querySelectorAll("[data-live-line]"))
+    line.toggleAttribute(
+      "data-live-over",
+      !unread && !waiting.has(line.getAttribute("data-live-line")),
+    );
   return held;
 }
 

@@ -513,7 +513,11 @@ async function requireReader(access: Account.ContextAccess): Promise<Reading> {
   return readingOf(access);
 }
 
-/** Whether the caller may read its sessions, as requireReader judges it (2 calls at most). */
+/**
+ * Whether the caller may read its sessions, as requireReader judges it (2 calls at most). But for the agent itself it's
+ * the rule for who may start it (StopOps.standingsOf), and the front says by it whether assigning the agent starts it
+ * (packages/rest reach.ts `can_start`): change one, and look at the other.
+ */
 async function isReader(access: Account.ContextAccess): Promise<boolean> {
   const { context } = access;
   if (context.entity.type !== "Bot") return false;
@@ -1237,8 +1241,20 @@ const MAX_ASKED = 200;
 const wordsAsked = (
   held: Session.MachineAsk,
   live: Session.Val | undefined,
+  goal: Goal.Val | undefined,
 ): { readonly asksWords?: string } => {
-  const words = wordsOfStarter(live?.message ?? "")?.trim() ?? "";
+  // Set as it was started, by whoever started it, the goal is what they asked for, and the message its brief.
+  const sentence =
+    goal !== undefined &&
+    live !== undefined &&
+    goal.issue === null &&
+    goal.setBy === held.account &&
+    goal.setAt >= live.startedAt
+      ? goal.sentence
+      : "";
+  const words = [sentence, wordsOfStarter(live?.message ?? "")?.trim() ?? ""]
+    .filter((w) => w !== "")
+    .join("\n\n");
   return held.lasts === true && words !== "" && live?.goalSetBy === held.account
     ? { asksWords: Ending.cutTo(words, MAX_ASKED) }
     : {};
@@ -1304,7 +1320,11 @@ function recordRun(
             asksMachine: held.runner.name,
             asksMachineName: held.runner.displayName,
             ...(held.lasts === true ? { asksLasts: true } : {}),
-            ...wordsAsked(held, live),
+            ...wordsAsked(
+              held,
+              live,
+              GoalSql.select(context.sql, agent.accountId),
+            ),
           }
         : {
             asks: asks?.account ?? null,

@@ -473,7 +473,7 @@ export function ledAsLeft(
   const on = onOf(a.ask.repoId, a.ask.thing);
   const over =
     on !== null
-      ? overOn(asked, on, a.ask.since)
+      ? overOn(asked, on, a.ask.since, a.agentId)
       : a.ask.on === "message" && inMessage !== null
         ? { at: inMessage, answered: true }
         : null;
@@ -1192,7 +1192,11 @@ export interface Led {
   readonly finished: readonly LedAgent[];
   /** Those not in `agents` that the viewer said "not yet" to, still not done, the latest first: another agent leads them, or they've been still a while (githost#1142). */
   readonly sentBack: readonly LedAgent[];
-  /** Those in none of the others that the viewer asked for something that isn't done yet, the newest first: another agent leads them (githost#1130). */
+  /**
+   * Those in none of the others that the viewer asked for something that isn't done yet, the newest first: another agent
+   * leads them, or they're past the `shown` across all owners, where one dropped out as others stopped (githost#1130). One
+   * that last asked the viewer something is among them, for whoever knows what they've answered since to say.
+   */
   readonly asked: readonly LedAgent[];
   /** An owner may have more of those than it answers. */
   readonly askedMore: boolean;
@@ -1334,6 +1338,10 @@ export function ledOf(
   // One with something to look at takes no place from the others (githost#1113).
   const others = all.filter((a) => a.unasked === null);
   const places = new Set(others.slice(0, shown));
+  // Each owner leaves out of `asked` what it answers in `agents`, so one past those has a row nowhere else.
+  const past = others
+    .slice(shown)
+    .filter((a) => a.goal?.byYou === true && a.goal.state !== "done");
   return {
     agents: all.filter((a) => a.unasked !== null || places.has(a)),
     more: others.length > shown || pages.some((p) => p.more),
@@ -1350,12 +1358,14 @@ export function ledOf(
     sentBack: pages
       .flatMap((p) => p.sentBack ?? [])
       .map(agentOf)
+      .concat(past.filter(wasSentBack))
       .toSorted(
         (a, b) => (b.goal?.notYet?.at ?? 0) - (a.goal?.notYet?.at ?? 0),
       ),
     asked: pages
       .flatMap((p) => p.asked ?? [])
       .map(agentOf)
+      .concat(past.filter((a) => !wasSentBack(a)))
       .toSorted((a, b) => (b.goal?.setAt ?? 0) - (a.goal?.setAt ?? 0)),
     askedMore: pages.some((p) => (p.asked?.length ?? 0) >= Listing.MAX_LED),
     askedFor: new Map<

@@ -42,6 +42,9 @@ const rest = (o: Partial<RestRead>): RestRead => ({
   ...o,
 });
 
+/** Whose rests these are. */
+const AGENT = 90;
+
 void test("a key it asked for, and where it's for when that's one repository's", () => {
   const key = (repoId: number | null) =>
     said(
@@ -100,6 +103,24 @@ void test("who and what it waits on, people first, linked where the reader may r
     r?.kind === "waiting" ? r.clauses[0]?.on?.href : "",
     "/harbor/host/pull/142",
   );
+});
+
+void test("a word to another agent that doesn't say it asks claims no wait, and one to a person still does (githost#1161)", () => {
+  const AGENT = 1_073_741_830;
+  const told = (account: number, more: { asks?: true; at?: number }) => {
+    const r = restWords(
+      rest({
+        on: ["message"],
+        what: [{ on: "message", account, repoId: null, thing: null, ...more }],
+      }),
+      () => ({ login: "harbor/lead", href: "/agents/harbor/lead" }),
+      repo,
+    );
+    return r?.kind === "waiting" ? r.clauses[0]?.told : undefined;
+  };
+  assert.equal(told(AGENT, { at: 5 }), 5);
+  assert.equal(told(AGENT, { at: 5, asks: true }), null);
+  assert.equal(told(9, { at: 5 }), null);
 });
 
 void test("a repository the reader can't read isn't named, nor anything in it", () => {
@@ -315,6 +336,7 @@ void test("what the reader answered or put away isn't waited on, before the agen
         waits,
         [{ repoId: 1, type: "Issue", number: 12, mentions: [], over }],
         7,
+        AGENT,
       ) ?? waits,
       who,
       repo,
@@ -380,6 +402,7 @@ void test("a question asked in a message is answered as its reader's Inbox says,
         withMessages(waits, sent, reader),
         [],
         reader,
+        AGENT,
         answeredAt === null ? undefined : new Map([["question", answeredAt]]),
       ) ?? waits,
       who,
@@ -417,8 +440,13 @@ void test("each question asked in a message is answered by itself (githost#955)"
   );
   const left = (...answered: readonly string[]) =>
     restWords(
-      restAsLeft(waits, [], 7, new Map(answered.map((id) => [id, 30_000]))) ??
+      restAsLeft(
         waits,
+        [],
+        7,
+        AGENT,
+        new Map(answered.map((id) => [id, 30_000])),
+      ) ?? waits,
       who,
       repo,
     );

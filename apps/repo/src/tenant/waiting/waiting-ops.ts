@@ -351,4 +351,22 @@ function openTo(
   };
 }
 
-export { closed, openTo, prune, waiting, wrote };
+/** `GET /waiting/answers`: which agents wait for the agent acting to say whether their goal is done. */
+function answers(access: Tenant.ContextAccess): Waiting.Answers {
+  const p = TenantAuth.principalOf(access);
+  if (p.kind !== "agent")
+    throw new HttpError({
+      status: 404,
+      type: "not-found",
+      message: "No such agent here",
+    });
+  return {
+    claimed: ListingSql.selectClaimedTo(
+      access.context.sql,
+      p.id,
+      Waiting.MAX_CLAIMED,
+    ),
+  };
+}
+
+export { answers, closed, openTo, prune, waiting, wrote };

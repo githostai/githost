@@ -282,7 +282,7 @@ const askers = new Set(ready.flatMap((t) => (t.actor?.type === "Bot" && (t.reaso
 /** Those whose question in their session a line says already, until it's answered or put away (githost#1004). */
 const inSession = new Set(ready.flatMap((t) => askingIn(t) ?? []));
 /** Answered on its issue, or put away there, it waits for them no more, whether or not the agent has read that yet (githost#388). */
-const answered = (a: AgentWaits["items"][number]): boolean => a.on !== null && overOn(wrote, a.on, a.since ?? 0) !== null;
+const answered = (a: AgentWaits["items"][number]): boolean => a.on !== null && overOn(wrote, a.on, a.since ?? 0, a.agentId) !== null;
 /** What it asked, in its own words, as Home quotes it; null where it didn't ask in a comment. */
 const asksOf = (a: AgentWaits["items"][number]): string | null => (a.on === null ? null : (askWords(wrote, a.agentId, a.on, me?.name ?? "")?.words ?? null));
 const agentLines = standing.items.filter((a) => a.kind === "done" || (!answered(a) && !(a.kind === "stopped" ? noticed : a.act === "session" ? inSession : askers).has(a.login.toLowerCase())));

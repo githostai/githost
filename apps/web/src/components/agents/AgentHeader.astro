@@ -20,7 +20,6 @@ import { gist } from "../../lib/feedrows";
 import { askShown } from "../../lib/account/ask-words.ts";
 import { computerCalled, nextOf, nextWords } from "../../lib/account/after-answer.ts";
 import type { AwayComputer } from "../../lib/account/away-computer.ts";
-import Login from "../Login.astro";
 import type { AgentKeys } from "../../lib/account/agent-keys";
 import { wentUnbegunWords, wentWords } from "../../lib/account/left-work";
 import { atRest, beganFresh, NOT_STARTED, UNAVAILABLE, questionWords, restartWords, soonBackWords, type AgentState } from "../../lib/account/agent-state";
@@ -149,6 +148,8 @@ interface Props {
   held?: HeldShown | null | undefined;
   /** The limit for the month it waits on (`state.limited`, or its held start's), as this viewer may know it; undefined: not known. */
   limit?: LimitSeen | undefined;
+  /** What the viewer asked of it leads the page right under the header, in their own words: the header doesn't say them again (githost#1130). */
+  leadBelow?: boolean | undefined;
   /** What it asks to run stands right under the header, with its answer: the header doesn't say it again. */
   askedBelow?: boolean | undefined;
   /** Its goal says it's done, which waits for this viewer first (spoke-words.ts goalWaitsOn), since `at` (null: not known when): it waits on them. */
@@ -167,7 +168,7 @@ interface Props {
   /** Its computer, where that's offline. */
   offline?: AwayComputer | null | undefined;
 }
-const { login, short, name = null, state, stands, limit, wordsAsked, askedBelow = false, viewer, newest, uses = null, nextOnYourLogin, person, org, budget, live, liveOn = null, labels = [], canAct, canFund, halted, finishing, machineOn = false, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRetire = false, mayRestore = false, goalAt = null, goalHere = false, startHere = false, newKeyAt = null, resting = null, asksNow = null, timer = null, wroteBack = null, word = null, reviewed = null, wrote = null, answerAt = null, goalWaits = null, reviews = [], held = null, personRevoked = false, level = 1, outran = null, afresh = false, canMove = true, startsAgain = false, startedNothing = null, whyNotStarted = null, firstUnread = false, startsOnceFunded = false, spentAbove = null, startsByWriting, offline = null } = Astro.props;
+const { login, short, name = null, state, stands, limit, wordsAsked, leadBelow = false, askedBelow = false, viewer, newest, uses = null, nextOnYourLogin, person, org, budget, live, liveOn = null, labels = [], canAct, canFund, halted, finishing, machineOn = false, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRetire = false, mayRestore = false, goalAt = null, goalHere = false, startHere = false, newKeyAt = null, resting = null, asksNow = null, timer = null, wroteBack = null, word = null, reviewed = null, wrote = null, answerAt = null, goalWaits = null, reviews = [], held = null, personRevoked = false, level = 1, outran = null, afresh = false, canMove = true, startsAgain = false, startedNothing = null, whyNotStarted = null, firstUnread = false, startsOnceFunded = false, spentAbove = null, startsByWriting, offline = null } = Astro.props;
 /** What comes of what somebody wrote back to it, as Home and the lists say it (githost#1089). */
 const afterThat = (back: { readonly at: number; readonly unread: boolean }): string => {
   const next = nextOf(back.at, offline !== null, Date.now());
@@ -262,8 +263,11 @@ const meanwhile = state.state === "running" ? " It's still working meanwhile." :
 const retries = state.refused === "wake";
 const asleep = state.live && state.state !== "running" && state.state !== "starting" && state.next !== "fund" && state.next !== "renew" && state.limited !== true && state.trying !== true && !noKey && live !== undefined && live.state === "asleep" && !closedThere(live);
 // Working: on its goal, in the person's terms.
-const goal = stands?.is === "working" && live !== undefined && !waitsOnGoal && heldHere === null ? live.goal : null;
-const working = goal === null ? null : { words: goalWords(goal), href: goalHref(goal) };
+const goal = !leadBelow && stands?.is === "working" && live !== undefined && !waitsOnGoal && heldHere === null ? live.goal : null;
+// One set since this turn began isn't what it has worked on all that time: "on “Count the life jackets” for 11 hours" was said of
+// a job a minute old (githost#1130). Its goal's own line has it, and whether it has been read.
+const setSince = live?.goalSetAt != null && stands?.since != null && live.goalSetAt > stands.since;
+const working = goal === null || setSince ? null : { words: goalWords(goal), href: goalHref(goal) };
 /** What it asked the viewer and waits for, between turns: as `asksNow` has it in one. */
 const restAsks = resting !== null && resting.kind === "waiting" && resting.asking === viewer && resting.asked !== null && !gone ? { login: viewer, since: resting.asked.since, asked: resting.asked } : null;
 /** The question said under its state: one it asked on an issue is said between turns too, since nothing else here says where. */
@@ -306,8 +310,9 @@ const hasActs = (closes !== undefined && !closedNow) || steer || (answerAt !== n
   <div class="ah-top">
     <IdentityMark name={login} kind="Bot" size={48} class="ah-mark" />
     <div class="ah-names">
-      <Title class="ah-name">{name ?? short}{labels.map((l) => <> <Label variant={l.variant ?? "default"}>{l.text}</Label></>)}</Title>
-      {name !== null && <p class="ah-login mono"><Login name={login} /></p>}
+      <Title class="ah-name">{short}{labels.map((l) => <> <Label variant={l.variant ?? "default"}>{l.text}</Label></>)}</Title>
+      {/* Its own name first: everywhere else calls it that, and a title alone read as another page (githost#1130). */}
+      {name !== null && <p class="ah-titled">{name}</p>}
       <p class="ah-line">
         {mark !== null && <span class="ah-state" data-waits-on-you={waitsOnYou ? "" : undefined}>
           {waitsOnGoal && stands?.is === "says-done" ? <a href="#goal" class="ah-state-link"><StateLabel id="ah-state" kind="session" {...mark} size="sm" /></a> : state.session !== null && heldHere === null ? <a href={sessionPath(login, state.session)} class="ah-state-link"><StateLabel id="ah-state" kind="session" {...mark} size="sm" /></a> : <StateLabel id="ah-state" kind="session" {...mark} size="sm" />}
@@ -336,7 +341,7 @@ const hasActs = (closes !== undefined && !closedNow) || steer || (answerAt !== n
       {heldHere?.limited === true && limitSaid !== null ? <p class="ah-need ink-links"><LimitLine words={limitSaid} until={limit!.until} />{limitSaid.link !== null && <>{" "}<a href={limitSaid.link.href}>{limitSaid.link.text}</a></>}</p>
         : heldHere !== null && <p class="ah-need">{heldPlace === null ? heldHere.words.line : <>{heldPlace.before}<a href={heldPlace.href}>{heldPlace.name}</a>{heldPlace.after}</>}</p>}
       {/* After a night, what they'd be calling off (githost/githost#1156). */}
-      {heldHere?.lasts === true && askedLive !== null && <p class="ah-need">{askedLive.by === viewer ? "You" : askedLive.by} asked: <q>{gist(askedLive.words, 160)}</q></p>}
+      {!leadBelow && heldHere?.lasts === true && askedLive !== null && <p class="ah-need">{askedLive.by === viewer ? "You" : askedLive.by} asked: <q>{gist(askedLive.words, 160)}</q></p>}
       {heldHere?.putBack !== undefined && (
         <form method="post" action={codespacesPath()} class="ah-put-back">
           <input type="hidden" name="name" value={heldHere.putBack.name} />
@@ -499,7 +504,7 @@ const hasActs = (closes !== undefined && !closedNow) || steer || (answerAt !== n
   .ah-name { margin: 0; font-size: var(--text-title); line-height: 1.2; overflow-wrap: anywhere; }
   .ah-name :global(.label) { font-size: var(--text-xs); }
   /* People know an agent by its login: under a display name, as GitHub's profile puts it. */
-  .ah-login { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
+  .ah-titled { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
   .ah-line { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-pair) var(--space-inline); font-size: var(--text-sm); color: var(--fg-muted); }
   .ah-state { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-pair) var(--space-inline); }
   .ah-state-link { text-decoration: none; }

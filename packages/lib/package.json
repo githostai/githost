@@ -131,7 +131,7 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit && tsc --noEmit -p test && tsc --noEmit -p test/vitest-globals && tsc --noEmit -p test/dom && tsc --noEmit -p test/workerd",
-    "test": "node --test --test-reporter=spec 'test/*.test.ts' && vitest run"
+    "test": "node --test --test-timeout=600000 --test-force-exit --test-reporter=spec 'test/*.test.ts' && vitest run"
   },
   "dependencies": {
     "marked": "catalog:"

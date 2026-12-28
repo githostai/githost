@@ -189,6 +189,8 @@ interface GoalTurn {
     readonly issue: GoalIssue | null;
     readonly version: number;
     readonly state: Exclude<GoalState, "done" | "cleared">;
+    /** Who set it, and waits for it to be met; null from an Account on the release before, which doesn't say. */
+    readonly setBy: number | null;
   } | null;
   /**
    * Its live session's Remote Control link is live, as its runner last said: its person can talk to it in the
@@ -296,8 +298,35 @@ interface GoalSetView extends GoalView {
   readonly hears: GoalHears;
 }
 
+/** What a reader asked of the agent themself that it isn't on any more, and how that ended. */
+interface GoalAsked extends Pick<GoalWords, "sentence" | "issue"> {
+  readonly setAt: number;
+  readonly version: number;
+  /** When the agent last said it was done; null: it never did. */
+  readonly claimedAt: number | null;
+  /** The last answer to that. */
+  readonly call: Pick<
+    GoalLastCall,
+    "verdict" | "reason" | "by" | "at" | "pull"
+  > | null;
+  readonly ended: "done" | "replaced" | "taken-away";
+  /** The reader ended it themself. */
+  readonly byYou: boolean;
+  readonly endedAt: number;
+}
+
 /** GET /goal: the goal, and why the agent rests with it unmet. */
 interface GoalRead extends GoalView {
+  /**
+   * What the reader last asked of it themself, where that isn't its goal now, for their own words to come first on its
+   * page (githost#1130). null: nothing among its last ASKED_AMONG acts, or the reader may not read its sessions.
+   */
+  readonly asked: GoalAsked | null;
+  /**
+   * What they asked of it before that (or before its goal now, where that's theirs), newest first, ASKED_BEFORE at most:
+   * whoever asked one agent for two things would take the first shown for all of it (githost#1130).
+   */
+  readonly askedBefore: readonly GoalAsked[];
   /**
    * The last rest its live session said, kept while a later turn runs: say it only of a session with
    * no turn under way. null: none, or the reader may not read its sessions.
@@ -316,6 +345,66 @@ interface GoalHistory {
 /** GET and POST /goal/told: whether its home is still being told every goal it was given. */
 interface GoalTelling {
   readonly telling: boolean;
+}
+
+/** How many of an agent's last acts are looked through for what a reader asked of it. */
+const ASKED_AMONG = 50;
+
+/** How many of those a reader is given beside the one that comes first. */
+const ASKED_BEFORE = 3;
+
+/** The goals `reader` set among `acts` (both newest first) that have ended, `most` at most, and how each did. */
+function askedBy(
+  acts: readonly GoalAct[],
+  reader: number,
+  most: number,
+): GoalAsked[] {
+  const asked: GoalAsked[] = [];
+  for (const [at, set] of acts.entries()) {
+    if (asked.length === most) break;
+    if (set.kind !== "set" || set.goal === null || set.by !== reader) continue;
+    const since = acts.slice(0, at);
+    const next = since.findLast((a) => a.kind === "set");
+    const of = since.filter((a) => a.version === set.version);
+    const call = of.find((a) => a.kind === "call") ?? null;
+    const ended =
+      call?.verdict === "done"
+        ? {
+            ended: "done" as const,
+            byYou: call.by === reader,
+            endedAt: call.at,
+          }
+        : next === undefined
+          ? null
+          : {
+              ended:
+                next.goal === null
+                  ? ("taken-away" as const)
+                  : ("replaced" as const),
+              byYou: next.by === reader,
+              endedAt: next.at,
+            };
+    if (ended === null) continue;
+    asked.push({
+      sentence: set.goal.sentence,
+      issue: set.goal.issue,
+      setAt: set.at,
+      version: set.version,
+      claimedAt: of.find((a) => a.kind === "claim")?.at ?? null,
+      call:
+        call === null
+          ? null
+          : {
+              verdict: call.verdict,
+              reason: call.reason,
+              by: call.by,
+              at: call.at,
+              pull: call.pull,
+            },
+      ...ended,
+    });
+  }
+  return asked;
 }
 
 /** Whether the agent has this goal now. */
@@ -521,6 +610,7 @@ export type {
   GoalAct as Act,
   GoalActSaid as ActSaid,
   GoalActShown as ActShown,
+  GoalAsked as Asked,
   GoalCallBody as CallBody,
   GoalCalled as Called,
   GoalClaim as Claim,
@@ -553,6 +643,8 @@ export type {
   GoalWords as Words,
 };
 export {
+  ASKED_AMONG,
+  ASKED_BEFORE,
   EVIDENCE_KINDS,
   HISTORY_PAGE,
   MAX_BODY,
@@ -564,6 +656,7 @@ export {
   MAX_SENTENCE,
   STATES,
   answeredOn,
+  askedBy,
   briefOf,
   doneWords,
   isHeld,

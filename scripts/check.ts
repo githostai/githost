@@ -46,6 +46,7 @@ import {
 } from "./bearing.ts";
 import { changedFiles } from "./changed.ts";
 import { migrationsSaid } from "./migrations-said.ts";
+import { NODE_TEST } from "./node-test.ts";
 import { quoting } from "./quoted.ts";
 
 const root = join(import.meta.dirname, "..");
@@ -444,7 +445,7 @@ for (const [name, { dir, workerd, at }] of byRunner)
     "pnpm",
     ...(dir === "." ? [] : ["--filter", `./${dir}`]),
     "exec",
-    ...(workerd ? ["vitest", "run"] : ["node", "--test"]),
+    ...(workerd ? ["vitest", "run"] : ["node", ...NODE_TEST]),
     ...at,
   );
 if (!noTests && changed.some((f) => f.endsWith(".sql")))
@@ -473,7 +474,7 @@ if (
       ),
     ))
 )
-  step("config", "node", "--test", "config/check.ts");
+  step("config", "node", ...NODE_TEST, "config/check.ts");
 if (
   changed.some((f) => /^(?:crates\/|Cargo\.|\.cargo\/|rust-toolchain)/.test(f))
 ) {

@@ -4,10 +4,13 @@ import { strict as assert } from "node:assert";
 import { describe, test } from "node:test";
 import {
   GOAL_TEXT_MAX,
+  SETS_GOAL,
   goalInput,
+  goalOfAsk,
   goalOfKey,
   goalWords,
   parseGoal,
+  wordsStart,
 } from "../src/lib/goal.ts";
 
 void describe("a goal typed in a form", () => {
@@ -42,6 +45,64 @@ void describe("a goal typed in a form", () => {
       "Make the login page load in under a second",
     ])
       assert.equal(goalInput(parseGoal(typed) ?? null), typed);
+  });
+});
+
+void describe("what somebody asks a new agent for", () => {
+  void test("is a goal by its first line, with the rest as the brief", () => {
+    assert.equal(goalOfAsk(" \n "), null);
+    assert.deepEqual(goalOfAsk("  Count the  lamps\t"), {
+      goal: { text: "Count the lamps" },
+      brief: null,
+    });
+    assert.deepEqual(
+      goalOfAsk("Count the lamps\r\n\r\nThe north pier too.\n- twice"),
+      {
+        goal: { text: "Count the lamps" },
+        brief: "The north pier too.\n- twice",
+      },
+    );
+    // Words, whatever they look like: an issue has a box of its own.
+    assert.deepEqual(goalOfAsk("mona/site#12")?.goal, { text: "mona/site#12" });
+  });
+
+  void test("too long for a goal, it's cut there and whole in the brief", () => {
+    const long = "Count every lamp. ".repeat(200).trim();
+    const asked = goalOfAsk(long);
+    const goal = asked?.goal ?? { text: "" };
+    assert.match(goal.text ?? "", /…$/);
+    assert.ok((goal.text?.length ?? 0) <= GOAL_TEXT_MAX);
+    assert.equal(asked?.brief, long);
+    const most = "x".repeat(GOAL_TEXT_MAX);
+    assert.deepEqual(goalOfAsk(most), { goal: { text: most }, brief: null });
+  });
+
+  void test("becomes its goal only where the form said so, and never in place of one the form didn't show", () => {
+    const what = "Count the lamps\n\nThe north pier too.";
+    const goal = {
+      goal: { text: "Count the lamps" },
+      message: "The north pier too.",
+    };
+    const alone = { goal: null, message: what };
+    const hers = { setAt: 5, setBy: 7 };
+    assert.deepEqual(wordsStart(what, SETS_GOAL, null, 7), goal);
+    // The form didn't say everyone in the organization can read the first line: it was open since before, or the
+    // agent's goal ended meanwhile.
+    assert.deepEqual(wordsStart(what, "", null, 7), alone);
+    // It was given a goal since the form was drawn.
+    assert.deepEqual(wordsStart(what, SETS_GOAL, hers, 7), alone);
+    // Their own, offered back to change: that one, and no newer one, nor anybody else's.
+    assert.deepEqual(wordsStart(what, "5", hers, 7), goal);
+    assert.deepEqual(wordsStart(what, "5", { setAt: 6, setBy: 7 }, 7), alone);
+    assert.deepEqual(wordsStart(what, "5", { setAt: 5, setBy: 8 }, 7), alone);
+    assert.deepEqual(
+      wordsStart(what, "5", { setAt: 5, setBy: null }, null),
+      alone,
+    );
+    assert.deepEqual(wordsStart(" ", SETS_GOAL, null, 7), {
+      goal: null,
+      message: null,
+    });
   });
 });
 

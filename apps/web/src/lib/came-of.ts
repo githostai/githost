@@ -1,0 +1,126 @@
+// What came of something the reader asked an agent for, in one set of words: first on that agent's own page, and against
+// each of theirs on Home (githost#1130). Pure.
+import { standingWords, type Stands } from "@githost/lib/standing";
+
+/** Whose move it is: what only the reader can move, what stopped, what's going on, what the reader put aside, and what's done. */
+export type Came = "waits" | "stopped" | "going" | "aside" | "done";
+
+export interface CameOf {
+  readonly came: Came;
+  /** Plainly, with no full stop: "Ready for you to check". */
+  readonly says: string;
+}
+
+/** Said to be done isn't done: "someone in a hurry would tell the meeting it's done, and it isn't". */
+export const CAME = {
+  check: { came: "waits", says: "Ready for you to check" },
+  asks: { came: "waits", says: "Asks you something" },
+  startWaits: { came: "waits", says: "Hasn't started, and waits for you" },
+  waits: { came: "waits", says: "Waits for you" },
+  stopped: { came: "stopped", says: "Stopped" },
+  budget: { came: "stopped", says: "Stopped: out of budget" },
+  leftOff: { came: "stopped", says: "Left off, and isn't done" },
+  unstarted: { came: "stopped", says: "Hasn't started yet" },
+  noSign: { came: "stopped", says: "No sign of work now" },
+  /** At rest since before it was asked: "Resting" right under a new request reads as "it stopped working on this". */
+  unbegun: { came: "going", says: "Hasn't begun on it" },
+  going: { came: "going", says: "Still being worked on" },
+  done: { came: "done", says: "Done" },
+} as const satisfies Readonly<Record<string, CameOf>>;
+
+/** What came of the goal an agent has now, by how the agent stands and when it was asked; null where nobody knows how it stands. */
+export function cameOf(
+  stands: Stands<string> | null,
+  viewer: string,
+  askedAt: number | null,
+): CameOf | null {
+  if (stands === null) return null;
+  const yours = stands.who?.toLowerCase() === viewer.toLowerCase();
+  const { label } = standingWords(stands, yours ? stands.who : viewer);
+  switch (stands.is) {
+    case "says-done":
+      return CAME.check;
+    case "asking":
+      return yours ? CAME.asks : { came: "going", says: label };
+    case "working":
+    case "starting":
+      return CAME.going;
+    case "goal-not-done":
+    case "ended":
+      return CAME.leftOff;
+    case "not-started":
+    case "didnt-start":
+      return CAME.unstarted;
+    case "stopped":
+      return CAME.stopped;
+    case "stuck":
+      return stands.cause === "budget"
+        ? CAME.budget
+        : { came: "stopped", says: label };
+    case "waiting":
+    case "goes-on":
+    case "resting":
+      return yours
+        ? CAME.waits
+        : askedAt !== null && stands.since !== null && stands.since < askedAt
+          ? CAME.unbegun
+          : { came: "going", says: label };
+    case "retired":
+      return endedWithout("retired", false);
+    case "unheard":
+    case "revoked":
+    case "unavailable":
+      return { came: "stopped", says: label };
+  }
+}
+
+/**
+ * How a request ended whose agent was taken off it. Said to be done and never answered (`claimed`) isn't "not done": nobody
+ * looked. One the reader ended themself (`byYou`) went as they wanted, so it's no news of something gone wrong.
+ */
+export function endedWithout(
+  ended: "replaced" | "retired" | "taken-away",
+  claimed: boolean,
+  byYou = false,
+): CameOf {
+  if (byYou && ended !== "retired")
+    return {
+      came: "aside",
+      says:
+        ended === "replaced"
+          ? "You gave the agent another job"
+          : "You took the job back",
+    };
+  const says =
+    ended === "taken-away"
+      ? "Not done: the job was taken back"
+      : ended === "retired"
+        ? claimed
+          ? "The agent said it was done, and retired"
+          : "Not done: the agent has retired"
+        : claimed
+          ? "The agent said it was done, and was given another job"
+          : "Not done: the agent was given another job";
+  return { came: "stopped", says };
+}
+
+/** What came of a request that's over. Said to be done after the last answer, it was never looked at. */
+export const cameOfOver = (a: {
+  readonly ended: "done" | "replaced" | "taken-away";
+  readonly byYou: boolean;
+  readonly claimedAt: number | null;
+  readonly call: { readonly at: number } | null;
+}): CameOf =>
+  a.ended === "done"
+    ? CAME.done
+    : endedWithout(a.ended, unanswered(a), a.byYou);
+
+/** It said it was done, and nobody has answered that. */
+export const unanswered = (a: {
+  readonly ended: "done" | "replaced" | "taken-away";
+  readonly claimedAt: number | null;
+  readonly call: { readonly at: number } | null;
+}): boolean =>
+  a.ended !== "done" &&
+  a.claimedAt !== null &&
+  (a.call === null || a.claimedAt > a.call.at);

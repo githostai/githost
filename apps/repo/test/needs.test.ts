@@ -1475,6 +1475,32 @@ describe("the agents at work on a goal an agent set", () => {
       ListingSql.selectWorkingFor(storage.sql, LEAD, since),
     );
 
+  /** The lead's own seal, as its goal tools send it. */
+  const leads = async () =>
+    testSeal({
+      iss: "mcp",
+      key: TEST_KEYS.mcpPrivate,
+      sub: {
+        kind: "service",
+        purpose: "status",
+        on: await testSeal({
+          iss: "auth",
+          key: TEST_KEYS.authPrivate,
+          sub: {
+            kind: "agent",
+            id: LEAD,
+            login: "o/a10",
+            owner: ORG,
+            chain: [ADA],
+            token: null,
+            credential: { kind: "signed-in" },
+            session: null,
+            grantVersion: version,
+          },
+        }),
+      },
+    });
+
   beforeEach(async () => {
     seqs.clear();
     await applyDirectory(env.directory);
@@ -1529,29 +1555,7 @@ describe("the agents at work on a goal an agent set", () => {
 
   it("is what the lead waits on at its turn's end, for a day at most", async () => {
     await say(ORG, LEAD, stands(null));
-    const token = await testSeal({
-      iss: "mcp",
-      key: TEST_KEYS.mcpPrivate,
-      sub: {
-        kind: "service",
-        purpose: "status",
-        on: await testSeal({
-          iss: "auth",
-          key: TEST_KEYS.authPrivate,
-          sub: {
-            kind: "agent",
-            id: LEAD,
-            login: "o/a10",
-            owner: ORG,
-            chain: [ADA],
-            token: null,
-            credential: { kind: "signed-in" },
-            session: null,
-            grantVersion: version,
-          },
-        }),
-      },
-    });
+    const token = await leads();
     const waiting = () => call(ORG, "GET", "/waiting", token);
     // Its stream's times are long ago.
     expect(await waiting()).toMatchObject({ waiting: [] });
@@ -1573,6 +1577,35 @@ describe("the agents at work on a goal an agent set", () => {
         },
       ],
     });
+  });
+
+  it("has the lead's answer owed while it says its goal is done, and not once the lead has given it (githost#1118)", async () => {
+    const owed = () =>
+      within(ORG, ({ storage }) =>
+        ListingSql.selectClaimedTo(storage.sql, LEAD, 3),
+      );
+    expect(await owed()).toEqual([]);
+    await say(
+      ORG,
+      WORKER,
+      goal({ state: "says_done", claim: { at: 7, evidence: [] } }),
+    );
+    const names = await owed();
+    expect(names).toHaveLength(1);
+    expect(names[0]).not.toContain("/");
+    await say(ORG, LEAD, stands(null));
+    const token = await leads();
+    expect(await call(ORG, "GET", "/waiting/answers", token)).toEqual({
+      claimed: names,
+    });
+    // The setter alone owes it.
+    expect(
+      await within(ORG, ({ storage }) =>
+        ListingSql.selectClaimedTo(storage.sql, WORKER, 3),
+      ),
+    ).toEqual([]);
+    await say(ORG, WORKER, goal());
+    expect(await owed()).toEqual([]);
   });
 
   it("counts from when something last changed, and stops at the first it finds", async () => {

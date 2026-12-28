@@ -90,7 +90,7 @@ export async function askedIn(
   const words = new Map<string, AskWords>();
   const over = new Map<string, NonNullable<AskedThere["over"]>>();
   for (const { agent, on } of asking) {
-    const ended = overOn(there, on, agent.asks?.since ?? 0);
+    const ended = overOn(there, on, agent.asks?.since ?? 0, agent.id);
     if (ended !== null) over.set(agent.login.toLowerCase(), ended);
     const w = names.has(on.repoId)
       ? askWords(there, agent.id, on, reader)

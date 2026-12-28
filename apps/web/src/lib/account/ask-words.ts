@@ -1,5 +1,6 @@
 // What an agent asked the reader in a comment, in its own words, from what the reader's Inbox holds. Pure.
 import { anchorOf, passageFor } from "@githost/github-shapes/notifications";
+import type { Whole } from "../home/whole-question.ts";
 
 export { askInMessage, askShown } from "@githost/lib/question";
 
@@ -17,9 +18,15 @@ export interface AskedThere extends On {
     readonly passages: readonly string[];
     /** Which comment, review comment or review it is, for a link that opens at it. */
     readonly wrote: Wrote;
+    /** All of a question that waits (Inbox.ReadyMention). */
+    readonly whole?: Whole | undefined;
   }[];
-  /** Since when nobody waits on the reader there, and whether they wrote there; else the question was put away. Null while somebody does. */
+  /** When the reader last answered everybody there, or put it all away. One asked since still waits (`overOn`). Null for never. */
   readonly over: { readonly at: number; readonly answered: boolean } | null;
+  /** The same of one agent's question alone: another's there still waits (githost#1160). */
+  readonly overFor?:
+    | { readonly by: number; readonly at: number; readonly answered: boolean }
+    | undefined;
 }
 
 /** What somebody wrote on an issue or pull request, by its kind and id. */
@@ -42,16 +49,22 @@ const thereOn = (
   );
 
 /**
- * What came of a question the reader was asked on `on` at `since`, by their own Inbox, which knows at once: the agent's
+ * What came of a question `agent` asked the reader on `on` at `since`, by their own Inbox, which knows at once: the agent's
  * account hears only when the agent reads it (githost#388). Null while it's open. One asked again since is open.
  */
 export function overOn(
   asked: readonly AskedThere[],
   on: On,
   since: number,
+  agent: number,
 ): AskedThere["over"] {
-  const over = thereOn(asked, on)?.over ?? null;
-  return over !== null && over.at > since ? over : null;
+  const there = thereOn(asked, on);
+  const all = there?.over ?? null;
+  if (all !== null && all.at > since) return all;
+  const its = there?.overFor;
+  return its !== undefined && its.by === agent && its.at > since
+    ? { at: its.at, answered: its.answered }
+    : null;
 }
 
 /** Where a comment it asked in is: `issue/12` or `pull/7` in a repository; null for anything else. */
@@ -76,6 +89,7 @@ export function askedHref(repo: string, thing: string | null): string | null {
 /** A question in its words, and what it was written in. */
 export interface AskWords {
   readonly words: string;
+  readonly whole?: Whole | undefined;
   readonly wrote: Wrote;
 }
 
@@ -92,7 +106,11 @@ export function askWords(
   for (const m of thereOn(asked, on)?.mentions ?? []) {
     const words = m.by === agent ? passageFor(m.passages, reader) : undefined;
     if (words !== undefined)
-      return { words: withoutMention(words, reader), wrote: m.wrote };
+      return {
+        words: withoutMention(words, reader),
+        ...wholeTo(m.whole, reader),
+        wrote: m.wrote,
+      };
   }
   return null;
 }
@@ -111,6 +129,15 @@ export function mentionsOf(
     return words === undefined ? [] : [{ by: m.by, words }];
   });
 }
+
+/** A question whole, without the mention it opens with. */
+export const wholeTo = (
+  whole: Whole | undefined,
+  reader: string,
+): { readonly whole?: Whole } =>
+  whole === undefined
+    ? {}
+    : { whole: { ...whole, text: withoutMention(whole.text, reader) } };
 
 /**
  * Words that mention the reader, without the @-mention of them they open with, if they do: what was asked

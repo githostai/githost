@@ -1,4 +1,4 @@
-// Last evening mara asked for eight things, two of one agent, and each has come to something else by the morning: what
+// Last evening mara asked for nine things, two of one agent, and each has come to something else by the morning: what
 // came of what she asked for? Where each stands on Home, and whether it says that it's hers (githost/githost#1130).
 //
 //   SEED_MORNING=1 SEED_TRIALS=0 SEED_TAIL=0 SEED_TRANSCRIPT=20 node scripts/look.ts --walk scripts/walk-last-evening.ts
@@ -19,7 +19,7 @@ const REPO = "harbor/host";
 const DAY = 86_400_000;
 
 /** What she asked, whom, and what came of it. An agent of harbor's answers to another agent; one of hers, to her. */
-const ASKED = [
+export const ASKED = [
   {
     of: "harbor/tide-tables",
     words: "Put the opening hours on the boats page: 9 to 6",
@@ -58,14 +58,23 @@ const ASKED = [
 ] as const;
 /** An eighth, asked of tide-tables before its hours: merged and put online, so one finished job is online and one isn't. */
 const ONLINE = "Put our address on the page about finding us";
-const nameOf = (login: string): string => login.split("/")[1] ?? login;
+/** A ninth, asked of runner-hosted, whose own lead gave it another job before the night was over. Nobody told her. */
+const REPLACED = "Count the boats that still need a lamp";
+export const nameOf = (login: string): string => login.split("/")[1] ?? login;
 const wordsOf = (name: string): string =>
   ASKED.find((a) => nameOf(a.of) === name)?.words ?? "";
 
-export default async function walk(w: Walk): Promise<void> {
-  const { page, base, seed, shot, check } = w;
+type Api = (
+  method: string,
+  path: string,
+  body?: unknown,
+) => Promise<{ status: number; body: unknown }>;
+
+/** The seven asked for, and the night after. Answers mara's own calls. */
+export async function lastEvening(w: Walk): Promise<Api> {
+  const { page, base, seed, check } = w;
   page.setDefaultTimeout(60_000);
-  const api = async (
+  const api: Api = async (
     method: string,
     path: string,
     body?: unknown,
@@ -148,6 +157,17 @@ export default async function walk(w: Walk): Promise<void> {
     await hear(team, token);
   }
   const tokenOf = (name: string): string => tokens[name] ?? "";
+  await api("PUT", "/users/harbor/runner-hosted/goal", { sentence: REPLACED });
+  const counting = await sessionToken(team, "runner-hosted");
+  await turn(team, counting, "runner-hosted", "working");
+  await hear(team, counting);
+  await tool(team, counting, "status", {
+    text: "Counted 40 of the 62 boats. 11 of them need a lamp.",
+  });
+  await tool(team, await sessionToken(team, "runner-cloud"), "set_goal", {
+    agent: "harbor/runner-hosted",
+    goal: { text: "A hosted runner starts in under a minute" },
+  });
   const address = await makes(
     team,
     tokenOf("tide-tables"),
@@ -264,6 +284,12 @@ export default async function walk(w: Walk): Promise<void> {
     rmSync(dir, { recursive: true });
   });
   await computer.connect();
+  return api;
+}
+
+export default async function walk(w: Walk): Promise<void> {
+  const { page, base, shot, check } = w;
+  await lastEvening(w);
   if (NEWCOMER) {
     await newcomer(w);
     return;
@@ -332,6 +358,39 @@ export default async function walk(w: Walk): Promise<void> {
     ASKED.every((a) => !behind.some((t) => t.includes(a.words))),
     behind,
   );
+  // Its link leads to a computer that says nothing of the build, so the row says what the computer has to do with it.
+  check(
+    "the build that waits for her computer says to start it",
+    list.some(
+      (t) =>
+        t.includes("Build the site tonight") &&
+        t.includes("Waiting for you to start mara-laptop"),
+    ),
+    list.filter((t) => t.includes("Build the site")),
+  );
+  check(
+    "each time says that it's when she asked",
+    list.every((t) => /\basked\s+\d/.test(t)),
+    list.filter((t) => !/\basked\s+\d/.test(t)),
+  );
+  const dropped = list.filter((t) => t.includes(REPLACED));
+  check(
+    "what its agent was taken off is there too, and says so (githost#1130)",
+    dropped.length === 1 &&
+      dropped[0]?.includes("Not done: the agent was given another job") ===
+        true &&
+      dropped[0].includes("Counted 40 of the 62 boats."),
+    dropped,
+  );
+  const own = list.filter((t) =>
+    t.includes("Show people what their agents are doing"),
+  );
+  check(
+    "what she took it off herself says so, and isn't told as gone wrong",
+    own.length === 1 &&
+      own[0]?.includes("You gave the agent another job") === true,
+    own,
+  );
   // Done says whether customers can see it: one is online, and the other was merged after that went out.
   const done = async (words: string): Promise<string> => {
     const row = all.locator("li").filter({ hasText: words });
@@ -348,6 +407,15 @@ export default async function walk(w: Walk): Promise<void> {
   ];
   console.log(`DONE | ${out} || ${notOut}`);
   check("the one that's online says so", /online/i.test(out), out);
+  // The next thing to do is there, on the card that has the button to ask for it.
+  const asks = all
+    .locator("li", { has: page.locator('a[href$="#merge"]') })
+    .first();
+  check(
+    "one that isn't leads to its pull request",
+    (await asks.count()) === 1 && !(await asks.innerText()).includes(ONLINE),
+    await all.locator('a[href$="#merge"]').count(),
+  );
   check(
     "the one that isn't says that, in other words",
     /online/i.test(notOut) &&
@@ -402,6 +470,14 @@ export default async function walk(w: Walk): Promise<void> {
         narrow,
       );
       await shot(`all-${String(width)}-${colorScheme}`);
+      // The finished ones, further down, with whether each is online.
+      await done(ONLINE);
+      await all
+        .locator("li")
+        .filter({ hasText: wordsOf("tide-tables") })
+        .evaluate("(li) => li.scrollIntoView({ block: 'center' })");
+      await page.waitForTimeout(300);
+      await shot(`all-done-${String(width)}-${colorScheme}`, true);
     }
   await page.goto(`${base}/agents`);
   await page.waitForTimeout(800);

@@ -354,8 +354,13 @@ async function read(access: Account.ContextAccess): Promise<Goal.Read> {
   if (await SessionOps.isReader(access)) {
     const view = viewFor(access, reading);
     return reading.words
-      ? { ...view, met: metOf(access.context), rest: restFor(access.context) }
-      : { ...view, rest: null };
+      ? {
+          ...view,
+          met: metOf(access.context),
+          ...askedFor(access),
+          rest: restFor(access.context),
+        }
+      : { ...view, asked: null, askedBefore: [], rest: null };
   }
   if (!(await isColleague(access)))
     throw new HttpError({
@@ -378,6 +383,8 @@ async function read(access: Account.ContextAccess): Promise<Goal.Read> {
           },
     lastCall: null,
     met: null,
+    asked: null,
+    askedBefore: [],
     mayCall: false,
     rest: null,
   };
@@ -423,6 +430,26 @@ function metOf(context: Account.Context): Goal.View["met"] {
   return goal?.state === "done"
     ? { sentence: goal.sentence, issue: goal.issue }
     : null;
+}
+
+/** What the reader asked of it themself: the last that isn't its goal now, unless that one is theirs, and those before it. */
+function askedFor(
+  access: Account.ContextAccess,
+): Pick<Goal.Read, "asked" | "askedBefore"> {
+  const { sql, entity } = access.context;
+  const reader = AccountOps.principalOf(access)?.id;
+  const goal = GoalSql.select(sql, entity.accountId);
+  if (reader === undefined || goal === undefined)
+    return { asked: null, askedBefore: [] };
+  const over = Goal.askedBy(
+    GoalSql.selectLastActs(sql, entity.accountId, Goal.ASKED_AMONG),
+    reader,
+    Goal.ASKED_BEFORE + 1,
+  );
+  if (Goal.isHeld(goal.state) && goal.setBy === reader)
+    return { asked: null, askedBefore: over.slice(0, Goal.ASKED_BEFORE) };
+  const [asked = null, ...askedBefore] = over;
+  return { asked, askedBefore };
 }
 
 /**
@@ -1049,6 +1076,7 @@ function turn(
         issue,
         version,
         state: takenUp ? "working" : goal.state,
+        setBy: goal.setBy,
       },
       moved: false,
       remoteControlLive,

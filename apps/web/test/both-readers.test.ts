@@ -128,6 +128,7 @@ const clause = (kind: string, from: Name | null = null) => ({
   awaited: null,
   question: null,
   wrote: null,
+  told: null,
 });
 const resting = (
   over: Partial<{

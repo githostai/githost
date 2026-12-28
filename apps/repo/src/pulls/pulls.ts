@@ -293,10 +293,15 @@ interface PullStored extends PullDef, Repo.Versioned {
   readonly sessionsTotal: number | null;
 }
 
+/**
+ * Whether a pull changes a website that nothing on githost puts online (pulls-site.ts). "if-a-page": it changes what a
+ * page may use, such as a script, so it does where the repository has a page.
+ */
+type SiteNotOnline = "yes" | "if-a-page" | "no";
+
 /** A pull as `POST /pulls` answers it. */
 interface PullOpened extends PullStored {
-  /** It changes a website, and nothing on githost puts that online (pulls-site.ts). */
-  readonly siteNotOnline: boolean;
+  readonly siteNotOnline: SiteNotOnline;
 }
 
 /** A pull as GET /pulls lists it: its stored part, and where it stands in its base's queue. */
@@ -785,6 +790,7 @@ export type {
   PullDef as Def,
   PullStored as Stored,
   PullOpened as Opened,
+  SiteNotOnline,
   PullBaseSince as BaseSince,
   PullListed as Listed,
   PullApprovedChecks as ApprovedChecks,

@@ -2167,10 +2167,11 @@ const TENANT_ROUTES: readonly Route[] = [
     // GET /agents/spend's 127, the team's month (1), what got done (githost#218): OutcomesOps.READ_ROWS, 82, and what
     // there is to try (githost#716): OutcomesOps.TRY_ROWS, 100. And the month's machines: the limits,
     // what was charged and what runs now by size, at most 8. And the failing default branches (githost#157): 10.
-    // What the caller asked for that's done (githost#1154): AskedForOps.DONE_ROWS, 320.
-    rows: { read: 648, written: 0 },
+    // What the caller asked for that's done (githost#1154): AskedForOps.DONE_ROWS, 320. And that ended without being
+    // done (githost#1130): AskedForOps.LEFT_ROWS, 160.
+    rows: { read: 808, written: 0 },
     summary:
-      "Home's read 2, what got done since and what there is to try since, in one call: {spend, month, done, askedFor, toTry, machines, failing}, `spend` as GET /agents/spend?at= answers it, `month` what was spent on each day between ?month= bounds (2 to 31; none asked for, none told), `askedFor` what the caller set as a goal themselves that was called done since, or in the last week where that's longer, whichever agent had it, and `machines` what cloud machines cost this month, {period, usedMicros}, and `failing` the repositories whose default branch is failing, by id. The Tenant's owners.",
+      "Home's read 2, what got done since and what there is to try since, in one call: {spend, month, done, askedFor, toTry, machines, failing}, `spend` as GET /agents/spend?at= answers it, `month` what was spent on each day between ?month= bounds (2 to 31; none asked for, none told), `askedFor` what the caller set as a goal themselves that was called done since, or in the last week where that's longer, whichever agent had it, and `askedFor.left` what they set in the last week that ended without being done, and `machines` what cloud machines cost this month, {period, usedMicros}, and `failing` the repositories whose default branch is failing, by id. The Tenant's owners.",
   },
   {
     aspect: "listing",
@@ -2687,6 +2688,17 @@ const TENANT_ROUTES: readonly Route[] = [
     // At its home, 32 at most, and a row for each agent it wrote to or mentioned. At another owner's, each repository named is checked once, about 5 rows and a
     // few more for the agent's person: 50 measured for the 8 mentions' alone, and 5 pull requests' besides.
     rows: { read: 140, written: 0 },
+  },
+  {
+    aspect: "waiting",
+    method: "GET",
+    path: "/waiting/answers",
+    accepts: [service(["mcp"], "status")],
+    subrequests: 0,
+    summary:
+      "The agent acting, at its home: Waiting.Answers, the names of the agents that say the goal it set them is done and have no answer from it, the longest waiting first, at most 3. `goal_done` says them to a lead that calls its own goal done first. 404 for anyone but an agent.",
+    // agent_listing_claimed, and a row for each it names.
+    rows: { read: 12, written: 0 },
   },
   {
     aspect: "waiting",

@@ -16,12 +16,12 @@ import { reaches } from "../inbox-scope.ts";
 import * as ThreadsOps from "../threads/threads-ops.ts";
 import * as ThreadsSql from "../threads/threads-sql.ts";
 import {
-  ANSWER,
   ASK_KINDS,
   BY_ANSWER,
-  CLOSED,
   askedBy,
   awaited,
+  overForOf,
+  overOf,
   stepOf,
 } from "./asks.ts";
 import * as SlotsOps from "./slots-ops.ts";
@@ -85,26 +85,21 @@ function mentionsIn(
     .sort((a, b) =>
       a.asks === b.asks ? b.at - a.at : Number(b.asks) - Number(a.asks),
     )
-    .map((w) => ({
+    .map((w, at, all) => ({
       by: w.by,
       passages: w.passages,
       wrote: { what: w.what, id: w.id },
+      // Two agents may each wait on an answer there, and the slot knows one question: each author's first has it whole.
+      ...(all.findIndex((o) => o.by === w.by) === at &&
+      (w.whole !== undefined || !w.more)
+        ? {
+            whole: {
+              text: w.whole?.text ?? w.words,
+              paragraphs: w.paragraphs ?? 1,
+            },
+          }
+        : {}),
     }));
-}
-
-/**
- * That nobody waits on the owner's answer there any more, since when, and whether they wrote there or put the
- * question away; null while somebody does, where nobody asked, or where it isn't known when.
- */
-function overIn(row: {
-  readonly now: string;
-  readonly ask: string | null;
-  readonly askAt: number | null;
-}): Inbox.AskedThere["over"] {
-  const question = SlotsSql.heldOf(row.now)[ANSWER];
-  return question === undefined || row.ask !== null || row.askAt === null
-    ? null
-    : { at: row.askAt, answered: question[0] === "" && question[2] !== CLOSED };
 }
 
 /**
@@ -149,10 +144,19 @@ function asked(
       );
       if (row === undefined) return [];
       const mentions = mentionsIn(row, "all");
-      const over = overIn(row);
-      return mentions.length === 0 && over === null
+      const now = SlotsSql.heldOf(row.now);
+      const over = overOf({ now, ask: row.ask, askAt: row.askAt });
+      const overFor = overForOf(now);
+      return mentions.length === 0 && over === null && overFor === undefined
         ? []
-        : [{ ...o, mentions, over }];
+        : [
+            {
+              ...o,
+              mentions,
+              over,
+              ...(overFor === undefined ? {} : { overFor }),
+            },
+          ];
     }),
   };
 }

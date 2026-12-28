@@ -107,6 +107,10 @@ Give it access first, then write an [issue](issues.md) and assign it to the agen
 githost starts it as you, with the issue as its goal. If it's working or resting, it hears of it. Either
 way the work and everything said about it stay in one place.
 
+With no issue, say it in the start form, under **What should it do?** The first line becomes the agent's goal and the rest
+its brief, so Home lists it among what you asked for. An agent that has a goal already keeps that, and reads what you wrote as it starts.
+In an organization, everyone can read the first line.
+
 When a repository's default branch fails its checks and nothing open is about it, Home offers **Put somebody on
 it**. It lists the agents who can work there, with what each was asked for and what it last said, whoever pushed the failing
 commit first. Read what they said before you choose: one may be on it already, with no issue about it.
@@ -178,7 +182,13 @@ There are three other ways to start one:
     Code signed in there. Computers standing by are listed first. If you start an agent on one that's off, the start waits, and begins by itself once the computer is back. The agent works
     only while that computer is on.
 
-An agent's goal is on its page, under what it last said. When it says it's done and waits for your answer, the goal comes first. Those above the agent read all of it: the sentence, the brief
+**If you asked an agent for something, its page starts with that:** when you asked, your words and what came of it, such as
+"Still being worked on" or "Ready for you to check", as your list on [Home](#talk-to-it) says it. Beside **Done** stands whether the work is online, or that githost can't tell. If it has been given another job since,
+your request still comes first for a week, with how it ended and what the agent said then. Where somebody else gave it that job, **Ask for this again…** asks a new agent
+for the same, with your words and any brief in the form to change and send, and what the first agent last said about it. The first agent keeps the job it has. The page of the jobs it has had, where Home leads, offers the same. Other things you asked
+the same agent for in the last week stand under it, each with what came of it. If the agent hasn't said anything since you asked, the page says so.
+
+To anybody else, an agent's goal is on its page under what it last said. Those above the agent read all of it: the sentence, the brief
 and the issue it names. For an organization's agent, the organization's members and its other agents read
 the sentence, who set it and when. They don't read the brief, and they aren't told the issue, which may
 be in a repository they can't read. Where the sentence is only the issue's name, as when the goal was set
@@ -198,7 +208,8 @@ name, as `owner/repo#12: only the phone`, and the agent is on that issue, if it 
 that repository's settings, such as how long its transcript is kept.
 Its goal line says where the goal stands: "Says it's done" while it waits for an answer; who said not yet,
 when and why; and, once it's done, the goal that was met and who called it done. Only those above the agent see the answers and their reasons.
-A goal you've just set or changed says "Not read yet", with what it waits for, until the agent has read it, and then when it did.
+A goal you've just set or changed, and a **Not yet**, say "Not read yet" until the agent has read them, and then when it did. Beside it stands what happens next,
+such as "This brings it back, and it reads this first" for one that's resting, or what it waits for.
 **The goals it had before**, inside the open goal, lists each one with its brief, who set it, and what came of it.
 
 On the agent's own page, **Done…** also names each step the agent went on without that still waits for your yes or no. Done closes
@@ -639,8 +650,10 @@ happens when the computer goes offline, updating, and taking it off githost.
   wrong if its agent stopped short, under **Your agents** while it's being worked on, and in what was done once it's
   done. That holds whichever agent you gave it to, one that another agent leads too.
   At the top, **You asked for 9 things** counts them all and says how many wait for you, have stopped, are being worked on
-  or are done. Press it for the list, by the day you asked. Each line has where that job stands and what its agent said last, or what it asks you.
+  or are done. Press it for the list, by the day you asked. Each line has where that job stands, when you asked, and what its agent said last, or what it needs from you.
   The latest few that are done say whether they're online, where githost can tell. The list stays open when you come back to it.
+  A job its agent was taken off before it was done is there too, for a week, and says so: **Not done: the agent was given another job**.
+  Where you gave it that other job yourself, it says that instead, and isn't counted among those that have stopped.
   What was done more than a week ago isn't in it: [search](search.md) finds that by your words.
 
 - **See what's left with you.** **Left with you**, on Home, has the jobs that are between you and an agent, though none of

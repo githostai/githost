@@ -2408,6 +2408,21 @@ describe("the owner's listing row", () => {
     expect(await asked()).toEqual([id(6)]);
     await asksFor("idle", A.person, 6);
     expect(await asked()).toEqual([id(6)]);
+    // One of a lead's that asked them something says so until it reads the answer: left out, it was nowhere once they'd answered.
+    const asksThem = (state: string | null, who: number | null) =>
+      within((sql) => {
+        sql.exec(
+          "UPDATE agent_listing SET goal_state = ?, goal_sentence = 'Draw it', goal_set_by = ?, goal_set_at = 1, run_asks = ?, run_asks_at = ? WHERE account_id = ?",
+          state,
+          who,
+          who,
+          who === null ? null : Date.now(),
+          id(3),
+        );
+      });
+    await asksThem("working", A.person);
+    expect(await asked()).toEqual([id(6), id(3)]);
+    await asksThem(null, null);
     // Stopped for longer, it's what's gone wrong that has it.
     await asksFor("idle", A.person, 8);
     expect(await asked()).toEqual([]);
@@ -4568,7 +4583,10 @@ describe("the owner's listing row", () => {
   it("counts the team's money again with revoked agents left out", async () => {
     await within((sql) => {
       sql.exec(
-        "DELETE FROM _migrations WHERE aspect = 'listing-spend' AND version = 2",
+        "DELETE FROM _migrations WHERE aspect = 'listing-spend' AND version >= 2",
+      );
+      sql.exec(
+        "ALTER TABLE agent_spend_total ADD COLUMN unlimited INTEGER NOT NULL DEFAULT 0",
       );
       sql.exec("DELETE FROM agent_listing");
       const insert = (
@@ -4610,12 +4628,12 @@ describe("the owner's listing row", () => {
     expect(
       await within((sql) =>
         sql
-          .exec<{ left: number; limited: number; unlimited: number }>(
-            "SELECT left, limited, unlimited FROM agent_spend_total",
+          .exec<{ left: number; limited: number }>(
+            "SELECT left, limited FROM agent_spend_total",
           )
           .one(),
       ),
-    ).toEqual({ left: 25, limited: 2, unlimited: 1 });
+    ).toEqual({ left: 25, limited: 2 });
   });
 
   it("says when an agent last did something: a turn begun or ended, Claude used, or its words, never when that was told (githost#910)", async () => {

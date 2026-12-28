@@ -211,6 +211,7 @@ describe("GET /page", () => {
       goal: null,
       lastCall: { verdict: "done" },
       met: { sentence: "Ship the agents page", issue: { number: 3 } },
+      asked: { sentence: "Ship the agents page", ended: "done" },
     });
     // An administrator may clear it, and may not read it: clearing one already met doesn't say its words.
     const admin = await principalSeal("admin", "session");
@@ -227,6 +228,33 @@ describe("GET /page", () => {
     expect(await goalOf(await principalSeal("stranger", "session"))).toBe(404);
     await setMembers("org", [], []);
     expect(await goalOf(beside)).toBe(404);
+  });
+
+  it("says what somebody asked of it to them while they answer for it, and not once they're a colleague (githost#1130)", async () => {
+    const agent = await ofOrg("worker");
+    // A site administrator may set any agent's goal, and owns its organization for now, which lets them read it whole.
+    await setMembers("org", ["person", "admin"], ["person", "admin"]);
+    const asker = await principalSeal("admin", "session");
+    const done = { verdict: "done", reason: "It's up." };
+    for (const sentence of ["Draw the agents page", "Ship the agents page"]) {
+      const goal = { sentence, body: "", issue: null };
+      const set = await send(agent.id, asker, "PUT", "/goal", { goal });
+      expect(set.status, await set.text()).toBeLessThan(300);
+      const met = await send(agent.id, asker, "POST", "/goal/calls", done);
+      expect(met.status, await met.text()).toBe(201);
+    }
+    const read = async (): Promise<unknown> =>
+      await (await send(agent.id, asker, "GET", "/goal")).json();
+    expect(await read()).toMatchObject({
+      asked: { sentence: "Ship the agents page", ended: "done" },
+      askedBefore: [{ sentence: "Draw the agents page", ended: "done" }],
+    });
+    await setMembers("org", ["person"], ["person", "admin"]);
+    expect(await read()).toMatchObject({
+      lastCall: null,
+      asked: null,
+      askedBefore: [],
+    });
   });
 
   it("gives a colleague no issue's reference in the sentence: none for an issue alone, the words after it otherwise", async () => {

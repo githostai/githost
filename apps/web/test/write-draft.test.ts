@@ -34,6 +34,25 @@ void test("words to an agent are their writer's: nobody else is given them, and 
   assert.equal(Write.holds(s), false);
 });
 
+void test("words offered for a box never take the place of what its writer typed, and offered twice they're both there", () => {
+  const s = store();
+  const said = (login: string) => Write.kept(s, AT, login)?.text;
+  Write.offer(s, AT, "ada", "I put a.txt in your folder.");
+  Write.offer(s, AT, "ada", "I put a.txt in your folder.");
+  assert.equal(said("ada"), "I put a.txt in your folder.");
+  Write.offer(s, AT, "ada", "I put b.txt in your folder.");
+  assert.equal(
+    said("ada"),
+    "I put a.txt in your folder.\nI put b.txt in your folder.",
+  );
+  Write.keep(s, AT, draft("ada"));
+  Write.offer(s, AT, "ada", "I put c.txt in your folder.");
+  assert.deepEqual(Write.kept(s, AT, "ada"), draft("ada"));
+  // What somebody else left there isn't theirs.
+  Write.offer(s, AT, "rex", "I put d.txt in your folder.");
+  assert.equal(said("rex"), "I put d.txt in your folder.");
+});
+
 void test("words that don't say whose they are go, and nothing else in the tab does", () => {
   const s = store();
   s.setItem(`githost:write:${AT}`, JSON.stringify({ text: "Whose?" }));

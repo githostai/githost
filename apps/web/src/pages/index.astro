@@ -105,7 +105,7 @@ const atWork = [...theirs.filter((a) => !stillWithYou(a) && !sentBack.includes(a
 /** What they asked for themselves that isn't done yet, by whom they asked. */
 const askedOf = new Map([...led, ...home.led.asked, ...home.led.sentBack].flatMap((a) => (a.goal?.byYou === true && a.goal.state !== "done" ? [[home.who(a.agentId).login, a.goal.sentence] as const] : [])));
 /** All they asked for themselves, wherever on this page it stands: how many there are, and what came of each. */
-const yours = yoursOf({ waiting, agents: [...led, ...home.led.asked, ...home.led.sentBack].map((a) => ({ ...a, login: home.who(a.agentId).login })), done: home.yoursDone, said: new Map([...agentRows.map((r) => [r.login, r.said] as const), ...[...led, ...home.led.asked, ...home.led.sentBack].map((a) => [home.who(a.agentId).login, a.said] as const)].flatMap(([login, said]) => (said === null ? [] : [[login, said] as const]))) });
+const yours = yoursOf({ waiting, agents: [...led, ...home.led.asked, ...home.led.sentBack].map((a) => ({ ...a, login: home.who(a.agentId).login })), done: home.yoursDone, left: home.yoursLeft, said: new Map([...agentRows.map((r) => [r.login, r.said] as const), ...[...led, ...home.led.asked, ...home.led.sentBack].map((a) => [home.who(a.agentId).login, a.said] as const)].flatMap(([login, said]) => (said === null ? [] : [[login, said] as const]))) });
 /** Finished ones back in the list for what a merge left the reader to do: no longer among those only counted. */
 const quiet = home.led.quiet - [...withYou, ...sentBack, ...askedElsewhere].filter((a) => home.led.quietIds.includes(a.agentId)).length;
 /** Whose rows wait for the reader, whatever they ask: each is counted once, and never among the others (githost#981). */
@@ -191,7 +191,7 @@ const only = mine !== null && mine !== UNREAD && mine.repos.length === 1 && !min
 const newAgent = `/settings/agents?${new URLSearchParams({ new: "1", ...(only !== undefined && me !== null && ownerOfLogin(only) === me.name ? { repo: only } : {}) })}`;
 const mineSays = mine === null || mine === UNREAD ? null : mineAnswer({ ready: waiting.length, readyUnread: home.waitingUnread, pulls: mine.pulls, morePulls: mine.morePulls });
 const answer = mine !== null && troubles.length + failing.length === 0 && needs !== null && needs.groups.length === 0
-  ? mineSays === null ? null : { lead: mineSays, rest: "", waits: "", tries: "", written: "", left: "", spends: "" }
+  ? mineSays === null ? null : { lead: mineSays, rest: "", waits: "", tries: "", written: "", left: "", spends: "", wrong: "" }
   : home.needs === null ? null : answerOf({ needs, spend: totals?.spend ?? null, troubles, failing, anyAgents, unstarted, tries: home.toTry.filter((t) => !t.yours).length, written: rested, answered: [...replied.values()], left: withYou.filter((a) => a.left !== null && a.left.at > Date.now() - LEFT_SAID_MS).map(nameOf), moving: asking.length < waiting.length ? undefined : moving, waiting: {
     names: asking.map((w) => (w.who === null ? null : agentShown(w.who, ownerOfLogin(w.who)))),
     agents: asking.every((w) => w.who === w.key),
@@ -204,13 +204,14 @@ const TRY = "#try-h";
 /** Where the jobs still between an agent and the reader are. */
 const STILL = "#still-h";
 /**
- * The opening line in parts. Who waits for the reader is a link to them, since that's what only the reader can do; so is
- * what's ready to use, what's still with them, and spend that's high is one to who spent today's: beside a link, a newcomer pressed it and nothing happened (githost#388).
+ * The opening line in parts. Who waits for the reader is a link to them, since that's what only the reader can do. What's gone wrong
+ * is one too: under an open list of what they asked for, it's screens away on a phone (githost#1130). So is what's ready to use,
+ * what's still with them, and spend that's high, to who spent today's: beside a link, a newcomer pressed it and nothing happened (githost#388).
  */
 const answerParts = answer === null ? [] : [{ text: answer.lead, quiet: false }, { text: answer.rest, quiet: true }].flatMap(({ text, quiet }, k) => {
   const plain = (words: string): { words: string; href: string | null; quiet: boolean } => ({ words, href: null, quiet });
   let parts = [plain(k > 0 && text !== "" ? ` ${text}` : text)];
-  for (const [words, href] of [[answer.spends, "/agents/spend?days=1"], [answer.waits, "#waiting-h"], [answer.tries, TRY], [answer.written, STILL], [answer.left, STILL], [SEE_TEAM, "/agents/tree"], [SEE_TEAMS, "/agents/tree"]] as const)
+  for (const [words, href] of [[answer.wrong, "#wrong-h"], [answer.spends, "/agents/spend?days=1"], [answer.waits, "#waiting-h"], [answer.tries, TRY], [answer.written, STILL], [answer.left, STILL], [SEE_TEAM, "/agents/tree"], [SEE_TEAMS, "/agents/tree"]] as const)
     parts = parts.flatMap((p) => {
       const at = words === "" || p.href !== null ? -1 : p.words.indexOf(words);
       return at < 0 ? [p] : [plain(p.words.slice(0, at)), { words, href, quiet: false }, plain(p.words.slice(at + words.length))];

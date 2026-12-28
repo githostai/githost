@@ -1,6 +1,7 @@
 // An agent's state as its page says it (journeys 3 and 6): running, asleep, stopped, failed and the
 // rest, from what the page already read (its compact state, its newest session, its budget). The
 // header says it in a line; the "On" card says why it isn't working and offers the one next act.
+import { nextOf } from "./after-answer.ts";
 import * as Ending from "@githost/auth/ending";
 import { onMachine } from "@githost/auth/machine";
 import * as Session from "@githost/auth/session";
@@ -433,9 +434,15 @@ export const triesSooner = (who: string): string =>
 
 /**
  * A message it hasn't read yet, in words that say why where its state does: wherever the page lists
- * one (the "On" card, the stream), so they agree. `sentAt`: when the message was sent.
+ * one (the "On" card, the stream), so they agree. `sentAt`: when the message was sent. `wakes`: from somebody whose word
+ * brings it back from rest, as a goal and a Not yet always are: two of two readers couldn't tell whether theirs had (githost#1114).
  */
-export function notHeard(st: AgentState, sentAt: number): string {
+export function notHeard(
+  st: AgentState,
+  sentAt: number,
+  wakes = false,
+  now = Date.now(),
+): string {
   // Neither starts again by itself, and nothing sent to it since arrives (githost#200).
   if (st.label === "Retired") return "Not read before it retired";
   if (st.label === "Revoked")
@@ -482,6 +489,18 @@ export function notHeard(st: AgentState, sentAt: number): string {
     return st.lost.movesAt === null
       ? `Not read yet. It reads this once ${st.lost.called} is back.`
       : `Not read yet. It reads this once ${st.lost.called} is back, or when it starts somewhere else.`;
+  // Funding it wakes it; until then nothing does.
+  if (st.state === "exhausted" && st.next === "fund")
+    return "Not read yet. It reads this once it's funded.";
+  if (wakes && st.why === null) {
+    // Asleep it's woken, and between turns it reads it at once: either way it comes back for this.
+    // A real agent begins within seconds, so past that it's no longer promised, as on Home (after-answer.ts).
+    if (st.state === "done" && nextOf(sentAt, false, now) === "soon")
+      return "Not read yet. This brings it back, and it reads this first.";
+    // No session any more: a goal or a Not yet doesn't start one.
+    if (st.state === "none")
+      return "Not read yet. It reads this once it's started again.";
+  }
   return "Not read yet";
 }
 

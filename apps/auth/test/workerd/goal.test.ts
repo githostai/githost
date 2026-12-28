@@ -159,6 +159,8 @@ describe("an agent's goal", () => {
       goal: null,
       lastCall: null,
       met: null,
+      asked: null,
+      askedBefore: [],
       mayCall: false,
       rest: null,
     });
@@ -723,6 +725,101 @@ describe("an agent's goal", () => {
       acts: [{ kind: "call" }, { kind: "claim" }, { kind: "set", goal: WORDS }],
       next: null,
     });
+  });
+
+  it("says what the reader last asked of it themself, where that isn't its goal now, and to nobody else (githost#1130)", async () => {
+    const asked = async (as: As = "person"): Promise<unknown> =>
+      Reflect.get(Object((await call(as, "GET", "/goal")).body), "asked");
+    await start(null);
+    expect(await asked()).toBeNull();
+    await inAgent((c) => {
+      c.sql
+        .exec(
+          "INSERT INTO AgentTree (accountId, creatorId, chain) VALUES (?1, ?2, ?3) " +
+            "ON CONFLICT (accountId) DO UPDATE SET creatorId = ?2, chain = ?3 RETURNING accountId",
+          AGENT,
+          LEAD,
+          JSON.stringify([LEAD, ACCOUNTS.person]),
+        )
+        .toArray();
+    });
+    // Theirs still: the goal itself says it.
+    await set();
+    await claim();
+    expect(await asked()).toBeNull();
+    // Given another by somebody else, before anybody answered.
+    const other = { sentence: "Count the boats", body: "", issue: null };
+    expect((await set(other, "lead")).status).toBeLessThan(300);
+    expect(await asked()).toMatchObject({
+      sentence: WORDS.sentence,
+      version: 1,
+      claimedAt: expect.any(Number) as number,
+      call: null,
+      ended: "replaced",
+    });
+    expect(await asked("lead")).toBeNull();
+    // Taken away, and done: each as it ended, whatever came after.
+    await set();
+    await set(null, "lead");
+    expect(await asked()).toMatchObject({
+      version: 3,
+      ended: "taken-away",
+      byYou: false,
+    });
+    await set();
+    await set(null);
+    expect(await asked()).toMatchObject({
+      version: 4,
+      ended: "taken-away",
+      byYou: true,
+    });
+    await set();
+    await claim();
+    await judge("done");
+    expect(await asked()).toMatchObject({
+      version: 5,
+      ended: "done",
+      call: { verdict: "done", by: ACCOUNTS.person, reason: "Because." },
+    });
+    await set(other, "lead");
+    expect(await asked()).toMatchObject({ version: 5, ended: "done" });
+    // Those before it too, the newest three; and all of them while its goal now is theirs.
+    const before = async (as: As = "person"): Promise<unknown> =>
+      Reflect.get(Object((await call(as, "GET", "/goal")).body), "askedBefore");
+    expect(await before()).toMatchObject([
+      { version: 4, ended: "taken-away", byYou: true },
+      { version: 3, ended: "taken-away", byYou: false },
+      { version: 1, ended: "replaced" },
+    ]);
+    expect(await before("lead")).toMatchObject([
+      { sentence: other.sentence, version: 2, ended: "replaced" },
+    ]);
+    expect(JSON.stringify(await before())).not.toContain(other.sentence);
+    await set();
+    expect(await before()).toMatchObject([
+      { version: 5, ended: "done" },
+      { version: 4 },
+      { version: 3 },
+    ]);
+    await set(other, "lead");
+    expect(JSON.stringify(await asked())).not.toContain(WORDS.body);
+    // Whoever asked, on a token that doesn't read the words: not even that they did.
+    const both = { issues: "read", pull_requests: "read" } as const;
+    for (const [scopes, reads] of [
+      [both, true],
+      [{ issues: "read" }, false],
+    ] as const) {
+      const seal = await principalSeal("person", { scopes, repos: "all" });
+      const read = await stubOf("agent").fetch("https://auth/goal", {
+        headers: { Authorization: "Bearer " + seal },
+      });
+      expect(await read.json()).toMatchObject({
+        asked: reads ? { version: 7, ended: "replaced" } : null,
+        askedBefore: reads
+          ? [{ version: 5 }, { version: 4 }, { version: 3 }]
+          : [],
+      });
+    }
   });
 
   it("needs no words with a person's done, and does with a not yet or an agent's (githost#1142)", async () => {
@@ -1644,6 +1741,7 @@ describe("an agent's goal", () => {
         issue: null,
         version: 1,
         state: "working",
+        setBy: ACCOUNTS.person,
       },
       moved: false,
       remoteControlLive: false,
@@ -1735,7 +1833,7 @@ describe("an agent's goal", () => {
     expect(await ends({ usedTool: true })).toBe("idle");
     await been(60, "working", 11);
     expect((await turn(null)).body).toMatchObject({
-      goal: { state: "working", version: 1 },
+      goal: { state: "working", version: 1, setBy: ACCOUNTS.person },
     });
     expect(await goalState()).toBe("working");
   });
