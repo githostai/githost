@@ -463,6 +463,8 @@ export default async function walk(w: Walk): Promise<void> {
   await says("Done: Notifications has neither", "/notifications", NEEDS, true);
 
   // Retired with a question open, it waits for nobody.
+  const words = "The tables are in. Waiting for you to look and merge.";
+  await live.host.mcp.call("githost", "status", { text: words });
   await ask("@mara May I publish them?");
   await says("asked once more: Notifications", "/notifications", NEEDS);
   await turn(6, "idle");
@@ -481,4 +483,11 @@ export default async function walk(w: Walk): Promise<void> {
   );
   await four("retired-notifications");
   await says("nor Home", "/", WAITS, true);
+  // Its last status still says that it waits: whoever reads that is told first that it doesn't (githost#1164).
+  await says(
+    "its row on the Agents page says so before its last words",
+    "/agents",
+    /It's retired, and waits for nothing now\. Its last status, [^:]{1,30}: The tables are in\. Waiting for you to look and merge\./,
+  );
+  await four("retired-row", "text=waits for nothing now");
 }
