@@ -6,6 +6,7 @@ import * as GoalClient from "@githost/auth/goal-client";
 import * as SessionClient from "@githost/auth/session-client";
 import { isAgentId } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
+import type * as Issues from "@githost/repo/issues";
 import type * as Pulls from "@githost/repo/pulls";
 import { questionOf } from "../account/agent-state";
 import { onAccount } from "../account/sessions";
@@ -21,9 +22,12 @@ import { goalWords, onlyRef } from "../status-refs";
 export async function readGoalOnPull(
   s: Services,
   repo: string,
+  repoId: number,
   number: number,
   pull: Pick<Pulls.Val, "issue" | "merged">,
   writes: boolean,
+  /** What the page has of its conversation: an answer the reader gave there counts at once. */
+  comments: readonly Pick<Issues.CommentVal, "author" | "createdAt">[],
 ): Promise<GoalOnPull | null> {
   const me = s.viewerId;
   const { author, state } = pull.issue;
@@ -51,7 +55,14 @@ export async function readGoalOnPull(
       me,
       {
         repo,
+        repoId,
         number,
+        saidAt: comments
+          .filter((c) => "accountId" in c.author && c.author.accountId === me)
+          .reduce<number | undefined>(
+            (last, c) => Math.max(last ?? 0, c.createdAt),
+            undefined,
+          ),
         openedAt: pull.issue.createdAt,
         mergedAt: merged?.at ?? null,
         commit: merged?.oid ?? null,

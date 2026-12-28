@@ -257,7 +257,7 @@ const data = await load(Astro, async () => {
       // The teams asked to review it, by name, for whoever may know them (1, only where one was asked).
       teamNames(s, { id: found.view.repo.ownerId, login: name.split("/")[0] ?? "" }, askedTeamIds(page.pull, page.timeline)),
       // What merging it says of its agent's goal (1, only for whoever may merge an agent's, or did).
-      readGoalOnPull(s, name, num, page.pull, repo.permissions?.push === true),
+      readGoalOnPull(s, name, found.repoId, num, page.pull, repo.permissions?.push === true, comments),
     ]);
     const asksAt = html.length - askTexts.length - askedTexts.length;
     return {

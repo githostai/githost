@@ -42,7 +42,10 @@ export type GoalOnPull =
 export interface GoalsPull {
   /** `owner/name`. */
   readonly repo: string;
+  readonly repoId: number;
   readonly number: number;
+  /** When the reader last commented on it; undefined where they haven't. */
+  readonly saidAt: number | undefined;
   /** When it was opened. */
   readonly openedAt: number;
   /** When it was merged; null while it isn't. */
@@ -51,15 +54,29 @@ export interface GoalsPull {
   readonly commit: string | null;
 }
 
-/** Since `at`, it asked `me` something in a comment or a message, and can't go on without the answer. */
-const asksSince = (rest: Goal.Read["rest"], me: number, at: number): boolean =>
+/**
+ * Since `at`, it asked `me` something in a comment or a message, and can't go on without the answer. auth counts an answer
+ * once the agent has read it, which one that's away does much later: one given on this page is seen here, so it counts now.
+ */
+const asksSince = (
+  rest: Goal.Read["rest"],
+  me: number,
+  at: number,
+  { repoId, number, saidAt }: GoalsPull,
+): boolean =>
   rest !== null &&
   rest.what.some(
     (w) =>
       w.asks === true &&
       w.account === me &&
       w.answeredAt === undefined &&
-      (w.at ?? rest.at) > at,
+      (w.at ?? rest.at) > at &&
+      !(
+        saidAt !== undefined &&
+        saidAt > (w.at ?? rest.at) &&
+        w.repoId === repoId &&
+        w.thing?.split("/")[1] === String(number)
+      ),
   );
 
 /** What a question open in its session needs of the reader; undefined where it isn't theirs to answer. */
@@ -113,7 +130,9 @@ export function goalOnPull(
         ? {
             kind: "asked-online",
             at: lastCall.at,
-            needs: asksSince(view.rest, me, lastCall.at) ? "answer" : undefined,
+            needs: asksSince(view.rest, me, lastCall.at, pull)
+              ? "answer"
+              : undefined,
           }
         : null;
     return { kind: "going-on", mine: goal.setBy === me };

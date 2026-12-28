@@ -7,7 +7,9 @@ const ME = 101;
 const ORIGIN = "https://githost.example";
 const open = {
   repo: "sam/boats",
+  repoId: 4,
   number: 12,
+  saidAt: undefined,
   openedAt: 3,
   mergedAt: null,
   commit: null,
@@ -148,7 +150,10 @@ void test("asked since to put it online, it says when they asked; sent back for 
     asks: true,
     at: 10,
   } as const;
-  const needs = (...what: NonNullable<View["rest"]>["what"]) =>
+  const needs = (
+    what: NonNullable<View["rest"]>["what"][number],
+    saidAt?: number,
+  ) =>
     goalOnPull(
       {
         ...working,
@@ -156,7 +161,7 @@ void test("asked since to put it online, it says when they asked; sent back for 
         rest: {
           as: "waiting",
           on: ["mention"],
-          what,
+          what: [what],
           personOnly: true,
           at: 11,
           wakeAt: null,
@@ -164,7 +169,7 @@ void test("asked since to put it online, it says when they asked; sent back for 
         },
       },
       ME,
-      merged,
+      { ...merged, saidAt },
       ORIGIN,
     );
   assert.deepEqual(needs(question), { ...on, needs: "answer" });
@@ -175,6 +180,15 @@ void test("asked since to put it online, it says when they asked; sent back for 
     { ...question, asks: undefined },
   ])
     assert.deepEqual(needs(other), { ...on, needs: undefined });
+  // Answered on this page, it's answered, though its agent may be away and not have read that; asked elsewhere, or after, not.
+  assert.deepEqual(needs(question, 12), { ...on, needs: undefined });
+  assert.deepEqual(needs(question, 9), { ...on, needs: "answer" });
+  for (const elsewhere of [
+    { ...question, thing: "issue/13" },
+    { ...question, repoId: 5 },
+    { ...question, on: "message", repoId: null, thing: "message/a1" },
+  ])
+    assert.deepEqual(needs(elsewhere, 12), { ...on, needs: "answer" });
 });
 
 void test("a question open in its session is the reader's only where they may answer it", () => {
