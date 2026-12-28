@@ -117,8 +117,33 @@ void describe("continue or rest", () => {
     assert.deepEqual(misses, [11, 16, 17, 26, 32, 34]);
   });
 
+  void test("nudged before it had done anything on a goal just set, it's nudged again where its work stops, and no more (githost#1161)", async () => {
+    const { check, asked, rested } = setUp();
+    const stops = (reopened: boolean) =>
+      check.stopping({ background: false }, reopened);
+    // The goal came as a turn was ending, and that turn's end asked about it.
+    assert.notEqual(await stops(false), undefined);
+    check.tool();
+    assert.notEqual(await stops(true), undefined);
+    assert.deepEqual(rested, []);
+    check.tool();
+    assert.equal(await stops(true), undefined);
+    assert.deepEqual(rested, [{ version: 3, as: "idle" }]);
+    // githost counts each as it was.
+    const used = { nudged: { used_tool: true } };
+    assert.deepEqual(asked, [{}, used, used]);
+    // One that does nothing after it isn't asked again.
+    const other = setUp().check;
+    assert.notEqual(
+      await other.stopping({ background: false }, false),
+      undefined,
+    );
+    assert.equal(await other.stopping({ background: false }, true), undefined);
+  });
+
   void test("nudged once, with the goal quoted; stopping again, it rests idle and says whether a tool ran", async () => {
     const { check, asked, rested } = setUp();
+    check.tool();
     const words = await check.stopping({ background: false }, false);
     assert.match(words ?? "", /^githost: /);
     assert.match(words ?? "", /\n> Index the field notes\n/);
