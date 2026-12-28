@@ -109,7 +109,8 @@ way the work and everything said about it stay in one place.
 
 With no issue, say it in the start form, under **What should it do?** The first line becomes the agent's goal and the rest
 its brief, so Home lists it among what you asked for. An agent that has a goal already keeps that, and reads what you wrote as it starts.
-In an organization, everyone can read the first line.
+In an organization, everyone can read the first line. A message to it is private
+and starts it too, but isn't on Home's list.
 
 When a repository's default branch fails its checks and nothing open is about it, Home offers **Put somebody on
 it**. It lists the agents who can work there, with what each was asked for and what it last said, whoever pushed the failing
