@@ -10,7 +10,7 @@ import type { AdoptRequest, AdoptResult } from "@githost/engine/contract";
 import { HttpError } from "@githost/lib/http-error";
 import { describe, expect, it } from "vitest";
 import * as Acts from "../src/acts/acts.ts";
-import { codeGrant } from "../src/code/code-ops.ts";
+import { codeGrant, planStream, readAction } from "../src/code/code-ops.ts";
 import * as ForksCopy from "../src/forks/forks-copy.ts";
 import type * as ForksPort from "../src/forks/forks-port.ts";
 import * as ForksSql from "../src/forks/forks-sql.ts";
@@ -274,6 +274,73 @@ describe("a fork pull's head, stored in its base", () => {
           false,
         ),
       ).toEqual([{ name: `refs/pull/${String(w.number)}/head`, oid: oid(21) }]);
+    });
+  });
+
+  it("opens files at refs/pull/<n>/head before the copy, lent by the fork, and an archive only after it (githost#1163)", async () => {
+    await world(4419, async (w) => {
+      const ref = `refs/pull/${String(w.number)}/head`;
+      const { repoId } = w.context.entity;
+      const call = {
+        context: w.context,
+        forId: null,
+        repo: { owner: "copier4419", name: "base" },
+        pull: null,
+        access: { context: w.context, claims: undefined, iss: undefined },
+      };
+      const own = () => PacksSql.select(w.context.sql).map((p) => p.key);
+      const raw = async (path: string) =>
+        planStream(call, "blob", { ref, path });
+      const archive = async () =>
+        planStream(call, "archive", { ref, format: "zip" });
+
+      // Read from the fork: its packs beside this repository's, and nothing kept under this one.
+      expect(await raw("a.md")).toMatchObject({
+        ok: true,
+        ref,
+        cache: null,
+        plan: {
+          scope: { keys: [...own(), FORK_PACK] },
+          params: { commit: oid(1), path: "a.md" },
+        },
+      });
+      expect(w.loans).toBe(1);
+      // An archive is stored under this repository, so it waits for the copy.
+      expect(await archive()).toMatchObject({ ok: false, status: 404 });
+      expect(w.loans).toBe(1);
+      // A fork that lends nothing now, as to an author who can't read it: a name nothing has.
+      w.lend = () => "unreadable";
+      expect(await raw("a.md")).toMatchObject({ ok: false, status: 404 });
+      expect(
+        await readAction(call, "contents", { ref, path: "" }),
+      ).toMatchObject({ ok: false, status: 404 });
+
+      // Copied: read here alone, whatever the fork says.
+      w.lend = () => ({ keys: [FORK_PACK] });
+      await w.step();
+      w.loans = 0;
+      expect(await raw("a.md")).toMatchObject({
+        ok: true,
+        plan: { scope: { keys: own() } },
+        cache: { repoId },
+      });
+      expect(await archive()).toMatchObject({ ok: true });
+      expect(w.loans).toBe(0);
+
+      // A push to the fork: the new head at once, lent again.
+      w.push(oid(2));
+      expect(await raw("a.md")).toMatchObject({
+        ok: true,
+        plan: { params: { commit: oid(2) } },
+      });
+      expect(w.loans).toBe(1);
+      // Its commits removed for good: never from the fork either.
+      w.context.sql.exec(
+        "UPDATE pulls SET let_go_at = 1 WHERE number = ?",
+        w.number,
+      );
+      expect(await raw("a.md")).toMatchObject({ ok: false, status: 404 });
+      expect(w.loans).toBe(1);
     });
   });
 
