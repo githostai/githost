@@ -41,6 +41,7 @@ import {
   tellAnswered,
   tellAsked,
 } from "./asks-kit.ts";
+import { keyWords } from "./key-asked.ts";
 import { ALLOWED_PURPOSE, withWholeSteps } from "./allowed-kit.ts";
 import * as IssuesClient from "@githost/repo/issues-client";
 import {
@@ -672,7 +673,10 @@ const send: Tool = {
         ? said
         : said + ". " + late.join(", ") + " may not read this right away") +
       [...had, ...waiting].map((w) => ". " + w).join("") +
-      (await standsWords(ctx, asks, reached, text));
+      (await standsWords(ctx, asks, reached, text)) +
+      (sent.length === 0
+        ? ""
+        : keyWords(ctx, text, "Send them another, saying"));
     const held = sent.find((s) => s.held !== undefined)?.held;
     return toolResult(
       sent.length === 0,
