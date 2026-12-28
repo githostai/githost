@@ -11242,6 +11242,7 @@ describe("the wake check", () => {
           );
         });
       }
+      await owedSent();
     };
     // Heard again before the look: nobody hears of it.
     await wakeCheck({ at: Date.now() });
@@ -11281,6 +11282,84 @@ describe("the wake check", () => {
           },
         },
       },
+    });
+  });
+
+  it("settles the line that it takes no messages, once it does, sleeps, is stopped or is retired (githost#1173)", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    await longUp();
+    const heard = (at: number): Promise<unknown> =>
+      serviceSeal("auth", "inbox/wake", { for: AGENT }).then((s) =>
+        call(AGENT, s, "POST", "/session/heard", { at }),
+      );
+    const lines = async (): Promise<
+      { id: unknown; title: unknown; over: boolean }[]
+    > =>
+      (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person))).flatMap(
+        (m) => {
+          const of = (o: unknown, k: string): unknown =>
+            Reflect.get(Object(o), k);
+          const subject = of(m.body, "subject");
+          const line = of(subject, "id");
+          return typeof line === "string" && line.startsWith("unheard:")
+            ? [
+                {
+                  id: line,
+                  title: of(subject, "title"),
+                  over: of(m.body, "settled") === true,
+                },
+              ]
+            : [];
+        },
+      );
+    /** Marked silent, and its person told so: the line's id. */
+    const silent = async (): Promise<unknown> => {
+      await heard(Date.now());
+      await longUp();
+      await wakeCheck({ at: Date.now() + 1 });
+      await lookNow();
+      const before = (await lines()).length;
+      await inAccount(AGENT, (c) => {
+        const live = SessionSql.selectLive(c.sql, AGENT);
+        return SessionOps.tellUnheard(c, {
+          session: live?.id ?? "",
+          at: live?.unheardAt ?? 0,
+        });
+      });
+      await owedSent();
+      const said = await lines();
+      expect(said).toHaveLength(before + 1);
+      expect(said.at(-1)).toMatchObject({ over: false });
+      return said.at(-1)?.id;
+    };
+    const first = await silent();
+    await heard(Date.now() + 2);
+    await owedSent();
+    expect((await lines()).at(-1)).toEqual({
+      id: first,
+      title: "mona/scout takes its messages again",
+      over: true,
+    });
+    const second = await silent();
+    await move(moveOf(id, 2, "asleep"));
+    await owedSent();
+    expect((await lines()).at(-1)).toEqual({
+      id: second,
+      title: "mona/scout is asleep now",
+      over: true,
+    });
+    await move(moveOf(id, 3, "running"));
+    const third = await silent();
+    expect(
+      (await call(AGENT, await seal("person"), "POST", "/retire", {})).status,
+    ).toBe(202);
+    await owedSent();
+    expect((await lines()).at(-1)).toEqual({
+      id: third,
+      title: "mona/scout was retired",
+      over: true,
     });
   });
 
@@ -11603,6 +11682,7 @@ describe("the wake check", () => {
           ),
         ),
       );
+      await owedSent();
     };
     const linesTo = async (to: number): Promise<unknown[]> =>
       (await sentTo(env.InboxDomain, "i" + String(to))).filter((s) =>

@@ -11610,7 +11610,8 @@ function sessionHeard(
  * still is (the same mark, `at`), the nearest above it who is taking deliveries hears so, once. Its
  * creator, else the next up its chain, else the person heading it; an agent above that is unheard,
  * ended, stopped or out of budget is passed over, since a line to it would wait unread. One read of
- * their listing rows (1) and one delivery (1). Agents a machine left together fold into one line for a
+ * their listing rows (1); what's owed has a send of its own, which also settles the line once the agent is heard,
+ * stopped or retired (OwedOps, githost#1173). Agents a machine left together fold into one line for a
  * person (the runner, and when). Never throws: a send that may pass later queues its own successor.
  */
 async function tellUnheard(
@@ -11623,47 +11624,57 @@ async function tellUnheard(
 ): Promise<void> {
   const { sql, entity: agent } = context;
   if (agent.type !== "Bot") return;
-  const live = SessionSql.selectLive(sql, agent.accountId);
-  if (
-    live?.id !== message.session ||
-    live.state !== "running" ||
-    live.unheardAt !== message.at ||
-    StopOps.markOf(context) !== undefined
-  )
-    return;
+  const still = (): Session.Val | undefined => {
+    const live = SessionSql.selectLive(sql, agent.accountId);
+    return live?.id === message.session &&
+      live.state === "running" &&
+      live.unheardAt === message.at &&
+      StopOps.markOf(context) === undefined
+      ? live
+      : undefined;
+  };
+  if (still() === undefined) return;
   const access = { context, rid: crypto.randomUUID() };
   try {
     const to = await TellingOps.hearingAbove(access, agent);
     if (to === undefined) return;
-    const own = Machine.onMachine(live.runner);
-    const minutes = String(Math.round(Session.UNHEARD_TOLD_MS / 60_000));
-    await TellingOps.deliverAbout(
-      access,
-      agent,
-      to,
-      own
-        ? agent.login +
-            " is running on its person's own machine but hasn't taken its messages for " +
-            minutes +
-            " minutes: Claude Code there may be closed, or its githost plugin stopped"
-        : agent.login +
-            " is running but hasn't taken its messages for " +
-            minutes +
-            " minutes: its machine may have stopped answering, or the plugin that hands them over",
-      "unheard",
-      message.at,
-      {
-        incident:
-          "unheard:" +
-          live.runner +
-          ":" +
-          String(Math.floor(message.at / Session.UNHEARD_TOLD_MS)),
-        many:
-          "{n} of your agents are running but haven't taken their messages for " +
-          minutes +
-          " minutes",
-      },
-    );
+    context.storage.transactionSync(() => {
+      // Heard, or stopped, while whoever hears of it was looked for.
+      const live = still();
+      if (live === undefined) return;
+      const minutes = String(Math.round(Session.UNHEARD_TOLD_MS / 60_000));
+      OwedOps.owe(
+        context,
+        {
+          to,
+          as: "above",
+          kind: "unheard",
+          session: live.id,
+          title: Machine.onMachine(live.runner)
+            ? agent.login +
+              " is running on its person's own machine but hasn't taken its messages for " +
+              minutes +
+              " minutes: Claude Code there may be closed, or its githost plugin stopped"
+            : agent.login +
+              " is running but hasn't taken its messages for " +
+              minutes +
+              " minutes: its machine may have stopped answering, or the plugin that hands them over",
+          url: agentPage(agent.login),
+          fold: {
+            incident:
+              "unheard:" +
+              live.runner +
+              ":" +
+              String(Math.floor(message.at / Session.UNHEARD_TOLD_MS)),
+            many:
+              "{n} of your agents are running but haven't taken their messages for " +
+              minutes +
+              " minutes",
+          },
+        },
+        message.at,
+      );
+    });
   } catch (error) {
     const refused = isFinalRefusal(error);
     console.error(

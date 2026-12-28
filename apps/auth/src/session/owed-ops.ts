@@ -1,6 +1,6 @@
 // What somebody has to put right about the agent (githost#821): a start that failed, an end nobody asked
 // for, a wake refused, a disk filling, a move off its computer, a message or an assignment that couldn't
-// start it. Each account told has one line about the
+// start it, a session that takes none of its messages. Each account told has one line about the
 // agent, that says the latest, and it's settled once it's over: the agent is at work again, was started
 // again, was retired, or answers to somebody else.
 //
@@ -149,6 +149,14 @@ function over(
         return login + "'s session ended, and its disk with it";
       if (owed.room === true) return login + " has room on its disk again";
       return another ? login + " was started again" : undefined;
+    case "unheard":
+      if (live === undefined) return login + " was stopped";
+      if (another) return login + " was started again";
+      // Marked again since, that's told by itself once it has lasted (SessionOps.tellUnheard).
+      if (live.unheardAt === owed.at) return undefined;
+      return live.state === "asleep"
+        ? login + " is asleep now"
+        : login + " takes its messages again";
     case "removed-moved":
       return another ? login + " was started again" : undefined;
     case "not-started": {
