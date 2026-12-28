@@ -10500,11 +10500,11 @@ export function register(on) {
       r = await b.post(page, {
         action: "labels",
         labels_was: drawn(old, "labels_was"),
-        label: "",
+        label: "bug",
         new_label: "mine",
       });
       expect(
-        said(r, "done") === "Added mine. Took off bug.",
+        said(r, "done") === "Added mine.",
         `labels from an old page: ${r.location}`,
       );
       r = await b.post(page, {
@@ -10524,8 +10524,27 @@ export function register(on) {
         i.labels
           .map((l) => l.name)
           .sort()
-          .join(" ") === "meanwhile mine" && i.assignees.length === 0,
+          .join(" ") === "bug meanwhile mine" && i.assignees.length === 0,
         `after an old form: ${JSON.stringify({ l: i.labels, a: i.assignees })}`,
+      );
+      // As they were, for what's looked up by them below.
+      r = await b.post(page, {
+        action: "labels",
+        labels_was: drawn((await b.get(page)).html, "labels_was"),
+        label: "bug",
+      });
+      expect(
+        /^Took off (meanwhile, mine|mine, meanwhile)\.$/.test(said(r, "done")),
+        `labels taken off: ${r.location}`,
+      );
+      r = await b.post(page, {
+        action: "assignees",
+        assignees_was: "[]",
+        assignee: AGENT_LOGIN("builder"),
+      });
+      expect(
+        said(r, "done").startsWith("Assigned to "),
+        `again: ${r.location}`,
       );
       // Pressed again, it's taken back: the issue's own, and a comment's.
       const reacted = async (target: string, on: boolean) => {

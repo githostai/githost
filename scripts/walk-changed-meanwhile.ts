@@ -33,7 +33,9 @@ export default async function walk(w: Walk): Promise<void> {
 
   await api("POST", `${at}/labels`, { labels: ["bug"] });
   await api("POST", `${at}/assignees`, { assignees: ["harbor/tide-tables"] });
+  // They may come one refresh apart.
   await labels.locator(".side-labels").waitFor({ timeout: 60_000 });
+  await assignees.locator(".side-list").waitFor({ timeout: 60_000 });
   await page.waitForTimeout(1_000);
   check(
     "the open page shows the label and who's assigned",
@@ -78,6 +80,26 @@ export default async function walk(w: Walk): Promise<void> {
   await page.emulateMedia({ colorScheme: "dark" });
   await page.waitForTimeout(500);
   await shot("meanwhile-applied-390-dark", true);
+  await page.emulateMedia({ colorScheme: "light" });
+
+  // A comment just sent: whom it asked, and that it's on its way (githost/githost#1122).
+  await page
+    .locator("#comment-body")
+    .fill("@harbor/tide-tables The gate sticks at low tide.");
+  await page.getByRole("button", { name: "Comment", exact: true }).click();
+  const heard = page.locator(".comment-heard").last();
+  await heard.waitFor({ timeout: 60_000 });
+  const said = await page.locator(".comment-who").last().innerText();
+  check(
+    "a comment says whom it asked, without a now",
+    said.includes("to look") && !said.includes("to look now"),
+    said,
+  );
+  await heard.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(1_500);
+  await shot("comment-sent-390-light");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await shot("comment-sent-390-dark");
   await page.emulateMedia({ colorScheme: "light" });
   await mentions(w);
 }
