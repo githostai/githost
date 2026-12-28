@@ -5029,6 +5029,11 @@ describe("the owner's listing row", () => {
 
   it("adds whom it asks to a listing built before it, its rows read as asking nobody until their next run", async () => {
     await within((sql) => {
+      // The index on whom a start waits for came later, and holds the column.
+      sql.exec("DROP INDEX agent_listing_starts");
+      sql.exec(
+        "DELETE FROM _migrations WHERE aspect = 'listing-lasts' AND version = 2",
+      );
       sql.exec("ALTER TABLE agent_listing DROP COLUMN run_asks");
       sql.exec("ALTER TABLE agent_listing DROP COLUMN run_asks_at");
       sql.exec("ALTER TABLE agent_listing DROP COLUMN run_asks_on");
