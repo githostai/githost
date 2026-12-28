@@ -709,7 +709,7 @@ interface CodeCall {
 /** What each object is keeping (code-cache.ts), by its storage: one started again counts from nothing. */
 const keepings = new WeakMap<Repo.Context["storage"], Keeping>();
 function keepingIn(storage: Repo.Context["storage"]): Keeping {
-  const keeping = keepings.get(storage) ?? { now: 0 };
+  const keeping = keepings.get(storage) ?? { now: 0, looksFrom: 0 };
   keepings.set(storage, keeping);
   return keeping;
 }

@@ -14353,6 +14353,13 @@ void describe("docs", () => {
       const used = res.headers.get("x-githost-web-subrequests");
       assert.ok(used === null || used === "0", `${path}: ${used} subrequests`);
     }
+    // A page whole, as its file has it: an agent's fetching tool sums up the page itself (githost#1111).
+    const whole = await fetch(`${base}/docs/using/put-a-site-online.txt`);
+    assert.equal(whole.status, 200);
+    assert.match(whole.headers.get("content-type") ?? "", /^text\/plain/);
+    const words = await whole.text();
+    assert.match(words, /^# Put your site online\n/);
+    assert.equal(words.split("```markdown\n").length, 5);
     const hits = (await (
       await fetch(`${base}/docs/search.json?q=merge+queue`)
     ).json()) as { hits: { href: string }[] };

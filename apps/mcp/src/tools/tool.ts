@@ -470,6 +470,16 @@ function named(
     const unknown = Object.keys(out).find((k) => !Object.hasOwn(properties, k));
     if (unknown !== undefined) return unknownArgument(unknown, known);
   }
+  // A call without one is refused, so its schema is shown: on 73, three agents said `goal_done` with nothing,
+  // were taken at their word, and never read what it asks for (githost#1118).
+  const required = schema["required"];
+  const missing = Array.isArray(required)
+    ? required.find(
+        (k): k is string => typeof k === "string" && out[k] === undefined,
+      )
+    : undefined;
+  if (missing !== undefined)
+    return `missing argument ${missing}: this takes ${Object.keys(properties).join(", ")}`;
   for (const [key, property] of Object.entries(properties)) {
     if (!isObject(property)) continue;
     const given = out[key];

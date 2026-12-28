@@ -9,6 +9,7 @@
 // The answers are compact, for a model: logins for ids, ISO times, the page's URL.
 import { failureLine } from "@githost/lib/failure-line";
 import { ASKS_PURPOSE, standsWords, tellAsked } from "./asks-kit.ts";
+import { keyWords, mendComment } from "./key-asked.ts";
 import {
   IMAGES_SCHEMA,
   MAX_IMAGES,
@@ -1438,7 +1439,13 @@ const openIssue: Tool = {
               .map((i) => "#" + String(i.number) + " " + i.title)
               .join(", ")) +
         gone.words +
-        waiting.words,
+        waiting.words +
+        keyWords(
+          ctx,
+          body,
+          `Edit it now, with update_issue (repo: "${full}", number: ${String(opened.number)})`,
+          full,
+        ),
     );
   },
 };
@@ -1937,7 +1944,8 @@ const comment: Tool = {
         gone.words +
         waiting.words +
         assigned.words +
-        (await standsWords(ctx, asks, mentioned.mentions ?? [], said)),
+        (await standsWords(ctx, asks, mentioned.mentions ?? [], said)) +
+        keyWords(ctx, said, mendComment(full, made.commentId), full),
     );
   },
 };
@@ -2025,12 +2033,12 @@ const editComment: Tool = {
         ...(pin === undefined || refused !== undefined ? {} : { pinned: pin }),
         ...(refused === undefined ? {} : { ["not_" + done]: refused }),
       },
-      refused !== undefined
+      (refused !== undefined
         ? `edited, but not ${done}: ${refused}`
         : [
             ...(edited === undefined ? [] : ["edited"]),
             ...(pin === undefined ? [] : [done]),
-          ].join(" and "),
+          ].join(" and ")) + keyWords(ctx, text, mendComment(full, id), full),
     );
   },
 };
