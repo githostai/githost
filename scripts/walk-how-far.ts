@@ -3,7 +3,8 @@
 //
 //   SEED_MORNING=1 SEED_TRIALS=0 SEED_TAIL=0 SEED_TRANSCRIPT=20 node scripts/look.ts --walk scripts/walk-how-far.ts
 //
-// With NEWCOMER=<folder>, START=/ and LOOK_PHONE=1, somebody new gets the window (scripts/newcomer.ts).
+// With NEWCOMER=<folder>, START=/ and LOOK_PHONE=1, somebody new gets the window (scripts/newcomer.ts), with only the three
+// whose words are about different things.
 import type { Walk } from "./look.ts";
 import newcomer from "./newcomer.ts";
 import { hear, tool } from "./play-agent.ts";
@@ -11,6 +12,7 @@ import { playComputer } from "./play-computer.ts";
 
 const NEWCOMER = process.env["NEWCOMER"] !== undefined;
 export const minutes = NEWCOMER ? 90 : 10;
+const TRIED = ["studio-c", "studio-f", "studio-j"];
 const REPO = "harbor/host";
 
 /** What small leads really said with part of a job still open (comment 10711), and `left`, the words of it that say what's left. The last is long, as larger agents write. */
@@ -34,7 +36,7 @@ const SAID: readonly {
   },
   {
     name: "studio-c",
-    ask: "Put next year's courses online",
+    ask: "Put next year's courses and camp online",
     said: 'Studio page on main (551b65d) now shows spring 2027 courses from notes/2027.md. Camp page is with `mara/clay-camp-a2`, started on it. Waiting on Mara to say whether under-10s need a parent all day (conflicts with "Parents don\'t stay"); the camp page leaves that sentence out until then.',
     left: "Waiting on Mara to say whether under-10s",
   },
@@ -113,7 +115,9 @@ export default async function walk(w: Walk): Promise<void> {
     "desk",
     SAID.length,
   );
-  for (const { name, ask, said } of SAID) {
+  for (const { name, ask, said } of SAID.filter(
+    (a) => !NEWCOMER || TRIED.includes(a.name),
+  )) {
     await api("POST", "/user/agents", {
       name,
       repositories: [REPO],

@@ -348,5 +348,8 @@ void test("what an agent said is there to its end, where it says what's left; an
   const { words, whole } = farWords(long);
   assert.ok(words !== null && words.length <= 600 && words.endsWith("opens."));
   assert.equal(whole?.endsWith("Left: autumn."), true);
+  // Cut between two of its paragraphs, and not inside one, where it has several.
+  const several = `212 of 340 are over.\n\n${"Each opens. ".repeat(60).trim()}`;
+  assert.equal(farWords(several).words, "212 of 340 are over.");
   assert.deepEqual(farWords("  "), { words: null, whole: null });
 });

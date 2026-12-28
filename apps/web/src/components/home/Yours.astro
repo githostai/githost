@@ -64,7 +64,7 @@ const saysOnline = new Set(days.flatMap((d) => d.asked).filter((a) => a.work !==
   .yr-what { font-size: var(--text-body); overflow-wrap: anywhere; }
   .yr-words { font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; white-space: pre-line; max-width: 72ch; }
   /* What's longer opens in place: its words are the toggle, and opened, all of them take their place. */
-  .yr-long > summary { list-style: none; cursor: pointer; border-radius: var(--radius-control); }
+  .yr-long > summary { max-width: 72ch; list-style: none; cursor: pointer; border-radius: var(--radius-control); }
   .yr-long > summary::-webkit-details-marker { display: none; }
   .yr-long > summary::before { content: none; }
   .yr-toggle { font-size: var(--text-sm); color: var(--fg-accent); }

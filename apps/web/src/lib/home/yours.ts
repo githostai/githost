@@ -73,13 +73,19 @@ const only = (words: string): Words => ({ words, whole: null });
  */
 const FAR = 600;
 
-/** What an agent said, with its paragraphs. A longer one is its beginning, and all of it for whoever wants the rest. */
+/**
+ * What an agent said, with its paragraphs. A longer one is as many of them as fit, or the start of the first where that's
+ * longer still, and all of it for whoever wants the rest.
+ */
 export function farWords(text: string): Words {
   const all = statusWords(text).trim();
   if (all === "") return NONE;
-  return all.length <= FAR
-    ? only(all)
-    : { words: askShown(all, FAR), whole: all };
+  if (all.length <= FAR) return only(all);
+  const end = all.lastIndexOf("\n", FAR);
+  return {
+    words: end > 0 ? all.slice(0, end).trim() : askShown(all, FAR),
+    whole: all,
+  };
 }
 
 /** What it said of work it calls done, which begins with what there is to use now; the rest for whoever wants it. */
