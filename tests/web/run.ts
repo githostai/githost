@@ -6304,6 +6304,11 @@ jobs:
             `${who} reads what ada asked her agent for`,
           );
       }
+      // Its name alone, so the lines above hold for something.
+      expect(
+        (await answer(colleague.as, "painter")).includes(own.login),
+        "a colleague isn't offered ada's agent by its name",
+      );
       // A name being spelled: a goal with one word of it isn't whose name it is.
       expect(
         (await answer(b, "winter-ferry")) === (await answer(b, "zeppelin")),
