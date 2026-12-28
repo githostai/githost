@@ -2503,7 +2503,7 @@ const LINKED: Service.Identity = {
 let identities: readonly Service.Identity[] = [LINKED];
 /**
  * What a DELETE of one the list never held leaves her with, so a test sees each standing: `paused` links one from
- * something that leaked beside her own, `by-link` the same from an administrator's link, `leaked` leaves only that one, and `reset` her own again.
+ * something that leaked beside her own, `byLink` the same from an administrator's link, `leaked` leaves only that one, and `reset` her own again.
  */
 const FROM_LEAKED: Service.Identity = {
   ...LINKED,
@@ -2514,7 +2514,7 @@ const FROM_LEAKED: Service.Identity = {
 const SCENES: Record<string, readonly Service.Identity[]> = {
   paused: [LINKED, FROM_LEAKED],
   leaked: [{ ...FROM_LEAKED, standing: "leaked" }],
-  "by-link": [LINKED, { ...FROM_LEAKED, linkedBy: "administrator" }],
+  byLink: [LINKED, { ...FROM_LEAKED, linkedBy: "administrator" }],
   reset: [LINKED],
 };
 const SETTINGS = {

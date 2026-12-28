@@ -12818,7 +12818,7 @@ void describe("server rendering", () => {
       assert.doesNotMatch(await get(), /later leaked/);
       // One from an administrator's link says whose leaked: it wasn't hers.
       assert.match(paused, /a token or browser of yours that later leaked/);
-      await press("unlink", "by-link");
+      await press("unlink", "byLink");
       const byLink = await get();
       assert.match(
         byLink,
