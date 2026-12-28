@@ -7870,6 +7870,11 @@ export function register(on) {
         (await ob.get("/orgs/guild/teams")).status === 404,
         "an outsider can open guild's teams",
       );
+      for (const who of [ob, b])
+        expect(
+          (await who.get("/orgs/guild/teams/id/1")).status === 404,
+          "a team that isn't guild's opens by its id",
+        );
       expect(
         (await b.get("/orgs/guild/teams")).status === 200,
         "a member can't open guild's teams",

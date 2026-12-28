@@ -6211,20 +6211,23 @@ const TENANTS: Record<
         expiresAt: now + 7 * 24 * H,
       });
     if (method === "POST" && url.pathname === "/reach/teams/which") {
-      const slugs: unknown[] =
-        typeof body === "object" &&
-        body !== null &&
-        "slugs" in body &&
-        Array.isArray(body.slugs)
-          ? body.slugs
-          : [];
+      const asked = (what: "slugs" | "ids"): unknown[] => {
+        const named: unknown = Reflect.get(Object(body), what);
+        return Array.isArray(named) ? named : [];
+      };
+      const slugs = asked("slugs");
+      const ids = asked("ids");
       const known = [
         { slug: "core", teamId: 1, name: "Core" },
         { slug: "reviewers", teamId: 2, name: "Reviewers" },
         // Made a moment ago by the Teams tab's New team.
         { slug: "triage", teamId: 3, name: "Triage" },
       ];
-      return json({ teams: known.filter((t) => slugs.includes(t.slug)) });
+      return json({
+        teams: known.filter(
+          (t) => slugs.includes(t.slug) || ids.includes(t.teamId),
+        ),
+      });
     }
     const bySlug = /^\/reach\/teams\/by-slug\/([^/]+)$/.exec(url.pathname);
     if (method === "GET" && bySlug !== null) {

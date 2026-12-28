@@ -9336,6 +9336,19 @@ void describe("server rendering", () => {
       made.headers.get("location") ?? "",
       /^\/orgs\/acceptance\/teams\/triage\?done=/,
     );
+    // By its id, as somebody put on it is told, to its page: for a member, and nobody else learns there's one.
+    const byId = (id: string, headers: Record<string, string>) =>
+      fetch(`${base}/orgs/acceptance/teams/id/${id}`, {
+        headers,
+        redirect: "manual",
+      });
+    const signedIn = { cookie: `githost_session=${SESSION}` };
+    const led = await byId("1", signedIn);
+    assert.equal(led.status, 302);
+    assert.equal(led.headers.get("location"), "/orgs/acceptance/teams/core");
+    assert.equal((await byId("99", signedIn)).status, 404);
+    assert.equal((await byId("core", signedIn)).status, 404);
+    assert.equal((await byId("1", {})).status, 404);
     // A team's page: its members, and an owner's ways to change it.
     const core = await get("/orgs/acceptance/teams/core");
     assert.match(core, /Core/);
