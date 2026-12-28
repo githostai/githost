@@ -746,7 +746,7 @@ const lastIsGoal = goalYours && a.goal !== null && a.goal.issue === null && head
 const askedLast = [lastIsGoal ? a.goal?.sentence : null, head?.state.neverBegan?.asked?.words].filter((x) => x != null && x !== "").join("\n\n") || null;
 const goalFirst = goalWaitsHere || goalChanging || goalYours || metYours;
 /** What came of it, in Home's words; null where the goal isn't the reader's own, and its line reads as it always has. */
-const came = a === null || head === null ? null : metYours ? CAME.done : goalYours ? (goalWaitsHere ? CAME.check : head.held?.lasts === true ? CAME.startWaits : cameOf(head.stands, me.name, a.goal?.setAt ?? null)) : null;
+const came = a === null || head === null ? null : metYours ? CAME.done : goalYours ? (goalWaitsHere ? CAME.check : head.held?.lasts === true ? CAME.startWaits : cameOf(head.stands, me.name, a.goal?.setAt ?? null, a.goal?.heard?.at === null && !(a.goalCall?.verdict === "not_yet" && a.goalCall.at >= a.goal.setAt))) : null;
 const youAskedAt = goalYours ? (a.goal?.setAt ?? null) : (askedOver?.setAt ?? null);
 // The header has Answer, the one act that stands out, so Send beside it is plain.
 // Not once they have just closed its question: then there is nothing to answer (githost#886).

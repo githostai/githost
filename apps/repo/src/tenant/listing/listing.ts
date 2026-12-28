@@ -458,6 +458,11 @@ interface ListingGoal {
    * where the row was told before facts carried it, until the goal next changes.
    */
   readonly version: number | null;
+  /**
+   * The session that was under way when it was set, while that one hasn't read it, so it's still on something else
+   * (githost#1130). Absent once it has, where a session began with it, and where that isn't known. Another session since makes it old news.
+   */
+  readonly unreadIn?: string | undefined;
 }
 
 /** Its goal as its row holds it. */

@@ -7,7 +7,7 @@
 //
 // Everything it makes is named walk-own-…, and goes at the end.
 import type { LiveWalk } from "./live.ts";
-import { tool, turn } from "./play-agent.ts";
+import { hear, tool, turn } from "./play-agent.ts";
 import { playComputer, type PlayedComputer } from "./play-computer.ts";
 
 export const minutes = 15;
@@ -147,9 +147,60 @@ export default async function walk(w: LiveWalk): Promise<void> {
       two.includes(`${FIRST} Done`),
       two.slice(0, 700),
     );
+    // At work on something else, it hasn't read this: nobody is on it, whatever the agent's own state says.
+    check(
+      "unread, the second isn't said to be worked on",
+      two.includes(`${SECOND} Hasn't begun on it`),
+      two.slice(0, 700),
+    );
     check(
       "what it said about the first isn't said of the second",
       !/Status They took 1,240/.test(two),
+    );
+
+    step("the same two on Home, before the agent reads the second and after");
+    /** Home's list, with the row of `words`, in the four ways it's looked at. */
+    const onHome = async (name: string, words: string): Promise<string> => {
+      let row = "";
+      for (const width of [390, 1440])
+        for (const colorScheme of ["light", "dark"] as const) {
+          await page.setViewportSize({ width, height: 844 });
+          await page.emulateMedia({ colorScheme });
+          await page.goto(`${base}/`);
+          if ((await page.locator(".yr[open]").count()) === 0)
+            await page.locator(".yr summary").click();
+          await page.waitForTimeout(1_200);
+          await shot(`${name}-${String(width)}-${colorScheme}`);
+          const rows = (await page.locator(".yr li").allInnerTexts()).map(flat);
+          row = rows.find((r) => r.startsWith(words)) ?? "";
+        }
+      return row;
+    };
+    const before = await onHome("home-unread", SECOND);
+    check(
+      "on Home, unread, it hasn't begun",
+      before.startsWith(`${SECOND} Hasn't begun on it`),
+      before,
+    );
+    const line = flat(await page.locator(".yr summary").innerText());
+    check(
+      "the line above the list counts it so too",
+      line.includes("hasn't begun") || line.includes("haven't begun"),
+      line,
+    );
+    await hear(team, sums);
+    await page.waitForTimeout(4_000);
+    const after = await onHome("home-read", SECOND);
+    check(
+      "on Home, once it has read it, it's being worked on",
+      after.startsWith(`${SECOND} Still being worked on`),
+      after,
+    );
+    const read = await four("two-jobs-read", `/agents/${me}/${SUMS}`, [SECOND]);
+    check(
+      "and on the agent's own page",
+      read.includes(`${SECOND} Still being worked on`),
+      read.slice(0, 700),
     );
 
     step("somebody else gives the second agent another job");

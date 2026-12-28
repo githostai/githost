@@ -261,8 +261,7 @@ link to its run. That's whom to ask. githost sees only what's reported to it, so
 keeping it (the link there leads to it, where githost knows its address): somebody may have put your change there by hand.
 
 Half an hour after you merged your agent's work, if githost still hasn't seen it go out, you can **ask the agent to put it
-online** from there, if the pull request says that your merge finished the agent's goal. Where the agent asks you whether its goal is done
-instead, or you've already answered that, there's no button: write to the agent on its own page. The button shows where a workflow that's started by hand put online what's there now. It opens to the
+online** from there, once the agent has said that its goal is done, whether or not you've answered that yet. The button shows where a workflow that's started by hand put online what's there now. It opens to the
 words your agent gets, which you can change, and to the other merged changes that go online with yours, each with a
 link, since the whole branch does. The agent is asked to start that workflow, wait until your change is online, and tell you. Until then the pull request says when you
 asked. Where nothing here can be

@@ -2370,7 +2370,7 @@ describe("an agent's goal", () => {
       expect(JSON.stringify(events)).not.toContain(WORDS.body);
     });
 
-    it("hears when it read a Not yet, for whoever sent it back, and nothing as it reads any other goal (githost#1142)", async () => {
+    it("hears when it read a Not yet, for whoever sent it back, and nothing as it reads one given with no session under way (githost#1142)", async () => {
       const facts = async () =>
         (await sentTo(env.TenantDomain, HOME))
           .filter((s) => s.path === "/replication/deliver")
@@ -2425,6 +2425,41 @@ describe("an agent's goal", () => {
       expect(of(said, "verdict")).toBe("not_yet");
       expect(Number(of(said, "at"))).toBeLessThan(Number(of(last, "setAt")));
       expect(of(said, "read")).toBeUndefined();
+    });
+
+    it("hears of a goal given to a session under way that it's unread, and once it's read; one that began with it, never (githost#1130)", async () => {
+      const unread = async () => {
+        await runDurableObjectAlarm(stubOf("agent"));
+        return (await sentTo(env.TenantDomain, HOME))
+          .filter((s) => s.path === "/replication/deliver")
+          .flatMap((s) => (s.body as { events: { type: string }[] }).events)
+          .filter((e) => e.type === "account/goal")
+          .map((e): unknown => Reflect.get(e, "unreadIn"));
+      };
+      const at = () => inAgent((c) => GoalSql.select(c.sql, AGENT)?.setAt ?? 0);
+      // It began with this one, and has yet to say a word.
+      await set(named("Count the boats"));
+      await start(null);
+      expect((await unread()).filter((s) => s !== undefined)).toEqual([]);
+      const live = await inAgent(
+        (c) => SessionSql.selectLive(c.sql, AGENT)?.id ?? "",
+      );
+      await inAgent((c) =>
+        c.sql.exec("UPDATE Session SET startedAt = startedAt - 1000").toArray(),
+      );
+      const before = (await unread()).length;
+      await set(named("Paint the boat"));
+      expect((await unread()).slice(before)).toEqual([live]);
+      const handed = async () =>
+        call("agent", "POST", "/goal/answered", {
+          wrote: [],
+          goalAt: await at(),
+        });
+      expect((await handed()).status).toBe(204);
+      expect((await unread()).slice(before)).toEqual([live, undefined]);
+      // Read, it isn't told again.
+      await handed();
+      expect((await unread()).slice(before)).toEqual([live, undefined]);
     });
 
     // How each itself stood: that another took its place is for its home to see, which has them all.
