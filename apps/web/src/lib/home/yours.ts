@@ -129,7 +129,9 @@ function stands(a: LedAgent, askedAt: number): CameOf {
         ? CAME.unbegun
         : { came: "going", says: a.rests.words };
   // One on a token of its own may be at work where githost can't see it.
-  return a.unstarted ? CAME.unstarted : a.working ? CAME.going : CAME.noSign;
+  if (a.unstarted) return CAME.unstarted;
+  if (!a.working) return CAME.noSign;
+  return a.goal?.unread === true ? CAME.unbegun : CAME.going;
 }
 
 interface Said {
@@ -308,11 +310,19 @@ function asideFrom(days: readonly AskedOn[]): string {
 /** "3 wait for you, 1 has stopped, 2 are being worked on, 1 is done and you replaced 1 from yesterday." */
 export function yoursWords(days: readonly AskedOn[]): string {
   const asked = days.flatMap((d) => d.asked);
+  // Counted by itself: "1 is being worked on" stood right above a row that said its agent hasn't begun on it.
+  const unbegun = asked.filter((a) => a.says === CAME.unbegun.says).length;
   const parts = ORDER.flatMap((c) => {
-    const n = asked.filter((a) => a.came === c).length;
-    return n === 0
-      ? []
-      : [SAYS[c](n, asked) + (c === "aside" ? asideFrom(days) : "")];
+    const all = asked.filter((a) => a.came === c).length;
+    const n = c === "going" ? all - unbegun : all;
+    return [
+      ...(n === 0
+        ? []
+        : [SAYS[c](n, asked) + (c === "aside" ? asideFrom(days) : "")]),
+      ...(c === "going" && unbegun > 0
+        ? [`${String(unbegun)} ${unbegun === 1 ? "hasn't" : "haven't"} begun`]
+        : []),
+    ];
   });
   return parts.length < 2
     ? `${parts.join("")}.`

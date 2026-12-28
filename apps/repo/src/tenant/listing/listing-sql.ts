@@ -967,6 +967,7 @@ type GoalSaid = {
   readonly claimed: Listing.GoalClaim["evidence"] | null;
   readonly call: Listing.GoalCall | null;
   readonly version: number | null;
+  readonly unreadIn?: string | undefined;
 };
 
 /**
@@ -989,7 +990,7 @@ function goalOf(r: Row): Listing.HeldGoal | null {
   const { goalState: state, goalSetBy: setBy, goalSetAt: setAt } = r;
   if (state === null || setBy === null || setAt === null) return null;
   const said: unknown = JSON.parse(r.goalSaid ?? "{}");
-  const { claimed, call, version } = isObject(said) ? said : {};
+  const { claimed, call, version, unreadIn } = isObject(said) ? said : {};
   return {
     state,
     sentence: r.goalSentence ?? "",
@@ -1001,6 +1002,7 @@ function goalOf(r: Row): Listing.HeldGoal | null {
         : { at: r.claimedAt, evidence: ListingGoal.evidenceOf(claimed) ?? [] },
     lastCall: ListingGoal.callOf(call) ?? null,
     version: typeof version === "number" ? version : null,
+    ...(typeof unreadIn === "string" ? { unreadIn } : {}),
     idleSince: r.needs === "idle" ? r.goalIdleSince : null,
     ...(r.goalAnsweredAt !== null && restsOnWord(r, r.goalAnsweredAt)
       ? { answeredAt: r.goalAnsweredAt }
@@ -2036,6 +2038,7 @@ function setGoal(
     claimed: claim?.evidence ?? null,
     call: lastCall,
     version: goal.version,
+    ...(goal.unreadIn === undefined ? {} : { unreadIn: goal.unreadIn }),
   };
   patch(
     sql,

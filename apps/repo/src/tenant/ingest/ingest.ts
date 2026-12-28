@@ -326,6 +326,8 @@ interface AccountGoalEvent extends StreamEventBase {
   readonly lastCall: Listing.GoalCall | null;
   /** The goal's version; null in a fact told before it was carried. */
   readonly version: number | null;
+  /** The session under way that hasn't read it (Listing.Goal); left out for none, and in a fact told before it was carried. */
+  readonly unreadIn?: string | undefined;
 }
 
 /**

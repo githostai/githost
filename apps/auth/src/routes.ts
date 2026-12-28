@@ -2160,7 +2160,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     summary:
       "{nudged?: {usedTool}, live?}: the agent itself, as a turn of its ended: its goal as it stands, or null with none. With `live`, the generation of the window that asks, `moved` is true when the agent's live session isn't that window's, and no goal is said. A nudge is counted on its live session. A goal it's idle on stays so, unless this turn, ten minutes long or more, took it up again.",
     // Written past 2 (a nudge, and once that it read its goal) only where an idle goal is taken up again: its state, and
-    // its home told, or as it first reads a Not yet, which its home hears (githost#1142). Read past 20 only where
+    // its home told, or as it first reads a Not yet or a goal given to a session under way, which its home hears
+    // (githost#1142, githost#1130). Read past 20 only where
     // steps it was allowed and hasn't run stand before one nobody has answered: an index entry and a row each, at
     // most Permission.MAX_OPEN of them.
     rows: { read: 20 + 2 * 20, written: 6 },
@@ -2193,7 +2194,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "{wrote: [{by, at, on: {repoId, number} | null}], goalAt?}: the agent itself, as a delivery hands it what others wrote, at most 20: whom it had asked and who wrote since, it waits for no more, and its home hears (account/run). `goalAt`: when the goal change that delivery tells it of was made, so its goal says it was read. Written only where one of them was asked, or the goal wasn't read yet. 204.",
-    // Past 12 only as it first reads a Not yet, which its home then hears (githost#1142).
+    // Past 12 only as it first reads a Not yet, or a goal given to a session under way, which its home then hears
+    // (githost#1142, githost#1130).
     rows: { read: 30, written: 15 },
   },
   {

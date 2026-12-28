@@ -808,6 +808,9 @@ function parseEvent(v: unknown): StreamEvent | null {
             lastCall,
             // A fact told before facts carried it has none.
             version: isInt(v.version) ? v.version : null,
+            ...(isStr(v.unreadIn) && v.unreadIn !== ""
+              ? { unreadIn: v.unreadIn }
+              : {}),
           }
         : null;
     }
@@ -1366,6 +1369,7 @@ function applyEvent(
         claim: e.claim,
         lastCall: e.lastCall,
         version: e.version,
+        ...(e.unreadIn === undefined ? {} : { unreadIn: e.unreadIn }),
       };
       ListingSql.setGoal(sql, e.accountId, goal, e.at);
       AskedForOps.told(context, e.accountId, goal, e.words);
