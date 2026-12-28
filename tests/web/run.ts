@@ -1151,6 +1151,12 @@ jobs:
           `${path}: ${r.status}`,
         );
       }
+      // A docs page whole, as its file has it, for an agent to read (githost#1111).
+      const whole = await b.get("/docs/using/ci.txt");
+      expect(
+        whole.status === 200 && whole.html.startsWith("# "),
+        `a docs page as text: ${whole.status}`,
+      );
       // The web app manifest: prerendered too, its icons at hashed URLs.
       const m = await b.get("/manifest.webmanifest");
       expect(
