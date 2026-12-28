@@ -241,6 +241,12 @@ export default async function walk(w: LiveWalk): Promise<void> {
       asking.includes(`It has a question for you on ${repo}#${String(number)}`),
       asking.slice(0, 700),
     );
+    check(
+      "and its status is said to be older, not that it has said nothing",
+      asking.includes("No new status since you asked") &&
+        !asking.includes("hasn't said anything"),
+      asking.slice(0, 900),
+    );
     const link = await page
       .getByRole("link", { name: `${repo}#${String(number)}` })
       .first()
