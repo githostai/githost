@@ -22,7 +22,8 @@ const { shown, agents, filtered, what, act } = Astro.props;
 const LONG = 8;
 const label = agents ? "Name, or what you asked for" : "Find a person";
 ---
-{agents && <p class="hint choices-hint">An agent you {act} is told, and reads this {what} when it's next at work.</p>}
+{agents && act === "assign" && <p class="hint choices-hint">An agent you assign is told. If it isn't running and you could start it, it starts on this {what}.</p>}
+{agents && act === "ask" && <p class="hint choices-hint">An agent you ask is told, and reads this {what} when it's next at work.</p>}
 {!filtered && shown > LONG && <input type="search" class="choices-find" placeholder={label} aria-label={agents ? "Find by name, or by what an agent was asked for" : label} autocomplete="off" spellcheck="false" maxlength="100" hidden />}
 <p class="hint choices-none" data-choices-none aria-live="polite"></p>
 <script>
