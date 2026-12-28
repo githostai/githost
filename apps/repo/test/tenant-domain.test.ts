@@ -6046,10 +6046,12 @@ describe("lists", () => {
         await runInDurableObject(
           env.TenantDomain.getByName(o),
           (_: TenantDomain, state: DurableObjectState) => {
-            state.storage.sql.exec(
-              "INSERT INTO team_grants (repo_id, team_id, role) VALUES (99999999, ?, 'read')",
-              Number(teamId),
-            );
+            seeded(state, () => {
+              state.storage.sql.exec(
+                "INSERT INTO team_grants (repo_id, team_id, role) VALUES (99999999, ?, 'read')",
+                Number(teamId),
+              );
+            });
           },
         );
         // A team's own repositories tell nobody on it.
@@ -6161,19 +6163,22 @@ describe("lists", () => {
         const FIRST = 88_000_000;
         await runInDurableObject(
           env.TenantDomain.getByName(o),
-          (_: TenantDomain, { storage }: DurableObjectState) => {
-            for (let i = 0; i < ReachPersonToldOps.COUNTED + 5; i++) {
-              storage.sql.exec(
-                "INSERT INTO repos (repo_id, name, owner_id, visibility) VALUES (?1, 'many-' || ?1, ?2, 'private')",
-                FIRST + i,
-                A.org,
-              );
-              storage.sql.exec(
-                "INSERT INTO team_grants (repo_id, team_id, role) VALUES (?, ?, 'read')",
-                FIRST + i,
-                teamId,
-              );
-            }
+          (_: TenantDomain, state: DurableObjectState) => {
+            const { sql } = state.storage;
+            seeded(state, () => {
+              for (let i = 0; i < ReachPersonToldOps.COUNTED + 5; i++) {
+                sql.exec(
+                  "INSERT INTO repos (repo_id, name, owner_id, visibility) VALUES (?1, 'many-' || ?1, ?2, 'private')",
+                  FIRST + i,
+                  A.org,
+                );
+                sql.exec(
+                  "INSERT INTO team_grants (repo_id, team_id, role) VALUES (?, ?, 'read')",
+                  FIRST + i,
+                  teamId,
+                );
+              }
+            });
           },
         );
         await ok(o, "PUT", place, as("person"));
@@ -6215,12 +6220,12 @@ describe("lists", () => {
         );
         await runInDurableObject(
           env.TenantDomain.getByName(o),
-          (_: TenantDomain, { storage }: DurableObjectState) => {
-            storage.sql.exec(
-              "DELETE FROM team_grants WHERE team_id = ?",
-              teamId,
-            );
-            storage.sql.exec("DELETE FROM repos WHERE repo_id >= ?", FIRST);
+          (_: TenantDomain, state: DurableObjectState) => {
+            const { sql } = state.storage;
+            seeded(state, () => {
+              sql.exec("DELETE FROM team_grants WHERE team_id = ?", teamId);
+              sql.exec("DELETE FROM repos WHERE repo_id >= ?", FIRST);
+            });
           },
         );
         await ok(o, "DELETE", "/reach/teams/" + String(teamId), as("person"));
