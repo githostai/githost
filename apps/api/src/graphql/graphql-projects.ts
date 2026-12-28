@@ -20,7 +20,8 @@ import {
   listAfter,
   listCursor,
   listSearchOf,
-  insideOwner,
+  seenAlone,
+  seenAt,
   listedProjects,
   NEWEST_NUMBER,
   projectByNumber,
@@ -305,21 +306,18 @@ class ProjectData {
   }
 
   /**
-   * Which private Projects a list shows the caller: its own, and the owner's when it isn't outside
-   * the owner's Tenant (TenantClient.standing, as a Project judges it). A job's token, with no seal,
+   * Which private Projects a list shows the caller: its own, and the owner's by its Tenant's word
+   * (TenantClient.standing, as a Project judges it). A job's token, with no seal,
    * is a stranger's. Another owner's private Project linked to a repository shows only to that owner.
    */
   private async seen(ownerId: number): Promise<ProjectsSeen> {
     const viewerId = this.ownId;
     if (this.access.token === undefined || viewerId === ownerId)
-      return { viewerId, insideOf: undefined };
+      return seenAlone(viewerId);
     const word = await TenantClient.standing(this.deps.tenant, {
       tenantId: ownerId,
     });
-    return {
-      viewerId,
-      insideOf: insideOwner(ownerId, word),
-    };
+    return seenAt(viewerId, ownerId, word);
   }
 }
 

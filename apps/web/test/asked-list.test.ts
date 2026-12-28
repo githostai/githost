@@ -236,8 +236,20 @@ void test("a row says what came of it, as Home does", () => {
     saysDone: false,
     said: null,
     question: null,
+    teamWorks: false,
     ...over,
   });
+  for (const [teamWorks, words] of [
+    [true, "Stopped for now, while agents it started work"],
+    [false, "Left off, and isn't done"],
+  ] as const)
+    assert.equal(
+      says(
+        { ended: null },
+        on({ stands: { ...nothing, is: "goal-not-done", who: 5 }, teamWorks }),
+      )?.says,
+      words,
+    );
   assert.equal(
     says({ ended: null }, on({ stands: { ...nothing, is: "asking", who: 5 } }))
       ?.says,

@@ -133,6 +133,7 @@ export async function askedByMe(
           said: a.status,
           question:
             a.withMe?.asked == null ? null : askInMessage(a.withMe.asked.text),
+          teamWorks: a.teamWorks === true,
         },
       ]),
     ),

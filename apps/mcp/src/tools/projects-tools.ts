@@ -14,7 +14,8 @@ import {
 import {
   listAfter,
   listCursor,
-  insideOwner,
+  seenAlone,
+  seenAt,
   listedProjects,
   MAX_PROJECTS_PAGE,
   NEWEST_NUMBER,
@@ -420,8 +421,8 @@ const projects: Tool = {
 };
 
 /**
- * Which private Projects a list shows the caller: the owner's when the caller isn't outside its
- * Tenant (one call on the caller's seal), and a person's own on a full credential without asking.
+ * Which private Projects a list shows the caller: the owner's by its Tenant's word of them (one
+ * call on the caller's seal), and a person's own on a full credential without asking.
  * A fine-grained token stands outside its person's own Tenant, and an agent owns no Projects of its
  * own, so they ask. Another owner's private Project linked to a repository shows only to that owner.
  */
@@ -431,14 +432,14 @@ async function seenBy(
 ): Promise<ProjectsSeen> {
   const p = ctx.principal;
   const viewerId = p.kind === "user" && p.token === null ? p.id : undefined;
-  if (viewerId === ownerId) return { viewerId, insideOf: undefined };
+  if (viewerId === ownerId) return seenAlone(viewerId);
   const word = await ctx.call("repo", (token) =>
     TenantClient.standing(
       { TenantDomain: ctx.bindings.TenantDomain, token },
       { tenantId: ownerId },
     ),
   );
-  return { viewerId, insideOf: insideOwner(ownerId, word) };
+  return seenAt(viewerId, ownerId, word);
 }
 
 // ---- project_view ----
