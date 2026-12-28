@@ -983,7 +983,7 @@ void test("asked in a turn it's still working on, it's said to work, with what i
           asked:
             asking === null
               ? null
-              : { ...question, since: asked, message: null },
+              : { ...question, since: asked, message: null, said: null },
           wroteBack: null,
           reviewed: null,
         },
@@ -1005,7 +1005,7 @@ void test("asked in a turn it's still working on, it's said to work, with what i
   assert.deepEqual(now.asksNow, {
     login: "ada",
     since: 5_000,
-    asked: { ...question, message: null },
+    asked: { ...question, message: null, said: null },
   });
   // One that only reported asks nothing, and between turns its state says whom it waits for.
   assert.equal(head(null).asksNow, null);

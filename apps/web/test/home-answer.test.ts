@@ -1180,6 +1180,19 @@ void test("a list of agents stopped by one computer leads to it, whoever's they 
   assert.equal(at(on("r1", 2), on("r2", 3)), null);
 });
 
+void test("agents whose computer was removed lead to the list that says why, as it has no page anymore (githost#1156)", () => {
+  const said = needSaid(
+    needs([
+      group("computer-removed", 2, { machine: { id: "r1", owner: null } }),
+    ]),
+    { need: "stuck", why: "computer-removed" },
+    "mara",
+    when,
+  );
+  assert.deepEqual(said?.at, { kind: "computers", id: "r1", org: null });
+  assert.match(said.detail ?? "", /turning it on won't bring them back/);
+});
+
 void test("an agent in a window githost can't open is said to read its words only once that's open (githost#981)", () => {
   const idle = { need: "idle" as const };
   const detail = (...windows: Agent["window"][]) =>

@@ -10,7 +10,8 @@ import { shortRef } from "./format.ts";
 export interface WentOut {
   readonly environment: string;
   /**
-   * `live`: it's what's there, or in it. `over`: it was there, and what's there now is without it, or nothing is.
+   * `live`: it's what's there, or in it: its commit is, which a later one may have changed again, so no page says that
+   * visitors see it (githost#1136). `over`: it was there, and what's there now is without it, or nothing is.
    * `replaced`: it was there, and nobody can say whether what's there now has it. `unseen`: githost saw something else go
    * out there last, from before this. `unsure`: something went out there since, and nobody can say whether it has this.
    */
@@ -29,8 +30,10 @@ export interface WentOut {
   readonly site?: WentOut["open"];
   /** What the deployment wrote as it went, where it said. */
   readonly log: string | undefined;
-  /** When its deployment began; for `unseen` and `unsure`, the one that's there. */
+  /** When its deployment began; for `unseen`, `unsure` and `along`, the one that's there. */
   readonly at: number;
+  /** For `live`: it's there with a later deployment than its own, so when it first went out isn't known. */
+  readonly along?: true | undefined;
   /** For `unseen` and `unsure`: who put there what's there, whom to ask; undefined where that isn't known. */
   readonly by?: "workflow" | number | undefined;
   /** For those two: the branch or tag it was put there from, where its deployment says one. */
@@ -96,6 +99,7 @@ const liveIn = (d: Standing): WentOut => ({
   open: opens(d.environmentUrl),
   log: web(d.logUrl)?.href,
   at: d.createdAt,
+  along: true,
 });
 
 /** Each place's newest of `deployed` (newest first), production's first. */
@@ -258,7 +262,7 @@ export function inShort(places: readonly WentOut[]): InShort | undefined {
   if (first === undefined) return undefined;
   const on = onPlace(first.environment);
   const words: Record<WentOut["now"], string> = {
-    live: `online${on} now`,
+    live: `it went online${on}`,
     going: `going online${on} now`,
     waits: `waiting to go online${on}`,
     failed: `not online${on}: putting it there failed`,

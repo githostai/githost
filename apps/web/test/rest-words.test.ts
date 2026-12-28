@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { askWords, type AskedThere } from "../src/lib/account/ask-words.ts";
 import {
   restAsLeft,
   restIds,
@@ -542,4 +543,53 @@ void test("a review that's in is waited for no more, whether or not the agent ha
     ),
     null,
   );
+});
+
+void test("a question it asked the reader in a comment is said in its words, wherever in the comment it stands (githost#1160)", () => {
+  const report = "The front page is up, and here is what changed. ".repeat(12);
+  const question = "@mona Shall I take the old one down?";
+  const inbox: AskedThere[] = [
+    {
+      repoId: 1,
+      type: "Issue",
+      number: 12,
+      mentions: [
+        {
+          by: AGENT,
+          passages: [question],
+          wrote: { what: "comment", id: 31 },
+          whole: { text: `${report}\n\n${question}`, paragraphs: 2 },
+        },
+      ],
+      over: null,
+    },
+  ];
+  const asked = (account: number, thing: string) => {
+    const r = restWords(
+      rest({
+        on: ["mention"],
+        what: [{ on: "mention", account, repoId: 1, thing, asks: true }],
+      }),
+      (id) =>
+        id === 3
+          ? { login: "mona", href: "/mona" }
+          : id === 4
+            ? { login: "ada", href: "/ada" }
+            : undefined,
+      repo,
+      {
+        askedOn: (id, on) =>
+          id === 3 ? askWords(inbox, AGENT, on, "mona") : null,
+      },
+    );
+    return r?.kind === "waiting" ? r.asked?.said : undefined;
+  };
+  // Linked at that comment, which may be far down the issue.
+  assert.deepEqual(asked(3, "issue/12"), {
+    words: "Shall I take the old one down?",
+    href: "/harbor/host/issues/12#issuecomment-31",
+  });
+  assert.equal(asked(3, "issue/13"), null);
+  // Asked of somebody else: the reader's Inbox isn't where that is.
+  assert.equal(asked(4, "issue/12"), null);
 });
