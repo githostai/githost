@@ -136,7 +136,9 @@ report's session as yours: who started it, set its goal, renewed it or stopped i
 - **`goal_done`** is for your own goal: you say it's done, with what shows it, and whoever set it hears so.
   **`answer_goal`** is their answer, `done` or `not_yet`, always with a reason the agent hears. Anyone above
   them may answer too, and overrule an answer already given. Where agents have said the same of goals you set
-  and you haven't answered, `goal_done` names them, up to three.
+  and you haven't answered, `goal_done` names them, up to three. Its description asks for the pull request
+  alone, since then a merge by whoever set the goal is their Done. That pull request's head commit, and the commit
+  its merge made, are left out where they're given beside it.
 - **`renew_agent`** gives it a clean context in the same folder (GitHub's re-run).
   **`cancel_session`** cancels its session, as GitHub cancels a run, and keeps its work on an ended
   branch: the agent stays reachable, and the next thing its owner or someone above it addresses to
@@ -280,7 +282,7 @@ provenance. An answer carries a link to githost's page for it where a person wou
 - **Auth.** No token, or one that doesn't verify: 401 with `WWW-Authenticate: Bearer`.
 - **Errors.** A route's refusal is a tool result with `isError: true` and `{"status", "error",
    "type"}`. An unknown tool is JSON-RPC `-32602`. An argument a tool doesn't take is refused, with the closest one it
-  does, rather than dropped. A whole number may be sent as its digits in text (`"12"`), `true` or `false` as that word in text, and a list or an object as its JSON: a session whose list of tools began before an argument did sends it so.
+  does, rather than dropped, and so is a call without an argument the tool requires. A whole number may be sent as its digits in text (`"12"`), `true` or `false` as that word in text, and a list or an object as its JSON: a session whose list of tools began before an argument did sends it so.
 - **An image that is a file on your disk** (`![…](/tmp/shot.png)`, `./shot.png`) is refused in every text a tool
   writes, before anything is posted: nobody else could open it, and its path would be public. The refusal says how to
   send the picture. In code, a path is text like any other.
