@@ -143,7 +143,15 @@ async function passMessage(
 ): Promise<void> {
   const text = d.state?.now.message;
   const id = d.subject.id;
-  if (d.actor === null || text === undefined || id === undefined) return;
+  // githost's word that the person closed the retired agent's own question isn't anybody's message, and whoever
+  // stands in never asked it: on 73 the heir's Inbox refused its id, and nobody missed it.
+  if (
+    d.actor === null ||
+    text === undefined ||
+    id === undefined ||
+    d.subject.closed === true
+  )
+    return;
   const sender = await context.ports.heir.sender(
     context.directory,
     d.actor.accountId,
