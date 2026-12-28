@@ -82,6 +82,13 @@ export function cameOf(
   }
 }
 
+/** What the reader put aside themself. */
+export const ASIDE = {
+  replaced: { came: "aside", says: "You gave the agent another job" },
+  "taken-away": { came: "aside", says: "You took the job back" },
+  retired: { came: "aside", says: "You retired the agent" },
+} as const satisfies Readonly<Record<string, CameOf>>;
+
 /**
  * How a request ended whose agent was taken off it. Said to be done and never answered (`claimed`) isn't "not done": nobody
  * looked. One the reader ended themself (`byYou`) went as they wanted, so it's no news of something gone wrong.
@@ -91,14 +98,7 @@ export function endedWithout(
   claimed: boolean,
   byYou = false,
 ): CameOf {
-  if (byYou && ended !== "retired")
-    return {
-      came: "aside",
-      says:
-        ended === "replaced"
-          ? "You gave the agent another job"
-          : "You took the job back",
-    };
+  if (byYou) return ASIDE[ended];
   const says =
     ended === "taken-away"
       ? "Not done: the job was taken back"

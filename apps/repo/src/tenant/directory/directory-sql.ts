@@ -9,6 +9,7 @@ import migration0016 from "../../../migrations/directory/0016-has-issues.sql";
 import migration0017 from "../../../migrations/directory/0017-is-template.sql";
 import migration0018 from "../../../migrations/directory/0018-public-by-pushed.sql";
 import migration0019 from "../../../migrations/directory/0019-failing-by-pushed.sql";
+import migration0020 from "../../../migrations/directory/0020-retired-by.sql";
 import topics0001 from "../../../migrations/directory-topics/0001-topics.sql";
 import sinceMigration0001 from "../../../migrations/directory-since/0001-initial.sql";
 import * as ChainSince from "@githost/lib/chain-since";
@@ -50,6 +51,12 @@ const directoryMigrations: readonly Migration[] = [
     version: 19,
     name: "failing-by-pushed",
     sql: migration0019,
+  },
+  {
+    aspect: "directory",
+    version: 20,
+    name: "retired-by",
+    sql: migration0020,
   },
   // Its own aspect, starting at 1, so it waits on no other change to the directory aspect's numbers.
   { aspect: "directory-topics", version: 1, name: "topics", sql: topics0001 },
@@ -467,11 +474,17 @@ function renameAccount(
     .toArray()[0];
 }
 
-/** The agent retired at `at`, for good: the first time stands. */
-function retireAccount(sql: SqlStorage, accountId: number, at: number): void {
+/** The agent retired at `at`, by whom `by` names, for good: the first time stands. */
+function retireAccount(
+  sql: SqlStorage,
+  accountId: number,
+  at: number,
+  by: number | null,
+): void {
   sql.exec(
-    "UPDATE accounts SET retired_at = ? WHERE account_id = ? AND retired_at IS NULL",
+    "UPDATE accounts SET retired_at = ?, retired_by = ? WHERE account_id = ? AND retired_at IS NULL",
     at,
+    by,
     accountId,
   );
 }
@@ -479,7 +492,7 @@ function retireAccount(sql: SqlStorage, accountId: number, at: number): void {
 /** The agent isn't retired after all: its account went back to before it was. */
 function unretireAccount(sql: SqlStorage, accountId: number): void {
   sql.exec(
-    "UPDATE accounts SET retired_at = NULL WHERE account_id = ? AND retired_at IS NOT NULL",
+    "UPDATE accounts SET retired_at = NULL, retired_by = NULL WHERE account_id = ? AND retired_at IS NOT NULL",
     accountId,
   );
 }
@@ -579,6 +592,18 @@ function selectRetiredAt(sql: SqlStorage, accountId: number): number | null {
         accountId,
       )
       .toArray()[0]?.at ?? null
+  );
+}
+
+/** Who retired the account; null where nobody did, or that isn't known here. */
+function selectRetiredBy(sql: SqlStorage, accountId: number): number | null {
+  return (
+    sql
+      .exec<{ readonly by: number | null }>(
+        'SELECT retired_by AS "by" FROM accounts WHERE account_id = ?',
+        accountId,
+      )
+      .toArray()[0]?.by ?? null
   );
 }
 
@@ -905,6 +930,7 @@ export {
   selectChain,
   selectSince,
   selectRetiredAt,
+  selectRetiredBy,
   selectRetired,
   selectAssigned,
   setChecks,

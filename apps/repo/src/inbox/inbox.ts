@@ -942,15 +942,20 @@ interface SubscriptionsAnswer {
   readonly next: string | null;
 }
 
+/** A watch that answers once, as something its principal waits on. */
+interface WatchWaits {
+  readonly repoId: number;
+  /** What it's on: `run/41`, `commit/<sha>`, `issue/12` or `pull/7`. */
+  readonly thing: string;
+  /** When it stops counting as waiting, in ms. */
+  readonly until: number;
+}
+
 /** `GET /watches/waiting`: the watch that answers once the principal waits on longest; null for none. */
 interface WatchesWaiting {
-  readonly waiting: {
-    readonly repoId: number;
-    /** What it's on: `run/41`, `commit/<sha>`, `issue/12` or `pull/7`. */
-    readonly thing: string;
-    /** When it stops counting as waiting, in ms. */
-    readonly until: number;
-  } | null;
+  readonly waiting: WatchWaits | null;
+  /** The newest others (inbox-domain.ts MAX_WAITS in all), for whoever knows that the first doesn't count (githost#1161). */
+  readonly others: readonly WatchWaits[];
 }
 
 interface WatchesAnswer {
@@ -1315,6 +1320,7 @@ export type {
   SubscriptionsAnswer,
   WatchesAnswer,
   WatchesWaiting,
+  WatchWaits,
   MutesAnswer,
   MutePut,
   DevicesAnswer,

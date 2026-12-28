@@ -32,6 +32,7 @@
 // afterwards, from the `clock` this writes (demo-team runs it). Commit dates and reported turns say their own hours. Each step that fails
 // warns on stderr and the rest go on. Writes <workdir>/seed.json: mara's token and session, the runner's credential
 // and the live sessions, which demo-team.ts reports every minute so the runner reads as up.
+import { turnId } from "../packages/lib/test/turn-id.ts";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
@@ -1819,7 +1820,7 @@ for (const m of TEAM) {
     if (t === undefined) return;
     const n = Math.min(20, Math.max(3, Math.round(m.spend / 8)));
     const turns = Array.from({ length: n }, (_, i) => ({
-      turn: `${m.name}-${String(i).padStart(3, "0")}`,
+      turn: turnId(m.name, i + 1),
       state:
         i === n - 1 && m.end !== "running" && m.end !== "unheard"
           ? "idle"
@@ -2022,7 +2023,7 @@ const crewSpend = async (name: string, usd: number, m: number) => {
     {
       turns: [
         {
-          turn: `${name}-000`,
+          turn: turnId(name),
           state: "working",
           at: ago(m),
           usage: [{ model: "claude-opus-5-5", requests: 6, ...tokensFor(usd) }],
@@ -2393,7 +2394,7 @@ function coming(): void {
         session,
         turns: [
           {
-            turn: `${name}-end`,
+            turn: turnId(`${name}-end`),
             state: "idle",
             at: new Date().toISOString(),
             usage: [],
@@ -2655,7 +2656,7 @@ function breakfast(it: Finished): void {
       session: String(sessions.get(name)),
       turns: [
         {
-          turn: `${name}-end`,
+          turn: turnId(`${name}-end`),
           state: "idle",
           at: new Date().toISOString(),
           usage: [],
@@ -3297,7 +3298,7 @@ at(6, "runner-cloud asks mara", async () => {
       session,
       turns: [
         {
-          turn: `runner-cloud-asks-${String(turn)}`,
+          turn: turnId("cloud-asks", turn + 1),
           state: "idle",
           at: new Date().toISOString(),
           usage: [],

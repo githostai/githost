@@ -449,7 +449,7 @@ describe("REST v3 agent sessions", () => {
       body: {
         turns: [
           {
-            turn: "t1",
+            turn: "w-RITER_0123.1",
             state: "idle",
             at: "2026-12-15T00:00:00Z",
             usage: [
@@ -472,7 +472,7 @@ describe("REST v3 agent sessions", () => {
       session: SESSION,
       turns: [
         {
-          turn: "t1",
+          turn: "w-RITER_0123.1",
           state: "idle",
           at: Date.parse("2026-12-15T00:00:00Z"),
           usage: [
