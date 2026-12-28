@@ -3,7 +3,7 @@
 // them, is in docs/contributing/runners.md ("Making a release").
 //
 //   node scripts/release/cut.ts draft <version> <commit>      builds it on GitHub and drafts the release
-//   node scripts/release/cut.ts watch <run>                   waits for a run, and starts again what GitHub cancelled
+//   node scripts/release/cut.ts watch <run>                   waits for a run, and starts again what GitHub had no machine for
 //   node scripts/release/cut.ts check <version> <notes.md> [<run>]    everything publish asks of a draft, and nothing changed
 //   node scripts/release/cut.ts publish <version> <notes.md> [<run>]  publishes it, and tries what's published
 //
@@ -30,6 +30,7 @@ interface Job {
   name: string;
   status: string;
   conclusion: string;
+  steps: readonly unknown[];
 }
 interface Run {
   databaseId: number;
@@ -152,7 +153,10 @@ async function draft(version: string, from: string): Promise<void> {
   throw new Error("the run was asked for and isn't listed");
 }
 
-/** Whether everything passed. A job GitHub cancelled had no machine or ran out of time: it's started again. */
+/**
+ * Whether everything passed. A cancelled job with no steps never had a machine: it's started again. One with steps ran
+ * out of time, or somebody stopped it, and would only do so again.
+ */
 async function watch(id: string): Promise<boolean> {
   for (;;) {
     let seen: { status: string; conclusion: string; jobs: Job[] };
@@ -166,12 +170,16 @@ async function watch(id: string): Promise<boolean> {
       continue;
     }
     if (seen.status === "completed") {
-      const bad = seen.jobs.filter((j) => j.conclusion === "failure");
+      const bad = seen.jobs.filter(
+        (j) =>
+          j.conclusion === "failure" ||
+          (j.conclusion === "cancelled" && j.steps.length > 0),
+      );
       if (seen.conclusion === "success" || bad.length > 0) {
         for (const j of seen.jobs) console.log(`${j.conclusion}\t${j.name}`);
         return bad.length === 0;
       }
-      console.log("cancelled by GitHub: starting those jobs again");
+      console.log("GitHub had no machine for a job: starting it again");
       gh("run", "rerun", id, "-R", REPO, "--failed");
     }
     await sleep(30_000);

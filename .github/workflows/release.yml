@@ -312,7 +312,8 @@ jobs:
     needs: build
     if: "!cancelled() && (needs.build.result == 'success' || inputs.tries != '')"
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    # A Mac with Intel takes 43 to 50 minutes with nothing wrong, and the others up to 43.
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
