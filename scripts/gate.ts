@@ -55,6 +55,7 @@ import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { build, stopBuilds, targetDir } from "./build.ts";
+import { type Chrome, startChrome } from "./chrome-endpoint.ts";
 import { checkPaths } from "./paths.ts";
 import { checkSources } from "./sources.ts";
 import { env } from "./env.ts";
@@ -135,6 +136,8 @@ interface Suite {
   build?: boolean | undefined;
   /** Runs against the built binaries and web UI (GITHOST_PREBUILT). */
   prebuilt?: boolean | undefined;
+  /** Checks pages in the Chrome $PROGRAM_BROWSER names: given one where that isn't set (scripts/chrome-endpoint.ts). */
+  chrome?: boolean | undefined;
   env?: (() => Record<string, string | undefined>) | undefined;
   /** Whether this checkout has it. */
   when?: (() => boolean) | undefined;
@@ -160,6 +163,7 @@ const apiSuites: Suite[] = process.argv.includes("--no-api-shards")
         group: "api",
         cmd: [node, "tests/api/run.ts", "--serve"],
         prebuilt: true,
+        chrome: true,
       },
     ]
   : (
@@ -173,6 +177,7 @@ const apiSuites: Suite[] = process.argv.includes("--no-api-shards")
       group: "api",
       cmd: [node, "tests/api/run.ts", "--serve", flag, parts],
       prebuilt: true,
+      chrome: true,
       after: i === 2 ? "api/1" : undefined,
     }));
 /**
@@ -371,6 +376,7 @@ const SUITES: Suite[] = [
     name: "web",
     cmd: [node, "tests/web/run.ts", "--serve"],
     prebuilt: true,
+    chrome: true,
   },
   {
     name: "battery",
@@ -406,6 +412,7 @@ const SUITES: Suite[] = [
       ),
     ],
     prebuilt: true,
+    chrome: true,
   },
   // Sign-in with GitHub, Google and OIDC against a local mock IdP (tests/signin/): the flows, the
   // join policy, the claim and the refusals; real-browser flows too.
@@ -413,6 +420,7 @@ const SUITES: Suite[] = [
     name: "signin",
     cmd: [node, "tests/signin/run.ts", "--serve"],
     prebuilt: true,
+    chrome: true,
   },
   // The real GitHub CLI (pinned; tests/gh/fetch-gh.ts fetches it once per machine) and GitHub's
   // own MCP server (pinned; tests/fetch-pinned.ts) against its own serve.
@@ -953,12 +961,58 @@ function runSuite(s: Suite): Promise<Result> {
             log: "",
             why: "the gate was stopped",
           })
-        : runSuiteNow(s, held.env)
+        : withChrome(s, held.env)
     ).finally(() => {
       held.release();
       release();
     });
   });
+}
+/** The suite, with a Chrome of its own where it checks pages in one and none is named. */
+async function withChrome(
+  s: Suite,
+  turnEnv: Record<string, string>,
+): Promise<Result> {
+  if (s.chrome !== true || env("PROGRAM_BROWSER") !== undefined)
+    return runSuiteNow(s, turnEnv);
+  const profile = join(run, `${s.name.replace("/", "-")}-chrome`);
+  mkdirSync(profile);
+  scratch.add(profile);
+  let chrome: Chrome | undefined;
+  try {
+    chrome = await startChrome(profile);
+    live.add(chrome.process);
+  } catch (e) {
+    const why = `no browser for its pages: ${(e as Error).message}`;
+    // Nobody reads a passed suite's log on GitHub, so a check skipped there is one nobody knows is missing.
+    if (process.env.GITHUB_ACTIONS === "true") {
+      say(`${s.name} FAILED (${why})`);
+      return { name: s.name, ok: false, secs: "0", log: "", why };
+    }
+    say(`${s.name}: ${why}. Its browser checks are skipped`);
+  }
+  try {
+    return await runSuiteNow(
+      s,
+      chrome === undefined
+        ? turnEnv
+        : { ...turnEnv, PROGRAM_BROWSER: chrome.endpoint },
+    );
+  } finally {
+    if (chrome !== undefined) {
+      live.delete(chrome.process);
+      try {
+        process.kill(-chrome.process.pid!, "SIGKILL");
+      } catch {}
+    }
+    rmSync(profile, {
+      recursive: true,
+      force: true,
+      maxRetries: 5,
+      retryDelay: 100,
+    });
+    scratch.delete(profile);
+  }
 }
 function runSuiteNow(
   s: Suite,
