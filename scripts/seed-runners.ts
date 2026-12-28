@@ -18,6 +18,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { joinComputer } from "../tests/runner/join.ts";
 import { stated } from "../tests/runner/stated.ts";
+import { turnId } from "../packages/lib/test/turn-id.ts";
 
 export interface SeedRunnersArgs {
   base: string;
@@ -524,7 +525,7 @@ export async function seedRunners(a: SeedRunnersArgs): Promise<SeedRunnersIds> {
       output: number,
       read: number,
     ) => ({
-      turn: `t${String(++n).padStart(4, "0")}-${at}`,
+      turn: turnId("builder-7", ++n),
       state,
       at: ago(at),
       usage: [
@@ -614,7 +615,7 @@ export async function seedRunners(a: SeedRunnersArgs): Promise<SeedRunnersIds> {
       {
         turns: [
           {
-            turn: "scout-survey-1",
+            turn: turnId("scout-survey"),
             state: "idle",
             // After the $0.50 above, which the ledger orders by time: a turn dated before the money
             // that let it run would leave scout out of budget since it was made, not since this turn.

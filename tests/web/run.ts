@@ -40,6 +40,7 @@ import {
   claimIdp,
   signInByLink,
 } from "../signin/claim.ts";
+import { turnId } from "../../packages/lib/test/turn-id.ts";
 
 /** The environment variable `k`, or `fallback` where it's unset or empty. */
 /** A page with each login and path read as its text: Path's parts (components/Path.astro) joined again. */
@@ -17631,7 +17632,7 @@ export function register(on) {
           body: {
             turns: [
               {
-                turn: "t1",
+                turn: turnId("t1"),
                 state: "idle",
                 at: new Date().toISOString(),
                 // Opus 5.5's output is $20 a million tokens.

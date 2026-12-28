@@ -2529,19 +2529,20 @@ void describe("the goal", () => {
     try {
       s.setSession(sessionAt(started));
       const store = memoryStore();
-      // Left by a plugin from before kept turns named their githost, by a session on another one.
+      // Left by a session on another githost, before whose it was was known.
       const theirs = {
         at: new Date().toISOString(),
         turns: [
           {
-            turn: "x",
+            turn: "their-writer.1",
+            session: "59b420389289d9d980e1",
             state: "idle",
             at: new Date().toISOString(),
             usage: [{ model: "m", input_tokens: 1, output_tokens: 1 }],
           },
         ],
       };
-      await store.set("unsent/59b420389289d9d980e1", theirs);
+      await store.set("uncounted/their-writer", theirs);
       const me = {
         writer: "w",
         who: undefined,
@@ -2551,7 +2552,7 @@ void describe("the goal", () => {
       const h = host(s, new Session());
       assert.equal(await resend(store, reporter(h), me, () => new Date()), 0);
       assert.equal(s.usage.length, 0);
-      assert.deepEqual(store.held.get("unsent/59b420389289d9d980e1"), theirs);
+      assert.deepEqual(store.held.get("uncounted/their-writer"), theirs);
     } finally {
       await s.close();
     }
@@ -3184,15 +3185,21 @@ void describe("metering", () => {
     await m.completed();
     // The session dies here, with githost away: what it used is on disk, and only that.
     assert.deepEqual([...store.held.keys()], [`uncounted/${m.writer}`]);
-    // Another agent's left on the same computer, by a plugin from before githost#541, is refused,
+    // Another agent's left on the same computer, whose it is not known, is refused,
     // and stays for that agent's next session.
     const theirs = {
       at: at.toISOString(),
       turns: [
-        { turn: "x", state: "idle", at: at.toISOString(), usage: [used("m")] },
+        {
+          turn: "their-writer.1",
+          session: "s2",
+          state: "idle",
+          at: at.toISOString(),
+          usage: [used("m")],
+        },
       ],
     };
-    await store.set("unsent/s2", theirs);
+    await store.set("uncounted/their-writer", theirs);
     // One older than a week is dropped unsent.
     await store.set("uncounted/old", { at: "2026-12-01T00:00:00Z", turns: [] });
     down = false;
@@ -3205,13 +3212,16 @@ void describe("metering", () => {
     assert.equal(await resend(store, report, me, () => at), 1);
     assert.equal(counted.length, 1);
     assert.deepEqual(counted[0]?.usage, [used("claude-opus-5-5", 3)]);
-    assert.deepEqual([...store.held.keys()], ["unsent/s2"]);
-    assert.deepEqual(store.held.get("unsent/s2"), theirs);
+    assert.deepEqual([...store.held.keys()], ["uncounted/their-writer"]);
+    assert.deepEqual(store.held.get("uncounted/their-writer"), theirs);
     // Sent again by another session: nothing left to send.
     assert.equal(await resend(store, report, me, () => at), 0);
     assert.equal(counted.length, 1);
     // A process's own set is its meter's to send, never resend's.
-    await store.set(`uncounted/${me.writer}`, store.held.get("unsent/s2"));
+    await store.set(
+      `uncounted/${me.writer}`,
+      store.held.get("uncounted/their-writer"),
+    );
     down = true;
     assert.equal(await resend(store, report, me, () => at), 0);
   });

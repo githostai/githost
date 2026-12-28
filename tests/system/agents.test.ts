@@ -19,6 +19,7 @@ import {
   summarizeCount,
 } from "./subrequests.ts";
 import { holdSuiteRows } from "./rows.ts";
+import { turnId } from "../../packages/lib/test/turn-id.ts";
 
 const ROOT = join(import.meta.dirname, "../..");
 const PERSON = "ines";
@@ -485,7 +486,7 @@ void describe("an agent makes, runs and retires another", () => {
     await rest("POST", `/api/v3/user/sessions/${session}/usage`, clerk, {
       turns: [
         {
-          turn: "turn-1",
+          turn: turnId("turn"),
           state: "idle",
           at: new Date().toISOString(),
           usage: [

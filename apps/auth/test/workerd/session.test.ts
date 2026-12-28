@@ -95,6 +95,7 @@ import {
 } from "./replay.ts";
 import { countRowsAt, expectWithinRoute } from "./rows-at.ts";
 import { callsWithin, expectWithin, spentBy } from "./rows-spent.ts";
+import { turnId } from "../../../../packages/lib/test/turn-id.ts";
 
 /** Matchers, typed (vitest types them `any`). */
 const anyNumber: unknown = expect.any(Number);
@@ -8641,7 +8642,7 @@ describe("a Claude limit that may have lifted before its reset (githost#1049)", 
         session: id,
         turns: [
           {
-            turn,
+            turn: turnId(turn),
             state: "idle",
             at,
             usage: [
@@ -9467,7 +9468,7 @@ describe("a session's run, for its supervisors", () => {
             session: id,
             turns: [
               {
-                turn,
+                turn: turnId(turn),
                 state: "idle",
                 at,
                 usage: [
@@ -10771,7 +10772,7 @@ describe("the wake check", () => {
           session: id,
           turns: [
             {
-              turn: "t" + String(at),
+              turn: turnId("t", at),
               state: "working",
               at: Date.now(),
               usage: [],
@@ -10838,7 +10839,7 @@ describe("the wake check", () => {
         {
           session: id,
           turns: [
-            { turn: "t-" + from, state: "working", at: Date.now(), usage: [] },
+            { turn: turnId(from), state: "working", at: Date.now(), usage: [] },
           ],
         },
       );
@@ -10859,7 +10860,9 @@ describe("the wake check", () => {
         // Its turn ends, so that the next one is heard as new.
         await call(AGENT, await seal("agent"), "POST", "/session/usage", {
           session: id,
-          turns: [{ turn: "end", state: "idle", at: Date.now(), usage: [] }],
+          turns: [
+            { turn: turnId("end"), state: "idle", at: Date.now(), usage: [] },
+          ],
         });
     }
   });
@@ -11190,7 +11193,9 @@ describe("the wake check", () => {
     await move(moveOf(id, 1, "running"));
     await call(AGENT, await seal("agent"), "POST", "/session/usage", {
       session: id,
-      turns: [{ turn: "t1", state: "working", at: Date.now(), usage: [] }],
+      turns: [
+        { turn: turnId("t1"), state: "working", at: Date.now(), usage: [] },
+      ],
     });
     const answer = await call(
       AGENT,
@@ -13540,7 +13545,7 @@ describe("the owner's list", () => {
         "/session/usage",
         {
           session: id,
-          turns: [{ turn: "f" + String(turns), state, at, usage: [] }],
+          turns: [{ turn: turnId("f", turns), state, at, usage: [] }],
         },
       );
       expect(said.status, JSON.stringify(said.body)).toBe(200);
@@ -13964,7 +13969,7 @@ describe("the owner's list", () => {
           session: id,
           turns: [
             {
-              turn: "t" + String(n),
+              turn: turnId("t", n),
               state,
               at: Date.now(),
               usage: [],
@@ -14192,9 +14197,7 @@ describe("the owner's list", () => {
           "/session/usage",
           {
             session: id,
-            turns: [
-              { turn: "t" + String(n), state, at: Date.now(), usage: [] },
-            ],
+            turns: [{ turn: turnId("t", n), state, at: Date.now(), usage: [] }],
           },
         );
         expect(answer.status, JSON.stringify(answer.body)).toBe(200);
@@ -14694,7 +14697,7 @@ describe("retention", () => {
           session,
           turns: [
             {
-              turn: "t-" + session,
+              turn: turnId(session),
               state: "idle",
               at: Date.now(),
               usage: [
@@ -14722,7 +14725,7 @@ describe("retention", () => {
             session,
             turns: [
               {
-                turn: "t-old",
+                turn: turnId("old"),
                 state: "idle",
                 at: 1,
                 usage: [

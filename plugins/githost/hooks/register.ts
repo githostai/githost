@@ -6401,11 +6401,6 @@ export const settler =
  */
 const UNCOUNTED = "uncounted/";
 /**
- * Where plugins before githost#541 kept a session's turns, by session, and only after a report
- * failed. Read until what they kept has aged out (UNSENT_DAYS after this lands), then this goes.
- */
-const UNSENT = "unsent/";
-/**
  * Kept this long after its process last wrote it at most. githost takes a session's turns for as
  * long after its end (its `LATE_TURNS_MS`), unless it has pruned the session sooner; past either it
  * answers that it never will (isGone), and the turns are dropped then. Counting once doesn't rest on
@@ -7173,15 +7168,13 @@ export function runnersWho(
 }
 
 /** A kept set as it's read back: nothing where it isn't one. */
-function keptSetOf(key: string, value: unknown): KeptSet | undefined {
+function keptSetOf(value: unknown): KeptSet | undefined {
   if (
     !isObj(value) ||
     typeof value.at !== "string" ||
     !Array.isArray(value.turns)
   )
     return undefined;
-  // Before githost#541 a key named the session, and its turns didn't.
-  const session = key.startsWith(UNSENT) ? key.slice(UNSENT.length) : null;
   const turns: KeptTurn[] = [];
   for (const t of value.turns as unknown[]) {
     if (!isObj(t) || typeof t.turn !== "string" || !Array.isArray(t.usage))
@@ -7191,7 +7184,7 @@ function keptSetOf(key: string, value: unknown): KeptSet | undefined {
       state: t.state === "idle" ? "idle" : "working",
       at: typeof t.at === "string" ? t.at : value.at,
       usage: t.usage as Usage[],
-      session: typeof t.session === "string" ? t.session : session,
+      session: typeof t.session === "string" ? t.session : null,
       conversation: typeof t.conversation === "string" ? t.conversation : null,
     });
   }
@@ -7234,9 +7227,9 @@ export async function resend(
 ): Promise<number> {
   let sent = 0;
   for (const key of await store.keys()) {
-    if (!key.startsWith(UNCOUNTED) && !key.startsWith(UNSENT)) continue;
+    if (!key.startsWith(UNCOUNTED)) continue;
     if (key === UNCOUNTED + me.writer) continue;
-    const kept = keptSetOf(key, await store.get(key));
+    const kept = keptSetOf(await store.get(key));
     if (
       kept === undefined ||
       !(now().getTime() - Date.parse(kept.at) < UNSENT_DAYS * 86_400_000) ||
@@ -7290,7 +7283,7 @@ export async function resend(
       }
     }
     // Written again by its own process meanwhile: that's newer than anything here.
-    const again = keptSetOf(key, await store.get(key));
+    const again = keptSetOf(await store.get(key));
     if (again === undefined || again.at === kept.at)
       if (left.length === 0) await store.delete(key);
       else if (left.length < kept.turns.length)

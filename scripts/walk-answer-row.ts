@@ -2,6 +2,7 @@
 // what became of the answer, and never asks again. Three made-up agents have each asked mara something and stopped.
 import { joinComputer } from "../tests/runner/join.ts";
 import type { Walk } from "./look.ts";
+import { turnId } from "../packages/lib/test/turn-id.ts";
 
 const ASKS = [
   ["kelp-count", "Count bed 4 again tonight, or wait for the weekend?"],
@@ -76,7 +77,7 @@ export default async function walk(w: Walk): Promise<void> {
       post(`/api/v3/user/sessions/${String(id)}/usage`, its, {
         turns: [
           {
-            turn: `turn-${String(state === "working" ? ++turns : turns)}`,
+            turn: turnId("walk", state === "working" ? ++turns : turns),
             state,
             at: new Date().toISOString(),
             usage: [],
