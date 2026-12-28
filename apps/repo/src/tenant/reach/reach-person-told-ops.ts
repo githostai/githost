@@ -1,5 +1,6 @@
 // A person told that somebody else changed what they may do here (githost#1175): a role on a repository given, raised,
-// lowered or removed; made an owner, or a member again; put on a team or taken off; removed from the organization.
+// lowered or removed; made an owner, or a member again; put on a team or taken off; removed from the organization; a role on a Project
+// (queued by ../projects/tenant-projects-told-ops.ts).
 // What a person must accept reaches them as an invitation (reach-invited-ops.ts). These apply at once, and told them
 // nothing. An agent's own role is told in reach-agent-told-ops.ts.
 //
@@ -25,6 +26,7 @@ import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Inbox from "../../inbox/inbox.ts";
 import * as DirectorySql from "../directory/directory-sql.ts";
+import type { ProjectRole } from "../../projects/projects.ts";
 import type * as Tenant from "../tenant.ts";
 import * as ReachAgentToldOps from "./reach-agent-told-ops.ts";
 import * as ReachSql from "./reach-sql.ts";
@@ -41,6 +43,16 @@ type Changed =
       readonly kind: "team";
       readonly teamId: number;
       readonly from: Reach.TeamRole | null;
+    }
+  | {
+      readonly kind: "project";
+      readonly projectId: number;
+      readonly number: number;
+      readonly from: ProjectRole | null;
+      /** As the Project said a moment before (tenant-projects-told-ops.ts): this Tenant keeps no Project's roles. */
+      readonly to: ProjectRole | null;
+      /** The most they hold there without it: as a member, through a team, or as anyone does. */
+      readonly besides: ProjectRole | null;
     }
   | {
       readonly kind: "org";
@@ -78,7 +90,10 @@ function queue(
 ): void {
   if (isAgentId(change.accountId)) return;
   const { from, kind } = change.changed;
-  if (change.accountId === change.by && (from !== null || kind === "team"))
+  if (
+    change.accountId === change.by &&
+    (from !== null || kind === "team" || kind === "project")
+  )
     return;
   const message: PersonMessage = { type: "told/person", ...change };
   QueueSql.enqueue(context.sql, message, {
@@ -223,6 +238,59 @@ function teamLine(
   };
 }
 
+/** What a role on a Project lets a person do, as the end of a line says it. */
+const ON_PROJECT: Readonly<Record<ProjectRole, string>> = {
+  read: "read it",
+  write: "change its items",
+  admin: "change everything in it, including who has access",
+};
+
+/** Said by its number, never its title, which is whatever somebody wrote (tenant-projects-told-ops.ts). */
+function projectLine(
+  { entity }: Tenant.Kept,
+  m: PersonMessage,
+  c: Extract<Changed, { kind: "project" }>,
+  owner: string,
+  by: string,
+): Line {
+  const { from, to, besides } = c;
+  const { named } = ReachAgentToldOps;
+  const where = ReachAgentToldOps.projectNamed(owner, c.number);
+  const more = ReachSql.rankOf(besides) > ReachSql.rankOf(to);
+  const still =
+    more && besides !== null
+      ? " You still have " + named(besides) + " there."
+      : "";
+  const raised = ReachSql.rankOf(to) > ReachSql.rankOf(from);
+  return {
+    title:
+      to === null
+        ? by +
+          " removed your role on " +
+          where +
+          "." +
+          (more ? still : askThem(by, m))
+        : by +
+          (raised ? " gave you " : " lowered you to ") +
+          named(to) +
+          " on " +
+          where +
+          (more
+            ? "." + still
+            : ", so you can now " +
+              (raised ? "" : "only ") +
+              ON_PROJECT[to] +
+              "."),
+    // Once they've lost it, the Project's own page may not open.
+    path:
+      to === null && !more
+        ? pathOf(owner)
+        : ReachAgentToldOps.projectPath(entity.kind, owner, c.number),
+    id: "access-project-" + String(c.projectId),
+    repo: null,
+  };
+}
+
 function orgLine(
   { sql }: Tenant.Kept,
   m: PersonMessage,
@@ -285,7 +353,7 @@ function backLine(
     };
   }
   // The organization's own line is replaced by the next one; only what they accepted themselves sends none.
-  if (c.kind === "team" || m.by !== m.accountId) return undefined;
+  if (c.kind !== "org" || m.by !== m.accountId) return undefined;
   if (ReachSql.selectMember(sql, m.accountId) === undefined) return undefined;
   return {
     title: "You're a member of " + owner + " again.",
@@ -315,7 +383,9 @@ function deliveriesOf(
         ? repoLine(context, m, c, owner, by.login)
         : c.kind === "team"
           ? teamLine(context, m, c, owner, by.login)
-          : orgLine(context, m, c, owner, by.login);
+          : c.kind === "project"
+            ? projectLine(context, m, c, owner, by.login)
+            : orgLine(context, m, c, owner, by.login);
   const back = backLine(context, m, owner);
   const delivery = (l: Line, settled: boolean): Inbox.Delivery => ({
     event: [

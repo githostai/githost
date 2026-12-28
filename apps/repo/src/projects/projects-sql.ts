@@ -3518,6 +3518,20 @@ function selectCollaborators(sql: SqlStorage): Projects.Collaborator[] {
   );
 }
 
+/** The roles these accounts hold by name, each by its key; one that holds none is left out. */
+function selectRolesOf(
+  sql: SqlStorage,
+  accountIds: readonly number[],
+): Projects.RolesGiven["roles"] {
+  return sql
+    .exec<{ readonly accountId: number; readonly role: string }>(
+      "SELECT account_id AS accountId, role FROM collaborators WHERE account_id IN (SELECT value FROM json_each(?))",
+      JSON.stringify(accountIds),
+    )
+    .toArray()
+    .map((r) => ({ accountId: r.accountId, role: roleOfText(r.role) }));
+}
+
 // ---- status updates ----
 
 type StatusUpdateRow = {
@@ -4092,6 +4106,7 @@ export {
   setBaseRole,
   selectCollaborators,
   selectRolesGiven,
+  selectRolesOf,
   setCollaborators,
   selectArchived,
   selectArchivedRepos,

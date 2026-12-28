@@ -98,6 +98,29 @@ interface StandingAnswer {
 /** `rolesEndedAt` of somebody blocked: no role given by name counts, whenever it was given. */
 const ROLES_BLOCKED = Number.MAX_SAFE_INTEGER;
 
+/** `POST /projects/roles-changing`: whose roles by name on a Project are about to change, and what each holds before it. */
+interface RolesChanging {
+  readonly projectId: number;
+  readonly number: number;
+  /** Who changes them. */
+  readonly by: number;
+  readonly were: readonly {
+    readonly accountId: number;
+    readonly from: ProjectRole | null;
+  }[];
+}
+
+/** `GET /roles-given`: the roles the accounts asked about hold by name, and what the Project gives besides. */
+interface RolesGiven {
+  readonly roles: readonly {
+    readonly accountId: number;
+    readonly role: ProjectRole;
+  }[];
+  readonly base: ProjectRole | "none";
+  readonly public: boolean;
+  readonly teams: readonly TeamCollaborator[];
+}
+
 /** `POST /projects/roles-ended`'s answer: of the accounts asked about, those with a `rolesEndedAt`. */
 interface RolesEndedAnswer {
   readonly ended: readonly {
@@ -2441,7 +2464,9 @@ export type {
   ItemAdd,
   ItemContent,
   RepoAddress,
+  RolesChanging,
   RolesEndedAnswer,
+  RolesGiven,
   StandingAnswer,
   OwnersChecked,
   OwnersAsk,

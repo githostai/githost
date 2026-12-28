@@ -145,6 +145,7 @@ import * as TenantSql from "./tenant-sql.ts";
 import * as Tenant from "./tenant.ts";
 import * as IssueTypes from "./issue-types/issue-types.ts";
 import * as TenantProjectsOps from "./projects/tenant-projects-ops.ts";
+import * as TenantProjectsToldOps from "./projects/tenant-projects-told-ops.ts";
 import * as Projects from "../projects/projects.ts";
 import * as BlocksOps from "./blocks/blocks-ops.ts";
 import * as BlocksSql from "./blocks/blocks-sql.ts";
@@ -797,6 +798,39 @@ function rolesEndedAskOf(body: Json): readonly number[] {
     : contract("accountIds must be a Project's collaborators' ids");
 }
 
+/** POST /projects/roles-changing's body, as the Project sends it. */
+function rolesChangingOf(body: Json): Projects.RolesChanging {
+  const id = (v: unknown): v is number =>
+    typeof v === "number" && Number.isSafeInteger(v) && v > 0;
+  const { projectId, number, by, were } = body;
+  if (
+    !id(projectId) ||
+    !id(number) ||
+    !id(by) ||
+    !Array.isArray(were) ||
+    were.length > Projects.MAX_COLLABORATORS
+  )
+    return contract("a Project's change of roles must say whose, and by whom");
+  return {
+    projectId,
+    number,
+    by,
+    were: were.map((w: unknown) => {
+      const accountId: unknown = Reflect.get(Object(w), "accountId");
+      const from: unknown = Reflect.get(Object(w), "from");
+      if (
+        !id(accountId) ||
+        (from !== null &&
+          from !== "read" &&
+          from !== "write" &&
+          from !== "admin")
+      )
+        return contract("each must be an account and the role it held");
+      return { accountId, from };
+    }),
+  };
+}
+
 /** POST /projects's body: {title, ownerLogin}. */
 function projectMakeOf(body: Json): TenantProjectsOps.ProjectMake {
   const { title, ownerLogin, template } = body;
@@ -1238,6 +1272,14 @@ class TenantDomain extends DurableObject<Env> {
               rolesEndedAskOf(await readObject(request)),
             ),
           );
+        if (key === "POST /projects/roles-changing") {
+          TenantProjectsToldOps.changing(
+            access.context,
+            rolesChangingOf(await readObject(request)),
+            Date.now(),
+          );
+          return new Response(null, { status: 204 });
+        }
         return key === "GET /projects/standing"
           ? json(TenantProjectsOps.listStanding(access))
           : json(

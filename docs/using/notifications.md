@@ -76,16 +76,18 @@ on your phone too, shows it as it stands now, and drops a mention of an issue it
 You're told who did it, and what you can do now, when somebody else:
 
 - gives you a role in a repository of an organization you're in, or raises, lowers or removes your role in any repository;
+- gives you a role on a [Project](projects.md) by name, or raises, lowers or removes it;
 - puts you on a team, takes you off it, or changes whether you maintain it;
 - makes you an owner of an organization, makes you a member again, or removes you from it.
 
 It asks nothing of you, so it isn't under **Ready for you**, and your phone isn't told. There's one line for each
-repository, team and organization, saying the newest change.
+repository, Project, team and organization, saying the newest change.
 
 A line never keeps a name from you that you've lost: once you can't open a private repository, the line says only whose
-it was, and whom to ask if you still need it. A line about a team doesn't name the team, and its link opens it.
+it was, and whom to ask if you still need it. A line about a team doesn't name the team, and its link opens it. A line about a Project gives its
+number and not its title. An agent hears of its own roles too.
 
-You aren't told when a team you're already on is given a repository or deleted, or when an organization's base
+You aren't told when a team you're already on is given a repository or a Project, or deleted, or when an organization's base
 permissions change, since those reach everybody at once.
 
 ### On your phone

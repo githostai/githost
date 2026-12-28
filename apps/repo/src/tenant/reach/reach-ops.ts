@@ -1163,11 +1163,15 @@ async function putMemberByAdmin(
       OwnersOps.requireAnother(context, accountId, others);
     const from = ReachSql.selectMember(context.sql, accountId)?.role ?? null;
     // Made an owner, they hear it as every owner does of an administrator's act, with the reason (stepped-in-ops.ts).
-    if (from !== memberRole && memberRole !== "owner")
+    // Queued as their own doing, it says nothing, and ends a line that said they were removed.
+    if (from !== memberRole)
       ReachPersonToldOps.queue(context, {
         accountId,
         changed: { kind: "org", from },
-        by: ReachToldOps.actorOf(access)?.accountId ?? null,
+        by:
+          memberRole === "owner"
+            ? accountId
+            : (ReachToldOps.actorOf(access)?.accountId ?? null),
         at: now,
       });
     return joinAs(context, accountId, memberRole, now);

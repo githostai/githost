@@ -178,6 +178,11 @@ interface ProjectPorts {
     ownerId: number,
     ids: readonly number[],
   ) => Promise<ReadonlyMap<number, number>>;
+  /** The owner's Tenant told whose roles by name are about to change, for it to tell each of them (1). */
+  readonly rolesChanging: (
+    ownerId: number,
+    change: Projects.RolesChanging,
+  ) => Promise<void>;
   /** The directory's row: title, visibility and state now. */
   readonly indexSet: (p: Projects.ProjectVal) => Promise<void>;
   /** The directory's counts: items not archived, and fields. */
@@ -4631,6 +4636,51 @@ const collaboratorsBut = (
   );
 
 /**
+ * The owner's Tenant told whose role by name `sets` changes, and what each held (1 call, none when nobody's does). It's
+ * told before the change is written, and asks what they hold afterwards (rolesGiven), so nobody given a role is left
+ * untold, and a change that's refused below tells nobody.
+ */
+async function sayChanging(
+  ctx: ProjectContext,
+  project: Projects.ProjectVal,
+  sets: readonly Projects.CollaboratorSet[],
+  had: readonly Projects.Collaborator[],
+  gone: ReadonlyMap<number, Gone>,
+): Promise<void> {
+  if (ctx.caller === undefined) return;
+  // A role that no longer counts is as good as none.
+  const held = new Map(
+    had.filter((c) => !gone.has(c.person.id)).map((c) => [c.person.id, c.role]),
+  );
+  const to = new Map(sets.map((s) => [s.person.id, s.role]));
+  const were = [...to]
+    .filter(([id, role]) => (held.get(id) ?? "none") !== role)
+    .map(([accountId]) => ({ accountId, from: held.get(accountId) ?? null }));
+  if (were.length > 0)
+    await ctx.ports.rolesChanging(project.ownerId, {
+      projectId: project.id,
+      number: project.number,
+      by: ctx.caller.id,
+      were,
+    });
+}
+
+/** GET /roles-given: what these accounts are given by name now, and what the Project gives besides. */
+function rolesGiven(
+  sql: SqlStorage,
+  accountIds: readonly number[],
+): Projects.RolesGiven {
+  const project = ProjectsSql.selectProject(sql);
+  if (project === undefined) return notFound();
+  return {
+    roles: ProjectsSql.selectRolesOf(sql, accountIds),
+    base: project.ownerType === "Organization" ? project.baseRole : "none",
+    public: project.public,
+    teams: ProjectsSql.selectTeamCollaborators(sql),
+  };
+}
+
+/**
  * updateProjectV2Collaborators: an admin's. Each set gives a person or an agent a role on this
  * Project, or takes it away ("none"); the answer is every collaborator after it.
  */
@@ -4664,6 +4714,7 @@ async function updateCollaborators(
           : `${x.person.login} is ${String(gone.get(x.person.id))}, so it can't be given a role`,
       );
   await alarmFirst(ctx);
+  await sayChanging(ctx, project, sets, had, gone);
   sweepRetired(ctx, project, had, gone);
   // Counted before the change is written: a refusal leaves the collaborators as the sweep left them.
   const after = new Map(
@@ -5945,6 +5996,7 @@ export {
   access,
   assignable,
   setBaseRole,
+  rolesGiven,
   updateCollaborators,
   page,
   roadmap,

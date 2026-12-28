@@ -879,6 +879,15 @@ function parseCollaborators(b: Json): readonly Projects.CollaboratorSet[] {
   });
 }
 
+/** GET /roles-given?ids=1,2: at most MAX_COLLABORATORS accounts. */
+function parseRolesGiven(url: URL): readonly number[] {
+  const ids = (url.searchParams.get("ids") ?? "").split(",").map(Number);
+  return ids.length <= Projects.MAX_COLLABORATORS &&
+    ids.every((n) => Number.isSafeInteger(n) && n > 0)
+    ? ids
+    : contract("ids must be account ids");
+}
+
 /**
  * PUT /collaborators/teams: `{teams: [{teamId, role: "read" | "write" | "admin" | "none"}]}`, at
  * most MAX_TEAM_COLLABORATORS, the front having named each from the organization's teams.
@@ -1336,6 +1345,7 @@ export {
   parseBurnupQuery,
   parseGridQuery,
   parseCollaborators,
+  parseRolesGiven,
   parseTeamCollaborators,
   parseBaseRole,
   parseRoadmapQuery,

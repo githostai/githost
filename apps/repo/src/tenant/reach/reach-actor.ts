@@ -10,6 +10,7 @@ import type {
 } from "@githost/lib/inbound";
 import * as Queue from "@githost/lib/queue";
 import * as AuditNames from "../audit-names.ts";
+import * as TenantProjectsToldOps from "../projects/tenant-projects-told-ops.ts";
 import type * as Tenant from "../tenant.ts";
 import { TOLD_AT_ONCE } from "./reach-askers.ts";
 import * as AccessSetOps from "./access-set-ops.ts";
@@ -75,7 +76,8 @@ type ReachMessage =
   | ReachAgentToldOps.AgentRoleMessage
   | ReachAgentToldOps.BelowMessage
   | ReachAgentToldOps.BroughtLimitsMessage
-  | ReachPersonToldOps.PersonMessage;
+  | ReachPersonToldOps.PersonMessage
+  | TenantProjectsToldOps.ProjectToldMessage;
 
 const reachPolicies: Queue.Policies<ReachMessage> = {
   "reach/logins": {
@@ -281,6 +283,20 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
     // repositories, each with its listing. And the queue's own. The largest is a large team's (tenant-domain.test.ts).
     rows: { read: 60, written: 2 },
   },
+  "told/project": {
+    kind: "must-not-be-lost",
+    ifStuck: "untold",
+    why: "Queued just before a Project of this owner's changes the roles it gives by name: the only way those people and agents hear of it (githost#1175). A failed call throws with nothing queued, and the drain tries it again; the Inbox keeps one line per event.",
+    // The Project, asked what it gives them now.
+    cost: 1,
+    // For each of a page: whether they left or are blocked, their membership, and which of the Project's teams
+    // they're in; then a line queued, and one counted for somebody from outside. Worked out from the code, not measured.
+    rows: {
+      read: 10,
+      written: 4,
+      each: { read: 280, written: 6, most: TenantProjectsToldOps.PAGE },
+    },
+  },
   "told/below": {
     kind: "must-not-be-lost",
     ifStuck: "untold",
@@ -368,6 +384,9 @@ async function receiveReachMessage(
       return;
     case "told/person":
       await ReachPersonToldOps.tell(access.context, message);
+      return;
+    case "told/project":
+      await TenantProjectsToldOps.look(access.context, message, Date.now());
       return;
     case "told/below":
       await ReachAgentToldOps.tellBelow(access.context, message);

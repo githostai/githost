@@ -2755,6 +2755,15 @@ async function rolesEnded(
   ).json<Projects.RolesEndedAnswer>();
 }
 
+/** `POST /projects/roles-changing` (S(repo, roles-changing)): whose roles on a Project are about to change. */
+async function rolesChanging(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  change: Projects.RolesChanging,
+): Promise<void> {
+  await callTenant(access, ref, "POST", "/projects/roles-changing", change);
+}
+
 /** `POST /projects` (a principal's seal): createProjectV2, numbered and made. */
 async function createProject(
   access: Tenant.DomainAccess,
@@ -3259,6 +3268,7 @@ export {
   listBlocks,
   blockOf,
   putBlock,
+  rolesChanging,
   rolesEnded,
   deleteBlock,
   listWaiting as invitationsWaiting,

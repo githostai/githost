@@ -933,7 +933,7 @@ const ROUTES: readonly Route[] = [
     method: "PUT",
     path: "/collaborators",
     accepts: WRITE,
-    subrequests: 7,
+    subrequests: 8,
     // Every collaborator and team before and after, and a row and its index each changed: 836 read
     // beside 100 of each (projects-rows.test.ts).
     rows: {
@@ -941,7 +941,18 @@ const ROUTES: readonly Route[] = [
       written: 20 + 4 * MAX_COLLABORATORS,
     },
     summary:
-      "updateProjectV2Collaborators (an admin's): {collaborators: [{id, login, type, role}]}, each a person's or an agent's role on this Project, or none to take it away → Projects.FramedCollaborators, every collaborator after it. A collaborator's role applies when it's higher than their standing gives. A retired agent's role is deleted first; a revoked one's is kept, unlisted; neither is given one (422), nor is somebody blocked, whose role is kept, unlisted; one of somebody who left the organization since is deleted. The Tenant (1), and again for who left or is blocked (1), and for items from other owners the directory (1) and two more owners' Tenants (2), the directory's agents (1), then its lists, which show a member a Project they're named on (1).",
+      "updateProjectV2Collaborators (an admin's): {collaborators: [{id, login, type, role}]}, each a person's or an agent's role on this Project, or none to take it away → Projects.FramedCollaborators, every collaborator after it. A collaborator's role applies when it's higher than their standing gives. A retired agent's role is deleted first; a revoked one's is kept, unlisted; neither is given one (422), nor is somebody blocked, whose role is kept, unlisted; one of somebody who left the organization since is deleted. The Tenant (1), and again for who left or is blocked (1), and for items from other owners the directory (1) and two more owners' Tenants (2), the directory's agents (1), the owner's Tenant told whose role is changing, which tells each of them (1), then the directory's lists, which show a member a Project they're named on (1).",
+  },
+  {
+    aspect: "projects",
+    method: "GET",
+    path: "/roles-given",
+    accepts: [service(["repo"], "roles-given")],
+    subrequests: 0,
+    // The Project, each account asked about by its key, and its teams.
+    rows: { read: 20 + 2 * MAX_COLLABORATORS + 2 * MAX_TEAMS, written: 0 },
+    summary:
+      "?ids=<account ids> → Projects.RolesGiven, for the owner's Tenant to say in a line what changed (githost#1175): the roles these accounts hold by name now, the base role, whether it's public, and its teams' roles.",
   },
   {
     aspect: "projects",

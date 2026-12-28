@@ -939,6 +939,22 @@ async function retell(
   ).json<Projects.Telling>();
 }
 
+/** What these accounts are given by name now, for their lines (GET /roles-given): a `roles-given` seal. */
+async function rolesGiven(
+  access: Projects.ProjectAccess,
+  projectId: number,
+  accountIds: readonly number[],
+): Promise<Projects.RolesGiven> {
+  return (
+    await callProject(
+      access,
+      projectId,
+      "GET",
+      "/roles-given?ids=" + accountIds.join(","),
+    )
+  ).json<Projects.RolesGiven>();
+}
+
 /** updateProjectV2Collaborators (PUT /collaborators): every collaborator after it. */
 async function updateCollaborators(
   access: Projects.ProjectAccess,
@@ -1120,6 +1136,7 @@ export {
   assignableOf as assignable,
   setBaseRole,
   retell,
+  rolesGiven,
   updateCollaborators,
   updateTeamCollaborators,
   roadmapOf as roadmap,

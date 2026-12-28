@@ -471,6 +471,22 @@ function portsOf(
       );
       return new Map(ended.map((e) => [e.accountId, e.at]));
     },
+    rolesChanging: async (ownerId, change) =>
+      TenantClient.rolesChanging(
+        {
+          TenantDomain: env.TenantDomain,
+          token: await mintRepoSeal(env.SERVICE_KEYS, {
+            sub: {
+              kind: "service",
+              purpose: "roles-changing",
+              anonymous: true,
+            },
+            rid: crypto.randomUUID(),
+          }),
+        },
+        { tenantId: ownerId },
+        change,
+      ),
     accounts: async (logins) => {
       const asking = peopleQueries([], logins);
       return asking.read(await batch(directory, asking.queries)).logins;
@@ -1184,6 +1200,10 @@ class ProjectDomain extends DurableObject<Env> {
         return json(ProjectsOps.retell(ctx.sql, ctx.now), 202);
       case "GET /retell":
         return json(ProjectsOps.telling(ctx.sql));
+      case "GET /roles-given":
+        return json(
+          ProjectsOps.rolesGiven(ctx.sql, ProjectsParse.parseRolesGiven(url)),
+        );
       case "PUT /base-role":
         return json(
           await ProjectsOps.setBaseRole(

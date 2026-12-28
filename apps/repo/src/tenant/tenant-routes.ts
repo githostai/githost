@@ -1495,6 +1495,17 @@ const TENANT_ROUTES: readonly Route[] = [
   {
     aspect: "projects",
     method: "POST",
+    path: "/projects/roles-changing",
+    accepts: [service(["repo"], "roles-changing")],
+    subrequests: 0,
+    // One message queued, whoever it names.
+    rows: { read: 10, written: 4 },
+    summary:
+      "Projects.RolesChanging {projectId, number, by, were: [{accountId, from}] (≤ 100)}: a Project of this owner's is about to change these roles by name. Queued (told/project): a few seconds on, the Project is asked what they are, and each whose role is another is told in a line. 204.",
+  },
+  {
+    aspect: "projects",
+    method: "POST",
     path: "/projects",
     accepts: [principal],
     subrequests: 3,

@@ -51,6 +51,10 @@ import { within } from "./within.ts";
 interface AgentRoleMessage {
   readonly type: "told/agent-role";
   readonly repoId: number | null;
+  /** On this Project of the owner's instead, `repoId` null (../projects/tenant-projects-told-ops.ts). */
+  readonly project?:
+    | { readonly projectId: number; readonly number: number }
+    | undefined;
   readonly accountId: number;
   readonly from: Reach.Role | null;
   readonly to: Reach.Role | null;
@@ -290,6 +294,52 @@ function sentence(
   );
 }
 
+/** A Project as a line names it: by its number, since its title is whatever somebody wrote. */
+const projectNamed = (owner: string, number: number): string =>
+  owner + "'s Project #" + String(number);
+
+const projectPath = (
+  kind: Tenant.Kept["entity"]["kind"],
+  owner: string,
+  number: number,
+): string =>
+  (kind === "Organization" ? "/orgs/" : "/users/") +
+  encodeURIComponent(owner) +
+  "/projects/" +
+  String(number);
+
+/**
+ * What changed on a Project. It doesn't say what the agent can do now, as a repository's line does: its token's own
+ * Projects permission may leave it less than the role gives.
+ */
+function projectSentence(
+  by: string,
+  agent: string | null,
+  where: string,
+  m: AgentRoleMessage,
+): string {
+  if (m.to === null)
+    return (
+      by +
+      " removed " +
+      (agent === null ? "your" : agent + "'s") +
+      " role on " +
+      where +
+      "."
+    );
+  const whom = agent ?? "you";
+  return (
+    by +
+    (rank(m.to) > rank(m.from)
+      ? " gave " + whom + " "
+      : " lowered " + whom + " to ") +
+    named(m.to) +
+    " on " +
+    where +
+    "."
+  );
+}
+
 /** A list as a sentence says it: "a", "a and b", "a, b and c". */
 function listed(items: readonly string[]): string {
   return items.length <= 1
@@ -472,7 +522,12 @@ function deliveriesOf(
   let where: string;
   let url: string;
   let at: Inbox.RepoRef | null = null;
-  if (m.repoId === null) {
+  if (m.project !== undefined) {
+    where = projectNamed(owner, m.project.number);
+    url =
+      context.env.PUBLIC_ORIGIN +
+      projectPath(context.entity.kind, owner, m.project.number);
+  } else if (m.repoId === null) {
     where = "all of " + owner + "'s repositories";
     url = context.env.PUBLIC_ORIGIN + "/" + encodeURIComponent(owner);
   } else {
@@ -502,7 +557,9 @@ function deliveriesOf(
       "role-" +
       String(tenantId) +
       "-" +
-      String(m.repoId ?? 0) +
+      (m.project === undefined
+        ? String(m.repoId ?? 0)
+        : "p" + String(m.project.projectId)) +
       "-" +
       String(m.accountId) +
       "-" +
@@ -586,11 +643,12 @@ function deliveriesOf(
       },
     ];
   }
+  const says = m.project === undefined ? sentence : projectSentence;
   const out: { readonly to: number; readonly delivery: Inbox.Delivery }[] = [
     {
       to: m.accountId,
       delivery: {
-        ...common(sentence(byLogin, null, where, m)),
+        ...common(says(byLogin, null, where, m)),
         // Its own role: it reaches the agent whether or not it reads the repository now. Its
         // person's line is "account", held from them where they can't read it (#648).
         reason: "role",
@@ -600,11 +658,25 @@ function deliveriesOf(
   ];
   // Among their own agents, nothing asks anything of them: the audit log has it (githost#890).
   const amongTheirs = fromAbove || giver?.ownerId === person;
-  if (person !== undefined && !amongTheirs && agent !== undefined)
+  if (person !== undefined && !amongTheirs && agent !== undefined) {
+    const line = common(says(byLogin, agent, where, m));
     out.push({
       to: person,
-      delivery: common(sentence(byLogin, agent, where, m)),
+      delivery:
+        m.project === undefined
+          ? line
+          : {
+              ...line,
+              // Nothing went wrong and nothing is asked of them; one line for each agent and Project.
+              subject: {
+                ...line.subject,
+                id: `access-project-${String(m.project.projectId)}-${String(m.accountId)}`,
+              },
+              reason: "access",
+              reach: "list",
+            },
     });
+  }
   return out;
 }
 
@@ -745,6 +817,8 @@ export {
   doerOf,
   named,
   narrowed,
+  projectNamed,
+  projectPath,
   queue,
   queueBelow,
   queueMember,
