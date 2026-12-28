@@ -199,6 +199,9 @@ A new fact about an agent is a row, unless somebody has to act on it.
   to whoever may read the agent's sessions, and holds only their own request. The few they asked before that (`askedBefore`) stand
   under it (`AskedToo.astro`): a reader took the one shown for all they'd asked. A status from before the request isn't shown, only when it was: two readers
   took it for the answer to theirs.
+  An agent at work on an older job hasn't begun on this one until it has read it, and both pages say so: "Still being worked
+  on" stood right above "Not read yet". Home asks no agent for that. An agent's account tells its home when a goal is given
+  to a session under way (`unreadIn`, the session that hasn't read it), and again once it's read.
   **Ask for this again…** names the request in its link (`?again=` the agent and when it was asked) and never carries its words:
   `lib/account/asked-again.ts` reads them, the brief and what the agent last said as the reader, and only where the reader set
   that goal, so nobody's words are left in an address. The page of the goals it has had offers it too, on the one a link
