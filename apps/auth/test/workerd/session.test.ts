@@ -15249,8 +15249,7 @@ describe("how a session's transcript is kept", () => {
     );
     await world();
     expect(await keptOf(await started())).toBe(undefined);
-    // Three worlds, each start's queue run: longer than the default under the whole suite.
-  }, 15_000);
+  });
 
   it("a renewed session without a new goal keeps its setting", async () => {
     await world();
