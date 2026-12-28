@@ -471,7 +471,8 @@ function named(
     if (unknown !== undefined) return unknownArgument(unknown, known);
   }
   // A call without one is refused, so its schema is shown: on 73, three agents said `goal_done` with nothing,
-  // were taken at their word, and never read what it asks for (githost#1118).
+  // were taken at their word, and never read what it asks for (githost#1118). An installed plugin is refused the same
+  // way, so test/plugin-calls.test.ts holds what the tools it calls require (githost#931).
   const required = schema["required"];
   const missing = Array.isArray(required)
     ? required.find(
