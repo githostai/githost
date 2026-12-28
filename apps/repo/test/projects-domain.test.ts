@@ -1720,6 +1720,17 @@ describe("a Project", () => {
       // Given again since, it counts again, though they're outside.
       await give(P, LEAVER, "read");
       expect(await both(await sealOf(LEAVER))).toEqual([false, true, false]);
+
+      // Blocked, they find none, nor does an agent of theirs that's named too. Taken off the Project, neither does.
+      await give(P, AGENT, "read");
+      expect(await both(helper)).toEqual([false, true, false]);
+      await org("PUT", "/blocks/" + String(LEAVER));
+      for (const seal of [await sealOf(LEAVER), helper])
+        expect(await both(seal)).toEqual(none);
+      await org("DELETE", "/blocks/" + String(LEAVER));
+      expect(await both(stranger)).toEqual([false, true, false]);
+      await give(P, STRANGER, "none");
+      expect(await both(stranger)).toEqual(none);
     });
 
     it("shows whoever a person's own private Project names that Project", async () => {

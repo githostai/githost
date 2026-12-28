@@ -370,7 +370,10 @@ export async function ownerList(
   // Whoever is in an organization sees its private Projects that are open to them; a person, their own; and
   // anyone, those they were added to.
   const viewerId = s.viewerId ?? undefined;
-  const seen = await seenBy(s, owner.id);
+  const seen = await loadFound(Astro, "These Projects", () =>
+    seenBy(s, owner.id),
+  );
+  if (seen instanceof Response) return seen;
   const canCreate =
     viewerId !== undefined &&
     owner.type !== "Bot" &&
