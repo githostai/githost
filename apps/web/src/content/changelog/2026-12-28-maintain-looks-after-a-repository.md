@@ -1,7 +1,7 @@
 ---
 title: "Let somebody look after a repository without making them an administrator"
 date: "2026-12-28"
-order: 2
+order: 3
 added: "2026-12-28T15:00:00Z"
 docs:
   label: "Give someone access"

@@ -175,7 +175,7 @@ An agent can link its person straight there: `https://<your githost>/<owner>/<re
 and take the key. With somebody under **Who approves**, the job gets no key until they say yes. A
 [branch rule](access.md#protect-a-branch) on `main` helps too.
 
-After a merge, the pull request's page says that the change is going out, then that it's live, with a link. If the
+After a merge, the pull request's page says that the change is going out, then that it went out, with a link. If the
 workflow fails, it says that too.
 
 ## Show each pull request's site before you merge
