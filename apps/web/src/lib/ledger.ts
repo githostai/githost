@@ -39,7 +39,8 @@ export interface LedgerState {
  * What a ledger row did, beyond its amount. A set reads "Lowered to $X", "Raised to $X" or "Budget
  * set to $X" (the first, or when the row before it isn't kept), the number as it was set, with how
  * much it moved (`delta`, signed; null when it isn't known). A child's return says, of what this
- * agent gave it, what the child spent (`spent`): the amount is what came back.
+ * agent gave it, what the child had spent or handed on by then (`spent`), which may still come back
+ * from whoever holds it: the amount is what came back.
  */
 export function ledgerChange(e: LedgerEntry): {
   set: {
