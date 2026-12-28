@@ -116,6 +116,8 @@ export interface LedGoal {
   readonly byYou?: true | undefined;
   /** When it was set. */
   readonly setAt: number;
+  /** Its session was on something else when it was set, and hasn't read it. */
+  readonly unread?: true | undefined;
   /** When it was last asked for: as it was set, or as somebody said that it isn't done yet. */
   readonly askedAt?: number | undefined;
   /**
@@ -724,7 +726,7 @@ export function waitOf(
 
 /** What its session is on isn't one: its words name that issue already. */
 function goalOf(
-  { held: h, mayCall }: Listing.Listed,
+  { held: h, mayCall, run }: Listing.Listed,
   viewerId: number | null,
 ): LedGoal | null {
   const call = h?.state === "done" ? h.lastCall : null;
@@ -736,6 +738,9 @@ function goalOf(
     : {
         sentence: h.sentence,
         setAt: h.setAt,
+        ...(h.unreadIn !== undefined && h.unreadIn === run.session
+          ? { unread: true as const }
+          : {}),
         state: h.state === "says_done" || h.state === "done" ? h.state : "open",
         shows: h.state === "says_done" ? (h.claim?.evidence ?? []) : [],
         ...(h.setBy === viewerId ? { byYou: true as const } : {}),
@@ -923,6 +928,24 @@ export const stillWithYou = (
 export const saidBeforeDone = (a: Pick<LedAgent, "goal" | "said">): boolean => {
   const at = a.goal?.doneBy?.at ?? a.goal?.over?.at;
   return a.said !== null && at !== undefined && a.said.at <= at;
+};
+
+/**
+ * What it last said, or opened, is from before it was asked for what its row says it's on: "Say which boat took the most in
+ * August", and under it "They took 1,240 euros in July", reads as the answer (githost#1130). Not where it has written to
+ * the reader since, or its goal is done.
+ */
+export const quietSinceAsked = (
+  a: Pick<LedAgent, "goal" | "said" | "opened" | "rests" | "heardYou">,
+): boolean => {
+  if (a.goal === null || a.goal.state !== "open") return false;
+  const last = a.said ?? a.opened;
+  return (
+    last !== null &&
+    last.at < a.goal.setAt &&
+    (a.rests === null || a.rests.wrote === null) &&
+    (a.heardYou === null || a.heardYou.wroteAt === null)
+  );
 };
 
 /** The viewer's own Not yet, while nothing the agent said is newer: how the row says that they've answered (githost#1098). */

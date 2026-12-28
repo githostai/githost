@@ -17,6 +17,7 @@ import {
   onceDone,
   saidAbove,
   saidBeforeDone,
+  quietSinceAsked,
   saidNotYet,
   stillWithYou,
   unaskedReadable,
@@ -112,6 +113,17 @@ const held = (state: Listing.GoalState): Partial<Listing.Listed> => ({
     version: 1,
     idleSince: null,
   },
+});
+
+void test("a goal is unread while the session it was given to is still the one running (githost#1130)", () => {
+  const { held: goal } = held("working");
+  assert.ok(goal != null);
+  const unread = (unreadIn?: string) =>
+    one({ held: { ...goal, unreadIn } }, 1)?.goal?.unread;
+  assert.equal(unread("s"), true);
+  assert.equal(unread(), undefined);
+  // Started again since: this session began with it.
+  assert.equal(unread("before"), undefined);
 });
 
 void test("every owner's are one list, whoever spoke last first, and say when there are more", () => {
@@ -1980,4 +1992,42 @@ void test("one that was sent back leads to what it has made since, and says what
   // Whoever it worked for has left.
   assert.equal(goesOnOnce(failed)?.act, "Take it over");
   assert.equal(goesOnOnce({ ...failed, until: 9 }), null);
+});
+
+void test("words from before the request aren't shown as the answer to it (githost#1130)", () => {
+  const asked: Parameters<typeof quietSinceAsked>[0] = {
+    goal: {
+      sentence: "Say which boat took the most in August",
+      state: "open",
+      shows: [],
+      doneBy: null,
+      setAt: 10,
+    },
+    said: { text: "They took 1,240 euros in July.", at: 5, issue: null },
+    opened: null,
+    rests: null,
+    heardYou: null,
+  };
+  assert.equal(quietSinceAsked(asked), true);
+  const opened = {
+    repoId: 1,
+    repo: "mara/boats",
+    number: 12,
+    kind: "pull" as const,
+    title: "July",
+  };
+  assert.equal(
+    quietSinceAsked({ ...asked, said: null, opened: { ...opened, at: 5 } }),
+    true,
+  );
+  for (const over of [
+    { said: { text: "The Anna, so far.", at: 11, issue: null } },
+    { said: null, opened: { ...opened, at: 11 } },
+    // It has said nothing at all, which its row says in its own way.
+    { said: null },
+    // It answered in a message.
+    { heardYou: { at: 11, wroteAt: 12 } },
+    { goal: null },
+  ])
+    assert.equal(quietSinceAsked({ ...asked, ...over }), false);
 });
