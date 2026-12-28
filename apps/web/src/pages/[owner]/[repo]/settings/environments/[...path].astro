@@ -20,7 +20,7 @@ import SettingsLayout from "../../../../../layouts/SettingsLayout.astro";
 import { HttpError } from "@githost/lib/http-error";
 import { viewerCan } from "../../../../../lib/can";
 import { oneOfThem, onlySide, waitFor } from "../../../../../lib/environment-words";
-import { environmentPath, environmentSettingsPath, repoParam, repoSettingsPath } from "../../../../../lib/format";
+import { environmentPath, environmentSettingsPath, refName, repoParam, repoSettingsPath } from "../../../../../lib/format";
 import { flash, load } from "../../../../../lib/page";
 import { addRef, deleteEnvironment, environmentView, hasEnvironment, makeEnvironment, removeRef, saveRules, type RulesEdit } from "../../../../../lib/repo/environments";
 import { repoPage } from "../../../../../lib/repo/page";
@@ -46,7 +46,7 @@ if (environment === "" || (area !== undefined && area !== "secrets")) return Ast
 const here = environmentSettingsPath(name, environment);
 
 /** The one branch an environment made from a secret's form takes: what's merged, and nothing before that. */
-const onlyFrom = repo.defaultBranch ?? "main";
+const onlyFrom = refName(repo.defaultBranch ?? "main");
 const place: Place = { level: { kind: "repository", id: found.repoId, name, environment }, kind: "actions", mayChange: true };
 const mode = area === undefined ? undefined : modeOf(false, more.join("/"));
 if (area !== undefined && mode === undefined) return Astro.rewrite("/404");

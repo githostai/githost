@@ -49,6 +49,14 @@ export default async function walk(w: Walk): Promise<void> {
   );
   await both("back");
 
+  // The whole ref, refs/heads/main, once stood here: a rule no branch ever meets.
+  const rule = await fetch(
+    `${base}/api/v3/repos/${REPO}/environments/production/deployment-branch-policies`,
+    { headers: { authorization: `Bearer ${seed.token}` } },
+  );
+  const text = await rule.text();
+  check("only main can use it", text.includes('"name":"main"'), text);
+
   await value.fill("made-up-for-a-walk");
   await page.getByRole("button", { name: "Add secret" }).click();
   await page.getByText("CLOUDFLARE_API_TOKEN").first().waitFor();

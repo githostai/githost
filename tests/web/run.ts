@@ -4416,7 +4416,7 @@ jobs:
       expect(
         after.html.includes(box) &&
           after.html.includes('value="CLOUDFLARE_API_TOKEN"') &&
-          after.html.includes("only what&#39;s on main can use"),
+          after.html.includes("s on main can use what you save"),
         `${back} isn't the form it was asked for`,
       );
       const w = await audit(back, after.html);
