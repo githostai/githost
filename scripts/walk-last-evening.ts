@@ -503,14 +503,24 @@ export default async function walk(w: Walk): Promise<void> {
       done ? finished : undone,
     );
   }
-  const readOnHome = (words: string): string | undefined =>
-    list.find((t) => t.includes(words))?.split("\n")[1];
+  /** What a row says came of it, and what its agent said: all but when it was asked, which each says its own way. */
+  const saidOf = (rows: readonly string[], words: string): string | undefined =>
+    rows
+      .find((t) => t.includes(words))
+      ?.split("\n")
+      .filter((l) => l !== "" && !l.startsWith("asked "))
+      .slice(1)
+      .join(" | ");
+  const readOnHome = (words: string): string | undefined => saidOf(list, words);
   const readHere = (words: string): string | undefined =>
-    [...undone, ...finished].find((t) => t.includes(words))?.split("\n")[1];
+    saidOf([...undone, ...finished], words);
   for (const a of ASKED)
-    console.log(
-      `SAYS | ${a.now} | Home: ${readOnHome(a.words) ?? ""} | here: ${readHere(a.words) ?? ""}`,
-    );
+    if (!a.now.startsWith("done"))
+      check(
+        `Home and the page say the same of it: ${a.now}`,
+        readHere(a.words) === readOnHome(a.words),
+        [readOnHome(a.words), readHere(a.words)],
+      );
   for (const width of [1440, 390])
     for (const colorScheme of ["light", "dark"] as const) {
       await page.setViewportSize({ width, height: 844 });

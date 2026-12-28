@@ -43,6 +43,7 @@ import listingRests0001 from "../../../migrations/listing-rests/0001-rests.sql";
 import listingTrying0001 from "../../../migrations/listing-trying/0001-trying.sql";
 import listingUnbegun0001 from "../../../migrations/listing-unbegun/0001-unbegun.sql";
 import listingLasts0001 from "../../../migrations/listing-lasts/0001-lasts.sql";
+import listingLasts0002 from "../../../migrations/listing-lasts/0002-asker.sql";
 import listingWords0001 from "../../../migrations/listing-words/0001-words.sql";
 import listingWindow0001 from "../../../migrations/listing-window/0001-window.sql";
 import listingGoalWorking0001 from "../../../migrations/listing-goal-working/0001-index.sql";
@@ -314,6 +315,12 @@ const listingMigrations: readonly Migration[] = [
     version: 1,
     name: "lasts",
     sql: listingLasts0001,
+  },
+  {
+    aspect: "listing-lasts",
+    version: 2,
+    name: "asker",
+    sql: listingLasts0002,
   },
   // How what its person asked for begins, while that start waits: one more column, an aspect of its own.
   {
@@ -792,6 +799,22 @@ const selectWaitersOn = (
       limit,
     )
     .toArray();
+
+/** The agents whose start waits for `asked`'s own computer however long that takes, the latest asked first: at most `limit`. */
+const selectStartsOn = (
+  sql: SqlStorage,
+  asked: number,
+  limit: number,
+): readonly number[] =>
+  sql
+    .exec<{ accountId: number }>(
+      "SELECT account_id AS accountId FROM agent_listing INDEXED BY agent_listing_starts " +
+        "WHERE run_asks_lasts = 1 AND run_asks = ? ORDER BY run_asks_at DESC LIMIT ?",
+      asked,
+      limit,
+    )
+    .toArray()
+    .map((r) => r.accountId);
 
 /** Whom an agent asks, and since when, as its row has it. */
 const selectAsk = (
@@ -2601,6 +2624,7 @@ export {
   selectOpenAsk,
   selectAskedBy,
   selectAskedOf,
+  selectStartsOn,
   selectWaitersOn,
   tellPerson,
   wroteTo,

@@ -2,11 +2,13 @@
 // lists of several owners become one, where its next page begins, and what each row says, in Home's words. Pure.
 import type * as Tenant from "@githost/repo/tenant";
 import type { Stands } from "@githost/lib/standing";
+import { askShown } from "./account/ask-words.ts";
 import { shownPaths } from "./account/shows-done.ts";
 import { CAME, cameOf, endedWithout, type CameOf } from "./came-of.ts";
 import { gist } from "./feedrows.ts";
-import { currentZone, dayHeading, goalSetPath } from "./format.ts";
+import { accountPath, currentZone, dayHeading, goalSetPath } from "./format.ts";
 import { type Asked, doneWords, farWords } from "./home/yours.ts";
+import { statusWords } from "./status-html.ts";
 
 type List = Tenant.AskedFor.OwnQuery["list"];
 type Place = Tenant.AskedFor.Place;
@@ -96,6 +98,12 @@ export interface StillOn {
   readonly stands: Stands<number>;
   /** It has yet to read what it was asked. */
   readonly unread: boolean;
+  /** It says it's done, which waits for the reader whatever else it does meanwhile. */
+  readonly saysDone: boolean;
+  /** What it said last, about this or another job. */
+  readonly said: { readonly text: string; readonly at: number } | null;
+  /** What it asks the reader in a message, where it waits for that. */
+  readonly question: string | null;
 }
 
 /** Its agent is on it still, and its owner didn't say how it stands. */
@@ -111,9 +119,30 @@ function came(job: Own, on: StillOn | undefined, viewerId: number): CameOf {
         (job.called === null || job.claim.at > job.called.at),
       job.byYou === true,
     );
-  return on === undefined
-    ? UNSAID
+  if (on === undefined) return UNSAID;
+  return on.saysDone
+    ? CAME.check
     : (cameOf(on.stands, viewerId, job.setAt, on.unread) ?? UNSAID);
+}
+
+/** What its agent asks, or said last while it had it. */
+function wordsOf(
+  job: Own,
+  on: StillOn | undefined,
+  is: CameOf,
+): Pick<Asked, "words" | "whole"> {
+  if (is === CAME.asks && on?.question != null)
+    return { words: askShown(statusWords(on.question)), whole: null };
+  // Its last words are kept with a job once it's over. Until then they're the agent's, and from before it was asked
+  // they're about another job.
+  const now = on?.said ?? null;
+  const said =
+    job.ended === null && now !== null && now.at >= job.setAt
+      ? now.text
+      : (job.said?.text ?? "");
+  return is.came === "done" || is === CAME.check
+    ? doneWords(said)
+    : farWords(said);
 }
 
 /** One of them as a row; undefined where the directory has no name for its agent. */
@@ -126,7 +155,6 @@ export function askedRow(
 ): Asked | undefined {
   if (login === undefined) return undefined;
   const is = came(job, on, viewerId);
-  const said = job.said?.text ?? "";
   return {
     title:
       job.issue === null || job.issue.title === ""
@@ -135,14 +163,30 @@ export function askedRow(
     href: goalSetPath(login, job.setAt),
     agent: login,
     ...is,
-    ...(is.came === "done" || is === CAME.check
-      ? doneWords(said)
-      : farWords(said)),
+    ...wordsOf(job, on, is),
     work:
       job.shown === null ? null : (shownPaths(job.shown, origin)?.work ?? null),
     askedAt: job.setAt,
   };
 }
+
+/** A start that waits for the reader's own computer: what they asked for is its agent's goal only once it begins. */
+export const startRow = (start: {
+  readonly login: string;
+  readonly words: string;
+  readonly at: number;
+  /** What has to happen first, as every page says it. */
+  readonly line: string;
+}): Asked => ({
+  title: gist(start.words),
+  href: accountPath(start.login, "agent"),
+  agent: start.login,
+  ...CAME.startWaits,
+  words: start.line,
+  whole: null,
+  work: null,
+  askedAt: start.at,
+});
 
 /** One that's done, and when; null where nobody knows. */
 export interface DoneRow {

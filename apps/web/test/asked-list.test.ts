@@ -10,6 +10,7 @@ import {
   type OwnerPage,
   restOf,
   restText,
+  type StillOn,
 } from "../src/lib/asked-list.ts";
 import { setZoneSource } from "../src/lib/format.ts";
 
@@ -135,8 +136,8 @@ void test("an address that names no place is none", () => {
 });
 
 void test("a row says what came of it, as Home does", () => {
-  const says = (over: Partial<Own>, on?: Parameters<typeof askedRow>[2]) =>
-    askedRow(job(1, 1, over), "mara/tides", on, 5, "https://githost.ai");
+  const says = (over: Partial<Own>, its?: StillOn) =>
+    askedRow(job(1, 1, over), "mara/tides", its, 5, "https://githost.ai");
   assert.equal(says({})?.says, "Done");
   assert.equal(says({ ended: "replaced", byYou: true })?.came, "aside");
   assert.equal(
@@ -154,18 +155,40 @@ void test("a row says what came of it, as Home does", () => {
     until: null,
     waits: null,
   };
+  const on = (over: Partial<StillOn>): StillOn => ({
+    stands: { ...nothing, is: "working", who: null },
+    unread: false,
+    saysDone: false,
+    said: null,
+    question: null,
+    ...over,
+  });
   assert.equal(
-    says(
-      { ended: null },
-      { stands: { ...nothing, is: "asking", who: 5 }, unread: false },
-    )?.says,
+    says({ ended: null }, on({ stands: { ...nothing, is: "asking", who: 5 } }))
+      ?.says,
     "Asks you something",
   );
   assert.equal(
     says(
       { ended: null },
-      { stands: { ...nothing, is: "working", who: null }, unread: true },
-    )?.says,
+      on({
+        stands: { ...nothing, is: "asking", who: 5 },
+        question: "What does a place cost?",
+      }),
+    )?.words,
+    "What does a place cost?",
+  );
+  // At work on something else since it said so, it still waits for the reader's word, as Home says.
+  assert.equal(
+    says({ ended: null }, on({ saysDone: true }))?.says,
+    "Ready for you to check",
+  );
+  const now = on({ said: { text: "Nine of 14 boats.", at: 1_500 } });
+  assert.equal(says({ ended: null }, now)?.words, "Nine of 14 boats.");
+  // Said before it was asked, it's of another job.
+  assert.equal(says({ ended: null, setAt: 1_600 }, now)?.words, null);
+  assert.equal(
+    says({ ended: null }, on({ unread: true }))?.says,
     "Hasn't begun on it",
   );
   assert.equal(says({ ended: null })?.says, "Not done yet");

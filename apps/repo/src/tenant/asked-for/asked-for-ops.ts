@@ -48,6 +48,8 @@ const LEFT_SCAN = 12;
 const LEFT_ROWS = 160;
 /** The most of a reader's own that one page of all they asked for reads (githost#1169). */
 const OWN = 50;
+/** The most starts waiting for the reader's own computer beside them. */
+const STARTS = 10;
 /** The rows GET /agents/home reads for them, at most (asked-for.test.ts): each, and whether the reader still reads its agent and its issue's repository. */
 const DONE_ROWS = 320;
 
@@ -578,7 +580,7 @@ async function own(
 ): Promise<AskedFor.OwnPage> {
   TenantAuth.requireInside(access);
   if (StatusOps.lacksForWords(access).length > 0)
-    return { jobs: [], agents: [], next: null };
+    return { jobs: [], agents: [], starts: [], next: null };
   const { sql } = access.context;
   const me = TenantAuth.principalOf(access).id;
   const scanned =
@@ -624,12 +626,31 @@ async function own(
   });
   const on = jobs.flatMap((j) => (j.ended === null ? [j.accountId] : []));
   const last = page.at(-1);
+  const starts =
+    list === "open" && before.id === Number.MAX_SAFE_INTEGER
+      ? ListingSql.selectStartsOn(sql, me, STARTS)
+      : [];
+  const rows =
+    on.length + starts.length === 0
+      ? []
+      : (
+          await ListingOps.rows(
+            access,
+            [...new Set([...on, ...starts])],
+            true,
+            false,
+          )
+        ).agents;
   return {
     jobs,
-    agents:
-      on.length === 0
-        ? []
-        : (await ListingOps.rows(access, on, false, false)).agents,
+    agents: rows.filter((a) => on.includes(a.accountId)),
+    // Once it begins, or says nothing of what was asked, it's no request to show.
+    starts: rows.filter(
+      (a) =>
+        starts.includes(a.accountId) &&
+        a.asks?.lasts === true &&
+        a.asks.words !== undefined,
+    ),
     next: scanned.length > limit && last !== undefined ? placeOf(last) : null,
   };
 }

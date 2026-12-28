@@ -15,13 +15,17 @@ import {
   type GoesOn,
   type OwnerPage,
   restText,
+  startRow,
   type StillOn,
 } from "../asked-list";
 import { HOME_OWNERS } from "../home/agents";
 import type { Asked } from "../home/yours";
 import type { Services } from "../services/request";
+import { askInMessage } from "./ask-words";
 import { listsOf } from "./find-agents";
 import { onTenant } from "./on-tenant";
+import { spokeOfListed } from "./spoke";
+import { heldAsk } from "./spoke-words";
 
 /** The most of either list one page has, and the most an owner answers. */
 const MOST = 50;
@@ -51,7 +55,12 @@ interface OwnerRead extends GoesOn {
   readonly page: Tenant.AskedFor.OwnPage | null;
 }
 
-const NOTHING: Tenant.AskedFor.OwnPage = { jobs: [], agents: [], next: null };
+const NOTHING: Tenant.AskedFor.OwnPage = {
+  jobs: [],
+  agents: [],
+  starts: [],
+  next: null,
+};
 
 async function pageOf(
   s: Services,
@@ -100,8 +109,12 @@ export async function askedByMe(
     o.page === null ? [o.ownerId] : [],
   );
   const unasked = later === undefined ? owners.slice(HOME_OWNERS) : [];
+  const starts = open.flatMap((o) =>
+    (o.page?.starts ?? []).map((row) => ({ ownerId: o.ownerId, row })),
+  );
   const ids = [
     ...new Set([
+      ...starts.flatMap((x) => [x.row.accountId, x.ownerId]),
       ...[...opened.jobs, ...finished.jobs].map((j) => j.accountId),
       ...failed,
       ...unasked,
@@ -119,6 +132,10 @@ export async function askedByMe(
           stands: Tenant.Standing.ofRow(a, now),
           unread:
             a.held?.unreadIn !== undefined && a.held.unreadIn === a.run.session,
+          saysDone: a.held?.state === "says_done",
+          said: a.status,
+          question:
+            a.withMe?.asked == null ? null : askInMessage(a.withMe.asked.text),
         },
       ]),
     ),
@@ -135,8 +152,29 @@ export async function askedByMe(
     [...new Set(of)].flatMap((id) => named?.accounts.get(id)?.login ?? []);
   const restOf = (rest: readonly GoesOn[]): string | null =>
     rest.length === 0 ? null : restText(rest);
+  const waiting = starts.flatMap(({ row }) => {
+    const agent = named?.agents.get(row.accountId);
+    const { asks } = row;
+    if (agent === undefined || asks?.words === undefined) return [];
+    const spoke = spokeOfListed(
+      { login: agent.owner, type: agent.ownerType },
+      row,
+      (id) => named?.accounts.get(id)?.login ?? "somebody",
+    );
+    return [
+      startRow({
+        login: agent.login,
+        words: asks.words,
+        at: asks.at,
+        line: heldAsk(spoke, viewer)?.line ?? "",
+      }),
+    ];
+  });
   return {
-    open: opened.jobs.flatMap((j) => rowOf(j) ?? []),
+    // Those asked last first, a start that waits among them.
+    open: [...waiting, ...opened.jobs.flatMap((j) => rowOf(j) ?? [])].toSorted(
+      (a, b) => (b.askedAt ?? 0) - (a.askedAt ?? 0),
+    ),
     done: finished.jobs.flatMap((j): DoneRow[] => {
       const row = rowOf(j);
       return row === undefined ? [] : [{ row, at: j.place.at }];

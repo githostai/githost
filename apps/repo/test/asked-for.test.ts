@@ -1809,8 +1809,7 @@ it("answers what isn't done with the agents still on it, and reads a few rows fo
   const most = declared(TENANT_ROUTES, "GET", "/agents/asked").read;
   for (const list of ["open", "done"] as const) {
     const cost = await ownRowsOf(org, () => ownPage(owner, list, 50));
-    console.log("OWN ROWS", list, JSON.stringify(cost));
-    expect(cost.read).toBeLessThanOrEqual(most);
+    expect(cost.read, JSON.stringify([list, cost])).toBeLessThanOrEqual(most);
   }
   // Nobody else hears of them: a member asks for their own, and has none.
   const theirs = await ownPage(await person(THEIRS), "open", 50);
@@ -1832,4 +1831,59 @@ it("answers what isn't done with the agents still on it, and reads a few rows fo
     expect(plan).toContain("job_open_by");
     expect(plan).not.toContain("TEMP B-TREE");
   });
+});
+
+it("answers what somebody asked for as they started an agent that waits for their own computer, to them alone, until it begins (githost#1169)", async () => {
+  const mine = await person(MINE);
+  const night = await agentOf([MINE], "Rest");
+  const run = (state: string, asks: Readonly<Record<string, unknown>>) =>
+    deliver("account", night, {
+      type: "account/run",
+      accountId: night,
+      state,
+      since: Date.now(),
+      session: "night-1",
+      resting: null,
+      cause: null,
+      last: null,
+      asks: null,
+      asksAt: null,
+      asksOn: null,
+      asksRepo: null,
+      asksThing: null,
+      asksMachine: null,
+      asksMachineName: null,
+      answered: null,
+      answeredAt: null,
+      waits: false,
+      goal: null,
+      stopped: null,
+      offline: null,
+      ...asks,
+    });
+  await run("starting", {
+    asks: MINE,
+    asksAt: Date.now(),
+    asksOn: "computer",
+    asksThing: "offline",
+    asksMachine: "laptop",
+    asksMachineName: "Laptop",
+    asksLasts: true,
+    asksWords: "Build the site tonight",
+    waits: true,
+  });
+  const first = await ownPage(mine, "open", 1);
+  expect(first.starts).toMatchObject([
+    { accountId: night, asks: { words: "Build the site tonight" } },
+  ]);
+  expect(first.agents.some((a) => a.accountId === night)).toBe(false);
+  // Said once, before all else, and never with what's done or to anybody else.
+  expect(first.next).not.toBeNull();
+  expect(
+    (await ownPage(mine, "open", 1, first.next ?? undefined)).starts,
+  ).toEqual([]);
+  expect((await ownPage(mine, "done", 1)).starts).toEqual([]);
+  expect((await ownPage(owner, "open", 1)).starts).toEqual([]);
+  await run("running", {});
+  expect((await ownPage(mine, "open", 1)).starts).toEqual([]);
 });

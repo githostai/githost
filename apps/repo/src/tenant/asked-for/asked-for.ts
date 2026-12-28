@@ -130,8 +130,13 @@ interface Own
 interface OwnPage {
   /** Fewer than asked for, or none, where some of those read aren't the reader's to see any more: `next` says whether it goes on. */
   readonly jobs: readonly Own[];
-  /** The agents still on one of them, as every list has them. */
+  /** The agents still on one of them, as every list has them, each with the reader's own conversation with it. */
   readonly agents: readonly Listing.Listed[];
+  /**
+   * On the first page of what isn't done: the agents whose start waits for the reader's own computer. What they asked for
+   * as they started one is its goal only once it begins, and until then its row has how that begins (`asks.words`).
+   */
+  readonly starts: readonly Listing.Listed[];
   /** Where reading stopped, with more behind it; null: that was all. */
   readonly next: Place | null;
 }
