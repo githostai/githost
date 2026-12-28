@@ -365,7 +365,11 @@ export default async function walk(w: Walk): Promise<void> {
     await four("card");
     if (SHOWS === "nothing") {
       await page.locator(".mb-told").getByText("Answer it").click();
-      await page.getByRole("button", { name: /^Done/ }).first().click();
+      await page.locator("#goal summary", { hasText: /^Done…/ }).click();
+      await page
+        .locator("#goal")
+        .getByRole("button", { name: "Done", exact: true })
+        .click();
       await page.waitForTimeout(3_000);
       await page.goto(`${base}/${REPO}/pull/${n}`);
       await asking.waitFor();
@@ -495,7 +499,7 @@ export default async function walk(w: Walk): Promise<void> {
     short ===
       (UNSURE
         ? "githost can't tell whether it's online"
-        : "githost hasn't seen it go online"),
+        : "githost hasn't seen it go online: see its pull request"),
     short,
   );
   // Beside a row that says something, one that said nothing was taken for fine (githost#1154).
