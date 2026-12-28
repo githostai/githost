@@ -1498,6 +1498,11 @@ class AccountDomain extends DurableObject<Env> {
         type: "invalid",
         message: "An agent's name can't be changed here. Its bio can",
       });
+    await AccountOps.requireNoKey(
+      access.context.env,
+      { now: change.bio, was: access.context.entity.bio },
+      AuditActs.actorOf(access),
+    );
     const context = this.initContext(
       access.context.directory,
       access.context.signin,

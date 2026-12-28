@@ -112,7 +112,8 @@ function keysNewIn(texts: readonly Written[]): KeysWritten | undefined {
 
 /**
  * What a refusal says: what was found and where, never its text, then what to do. `what` is the write, to whoever made
- * it: "this status". `ending`: whether the githost tokens in it were sent to be ended.
+ * it: "this status". `ending`: whether the githost tokens in it were sent to be ended. It ends without a full stop, as
+ * an HttpError's message does: a page puts its own after it.
  */
 function refusedKeys(what: string, keys: KeysWritten, ending: boolean): string {
   const own = keys.own.length > 0;
@@ -132,7 +133,9 @@ function refusedKeys(what: string, keys: KeysWritten, ending: boolean): string {
       : [
           `If it's live, end it where it was made, since it has left where it was kept: ${keys.ends.join(", ")}.`,
         ]),
-  ].join(" ");
+  ]
+    .join(" ")
+    .replace(/\.$/, "");
 }
 
 /** The write a refusal is for: "this status" to whoever made it, "a status" to whoever a githost token in it belongs to. */

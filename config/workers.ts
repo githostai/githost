@@ -324,7 +324,10 @@ export const QUEUES: Readonly<
   "githost-member-left": { consumer: "auth", producers: ["repo"] },
   "githost-usage-notice": { consumer: "auth", producers: ["repo"] },
   "githost-mod-start": { consumer: "auth", producers: ["auth", "repo"] },
-  "githost-credential-leaked": { consumer: "auth", producers: ["repo"] },
+  "githost-credential-leaked": {
+    consumer: "auth",
+    producers: ["auth", "repo"],
+  },
 };
 
 /**

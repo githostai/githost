@@ -8,7 +8,7 @@ import {
   runInDurableObject,
 } from "cloudflare:test";
 import * as AuditSql from "@githost/lib/audit-sql";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import * as Account from "../../src/account/account.ts";
 import { AccountDomain } from "../../src/account/account-domain.ts";
 import * as AgentsActor from "../../src/agents/agents-actor.ts";
@@ -323,6 +323,45 @@ describe("an agent makes an agent", () => {
     ).toBe(403);
     expect(await bio(await principalSeal("person", "fine-grained"))).toBe(403);
     expect(await bio(await verified(agent.id, agent.token))).toBe(200);
+  });
+
+  it("said what it's for without a key in it, which anybody could read", async () => {
+    await world();
+    const agent = await lead();
+    const queue: unknown[] = [];
+    const spy = vi
+      .spyOn(env.CredentialLeakedQueue, "sendBatch")
+      .mockImplementation(async (messages) => {
+        queue.push(...[...messages].map((m) => m.body));
+        return { metadata: { metrics: { backlogCount: 0, backlogBytes: 0 } } };
+      });
+    onTestFinished(() => spy.mockRestore());
+    const seal = await verified(agent.id, agent.token);
+    const say = (bio: string) => send(agent.id, seal, "PATCH", "/", { bio });
+    expect((await say("Keeps the books")).status).toBe(200);
+    // Made up, both.
+    const theirs = "sk_live_" + "4eC39HqLyjWDarjtT1zdp7dc";
+    const ours = "ghp_" + "Ab3".repeat(14) + "x.1.77";
+    const stripe = await say("Pays with " + theirs);
+    expect(stripe.status).toBe(422);
+    expect(field(stripe.body, "message")).toContain(
+      "refused this bio, and none of it was kept: it holds a key: Stripe API Key in its text line 1",
+    );
+    expect(JSON.stringify(stripe.body)).not.toContain(theirs);
+    expect(queue).toEqual([]);
+    expect((await say("Signs in with " + ours)).status).toBe(422);
+    expect(queue).toMatchObject([
+      {
+        kind: "credential-leaked",
+        accountId: 77,
+        where: "in a bio on githost",
+      },
+    ]);
+    expect(
+      await within(agent.id, (c) =>
+        c.sql.exec("SELECT bio FROM Account").toArray(),
+      ),
+    ).toEqual([{ bio: "Keeps the books" }]);
   });
 
   it("not on a fine-grained token, nor for another owner", async () => {
