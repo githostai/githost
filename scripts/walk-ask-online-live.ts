@@ -7,7 +7,7 @@
 //   GITHOST_WALK_TOKEN=… node scripts/live.ts --stand-in <login> scripts/walk-ask-online-live.ts
 //   node scripts/live-here.ts scripts/walk-ask-online-live.ts
 //
-// HURRY=1 leaves out the half hour and what comes after it, to try the rest. Everything it makes is named pier-…, and goes
+// HURRY=1 leaves out the half hour and the button, to try the rest. Everything it makes is named pier-…, and goes
 // at the end.
 import { createHash } from "node:crypto";
 import type { LiveWalk } from "./live.ts";
@@ -330,60 +330,65 @@ export default async function walk(w: LiveWalk): Promise<void> {
     await page.goto(at("bo"));
     console.log("BO, MERGED", await card());
     await page.goto(`${base}/agents/${me}/${TAG}-bo`);
-    await page
-      .getByRole("button", { name: "Done", exact: true })
-      .first()
-      .click();
+    const done = page.locator("details.gf-open", {
+      has: page.locator('input[name="verdict"][value="done"]'),
+    });
+    await done.locator("summary").first().click();
+    await done.locator("button[type=submit]").click();
     await page.waitForLoadState();
     await page.waitForTimeout(2_000);
-    if (HURRY) return;
 
-    step("half an hour goes by: a site may go out by itself in that time");
-    await page.waitForTimeout(Math.max(0, merged + 30.5 * 60_000 - Date.now()));
-    for (const name of ["cleo", "bo", "ada"] as const) {
-      await page.goto(at(name));
-      await page
-        .locator(".ao")
-        .waitFor()
-        .catch(() => undefined);
-      const said = await card();
-      check(
-        `${name}, having shown ${JOBS[name].shows}: it can be asked to put it online`,
-        (await page.locator(".ao").count()) === 1 &&
-          said.includes(
-            name === "ada"
-              ? "asks you whether it is"
-              : name === "bo"
-                ? `You called ${TAG}-bo's goal done`
-                : "You merged this",
-          ),
-        said,
+    if (!HURRY) {
+      step("half an hour goes by: a site may go out by itself in that time");
+      await page.waitForTimeout(
+        Math.max(0, merged + 30.5 * 60_000 - Date.now()),
       );
-      await four(`button-${JOBS[name].shows}`, ".mb-told");
-    }
+      for (const name of ["cleo", "bo", "ada"] as const) {
+        await page.goto(at(name));
+        await page
+          .locator(".ao")
+          .waitFor()
+          .catch(() => undefined);
+        const said = await card();
+        check(
+          `${name}, having shown ${JOBS[name].shows}: it can be asked to put it online`,
+          (await page.locator(".ao").count()) === 1 &&
+            said.includes(
+              name === "ada"
+                ? "asks you whether it is"
+                : name === "bo"
+                  ? `You called ${TAG}-bo's goal done`
+                  : "You merged this",
+            ),
+          said,
+        );
+        await four(`button-${JOBS[name].shows}`, ".mb-told");
+      }
 
-    step("pressed while ada's still asks whether it's done");
-    await page.locator(".ao summary").first().click();
-    const words = await page.locator(".ao textarea").inputValue();
-    check(
-      "the sentence names the two others that go out with it",
-      words.includes(JOBS.bo.title) && words.includes(JOBS.cleo.title),
-      words,
-    );
-    await four("asks", ".ao");
-    await page.locator(".ao form button[type=submit]").first().click();
-    await page.waitForLoadState();
-    await page.waitForTimeout(3_000);
+      step("pressed while ada's still asks whether it's done");
+      await page.locator(".ao summary").first().click();
+      const words = await page.locator(".ao textarea").inputValue();
+      check(
+        "the sentence names the two others that go out with it",
+        words.includes(JOBS.bo.title) && words.includes(JOBS.cleo.title),
+        words,
+      );
+      await four("asks", ".ao");
+      await page.locator(".ao form button[type=submit]").first().click();
+      await page.waitForLoadState();
+      await page.waitForTimeout(3_000);
+    }
     await c.wake(`${TAG}-ada`);
     // Its first token may have run out by now.
     const ada = await sessionToken(team, `${TAG}-ada`);
     await turn(team, ada, `${TAG}-ada`, "working");
     await page.goto(at("ada"));
-    check(
-      "the card says that she asked",
-      (await card()).includes(`You asked ${TAG}-ada to put it online`),
-      await card(),
-    );
+    if (!HURRY)
+      check(
+        "the card says that she asked",
+        (await card()).includes(`You asked ${TAG}-ada to put it online`),
+        await card(),
+      );
     await tool(team, ada, "comment", {
       repo,
       number: Number(pulls["ada"]),
@@ -391,10 +396,12 @@ export default async function walk(w: LiveWalk): Promise<void> {
       markdown: `@${me} “${JOBS.cleo.title}” goes online with the hours. Shall I put both online?`,
     });
     await turn(team, ada, `${TAG}-ada`, "over");
-    await until("the open card says that it has a question", card, (s) =>
-      s.includes(`${TAG}-ada has a question for you`),
-    );
-    await four("question", ".mb-told");
+    if (!HURRY) {
+      await until("the open card says that it has a question", card, (s) =>
+        s.includes(`${TAG}-ada has a question for you`),
+      );
+      await four("question", ".mb-told");
+    }
     await must("POST", `/repos/${repo}/issues/${pulls["ada"] ?? ""}/comments`, {
       body: "Yes, all of it.",
     });
