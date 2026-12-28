@@ -174,6 +174,8 @@ interface Fake {
   senders: Map<number, Inbox.Sender>;
   /** The forwarded call that fails, once. */
   forwardFails: boolean;
+  /** The heir's Inbox refuses every forwarded call, as it does one it can't read (400). */
+  forwardRefuses: boolean;
   /** Outside calls made, by port. */
   calls: string[];
   /** The questions each person closed by Done, at their repository's Tenant (tenant.closeQuestions). */
@@ -217,6 +219,7 @@ const freshFake = (): Fake => ({
   heirs: new Map(),
   senders: new Map(),
   forwardFails: false,
+  forwardRefuses: false,
   calls: [],
   closed: [],
   recorded: [],
@@ -277,6 +280,12 @@ const ports: Ctx.Ports = {
         fake.forwardFails = false;
         throw new Error("the heir's Inbox is down");
       }
+      if (fake.forwardRefuses)
+        throw new HttpError({
+          status: 400,
+          type: "contract",
+          message: "not one this Inbox can read",
+        });
       await InboxClient.forwardDeliveries(
         await forwardAccess("i" + String(accountId)),
         { accountId },
@@ -289,6 +298,12 @@ const ports: Ctx.Ports = {
         fake.forwardFails = false;
         throw new Error("the heir's Inbox is down");
       }
+      if (fake.forwardRefuses)
+        throw new HttpError({
+          status: 400,
+          type: "contract",
+          message: "not one this Inbox can read",
+        });
       return InboxClient.forwardMessage(
         await forwardAccess("i" + String(accountId)),
         { accountId },
@@ -8663,6 +8678,77 @@ describe("a retired agent", () => {
       expect(t.retiredMentionAt).toBe(written);
       expect(t.updatedAt).toBeGreaterThan(written);
     }
+  });
+
+  /** What auth tells whoever set an agent's goal, as its tellMessage sends it. */
+  const goalWord = (from: number, at: number, text: string): Inbox.Delivery => {
+    const id = goalMessageId(from, at);
+    return delivery(0, {
+      event: "goal-message:" + id,
+      repo: null,
+      subject: { type: "Message", id, title: text, url: "/agents/mona/helper" },
+      reason: "message",
+      actor: { accountId: from, kind: "Bot", ownerId: A.person },
+      state: { v: at, now: { message: text }, was: { message: "" } },
+      at,
+    });
+  };
+  const unreadIn = async (
+    name: string,
+    who: "agent" | "person",
+  ): Promise<unknown[]> =>
+    (await threadsOf(name, who)).threads.map((t) => t.text);
+
+  it("hands on that a helper says its goal is done, which its lead hadn't heard (githost#1174)", async () => {
+    const { agent, heir } = await working();
+    const helper = A.agent + 1;
+    const text = "mona/helper says its goal is done: Add the prices.";
+    await deliver(agent, goalWord(helper, 1_000, text));
+    await retire(agent);
+    await runQueue(agent);
+    await settle(heir);
+    const got = (await threadsOf(heir, "person")).threads;
+    expect(
+      got.map((t) => [t.text, t.actor?.accountId, t.retiredMentionId]),
+    ).toEqual([[text, helper, A.agent]]);
+    expect(await unreadIn(agent, "agent")).toEqual([]);
+  });
+
+  it("keeps what the heir's Inbox refused, unread, and hands it on once it's taken (githost#1174)", async () => {
+    const DAY = 24 * 60 * 60_000;
+    const { agent, heir } = await working();
+    await deliver(agent, goalWord(A.agent + 1, 1_000, "Done."));
+    await deliver(agent, issue(3, 3, { mention: "b" }, { mention: "" }));
+    fake.forwardRefuses = true;
+    await retire(agent);
+    await runQueue(agent);
+    // Not at once again: a refusal is the same a moment later.
+    fake.calls = [];
+    await settle(agent);
+    expect(fake.calls).toEqual([]);
+    expect((await threadsOf(agent, "agent")).threads).toHaveLength(2);
+    fake.forwardRefuses = false;
+    await settle(agent, DAY);
+    await settle(heir);
+    expect((await threadsOf(heir, "person")).threads).toHaveLength(2);
+    expect((await threadsOf(agent, "agent")).threads).toEqual([]);
+    // Nothing refused, so nothing is walked again.
+    fake.calls = [];
+    await settle(agent, DAY);
+    expect(fake.calls).toEqual([]);
+  });
+
+  it("tries what's refused daily for a week, and keeps it unread after (githost#1174)", async () => {
+    const DAY = 24 * 60 * 60_000;
+    const { agent } = await working();
+    await deliver(agent, goalWord(A.agent + 1, 1_000, "Done."));
+    fake.forwardRefuses = true;
+    fake.calls = [];
+    await retire(agent);
+    await runQueue(agent);
+    for (let day = 0; day < 10; day++) await settle(agent, DAY);
+    expect(fake.calls.filter((c) => c === "forward")).toHaveLength(7);
+    expect(await unreadIn(agent, "agent")).toEqual(["Done."]);
   });
 
   it("hands on no word that a question of its own was closed, which nobody who stands in asked", async () => {

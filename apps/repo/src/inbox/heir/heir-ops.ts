@@ -179,26 +179,38 @@ function deliveriesOf(
 /** A message's id, as ThreadsOps.message makes it. */
 const MESSAGE_ID = /^[0-9a-f]{1,64}$/;
 
+/**
+ * Whether it's the id of a message somebody sent. What githost says itself, of a goal (`goal-…`) or a question that was
+ * closed (`closed-…`), has another kind, and is a line like any other.
+ */
+const isMessageId = (id: unknown): id is string =>
+  typeof id === "string" && MESSAGE_ID.test(id);
+
 /** `POST /forwarded/message`'s body. */
 function messageOf(
   body: Readonly<Record<string, unknown>>,
 ): Inbox.ForwardedMessage {
   const { sender, message, meantFor, id, written } = body;
+  // Each says which it was: the log of the Inbox that sent it is all anybody sees of a refusal.
   if (
     !isObject(sender) ||
     (sender.kind !== "user" && sender.kind !== "agent") ||
     !isInt(sender.id) ||
     typeof sender.login !== "string" ||
     (sender.owner !== null && !isInt(sender.owner)) ||
-    !Array.isArray(sender.chain) ||
-    !isObject(message) ||
-    !isInt(meantFor) ||
-    (written !== undefined && !isInt(written)) ||
-    (id !== null && (typeof id !== "string" || !MESSAGE_ID.test(id)))
+    !Array.isArray(sender.chain)
   )
     return contract(
-      "a forwarded message is {sender, message, meantFor, id, written?}",
+      "a forwarded message's sender is {kind, id, login, owner, chain}",
     );
+  if (!isObject(message))
+    return contract("a forwarded message's message is its body");
+  if (!isInt(meantFor))
+    return contract("a forwarded message's meantFor is an account's id");
+  if (written !== undefined && !isInt(written))
+    return contract("a forwarded message's written is a time");
+  if (id !== null && !isMessageId(id))
+    return contract("a forwarded message's id is a message's, in hex, or null");
   return {
     sender: {
       kind: sender.kind,
@@ -229,4 +241,12 @@ function take(
   });
 }
 
-export { deliveriesOf, forward, forwardMessage, isFinal, messageOf, take };
+export {
+  deliveriesOf,
+  forward,
+  forwardMessage,
+  isFinal,
+  isMessageId,
+  messageOf,
+  take,
+};

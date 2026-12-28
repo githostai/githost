@@ -27,6 +27,9 @@ import * as HeirOps from "./heir-ops.ts";
 const HANDOFF_PAGE = 20;
 const RETRY_MS = 5_000;
 const RETRY_CAP_MS = 300_000;
+/** What the heir's Inbox refused is tried again this often, and this many times: a mend may be live by then. */
+const REFUSED_MS = 24 * 60 * 60_000;
+const REFUSED_TRIES = 7;
 
 interface HandoffMessage {
   readonly type: "heir/handoff";
@@ -34,6 +37,10 @@ interface HandoffMessage {
   readonly failed: number;
   /** The last line handed on; absent at the first turn. */
   readonly after?: SlotsSql.UnheardAfter | undefined;
+  /** Something was refused on this walk, so it's walked again in REFUSED_MS. */
+  readonly refused?: true | undefined;
+  /** Walks before this one that were refused something. */
+  readonly walked?: number | undefined;
 }
 
 const handoffPolicy: Queue.TypePolicy = {
@@ -42,7 +49,7 @@ const handoffPolicy: Queue.TypePolicy = {
   why:
     "Whoever wrote to the agent believes it was heard, and nothing else would ever pass it on. Queued " +
     "because it's a page at a time. A failed call is tried again with a backoff, and never thrown; the " +
-    "heir ignores what it already has.",
+    "heir ignores what it already has. What the heir's Inbox refuses stays unheard, and is tried again daily for a week.",
   // Who stands in, who sent a message, and the heir's Inbox.
   cost: 3,
   // A page of HANDOFF_PAGE lines, each its slot and thread read and marked heard (about 15 read and
@@ -53,19 +60,18 @@ const handoffPolicy: Queue.TypePolicy = {
 /** Hand on what's unheard, soon. Call inside the transaction that retires the agent. */
 function arm(
   context: Ctx.Context,
-  after?: SlotsSql.UnheardAfter,
+  walk: Omit<HandoffMessage, "type" | "failed"> = {},
   failed = 0,
+  wait = failed === 0
+    ? 0
+    : Math.min(RETRY_MS * 2 ** (failed - 1), RETRY_CAP_MS),
 ): void {
-  QueueSql.enqueue(
+  QueueSql.enqueue<HandoffMessage>(
     context.sql,
-    { type: "heir/handoff", failed, after },
+    { type: "heir/handoff", failed, ...walk },
     {
       priority: PRIORITY_BACKGROUND,
-      scheduled:
-        context.ports.now() +
-        (failed === 0
-          ? 0
-          : Math.min(RETRY_MS * 2 ** (failed - 1), RETRY_CAP_MS)),
+      scheduled: context.ports.now() + wait,
       failing: failed > 0 ? true : undefined,
     },
   );
@@ -86,6 +92,8 @@ function deliveriesOf(
   const by = stored(row.by, idsOf) ?? [];
   if (
     subject === undefined ||
+    // githost's word that the person closed the retired agent's own question: whoever stands in never asked it.
+    subject.closed === true ||
     // The heir's own doing, all of it: they know.
     (by.length > 0 && by.every((id) => id === heirId)) ||
     MutesSql.isMuted(context.sql, row.key, row.repoId, t)
@@ -143,15 +151,7 @@ async function passMessage(
 ): Promise<void> {
   const text = d.state?.now.message;
   const id = d.subject.id;
-  // githost's word that the person closed the retired agent's own question isn't anybody's message, and whoever
-  // stands in never asked it: on 73 the heir's Inbox refused its id, and nobody missed it.
-  if (
-    d.actor === null ||
-    text === undefined ||
-    id === undefined ||
-    d.subject.closed === true
-  )
-    return;
+  if (d.actor === null || text === undefined || id === undefined) return;
   const sender = await context.ports.heir.sender(
     context.directory,
     d.actor.accountId,
@@ -178,9 +178,15 @@ async function handoff(
   if (entity.retiredAt === null) return;
   const t = context.ports.now();
   const rows = SlotsSql.unheard(sql, message.after, HANDOFF_PAGE);
-  if (rows.length === 0) return;
-  const done: string[] = [];
+  const { walked = 0 } = message;
+  if (rows.length === 0) {
+    if (message.refused === true && walked + 1 < REFUSED_TRIES)
+      arm(context, { walked: walked + 1 }, 0, REFUSED_MS);
+    return;
+  }
+  let done: string[] = [];
   let after = message.after;
+  let refused = message.refused;
   try {
     const heir = await context.ports.heir.of(
       context.directory,
@@ -193,7 +199,11 @@ async function handoff(
     for (const row of rows) {
       const made = deliveriesOf(context, row, heir.id, t);
       const first = made[0];
-      if (first?.reason === "message") {
+      // What githost says itself goes as a line, as it does once the agent is retired (HeirOps.forward).
+      if (
+        first?.reason === "message" &&
+        HeirOps.isMessageId(first.subject.id)
+      ) {
         // In its turn, after the lines before it.
         if (lines.length > 0) break;
         letter = first;
@@ -212,12 +222,15 @@ async function handoff(
         await context.ports.heir.deliver(heir.id, { deliveries: lines });
     } catch (error) {
       if (!HeirOps.isFinal(error)) throw error;
+      // Not marked read: it stays the retired agent's to hand on, and the walk goes past it (githost#1174).
       console.warn(
         failureLine(
-          `inbox: what a retired agent hadn't heard was refused ${String(entity.accountId)}`,
+          `inbox: what a retired agent hadn't heard was refused, and is kept ${String(entity.accountId)} ${done.join(" ")}`,
           error,
         ),
       );
+      done = [];
+      refused = true;
     }
   } catch (error) {
     console.warn(
@@ -226,12 +239,13 @@ async function handoff(
         error,
       ),
     );
-    arm(context, message.after, message.failed + 1);
+    const { after: from, refused: before } = message;
+    arm(context, { after: from, refused: before, walked }, message.failed + 1);
     return;
   }
   storage.transactionSync(() => {
     ThreadsOps.readKeys(context, done, t);
-    arm(context, after);
+    arm(context, { after, refused, walked });
   });
 }
 
