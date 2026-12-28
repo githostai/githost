@@ -26,6 +26,7 @@ import {
   withheldBy,
 } from "../repo/can.ts";
 import { canOrProgram, programPerson } from "../repo/program.ts";
+import * as LeakedWords from "../repo/leaked-words.ts";
 import { MAX_PAGE } from "../repo/repo.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as CommentOrder from "./comment-order.ts";
@@ -507,6 +508,16 @@ async function routeIssues(
       ]);
       const answer = await canOrProgram(access, "issues:write");
       const acting = actingWithJob(access, answer);
+      await LeakedWords.refuseInWords(
+        access,
+        acting,
+        "this issue",
+        [
+          { where: "its title", now: open.create.title },
+          { where: "its description", now: open.create.body },
+        ],
+        now,
+      );
       await mustAssign(access, "assignees", open.create.assignees);
       await IssuesTypes.typesFor(access, open.create.type, now);
       const teamMentions = await NotifyTeams.expand(
@@ -644,6 +655,17 @@ async function routeIssues(
         access,
         issueAction("issues:write", "pulls:write"),
       );
+      const written = IssuesSql.selectRow(sql, number());
+      await LeakedWords.refuseInWords(
+        access,
+        acting,
+        "this edit",
+        [
+          { where: "its title", now: patch.title, was: written?.title },
+          { where: "its description", now: patch.body, was: written?.body },
+        ],
+        now,
+      );
       await mustAssign(access, "assignees", patch.assignees);
       await IssuesTypes.typesFor(access, patch.type, now);
       const teamMentions = await NotifyTeams.expand(
@@ -689,6 +711,18 @@ async function routeIssues(
         await readBody(request),
       );
       const acting = await writer(access, "issues:write");
+      // The item's own words are in this issue already.
+      const was = promotion.item;
+      await LeakedWords.refuseInWords(
+        access,
+        acting,
+        "this issue",
+        [
+          { where: "its title", now: promotion.title, was },
+          { where: "its description", now: promotion.body, was },
+        ],
+        now,
+      );
       const teamMentions = await NotifyTeams.expand(
         access.context,
         teams,
@@ -1149,6 +1183,13 @@ async function routeIssues(
         teams,
         acting.actor.accountId,
       );
+      await LeakedWords.refuseInWords(
+        access,
+        acting,
+        "this comment",
+        [{ where: "its text", now: body }],
+        now,
+      );
       const n = number();
       // A pull's comment is a turn: stamped strictly after its latest (PullsOps.turnAt). No await
       // between the stamp, the write and the refresh, so nothing interleaves.
@@ -1324,6 +1365,19 @@ async function routeIssues(
       const acting = await writerOrJob(
         access,
         commentAction("issues:write", "pulls:write"),
+      );
+      await LeakedWords.refuseInWords(
+        access,
+        acting,
+        "this edit",
+        [
+          {
+            where: "its text",
+            now: body,
+            was: IssuesSql.selectCommentRow(sql, commentId())?.body,
+          },
+        ],
+        now,
       );
       return json(
         IssuesOps.editComment(
@@ -1570,6 +1624,15 @@ async function routeIssues(
         access,
         thingActionFor(access, restore.thingId, "issues:write", "pulls:write"),
       );
+      // Only whoever may read the version is told what's in it; the restore refuses anybody else.
+      if (IssuesOps.mayReadHistory(access, acting, restore.thingId))
+        await LeakedWords.refuseInWords(
+          access,
+          acting,
+          "this version",
+          IssuesOps.restoredWords(access, restore),
+          now,
+        );
       IssuesOps.restoreVersion(access, acting, restore, now);
       return noContent();
     }

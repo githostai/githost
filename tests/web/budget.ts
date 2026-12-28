@@ -83,7 +83,7 @@ export const CEILINGS: Record<string, number> = {
   "-/read/reach.ts": 7, // the repository and the agent (one batch), its Account, the names (one batch), the viewer's role, the goal's title, plus the shell's 2
   "-/read/orgs.ts": 4, // the viewer's organizations and their names (2), plus the shell's 2
   "-/read/roles.ts": 4, // whether the viewer reads the repository and its roles (2), plus the shell's 2
-  "-/read/agents.ts": 8, // the agents a box offers for a repository: who may be assigned there (1), its owner's id (1), and what each last said at that owner's home (1), and after a comment's @ those asked for what's typed (1), who of them has a role (1) and their issues' titles (1), plus the shell's 2
+  "-/read/agents.ts": 10, // the agents a box offers for a repository: who may be assigned there (1), its owner's id (1), and what each last said at that owner's home and at the reader's own (2), and after a comment's @ those asked for what's typed at each (2), who of them has a role (1) and their issues' titles (1), plus the shell's 2
   "-/read/people.ts": 5, // whom a login box suggests: the organization's members (1), the directory (1), and for part of an agent's name whether the viewer may read its owner's list (1), plus the shell's 2
   "-/read/who.ts": 4, // who a login is: the directory (1), then whether they're the organization's member (1), plus the shell's 2
   "-/read/changelog.ts": 3, // where the reader last read the changelog to, and this read, from the Inbox (1), plus the shell's 2
@@ -102,8 +102,9 @@ export const CEILINGS: Record<string, number> = {
   "-/port.astro": 4, // a browser sent by an app's address: the agent's machine (1), then its name where it's asleep or a one-use code where it's up (1), plus the shell's 2; a wake (POST) is 1, then a redirect
   "404.astro": 2,
   "-/deleted-org/[org].astro": 6, // a deleted organization's page, rewritten to from [org].astro and counted there: the deleted organization (lib/account/org-deletion.ts deletedOrg, 3), and Restore (1), plus the shell's 2
-  "-/kept.astro": 2, // a save that wasn't made, with its words: counted in the page it stands for; asked for directly, the shell's alone
+  "-/kept.astro": 2, // a save that wasn't made, with its words, and one refused for a key reads its repository (2): counted in the page it stands for; asked for directly, the shell's alone
   "-/unsure.astro": 2, // something sent that nobody can say was posted: counted in the page it stands for; asked for directly, the shell's alone
+  "-/not-a-key.astro": 6, // what was taken for a key goes in (a post): the repository (2), and each of at most 3 allowed (1); asked for directly, the shell's alone
   "-/sent.astro": 6, // what became of it (a post): the repository (2), its standing with the reader and the send (1), or an edit of what it posted (2); asked for directly, the shell's alone
   "-/refused.astro": 2, // a 403 the middleware rewrites to, counted in the page it stands for; requested directly, the shell's alone
   "-/busy.astro": 2, // a repository with more visitors than places: counted in the page it stands for; asked for directly, the shell's alone
@@ -173,7 +174,7 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/issues/index.astro": 13, // a typed query: the repository 2, search at most 5, its issues by number 1 and their people 1, the label and milestone menus 2, who can be assigned 1, and the shell's
   "[owner]/[repo]/issues/new.astro": 14, // the repository (2), on a first draw its issue templates (1), the labels, milestones and who can be assigned (3), and for triage the types (1), the linked Projects (2) and those an issue form names (1); started from a Project, that Project by its number and as the viewer sees it (2); a post names its people (1), opens it (1) and adds it to the Projects chosen (at most 5, or the starting one and 4 more, which adds it and sets its place: 2), then redirects, or, refused, draws the form again; plus the shell's fixed calls
   "[owner]/[repo]/issues/new/choose.astro": 9, // the repository (2) and its issue templates (1), plus the shell's fixed calls
-  "[owner]/[repo]/issues/new/who.astro": 14, // the repository (2), how its default branch stands (1), who pushed the commit that failed (1), and who can take it with what each was asked for (6, lib/people-box/agents-here.ts), plus the shell's fixed calls; choosing one names them (1) and opens the issue (1), then redirects, or, refused, draws the list again
+  "[owner]/[repo]/issues/new/who.astro": 16, // the repository (2), how its default branch stands (1), who pushed the commit that failed (1), and who can take it with what each was asked for (8, lib/people-box/agents-here.ts), plus the shell's fixed calls; choosing one names them (1) and opens the issue (1), then redirects, or, refused, draws the list again
   "[owner]/[repo]/issues/[n]/projects/[project]/fields/index.astro": 8, // the repository (2) and the item with its Project's fields (1), saving it (1), plus the shell's fixed calls
   "[owner]/[repo]/issues/[n]/projects/[project]/fields/[field].astro": 9, // the repository (2), the Project's fields and the issue's place in it (2), setting it (1), plus the shell's fixed calls
   "[owner]/[repo]/issues/[n]/projects/[project]/fields/[field]/menu.astro": 6, // the repository (2) and the Project's fields and the issue's place in it (2), plus the session's
@@ -541,6 +542,7 @@ const NOT_ASKED = new Set([
   "-/unanswered.astro",
   "-/kept.astro",
   "-/unsure.astro",
+  "-/not-a-key.astro",
   "-/sent.astro",
   "-/deleted-org/[org].astro",
   "-/edit-conflict.astro",

@@ -19,6 +19,7 @@ import Layout from "../../../../layouts/Layout.astro";
 import { viewerCan } from "../../../../lib/can";
 import { abilities } from "../../../../lib/collab";
 import { failure } from "../../../../lib/collab-forms";
+import { keyedAway } from "../../../../lib/key-in-words";
 import { agentShown, issuePath, repoIssuesPath, repoParam, repoPath } from "../../../../lib/format";
 import { kindOf, type User } from "../../../../lib/collab";
 import { ASSIGNABLE_LISTED, assignable } from "../../../../lib/repo/assignable";
@@ -199,6 +200,8 @@ if (posted !== undefined) {
       return Astro.redirect(`${issuePath(name, number)}?${new URLSearchParams({ done: told })}`, 303);
     } catch (e) {
       error = failure(e);
+      const away = keyedAway(Astro.url, error, Astro.locals.writing !== undefined);
+      if (away !== undefined) return Astro.redirect(away, 303);
     }
   }
 }

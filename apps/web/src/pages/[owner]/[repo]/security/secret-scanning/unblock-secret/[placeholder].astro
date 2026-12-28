@@ -42,15 +42,17 @@ try {
 // Another service's key; undefined: githost's own token.
 const kind = kindOf(p.token_type);
 const where = p.path === null ? null : p.line === null ? p.path : `${p.path}:${String(p.line)}`;
+// It was in something written on an issue or a pull request (apps/repo/src/repo/leaked-words.ts), not in a push.
+const written = p.commit === null && /^its (?:title|description|text|comment on )/.test(p.path ?? "");
 // "an Anthropic API Key", "an npm Access Token", "a Stripe API Key": by how the kind's name is said.
 const article = /^(?:[aeiou]|npm\b)/i.test(p.token_type_display_name) ? "an" : "a";
 ---
 <Layout title={`Allow secret · ${name}`} repo={{ name, tab: null, detail: found.detail, openPulls: found.openPulls }}>
   <div class="stack-lg">
-    <PageHeader title="Allow this secret?" description={`Push protection blocked your push to ${name} because it holds ${article} ${p.token_type_display_name}.`} />
+    <PageHeader title="Allow this secret?" description={`Push protection blocked ${written ? "what you wrote in" : "your push to"} ${name} because it holds ${article} ${p.token_type_display_name}.`} />
     {p.expire_at !== null ? (
       <Flash variant="success" title="Allowed." focus>
-        You can push this secret to {name} until <Time at={Date.parse(p.expire_at)} format="clock" />. Push again now: the same push goes through.
+        You can {written ? "post" : "push"} this secret {written ? "in" : "to"} {name} until <Time at={Date.parse(p.expire_at)} format="clock" />. {written ? "Send it again now: the same words go through." : "Push again now: the same push goes through."}
       </Flash>
     ) : (
       <>
@@ -61,7 +63,7 @@ const article = /^(?:[aeiou]|npm\b)/i.test(p.token_type_display_name) ? "an" : "
           {where !== null && <><dt>Location</dt><dd><code>{where}</code></dd></>}
         </dl>
         {kind === undefined ? (
-          <p>If it's a live <code>ghp_</code>, <code>github_pat_</code>, <code>gho_</code>, <code>ghu_</code>, <code>ghr_</code> or <code>gha_</code> token, it's being revoked, whether you allow it or not. If it's a computer's key (<code>ghn_</code>), it still works: end it by running <code>githost-runner leave</code> on that computer. The safest fix is to remove it from your commits and push again. If you still want to push it, tell us why.</p>
+          <p>If it's a live <code>ghp_</code>, <code>github_pat_</code>, <code>gho_</code>, <code>ghu_</code>, <code>ghr_</code> or <code>gha_</code> token, it's being revoked, whether you allow it or not. If it's a computer's key (<code>ghn_</code>), it still works: end it by running <code>githost-runner leave</code> on that computer. The safest fix is to remove it{written ? " and send the rest again" : " from your commits and push again"}. If you still want to {written ? "post" : "push"} it, tell us why.</p>
         ) : (
           <p>If it's a live key, githost can't end it. <a href={kind.end}>End it yourself</a>, whether you allow it or not: it's already left the place it was kept.</p>
         )}
@@ -72,8 +74,8 @@ const article = /^(?:[aeiou]|npm\b)/i.test(p.token_type_display_name) ? "an" : "
               <label class="choice"><input type="radio" name="reason" value={value} required /> {words}</label>
             ))}
           </fieldset>
-          <p class="muted">You can push it to {name} for the next three hours. Allowing it is recorded in the repository's audit log.</p>
-          <div><Button type="submit" variant="primary">Allow me to push this secret</Button></div>
+          <p class="muted">You can {written ? "post it in" : "push it to"} {name} for the next three hours. Allowing it is recorded in the repository's audit log.</p>
+          <div><Button type="submit" variant="primary">Allow me to {written ? "post" : "push"} this secret</Button></div>
         </form>
       </>
     )}

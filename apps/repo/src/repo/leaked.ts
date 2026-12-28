@@ -65,7 +65,7 @@ function foundIn(
 
 /**
  * The tokens in a commit's own bytes, before it's made (commits-ops.ts): its message and each file's new
- * content, at most MAX_LEAKS distinct in all. Each by its file's path; `object` names the file, since no
+ * content, at most `limit` distinct in all. Each by its file's path; `object` names the file, since no
  * object exists yet.
  */
 async function inFiles(
@@ -74,16 +74,17 @@ async function inFiles(
     readonly path: string;
     readonly content: Uint8Array | null;
   }[],
+  limit: number = MAX_LEAKS,
 ): Promise<Found | null> {
   const seen = new Map<string, TokensFound>();
   let more = false;
   const look = async (bytes: Uint8Array, path: string | null) => {
-    const found = findLeaks(bytes, MAX_LEAKS);
+    const found = findLeaks(bytes, limit);
     more ||= found.more;
     for (const l of found.leaks) {
       const hash = await credentialHash(l.token);
       if (seen.has(hash)) continue;
-      if (seen.size === MAX_LEAKS) {
+      if (seen.size === limit) {
         more = true;
         return;
       }
@@ -226,7 +227,7 @@ const latin1 = new TextDecoder("latin1");
 
 /**
  * Other services' keys in a commit's message and each file's new content (lib's outside-tokens.ts), at most
- * MAX_LEAKS distinct, each where it was first seen; and whether there were more.
+ * `limit` distinct, each where it was first seen; and whether there were more.
  */
 async function outsideInFiles(
   message: string,
@@ -234,6 +235,7 @@ async function outsideInFiles(
     readonly path: string;
     readonly content: Uint8Array | null;
   }[],
+  limit: number = MAX_LEAKS,
 ): Promise<{ found: OutsideFound[]; more: boolean }> {
   const seen = new Map<string, OutsideFound>();
   let more = false;
@@ -243,7 +245,7 @@ async function outsideInFiles(
         latin1.decode(bytes.subarray(k.start, k.end)),
       );
       if (seen.has(hash)) continue;
-      if (seen.size === MAX_LEAKS) {
+      if (seen.size === limit) {
         more = true;
         return;
       }
@@ -347,13 +349,11 @@ async function outsideRefusal(
     const kind = kindOf(k.type);
     const where =
       k.path === null ? "in its message" : `in ${k.path} line ${k.line}`;
-    return (
-      `${kind?.name ?? k.type} ${where}` +
-      (k.placeholder === null
-        ? ""
-        : `, which you can allow at ${page(k.placeholder)}`)
-    );
+    return `${kind?.name ?? k.type} ${where}`;
   });
+  const allow = placed.flatMap((k) =>
+    k.placeholder === null ? [] : [page(k.placeholder)],
+  );
   const ends = [...new Set(placed.map((k) => kindOf(k.type)?.end))].flatMap(
     (end) => (end === undefined ? [] : [end]),
   );
@@ -363,10 +363,17 @@ async function outsideRefusal(
     message:
       `Push protection refused ${what}, and none of it was kept: it holds another service's key: ${each.join("; ")}` +
       (scanned.more ? "; and more beyond these, so none can be allowed" : "") +
-      ". Remove it, or allow it and try again. " +
+      ". Take it out, then try again. " +
+      (owner === undefined
+        ? ""
+        : `A key that's needed goes in the repository's secrets, where nobody can read it: ${origin}/${owner}/${repo.name}/settings/secrets/actions/new. `) +
       (ends.length === 0
         ? ""
-        : `If it's live, end it where it was made, since it has left where it was kept: ${ends.join(", ")}.`),
+        : `If it's live, end it where it was made, since it has left where it was kept: ${ends.join(", ")}.`) +
+      // Last, and only for what it's for: a small agent does what it reads first.
+      (allow.length === 0
+        ? ""
+        : ` Only if it's made up, as in an example, allow it and send the same again: ${allow.join(" , ")}`),
   });
 }
 

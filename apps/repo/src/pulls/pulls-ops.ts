@@ -38,6 +38,7 @@ import { recorded } from "../repo/acting.ts";
 import { matchesAny } from "../repo/patterns.ts";
 import type * as Notify from "../notify/notify.ts";
 import * as NotifyRecord from "../notify/notify-record.ts";
+import type * as LeakedWords from "../repo/leaked-words.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as Pulls from "./pulls.ts";
 import * as PullsChecks from "./pulls-checks.ts";
@@ -3160,6 +3161,45 @@ function deleteRevision(
   });
 }
 
+/** What a restore would show everybody again, beside what shows now, as IssuesOps.restoredWords: a review's or a line comment's. */
+function restoredWords(
+  access: Repo.ContextAccess,
+  { thingId, version }: Issues.Restore,
+): readonly LeakedWords.Written[] {
+  const { sql } = access.context;
+  const [kind, idText] = thingId.split("/");
+  const id = Number(idText);
+  const kept = readVersion(sql, PullsSql.VERSIONS_TABLE, thingId, version);
+  if (kept === undefined) return [];
+  const prior: unknown = JSON.parse(kept.prior);
+  const where = "its text";
+  if (kind === "review") {
+    const body = fieldOf(prior, "body");
+    const number = sql
+      .exec<{ number: number }>(
+        "SELECT number FROM reviews WHERE review_id = ?",
+        id,
+      )
+      .toArray()[0]?.number;
+    const row =
+      number === undefined
+        ? undefined
+        : PullsSql.selectReviewRow(sql, number, id);
+    return typeof body === "string"
+      ? [{ where, now: body, was: row?.body }]
+      : [];
+  }
+  if (kind !== "review-comment" || typeof prior !== "string") return [];
+  const row = PullsSql.selectReviewCommentRow(sql, id);
+  return [
+    {
+      where,
+      now: prior,
+      was: row?.deletedAt === null ? row.body : undefined,
+    },
+  ];
+}
+
 /**
  * POST …/versions/:v/restore for the pulls aspect's things, through the same rules as the change it
  * undoes. A restore is a new version itself; history is never rewritten.
@@ -3795,6 +3835,7 @@ export {
   threads,
   thread,
   review,
+  restoredWords,
   restoreVersion,
   deleteRevision,
   sweep,
