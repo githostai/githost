@@ -1510,14 +1510,20 @@ describe("the engine's count, for an agent in githost's container", () => {
     // Told twice, counted once.
     expect((await door(used("c1", 10))).status).toBe(200);
     expect(await spentNow()).toBe(200);
+    // Handed over again under a new number, after another call's: by its id, still once.
+    const twice = used("c1b", 10);
+    expect((await door(twice)).status).toBe(200);
+    expect((await door(used("c1c", 10))).status).toBe(200);
+    expect((await door({ ...twice, seq: ++reports })).status).toBe(200);
+    expect(await spentNow()).toBe(600);
     // One Claude refused used nothing.
     expect((await door({ ...used("c0", 0, 6), usage: null })).status).toBe(200);
 
     // The plugin says the turn cost far more, and is idle now: only the second is taken.
     const plugin = await report([{ ...turn("t1", 50, 1000), state: "idle" }]);
     expect(plugin.status).toBe(200);
-    expect(plugin.body).toMatchObject({ budget: { spent: 200 } });
-    expect(await spentNow()).toBe(200);
+    expect(plugin.body).toMatchObject({ budget: { spent: 600 } });
+    expect(await spentNow()).toBe(600);
     const doing = await inAgent(
       ACCOUNTS.agent,
       (context) =>
@@ -1527,7 +1533,7 @@ describe("the engine's count, for an agent in githost's container", () => {
     expect(doing).toMatchObject({ activity: "idle", activityAt: 50 });
 
     await door(used("c2", 5, 60));
-    expect(await spentNow()).toBe(300);
+    expect(await spentNow()).toBe(700);
   });
 
   it("is priced as its call ran: twice in fast mode, and a cent for each web search (#621)", async () => {

@@ -519,8 +519,9 @@ const dayEntry = (e: Ledger.Entry): string =>
 /** The running totals a new one is made beside, in case the next call adds to one of them. */
 const KEPT_RUNS = 8;
 /**
- * The queued spends remembered, beside those of the last: the queue may run one again (at least once), soon after.
- * What a plugin or a container tells has a mark in place of this (githost#695).
+ * The calls and queued spends remembered by id, beside those of the last: the queue may run one again, and the engine
+ * may hand a call over again under a new number (agent-egress.ts `counted`), each soon after. A plugin's turns have
+ * their writer's mark in place of this (githost#695).
  */
 const KEPT_COUNTED = 64;
 
@@ -660,22 +661,30 @@ function count(
       spentOn,
     } = LedgerSql.selectCounting(context.sql, self);
     if (mark !== undefined && isMarked(marks, mark)) return;
-    // A queued spend is known by its ids alone; the rest is told once by its mark, moved here or by `counted`.
-    const queued = mark === undefined && counted === undefined;
-    const more = queued
+    // A plugin's turns are told once by their writer's mark, which `counted` moves.
+    const byId = counted === undefined;
+    const more = byId
       ? entries.filter((e) => ids?.includes(e.id) !== true)
       : entries;
     const fresh = more.map((e) => ({
       ...e,
       at: countsAt(e.at, now),
     }));
-    if (fresh.length === 0) return;
+    if (fresh.length === 0) {
+      // Counted by its id: the mark moves all the same, so whatever is at or before it is counted.
+      if (mark !== undefined)
+        LedgerSql.setMarks(context.sql, self, {
+          ...marks,
+          [mark.stream]: mark.seq,
+        });
+      return;
+    }
     const change = {
       own: -sumOf(fresh),
       spentOn: Ledger.addSpentOn(spentOn, fresh),
       // When it was used, however late it's told: `at` is when it counts.
       usedAt: Math.min(now, Math.max(...more.map((e) => e.at))),
-      ...(queued
+      ...(byId
         ? {
             counted: [
               ...(ids ?? []).slice(-KEPT_COUNTED),
