@@ -10263,7 +10263,7 @@ describe("report_usage", () => {
       session: "0123456789abcdef0123",
       turns: [
         {
-          turn: "t1",
+          turn: "w-RITER_0123.1",
           state: "idle",
           at: "2026-12-14T10:00:00Z",
           usage: [
@@ -10288,7 +10288,7 @@ describe("report_usage", () => {
       session: "0123456789abcdef0123",
       turns: [
         {
-          turn: "t1",
+          turn: "w-RITER_0123.1",
           state: "idle",
           at: Date.UTC(2026, 11, 14, 10),
           usage: [
@@ -10321,7 +10321,9 @@ describe("report_usage", () => {
     });
     const bad = await callTool(w, w.accounts.agent.token, "report_usage", {
       session: "0123456789abcdef0123",
-      turns: [{ turn: "t2", state: "busy", at: "2026-12-14T10:00:00Z" }],
+      turns: [
+        { turn: "w-RITER_0123.2", state: "busy", at: "2026-12-14T10:00:00Z" },
+      ],
     });
     expect(at(bad.body, "result", "isError")).toBe(true);
     expect(w.repoCalls()).toHaveLength(2);
