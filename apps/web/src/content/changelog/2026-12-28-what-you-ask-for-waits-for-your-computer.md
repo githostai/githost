@@ -15,4 +15,7 @@ While it waits, it's under **Waiting for you** on Home, with what you asked for 
 agent's page. When your computer is back, githost also checks that the work is still wanted: if its issue was closed meanwhile,
 the agent doesn't start, and githost tells you why.
 
+If the start waited an hour or more, the agent is told when you asked, so it can tell that "tonight" may have passed. For that,
+[update githost-runner](/docs/using/computers#update-githost-runner) on the computer. The waiting itself works without it.
+
 An agent that another agent starts still waits 15 minutes.
