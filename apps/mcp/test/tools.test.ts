@@ -7745,12 +7745,12 @@ describe("the supervisor tools", () => {
       said({ status: 200, body: { claimed } });
     expect(await waiting()).toBe(plain);
     expect(await waiting("tides")).toBe(
-      plain +
-        " mona-bot/tides says the goal you set is done, and waits for your answer: give it with `answer_goal`.",
+      "First, answer mona-bot/tides: it says the goal you gave it is done, and it waits for you, since you set that goal. Give `answer_goal` with `done`, or `not_yet` and what's missing. " +
+        plain,
     );
     expect(await waiting("tides", "ferry")).toBe(
-      plain +
-        " mona-bot/tides and mona-bot/ferry each say the goal you set is done, and wait for your answer: give it to each with `answer_goal`.",
+      "First, answer mona-bot/tides and mona-bot/ferry: each says the goal you gave it is done, and waits for you, since you set that goal. Give each `answer_goal` with `done`, or `not_yet` and what's missing. " +
+        plain,
     );
     expect(await said({ status: 500, body: null })).toBe(plain);
   });
@@ -7807,6 +7807,42 @@ describe("the supervisor tools", () => {
       repo: () => ({ status: 404, body: { message: "Not Found" } }),
     });
     expect(await claimed(both, gone)).toEqual({ evidence: both, reads: 1 });
+    // Merged, the commit its merge made is left out too: on 73 an agent gave it (githost#1118).
+    const mergeOid = "c".repeat(40);
+    const merged = fakeWorld({
+      account: accountAnswer,
+      repo: (s) =>
+        s.path === "/pulls/7"
+          ? {
+              status: 200,
+              body: {
+                ...PULL,
+                merged: {
+                  at: 1,
+                  by: { accountId: 101, ownerId: 101 },
+                  oid: mergeOid,
+                  method: "merge",
+                },
+              },
+            }
+          : repoAnswer(s),
+    });
+    expect(
+      await claimed(
+        [pull, commit("mona/kiosk@" + mergeOid.slice(0, 7)), other],
+        merged,
+      ),
+    ).toEqual({ evidence: [pull, other], reads: 1 });
+  });
+
+  it("a tool called without an argument it requires is told which (githost#1118)", async () => {
+    const w = fakeWorld({ account: accountAnswer, repo: repoAnswer });
+    const r = await callTool(w, w.accounts.agent.token, "goal_done", {});
+    expect(at(r.body, "result", "isError")).toBe(true);
+    expect(String(at(r.body, "result", "content", 0, "text"))).toMatch(
+      /^missing argument evidence: /,
+    );
+    expect(w.repoCalls().some((c) => c.path === "/goal/claim")).toBe(false);
   });
 
   const WORKER: Agents.Created = {
