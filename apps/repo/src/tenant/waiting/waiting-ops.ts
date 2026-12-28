@@ -85,6 +85,8 @@ function wrote(context: Tenant.Context, e: Ingest.FeedEvent): void {
   const said = e.payload["asks"];
   const asks = typeof said === "boolean" ? said : undefined;
   aside(context, undefined, () => {
+    if (!isAgentId(actorId))
+      WaitingSql.answeredForAgents(context.sql, repoId, number, actorId);
     // A mention is a word to the agent, as a message is, and so is the answer to what it asked there, mentioned or not.
     const heard = WaitingSql.answered(context.sql, repoId, number, actorId);
     ListingSql.wroteTo(

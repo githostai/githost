@@ -349,12 +349,12 @@ export default async function walk(w: Walk): Promise<void> {
   );
   // A report first, and the question in its last paragraph, past what an event keeps of a comment (githost#1160).
   await ask(
-    `${"The tables for June are in, and they match the harbor's own. ".repeat(9)}\n\n@mara Shall I add July's too?`,
+    `${"The tables for June are in, and they match the harbor's own. ".repeat(9)}\n\n@mara **Please check one date before anybody sees it:** the notes say "Saturday, June 13" for the open day, but June 13, 2027 is a Sunday (June 12 is the Saturday). I've copied the notes as they were written, and nothing else in the tables depends on it. Tell me which date is right and I'll change the line.`,
   );
   await says(
-    "its page quotes a question that ends a long comment",
+    "its page quotes all of a question that ends a long comment, in plain words",
     "/agents/mara/tidewater",
-    /It has a question for you on mara\/tides#\d+, asked [^:]{1,30}: “?"?Shall I add July's too\?/,
+    /It has a question for you on mara\/tides#\d+, asked [^:]{1,30}: “?"?Please check one date before anybody sees it: the notes [^*]+ Tell me which date is right and I'll change the line\.”? ?"?1 more paragraph/,
   );
   check(
     "and links that comment",
