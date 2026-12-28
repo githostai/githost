@@ -119,6 +119,40 @@ export default async function walk(w: Walk): Promise<void> {
     return;
   }
   await pictures("its");
+  // Its lead has a goal of Mara's too, and stops while the agent under it is back at work: it hasn't left off (githost#1164).
+  await goal(LEAD, seed.token, "The queues survive a restart");
+  const lead = await sessionToken(team, LEAD);
+  await hear(team, lead);
+  await turn(team, lead, LEAD, "working");
+  await tool(team, lead, "status", {
+    text: "The queue's restart is with floor-queue. The rest is on main.",
+  });
+  const { goal: led } = await turn(team, lead, LEAD, "over");
+  const ledAt: unknown =
+    typeof led === "object" && led !== null
+      ? Reflect.get(led, "version")
+      : undefined;
+  await tool(team, lead, "turn_rest", {
+    version: ledAt,
+    as: "idle",
+    on: [],
+  });
+  await hear(team, lead);
+  await turn(team, await sessionToken(team, ITS), ITS, "working");
+  await page.waitForTimeout(3_000);
+  await page.goto(`${base}/agents/harbor/${LEAD}`);
+  const above = (await page.locator(".ah-need").allInnerTexts())
+    .join(" ")
+    .replace(/\s+/g, " ");
+  check(
+    "a lead whose agents work hasn't left off",
+    above.includes(
+      "Agents it started are at work. It goes on when one of them writes to it, or when you do.",
+    ) && !above.includes("left off"),
+    above,
+  );
+  await pictures("lead");
+  await turn(team, await sessionToken(team, ITS), ITS, "over");
   // The list hears of a rest once it has lasted 45 seconds. Its page said so from the start.
   const row = page.locator(`[data-agent="harbor/${ITS}"]`);
   for (let i = 0; i < 15; i++) {
