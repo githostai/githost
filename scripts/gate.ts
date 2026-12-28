@@ -1055,6 +1055,9 @@ function runSuiteNow(
     c.stderr.pipe(out, { end: false });
     createInterface({ input: c.stdout }).on("line", (line) => {
       if (line.startsWith(REFUSED)) say(`${s.name} ${line}`);
+      // What a suite left out is said beside "passed": its own log is one nobody opens then.
+      const skip = /^(?:ℹ )?\s*(SKIP .*)/.exec(line)?.[1];
+      if (skip !== undefined) say(`${s.name} ${skip}`);
     });
     running.set(s.name, log);
     say(`${s.name} started (log ${log})`);
