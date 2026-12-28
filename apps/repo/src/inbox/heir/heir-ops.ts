@@ -19,6 +19,8 @@ import { addressed } from "../inbox-addressed.ts";
 import { deliveryOf } from "../inbox-json.ts";
 import type * as Inbox from "../inbox.ts";
 import * as Stream from "../stream/stream.ts";
+import * as HandoffOps from "./handoff-ops.ts";
+import { isFinal, isMessageId } from "./heir-rules.ts";
 import * as ThreadsOps from "../threads/threads-ops.ts";
 
 /**
@@ -55,17 +57,10 @@ async function passUp(
   }
 }
 
-/** A refusal a retry would meet again: the heir's Inbox is gone, or won't take it. */
-const isFinal = (error: unknown): boolean =>
-  error instanceof HttpError &&
-  error.status >= 400 &&
-  error.status < 500 &&
-  error.status !== 408 &&
-  error.status !== 429;
-
 /**
  * Pass what's addressed to this retired agent to whoever stands in for it (2 calls, or none when
  * nothing is), and what became of an issue to the agent above it (1 more: passUp). Dropped when no one does. Throws when a call fails, for the sender to try again.
+ * What the heir's Inbox refused is kept here, to try again (HandoffOps.keep): whoever sent it is told it arrived.
  */
 async function forward(
   context: Ctx.Context,
@@ -108,10 +103,11 @@ async function forward(
     if (!isFinal(error)) throw error;
     console.error(
       failureLine(
-        `inbox: what was sent to a retired agent ${String(accountId)}`,
+        `inbox: what was sent to a retired agent was refused, and is kept ${String(accountId)}`,
         error,
       ),
     );
+    HandoffOps.keep(context, meant);
   }
 }
 
@@ -176,29 +172,31 @@ function deliveriesOf(
   });
 }
 
-/** A message's id, as ThreadsOps.message makes it. */
-const MESSAGE_ID = /^[0-9a-f]{1,64}$/;
-
 /** `POST /forwarded/message`'s body. */
 function messageOf(
   body: Readonly<Record<string, unknown>>,
 ): Inbox.ForwardedMessage {
   const { sender, message, meantFor, id, written } = body;
+  // Each says which it was: the log of the Inbox that sent it is all anybody sees of a refusal.
   if (
     !isObject(sender) ||
     (sender.kind !== "user" && sender.kind !== "agent") ||
     !isInt(sender.id) ||
     typeof sender.login !== "string" ||
     (sender.owner !== null && !isInt(sender.owner)) ||
-    !Array.isArray(sender.chain) ||
-    !isObject(message) ||
-    !isInt(meantFor) ||
-    (written !== undefined && !isInt(written)) ||
-    (id !== null && (typeof id !== "string" || !MESSAGE_ID.test(id)))
+    !Array.isArray(sender.chain)
   )
     return contract(
-      "a forwarded message is {sender, message, meantFor, id, written?}",
+      "a forwarded message's sender is {kind, id, login, owner, chain}",
     );
+  if (!isObject(message))
+    return contract("a forwarded message's message is its body");
+  if (!isInt(meantFor))
+    return contract("a forwarded message's meantFor is an account's id");
+  if (written !== undefined && !isInt(written))
+    return contract("a forwarded message's written is a time");
+  if (id !== null && !isMessageId(id))
+    return contract("a forwarded message's id is a message's, in hex, or null");
   return {
     sender: {
       kind: sender.kind,
@@ -229,4 +227,4 @@ function take(
   });
 }
 
-export { deliveriesOf, forward, forwardMessage, isFinal, messageOf, take };
+export { deliveriesOf, forward, forwardMessage, isMessageId, messageOf, take };

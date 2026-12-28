@@ -14,6 +14,7 @@
  *
  * @example <GoalBeside goal={spoke.goal} creator="ines" login="ines/maps" shown="maps" viewer="ines" agentId={7} mayChange session="asleep" action="/agents" acted={null} links={links} named={new Set()} />
  */
+import { answered } from "../../lib/ask-online";
 import Icon from "../Icon.astro";
 import Time from "../Time.astro";
 import { goalWaitsOn, type HeldGoal } from "../../lib/account/spoke-words";
@@ -92,7 +93,7 @@ const Who = (login: string) => (me(login) ? "You" : nameOf(login));
     ) : (
       <p class="gl-by">Set by {mine ? "you" : <a href={hrefOf(g.setBy)}>{nameOf(g.setBy)}</a>} <Time at={g.setAt} format="words" />{g.state === "says_done" && g.claimedAt !== null && <>; it said it's done <Time at={g.claimedAt} format="words" /></>}.</p>
     )}
-    {call?.verdict === "not_yet" && g.state !== "done" && <p class="gl-by" {...calledNow}>{Who(call.by)} {call.pull === null ? "said not yet" : <>asked for changes on <a href={pullPath(call.pull.repository, call.pull.number)}>{onPull}</a></>} <Time at={call.at} format="words" />{call.pull === null && call.reason !== "" ? <>: “{call.reason}”</> : "."}</p>}
+    {call?.verdict === "not_yet" && g.state !== "done" && <p class="gl-by" {...calledNow}>{Who(call.by)} {call.pull === null ? answered(call).did : <>asked for changes on <a href={pullPath(call.pull.repository, call.pull.number)}>{onPull}</a></>} <Time at={call.at} format="words" />{call.pull === null && call.reason !== "" ? <>: “{answered(call).words}”</> : "."}</p>}
     {toCheck && <p class="gl-check ink-links">To check it, see {work === null ? <a href={`${agentPath(login)}#goal`}>what {shown} did</a> : <a href={commitPath(work.repo, work.oid)}>what it changed in {work.repo}</a>}.</p>}
     {work !== null && <div class="gl-gone" data-live-keep={`gone-${work.oid}`}><WorkWords server:defer repo={work.repo} oid={work.oid}><WorkWordsComing slot="fallback" href={action} /></WorkWords></div>}
     <GoalForms goal={{ ...g, body: undefined }} login={login} agentId={agentId} shown={shown} viewer={viewer} mayChange={mayChange} session={session} action={action} acted={acted} closing={closingOf(g, links, login)} />

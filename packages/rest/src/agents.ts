@@ -724,6 +724,8 @@ function heldGoalOf(names: Named, a: Tenant.Listing.Listed) {
     version: h.version,
     // Since when it has been stopped with this goal not done, and nobody it answers to has written since.
     idle_since: iso(h.idleSince),
+    // Whether an agent under it is at work meanwhile, or null where that can't be told: with_me's lists, of an idle one.
+    ...(a.teamWorks === undefined ? {} : { team_working: a.teamWorks }),
     // When they last wrote, where it stopped having read that; absent in an answer from before this was said.
     answered_at: iso(h.answeredAt ?? null),
   };

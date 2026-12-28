@@ -25,7 +25,8 @@ import {
   listAfter,
   listCursor,
   listSearchOf,
-  insideOwner,
+  seenAlone,
+  seenAt,
   listedProjects,
   NEWEST_NUMBER,
   projectByNumber,
@@ -620,8 +621,8 @@ async function getProjects(
 }
 
 /**
- * Which private Projects an owner's list shows the caller: its people's (anyone not outside its
- * Tenant, on the caller's seal: one call), and a person's own on a full credential without asking.
+ * Which private Projects an owner's list shows the caller: by its Tenant's word of them (on the
+ * caller's seal: one call), and a person's own on a full credential without asking.
  * A fine-grained token stands outside its person's own Tenant (GitHub has no user permission for
  * Projects), so it asks too. A stranger and a job see the public ones alone.
  */
@@ -631,14 +632,14 @@ async function seenBy(
   ownerId: number,
 ): Promise<ProjectsSeen> {
   const p = caller.principal;
-  if (p === undefined) return { viewerId: undefined, insideOf: undefined };
+  if (p === undefined) return seenAlone(undefined);
   const viewerId = p.kind === "user" && p.token === null ? p.id : undefined;
-  if (viewerId === ownerId) return { viewerId, insideOf: undefined };
+  if (viewerId === ownerId) return seenAlone(viewerId);
   const word = await TenantClient.standing(
     { TenantDomain: call.env.TenantDomain, token: caller.seal },
     { tenantId: ownerId },
   );
-  return { viewerId, insideOf: insideOwner(ownerId, word) };
+  return seenAt(viewerId, ownerId, word);
 }
 
 /** @route GET /api/v3/{orgs,users}/:owner/projectsV2/:project_number */

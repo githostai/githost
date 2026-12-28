@@ -55,6 +55,7 @@ void describe("listReady", () => {
     const review = ready.groups[1]?.asks[0];
     assert.deepEqual(review, {
       kind: "review",
+      thread_id: null,
       reason: "review_requested",
       subject: {
         title: "Fix it",

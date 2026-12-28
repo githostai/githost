@@ -47,7 +47,7 @@ type ProjectStanding =
 
 /**
  * `GET /projects/standing`'s answer, for a front that lists the owner's Projects: the standing, and what a Project
- * may give the caller besides, so that a list shows a member what the Project would let them open.
+ * may give the caller besides, so that a list shows them what the Project would let them open.
  */
 interface ListStanding {
   readonly standing: ProjectStanding;
@@ -55,7 +55,8 @@ interface ListStanding {
   readonly teams: readonly number[];
   /**
    * Whom a Project may name, and `rolesEndedAt`: a role given then or before counts no more. Null for an owner, who
-   * needs none, for somebody outside, and for a token that a role by name gives nothing (`cap` "none").
+   * needs none, and for a token that a role by name gives nothing (`cap` "none"). Somebody outside has it too: a
+   * Project may name them, and nothing else of the owner's opens to them by it.
    */
   readonly named: {
     readonly accountId: number;

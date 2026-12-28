@@ -1813,6 +1813,9 @@ async function settle(access: Queue.ReceiveAccess<Ctx.Context>): Promise<void> {
     );
   };
   const checked = (r: SlotsSql.DueRow): Inbox.RepoRef | undefined => {
+    // A retired agent has lost its access, and nobody reads its Inbox. What it keeps is for whoever stands in,
+    // whose own Inbox asks whether they may read it (heir/handoff-ops.ts, githost#1174).
+    if (context.entity.retiredAt !== null) return undefined;
     const repo = stored(r.repo, repoRefOf);
     return repo !== undefined &&
       repo.visibility !== "public" &&

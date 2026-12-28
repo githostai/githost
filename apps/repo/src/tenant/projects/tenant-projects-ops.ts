@@ -84,7 +84,6 @@ function listStanding(access: Tenant.ContextAccess): Projects.ListStanding {
   const p = TenantAuth.principalOf(access);
   const held = standing(access);
   if (
-    held === "outside" ||
     held === "owner" ||
     held === "owner-reader" ||
     collaboratorCap(access, p) === "none"
@@ -92,9 +91,12 @@ function listStanding(access: Tenant.ContextAccess): Projects.ListStanding {
     return { standing: held, teams: [], named: null };
   return {
     standing: held,
-    // An agent is never given a role through a team, and a person's Tenant has none (standingWith).
+    // An agent is never given a role through a team, nobody outside is in one, and a person's Tenant has none
+    // (standingWith).
     teams:
-      p.kind === "agent" || access.context.entity.kind !== "Organization"
+      held === "outside" ||
+      p.kind === "agent" ||
+      access.context.entity.kind !== "Organization"
         ? []
         : ReachSql.teamsStanding(access.context.sql, p.id),
     named: { accountId: p.id, since: rolesEndedAt(access.context, p) },

@@ -67,9 +67,8 @@ const OWNS: InsideOwner = {
   ownerId: 3,
   all: true,
   teams: [],
-  named: undefined,
 };
-const seen = { viewerId: 4, insideOf: OWNS };
+const seen = { viewerId: 4, insideOf: OWNS, named: undefined };
 const all = {
   query: "",
   closed: false,

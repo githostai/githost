@@ -1465,7 +1465,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal, service(["mcp"], "projects")],
     subrequests: 0,
     summary:
-      "Projects.ListStanding, for a front that lists this owner's Projects: who the caller is to this owner, as its Tenant judges its own people (a person and their agents own theirs; an org's owners own it, its members by isInside), and for a member the teams they're in (≤ 100) and since when a role by name counts. A Project's roles start from it.",
+      "Projects.ListStanding, for a front that lists this owner's Projects: who the caller is to this owner, as its Tenant judges its own people (a person and their agents own theirs; an org's owners own it, its members by isInside), for a member the teams they're in (≤ 100), and for anyone but an owner since when a role by name counts, unless their token gives such a role nothing. A Project's roles start from it.",
     // A person's teams, each its place and its team (≤ 100 of each).
     rows: { read: 220, written: 0 },
   },
@@ -2156,7 +2156,8 @@ const TENANT_ROUTES: readonly Route[] = [
     // the owners, about 5 rows), and for a reader who doesn't, its status's scope and their standing
     // on the repositories the page's words name (listing/words-ops.ts). 939 read for a member and 508
     // for an owner, on a page of 100 statuses each naming three repositories (listing-words.test.ts).
-    rows: { read: 1_100, written: 15 },
+    // With the caller's conversation, whether anybody below one that's idle is at work: at most TEAMS_LISTED of them, TEAM_LOOK + 2 rows each.
+    rows: { read: 1_740, written: 15 },
   },
   {
     aspect: "listing",
@@ -2292,7 +2293,8 @@ const TENANT_ROUTES: readonly Route[] = [
       "A page of what the caller asked for themselves, of whichever agent (githost#1169): ?list=open, what isn't done, those asked last first, or ?list=done, those done last first; &limit=<1 to 50>, not counting those that are `aside`, which the caller put aside themself, or were taken back, or whose agent was revoked or retired by nobody known: they come with the rest, up to four times as many read,&before=<id>&at=<ms>, from before that place, a page's `next` (no `at` for a done one nobody knows the moment of): {jobs, agents, starts, next}. Each job with how it ended, null while its agent is on it, and what that last said during it; `agents`, those still on one, each a row as /agents/listing/rows has it with the caller's own conversation; and on the first page of what isn't done `starts`, the agents whose start waits for the caller's own computer, with how what they asked for begins. One they may no longer read is left out, so a page may hold fewer, or none, with more behind it: `next` is null only at the end.",
     // Fifty, each with its agent's standing, the goal after it and what was said, and a row as /agents/listing/rows (asked-for.test.ts:
     // 1,961 for fifty still under way among a hundred and fifty put aside, and 306 for fifty that are done).
-    rows: { read: 3_000, written: 0 },
+    // The teams of the idle ones, as on /agents/listing.
+    rows: { read: 3_640, written: 0 },
   },
   {
     aspect: "asked-for",
@@ -2325,8 +2327,8 @@ const TENANT_ROUTES: readonly Route[] = [
     summary:
       "The listing rows of ?ids= (≤100), one primary-key read each, in the order asked; one this Tenant isn't home to is left out. Statuses as /agents/listing; always withheld from a service. &with_me=1: each with the caller's own conversation with it, as there. &retired=1: those that have retired too, with their last words, where they said anything.",
     // A row each, then what /agents/listing costs for it (listing-words.test.ts); with the caller's
-    // conversation, its chain and two index seeks more.
-    rows: { read: 10, written: 0, each: { read: 18, written: 0, most: 100 } },
+    // conversation, its chain and two index seeks more, and the teams of the idle ones as there.
+    rows: { read: 650, written: 0, each: { read: 18, written: 0, most: 100 } },
   },
   {
     aspect: "feed",

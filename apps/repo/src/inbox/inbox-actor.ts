@@ -4,9 +4,11 @@
 // most one per delay class waits. The alarm's declared cost is 1 + 1 + 8 + 1 (retention's prune is 0;
 // timeline/send's is 1). A
 // retired agent's handoff (3) has no mark: each turn queues the next, and one too many finds nothing.
+// heir/untold (3) comes only of what that was refused.
 import * as Queue from "@githost/lib/queue";
 import * as GoneOps from "./gone/gone-ops.ts";
 import * as HandoffOps from "./heir/handoff-ops.ts";
+import * as UntoldOps from "./heir/untold-ops.ts";
 import type * as Ctx from "./inbox-context.ts";
 import * as PushOps from "./push/push-ops.ts";
 import * as RetentionOps from "./retention/retention-ops.ts";
@@ -25,6 +27,7 @@ type InboxMessage =
   | GoneOps.PruneMessage
   | GoneOps.MergeMessage
   | HandoffOps.Message
+  | UntoldOps.Message
   | TimelineOps.SendMessage
   | MentionsOps.SendMessage
   | ThreadsOps.ReadMessage
@@ -54,6 +57,8 @@ async function receiveInboxMessage(
       return GoneOps.merge(access, message);
     case "heir/handoff":
       return HandoffOps.handoff(access, message);
+    case "heir/untold":
+      return UntoldOps.tellWriter(access, message);
     case "timeline/send":
       return TimelineOps.send(access);
     case "mentions/send":
@@ -82,6 +87,7 @@ const inboxPolicies: Queue.Policies<InboxMessage> = {
   "gone/prune": GoneOps.prunePolicy,
   "gone/merge": GoneOps.mergePolicy,
   "heir/handoff": HandoffOps.policy,
+  "heir/untold": UntoldOps.policy,
   "timeline/send": TimelineOps.sendPolicy,
   "mentions/send": MentionsOps.sendPolicy,
   "threads/read": ThreadsOps.readPolicy,

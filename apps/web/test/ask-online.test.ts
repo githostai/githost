@@ -1,7 +1,11 @@
 // What an agent is asked when its person wants a merged change put online (lib/ask-online.ts).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { askOnline, type ToPutOnline } from "../src/lib/ask-online.ts";
+import {
+  answered,
+  askOnline,
+  type ToPutOnline,
+} from "../src/lib/ask-online.ts";
 
 const byHand = {
   file: "online.yml",
@@ -36,6 +40,7 @@ void test("the person asks in their own words, and githost says how, what to wai
     /`gh workflow run online\.yml --ref main -R githost\.example\/ada\/shop`/,
   );
   assert.match(githost, /Nothing else on `main` is waiting/);
+  assert.doesNotMatch(githost, /keep one/);
   assert.ok(
     githost.includes(
       `\`watch\` with \`repo\`: "ada/shop", \`live\`: "${"3".repeat(40)}", an \`id\` and a \`why\``,
@@ -72,6 +77,8 @@ void test("what goes out with it is in what the person asks, and in what the age
       ),
       githost,
     );
+    // Without it, an agent that kept one back told nobody that it still has to go on (githost#1136).
+    assert.match(githost, /keep one of them back, .* on its own pull request/);
   }
 });
 
@@ -97,4 +104,21 @@ void test("nothing is asked where the agent can't put it online by starting some
     askOnline({ ...hours, workflow: { ...byHand, byHand: false } }),
     undefined,
   );
+});
+
+void test("whoever asked for it to go online didn't say not yet, and githost's part isn't quoted as theirs (githost#1136)", () => {
+  const { githost } = asked({ others: ["Prices"] });
+  const own = "Put the hours online.\n\nNot the prices, please.";
+  assert.deepEqual(
+    answered({ verdict: "not_yet", reason: `${own}\n\n${githost}` }),
+    { did: "asked for it to go online", words: own },
+  );
+  assert.deepEqual(answered({ verdict: "not_yet", reason: own }), {
+    did: "said not yet",
+    words: own,
+  });
+  assert.deepEqual(answered({ verdict: "done", reason: "" }), {
+    did: "called it done",
+    words: "",
+  });
 });

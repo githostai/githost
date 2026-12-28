@@ -155,6 +155,7 @@ const failed = restartFailed === undefined ? null : { at: restartFailed.at, ...f
 // set the goal. They've just written to it: that's the word.
 const idle = sent !== null ? null : idleSince(a);
 const idleMine = idle !== null && idleForYou(a, viewer) !== null;
+const leftOff = a.goal?.teamWorks === false ? "It left off" : "It stopped for now";
 ---
 <li class="said-row" id={`a-${shown}`} data-agent={a.login} data-live-key={a.login} data-live-row={shown} data-live-waits={asksMe || inboxAsk !== undefined ? "" : undefined} data-at={said?.at}>
   <div class="sr-who">
@@ -252,15 +253,16 @@ const idleMine = idle !== null && idleForYou(a, viewer) !== null;
           : <a class="sr-act" href={sessionsPath(a.login, { start: "1" })}>Start it again…<span class="sr-only"> {shown}</span></a>)}
       </div>
     )}
-    {idle !== null && (idleMine ? (
+    {/* While agents under it work it may only be waiting for them, so it asks nothing of the reader; and where that isn't known, it doesn't say that it left off (githost#1164). */}
+    {idle !== null && (a.goal?.teamWorks === true ? <p class="sr-chosen">Goal not done. It stopped for now <Time at={idle} format="words" />, while agents it started work.</p> : idleMine ? (
       <div class="sr-fault sr-wait">
         <Icon name="alert" />
-        <div class="sr-why"><p><strong>Goal not done.</strong> It left off <Time at={idle} format="words" />{a.window === undefined ? <>, and it goes on when you write to it. You can also change its goal.</> : <>. {windowWords(shown, a.window)}</>}</p></div>
+        <div class="sr-why"><p><strong>Goal not done.</strong> {leftOff} <Time at={idle} format="words" />{a.window === undefined ? <>, and it goes on when you write to it. You can also change its goal.</> : <>. {windowWords(shown, a.window)}</>}</p></div>
         {box === null && (writable
           ? <a class="sr-act" href={steer.href} data-write-open={a.login}>Write<span class="sr-only"> to {shown}</span></a>
           : mayAct && <a class="sr-act" href={`${accountPath(a.login, "agent")}#write-text`}>Write<span class="sr-only"> to {shown}</span></a>)}
       </div>
-    ) : <p class="sr-chosen">Goal not done. It left off <Time at={idle} format="words" />.{a.goal !== null && a.goal.setBy !== "" && <> It's <a href={accountPath(a.goal.setBy, a.goal.setBy.includes("/") ? "agent" : "user")}>{agentShown(a.goal.setBy, owner)}</a>'s move: {agentShown(a.goal.setBy, owner)} set the goal{a.goal.setBy.includes("/") && ", and was told that it stopped"}.</>}</p>)}
+    ) : <p class="sr-chosen">Goal not done. {leftOff} <Time at={idle} format="words" />.{a.goal !== null && a.goal.setBy !== "" && <> It's <a href={accountPath(a.goal.setBy, a.goal.setBy.includes("/") ? "agent" : "user")}>{agentShown(a.goal.setBy, owner)}</a>'s move: {agentShown(a.goal.setBy, owner)} set the goal{a.goal.setBy.includes("/") && ", and was told that it stopped"}.</>}</p>)}
     {a.wroteBack !== null && <p class="sr-back"><WroteBack back={a.wroteBack} self={selfId} shown={shown} offline={trouble?.kind === "away" ? trouble : null} onGithost={a.onGithost} /></p>}
     {inboxAsk !== undefined && (
       <div class="sr-asked">

@@ -8,7 +8,8 @@ import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { Principal } from "@githost/lib/claims";
 import {
-  insideOwner,
+  seenAlone,
+  seenAt,
   listedProjects,
   NEWEST_NUMBER,
   projectByNumber,
@@ -246,7 +247,7 @@ describe("a Project", () => {
     const page = await listedProjects(
       reads(env.directory),
       { owner: OWNER },
-      { viewerId: OWNER, insideOf: undefined },
+      seenAlone(OWNER),
       {
         query: "road",
         closed: undefined,
@@ -1503,7 +1504,7 @@ describe("a Project", () => {
       const page = await listedProjects(
         reads(env.directory),
         { owner: ORG },
-        { viewerId: undefined, insideOf: insideOwner(ORG, word) },
+        seenAt(undefined, ORG, word),
         { query: "listed ", closed: undefined, first: 100, after: undefined },
       );
       const shown = new Set(page.projects.map((x) => x.id));
@@ -1643,6 +1644,120 @@ describe("a Project", () => {
       expect(await both(leaver)).toEqual([false, false, false]);
       await org("DELETE", "/blocks/" + String(LEAVER));
       expect(await opens()).toBe(200);
+    });
+
+    it("shows somebody outside the Projects that name them, as each lets them open it, and nothing of the others", async () => {
+      const owner = await sealOf(OWNER);
+      await remove().catch(() => undefined);
+      const open = await makeProject(ORG, "projorg", OWNER, "Listed inside");
+      const named = await makeProject(ORG, "projorg", OWNER, "Listed outside");
+      const shut = await makeProject(ORG, "projorg", OWNER, "Listed nowhere");
+      const ids = [open.id, named.id, shut.id];
+      for (const id of [named.id, shut.id])
+        await ok(
+          call(projectOf(id), owner, "PUT", "/base-role", { role: "none" }),
+        );
+      /** What each may open is what a list shows them. It counts no more than it shows (listsShow). */
+      const both = async (seal: string) => {
+        const opens = await Promise.all(
+          ids.map(
+            async (id) =>
+              (await call(projectOf(id), seal, "GET", "/")).status === 200,
+          ),
+        );
+        expect(await listsShow(seal, ids)).toEqual(opens);
+        return opens;
+      };
+      const limited = (
+        id: number,
+        scopes: Readonly<Record<string, "read" | "write">>,
+      ) =>
+        testSeal({
+          iss: "auth",
+          key: TEST_KEYS.authPrivate,
+          sub: {
+            ...person(id),
+            token: {
+              id: "t1",
+              scopes,
+              repos: "all",
+              refs: null,
+              paths: null,
+              expiresAt: null,
+              agentsOrg: null,
+            },
+          },
+        });
+      const stranger = await sealOf(STRANGER);
+      const helper = await agent(LEAVER);
+      const none = [false, false, false];
+      for (const seal of [stranger, helper])
+        expect(await both(seal)).toEqual(none);
+
+      // A person of no organization of the owner's, and another owner's agent.
+      const P = projectOf(named.id);
+      await give(P, STRANGER, "read");
+      await give(P, AGENT, "read");
+      for (const seal of [stranger, helper])
+        expect(await both(seal)).toEqual([false, true, false]);
+      // Naming an agent doesn't name its person.
+      expect(await both(await sealOf(LEAVER))).toEqual(none);
+      // On a limited token, only with its Projects permission.
+      expect(await both(await limited(STRANGER, { issues: "read" }))).toEqual(
+        none,
+      );
+      expect(
+        await both(await limited(STRANGER, { organization_projects: "read" })),
+      ).toEqual([false, true, false]);
+
+      // Once they've been in the organization and left, what they were given before is over, and their agent's with it.
+      await join(ORG, LEAVER);
+      await give(P, LEAVER, "read");
+      expect(await both(await sealOf(LEAVER))).toEqual([true, true, false]);
+      await remove();
+      expect(await both(await sealOf(LEAVER))).toEqual(none);
+      expect(await both(helper)).toEqual(none);
+      // Given again since, it counts again, though they're outside.
+      await give(P, LEAVER, "read");
+      expect(await both(await sealOf(LEAVER))).toEqual([false, true, false]);
+
+      // Blocked, they find none, nor does an agent of theirs that's named too. Taken off the Project, neither does.
+      await give(P, AGENT, "read");
+      expect(await both(helper)).toEqual([false, true, false]);
+      await org("PUT", "/blocks/" + String(LEAVER));
+      for (const seal of [await sealOf(LEAVER), helper])
+        expect(await both(seal)).toEqual(none);
+      await org("DELETE", "/blocks/" + String(LEAVER));
+      expect(await both(stranger)).toEqual([false, true, false]);
+      await give(P, STRANGER, "none");
+      expect(await both(stranger)).toEqual(none);
+    });
+
+    it("shows whoever a person's own private Project names that Project", async () => {
+      const mine = await makeProject(OWNER, "p4801", OWNER, "Listed at home");
+      const other = await makeProject(OWNER, "p4801", OWNER, "Listed to me");
+      await give(projectOf(mine.id), STRANGER, "read");
+      const shows = async (seal: string) => {
+        const word = await ok(
+          call<Projects.ListStanding>(
+            tenantOf(OWNER),
+            seal,
+            "GET",
+            "/projects/standing",
+          ),
+        );
+        const page = await listedProjects(
+          reads(env.directory),
+          { owner: OWNER },
+          seenAt(undefined, OWNER, word),
+          { query: "listed ", closed: undefined, first: 100, after: undefined },
+        );
+        const ids = page.projects.map((x) => x.id);
+        expect(page.open + page.closed).toBe(ids.length);
+        return [ids.includes(mine.id), ids.includes(other.id)];
+      };
+      expect(await shows(await sealOf(STRANGER))).toEqual([true, false]);
+      expect(await shows(await sealOf(MEMBER))).toEqual([false, false]);
     });
 
     it("tells the directory of a base role and of people when it can't be reached, and when an administrator asks", async () => {
@@ -10782,7 +10897,7 @@ describe("what the lists of Projects have", () => {
       await listedProjects(
         reads(env.directory),
         { owner: OWNER },
-        { viewerId: undefined, insideOf: undefined },
+        seenAlone(undefined),
         { query: like, closed: undefined, first: 10, after: undefined },
       )
     ).projects.map((x) => x.title);

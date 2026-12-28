@@ -338,6 +338,12 @@ const CALLS = {
       madeWithId: "t1",
       webSession: null,
     }),
+  "POST /line/link": (f: Fixture<Credential.LinkFor, unknown>, sent: Sent[]) =>
+    CredentialClient.readLinkLine(account(f, sent), refOf(f), f.body),
+  "POST /leaked/link": (
+    f: Fixture<Credential.LinkLeaked, unknown>,
+    sent: Sent[],
+  ) => CredentialClient.tellLinkLeaked(account(f, sent), refOf(f), f.body),
   "POST /session/line": (f: AnyFixture, sent: Sent[]) =>
     CredentialClient.readSessionLine(account(f, sent), refOf(f)),
   "POST /leaked/asked": (

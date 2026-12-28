@@ -41,6 +41,32 @@ export interface OnlineAsked {
   readonly githost: string;
 }
 
+/** How githost's part begins, which nobody's own words do: an answer that has it asked for something to go online. */
+const GITHOST_BEGINS = "What's online now went out with the workflow";
+
+/** An answer to a goal, as a page says it of whoever gave it: "You <did> …: “<words>”". */
+export interface Answered {
+  readonly did: string;
+  /** Their own words, without what githost told the agent besides. */
+  readonly words: string;
+}
+
+/**
+ * What somebody did with a Done or a Not yet. Asking for merged work to go online is sent as a Not yet, since that's what
+ * starts the agent again; whoever asked never said that (githost#1136).
+ */
+export function answered(call: {
+  readonly verdict: "done" | "not_yet";
+  readonly reason: string;
+}): Answered {
+  const reason = call.reason.trim();
+  if (call.verdict === "done") return { did: "called it done", words: reason };
+  const at = reason.indexOf(`\n\n${GITHOST_BEGINS}`);
+  return at < 0
+    ? { did: "said not yet", words: reason }
+    : { did: "asked for it to go online", words: reason.slice(0, at).trim() };
+}
+
 /** The most of them the person's words name. */
 const NAMED = 3;
 
@@ -84,10 +110,11 @@ export function askOnline(it: ToPutOnline): OnlineAsked | undefined {
         ? "."
         : `, with ${others === undefined ? along : named(others)}.`),
     githost: [
-      `What's online now went out with the workflow \`${workflow.file}\`, started by hand. To start it again: \`gh workflow run ${workflow.file} --ref ${branch} -R ${host}/${it.repo}\`. ` +
+      `${GITHOST_BEGINS} \`${workflow.file}\`, started by hand. To start it again: \`gh workflow run ${workflow.file} --ref ${branch} -R ${host}/${it.repo}\`. ` +
         (others?.length === 0
           ? `Nothing else on \`${branch}\` is waiting to go out.`
-          : `It puts everything on \`${branch}\` online: this change and ${along}. Say so when you report.`),
+          : `It puts everything on \`${branch}\` online: this change and ${along}. Say so when you report. ` +
+            `If your person asks you to keep one of them back, that comes first: take it off \`${branch}\` before you start the workflow, and comment on its own pull request that it isn't online, and what will put it back.`),
       `Started isn't online yet. Call ${watch}, an \`id\` and a \`why\` of your own, and end your turn: you're woken when it's online, or when that failed. If you start the workflow again, \`watch\` again.`,
       it.site === undefined
         ? "githost doesn't know the site's address, so don't look for it, and don't take a page on githost for it. Tell your person that it went out, and that you haven't seen the site itself."

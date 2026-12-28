@@ -404,7 +404,30 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "sign-in")],
     subrequests: 0,
     summary:
-      "auth, for this account, as its administrator makes a sign-in link: ?token=, one of its tokens or connections, ?webSession=, a browser of theirs, or both. {tokens}, that token, what made it, and so on up, and {from}, the browsers it was made in and what else only a leak follows, for the signin database to keep. 401 once either has ended.",
+      "auth, for this account, as its person keeps a sign-in method that was paused: ?token=, one of its tokens or connections, ?webSession=, a browser of theirs, or both. {tokens}, that token, what made it, and so on up, and {from}, the browsers it was made in and what else only a leak follows, for the signin database to keep. 401 once either has ended.",
+  },
+  {
+    aspect: "credential",
+    method: "POST",
+    path: "/line/link",
+    // As GET /line, and a row with its index entry for each of the line, kept with whom the link is for.
+    rows: { read: 720, written: 200 },
+    accepts: [service(["auth"], "sign-in")],
+    subrequests: 0,
+    summary:
+      "auth, for this account, as its administrator makes a sign-in link for {accountId} on {tokenId, webSession}, either null: {tokens, from} as GET /line, for the signin database to keep. This account keeps whom it's for, so what leaks here reaches them (POST /leaked/link). 401 once either has ended.",
+  },
+  {
+    aspect: "credential",
+    method: "POST",
+    path: "/leaked/link",
+    // A page of the tokens, browsers and apps that came from it, their codespaces locked, and a notice: 1201 R beside
+    // many more (credential-rows.test.ts), and a fifth.
+    rows: { read: 1450, written: 800 },
+    accepts: [service(["auth"], "sign-in")],
+    subrequests: 0,
+    summary:
+      "auth, from the account of an administrator who made this person a sign-in link with {id}, which leaked: what came in by the link ends as what a leak here led to does, the way in it added goes by that from now on, their own links' people hear, and they're told, once. 204, a repeat too.",
   },
   {
     aspect: "credential",
