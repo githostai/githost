@@ -19,6 +19,11 @@ import type {
   SqlStorage,
 } from "@cloudflare/workers-types";
 import type * as Audit from "@githost/lib/audit";
+import {
+  keysNewIn,
+  type KeysWritten,
+  type Written,
+} from "@githost/lib/keys-written";
 import * as ProjectsAudit from "./projects-audit.ts";
 
 /** What a Project reaches beyond itself, each one subrequest, on the caller's own seal. */
@@ -233,6 +238,34 @@ interface ProjectContext {
   readonly now: number;
   /** The reader's zone, as githost's web says it (Projects.ZONE_HEADER), for a filter's `@today`; none from the API. */
   readonly zone: string | undefined;
+  /** The refusal for keys in what's written, its githost tokens sent to be ended (1 call, only with one). */
+  readonly keyRefusal: (what: string, keys: KeysWritten) => Promise<HttpError>;
+}
+
+/**
+ * Refuses a write whose words hold a key they didn't hold before (lib's keys-written.ts). When there's none it waits for
+ * nothing but its own turn, so no other write comes between a guard before it and the write after it.
+ */
+async function requireNoKey(
+  ctx: ProjectContext,
+  what: string,
+  texts: readonly Written[],
+): Promise<void> {
+  const keys = keysNewIn(texts);
+  if (keys !== undefined) throw await ctx.keyRefusal(what, keys);
+}
+
+/** The words a field's value is, for requireNoKey: none for a field that isn't text. */
+const wordsOf = (stored: Stored | undefined): string | undefined =>
+  stored?.kind === "text" ? stored.text : undefined;
+
+/** What the item's field says now, where it's text. */
+function wordsIn(
+  item: Projects.ItemVal | undefined,
+  fieldId: number,
+): string | undefined {
+  const v = item?.values.find((x) => x.fieldId === fieldId);
+  return v?.kind === "text" ? v.text : undefined;
 }
 
 const notFound = (): never => {
@@ -1240,6 +1273,15 @@ async function patch(
           : null,
     updatedAt: ctx.now,
   };
+  await requireNoKey(ctx, "this change", [
+    { where: "its title", now: next.title, was: project.title },
+    {
+      where: "its description",
+      now: next.shortDescription,
+      was: project.shortDescription,
+    },
+    { where: "its README", now: next.readme, was: project.readme },
+  ]);
   await alarmFirst(ctx);
   ProjectsSql.updateProject(ctx.sql, next, ctx.now);
   const listed = await tell(ctx.sql, () => ctx.ports.indexSet(next));
@@ -2092,6 +2134,16 @@ async function setValues(
     ...x,
     stored: x.value === null ? undefined : storedOf(ctx.sql, field, x.value),
   }));
+  const were = new Map(touched.map((i) => [i.itemId, i]));
+  await requireNoKey(
+    ctx,
+    "this change",
+    sets.map((s) => ({
+      where: `its ${field.name}`,
+      now: wordsOf(s.stored),
+      was: wordsIn(were.get(s.itemId), p.fieldId),
+    })),
+  );
   const isStatus = ProjectsSql.fieldNamed(ctx.sql, "Status") === p.fieldId;
   const closeAt = isStatus ? autoCloseAt(ctx) : null;
   // Read again after the wait: another write may have come between.
@@ -2471,6 +2523,14 @@ async function addBatch(
       { fieldId: field.fieldId, stored: storedOf(ctx.sql, field, v.value) },
     ];
   });
+  await requireNoKey(
+    ctx,
+    "this change",
+    values.map((v) => ({
+      where: `its ${fieldsById.get(v.fieldId)?.name ?? "field"}`,
+      now: wordsOf(v.stored),
+    })),
+  );
   const had = ProjectsSql.itemsOfContent(ctx.sql, add.repoId, numbers);
   const fresh = numbers.filter((n) => !had.has(n));
   if (ProjectsSql.countItems(ctx.sql) + fresh.length > Projects.MAX_ITEMS)
@@ -3451,6 +3511,10 @@ async function addDraft(
 ): Promise<WithItem> {
   await allowed(ctx, "write");
   const creator = callerOf(ctx);
+  await requireNoKey(ctx, "this draft", [
+    { where: "its title", now: d.title },
+    { where: "its text", now: d.body },
+  ]);
   roomForItem(ctx.sql);
   const itemId = ProjectsSql.insertItem(
     ctx.sql,
@@ -3959,6 +4023,17 @@ async function patchItem(
     }
     return { fieldId: v.fieldId, stored: storedOf(ctx.sql, field, v.value) };
   });
+  const drafted =
+    had.content.type === "DraftIssue" ? had.content.draft : undefined;
+  await requireNoKey(ctx, "this change", [
+    ...sets.map((s) => ({
+      where: `its ${byId.get(s.fieldId)?.name ?? "field"}`,
+      now: wordsOf(s.stored),
+      was: wordsIn(had, s.fieldId),
+    })),
+    { where: "its title", now: p.draft?.title, was: drafted?.title },
+    { where: "its text", now: p.draft?.body, was: drafted?.body },
+  ]);
   if (
     p.position !== null &&
     p.position.after !== null &&
@@ -5782,6 +5857,9 @@ async function createStatusUpdate(
 ): Promise<Projects.StatusUpdateVal> {
   await allowed(ctx, "write");
   const creator = ctx.caller ?? forbidden("Sign in to change a Project");
+  await requireNoKey(ctx, "this status update", [
+    { where: "its text", now: s.body },
+  ]);
   const made = ProjectsSql.insertStatusUpdate(
     ctx.sql,
     checkStatusUpdate(s),
@@ -5813,6 +5891,9 @@ async function patchStatusUpdate(
   p: Partial<Projects.StatusUpdateSave>,
 ): Promise<Projects.StatusUpdateVal> {
   const was = await ownStatusUpdate(ctx, id);
+  await requireNoKey(ctx, "this status update", [
+    { where: "its text", now: p.body, was: was.body },
+  ]);
   const saved =
     ProjectsSql.updateStatusUpdate(
       ctx.sql,
