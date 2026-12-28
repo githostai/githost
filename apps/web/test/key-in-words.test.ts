@@ -48,6 +48,7 @@ void test("where each is, as a page says it, and the lines to point at", () => {
     refusal(
       [
         "Stripe API Key in its name line 1",
+        "Stripe API Key in a label's name line 1",
         "npm Access Token in its notes line 7",
       ],
       [],
@@ -56,7 +57,7 @@ void test("where each is, as a page says it, and the lines to point at", () => {
   assert.ok(found !== undefined);
   assert.equal(
     foundIn(found),
-    "Stripe API Key, in the name; npm Access Token, line 7",
+    "Stripe API Key, in the name; Stripe API Key, in a label's name; npm Access Token, line 7",
   );
   assert.deepEqual(linesIn(found, "its notes", "its text"), [7]);
 });

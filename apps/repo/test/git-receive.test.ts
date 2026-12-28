@@ -866,6 +866,34 @@ describe("RepoService POST /git/receive", () => {
     expect(again.calls[0]?.head.tokens?.allow).toEqual([hash]);
   });
 
+  it("refuses a pull request whose title or description, given with the push, holds a key (githost#1168)", async () => {
+    const r = await repository("public", [["refs/heads/main", A]]);
+    const KEY = "sk_live_" + "aB3dE5fG7hJ9kLmNpQrStUvW";
+    const propose = async (options: readonly string[]) =>
+      JSON.stringify(
+        await push(
+          await pushClaim(OWNER),
+          r.name,
+          [{ ref: "refs/for/main", old: ZERO_OID, new: B }],
+          fakeEngine((h) => stored(h, { commits: [B] })).engine,
+          false,
+          options,
+        ),
+      );
+    for (const [option, where] of [
+      [`title=${KEY}`, "its title line 1"],
+      [`description=Use ${KEY}`, "its description line 1"],
+    ] as const) {
+      const said = await propose([option]);
+      expect(said).toContain(`Stripe API Key in ${where}`);
+      expect(said).toContain("/security/secret-scanning/unblock-secret/");
+      expect(said).not.toContain(KEY.slice(8));
+    }
+    expect(await propose(["title=Fine"])).toContain("Opened pull request #1");
+    const updated = await propose([`description=Use ${KEY}`]);
+    expect(updated).toContain("Stripe API Key in its description");
+  });
+
   it("with push protection off (security_and_analysis), lands a push holding a githost token and still has it revoked", async () => {
     const r = await repository("public");
     const sent: unknown[] = [];

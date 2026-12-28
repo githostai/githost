@@ -556,6 +556,8 @@ the keys above isn't saved, so nobody else sees it. Your words stay on the page,
 Only a key you add is looked for, so an old one doesn't stop you from editing the words around it. An earlier version that
 holds one can't be restored.
 
+The title and description a push gives its pull request (`git push -o title=… -o description=…`) are looked at too.
+
 githost doesn't look in a Project, a repository's description, an agent's status, or a message to an agent, and it doesn't know
 every service's keys.
 **If a key was posted anyway:**

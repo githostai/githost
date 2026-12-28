@@ -73,12 +73,14 @@ import * as PushHooksStartable from "../pushhooks/pushhooks-startable.ts";
 import type { Mod } from "@githost/hooks/types";
 import * as ForksSql from "../forks/forks-sql.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
+import * as IssuesSql from "../issues/issues-sql.ts";
 import * as Pulls from "../pulls/pulls.ts";
 import { pusherOf } from "../repo/acting.ts";
 import * as GitPropose from "./git-propose.ts";
 import { isEnded, isRefName, ZERO_OID } from "../refs/refs.ts";
 import * as RefsOps from "../refs/refs-ops.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
+import * as LeakedWords from "../repo/leaked-words.ts";
 import * as Leaked from "../repo/leaked.ts";
 import * as SecretScanningSql from "../secret-scanning/secret-scanning-sql.ts";
 import { kindOf } from "@githost/lib/outside-tokens";
@@ -803,6 +805,7 @@ async function commitChecked(
   const { context } = access;
   const o = req.outcome;
   const sent = await leakedSent(access, o, "a push");
+  const words = await proposedWords(access, req, Date.now());
   const before = PushHooksSql.selectMods(context.sql);
   const reserved = PacksSql.receiveReserved(context.sql, req.id);
   if (
@@ -815,7 +818,16 @@ async function commitChecked(
     return withStarts(
       access,
       before,
-      applyReceive(access, req, sent, undefined, undefined, true),
+      applyReceive(
+        access,
+        req,
+        sent,
+        undefined,
+        undefined,
+        true,
+        undefined,
+        words,
+      ),
     );
   const repo = context.entity;
   const more = await context.ports.tenant.reserve(repo.tenantId, {
@@ -834,11 +846,64 @@ async function commitChecked(
   const report = await withStarts(
     access,
     before,
-    applyReceive(access, req, sent, undefined, undefined, true),
+    applyReceive(
+      access,
+      req,
+      sent,
+      undefined,
+      undefined,
+      true,
+      undefined,
+      words,
+    ),
   );
   if (more.reservationId !== "")
     PacksActor.enqueueSettleOf(context.sql, more.reservationId);
   return report;
+}
+
+/**
+ * Why the title and description a push gives its pull request (`-o title=`, `-o description=`) can't be stored: they hold
+ * a key (leaked-words.ts); undefined when they can. The engine looks in what's pushed, and these aren't in it. Looked for
+ * once, however many refs/for refs the push has. A description the one open proposal has already isn't news.
+ */
+async function proposedWords(
+  access: Repo.ContextAccess,
+  { commands, propose }: ReceiveCommit,
+  now: number,
+): Promise<string | undefined> {
+  const { accountId } = subjectOf(access);
+  const targets = commands.flatMap((c) => Pulls.proposalTarget(c.ref) ?? []);
+  const [target] = targets;
+  if (accountId === null || target === undefined) return undefined;
+  const { sql } = access.context;
+  const open =
+    targets.length === 1
+      ? PullsSql.selectOpenProposal(
+          sql,
+          accountId,
+          target.base,
+          target.topic ?? propose.topic ?? "",
+        )
+      : undefined;
+  const was =
+    open === undefined ? undefined : IssuesSql.selectRow(sql, open)?.body;
+  try {
+    await LeakedWords.refuseInWords(
+      access,
+      { actor: { accountId } },
+      "this pull request",
+      [
+        { where: "its title", now: propose.title },
+        { where: "its description", now: propose.description, was },
+      ],
+      now,
+    );
+    return undefined;
+  } catch (error) {
+    if (!(error instanceof HttpError) || error.status >= 500) throw error;
+    return error.message;
+  }
 }
 
 /**
@@ -903,6 +968,8 @@ function applyReceive(
   tells = false,
   /** What whoever sent it does to try again. */
   again = PUSH_AGAIN,
+  /** Why its pull requests' words can't be stored (proposedWords). */
+  words?: string,
 ): Report {
   const { context } = access;
   const { sql } = context;
@@ -1344,7 +1411,7 @@ function applyReceive(
       proposing,
       facts,
       write,
-      req.atomic && results.some((r) => !r.ok),
+      req.atomic && results.some((r) => !r.ok) ? "atomic push failed" : words,
       now,
     );
     // What was made through the API and waited for a ref has one now (objects-ops.ts).
@@ -1732,7 +1799,8 @@ interface ProposedAll {
 /**
  * The push's refs/for refs, each opening or updating its pull request (git-propose.ts) in its own
  * savepoint inside the push's transaction, so one refused (a base that isn't a branch, nothing to
- * merge, a title too long) refuses only its ref. `refuseAll`: an atomic push that applied nothing.
+ * merge, a title too long) refuses only its ref. `refuseAll`: why none is made, as for an atomic push that applied
+ * nothing.
  * A signed-out push never gets here (start's can()).
  */
 function proposeAll(
@@ -1741,15 +1809,18 @@ function proposeAll(
   proposing: readonly Command[],
   facts: PushFacts,
   write: Refs.Write,
-  refuseAll: boolean,
+  refuseAll: string | undefined,
   now: number,
 ): ProposedAll {
   const acting = pusherOf(access, write);
   if (proposing.length === 0)
     return { refs: [], links: [], heads: [], opened: 0 };
-  if (refuseAll || acting === null)
+  if (refuseAll !== undefined || acting === null)
     return {
-      refs: proposing.map((c) => ({ ref: c.ref, error: "atomic push failed" })),
+      refs: proposing.map((c) => ({
+        ref: c.ref,
+        error: refuseAll ?? "atomic push failed",
+      })),
       links: [],
       heads: [],
       opened: 0,

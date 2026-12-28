@@ -515,6 +515,7 @@ async function routeIssues(
         [
           { where: "its title", now: open.create.title },
           { where: "its description", now: open.create.body },
+          ...IssuesOps.newLabelNames(access, open.create.labels),
         ],
         now,
       );
@@ -663,6 +664,7 @@ async function routeIssues(
         [
           { where: "its title", now: patch.title, was: written?.title },
           { where: "its description", now: patch.body, was: written?.body },
+          ...IssuesOps.newLabelNames(access, patch.labels),
         ],
         now,
       );
@@ -840,6 +842,13 @@ async function routeIssues(
       const acting = await writerOrJob(
         access,
         issueAction("issues:triage", "pulls:triage"),
+      );
+      await LeakedWords.refuseInWords(
+        access,
+        acting,
+        "this label",
+        IssuesOps.newLabelNames(access, names),
+        now,
       );
       if (route.method === "POST")
         return json(

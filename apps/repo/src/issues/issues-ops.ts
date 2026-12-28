@@ -398,6 +398,21 @@ function labelsNamed(
   return out;
 }
 
+/** The names among `names` that labelsNamed would make a label of, for repo/leaked-words.ts: one that's there is no news. */
+const newLabelNames = (
+  access: Repo.ContextAccess,
+  names: readonly string[] | undefined,
+): LeakedWords.Written[] =>
+  (names ?? []).flatMap((name) =>
+    IssuesSql.selectLabelByName(
+      access.context.sql,
+      access.context.entity.repoId,
+      name,
+    ) === undefined
+      ? [{ where: "a label's name", now: name }]
+      : [],
+  );
+
 /** What an event an issue template caused says of it. */
 const byTemplate = (by: ByTemplate | null): { template?: string } =>
   by === null ? {} : { template: by.name };
@@ -3157,6 +3172,7 @@ export {
   deleteLabel,
   saveMilestone,
   deleteMilestone,
+  newLabelNames,
   restoredWords,
   restoreVersion,
   deleteRevision,

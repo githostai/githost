@@ -32,7 +32,7 @@ export const KEY_FIELDS: ReadonlySet<string> = new Set([
 export const MOST_ALLOWED = 3;
 
 const EACH =
-  /([A-Z][^:;]*?|npm [^:;]*?) in (its (?:title|name|description|notes|text|comment on [^;]+?)) line (\d+)(?=; |\. Take it out)/gu;
+  /([A-Z][^:;]*?|npm [^:;]*?) in (its (?:title|name|description|notes|text|comment on [^;]+?)|a label's name) line (\d+)(?=; |\. Take it out)/gu;
 const PLACE =
   /https?:\/\/[^\s/]+\/([\w.-]+\/[\w.-]+)\/settings\/secrets\/actions\/new/u;
 const ALLOWED_BY = /\/unblock-secret\/([0-9A-Za-z]{27})/gu;
@@ -61,7 +61,9 @@ export const foundIn = (found: KeysIn): string =>
     .map(({ kind, where, line }) =>
       where === "its title" || where === "its name"
         ? `${kind}, in the ${where.slice("its ".length)}`
-        : `${kind}, line ${String(line)}`,
+        : where === "a label's name"
+          ? `${kind}, in ${where}`
+          : `${kind}, line ${String(line)}`,
     )
     .join("; ");
 
