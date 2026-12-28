@@ -137,6 +137,12 @@ async function postAccounts(
   // A person, or an organization with no owner, only a site administrator makes.
   if (body.type === "User" || body.ownerless === true)
     await requireSiteAdmin(env, rid, creator);
+  // Before its login is claimed.
+  await AccountOps.requireNoKey(
+    env,
+    { now: body.bio },
+    { by: null, login: null },
+  );
   let id: number;
   // Claimed by an earlier try of theirs, which may have stopped before there was an account (githost#858).
   let before = false;

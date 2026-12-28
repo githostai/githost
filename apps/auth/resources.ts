@@ -70,6 +70,8 @@ export const resources: ResourcesOf = (mode) => ({
       { binding: "WakeQueue", queue: "githost-wake" },
       // A start that waited for somewhere to run, sent again once there is (waiting-start).
       { binding: "ModStartQueue", queue: "githost-mod-start" },
+      // githost tokens in a bio refused here, each ended at its holder's Account (lib's keys-written.ts).
+      { binding: "CredentialLeakedQueue", queue: "githost-credential-leaked" },
     ],
     consumers: [
       // A failed wake is retried after 2, 10, then 30 s (src/session/session-queue.ts), then

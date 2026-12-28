@@ -2704,7 +2704,7 @@ class TenantDomain extends DurableObject<Env> {
         return json({ inside: StatusOps.inside(access) });
       case "PUT /user-status": {
         const def = StatusOps.parseUserBody(await readObject(request));
-        return json(StatusOps.changeUser(access, def, Date.now()));
+        return json(await StatusOps.changeUser(access, def, Date.now()));
       }
       case "DELETE /user-status":
         StatusOps.clearUser(access, Date.now());

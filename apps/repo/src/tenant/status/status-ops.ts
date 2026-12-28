@@ -18,6 +18,8 @@
 //
 // Only a removal makes calls: one for each copy, 1 + MAX_COPIES at most. It can be asked again: the
 // second time does what the first didn't.
+import * as Audit from "@githost/lib/audit";
+import { keysNewIn, refusalOf } from "@githost/lib/keys-written";
 import { countItems } from "@githost/lib/row-meter-part";
 import type { Principal } from "@githost/lib/claims";
 import { HttpError } from "@githost/lib/http-error";
@@ -178,6 +180,23 @@ function unlist(
   RetiredSql.place(sql, agentId);
 }
 
+/**
+ * Refuses words that hold a key: a status can be read by many at once, and is copied to the repositories it names.
+ * Every status is new, so there's nothing it said before.
+ */
+async function requireNoKey(
+  { context, opened }: Tenant.ContextAccess,
+  text: string,
+): Promise<void> {
+  const keys = keysNewIn([{ where: "its text", now: text }]);
+  if (keys !== undefined)
+    throw await refusalOf(
+      context.env.CredentialLeakedQueue,
+      { what: "this status", place: "a status", by: Audit.actorOf(opened) },
+      keys,
+    );
+}
+
 /** `POST /statuses`: the agent acting says what it's on, at its own home. */
 async function say(
   access: Tenant.ContextAccess,
@@ -192,6 +211,7 @@ async function say(
       message: "Only an agent says what it's on",
     });
   if (p.owner !== access.context.entity.tenantId) throw notFound();
+  await requireNoKey(access, def.text);
   // Its emoji, expiry and scope are GitHub's user status's alone: this never sets them.
   const shownRepos = await StatusShownOps.reposOf(access.context, def);
   const { user: _none, ...said } = keep(
@@ -250,12 +270,13 @@ function requireHome(access: Tenant.ContextAccess): Principal {
  * has the readers its `status` tool's have, or names an organization, for its people and agents. One
  * with a scope is given to no repository, whatever its words name.
  */
-function changeUser(
+async function changeUser(
   access: Tenant.ContextAccess,
   def: Status.UserDef,
   now: number,
-): Status.UserVal {
+): Promise<Status.UserVal> {
   const p = requireHome(access);
+  await requireNoKey(access, def.text);
   const { text, issue, copies, emoji, expiresAt, limited, orgId } = def;
   const scope: Status.Scope | null =
     orgId !== null
