@@ -8,7 +8,7 @@ import * as DeploymentsSql from "../src/deployments/deployments-sql.ts";
 import * as GithubImportSql from "../src/github-import/github-import-sql.ts";
 import * as MirrorSql from "../src/mirror/mirror-sql.ts";
 import * as OverlapsSql from "../src/overlaps/overlaps-sql.ts";
-import { siteNotOnline } from "../src/pulls/pulls-site.ts";
+import { siteOf } from "../src/pulls/pulls-site.ts";
 import { T0, withCollab } from "./fixtures/collab-world.ts";
 
 const HEAD = "b".repeat(40);
@@ -57,6 +57,12 @@ const ran = (sql: SqlStorage, event: string): void => {
     },
     T0,
   );
+};
+
+/** Whether it changes a website that nothing here puts online. */
+const siteNotOnline = (...of: Parameters<typeof siteOf>): string => {
+  const { changes, offline } = siteOf(...of);
+  return offline ? changes : "no";
 };
 
 describe("a pull request that changes a website", () => {
@@ -164,6 +170,10 @@ describe("a pull request that changes a website", () => {
         expect(siteNotOnline(context, pull()), "before " + what).toBe("yes");
         make(context.sql);
         expect(siteNotOnline(context, pull()), what).toBe("no");
+        expect(siteOf(context, pull()), what).toEqual({
+          changes: "yes",
+          offline: false,
+        });
       });
     await withCollab(({ context }) => {
       measured(context.sql, ["index.html"]);
