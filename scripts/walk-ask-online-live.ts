@@ -7,7 +7,7 @@
 //   GITHOST_WALK_TOKEN=… node scripts/live.ts --stand-in <login> scripts/walk-ask-online-live.ts
 //   node scripts/live-here.ts scripts/walk-ask-online-live.ts
 //
-// HURRY=1 leaves out the half hour and the button, to try the rest. Everything it makes is named pier-…, and goes
+// HURRY=1 leaves out the half hour and the button, to try the rest. Everything it makes is named pier…, and goes
 // at the end.
 import { createHash } from "node:crypto";
 import type { LiveWalk } from "./live.ts";
@@ -16,7 +16,8 @@ import { playComputer, type PlayedComputer } from "./play-computer.ts";
 
 const HURRY = process.env["HURRY"] === "1";
 export const minutes = HURRY ? 15 : 58;
-const TAG = "pier";
+// New each time: a deleted repository holds its name for a while.
+const TAG = `pier${Date.now().toString(36).slice(-4)}`;
 const field = (v: unknown, name: string): unknown =>
   typeof v === "object" && v !== null ? Reflect.get(v, name) : undefined;
 const flat = (t: string): string => t.replace(/\s+/g, " ").trim();
