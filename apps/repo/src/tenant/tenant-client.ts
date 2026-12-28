@@ -2522,6 +2522,31 @@ async function tenantAskedFor(
   return { ...found, whole: found.whole ?? {} };
 }
 
+/** `GET /agents/asked`: a page of what the caller asked for themselves; ≤50. */
+const tenantAskedByMe = async (
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  list: AskedFor.OwnQuery["list"],
+  limit: number,
+  before?: AskedFor.Place,
+): Promise<AskedFor.OwnPage> =>
+  (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/agents/asked?" +
+        new URLSearchParams({
+          list,
+          limit: String(limit),
+          ...(before === undefined ? {} : { before: String(before.id) }),
+          ...(before === undefined || before.at === null
+            ? {}
+            : { at: String(before.at) }),
+        }).toString(),
+    )
+  ).json<AskedFor.OwnPage>();
+
 /** `GET /agents/goals`: what the agent last said during each goal it had, set from `from` to `to`; ≤50. */
 async function tenantSaidDuring(
   access: Tenant.DomainAccess,
@@ -3337,6 +3362,7 @@ export {
   tenantSpent as spent,
   tenantListingRows as listingRows,
   tenantAskedFor as askedFor,
+  tenantAskedByMe as askedByMe,
   tenantSaidDuring as saidDuring,
   tenantTellGoals as tellGoals,
   tenantFeedAgentsNow as feedAgentsNow,

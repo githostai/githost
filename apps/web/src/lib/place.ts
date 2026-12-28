@@ -13,6 +13,7 @@ const PAGES: Record<string, string> = {
   "/-/front": "the front page",
   "/activity": "Activity",
   "/agents": "Agents",
+  "/agents/asked": "what you asked for",
   "/agents/find": "finding an agent",
   "/agents/needs": "your agents that need something",
   "/agents/restarted": "the agents you restarted",

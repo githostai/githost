@@ -2475,8 +2475,9 @@ describe("the owner's listing row", () => {
         })),
       ),
     );
-    const mayTell = declared(TENANT_ROUTES, "POST", "/replication/deliver");
-    expect(told.written).toBeLessThanOrEqual(mayTell.written);
+    // Nine each: one of them is the index on what its asker has that isn't done, which a change of state writes again
+    // (githost#1169). The route declares more for so many events.
+    expect(told.written).toBeLessThanOrEqual(turns * 9);
     await sends("done", A.person);
     expect(await back()).toEqual([]);
     await leads(A.person);
@@ -5029,6 +5030,11 @@ describe("the owner's listing row", () => {
 
   it("adds whom it asks to a listing built before it, its rows read as asking nobody until their next run", async () => {
     await within((sql) => {
+      // The index on whom a start waits for came later, and holds the column.
+      sql.exec("DROP INDEX agent_listing_starts");
+      sql.exec(
+        "DELETE FROM _migrations WHERE aspect = 'listing-lasts' AND version = 2",
+      );
       sql.exec("ALTER TABLE agent_listing DROP COLUMN run_asks");
       sql.exec("ALTER TABLE agent_listing DROP COLUMN run_asks_at");
       sql.exec("ALTER TABLE agent_listing DROP COLUMN run_asks_on");

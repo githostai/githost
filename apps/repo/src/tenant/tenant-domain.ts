@@ -1259,6 +1259,13 @@ class TenantDomain extends DurableObject<Env> {
         }
         if (key === "GET /agents/goals")
           return json(AskedForOps.during(access, url.searchParams));
+        if (key === "GET /agents/asked")
+          return json(
+            await AskedForOps.own(
+              access,
+              AskedForOps.ownQueryOf(url.searchParams),
+            ),
+          );
         return json(
           await AskedForOps.find(access, AskedForOps.queryOf(url.searchParams)),
         );

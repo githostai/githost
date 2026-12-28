@@ -6709,6 +6709,8 @@ jobs:
       }
       for (const path of [
         "/search?q=ada-b",
+        "/agents/asked",
+        "/agents/asked?list=done&before=1",
         "/agents/find",
         "/agents/find?name=ada-b",
         "/agents/find?name=zzz",

@@ -101,6 +101,52 @@ interface DoneJobs {
   readonly more: boolean;
 }
 
+/** GET /agents/asked's question: which of its two lists, and the page of it from before `before`. */
+interface OwnQuery {
+  readonly list: "open" | "done";
+  readonly before: Place;
+  /** Not counting those the reader put aside themself, which come with the rest: up to four times as many are read. */
+  readonly limit: number;
+}
+
+/** A place in one of those lists: a goal's id and, among those that are done, when it was; null where nobody knows. */
+interface Place {
+  readonly at: number | null;
+  readonly id: number;
+}
+
+/** A goal the reader set, with what became of it. */
+interface Own
+  extends
+    Omit<Job, "setBy" | "title" | "ended" | "retired">,
+    Pick<LeftJob, "byYou">,
+    Pick<DoneJob, "issue" | "shown"> {
+  readonly place: Place;
+  /** null: its agent is still on it, and is among `agents`. */
+  readonly ended: Ended | null;
+  /**
+   * It isn't done, and there's nothing for the reader to find out or do: they put it aside themself, it was taken back, its
+   * agent was revoked, or retired by nobody githost knows. Each would stand among what isn't done for good, and a hundred
+   * of them hide the one that was forgotten. One that somebody else is known to have ended isn't: they may not know.
+   */
+  readonly aside?: true | undefined;
+}
+
+/** A page of what the reader asked for themselves (githost#1169). */
+interface OwnPage {
+  /** Fewer than asked for, or none, where some of those read aren't the reader's to see any more: `next` says whether it goes on. */
+  readonly jobs: readonly Own[];
+  /** The agents still on one of them, as every list has them, each with the reader's own conversation with it. */
+  readonly agents: readonly Listing.Listed[];
+  /**
+   * On the first page of what isn't done: the agents whose start waits for the reader's own computer. What they asked for
+   * as they started one is its goal only once it begins, and until then its row has how that begins (`asks.words`).
+   */
+  readonly starts: readonly Listing.Listed[];
+  /** Where reading stopped, with more behind it; null: that was all. */
+  readonly next: Place | null;
+}
+
 /** An issue as a goal names it: its owner's login in lower case. */
 interface Named {
   readonly owner: string;
@@ -169,6 +215,10 @@ export type {
   LeftJob,
   Named,
   OnIssue,
+  Own,
+  OwnPage,
+  OwnQuery,
+  Place,
   Query,
   Told,
   ToldAgain,
