@@ -8,6 +8,8 @@
 // name under `<prefix>-` is listed and left in place: another instance's, whose prefix begins with this
 // one's (`gh-test-web` beside `gh`), or something the account has under that name.
 //
+// Whether those names are a githost's at all is asked before this (taken.ts).
+//
 // The container images stay: they're the account's, shared by every instance in it.
 import { RESOURCES } from "../../config/all-resources.ts";
 import { WORKERS } from "../../config/workers.ts";
@@ -63,7 +65,7 @@ export function instanceNames(prefix: string): Names {
   };
 }
 
-interface Listing {
+export interface Listing {
   list: string[];
   paged: boolean;
   name: string;
@@ -72,7 +74,7 @@ interface Listing {
   /** A token that may list everything else may not list this: left unread, and said so. */
   optional?: true;
 }
-const LISTINGS = (prefix: string): Record<Kind, Listing> => ({
+export const LISTINGS = (prefix: string): Record<Kind, Listing> => ({
   Worker: {
     list: ["workers", "list"],
     paged: true,
@@ -130,22 +132,26 @@ const LISTINGS = (prefix: string): Record<Kind, Listing> => ({
     optional: true,
   },
 });
-/** Deleted in this order: a Worker first, since a queue it consumes or a class it binds holds the rest. */
+/**
+ * Deleted in this order: a Worker first, since a queue it consumes or a class it binds holds the rest. The databases
+ * last, once nothing else is left: they're what says the rest is a githost's (taken.ts), so a removal that broke off
+ * can be run again.
+ */
 const ORDER: Kind[] = [
   "Worker",
   "container application",
   "queue",
-  "database",
   "KV namespace",
   "bucket",
   "API token",
+  "database",
 ];
 
 type Row = Record<string, unknown>;
 type Run = (args: string[]) => Promise<CfResult>;
 
 /** `cf`'s JSON, past any line it prints first (a page's `result_info:`). */
-function parse(r: CfResult, what: string): unknown {
+export function parse(r: CfResult, what: string): unknown {
   const at = r.stdout.search(/^[[{]/m);
   try {
     return JSON.parse(at < 0 ? r.stdout : r.stdout.slice(at));
@@ -156,10 +162,10 @@ function parse(r: CfResult, what: string): unknown {
   }
 }
 
-async function listAll(
+export async function listAll(
   run: Run,
   l: Listing,
-): Promise<{ name: string; id: string }[]> {
+): Promise<{ name: string; id: string; row: Row }[]> {
   const rows: Row[] = [];
   for (let page = 1; ; page++) {
     const args = [
@@ -176,12 +182,18 @@ async function listAll(
     rows.push(...batch);
     if (!l.paged || batch.length < 100) break;
   }
-  return rows.map((r) => ({ name: String(r[l.name]), id: String(r[l.id]) }));
+  return rows.map((r) => ({
+    name: String(r[l.name]),
+    id: String(r[l.id]),
+    row: r,
+  }));
 }
 
 export interface RemovePorts {
   run: Run;
   say: (line: string) => void;
+  /** What a bucket holds, to say beside its name in the list (taken.ts filesIn). */
+  holds?: ((bucket: string) => Promise<string | undefined>) | undefined;
 }
 
 export interface Removal {
@@ -197,7 +209,7 @@ export interface Removal {
 export async function removeInstance(
   prefix: string,
   remove: boolean,
-  { run, say }: RemovePorts,
+  { run, say, holds }: RemovePorts,
 ): Promise<Removal> {
   const names = instanceNames(prefix);
   const listings = LISTINGS(prefix);
@@ -286,7 +298,12 @@ export async function removeInstance(
       continue;
     }
     // A Worker another still binds is refused at first, so what's left is tried again.
-    for (let round = 0; remove && round < 3 && found.ours.length > 0; round++) {
+    const wait = k === "database" && left.length > 0;
+    for (
+      let round = 0;
+      remove && !wait && round < 3 && found.ours.length > 0;
+      round++
+    ) {
       for (const x of found.ours) {
         const r = await run([...listings[k].del, x.id]);
         say(
@@ -297,17 +314,16 @@ export async function removeInstance(
     }
     left.push(...found.ours.map((x) => x.name));
     others.push(...found.others.map((x) => `${k} ${x.name}`));
-    if (!remove)
+    if (!remove) {
+      const lines: string[] = [];
+      for (const { name } of found.ours) {
+        const files = k === "bucket" ? await holds?.(name) : undefined;
+        lines.push(files === undefined ? name : `${name} (${files})`);
+      }
       say(
-        `  ${k}: ${
-          found.ours.length === 0
-            ? "none"
-            : found.ours
-                .map((x) => x.name)
-                .sort()
-                .join(", ")
-        }`,
+        `  ${k}: ${lines.length === 0 ? "none" : lines.sort().join(k === "bucket" ? "; " : ", ")}`,
       );
+    }
   }
   return { left, others, unread };
 }
