@@ -14,7 +14,8 @@ export const minutes = 15;
 
 const TAG = `walk-own-${Date.now().toString(36).slice(-5)}`;
 const SUMS = `${TAG}-sums`;
-const LEAD = `${TAG}-lead`;
+/** A long name, as real ones are: a phone has to fit it beside what it asked for. */
+const LEAD = `${TAG}-harbor-lead`;
 const BOATS = `${TAG}-boats`;
 const AGAIN = `${TAG}-again`;
 const FIRST = "Add up what the boats took in July";
