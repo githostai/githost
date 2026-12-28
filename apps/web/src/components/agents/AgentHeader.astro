@@ -17,7 +17,6 @@ import { wordsOfStarter } from "@githost/lib/start-words";
 import { toAnswer } from "../../lib/answering";
 import { onMachine } from "@githost/auth/machine";
 import { gist } from "../../lib/feedrows";
-import { askShown } from "../../lib/account/ask-words.ts";
 import { computerCalled, nextOf, nextWords } from "../../lib/account/after-answer.ts";
 import type { AwayComputer } from "../../lib/account/away-computer.ts";
 import type { AgentKeys } from "../../lib/account/agent-keys";
@@ -366,7 +365,7 @@ const hasActs = (closes !== undefined && !closedNow) || steer || (answerAt !== n
         <p class="ah-need ink-links">{(() => {
           const mine = asksLine.login === viewer;
           const { kind, answerAt: page, pre, on, said } = asksLine.asked;
-          return <>It {kind === "key" ? <>asked {mine ? "you" : <a href={whoHref(asksLine.login)}>{asksLine.login}</a>} for {mine && page !== null ? <a href={page}>a key</a> : "a key"}</> : <>has a question for {mine ? "you" : <a href={whoHref(asksLine.login)}>{asksLine.login}</a>}</>}{on !== null && <>{pre}<a href={said?.href ?? on.href}>{on.text}</a></>}, {kind !== "key" && "asked "}<Time at={asksLine.since} format="words" />{said === null ? "." : <>: <q>{askShown(said.words)}</q></>}</>;
+          return <>It {kind === "key" ? <>asked {mine ? "you" : <a href={whoHref(asksLine.login)}>{asksLine.login}</a>} for {mine && page !== null ? <a href={page}>a key</a> : "a key"}</> : <>has a question for {mine ? "you" : <a href={whoHref(asksLine.login)}>{asksLine.login}</a>}</>}{on !== null && <>{pre}<a href={said?.href ?? on.href}>{on.text}</a></>}, {kind !== "key" && "asked "}<Time at={asksLine.since} format="words" />{said === null ? "." : <>: <q>{said.words}</q></>}</>;
         })()}</p>
       )}
       {/* After what it asked, which its person can act on. Beside the press that moves it, on every page under its tabs. */}

@@ -1,6 +1,10 @@
 // What an agent asked, as its row on Home shows it: whole, with its paragraphs, so that nobody reads a report where the
 // question should be (githost#1160). A long one is cut, and says how much is left. Pure.
-import { askShown, questionIn } from "@githost/lib/question";
+import {
+  askShown,
+  questionIn,
+  withOtherQuestions,
+} from "@githost/lib/question";
 import { statusWords } from "../status-html.ts";
 
 /** All that was written where it was asked. */
@@ -59,3 +63,39 @@ export function questionShown(
     ? lineOf(statusWords(first), left)
     : { line: undefined, text: kept.join("\n\n"), left };
 }
+
+/** About as many characters of the paragraph that asks as one line gives it, on the asker's own page. */
+const LINE = 600;
+
+/**
+ * The question alone, in plain words, for a line with no room for a report. `quote` is kept short, and one that was cut
+ * may have lost the very sentence that asks ("Tell me which date is right"), so its paragraph is taken from `whole`.
+ */
+export function questionLine(quote: string, whole: Whole | undefined): string {
+  const short = askShown(statusWords(quote));
+  const cut = quote.endsWith("…") || short.length < plainOf(quote).length;
+  if (whole === undefined || !cut) return short;
+  const parts = whole.text
+    .trim()
+    .split(/\n\s*\n/)
+    .filter((p) => p.trim() !== "");
+  // What was quoted begins as its paragraph does, but for whoever is named first.
+  const begins = lettersOf(quote).slice(0, BEGINS);
+  const at = parts.find((p) => lettersOf(p).includes(begins));
+  return at === undefined
+    ? short
+    : askShown(statusWords(withOtherQuestions(parts, at, LINE)), LINE);
+}
+
+/** How much of a quote tells its paragraph from the others. */
+const BEGINS = 80;
+
+const plainOf = (text: string): string =>
+  statusWords(text).replace(/\s+/g, " ").trim();
+
+/** Its words alone: a cut may leave half of a mark, and a name taken off the front changes what's capitalized. */
+const lettersOf = (text: string): string =>
+  plainOf(text)
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();

@@ -1,7 +1,7 @@
 // A question on Home, whole or cut (lib/home/whole-question.ts).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { questionShown } from "../src/lib/home/whole-question.ts";
+import { questionLine, questionShown } from "../src/lib/home/whole-question.ts";
 
 const REPORT = "The camp page is pushed to `main` (camp/index.html only).";
 const ASKS =
@@ -50,4 +50,21 @@ void test("a few sentences stay one line however long, and a list keeps its numb
   assert.equal(questionShown(many, { text: many, paragraphs: 1 }).line, many);
   const list = "Which one?\n1. Red\n2. Blue";
   assert.equal(questionShown(list, { text: list, paragraphs: 1 }).text, list);
+});
+
+void test("one line has all of the question, in plain words, though the quote of it was cut (githost#1160)", () => {
+  const asks =
+    "**Please check one date before parents see it:** the notes say \"Saturday, June 13\" for the parents' visit, but June 13, 2027 is a Sunday (June 12 is the Saturday). I've copied the notes as written, and nothing else on the page depends on it. Tell me which date is right and I'll change the line.";
+  const whole = { text: `${REPORT}\n\n@mara ${asks}`, paragraphs: 2 };
+  const line = questionLine(`… ${asks.slice(0, 200)}…`, whole);
+  assert.match(line, /^@mara Please check one date before parents see it: the/);
+  assert.match(line, /Tell me which date is right and I'll change the line\.$/);
+  // Cut in the middle of the bold words, it's still found.
+  assert.equal(questionLine(`${asks.slice(0, 30)}…`, whole), line);
+  // A short one is what was quoted; with no whole, there's no more to give.
+  assert.equal(
+    questionLine("Is **June 13** right?", whole),
+    "Is June 13 right?",
+  );
+  assert.doesNotMatch(questionLine(`${asks.slice(0, 200)}…`, undefined), /\*/);
 });

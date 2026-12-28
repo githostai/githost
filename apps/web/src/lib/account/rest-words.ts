@@ -3,6 +3,7 @@
 // for where its rest says, linked where there's something to open. A kind this doesn't know says
 // nothing, and nor does a rest with none it knows: nothing beside "Asleep" beats a general guess.
 import { isAgentId } from "@githost/directory/read";
+import { questionLine } from "../home/whole-question.ts";
 import {
   commitPath,
   issuePath,
@@ -15,6 +16,7 @@ import {
   atWrote,
   onOf,
   overOn,
+  withoutMention,
   type AskedThere,
   type AskWords,
   type On,
@@ -471,7 +473,10 @@ export function restWords(
                   said === null || askedClause.on === null
                     ? null
                     : {
-                        words: said.words,
+                        words: withoutMention(
+                          questionLine(said.words, said.whole),
+                          who(asked?.account ?? 0)?.login ?? "",
+                        ),
                         href: atWrote(askedClause.on.href, said.wrote),
                       },
               },
