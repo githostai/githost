@@ -5,11 +5,18 @@ import { goalOnPull } from "../src/lib/goal-on-pull.ts";
 type View = Parameters<typeof goalOnPull>[0];
 const ME = 101;
 const ORIGIN = "https://githost.example";
-const open = { repo: "sam/boats", number: 12, mergedAt: null, commit: null };
+const open = {
+  repo: "sam/boats",
+  number: 12,
+  openedAt: 3,
+  mergedAt: null,
+  commit: null,
+};
 const merged = { ...open, mergedAt: 5, commit: "3f2a" };
 
 const done: View = {
   goal: null,
+  asked: null,
   met: { sentence: "Boats have names in their addresses", issue: null },
   mayCall: true,
   lastCall: {
@@ -28,6 +35,7 @@ const done: View = {
 void test("a merge that was their Done says so, with the goal it answered", () => {
   assert.deepEqual(goalOnPull(done, ME, merged, ORIGIN), {
     kind: "told",
+    by: "merge",
     sentence: "Boats have names in their addresses",
     version: 2,
     mayCall: true,
@@ -53,6 +61,7 @@ void test("and says nothing once that isn't what stands", () => {
 
 const says: View = {
   met: null,
+  asked: null,
   lastCall: null,
   mayCall: true,
   goal: {
@@ -144,14 +153,60 @@ void test("said done after the merge: the merge answers it, or the card says tha
       },
     },
   };
-  assert.deepEqual(goalOnPull(more, ME, merged, ORIGIN), { kind: "asks" });
+  assert.deepEqual(goalOnPull(more, ME, merged, ORIGIN), {
+    kind: "asks",
+    version: 2,
+  });
   const none = { ...goalOf(says), claim: { at: 6, evidence: [] } };
   // Said after the merge and not settled by it: sent back since, or it landed with another's merge.
   const again = { ...goalOf(says), stateAt: 6 };
   for (const goal of [none, again])
     assert.deepEqual(goalOnPull({ ...says, goal }, ME, merged, ORIGIN), {
       kind: "asks",
+      version: 2,
     });
   assert.equal(goalOnPull(more, ME + 1, merged, ORIGIN), null);
   assert.equal(goalOnPull(more, ME, open, ORIGIN), null);
+});
+
+void test("Done pressed on its page is for the pull request it opened while it had that goal (githost#1136)", () => {
+  const { lastCall } = done;
+  assert.ok(lastCall !== null);
+  const { pull: _merge, ...call } = lastCall;
+  const pressed: View = {
+    ...done,
+    lastCall: call,
+    asked: {
+      sentence: "Boats have names in their addresses",
+      issue: null,
+      setAt: 1,
+      version: 2,
+      claimedAt: 5,
+      call,
+      ended: "done",
+      byYou: true,
+      endedAt: 6,
+    },
+  };
+  assert.deepEqual(goalOnPull(pressed, ME, merged, ORIGIN), {
+    kind: "told",
+    by: "you",
+    sentence: "Boats have names in their addresses",
+    version: 2,
+    mayCall: true,
+  });
+  // Opened before it had that goal, or after it was done: another job's work.
+  for (const openedAt of [0, 7])
+    assert.equal(
+      goalOnPull(pressed, ME, { ...merged, openedAt }, ORIGIN),
+      null,
+    );
+});
+
+void test("still asking, it can be asked to put online only what it opened on that goal", () => {
+  const none = { ...goalOf(says), claim: { at: 6, evidence: [] } };
+  assert.deepEqual(
+    goalOnPull({ ...says, goal: none }, ME, { ...merged, openedAt: 0 }, ORIGIN),
+    { kind: "asks", version: undefined },
+  );
 });
