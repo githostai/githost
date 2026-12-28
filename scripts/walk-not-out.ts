@@ -10,6 +10,10 @@
 // go out, with two others. Nothing is broken, and the agent has nothing left to do: a button asks it to put it online. The
 // workflow runs here, so in another sandbox, as an agent's session is, add GITHOST_RUNNER_ALLOW_UNISOLATED=1. STANDS=unsure: something went out half an hour ago from a release branch, and githost
 // can't tell whether the change was in it. It wasn't.
+//
+// With STANDS=waiting, SHOWS=comment: its agent gave its comment on the pull request too as showing that it's done, as four
+// of nine real ones did, so the merge doesn't answer it. SHOWS=nothing: it gave nothing, and she presses Done on its page.
+// Either way the button is there: it was for two of the nine (githost#1136).
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -21,6 +25,7 @@ import { sessionToken, tool, type Team } from "./play-agent.ts";
 
 const UNSURE = process.env["STANDS"] === "unsure";
 const NEWCOMER = process.env["NEWCOMER"] !== undefined;
+const SHOWS = process.env["SHOWS"] ?? "pull";
 export const minutes = NEWCOMER ? 90 : 12;
 const AGENT = "tide-tables";
 const REPO = "harbor/host";
@@ -176,8 +181,17 @@ export default async function walk(w: Walk): Promise<void> {
       reviewers: ["mara"],
     });
     const number = String(opened["number"]);
+    const shown = [{ kind: "pull_request", ref: `${repo}#${number}` }];
+    if (SHOWS === "comment" && asked === ASKED) {
+      const { url } = await tool(team, token, "comment", {
+        repo,
+        number: Number(number),
+        markdown: "The boats page says when we open and close.",
+      });
+      shown.push({ kind: "comment", ref: String(url) });
+    }
     await tool(team, token, "goal_done", {
-      evidence: [{ kind: "pull_request", ref: `${repo}#${number}` }],
+      evidence: SHOWS === "nothing" && asked === ASKED ? [] : shown,
     });
     await api("PUT", `repos/${repo}/pulls/${number}/merge`, {});
     // The merge is what calls it done, a moment later. Asked for something else before that, it would never have been.
@@ -281,9 +295,92 @@ export default async function walk(w: Walk): Promise<void> {
     out,
   );
   const asking = page.locator(".ao");
+  /** Asked from the card, its agent is back at the job, with the words it was sent. */
+  const fromTheCard = async (): Promise<void> => {
+    await asking.locator("summary").first().click();
+    await asking.locator("textarea").fill("Please put the hours online today.");
+    await page
+      .getByRole("button", { name: `Ask ${AGENT}`, exact: true })
+      .click();
+    await page.waitForURL(/\/agents\/harbor\/tide-tables/);
+    for (const width of [1440, 390])
+      for (const colorScheme of ["light", "dark"] as const) {
+        await page.setViewportSize({ width, height: 844 });
+        await page.emulateMedia({ colorScheme });
+        await page.waitForTimeout(400);
+        await shot(`asked-${String(width)}-${colorScheme}`);
+      }
+    const { goal, last_call: call } = await api<{
+      goal: { state: string } | null;
+      last_call: { reason: string } | null;
+    }>("GET", `users/harbor%2F${AGENT}/goal`);
+    const sent = call?.reason ?? "";
+    check(
+      "its agent is back at it, with the reader's words and githost's",
+      goal?.state === "working" &&
+        sent.includes("Please put the hours online today.") &&
+        sent.includes("gh workflow run deploy.yml"),
+      { state: goal?.state, sent },
+    );
+    await page.goto(`${base}/${REPO}/pull/${n}`);
+    check(
+      "and the card doesn't offer to ask again",
+      (await asking.count()) === 0,
+      await said("#merge"),
+    );
+    const since = await said("#merge");
+    check(
+      "it says that she asked, and when",
+      since.includes(`You asked ${AGENT} to put it online`),
+      since,
+    );
+    await page.locator("#merge").scrollIntoViewIfNeeded();
+    await shot("asked-card-390-dark");
+  };
   if (UNSURE) await page.locator(".ao-not").waitFor();
   else await asking.waitFor();
   const told = await said(".mb-told");
+  if (SHOWS !== "pull") {
+    const four = async (name: string): Promise<void> => {
+      for (const width of [1440, 390])
+        for (const colorScheme of ["light", "dark"] as const) {
+          await page.setViewportSize({ width, height: 844 });
+          await page.emulateMedia({ colorScheme });
+          await page.waitForTimeout(400);
+          const over = await page.evaluate<number>(
+            "document.documentElement.scrollWidth - innerWidth",
+          );
+          check(`${name} fits ${String(width)}`, over <= 0, over);
+          await page.locator("#merge").scrollIntoViewIfNeeded();
+          await shot(`${SHOWS}-${name}-${String(width)}-${colorScheme}`);
+        }
+    };
+    const offers = `Ask ${AGENT} to put it online…`;
+    const asks = `${AGENT} says its goal is done, and asks you whether it is. Answer it`;
+    check(
+      "still asking, or with nothing to show, it can be asked to put it online",
+      told.startsWith(asks) && told.includes(offers),
+      told,
+    );
+    await four("card");
+    if (SHOWS === "nothing") {
+      await page.locator(".mb-told").getByText("Answer it").click();
+      await page.getByRole("button", { name: /^Done/ }).first().click();
+      await page.waitForTimeout(3_000);
+      await page.goto(`${base}/${REPO}/pull/${n}`);
+      await asking.waitFor();
+      const after = await said(".mb-told");
+      check(
+        "after Done on its page, that stays",
+        after.startsWith(`You called ${AGENT}'s goal done: “${ASKED}”`) &&
+          after.includes(offers),
+        after,
+      );
+      await four("done");
+    }
+    await fromTheCard();
+    return;
+  }
   check(
     "and that its agent can be asked to put it online",
     told.includes(
@@ -488,45 +585,7 @@ export default async function walk(w: Walk): Promise<void> {
       (await (await came).allHeaders())["x-githost-web-subrequests"],
     );
     check("reading what to ask costs what it declares", spent <= 8, spent);
-    await asking.locator("summary").first().click();
-    await asking.locator("textarea").fill("Please put the hours online today.");
-    await page
-      .getByRole("button", { name: `Ask ${AGENT}`, exact: true })
-      .click();
-    await page.waitForURL(/\/agents\/harbor\/tide-tables/);
-    for (const width of [1440, 390])
-      for (const colorScheme of ["light", "dark"] as const) {
-        await page.setViewportSize({ width, height: 844 });
-        await page.emulateMedia({ colorScheme });
-        await page.waitForTimeout(400);
-        await shot(`asked-${String(width)}-${colorScheme}`);
-      }
-    const { goal, last_call: call } = await api<{
-      goal: { state: string } | null;
-      last_call: { reason: string } | null;
-    }>("GET", `users/harbor%2F${AGENT}/goal`);
-    const sent = call?.reason ?? "";
-    check(
-      "its agent is back at it, with the reader's words and githost's",
-      goal?.state === "working" &&
-        sent.includes("Please put the hours online today.") &&
-        sent.includes("gh workflow run deploy.yml"),
-      { state: goal?.state, sent },
-    );
-    await page.goto(`${base}/${REPO}/pull/${n}`);
-    check(
-      "and the card doesn't offer to ask again",
-      (await asking.count()) === 0,
-      await said("#merge"),
-    );
-    const since = await said("#merge");
-    check(
-      "it says that she asked, and when",
-      since.includes(`You asked ${AGENT} to put it online`),
-      since,
-    );
-    await page.locator("#merge").scrollIntoViewIfNeeded();
-    await shot("asked-card-390-dark");
+    await fromTheCard();
     return;
   }
   // Put online after all, the row says that too, and leads there.
