@@ -4,6 +4,7 @@
 //   SEED_MORNING=1 SEED_TRIALS=0 SEED_TAIL=0 SEED_TRANSCRIPT=20 node scripts/look.ts --walk scripts/walk-whose-move.ts
 //
 // With NEWCOMER=<folder>, START=/agents and LOOK_PHONE=1, somebody new gets the window (scripts/newcomer.ts).
+import type { Locator } from "playwright-core";
 import type { Walk } from "./look.ts";
 import newcomer from "./newcomer.ts";
 import { hear, sessionToken, tool, turn, type Team } from "./play-agent.ts";
@@ -93,7 +94,7 @@ export default async function walk(w: Walk): Promise<void> {
       "It left off, and it goes on when you write to it. You can also change the goal.",
     hers,
   );
-  const pictures = async (name: string): Promise<void> => {
+  const pictures = async (name: string, of?: Locator): Promise<void> => {
     for (const width of [1440, 390])
       for (const colorScheme of ["light", "dark"] as const) {
         await page.setViewportSize({ width, height: 844 });
@@ -103,6 +104,7 @@ export default async function walk(w: Walk): Promise<void> {
           "document.documentElement.scrollWidth - innerWidth",
         );
         check(`${name} fits ${String(width)}`, over <= 0, over);
+        await of?.scrollIntoViewIfNeeded();
         await shot(`${name}-${String(width)}-${colorScheme}`);
       }
   };
@@ -152,6 +154,31 @@ export default async function walk(w: Walk): Promise<void> {
     above,
   );
   await pictures("lead");
+  // The list knows it too, and asks nothing of her for it (githost#1130).
+  const leads = page.locator(`[data-agent="harbor/${LEAD}"]`);
+  let list = "";
+  for (let i = 0; i < 15 && !list.includes("Goal not done"); i++) {
+    await page.goto(`${base}/agents`);
+    list = (await leads.first().innerText()).replace(/\s+/g, " ");
+    if (!list.includes("Goal not done")) await page.waitForTimeout(5_000);
+  }
+  check(
+    "the list says that its agents work, with nothing for her to do",
+    /Goal not done\. It stopped for now [^.]{1,30}, while agents it started work\./.test(
+      list,
+    ) && !list.includes("when you write to it"),
+    list,
+  );
+  const alone = await page
+    .locator(`[data-agent="harbor/${HERS}"]`)
+    .first()
+    .innerText();
+  check(
+    "the list says of one with nobody under it what its page says",
+    alone.includes("It left off"),
+    alone,
+  );
+  await pictures("lead-in-list", leads.first());
   await turn(team, await sessionToken(team, ITS), ITS, "over");
   // The list hears of a rest once it has lasted 45 seconds. Its page said so from the start.
   const row = page.locator(`[data-agent="harbor/${ITS}"]`);

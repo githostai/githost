@@ -133,6 +133,7 @@ function goalOf(a: Row): HeldGoal | null {
     claimedAt: ms(g.claim?.at ?? null),
     shows: g.claim?.evidence ?? [],
     idleSince: ms(g.idle_since),
+    teamWorks: g.team_working ?? null,
     lastCall:
       g.last_call === null
         ? null
