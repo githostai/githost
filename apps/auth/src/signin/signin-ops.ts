@@ -827,6 +827,7 @@ export type {
 };
 export {
   askedOf,
+  idsOf,
   settingsFrom,
   forget,
   issueLink,

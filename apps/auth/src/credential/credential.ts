@@ -521,6 +521,8 @@ interface CredentialSignInMethod {
   readonly link: boolean;
   /** What the way to sign in was added from, by id, where that's in this account (signin-d1.ts made_with); empty for nothing. */
   readonly line: readonly string[];
+  /** The same where that's in another account, an administrator's whose link added it: kept with what's made here, and judged there. */
+  readonly elsewhere: readonly string[];
 }
 
 /** Whether a way to sign in may be used: it, and what the person's others were added from. */
@@ -714,6 +716,18 @@ interface CredentialTokenLine {
 /** POST /leaked/asked: which of `ids` leaked at this account. */
 interface CredentialLeakedAsked {
   readonly ids: readonly string[];
+}
+
+/** POST /line/link: what an administrator is making a sign-in link on, as GET /line's query, and whose it is. */
+interface CredentialLinkFor {
+  readonly tokenId: string | null;
+  readonly webSession: string | null;
+  readonly accountId: number;
+}
+
+/** POST /leaked/link: what leaked, by its id at the account whose sign-in link let somebody in to this one. */
+interface CredentialLinkLeaked {
+  readonly id: string;
 }
 
 /** POST /tokens/link-stands, at the administrator who made a sign-in link: when, and the line of the token it was made with. */
@@ -970,6 +984,8 @@ export type {
   CredentialSignInMethod as SignInMethod,
   CredentialMethodAsked as MethodAsked,
   CredentialLeakedAsked as LeakedAsked,
+  CredentialLinkFor as LinkFor,
+  CredentialLinkLeaked as LinkLeaked,
   CredentialOidcBody as OidcBody,
   CredentialSignedInAs as SignedInAs,
   CredentialWebSession as WebSession,

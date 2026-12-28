@@ -5,6 +5,7 @@ import { NOBODY } from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
+import * as LineageSql from "../../src/lineage/lineage-sql.ts";
 import * as CredentialSql from "../../src/credential/credential-sql.ts";
 import * as EndingSql from "../../src/credential/ending-sql.ts";
 import type * as Credential from "../../src/credential/credential.ts";
@@ -14,7 +15,13 @@ import {
   ACCOUNTS,
   type Account as FixtureAccount,
 } from "../fixtures/fixture.ts";
-import { makeWorld, send, stubOf, type AnyFixture } from "./replay.ts";
+import {
+  makeWorld,
+  send,
+  storeToken,
+  stubOf,
+  type AnyFixture,
+} from "./replay.ts";
 import {
   countRowsAt,
   expectWithinRoute,
@@ -250,6 +257,25 @@ const MEASURED: readonly {
     token: "t1",
   },
   { f: CREDENTIAL_FIXTURES.authReadsWhatATokenCameFrom, token: "t1" },
+  {
+    f: CREDENTIAL_FIXTURES.authReadsWhatASignInLinkIsMadeFrom,
+    token: "t1",
+    before: async () => {
+      await storeToken("person", "p", {
+        full: true,
+        revoked: false,
+        tokenId: "t1",
+      });
+    },
+  },
+  {
+    f: {
+      ...CREDENTIAL_FIXTURES.authSaysASignInLinkWasMadeWithWhatLeaked,
+      body: { id: "t1" },
+    },
+    token: "t1",
+    before: muchCameFromIt,
+  },
   { f: CREDENTIAL_FIXTURES.authAsksWhetherASignInLinkStands, token: "t1" },
   { f: CREDENTIAL_FIXTURES.authRecordsAnAgentUnderAToken, token: "t1" },
   { f: CREDENTIAL_FIXTURES.theAgentsWhoseTokensEnd, token: "t1" },
@@ -311,6 +337,17 @@ const MEASURED: readonly {
     before: oneBrowser,
   },
 ];
+
+/** More than a page of tokens and browsers came from it, and more links than a page. */
+async function muchCameFromIt(): Promise<void> {
+  await runInDurableObject(stubOf("person"), (_instance, { storage }) => {
+    for (let i = 0; i < 40; i++) {
+      LineageSql.insertMadeFrom(storage.sql, "live-" + String(i), ["t1"]);
+      LineageSql.insertMadeFrom(storage.sql, "s-" + String(i), ["t1"]);
+      LineageSql.insertLinkFor(storage.sql, 500 + i, ["t1"]);
+    }
+  });
+}
 
 /** One browser of the person's, to sign out. */
 async function oneBrowser(): Promise<void> {

@@ -425,6 +425,29 @@ async function readLine(
   return response.json<Credential.TokenLine>();
 }
 
+/** `POST /line/link` (S(auth, sign-in)): the same for a sign-in link about to be made for `body.accountId`, which is kept. */
+async function readLinkLine(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  body: Credential.LinkFor,
+): Promise<Credential.TokenLine> {
+  const response = await Client.callAccount(access, ref, "POST", "/line/link", {
+    json: body,
+  });
+  return response.json<Credential.TokenLine>();
+}
+
+/** `POST /leaked/link` (S(auth, sign-in)): something a sign-in link for this account was made with leaked. */
+async function tellLinkLeaked(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  body: Credential.LinkLeaked,
+): Promise<void> {
+  await Client.callAccount(access, ref, "POST", "/leaked/link", {
+    json: body,
+  });
+}
+
 /** `POST /session/line`: the same for the web session `access.token` is, on its own text; 401 once it's signed out. */
 async function readSessionLine(
   access: Client.AccountAccess,
@@ -554,7 +577,9 @@ export {
   listTokenAgents,
   linkStands,
   readLine,
+  readLinkLine,
   readSessionLine,
+  tellLinkLeaked,
   askLeaked,
   addTokenAgent,
   tellEnding,

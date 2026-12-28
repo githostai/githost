@@ -54,6 +54,21 @@ async function sealLine(
   return { account: accountId, tokens, from };
 }
 
+/** sealLine for a sign-in link `accountId` is making for `person`, whom their account keeps with it (1 subrequest). */
+async function linkLine(
+  access: { readonly env: Env; readonly rid: string },
+  accountId: number,
+  { madeWithId, webSession }: Lineage.Source,
+  person: number,
+): Promise<SignInD1.TokenLine> {
+  const { tokens, from } = await CredentialClient.readLinkLine(
+    await accountAccess(access, accountId),
+    { accountId },
+    { tokenId: madeWithId, webSession, accountId: person },
+  );
+  return { account: accountId, tokens, from };
+}
+
 /** The line of what's made in the browser whose cookie is `cookie` (1 subrequest): 401 once it's signed out. */
 async function browserLine(
   access: { readonly env: Env },
@@ -101,4 +116,12 @@ async function linkStands(
   return stands;
 }
 
-export { browserLine, browserOf, leakedOf, linkStands, sealLine, tokenOf };
+export {
+  browserLine,
+  browserOf,
+  leakedOf,
+  linkLine,
+  linkStands,
+  sealLine,
+  tokenOf,
+};

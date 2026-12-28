@@ -81,6 +81,8 @@ function parseSignedInAs(body: unknown): Credential.SignedInAs {
       identity,
       link: method["link"] === true,
       line: lineOf(method["line"]),
+      // A sign-in from before this said it says nothing.
+      elsewhere: lineOf(method["elsewhere"] ?? []),
     },
   };
 }
