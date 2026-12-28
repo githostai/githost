@@ -530,7 +530,8 @@ async function allowed(
     );
   if (need !== "read" && ctx.caller === undefined)
     return forbidden("Sign in to change a Project");
-  return { project, role, readable };
+  // As it is now: another write may have come while the Tenant answered, and a change is made to this one.
+  return { project: projectOf(ctx), role, readable };
 }
 
 /** An owner that couldn't be asked just now: a whole read says so, never that the item is hidden. */
@@ -3763,6 +3764,15 @@ function itemExpected(
   return had;
 }
 
+/** An item read before `allowed` asked who may see it, as it is now: another write may have come in between. */
+const readAgain = (
+  ctx: ProjectContext,
+  found: Projects.ItemVal | undefined,
+): Projects.ItemVal | undefined =>
+  found === undefined
+    ? undefined
+    : ProjectsSql.selectItem(ctx.sql, found.itemId);
+
 /** A 409 with the item as it is, unless it still holds each of `holds` (null: no value). */
 function itemHolds(
   ctx: ProjectContext,
@@ -3939,7 +3949,7 @@ async function patchItem(
     "read",
     found === undefined ? undefined : peopleOf([found]),
   );
-  let had = itemExpected(ctx, found, p.expect, readable);
+  let had = itemExpected(ctx, readAgain(ctx, found), p.expect, readable);
   if (p.holds !== undefined) itemHolds(ctx, had, p.holds, readable);
   const fields = ProjectsSql.selectFields(ctx.sql);
   const values = [...p.values, ...p.named.map((n) => namedSetOf(fields, n))];
@@ -4168,7 +4178,7 @@ async function moveItem(
     "read",
     found === undefined ? undefined : peopleOf([found]),
   );
-  const had = itemExpected(ctx, found, move.expect, readable);
+  const had = itemExpected(ctx, readAgain(ctx, found), move.expect, readable);
   const before = beforeOf(ctx, had, []);
   moveTo(ctx, itemId, move.after);
   ProjectsSql.touchItem(ctx.sql, itemId, ctx.now);
