@@ -5,13 +5,23 @@ import { plainSplit, splitAt } from "../src/lib/ref-split.ts";
 
 const SHA = "a1".repeat(20);
 
-void test("a whole commit or HEAD needs no look at the refs; anything else does", () => {
+void test("a whole commit, HEAD or a pull request's head needs no look at the refs; anything else does", () => {
   assert.deepEqual(plainSplit(SHA + "/src/a.ts"), {
     ref: SHA,
     path: "src/a.ts",
   });
   assert.deepEqual(plainSplit(SHA), { ref: SHA, path: "" });
   assert.deepEqual(plainSplit("HEAD/a.ts"), { ref: "", path: "a.ts" });
+  // A pull request's head, which is no branch or tag (githost#1163).
+  assert.deepEqual(plainSplit("refs/pull/12/head/src/a.ts"), {
+    ref: "refs/pull/12/head",
+    path: "src/a.ts",
+  });
+  assert.deepEqual(plainSplit("refs/pull/12/head"), {
+    ref: "refs/pull/12/head",
+    path: "",
+  });
+  assert.equal(plainSplit("refs/pull/12/header/a.ts"), null);
   assert.equal(plainSplit("main/a.ts"), null);
   assert.equal(plainSplit("a1a1a1a/a.ts"), null);
 });
