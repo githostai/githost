@@ -144,21 +144,19 @@ const justRead = heard !== null && heard.at !== null && Date.now() - heard.at < 
   </details>
 ) : goal === null ? (
   of !== null && (cut === null
-    ? <p class="goal-line goal-plain"><span class="goal-label">{asked}</span> <span>{issueHref === null ? sentence : <a href={issueHref}>{sentence}</a>}<span class="goal-says">{stands}</span></span></p>
+    ? <p class="goal-line goal-plain"><span class="goal-label">{asked}</span> {issueHref === null ? sentence : <a href={issueHref}>{sentence}</a>}<span class="goal-says">{stands}</span></p>
     : <details class="goal-line">
         <summary>
-          <span class="goal-label">{asked}</span>
-          <span class="goal-text"><span class="goal-sentence">{cut}</span><span class="goal-says">{standsAfter(cut ?? "")}</span></span>
+          <span class="goal-text"><span class="goal-label">{asked}</span> <span class="goal-sentence">{cut}</span><span class="goal-says">{standsAfter(cut ?? "")}</span></span>
         </summary>
         <div class="goal-whole">
           <p class="goal-full">{sentence}</p>
           {issueHref !== null && <p class="goal-meta"><a href={issueHref}>{issueText}</a></p>}
         </div>
       </details>)
-) : plain ? <p class="goal-line goal-plain" tabindex={sent ? "-1" : undefined} {...setNow}><span class="goal-label">{asked}</span> <span>{sentence}<span class="goal-says">{stands}</span></span></p> : <details class="goal-line">
+) : plain ? <p class="goal-line goal-plain" tabindex={sent ? "-1" : undefined} {...setNow}><span class="goal-label">{asked}</span> {sentence}<span class="goal-says">{stands}</span></p> : <details class="goal-line">
   <summary {...setNow}>
-    <span class="goal-label">{asked}</span>
-    <span class="goal-text"><span class="goal-sentence">{cut ?? sentence}</span><span class="goal-says">{standsAfter(cut ?? sentence)}</span></span>
+    <span class="goal-text"><span class="goal-label">{asked}</span> <span class="goal-sentence">{cut ?? sentence}</span><span class="goal-says">{standsAfter(cut ?? sentence)}</span></span>
   </summary>
   <div class="goal-whole">
     {cut !== null && <p class="goal-full">{sentence}</p>}
@@ -196,7 +194,7 @@ const justRead = heard !== null && heard.at !== null && Date.now() - heard.at < 
 )}
 <style>
   .goal-line { padding-inline: var(--head-inset); font-size: var(--text-sm); color: var(--fg-muted); }
-  .goal-plain { display: flex; gap: var(--space-inline); align-items: baseline; margin: 0; }
+  .goal-plain { margin: 0; overflow-wrap: anywhere; }
   /* Under what it's for, as one block with it: it takes back most of the column's gap. Without that line it
      keeps the whole gap, or it would touch the tabs. Its own, so a row after it (Its work, which takes back the gap
      under the goal) isn't moved with it. */
@@ -219,9 +217,10 @@ const justRead = heard !== null && heard.at !== null && Date.now() - heard.at < 
   .goal-issue { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-inline); overflow-wrap: anywhere; }
   .goal-issue > p { margin: 0; }
   .goal-dot { display: inline-block; width: 0.5rem; height: 0.5rem; margin-inline-end: var(--space-inline); border-radius: var(--radius-full); background: var(--fg-attention); }
-  .goal-label { flex: none; font-weight: var(--fw-semibold); color: var(--fg-default); }
+  .goal-label { font-weight: var(--fw-semibold); color: var(--fg-default); }
+  /* Who asked runs on into what they asked: beside each other, a long name left a phone no room for the words. */
+  .goal-text { min-width: 0; overflow-wrap: anywhere; }
   /* Only the goal's words are underlined as what opens it: where it stands is after them, not part of them. */
-  .goal-text { min-width: 0; }
   .goal-sentence { text-decoration: underline dotted; text-underline-offset: 0.2em; }
   .goal-line[open] .goal-sentence { text-decoration: none; }
   .goal-whole { display: flex; flex-direction: column; gap: var(--space-inline); margin-top: var(--space-inline); }
