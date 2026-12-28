@@ -17,6 +17,7 @@ import {
   onceDone,
   saidAbove,
   saidBeforeDone,
+  quietSinceAsked,
   saidNotYet,
   stillWithYou,
   unaskedReadable,
@@ -1991,4 +1992,42 @@ void test("one that was sent back leads to what it has made since, and says what
   // Whoever it worked for has left.
   assert.equal(goesOnOnce(failed)?.act, "Take it over");
   assert.equal(goesOnOnce({ ...failed, until: 9 }), null);
+});
+
+void test("words from before the request aren't shown as the answer to it (githost#1130)", () => {
+  const asked: Parameters<typeof quietSinceAsked>[0] = {
+    goal: {
+      sentence: "Say which boat took the most in August",
+      state: "open",
+      shows: [],
+      doneBy: null,
+      setAt: 10,
+    },
+    said: { text: "They took 1,240 euros in July.", at: 5, issue: null },
+    opened: null,
+    rests: null,
+    heardYou: null,
+  };
+  assert.equal(quietSinceAsked(asked), true);
+  const opened = {
+    repoId: 1,
+    repo: "mara/boats",
+    number: 12,
+    kind: "pull" as const,
+    title: "July",
+  };
+  assert.equal(
+    quietSinceAsked({ ...asked, said: null, opened: { ...opened, at: 5 } }),
+    true,
+  );
+  for (const over of [
+    { said: { text: "The Anna, so far.", at: 11, issue: null } },
+    { said: null, opened: { ...opened, at: 11 } },
+    // It has said nothing at all, which its row says in its own way.
+    { said: null },
+    // It answered in a message.
+    { heardYou: { at: 11, wroteAt: 12 } },
+    { goal: null },
+  ])
+    assert.equal(quietSinceAsked({ ...asked, ...over }), false);
 });

@@ -930,6 +930,24 @@ export const saidBeforeDone = (a: Pick<LedAgent, "goal" | "said">): boolean => {
   return a.said !== null && at !== undefined && a.said.at <= at;
 };
 
+/**
+ * What it last said, or opened, is from before it was asked for what its row says it's on: "Say which boat took the most in
+ * August", and under it "They took 1,240 euros in July", reads as the answer (githost#1130). Not where it has written to
+ * the reader since, or its goal is done.
+ */
+export const quietSinceAsked = (
+  a: Pick<LedAgent, "goal" | "said" | "opened" | "rests" | "heardYou">,
+): boolean => {
+  if (a.goal === null || a.goal.state !== "open") return false;
+  const last = a.said ?? a.opened;
+  return (
+    last !== null &&
+    last.at < a.goal.setAt &&
+    (a.rests === null || a.rests.wrote === null) &&
+    (a.heardYou === null || a.heardYou.wroteAt === null)
+  );
+};
+
 /** The viewer's own Not yet, while nothing the agent said is newer: how the row says that they've answered (githost#1098). */
 export const saidNotYet = (
   a: Pick<LedAgent, "goal" | "said">,
