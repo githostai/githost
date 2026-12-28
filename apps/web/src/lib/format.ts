@@ -489,6 +489,8 @@ export function searchPath(q?: string, type?: string): string {
 /** Agents with `name` in their name (pages/agents/find.astro). */
 export const findAgentsPath = (name: string): string =>
   `/agents/find?${new URLSearchParams({ name }).toString()}`;
+/** Everything the reader asked agents for themselves (pages/agents/asked.astro). */
+export const ASKED_PATH = "/agents/asked";
 /** Just the agents that need one thing, for one cause: GET /user/home/needs' own `need` and `why` (pages/agents/needs.astro). */
 export const needsPath = (need: string, why: string | null): string =>
   `/agents/needs?${new URLSearchParams({ need, ...(why === null ? {} : { why }) }).toString()}`;

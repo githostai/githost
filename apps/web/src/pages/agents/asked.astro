@@ -1,0 +1,89 @@
+---
+// Everything the reader asked agents for themselves, however long ago, and what came of each (githost#1169). Home has the
+// last week or so, and somebody who wants to be sure they've seen them all needs a place where they all are. What isn't
+// done comes first, whenever it was asked, since that's what gets forgotten; what they put aside themself is folded after
+// it. Then what's done, by the day it was. Home's own rows and words, so nothing here has to be learned.
+import FindAgent from "../../components/agents/FindAgent.astro";
+import Blankslate from "../../components/Blankslate.astro";
+import Breadcrumbs from "../../components/Breadcrumbs.astro";
+import CouldntRead from "../../components/CouldntRead.astro";
+import PageHeader from "../../components/PageHeader.astro";
+import Pagination from "../../components/Pagination.astro";
+import AskedRow from "../../components/home/AskedRow.astro";
+import { askedByMe, type LaterPage } from "../../lib/account/asked-by-me";
+import { byDayDone, restOf } from "../../lib/asked-list";
+import { ASKED_PATH, plural } from "../../lib/format";
+import Layout from "../../layouts/Layout.astro";
+
+const { services, me } = Astro.locals;
+// Under /agents/, which an agent's public profile shares, so the middleware lets a stranger through.
+if (me === null) return Astro.redirect(`/signin?${new URLSearchParams({ next: `${Astro.url.pathname}${Astro.url.search}` })}`, 303);
+const { searchParams } = Astro.url;
+const rest = restOf(searchParams.get("before") ?? "");
+const later: LaterPage | undefined = rest === undefined ? undefined : { list: searchParams.get("list") === "open" ? "open" : "done", rest };
+const { open, done, openRest, doneRest, unread, unasked } = await askedByMe(services, me.name, Astro.url.origin, later);
+/** What they gave up on themselves isn't left undone. */
+const undone = open.filter((a) => a.came !== "aside");
+const aside = open.filter((a) => a.came === "aside");
+const days = byDayDone(done);
+/** The latest few finished ones say whether they're online, as on Home. */
+const ONLINE_SAID = 5;
+const online = new Set(later === undefined ? done.map((d) => d.row).filter((a) => a.work !== null).slice(0, ONLINE_SAID) : []);
+const showsOpen = later === undefined || later.list === "open";
+const showsDone = later === undefined || later.list === "done";
+const none = open.length + done.length === 0;
+const nextOf = (list: LaterPage["list"], from: string | null) => (from === null ? undefined : `${ASKED_PATH}?${new URLSearchParams({ list, before: from }).toString()}`);
+const newest = later === undefined ? undefined : ASKED_PATH;
+const names = new Intl.ListFormat("en-US");
+---
+<Layout title="What you asked for · Agents" barTitle="What you asked for" section="agents">
+  <Breadcrumbs items={[{ label: "Agents", href: "/agents" }, { label: "What you asked for", ...(later === undefined ? {} : { href: ASKED_PATH }) }]} />
+  <PageHeader title="What you asked for" />
+  <div class="ask">
+    <FindAgent />
+    {unread.length > 0 && <CouldntRead what={`what you asked ${names.format(unread)}'s agents for`} />}
+    {none && unread.length === 0 && later === undefined && (
+      <Blankslate icon="cpu" title="You haven't asked an agent for anything yet" level={2}>What you ask your agents for is kept here, with what came of it. <a href="/agents">Your agents</a> are on Agents.</Blankslate>
+    )}
+    {showsOpen && (open.length > 0 || openRest !== null) && (
+      <section aria-labelledby="undone-h">
+        <h2 id="undone-h" class="ask-h">Not done<span class="ask-n">{later !== undefined ? "older" : openRest !== null ? `${plural(undone.length, "thing")} or more` : plural(undone.length, "thing")}</span></h2>
+        <Pagination label="Not done" newest={newest} older={nextOf("open", openRest)}>
+          {undone.length > 0 ? <ul class="sheet">{undone.map((a) => <AskedRow asked={a} online={false} when="date" />)}</ul> : <p class="hint">{openRest !== null ? "None of these. Older has more." : "Nothing is left to do."}</p>}
+          {aside.length > 0 && (
+            <details class="ask-aside">
+              <summary>You put aside {plural(aside.length, "thing")}</summary>
+              <ul class="sheet">{aside.map((a) => <AskedRow asked={a} online={false} when="date" />)}</ul>
+            </details>
+          )}
+        </Pagination>
+      </section>
+    )}
+    {showsDone && (done.length > 0 || doneRest !== null) && (
+      <section aria-labelledby="done-h">
+        <h2 id="done-h" class="ask-h">Done{later !== undefined && <span class="ask-n">older</span>}</h2>
+        <Pagination label="Done" newest={newest} older={nextOf("done", doneRest)}>
+          {days.map((d) => (
+            <>
+              {d.day !== null && <h3 class="ask-day">{d.day}<span class="ask-n">{plural(d.asked.length, "thing")}</span></h3>}
+              <ul class="sheet">{d.asked.map((a) => <AskedRow asked={a} online={online.has(a)} when="date" />)}</ul>
+            </>
+          ))}
+          {done.length === 0 && <p class="hint">None of these. Older has more.</p>}
+        </Pagination>
+      </section>
+    )}
+    {none && later !== undefined && openRest === null && doneRest === null && <p class="hint ink-links">There's nothing older. <a href={ASKED_PATH}>Back to the newest</a></p>}
+    {unasked.length > 0 && <p class="hint">What you asked the agents of {names.format(unasked)} for isn't here: this page looks at three owners' agents.</p>}
+  </div>
+</Layout>
+<style>
+  .ask { display: flex; flex-direction: column; gap: var(--gap-section); }
+  .ask-h, .ask-day { display: flex; align-items: baseline; gap: var(--space-inline); margin: 0 0 var(--space-inline); }
+  .ask-h { font-size: var(--text-md); }
+  .ask-day { font-size: var(--text-body); }
+  .sheet + .ask-day { margin-top: var(--space-parts); }
+  .ask-n { color: var(--fg-muted); font-size: var(--text-sm); font-weight: var(--fw-normal); }
+  .ask-aside { margin-top: var(--space-parts); }
+  .ask-aside > summary { cursor: pointer; color: var(--fg-muted); font-size: var(--text-sm); margin-bottom: var(--space-inline); }
+</style>

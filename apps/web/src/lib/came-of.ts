@@ -1,6 +1,6 @@
 // What came of something the reader asked an agent for, in one set of words: first on that agent's own page, and against
 // each of theirs on Home (githost#1130). Pure.
-import { standingWords, type Stands } from "@githost/lib/standing";
+import { standingWords, type Stands, type Who } from "@githost/lib/standing";
 
 /** Whose move it is: what only the reader can move, what stopped, what's going on, what the reader put aside, and what's done. */
 export type Came = "waits" | "stopped" | "going" | "aside" | "done";
@@ -34,15 +34,17 @@ export const CAME = {
   done: { came: "done", says: "Done" },
 } as const satisfies Readonly<Record<string, CameOf>>;
 
-/** What came of the goal an agent has now, by how the agent stands, when it was asked, and whether it has yet to read it; null where nobody knows how it stands. */
-export function cameOf(
-  stands: Stands<string> | null,
-  viewer: string,
+/** What came of the goal an agent has now, to `viewer`, by id or login as `stands` has it: by how the agent stands, when it was asked, and whether it has yet to read it; null where nobody knows how it stands. */
+export function cameOf<W extends Who>(
+  stands: Stands<W> | null,
+  viewer: W,
   askedAt: number | null,
   unread = false,
 ): CameOf | null {
   if (stands === null) return null;
-  const yours = stands.who?.toLowerCase() === viewer.toLowerCase();
+  const yours =
+    stands.who !== null &&
+    String(stands.who).toLowerCase() === String(viewer).toLowerCase();
   const { label } = standingWords(stands, yours ? stands.who : viewer);
   switch (stands.is) {
     case "says-done":

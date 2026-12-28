@@ -95,7 +95,7 @@ export function farWords(text: string): Words {
 }
 
 /** What it said of work it calls done, which begins with what there is to use now; the rest for whoever wants it. */
-function doneWords(text: string): Words {
+export function doneWords(text: string): Words {
   const all = statusWords(text).trim();
   if (all === "") return NONE;
   const words = askShown(statusWords(leadWords(text)));

@@ -351,7 +351,7 @@ export default async function walk(w: Walk): Promise<void> {
   );
   // What the last reader went to each agent's page for: the boats pictured so far, and the links left.
   const behind = await all
-    .locator("li:has(.yr-going, .yr-stopped):not(:has(.yr-words))")
+    .locator("li:has(.ar-going, .ar-stopped):not(:has(.ar-words))")
     .allInnerTexts();
   check(
     "each at work or left off says how far it came",
@@ -478,6 +478,52 @@ export default async function walk(w: Walk): Promise<void> {
         .evaluate("(li) => li.scrollIntoView({ block: 'center' })");
       await page.waitForTimeout(300);
       await shot(`all-done-${String(width)}-${colorScheme}`, true);
+    }
+  // Everything she ever asked for is on a page of its own, and Home leads there (githost#1169).
+  await page.goto(`${base}/`);
+  if (!(await all.locator("li").first().isVisible()))
+    await all.locator("summary").click();
+  await all.getByRole("link", { name: "Everything you've asked for" }).click();
+  await page.waitForURL("**/agents/asked");
+  const theUndone = page.locator("section[aria-labelledby=undone-h] li.ar");
+  const theDone = page.locator("section[aria-labelledby=done-h] li.ar");
+  await page.evaluate(
+    "document.querySelectorAll('.ask-aside').forEach((d) => { d.open = true; })",
+  );
+  const undone = await theUndone.allInnerTexts();
+  const finished = await theDone.allInnerTexts();
+  console.log(`UNDONE | ${undone.join(" || ").replace(/\s+/g, " ")}`);
+  console.log(`DONE | ${finished.join(" || ").replace(/\s+/g, " ")}`);
+  for (const a of ASKED) {
+    const done = a.now.startsWith("done");
+    check(
+      `on the page of all she asked for once: ${a.now}`,
+      [...undone, ...finished].filter((t) => t.includes(a.words)).length ===
+        1 && (done ? finished : undone).some((t) => t.includes(a.words)),
+      done ? finished : undone,
+    );
+  }
+  const readOnHome = (words: string): string | undefined =>
+    list.find((t) => t.includes(words))?.split("\n")[1];
+  const readHere = (words: string): string | undefined =>
+    [...undone, ...finished].find((t) => t.includes(words))?.split("\n")[1];
+  for (const a of ASKED)
+    console.log(
+      `SAYS | ${a.now} | Home: ${readOnHome(a.words) ?? ""} | here: ${readHere(a.words) ?? ""}`,
+    );
+  for (const width of [1440, 390])
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.emulateMedia({ colorScheme });
+      await page.goto(`${base}/agents/asked`);
+      await page.waitForTimeout(800);
+      const over = await page.evaluate<number>(
+        "document.documentElement.scrollWidth - innerWidth",
+      );
+      check(`all she asked for fits ${String(width)}`, over <= 0, over);
+      await shot(`asked-${String(width)}-${colorScheme}`, true);
+      await theDone.first().scrollIntoViewIfNeeded();
+      await shot(`asked-done-${String(width)}-${colorScheme}`);
     }
   await page.goto(`${base}/agents`);
   await page.waitForTimeout(800);
