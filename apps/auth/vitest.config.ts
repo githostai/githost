@@ -91,6 +91,7 @@ export default defineConfig({
         queueProducers: {
           WakeQueue: "githost-wake",
           ModStartQueue: "githost-mod-start",
+          CredentialLeakedQueue: "githost-credential-leaked",
         },
         // Sign-in's GitHub and OAuth's client document are fakes (test/fake-github.ts,
         // test/fake-client.ts); nothing else is reachable.

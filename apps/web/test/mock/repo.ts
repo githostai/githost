@@ -3074,11 +3074,14 @@ export class RepoDomain {
         ? json({ reason: b.reason, expire_at: null, token_type: "stripe" })
         : json({ type: "not-found", message: "Not Found" }, 404);
     }
-    const wrote = /^\/issues(?:\/5)?$/.test(new URL(request.url).pathname)
-      ? "its description"
-      : "its text";
+    const at = new URL(request.url).pathname;
+    const wrote = at.startsWith("/releases")
+      ? "its notes"
+      : /^\/(?:issues(?:\/5)?$|labels|milestones)/.test(at)
+        ? "its description"
+        : "its text";
     if (
-      (request.method === "POST" || request.method === "PATCH") &&
+      /^(?:POST|PATCH|PUT)$/.test(request.method) &&
       !this.allowed &&
       (await request.clone().text()).includes(KEYED)
     )

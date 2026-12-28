@@ -515,6 +515,7 @@ async function routeIssues(
         [
           { where: "its title", now: open.create.title },
           { where: "its description", now: open.create.body },
+          ...IssuesOps.newLabelNames(access, open.create.labels),
         ],
         now,
       );
@@ -663,10 +664,18 @@ async function routeIssues(
         [
           { where: "its title", now: patch.title, was: written?.title },
           { where: "its description", now: patch.body, was: written?.body },
+          ...IssuesOps.newLabelNames(access, patch.labels),
         ],
         now,
       );
-      await mustAssign(access, "assignees", patch.assignees);
+      // Whoever was there when the edit began isn't being assigned by it.
+      await mustAssign(
+        access,
+        "assignees",
+        patch.assignees?.filter(
+          (a) => patch.assigneesWas?.includes(a) !== true,
+        ),
+      );
       await IssuesTypes.typesFor(access, patch.type, now);
       const teamMentions = await NotifyTeams.expand(
         access.context,
@@ -840,6 +849,13 @@ async function routeIssues(
       const acting = await writerOrJob(
         access,
         issueAction("issues:triage", "pulls:triage"),
+      );
+      await LeakedWords.refuseInWords(
+        access,
+        acting,
+        "this label",
+        IssuesOps.newLabelNames(access, names),
+        now,
       );
       if (route.method === "POST")
         return json(
@@ -1540,6 +1556,25 @@ async function routeIssues(
         await readBody(request),
       );
       const acting = await writerOrJob(access, "issues:triage");
+      const label = IssuesSql.selectLabelByName(sql, repoId, save.name);
+      await LeakedWords.refuseInWords(
+        access,
+        acting,
+        "this label",
+        [
+          {
+            where: "its name",
+            now: save.newName ?? save.name,
+            was: label?.name,
+          },
+          {
+            where: "its description",
+            now: save.description,
+            was: label?.description,
+          },
+        ],
+        now,
+      );
       return json(IssuesOps.saveLabel(access, acting, save, now));
     }
     case "DELETE /labels/:name": {
@@ -1587,6 +1622,24 @@ async function routeIssues(
         await readBody(request),
       );
       const acting = await writerOrJob(access, "issues:triage");
+      const milestone =
+        save.number === undefined
+          ? undefined
+          : IssuesSql.selectMilestone(sql, repoId, save.number);
+      await LeakedWords.refuseInWords(
+        access,
+        acting,
+        "this milestone",
+        [
+          { where: "its title", now: save.title, was: milestone?.title },
+          {
+            where: "its description",
+            now: save.description,
+            was: milestone?.description,
+          },
+        ],
+        now,
+      );
       return json(
         IssuesOps.saveMilestone(access, acting, save, now),
         route.method === "POST" ? 201 : 200,
