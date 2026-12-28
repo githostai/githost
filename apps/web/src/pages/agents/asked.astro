@@ -26,9 +26,9 @@ const { open, done, openRest, doneRest, unread, unasked } = await askedByMe(serv
 const undone = open.filter((a) => a.came !== "aside");
 const aside = open.filter((a) => a.came === "aside");
 const days = byDayDone(done);
-/** The latest few finished ones say whether they're online, as on Home. */
+/** The latest few finished ones on a page say whether they're online, as on Home. */
 const ONLINE_SAID = 5;
-const online = new Set(later === undefined ? done.map((d) => d.row).filter((a) => a.work !== null).slice(0, ONLINE_SAID) : []);
+const online = new Set(done.map((d) => d.row).filter((a) => a.work !== null).slice(0, ONLINE_SAID));
 const showsOpen = later === undefined || later.list === "open";
 const showsDone = later === undefined || later.list === "done";
 const none = open.length + done.length === 0;
@@ -65,7 +65,8 @@ const names = new Intl.ListFormat("en-US");
         <Pagination label="Done" newest={newest} older={nextOf("done", doneRest)}>
           {days.map((d) => (
             <div>
-              {d.day !== null && <h3 class="ask-day">{d.day}<span class="ask-n">{plural(d.asked.length, "thing")}</span></h3>}
+              {/* With no count: a day may go on over the page. */}
+              {d.day !== null && <h3 class="ask-day">{d.day}</h3>}
               <ul class="sheet">{d.asked.map((a) => <AskedRow asked={a} online={online.has(a)} when="date" />)}</ul>
             </div>
           ))}
