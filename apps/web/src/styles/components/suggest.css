@@ -49,8 +49,13 @@
 .suggest > li[aria-selected="true"] {
   background: var(--bg-selected);
 }
+/* What the list says of itself: that nobody was found, or that there are more. */
+.suggest > .suggest-note {
+  color: var(--fg-muted);
+  cursor: default;
+}
 @media (hover: hover) {
-  .suggest:not(.suggest-first) > li:hover {
+  .suggest:not(.suggest-first) > li:not(.suggest-note):hover {
     background: var(--bg-selected);
   }
 }

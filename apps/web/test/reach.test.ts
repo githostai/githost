@@ -338,7 +338,7 @@ void test("the mark: what its author did, the same words for a working or an asl
   const m = markWords(["ines/builder-7", "ines/scout"])!;
   assert.equal(
     `${m.lead}${m.names.join(" and ")}${m.tail}`,
-    " and asked ines/builder-7 and ines/scout to look now",
+    " and asked ines/builder-7 and ines/scout to look",
   );
 });
 

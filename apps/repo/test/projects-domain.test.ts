@@ -278,6 +278,149 @@ describe("a Project", () => {
     ).toEqual(["Todo", "In Progress", "Done"]);
   });
 
+  it("keeps both of two changes made at once, and refuses the second where each says what it changes", async () => {
+    const owner = await sealOf(OWNER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "Shop");
+    const P = projectOf(p.id);
+    const atOnce = async (
+      path: string,
+      ...bodies: readonly object[]
+    ): Promise<number[]> =>
+      (await Promise.all(bodies.map((b) => call(P, owner, "PATCH", path, b))))
+        .map((r) => r.status)
+        .toSorted((a, b) => a - b);
+    // Each asks the owner's Tenant first, so both have read the Project before either writes.
+    expect(
+      await atOnce("/", { public: true }, { readme: "How to pay" }),
+    ).toEqual([200, 200]);
+    const { project } = await ok(
+      call<Projects.ProjectView>(P, owner, "GET", "/"),
+    );
+    expect([project.public, project.readme]).toEqual([true, "How to pay"]);
+    expect(
+      await atOnce(
+        "/",
+        { readme: "One", readmeWas: "How to pay" },
+        { readme: "Two", readmeWas: "How to pay" },
+      ),
+    ).toEqual([200, 409]);
+    const { item } = await ok(
+      call<Projects.FramedItem>(P, owner, "POST", "/drafts", {
+        title: "Pay",
+        body: "By card",
+      }),
+    );
+    const at = "/items/" + String(item.itemId);
+    expect(
+      await atOnce(
+        at,
+        { draft: { title: "Pay online" } },
+        { draft: { body: "By card or bank" } },
+      ),
+    ).toEqual([200, 200]);
+    const now = (await ok(call<Projects.FramedItem>(P, owner, "GET", at))).item;
+    expect(now.content).toMatchObject({
+      draft: { title: "Pay online", body: "By card or bank" },
+    });
+    expect(
+      await atOnce(
+        at,
+        { expect: now.updatedAt, draft: { title: "One" } },
+        { expect: now.updatedAt, draft: { title: "Two" } },
+      ),
+    ).toEqual([200, 409]);
+  });
+
+  it("refuses a key in any of its words, and lets an old one be edited around and taken out", async () => {
+    const owner = await sealOf(OWNER);
+    // Made up, both.
+    const key = "sk_live_" + "4eC39HqLyjWDarjtT1zdp7dc";
+    const old = "sk_live_" + "9fB27KqMxkVEbsktU2aeq8ed";
+    const p = await makeProject(OWNER, "p4801", OWNER, "Shop");
+    const P = projectOf(p.id);
+    const refused = async (
+      where: string,
+      method: string,
+      path: string,
+      body: unknown,
+      at = P,
+    ): Promise<void> => {
+      const { status, body: said } = await call(at, owner, method, path, body);
+      const text = JSON.stringify(said);
+      expect(status, where).toBe(422);
+      expect(text).toContain(`Stripe API Key in ${where} line 1`);
+      expect(text).not.toContain(key);
+    };
+    const draft = async (body: string): Promise<number> =>
+      (
+        await ok(
+          call<Projects.FramedItem>(P, owner, "POST", "/drafts", {
+            title: "Pay",
+            body,
+          }),
+        )
+      ).item.itemId;
+    await refused(
+      "its title",
+      "POST",
+      "/projects",
+      { title: key, ownerLogin: "p4801" },
+      tenantOf(OWNER),
+    );
+    await refused("its title", "PATCH", "/", { title: key });
+    await refused("its description", "PATCH", "/", { shortDescription: key });
+    await refused("its README", "PATCH", "/", { readme: key });
+    await refused("its title", "POST", "/drafts", { title: key });
+    await refused("its text", "POST", "/drafts", { title: "Pay", body: key });
+    await refused("its text", "POST", "/status-updates", { body: key });
+    const update = await ok(
+      call<Projects.StatusUpdateVal>(P, owner, "POST", "/status-updates", {
+        body: "On track",
+      }),
+    );
+    await refused("its text", "PATCH", "/status-updates/" + String(update.id), {
+      body: key,
+    });
+    const { fieldId } = (
+      await ok(
+        call<Projects.FramedField>(P, owner, "POST", "/fields", {
+          name: "Notes",
+          dataType: "TEXT",
+        }),
+      )
+    ).field;
+    const itemId = await draft("Take payments");
+    const item = "/items/" + String(itemId);
+    await refused("its title", "PATCH", item, { draft: { title: key } });
+    await refused("its text", "PATCH", item, { draft: { body: key } });
+    const values = (text: string) => ({
+      values: [{ fieldId, value: { text } }],
+    });
+    await refused("its Notes", "PATCH", item, values(key));
+    await refused("its Notes", "POST", "/items/values", {
+      fieldId,
+      sets: [{ itemId, value: { text: key }, was: null }],
+    });
+    const repo = await makeRepo(OWNER);
+    await refused("its Notes", "POST", "/items/batch", {
+      repoId: repo.id,
+      owner: "p4801",
+      repo: repo.name,
+      numbers: [1],
+      ...values(key),
+    });
+    // One there from before githost looked.
+    await runInDurableObject(P, (_o: ProjectDomain, state) => {
+      state.storage.sql.exec("UPDATE project SET readme = ?", old);
+    });
+    const readme = (text: string) =>
+      call(P, owner, "PATCH", "/", { readme: text });
+    expect((await readme(old + "\n\nHow to pay")).status).toBe(200);
+    expect((await readme(old + "\n\n" + key)).status).toBe(422);
+    expect((await readme("How to pay, with sk_live_…")).status).toBe(200);
+    expect((await readme(old)).status).toBe(422);
+  });
+
   it("is its owner's alone while private, and anyone's to read once public", async () => {
     const p = await makeProject(OWNER, "p4801", OWNER, "Private");
     expect(

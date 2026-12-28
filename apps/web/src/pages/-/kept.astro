@@ -6,7 +6,7 @@ import Button from "../../components/Button.astro";
 import Flash from "../../components/Flash.astro";
 import { viewerCan } from "../../lib/can";
 import { KEPT_AS, TYPED, typedAgain } from "../../lib/kept-words";
-import { KEY_ALLOW, KEY_REPO, KEY_SEND, keysIn, NOT_A_KEY_PAGE } from "../../lib/key-in-words";
+import { KEY_ALLOW, KEY_REPO, KEY_SEND, foundIn, keysIn, linesIn, NOT_A_KEY_PAGE } from "../../lib/key-in-words";
 import { readRepo } from "../../lib/repo/read";
 import { saysNotAllowed } from "../../lib/rule-words";
 import { SEND_ID, SENT_DO, SENT_MADE, SENT_PAGE, SENT_TO } from "../../lib/sent";
@@ -39,14 +39,14 @@ if (key !== undefined && !kept.signedOut)
     // Nothing told: no link.
   }
 const keyed = (f: { name: string }): number[] =>
-  key?.keys.filter((k) => k.where === (f.name === "title" ? "its title" : "its description") || (f.name !== "title" && k.where === "its text")).map((k) => k.line) ?? [];
+  key === undefined || f.name === "title" || f.name === "name" ? [] : linesIn(key, "its text", "its description", "its notes");
 const signIn = `/signin?${new URLSearchParams({ next: kept.back })}`;
 ---
 <Layout title={h1}>
   <div class="stack-lg kept" data-kept data-send-id={sendId}>
     <h1>{h1}</h1>
     {stopped || posted !== undefined ? <Flash focus>{kept.why}{posted !== undefined && <> <a href={posted.href} target="_blank">See it in a new tab</a></>}</Flash> : unknown ? <Flash variant="attention" focus>{kept.why}{" "}<a href={kept.back} target="_blank">See the page in a new tab</a></Flash>
-      : key !== undefined ? <Flash variant="danger" title="There's a key in it." focus>{key.keys.map((k) => `${k.kind}, ${k.where === "its title" ? "in the title" : `line ${k.line}`}`).join("; ")}. githost stopped it, so nobody else has seen it.</Flash>
+      : key !== undefined ? <Flash variant="danger" title="There's a key in it." focus>{foundIn(key)}. githost stopped it, so nobody else has seen it.</Flash>
       : <Flash variant="danger" title="Not done." focus>{kept.why}</Flash>}
     {/* Shown in place of the next line when this tab still holds every word (the script below). */}
     {kept.signedOut && <p hidden data-kept-here={new URL(kept.back, Astro.url).pathname}>What you wrote is below. <a href={signIn}>Sign in</a> with the same account, and you'll be back at the form with it filled in.</p>}
@@ -65,7 +65,7 @@ const signIn = `/signin?${new URLSearchParams({ next: kept.back })}`;
       {kept.fields.map((f, i) =>
         f.as === "hidden" || f.value === "" ? sends && <input type="hidden" name={f.name} value={f.value} />
         : f.as === "line" ? <div class="field"><label for={`kept-${i}`}>{f.label ?? "What you wrote"}</label><input id={`kept-${i}`} type={f.type ?? "text"} step={f.type === "number" ? "any" : undefined} name={f.name} value={f.value} autocomplete="off" readonly={!sends} /></div>
-        : <div class="field"><label for={`kept-${i}`}>{f.label ?? (prose.length > 1 ? `What you wrote (${f.name})` : "What you wrote")}</label><textarea id={`kept-${i}`} name={f.name} rows={rowsFor(f.value)} readonly={!sends} data-key-lines={keyed(f).join(",") || undefined} set:text={inArea(f.value)} />{keyed(f).length > 0 && <div data-show-key hidden><Button type="button" size="sm">Show me the key</Button></div>}</div>)}
+        : <div class="field"><label for={`kept-${i}`}>{f.label ?? (prose.length > 1 ? `What you wrote (${f.name})` : "What you wrote")}</label><textarea id={`kept-${i}`} name={f.name} rows={rowsFor(f.value)} readonly={!sends} set:text={inArea(f.value)} />{keyed(f).length > 0 && <div class="show-key"><Button type="button" size="sm" data-show-key={`kept-${i}`} data-lines={keyed(f).join(",")}>Show me the key</Button></div>}</div>)}
       <div class="btn-group">
         {posted !== undefined && <Button type="submit" variant="primary" formaction={SENT_PAGE} name={SENT_DO} value="update">Replace what was {draft ? "added" : "posted"}</Button>}
         {sends && <Button type="submit" variant={stands || unknown || posted !== undefined ? "default" : "primary"}>{posted !== undefined ? (draft ? "Add as well" : "Post as well") : stopped ? (draft ? "Add it" : "Post it") : "Send again"}</Button>}
@@ -80,22 +80,8 @@ const signIn = `/signin?${new URLSearchParams({ next: kept.back })}`;
   // A box that keeps its text (lib/box-draft.ts) still has it when a session ended by itself: signing in
   // from this tab brings it back. Signing out empties them, on purpose, so then the words are only here.
   import * as Box from "../../lib/box-draft";
-  // The line a key is on, selected in the box: on a phone, a long line of letters is hard to find by its number.
-  for (const at of document.querySelectorAll<HTMLElement>("[data-show-key]")) {
-    const box = at.parentElement?.querySelector("textarea");
-    const lines = (box?.dataset["keyLines"] ?? "").split(",").map(Number);
-    if (box == null || lines[0] === undefined) continue;
-    let next = 0;
-    at.hidden = false;
-    at.addEventListener("click", () => {
-      const line = lines[next++ % lines.length] ?? 1;
-      const before = box.value.split("\n").slice(0, line - 1).join("\n");
-      const from = line === 1 ? 0 : before.length + 1;
-      const end = box.value.indexOf("\n", from);
-      box.focus();
-      box.setSelectionRange(from, end === -1 ? box.value.length : end);
-    });
-  }
+  import { showsKeys } from "../../lib/show-key";
+  showsKeys();
   const here = document.querySelector<HTMLElement>("[data-kept-here]");
   if (here !== null)
     try {
@@ -111,4 +97,5 @@ const signIn = `/signin?${new URLSearchParams({ next: kept.back })}`;
 
 <style>
   .kept { max-width: 46rem; }
+  @media (scripting: none) { .show-key { display: none; } }
 </style>

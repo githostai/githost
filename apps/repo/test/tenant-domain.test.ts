@@ -12833,6 +12833,77 @@ describe("the feed and reviews, as a reader sees them", () => {
     ]);
   });
 
+  it("refuses a status that holds a key, said either way, and keeps none of it", async () => {
+    const sent: unknown[] = [];
+    const spy = vi
+      .spyOn(env.CredentialLeakedQueue, "sendBatch")
+      .mockImplementation(async (messages) => {
+        sent.push(...[...messages].map((m) => m.body));
+        return { metadata: { metrics: { backlogCount: 0, backlogBytes: 0 } } };
+      });
+    onTestFinished(() => spy.mockRestore());
+    const home = tenantName("person");
+    // Made up, both.
+    const theirs = "sk_live_" + "4eC39HqLyjWDarjtT1zdp7dc";
+    const ours = (of: number) =>
+      "ghp_" + "Ab3".repeat(14) + "x.1." + String(of);
+    const list = async (): Promise<string> =>
+      JSON.stringify(
+        await ok(
+          home,
+          "GET",
+          "/statuses?accountId=" + String(A.agent),
+          as("agent"),
+        ),
+      );
+    const before = await list();
+    for (const [method, path, who] of [
+      ["POST", "/statuses", "agent"],
+      ["PUT", "/user-status", "agent"],
+      ["PUT", "/user-status", "person"],
+    ] as const) {
+      const r = await call(home, method, path, as(who), {
+        text: "Taking payments\n\nwith " + theirs,
+        issue: null,
+      });
+      const said = await r.text();
+      expect(r.status, path).toBe(422);
+      expect(said).toContain("credential-found");
+      expect(said).toContain("refused this status");
+      expect(said).toContain("Stripe API Key in its text line 3");
+      expect(said).toContain("shorten it, such as sk_live_…");
+      expect(said).not.toContain(theirs);
+    }
+    // Another service's is nothing githost can end.
+    expect(sent).toEqual([]);
+    const r = await call(home, "POST", "/statuses", as("agent"), {
+      text: `${ours(A.person)} and ${ours(A.stranger)}`,
+      issue: null,
+    });
+    const said = await r.text();
+    expect(r.status).toBe(422);
+    expect(said).toContain("it's being ended");
+    expect(said).not.toContain("Ab3");
+    // The agent's owner hears which agent; anybody else only that it was a status.
+    expect(sent).toMatchObject([
+      {
+        kind: "credential-leaked",
+        accountId: A.person,
+        kept: false,
+        where: expect.stringMatching(/^in a status by [^/ ]+$/) as string,
+      },
+      { accountId: A.stranger, where: "in a status on githost" },
+    ]);
+    expect(await list()).toBe(before);
+    // Its form, with the end left off, is only words.
+    const short = await call(home, "POST", "/statuses", as("agent"), {
+      text: "Reading about sk_live_… keys",
+      issue: null,
+    });
+    expect(short.status).toBe(201);
+    await short.text();
+  });
+
   it("keeps what an agent says it's on, for those who answer for it", async () => {
     const home = tenantName("person");
     const say = (who: Account, body: unknown): Promise<Response> =>

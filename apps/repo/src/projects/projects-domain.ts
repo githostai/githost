@@ -27,6 +27,7 @@ import {
   reposByIdsQuery,
 } from "@githost/directory/read";
 import * as Audit from "@githost/lib/audit";
+import { refusalOf } from "@githost/lib/keys-written";
 import * as AuditSql from "@githost/lib/audit-sql";
 import { HttpError } from "@githost/lib/http-error";
 import { toHttpErrorResponse } from "@githost/lib/http-error-response";
@@ -862,6 +863,12 @@ class ProjectDomain extends DurableObject<Env> {
       asPerson: isPerson(opened),
       now,
       zone: zoneOf(request),
+      keyRefusal: (what, keys) =>
+        refusalOf(
+          this.env.CredentialLeakedQueue,
+          { what, place: "a Project", by: Audit.actorOf(opened) },
+          keys,
+        ),
     };
     try {
       return await this.served(ctx, request, opened, { route, params });

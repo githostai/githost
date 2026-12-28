@@ -1339,8 +1339,11 @@ function itemsOf(
   }));
 }
 
+/** An item without its fields' values: whose it is and who it names, for one row read. */
+type ItemAlone = Omit<Projects.ItemVal, "values">;
+
 /** An item's row as its value, less its values. */
-function itemOfRow(r: ItemRow): Omit<Projects.ItemVal, "values"> {
+function itemOfRow(r: ItemRow): ItemAlone {
   return {
     itemId: r.item_id,
     // Written only by insertItem and setFacts/setDraft, from checked values.
@@ -1811,6 +1814,20 @@ function selectItem(
       )
       .toArray(),
   )[0];
+}
+
+/** An item without its values. */
+function selectItemAlone(
+  sql: SqlStorage,
+  itemId: number,
+): ItemAlone | undefined {
+  const row = sql
+    .exec<ItemRow>(
+      "SELECT " + ITEM_COLUMNS + " FROM items WHERE item_id = ?",
+      itemId,
+    )
+    .toArray()[0];
+  return row === undefined ? undefined : itemOfRow(row);
 }
 
 /** The first `limit` drafts not archived, in their order: what a copy takes. */
@@ -4060,6 +4077,7 @@ function setTeamCollaborators(
 
 export type {
   DeletedItem,
+  ItemAlone,
   KeptItem,
   StateCounts,
   StateRow,
@@ -4134,6 +4152,7 @@ export {
   selectContentRefs,
   selectContained,
   selectItem,
+  selectItemAlone,
   selectItemRow,
   storedValue,
   selectItems,

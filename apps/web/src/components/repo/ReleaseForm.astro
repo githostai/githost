@@ -13,6 +13,8 @@
 import Flash from "../Flash.astro";
 import type { OpenedRelease, ReleaseFields, ReleaseFile, WrittenNotes } from "../../lib/repo/release-writes";
 import { bytes } from "../../lib/format";
+import { foundIn, KEY_ALLOW, keysIn, linesIn } from "../../lib/key-in-words";
+import Button from "../Button.astro";
 import Icon from "../Icon.astro";
 import FileChooser from "./FileChooser.astro";
 import PreviewedText from "./PreviewedText.astro";
@@ -42,6 +44,9 @@ interface Props {
   send: string;
 }
 const { fields, opened, error = null, gone = false, theirs, preview, written, wrote = "Adds the pull requests merged since the last release, and the issues its commits name.", branches, tags, cancel, posted, files = [], removing = [], send } = Astro.props;
+/** A key in it, which stopped it. Said here, not on a page of its own (pages/-/kept.astro): the chosen files would be lost. */
+const key = error === null ? undefined : keysIn(error);
+const lines = key === undefined ? [] : linesIn(key, "its notes");
 const was = opened?.was;
 const live = opened !== undefined && !opened.draft;
 const differs = theirs === undefined ? [] : ([["Tag", theirs.tag, fields.tag], ["Title", theirs.name, fields.name], ["Notes", theirs.body, fields.body]] as const).filter(([, a, b]) => a !== b);
@@ -51,7 +56,13 @@ const differs = theirs === undefined ? [] : ([["Tag", theirs.tag, fields.tag], [
   <button class="sr-only" type="submit" tabindex="-1" aria-hidden="true" name="do" value={live ? "update" : "draft"}>{live ? "Update release" : "Save draft"}</button>
   {/* What the post says, and what it opened: the script takes this from each answer. */}
   <div class="rel-state" data-rel-state>
-    {error !== null && <Flash variant="danger" title="Not saved." focus>{error}</Flash>}
+    {key !== undefined ? (
+      <Flash variant="danger" title="Not saved. There's a key in it." focus>
+        {foundIn(key)}. githost stopped it, so nobody else has seen it. Take it out, then save again.
+        {lines.length > 0 && <div class="rel-key show-key"><Button type="button" size="sm" data-show-key="rel-body" data-lines={lines.join(",")}>Show me the key</Button></div>}
+        {key.placeholders.length > 0 && <label class="choice rel-key"><input type="checkbox" name={KEY_ALLOW} value={key.placeholders.join(",")} /><span>It isn't a real key, save it as it is</span></label>}
+      </Flash>
+    ) : error !== null && <Flash variant="danger" title="Not saved." focus>{error}</Flash>}
     {gone && <Flash variant="attention" title="Not saved yet." focus>Someone deleted this release while you were editing it. Your text is below: saving makes the release again.</Flash>}
     {theirs !== undefined && (
       <div class="rel-theirs" role="alert" tabindex="-1" data-focus-on-load>
@@ -140,10 +151,15 @@ const differs = theirs === undefined ? [] : ([["Tag", theirs.tag, fields.tag], [
 </form>
 <script>
   import { releaseForm } from "../../lib/release-form";
+  import { showsKeys } from "../../lib/show-key";
+
+  showsKeys();
 
   for (const form of document.querySelectorAll<HTMLFormElement>("[data-release-form]")) releaseForm(form);
 </script>
 <style>
+  .rel-key { margin-top: var(--space-inline); }
+  @media (scripting: none) { .show-key { display: none; } }
   .rel-refs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: var(--gap-rows); max-width: 44rem; }
   .rel-kind { display: flex; flex-direction: column; gap: var(--space-parts); }
   .rel-kind .choice > span { display: flex; flex-direction: column; gap: var(--space-pair); }

@@ -1,7 +1,13 @@
 // The name being typed after an @, and what taking a suggestion leaves in the draft (lib/mention-text.ts, githost#1122).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { begun, named, narrowed, whomPath } from "../src/lib/mention-text.ts";
+import {
+  begun,
+  named,
+  narrowed,
+  noteFor,
+  whomPath,
+} from "../src/lib/mention-text.ts";
 
 /** `draft` with its caret at the `|`. */
 const at = (draft: string) => {
@@ -91,4 +97,16 @@ void test("taking a name writes the name, and nothing of what the agent said", (
     taken("Ask @ti|", "harbor/tide-tables"),
     "Ask @harbor/tide-tables |",
   );
+});
+
+void test("a list that found nobody says so, only to a reader it offers somebody, and one that was cut says there are more", () => {
+  assert.match(noteFor("photo", 0, false, true) ?? "", /“photo”/);
+  assert.equal(noteFor("p", 0, false, true), undefined, "one letter");
+  assert.equal(
+    noteFor("mara", 0, false, false),
+    undefined,
+    "a passer-by isn't told who works here, so nobody found is no news",
+  );
+  assert.equal(noteFor("", 10, true, true), "Type to find more");
+  assert.equal(noteFor("ti", 2, false, true), undefined);
 });

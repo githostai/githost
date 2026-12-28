@@ -15,6 +15,8 @@ import * as AuditSql from "@githost/lib/audit-sql";
 import * as AuditActs from "../audit/audit-acts.ts";
 import { knownZone } from "@githost/lib/known-zone";
 import { HttpError } from "@githost/lib/http-error";
+import type { Env } from "../cloudflare.ts";
+import * as KeysWritten from "@githost/lib/keys-written";
 import * as InboxClient from "@githost/repo/inbox";
 import * as TenantClient from "@githost/repo/tenant";
 import { signInRequired } from "../route-guard.ts";
@@ -791,6 +793,24 @@ function newAccount(body: Account.CreateBody, now: number): Account.Val {
     : { ...common, type: body.type, ownerId: null };
 }
 
+/**
+ * Refuses a bio that holds a key it didn't hold before: anybody at all can read one. `by` is who writes it, for the
+ * holder of a githost token in it.
+ */
+async function requireNoKey(
+  env: Env,
+  bio: { readonly now: string | undefined; readonly was?: string | undefined },
+  by: KeysWritten.Write["by"],
+): Promise<void> {
+  const keys = KeysWritten.keysNewIn([{ where: "its text", ...bio }]);
+  if (keys !== undefined)
+    throw await KeysWritten.refusalOf(
+      env.CredentialLeakedQueue,
+      { what: "this bio", place: "a bio", by },
+      keys,
+    );
+}
+
 /** Change the account's own profile. */
 function setProfile(
   context: Account.Context,
@@ -1071,6 +1091,7 @@ export {
   recordStandInToken,
   givesStandIn,
   standingBehind,
+  requireNoKey,
   setProfile,
   setZone,
   parseSiteAdminBody,

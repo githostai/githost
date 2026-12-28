@@ -6,7 +6,7 @@
 //
 // Bounds: every op makes at most 1 subrequest, can()'s Tenant call, and a create or an update that
 // names a commit no branch or tag is at one more, the engine's read of it. An asset's reserve adds
-// the storage plan's; an upload in parts begun adds that and R2's create, and completed, R2's
+// the storage plan's; one refused for a key in its words adds 2 at most (leaked-words.ts); an upload in parts begun adds that and R2's create, and completed, R2's
 // complete. A read that must know whether the caller may also write (drafts) asks can() twice over
 // one Tenant answer (readerMayWrite). An asset's R2 bytes are deleted after the transaction, by the
 // actor queue (releases-actor.ts).
@@ -30,6 +30,7 @@ import type * as Refs from "../refs/refs.ts";
 import { isRefName, ZERO_OID } from "../refs/refs.ts";
 import { authorOf } from "../repo/acting.ts";
 import { can, type Answer as CanAnswer } from "../repo/can.ts";
+import * as LeakedWords from "../repo/leaked-words.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Tenant from "../repo/tenant-port.ts";
 import * as PacksActor from "../packs/packs-actor.ts";
@@ -535,6 +536,16 @@ async function createRelease(
   const checked = tagToCreate(context.sql, create.tag, draft);
   const answer = await writer(access, false, "Release", checked);
   const actor = authorOf(answer);
+  await LeakedWords.refuseInWords(
+    access,
+    { actor },
+    "this release",
+    [
+      { where: "its title", now: create.name },
+      { where: "its notes", now: create.body },
+    ],
+    now,
+  );
   const commit = await commitAt(context, create.tag, create.target);
   return context.storage.transactionSync(() => {
     if (ReleasesSql.selectRowByTag(context.sql, create.tag) !== undefined)
@@ -654,6 +665,22 @@ async function updateRelease(
         patch.draft ?? before.draft !== 0,
       );
   const answer = await writer(access, before.draft !== 0, "Release", checked);
+  // Publishing shows a draft's words to everybody for the first time, so none of them are old then.
+  const shows = before.draft !== 0 && patch.draft === false;
+  const words = (field: "name" | "body") =>
+    shows
+      ? { now: patch[field] === undefined ? before[field] : patch[field] }
+      : { now: patch[field], was: before[field] };
+  await LeakedWords.refuseInWords(
+    access,
+    { actor: authorOf(answer) },
+    "this release",
+    [
+      { where: "its title", ...words("name") },
+      { where: "its notes", ...words("body") },
+    ],
+    now,
+  );
   const commit = leaves
     ? undefined
     : await commitAt(

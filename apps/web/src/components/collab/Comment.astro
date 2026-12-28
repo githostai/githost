@@ -76,7 +76,7 @@ interface Props {
       `?delete-image=` names, if any. The ⋯ menu lists them, and deleting asks first, posting
       `action=delete-image` and `image`. */
   images?: { here: string; deleting: string | null; deletable: ReadonlySet<string> } | undefined;
-  /** The agents its author asked to look now: the verb grows, "commented and asked builder-7 to look now". One that names nobody asked nobody (askedByName). */
+  /** The agents its author asked to look now: the verb grows, "commented and asked builder-7 to look". One that names nobody asked nobody (askedByName). */
   reach?: ReachMark[] | undefined;
   /** The agents it mentions, or a review told, that the viewer may see heard (lib/collab.ts heardBy): a line at its foot says which have heard it, and when. */
   heard?: Mentioned[] | undefined;
@@ -87,7 +87,7 @@ const shown = images === undefined || Astro.params.repo === undefined ? [] : ima
 const deletingImage = images === undefined ? undefined : shown.find((i) => i.id === images.deleting);
 // An image named by its sentence, cut to a menu's width, or by its place among them when it has none.
 const imageName = (alt: string, i: number) => (alt === "" ? `image ${String(i + 1)} of ${String(shown.length)}` : alt.length > 60 ? `${alt.slice(0, 57)}…` : alt);
-// "and asked builder-7 and scout to look now": what its author did (lib/reach.ts markWords).
+// "and asked builder-7 and scout to look": what its author did (lib/reach.ts markWords).
 const asked = markWords(askedByName({ body, reach }));
 const joinOf = (i: number, n: number) => (i === 0 ? "" : i === n - 1 ? " and " : ", ");
 const editedAt = edited !== null ? ms(edited) : NaN;
@@ -190,6 +190,7 @@ const bare = !body?.trim() && empty === "" && below === "" && !target;
           if (why === null) return;
           for (const at of places) {
             at.append(...why.map(draw));
+            at.dataset["held"] = "";
             localizeAll(at);
           }
         });
@@ -225,7 +226,7 @@ const bare = !body?.trim() && empty === "" && below === "" && !target;
   /* global: the page draws it under the question somebody came to answer (lib/answering.ts) */
   .comment-body :global(.answer-to) { margin: 0; }
   /* Who has heard it: each agent's name in ink (a fact about this comment), the time muted; one not
-     heard yet keeps a dot, the line the reader looks for. Wraps as a run of short facts. */
+     heard yet keeps a dot, quiet while it's only on its way, and in color once something holds it up. Wraps as a run of short facts. */
   .comment-heard { list-style: none; margin: 0; padding: var(--space-inline) 0 0; border-top: 1px solid var(--border-muted); display: flex; flex-wrap: wrap; gap: var(--space-pair) var(--gap-rows); font-size: var(--text-meta); color: var(--fg-muted); }
   .comment-heard li { display: inline-flex; align-items: center; gap: var(--space-pair); min-height: 24px; }
   .comment-heard a { color: inherit; }
@@ -235,7 +236,8 @@ const bare = !body?.trim() && empty === "" && below === "" && !target;
   .comment-heard :global(svg) { color: var(--fg-success); flex-shrink: 0; }
   /* A sentence, not a run of facts: with its reason after it, it wraps as text does. */
   .comment-heard .heard-not { display: block; color: var(--fg-default); line-height: 24px; }
-  .heard-dot { width: 0.5rem; height: 0.5rem; border-radius: var(--radius-full); background: var(--fg-attention); flex: none; display: inline-block; margin-inline-end: var(--space-pair); }
+  .heard-dot { width: 0.5rem; height: 0.5rem; border-radius: var(--radius-full); background: var(--fg-subtle); flex: none; display: inline-block; margin-inline-end: var(--space-pair); }
+  .heard-not:has([data-held]) > .heard-dot { background: var(--fg-attention); }
   .comment-head :global(.comment-menu) { margin-block: calc(-1 * var(--space-pair)); /* spacing: the 28px toggle sits on the head's 24px line without growing it */ }
   .comment-head :global(.comment-menu .menu-danger) { color: var(--fg-danger); }
   .comment-head :global(.comment-menu .menu-danger:hover) { background: var(--bg-danger-subtle); }

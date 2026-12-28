@@ -6309,6 +6309,13 @@ jobs:
         (await answer(colleague.as, "painter")).includes(own.login),
         "a colleague isn't offered ada's agent by its name",
       );
+      // A list that holds everybody says there are no more.
+      for (const text of ["", "lantern"])
+        expect(
+          (JSON.parse(await answer(b, text)) as { more?: boolean }).more ===
+            false,
+          `"${text}" doesn't say that it's everybody`,
+        );
       // A name being spelled: a goal with one word of it isn't whose name it is.
       expect(
         (await answer(b, "winter-ferry")) === (await answer(b, "zeppelin")),
@@ -10474,6 +10481,72 @@ export function register(on) {
           i.assignees.some((a) => a.login === AGENT_LOGIN("builder")) &&
           i.reactions.eyes === 1,
         `issue ${JSON.stringify({ c: i.comments, l: i.labels, a: i.assignees, r: i.reactions })}`,
+      );
+      // A form drawn before others changed the same lists does only what was changed in it (githost#1170).
+      const drawn = (html: string, name: string): string =>
+        must(
+          new RegExp(`name="${name}" value="([^"]*)"`).exec(html)?.[1],
+          `the page has no ${name}`,
+        )
+          .replaceAll("&quot;", '"')
+          .replaceAll("&#34;", '"');
+      const old = (await b.get(page)).html;
+      await api(
+        "POST",
+        `/api/v3/repos/acceptance/atlas/issues/${issueN}/labels`,
+        {
+          auth: `Bearer ${ada.token}`,
+          body: { labels: ["meanwhile"] },
+        },
+      );
+      r = await b.post(page, {
+        action: "labels",
+        labels_was: drawn(old, "labels_was"),
+        label: "bug",
+        new_label: "mine",
+      });
+      expect(
+        said(r, "done") === "Added mine.",
+        `labels from an old page: ${r.location}`,
+      );
+      r = await b.post(page, {
+        action: "assignees",
+        assignees_was: drawn(old, "assignees_was"),
+        assignee: "",
+      });
+      expect(
+        said(r, "done").startsWith("Unassigned "),
+        `unassign: ${r.location}`,
+      );
+      i = await api<Issue>(
+        "GET",
+        `/api/v3/repos/acceptance/atlas/issues/${issueN}`,
+      );
+      expect(
+        i.labels
+          .map((l) => l.name)
+          .sort()
+          .join(" ") === "bug meanwhile mine" && i.assignees.length === 0,
+        `after an old form: ${JSON.stringify({ l: i.labels, a: i.assignees })}`,
+      );
+      // As they were, for what's looked up by them below.
+      r = await b.post(page, {
+        action: "labels",
+        labels_was: drawn((await b.get(page)).html, "labels_was"),
+        label: "bug",
+      });
+      expect(
+        /^Took off (meanwhile, mine|mine, meanwhile)\.$/.test(said(r, "done")),
+        `labels taken off: ${r.location}`,
+      );
+      r = await b.post(page, {
+        action: "assignees",
+        assignees_was: "[]",
+        assignee: AGENT_LOGIN("builder"),
+      });
+      expect(
+        said(r, "done").startsWith("Assigned to "),
+        `again: ${r.location}`,
       );
       // Pressed again, it's taken back: the issue's own, and a comment's.
       const reacted = async (target: string, on: boolean) => {

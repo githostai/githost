@@ -38,6 +38,8 @@ interface AuthEnv {
   readonly WakeQueue: Queue;
   /** Starts, as repo sends them: one that waited for somewhere to run is sent again here (waiting-start). */
   readonly ModStartQueue: Queue;
+  /** githost tokens a refused bio held, ended at their holders' Accounts, as repo sends those it finds. */
+  readonly CredentialLeakedQueue: Queue;
 
   /** D1: sign-in's identities, settings and invites (auth's own), and the directory (accounts' writer). */
   readonly signin: D1Database;

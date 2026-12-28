@@ -302,7 +302,9 @@ function parseIssuePatch(body: unknown): {
       stateReason:
         reason === null ? null : optOneOf(STATE_REASONS, reason, "stateReason"),
       labels: optStrs(b["labels"], "labels"),
+      labelsWas: optStrs(b["labelsWas"], "labelsWas"),
       assignees: optIds(b["assignees"], "assignees"),
+      assigneesWas: optIds(b["assigneesWas"], "assigneesWas"),
       milestone: milestone === null ? null : optId(milestone, "milestone"),
       type: typeRefOf(b["type"]),
     },

@@ -2,12 +2,11 @@
 // "It isn't a real key": what was refused for a key goes in after all (lib/key-in-words.ts). Whoever wrote it allows what
 // githost found, as on a push's own page (security/secret-scanning/unblock-secret), and their browser sends the same form
 // on to where it was going (a 307 keeps its body). Posts only.
-import { HttpError } from "@githost/lib/http-error";
 import { formText } from "../../lib/form";
 import { allowedOf, KEY_ALLOW, KEY_REPO, KEY_SEND } from "../../lib/key-in-words";
 import { load } from "../../lib/page";
 import { readRepo } from "../../lib/repo/read";
-import { allowSecret } from "../../lib/repo/secret-scanning";
+import { allowKeys } from "../../lib/repo/secret-scanning";
 import { ownPath } from "../../lib/sent";
 
 const s = Astro.locals.services;
@@ -25,11 +24,6 @@ const found = await load(Astro, async () => {
 });
 if (found instanceof Response) return found;
 if (found.moved) return Astro.rewrite("/404");
-try {
-  for (const placeholder of allowed) await allowSecret(s, found.repoId, placeholder, "false_positive");
-} catch (e) {
-  // A day later it's gone: sent on, it's refused again with a new one.
-  if (!(e instanceof HttpError) || e.status >= 500) throw e;
-}
+await allowKeys(s, found.repoId, formText(form, KEY_ALLOW));
 return new Response(null, { status: 307, headers: { location: to, "cache-control": "no-store" } });
 ---

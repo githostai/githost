@@ -8,7 +8,7 @@
 // saves the form first with `then=edit`, which answers with the editor again, sends them, and
 // publishes last, so no one is told of a release whose files aren't there yet.
 //
-// Bounds, in subrequests: a preview renders (3); notes written from what's merged read 5; a save is 1, and one refused because someone changed
+// Bounds, in subrequests: a preview renders (3); notes written from what's merged read 5; a save is 1, after 3 at most when it says what was found isn't a key, and one refused because someone changed
 // the release reads it again (1).
 import { failureLine } from "@githost/lib/failure-line";
 import { HttpError } from "@githost/lib/http-error";
@@ -16,10 +16,12 @@ import type * as Releases from "@githost/repo/releases";
 import { notesFor } from "@githost/rest/release-notes";
 import * as ReleasesClient from "@githost/repo/releases-client";
 import { failure } from "../collab-forms";
+import { KEY_ALLOW } from "../key-in-words";
 import type { Services } from "../services/request";
 import { plural } from "../format";
 import { bodies, onRepo } from "./collab";
 import type { FoundRepo } from "./page";
+import { allowKeys } from "./secret-scanning";
 
 /** The form's fields. */
 export interface ReleaseFields {
@@ -409,6 +411,8 @@ async function answered(
   }
   const draft = text(form, "do") === "draft";
   try {
+    // "It isn't a real key", ticked after a refusal (lib/key-in-words.ts).
+    await allowKeys(s, found.repoId, text(form, KEY_ALLOW));
     const r = await saveRelease(
       s,
       found.repoId,
