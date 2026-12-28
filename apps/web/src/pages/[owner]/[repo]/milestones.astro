@@ -6,6 +6,7 @@
 // Subrequests: the repository (2), then a page of milestones and how many are open and closed, and for
 // triage those deleted lately (4, in parallel), or the one being changed (1), and a write (1). The same for any number of milestones.
 import { HttpError } from "@githost/lib/http-error";
+import { keyedAway } from "../../../lib/key-in-words";
 import * as IssuesClient from "@githost/repo/issues-client";
 import Blankslate from "../../../components/Blankslate.astro";
 import Button from "../../../components/Button.astro";
@@ -84,6 +85,8 @@ if (Astro.request.method === "POST") {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
     const error = `${e.message.charAt(0).toUpperCase()}${e.message.slice(1)}${/[.!?]$/.test(e.message) ? "" : "."}`;
     if (action !== "save") return Astro.redirect(at({ failed: error }), 303);
+    const away = keyedAway(Astro.url, error, Astro.locals.writing !== undefined);
+    if (away !== undefined) return Astro.redirect(away, 303);
     form = { number, title, due, description, error };
     Astro.response.status = e.status;
   }

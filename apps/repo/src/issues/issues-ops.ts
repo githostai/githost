@@ -398,6 +398,21 @@ function labelsNamed(
   return out;
 }
 
+/** The names among `names` that labelsNamed would make a label of, for repo/leaked-words.ts: one that's there is no news. */
+const newLabelNames = (
+  access: Repo.ContextAccess,
+  names: readonly string[] | undefined,
+): LeakedWords.Written[] =>
+  (names ?? []).flatMap((name) =>
+    IssuesSql.selectLabelByName(
+      access.context.sql,
+      access.context.entity.repoId,
+      name,
+    ) === undefined
+      ? [{ where: "a label's name", now: name }]
+      : [],
+  );
+
 /** The labels an edit leaves: what it names, or, where it says what it began from, those there now with only its own changes made. */
 function labelsAfter(
   access: Repo.ContextAccess,
@@ -2494,7 +2509,8 @@ function deleteRevision(
 
 /**
  * What a restore would show everybody again, beside what shows now (repo/leaked-words.ts): a title's, a description's or
- * a comment's words. A deleted comment shows nothing. Empty for anything else, or no such version.
+ * a comment's words, a label's or a milestone's. A deleted one shows nothing. Empty for anything else, or no such
+ * version.
  */
 function restoredWords(
   access: Repo.ContextAccess,
@@ -2512,6 +2528,32 @@ function restoredWords(
       part === "title"
         ? { where: "its title", now: text(prior, part), was: row?.title }
         : { where: "its description", now: text(prior, part), was: row?.body },
+    ];
+  }
+  if (kind === "label" || kind === "milestone") {
+    const row =
+      kind === "label"
+        ? IssuesSql.selectLabelRow(sql, id)
+        : IssuesSql.selectMilestoneRow(sql, id);
+    const shown = row?.deletedAt === null ? row : undefined;
+    const field = kind === "label" ? "name" : "title";
+    const about = fieldOf(prior, "description");
+    return [
+      {
+        where: `its ${field}`,
+        now: text(prior, field),
+        was:
+          shown === undefined
+            ? undefined
+            : "name" in shown
+              ? shown.name
+              : shown.title,
+      },
+      {
+        where: "its description",
+        now: typeof about === "string" ? about : undefined,
+        was: shown?.description,
+      },
     ];
   }
   if (kind !== "comment") return [];
@@ -3184,6 +3226,7 @@ export {
   deleteLabel,
   saveMilestone,
   deleteMilestone,
+  newLabelNames,
   restoredWords,
   restoreVersion,
   deleteRevision,

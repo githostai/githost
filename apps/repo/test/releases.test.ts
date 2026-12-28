@@ -402,6 +402,36 @@ async function drainDeletes(stub: Stub): Promise<void> {
 let nextRepo = 7000;
 
 describe("releases", () => {
+  it("refuses a key in the title or the notes, and in a draft's as it's published, but no edit around an old one (githost#1168)", async () => {
+    const KEY = "sk_live_" + "aB3dE5fG7hJ9kLmNpQrStUvW";
+    const HOLDS = `Set up:\n${KEY}`;
+    const s = await repo(90_168, fakes());
+    const said = (a: Answer) =>
+      String((a.body as { message?: unknown }).message);
+    const make = (more: object) =>
+      as(s, OWNER, "POST", "/releases", { tag: "v1", draft: true, ...more });
+    for (const [more, where] of [
+      [{ name: KEY }, "its title line 1"],
+      [{ body: HOLDS }, "its notes line 2"],
+    ] as const) {
+      const refused = await make(more);
+      expect(refused.status).toBe(422);
+      expect(said(refused)).toContain(`Stripe API Key in ${where}`);
+      expect(said(refused)).not.toContain(KEY.slice(8));
+    }
+    const { releaseId } = release(await make({ body: "Fine" }));
+    const edit = (patch: object) =>
+      as(s, OWNER, "PATCH", `/releases/${String(releaseId)}`, patch);
+    expect((await edit({ body: HOLDS })).status).toBe(422);
+    // A draft written before anything was looked for.
+    await sqlOf(s, (sql) =>
+      sql.exec("UPDATE releases SET body = ?", HOLDS).toArray(),
+    );
+    expect((await edit({ body: HOLDS + "\nThanks" })).status).toBe(200);
+    expect(said(await edit({ draft: false }))).toContain("its notes line 2");
+    expect((await edit({ draft: false, body: "Fine" })).status).toBe(200);
+  });
+
   it("creates a release with its tag at the target: a branch by name or by tip", async () => {
     const f = fakes();
     const repoId = nextRepo++;
