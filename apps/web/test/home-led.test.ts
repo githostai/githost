@@ -114,6 +114,17 @@ const held = (state: Listing.GoalState): Partial<Listing.Listed> => ({
   },
 });
 
+void test("a goal is unread while the session it was given to is still the one running (githost#1130)", () => {
+  const { held: goal } = held("working");
+  assert.ok(goal);
+  const unread = (unreadIn?: string) =>
+    one({ held: { ...goal, unreadIn } }, 1)?.goal?.unread;
+  assert.equal(unread("s"), true);
+  assert.equal(unread(), undefined);
+  // Started again since: this session began with it.
+  assert.equal(unread("before"), undefined);
+});
+
 void test("every owner's are one list, whoever spoke last first, and say when there are more", () => {
   const two = ledOf(
     [

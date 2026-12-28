@@ -10,6 +10,7 @@ import * as QueueSql from "@githost/lib/queue-sql";
 import * as TenantClient from "@githost/repo/tenant";
 import type * as Account from "../account/account.ts";
 import * as Session from "../session/session.ts";
+import * as SessionSql from "../session/session-sql.ts";
 import { signService } from "../sign.ts";
 import * as StreamOps from "../stream/stream-ops.ts";
 import type * as GoalActor from "./goal-actor.ts";
@@ -41,6 +42,26 @@ const readTold = (
     : { read: { at: goal.heardAt === 0 ? null : goal.heardAt } };
 };
 
+/**
+ * The session that was under way when it was given this goal, while that one hasn't read it: it's still on what it was asked
+ * before (githost#1130). One that began with the goal had it from the start, and a Not yet is of a goal it has worked on.
+ */
+const unreadTold = (
+  context: Account.Context,
+  goal: Goal.Val,
+): Pick<TenantClient.Listing.Goal, "unreadIn"> => {
+  if (
+    goal.heardAt !== 0 ||
+    goal.state !== "working" ||
+    Goal.standingNotYet(goal) !== undefined
+  )
+    return {};
+  const live = SessionSql.selectLive(context.sql, context.entity.accountId);
+  return live === undefined || live.startedAt >= goal.setAt
+    ? {}
+    : { unreadIn: live.id };
+};
+
 /** Its goal changed: its home hears it as it stands, and its issue's repository where that's new (goal-issue-ops.ts). In the transaction of the change; never set, nothing. */
 function changed(context: Account.Context, now: number): void {
   const { accountId, type } = context.entity;
@@ -61,22 +82,26 @@ function changed(context: Account.Context, now: number): void {
       claim: goal.claim,
       lastCall: call === null ? null : { ...callTold(call), ...readTold(goal) },
       version: goal.version,
+      ...unreadTold(context, goal),
     },
     now,
   );
   StreamOps.schedulePending(context, now);
 }
 
-/** It has read its goal as it is now, first said `at`: where that's a Not yet, its home hears so (githost#1142). In a transaction. */
+/** It has read its goal as it is now, first said `at`: its home hears so where it was told that it hadn't, of a Not yet (githost#1142) or of a goal given to a session under way (githost#1130). In a transaction. */
 function heard(
   context: Account.Context,
   goal: Goal.Val,
   at: number,
   now: number,
 ): void {
-  GoalSql.noteHeard(context.sql, context.entity.accountId, at);
   const call = Goal.standingNotYet(goal);
-  if (call !== undefined && Goal.isToldNotYet(call)) changed(context, now);
+  const told =
+    (call !== undefined && Goal.isToldNotYet(call)) ||
+    unreadTold(context, goal).unreadIn !== undefined;
+  GoalSql.noteHeard(context.sql, context.entity.accountId, at);
+  if (told) changed(context, now);
 }
 
 /** A goal it was given, with what came of it, from its acts: `after` are those on it since it was set, newest first. */

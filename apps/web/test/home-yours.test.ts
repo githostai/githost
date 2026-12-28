@@ -171,6 +171,24 @@ void test("what ended without being done is there too, and says how (githost#113
   );
 });
 
+void test("one its agent hasn't read isn't being worked on, though the agent is at work (githost#1130)", () => {
+  const says = (unread?: true) =>
+    yoursOf({
+      waiting: [],
+      agents: [
+        agent("mara/boats", {
+          goal: goal("Late boats", { unread }),
+          working: true,
+        }),
+      ],
+      done: [],
+      left: [],
+      said: new Map(),
+    }).map((a) => [a.came, a.says]);
+  assert.deepEqual(says(true), [["going", "Hasn't begun on it"]]);
+  assert.deepEqual(says(), [["going", "Still being worked on"]]);
+});
+
 void test("each thing asked for is there once, what waits for the reader first", () => {
   const asked = yoursOf({
     waiting: [

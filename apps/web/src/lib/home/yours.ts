@@ -77,7 +77,9 @@ function stands(a: LedAgent, askedAt: number): CameOf {
         ? CAME.unbegun
         : { came: "going", says: a.rests.words };
   // One on a token of its own may be at work where githost can't see it.
-  return a.unstarted ? CAME.unstarted : a.working ? CAME.going : CAME.noSign;
+  if (a.unstarted) return CAME.unstarted;
+  if (!a.working) return CAME.noSign;
+  return a.goal?.unread === true ? CAME.unbegun : CAME.going;
 }
 
 interface Said {

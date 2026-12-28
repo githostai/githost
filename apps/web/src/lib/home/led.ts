@@ -116,6 +116,8 @@ export interface LedGoal {
   readonly byYou?: true | undefined;
   /** When it was set. */
   readonly setAt: number;
+  /** Its session was on something else when it was set, and hasn't read it. */
+  readonly unread?: true | undefined;
   /** When it was last asked for: as it was set, or as somebody said that it isn't done yet. */
   readonly askedAt?: number | undefined;
   /**
@@ -724,7 +726,7 @@ export function waitOf(
 
 /** What its session is on isn't one: its words name that issue already. */
 function goalOf(
-  { held: h, mayCall }: Listing.Listed,
+  { held: h, mayCall, run }: Listing.Listed,
   viewerId: number | null,
 ): LedGoal | null {
   const call = h?.state === "done" ? h.lastCall : null;
@@ -736,6 +738,9 @@ function goalOf(
     : {
         sentence: h.sentence,
         setAt: h.setAt,
+        ...(h.unreadIn !== undefined && h.unreadIn === run.session
+          ? { unread: true as const }
+          : {}),
         state: h.state === "says_done" || h.state === "done" ? h.state : "open",
         shows: h.state === "says_done" ? (h.claim?.evidence ?? []) : [],
         ...(h.setBy === viewerId ? { byYou: true as const } : {}),

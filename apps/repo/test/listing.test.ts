@@ -4755,6 +4755,28 @@ describe("the owner's listing row", () => {
     expect(
       await ok("GET", "/feed/agents?ids=" + String(AGENT), seal),
     ).toMatchObject({ agents: [{ lastAt: 160 }] });
+    // Given to a session that hasn't read it: the row says which, until it has (githost#1130).
+    const given = async (unreadIn?: string) => {
+      await deliver(AGENT, [
+        {
+          type: "account/goal",
+          seq: ++seq,
+          at: 165,
+          accountId: AGENT,
+          state: "working",
+          sentence: "Keep main green",
+          setBy: A.person,
+          setAt: 165,
+          claim: null,
+          lastCall: null,
+          version: 1,
+          ...(unreadIn === undefined ? {} : { unreadIn }),
+        },
+      ]);
+      return within((sql) => ListingSql.select(sql, AGENT)?.held?.unreadIn);
+    };
+    expect(await given("s1")).toBe("s1");
+    expect(await given()).toBeUndefined();
     // The goal it was given, and that it's the reader's to answer.
     await deliver(AGENT, [
       {
