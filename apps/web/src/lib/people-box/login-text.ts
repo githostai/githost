@@ -93,7 +93,7 @@ export interface Suggestion {
   readonly asked?:
     | { readonly words: string; readonly yours: boolean }
     | undefined;
-  /** Why an agent isn't at work and couldn't just start: "stopped", "budget spent", "no budget". */
+  /** Why an agent isn't at work and couldn't just start: "stopped", "not getting messages", "budget spent". */
   readonly held?: string | undefined;
 }
 
@@ -143,6 +143,24 @@ export function standingWords(
           : `Not in ${org}.`,
   ].filter((x) => x !== "");
   return said.length === 0 ? undefined : said.join(" ");
+}
+
+/**
+ * Why the agent of a listing's row isn't at work and couldn't just start; undefined where it could. With no budget of its
+ * own it spends from one above it, or has no limit, and starts either way: once one limit was set for a whole team,
+ * everyone in it was said to have none, and came last (githost#1139).
+ */
+export function heldOf(row: {
+  readonly stop: object | null;
+  readonly run: { readonly state: string };
+  readonly spend: { readonly exhaustedAt: number | null } | null;
+}): string | undefined {
+  if (row.stop !== null) return "stopped";
+  // It's up and nothing takes its messages, so it wouldn't hear this until it's restarted or mends itself.
+  if (row.run.state === "unheard") return "not getting messages";
+  return row.spend === null || row.spend.exhaustedAt === null
+    ? undefined
+    : "budget spent";
 }
 
 /** `all`, an agent that's stopped or out of budget after the rest, unless `near` names it. */
