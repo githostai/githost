@@ -3433,16 +3433,24 @@ describe("a Repo's stream of notifications", () => {
       await put("paths", at, null);
       await put("old", at - 25 * HOUR, at + 600 * HOUR);
       await put("over", at - 2 * HOUR, at - HOUR);
-      expect(await waits()).toEqual({ waiting: null });
+      expect(await waits()).toEqual({ waiting: null, others: [] });
       await put("build", at - HOUR, at + 600 * HOUR);
       const build = { repoId: REPOS.personRepo, thing: "run/41" };
       expect(await waits()).toEqual({
         waiting: { ...build, until: at - HOUR + 24 * HOUR + 1 },
+        others: [],
       });
       // One that ends sooner than a day counts until then.
       await put("build", at - HOUR, at + HOUR);
       expect(await waits()).toEqual({
         waiting: { ...build, until: at + HOUR },
+        others: [],
+      });
+      // Set later, another counts longer, and the first is still said (githost#1161).
+      await put("newer", at, at + 600 * HOUR);
+      expect(await waits()).toEqual({
+        waiting: { ...build, until: at + 24 * HOUR + 1 },
+        others: [{ ...build, until: at + HOUR }],
       });
 
       // However many have run out, it looks at five.
@@ -8592,6 +8600,45 @@ describe("a retired agent", () => {
       expect(t.retiredMentionAt).toBe(written);
       expect(t.updatedAt).toBeGreaterThan(written);
     }
+  });
+
+  it("hands on no word that a question of its own was closed, which nobody who stands in asked", async () => {
+    const { agent, heir } = await working();
+    const other = A.agent + 1;
+    fake.senders.set(other, {
+      kind: "agent",
+      id: other,
+      login: LOGINS.person + "/other",
+      owner: A.person,
+      chain: [A.person],
+      session: null,
+    });
+    const said = (id: string, closed: boolean) =>
+      delivery(0, {
+        event: id,
+        repo: null,
+        subject: {
+          type: "Message",
+          id,
+          title: "Closed.",
+          url: "/x",
+          ...(closed ? { closed: true as const } : {}),
+        },
+        reason: "message",
+        actor: { accountId: other, kind: "Bot", ownerId: A.person },
+        state: { v: 1, now: { message: id }, was: { message: "" } },
+      });
+    // As tenant/waiting names it: not a message's id, which the heir's Inbox refused (400) on 73.
+    await deliver(agent, said("closed-m-" + String(A.agent) + "-7-q1", true));
+    await deliver(agent, said("b1", false));
+    await retire(agent);
+    await runQueue(agent);
+    await settle(agent);
+    await settle(heir);
+    const got = (await threadsOf(heir, "person")).threads;
+    expect(got.map((t) => t.text)).toEqual(["b1"]);
+    // Not sent at all, rather than sent and refused.
+    expect(fake.calls.filter((c) => c === "forward")).toHaveLength(1);
   });
 
   it("passes nothing on where its heir can't read", async () => {

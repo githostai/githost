@@ -16,6 +16,7 @@ import {
   type DomainResponse,
 } from "@githost/lib/domain-fetch";
 import { HttpError, fromHttpErrorResponse } from "@githost/lib/http-error";
+import type { Older } from "@githost/lib/older";
 import type * as Stream from "./stream/stream.ts";
 import type * as Inbox from "./inbox.ts";
 import { MAX_ASKED, objectName } from "./inbox.ts";
@@ -554,10 +555,10 @@ async function listInboxWatches(
 async function waitingOnInboxWatch(
   access: Inbox.DomainAccess,
   ref: Inbox.Ref,
-): Promise<Inbox.WatchesWaiting> {
-  return (
-    await callInbox(access, ref, "GET", "/watches/waiting")
-  ).json<Inbox.WatchesWaiting>();
+): Promise<Older<Inbox.WatchesWaiting, "others">> {
+  return (await callInbox(access, ref, "GET", "/watches/waiting")).json<
+    Older<Inbox.WatchesWaiting, "others">
+  >();
 }
 
 // subscriptions

@@ -1,7 +1,13 @@
 // Everything the reader asked for themselves that Home has, in one line each, by their own words, with what came of it: a
 // new reader who knew the seven things they had asked for found them all in four lists, and thought they'd have missed two
 // had they not known (githost#1130). From what Home has read already, so it costs no call. Pure.
-import { CAME, endedWithout, type Came, type CameOf } from "../came-of.ts";
+import {
+  ASIDE,
+  CAME,
+  endedWithout,
+  type Came,
+  type CameOf,
+} from "../came-of.ts";
 import { chosen, LAST_NIGHT } from "../events/stretch.ts";
 import {
   accountPath,
@@ -277,15 +283,21 @@ export function yoursLead(days: readonly AskedOn[], more: boolean): string {
       : `${lead}, ${named.map((d) => `${String(d.n)} ${d.day}`).join(" and ")}.`;
 }
 
-const SAYS: Readonly<Record<Came, (n: number) => string>> = {
+const SAYS: Readonly<
+  Record<Came, (n: number, of: readonly Asked[]) => string>
+> = {
   waits: (n) => `${String(n)} ${n === 1 ? "waits" : "wait"} for you`,
   stopped: (n) => `${String(n)} ${n === 1 ? "has" : "have"} stopped`,
   going: (n) => `${String(n)} ${n === 1 ? "is" : "are"} being worked on`,
   done: (n) => `${String(n)} ${n === 1 ? "is" : "are"} done`,
-  aside: (n) => `you replaced ${String(n)}`,
+  // One whose agent the reader retired wasn't replaced (githost#1165).
+  aside: (n, of) =>
+    of.every((a) => a.came !== "aside" || a.says === ASIDE.replaced.says)
+      ? `you replaced ${String(n)}`
+      : `you put aside ${String(n)}`,
 };
 
-/** The day all of those the reader replaced are from, among several: "you replaced 1" was taken for one of last night's, and it was yesterday's (githost#1130). */
+/** The day all of those the reader put aside are from, among several: "you replaced 1" was taken for one of last night's, and it was yesterday's (githost#1130). */
 function asideFrom(days: readonly AskedOn[]): string {
   const [on, ...others] = days.filter((d) =>
     d.asked.some((a) => a.came === "aside"),
@@ -304,7 +316,9 @@ export function yoursWords(days: readonly AskedOn[]): string {
     const all = asked.filter((a) => a.came === c).length;
     const n = c === "going" ? all - unbegun : all;
     return [
-      ...(n === 0 ? [] : [SAYS[c](n) + (c === "aside" ? asideFrom(days) : "")]),
+      ...(n === 0
+        ? []
+        : [SAYS[c](n, asked) + (c === "aside" ? asideFrom(days) : "")]),
       ...(c === "going" && unbegun > 0
         ? [`${String(unbegun)} ${unbegun === 1 ? "hasn't" : "haven't"} begun`]
         : []),

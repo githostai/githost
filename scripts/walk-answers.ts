@@ -8,6 +8,7 @@ import { joinComputer } from "../tests/runner/join.ts";
 import { stated } from "../tests/runner/stated.ts";
 import type { Page } from "playwright-core";
 import type { Walk } from "./look.ts";
+import { turnId } from "../packages/lib/test/turn-id.ts";
 
 // tests/ui is checked under its own config, with the DOM lib: imported by a name tsc doesn't follow, as look.ts does.
 interface Capture {
@@ -150,7 +151,7 @@ export default async function walk(w: Walk): Promise<void> {
     call("POST", `/api/v3/user/sessions/${id}/usage`, its, {
       turns: [
         {
-          turn: `turn-${String(state === "working" ? ++turns : turns)}`,
+          turn: turnId("walk", state === "working" ? ++turns : turns),
           state,
           at: new Date().toISOString(),
           usage: [],

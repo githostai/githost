@@ -31,8 +31,8 @@ export interface ToPutOnline {
     | undefined;
   /** The site's address, where its deployment gave one. */
   readonly site: string | undefined;
-  /** How many other changes go out with this one. Undefined where that can't be told. */
-  readonly others: number | undefined;
+  /** What the other changes that go out with this one are called. Undefined where that can't be told. */
+  readonly others: readonly string[] | undefined;
 }
 
 /** The two parts of what the agent is sent, in Markdown: the page shows the person theirs, and folds githost's. */
@@ -40,6 +40,24 @@ export interface OnlineAsked {
   readonly person: string;
   readonly githost: string;
 }
+
+/** The most of them the person's words name. */
+const NAMED = 3;
+
+/**
+ * The other changes by name, so that whoever doesn't want one of them online meets it again in the very words they're about
+ * to send: both readers who had one like that cleared "with 2 other changes" and began anew (githost#1136).
+ */
+function named(others: readonly string[]): string {
+  const names = others.slice(0, NAMED).map((title) => `“${title}”`);
+  const more = others.length - names.length;
+  return new Intl.ListFormat("en-US").format(
+    more === 0 ? names : [...names, counted(more)],
+  );
+}
+
+const counted = (n: number): string =>
+  n === 1 ? "1 other change" : `${String(n)} other changes`;
 
 /**
  * The words for `it`, or undefined where asking the agent wouldn't put it online: nothing here did it last time, or what
@@ -52,9 +70,7 @@ export function askOnline(it: ToPutOnline): OnlineAsked | undefined {
   const along =
     others === undefined
       ? "whatever else is merged there"
-      : others === 1
-        ? "1 other change"
-        : `${String(others)} other changes`;
+      : counted(others.length);
   const production = it.environment.toLowerCase() === "production";
   const host = new URL(it.origin).host;
   const watch =
@@ -64,10 +80,12 @@ export function askOnline(it: ToPutOnline): OnlineAsked | undefined {
     person:
       `${change} is merged. Please put it online` +
       (production ? "" : `, on ${it.environment}`) +
-      (others === 0 ? "." : `, with ${along}.`),
+      (others?.length === 0
+        ? "."
+        : `, with ${others === undefined ? along : named(others)}.`),
     githost: [
       `What's online now went out with the workflow \`${workflow.file}\`, started by hand. To start it again: \`gh workflow run ${workflow.file} --ref ${branch} -R ${host}/${it.repo}\`. ` +
-        (others === 0
+        (others?.length === 0
           ? `Nothing else on \`${branch}\` is waiting to go out.`
           : `It puts everything on \`${branch}\` online: this change and ${along}. Say so when you report.`),
       `Started isn't online yet. Call ${watch}, an \`id\` and a \`why\` of your own, and end your turn: you're woken when it's online, or when that failed. If you start the workflow again, \`watch\` again.`,

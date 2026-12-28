@@ -7,14 +7,17 @@
  *   it going (NextAgent). Whoever set the goal also reads where to say that something's missing.
  *   It never says that they're finished: that nothing's listed means only that the agent said nothing (githost#1069).
  * - The merge was their Done: it says so, since they never pressed Done, with Not yet for what they find later. Not yet
- *   posts to the agent's own page, which says what came of it.
+ *   posts to the agent's own page, which says what came of it. The same where they pressed Done there.
  * - The agent says it's done, and the merge doesn't answer it, as when it gave something else to show it: that it asks them.
+ * - In each of those, a change that isn't online can be asked for: how its agent showed that it was done has nothing to do
+ *   with that, and the person can't see it (githost#1136). While it asks, that answers it too: not yet, with what's missing.
  * - They asked it to put the change online: that they did, and when, until githost sees it there. Without it, whoever came
- *   back an hour later read only that it isn't online (githost#1136).
+ *   back an hour later read only that it isn't online (githost#1136). Where the agent waits for them since, that too, with
+ *   the way to its own page, which has the question and the way to answer it.
  *
  * @example <GoalTold told={told} agent={{ id: 7, login: "ada/builder-1", shown: "builder-1" }} viewer="ada" repo="ada/boats" />
  */
-import type { GoalOnPull } from "../../lib/goal-on-pull";
+import type { GoalOnPull, Needs } from "../../lib/goal-on-pull";
 import { agentPath } from "../../lib/format";
 import GoalForms from "../agents/GoalForms.astro";
 import type { Waiting } from "../../lib/repo/ask-online";
@@ -32,13 +35,21 @@ interface Props {
 }
 const { told, agent, viewer, repo, waiting } = Astro.props;
 const at = agentPath(agent.login);
+/** Which setting of its goal asking it to put this online answers; undefined where it can't be asked. */
+const version = told.kind === "told" ? (told.mayCall ? told.version : undefined) : told.kind === "asks" ? told.version : undefined;
+const NEEDS: Record<Needs, { readonly says: string; readonly act: string }> = {
+  answer: { says: "has a question for you", act: "Answer it" },
+  permission: { says: "asks for your permission", act: "Answer it" },
+  "sign-in": { says: "waits until you sign in to Claude where it runs", act: "See where" },
+};
+const needs = told.kind === "asked-online" && told.needs !== undefined ? NEEDS[told.needs] : undefined;
 ---
 {told.kind === "told" ? (
   <div class="mb-told" data-live-key="goal-told">
-    <p class="mb-told-t">You merged this, so <a href={at}>{agent.shown}</a>'s goal is done: “{told.sentence.trim()}”</p>
-    {told.mayCall && waiting !== undefined && (
-      <div data-live-keep={`ask-online-${String(waiting.number)}-${String(told.version)}`}>
-        <AskOnline server:defer change={waiting} agent={agent} version={told.version}>
+    <p class="mb-told-t">{told.by === "merge" ? <>You merged this, so <a href={at}>{agent.shown}</a>'s goal is done</> : <>You called <a href={at}>{agent.shown}</a>'s goal done</>}: “{told.sentence.trim()}”</p>
+    {waiting !== undefined && version !== undefined && (
+      <div data-live-keep={`ask-online-${String(waiting.number)}-${String(version)}`}>
+        <AskOnline server:defer change={waiting} agent={agent} version={version}>
           <p slot="fallback" class="mb-told-ask">Need it online? Press Not yet and say so.</p>
         </AskOnline>
       </div>
@@ -48,10 +59,17 @@ const at = agentPath(agent.login);
 ) : told.kind === "asks" ? (
   <div class="mb-told" data-live-key="goal-asks">
     <p class="mb-told-t">{agent.shown} says its goal is done, and asks you whether it is. <a href={`${at}#goal`}>Answer it</a></p>
+    {waiting !== undefined && version !== undefined && (
+      <div data-live-keep={`ask-online-${String(waiting.number)}-${String(version)}`}>
+        <AskOnline server:defer change={waiting} agent={agent} version={version}>
+          <p slot="fallback" class="mb-told-ask">Need it online? Answer Not yet and say so.</p>
+        </AskOnline>
+      </div>
+    )}
   </div>
 ) : told.kind === "asked-online" ? waiting !== undefined && (
   <div class="mb-told" data-live-key="goal-asked-online">
-    <p class="mb-told-t">You asked <a href={at}>{agent.shown}</a> to put it online <Time at={told.at} format="words" />.</p>
+    <p class="mb-told-t">You asked <a href={at}>{agent.shown}</a> to put it online <Time at={told.at} format="words" />{needs !== undefined && <>, and <strong>{agent.shown} {needs.says}</strong></>}.{needs !== undefined && <>{" "}<a href={at}>{needs.act}</a></>}</p>
   </div>
 ) : (
   <div class="mb-told" data-live-key="goal-open">

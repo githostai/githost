@@ -1178,7 +1178,7 @@ counted. A session's token never reports for another session that's still going.
 once, under the session it was used in.
 
 ```json
-{"turns": [{"turn": "4f1c…", "state": "idle", "at": "2026-12-14T10:01:00Z",
+{"turns": [{"turn": "k3Zt_81xQp-a.7", "state": "idle", "at": "2026-12-14T10:01:00Z",
             "usage": [{"model": "claude-opus-5-5", "input_tokens": 1000,
                        "output_tokens": 50, "cache_creation_input_tokens": 300,
                        "ephemeral_1h_input_tokens": 300,
@@ -1192,12 +1192,12 @@ once, under the session it was used in.
   all of such a call. Left out, there was none.
 - Up to 20 turns a call, naming at most 8 models between them (subagents may use another model). A
   plugin that couldn't send keeps what was used for later calls, however long githost was away.
-- A `turn` id of the form `<writer>.<n>` counts once however late it's sent again: `writer` is 12
+- A `turn` id is `<writer>.<n>`, and counts once however late it's sent again: `writer` is 12
   letters, digits, `-` or `_`, made once by whatever reports (a plugin's process), and `n` counts up from
   1 in the order its turns closed. Send a writer's turns in order, each call carrying every one of them
   not yet answered, and githost counts only those past the highest `n` it has counted for that writer and
-  session. Gaps in `n` mean nothing. Any other `turn` id counts once only among the last few dozen
-  counted.
+  session. Gaps in `n` mean nothing. A call with any other `turn` id is refused whole (`422`), as nothing would keep
+  that turn from counting twice.
 - The session's `activity` is the `state` of its latest turn by `at`, with `activity_since`.
 - The sessions list shows each session's `reported_usage` (`activity`, `activity_since`,
   `reported_at`, which can be a minute behind, and `models`, each with its tokens by what they cost: `uncached_input_tokens`, read

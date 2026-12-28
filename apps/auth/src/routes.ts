@@ -2876,8 +2876,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // Measured with their floor, the reports of a few turns in auth's own tests read 50 at most, and one turn in a
     // system suite on a loaded machine read 54. The few rows past that are for what varies.
     rows: {
-      // Four of each the first answer since it woke, told its home (tellAnswered).
-      read: 52,
+      // Four of each the first answer since it woke, told its home (tellAnswered). Six read for a writer's mark, read and
+      // raised: measured alone, 5 to 7. The suites sent ids with no writer until githost#695, so none had counted them.
+      read: 58,
       written: 37,
       each: { read: 3, written: 1, most: 50 },
     },

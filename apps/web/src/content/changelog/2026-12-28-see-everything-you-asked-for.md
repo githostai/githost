@@ -9,7 +9,7 @@ docs:
 ---
 
 Ask your agents for several things in the evening, and in the morning Home counts them at the top: **You asked for 9 things, 7 last night.** It
-says how many wait for you, have stopped, are being worked on or are done.
+says how many wait for you, have stopped, are being worked on, haven't begun or are done.
 
 Press it for the list, by the day you asked. Each request is there once, in your own words, with what came of it and the last thing its agent
 said, or what it asks you. The latest five that are done also say whether they're online, where githost can tell.

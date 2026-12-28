@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { islandsUsed, pageProblems, pageRoutes } from "../web/budget.ts";
 
 const root = join(import.meta.dirname, "../..");
-const { files } = pageRoutes(join(root, "apps/web/src/pages"));
+const { files, match } = pageRoutes(join(root, "apps/web/src/pages"));
 const islands = islandsUsed(join(root, "apps/web/src"));
 const asks = readFileSync(join(root, "tests/web/run.ts"), "utf8");
 
@@ -40,4 +40,12 @@ void test("an island nobody asks for is named, and so is one that isn't listed",
       "unaudited island: NeverListed (add it to ISLANDS and CEILINGS in tests/web/budget.ts)",
     ],
   );
+});
+
+// The suite asked for a docs page as text and counted the request as the docs page's own, so every whole run said nobody
+// had asked (2026-12-28).
+void test("an address with an ending is the page that has it", () => {
+  assert.equal(match("/docs/using/ci.txt"), "docs/[...slug].txt.ts");
+  assert.equal(match("/docs/using/ci"), "docs/[...slug].astro");
+  assert.equal(match("/docs"), "docs/[...slug].astro");
 });

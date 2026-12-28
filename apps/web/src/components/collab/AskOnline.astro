@@ -72,7 +72,8 @@ const field = `ask-online-${String(change.number)}`;
   .ao-form { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-inline); font-size: var(--text-sm); }
   .ao-form p, .ao-form ul { margin: 0; overflow-wrap: anywhere; }
   .ao-form ul { margin-top: var(--space-pair); padding-inline-start: 1.25rem; } /* spacing: the bullets' own room */
-  .ao-form textarea { width: 100%; padding: var(--space-inline) var(--space-3) /* spacing: a control's own padding */; border: 1px solid var(--border-control); border-radius: var(--radius-control); background: var(--bg-canvas); color: var(--fg-default); font: inherit; font-size: var(--text-body); resize: vertical; }
+  /* It grows with its words: a change they don't want online, named last, never scrolls out of sight on a phone. */
+  .ao-form textarea { width: 100%; min-height: calc(3lh + 2 * var(--space-inline)); field-sizing: content; padding: var(--space-inline) var(--space-3) /* spacing: a control's own padding */; border: 1px solid var(--border-control); border-radius: var(--radius-control); background: var(--bg-canvas); color: var(--fg-default); font: inherit; font-size: var(--text-body); resize: vertical; }
   .ao-besides { width: 100%; min-width: 0; }
   .ao-besides > summary { width: fit-content; min-height: 24px; color: var(--fg-muted); cursor: pointer; }
   .ao-text { margin-top: var(--space-pair); color: var(--fg-muted); white-space: pre-wrap; overflow-wrap: anywhere; }
