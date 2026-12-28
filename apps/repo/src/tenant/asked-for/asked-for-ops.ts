@@ -46,6 +46,8 @@ const LEFT = 10;
 const LEFT_SCAN = 12;
 /** The rows it reads for those, at most: each, the goal after it, its agent, and what that last said. */
 const LEFT_ROWS = 160;
+/** The most of a reader's own that one page of all they asked for reads (githost#1169). */
+const OWN = 50;
 /** The rows GET /agents/home reads for them, at most (asked-for.test.ts): each, and whether the reader still reads its agent and its issue's repository. */
 const DONE_ROWS = 320;
 
@@ -66,6 +68,31 @@ function queryOf(params: URLSearchParams): AskedFor.Query {
     return n;
   };
   return { q, limit: count("limit", 30, 1), earlier: count("earlier", 0, 0) };
+}
+
+/** GET /agents/asked's question. */
+function ownQueryOf(params: URLSearchParams): AskedFor.OwnQuery {
+  const list = params.get("list");
+  if (list !== "open" && list !== "done") throw invalid("list: open or done");
+  const whole = (name: string, unsaid: number): number => {
+    const n = Number(params.get(name) ?? String(unsaid));
+    if (!Number.isSafeInteger(n) || n < 1)
+      throw invalid(name + ": a whole number");
+    return n;
+  };
+  const limit = whole("limit", OWN);
+  if (limit > OWN) throw invalid("limit: 1 to " + String(OWN));
+  const first = !params.has("before");
+  return {
+    list,
+    limit,
+    before: {
+      id: whole("before", Number.MAX_SAFE_INTEGER),
+      // Past those with a moment, `before` stands alone.
+      at:
+        first || params.has("at") ? whole("at", Number.MAX_SAFE_INTEGER) : null,
+    },
+  };
 }
 
 /** PUT /agents/goals's body. */
@@ -510,11 +537,7 @@ function leftFor(
             words: j.words.slice(0, ListingGoal.MAX_WORDS),
             issue: issueOf(j),
             ended,
-            ...((ended === "replaced" && next?.setBy === j.setBy) ||
-            (ended === "retired" &&
-              DirectorySql.selectRetiredBy(sql, j.accountId) === j.setBy)
-              ? { byYou: true }
-              : {}),
+            ...(endedByThem(sql, j, ended, next) ? { byYou: true } : {}),
             claimed: j.state === "says_done",
             said,
           },
@@ -523,6 +546,91 @@ function leftFor(
   return {
     jobs: jobs.slice(0, LEFT),
     more: jobs.length > LEFT || scanned.length === LEFT_SCAN,
+  };
+}
+
+/** Who ended a goal before it was done, where that's whoever set it: they gave its agent the next one, or retired it. */
+const endedByThem = (
+  sql: Tenant.Context["sql"],
+  job: AskedFor.Kept,
+  ended: AskedFor.Ended,
+  next: AskedFor.Kept | undefined,
+): boolean =>
+  (ended === "replaced" && next?.setBy === job.setBy) ||
+  (ended === "retired" &&
+    DirectorySql.selectRetiredBy(sql, job.accountId) === job.setBy);
+
+/** Its place in a list of the reader's own, by the moment as the index has it, whatever else its answer says. */
+function placeOf(job: AskedFor.Kept): AskedFor.Place {
+  const called = jsonOf(job.called);
+  const at = isObject(called) ? called["at"] : undefined;
+  return { id: job.id, at: typeof at === "number" ? at : null };
+}
+
+/**
+ * GET /agents/asked: a page of what the reader asked for themselves here, of whichever agent (githost#1169): what isn't
+ * done, those asked last first, or what is, those done last first. One they may no longer read isn't there, nor told of;
+ * one asked again of the same agent in nearly the same words is there as that.
+ */
+async function own(
+  access: Tenant.ContextAccess,
+  { list, before, limit }: AskedFor.OwnQuery,
+): Promise<AskedFor.OwnPage> {
+  TenantAuth.requireInside(access);
+  if (StatusOps.lacksForWords(access).length > 0)
+    return { jobs: [], agents: [], next: null };
+  const { sql } = access.context;
+  const me = TenantAuth.principalOf(access).id;
+  const scanned =
+    list === "open"
+      ? AskedForSql.selectOpenBy(sql, me, before.id, limit + 1)
+      : AskedForSql.selectDonePage(sql, me, before, limit + 1);
+  const repo = readsRepo(access);
+  const page = scanned.slice(0, limit);
+  const found = page.filter(
+    (j) =>
+      ListingOps.readsStatus(access, j.accountId) &&
+      (j.repoId === null || repo(j.repoId)),
+  );
+  const jobs = found.flatMap((j): AskedFor.Own[] => {
+    const next =
+      j.now || j.state === "done"
+        ? undefined
+        : AskedForSql.selectAfter(sql, j.accountId, j.setAt);
+    if (
+      next !== undefined &&
+      nearlySame(next.title ?? next.words, j.title ?? j.words)
+    )
+      return [];
+    const { claim, called, said, ...job } = jobOf(sql, j);
+    const ended = j.now && j.state !== "done" ? null : job.ended;
+    return [
+      {
+        place: placeOf(j),
+        accountId: j.accountId,
+        setAt: j.setAt,
+        words: j.words.slice(0, ListingGoal.MAX_WORDS),
+        issue: issueOf(j),
+        ended,
+        ...(ended !== null && endedByThem(sql, j, ended, next)
+          ? { byYou: true }
+          : {}),
+        claim,
+        called,
+        shown: called?.verdict === "done" ? shownBy(called) : null,
+        said,
+      },
+    ];
+  });
+  const on = jobs.flatMap((j) => (j.ended === null ? [j.accountId] : []));
+  const last = page.at(-1);
+  return {
+    jobs,
+    agents:
+      on.length === 0
+        ? []
+        : (await ListingOps.rows(access, on, false, false)).agents,
+    next: scanned.length > limit && last !== undefined ? placeOf(last) : null,
   };
 }
 
@@ -763,6 +871,9 @@ export {
   doneFor,
   during,
   find,
+  own,
+  OWN,
+  ownQueryOf,
   queryOf,
   told,
   toldAgain,

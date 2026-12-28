@@ -13,6 +13,7 @@ import jobs from "../migrations/asked-for/0002-jobs.sql";
 import oldGone from "../migrations/asked-for/0003-old-gone.sql";
 import doneBySetter from "../migrations/asked-for-done/0001-index.sql";
 import leftBySetter from "../migrations/asked-for-left/0001-index.sql";
+import openBySetter from "../migrations/asked-for-open/0001-index.sql";
 import type * as AskedFor from "../src/tenant/asked-for/asked-for.ts";
 import * as AskedForOps from "../src/tenant/asked-for/asked-for-ops.ts";
 import * as AskedForSql from "../src/tenant/asked-for/asked-for-sql.ts";
@@ -541,6 +542,7 @@ it("fills itself from the goals an owner's agents have as it writes them after",
     sql.exec(jobs);
     sql.exec(doneBySetter);
     sql.exec(leftBySetter);
+    sql.exec(openBySetter);
     expect(kept(sql)).toEqual(written);
     // The tables of the release before go in the one after, and leave this as it was.
     sql.exec(oldGone);
@@ -1660,3 +1662,174 @@ it("says who's at work on what's about a failing branch, and to whoever may not 
     );
   });
 }, 30_000);
+
+type List = AskedFor.OwnQuery["list"];
+
+/** One page of what the owner asked for, as the page with all of it reads them. */
+async function ownPage(
+  seal: string,
+  list: List,
+  limit: number,
+  before?: AskedFor.Place,
+): Promise<AskedFor.OwnPage> {
+  const at = before?.at ?? null;
+  const { status, text } = await answer(
+    "GET",
+    `/agents/asked?list=${list}&limit=${String(limit)}` +
+      (before === undefined ? "" : `&before=${String(before.id)}`) +
+      (at === null ? "" : `&at=${String(at)}`),
+    seal,
+  );
+  expect(status, text).toBe(200);
+  return JSON.parse(text) as AskedFor.OwnPage;
+}
+
+/** Page after page, to the end. */
+async function allOwn(
+  seal: string,
+  list: List,
+  limit: number,
+  pages = 40,
+): Promise<readonly AskedFor.Own[]> {
+  const all: AskedFor.Own[] = [];
+  let next: AskedFor.Place | undefined;
+  for (let i = 0; i < pages; i++) {
+    const page = await ownPage(seal, list, limit, next);
+    all.push(...page.jobs);
+    if (page.next === null) return all;
+    next = page.next;
+  }
+  throw new Error("it didn't end");
+}
+
+it("pages through all somebody asked for, losing none, whatever shares a moment, has none, or can't be read (githost#1169)", async () => {
+  // A member who has asked for little: the owner has thousands by now.
+  const mine = await person(MINE);
+  const on = await agentOf([MINE], "Rest");
+  const over = await agentOf([MINE], "Rest");
+  const at = Date.now() - 40 * 86_400_000;
+  await inOrg((sql) => {
+    const put = (
+      n: number,
+      words: string,
+      state: string,
+      called: string | null,
+      repo: number | null = null,
+    ): void => {
+      sql.exec(
+        "INSERT INTO job (id, account_id, set_at, set_by, words, repo_id, number, title, now, state, called) " +
+          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)",
+        at * 512 + n,
+        n % 2 === 0 ? on : over,
+        at + n,
+        MINE,
+        words,
+        repo,
+        repo === null ? null : 7,
+        repo === null ? null : words,
+        state,
+        called,
+      );
+    };
+    for (let n = 0; n < 7; n++)
+      put(n, `Open ${"abcdefg"[n] ?? ""}`, "idle", null);
+    // Four done in one millisecond, and two that nobody knows the moment of.
+    for (let n = 10; n < 14; n++)
+      put(
+        n,
+        `Done ${String(n)}`,
+        "done",
+        JSON.stringify({
+          verdict: "done",
+          by: MINE,
+          at,
+          reason: "",
+          evidence: [],
+        }),
+      );
+    for (let n = 14; n < 16; n++) put(n, `Undated ${String(n)}`, "done", null);
+  });
+  const words = (jobs: readonly AskedFor.Own[], start: string) =>
+    jobs.map((j) => j.words).filter((w) => w.startsWith(start));
+  for (const limit of [50, 3, 1]) {
+    const done = await allOwn(mine, "done", limit, 200);
+    expect(words(done, "Done")).toEqual([
+      "Done 13",
+      "Done 12",
+      "Done 11",
+      "Done 10",
+    ]);
+    expect(words(done, "Undated")).toEqual(["Undated 15", "Undated 14"]);
+    expect(new Set(done.map((j) => j.place.id)).size).toBe(done.length);
+    // Without a moment, they come last.
+    expect(done.slice(-2).map((j) => j.words)).toEqual([
+      "Undated 15",
+      "Undated 14",
+    ]);
+  }
+  const open = await allOwn(mine, "open", 2);
+  expect(words(open, "Open")).toEqual(
+    ["g", "f", "e", "d", "c", "b", "a"].map((x) => `Open ${x}`),
+  );
+  // A page of what they may no longer read holds nothing, and says that there's more.
+  await inOrg((sql) => {
+    sql.exec(
+      "UPDATE job SET repo_id = ?, number = 7 WHERE set_by = ? AND words IN ('Open g', 'Open f')",
+      SHUT,
+      MINE,
+    );
+  });
+  const past = (await allOwn(mine, "open", 50)).findIndex(
+    (j) => j.words === "Open e",
+  );
+  const all = await allOwn(mine, "open", 1);
+  expect(all[past]?.words).toBe("Open e");
+  expect(words(all, "Open")).toEqual(
+    ["e", "d", "c", "b", "a"].map((x) => `Open ${x}`),
+  );
+  await expect(
+    answer("GET", "/agents/asked?list=all", owner),
+  ).resolves.toMatchObject({ status: 422 });
+  await expect(
+    answer("GET", "/agents/asked?list=open&limit=51", owner),
+  ).resolves.toMatchObject({ status: 422 });
+});
+
+it("answers what isn't done with the agents still on it, and reads a few rows for each, however many there are (githost#1169)", async () => {
+  const first = await ownPage(owner, "open", 50);
+  const still = first.jobs.filter((j) => j.ended === null);
+  expect(new Set(first.agents.map((a) => a.accountId))).toEqual(
+    new Set(still.map((j) => j.accountId)),
+  );
+  expect(first.jobs.map((j) => j.place.id)).toEqual(
+    first.jobs.map((j) => j.place.id).toSorted((a, b) => b - a),
+  );
+  expect(first.jobs.some((j) => j.ended === "done")).toBe(false);
+  expect(first.next).not.toBeNull();
+  const most = declared(TENANT_ROUTES, "GET", "/agents/asked").read;
+  for (const list of ["open", "done"] as const) {
+    const cost = await ownRowsOf(org, () => ownPage(owner, list, 50));
+    console.log("OWN ROWS", list, JSON.stringify(cost));
+    expect(cost.read).toBeLessThanOrEqual(most);
+  }
+  // Nobody else hears of them: a member asks for their own, and has none.
+  const theirs = await ownPage(await person(THEIRS), "open", 50);
+  expect(
+    theirs.jobs.every(
+      (j) => !first.jobs.some((f) => f.place.id === j.place.id),
+    ),
+  ).toBe(true);
+  // By the index, with nothing to sort.
+  await inOrg((sql) => {
+    const plan = JSON.stringify(
+      sql
+        .exec(
+          "EXPLAIN QUERY PLAN SELECT id FROM job j INDEXED BY job_open_by WHERE set_by < 1073741824 AND state <> 'done' " +
+            "AND set_by = 1 AND id < 5 ORDER BY id DESC LIMIT 5",
+        )
+        .toArray(),
+    );
+    expect(plan).toContain("job_open_by");
+    expect(plan).not.toContain("TEMP B-TREE");
+  });
+});

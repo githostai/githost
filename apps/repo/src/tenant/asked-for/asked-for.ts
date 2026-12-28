@@ -101,6 +101,41 @@ interface DoneJobs {
   readonly more: boolean;
 }
 
+/** GET /agents/asked's question: which of its two lists, and the page of it from before `before`. */
+interface OwnQuery {
+  readonly list: "open" | "done";
+  readonly before: Place;
+  /** At most Listing.MAX_PAGE. */
+  readonly limit: number;
+}
+
+/** A place in one of those lists: a goal's id and, among those that are done, when it was; null where nobody knows. */
+interface Place {
+  readonly at: number | null;
+  readonly id: number;
+}
+
+/** A goal the reader set, with what became of it. */
+interface Own
+  extends
+    Omit<Job, "setBy" | "title" | "ended" | "retired">,
+    Pick<LeftJob, "byYou">,
+    Pick<DoneJob, "issue" | "shown"> {
+  readonly place: Place;
+  /** null: its agent is still on it, and is among `agents`. */
+  readonly ended: Ended | null;
+}
+
+/** A page of what the reader asked for themselves (githost#1169). */
+interface OwnPage {
+  /** Fewer than asked for, or none, where some of those read aren't the reader's to see any more: `next` says whether it goes on. */
+  readonly jobs: readonly Own[];
+  /** The agents still on one of them, as every list has them. */
+  readonly agents: readonly Listing.Listed[];
+  /** Where reading stopped, with more behind it; null: that was all. */
+  readonly next: Place | null;
+}
+
 /** An issue as a goal names it: its owner's login in lower case. */
 interface Named {
   readonly owner: string;
@@ -169,6 +204,10 @@ export type {
   LeftJob,
   Named,
   OnIssue,
+  Own,
+  OwnPage,
+  OwnQuery,
+  Place,
   Query,
   Told,
   ToldAgain,
