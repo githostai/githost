@@ -3,14 +3,19 @@
 /** A commit, whole: it holds no slash, so there's nothing to look up. */
 const OID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 
+/** A pull request's head by GitHub's name for it: it's no branch or tag, so the refs asked for wouldn't have it. */
+const PULL_HEAD = /^(refs\/pull\/[1-9][0-9]*\/head)(?:\/(.*))?$/;
+
 interface Split {
   /** As the pages' `?ref=` takes it; "" for the default branch. */
   readonly ref: string;
   readonly path: string;
 }
 
-/** What `rest` says without asking: a whole commit, or HEAD, leads it. Null: the refs decide. */
+/** What `rest` says without asking: a whole commit, HEAD or a pull request's head leads it. Null: the refs decide. */
 export function plainSplit(rest: string): Split | null {
+  const pull = PULL_HEAD.exec(rest);
+  if (pull?.[1] !== undefined) return { ref: pull[1], path: pull[2] ?? "" };
   const i = rest.indexOf("/");
   const first = i < 0 ? rest : rest.slice(0, i);
   const path = i < 0 ? "" : rest.slice(i + 1);

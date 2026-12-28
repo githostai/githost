@@ -4160,6 +4160,15 @@ jobs:
           );
         }
       }
+      // GitHub's own address for it, which people paste, leads to the same page.
+      const theirs = `/acceptance/atlas/blob/refs/pull/${pr.number}/head/outside.html`;
+      const led = await b.get(theirs);
+      expect(
+        led.status === 302 &&
+          led.location ===
+            `/acceptance/atlas/blob?ref=${encodeURIComponent(`refs/pull/${pr.number}/head`)}&path=outside.html`,
+        `${theirs}: ${led.status} ${led.location}`,
+      );
       const prPath = `/acceptance/atlas/pull/${pr.number}`;
       const runPage = `/acceptance/atlas/actions/runs/${held.id}`;
       for (const path of [prPath, runPage]) {
