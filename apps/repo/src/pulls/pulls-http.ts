@@ -35,6 +35,7 @@ import {
   can,
   sameCaller,
 } from "../repo/can.ts";
+import * as LeakedWords from "../repo/leaked-words.ts";
 import type * as Repo from "../repo/repo.ts";
 import { matchRoute, requireAccepted } from "../route-guard.ts";
 import { isEnded } from "../refs/refs.ts";
@@ -341,6 +342,16 @@ async function routePulls(
     case "POST /pulls": {
       const parsed = PullsParse.parsePullOpen(await readBody(request));
       const acting = await writerOrJob(access, "pulls:write");
+      await LeakedWords.refuseInWords(
+        access,
+        acting,
+        "this pull request",
+        [
+          { where: "its title", now: parsed.create.title },
+          { where: "its description", now: parsed.create.body },
+        ],
+        now,
+      );
       // A head in another repository must be in this one's fork network, readable by the author,
       // and its branch there must exist at the oid given: the head says so (1).
       const asked = parsed.create.head;
@@ -479,6 +490,17 @@ async function routePulls(
       );
       PushHooksCalls.mustOnly(access, patch, ["state"]);
       const acting = await writerOrJob(access, "pulls:write");
+      const written = IssuesSql.selectRow(sql, number());
+      await LeakedWords.refuseInWords(
+        access,
+        acting,
+        "this edit",
+        [
+          { where: "its title", now: patch.title, was: written?.title },
+          { where: "its description", now: patch.body, was: written?.body },
+        ],
+        now,
+      );
       if (patch.base !== undefined && patch.base.repoId === repoId)
         await requireShown(access, [patch.base.ref]);
       const teamMentions = await NotifyTeams.expand(
@@ -576,6 +598,19 @@ async function routePulls(
       ]);
       countItems(asked.comments?.length ?? 0);
       const { acting, teams } = await reviewer(access, number(), asked.event);
+      await LeakedWords.refuseInWords(
+        access,
+        acting,
+        "this review",
+        [
+          { where: "its text", now: asked.body },
+          ...(asked.comments ?? []).map((c) => ({
+            where: "its comment on " + c.path,
+            now: c.body,
+          })),
+        ],
+        now,
+      );
       // A pending review tells nobody yet: its mentions are asked when it's submitted. Before
       // the hunks, after which nothing may wait (withHunks).
       const teamMentions =
@@ -662,6 +697,13 @@ async function routePulls(
       );
       if (Parse.record(posting)["comments"] === undefined) {
         const one = PullsParse.parseLineComment(posting);
+        await LeakedWords.refuseInWords(
+          access,
+          acting,
+          "this comment",
+          [{ where: "its text", now: one.body }],
+          now,
+        );
         const sending = await SendsOps.sending(access, posting, one.body);
         const [comment = one] = await withHunks(
           access,
@@ -700,6 +742,16 @@ async function routePulls(
         );
       }
       const asked = PullsParse.parsePendingComments(posting);
+      await LeakedWords.refuseInWords(
+        access,
+        acting,
+        "this review",
+        asked.comments.map((c) => ({
+          where: "its comment on " + c.path,
+          now: c.body,
+        })),
+        now,
+      );
       const comments =
         review === undefined
           ? asked.comments
@@ -731,6 +783,20 @@ async function routePulls(
           : null;
       // A pending review decides nothing until it's submitted (reviewer).
       const acting = await writer(access, "pulls:write");
+      if (text !== null)
+        await LeakedWords.refuseInWords(
+          access,
+          acting,
+          "this edit",
+          [
+            {
+              where: "its text",
+              now: text.body,
+              was: PullsOps.draft(access, acting, commentId())?.body,
+            },
+          ],
+          now,
+        );
       PullsOps.changePendingComment(
         access,
         acting,
@@ -793,6 +859,13 @@ async function routePulls(
         access,
         number(),
         event,
+      );
+      await LeakedWords.refuseInWords(
+        access,
+        acting,
+        "this review",
+        [{ where: "its text", now: body }],
+        now,
       );
       const teamMentions = await NotifyTeams.expand(
         access.context,
@@ -880,6 +953,19 @@ async function routePulls(
       const { body, bodyWas } = Parse.parseText(await readBody(request));
       // A pending review decides nothing until it's submitted (reviewer).
       const acting = await writer(access, "pulls:write");
+      await LeakedWords.refuseInWords(
+        access,
+        acting,
+        "this edit",
+        [
+          {
+            where: "its text",
+            now: body,
+            was: PullsSql.selectReviewRow(sql, number(), reviewId())?.body,
+          },
+        ],
+        now,
+      );
       return json(
         PullsOps.editReview(
           access,
@@ -900,6 +986,13 @@ async function routePulls(
       const acting = actingOf(
         access,
         await can(access, "pulls:review", { ref: "refs/heads/" + base }),
+      );
+      await LeakedWords.refuseInWords(
+        access,
+        acting,
+        "this dismissal",
+        [{ where: "its text", now: message }],
+        now,
       );
       return json(
         tx(() => {
@@ -942,6 +1035,13 @@ async function routePulls(
         access.context,
         asked.mentionedTeams ?? [],
         acting.actor.accountId,
+      );
+      await LeakedWords.refuseInWords(
+        access,
+        acting,
+        "this comment",
+        [{ where: "its text", now: asked.body }],
+        now,
       );
       const [comment = asked] = await withHunks(
         access,
@@ -1041,6 +1141,19 @@ async function routePulls(
     case "PATCH /pulls/comments/:commentId(\\d+)": {
       const { body, bodyWas } = Parse.parseText(await readBody(request));
       const acting = await writerOrJob(access, "pulls:write");
+      await LeakedWords.refuseInWords(
+        access,
+        acting,
+        "this edit",
+        [
+          {
+            where: "its text",
+            now: body,
+            was: PullsSql.selectReviewCommentRow(sql, commentId())?.body,
+          },
+        ],
+        now,
+      );
       return json(
         PullsOps.editLineComment(
           access,

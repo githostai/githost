@@ -7659,3 +7659,152 @@ describe("what a reader may not change on a pull request", () => {
     expect(await ask(MEMBER)).toEqual([200, 204, 204]);
   });
 });
+
+describe("a key in what somebody writes (githost#1168)", () => {
+  // Made up as the test runs, so no scanner takes this file for a leak.
+  const KEY = "sk_live_" + "aB3dE5fG7hJ9kLmNpQrStUvW";
+  const OTHER_KEY = "sk_live_" + "zY8xW6vU4tS2rQpNmLkJhGfE";
+  const HOLDS = `Here it is:\n${KEY}`;
+  const messageOf = (r: { body: unknown }): string =>
+    String((r.body as { message?: unknown }).message);
+
+  it("is refused by every route that stores words there, before anything is stored, and never repeated", async () => {
+    const { stub, repoId } = await repo("public", fakes());
+    const pull = {
+      title: "Wrap",
+      head: { ref: "wrap", oid: B, repoId },
+      base: { ref: "main", oid: A, repoId },
+    };
+    const line = { path: "a.ts", line: 1, body: "Nit" };
+    const ok = async (method: string, path: string, body: unknown) => {
+      const r = await call(stub, OWNER, method, path, body);
+      expect(r.status, `${method} ${path}`).toBeLessThan(300);
+      return r.body as { commentId: number; reviewId: number };
+    };
+    await ok("POST", "/issues", { title: "Online" });
+    await ok("POST", "/pulls", pull);
+    const said = await ok("POST", "/issues/1/comments", { body: "Hello" });
+    const onLine = await ok("POST", "/pulls/2/comments", line);
+    const review = await ok("POST", "/pulls/2/reviews", {
+      event: "COMMENT",
+      body: "Fine",
+    });
+    const draft = await ok("POST", "/pulls/2/reviews/pending/comments", line);
+    const before = await call(stub, OWNER, "GET", "/issues/1/page");
+    for (const [method, path, body, where] of [
+      ["POST", "/issues", { title: KEY }, "its title line 1"],
+      [
+        "POST",
+        "/issues",
+        { title: "A", body: HOLDS },
+        "its description line 2",
+      ],
+      ["PATCH", "/issues/1", { body: HOLDS }, "its description line 2"],
+      ["POST", "/issues/1/comments", { body: HOLDS }, "its text line 2"],
+      [
+        "PATCH",
+        `/issues/comments/${String(said.commentId)}`,
+        { body: HOLDS },
+        "its text line 2",
+      ],
+      [
+        "POST",
+        "/pulls",
+        { ...pull, head: { ref: "other", oid: B, repoId }, body: HOLDS },
+        "its description line 2",
+      ],
+      ["PATCH", "/pulls/2", { title: KEY }, "its title line 1"],
+      [
+        "POST",
+        "/pulls/2/reviews",
+        { event: "COMMENT", body: HOLDS },
+        "its text line 2",
+      ],
+      [
+        "POST",
+        "/pulls/2/reviews",
+        {
+          event: "COMMENT",
+          body: "See",
+          comments: [{ ...line, body: HOLDS }],
+        },
+        "its comment on a.ts line 2",
+      ],
+      [
+        "PUT",
+        `/pulls/2/reviews/${String(review.reviewId)}`,
+        { body: HOLDS },
+        "its text line 2",
+      ],
+      [
+        "POST",
+        "/pulls/2/comments",
+        { ...line, body: HOLDS },
+        "its text line 2",
+      ],
+      [
+        "PATCH",
+        `/pulls/comments/${String(onLine.commentId)}`,
+        { body: HOLDS },
+        "its text line 2",
+      ],
+      [
+        "POST",
+        "/pulls/2/reviews/pending/comments",
+        { ...line, body: HOLDS },
+        "its text line 2",
+      ],
+      [
+        "PATCH",
+        `/pulls/2/reviews/pending/comments/${String(draft.commentId)}`,
+        { body: HOLDS },
+        "its text line 2",
+      ],
+      [
+        "POST",
+        "/pulls/2/reviews/pending/events",
+        { event: "COMMENT", body: HOLDS },
+        "its text line 2",
+      ],
+    ] as const) {
+      const r = await call(stub, OWNER, method, path, body);
+      const at = `${method} ${path}`;
+      expect([at, r.status]).toEqual([at, 422]);
+      expect(messageOf(r), at).toContain(`Stripe API Key in ${where}`);
+      expect(JSON.stringify(r.body), at).not.toContain(KEY.slice(8));
+    }
+    expect((await call(stub, OWNER, "GET", "/issues/1/page")).body).toEqual(
+      before.body,
+    );
+  });
+
+  it("goes in once its writer says it isn't real, for them alone, and then stops no later edit", async () => {
+    const { stub } = await repo("public", fakes());
+    const post = (who: number, body: string) =>
+      call(stub, who, "POST", "/issues/1/comments", { body });
+    await call(stub, OWNER, "POST", "/issues", { title: "Online" });
+    const refused = await post(OTHER, HOLDS);
+    const placeholder =
+      /placeholder_id ([0-9A-Za-z]{27})/.exec(messageOf(refused))?.[1] ?? "";
+    const allow = (who: number) =>
+      call(stub, who, "POST", "/secret-scanning/push-protection-bypasses", {
+        placeholder_id: placeholder,
+        reason: "false_positive",
+      });
+    expect((await allow(MEMBER)).status).toBe(404);
+    expect((await allow(OTHER)).status).toBe(200);
+    expect((await post(OWNER, HOLDS)).status).toBe(422);
+    const made = await post(OTHER, HOLDS);
+    expect(made.status).toBe(201);
+    const { commentId } = made.body as { commentId: number };
+    // Somebody who took no bypass may still change the text around it, and take it out, but add no other.
+    const edit = (body: string) =>
+      call(stub, OWNER, "PATCH", `/issues/comments/${String(commentId)}`, {
+        body,
+      });
+    expect((await edit(HOLDS + "\n\n- [x] Seen")).status).toBe(200);
+    expect((await edit(HOLDS + "\n" + OTHER_KEY)).status).toBe(422);
+    expect((await edit("Taken out")).status).toBe(200);
+    expect((await edit(HOLDS)).status).toBe(422);
+  });
+});
