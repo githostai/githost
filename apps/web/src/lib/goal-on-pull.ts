@@ -10,13 +10,17 @@ export type GoalOnPull =
   | { readonly kind: "goes-on" }
   /** They merged it, and the goal is still open. `mine`: they set it, so what's left is theirs to hear of. */
   | { readonly kind: "going-on"; readonly mine: boolean }
-  /** They merged it, and the agent says it's done, and the merge doesn't answer it: they're to. */
-  | { readonly kind: "asks" }
+  /**
+   * They merged it, and the agent says it's done, and the merge doesn't answer it: they're to. `version`, where this is its
+   * work on that goal: a Not yet names it, as asking it to put this online does.
+   */
+  | { readonly kind: "asks"; readonly version: number | undefined }
   /** They merged it, and then asked its agent to put it online (AskOnline.astro): it's on that. */
   | { readonly kind: "asked-online"; readonly at: number }
-  /** Their merge was their Done, for this goal, and nothing has come after it. */
+  /** Their merge was their Done, for this goal, or they called it done themselves, and nothing has come after it. */
   | {
       readonly kind: "told";
+      readonly by: "merge" | "you";
       readonly sentence: string;
       /** Which setting of the goal it answered: a Not yet names it. */
       readonly version: number;
@@ -28,6 +32,8 @@ export interface GoalsPull {
   /** `owner/name`. */
   readonly repo: string;
   readonly number: number;
+  /** When it was opened. */
+  readonly openedAt: number;
   /** When it was merged; null while it isn't. */
   readonly mergedAt: number | null;
   /** The commit its merge made; null while it isn't merged. */
@@ -36,7 +42,7 @@ export interface GoalsPull {
 
 /** What auth's answer says of `pull` to `me`. */
 export function goalOnPull(
-  view: Pick<Goal.View, "goal" | "lastCall" | "met" | "mayCall">,
+  view: Pick<Goal.Read, "goal" | "lastCall" | "met" | "mayCall" | "asked">,
   me: number,
   pull: GoalsPull,
   origin: string,
@@ -61,7 +67,10 @@ export function goalOnPull(
       return goal.setBy === me &&
         mayCall &&
         (goal.stateAt > mergedAt || !Goal.mergeIsDone(view, me, pull, origin))
-        ? { kind: "asks" }
+        ? {
+            kind: "asks",
+            version: goal.setAt <= pull.openedAt ? goal.version : undefined,
+          }
         : null;
     if (lastCall?.version === goal.version && lastCall.at > mergedAt)
       // Sent back since: they know it goes on. Asked to put it online, what it was told names the commit (ask-online.ts).
@@ -73,15 +82,25 @@ export function goalOnPull(
         : null;
     return { kind: "going-on", mine: goal.setBy === me };
   }
-  const on = lastCall?.pull;
-  return met !== null &&
-    lastCall?.verdict === "done" &&
-    lastCall.by === me &&
+  if (met === null || lastCall?.verdict !== "done" || lastCall.by !== me)
+    return null;
+  const on = lastCall.pull;
+  const merge =
     on?.what === "merged" &&
     on.number === pull.number &&
-    on.repo.toLowerCase() === pull.repo.toLowerCase()
+    on.repo.toLowerCase() === pull.repo.toLowerCase();
+  // Done said on its page names no pull request. This one is its work on that goal where it opened it while it had it:
+  // seven of nine real agents gave something besides the pull request, or nothing, to show that they were done (githost#1136).
+  const { asked } = view;
+  const itsWork =
+    asked?.ended === "done" &&
+    asked.version === lastCall.version &&
+    asked.setAt <= pull.openedAt &&
+    pull.openedAt <= lastCall.at;
+  return merge || itsWork
     ? {
         kind: "told",
+        by: merge ? "merge" : "you",
         sentence: met.sentence,
         version: lastCall.version,
         mayCall,
