@@ -36,7 +36,13 @@ const saysOnline = new Set(days.flatMap((d) => d.asked).filter((a) => a.work !==
           {/* The one thing to press in the line, and it looks it: in plain ink, only the agent's name did (githost#1130). */}
           <p class="ink-links yr-what"><a href={a.href}>{gist(a.title, 160)}</a></p>
           <p class="meta-line facts-line"><span class:list={["yr-came", `yr-${a.came}`]}>{a.says}</span>{a.work !== null && saysOnline.has(a) && <span data-live-keep={`asked-online:${a.href}`}><OnlineYet server:defer work={a.work} as="words" /></span>}<span title={a.agent}>{agentShown(a.agent, a.agent.split("/").at(0) ?? a.agent)}</span>{a.askedAt !== null && <span>asked <Time at={a.askedAt} format="time" /></span>}</p>
-          {a.words !== null && <p class="yr-words">{a.words}</p>}
+          {a.words !== null && a.whole === null && <p class="yr-words">{a.words}</p>}
+          {a.whole !== null && (
+            <details class="yr-long" data-live-key={`far:${a.href}`}>
+              <summary><span class="yr-words yr-part">{a.words}</span> <span class="yr-toggle yr-all">Show all<span class="sr-only"> that {agentShown(a.agent, a.agent.split("/").at(0) ?? a.agent)} said</span></span><span class="yr-toggle yr-less">Show less</span></summary>
+              <p class="yr-words">{a.whole}</p>
+            </details>
+          )}
         </div>
       </li>
     ))}
@@ -56,7 +62,15 @@ const saysOnline = new Set(days.flatMap((d) => d.asked).filter((a) => a.work !==
   .yr-n { color: var(--fg-muted); font-size: var(--text-sm); font-weight: var(--fw-normal); }
   .yr-old { margin-top: var(--space-inline); }
   .yr-what { font-size: var(--text-body); overflow-wrap: anywhere; }
-  .yr-words { font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
+  .yr-words { font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; white-space: pre-line; max-width: 72ch; }
+  /* What's longer opens in place: its words are the toggle, and opened, all of them take their place. */
+  .yr-long > summary { list-style: none; cursor: pointer; border-radius: var(--radius-control); }
+  .yr-long > summary::-webkit-details-marker { display: none; }
+  .yr-long > summary::before { content: none; }
+  .yr-toggle { font-size: var(--text-sm); color: var(--fg-accent); }
+  .yr-long > summary:is(:hover, :focus-visible) .yr-toggle { text-decoration: underline; }
+  .yr-less, .yr-long[open] .yr-part, .yr-long[open] .yr-all { display: none; }
+  .yr-long[open] .yr-less { display: inline; }
   .yr-came { color: var(--fg-default); font-weight: var(--fw-medium); }
   .yr-stopped { color: var(--fg-danger); }
 </style>

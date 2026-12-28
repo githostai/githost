@@ -151,4 +151,10 @@ export const asked: readonly Asked[] = [
     ...CAME.done,
     words: null,
   },
-].map((a): Asked => ({ ...a, href: "#", work: null, askedAt: null }));
+].map((a): Asked => ({
+  ...a,
+  whole: null,
+  href: "#",
+  work: null,
+  askedAt: null,
+}));
