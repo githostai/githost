@@ -28,6 +28,9 @@ import type { Walk } from "./look.ts";
 
 export const minutes = 90;
 
+/** The longest one step may take: `wait` may be a minute itself. After it the page isn't coming back (githost/githost#1122). */
+const STEP_MOST_MS = 90_000;
+
 const EITHER =
   "scroll X Y AMOUNT, type WORDS, key Enter, wait SECONDS, back, home (open the site anew, by its own address), close (this tab), bye (when they've finished)";
 /** What a newcomer can do in the window, with a pointer and on a phone. */
@@ -95,6 +98,8 @@ export default async function newcomer({
   let page = first;
   let asked = "";
   let steps = 0;
+  /** How often the window has hung: a step from before the last time is over, and presses nothing in the new one. */
+  let hangs = 0;
   const began = Date.now();
   const watch = (p: Page): void => {
     p.setDefaultTimeout(15_000);
@@ -181,8 +186,49 @@ export default async function newcomer({
     }
   };
 
+  /** `done`, or an error once a step has had its time: a page that hangs answers nothing, not even that it has. */
+  const inTime = async <T>(done: Promise<T>): Promise<T> => {
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<never>((_, no) => {
+      timer = setTimeout(() => {
+        no(new Error("late"));
+      }, STEP_MOST_MS);
+    });
+    try {
+      return await Promise.race([done, late]);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  /** One step in time; else the window anew at the same address, and that it was. */
   const step = async (what: string, a: readonly string[]): Promise<string> => {
+    const said = stepIn(what, a);
+    try {
+      return await inTime(said);
+    } catch {
+      hangs++;
+      const hung = page;
+      const at = hung.url();
+      const size = hung.viewportSize();
+      // It may never close, so nothing waits for it.
+      void hung.close().catch(() => undefined);
+      page = await context.newPage();
+      if (size !== null) await page.setViewportSize(size);
+      await page.goto(at, { waitUntil: "load" }).catch(() => undefined);
+      const words =
+        "The window stopped answering, so it has been opened again at the same page. What you hadn't sent is gone.";
+      console.log(`the window hung at step ${String(steps)}: ${what}`);
+      appendFileSync(join(trail, "steps.txt"), `${words}\n`);
+      return `${words} ${await inTime(stepIn("look", []))}`;
+    }
+  };
+  const stepIn = async (
+    what: string,
+    a: readonly string[],
+  ): Promise<string> => {
     steps++;
+    const before = hangs;
+    const over = (): boolean => before !== hangs;
     let wrong = "";
     let pressed = "";
     try {
@@ -192,12 +238,14 @@ export default async function newcomer({
       const from = pathOf(page);
       if (press)
         pressed = ` | on ${await under(page, x, y)}, the page at ${await scrolled(page)}`;
+      if (over()) return "";
       await act(what, a);
       // What a press starts has begun to show, as it would to somebody looking up from the mouse.
       await page.waitForTimeout(what === "look" ? 100 : 900);
       if (press && pathOf(page) === from)
         pressed += `, then ${await scrolled(page)}`;
       const picture = await capture(page);
+      if (over()) return "";
       writeFileSync(
         join(trail, `${String(steps).padStart(3, "0")}.png`),
         picture,
@@ -206,6 +254,7 @@ export default async function newcomer({
     } catch (e) {
       wrong = firstLine(e);
     }
+    if (over()) return "";
     const seconds = String(Math.round((Date.now() - began) / 1000));
     appendFileSync(
       join(trail, "steps.txt"),
