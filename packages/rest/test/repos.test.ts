@@ -109,6 +109,47 @@ void describe("getRepo", () => {
       secret_scanning_push_protection: { status: "enabled" },
     });
   });
+  void it("shows somebody with Maintain how pull requests merge, which is theirs to set, and none of an administrator's settings", async () => {
+    const { deps } = world(mona);
+    const as = async (role: "write" | "maintain" | "admin") => {
+      const found = await getRepo(
+        {
+          ...deps,
+          repo: {
+            get: async (ref) => {
+              const v = await deps.repo.get(ref);
+              return {
+                ...v,
+                permission: role,
+                repo: {
+                  ...v.repo,
+                  settings: { ...v.repo.settings, publicStatuses: true },
+                },
+              };
+            },
+          },
+        },
+        "hubber",
+        "blank",
+      );
+      assert.equal(found.redirected, false);
+      const r: Readonly<Record<string, unknown>> = found.repository;
+      return r;
+    };
+    const merging = [
+      "allow_merge_commit",
+      "allow_squash_merge",
+      "allow_rebase_merge",
+      "allow_auto_merge",
+      "delete_branch_on_merge",
+    ];
+    const admins = ["public_agent_statuses", "security_and_analysis"];
+    const shown = (r: Readonly<Record<string, unknown>>): string[] =>
+      [...merging, ...admins].filter((k) => r[k] !== undefined);
+    assert.deepEqual(shown(await as("admin")), [...merging, ...admins]);
+    assert.deepEqual(shown(await as("maintain")), merging);
+    assert.deepEqual(shown(await as("write")), []);
+  });
   void it("answers an empty repository's default branch as null, as GitHub does", async () => {
     const { deps, counts } = world(mona);
     const a = await getRepo(deps, "hubber", "blank");

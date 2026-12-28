@@ -27,6 +27,7 @@ import { tellable } from "./suggest-people";
 import {
   FEWEST,
   hearersFirst,
+  heldOf,
   MOST,
   type AgentsFrom,
   type Suggestion,
@@ -42,15 +43,6 @@ const shortened = (said: string): string =>
   said.length <= SAID_MOST
     ? said
     : `${said.slice(0, SAID_MOST).replace(/\s+\S*$/, "")}…`;
-
-function heldOf(row: Listing.Listed): string | undefined {
-  if (row.stop !== null) return "stopped";
-  // It's up and nothing takes its messages, so it wouldn't hear this until it's restarted or mends itself.
-  if (row.run.state === "unheard") return "not getting messages";
-  if (row.spend === null) return undefined;
-  if (row.spend.budget === null) return "no budget";
-  return row.spend.exhaustedAt === null ? undefined : "budget spent";
-}
 
 type Row = Listing.Listed;
 
