@@ -399,8 +399,8 @@ export default async function walk(w: Walk): Promise<void> {
   });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`${base}/`);
-  const unread = page.locator(".mt li a", { hasText: "only you can settle" });
-  await unread.waitFor();
+  const unmarked = page.locator(".mt li a", { hasText: "only you can settle" });
+  await unmarked.waitFor();
   const cut = await page.evaluate<{ shown: number; needs: number }>(
     `(() => {
       const a = [...document.querySelectorAll(".mt li a")].find((x) => x.textContent.includes("only you can settle"));
@@ -408,6 +408,6 @@ export default async function walk(w: Walk): Promise<void> {
     })()`,
   );
   check("a phone shows all of what it asks", cut.needs <= cut.shown + 1, cut);
-  await unread.scrollIntoViewIfNeeded();
+  await unmarked.scrollIntoViewIfNeeded();
   await views("home-unread", "/");
 }
