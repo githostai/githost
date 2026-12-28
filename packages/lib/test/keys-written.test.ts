@@ -27,13 +27,14 @@ void describe("keysNewIn", () => {
       { where: "its title", now: `Pay with ${stripe()}` },
       { where: "its text", now: `é\n\n${stripe()} ${stripe(11)}\n${own()}` },
     ]);
-    assert.deepEqual(keys?.named, [
+    assert.ok(keys !== undefined);
+    assert.deepEqual(keys.named, [
       "Stripe API Key in its title line 1",
       "githost credential in its text line 4",
       "Stripe API Key in its text line 3",
     ]);
     assert.deepEqual(
-      keys?.own.map((k) => [k.token, k.accountId]),
+      keys.own.map((k) => [k.token, k.accountId]),
       [[own(), 42]],
     );
   });
@@ -62,8 +63,9 @@ void describe("keysNewIn", () => {
       stripe(10 + i),
     ).join("\n");
     const keys = keysNewIn([{ where: "its text", now }]);
-    assert.equal(keys?.named.length, MAX_LEAKS + 1);
-    assert.equal(keys?.named.at(-1), "and more beyond these");
+    assert.ok(keys !== undefined);
+    assert.equal(keys.named.length, MAX_LEAKS + 1);
+    assert.equal(keys.named.at(-1), "and more beyond these");
   });
 });
 
@@ -110,7 +112,7 @@ void describe("a refusal", () => {
     assert.equal(refusal.status, 422);
     assert.match(refusal.message, /it's being ended/);
     assert.deepEqual(
-      sent.map((m) => [
+      sent.map((m): unknown[] => [
         Reflect.get(Object(m), "accountId"),
         Reflect.get(Object(m), "where"),
       ]),
