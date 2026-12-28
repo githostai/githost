@@ -1,5 +1,5 @@
 // An agent's ledger as its page reads it: a set says which way it moved the budget and to what, as it
-// was set; a child's return says what the child spent of what it was given.
+// was set; a child's return says what the child had spent or handed on of what it was given.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ledgerChange, type LedgerEntry } from "../src/lib/ledger.ts";
@@ -49,7 +49,7 @@ void test("the first set, or one whose row before isn't kept, is set to a number
   });
 });
 
-void test("a child's return says what it spent of what it was given; the amount is what came back", () => {
+void test("a child's return says what it had spent or handed on of what it was given; the amount is what came back", () => {
   const back = row({
     kind: "returned",
     amount: 1.5,

@@ -2,6 +2,8 @@
 // components take. Demo data, made as the page renders; nothing here is fetched.
 import type { Issue, User } from "../../lib/collab";
 import type { Spoke } from "../../lib/account/spoke-words";
+import { CAME } from "../../lib/came-of";
+import type { Asked } from "../../lib/home/yours";
 import {
   refKey,
   type RefNow,
@@ -121,3 +123,32 @@ export const goal = (): Issue => ({
   closed_by: null,
   reactions: NONE,
 });
+
+/** What ines asked for last night, and what came of each by the morning, as Home lists it (lib/home/yours.ts). */
+export const asked: readonly Asked[] = [
+  {
+    title: "Invite the first ten people to try it",
+    agent: "githost/lead",
+    ...CAME.asks,
+    words:
+      "Ready, but two limits aren't tested yet. Invite them now, or test first?",
+  },
+  {
+    title: "Show me what each agent has spent",
+    agent: "githost/design",
+    ...CAME.going,
+    words: "Putting what each agent spent on its page.",
+  },
+  {
+    title: "Wake sleeping agents when I change their goal",
+    agent: "githost/backend",
+    ...CAME.done,
+    words: null,
+  },
+  {
+    title: "Make the team's limits hold for agents started later",
+    agent: "githost/security",
+    ...CAME.done,
+    words: null,
+  },
+].map((a): Asked => ({ ...a, href: "#", work: null, askedAt: null }));
