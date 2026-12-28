@@ -87,6 +87,24 @@ const waitedForYou: NonNullable<LedAgent["rests"]> = {
   itsWords: null,
   word: null,
 };
+void test("a lead that stopped while agents it started work hasn't left off (githost#1164)", () => {
+  const says = (team: LedAgent["team"]) =>
+    yoursOf({
+      waiting: [],
+      agents: [
+        agent("mara/lead", { goal: goal("Two sites"), rests: leftOff, team }),
+      ],
+      done: [],
+      left: [],
+      said: new Map(),
+    }).map((a) => [a.came, a.says]);
+  assert.deepEqual(says("working"), [
+    ["going", "Stopped for now, while agents it started work"],
+  ]);
+  for (const team of ["still", "unknown", null] as const)
+    assert.deepEqual(says(team), [["stopped", "Left off, and isn't done"]]);
+});
+
 void test("one whose question the reader has answered or closed doesn't say that it waits for them (githost#1160)", () => {
   const says = (answered: boolean) =>
     yoursOf({

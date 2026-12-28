@@ -176,7 +176,7 @@ export default async function walk(w: Walk): Promise<void> {
   const says = (await card.innerText()).replace(/\s+/g, " ");
   check(
     "its card has the new request, and none of what it said before that",
-    says.includes("studio-j hasn't said anything since you asked.") &&
+    says.includes("No new status since you asked.") &&
       !says.includes("212 of the 340"),
     says,
   );

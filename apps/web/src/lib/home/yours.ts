@@ -124,7 +124,9 @@ function stands(a: LedAgent, askedAt: number): CameOf {
     return a.wroteBack.answered ? CAME.answered : CAME.closed;
   if (a.rests !== null)
     return a.rests.happened
-      ? CAME.leftOff
+      ? a.team === "working"
+        ? CAME.teamWorks
+        : CAME.leftOff
       : a.rests.ended && !a.rests.forReader && a.rests.since < askedAt
         ? CAME.unbegun
         : { came: "going", says: a.rests.words };
