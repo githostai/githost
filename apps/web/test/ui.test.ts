@@ -5744,8 +5744,8 @@ void describe("server rendering", () => {
     for (const [on, form] of [
       ["/acceptance/atlas/issues/new", { title: "Cards", body: said }],
       [
-        "/acceptance/atlas/compare/main...release",
-        { title: "Cards", body: said, base: "main", head: "release" },
+        "/acceptance/atlas/compare?base=main&head=topic/000",
+        { title: "Cards", body: said, base: "main", head: "topic/000" },
       ],
       [
         "/acceptance/atlas/pull/3/files",
