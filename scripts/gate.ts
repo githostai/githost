@@ -55,7 +55,6 @@ import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { build, stopBuilds, targetDir } from "./build.ts";
-import { type Chrome, startChrome } from "./chrome-endpoint.ts";
 import { checkPaths } from "./paths.ts";
 import { checkSources } from "./sources.ts";
 import { env } from "./env.ts";
@@ -63,6 +62,11 @@ import { pagesReached } from "./bearing.ts";
 import { changedFiles } from "./changed.ts";
 import { rewordedProblem } from "./listed-queries.ts";
 import { NODE_TEST } from "./node-test.ts";
+import {
+  startChrome,
+  startWebkit,
+  type SuiteBrowser,
+} from "./suite-browsers.ts";
 import { takeTurn, type Turn } from "./turns.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -136,8 +140,10 @@ interface Suite {
   build?: boolean | undefined;
   /** Runs against the built binaries and web UI (GITHOST_PREBUILT). */
   prebuilt?: boolean | undefined;
-  /** Checks pages in the Chrome $PROGRAM_BROWSER names: given one where that isn't set (scripts/chrome-endpoint.ts). */
+  /** Checks pages in the Chrome $PROGRAM_BROWSER names: given one where that isn't set (scripts/suite-browsers.ts). */
   chrome?: boolean | undefined;
+  /** The same in Safari's engine, which $PROGRAM_WEBKIT names. */
+  webkit?: boolean | undefined;
   env?: (() => Record<string, string | undefined>) | undefined;
   /** Whether this checkout has it. */
   when?: (() => boolean) | undefined;
@@ -164,6 +170,7 @@ const apiSuites: Suite[] = process.argv.includes("--no-api-shards")
         cmd: [node, "tests/api/run.ts", "--serve"],
         prebuilt: true,
         chrome: true,
+        webkit: true,
       },
     ]
   : (
@@ -178,6 +185,8 @@ const apiSuites: Suite[] = process.argv.includes("--no-api-shards")
       cmd: [node, "tests/api/run.ts", "--serve", flag, parts],
       prebuilt: true,
       chrome: true,
+      // Where its oauth part is.
+      webkit: i === 1,
       after: i === 2 ? "api/1" : undefined,
     }));
 /**
@@ -421,6 +430,7 @@ const SUITES: Suite[] = [
     cmd: [node, "tests/signin/run.ts", "--serve"],
     prebuilt: true,
     chrome: true,
+    webkit: true,
   },
   // The real GitHub CLI (pinned; tests/gh/fetch-gh.ts fetches it once per machine) and GitHub's
   // own MCP server (pinned; tests/fetch-pinned.ts) against its own serve.
@@ -961,48 +971,54 @@ function runSuite(s: Suite): Promise<Result> {
             log: "",
             why: "the gate was stopped",
           })
-        : withChrome(s, held.env)
+        : withBrowsers(s, held.env)
     ).finally(() => {
       held.release();
       release();
     });
   });
 }
-/** The suite, with a Chrome of its own where it checks pages in one and none is named. */
-async function withChrome(
+/** The suite, with browsers of its own where it checks pages in them and none is named. */
+async function withBrowsers(
   s: Suite,
   turnEnv: Record<string, string>,
 ): Promise<Result> {
-  if (s.chrome !== true || env("PROGRAM_BROWSER") !== undefined)
-    return runSuiteNow(s, turnEnv);
+  const onGithub = process.env.GITHUB_ACTIONS === "true";
   const profile = join(run, `${s.name.replace("/", "-")}-chrome`);
+  const wanted: [string, () => Promise<SuiteBrowser>][] = [];
+  if (s.chrome === true)
+    wanted.push(["PROGRAM_BROWSER", () => startChrome(profile)]);
+  if (s.webkit === true)
+    wanted.push(["PROGRAM_WEBKIT", () => startWebkit(onGithub)]);
+  if (wanted.length === 0) return runSuiteNow(s, turnEnv);
+  const browsers: SuiteBrowser[] = [];
+  const named: Record<string, string> = {};
   mkdirSync(profile);
   scratch.add(profile);
-  let chrome: Chrome | undefined;
   try {
-    chrome = await startChrome(profile);
-    live.add(chrome.process);
-  } catch (e) {
-    const why = `no browser for its pages: ${(e as Error).message}`;
-    // Nobody reads a passed suite's log on GitHub, so a check skipped there is one nobody knows is missing.
-    if (process.env.GITHUB_ACTIONS === "true") {
-      say(`${s.name} FAILED (${why})`);
-      return { name: s.name, ok: false, secs: "0", log: "", why };
-    }
-    say(`${s.name}: ${why}. Its browser checks are skipped`);
-  }
-  try {
-    return await runSuiteNow(
-      s,
-      chrome === undefined
-        ? turnEnv
-        : { ...turnEnv, PROGRAM_BROWSER: chrome.endpoint },
-    );
-  } finally {
-    if (chrome !== undefined) {
-      live.delete(chrome.process);
+    for (const [variable, start] of wanted) {
+      if (env(variable) !== undefined) continue;
       try {
-        process.kill(-chrome.process.pid!, "SIGKILL");
+        const browser = await start();
+        live.add(browser.process);
+        browsers.push(browser);
+        named[variable] = browser.endpoint;
+      } catch (e) {
+        const why = `no browser for its pages: ${(e as Error).message}`;
+        // Nobody reads a passed suite's log on GitHub, so a check skipped there is one nobody knows is missing.
+        if (onGithub) {
+          say(`${s.name} FAILED (${why})`);
+          return { name: s.name, ok: false, secs: "0", log: "", why };
+        }
+        say(`${s.name}: ${why}. Its checks there are skipped`);
+      }
+    }
+    return await runSuiteNow(s, { ...turnEnv, ...named });
+  } finally {
+    for (const { process: p } of browsers) {
+      live.delete(p);
+      try {
+        process.kill(-p.pid!, "SIGKILL");
       } catch {}
     }
     rmSync(profile, {
