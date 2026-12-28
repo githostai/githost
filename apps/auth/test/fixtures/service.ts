@@ -357,6 +357,7 @@ const identities = {
         createdAt: 0,
         lastUsedAt: null,
         standing: "good",
+        linkedBy: "person",
       },
     ],
   },

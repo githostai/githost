@@ -674,7 +674,8 @@ type LeakedAsk = (line: SignInD1.TokenLine) => Promise<ReadonlySet<string>>;
 /** A person's ways in, each with how it stands. */
 type Standing = Awaited<
   ReturnType<typeof SignInD1.selectIdentitiesOf>
->[number] & { readonly standing: Service.IdentityStanding };
+>[number] &
+  Pick<Service.Identity, "standing" | "linkedBy">;
 
 /**
  * The person's ways in and how each stands, as signing in judges it (LineageOps.requireNotPaused): one subrequest,
@@ -730,6 +731,7 @@ async function standingsOf(
   return mine.map((i) => ({
     ...i,
     standing: !isLeaked(i) ? "good" : givesWay(i) ? "paused" : "leaked",
+    linkedBy: own(i) ? "person" : "administrator",
   }));
 }
 
@@ -741,6 +743,7 @@ const identityView = (i: Standing): Service.Identity => ({
   createdAt: i.createdAt,
   lastUsedAt: i.lastUsedAt,
   standing: i.standing,
+  linkedBy: i.linkedBy,
 });
 
 /**
