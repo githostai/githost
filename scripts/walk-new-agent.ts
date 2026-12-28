@@ -81,16 +81,17 @@ export default async function walk({
   await says("what next", /What should it do\?/);
   await four("next");
   await page.getByRole("link", { name: "Not now" }).click();
+  await page.locator("#write-text").waitFor();
   await says("the way back", /scout has nothing to do yet\./);
   // Written in the message box instead: it says what a message isn't, and the words go along to the form.
-  await says("a message isn't on Home", /A message isn't on Home's list/);
+  await says("a message isn't on Home", /Messages aren't on Home's list/);
   await page.locator("#write-text").fill("Count the lamps on the pier");
   await page.getByRole("link", { name: "say what scout should do" }).click();
   await page.locator("#start-message").waitFor();
   await page.waitForTimeout(800);
   const along = await page.locator("#start-message").inputValue();
   check("the words go along", along === "Count the lamps on the pier", along);
-  await page.goBack();
+  await page.goto(`${base}/agents/mara/scout`);
   await page.locator("#write-text").fill("");
   await four("not-now");
   await page.getByRole("link", { name: "What should it do?" }).click();
@@ -103,6 +104,11 @@ export default async function walk({
   await box(1).fill("mara/garden harbor/host");
   await create();
   await page.waitForURL((url) => url.searchParams.get("made") === "1");
+  // Another owner's repository joins its list a moment after it's given, so the page is read again until it has.
+  for (let i = 0; i < 10 && !/Writes in .* and /.test(await main()); i++) {
+    await page.waitForTimeout(1000);
+    await page.reload();
+  }
   await says(
     "both are its",
     /Writes in (mara\/garden and harbor\/host|harbor\/host and mara\/garden)/,

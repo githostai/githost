@@ -152,7 +152,7 @@ const anyone = thread?.public === true || (thread === null && repos.length > 0 &
       <textarea id="write-text" name="text" rows={4} required maxlength="16384" placeholder={isMessage ? `Write to ${short}…` : thread !== null ? `Comment on ${cut}` : "What it's to do…"} aria-describedby="write-who" data-write data-placeholder-message={`Write to ${short}…`} data-placeholder-comment={thread !== null ? `Comment on ${cut}` : "What it's to do…"} data-offer={draft === "" && offer !== "" ? "" : undefined}>{draft === "" ? offer : draft}</textarea>
       {/* The one line that tells the two apart: who can read it. */}
       <span class="hint" id="write-who">
-        <span data-for="message" hidden={!isMessage}><ReadersLine short={short} above={above} writerAgent={writerAgent} />{firstJob !== undefined && <> A message isn't on Home's list of what you asked for. To find it there, <a href={firstJob}>say what {short} should do</a> instead. What you've typed goes along.</>}</span>
+        <span data-for="message" hidden={!isMessage}><ReadersLine short={short} above={above} writerAgent={writerAgent} />{firstJob !== undefined && <> Messages aren't on Home's list of what you asked for. For that, <a href={firstJob}>say what {short} should do</a>. What you've typed goes along.</>}</span>
         {canComment && (
           <span data-for="comment" hidden={isMessage}>
             {anyone ? "Anyone" : <>Anyone who can see {where}</>} can read this.{" "}
