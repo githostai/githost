@@ -11,7 +11,7 @@ import PageHeader from "../../components/PageHeader.astro";
 import Pagination from "../../components/Pagination.astro";
 import AskedRow from "../../components/home/AskedRow.astro";
 import { askedByMe, type LaterPage } from "../../lib/account/asked-by-me";
-import { byDayDone, restOf } from "../../lib/asked-list";
+import { asideWords, byDayDone, oldestOf, restOf } from "../../lib/asked-list";
 import { ASKED_PATH, plural } from "../../lib/format";
 import Layout from "../../layouts/Layout.astro";
 
@@ -22,7 +22,7 @@ const { searchParams } = Astro.url;
 const rest = restOf(searchParams.get("before") ?? "");
 const later: LaterPage | undefined = rest === undefined ? undefined : { list: searchParams.get("list") === "open" ? "open" : "done", rest };
 const { open, done, openRest, doneRest, unread, unasked } = await askedByMe(services, me.name, Astro.url.origin, later);
-/** What they gave up on themselves isn't left undone. */
+/** What they gave up on themselves, or ended with nobody known to have ended it, isn't left undone. */
 const undone = open.filter((a) => a.came !== "aside");
 const aside = open.filter((a) => a.came === "aside");
 const days = byDayDone(done);
@@ -47,13 +47,13 @@ const names = new Intl.ListFormat("en-US");
     )}
     {showsOpen && (open.length > 0 || openRest !== null) && (
       <section aria-labelledby="undone-h">
-        <h2 id="undone-h" class="ask-h">Not done<span class="ask-n">{later !== undefined ? "older" : openRest !== null ? (undone.length === 0 ? "" : `${plural(undone.length, "thing")} or more`) : plural(undone.length, "thing")}</span></h2>
+        <h2 id="undone-h" class="ask-h">Not done<span class="ask-n">{later !== undefined ? "older" : openRest !== null ? (undone.length === 0 ? "" : `${plural(undone.length, "thing")} or more`) : `${plural(undone.length, "thing")}${oldestOf(undone)}`}</span></h2>
         <Pagination label="Not done" newest={newest} older={nextOf("open", openRest)}>
-          {undone.length > 0 ? <ul class="sheet">{undone.map((a) => <AskedRow asked={a} online={false} when="date" />)}</ul> : (unread.length === 0 && <p class="hint">{openRest !== null ? "None of these. Older has more." : "Nothing is left to do."}</p>)}
+          {undone.length > 0 ? <ul class="sheet">{undone.map((a) => <AskedRow asked={a} online={false} when="words" />)}</ul> : (unread.length === 0 && <p class="hint">{openRest !== null ? "None of these. Older has more." : "Nothing is left to do."}</p>)}
           {aside.length > 0 && (
             <details class="ask-aside">
-              <summary>You put aside {plural(aside.length, "thing")}</summary>
-              <ul class="sheet">{aside.map((a) => <AskedRow asked={a} online={false} when="date" />)}</ul>
+              <summary>{asideWords(aside)}</summary>
+              <ul class="sheet">{aside.map((a) => <AskedRow asked={a} online={false} when="words" />)}</ul>
             </details>
           )}
         </Pagination>
@@ -67,7 +67,7 @@ const names = new Intl.ListFormat("en-US");
             <div>
               {/* With no count: a day may go on over the page. */}
               {d.day !== null && <h3 class="ask-day">{d.day}</h3>}
-              <ul class="sheet">{d.asked.map((a) => <AskedRow asked={a} online={online.has(a)} when="date" />)}</ul>
+              <ul class="sheet">{d.asked.map((a) => <AskedRow asked={a} online={online.has(a)} when="words" />)}</ul>
             </div>
           ))}
           {done.length === 0 && unread.length === 0 && <p class="hint">None of these. Older has more.</p>}

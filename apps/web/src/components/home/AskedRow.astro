@@ -3,7 +3,7 @@
  * One thing the reader asked an agent for, by their own words, and what came of it: in Home's list (Yours.astro) and on the
  * page with everything they've asked for (pages/agents/asked.astro), so that both say the same of it.
  *
- * @example <AskedRow asked={a} online when="date" />
+ * @example <AskedRow asked={a} online when="words" />
  */
 import type { Asked } from "../../lib/home/yours";
 import { agentShown } from "../../lib/format";
@@ -15,8 +15,8 @@ interface Props {
   asked: Asked;
   /** Says whether what finished it is online, in a request of its own (OnlineYet.astro): for the latest few. */
   online: boolean;
-  /** When it was asked: the time alone under the day it was asked, or the day. */
-  when?: "time" | "date";
+  /** When it was asked: the time alone under the day it was asked, or how long ago, which is what makes one look forgotten. */
+  when?: "time" | "words";
 }
 const { asked: a, online, when = "time" } = Astro.props;
 const agent = agentShown(a.agent, a.agent.split("/").at(0) ?? a.agent);

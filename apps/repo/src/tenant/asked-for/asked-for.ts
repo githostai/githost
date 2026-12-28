@@ -124,6 +124,12 @@ interface Own
   readonly place: Place;
   /** null: its agent is still on it, and is among `agents`. */
   readonly ended: Ended | null;
+  /**
+   * It isn't done, and there's nothing for the reader to find out or do: they put it aside themself, it was taken back, its
+   * agent was revoked, or retired by nobody githost knows. Each would stand among what isn't done for good, and a hundred
+   * of them hide the one that was forgotten. One that somebody else is known to have ended isn't: they may not know.
+   */
+  readonly aside?: true | undefined;
 }
 
 /** A page of what the reader asked for themselves (githost#1169). */

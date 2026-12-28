@@ -92,6 +92,17 @@ export const ASIDE = {
 } as const satisfies Readonly<Record<string, CameOf>>;
 
 /**
+ * What ended without being done where nobody is known to have ended it, on the page with everything the reader asked for
+ * (githost#1169): old, and nothing for them to find out, so it's folded there, in plain ink, with what they put aside.
+ */
+export const OVER = {
+  "taken-away": { came: "aside", says: "The job was taken back" },
+  retired: { came: "aside", says: "The agent has retired" },
+  claimed: { came: "aside", says: "The agent said it was done, and retired" },
+  revoked: { came: "aside", says: "The agent's access was revoked" },
+} as const satisfies Readonly<Record<string, CameOf>>;
+
+/**
  * How a request ended whose agent was taken off it. Said to be done and never answered (`claimed`) isn't "not done": nobody
  * looked. One the reader ended themself (`byYou`) went as they wanted, so it's no news of something gone wrong.
  */

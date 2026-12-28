@@ -176,6 +176,7 @@ export function yoursOf(from: {
     const { goal, login } = a;
     if (goal?.byYou !== true || goal.state === "done" || rows.has(login))
       continue;
+    const is = stands(a, goal.setAt);
     rows.set(login, {
       title: goal.sentence,
       href:
@@ -183,10 +184,13 @@ export function yoursOf(from: {
           ? accountPath(login, "agent")
           : issuePath(goal.on.repo, goal.on.number),
       agent: login,
-      ...stands(a, goal.setAt),
-      ...(a.rests !== null && a.rests.itsWords !== null
-        ? only(a.rests.itsWords.text)
-        : saidSince(from.said.get(login), goal.setAt)),
+      ...is,
+      // Not read yet, so what its agent says is about something else (githost#1169).
+      ...(is === CAME.unbegun
+        ? NONE
+        : a.rests !== null && a.rests.itsWords !== null
+          ? only(a.rests.itsWords.text)
+          : saidSince(from.said.get(login), goal.setAt)),
       work: null,
       askedAt: goal.setAt,
     });

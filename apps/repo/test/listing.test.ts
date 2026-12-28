@@ -2475,8 +2475,9 @@ describe("the owner's listing row", () => {
         })),
       ),
     );
-    const mayTell = declared(TENANT_ROUTES, "POST", "/replication/deliver");
-    expect(told.written).toBeLessThanOrEqual(mayTell.written);
+    // Nine each: one of them is the index on what its asker has that isn't done, which a change of state writes again
+    // (githost#1169). The route declares more for so many events.
+    expect(told.written).toBeLessThanOrEqual(turns * 9);
     await sends("done", A.person);
     expect(await back()).toEqual([]);
     await leads(A.person);

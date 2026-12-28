@@ -595,6 +595,15 @@ function selectRetiredAt(sql: SqlStorage, accountId: number): number | null {
   );
 }
 
+/** Whether the account is revoked, as heard here. */
+const isRevoked = (sql: SqlStorage, accountId: number): boolean =>
+  sql
+    .exec(
+      "SELECT 1 FROM accounts WHERE account_id = ? AND revoked_at IS NOT NULL",
+      accountId,
+    )
+    .toArray().length > 0;
+
 /** Who retired the account; null where nobody did, or that isn't known here. */
 function selectRetiredBy(sql: SqlStorage, accountId: number): number | null {
   return (
@@ -931,6 +940,7 @@ export {
   selectSince,
   selectRetiredAt,
   selectRetiredBy,
+  isRevoked,
   selectRetired,
   selectAssigned,
   setChecks,

@@ -4,9 +4,23 @@ import type * as Tenant from "@githost/repo/tenant";
 import type { Stands } from "@githost/lib/standing";
 import { askShown } from "./account/ask-words.ts";
 import { shownPaths } from "./account/shows-done.ts";
-import { CAME, cameOf, endedWithout, type CameOf } from "./came-of.ts";
+import {
+  ASIDE,
+  CAME,
+  cameOf,
+  endedWithout,
+  OVER,
+  type CameOf,
+} from "./came-of.ts";
 import { gist } from "./feedrows.ts";
-import { accountPath, currentZone, dayHeading, goalSetPath } from "./format.ts";
+import {
+  accountPath,
+  currentZone,
+  dayHeading,
+  goalSetPath,
+  plural,
+  relativeWords,
+} from "./format.ts";
 import { type Asked, doneWords, farWords } from "./home/yours.ts";
 import { statusWords } from "./status-html.ts";
 
@@ -39,7 +53,7 @@ const orderOf = (list: List, p: Place): number =>
   list === "open" ? p.id : (p.at ?? -1);
 
 /**
- * The owners' pages as one, the latest first, at most `most` beside those the reader put aside themself, and where each owner's list goes on after it: none for a
+ * The owners' pages as one, the latest first, at most `most` beside those put aside (Own's `aside`), and where each owner's list goes on after it: none for a
  * list that ends. Nothing is shown from before where some owner's reading stopped, since that owner may have more from
  * between. So a page may hold less than `most`, or nothing, and still have one after it. An owner that couldn't be read is
  * asked again from the same place by the next page, so what's its isn't lost from all of them: it comes late instead.
@@ -72,7 +86,7 @@ export function asOne(
     .toSorted((a, b) => b.at - a.at)
     .filter(({ job }) => {
       if (counted === most) return false;
-      if (job.byYou !== true) counted++;
+      if (job.aside !== true) counted++;
       return true;
     });
   return {
@@ -134,13 +148,15 @@ const UNSAID: CameOf = { came: "going", says: "Not done yet" };
 /** What came of one, as Home says it. */
 function came(job: Own, on: StillOn | undefined, viewerId: number): CameOf {
   if (job.ended === "done") return CAME.done;
+  const claimed =
+    job.claim !== null && (job.called === null || job.claim.at > job.called.at);
+  if (job.aside === true && job.byYou !== true) {
+    if (job.ended === null) return OVER.revoked;
+    if (job.ended === "taken-away") return OVER["taken-away"];
+    return claimed ? OVER.claimed : OVER.retired;
+  }
   if (job.ended !== null)
-    return endedWithout(
-      job.ended,
-      job.claim !== null &&
-        (job.called === null || job.claim.at > job.called.at),
-      job.byYou === true,
-    );
+    return endedWithout(job.ended, claimed, job.byYou === true);
   if (on === undefined) return UNSAID;
   return on.saysDone
     ? CAME.check
@@ -155,6 +171,8 @@ function wordsOf(
 ): Pick<Asked, "words" | "whole"> {
   if (is === CAME.asks && on?.question != null)
     return { words: askShown(statusWords(on.question)), whole: null };
+  // It hasn't read what it was asked, so what it says is about something else.
+  if (is === CAME.unbegun) return { words: null, whole: null };
   // Its last words are kept with a job once it's over. Until then they're the agent's, and from before it was asked
   // they're about another job.
   const now = on?.said ?? null;
@@ -237,4 +255,20 @@ export function byDayDone(
           : dayHeading(at, now),
     ),
   ].map(([day, of]) => ({ day, asked: of.map((d) => d.row) }));
+}
+
+/** The fold with those put aside: the reader's own doing, or some that ended with nobody known to have ended them. */
+export const asideWords = (aside: readonly Asked[]): string =>
+  aside.every((a) =>
+    Object.values<CameOf>(ASIDE).some((o) => o.says === a.says),
+  )
+    ? `You put aside ${plural(aside.length, "thing")}`
+    : `${String(aside.length)} more ended without being done`;
+
+/** How long ago the first of them was asked, where that's a day or more: age is what makes a request look forgotten. */
+export function oldestOf(asked: readonly Asked[], now = Date.now()): string {
+  const at = Math.min(...asked.map((a) => a.askedAt ?? now));
+  return now - at < 86_400_000
+    ? ""
+    : `, the oldest asked ${relativeWords(at, now)}`;
 }

@@ -1919,3 +1919,98 @@ it("finds what somebody forgot behind all they put aside themself, on the first 
     declared(TENANT_ROUTES, "GET", "/agents/asked").read,
   );
 });
+
+it("puts aside what ended with nobody known to have ended it, and not what somebody else ended (githost#1169)", async () => {
+  const mine = await person(MINE);
+  const others: Record<string, number> = {};
+  for (const name of ["unknown", "theirs", "revoked", "taken"])
+    others[name] = await agentOf([MINE], "Rest");
+  const idOf = (name: string): number => others[name] ?? 0;
+  const from = Date.now() + 60_000;
+  await inOrg((sql) => {
+    Object.entries(others).forEach(([name, id], i) => {
+      const on = name === "revoked" ? 1 : 0;
+      sql.exec("DELETE FROM job WHERE account_id = ?", id);
+      sql.exec(
+        "INSERT INTO job (id, account_id, set_at, set_by, words, now, state) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (from + i) * 512,
+        id,
+        from + i,
+        MINE,
+        `Ended: ${name}`,
+        on,
+        name === "taken" ? "cleared" : on === 1 ? "working" : "idle",
+      );
+    });
+    sql.exec(
+      "UPDATE accounts SET retired_at = 5, retired_by = NULL WHERE account_id = ?",
+      idOf("unknown"),
+    );
+    sql.exec(
+      "UPDATE accounts SET retired_at = 5, retired_by = ? WHERE account_id = ?",
+      THEIRS,
+      idOf("theirs"),
+    );
+    sql.exec(
+      "UPDATE accounts SET revoked_at = 5 WHERE account_id = ?",
+      idOf("revoked"),
+    );
+  });
+  const { jobs } = await ownPage(mine, "open", 50);
+  expect(
+    Object.fromEntries(
+      jobs
+        .filter((j) => j.words.startsWith("Ended: "))
+        .map((j) => [j.words.slice(7), [j.ended, j.aside === true]]),
+    ),
+  ).toEqual({
+    unknown: ["retired", true],
+    theirs: ["retired", false],
+    revoked: [null, true],
+    taken: ["taken-away", true],
+  });
+});
+
+it("reads no more than it declares where fifty are under way among all that were put aside (githost#1169)", async () => {
+  const mine = await person(MINE);
+  const busy = await agentOf([MINE], "Rest");
+  const team = await Promise.all(
+    Array.from({ length: 50 }, () => agentOf([MINE], "Rest")),
+  );
+  const from = Date.now() + 3_600_000;
+  await inOrg((sql) => {
+    // Three put aside before each that's under way.
+    for (let i = 0; i < 200; i++) {
+      const under = i % 4 === 0 ? team[i / 4] : undefined;
+      if (under !== undefined)
+        sql.exec("DELETE FROM job WHERE account_id = ?", under);
+      sql.exec(
+        "INSERT INTO job (id, account_id, set_at, set_by, words, now, state) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (from + i) * 512,
+        under ?? busy,
+        from + i,
+        MINE,
+        `Task number ${String(i)} of ${String(i * 7)}`,
+        under === undefined ? 0 : 1,
+        under === undefined ? "idle" : "working",
+      );
+    }
+    // Which takes the place of the busy agent's last.
+    sql.exec(
+      "INSERT INTO job (id, account_id, set_at, set_by, words, now, state) VALUES (?, ?, ?, ?, 'And rest', 0, 'done')",
+      (from + 300) * 512,
+      busy,
+      from + 300,
+      MINE,
+    );
+  });
+  let page: AskedFor.OwnPage | undefined;
+  const cost = await ownRowsOf(org, async () => {
+    page = await ownPage(mine, "open", 50);
+  });
+  expect(page?.agents).toHaveLength(50);
+  expect(page?.jobs).toHaveLength(200);
+  expect(cost.read, JSON.stringify(cost)).toBeLessThanOrEqual(
+    declared(TENANT_ROUTES, "GET", "/agents/asked").read,
+  );
+});

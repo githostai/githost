@@ -49,7 +49,7 @@ const LEFT_ROWS = 160;
 /** The most of a reader's own that one page of all they asked for reads (githost#1169). */
 const OWN = 50;
 /**
- * How many of what isn't done it reads for each one it's asked for: those the reader put aside themself stand among them,
+ * How many of what isn't done it reads for each one it's asked for: those that are put aside (Own's `aside`) stand among them,
  * and a page full of those would hide the one they forgot.
  */
 const PAST_ASIDE = 4;
@@ -576,7 +576,7 @@ function placeOf(job: AskedFor.Kept): AskedFor.Place {
 
 /**
  * GET /agents/asked: a page of what the reader asked for themselves here, of whichever agent (githost#1169): what isn't
- * done, those asked last first, or what is, those done last first. What they put aside themself comes with the rest, and
+ * done, those asked last first, or what is, those done last first. What's put aside comes with the rest, and
  * doesn't count towards how many are asked for. One they may no longer read isn't there, nor told of;
  * one asked again of the same agent in nearly the same words is there as that.
  */
@@ -618,7 +618,13 @@ async function own(
     const { claim, called, said, ...job } = jobOf(sql, j);
     const ended = j.now && j.state !== "done" ? null : job.ended;
     const byThem = ended !== null && endedByThem(sql, j, ended, next);
-    if (!byThem) counted++;
+    const aside =
+      byThem ||
+      ended === "taken-away" ||
+      (ended === "retired" &&
+        DirectorySql.selectRetiredBy(sql, j.accountId) === null) ||
+      (ended === null && DirectorySql.isRevoked(sql, j.accountId));
+    if (!aside) counted++;
     jobs.push({
       place: placeOf(j),
       accountId: j.accountId,
@@ -627,6 +633,7 @@ async function own(
       issue: issueOf(j),
       ended,
       ...(byThem ? { byYou: true } : {}),
+      ...(aside ? { aside } : {}),
       claim,
       called,
       shown: called?.verdict === "done" ? shownBy(called) : null,

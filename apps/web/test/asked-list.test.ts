@@ -3,9 +3,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type * as Tenant from "@githost/repo/tenant";
 import {
+  asideWords,
   askedRow,
   asOne,
   byDayDone,
+  oldestOf,
   type GoesOn,
   type OwnerPage,
   restOf,
@@ -170,7 +172,9 @@ void test("an owner that answered, with nothing shown yet, isn't asked as for th
 });
 
 void test("what the reader put aside doesn't push what they forgot to a later page", () => {
-  const aside = [9, 8, 7, 6].map((n) => job(n, 1, { byYou: true }));
+  const aside = [9, 8, 7, 6].map((n) =>
+    job(n, 1, { byYou: true, aside: true }),
+  );
   const all = [...aside, job(5, 1), job(4, 1), job(3, 1)];
   const one = asOne(
     "open",
@@ -194,7 +198,23 @@ void test("a row says what came of it, as Home does", () => {
   const says = (over: Partial<Own>, its?: StillOn) =>
     askedRow(job(1, 1, over), "mara/tides", its, 5, "https://githost.ai");
   assert.equal(says({})?.says, "Done");
-  assert.equal(says({ ended: "replaced", byYou: true })?.came, "aside");
+  assert.equal(
+    says({ ended: "replaced", byYou: true, aside: true })?.says,
+    "You gave the agent another job",
+  );
+  // Ended with nobody known to have ended it, it's no news of something gone wrong.
+  for (const [over, words] of [
+    [{ ended: "retired" }, "The agent has retired"],
+    [
+      { ended: "retired", claim: { at: 3, evidence: [] } },
+      "The agent said it was done, and retired",
+    ],
+    [{ ended: "taken-away" }, "The job was taken back"],
+    [{ ended: null }, "The agent's access was revoked"],
+  ] as const) {
+    const row = says({ ...over, aside: true });
+    assert.deepEqual([row?.came, row?.says], ["aside", words]);
+  }
   assert.equal(
     says({ ended: "replaced" })?.says,
     "Not done: the agent was given another job",
@@ -243,6 +263,13 @@ void test("a row says what came of it, as Home does", () => {
   // Said before it was asked, it's of another job.
   assert.equal(says({ ended: null, setAt: 1_600 }, now)?.words, null);
   assert.equal(
+    says(
+      { ended: null },
+      on({ unread: true, said: { text: "Other work.", at: 1_500 } }),
+    )?.words,
+    null,
+  );
+  assert.equal(
     says({ ended: null }, on({ unread: true }))?.says,
     "Hasn't begun on it",
   );
@@ -283,4 +310,20 @@ void test("what's done is under the day it was done, and what nobody knows the d
     byDayDone(done, now).map((d) => [d.day, d.asked.length]),
     [[null, 4]],
   );
+});
+
+void test("the fold and the heading say what's so of all of them", () => {
+  const row = (over: Partial<Own>) => {
+    const r = askedRow(job(1, 1, over), "mara/tides", undefined, 5, "");
+    assert.ok(r !== undefined);
+    return r;
+  };
+  const mine = row({ ended: "replaced", byYou: true, aside: true });
+  const nobodys = row({ ended: "retired", aside: true });
+  assert.equal(asideWords([mine]), "You put aside 1 thing");
+  assert.equal(asideWords([mine, nobodys]), "2 more ended without being done");
+  const day = 86_400_000;
+  const now = 1_000 + 3 * day;
+  assert.match(oldestOf([mine], now), /^, the oldest asked 3\sdays ago$/);
+  assert.equal(oldestOf([mine], 1_000 + day / 2), "");
 });
