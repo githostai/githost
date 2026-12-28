@@ -2393,7 +2393,8 @@ describe("the owner's listing row", () => {
       ((await ask()).led.asked ?? []).map((a) => a.accountId);
     const asksFor = (state: string, by: number, days = 1) =>
       within((sql) => {
-        const then = Date.now() - days * 24 * 3_600_000;
+        // A minute past the day: at exactly a day it's still on its way, or not, by the millisecond.
+        const then = Date.now() - days * 24 * 3_600_000 - 60_000;
         sql.exec(
           "UPDATE agent_listing SET goal_state = ?, goal_sentence = 'Name it', goal_set_by = ?, goal_set_at = ?, called_at = NULL, goal_said = NULL, changed_at = ? WHERE account_id = ?",
           state,
