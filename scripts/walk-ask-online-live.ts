@@ -120,21 +120,19 @@ export default async function walk(w: LiveWalk): Promise<void> {
         await shot(`${name}-${String(width)}-${colorScheme}`);
       }
   };
-  /** Every deployment to production that has succeeded, of those there are. */
+  /** The newest deployment to production, once it has succeeded: the one before it no longer says so. */
   const online = async (): Promise<number> => {
-    const all = (await must(
+    const [newest] = (await must(
       "GET",
       `/repos/${repo}/deployments?environment=production`,
     )) as unknown[];
-    let n = 0;
-    for (const d of all.slice(0, 3)) {
-      const [last] = (await must(
-        "GET",
-        `/repos/${repo}/deployments/${String(field(d, "id"))}/statuses`,
-      )) as unknown[];
-      if (field(last, "state") === "success") n += 1;
-    }
-    return n;
+    if (newest === undefined) return 0;
+    const id = Number(field(newest, "id"));
+    const [last] = (await must(
+      "GET",
+      `/repos/${repo}/deployments/${String(id)}/statuses`,
+    )) as unknown[];
+    return field(last, "state") === "success" ? id : 0;
   };
   const putOnline = async (): Promise<void> => {
     const before = await online();
@@ -145,13 +143,13 @@ export default async function walk(w: LiveWalk): Promise<void> {
       { ref: "main" },
     );
     let now = before;
-    for (let i = 0; i < 80 && now <= before; i++) {
+    for (let i = 0; i < 80 && (now === 0 || now === before); i++) {
       await page.waitForTimeout(4_000);
       now = await online();
     }
     check(
       "the workflow puts it online",
-      now > before,
+      now !== 0 && now !== before,
       `${String(Math.round((Date.now() - from) / 1000))} s`,
     );
   };
