@@ -7827,4 +7827,33 @@ describe("a key in what somebody writes (githost#1168)", () => {
     expect(stranger.status).toBe(403);
     expect(messageOf(stranger)).not.toContain("Stripe");
   });
+
+  it("finds a new key past more old ones than a refusal names, and lets the old ones be taken out", async () => {
+    const { stub } = await repo("public", fakes());
+    // As an import or an earlier release left it: more keys than are named at once, stored without being looked at.
+    const old = Array.from(
+      { length: 40 },
+      (_, i) =>
+        "sk_live_" + "aB3dE5fG7hJ9kLmNpQrStU" + String(i).padStart(2, "0"),
+    );
+    await call(stub, OWNER, "POST", "/issues", { title: "Online" });
+    await runInDurableObject(stub, (_, state) => {
+      state.storage.sql.exec(
+        "UPDATE issues SET body = ? WHERE number = 1",
+        old.join("\n"),
+      );
+    });
+    const edit = (lines: readonly string[]) =>
+      call(stub, OWNER, "PATCH", "/issues/1", { body: lines.join("\n") });
+    const added = await edit([...old, KEY]);
+    expect(added.status).toBe(422);
+    expect(messageOf(added)).toContain(
+      "Stripe API Key in its description line 41",
+    );
+    const own = "ghp_" + "a".repeat(43) + ".1.42";
+    const ours = await edit([...old, own]);
+    expect(ours.status).toBe(422);
+    expect(messageOf(ours)).toContain("a githost credential");
+    expect((await edit(old.slice(0, 39))).status).toBe(200);
+  });
 });

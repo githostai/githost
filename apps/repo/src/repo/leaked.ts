@@ -65,7 +65,7 @@ function foundIn(
 
 /**
  * The tokens in a commit's own bytes, before it's made (commits-ops.ts): its message and each file's new
- * content, at most MAX_LEAKS distinct in all. Each by its file's path; `object` names the file, since no
+ * content, at most `limit` distinct in all. Each by its file's path; `object` names the file, since no
  * object exists yet.
  */
 async function inFiles(
@@ -74,16 +74,17 @@ async function inFiles(
     readonly path: string;
     readonly content: Uint8Array | null;
   }[],
+  limit: number = MAX_LEAKS,
 ): Promise<Found | null> {
   const seen = new Map<string, TokensFound>();
   let more = false;
   const look = async (bytes: Uint8Array, path: string | null) => {
-    const found = findLeaks(bytes, MAX_LEAKS);
+    const found = findLeaks(bytes, limit);
     more ||= found.more;
     for (const l of found.leaks) {
       const hash = await credentialHash(l.token);
       if (seen.has(hash)) continue;
-      if (seen.size === MAX_LEAKS) {
+      if (seen.size === limit) {
         more = true;
         return;
       }
@@ -226,7 +227,7 @@ const latin1 = new TextDecoder("latin1");
 
 /**
  * Other services' keys in a commit's message and each file's new content (lib's outside-tokens.ts), at most
- * MAX_LEAKS distinct, each where it was first seen; and whether there were more.
+ * `limit` distinct, each where it was first seen; and whether there were more.
  */
 async function outsideInFiles(
   message: string,
@@ -234,6 +235,7 @@ async function outsideInFiles(
     readonly path: string;
     readonly content: Uint8Array | null;
   }[],
+  limit: number = MAX_LEAKS,
 ): Promise<{ found: OutsideFound[]; more: boolean }> {
   const seen = new Map<string, OutsideFound>();
   let more = false;
@@ -243,7 +245,7 @@ async function outsideInFiles(
         latin1.decode(bytes.subarray(k.start, k.end)),
       );
       if (seen.has(hash)) continue;
-      if (seen.size === MAX_LEAKS) {
+      if (seen.size === limit) {
         more = true;
         return;
       }

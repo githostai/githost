@@ -5,6 +5,7 @@
 //
 // Only a key that's new to the text is refused. An old one, from an import or from before this, would otherwise stop
 // every later edit, by somebody who didn't write it too, and an edit that takes a key out has to go in.
+import { MAX_LEAKS } from "@githost/lib/leaked";
 import type * as Issues from "../issues/issues.ts";
 import * as Leaked from "./leaked.ts";
 import { JOB_ID, MODS_ID } from "@githost/directory/read";
@@ -19,22 +20,18 @@ interface Written {
 
 const utf8 = new TextEncoder();
 
-/** The hashes of every key in `text`, githost's own and other services', and whether it holds more than are told apart. */
-async function hashesIn(
-  text: string,
-): Promise<{ hashes: readonly string[]; more: boolean }> {
-  const files = [{ path: "", content: utf8.encode(text) }];
+/**
+ * Every key in the texts, githost's own and other services'. All of them, where a commit's scan stops at MAX_LEAKS: past
+ * so many old ones, a new one would go in unseen. A text's own length bounds it.
+ */
+async function keysIn(
+  files: readonly { readonly path: string; readonly content: Uint8Array }[],
+) {
   const [own, outside] = await Promise.all([
-    Leaked.inFiles("", files),
-    Leaked.outsideInFiles("", files),
+    Leaked.inFiles("", files, Infinity),
+    Leaked.outsideInFiles("", files, Infinity),
   ]);
-  return {
-    hashes: [
-      ...(own?.tokens ?? []).map((t) => t.hash),
-      ...outside.found.map((k) => k.hash),
-    ],
-    more: own?.more === true || outside.more,
-  };
+  return { own: own?.tokens ?? [], outside: outside.found };
 }
 
 /**
@@ -55,34 +52,29 @@ async function refuseInWords(
       : [{ path: t.where, content: utf8.encode(t.now) }],
   );
   if (files.length === 0) return;
-  const [own, outside] = await Promise.all([
-    Leaked.inFiles("", files),
-    Leaked.outsideInFiles("", files),
-  ]);
-  if (own === null && outside.found.length === 0) return;
+  const written = await keysIn(files);
+  if (written.own.length === 0 && written.outside.length === 0) return;
   // What the texts said before is read only here, since nearly none holds a key.
   const before = new Set<string>();
-  // One with too many to tell apart can still be edited, or nobody could take them out.
-  let many = false;
   for (const t of texts)
     if (typeof t.was === "string") {
-      const held = await hashesIn(t.was);
-      for (const hash of held.hashes) before.add(hash);
-      many ||= held.more;
+      const held = await keysIn([{ path: "", content: utf8.encode(t.was) }]);
+      for (const k of [...held.own, ...held.outside]) before.add(k.hash);
     }
-  const tokens = (own?.tokens ?? []).filter((t) => !before.has(t.hash));
-  if (own !== null && (tokens.length > 0 || (own.more && !many)))
+  const own = written.own.filter((t) => !before.has(t.hash));
+  if (own.length > 0)
     throw await Leaked.refusal(
       access,
-      { tokens, more: own.more && !many },
+      { tokens: own.slice(0, MAX_LEAKS), more: own.length > MAX_LEAKS },
       what,
     );
+  const outside = written.outside.filter((k) => !before.has(k.hash));
   const { accountId } = acting.actor;
   const refusal = await Leaked.outsideRefusal(
     access,
     {
-      found: outside.found.filter((k) => !before.has(k.hash)),
-      more: outside.more && !many,
+      found: outside.slice(0, MAX_LEAKS),
+      more: outside.length > MAX_LEAKS,
     },
     // A job and a mod have no account to take a bypass with.
     accountId === JOB_ID || accountId === MODS_ID ? null : accountId,
