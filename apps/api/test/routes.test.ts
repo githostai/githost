@@ -292,6 +292,8 @@ interface Case {
   readonly name: string;
   /** Exactly the bound: the worst case reaches it. */
   readonly exact: boolean;
+  /** Of an exact one's bound, what's kept for its Reads' retries, which a directory that answers in time never needs. */
+  readonly spare?: number | undefined;
   run(): Promise<FakeWorld>;
 }
 
@@ -4320,6 +4322,7 @@ const CASES: readonly Case[] = [
       route: base + "/:runner_id/workflows" + suffix,
       name: "a computer's workflow repositories",
       exact: true,
+      spare: REQUEST_RETRIES,
       async run() {
         const offered = {
           repoId: 700,
@@ -6019,7 +6022,7 @@ describe("each route's subrequest bound", () => {
         boundOf(c.method, c.route) +
         (refused ? REFUSAL_CALLS : 0) +
         (beside ? BESIDE_CALLS : 0);
-      if (c.exact) expect(w.subrequests()).toBe(bound);
+      if (c.exact) expect(w.subrequests()).toBe(bound - (c.spare ?? 0));
       else expect(w.subrequests()).toBeLessThanOrEqual(bound);
     });
 
@@ -6825,7 +6828,7 @@ describe("each route's subrequest bound", () => {
     });
   });
 
-  it("the bounds: agents 1, repos 4, log 2, sign-in links 4, the instance lists 5, kept expiry 6, a restored grant 7, a recovery 7, GraphQL 20, a start's secrets 52, api's most; then a pull request with its body rendered", () => {
+  it("the bounds: agents 1, repos 4, log 2, sign-in links 4, the instance lists 5, kept expiry 6, a restored grant 7, a recovery 7, GraphQL 21, a start's secrets 52, api's most with its retries 54; then a pull request with its body rendered", () => {
     expect(
       Object.fromEntries(
         API_ROUTES.filter((r) => !r.path.startsWith("/api/v3/")).map((r) => [
@@ -6835,24 +6838,24 @@ describe("each route's subrequest bound", () => {
       ),
     ).toEqual({
       "POST /acceptance/agents": 1,
-      "GET /api/accounts/:login/keys": 6,
-      "POST /api/accounts/:login/keys": 8,
-      "GET /api/accounts/:login/keys/:name": 6,
-      "PUT /api/accounts/:login/keys/:name": 6,
-      "DELETE /api/accounts/:login/keys/:name": 5,
-      "GET /api/accounts/:login/keys/:name/uses": 6,
-      "PUT /api/accounts/:login/keys/:name/agents/:agent": 7,
-      "DELETE /api/accounts/:login/keys/:name/agents/:agent": 6,
-      "PUT /api/accounts/:login/keys/:name/repositories/:repo": 7,
-      "DELETE /api/accounts/:login/keys/:name/repositories/:repo": 6,
-      "GET /api/accounts/:login/keys/asks": 5,
-      "GET /api/repos/:owner/:repo/keys/asks/:id": 5,
-      "GET /api/accounts/:login/keys/asks/:id": 6,
-      "PUT /api/accounts/:login/keys/asks/:id": 6,
-      "DELETE /api/accounts/:login/keys/asks/:id": 5,
-      "POST /api/keys/asks": 5,
-      "PUT /api/keys/:name/agents/:agent": 5,
-      "DELETE /api/keys/:name/agents/:agent": 5,
+      "GET /api/accounts/:login/keys": CALLER + 3,
+      "POST /api/accounts/:login/keys": CALLER + 5,
+      "GET /api/accounts/:login/keys/:name": CALLER + 3,
+      "PUT /api/accounts/:login/keys/:name": CALLER + 3,
+      "DELETE /api/accounts/:login/keys/:name": CALLER + 2,
+      "GET /api/accounts/:login/keys/:name/uses": CALLER + 3,
+      "PUT /api/accounts/:login/keys/:name/agents/:agent": CALLER + 4,
+      "DELETE /api/accounts/:login/keys/:name/agents/:agent": CALLER + 3,
+      "PUT /api/accounts/:login/keys/:name/repositories/:repo": CALLER + 4,
+      "DELETE /api/accounts/:login/keys/:name/repositories/:repo": CALLER + 3,
+      "GET /api/accounts/:login/keys/asks": CALLER + 2,
+      "GET /api/repos/:owner/:repo/keys/asks/:id": CALLER + 2,
+      "GET /api/accounts/:login/keys/asks/:id": CALLER + 3,
+      "PUT /api/accounts/:login/keys/asks/:id": CALLER + 3,
+      "DELETE /api/accounts/:login/keys/asks/:id": CALLER + 2,
+      "POST /api/keys/asks": CALLER + 2,
+      "PUT /api/keys/:name/agents/:agent": CALLER + 2,
+      "DELETE /api/keys/:name/agents/:agent": CALLER + 2,
       "POST /acceptance/repos": 4,
       "GET /tunnels/:tunnel_id": TunnelsRest.BOUNDS.tunnelCall,
       "GET /tunnels/:tunnel_id/ports": 1,
@@ -6866,8 +6869,8 @@ describe("each route's subrequest bound", () => {
       "GET /api/admin/agents": 4 + REQUEST_RETRIES,
       "GET /api/admin/export/accounts": 4 + REQUEST_RETRIES,
       "POST /api/admin/repos/:repo/kept/expire": 5 + REQUEST_RETRIES,
-      "POST /api/admin/projects/:project_id/retell": 5,
-      "GET /api/admin/projects/:project_id/retell": 5,
+      "POST /api/admin/projects/:project_id/retell": CALLER + 2,
+      "GET /api/admin/projects/:project_id/retell": CALLER + 2,
       "POST /api/admin/repos/:repo/retell": 5 + REQUEST_RETRIES,
       "GET /api/admin/repos/:repo/retell": 5 + REQUEST_RETRIES,
       "GET /api/admin/repos/:repo/reclaim": 5 + REQUEST_RETRIES,
@@ -7005,7 +7008,7 @@ describe("each route's subrequest bound", () => {
           return [m + " /api/runner/ci/jobs/:repoId/:jobId" + suffix, 1];
         }),
       ),
-      "POST /api/graphql": 20,
+      "POST /api/graphql": 21,
       ...Object.fromEntries(
         ["/api/repos/:owner/:repo/imports"].flatMap((p) => [
           ["POST " + p, CALLER + 1],
@@ -7038,6 +7041,6 @@ describe("each route's subrequest bound", () => {
       GRAPHQL_SUBREQUESTS,
     );
     // An agent's start with no goal, which asks where it may write (githost#755).
-    expect(apiMaxSubrequests()).toBe(52);
+    expect(apiMaxSubrequests()).toBe(52 + REQUEST_RETRIES);
   });
 });

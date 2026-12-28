@@ -44,11 +44,11 @@ const underRepo = (path: string): boolean =>
 
 /**
  * POST /api/graphql's bound: the most any query's plan may make (graphql-plan.ts refuses a plan
- * past it before any call), the caller's three and opening its repositories included. 11 for what a
+ * past it before any call), the caller's four (CALLER_CALLS) and opening its repositories included. 12 for what a
  * request asks about the repositories it names, and 9 for its issues' links to others
  * (graphql-sources.ts LINKS_ELSEWHERE), which almost none has.
  */
-const GRAPHQL_SUBREQUESTS = 11 + 9;
+const GRAPHQL_SUBREQUESTS = 12 + 9;
 
 /** An agent's start: the keys objects of this many repositories, at most (runner/start-keys.ts). */
 const SESSION_REPOS = 8;
@@ -5556,7 +5556,7 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/api/v3/user/runners/:runner_id/workflows",
     accepts: [raw],
-    subrequests: CALLER_CALLS + 1,
+    subrequests: CALLER_CALLS + 2,
     summary:
       "The repositories whose self-hosted workflow jobs a computer takes (githost#463): its queue's list (1), the names (1).",
   },
@@ -5565,7 +5565,7 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     method: "PUT",
     path: "/api/v3/user/runners/:runner_id/workflows/:owner/:repo",
     accepts: [raw],
-    subrequests: CALLER_CALLS + 4,
+    subrequests: CALLER_CALLS + 5,
     summary:
       "Offer a computer for a repository's self-hosted workflow jobs, as whoever added it and an admin of the repository: auth's list for who added it and the queue's list together (2), the repository from the directory (1), the repository's list (1), then the queue's (1). 404 for a repository they can't see.",
   },
@@ -5574,7 +5574,7 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     method: "DELETE",
     path: "/api/v3/user/runners/:runner_id/workflows/:owner/:repo",
     accepts: [raw],
-    subrequests: CALLER_CALLS + 3,
+    subrequests: CALLER_CALLS + 4,
     summary:
       "Take a repository off a computer: the queue's list (1), the repository from the directory when the list doesn't name it (1), the queue's (1), then the repository's list (1). 204.",
   },
@@ -5808,7 +5808,7 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/api/v3/orgs/:org/runners/:runner_id/workflows",
     accepts: [raw],
-    subrequests: CALLER_CALLS + 2,
+    subrequests: CALLER_CALLS + 3,
     summary:
       "The repositories whose self-hosted workflow jobs a computer takes (githost#463): its queue's list (1), an org's id from the directory (1), the names (1).",
   },
@@ -5817,7 +5817,7 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     method: "PUT",
     path: "/api/v3/orgs/:org/runners/:runner_id/workflows/:owner/:repo",
     accepts: [raw],
-    subrequests: CALLER_CALLS + 5,
+    subrequests: CALLER_CALLS + 6,
     summary:
       "Offer a computer for a repository's self-hosted workflow jobs, as whoever added it and an admin of the repository: auth's list for who added it and the queue's list together (2), an org's id from the directory (1), the repository from the directory (1), the repository's list (1), then the queue's (1). 404 for a repository they can't see.",
   },
@@ -5826,7 +5826,7 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     method: "DELETE",
     path: "/api/v3/orgs/:org/runners/:runner_id/workflows/:owner/:repo",
     accepts: [raw],
-    subrequests: CALLER_CALLS + 4,
+    subrequests: CALLER_CALLS + 5,
     summary:
       "Take a repository off a computer: the queue's list (1), an org's id from the directory (1), the repository from the directory when the list doesn't name it (1), the queue's (1), then the repository's list (1). 204.",
   },
@@ -7444,16 +7444,23 @@ const API_ROUTES: readonly Route[] = [
   ...TUNNEL_ROUTES,
 ];
 
-/** api's `limits.subrequests`: its worst route. */
+/**
+ * api's `limits.subrequests`: its worst route, and what its one Reads of the directory may add (d1.ts
+ * REQUEST_RETRIES). A route with a caller counts those already (CALLER_CALLS). A computer's (/api/runner) don't,
+ * and the fullest of them, an agent's start, is the worst of all.
+ */
 function apiMaxSubrequests(): number {
-  return Math.max(
-    maxSubrequests(API_ROUTES, []),
-    maxSubrequests(
-      API_ROUTES.filter((r) => underRepo(r.path)),
-      [],
-    ) +
-      REFUSAL_CALLS +
-      BESIDE_CALLS,
+  return (
+    REQUEST_RETRIES +
+    Math.max(
+      maxSubrequests(API_ROUTES, []),
+      maxSubrequests(
+        API_ROUTES.filter((r) => underRepo(r.path)),
+        [],
+      ) +
+        REFUSAL_CALLS +
+        BESIDE_CALLS,
+    )
   );
 }
 
