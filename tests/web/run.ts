@@ -10473,6 +10473,53 @@ export function register(on) {
           i.reactions.eyes === 1,
         `issue ${JSON.stringify({ c: i.comments, l: i.labels, a: i.assignees, r: i.reactions })}`,
       );
+      // A form drawn before others changed the same lists does only what was changed in it (githost#1170).
+      const drawn = (html: string, name: string): string =>
+        must(
+          new RegExp(`name="${name}" value="([^"]*)"`).exec(html)?.[1],
+          `the page has no ${name}`,
+        )
+          .replaceAll("&quot;", '"')
+          .replaceAll("&#34;", '"');
+      const old = (await b.get(page)).html;
+      await api(
+        "POST",
+        `/api/v3/repos/acceptance/atlas/issues/${issueN}/labels`,
+        {
+          auth: `Bearer ${ada.token}`,
+          body: { labels: ["meanwhile"] },
+        },
+      );
+      r = await b.post(page, {
+        action: "labels",
+        labels_was: drawn(old, "labels_was"),
+        label: "",
+        new_label: "mine",
+      });
+      expect(
+        said(r, "done") === "Added mine. Took off bug.",
+        `labels from an old page: ${r.location}`,
+      );
+      r = await b.post(page, {
+        action: "assignees",
+        assignees_was: drawn(old, "assignees_was"),
+        assignee: "",
+      });
+      expect(
+        said(r, "done").startsWith("Unassigned "),
+        `unassign: ${r.location}`,
+      );
+      i = await api<Issue>(
+        "GET",
+        `/api/v3/repos/acceptance/atlas/issues/${issueN}`,
+      );
+      expect(
+        i.labels
+          .map((l) => l.name)
+          .sort()
+          .join(" ") === "meanwhile mine" && i.assignees.length === 0,
+        `after an old form: ${JSON.stringify({ l: i.labels, a: i.assignees })}`,
+      );
       // Pressed again, it's taken back: the issue's own, and a comment's.
       const reacted = async (target: string, on: boolean) => {
         const { html } = await b.get(page);

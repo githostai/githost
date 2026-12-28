@@ -8,6 +8,9 @@
  * The default slot comes first (linked work, participants); the `end` slot after the facts, for
  * Notifications (SideSubscribe), where GitHub keeps it.
  *
+ * On a page that follows what changes on it (Follow.astro), these four facts keep up, but for one whose form is being
+ * filled in; and each form says what it was drawn with, so that applying it does only what was changed in it (githost#1170).
+ *
  * Pages render it once, beside the conversation (`place="side"`, the default); where the columns
  * stack it follows the conversation as one block.
  *
@@ -86,7 +89,7 @@ const people = [...assignees, ...issue.assignees.filter((a) => !assignees.some((
 ---
 <Tag class:list={["side", top ? "side-top" : "stack"]} aria-label={top ? undefined : "Details"}>
   {!top && <slot />}
-  <Sec class="side-sec facts-sec" aria-labelledby={top ? undefined : id("side-assignees")}>
+  <Sec class="side-sec facts-sec" aria-labelledby={top ? undefined : id("side-assignees")} data-live-part={top ? undefined : "side-assignees"}>
     <h2 id={id("side-assignees")} class="side-h">Assignees</h2>
     {issue.assignees.length === 0 ? <p class="muted small">No one assigned</p> : (
       <ul class="side-list">{issue.assignees.map((a) => <li><Who name={a.login} kind={kindOf(a)} showKind />{asked.some((x) => x.login === a.login) || a.waits !== undefined ? <Assigned agent={a.login} at={asked.find((x) => x.login === a.login)?.event?.at} repo={repo} number={issue.number} pull={pull} cant={a.waits?.why} /> : null}{a.waits === undefined && away.filter((x) => x.user.login === a.login).map((x) => <span class="asg" data-quiet={a.login}>It was {x.words}.</span>)}</li>)}</ul>
@@ -97,6 +100,7 @@ const people = [...assignees, ...issue.assignees.filter((a) => !assignees.some((
         {fa && <MenuFilter name="assignees_q" value={fa.q} label="Filter people and agents" shown={assignees.length} total={fa.total} noun={["person or agent", "people and agents"]} hash={id("side-assignees")} />}
         <form method="post" class="stack-sm">
           <input type="hidden" name="action" value="assignees" />
+          <input type="hidden" name="assignees_was" value={JSON.stringify([...assigned])} />
           <ChoicesFind shown={people.length} agents={people.some((a) => a.login.includes("/"))} filtered={fa !== null} what={pull ? "pull request" : "issue"} act="assign" />
           <fieldset data-choices={repo}><legend class="sr-only">Assignees</legend>
             {people.map((a) => <label class="choice" data-name={a.login.toLowerCase()}><input type="checkbox" name="assignee" value={a.login} checked={assigned.has(a.login)} /><span class="choice-what"><Who name={a.login} kind={kindOf(a)} link={false} showKind /></span></label>)}
@@ -106,7 +110,7 @@ const people = [...assignees, ...issue.assignees.filter((a) => !assignees.some((
       </details>
     )}
   </Sec>
-  <Sec class="side-sec facts-sec" aria-labelledby={top ? undefined : id("side-labels")}>
+  <Sec class="side-sec facts-sec" aria-labelledby={top ? undefined : id("side-labels")} data-live-part={top ? undefined : "side-labels"}>
     <h2 id={id("side-labels")} class="side-h">Labels</h2>
     {issue.labels.length === 0 ? <p class="muted small">None yet</p> : (
       <p class="side-labels">{issue.labels.map((l) => <IssueLabel label={l} href={list({ label: l.name })} />)}</p>
@@ -117,6 +121,7 @@ const people = [...assignees, ...issue.assignees.filter((a) => !assignees.some((
         {fl && <MenuFilter name="labels_q" value={fl.q} label="Filter labels" shown={labels.length} total={fl.total} noun={["label", "labels"]} hash={id("side-labels")} />}
         <form method="post" class="stack-sm">
           <input type="hidden" name="action" value="labels" />
+          <input type="hidden" name="labels_was" value={JSON.stringify([...has])} />
           <fieldset><legend class="sr-only">Labels</legend>
             {allLabels.map((l) => <label class="choice"><input type="checkbox" name="label" value={l.name} checked={has.has(l.name)} /><IssueLabel label={l} /></label>)}
           </fieldset>
@@ -163,7 +168,7 @@ const people = [...assignees, ...issue.assignees.filter((a) => !assignees.some((
     </Sec>
   )}
   {!pull && (type !== undefined || types.length > 0) && (
-    <Sec class="side-sec facts-sec" aria-labelledby={top ? undefined : id("side-type")}>
+    <Sec class="side-sec facts-sec" aria-labelledby={top ? undefined : id("side-type")} data-live-part={top ? undefined : "side-type"}>
       <h2 id={id("side-type")} class="side-h">Type</h2>
       {type !== undefined ? <p class="small" title={type.description ?? undefined}>{type.name}</p> : <p class="muted small">No type</p>}
       {can.ok && types.length > 0 && (
@@ -181,7 +186,7 @@ const people = [...assignees, ...issue.assignees.filter((a) => !assignees.some((
       )}
     </Sec>
   )}
-  <Sec class="side-sec facts-sec" aria-labelledby={top ? undefined : id("side-milestone")}>
+  <Sec class="side-sec facts-sec" aria-labelledby={top ? undefined : id("side-milestone")} data-live-part={top ? undefined : "side-milestone"}>
     <h2 id={id("side-milestone")} class="side-h">Milestone</h2>
     {issue.milestone ? <p class="small"><a href={list({ milestone: String(issue.milestone.number) })}>{issue.milestone.title}</a></p> : <p class="muted small">No milestone</p>}
     {can.ok && (milestones.length > 0 || issue.milestone || fm) && (

@@ -117,9 +117,21 @@ export function repoIssueWrites(
       if (logins.length > MAX_ASSIGNEES)
         throw refused(`At most ${MAX_ASSIGNEES} people can be assigned`);
       const { logins: named, teams } = candidates(u.body ?? "", repo.full);
-      const { typed, ids } = await typedNames(s, repo.full, logins, named);
-      const missing = logins.filter((l) => !typed.has(l.toLowerCase()));
+      // Whoever was there when the form was drawn is read with them, and may be gone since: no reason to refuse.
+      const was = (u.assignees_was ?? []).map((l) => l.toLowerCase());
+      const { typed, ids } = await typedNames(
+        s,
+        repo.full,
+        [...new Set([...logins, ...was])],
+        named,
+      );
+      const missing = logins.filter(
+        (l) => !typed.has(l.toLowerCase()) && !was.includes(l.toLowerCase()),
+      );
       if (missing.length > 0) throw refused(noOne(missing, repo.full));
+      const idsOf = (names: readonly string[]): number[] => [
+        ...new Set(names.flatMap((l) => typed.get(l.toLowerCase())?.id ?? [])),
+      ];
       const mentioned = named.flatMap((l) => ids.get(l.toLowerCase()) ?? []);
       const patch: Issues.Patch & IssuesClient.Mentions = {
         ...(u.title === undefined
@@ -137,15 +149,15 @@ export function repoIssueWrites(
         ...(u.state_reason === undefined
           ? {}
           : { stateReason: u.state_reason }),
-        ...(u.labels === undefined ? {} : { labels: u.labels }),
+        ...(u.labels === undefined
+          ? {}
+          : { labels: u.labels, labelsWas: u.labels_was }),
         ...(u.assignees === undefined
           ? {}
           : {
-              assignees: [
-                ...new Set(
-                  logins.flatMap((l) => typed.get(l.toLowerCase())?.id ?? []),
-                ),
-              ],
+              assignees: idsOf(logins),
+              assigneesWas:
+                u.assignees_was === undefined ? undefined : idsOf(was),
             }),
         ...(u.milestone === undefined ? {} : { milestone: u.milestone }),
         ...(u.type === undefined ? {} : { type: u.type }),
