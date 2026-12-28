@@ -15,15 +15,17 @@ interface Props {
   at: number | null;
   words: string;
   came: CameOf;
+  /** When it came to that, said in the same sentence; null or left out where that's said elsewhere. */
+  cameAt?: number | null;
   /** What finished it, for whether that's online, in Home's few words: "Done" alone was nearly told a meeting as live. */
   work?: Finished | null | undefined;
 }
-const { at, words, came, work = null } = Astro.props;
+const { at, words, came, work = null, cameAt = null } = Astro.props;
 ---
 <span class="al">
   <span class="al-when">You asked{at !== null && <> <Time at={at} format="words" /></>}</span>
   <span class="al-words">{words}</span>
-  <span class:list={["al-came", `al-${came.came}`]}>{came.says}{work === null ? "." : <span class="al-online" data-live-keep="asked-online"> · <OnlineYet server:defer work={work} as="words" /></span>}</span>
+  <span class:list={["al-came", `al-${came.came}`]}>{came.says}{cameAt !== null && <> <Time at={cameAt} format="words" /></>}{work === null ? "." : <span class="al-online" data-live-keep="asked-online"> · <OnlineYet server:defer work={work} as="words" /></span>}</span>
 </span>
 <style>
   .al { display: flex; flex-direction: column; gap: var(--space-pair); min-width: 0; max-width: 40rem; color: var(--fg-default); overflow-wrap: anywhere; text-wrap: pretty; }

@@ -235,19 +235,26 @@ describe("GET /page", () => {
     // A site administrator may set any agent's goal, and owns its organization for now, which lets them read it whole.
     await setMembers("org", ["person", "admin"], ["person", "admin"]);
     const asker = await principalSeal("admin", "session");
-    const goal = { sentence: "Ship the agents page", body: "", issue: null };
-    const set = await send(agent.id, asker, "PUT", "/goal", { goal });
-    expect(set.status, await set.text()).toBeLessThan(300);
     const done = { verdict: "done", reason: "It's up." };
-    const met = await send(agent.id, asker, "POST", "/goal/calls", done);
-    expect(met.status, await met.text()).toBe(201);
+    for (const sentence of ["Draw the agents page", "Ship the agents page"]) {
+      const goal = { sentence, body: "", issue: null };
+      const set = await send(agent.id, asker, "PUT", "/goal", { goal });
+      expect(set.status, await set.text()).toBeLessThan(300);
+      const met = await send(agent.id, asker, "POST", "/goal/calls", done);
+      expect(met.status, await met.text()).toBe(201);
+    }
     const read = async (): Promise<unknown> =>
       await (await send(agent.id, asker, "GET", "/goal")).json();
     expect(await read()).toMatchObject({
       asked: { sentence: "Ship the agents page", ended: "done" },
+      askedBefore: [{ sentence: "Draw the agents page", ended: "done" }],
     });
     await setMembers("org", ["person"], ["person", "admin"]);
-    expect(await read()).toMatchObject({ lastCall: null, asked: null });
+    expect(await read()).toMatchObject({
+      lastCall: null,
+      asked: null,
+      askedBefore: [],
+    });
   });
 
   it("gives a colleague no issue's reference in the sentence: none for an issue alone, the words after it otherwise", async () => {

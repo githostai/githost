@@ -20,7 +20,6 @@ import { gist } from "../../lib/feedrows";
 import { askShown } from "../../lib/account/ask-words.ts";
 import { computerCalled, nextOf, nextWords } from "../../lib/account/after-answer.ts";
 import type { AwayComputer } from "../../lib/account/away-computer.ts";
-import Login from "../Login.astro";
 import type { AgentKeys } from "../../lib/account/agent-keys";
 import { wentUnbegunWords, wentWords } from "../../lib/account/left-work";
 import { atRest, beganFresh, NOT_STARTED, UNAVAILABLE, questionWords, restartWords, soonBackWords, type AgentState } from "../../lib/account/agent-state";
@@ -311,8 +310,9 @@ const hasActs = (closes !== undefined && !closedNow) || steer || (answerAt !== n
   <div class="ah-top">
     <IdentityMark name={login} kind="Bot" size={48} class="ah-mark" />
     <div class="ah-names">
-      <Title class="ah-name">{name ?? short}{labels.map((l) => <> <Label variant={l.variant ?? "default"}>{l.text}</Label></>)}</Title>
-      {name !== null && <p class="ah-login mono"><Login name={login} /></p>}
+      <Title class="ah-name">{short}{labels.map((l) => <> <Label variant={l.variant ?? "default"}>{l.text}</Label></>)}</Title>
+      {/* Its own name first: everywhere else calls it that, and a title alone read as another page (githost#1130). */}
+      {name !== null && <p class="ah-titled">{name}</p>}
       <p class="ah-line">
         {mark !== null && <span class="ah-state" data-waits-on-you={waitsOnYou ? "" : undefined}>
           {waitsOnGoal && stands?.is === "says-done" ? <a href="#goal" class="ah-state-link"><StateLabel id="ah-state" kind="session" {...mark} size="sm" /></a> : state.session !== null && heldHere === null ? <a href={sessionPath(login, state.session)} class="ah-state-link"><StateLabel id="ah-state" kind="session" {...mark} size="sm" /></a> : <StateLabel id="ah-state" kind="session" {...mark} size="sm" />}
@@ -504,7 +504,7 @@ const hasActs = (closes !== undefined && !closedNow) || steer || (answerAt !== n
   .ah-name { margin: 0; font-size: var(--text-title); line-height: 1.2; overflow-wrap: anywhere; }
   .ah-name :global(.label) { font-size: var(--text-xs); }
   /* People know an agent by its login: under a display name, as GitHub's profile puts it. */
-  .ah-login { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
+  .ah-titled { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
   .ah-line { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-pair) var(--space-inline); font-size: var(--text-sm); color: var(--fg-muted); }
   .ah-state { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-pair) var(--space-inline); }
   .ah-state-link { text-decoration: none; }

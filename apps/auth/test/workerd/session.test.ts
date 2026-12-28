@@ -13722,6 +13722,30 @@ describe("the owner's list", () => {
     expect(await newest()).toMatchObject({ id, state: "running" });
   });
 
+  it("says the goal a start was given before its brief, as what its person asked for, and never somebody else's (githost/githost#1130)", async () => {
+    await world();
+    await started({
+      goal: { text: "Count the lamps" },
+      message: "The north pier too.",
+    });
+    await held(true);
+    expect(await lastRun()).toMatchObject({
+      asksWords: "Count the lamps\n\nThe north pier too.",
+    });
+    // One that stood before the start, or that somebody else set, isn't what they asked for with it.
+    for (const change of [
+      "setAt = setAt - 60000",
+      `setAt = setAt + 60000, setBy = ${String(ACCOUNTS.person + 1)}`,
+    ]) {
+      await held(false);
+      await inAccount(AGENT, (c) => c.sql.exec(`UPDATE Goal SET ${change}`));
+      await held(true);
+      expect(await lastRun()).toMatchObject({
+        asksWords: "The north pier too.",
+      });
+    }
+  });
+
   it("tells nobody's Home what somebody else asked for before, as a start takes their words over (githost/githost#1156)", async () => {
     await world();
     const first = await started({ goal: null, message: "Try the tides." });

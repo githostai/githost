@@ -637,6 +637,8 @@ const idp = await claimIdp(BASE, [
   "fern",
   "passing-by",
   "asks-around",
+  "asks-anew",
+  "owns-too",
   "on-the-quay",
   "second-key",
   "at-the-door",
@@ -15424,6 +15426,141 @@ export function register(on) {
       );
       v = await audit(prof, ph.html);
       expect(v.length === 0, v.join("\n    "));
+    },
+  );
+
+  await check(
+    "asked again: a new agent's form has the words of what its reader asked another agent for, and nothing of what somebody else asked",
+    async () => {
+      const auth = `Bearer ${ada.token}`;
+      const org = "asks-twice";
+      await api("POST", "/api/v3/admin/organizations", {
+        auth,
+        body: { login: org },
+      });
+      const signedIn = async (name: string) => {
+        const who = await principal(adaClaimed.session, { kind: "user", name });
+        const as = browser();
+        await as.post("/signin", { name: who.name, token: who.token });
+        return { who, as };
+      };
+      const outsider = await signedIn("asks-anew");
+      const owner = await signedIn("owns-too");
+      await api("PUT", `/api/v3/orgs/${org}/memberships/${owner.who.name}`, {
+        auth,
+        body: { role: "admin" },
+      });
+      await joinOrg(org, owner.who);
+      const { login } = await api<{ login: string }>(
+        "POST",
+        `/api/v3/orgs/${org}/agents`,
+        {
+          auth: `Bearer ${owner.who.token}`,
+          body: { name: "asked-once" },
+        },
+      );
+      const at = `/api/v3/users/${encodeURIComponent(login)}/goal`;
+      const words = "Oil the garden gate";
+      await api("PUT", at, {
+        auth,
+        body: { sentence: words, body: "Only the hinges." },
+      });
+      const goalAs = async (token: string) =>
+        (
+          await api<{ goal: { sentence: string; set_at: string } | null }>(
+            "GET",
+            at,
+            { auth: `Bearer ${token}` },
+          )
+        ).goal;
+      const second = (await goalAs(ada.token))?.set_at.slice(0, 19) ?? "";
+      // The page's own time has the milliseconds the API leaves out.
+      const setAt =
+        [
+          ...(await b.get(`/agents/${login}`)).html.matchAll(
+            /datetime="([^"]+)"/g,
+          ),
+        ]
+          .map(([, time = ""]) => time)
+          .find((time) => time.slice(0, 19) === second) ?? "";
+      const again = `again=${encodeURIComponent(`${login}@${String(Date.parse(setAt))}`)}`;
+      const mine = `/settings/agents?new=1&${again}`;
+      const its = `/orgs/${org}/settings/agents?new=1&${again}`;
+      for (const form of [mine, its]) {
+        const hers = await b.get(form);
+        expect(
+          hers.status === 200 && hers.html.includes(words),
+          `${form}: her words aren't there (${hers.status})`,
+        );
+        const v = await audit(form, hers.html);
+        expect(v.length === 0, v.join("\n    "));
+      }
+      // The other owner may read all of that agent's goals, and didn't ask for this one. An outsider may read none.
+      expect(
+        (await goalAs(owner.who.token))?.sentence === words,
+        "the other owner can't read the goal, so this shows nothing",
+      );
+      for (const [who, form] of [
+        [owner, mine],
+        [owner, its],
+        [outsider, mine],
+      ] as const) {
+        const { status, html } = await who.as.get(form);
+        expect(
+          status === 200 &&
+            html.includes('name="login"') &&
+            !/garden gate|hinges/.test(html),
+          `${form} gives ${who.who.name} what somebody else asked (${status})`,
+        );
+      }
+      // The box itself, on the page of an agent with no session.
+      await principal(adaClaimed.session, {
+        kind: "agent",
+        name: "asked-next",
+        ownerToken: ada.token,
+      });
+      const box = await b.get(
+        `/agents/ada/asked-next?tab=sessions&start=1&${again}`,
+      );
+      expect(
+        /<textarea id="start-message"[^>]*>Oil the garden gate\s+Only the hinges\.<\/textarea>/.test(
+          box.html,
+        ),
+        `the box hasn't her words and her brief (${box.status})`,
+      );
+      // Given another job by the other owner: the goals page offers hers again, to her alone, and its change form says whose this one is.
+      await api("PUT", at, {
+        auth: `Bearer ${owner.who.token}`,
+        body: { sentence: "Count the flower pots" },
+      });
+      const had = `/agents/${login}/goals?goal=${String(Date.parse(setAt))}`;
+      const back = await b.get(had);
+      expect(
+        back.status === 200 &&
+          back.html.includes("Ask for this again…") &&
+          back.html
+            .replaceAll("&#38;", "&")
+            .replaceAll("&amp;", "&")
+            .includes(again),
+        `${had} doesn't offer hers again (${back.status})`,
+      );
+      expect(
+        /owns-too<\/a> gave asked-once another job <time[^>]*>[^<]*<\/time>: “Count the flower pots”/.test(
+          back.html,
+        ),
+        `${had} doesn't say whose job took its place`,
+      );
+      const seen = await audit(had, back.html);
+      expect(seen.length === 0, seen.join("\n    "));
+      expect(
+        !(await owner.as.get(had)).html.includes("Ask for this again"),
+        `${had} offers the other owner what isn't theirs`,
+      );
+      const change = await b.get(`/agents/${login}?goal=1`);
+      expect(
+        change.html.includes("owns-too gave asked-once this job."),
+        "changing somebody else's goal doesn't say whose it is",
+      );
     },
   );
 

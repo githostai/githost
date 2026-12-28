@@ -78,3 +78,15 @@ export function tokenize(text: string): string[] {
 export function tokenCount(text: string | null | undefined): number {
   return text === null || text === undefined ? 0 : tokenize(text).length;
 }
+
+/** The least of their words two goals share, of all that either has, to be one job asked twice. */
+const SAME = 0.8;
+
+/** Whether two goals say nearly the same: somebody mended a word and asked again. */
+export function nearlySame(a: string, b: string): boolean {
+  if (a === b) return true;
+  const of = new Set(tokenize(a));
+  const other = new Set(tokenize(b));
+  const both = [...of].filter((w) => other.has(w)).length;
+  return both > 0 && both >= SAME * (of.size + other.size - both);
+}

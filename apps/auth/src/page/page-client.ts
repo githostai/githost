@@ -6,9 +6,9 @@ import { query } from "../client.ts";
 import type * as Goal from "../goal/goal.ts";
 import type * as Page from "./page.ts";
 
-/** The page as an object that hasn't heard of `asked` answers it. */
+/** The page as an object that hasn't heard of `asked` and `askedBefore` answers it. */
 type Before = Omit<Page.View, "goal"> & {
-  readonly goal: Page.Part<Older<Goal.Read, "asked">>;
+  readonly goal: Page.Part<Older<Goal.Read, "asked" | "askedBefore">>;
 };
 
 /** `GET /page`: what an agent's page reads of its Account, each part answered or refused by itself. */
@@ -35,7 +35,13 @@ async function getPage(
     ...page,
     goal:
       "value" in goal
-        ? { value: { ...goal.value, asked: goal.value.asked ?? null } }
+        ? {
+            value: {
+              ...goal.value,
+              asked: goal.value.asked ?? null,
+              askedBefore: goal.value.askedBefore ?? [],
+            },
+          }
         : goal,
   };
 }

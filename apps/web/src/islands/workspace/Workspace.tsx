@@ -37,6 +37,8 @@ import { refusedMs } from "../../lib/live-page";
 import { draftsHere, type DraftAt } from "../../lib/workspace/drafts";
 import { fileNames, Watch, type Watched } from "../../lib/workspace/files";
 import { onSignedOut } from "../../lib/edit-draft";
+import { agentPath } from "../../lib/format";
+import * as Write from "../../lib/write-draft";
 import {
   clear,
   drop,
@@ -124,7 +126,6 @@ interface Props {
   /** The agent, `owner/name`, whose machine it is. */
   whose: Whose;
   short: string;
-  back: string;
   login: string;
   folder: MachineListing;
   lately: readonly MachineChange[];
@@ -234,7 +235,6 @@ const narrow = (): boolean => window.matchMedia(NARROW).matches;
 export default function Workspace({
   whose,
   short,
-  back,
   login,
   folder,
   lately,
@@ -862,12 +862,24 @@ export default function Workspace({
       text: (
         <>
           <b>Put in.</b> <code>{path}</code>.
-          {!isPersons(whose) && (
+          {!isPersons(whose) && its !== undefined && (
             <>
               {" "}
               {short} hasn't been told.{" "}
               <a
-                href={`${back}?${new URLSearchParams({ draft: `I put ${path} in your folder.` }).toString()}#write`}
+                href={`${agentPath(its)}#write`}
+                onClick={() => {
+                  try {
+                    Write.offer(
+                      sessionStorage,
+                      agentPath(its),
+                      login,
+                      `I put ${path} in your folder.`,
+                    );
+                  } catch {
+                    // Storage refused: the box is empty there.
+                  }
+                }}
               >
                 Tell it…
               </a>

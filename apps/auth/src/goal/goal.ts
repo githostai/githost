@@ -323,6 +323,11 @@ interface GoalRead extends GoalView {
    */
   readonly asked: GoalAsked | null;
   /**
+   * What they asked of it before that (or before its goal now, where that's theirs), newest first, ASKED_BEFORE at most:
+   * whoever asked one agent for two things would take the first shown for all of it (githost#1130).
+   */
+  readonly askedBefore: readonly GoalAsked[];
+  /**
    * The last rest its live session said, kept while a later turn runs: say it only of a session with
    * no turn under way. null: none, or the reader may not read its sessions.
    */
@@ -345,54 +350,61 @@ interface GoalTelling {
 /** How many of an agent's last acts are looked through for what a reader asked of it. */
 const ASKED_AMONG = 50;
 
-/** The newest goal `reader` set among `acts` (newest first), and how it ended; null where they set none that has. */
-function askedBy(acts: readonly GoalAct[], reader: number): GoalAsked | null {
-  const at = acts.findIndex(
-    (a) => a.kind === "set" && a.goal !== null && a.by === reader,
-  );
-  const set = acts[at];
-  if (set?.kind !== "set" || set.goal === null) return null;
-  const since = acts.slice(0, at);
-  const next = since.findLast((a) => a.kind === "set");
-  const of = since.filter((a) => a.version === set.version);
-  const call = of.find((a) => a.kind === "call") ?? null;
-  const ended =
-    call?.verdict === "done"
-      ? {
-          ended: "done" as const,
-          byYou: call.by === reader,
-          endedAt: call.at,
-        }
-      : next === undefined
-        ? null
-        : {
-            ended:
-              next.goal === null
-                ? ("taken-away" as const)
-                : ("replaced" as const),
-            byYou: next.by === reader,
-            endedAt: next.at,
-          };
-  return ended === null
-    ? null
-    : {
-        sentence: set.goal.sentence,
-        issue: set.goal.issue,
-        setAt: set.at,
-        version: set.version,
-        claimedAt: of.find((a) => a.kind === "claim")?.at ?? null,
-        call:
-          call === null
-            ? null
-            : {
-                verdict: call.verdict,
-                reason: call.reason,
-                by: call.by,
-                at: call.at,
-                pull: call.pull,
-              },
-        ...ended,
-      };
+/** How many of those a reader is given beside the one that comes first. */
+const ASKED_BEFORE = 3;
+
+/** The goals `reader` set among `acts` (both newest first) that have ended, `most` at most, and how each did. */
+function askedBy(
+  acts: readonly GoalAct[],
+  reader: number,
+  most: number,
+): GoalAsked[] {
+  const asked: GoalAsked[] = [];
+  for (const [at, set] of acts.entries()) {
+    if (asked.length === most) break;
+    if (set.kind !== "set" || set.goal === null || set.by !== reader) continue;
+    const since = acts.slice(0, at);
+    const next = since.findLast((a) => a.kind === "set");
+    const of = since.filter((a) => a.version === set.version);
+    const call = of.find((a) => a.kind === "call") ?? null;
+    const ended =
+      call?.verdict === "done"
+        ? {
+            ended: "done" as const,
+            byYou: call.by === reader,
+            endedAt: call.at,
+          }
+        : next === undefined
+          ? null
+          : {
+              ended:
+                next.goal === null
+                  ? ("taken-away" as const)
+                  : ("replaced" as const),
+              byYou: next.by === reader,
+              endedAt: next.at,
+            };
+    if (ended === null) continue;
+    asked.push({
+      sentence: set.goal.sentence,
+      issue: set.goal.issue,
+      setAt: set.at,
+      version: set.version,
+      claimedAt: of.find((a) => a.kind === "claim")?.at ?? null,
+      call:
+        call === null
+          ? null
+          : {
+              verdict: call.verdict,
+              reason: call.reason,
+              by: call.by,
+              at: call.at,
+              pull: call.pull,
+            },
+      ...ended,
+    });
+  }
+  return asked;
 }
 
 /** Whether the agent has this goal now. */
@@ -632,6 +644,7 @@ export type {
 };
 export {
   ASKED_AMONG,
+  ASKED_BEFORE,
   EVIDENCE_KINDS,
   HISTORY_PAGE,
   MAX_BODY,

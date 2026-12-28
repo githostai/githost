@@ -694,7 +694,12 @@ describe("RepoService /code", () => {
         const kept = await env.reads.list({
           prefix: `code/3114/0/${action}/`,
         });
-        expect(kept.keys).toHaveLength(1);
+        // The plain answer was kept beside it, for pages that wait for no colors.
+        const colored = kept.keys.filter((k) => !k.name.endsWith("/plain"));
+        expect(colored).toHaveLength(1);
+        expect(await env.reads.get(colored[0]?.name ?? "")).not.toContain(
+          "hlLate",
+        );
       });
       // Kept by what it says, not by how long its reader would have waited.
       expect(await read({ hl: true, hlWait: 0 })).toEqual(whole);

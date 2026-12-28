@@ -169,8 +169,7 @@ const silent = gone && status === null && lines.length === 0 && box === "";
   {(here ? NOTES_FIRST : SAID_FIRST).map((part) => part === "said" ? (
     <>
       {words === null && onAsked && !(old && quiet !== null) && <p class="on-stopped">While it was on what you asked for, it said:</p>}
-      {words === null && beforeAsked && !(old && quiet !== null) && <p class="on-stopped">Before you asked for this, it said:</p>}
-      {words === null && old && quiet !== null && <p class="on-stopped">{!leftOff && <>Resting <Time at={quiet} format="lasting" />. </>}{beforeAsked ? "Before you asked for this, it said" : onAsked ? "While it was on what you asked for, it said" : wrote !== null ? `${status !== null && status.at > wrote ? "After" : "Before"} you wrote, it said` : leftOff ? "The last thing it said" : "Before that, it said"}:</p>}
+      {words === null && !beforeAsked && old && quiet !== null && <p class="on-stopped">{!leftOff && <>Resting <Time at={quiet} format="lasting" />. </>}{onAsked ? "While it was on what you asked for, it said" : wrote !== null ? `${status !== null && status.at > wrote ? "After" : "Before"} you wrote, it said` : leftOff ? "The last thing it said" : "Before that, it said"}:</p>}
       {!gone && words !== null && !here && (
         <div data-last-words>
           <div class="on-text"><StatusText text={words.cut ? `${words.text}…` : words.text} links={links} /></div>
@@ -178,8 +177,11 @@ const silent = gone && status === null && lines.length === 0 && box === "";
           <p class="on-meta"><a href={words.at === null ? sessionPath(login, words.session) : sessionAtPath(login, words.session, words.at, "answer")}>{words.cut ? "Read all of it in its session" : "In its session"}</a>{words.at !== null && <>, <Time at={words.at} /></>}</p>
         </div>
       )}
-      {!gone && words !== null && status !== null && <p class="on-stopped">{words.at !== null && status.at > words.at ? "After that, it gave its status:" : beforeAsked ? "Before you asked for this, its status was:" : "Before that, its status was:"}</p>}
-      {status !== null ? (
+      {!gone && words !== null && status !== null && !beforeAsked && <p class="on-stopped">{words.at !== null && status.at > words.at ? "After that, it gave its status:" : "Before that, its status was:"}</p>}
+      {/* Words about another job, right under what they asked, were read as its answer (githost#1130). */}
+      {status !== null && beforeAsked ? (
+        words === null && <p class="on-none ink-links">{short} hasn't said anything since you asked. It last said something <SaidAt login={login} at={status.at} session={status.session} />.</p>
+      ) : status !== null ? (
         <>
           <WithLinks said={status} links={links}><div class:list={["on-text", { "on-old": !gone && words !== null }]}><StatusText text={status.text} home={status.issue?.repo} links={links} /></div></WithLinks>
           <p class="on-meta" data-at={status.at} data-new-kind="status" data-new-here>

@@ -44,17 +44,5 @@ const matchOf = (
   words.map(termOf).join(any ? " OR " : " AND ") +
   ")";
 
-/** The least of their words two goals share, of all that either has, to be one job asked twice. */
-const SAME = 0.8;
-
-/** Whether two goals say nearly the same: somebody mended a word and asked again. */
-function nearlySame(a: string, b: string): boolean {
-  if (a === b) return true;
-  const of = new Set(tokenize(a));
-  const other = new Set(tokenize(b));
-  const both = [...of].filter((w) => other.has(w)).length;
-  return both > 0 && both >= SAME * (of.size + other.size - both);
-}
-
-export { chainWord, matchOf, nearlySame, whichWord, wordsOf };
+export { chainWord, matchOf, whichWord, wordsOf };
 export type { Which };

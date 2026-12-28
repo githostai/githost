@@ -1876,7 +1876,6 @@ function Open({
           run={following.run}
           whose={whose}
           short={short}
-          back={back}
           login={login}
           folder={folder}
           lately={lately}

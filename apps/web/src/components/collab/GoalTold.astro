@@ -39,7 +39,7 @@ const at = agentPath(agent.login);
     {told.mayCall && waiting !== undefined && (
       <div data-live-keep={`ask-online-${String(waiting.number)}-${String(told.version)}`}>
         <AskOnline server:defer change={waiting} agent={agent} version={told.version}>
-          <p slot="fallback" class="mb-told-ask">Want it online? Say so with Not yet.</p>
+          <p slot="fallback" class="mb-told-ask">Need it online? Press Not yet and say so.</p>
         </AskOnline>
       </div>
     )}

@@ -36,6 +36,7 @@ import {
   type NotGiven,
   type NamedRepo,
 } from "../new-agent";
+import { againAsked } from "./again-words";
 import { secretChoices, type SecretChoices } from "../secrets/secrets";
 import { postedRunsOn } from "../runs-on";
 import type { Services } from "../services/request";
@@ -289,6 +290,8 @@ export interface SentAgent {
   readonly secrets: readonly string[];
   /** The computer it was made to start on, by id, which its start form then has chosen. */
   readonly on: string | null;
+  /** What they asked another agent for and want of this one, by the name a link has for it (asked-again.ts). */
+  readonly again: string | null;
 }
 
 /** Why a new agent wasn't made: `why` for the form, unless it's beside the repositories it's about. */
@@ -432,6 +435,10 @@ export async function agentsAction(
     },
     secrets: texts("secret"),
     on: startOn !== "" ? startOn : null,
+    again:
+      againAsked(formText(form, "again")) === null
+        ? null
+        : formText(form, "again"),
   };
   const refuse = (formError: string, title = NOT_SAVED) => ({
     refused: { formError, title, sent },
@@ -547,6 +554,7 @@ export async function agentsAction(
           // Named for none, it has nowhere to work: said before it's given any (githost#1002).
           ...(typed.length === 0 ? { nowhere: "1" } : {}),
           ...(sent.on !== null ? { on: sent.on } : {}),
+          ...(sent.again !== null ? { again: sent.again } : {}),
         })}${[...named(notGiven, "without"), ...refusedLater.map((r) => `&refused=${encodeURIComponent(`${r.name}:${r.key}`)}`)].join("")}`,
       };
     }

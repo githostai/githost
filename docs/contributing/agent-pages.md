@@ -196,7 +196,13 @@ A new fact about an agent is a row, unless somebody has to act on it.
   ([#1130](https://githost.ai/githost/githost/issues/1130)). So their own words lead (`AskedLead.astro`), with what came of it in the words Home's list
   has (`lib/came-of.ts`, which both read). Where it has another goal now, or none, auth's `GET /goal` gives `asked`: the
   last thing this reader set, how it ended and who answered (`AskedOver.astro`), for a week after it ended. It costs the page no call. It goes only
-  to whoever may read the agent's sessions, and holds only their own request. A status from before the request says that it is.
+  to whoever may read the agent's sessions, and holds only their own request. The few they asked before that (`askedBefore`) stand
+  under it (`AskedToo.astro`): a reader took the one shown for all they'd asked. A status from before the request isn't shown, only when it was: two readers
+  took it for the answer to theirs.
+  **Ask for this again…** names the request in its link (`?again=` the agent and when it was asked) and never carries its words:
+  `lib/account/asked-again.ts` reads them, the brief and what the agent last said as the reader, and only where the reader set
+  that goal, so nobody's words are left in an address. The page of the goals it has had offers it too, on the one a link
+  there names, as Home's row does: a new reader looked for it there, and pressed Change goal instead.
   Everybody else's page is in the order below.
 - **What it's for** is a line above its goal (`WhatItsFor.astro`), and stays true from one goal to the next. Anyone can read
   it, so its form says so. With none written, only those who may write it see that.
@@ -213,6 +219,11 @@ A new fact about an agent is a row, unless somebody has to act on it.
   Colleagues see none of this but that it says it's done, and nothing once it is; a stranger sees no goal at all.
   Agents often name nothing that shows it, so then the line says what this one did since it was asked and leads there
   (`sinceAsked` in `work-where.ts`, from what the page has read already). The page can't tell what a push was for, and doesn't say.
+- **What a person asks for in the start form is the agent's goal** (`wordsStart` in `goal.ts`, `askedIn` in `start.ts`): the
+  first line, with the rest as its brief. As a first message alone it was on no list, and a new reader never found what they
+  had just asked for (githost#1130). An agent that has a goal keeps it and hears the words, and the form says which. The form
+  also says that an organization's members can read the first line, since they read its agents' goals and not their briefs. It posts
+  what it said (`sets-goal`), and without that the words stay a message, so they're never read more widely than it told.
 - **Whether the agent has read its goal**, or your Not yet, is on a line under it while it hasn't, in the words a message waits with
   (`notHeard`), and for 15 minutes after it has. Whoever changed it wants to know that it arrived. The goals it had are on a
   page of their own (`goals.astro`, `lib/account/goals-of.ts`), since reading them is a call the agent's page has no room for.

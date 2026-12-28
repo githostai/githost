@@ -22,7 +22,7 @@
   display: inline-block;
   line-height: 24px;
 }
-:is(.meta-line, .ink-links) a:not(:is(.markdown, .body-text, .who) a) {
+:is(.meta-line, .ink-links) a:not(:is(.markdown, .body-text, .who) a, .btn) {
   color: var(--fg-accent);
   font-weight: var(--fw-normal);
   text-decoration: underline;
@@ -31,7 +31,7 @@
   text-underline-offset: 3px;
 }
 :is(.meta-line, .ink-links)
-  a:not(:is(.markdown, .body-text, .who) a):is(:hover, :focus-visible) {
+  a:not(:is(.markdown, .body-text, .who) a, .btn):is(:hover, :focus-visible) {
   color: var(--fg-accent);
   text-decoration-color: currentColor;
 }
