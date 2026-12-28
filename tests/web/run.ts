@@ -1151,6 +1151,12 @@ jobs:
           `${path}: ${r.status}`,
         );
       }
+      // A docs page whole, as its file has it, for an agent to read (githost#1111).
+      const whole = await b.get("/docs/using/ci.txt");
+      expect(
+        whole.status === 200 && whole.html.startsWith("# "),
+        `a docs page as text: ${whole.status}`,
+      );
       // The web app manifest: prerendered too, its icons at hashed URLs.
       const m = await b.get("/manifest.webmanifest");
       expect(
@@ -4123,15 +4129,6 @@ jobs:
         held.conclusion === "action_required" && runner.jobs.length === before,
         `held: ${JSON.stringify(held)}`,
       );
-      // The pull request's ref is here once the fork's commits are copied, which the parent does from its queue.
-      await until(
-        () =>
-          b.get(
-            `/acceptance/atlas/blob?ref=${encodeURIComponent(`refs/pull/${pr.number}/head`)}&path=outside.html`,
-          ),
-        (r) => r.status === 200,
-        "the fork's commits copied here",
-      );
       // The fork's page opens at this repository's address, and isn't said to be this repository's (githost#773).
       for (const [ref, says] of [
         [
@@ -4139,7 +4136,15 @@ jobs:
           [`With pull request #${pr.number}`, " not merged yet"],
         ],
         [head, [`From commit ${head.slice(0, 7)}`, " maybe not part of "]],
-      ] as const)
+      ] as const) {
+        // The pull request's ref opens at once (githost#1163). Its commit's id is here once the fork's commits are
+        // copied, which the parent does from its queue.
+        if (ref === head)
+          await until(
+            () => b.get(`/acceptance/atlas/blob?ref=${head}&path=outside.html`),
+            (r) => r.status === 200,
+            "the fork's commits copied here",
+          );
         for (const view of ["blob", "open"]) {
           const at = `/acceptance/atlas/${view}?ref=${encodeURIComponent(ref)}&path=outside.html`;
           const r = await b.get(at);
@@ -4153,6 +4158,7 @@ jobs:
             `${at}: ${r.status} ${line}`,
           );
         }
+      }
       const prPath = `/acceptance/atlas/pull/${pr.number}`;
       const runPage = `/acceptance/atlas/actions/runs/${held.id}`;
       for (const path of [prPath, runPage]) {

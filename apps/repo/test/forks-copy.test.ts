@@ -10,7 +10,7 @@ import type { AdoptRequest, AdoptResult } from "@githost/engine/contract";
 import { HttpError } from "@githost/lib/http-error";
 import { describe, expect, it } from "vitest";
 import * as Acts from "../src/acts/acts.ts";
-import { codeGrant } from "../src/code/code-ops.ts";
+import { codeGrant, planStream, readAction } from "../src/code/code-ops.ts";
 import * as ForksCopy from "../src/forks/forks-copy.ts";
 import type * as ForksPort from "../src/forks/forks-port.ts";
 import * as ForksSql from "../src/forks/forks-sql.ts";
@@ -274,6 +274,154 @@ describe("a fork pull's head, stored in its base", () => {
           false,
         ),
       ).toEqual([{ name: `refs/pull/${String(w.number)}/head`, oid: oid(21) }]);
+    });
+  });
+
+  it("opens files at refs/pull/<n>/head before the copy, lent by the fork, and an archive only after it (githost#1163)", async () => {
+    await world(4419, async (w) => {
+      const ref = `refs/pull/${String(w.number)}/head`;
+      const { repoId } = w.context.entity;
+      const call = {
+        context: w.context,
+        forId: null,
+        repo: { owner: "copier4419", name: "base" },
+        pull: null,
+        access: { context: w.context, claims: undefined, iss: undefined },
+      };
+      const own = () => PacksSql.select(w.context.sql).map((p) => p.key);
+      const raw = async (path: string) =>
+        planStream(call, "blob", { ref, path });
+      const archive = async () =>
+        planStream(call, "archive", { ref, format: "zip" });
+
+      // Read from the fork: its packs beside this repository's, and nothing kept under this one.
+      expect(await raw("a.md")).toMatchObject({
+        ok: true,
+        ref,
+        cache: null,
+        plan: {
+          scope: { keys: [...own(), FORK_PACK] },
+          params: { commit: oid(1), path: "a.md" },
+        },
+      });
+      expect(w.loans).toBe(1);
+      // An archive is stored under this repository, so it waits for the copy.
+      expect(await archive()).toMatchObject({ ok: false, status: 404 });
+      expect(w.loans).toBe(1);
+      // A fork that lends nothing now, as to an author who can't read it: a name nothing has.
+      w.lend = () => "unreadable";
+      expect(await raw("a.md")).toMatchObject({ ok: false, status: 404 });
+      expect(
+        await readAction(call, "contents", { ref, path: "" }),
+      ).toMatchObject({ ok: false, status: 404 });
+
+      // Copied: read here alone, whatever the fork says.
+      w.lend = () => ({ keys: [FORK_PACK] });
+      await w.step();
+      w.loans = 0;
+      expect(await raw("a.md")).toMatchObject({
+        ok: true,
+        plan: { scope: { keys: own() } },
+        cache: { repoId },
+      });
+      expect(await archive()).toMatchObject({ ok: true });
+      expect(w.loans).toBe(0);
+
+      // A push to the fork: the new head at once, lent again.
+      w.push(oid(2));
+      expect(await raw("a.md")).toMatchObject({
+        ok: true,
+        plan: { params: { commit: oid(2) } },
+      });
+      expect(w.loans).toBe(1);
+      // Its commits removed for good: never from the fork either.
+      w.context.sql.exec(
+        "UPDATE pulls SET let_go_at = 1 WHERE number = ?",
+        w.number,
+      );
+      expect(await raw("a.md")).toMatchObject({ ok: false, status: 404 });
+      expect(w.loans).toBe(1);
+    });
+  });
+
+  it("pages a history at refs/pull/<n>/head before the copy by count, and still checks a commit the caller names (githost#1163)", async () => {
+    await world(4418, async (w) => {
+      const ref = `refs/pull/${String(w.number)}/head`;
+      const call = {
+        context: w.context,
+        forId: null,
+        repo: { owner: "copier4418", name: "base" },
+        pull: null,
+        access: { context: w.context, claims: undefined, iss: undefined },
+      };
+      const asked: Readonly<Record<string, unknown>>[] = [];
+      const by = { name: "f", email: "f@example.com", at: 1 };
+      let found = [oid(1), oid(5)];
+      const engine: typeof w.context.ports.engine = {
+        ...w.context.ports.engine,
+        code: async <T>(
+          _: unknown,
+          action: string,
+          params: Readonly<Record<string, unknown>>,
+        ) => {
+          expect(action).toBe("history");
+          asked.push(params);
+          const value = {
+            commits: found.map((id) => ({
+              oid: id,
+              parents: [],
+              tree: oid(0x77),
+              author: by,
+              committer: by,
+              message: "m",
+            })),
+            next: oid(6),
+            scanned: 2,
+            skipped: 0,
+          };
+          return JSON.parse(JSON.stringify({ ok: true, value })) as {
+            ok: true;
+            value: T;
+          };
+        },
+      };
+      const context = { ...w.context, ports: { ...w.context.ports, engine } };
+      const page = async (cursor?: string) =>
+        readAction({ ...call, context }, "history", {
+          ref,
+          path: "a.md",
+          limit: 2,
+          ...(cursor === undefined ? {} : { cursor }),
+        });
+
+      expect(await page()).toMatchObject({
+        ok: true,
+        value: { next: "skip:2" },
+      });
+      found = [oid(6)];
+      expect(await page("skip:2")).toMatchObject({
+        ok: true,
+        value: { commits: [{ oid: oid(6) }], next: "skip:3" },
+      });
+      expect(asked[1]).toMatchObject({ start: [oid(1)], skip: 2 });
+      expect(asked[1]).not.toHaveProperty("cursor");
+      expect(asked[1]).not.toHaveProperty("readable");
+      // A walk that found nothing more would only be walked again.
+      found = [];
+      expect(await page("skip:3")).toMatchObject({
+        ok: true,
+        value: { commits: [], next: null },
+      });
+      // A commit of the fork the caller names: the engine is told to check it against this repository's own.
+      await page(oid(6));
+      expect(asked[3]).toMatchObject({
+        cursor: oid(6),
+        readable: { ids: [oid(6)] },
+      });
+      // Copied: the engine's own cursor, which this repository can check.
+      found = [oid(1)];
+      await w.step();
+      expect(await page()).toMatchObject({ ok: true, value: { next: oid(6) } });
     });
   });
 

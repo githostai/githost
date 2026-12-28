@@ -33,6 +33,8 @@ export interface Page {
   /** The file, relative to the repository root. */
   source: string;
   html: string;
+  /** The file as it was written, without its front matter: its .txt address. */
+  markdown: string;
   /** The h1's id, kept on the article so links to the page's title still land. */
   anchor: string | undefined;
   headings: Heading[];
@@ -98,7 +100,13 @@ async function load(): Promise<Page[]> {
     // lib/docs/loader.ts sets both on every entry; Astro's type leaves them optional.
     if (e.filePath === undefined || e.rendered === undefined)
       throw new Error(`docs: ${e.id} has no file or no rendered HTML`);
-    return { id: e.id, data: e.data, source: e.filePath, rendered: e.rendered };
+    return {
+      id: e.id,
+      data: e.data,
+      source: e.filePath,
+      rendered: e.rendered,
+      markdown: e.body ?? "",
+    };
   });
   const bySource = new Map(raw.map((r) => [r.source, docsHref(r.id)]));
   const missing: string[] = [];
@@ -150,6 +158,7 @@ async function load(): Promise<Page[]> {
       order: r.id === sectionOf(r.id)?.key ? -1 : r.data.order,
       source: r.source,
       html: t.html,
+      markdown: r.markdown,
       anchor: t.anchor,
       headings,
     };
