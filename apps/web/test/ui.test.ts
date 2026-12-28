@@ -9343,9 +9343,12 @@ void describe("server rendering", () => {
         redirect: "manual",
       });
     const signedIn = { cookie: `githost_session=${SESSION}` };
-    const led = await byId("1", signedIn);
-    assert.equal(led.status, 302);
-    assert.equal(led.headers.get("location"), "/orgs/acceptance/teams/core");
+    const byTeamId = await byId("1", signedIn);
+    assert.equal(byTeamId.status, 302);
+    assert.equal(
+      byTeamId.headers.get("location"),
+      "/orgs/acceptance/teams/core",
+    );
     assert.equal((await byId("99", signedIn)).status, 404);
     assert.equal((await byId("core", signedIn)).status, 404);
     assert.equal((await byId("1", {})).status, 404);

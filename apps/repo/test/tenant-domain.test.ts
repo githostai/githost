@@ -89,6 +89,7 @@ import * as UsageOps from "../src/tenant/usage/usage-ops.ts";
 import type * as Ingest from "../src/tenant/ingest/ingest.ts";
 import * as ReachAskersOps from "../src/tenant/reach/reach-askers-ops.ts";
 import * as ReachAgentToldOps from "../src/tenant/reach/reach-agent-told-ops.ts";
+import * as TenantMessages from "../src/tenant/tenant-messages.ts";
 import * as ReachPersonToldOps from "../src/tenant/reach/reach-person-told-ops.ts";
 import * as ReachInvitedOps from "../src/tenant/reach/reach-invited-ops.ts";
 import * as ReachOps from "../src/tenant/reach/reach-ops.ts";
@@ -5899,8 +5900,11 @@ describe("lists", () => {
   });
 
   describe("tells a person what somebody else changed of what they may do (githost#1175)", () => {
-    /** What `object`'s people are told next, each as its line now says it. Kept from the drain by `held`. */
-    const lines = async (object: string) =>
+    /**
+     * What `object`'s people are told next, each as its line now says it: the news, and what it settles. Kept from the
+     * drain by `held`.
+     */
+    const sent = async (object: string) =>
       await runInDurableObject(
         env.TenantDomain.getByName(object),
         async (instance: TenantDomain, state: DurableObjectState) => {
@@ -5919,8 +5923,7 @@ describe("lists", () => {
           const out = [];
           for (const m of messages) {
             const by = await ReachAgentToldOps.doerOf(context, m.by);
-            const d = ReachPersonToldOps.deliveryOf(context, m, by);
-            if (d !== undefined)
+            for (const d of ReachPersonToldOps.deliveriesOf(context, m, by))
               out.push({
                 to: m.accountId,
                 title: d.subject.title,
@@ -5929,11 +5932,15 @@ describe("lists", () => {
                 repo: d.repo?.repoId ?? null,
                 reason: d.reason,
                 reach: d.reach,
+                settled: d.settled === true,
+                actor: d.actor?.accountId ?? null,
               });
           }
           return out;
         },
       );
+    const lines = async (object: string) =>
+      (await sent(object)).filter((l) => !l.settled);
     const held = async (test: () => Promise<void>): Promise<void> => {
       const told = vi.spyOn(ReachPersonToldOps, "tell").mockResolvedValue();
       try {
@@ -5947,6 +5954,25 @@ describe("lists", () => {
       held(async () => {
         const o = tenantName("person");
         const repo = REPOS.personRepo;
+        const visibility = (to: "public" | "private") =>
+          runInDurableObject(
+            env.TenantDomain.getByName(o),
+            (_: TenantDomain, { storage }: DurableObjectState) => {
+              const was = storage.sql
+                .exec<{ readonly visibility: "public" | "private" }>(
+                  "SELECT visibility FROM repos WHERE repo_id = ?",
+                  repo,
+                )
+                .one().visibility;
+              storage.sql.exec(
+                "UPDATE repos SET visibility = ? WHERE repo_id = ?",
+                to,
+                repo,
+              );
+              return was;
+            },
+          );
+        const was = await visibility("private");
         await grantByInvitation(o, repo, "stranger", { role: "read" });
         // They accepted it themselves.
         expect(await lines(o)).toEqual([]);
@@ -5976,24 +6002,34 @@ describe("lists", () => {
         // Given and taken back before it's sent is never announced as given.
         await put("write");
         await put("read");
-        const back = await lines(o);
-        expect(back).toHaveLength(1);
-        expect(back[0]?.title).toMatch(/ lowered you to Read in /);
+        const net = await lines(o);
+        expect(net).toHaveLength(1);
+        expect(net[0]?.title).toMatch(/ lowered you to Read in /);
         const name = raised[0]?.path.split("/")[2] ?? "";
         expect(name).not.toBe("");
         await ok(o, "DELETE", at, as("person"));
         const removed = await lines(o);
-        expect(removed).toMatchObject([
-          {
-            to: A.stranger,
-            id: expect.stringMatching(/^access-repo-/),
-            repo: null,
-          },
-        ]);
+        expect(removed).toMatchObject([{ to: A.stranger, repo: null }]);
+        expect(removed[0]?.id).toMatch(/^access-repo-/);
         expect(removed[0]?.title).toMatch(
           /^(\S+) removed you from a private repository of \S+'s\. If you still need it, ask \1\.$/,
         );
         expect(JSON.stringify(removed)).not.toContain(name);
+        // Back by accepting an invitation, which is no news to them: the line that said they were removed is settled,
+        // whoever removed them, and still doesn't name it.
+        await grantByInvitation(o, repo, "stranger", { role: "read" });
+        const back = await sent(o);
+        expect(back).toMatchObject([
+          { to: A.stranger, id: removed[0]?.id, settled: true, actor: null },
+        ]);
+        expect(JSON.stringify(back)).not.toContain(name);
+        // Anybody can read a public one, so there the line can name it.
+        await visibility("public");
+        await ok(o, "DELETE", at, as("person"));
+        expect(await lines(o)).toMatchObject([
+          { repo, title: expect.stringContaining(name) as unknown },
+        ]);
+        await visibility(was);
       }));
 
     it("of a team, without its name, and of being made an owner or removed", () =>
@@ -6006,6 +6042,16 @@ describe("lists", () => {
         const teamId = String(Reflect.get(Object(team), "teamId"));
         const member = "/reach/members/" + String(A.member);
         const place = "/reach/teams/" + teamId + "/members/" + String(A.member);
+        // A deleted repository keeps its team's grants, and the team opens it no more.
+        await runInDurableObject(
+          env.TenantDomain.getByName(o),
+          (_: TenantDomain, state: DurableObjectState) => {
+            state.storage.sql.exec(
+              "INSERT INTO team_grants (repo_id, team_id, role) VALUES (99999999, ?, 'read')",
+              Number(teamId),
+            );
+          },
+        );
         // A team's own repositories tell nobody on it.
         await ok(
           o,
@@ -6056,6 +6102,129 @@ describe("lists", () => {
           /^(\S+) removed you from \S+\. If you still need it, ask \1\.$/,
         );
         expect(JSON.stringify(told)).not.toMatch(/merger/i);
+        // Invited back, and accepted: the line that said they were removed says so no more.
+        const again = await ok(o, "PUT", member, as("person"), {
+          role: "member",
+        });
+        expect(again).toMatchObject({ state: "pending" });
+        const invited = await runInDurableObject(
+          env.TenantDomain.getByName(o),
+          (_: TenantDomain, state: DurableObjectState) =>
+            state.storage.sql
+              .exec<{ readonly id: number }>(
+                "SELECT invite_id AS id FROM invitations WHERE kind = 'org' AND invitee_id = ?",
+                A.member,
+              )
+              .one().id,
+        );
+        await ok(
+          o,
+          "POST",
+          "/reach/invitations/" + String(invited) + "/accept",
+          as("member"),
+        );
+        expect(await sent(o)).toMatchObject([
+          { to: A.member, settled: true, id: "access-org-" + String(A.org) },
+        ]);
+        await ok(o, "DELETE", "/reach/teams/" + teamId, as("person"));
+      }));
+
+    it("of being made a member by an administrator, but not an owner, which every owner hears another way", () =>
+      held(async () => {
+        const o = tenantName("org");
+        const at = "/reach/by-admin/members/" + String(A.stranger);
+        await ok(o, "PUT", at, ADMIN, { role: "member" });
+        const told = await lines(o);
+        expect(told.map((l) => l.to)).toEqual([A.stranger]);
+        expect(told[0]?.title).toMatch(/ made you a member of \S+\.$/);
+        await ok(o, "PUT", at, ADMIN, { role: "owner" });
+        expect(await lines(o)).toEqual([]);
+        await ok(
+          o,
+          "DELETE",
+          "/reach/members/" + String(A.stranger),
+          as("person"),
+        );
+        await lines(o);
+      }));
+
+    it("within the rows its message declares, on a team that opens more repositories than it counts", () =>
+      held(async () => {
+        const o = tenantName("org");
+        const team = await ok(o, "POST", "/reach/teams", as("person"), {
+          slug: "many",
+          name: "Many",
+        });
+        const teamId = Number(Reflect.get(Object(team), "teamId"));
+        const place =
+          "/reach/teams/" + String(teamId) + "/members/" + String(A.member);
+        const FIRST = 88_000_000;
+        await runInDurableObject(
+          env.TenantDomain.getByName(o),
+          (_: TenantDomain, { storage }: DurableObjectState) => {
+            for (let i = 0; i < ReachPersonToldOps.COUNTED + 5; i++) {
+              storage.sql.exec(
+                "INSERT INTO repos (repo_id, name, owner_id, visibility) VALUES (?1, 'many-' || ?1, ?2, 'private')",
+                FIRST + i,
+                A.org,
+              );
+              storage.sql.exec(
+                "INSERT INTO team_grants (repo_id, team_id, role) VALUES (?, ?, 'read')",
+                FIRST + i,
+                teamId,
+              );
+            }
+          },
+        );
+        await ok(o, "PUT", place, as("person"));
+        const used = { read: 0, title: "" };
+        const rows = await runInDurableObject(
+          env.TenantDomain.getByName(o),
+          async (instance: TenantDomain, { storage }: DurableObjectState) => {
+            const context = instance.initContext(directoryReads(env.directory));
+            if (context === undefined) throw new Error("no context");
+            const by = await ReachAgentToldOps.doerOf(context, A.person);
+            return rowsIn(
+              storage.sql,
+              () => {
+                used.title =
+                  ReachPersonToldOps.deliveriesOf(
+                    context,
+                    {
+                      type: "told/person",
+                      accountId: A.member,
+                      changed: { kind: "team", teamId, from: null },
+                      by: A.person,
+                      at: 1,
+                    },
+                    by,
+                  )[0]?.subject.title ?? "";
+                return Promise.resolve();
+              },
+              true,
+            );
+          },
+        );
+        expect(used.title).toMatch(
+          /, which opens more than 20 repositories\.$/,
+        );
+        console.log("told/person, a large team: " + JSON.stringify(rows));
+        // The queue's own rows and whoever did it are read besides.
+        expect(rows.read).toBeLessThanOrEqual(
+          (TenantMessages.policies["told/person"].rows?.read ?? 0) - 10,
+        );
+        await runInDurableObject(
+          env.TenantDomain.getByName(o),
+          (_: TenantDomain, { storage }: DurableObjectState) => {
+            storage.sql.exec(
+              "DELETE FROM team_grants WHERE team_id = ?",
+              teamId,
+            );
+            storage.sql.exec("DELETE FROM repos WHERE repo_id >= ?", FIRST);
+          },
+        );
+        await ok(o, "DELETE", "/reach/teams/" + String(teamId), as("person"));
+        await lines(o);
       }));
 
     it("of nothing they did themselves, and of no block", () =>

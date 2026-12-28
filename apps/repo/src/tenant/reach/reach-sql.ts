@@ -1839,12 +1839,13 @@ function repoTeams(
     .toArray();
 }
 
-/** How many repositories a team has a role on, counted to `most` by the team's index. */
+/** How many repositories a team opens, counted to `most`: those teamRepos lists, so not a deleted one, which keeps its grants. */
 function countTeamRepos(sql: SqlStorage, teamId: number, most: number): number {
   return (
     sql
       .exec<{ readonly n: number }>(
-        "SELECT count(*) AS n FROM (SELECT 1 FROM team_grants WHERE team_id = ? LIMIT ?)",
+        "SELECT count(*) AS n FROM (SELECT 1 FROM team_grants g JOIN repos r ON r.repo_id = g.repo_id " +
+          "WHERE g.team_id = ? LIMIT ?)",
         teamId,
         most,
       )

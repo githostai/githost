@@ -85,8 +85,8 @@ repository, team and organization, saying the newest change.
 A line never keeps a name from you that you've lost: once you can't open a private repository, the line says only whose
 it was, and whom to ask if you still need it. A line about a team doesn't name the team, and its link opens it.
 
-You aren't told when a team you're already on is given a repository, or when an organization's base permissions change,
-since those reach everybody at once.
+You aren't told when a team you're already on is given a repository or deleted, or when an organization's base
+permissions change, since those reach everybody at once.
 
 ### On your phone
 

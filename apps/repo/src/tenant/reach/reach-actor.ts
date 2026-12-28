@@ -274,12 +274,12 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
     kind: "must-not-be-lost",
     ifStuck: "untold",
     why: "Queued in the transaction that changed what a person may do here: the only way they hear of it, since it applies at once with nothing for them to accept (githost#1175). A failed call throws, and the drain tries it again; the Inbox keeps one per event.",
-    // The name of whoever did it, where this Tenant doesn't keep it, and the person's Inbox.
-    cost: 2,
+    // The name of whoever did it, where this Tenant doesn't keep it, and the person's Inbox twice.
+    cost: 3,
     // The owner, whoever did it and theirs, each by its key; then the most any one takes: a repository, the
     // person's row there and every way in (rankOn), or a team, their place on it and COUNTED + 1 of its
-    // repositories. And the queue's own. Worked out from the code, not measured.
-    rows: { read: 45, written: 2 },
+    // repositories, each with its listing. And the queue's own. The largest is a large team's (tenant-domain.test.ts).
+    rows: { read: 60, written: 2 },
   },
   "told/below": {
     kind: "must-not-be-lost",

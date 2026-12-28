@@ -1162,7 +1162,8 @@ async function putMemberByAdmin(
     )
       OwnersOps.requireAnother(context, accountId, others);
     const from = ReachSql.selectMember(context.sql, accountId)?.role ?? null;
-    if (from !== memberRole)
+    // Made an owner, they hear it as every owner does of an administrator's act, with the reason (stepped-in-ops.ts).
+    if (from !== memberRole && memberRole !== "owner")
       ReachPersonToldOps.queue(context, {
         accountId,
         changed: { kind: "org", from },
@@ -1257,14 +1258,6 @@ async function nameOwner(
           "owners-changed",
           "This organization's owners changed just now: look again",
         );
-      const from = ReachSql.selectMember(context.sql, accountId)?.role ?? null;
-      if (from !== "owner")
-        ReachPersonToldOps.queue(context, {
-          accountId,
-          changed: { kind: "org", from },
-          by: ReachToldOps.actorOf(access)?.accountId ?? null,
-          at: now,
-        });
       return joinAs(context, accountId, "owner", now);
     },
     "no-owner",
@@ -5270,6 +5263,12 @@ async function accept(
         OwnersOps.queueAt(context, now);
         ViewsOps.standingChanged(context, p.id, now);
         ReachLoginsOps.joined(context, now);
+        ReachPersonToldOps.queue(context, {
+          accountId: p.id,
+          changed: { kind: "org", from: null },
+          by: p.id,
+          at: now,
+        });
         return { accountId: m.accountId, role: m.role, state: "active" };
       }
       if (
@@ -5301,6 +5300,12 @@ async function accept(
         );
         if (!isAgentId(row.invitedBy))
           ReachSql.setMadeGiven(context.sql, row.repoId);
+        ReachPersonToldOps.queue(context, {
+          accountId: row.inviteeId,
+          changed: { kind: "repo", repoId: row.repoId, from },
+          by: p.id,
+          at: now,
+        });
         ViewsOps.standingChanged(context, row.inviteeId, now);
         ViewsOps.grantChanged(
           context,

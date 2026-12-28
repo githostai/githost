@@ -14,11 +14,12 @@
 //   slug is its name.
 // - It says how things stand as it's sent, not as they were when it was queued: a role given and taken back before
 //   then is never announced as given, and one a team still gives more than isn't said to be all they can do.
-// - One line for each repository, team and organization, by the subject's `id`: the newest change takes its place.
+// - One line for each repository, team and organization, by the subject's `id`: the newest change takes its place. The
+//   one that says they lost a repository is apart, so it's settled once they're back there, however they came back.
 // - Its reason is `access`, which asks nothing of them, and `reach: "list"` keeps it off their phone.
 //
-// Queued in the change's transaction (`told/person`) and sent from the drain: two calls at most, one for the name of
-// whoever did it, where this Tenant doesn't keep it.
+// Queued in the change's transaction (`told/person`) and sent from the drain: three calls at most, one for the name of
+// whoever did it, where this Tenant doesn't keep it, the line, and the settling of the one it ends.
 import { isAgentId } from "@githost/directory/read";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -61,12 +62,24 @@ interface PersonMessage {
 /** The most repositories a line counts for a team; past it, "more than". */
 const COUNTED = 20;
 
-/** Queue the telling, in the change's transaction: only for a person, and only when somebody else did it. */
+/** The line that says they were removed from the repository, once they can't read it. */
+const repoGone = (repoId: number): string => "access-repo-" + String(repoId);
+
+/** The organization's one line. */
+const ORG_LINE = "access-org";
+
+/**
+ * Queue the telling, in the change's transaction: only for a person, and only when somebody else did it. What they
+ * accepted or gave themselves tells them nothing, but ends a line that said they were removed (`backLine`).
+ */
 function queue(
   context: Tenant.Kept,
   change: Omit<PersonMessage, "type">,
 ): void {
-  if (isAgentId(change.accountId) || change.accountId === change.by) return;
+  if (isAgentId(change.accountId)) return;
+  const { from, kind } = change.changed;
+  if (change.accountId === change.by && (from !== null || kind === "team"))
+    return;
   const message: PersonMessage = { type: "told/person", ...change };
   QueueSql.enqueue(context.sql, message, {
     priority: Queue.PRIORITY_IDLE,
@@ -119,7 +132,7 @@ function repoLine(
         "'s." +
         askThem(by, m),
       path: pathOf(owner),
-      id: "access-repo-" + String(c.repoId),
+      id: repoGone(c.repoId),
       repo: null,
     };
   const where = owner + "/" + repo.name;
@@ -220,7 +233,7 @@ function orgLine(
   const to = ReachSql.selectMember(sql, m.accountId)?.role ?? null;
   if (to === c.from) return undefined;
   const manage = " manage its people, teams and settings.";
-  const common = { id: "access-org", repo: null };
+  const common = { id: ORG_LINE, repo: null };
   if (to === null)
     return {
       ...common,
@@ -250,65 +263,114 @@ function orgLine(
   };
 }
 
-/** The line to send, as things stand now; undefined where nothing is left to say. `by`: whoever did it, as a line says them. */
-function deliveryOf(
+/**
+ * What a line that said they were removed says once they're back, so it isn't left beside what's so now: settled,
+ * read, and only where they have one. Undefined where they aren't back. A repository they'd lost is still not named.
+ */
+function backLine(
+  { sql }: Tenant.Kept,
+  m: PersonMessage,
+  owner: string,
+): Line | undefined {
+  const c = m.changed;
+  if (c.from !== null) return undefined;
+  if (c.kind === "repo") {
+    if (ReachSql.selectAccess(sql, c.repoId, m.accountId) === undefined)
+      return undefined;
+    return {
+      title: "You have a role again in a repository of " + owner + "'s.",
+      path: pathOf(owner),
+      id: repoGone(c.repoId),
+      repo: null,
+    };
+  }
+  // The organization's own line is replaced by the next one; only what they accepted themselves sends none.
+  if (c.kind === "team" || m.by !== m.accountId) return undefined;
+  if (ReachSql.selectMember(sql, m.accountId) === undefined) return undefined;
+  return {
+    title: "You're a member of " + owner + " again.",
+    path: pathOf(owner),
+    id: ORG_LINE,
+    repo: null,
+  };
+}
+
+/**
+ * What to send, as things stand now: the line, and the one that said they were removed, settled (`backLine`). None
+ * where nothing is left to say. `by`: whoever did it, as a line says them.
+ */
+function deliveriesOf(
   context: Tenant.Kept,
   m: PersonMessage,
   by: ReachAgentToldOps.Doer,
-): Inbox.Delivery | undefined {
+): readonly Inbox.Delivery[] {
   const { tenantId } = context.entity;
   const owner = DirectorySql.selectAccount(context.sql, tenantId)?.login;
-  if (owner === undefined) return undefined;
+  if (owner === undefined) return [];
   const c = m.changed;
   const line =
-    c.kind === "repo"
-      ? repoLine(context, m, c, owner, by.login)
-      : c.kind === "team"
-        ? teamLine(context, m, c, owner, by.login)
-        : orgLine(context, m, c, owner, by.login);
-  if (line === undefined) return undefined;
-  return {
+    m.by === m.accountId
+      ? undefined
+      : c.kind === "repo"
+        ? repoLine(context, m, c, owner, by.login)
+        : c.kind === "team"
+          ? teamLine(context, m, c, owner, by.login)
+          : orgLine(context, m, c, owner, by.login);
+  const back = backLine(context, m, owner);
+  const delivery = (l: Line, settled: boolean): Inbox.Delivery => ({
     event: [
-      "access",
+      settled ? "access-back" : "access",
       tenantId,
-      line.id,
-      line.repo?.repoId ?? 0,
+      l.id,
+      l.repo?.repoId ?? 0,
       m.accountId,
       m.at,
     ].join("-"),
-    repo: line.repo,
+    repo: l.repo,
     subject: {
       type: "AccountNotice",
       // Kept apart from another owner's of the same number.
-      id: line.repo === null ? line.id + "-" + String(tenantId) : line.id,
-      title: line.title,
-      url: context.env.PUBLIC_ORIGIN + line.path,
+      id: l.repo === null ? l.id + "-" + String(tenantId) : l.id,
+      title: l.title,
+      url: context.env.PUBLIC_ORIGIN + l.path,
     },
     reason: "access",
     involved: null,
-    actor: by.actor,
+    // Settled for whoever removed them, who needn't be whoever let them back: with an actor, only that one's would be.
+    actor: settled ? null : by.actor,
     retiredMentionId: null,
     watch: null,
     state: null,
     look: false,
     admin: false,
     reach: "list",
+    ...(settled ? { settled } : {}),
     at: m.at,
-  };
+  });
+  return [
+    ...(line === undefined ? [] : [delivery(line, false)]),
+    ...(back === undefined ? [] : [delivery(back, true)]),
+  ];
 }
 
-/** `told/person`: the line sent, one call, after at most one for the name of whoever did it. */
+/** `told/person`: each sent, one call, after at most one for the name of whoever did it. */
 async function tell(
   context: Tenant.Context,
   message: PersonMessage,
 ): Promise<void> {
-  const by = await ReachAgentToldOps.doerOf(context, message.by);
-  const delivery = deliveryOf(context, message, by);
-  if (delivery !== undefined)
-    await ReachAgentToldOps.send(context, [
-      { to: message.accountId, delivery },
-    ]);
+  const { accountId, by } = message;
+  const doer = await ReachAgentToldOps.doerOf(
+    context,
+    by === accountId ? null : by,
+  );
+  await ReachAgentToldOps.send(
+    context,
+    deliveriesOf(context, message, doer).map((delivery) => ({
+      to: accountId,
+      delivery,
+    })),
+  );
 }
 
 export type { Changed, PersonMessage };
-export { deliveryOf, queue, tell };
+export { COUNTED, deliveriesOf, queue, tell };
