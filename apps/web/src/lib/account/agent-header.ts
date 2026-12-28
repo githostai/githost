@@ -43,7 +43,12 @@ import {
   type LostComputer,
 } from "./away-computer.ts";
 import { WAKING_MS } from "./after-answer.ts";
-import { restOnceDone, type RestClause, type RestShown } from "./rest-words.ts";
+import {
+  restOnceDone,
+  type RestClause,
+  type RestShown,
+  type SaidThere,
+} from "./rest-words.ts";
 import type {
   AgentHalt,
   AgentProfile,
@@ -123,7 +128,10 @@ export interface AgentHead {
   readonly asksNow: {
     readonly login: string;
     readonly since: number;
-    readonly asked: RestClause & { readonly message: string | null };
+    readonly asked: RestClause & {
+      readonly message: string | null;
+      readonly said: SaidThere | null;
+    };
   } | null;
   /**
    * Whoever it asked wrote back, and it hasn't gone on: who, by login, and when. Said whatever holds it now. `unread`
