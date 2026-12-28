@@ -404,19 +404,7 @@ async function close(
       await endQuestion(
         context,
         a.askerId,
-        {
-          ...on,
-          accountId: personId,
-          others: WaitingSql.selectAskers(
-            sql,
-            { ...on, accountId: personId },
-            null,
-            Number.MAX_SAFE_INTEGER,
-            2,
-          ).some((o) => o.askerId !== a.askerId)
-            ? 1
-            : 0,
-        },
+        { ...on, accountId: personId },
         at,
         true,
       );
@@ -496,8 +484,9 @@ async function endQuestion(
   at: number = Date.now(),
   closed?: true,
 ): Promise<void> {
-  // Their Inbox holds an issue's newest question alone, so while another agent waits for them there, the line stands.
-  if (!isAgentId(q.accountId) && q.others === 0)
+  // Also while another agent waits for them there: their Inbox ends this one's question alone, and untold, it went on
+  // showing one they had closed (githost#1160).
+  if (!isAgentId(q.accountId))
     try {
       await within(
         InboxClient.judged(

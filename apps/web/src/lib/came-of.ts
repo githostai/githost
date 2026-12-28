@@ -28,6 +28,9 @@ export const CAME = {
    */
   unbegun: { came: "going", says: "Hasn't begun on it" },
   going: { came: "going", says: "Still being worked on" },
+  /** What it waited for is given, and it hasn't read that yet. */
+  answered: { came: "going", says: "You answered" },
+  closed: { came: "going", says: "You closed its question" },
   done: { came: "done", says: "Done" },
 } as const satisfies Readonly<Record<string, CameOf>>;
 

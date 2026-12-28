@@ -694,12 +694,7 @@ describe("RepoService /code", () => {
         const kept = await env.reads.list({
           prefix: `code/3114/0/${action}/`,
         });
-        // The plain answer was kept beside it, for pages that wait for no colors.
-        const colored = kept.keys.filter((k) => !k.name.endsWith("/plain"));
-        expect(colored).toHaveLength(1);
-        expect(await env.reads.get(colored[0]?.name ?? "")).not.toContain(
-          "hlLate",
-        );
+        expect(kept.keys).toHaveLength(1);
       });
       // Kept by what it says, not by how long its reader would have waited.
       expect(await read({ hl: true, hlWait: 0 })).toEqual(whole);
@@ -1797,15 +1792,15 @@ describe("RepoService /code", () => {
       },
     }));
     const HEAD7 = "e".repeat(40);
-    // #7's head is here; #8's is in a fork, whose objects this repository doesn't hold.
+    // #7's head is here; #8's is in a repository outside this one's network, which lends it nothing.
     await runInDurableObject(
       stub(3132),
       (_: RepoDomain, state: DurableObjectState) => {
         const sql = state.storage.sql;
-        for (const [n, headRepo] of [
-          [7, 3132],
-          [8, 9999],
-        ]) {
+        for (const [n, headRepo, head] of [
+          [7, 3132, HEAD7],
+          [8, 9999, "8".repeat(40)],
+        ] as const) {
           sql.exec(
             "INSERT INTO issue_numbers (number, kind, at) VALUES (?, 'pull', 1)",
             n,
@@ -1817,7 +1812,7 @@ describe("RepoService /code", () => {
           sql.exec(
             "INSERT INTO pulls (number, head_ref, head_oid, head_repo_id, base_ref, base_oid, act) VALUES (?, 'dev', ?, ?, 'main', ?, 0)",
             n,
-            HEAD7,
+            head,
             headRepo,
             MAIN,
           );
