@@ -191,6 +191,13 @@ async function inTime<T extends Got>(
   }
 }
 
+/** Whether `s` has seen all that `other` has. */
+function reaches(s: D1SessionLike, other: D1SessionLike): boolean {
+  const seen = other.getBookmark();
+  const b = s.getBookmark();
+  return seen === null || (b !== null && b >= seen);
+}
+
 /** A read through the request's session, which becomes the one that answered. */
 async function read<T extends Got>(
   r: Reads,
@@ -205,8 +212,10 @@ async function read<T extends Got>(
       r.db.withSession(first.getBookmark() ?? r.wrote ?? "first-unconstrained"),
     ask,
   );
-  // Unless a write or a primary read, or another late read, has moved the request on meanwhile.
-  if (from !== first && r.session === first) r.session = from;
+  // Unless a write or a primary read has moved the request on meanwhile, or another of its reads has seen
+  // more through the first session than the second has.
+  if (from !== first && r.session === first && reaches(from, first))
+    r.session = from;
   return got;
 }
 

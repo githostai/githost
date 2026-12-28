@@ -235,6 +235,44 @@ void describe("a directory read that's late", () => {
     assert.deepEqual(names(await got), ["Octo", "mona"]);
   });
 
+  void it("never takes the request further back than another of its reads has seen", async () => {
+    // The first session's copy is at version 9, and any other's is a replica still at 5.
+    const answers: (() => void)[] = [];
+    let opened = 0;
+    const db: D1Like = {
+      withSession() {
+        const version = ++opened === 1 ? "9" : "5";
+        let seen: string | null = null;
+        const statement: D1StatementLike = {
+          bind: () => statement,
+          all: <T>() =>
+            new Promise<{ results: T[] }>((resolve) => {
+              answers.push(() => {
+                seen = version;
+                resolve({ results: [] });
+              });
+            }),
+        };
+        return {
+          prepare: () => statement,
+          batch: () => Promise.reject(new Error("no batch here")),
+          getBookmark: () => seen,
+        };
+      },
+    };
+    const r = requestReads(db);
+    const late = query(r, LOGINS);
+    await pass(LATE_MS);
+    // `late` has been asked again (1), from nothing seen yet; another read of the request (2) sees 9 first.
+    const beside = query(r, LOGINS);
+    assert.equal(answers.length, 3);
+    answers[2]?.();
+    await beside;
+    answers[1]?.();
+    await late;
+    assert.equal(r.session?.getBookmark(), "9");
+  });
+
   void it("never asks a write again, nor a read nobody waits for", async () => {
     const { db, calls } = held(octo());
     const wrote = write(
