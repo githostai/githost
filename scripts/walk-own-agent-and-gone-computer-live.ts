@@ -125,7 +125,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
     await page.goto(`${base}/${REPO}/issues/${String(field(issue, "number"))}`);
     const text = page.locator("[data-md-people] textarea").last();
     const list = page.locator(".suggest-first:not([hidden])");
-    for (const word of ["@", "@picture"]) {
+    for (const word of ["@", "@picture", "@boat"]) {
       await text.fill("");
       await press(text);
       await page.keyboard.type(word, { delay: 30 });
@@ -148,7 +148,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
           said.includes(PICTURES) && said.includes(JOB),
           said,
         );
-      await both(word === "@" ? "at-all" : "at-by-what-was-asked");
+      await both(`at-${word.slice(1)}`);
     }
     await text.fill("");
 
