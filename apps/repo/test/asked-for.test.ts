@@ -1268,6 +1268,23 @@ it("reads a few rows for those too, however many there are (githost#1130)", asyn
   const all = await ownRowsOf(org, () => homeOf(owner, Date.now()));
   console.log("LEFT JOBS", JSON.stringify({ none, all }));
   expect(all.read - none.read).toBeLessThanOrEqual(AskedForOps.LEFT_ROWS);
+  // Retired, each is asked for one row more: who retired it (githost#1165).
+  for (const accountId of team)
+    await deliver("account", accountId, {
+      type: "account/retired",
+      accountId,
+      at: Date.now(),
+      by: A.person,
+    });
+  const { left: now } = await homeOf(owner, Date.now());
+  const theirs = (now ?? []).filter((j) => team.includes(j.accountId));
+  expect(theirs.length).toBeGreaterThan(0);
+  expect(theirs.map((j) => [j.ended, j.byYou])).toEqual(
+    theirs.map(() => ["retired", true]),
+  );
+  const after = await ownRowsOf(org, () => homeOf(owner, Date.now()));
+  console.log("LEFT JOBS, RETIRED", JSON.stringify(after));
+  expect(after.read - none.read).toBeLessThanOrEqual(AskedForOps.LEFT_ROWS);
   expect(all.written).toBe(0);
 });
 

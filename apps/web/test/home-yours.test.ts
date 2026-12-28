@@ -209,7 +209,7 @@ void test("what ended without being done is there too, and says how (githost#113
   });
   assert.equal(retired?.says, "You retired the agent");
   assert.equal(
-    yoursWords([{ day: null, asked: [one, own ?? one, retired ?? one] }]),
+    yoursWords([{ day: null, asked: [one, own ?? one, retired] }]),
     "1 has stopped and you put aside 2.",
   );
 });
