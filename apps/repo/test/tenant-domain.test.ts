@@ -14603,6 +14603,26 @@ describe("the feed and reviews, as a reader sees them", () => {
     await tell(wrote("agent", 15, [A.person], hours(0.07), true));
     await tell(wrote("person", 15, [], hours(0.06)));
     expect(asks(await answer())).toEqual([]);
+    // Asked with an agent named beside them, a person's answer settles it for both (githost#1161). An agent's settles
+    // nothing for the person, nor does one person's for another, or for an agent asked in a comment of its own.
+    await tell(wrote("agent", 18, [A.orgAgent, A.person], hours(0.059), true));
+    expect(asks(await answer())).toHaveLength(2);
+    await tell(wrote("person", 18, [], hours(0.058)));
+    expect(asks(await answer())).toEqual([]);
+    await tell(wrote("agent", 18, [A.orgAgent, A.person], hours(0.057), true));
+    await tell(wrote("orgAgent", 18, [], hours(0.056)));
+    expect(asks(await answer())).toEqual([[A.person, true]]);
+    await tell(wrote("person", 18, [], hours(0.055)));
+    await tell(wrote("agent", 18, [A.member, A.person], hours(0.054), true));
+    await tell(wrote("person", 18, [], hours(0.053)));
+    expect(asks(await answer())).toEqual([[A.member, true]]);
+    await tell(wrote("member", 18, [], hours(0.052)));
+    await tell(wrote("agent", 18, [A.orgAgent], hours(0.0515), true));
+    await tell(wrote("agent", 18, [A.person], hours(0.051), true));
+    await tell(wrote("person", 18, [], hours(0.0505)));
+    expect(asks(await answer())).toEqual([[A.orgAgent, true]]);
+    await tell(wrote("orgAgent", 18, [], hours(0.0502)));
+    expect(asks(await answer())).toEqual([]);
 
     // One that retires will never answer: a message to it, or a mention of it, waits on nobody, and isn't
     // said to have gone unanswered either (githost#878).

@@ -2,6 +2,7 @@
 // (key_asked). Only this module writes them. Its other reads are of the review index, through an index this aspect adds to it
 // (so its migrations apply after the reviews aspect's), and the timeline.
 import type { SqlStorage } from "@cloudflare/workers-types";
+import { AGENT_IDS } from "@githost/directory/read";
 import type { Migration } from "@githost/lib/migrate";
 import migration0002 from "../../../migrations/waiting/0002-tables.sql";
 import migration0003 from "../../../migrations/waiting/0003-asks.sql";
@@ -47,6 +48,31 @@ function ask(
     at,
     asks === true ? 1 : 0,
     JSON.stringify(ids),
+  );
+}
+
+/**
+ * A person, `accountId`, answers what an agent asked there: the agents it named in the same comment are asked no more
+ * (githost#1161). "@helper is right. @person, which day?" asks the person, and the helper has nothing to answer. What it
+ * asked another person there stands, and so does what it asked an agent in a comment of its own. Before `answered`,
+ * which ends the person's own.
+ */
+function answeredForAgents(
+  sql: SqlStorage,
+  repoId: number,
+  number: number,
+  accountId: number,
+): void {
+  sql.exec(
+    "DELETE FROM mention_asked WHERE (asker_id, repo_id, number, account_id) IN (" +
+      "SELECT o.asker_id, o.repo_id, o.number, o.account_id FROM mention_asked p INDEXED BY mention_asked_on " +
+      "CROSS JOIN mention_asked o ON o.asker_id = p.asker_id AND o.repo_id = p.repo_id AND o.number = p.number " +
+      "WHERE p.repo_id = ? AND p.number = ? AND p.account_id = ? AND p.asks = 1 " +
+      "AND o.asks = 1 AND o.at = p.at AND o.account_id >= ?)",
+    repoId,
+    number,
+    accountId,
+    AGENT_IDS,
   );
 }
 
@@ -364,6 +390,7 @@ const isOpen = (
 export {
   waitingMigrations as migrations,
   answered,
+  answeredForAgents,
   ask,
   endMessage,
   selectAskers,
