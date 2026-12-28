@@ -639,7 +639,7 @@ async function stillToSay(ctx: ToolContext, it: JustOpened): Promise<string> {
     );
   if (it.site)
     parts.push(
-      `Nothing on githost puts this site online, so after the merge people may still not see it. Can they see it anywhere yet? Unless you know they can, ask your person, and list it in \`after_merge\`. How to put it online: ${ctx.links}/docs/using/put-a-site-online`,
+      `Nothing on githost puts this site online, so after the merge people may still not see it. Can they see it anywhere yet? Unless you know they can, ask your person, and list it in \`after_merge\`. How to put it online, with the messages to send them word for word: \`curl -s ${ctx.links}/docs/using/put-a-site-online.txt\`. Read all of it: a tool that sums it up leaves the messages out. Never ask them to send you a key`,
     );
   if (parts.length === 0) return "";
   // Shown whole, as it's to be sent: agents given several things to do each did one or two of them. Whom to ask is always
