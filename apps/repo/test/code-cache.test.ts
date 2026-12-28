@@ -3,6 +3,8 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   KEEPS_MS,
+  LOOKS_AGAIN_MS,
+  LOOKS_MS,
   MAX_VALUE,
   MOST_KEEPING,
   TTL_S,
@@ -52,13 +54,27 @@ describe("code cache", () => {
     const k = kv();
     const e = engine({ ok: true, value: null });
     expect(
-      await cachedRead(k.store, SCOPE, "readme", PARAMS, { now: 0 }, e.ask),
+      await cachedRead(
+        k.store,
+        SCOPE,
+        "readme",
+        PARAMS,
+        { now: 0, looksFrom: 0 },
+        e.ask,
+      ),
     ).toEqual({
       ok: true,
       value: null,
     });
     expect(
-      await cachedRead(k.store, SCOPE, "readme", PARAMS, { now: 0 }, e.ask),
+      await cachedRead(
+        k.store,
+        SCOPE,
+        "readme",
+        PARAMS,
+        { now: 0, looksFrom: 0 },
+        e.ask,
+      ),
     ).toEqual({
       ok: true,
       value: null,
@@ -86,11 +102,32 @@ describe("code cache", () => {
       status: 404,
       message: "unknown commit",
     });
-    await cachedRead(k.store, SCOPE, "commit", PARAMS, { now: 0 }, refused.ask);
-    await cachedRead(k.store, SCOPE, "commit", PARAMS, { now: 0 }, refused.ask);
+    await cachedRead(
+      k.store,
+      SCOPE,
+      "commit",
+      PARAMS,
+      { now: 0, looksFrom: 0 },
+      refused.ask,
+    );
+    await cachedRead(
+      k.store,
+      SCOPE,
+      "commit",
+      PARAMS,
+      { now: 0, looksFrom: 0 },
+      refused.ask,
+    );
     expect(refused.asked.n).toBe(2);
     const big = engine({ ok: true, value: "x".repeat(MAX_VALUE) });
-    await cachedRead(k.store, SCOPE, "blame", PARAMS, { now: 0 }, big.ask);
+    await cachedRead(
+      k.store,
+      SCOPE,
+      "blame",
+      PARAMS,
+      { now: 0, looksFrom: 0 },
+      big.ask,
+    );
     expect(k.values.size).toBe(0);
   });
 
@@ -99,7 +136,14 @@ describe("code cache", () => {
     const late = engine({ ok: true, value: { oid: "c", hlLate: true } });
     const whole = engine({ ok: true, value: { oid: "c", hl: [1] } });
     const read = (ask: typeof late.ask | typeof whole.ask) =>
-      cachedRead<unknown>(k.store, SCOPE, "commit", PARAMS, { now: 0 }, ask);
+      cachedRead<unknown>(
+        k.store,
+        SCOPE,
+        "commit",
+        PARAMS,
+        { now: 0, looksFrom: 0 },
+        ask,
+      );
     expect(await read(late.ask)).toEqual({
       ok: true,
       value: { oid: "c", hlLate: true },
@@ -127,7 +171,14 @@ describe("code cache", () => {
       },
     };
     expect(
-      await cachedRead(slow, SCOPE, "commit", PARAMS, { now: 0 }, e.ask),
+      await cachedRead(
+        slow,
+        SCOPE,
+        "commit",
+        PARAMS,
+        { now: 0, looksFrom: 0 },
+        e.ask,
+      ),
     ).toEqual({
       ok: true,
       value: { total: 0 },
@@ -145,7 +196,7 @@ describe("code cache", () => {
         }),
     };
     const e = engine({ ok: true, value: { total: 0 } });
-    const keeping = { now: 0 };
+    const keeping = { now: 0, looksFrom: 0 };
     const read = (n: number) =>
       cachedRead(slow, SCOPE, "compare", { ...PARAMS, n }, keeping, e.ask);
     const all = await Promise.all(
@@ -173,7 +224,7 @@ describe("code cache", () => {
           }),
       };
       const e = engine({ ok: true, value: { total: 0 } });
-      const keeping = { now: 0 };
+      const keeping = { now: 0, looksFrom: 0 };
       for (let n = 0; n < MOST_KEEPING; n++)
         await cachedRead(
           stuck,
@@ -194,6 +245,40 @@ describe("code cache", () => {
     }
   });
 
+  it("asks the engine when KV hasn't answered in time, and doesn't look there again for a while", async () => {
+    vi.useFakeTimers();
+    try {
+      const e = engine({ ok: true, value: { total: 0 } });
+      let gets = 0;
+      const stuck: CodeCacheKv = {
+        ...kv().store,
+        get: () => {
+          gets++;
+          return new Promise(() => {});
+        },
+      };
+      const keeping = { now: 0, looksFrom: 0 };
+      const read = () =>
+        cachedRead(stuck, SCOPE, "compare", PARAMS, keeping, e.ask);
+      const first = read();
+      await vi.advanceTimersByTimeAsync(LOOKS_MS - 1);
+      expect(e.asked.n).toBe(0);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await first).toEqual({ ok: true, value: { total: 0 } });
+      // The next is answered with no wait, and leaves KV alone.
+      expect(await read()).toEqual({ ok: true, value: { total: 0 } });
+      expect([gets, e.asked.n]).toEqual([1, 2]);
+      await vi.advanceTimersByTimeAsync(LOOKS_AGAIN_MS);
+      const later = read();
+      expect(gets).toBe(1);
+      await vi.advanceTimersByTimeAsync(LOOKS_MS);
+      expect(await later).toEqual({ ok: true, value: { total: 0 } });
+      expect(gets).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("asks the engine when KV fails, and answers it", async () => {
     const e = engine({ ok: true, value: { total: 0 } });
     expect(
@@ -202,7 +287,7 @@ describe("code cache", () => {
         SCOPE,
         "tree",
         PARAMS,
-        { now: 0 },
+        { now: 0, looksFrom: 0 },
         e.ask,
       ),
     ).toEqual({ ok: true, value: { total: 0 } });

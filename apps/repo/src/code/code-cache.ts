@@ -17,7 +17,9 @@
 //   everyone's for a day. Its reader is told, and may ask again (`hlWait`).
 //   Keeping such a diff for pages that wait for no colors was tried in release 73 and taken out: over an hour, kept
 //   answers were given no more often for it, and each was one more write (githost#411).
-// - A KV failure is a miss, never the read's failure: the cache only saves the engine its work.
+// - A KV failure is a miss, never the read's failure: the cache only saves the engine its work. So is a get that hasn't
+//   answered within LOOKS_MS: comparisons the engine answered in under 0.1 s took 12 to 21 s, with nothing else to
+//   wait for (githost#411).
 //
 // Subrequests: one get; on a miss, the engine's call and one put. A blob's bytes (≤ MAX_VALUE) are
 // kept the same way by RepoService, under `blob/`, after the Repo DO's plan has decided the read.
@@ -41,9 +43,19 @@ interface CacheScope {
   readonly epoch: number;
 }
 
-/** The answers being kept now by one repository's object. */
+/** How long a read waits for its kept answer before it asks the engine. A get that finds nothing takes well under this. */
+const LOOKS_MS = 1_000;
+/**
+ * How long an object asks the engine without looking first, once a get has taken longer than that. A get can't be
+ * called off, and holds one of the object's six places (MOST_KEEPING) until KV answers it: asked on and on, they'd
+ * hold them all, and everything else that needs one would wait.
+ */
+const LOOKS_AGAIN_MS = 10_000;
+
+/** One repository's object and KV: the answers it's keeping now, and when it may look for one again (0: at once). */
 interface Keeping {
   now: number;
+  looksFrom: number;
 }
 /**
  * How many answers are kept at once; past it, one is given and not kept. A Durable Object may have six calls to KV
@@ -146,13 +158,16 @@ async function cachedRead<T>(
 ): Promise<Engine.Answer<T>> {
   const key = await keyOf(scope, action, params);
   let stored: unknown = null;
-  try {
-    stored = await kv.get(key, "json");
-  } catch (error) {
-    console.error(
-      failureLine("code cache: get failed, asking the engine", error),
-    );
-  }
+  if (Date.now() >= keeping.looksFrom)
+    try {
+      stored = await within(kv.get(key, "json"), () => {
+        keeping.looksFrom = Date.now() + LOOKS_AGAIN_MS;
+      });
+    } catch (error) {
+      console.error(
+        failureLine("code cache: get failed, asking the engine", error),
+      );
+    }
   const held = storedValue(stored);
   // The engine's JSON as it answered it, kept whole: typed as the caller types the engine's
   // (ports.ts engineAnswer), unchecked here.
@@ -174,6 +189,18 @@ async function cachedRead<T>(
   }
   return asked;
 }
+
+/** What `got` answers, or a failure once LOOKS_MS have passed, with `late` called. */
+const within = (got: Promise<unknown>, late: () => void): Promise<unknown> =>
+  new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      late();
+      reject(new Error(`no answer within ${String(LOOKS_MS)} ms`));
+    }, LOOKS_MS);
+    void got.then(resolve, reject).finally(() => {
+      clearTimeout(timer);
+    });
+  });
 
 /** Put `body` under `key`, when it's at most MAX_VALUE. A failure only costs the next read the engine. */
 async function keep(kv: CodeCacheKv, key: string, body: string): Promise<void> {
@@ -275,6 +302,8 @@ async function putBlob(
 export type { BlobCacheKv, BlobFacts, CacheScope, CodeCacheKv, Keeping };
 export {
   KEEPS_MS,
+  LOOKS_AGAIN_MS,
+  LOOKS_MS,
   MAX_VALUE,
   MOST_KEEPING,
   TTL_S,
