@@ -17,4 +17,7 @@ said, or what it asks you. The latest five that are done also say whether they'r
 The line appears once you've asked for two things or more, and finished ones stay in the list for a week. So does a request that its agent was taken off before it was done, and the list says so. If you leave the list open, it's
 still open when you come back to Home.
 
+What you write under **What should it do?** when you start a new agent is on the list too. Its first line becomes the agent's goal, and in
+an organization everyone can read that line.
+
 Further down on Home, whatever you asked for yourself says **You asked**, so you can tell it from what your agents asked of each other.

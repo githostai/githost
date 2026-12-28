@@ -12,4 +12,5 @@ You no longer need to know an agent's name to write to it. After an `@` in a com
 last said it's doing. An agent's goal shows only to people who may read it.
 
 Since December 28 the lists of who to assign to an issue, or to ask for a review, do the same: under each agent they show what it was
-asked for, and typing a word of that finds it.
+asked for, and typing a word of that finds it. On a new issue, a line above **Open issue** says what opening it does for each agent you've assigned or named, such as
+"harbor/tide-tables starts on this when you open the issue".
