@@ -89,6 +89,7 @@ import * as UsageOps from "../src/tenant/usage/usage-ops.ts";
 import type * as Ingest from "../src/tenant/ingest/ingest.ts";
 import * as ReachAskersOps from "../src/tenant/reach/reach-askers-ops.ts";
 import * as ReachAgentToldOps from "../src/tenant/reach/reach-agent-told-ops.ts";
+import * as ReachPersonToldOps from "../src/tenant/reach/reach-person-told-ops.ts";
 import * as ReachInvitedOps from "../src/tenant/reach/reach-invited-ops.ts";
 import * as ReachOps from "../src/tenant/reach/reach-ops.ts";
 import * as ReachSql from "../src/tenant/reach/reach-sql.ts";
@@ -5895,6 +5896,187 @@ describe("lists", () => {
       .bind(A.agent)
       .run();
     expect(await roleOf()).toBe("write");
+  });
+
+  describe("tells a person what somebody else changed of what they may do (githost#1175)", () => {
+    /** What `object`'s people are told next, each as its line now says it. Kept from the drain by `held`. */
+    const lines = async (object: string) =>
+      await runInDurableObject(
+        env.TenantDomain.getByName(object),
+        async (instance: TenantDomain, state: DurableObjectState) => {
+          const { sql } = state.storage;
+          const messages = sql
+            .exec<{ payload: string }>(
+              "SELECT payload FROM actor_queue WHERE type = 'told/person'",
+            )
+            .toArray()
+            .map(
+              (r) => JSON.parse(r.payload) as ReachPersonToldOps.PersonMessage,
+            );
+          sql.exec("DELETE FROM actor_queue WHERE type = 'told/person'");
+          const context = instance.initContext(directoryReads(env.directory));
+          if (context === undefined) throw new Error("no context");
+          const out = [];
+          for (const m of messages) {
+            const by = await ReachAgentToldOps.doerOf(context, m.by);
+            const d = ReachPersonToldOps.deliveryOf(context, m, by);
+            if (d !== undefined)
+              out.push({
+                to: m.accountId,
+                title: d.subject.title,
+                path: new URL(d.subject.url).pathname,
+                id: d.subject.id,
+                repo: d.repo?.repoId ?? null,
+                reason: d.reason,
+                reach: d.reach,
+              });
+          }
+          return out;
+        },
+      );
+    const held = async (test: () => Promise<void>): Promise<void> => {
+      const told = vi.spyOn(ReachPersonToldOps, "tell").mockResolvedValue();
+      try {
+        await test();
+      } finally {
+        told.mockRestore();
+      }
+    };
+
+    it("of a role on a repository, and names a private one only to somebody who can still read it", () =>
+      held(async () => {
+        const o = tenantName("person");
+        const repo = REPOS.personRepo;
+        await grantByInvitation(o, repo, "stranger", { role: "read" });
+        // They accepted it themselves.
+        expect(await lines(o)).toEqual([]);
+        const at = "/reach/access/" + String(repo) + "/" + String(A.stranger);
+        const put = (role: string) =>
+          ok(o, "PUT", at, as("person"), { role, refs: null, paths: null });
+        await put("write");
+        const raised = await lines(o);
+        expect(raised).toMatchObject([
+          {
+            to: A.stranger,
+            id: "access",
+            repo,
+            reason: "access",
+            reach: "list",
+          },
+        ]);
+        expect(raised[0]?.title).toMatch(
+          /^\S+ gave you Write in \S+\/\S+, so you can now push and merge pull requests there\.$/,
+        );
+        await put("write");
+        expect(await lines(o)).toEqual([]);
+        await put("read");
+        expect((await lines(o))[0]?.title).toMatch(
+          / lowered you to Read in \S+, so you can now only read and comment there\.$/,
+        );
+        // Given and taken back before it's sent is never announced as given.
+        await put("write");
+        await put("read");
+        const back = await lines(o);
+        expect(back).toHaveLength(1);
+        expect(back[0]?.title).toMatch(/ lowered you to Read in /);
+        const name = raised[0]?.path.split("/")[2] ?? "";
+        expect(name).not.toBe("");
+        await ok(o, "DELETE", at, as("person"));
+        const removed = await lines(o);
+        expect(removed).toMatchObject([
+          {
+            to: A.stranger,
+            id: expect.stringMatching(/^access-repo-/),
+            repo: null,
+          },
+        ]);
+        expect(removed[0]?.title).toMatch(
+          /^(\S+) removed you from a private repository of \S+'s\. If you still need it, ask \1\.$/,
+        );
+        expect(JSON.stringify(removed)).not.toContain(name);
+      }));
+
+    it("of a team, without its name, and of being made an owner or removed", () =>
+      held(async () => {
+        const o = tenantName("org");
+        const team = await ok(o, "POST", "/reach/teams", as("person"), {
+          slug: "secret-merger",
+          name: "Secret merger",
+        });
+        const teamId = String(Reflect.get(Object(team), "teamId"));
+        const member = "/reach/members/" + String(A.member);
+        const place = "/reach/teams/" + teamId + "/members/" + String(A.member);
+        // A team's own repositories tell nobody on it.
+        await ok(
+          o,
+          "PUT",
+          "/reach/teams/" + teamId + "/grants/" + String(REPOS.orgRepo),
+          as("person"),
+          { role: "write" },
+        );
+        expect(await lines(o)).toEqual([]);
+        const told: { readonly title: string }[] = [];
+        const next = async () => {
+          const [line, ...more] = await lines(o);
+          expect(more).toEqual([]);
+          if (line === undefined) throw new Error("nobody was told");
+          expect(line).toMatchObject({
+            to: A.member,
+            repo: null,
+            reason: "access",
+            reach: "list",
+          });
+          told.push(line);
+          return line;
+        };
+        await ok(o, "PUT", place, as("person"));
+        const put = await next();
+        expect(put.title).toMatch(
+          / put you on a team of \S+'s, which opens 1 repository\.$/,
+        );
+        expect(put.path).toMatch(new RegExp("/teams/id/" + teamId + "$"));
+        await ok(o, "PUT", place, as("person"), { role: "maintainer" });
+        expect((await next()).title).toMatch(
+          / made you a maintainer of a team of \S+'s, so you can now add and remove its people\.$/,
+        );
+        await ok(o, "DELETE", place, as("person"));
+        expect((await next()).title).toMatch(
+          /^(\S+) took you off a team of \S+'s\. If you still need it, ask \1\.$/,
+        );
+        await ok(o, "PUT", member, as("person"), { role: "owner" });
+        expect((await next()).title).toMatch(
+          / made you an owner of \S+, so you can now manage its people, teams and settings\.$/,
+        );
+        await ok(o, "PUT", member, as("person"), { role: "member" });
+        expect((await next()).title).toMatch(
+          / made you a member of \S+ again, so you can no longer manage /,
+        );
+        await ok(o, "DELETE", member, as("person"));
+        expect((await next()).title).toMatch(
+          /^(\S+) removed you from \S+\. If you still need it, ask \1\.$/,
+        );
+        expect(JSON.stringify(told)).not.toMatch(/merger/i);
+      }));
+
+    it("of nothing they did themselves, and of no block", () =>
+      held(async () => {
+        const o = tenantName("person");
+        await grantByInvitation(o, REPOS.personRepo, "stranger", {
+          role: "read",
+        });
+        await ok(
+          o,
+          "DELETE",
+          "/reach/access/" +
+            String(REPOS.personRepo) +
+            "/" +
+            String(A.stranger),
+          as("stranger"),
+        );
+        await ok(o, "PUT", "/blocks/" + String(A.stranger), as("person"));
+        expect(await lines(o)).toEqual([]);
+        await ok(o, "DELETE", "/blocks/" + String(A.stranger), as("person"));
+      }));
   });
 
   it("sends an invitation's notice in a lane of its own, and one waiting under the older name too", async () => {

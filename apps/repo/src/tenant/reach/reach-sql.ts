@@ -1839,6 +1839,19 @@ function repoTeams(
     .toArray();
 }
 
+/** How many repositories a team has a role on, counted to `most` by the team's index. */
+function countTeamRepos(sql: SqlStorage, teamId: number, most: number): number {
+  return (
+    sql
+      .exec<{ readonly n: number }>(
+        "SELECT count(*) AS n FROM (SELECT 1 FROM team_grants WHERE team_id = ? LIMIT ?)",
+        teamId,
+        most,
+      )
+      .toArray()[0]?.n ?? 0
+  );
+}
+
 /**
  * A team's repositories, by id, with the facts the directory aspect keeps for each (team_grants by
  * its team index, each repository by its key): a grant whose repository isn't listed here is left
@@ -3987,6 +4000,7 @@ export {
   selectTeamGrant,
   removeTeamGrant,
   repoTeams,
+  countTeamRepos,
   teamRepos,
   putAccess,
   removeAccess,

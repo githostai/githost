@@ -16,10 +16,11 @@
 //
 // Queued in the change's transaction (`told/agent-role`, a lane of its own after the Tenant's other work) and
 // sent from the drain: four calls at most, two of them for the makers and names this Tenant doesn't keep. A line about one
-// repository names it (`repo`), so the Inbox shows it only to a reader who may read that repository, as any line about a repository is: a role taken away from a
-// private one isn't shown to the agent that lost it, and a credential narrowed to other repositories never
-// sees its name (githost#674). A line about all of an owner's repositories names none. The Inbox keeps one
-// per event, so a send tried again is one line.
+// repository names it (`repo`). The agent's own has the reason `role`, which the Inbox lets through whether or not it
+// can read there now, so it hears that its role on a private repository was removed (githost#686). Its person's is held
+// from them where they can't read it, and a credential narrowed to other repositories never sees the name
+// (githost#674). A line about all of an owner's repositories names none. The Inbox keeps one per event, so a send
+// tried again is one line. What a person's own role is told as is in reach-person-told-ops.ts.
 //
 // An agent its person brought (githost#648) works within that person's branches and folders as they stand, so
 // when an administrator changes the person's, the agent's follow, with no change to its own row. The
@@ -239,7 +240,7 @@ function aboveOf(
     : { above: chain.slice(0, at + 1), person: chain[at] };
 }
 
-/** What a role lets an agent do, as the end of a line says it: "… can now <this>." */
+/** What a role lets an agent or a person do, as the end of a line says it: "… can now <this>." */
 const CAN: Readonly<Record<Reach.Role, string>> = {
   read: "read and comment there",
   triage:
@@ -390,13 +391,53 @@ async function namesFor(
     ])
       if (id !== null && id !== undefined && keptName(sql, id) === undefined)
         asked.add(id);
-  const { accounts, agents } = await namedByIds(context.directory, [...asked]);
+  return { names: await namesOf(context, [...asked]), chains };
+}
+
+/** What the directory calls each: one call, none for nobody. */
+async function namesOf(
+  context: Tenant.Context,
+  ids: readonly number[],
+): Promise<Known["names"]> {
+  const { accounts, agents } = await namedByIds(context.directory, ids);
   const names = new Map<number, Named>();
   for (const [id, a] of accounts)
     names.set(id, { login: a.login, ownerId: null, owner: null });
   for (const [id, a] of agents)
     names.set(id, { login: a.name, ownerId: a.ownerId, owner: a.owner });
-  return { names, chains };
+  return names;
+}
+
+/** Whoever did it: as a line says them, and as it carries them. */
+interface Doer {
+  readonly login: string;
+  readonly actor: Inbox.Delivery["actor"];
+}
+
+/** Who a line says did it, an agent with its owner, so its reader knows whom to ask. */
+const doerNamed = (by: number | null, giver: Named | undefined): string =>
+  by === null
+    ? "githost"
+    : (giver?.login ?? "Someone") +
+      (giver === undefined || giver.owner === null
+        ? ""
+        : " (" + giver.owner + "'s)");
+
+/** Whoever did it. One call to the directory where this Tenant doesn't keep their name, else none. */
+async function doerOf(
+  context: Tenant.Context,
+  by: number | null,
+): Promise<Doer> {
+  const { sql } = context;
+  if (by === null) return { login: doerNamed(null, undefined), actor: null };
+  const known =
+    keptName(sql, by) === undefined
+      ? await namesOf(context, [by])
+      : NOTHING_KNOWN.names;
+  return {
+    login: doerNamed(by, keptName(sql, by) ?? known.get(by)),
+    actor: actorOf(sql, by, { ...NOTHING_KNOWN, names: known }),
+  };
 }
 
 /** Who did it, as a line carries them: a person, or an agent with its owner; null for githost's own doing. */
@@ -451,13 +492,7 @@ function deliveriesOf(
   const agent = nameOf(m.accountId)?.login;
   // An agent that did it is named with its owner, so its person knows whom to ask.
   const giver = m.by === null ? undefined : nameOf(m.by);
-  const byLogin =
-    m.by === null
-      ? "githost"
-      : (giver?.login ?? "Someone") +
-        (giver === undefined || giver.owner === null
-          ? ""
-          : " (" + giver.owner + "'s)");
+  const byLogin = doerNamed(m.by, giver);
   const { above, person } = aboveOf(context, m.accountId, known);
   const raised = rank(m.to) > rank(m.from);
   const fromAbove = m.by !== null && above.includes(m.by);
@@ -700,16 +735,21 @@ export type {
   BelowAgent,
   BelowMessage,
   BroughtLimitsMessage,
+  Doer,
   Through,
 };
 export {
   BELOW_EACH,
+  CAN,
   deliveriesOf,
+  doerOf,
+  named,
   narrowed,
   queue,
   queueBelow,
   queueMember,
   queueNarrowed,
+  send,
   tell,
   tellBelow,
   tellMember,

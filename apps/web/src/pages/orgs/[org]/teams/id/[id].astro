@@ -1,0 +1,18 @@
+---
+// A team by its id, on to its own page (`/orgs/<org>/teams/<slug>`). What told somebody they were put on a team links
+// here, since the slug is the team's name, which they may lose the right to see (repo's reach-person-told-ops.ts); the
+// id says nothing, and still leads there once the team is renamed. To the organization's members, as the team's page.
+// Subrequests: the organization, and the team by its id.
+import { teamPath } from "../../../../../lib/format";
+import { readOrg } from "../../../../../lib/account/orgs";
+import { teamSlugOf } from "../../../../../lib/account/org-settings";
+
+const { services } = Astro.locals;
+const id = Number(Astro.params.id);
+if (!Number.isSafeInteger(id) || id <= 0) return Astro.rewrite("/404");
+const o = await readOrg(services, Astro.params.org!);
+if (o === null || o.viewerRole === null) return Astro.rewrite("/404");
+const slug = await teamSlugOf(services, o, id);
+if (slug === null) return Astro.rewrite("/404");
+return Astro.redirect(teamPath(o.login, slug), 302);
+---

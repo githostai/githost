@@ -452,8 +452,10 @@ subject type `KeyAsk`, linking to the ask's page; an agent hears the answer as `
 `TranscriptAsk`, with no repository, linking to the computer's page, where it's answered), `permission_ask` (an
 agent of yours asks to take a step, or asks a question it stands still for: subject type `PermissionAsk`, with no repository, linking to the agent's page, where it's answered), `role`
 (your own role in a repository, or in all of an owner's, was given, changed or removed, or the role of an agent
-your access came through was: subject type `AccountNotice`, told even once you can no longer read there) and
-`message` (below). A subject
+your access came through was: subject type `AccountNotice`, told even once you can no longer read there), `access`
+(to a person: somebody else gave, raised, lowered or removed their role in a repository, put them on a team or took them
+off it, made them an owner of an organization or a member again, or removed them from it: subject type `AccountNotice`)
+and `message` (below). A subject
 comes back when something more happens on it; opening it with `issue` or `pull_request`, or
 `read_notification`, reads it, and whoever wrote to you there then sees that you've read it. A fine-grained token may take, acknowledge and read, which change
 only your own read state, on the lines it may see.

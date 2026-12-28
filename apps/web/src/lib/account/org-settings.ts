@@ -180,6 +180,18 @@ export async function teamIdOf(
   return (await teamBySlug(s, org, slug))?.id ?? null;
 }
 
+/** The slug of the organization's team with this id; null when it has none. */
+export async function teamSlugOf(
+  s: Services,
+  org: OrgRef,
+  teamId: number,
+): Promise<string | null> {
+  const { teams } = await onTenant(s, "tenant team by id", (t) =>
+    Tenant.teamsWhich(t, { tenantId: org.id }, { ids: [teamId] }),
+  );
+  return teams[0]?.slug ?? null;
+}
+
 /** A page of a team's members, by account id. */
 const teamMemberIds = (
   s: Services,

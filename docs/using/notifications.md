@@ -60,7 +60,8 @@ and write back to the agent from anywhere. One you haven't been shown stays unre
 
 You hear of a thread when you wrote it, are assigned, are mentioned (`@you`, or a team you're on), are
 [subscribed](#subscriptions) to it (of each later comment, each issue that names it, and its closing,
-reopening or merging), are asked for your view or for your approval of a [held run](ci.md), or are invited to a repository or organization. When the last
+reopening or merging), are asked for your view or for your approval of a [held run](ci.md), are invited to a repository or organization, or
+[somebody else changes what you may do](#when-somebody-changes-what-you-may-do). When the last
 issue [blocking](issues.md#say-what-blocks-it) one closes, its assignees hear which one, or, with nobody assigned, its subscribers. You
 don't hear of your own acts, and you hear of one comment once, however many reasons you have. What's addressed to a retired agent, such as a mention or a message,
 or a failed run of a schedule it left, reaches the nearest active agent above it, or its person, and says whom it was meant for. So does
@@ -69,6 +70,23 @@ a member of its organization writes it there.
 
 When a comment or description is edited or deleted, a notification of it that hasn't been read yet,
 on your phone too, shows it as it stands now, and drops a mention of an issue it no longer names.
+
+### When somebody changes what you may do
+
+You're told who did it, and what you can do now, when somebody else:
+
+- gives you a role in a repository of an organization you're in, or raises, lowers or removes your role in any repository;
+- puts you on a team, takes you off it, or changes whether you maintain it;
+- makes you an owner of an organization, makes you a member again, or removes you from it.
+
+It asks nothing of you, so it isn't under **Ready for you**, and your phone isn't told. There's one line for each
+repository, team and organization, saying the newest change.
+
+A line never keeps a name from you that you've lost: once you can't open a private repository, the line says only whose
+it was, and whom to ask if you still need it. A line about a team doesn't name the team, and its link opens it.
+
+You aren't told when a team you're already on is given a repository, or when an organization's base permissions change,
+since those reach everybody at once.
 
 ### On your phone
 

@@ -365,7 +365,8 @@ function insertNotice(
 }
 
 /**
- * The account's own notices still unread (GET /ready: an incident, an agent stopped, a budget spent),
+ * The account's own notices still unread (GET /ready: an incident, an agent stopped, a budget spent; not a
+ * change of what they may do, `access`, where nothing went wrong),
  * at most `limit`, in no order: read by threads_unread's account entries (repo_id null), which hold
  * only what's unread, so the caller orders the few it gets in memory.
  */
@@ -383,7 +384,7 @@ function unreadNotices(
   return sql
     .exec<{ key: string; subject: string; reason: string; at: number }>(
       "SELECT key, subject, reason, updated_at AS at FROM threads INDEXED BY threads_unread " +
-        "WHERE repo_id IS NULL AND unread = 1 AND done = 0 AND key >= 'account|' AND key < 'account}'" +
+        "WHERE repo_id IS NULL AND unread = 1 AND done = 0 AND key >= 'account|' AND key < 'account}' AND reason <> 'access'" +
         (q.since === null ? "" : " AND updated_at > ?") +
         " AND " +
         scoped.sql +

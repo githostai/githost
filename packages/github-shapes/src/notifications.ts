@@ -625,6 +625,15 @@ export const REASONS = {
     settle: "file",
     told: false,
   },
+  // What the reader may do somewhere changed, by somebody else: a role, a team, an organization (githost#1175). It
+  // asks nothing and nothing went wrong, so it's never ready for them, unlike an agent's own (`role`).
+  access: {
+    github: false,
+    tier: "in_it",
+    addressed: false,
+    settle: "file",
+    told: false,
+  },
   watch_done: {
     github: false,
     tier: "ready_for_you",

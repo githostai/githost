@@ -54,6 +54,7 @@ import * as ReachSql from "./reach-sql.ts";
 import * as AccessSetOps from "./access-set-ops.ts";
 import * as AccessSetSql from "./access-set-sql.ts";
 import * as ReachAgentToldOps from "./reach-agent-told-ops.ts";
+import * as ReachPersonToldOps from "./reach-person-told-ops.ts";
 import * as ReachToldOps from "./reach-told-ops.ts";
 import {
   MAX_BULK_GRANTS,
@@ -1111,6 +1112,12 @@ async function putMember(
     queueDemoted(context, accountId, current.role, memberRole, now);
     let home: number | null = null;
     if (current.role !== memberRole) {
+      ReachPersonToldOps.queue(context, {
+        accountId,
+        changed: { kind: "org", from: current.role },
+        by: ReachToldOps.actorOf(access)?.accountId ?? null,
+        at: now,
+      });
       ReachAskersOps.changed(context);
       home = ViewsOps.standingChanged(context, accountId, now);
     }
@@ -1154,6 +1161,14 @@ async function putMemberByAdmin(
       ReachSql.selectMember(context.sql, accountId)?.role === "owner"
     )
       OwnersOps.requireAnother(context, accountId, others);
+    const from = ReachSql.selectMember(context.sql, accountId)?.role ?? null;
+    if (from !== memberRole)
+      ReachPersonToldOps.queue(context, {
+        accountId,
+        changed: { kind: "org", from },
+        by: ReachToldOps.actorOf(access)?.accountId ?? null,
+        at: now,
+      });
     return joinAs(context, accountId, memberRole, now);
   });
 }
@@ -1242,6 +1257,14 @@ async function nameOwner(
           "owners-changed",
           "This organization's owners changed just now: look again",
         );
+      const from = ReachSql.selectMember(context.sql, accountId)?.role ?? null;
+      if (from !== "owner")
+        ReachPersonToldOps.queue(context, {
+          accountId,
+          changed: { kind: "org", from },
+          by: ReachToldOps.actorOf(access)?.accountId ?? null,
+          at: now,
+        });
       return joinAs(context, accountId, "owner", now);
     },
     "no-owner",
@@ -1325,6 +1348,12 @@ async function removeMember(
       ReachSql.removeMember(context.sql, agentId, "now");
       ViewsOps.standingChanged(context, agentId, now);
     }
+    ReachPersonToldOps.queue(context, {
+      accountId,
+      changed: { kind: "org", from: current.role, kept: keep },
+      by: ReachToldOps.actorOf(access)?.accountId ?? null,
+      at: now,
+    });
     // Added back later, they aren't chosen again. One kept as a collaborator stays as chosen as they were.
     if (!keep) OrgCodespacesSql.unchoose(context.sql, [accountId]);
     // What they were given here goes with them, refused from this act on.
@@ -1994,6 +2023,8 @@ function putTeamMember(
   return AuditActs.byCaller(access, at, () => {
     if (ReachSql.selectTeam(context.sql, teamId) === undefined)
       refuse(404, "not-found", "No such team");
+    const from =
+      ReachSql.selectTeamMemberRole(context.sql, teamId, accountId) ?? null;
     const now =
       ReachSql.putTeamMember(
         context.sql,
@@ -2008,6 +2039,13 @@ function putTeamMember(
         "not-a-member",
         "A team member must be the organization's member",
       );
+    if (from !== now)
+      ReachPersonToldOps.queue(context, {
+        accountId,
+        changed: { kind: "team", teamId, from },
+        by: ReachToldOps.actorOf(access)?.accountId ?? null,
+        at,
+      });
     ReachAskersOps.changed(context);
     return now;
   });
@@ -2026,9 +2064,19 @@ function removeTeamMember(
   const context = access.context;
   requireOrg(context);
   TenantAuth.requireTeamManager(access, teamId);
-  AuditActs.byCaller(access, Date.now(), () => {
-    if (ReachSql.removeTeamMember(context.sql, teamId, accountId))
-      ReachAskersOps.changed(context);
+  const now = Date.now();
+  AuditActs.byCaller(access, now, () => {
+    const from =
+      ReachSql.selectTeamMemberRole(context.sql, teamId, accountId) ?? null;
+    if (!ReachSql.removeTeamMember(context.sql, teamId, accountId)) return;
+    if (from !== null)
+      ReachPersonToldOps.queue(context, {
+        accountId,
+        changed: { kind: "team", teamId, from },
+        by: ReachToldOps.actorOf(access)?.accountId ?? null,
+        at: now,
+      });
+    ReachAskersOps.changed(context);
   });
 }
 
@@ -2895,6 +2943,13 @@ function writeAccess(
       now,
       making,
     );
+    if (from !== grant.role)
+      ReachPersonToldOps.queue(context, {
+        accountId,
+        changed: { kind: "repo", repoId, from },
+        by: ReachToldOps.actorOf(access)?.accountId ?? null,
+        at: now,
+      });
     if (!isAgentId(accountId))
       narrowedFor(access, repoId, accountId, stood, grant, now);
     ReachAskersOps.changed(context);
@@ -3166,6 +3221,13 @@ async function removeAccess(
       path !== null &&
       idsOf(path).includes(TenantAuth.principalOf(access).id);
     ReachToldOps.queue(access, repoId, { accountId, from, to: null }, now);
+    if (from !== null)
+      ReachPersonToldOps.queue(context, {
+        accountId,
+        changed: { kind: "repo", repoId, from },
+        by: ReachToldOps.actorOf(access)?.accountId ?? null,
+        at: now,
+      });
     // An agent is kept out (shut_out) until someone gives it a role here: "all of", its roles sent
     // again and a copy of its maker's rows still to run give it nothing back. So one that holds nothing
     // yet is too, since that copy may be on its way, where whoever takes it out has a role here: with none, its

@@ -5435,6 +5435,30 @@ describe("threads: settling, counts and reads", () => {
     });
   });
 
+  it("keeps a change of what somebody may do out of what's ready for them, and of what went wrong (githost#1175)", async () => {
+    const name = await fresh("stranger");
+    const notice = (event: string, reason: string, title: string) =>
+      ok(name, "POST", "/deliver", auth("deliver"), {
+        ...delivery(0, { event }),
+        repo: null,
+        subject: {
+          type: "AccountNotice",
+          id: event,
+          title,
+          url: "/orgs/o/people",
+        },
+        reason,
+        actor: null,
+      });
+    await notice("access-org-1", "access", "ada made you an owner of o.");
+    expect(await unread(name, "stranger")).toBe(1);
+    const ready = () => ok(name, "GET", "/ready", as("stranger"));
+    expect(JSON.stringify(await ready())).not.toContain("made you an owner");
+    // One that did go wrong is there, so the read isn't simply empty.
+    await notice("stopped-1", "account", "scout stopped.");
+    expect(JSON.stringify(await ready())).toContain("scout stopped.");
+  });
+
   it("folds account notices that share a cause into one line, counting the agents (program#393 journey 6)", async () => {
     const name = await fresh("stranger");
     const ended = (n: number, agent: number) =>

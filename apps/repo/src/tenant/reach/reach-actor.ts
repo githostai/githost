@@ -19,6 +19,7 @@ import * as ReachInvitedOps from "./reach-invited-ops.ts";
 import * as ReachLoginsOps from "./reach-logins-ops.ts";
 import * as ReachOps from "./reach-ops.ts";
 import * as ReachSql from "./reach-sql.ts";
+import * as ReachPersonToldOps from "./reach-person-told-ops.ts";
 import * as ReachAgentToldOps from "./reach-agent-told-ops.ts";
 import * as ReachToldOps from "./reach-told-ops.ts";
 import * as TeamRanksOps from "./team-ranks-ops.ts";
@@ -73,7 +74,8 @@ type ReachMessage =
   | ReachAgentToldOps.AgentMemberMessage
   | ReachAgentToldOps.AgentRoleMessage
   | ReachAgentToldOps.BelowMessage
-  | ReachAgentToldOps.BroughtLimitsMessage;
+  | ReachAgentToldOps.BroughtLimitsMessage
+  | ReachPersonToldOps.PersonMessage;
 
 const reachPolicies: Queue.Policies<ReachMessage> = {
   "reach/logins": {
@@ -268,6 +270,17 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
     // code, not measured.
     rows: { read: 8, written: 2 },
   },
+  "told/person": {
+    kind: "must-not-be-lost",
+    ifStuck: "untold",
+    why: "Queued in the transaction that changed what a person may do here: the only way they hear of it, since it applies at once with nothing for them to accept (githost#1175). A failed call throws, and the drain tries it again; the Inbox keeps one per event.",
+    // The name of whoever did it, where this Tenant doesn't keep it, and the person's Inbox.
+    cost: 2,
+    // The owner, whoever did it and theirs, each by its key; then the most any one takes: a repository, the
+    // person's row there and every way in (rankOn), or a team, their place on it and COUNTED + 1 of its
+    // repositories. And the queue's own. Worked out from the code, not measured.
+    rows: { read: 45, written: 2 },
+  },
   "told/below": {
     kind: "must-not-be-lost",
     ifStuck: "untold",
@@ -352,6 +365,9 @@ async function receiveReachMessage(
       return;
     case "told/agent-member":
       await ReachAgentToldOps.tellMember(access.context, message);
+      return;
+    case "told/person":
+      await ReachPersonToldOps.tell(access.context, message);
       return;
     case "told/below":
       await ReachAgentToldOps.tellBelow(access.context, message);

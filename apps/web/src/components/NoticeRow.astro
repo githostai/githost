@@ -71,7 +71,8 @@ const ICON: Record<string, IconName | undefined> = {
   InstanceNotice: "alert",
   Incident: "alert",
 };
-const icon: IconName = isPeopleNews(t.subject) ? "person" : (ICON[t.subject.type] ?? "bell");
+// What the reader may do somewhere changed: news, and nothing that went wrong.
+const icon: IconName = t.reason === "access" || isPeopleNews(t.subject) ? "person" : (ICON[t.subject.type] ?? "bell");
 
 /**
  * What the line asks, or what happened, in a person's words. Ready-for-you lines say what's asked

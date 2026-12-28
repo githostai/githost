@@ -114,6 +114,7 @@ async function receiveTenantMessage(
     case "told/agent-member":
     case "told/agent-role":
     case "told/below":
+    case "told/person":
     case "told/brought-limits":
       return ReachActor.receive(access, message);
     case "repo/stands":

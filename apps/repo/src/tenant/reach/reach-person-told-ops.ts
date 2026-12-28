@@ -1,0 +1,314 @@
+// A person told that somebody else changed what they may do here (githost#1175): a role on a repository given, raised,
+// lowered or removed; made an owner, or a member again; put on a team or taken off; removed from the organization.
+// What a person must accept reaches them as an invitation (reach-invited-ops.ts). These apply at once, and told them
+// nothing. An agent's own role is told in reach-agent-told-ops.ts.
+//
+// Told only of what's theirs by name. A role given to a team they're already on, or a new base role, reaches a whole
+// group at once and tells nobody. Nor does what they did themselves, or a role they accepted. Each act that tells calls
+// `queue` itself, never the shared told/role: blocking somebody goes through that too, for their roles on deleted
+// repositories, and says nothing to them.
+//
+// - The words never hold a name the reader could lose the right to see. A repository's line carries the repository
+//   (`repo`), so the Inbox shows it only to a reader who can read it now. When they no longer can, the line is another
+//   one, with no repository, that names only its owner. A team is never named, and its link goes by its id, since its
+//   slug is its name.
+// - It says how things stand as it's sent, not as they were when it was queued: a role given and taken back before
+//   then is never announced as given, and one a team still gives more than isn't said to be all they can do.
+// - One line for each repository, team and organization, by the subject's `id`: the newest change takes its place.
+// - Its reason is `access`, which asks nothing of them, and `reach: "list"` keeps it off their phone.
+//
+// Queued in the change's transaction (`told/person`) and sent from the drain: two calls at most, one for the name of
+// whoever did it, where this Tenant doesn't keep it.
+import { isAgentId } from "@githost/directory/read";
+import * as Queue from "@githost/lib/queue";
+import * as QueueSql from "@githost/lib/queue-sql";
+import type * as Inbox from "../../inbox/inbox.ts";
+import * as DirectorySql from "../directory/directory-sql.ts";
+import type * as Tenant from "../tenant.ts";
+import * as ReachAgentToldOps from "./reach-agent-told-ops.ts";
+import * as ReachSql from "./reach-sql.ts";
+import type * as Reach from "./reach.ts";
+
+/** What of theirs changed, and what they held there before: null, nothing. */
+type Changed =
+  | {
+      readonly kind: "repo";
+      readonly repoId: number;
+      readonly from: Reach.Role | null;
+    }
+  | {
+      readonly kind: "team";
+      readonly teamId: number;
+      readonly from: Reach.TeamRole | null;
+    }
+  | {
+      readonly kind: "org";
+      readonly from: Reach.MemberRole | null;
+      /** Removed, and kept on the repositories they were given directly. */
+      readonly kept?: boolean | undefined;
+    };
+
+/** `told/person`: somebody else changed what person `accountId` may do here. */
+interface PersonMessage {
+  readonly type: "told/person";
+  readonly accountId: number;
+  readonly changed: Changed;
+  /** Who changed it; null for githost's own doing. */
+  readonly by: number | null;
+  readonly at: number;
+}
+
+/** The most repositories a line counts for a team; past it, "more than". */
+const COUNTED = 20;
+
+/** Queue the telling, in the change's transaction: only for a person, and only when somebody else did it. */
+function queue(
+  context: Tenant.Kept,
+  change: Omit<PersonMessage, "type">,
+): void {
+  if (isAgentId(change.accountId) || change.accountId === change.by) return;
+  const message: PersonMessage = { type: "told/person", ...change };
+  QueueSql.enqueue(context.sql, message, {
+    priority: Queue.PRIORITY_IDLE,
+    scheduled: change.at,
+  });
+}
+
+/** What a line says and opens, and the repository it's about where its reader can read it. */
+interface Line {
+  readonly title: string;
+  readonly path: string;
+  readonly id: string;
+  readonly repo: Inbox.RepoRef | null;
+}
+
+/** " If you still need it, ask ada.": nothing where githost itself did it, since there's nobody to ask. */
+const askThem = (by: string, m: PersonMessage): string =>
+  m.by === null ? "" : " If you still need it, ask " + by + ".";
+
+const pathOf = (...parts: readonly string[]): string =>
+  "/" + parts.map(encodeURIComponent).join("/");
+
+function repoLine(
+  context: Tenant.Kept,
+  m: PersonMessage,
+  c: Extract<Changed, { kind: "repo" }>,
+  owner: string,
+  by: string,
+): Line | undefined {
+  const { sql } = context;
+  const repo = DirectorySql.selectRepo(sql, c.repoId);
+  if (repo === undefined) return undefined;
+  const to = ReachSql.selectAccess(sql, c.repoId, m.accountId)?.role ?? null;
+  if (to === c.from) return undefined;
+  // By every way in: a team, the organization's base role, or its being public.
+  const held = ReachSql.roleAt(
+    ReachSql.rankOn(sql, c.repoId, m.accountId, {
+      public: true,
+      direct: true,
+    }),
+  );
+  if (held === null)
+    return {
+      title:
+        by +
+        " removed you from a " +
+        (repo.visibility === "private" ? "private " : "") +
+        "repository of " +
+        owner +
+        "'s." +
+        askThem(by, m),
+      path: pathOf(owner),
+      id: "access-repo-" + String(c.repoId),
+      repo: null,
+    };
+  const where = owner + "/" + repo.name;
+  const named = ReachAgentToldOps.named;
+  const more = ReachSql.rankOf(held) > ReachSql.rankOf(to);
+  const still = more ? " You still have " + named(held) + " there." : "";
+  const raised = ReachSql.rankOf(to) > ReachSql.rankOf(c.from);
+  return {
+    title:
+      to === null
+        ? by + " removed your role in " + where + "." + still
+        : by +
+          (raised ? " gave you " : " lowered you to ") +
+          named(to) +
+          " in " +
+          where +
+          (more
+            ? "." + still
+            : ", so you can now " +
+              (raised ? "" : "only ") +
+              ReachAgentToldOps.CAN[to] +
+              "."),
+    path: pathOf(owner, repo.name),
+    id: "access",
+    repo: {
+      repoId: c.repoId,
+      tenantId: context.entity.tenantId,
+      visibility: repo.visibility,
+    },
+  };
+}
+
+/** ", which opens 3 repositories": nothing where the team opens none. */
+function opens(sql: Tenant.Kept["sql"], teamId: number): string {
+  const n = ReachSql.countTeamRepos(sql, teamId, COUNTED + 1);
+  if (n === 0) return "";
+  if (n > COUNTED)
+    return ", which opens more than " + String(COUNTED) + " repositories";
+  return (
+    ", which opens " + String(n) + (n === 1 ? " repository" : " repositories")
+  );
+}
+
+function teamLine(
+  { sql }: Tenant.Kept,
+  m: PersonMessage,
+  c: Extract<Changed, { kind: "team" }>,
+  org: string,
+  by: string,
+): Line | undefined {
+  const to = ReachSql.selectTeamMemberRole(sql, c.teamId, m.accountId) ?? null;
+  if (to === c.from) return undefined;
+  const team = "a team of " + org + "'s";
+  const id = "access-team-" + String(c.teamId);
+  if (to === null)
+    return {
+      title: by + " took you off " + team + "." + askThem(by, m),
+      path: pathOf(org),
+      id,
+      repo: null,
+    };
+  const people = " add and remove its people";
+  return {
+    title:
+      c.from === null
+        ? by +
+          " put you on " +
+          team +
+          opens(sql, c.teamId) +
+          "." +
+          (to === "maintainer" ? " You can" + people + "." : "")
+        : to === "maintainer"
+          ? by +
+            " made you a maintainer of " +
+            team +
+            ", so you can now" +
+            people +
+            "."
+          : by +
+            " made you a member of " +
+            team +
+            " again, so you can no longer" +
+            people +
+            ".",
+    path: pathOf("orgs", org, "teams", "id", String(c.teamId)),
+    id,
+    repo: null,
+  };
+}
+
+function orgLine(
+  { sql }: Tenant.Kept,
+  m: PersonMessage,
+  c: Extract<Changed, { kind: "org" }>,
+  org: string,
+  by: string,
+): Line | undefined {
+  const to = ReachSql.selectMember(sql, m.accountId)?.role ?? null;
+  if (to === c.from) return undefined;
+  const manage = " manage its people, teams and settings.";
+  const common = { id: "access-org", repo: null };
+  if (to === null)
+    return {
+      ...common,
+      title:
+        by +
+        " removed you from " +
+        org +
+        "." +
+        (c.kept === true
+          ? " You keep the repositories you were given directly."
+          : askThem(by, m)),
+      path: pathOf(org),
+    };
+  return {
+    ...common,
+    title:
+      to === "owner"
+        ? by + " made you an owner of " + org + ", so you can now" + manage
+        : c.from === null
+          ? by + " made you a member of " + org + "."
+          : by +
+            " made you a member of " +
+            org +
+            " again, so you can no longer" +
+            manage,
+    path: pathOf("orgs", org, "people"),
+  };
+}
+
+/** The line to send, as things stand now; undefined where nothing is left to say. `by`: whoever did it, as a line says them. */
+function deliveryOf(
+  context: Tenant.Kept,
+  m: PersonMessage,
+  by: ReachAgentToldOps.Doer,
+): Inbox.Delivery | undefined {
+  const { tenantId } = context.entity;
+  const owner = DirectorySql.selectAccount(context.sql, tenantId)?.login;
+  if (owner === undefined) return undefined;
+  const c = m.changed;
+  const line =
+    c.kind === "repo"
+      ? repoLine(context, m, c, owner, by.login)
+      : c.kind === "team"
+        ? teamLine(context, m, c, owner, by.login)
+        : orgLine(context, m, c, owner, by.login);
+  if (line === undefined) return undefined;
+  return {
+    event: [
+      "access",
+      tenantId,
+      line.id,
+      line.repo?.repoId ?? 0,
+      m.accountId,
+      m.at,
+    ].join("-"),
+    repo: line.repo,
+    subject: {
+      type: "AccountNotice",
+      // Kept apart from another owner's of the same number.
+      id: line.repo === null ? line.id + "-" + String(tenantId) : line.id,
+      title: line.title,
+      url: context.env.PUBLIC_ORIGIN + line.path,
+    },
+    reason: "access",
+    involved: null,
+    actor: by.actor,
+    retiredMentionId: null,
+    watch: null,
+    state: null,
+    look: false,
+    admin: false,
+    reach: "list",
+    at: m.at,
+  };
+}
+
+/** `told/person`: the line sent, one call, after at most one for the name of whoever did it. */
+async function tell(
+  context: Tenant.Context,
+  message: PersonMessage,
+): Promise<void> {
+  const by = await ReachAgentToldOps.doerOf(context, message.by);
+  const delivery = deliveryOf(context, message, by);
+  if (delivery !== undefined)
+    await ReachAgentToldOps.send(context, [
+      { to: message.accountId, delivery },
+    ]);
+}
+
+export type { Changed, PersonMessage };
+export { deliveryOf, queue, tell };
