@@ -55,7 +55,7 @@ import * as PullsLines from "./pulls-lines.ts";
 import * as PullsOps from "./pulls-ops.ts";
 import * as PullsParse from "./pulls-parse.ts";
 import { PULLS_ROUTES } from "./pulls-routes.ts";
-import { siteNotOnline } from "./pulls-site.ts";
+import { siteOf } from "./pulls-site.ts";
 import * as PullsSessions from "./pulls-sessions.ts";
 import * as PullsBaseRead from "./pulls-base-read.ts";
 import * as PullsSql from "./pulls-sql.ts";
@@ -399,7 +399,7 @@ async function routePulls(
       });
       const opened: Pulls.Opened = {
         ...pull,
-        siteNotOnline: siteNotOnline(access.context, pull),
+        site: siteOf(access.context, pull),
       };
       return json(opened, 201);
     }

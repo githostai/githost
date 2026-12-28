@@ -59,14 +59,14 @@ async function listPulls(
   >();
 }
 
-/** `POST /pulls`. An object still at the release before doesn't say `siteNotOnline`: read as no. */
+/** `POST /pulls`. An object still at the release before doesn't say `site`: read as none. */
 async function openPull(
   access: CollabAccess,
   repoId: number,
   create: Pulls.Create & Mentions,
-): Promise<Older<Pulls.Opened, "siteNotOnline">> {
+): Promise<Older<Pulls.Opened, "site">> {
   return (await callRepo(access, repoId, "POST", "/pulls", create)).json<
-    Older<Pulls.Opened, "siteNotOnline">
+    Older<Pulls.Opened, "site">
   >();
 }
 
