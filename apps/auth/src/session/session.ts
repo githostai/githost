@@ -2235,7 +2235,9 @@ type SessionOwedKind =
   | "disk"
   | "removed-moved"
   /** A message or an assignment was to start it, and couldn't. */
-  | "not-started";
+  | "not-started"
+  /** It runs, and nothing takes its messages: marked `unheardAt` at the owed's `at`. */
+  | "unheard";
 
 /** What one account is told it has to put right about the agent, until that's over (owed-ops.ts). */
 interface SessionOwed {

@@ -914,9 +914,10 @@ function rewriteKey(
  * Nothing on a subject this Inbox has no slot for, and an older one arriving late changes nothing. But an agent's
  * step has a slot from the moment it's asked, though nobody is told while the agent goes on (githost#918).
  * A line that was only a question (its `ask`: an invitation, a budget asked for) is read once that's
- * answered or runs out: there's nothing left in it for anyone (githost#388).
+ * answered or runs out: there's nothing left in it for anyone (githost#388). So is one about an agent, once all it
+ * said is over (githost#1173).
  */
-function quietSlot(context: Ctx.Context, d: Inbox.Delivery): void {
+function quietSlot(context: Ctx.Context, d: Inbox.Delivery, t: number): void {
   const sql = context.sql;
   const key = keyOf(d);
   const row = SlotsSql.select(sql, key);
@@ -928,6 +929,7 @@ function quietSlot(context: Ctx.Context, d: Inbox.Delivery): void {
   }
   const seen = SlotsSql.heldOf(row.seen);
   const now = SlotsSql.heldOf(row.now);
+  const unheard = differing(seen, now).length > 0;
   let moved = false;
   for (const [k, value] of Object.entries(st.now)) {
     const n0 = now[k];
@@ -955,6 +957,17 @@ function quietSlot(context: Ctx.Context, d: Inbox.Delivery): void {
     d.at,
   );
   if (now["ask"]?.[0] === "0") ThreadsSql.withdraw(sql, key);
+  // What was said of an agent is over, and it said nothing else. One still settling is withdrawn as it settles.
+  if (
+    d.subject.type === "Session" &&
+    unheard &&
+    row.due === null &&
+    differing(seen, now).length === 0
+  ) {
+    ThreadsSql.withdraw(sql, key);
+    SlotsSql.settleNothing(sql, key, t);
+    AsksSql.forget(sql, key);
+  }
 }
 
 /**
