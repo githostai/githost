@@ -1433,7 +1433,7 @@ function applyEvent(
       unlist(context, e.accountId);
       // For good: the lists of agents at work leave it out. Its place among members and teams and its
       // roles go once it has ended (retiredLeaves).
-      DirectorySql.retireAccount(sql, e.accountId, e.at);
+      DirectorySql.retireAccount(sql, e.accountId, e.at, e.by ?? null);
       // What it last said stays in its team's list, marked retired.
       RetiredSql.place(sql, e.accountId);
       // It stays retired: no key reaches it again, so it holds nobody above it to the rule on replacing
