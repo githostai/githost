@@ -709,7 +709,7 @@ interface CodeCall {
 /** What each object is keeping (code-cache.ts), by its storage: one started again counts from nothing. */
 const keepings = new WeakMap<Repo.Context["storage"], Keeping>();
 function keepingIn(storage: Repo.Context["storage"]): Keeping {
-  const keeping = keepings.get(storage) ?? { now: 0 };
+  const keeping = keepings.get(storage) ?? { now: 0, looksFrom: 0 };
   keepings.set(storage, keeping);
   return keeping;
 }
@@ -741,7 +741,7 @@ async function engine<T>(
     return said.answer;
   };
   // How long to wait changes when an answer comes, not what a whole one says: it's no part of its key.
-  const { hlWait, ...keyed } = params;
+  const { hlWait: _wait, ...keyed } = params;
   const read = async (): Promise<Engine.Answer<T>> =>
     (await fromFront<T>(call, action, params, fresh)) ??
     // The engine's answer is a function of its params (oids, never refs), so it's kept by them: a
@@ -755,7 +755,6 @@ async function engine<T>(
       action,
       keyed,
       keepingIn(context.storage),
-      hlWait === 0,
       () => fresh(params),
     ));
   const answer = anonymous(call.access)
