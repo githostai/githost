@@ -44,6 +44,7 @@ const rest = found === undefined ? 0 : Math.max(0, found.said.count - found.agen
 const at = found?.said.at ?? null;
 const first = at === null ? null
   : at.kind === "computer" ? { text: "See the computer", href: runnersPath(at.org, at.id) }
+  : at.kind === "computers" ? { text: "See when it was removed, and why", href: `${runnersPath(at.org)}#removed-h` }
   : { text: at.kind === "key" ? "Save a new key or sign-in" : "Save a new sign-in", href: codespaceSecretsPath(at.kind === "key" ? at.org : null) };
 /** Its own address, with the cause an older link left out. */
 const page = found === undefined ? here : needsPath(need, found.why);

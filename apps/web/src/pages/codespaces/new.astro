@@ -112,9 +112,11 @@ if (form !== null) {
         key,
       });
       const [one] = made;
-      const back = next === "/" ? "" : `?${new URLSearchParams({ next }).toString()}`;
-      if (made.length === 1 && one !== undefined) return Astro.redirect(ownCodespacePath(one.name) + back, 303);
-      if (standingBy) return Astro.redirect(terminalsPath() + back, 303);
+      const query = (q: Record<string, string>): string => (Object.keys(q).length === 0 ? "" : `?${new URLSearchParams(q).toString()}`);
+      const back: Record<string, string> = next === "/" ? {} : { next };
+      // Claude's sign-in is in the terminal, and a phone has room for the files or the terminal, not both (githost#1156).
+      if (made.length === 1 && one !== undefined) return Astro.redirect(ownCodespacePath(one.name) + query(standingBy ? { ...back, view: "terminal" } : back), 303);
+      if (standingBy) return Astro.redirect(terminalsPath() + query(back), 303);
       return Astro.redirect(`${codespacesPath()}?${new URLSearchParams({ done: `${String(made.length)} codespaces made.` }).toString()}`, 303);
     } catch (e) {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;

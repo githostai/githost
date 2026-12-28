@@ -338,7 +338,8 @@ githost-runner under **Settings › Apps › Installed apps**, which deletes its
 You can also remove a computer you no longer have: choose **Remove computer** on its page under
 **Settings › Computers**. Its agents' sessions end on githost then, sleeping ones included, each
 saying its computer was removed. They keep their goals and budgets, and you can start them on another
-computer, where each begins a new conversation.
+computer, where each begins a new conversation. Turning the old one on doesn't bring them back: it has to be added again.
+**Settings › Computers** lists it for 30 days, with when it was removed and why.
 
 - To save their work, stop the sessions first, since each then pushes what it hadn't. While the computer
   is online, **Remove computer** offers **Stop 2 sessions first** (with the real count), which stops
