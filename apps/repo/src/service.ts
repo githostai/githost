@@ -37,7 +37,7 @@ import { routeImportsService } from "./imports/imports-service.ts";
 import type * as ForksPort from "./forks/forks-port.ts";
 import { routeReposService } from "./repo/repo-service.ts";
 import { answerBeacon, BEACON_PATH } from "./repo/beacon.ts";
-import { reads, type Reads } from "@githost/directory/d1";
+import { requestReads, type Reads } from "@githost/directory/d1";
 import type * as Tenant from "./repo/tenant-port.ts";
 import { hooksService, type HooksService } from "@githost/hooks/client";
 
@@ -152,7 +152,7 @@ async function handleRepoService(
 ): Promise<Response> {
   const url = new URL(request.url);
   // The request is a unit of work: one directory Reads for all of it (packages/directory d1.ts).
-  const directory = reads(env.directory);
+  const directory = requestReads(env.directory);
   const resolved: ServicePorts = {
     engine: ports.engine ?? engineFromEnv(),
     hooks: ports.hooks ?? hooksService(env.HooksService),

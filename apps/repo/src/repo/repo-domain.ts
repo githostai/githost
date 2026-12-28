@@ -133,7 +133,12 @@ import * as RepoActor from "./repo-actor.ts";
 import * as Parse from "../issues/issues-parse.ts";
 import * as AgentWorkOps from "../agent-work/agent-work-ops.ts";
 import * as Messages from "./repo-messages.ts";
-import { FOUND_RETRIES, reads, type Reads } from "@githost/directory/d1";
+import {
+  FOUND_RETRIES,
+  reads,
+  requestReads,
+  type Reads,
+} from "@githost/directory/d1";
 import { TELL_STUCK_COST, tellStuck } from "@githost/directory/stuck";
 import { REPO_ROUTES } from "./repo-routes.ts";
 import { can, forgetRoles } from "./can.ts";
@@ -381,7 +386,7 @@ class RepoDomain extends DurableObject<Env> {
       request,
     };
     // The request is a unit of work: one directory Reads for all of it (packages/directory d1.ts).
-    const directory = reads(this.env.directory);
+    const directory = requestReads(this.env.directory);
     try {
       let response: Response;
       try {

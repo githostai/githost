@@ -11,7 +11,7 @@ import {
   service,
   type Route,
 } from "@githost/lib/route-table";
-import { FOUND_RETRIES } from "@githost/directory/read";
+import { REQUEST_RETRIES } from "@githost/directory/read";
 
 /**
  * An authenticated caller's fixed calls before its route's own: its address's limiter and auth's
@@ -19,10 +19,10 @@ import { FOUND_RETRIES } from "@githost/directory/read";
  * (no limiter: auth counts it exactly); and both of auth's, with no limiter, when an agent
  * changed since its seal was cached. A conditional
  * read (If-None-Match, If-Modified-Since) that doesn't answer 304 makes one more, past its route's
- * number: its late charge, auth's POST /rate/late (rate-http.ts settleRate). And found()'s one
- * primary retry for the directory, the one database a request reads through it (d1.ts FOUND_RETRIES).
+ * number: its late charge, auth's POST /rate/late (rate-http.ts settleRate). And what its one
+ * Reads of the directory may add: found()'s one primary retry, and one late read asked again (d1.ts REQUEST_RETRIES).
  */
-const CALLER_CALLS = 1 + 1 + FOUND_RETRIES;
+const CALLER_CALLS = 1 + 1 + REQUEST_RETRIES;
 
 /**
  * What a refusal under a repository's path costs past its route's number: rest/unseen.ts's two (the
