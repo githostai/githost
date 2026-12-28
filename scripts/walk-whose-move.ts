@@ -4,6 +4,7 @@
 //   SEED_MORNING=1 SEED_TRIALS=0 SEED_TAIL=0 SEED_TRANSCRIPT=20 node scripts/look.ts --walk scripts/walk-whose-move.ts
 //
 // With NEWCOMER=<folder>, START=/agents and LOOK_PHONE=1, somebody new gets the window (scripts/newcomer.ts).
+import type { Locator } from "playwright-core";
 import type { Walk } from "./look.ts";
 import newcomer from "./newcomer.ts";
 import { hear, sessionToken, tool, turn, type Team } from "./play-agent.ts";
@@ -93,7 +94,7 @@ export default async function walk(w: Walk): Promise<void> {
       "It left off, and it goes on when you write to it. You can also change the goal.",
     hers,
   );
-  const pictures = async (name: string): Promise<void> => {
+  const pictures = async (name: string, of?: Locator): Promise<void> => {
     for (const width of [1440, 390])
       for (const colorScheme of ["light", "dark"] as const) {
         await page.setViewportSize({ width, height: 844 });
@@ -103,6 +104,7 @@ export default async function walk(w: Walk): Promise<void> {
           "document.documentElement.scrollWidth - innerWidth",
         );
         check(`${name} fits ${String(width)}`, over <= 0, over);
+        await of?.scrollIntoViewIfNeeded();
         await shot(`${name}-${String(width)}-${colorScheme}`);
       }
   };
@@ -167,8 +169,7 @@ export default async function walk(w: Walk): Promise<void> {
     ) && !list.includes("when you write to it"),
     list,
   );
-  await leads.first().scrollIntoViewIfNeeded();
-  await pictures("lead-in-list");
+  await pictures("lead-in-list", leads.first());
   await turn(team, await sessionToken(team, ITS), ITS, "over");
   // The list hears of a rest once it has lasted 45 seconds. Its page said so from the start.
   const row = page.locator(`[data-agent="harbor/${ITS}"]`);
