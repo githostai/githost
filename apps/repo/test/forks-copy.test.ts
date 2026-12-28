@@ -344,6 +344,87 @@ describe("a fork pull's head, stored in its base", () => {
     });
   });
 
+  it("pages a history at refs/pull/<n>/head before the copy by count, and still checks a commit the caller names (githost#1163)", async () => {
+    await world(4418, async (w) => {
+      const ref = `refs/pull/${String(w.number)}/head`;
+      const call = {
+        context: w.context,
+        forId: null,
+        repo: { owner: "copier4418", name: "base" },
+        pull: null,
+        access: { context: w.context, claims: undefined, iss: undefined },
+      };
+      const asked: Readonly<Record<string, unknown>>[] = [];
+      const by = { name: "f", email: "f@example.com", at: 1 };
+      let found = [oid(1), oid(5)];
+      const engine: typeof w.context.ports.engine = {
+        ...w.context.ports.engine,
+        code: async <T>(
+          _: unknown,
+          action: string,
+          params: Readonly<Record<string, unknown>>,
+        ) => {
+          expect(action).toBe("history");
+          asked.push(params);
+          const value = {
+            commits: found.map((id) => ({
+              oid: id,
+              parents: [],
+              tree: oid(0x77),
+              author: by,
+              committer: by,
+              message: "m",
+            })),
+            next: oid(6),
+            scanned: 2,
+            skipped: 0,
+          };
+          return JSON.parse(JSON.stringify({ ok: true, value })) as {
+            ok: true;
+            value: T;
+          };
+        },
+      };
+      const context = { ...w.context, ports: { ...w.context.ports, engine } };
+      const page = async (cursor?: string) =>
+        readAction({ ...call, context }, "history", {
+          ref,
+          path: "a.md",
+          limit: 2,
+          ...(cursor === undefined ? {} : { cursor }),
+        });
+
+      expect(await page()).toMatchObject({
+        ok: true,
+        value: { next: "skip:2" },
+      });
+      found = [oid(6)];
+      expect(await page("skip:2")).toMatchObject({
+        ok: true,
+        value: { commits: [{ oid: oid(6) }], next: "skip:3" },
+      });
+      expect(asked[1]).toMatchObject({ start: [oid(1)], skip: 2 });
+      expect(asked[1]).not.toHaveProperty("cursor");
+      expect(asked[1]).not.toHaveProperty("readable");
+      // A walk that found nothing more would only be walked again.
+      found = [];
+      expect(await page("skip:3")).toMatchObject({
+        ok: true,
+        value: { commits: [], next: null },
+      });
+      // A commit of the fork the caller names: the engine is told to check it against this repository's own.
+      await page(oid(6));
+      expect(asked[3]).toMatchObject({
+        cursor: oid(6),
+        readable: { ids: [oid(6)] },
+      });
+      // Copied: the engine's own cursor, which this repository can check.
+      found = [oid(1)];
+      await w.step();
+      expect(await page()).toMatchObject({ ok: true, value: { next: oid(6) } });
+    });
+  });
+
   it("asks again for a head that moved during its copy, naming the one it stored, and counts both against the limit", async () => {
     await world(4402, async (w) => {
       w.adopt = () => {

@@ -1207,17 +1207,32 @@ async function log(call: CodeCall, p: Params): Answer<"log"> {
   });
 }
 
-/** A path's history, a page at a time; `next` is the engine's cursor. */
+/** A history's next page counted from its head, where a cursor of commits can't be (history). */
+const COUNTED = /^skip:(\d+)$/;
+
+/**
+ * A path's history, a page at a time; `next` is the engine's cursor, the commits its walk goes on from. Whoever sends
+ * one names those commits, so they're checked against this repository's own (byId), which a fork's aren't: at a head its
+ * fork lends (resolveRead), `next` counts from the head instead. Where a page there finds nothing within one walk,
+ * nothing follows it: counting would only walk the same commits again.
+ */
 async function history(call: CodeCall, p: Params): Answer<"history"> {
   const ref = optString(p, "ref");
   if ((ref === undefined || ref === "") && headRef(call.context) === undefined)
     return { commits: [], next: null, scanned: 0 };
   const { oid, from } = await resolveRead(call, ref);
-  const cursor = optString(p, "cursor");
-  const skip = intParam(p, "skip", 0, MAX_HISTORY_SKIP);
+  const asked = optString(p, "cursor");
+  const counted = COUNTED.exec(asked ?? "")?.[1];
+  const cursor = counted === undefined ? asked : undefined;
+  const skip = intParam(
+    counted === undefined ? p : { skip: Number(counted) },
+    "skip",
+    0,
+    MAX_HISTORY_SKIP,
+  );
   // The walk's frontier, as the last page gave it back: commits the caller names.
   for (const c of cursor?.split(",") ?? []) if (c !== "") byId(call, c);
-  const h = await engine<
+  const page = await engine<
     Omit<CodeActions["history"]["answer"], "commits"> & {
       commits: CodeEngineCommit[];
     }
@@ -1232,6 +1247,16 @@ async function history(call: CodeCall, p: Params): Answer<"history"> {
     ...addressesParam(p, "authors"),
     ...addressesParam(p, "committers"),
   });
+  const h =
+    from.lentRef === undefined || page.next === null
+      ? page
+      : {
+          ...page,
+          next:
+            page.commits.length === 0
+              ? null
+              : `skip:${String(skip + page.commits.length)}`,
+        };
   const commits = joinCommits(call, h.commits);
   if (!optBool(p, "whose")) return { ...h, commits };
   const came = cameBy(call.context, h.commits);
