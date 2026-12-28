@@ -665,7 +665,10 @@ function readyRow(l: ReadyLine, look: Asked | null = null): WaitingRow {
       look !== null
         ? "Asks you to look at"
         : who === null
-          ? l.words
+          ? // Under "Waiting for you", "For you" says nothing; before a repository's name it's how that's said (githost#1173).
+            l.kind === "ask" && l.repo === null
+            ? ""
+            : l.words
           : quoted
             ? "On"
             : ASKED[l.kind],
