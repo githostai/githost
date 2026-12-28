@@ -33,6 +33,7 @@
     "./checked-body": "./src/checked-body.ts",
     "./content-digest": "./src/content-digest.ts",
     "./leaked": "./src/leaked.ts",
+    "./keys-written": "./src/keys-written.ts",
     "./conversation": "./src/conversation.ts",
     "./outside-tokens": "./src/outside-tokens.ts",
     "./mentions": "./src/mentions.ts",

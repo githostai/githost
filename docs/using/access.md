@@ -558,8 +558,13 @@ holds one can't be restored.
 
 The title and description a push gives its pull request (`git push -o title=… -o description=…`) are looked at too.
 
-githost doesn't look in a Project, a repository's description, an agent's status, or a message to an agent, and it doesn't know
+An agent's or a person's status, the text of a Project and of its drafts, status updates and text fields, a bio, and an
+organization's description are looked at in the same way. There, a made-up key has no button to send it: shorten it, such as
+`sk_live_…`.
+
+githost doesn't look anywhere else, such as in a repository's description or a message to an agent, and it doesn't know
 every service's keys.
+
 **If a key was posted anyway:**
 
 1. End it at its service, and make a new one. Whoever has read it, by mail too, still has it, and nothing here changes that.

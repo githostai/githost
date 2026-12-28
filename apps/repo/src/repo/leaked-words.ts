@@ -6,17 +6,11 @@
 //
 // Only a key that's new to the text is refused. An old one, from an import or from before this, would otherwise stop
 // every later edit, by somebody who didn't write it too, and an edit that takes a key out has to go in.
+import type { Written } from "@githost/lib/keys-written";
 import { MAX_LEAKS } from "@githost/lib/leaked";
 import * as Leaked from "./leaked.ts";
 import { JOB_ID, MODS_ID } from "@githost/directory/read";
 import type * as Repo from "./repo.ts";
-
-/** One text of a write: where a refusal says the key is ("its title"), what's written now, and what it said before. */
-interface Written {
-  readonly where: string;
-  readonly now: string | null | undefined;
-  readonly was?: string | null | undefined;
-}
 
 const utf8 = new TextEncoder();
 
