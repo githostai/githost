@@ -4444,6 +4444,57 @@ describe("the issue tools", () => {
       });
   });
 
+  it("an agent that asks for a key in words is told where it goes, and a person isn't (githost#1111)", async () => {
+    const ASKS = "Make a token there. Then tell me the site ID and token.";
+    const says = async (
+      tool: "comment" | "edit_comment" | "open_issue" | "send",
+      words = ASKS,
+      who: "agent" | "person" = "agent",
+    ) => {
+      const w = fakeWorld({
+        repo: repoAnswer,
+        inbox: answerFor,
+        account: accountAnswer,
+      });
+      const r = await callTool(w, w.accounts[who].token, tool, {
+        ...(tool === "send"
+          ? { to: "mona", text: words }
+          : { repo: "mona/kiosk" }),
+        ...(tool === "comment" ? { number: 7, markdown: words } : {}),
+        ...(tool === "edit_comment" ? { comment: 9, markdown: words } : {}),
+        ...(tool === "open_issue" ? { title: "Online", body: words } : {}),
+      });
+      expect(at(r.body, "result", "isError"), tool).toBeUndefined();
+      return String(at(r.body, "result", "structuredContent", "says"));
+    };
+    for (const [tool, mend] of [
+      [
+        "comment",
+        'Edit it now, with edit_comment (repo: "mona/kiosk", comment: ',
+      ],
+      [
+        "edit_comment",
+        'Edit it now, with edit_comment (repo: "mona/kiosk", comment: 9)',
+      ],
+      [
+        "open_issue",
+        'Edit it now, with update_issue (repo: "mona/kiosk", number: ',
+      ],
+      ["send", "Send them another now: you seem to ask"],
+    ] as const) {
+      const said = await says(tool);
+      expect(said).toContain(". " + mend);
+      expect(said).toContain(
+        "/settings/secrets/actions/new?name=NAME (for NAME, put the name your workflow reads), and you never see it",
+      );
+      if (tool !== "send") expect(said).toContain("/mona/kiosk/settings/");
+      expect(await says(tool, ASKS, "person")).not.toContain("ask for a key");
+      expect(await says(tool, "Don't send me the key.")).not.toContain(
+        "ask for a key",
+      );
+    }
+  });
+
   it("comment, open_issue and review_pull_request send again with the same id when the repository doesn't answer, and say how to try later without posting twice (githost#787)", async () => {
     const at7 = { repo: "mona/kiosk", number: 7 };
     for (const [tool, args, path] of [
@@ -5788,7 +5839,7 @@ describe("the pull request tools", () => {
     };
     const asked = await says("agent", { reviewers: ["mona"] });
     expect(asked).toMatch(
-      /^opened #7\. Nothing on githost puts this site online.*Can they see it anywhere yet\?.*list it in `after_merge`\. How to put it online: https?:\/\/\S+\/docs\/using\/put-a-site-online\. /,
+      /^opened #7\. Nothing on githost puts this site online.*Can they see it anywhere yet\?.*list it in `after_merge`\. How to put it online.*`curl -s https?:\/\/\S+\/docs\/using\/put-a-site-online\.txt`.*Never ask them to send you a key\. /,
     );
     const after_merge = [
       "Nothing on githost puts this site online yet. If people can't see it anywhere, ask me to set that up",
@@ -5881,7 +5932,7 @@ describe("the pull request tools", () => {
     const asks = (quoted: string, before_merge: readonly string[]) =>
       "opened #7. Is there something your person has to know or do before this is merged? " +
       quoted +
-      " If merging without that could put something wrong in front of people, list it in `before_merge`, which stands over Merge. If not, or if it's about something else, leave it out" +
+      " If merging without that could put something wrong in front of people, list it in `before_merge`, which stands over Merge. Leave out whatever isn't like that" +
       oneCall({ before_merge });
     const wait = "Wait until " + day;
     const hint = (where: string) =>
