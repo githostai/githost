@@ -5,6 +5,7 @@ import type { LiveWalk } from "./live.ts";
 import { sessionToken, turn, type Team } from "./play-agent.ts";
 
 export interface PlayedComputer {
+  readonly id: string;
   readonly team: Team;
   /** Starts an agent of the account's there, in its first turn, and answers its token. Null: with no word from them, on its goal alone. */
   readonly start: (name: string, message?: string | null) => Promise<string>;
@@ -160,6 +161,7 @@ export async function playComputer(
     throw e;
   }
   return {
+    id: String(field(got, "id")),
     team,
     start: async (agent, message = "Go ahead.") => {
       await must(`/users/${me}%2F${agent}/sessions`, {
