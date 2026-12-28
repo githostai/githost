@@ -5,7 +5,7 @@
 // (lib/people-box/choices.ts): each says what it was asked for, `text` may be words of that, and people answer too, the viewer among them, as many as such a list shows. A
 // repository this viewer can't see has none. Signed out, 401 (the middleware).
 //
-// Bounds, in subrequests: 3, or with `people=1` or `asked=1` 6 (lib/people-box/agents-here.ts).
+// Bounds, in subrequests: 4, or with `people=1` or `asked=1` 8 (lib/people-box/agents-here.ts).
 import type { APIRoute } from "astro";
 import {
   typedLogin,
