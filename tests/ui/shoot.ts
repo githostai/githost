@@ -91,9 +91,12 @@ export async function normalize(
   // Islands first: one that hydrates after this would re-render its rows from the wall clock (raw
   // relative times, unmasked ids) under a mark that says the page is normalized. client:visible
   // islands wait to be seen, so each is scrolled to in turn; Astro drops `ssr` once it has hydrated.
-  await page.evaluate(async () => {
+  // By the clock and not by frames: on a machine with many more pages than cores, a script has taken over ten seconds
+  // to come. One that slow is said, so that a page that's really slow doesn't pass in silence.
+  const slow = await page.evaluate(async () => {
     const islands = [...document.querySelectorAll("astro-island[ssr]")];
-    if (islands.length === 0) return;
+    const slow: string[] = [];
+    if (islands.length === 0) return slow;
     const frame = () =>
       new Promise<void>((r) => requestAnimationFrame(() => r()));
     for (const el of islands) {
@@ -104,7 +107,14 @@ export async function normalize(
         (e) => e.getClientRects().length > 0,
       );
       (boxed ?? el).scrollIntoView({ block: "center" });
-      for (let i = 0; el.hasAttribute("ssr") && i < 600; i++) await frame();
+      const from = performance.now();
+      while (el.hasAttribute("ssr") && performance.now() - from < 60_000)
+        await frame();
+      const took = performance.now() - from;
+      if (took > 5_000)
+        slow.push(
+          `${el.getAttribute("component-url") ?? ""} after ${(took / 1000).toFixed(1)} s`,
+        );
       if (el.hasAttribute("ssr"))
         throw new Error(
           `an island never hydrated: ${el.getAttribute("component-url")}`,
@@ -113,7 +123,10 @@ export async function normalize(
     window.scrollTo(0, 0);
     await frame();
     await frame();
+    return slow;
   });
+  for (const s of slow)
+    console.log(`  slow: an island hydrated late on ${page.url()}: ${s}`);
   await freezeTimes(page, now);
   await page.evaluate(
     ({ now, mask, hide }) => {
