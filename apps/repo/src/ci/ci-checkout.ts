@@ -4,7 +4,9 @@
 //
 // pull_request_target's run is the repository's own, at the default branch's tip: its workflow read
 // borrows a fork's head only to count what the pull changes, and its jobs' fetches borrow nothing,
-// so no checkout of it, githost's or actions/checkout's, can reach a fork's commit.
+// so no checkout of it, githost's or actions/checkout's, can reach a fork's commit before it's copied
+// here (forks-copy.ts). A job that asks for a file at refs/pull/<n>/head by the API is lent it, as any
+// reader is (code-ops.ts resolveRead).
 import { HttpError } from "@githost/lib/http-error";
 import { codeGrant } from "../code/code-ops.ts";
 import { borrowedFor } from "../forks/forks-ops.ts";
