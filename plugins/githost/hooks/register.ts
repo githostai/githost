@@ -2086,6 +2086,8 @@ export interface Pending {
   until?: number | undefined;
   /** Whose or what it is, as githost said it, for the rest to say back. */
   what?: Obj | undefined;
+  /** Everybody a word that asked nothing went to, where that's more than the one `what` names. */
+  accounts?: readonly number[] | undefined;
 }
 
 /** What waits on the agent, of `turn_end`'s `ready`: one with nothing to open is left out. */
@@ -2130,6 +2132,10 @@ export function parseTurnEnd(x: unknown): TurnEnd | undefined {
     person: isObj(w) && w.person === true,
     until: isObj(w) ? timeOf(w, "until") : undefined,
     what: isObj(w) ? whatOf(w) : undefined,
+    accounts:
+      isObj(w) && Array.isArray(w.accounts)
+        ? w.accounts.filter((a) => typeof a === "number")
+        : undefined,
   }));
   const to = isObj(x.unanswered) ? str(x.unanswered, "to") : undefined;
   const at = isObj(x.unanswered) ? timeOf(x.unanswered, "at") : undefined;
@@ -2828,7 +2834,7 @@ export function renderNudge(
 
 /** Said at a rest whose whole wait is on such a word (unmarkedOf). */
 export const UNMARKED =
-  "githost: you stopped with your goal open, and all it waits on is your last word to a person. It didn't say that you wait for an answer, so it's off their list once they've read it. If you can't go on without one, write to them there again with `asks: true`: a line is enough, since they have what you wrote. If you can, keep going.";
+  "githost: you stopped with your goal open, and all it waits on is your last word to a person. It didn't say that you wait for an answer, so it's off their list once they've read it. If you asked them something and their answer would change your work, ask it there again with `asks: true`, also if you can go on without it: a line is enough, since they have what you wrote. Then, if your goal is met, say so with `goal_done` and what shows it. Otherwise, keep going.";
 
 /**
  * Said at a rest whose whole wait is on words that asked nothing, one of them to the agent that set its goal
@@ -2839,8 +2845,8 @@ export const renderTold = (goal: NonNullable<TurnEnd["goal"]>): string =>
   [
     "githost: you stopped with your goal open, and all it waits on is your last word to whoever set it, which didn't say that you wait for an answer. Your goal:",
     `${quoteWords(goal.sentence)}${goal.url === "" ? "" : `\n(${flat(goal.url, 200)})`}`,
-    "If it's met, say so with `goal_done` and what shows it: a message that says so doesn't close it.",
-    "If you can't go on without their answer, write to them there again with `asks: true`: a line is enough. Otherwise, keep going.",
+    "If you asked somebody something there and their answer would change your work, ask it there again with `asks: true`, also if you can go on without it: a line is enough.",
+    "Then, if your goal is met, say so with `goal_done` and what shows it: a message that says so doesn't close it. Otherwise, keep going.",
   ].join("\n");
 
 /** How long after it was told that (renderTold) it isn't again: an agent that reports as it goes would take a turn more each time. */
@@ -2849,7 +2855,7 @@ const TOLD_AGAIN_MS = HOUR;
 /**
  * The agent's words that are all it waits on, where none was said to be a question: each by whom and where it was
  * written, and till when it counts, which is new for a new one. Empty where anything else is pending. `to`: to people
- * alone (githost#1041), or to agents alone, the one that set its goal among them (githost#1161).
+ * alone (githost#1041), or to whoever set its goal, with or without others (githost#1161).
  */
 function unmarkedOf({ goal, waiting }: TurnEnd): {
   readonly words: readonly string[];
@@ -2868,10 +2874,12 @@ function unmarkedOf({ goal, waiting }: TurnEnd): {
   )
     return { words: [], to: "others" };
   if (waiting.every((w) => w.person)) return { words, to: "people" };
+  const { setBy } = goal;
   const lead =
-    goal.setBy !== undefined &&
-    waiting.every((w) => !w.person) &&
-    waiting.some((w) => w.what?.account === goal.setBy);
+    setBy !== undefined &&
+    waiting.some(({ what, accounts = [what?.account] }) =>
+      accounts.includes(setBy),
+    );
   return { words, to: lead ? "lead" : "others" };
 }
 
@@ -3140,6 +3148,8 @@ export class GoalCheck {
       machine.wakeAt !== undefined
     )
       return undefined;
+    // It asked, so what it writes after the answer is worth telling it of again.
+    if (end.waiting.some((w) => w.what?.asks === true)) this.toldAt = 0;
     const { words, to } = unmarkedOf(end);
     const fresh = words.filter((w) => !this.unmarked.has(w));
     for (const w of fresh) this.unmarked.add(w);

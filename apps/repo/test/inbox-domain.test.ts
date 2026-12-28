@@ -3433,16 +3433,24 @@ describe("a Repo's stream of notifications", () => {
       await put("paths", at, null);
       await put("old", at - 25 * HOUR, at + 600 * HOUR);
       await put("over", at - 2 * HOUR, at - HOUR);
-      expect(await waits()).toEqual({ waiting: null });
+      expect(await waits()).toEqual({ waiting: null, others: [] });
       await put("build", at - HOUR, at + 600 * HOUR);
       const build = { repoId: REPOS.personRepo, thing: "run/41" };
       expect(await waits()).toEqual({
         waiting: { ...build, until: at - HOUR + 24 * HOUR + 1 },
+        others: [],
       });
       // One that ends sooner than a day counts until then.
       await put("build", at - HOUR, at + HOUR);
       expect(await waits()).toEqual({
         waiting: { ...build, until: at + HOUR },
+        others: [],
+      });
+      // Set later, another counts longer, and the first is still said (githost#1161).
+      await put("newer", at, at + 600 * HOUR);
+      expect(await waits()).toEqual({
+        waiting: { ...build, until: at + 24 * HOUR + 1 },
+        others: [{ ...build, until: at + HOUR }],
       });
 
       // However many have run out, it looks at five.

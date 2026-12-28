@@ -5,7 +5,7 @@
 import { failureLine } from "@githost/lib/failure-line";
 import * as GoalClient from "@githost/auth/goal-client";
 import type * as Goal from "@githost/auth/goal";
-import { namedByIdsWithRepos } from "@githost/directory/read";
+import { namedByIdsWithRepos, repoAndLogins } from "@githost/directory/read";
 import * as InboxClient from "@githost/repo/inbox";
 import { readable } from "@githost/repo/reads";
 import { HttpError } from "@githost/lib/http-error";
@@ -218,6 +218,31 @@ function withAsked(
   };
 }
 
+/**
+ * The watch it waits on longest, but for one on its own goal's issue, which seldom closes before it calls that goal done:
+ * a small lead that watched it for its helper's sake waited for itself (githost#1161). 1 read, only where one may be that.
+ */
+async function watchedOf(
+  ctx: ToolContext,
+  issue: Goal.Issue | null,
+  {
+    waiting,
+    others = [],
+  }: Awaited<ReturnType<typeof InboxClient.waitingOnWatch>>,
+): Promise<typeof waiting> {
+  const all = waiting === null ? [] : [waiting, ...others];
+  const own = issue === null ? undefined : "issue/" + String(issue.number);
+  const [owner, name] = issue?.repository.split("/") ?? [];
+  if (
+    owner === undefined ||
+    name === undefined ||
+    !all.some((w) => w.thing === own)
+  )
+    return waiting;
+  const { repo } = await repoAndLogins(ctx.directory, owner, name, []);
+  return all.find((w) => w.thing !== own || w.repoId !== repo?.id) ?? null;
+}
+
 /** Whether it waits on this for certain: its last word to someone may only have been a report. */
 const counts = (w: Waits["waiting"][number]): boolean =>
   (w.on !== "message" && w.on !== "mention") || w.asks === true;
@@ -321,7 +346,7 @@ const turnEnd: Tool = {
   name: "turn_end",
   title: "Your goal, at a turn's end",
   description:
-    "For githost's plugin, at the end of each turn: your goal (`goal`: its sentence, `url`, `version` and `state`, null when you have none), and what you're waiting on that githost holds (`waiting`: one of each kind, `on` a review, check, merge, mention, message, a key you asked for, permission (a step you were refused, which your person has been asked about), agent (one still at work on a goal you set), or watch (one that answers once), `person` when only people can move it, `until` when it stops counting, and whose or what it is: `account` and `repo_id` by id, and `thing`), and `unanswered` when nothing is pending and your last word to someone (`to`, at `at`) had no answer in the time it counted, and what waits on you until you answer it (`ready`: at most 5, the longest waiting first, `kind` a review, an approval or a key, with its `title`, `url` and `since`). `questions` are yours to people that nobody has answered on githost (`to`, `on` which issue, none for a message, and `at`): one answered in your own session is yours to take back. With `nudged`, the turn that ended followed the plugin's nudge, and whether it used a tool is counted. With `live`, the window's generation as begin_session gave it, `moved` is true when the agent isn't live in that window any more, and nothing else is said.",
+    "For githost's plugin, at the end of each turn: your goal (`goal`: its sentence, `url`, `version` and `state`, null when you have none), and what you're waiting on that githost holds (`waiting`: one of each kind, `on` a review, check, merge, mention, message, a key you asked for, permission (a step you were refused, which your person has been asked about), agent (one still at work on a goal you set), or watch (one that answers once, and not on your goal's own issue), `person` when only people can move it, `until` when it stops counting, and whose or what it is: `account` and `repo_id` by id, and `thing`, with `accounts` where a word that asked nothing went to more than one), and `unanswered` when nothing is pending and your last word to someone (`to`, at `at`) had no answer in the time it counted, and what waits on you until you answer it (`ready`: at most 5, the longest waiting first, `kind` a review, an approval or a key, with its `title`, `url` and `since`). `questions` are yours to people that nobody has answered on githost (`to`, `on` which issue, none for a message, and `at`): one answered in your own session is yours to take back. With `nudged`, the turn that ended followed the plugin's nudge, and whether it used a tool is counted. With `live`, the window's generation as begin_session gave it, `moved` is true when the agent isn't live in that window any more, and nothing else is said.",
   inputSchema: object(
     {
       nudged: {
@@ -337,8 +362,9 @@ const turnEnd: Tool = {
   purpose: SESSION_PURPOSE,
   otherPurposes: [STATUS_PURPOSE, INBOX_PURPOSE, READS_PURPOSE],
   // The Account's goal, then the home's facts, the agent's own watches and what's ready for it (2),
-  // the facts of the other owners it last acted in (at most 2), and a name.
-  bound: 8,
+  // its goal's repository where it may watch that goal's issue, the facts of the other owners it last acted in (at most
+  // 2), and a name.
+  bound: 9,
   write: true,
   async handler(a, ctx) {
     if (notAnAgent(ctx)) return badArguments("turn_end is for an agent");
@@ -383,23 +409,25 @@ const turnEnd: Tool = {
       });
     }
     // Failed here, the call fails: an empty list would read as nothing pending, and nudge it.
-    const [told, watch, owed] = await Promise.all([
+    const [told, watched, owed] = await Promise.all([
       waitsAt(ctx, tenantId),
-      ctx.call(
-        "repo",
-        (token) =>
-          InboxClient.waitingOnWatch(
-            { InboxDomain: ctx.bindings.InboxDomain, token },
-            { accountId: ctx.principal.id },
-          ),
-        INBOX_PURPOSE,
-      ),
+      ctx
+        .call(
+          "repo",
+          (token) =>
+            InboxClient.waitingOnWatch(
+              { InboxDomain: ctx.bindings.InboxDomain, token },
+              { accountId: ctx.principal.id },
+            ),
+          INBOX_PURPOSE,
+        )
+        .then((w) => watchedOf(ctx, goal.issue, w)),
       owedBy(ctx),
     ]);
     const home = withAsked(told, turn.asked);
     // One thing pending lets it rest, so other owners are asked only when there's none.
     const others =
-      home.waiting.length > 0 || watch.waiting !== null
+      home.waiting.length > 0 || watched !== null
         ? []
         : await Promise.all(
             home.elsewhere.map((id) => waitsElsewhere(ctx, id)),
@@ -407,18 +435,19 @@ const turnEnd: Tool = {
     const waiting = [
       ...home.waiting,
       ...TenantClient.Waiting.oneOfEach(others.flatMap((o) => o.waiting)),
-      ...(watch.waiting === null
+      ...(watched === null
         ? []
         : [
             {
               on: "watch",
               asks: undefined,
+              accounts: undefined,
               person: false,
-              until: watch.waiting.until,
+              until: watched.until,
               what: {
                 account: null,
-                repoId: watch.waiting.repoId,
-                thing: watch.waiting.thing,
+                repoId: watched.repoId,
+                thing: watched.thing,
               },
             },
           ]),
@@ -428,6 +457,7 @@ const turnEnd: Tool = {
             {
               on: "remote_control",
               asks: undefined,
+              accounts: undefined,
               person: true,
               until: null,
               what: { account: null, repoId: null, thing: null },
@@ -440,6 +470,7 @@ const turnEnd: Tool = {
             {
               on: "permission",
               asks: undefined,
+              accounts: undefined,
               person: true,
               until: null,
               what: { account: null, repoId: null, thing: null },
@@ -477,7 +508,7 @@ const turnEnd: Tool = {
         state: goal.state,
         ...(goal.setBy === null ? {} : { set_by: goal.setBy }),
       },
-      waiting: waiting.map(({ on, person, until, what, asks }) => ({
+      waiting: waiting.map(({ on, person, until, what, asks, accounts }) => ({
         on,
         person,
         ...(until === null ? {} : { until: new Date(until).toISOString() }),
@@ -485,6 +516,7 @@ const turnEnd: Tool = {
         ...(what.repoId === null ? {} : { repo_id: what.repoId }),
         ...(what.thing === null ? {} : { thing: what.thing }),
         ...(asks === true ? { asks } : {}),
+        ...(accounts === undefined ? {} : { accounts }),
       })),
       // One whose repository couldn't be checked just then has no words to say: left for the next end.
       ready: owed.groups.flatMap((g) =>

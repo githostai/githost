@@ -65,6 +65,33 @@ async function goalIsDone(ctx: ToolContext): Promise<boolean> {
   }
 }
 
+/** Whether issue `number` of `repo` ("owner/name") is the agent's own goal's: 1 call. */
+export async function isGoalsIssue(
+  ctx: ToolContext,
+  repo: string,
+  number: number,
+): Promise<boolean> {
+  try {
+    const { goal } = await ctx.call(
+      "auth",
+      (token) =>
+        GoalClient.getGoal(
+          { AccountDomain: ctx.bindings.AccountDomain, token },
+          { accountId: ctx.principal.id },
+        ),
+      ASKS_PURPOSE,
+    );
+    return (
+      goal?.issue?.number === number &&
+      goal.issue.repository.toLowerCase() === repo.toLowerCase()
+    );
+  } catch (error) {
+    // What it did is done all the same.
+    console.error(failureLine("goal: whether an issue is its own", error));
+    return false;
+  }
+}
+
 /**
  * Whether a text's last paragraph asks something: what it ends on is what it leaves with its reader, and one
  * that asks and then says it's going on isn't stuck. Quoted lines, code and links' addresses don't count.

@@ -1905,7 +1905,7 @@ function answerFor(s: Sent): Answer {
   if (s.path === "/watches/waiting")
     return {
       status: 200,
-      body: { waiting: null } satisfies Inbox.WatchesWaiting,
+      body: { waiting: null, others: [] } satisfies Inbox.WatchesWaiting,
     };
   if (s.path.startsWith("/watches"))
     return {
@@ -5117,6 +5117,38 @@ describe("the watch tools", () => {
     });
   });
 
+  it("watch on the issue of the agent's own goal says that it isn't something to wait for (githost#1161)", async () => {
+    const says = async (number: number, repository = "Mona/kiosk") => {
+      const w = fakeWorld({
+        repo: repoAnswer,
+        account: () => ({
+          status: 200,
+          body: {
+            goal: {
+              sentence: "Index the field notes",
+              body: "",
+              issue: { repository, number: 12 },
+              version: 1,
+              state: "working",
+              setBy: 101,
+            },
+            met: null,
+          },
+        }),
+      });
+      const r = await callTool(w, w.accounts.agent.token, "watch", {
+        repo: "mona/kiosk",
+        id: "fix",
+        issue: number,
+        why: "then tell mona",
+      });
+      return String(at(r.body, "result", "structuredContent", "says"));
+    };
+    expect(await says(12)).toMatch(/your own goal's issue/);
+    expect(await says(13)).toMatch(/told once, as "fix"$/);
+    expect(await says(12, "mona/till")).toMatch(/told once, as "fix"$/);
+  });
+
   it("watch waits for a commit to go live, on production or where it's told", async () => {
     const w = fakeWorld({ repo: repoAnswer });
     const live = "b".repeat(40);
@@ -5689,7 +5721,7 @@ describe("the pull request tools", () => {
         ...more,
       });
       expect(at(r.body, "result", "isError")).not.toBe(true);
-      return String(at(r.body, "result", "structuredContent", "says"));
+      return JSON.stringify(r.body);
     };
     const world = () => fakeWorld({ repo: repoAnswer, account: accountAnswer });
     const asked =
@@ -5784,7 +5816,7 @@ describe("the pull request tools", () => {
         ...more,
       });
       expect(at(r.body, "result", "isError")).not.toBe(true);
-      return String(at(r.body, "result", "structuredContent", "says"));
+      return JSON.stringify(r.body);
     };
     const asked = await says("agent", { reviewers: ["mona"] });
     expect(asked).toMatch(
@@ -5876,7 +5908,7 @@ describe("the pull request tools", () => {
         reviewers: ["mona"],
         ...more,
       });
-      return String(at(r.body, "result", "structuredContent", "says"));
+      return JSON.stringify(r.body);
     };
     const asks = (quoted: string, before_merge: readonly string[]) =>
       "opened #7. Is there something your person has to know or do before this is merged? " +
@@ -9384,6 +9416,7 @@ describe("turn_end and turn_rest", () => {
     watch: object | null = { repoId: 8, thing: "run/41", until },
     ready: object = { groups: [], more: false },
     remoteControlLive = false,
+    others: readonly object[] = [],
   ) => ({
     account: (s: { path: string }) =>
       s.path === "/goal/turn"
@@ -9396,7 +9429,7 @@ describe("turn_end and turn_rest", () => {
       s.path === "/waiting" ? waiting : NO_CONTENT,
     inbox: (s: { path: string }) =>
       s.path === "/watches/waiting"
-        ? { status: 200, body: { waiting: watch } }
+        ? { status: 200, body: { waiting: watch, others } }
         : s.path.startsWith("/ready")
           ? { status: 200, body: ready }
           : NO_CONTENT,
@@ -9506,6 +9539,60 @@ describe("turn_end and turn_rest", () => {
       ["inbox", "GET", "/ready?limit=5&times=1&kinds=review%2Capproval%2Ckey"],
     ]);
     expect(sent[0]?.body).toEqual({ nudged: { usedTool: true }, live: null });
+  });
+
+  it("a watch on its own goal's issue is nothing it waits on, and any other is, also one set before it (githost#1161)", async () => {
+    const none = {
+      status: 200,
+      body: { waiting: [], lapsed: null, questions: [], elsewhere: [] },
+    };
+    // The goal is mona/kiosk#7, and that repository is 501 (REPO's).
+    const own = { repoId: 501, thing: "issue/7", until };
+    const waits = async (watch: object | null, others: object[] = []) => {
+      const w = fakeWorld(
+        answers(goal, none, watch, undefined, undefined, others),
+      );
+      const r = await callTool(w, w.accounts.agent.token, "turn_end", {});
+      return at(r.body, "result", "structuredContent", "waiting");
+    };
+    expect(await waits(own)).toEqual([]);
+    const build = { repoId: 501, thing: "run/41", until: until - 1 };
+    const shown = { on: "watch", person: false, repo_id: 501 };
+    expect(await waits(own, [build])).toMatchObject([
+      { ...shown, thing: "run/41" },
+    ]);
+    // Another repository's issue of that number, and that repository's pull request.
+    for (const other of [
+      { ...own, repoId: 8 },
+      { ...own, thing: "pull/7" },
+    ])
+      expect(await waits(other)).toMatchObject([
+        { on: "watch", repo_id: other.repoId, thing: other.thing },
+      ]);
+  });
+
+  it("names everybody a word that asked nothing went to (githost#1161)", async () => {
+    const word = { on: "mention", person: false, until };
+    const what = { account: 101, repoId: 501, thing: "issue/9" };
+    const w = fakeWorld(
+      answers(
+        goal,
+        {
+          status: 200,
+          body: {
+            waiting: [{ ...word, what, accounts: [101, 7] }],
+            lapsed: null,
+            questions: [],
+            elsewhere: [],
+          },
+        },
+        null,
+      ),
+    );
+    const r = await callTool(w, w.accounts.agent.token, "turn_end", {});
+    expect(at(r.body, "result", "structuredContent", "waiting")).toMatchObject([
+      { on: "mention", person: false, account: 101, accounts: [101, 7] },
+    ]);
   });
 
   it("waits on what it just asked in a comment, before its home has heard of it (githost#1026)", async () => {
