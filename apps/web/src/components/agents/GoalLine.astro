@@ -20,6 +20,7 @@
  *
  * @example <GoalLine goal={{ sentence: "Radius search ships", body: "", issue: { repository: "ines/maps", number: 12 }, setBy: "ines", setAt: 0, state: "working", version: 1, mayCall: false, claimedAt: null, heard: null }} earlier="/agents/ines/scout/goals" call={null} viewer="ines" action="/agents/ines/scout" />
  */
+import { answered } from "../../lib/ask-online";
 import Time from "../Time.astro";
 import type { AgentProfile } from "../../lib/account/profile";
 import type { SinceAsked } from "../../lib/account/work-where";
@@ -72,7 +73,8 @@ const lead = (reason: string): string => {
   return first.length > LEAD ? `${first.slice(0, LEAD - 1).trimEnd()}…` : first;
 };
 const caller = call === null ? null : call.by === viewer ? "You" : call.by;
-const callLead = call === null ? "" : lead(call.reason);
+const callSaid = call === null ? null : answered(call);
+const callLead = lead(callSaid?.words ?? "");
 /** About one line at 1440 and two at 390: a sentence past it is cut, and shown whole when opened. */
 const CUT = 120;
 // With no goal now, the one its done ended.
@@ -173,7 +175,7 @@ const justRead = heard !== null && heard.at !== null && Date.now() - heard.at < 
 {of !== null && call !== null && (call.pull !== null ? (
   <p class="goal-line goal-call" {...calledNow}>{caller === "You" ? "You" : <a href={profilePath(call.by)}>{call.by}</a>} {call.verdict === "done" ? "merged" : "asked for changes on"} {onPull === null ? "the pull request that shows it" : <a href={pullPath(onPull.repo ?? call.pull.repo, call.pull.number)}>{onPull.title}</a>} <Time at={call.at} format="words" />{call.verdict === "done" ? ", so this is done" : backSince ? "" : ", so this isn't done yet"}.</p>
 ) : (
-  <p class="goal-line goal-call" {...calledNow}>{caller === "You" ? "You" : <a href={profilePath(call.by)}>{call.by}</a>} {call.verdict === "done" ? "called it done" : "said not yet"} <Time at={call.at} format="words" />{callLead !== "" && <>: “{callLead}”</>}</p>
+  <p class="goal-line goal-call" {...calledNow}>{caller === "You" ? "You" : <a href={profilePath(call.by)}>{call.by}</a>} {callSaid?.did} <Time at={call.at} format="words" />{callLead !== "" && <>: “{callLead}”</>}</p>
 ))}
 {answer && heard?.at === null && <p class="goal-line goal-call"><span class="goal-dot" aria-hidden="true"></span>{unread}</p>}
 {answer && justRead && heard !== null && heard.at !== null && <p class="goal-line goal-call">{short} read that <Time at={heard.at} format="words" />.</p>}

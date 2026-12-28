@@ -1,7 +1,11 @@
 // What an agent is asked when its person wants a merged change put online (lib/ask-online.ts).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { askOnline, type ToPutOnline } from "../src/lib/ask-online.ts";
+import {
+  answered,
+  askOnline,
+  type ToPutOnline,
+} from "../src/lib/ask-online.ts";
 
 const byHand = {
   file: "online.yml",
@@ -100,4 +104,21 @@ void test("nothing is asked where the agent can't put it online by starting some
     askOnline({ ...hours, workflow: { ...byHand, byHand: false } }),
     undefined,
   );
+});
+
+void test("whoever asked for it to go online didn't say not yet, and githost's part isn't quoted as theirs (githost#1136)", () => {
+  const { githost } = asked({ others: ["Prices"] });
+  const own = "Put the hours online.\n\nNot the prices, please.";
+  assert.deepEqual(
+    answered({ verdict: "not_yet", reason: `${own}\n\n${githost}` }),
+    { did: "asked for it to go online", words: own },
+  );
+  assert.deepEqual(answered({ verdict: "not_yet", reason: own }), {
+    did: "said not yet",
+    words: own,
+  });
+  assert.deepEqual(answered({ verdict: "done", reason: "" }), {
+    did: "called it done",
+    words: "",
+  });
 });

@@ -382,6 +382,17 @@ export default async function walk(w: LiveWalk): Promise<void> {
     const ada = await sessionToken(team, `${TAG}-ada`);
     await turn(team, ada, `${TAG}-ada`, "working");
     await page.goto(at("ada"));
+    if (!HURRY) {
+      await page.goto(`${base}/agents/${me}/${TAG}-ada`);
+      const its = flat(await page.locator("main").innerText());
+      check(
+        "ada's own page says that she asked, in her words alone",
+        its.includes("You asked for it to go online") &&
+          !/You said not yet|gh workflow run/.test(its),
+        its.slice(0, 700),
+      );
+      await page.goto(at("ada"));
+    }
     if (!HURRY)
       check(
         "the card says that she asked",

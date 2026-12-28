@@ -3,6 +3,7 @@
 // For whoever may read its sessions, as its account decides (lib/account/goals-had.ts).
 //
 // Calls: goalsHad's 10 at most, plus the shell's two: 12.
+import { answered } from "../../../lib/ask-online";
 import AgentHeader from "../../../components/agents/AgentHeader.astro";
 import OnlineYet from "../../../components/collab/OnlineYet.astro";
 import Time from "../../../components/Time.astro";
@@ -91,7 +92,7 @@ const COMES_TO = { done: "Done", replaced: "Another goal took its place", "taken
               {/* Whose job it is now, and which: what a new reader asked first of one that was put aside (githost#1130). */}
               {g.setAt === found && after !== null && <p class="gh-answer">{after.by === viewer ? "You" : <a href={profilePath(nameOf(after.by))}>{nameOf(after.by)}</a>} gave {short} another job <Time at={after.at} format="words" />{after.sentence !== "" && <>: “{gist(after.sentence, 120)}”</>}</p>}
               {g.answers.map((a) => (
-                <p class="gh-answer">{a.by === viewer ? "You" : <a href={profilePath(nameOf(a.by))}>{nameOf(a.by)}</a>} {a.pull !== null ? <>{a.verdict === "done" ? "merged" : "asked for changes on"} {links.get(refKey(a.pull)) == null ? "its pull request" : <a href={pullPath(a.pull.repo, a.pull.number)}>{`${a.pull.repo}#${String(a.pull.number)}`}</a>}</> : a.verdict === "done" ? "called it done" : "said not yet"} <Time at={a.at} />{a.pull !== null && `, so it ${a.verdict === "done" ? "was done" : "wasn't done yet"}.`}{a.pull === null && a.reason.trim() !== "" && <>: <q>{a.reason.trim()}</q></>}</p>
+                <p class="gh-answer">{a.by === viewer ? "You" : <a href={profilePath(nameOf(a.by))}>{nameOf(a.by)}</a>} {a.pull !== null ? <>{a.verdict === "done" ? "merged" : "asked for changes on"} {links.get(refKey(a.pull)) == null ? "its pull request" : <a href={pullPath(a.pull.repo, a.pull.number)}>{`${a.pull.repo}#${String(a.pull.number)}`}</a>}</> : answered(a).did} <Time at={a.at} />{a.pull !== null && `, so it ${a.verdict === "done" ? "was done" : "wasn't done yet"}.`}{a.pull === null && a.reason.trim() !== "" && <>: <q>{answered(a).words}</q></>}</p>
               ))}
               {/* Home's row leads here, and "Done" alone was taken for online (githost#1154). */}
               {work !== undefined && <div class="gh-answer gh-online" data-live-keep={`online:${String(g.setAt)}`}><OnlineYet server:defer work={work} as="line" /></div>}
