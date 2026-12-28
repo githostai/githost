@@ -4468,15 +4468,24 @@ describe("the issue tools", () => {
       return String(at(r.body, "result", "structuredContent", "says"));
     };
     for (const [tool, mend] of [
-      ["comment", "Say in it, with edit_comment,"],
-      ["edit_comment", "Say in it, with edit_comment,"],
-      ["open_issue", "Say in it, with update_issue,"],
-      ["send", "Send them another, saying"],
+      [
+        "comment",
+        'Edit it now, with edit_comment (repo: "mona/kiosk", comment: ',
+      ],
+      [
+        "edit_comment",
+        'Edit it now, with edit_comment (repo: "mona/kiosk", comment: 9)',
+      ],
+      [
+        "open_issue",
+        'Edit it now, with update_issue (repo: "mona/kiosk", number: ',
+      ],
+      ["send", "Send them another now: you seem to ask"],
     ] as const) {
       const said = await says(tool);
-      expect(said).toContain(mend + " that they mustn't send it to you");
+      expect(said).toContain(". " + mend);
       expect(said).toContain(
-        "/settings/secrets/actions/new?name=NAME, and you never see it",
+        "/settings/secrets/actions/new?name=NAME (for NAME, put the name your workflow reads), and you never see it",
       );
       if (tool !== "send") expect(said).toContain("/mona/kiosk/settings/");
       expect(await says(tool, ASKS, "person")).not.toContain("ask for a key");

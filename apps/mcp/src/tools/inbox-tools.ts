@@ -674,9 +674,7 @@ const send: Tool = {
         : said + ". " + late.join(", ") + " may not read this right away") +
       [...had, ...waiting].map((w) => ". " + w).join("") +
       (await standsWords(ctx, asks, reached, text)) +
-      (sent.length === 0
-        ? ""
-        : keyWords(ctx, text, "Send them another, saying"));
+      (sent.length === 0 ? "" : keyWords(ctx, text, "Send them another now"));
     const held = sent.find((s) => s.held !== undefined)?.held;
     return toolResult(
       sent.length === 0,

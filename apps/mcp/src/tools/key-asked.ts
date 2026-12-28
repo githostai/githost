@@ -20,7 +20,7 @@ const KEY = String.raw`\b(?:(?:api|access|auth|deploy|secret)[ -])?(?:tokens?|pa
 const TO_ME = new RegExp(
   String.raw`\b(?:send|give|tell|share|paste|post|provide|drop|message|hand|pass|get)\s+(?:me|us)\b[^.!?\n]{0,80}?${KEY}` +
     String.raw`|\b(?:reply|answer|comment) with\b[^.!?\n]{0,60}?${KEY}` +
-    String.raw`|\b(?:send|give|share|paste|post|provide|drop|put)\b[^.!?\n]{0,60}?${KEY}[^.!?\n]{0,40}\b(?:here|to me|in (?:a|this|your) (?:comment|reply|message))\b`,
+    String.raw`|\b(?:send|give|share|paste|post|provide|drop|put)\b[^.!?\n]{0,60}?${KEY}[^.!?\n]{0,40}\b(?:here|to me|in (?:a|this|your) (?:comment|reply|message)|(?:direct|private) message)\b`,
   "giu",
 );
 /** A list of what it's missing: "I need from you: the Account ID, an API token". */
@@ -49,7 +49,8 @@ export function keyAsked(text: string): boolean {
 
 /**
  * What the answer to an agent's words adds when they ask for a key, and "" when they don't. `mend` is what it does about
- * the words it has just written; `repo` is where they stand, unless they're a message. No call.
+ * the words it has just written, with the call's arguments, and comes first: small agents do what the first words say, and
+ * guess at arguments. `repo` is where the words stand, unless they're a message. No call.
  */
 export function keyWords(
   ctx: ToolContext,
@@ -62,5 +63,9 @@ export function keyWords(
     repo === undefined
       ? "the repository's page /settings/secrets/actions/new?name=NAME"
       : `${ctx.links}/${repo}/settings/secrets/actions/new?name=NAME`;
-  return `. You seem to ask for a key in words. A key sent in a comment or a message is no longer secret. ${mend} that they mustn't send it to you, and where it goes: for a workflow, they save it at ${page}, and you never see it. For a key you use yourself, call ask_for_key`;
+  return `. ${mend}: you seem to ask for a key in words, and a key sent in a comment or a message is no longer secret. Say that they mustn't send it to you, and where it goes. A key for a workflow: they save it at ${page} (for NAME, put the name your workflow reads), and you never see it. A key you use yourself: call ask_for_key. If you didn't ask for one, there's nothing to do`;
 }
+
+/** What an agent does about a comment of its own that asks for a key. */
+export const mendComment = (repo: string, id: number): string =>
+  `Edit it now, with edit_comment (repo: "${repo}", comment: ${String(id)})`;

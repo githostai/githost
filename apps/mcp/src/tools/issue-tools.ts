@@ -9,7 +9,7 @@
 // The answers are compact, for a model: logins for ids, ISO times, the page's URL.
 import { failureLine } from "@githost/lib/failure-line";
 import { ASKS_PURPOSE, standsWords, tellAsked } from "./asks-kit.ts";
-import { keyWords } from "./key-asked.ts";
+import { keyWords, mendComment } from "./key-asked.ts";
 import {
   IMAGES_SCHEMA,
   MAX_IMAGES,
@@ -1440,7 +1440,12 @@ const openIssue: Tool = {
               .join(", ")) +
         gone.words +
         waiting.words +
-        keyWords(ctx, body, "Say in it, with update_issue,", full),
+        keyWords(
+          ctx,
+          body,
+          `Edit it now, with update_issue (repo: "${full}", number: ${String(opened.number)})`,
+          full,
+        ),
     );
   },
 };
@@ -1940,13 +1945,10 @@ const comment: Tool = {
         waiting.words +
         assigned.words +
         (await standsWords(ctx, asks, mentioned.mentions ?? [], said)) +
-        keyWords(ctx, said, MEND_COMMENT, full),
+        keyWords(ctx, said, mendComment(full, made.commentId), full),
     );
   },
 };
-
-/** What an agent does about a comment of its own that asks for a key. */
-const MEND_COMMENT = "Say in it, with edit_comment,";
 
 const editComment: Tool = {
   name: "edit_comment",
@@ -2036,7 +2038,7 @@ const editComment: Tool = {
         : [
             ...(edited === undefined ? [] : ["edited"]),
             ...(pin === undefined ? [] : [done]),
-          ].join(" and ")) + keyWords(ctx, text, MEND_COMMENT, full),
+          ].join(" and ")) + keyWords(ctx, text, mendComment(full, id), full),
     );
   },
 };

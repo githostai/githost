@@ -9,6 +9,7 @@ it("finds words that ask their reader to send a key", () => {
     "To put it online I need from you:\n- the **Account ID**\n- an **API token** with the Workers role",
     "Please send me the API key and I'll finish it.",
     "Reply with your access token, and I'll add it.",
+    "Send the token another way (a private message or a secret key request).",
     "Paste the token here once you have it.",
     "Could you share the deploy key in a comment?",
   ])
