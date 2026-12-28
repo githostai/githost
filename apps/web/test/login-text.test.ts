@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   hearersFirst,
+  heldOf,
   namedAgent,
   noAgent,
   othersFor,
@@ -120,9 +121,25 @@ void test("an agent that's stopped comes after those that would hear, unless it 
     here: false,
     held,
   });
-  const all = [one("h/a", "stopped"), one("h/b"), one("h/c", "no budget")];
+  const all = [one("h/a", "stopped"), one("h/b"), one("h/c", "budget spent")];
   const of = (near: string[]): string[] =>
     hearersFirst(all, near).map((s) => s.login);
   assert.deepEqual(of([]), ["h/b", "h/a", "h/c"]);
   assert.deepEqual(of(["H/A"]), ["h/a", "h/b", "h/c"]);
+});
+
+void test("an agent that shares the budget above it is offered as any other, and one whose budget is spent says so (githost#1139)", () => {
+  const row = (
+    spend: { exhaustedAt: number | null } | null,
+    state = "asleep",
+  ) => heldOf({ stop: null, run: { state }, spend });
+  const shares = { budget: null, exhaustedAt: null };
+  assert.equal(row(shares), undefined);
+  assert.equal(row(null), undefined);
+  assert.equal(row({ exhaustedAt: 5 }), "budget spent");
+  assert.equal(row(shares, "unheard"), "not getting messages");
+  assert.equal(
+    heldOf({ stop: {}, run: { state: "ended" }, spend: null }),
+    "stopped",
+  );
 });
