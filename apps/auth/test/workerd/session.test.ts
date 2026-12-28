@@ -11509,14 +11509,19 @@ describe("the wake check", () => {
         { title: "mona/scout stopped without being asked", over: false },
       ]);
       expect(await owed()).toMatchObject([{ to: LEAD, sent: true }]);
-      // An agent's Inbox keeps no line to settle: what's over is let go.
+      // An agent's Inbox has no line that folds: once it's over, what it was told is taken back (githost#1173).
       await started();
       await inAccount(AGENT, (c) => {
         SessionOps.tellMoved(c, Date.now());
         OwedOps.lookNow(c);
       });
       await owedSent();
-      expect(await saidTo(LEAD)).toHaveLength(1);
+      expect((await saidTo(LEAD)).slice(1)).toMatchObject([
+        { title: "mona/scout was started again", over: false },
+      ]);
+      expect(
+        (await sentTo(env.InboxDomain, "i" + String(LEAD))).at(-1)?.body,
+      ).toMatchObject({ quiet: true, state: { now: { wake: "" } } });
       expect(await owed()).toEqual([]);
     });
 
@@ -11698,6 +11703,26 @@ describe("the wake check", () => {
     expect(await linesTo(LEAD)).toMatchObject([
       { body: { reason: "delegated", subject: { type: "Session" } } },
     ]);
+    // Heard again, the lead's line is taken back as of when it was said, wherever it has gone since (githost#1173).
+    const at = await inAccount(
+      AGENT,
+      (c) => SessionSql.selectLive(c.sql, AGENT)?.unheardAt,
+    );
+    await call(
+      AGENT,
+      await serviceSeal("auth", "inbox/wake", { for: AGENT }),
+      "POST",
+      "/session/heard",
+      { at: Date.now() + 2 },
+    );
+    await owedSent();
+    const last = (await sentTo(env.InboxDomain, "i" + String(LEAD))).at(-1);
+    expect(last?.body).toMatchObject({
+      quiet: true,
+      subject: { type: "Session", url: "/agents/mona/scout" },
+      state: { v: at, now: { wake: "" } },
+    });
+    expect(last?.body).not.toHaveProperty("settled");
   });
 
   it("logs whose session went unheard, how long, and what ended it, once each", async () => {

@@ -254,8 +254,8 @@ const hasLine = (context: Account.Context, to: number): boolean =>
 /**
  * The session/owed message: tell `to` how things stand now (at most 3). What's over settles their line, whether
  * or not the send that made it was heard to arrive, and takes the agent off one it shares with others, which
- * the last of them settles; else what's owed is said, once. An agent's own Inbox keeps
- * no such line, so there what's over is only let go. Never throws: a send that may pass later queues its own
+ * the last of them settles; else what's owed is said, once. In an agent's Inbox what's over is taken back where it's
+ * still unheard, there or with whoever stands in for that agent since. Never throws: a send that may pass later queues its own
  * successor with backoff, and one refused for good is let go.
  */
 async function tell(
@@ -284,6 +284,20 @@ async function tell(
       owed.at,
       { settled: true },
     );
+  // An agent has it as news of this one, which goes on to whoever stands in once it's retired: held as of when it went
+  // wrong, so it takes back this and nothing said since (githost#1173).
+  const takeBack = (title: string): Promise<void> =>
+    TellingOps.deliverAbout(
+      access,
+      agent,
+      to,
+      { title, url: owed.url },
+      "over",
+      owed.at,
+      undefined,
+      owed.at,
+      { settled: true },
+    );
   // As it's kept now: a newer one owed meanwhile stands, and has a message of its own.
   const keep = (next: Session.Owed | undefined): void => {
     const now = owedOf(context).find((o) => o.to === to);
@@ -295,6 +309,8 @@ async function tell(
     if (became !== undefined) {
       if (owed.line) await settle(became);
       if (owed.shared !== null) await settle(became, { incident: owed.shared });
+      // Unsent, it may still have arrived.
+      if (isAgentId(to)) await takeBack(became);
       keep(undefined);
       return;
     }

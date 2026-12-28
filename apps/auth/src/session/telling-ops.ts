@@ -659,7 +659,7 @@ const ACT_NEEDED: ReadonlySet<string> = new Set([
 
 /** How else a line is said. */
 interface How {
-  /** What the line said is over: it's marked done, and none is made where there was none. */
+  /** What the line said is over: it's marked done, and none is made where there was none. To an agent, `now` is when that was said. */
   readonly settled?: boolean | undefined;
   /** To a person's phone too, under this heading (the Inbox's Delivery). */
   readonly push?: string | undefined;
@@ -744,16 +744,18 @@ async function deliverAbout(
           ? {
               v: now,
               now: {
-                wake:
-                  (kind === "wake-refused" ? "refused" : kind) +
-                  "@" +
-                  String(now),
+                wake: settled
+                  ? ""
+                  : (kind === "wake-refused" ? "refused" : kind) +
+                    "@" +
+                    String(now),
               },
               was: { wake: "" },
             }
           : null,
         look: false,
-        settled,
+        // An agent has no line that folds: what it was told is held as seen, and rings nobody.
+        ...(toAgent ? (settled ? { quiet: true } : {}) : { settled }),
         ...(push === undefined ? {} : { push }),
         // Nothing for a person to do, so it's there for whoever looks back and asks for no look (githost#821).
         ...(INFORMATION.has(kind) && !toAgent ? { quiet: true } : {}),
