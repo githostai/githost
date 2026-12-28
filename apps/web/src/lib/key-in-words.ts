@@ -55,6 +55,22 @@ export function keysIn(why: string): KeysIn | undefined {
   };
 }
 
+/**
+ * Where a page that draws its own form again sends a refusal for a key instead: back to itself with the reason, which
+ * the middleware answers with the page that points the key out. Undefined for any other reason, and where nobody's
+ * keeping the words (`kept`), since they'd be lost.
+ */
+export function keyedAway(
+  url: URL,
+  why: string,
+  kept: boolean,
+): string | undefined {
+  if (!kept || keysIn(why) === undefined) return undefined;
+  const to = new URL(url);
+  to.searchParams.set("failed", why);
+  return to.pathname + to.search;
+}
+
 /** The placeholders a form carries; undefined unless it's a few of them, as this page gives. */
 export function allowedOf(raw: string): readonly string[] | undefined {
   const each = raw.split(",");

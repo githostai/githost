@@ -5740,6 +5740,32 @@ void describe("server rendering", () => {
       key_allow: field("key_allow"),
     };
     assert.equal(fields.key_send, at);
+    // A page that draws its own form again, and a comment on a line of a commit: the same page, to send again.
+    for (const [on, form] of [
+      ["/acceptance/atlas/issues/new", { title: "Cards", body: said }],
+      [
+        "/acceptance/atlas/compare/main...release",
+        { title: "Cards", body: said, base: "main", head: "release" },
+      ],
+      [
+        "/acceptance/atlas/pull/3/files",
+        {
+          action: "line-comment",
+          path: "src/parse.ts",
+          line: "1",
+          side: "RIGHT",
+          head: "a".repeat(40),
+          mode: "single",
+          body: said,
+        },
+      ],
+    ] as const) {
+      const res = await send(on, form);
+      assert.equal(res.status, 422, on);
+      const again = await res.text();
+      assert.match(again, /data-key-lines="2"/, on);
+      assert.match(again, /formaction="\/-\/not-a-key"/, on);
+    }
     // Elsewhere than on githost, or a list nobody was given: nothing is sent on.
     for (const wrong of [
       { key_send: "https://example.com/" },

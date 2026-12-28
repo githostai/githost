@@ -32,7 +32,7 @@ import {
   unseen,
   wordsOf,
 } from "./lib/kept-words";
-import { KEY_SEND, NOT_A_KEY_PAGE } from "./lib/key-in-words";
+import { KEY_SEND, NOT_A_KEY_PAGE, keysIn } from "./lib/key-in-words";
 import {
   anew,
   ownPath,
@@ -971,7 +971,8 @@ async function keepingWords(
     sendAs:
       lost === "another" ||
       words.secret ||
-      onlyToCopy(lost.status, words.fields)
+      // A key is taken out and the rest sent again, whatever page it was written on.
+      (onlyToCopy(lost.status, words.fields) && keysIn(lost.why) === undefined)
         ? null
         : writer,
     secret: words.secret,
