@@ -4,6 +4,8 @@
 // this. Its secrets are the same pages the repository's have (lib/secrets/secrets-page.ts), at
 // …/NAME/secrets[/new|/SECRET]. A name's slashes stay encoded in the address, so it's read from there.
 // Each form changes its own part of the rules as they're stored now.
+// A new secret's form asks first whether there's such an environment: an agent's link leads straight to it, and a key shown
+// only once was lost to a form that had nowhere to keep it (githost#1111). One press makes it, and leads back to the form.
 // Calls: the repository (repoPage), then environmentView's 6, or a save's (lib/repo/environments.ts).
 import BackLink from "../../../../../components/BackLink.astro";
 import Button from "../../../../../components/Button.astro";
@@ -11,15 +13,16 @@ import Confirm from "../../../../../components/Confirm.astro";
 import Flash from "../../../../../components/Flash.astro";
 import Icon from "../../../../../components/Icon.astro";
 import PageHeader from "../../../../../components/PageHeader.astro";
+import NowhereYet from "../../../../../components/secrets/NowhereYet.astro";
 import SecretsView from "../../../../../components/secrets/SecretsView.astro";
 import Who from "../../../../../components/Who.astro";
 import SettingsLayout from "../../../../../layouts/SettingsLayout.astro";
 import { HttpError } from "@githost/lib/http-error";
 import { viewerCan } from "../../../../../lib/can";
 import { oneOfThem, onlySide, waitFor } from "../../../../../lib/environment-words";
-import { environmentPath, environmentSettingsPath, repoParam, repoSettingsPath } from "../../../../../lib/format";
+import { environmentPath, environmentSettingsPath, refName, repoParam, repoSettingsPath } from "../../../../../lib/format";
 import { flash, load } from "../../../../../lib/page";
-import { addRef, deleteEnvironment, environmentView, removeRef, saveRules, type RulesEdit } from "../../../../../lib/repo/environments";
+import { addRef, deleteEnvironment, environmentView, hasEnvironment, makeEnvironment, removeRef, saveRules, type RulesEdit } from "../../../../../lib/repo/environments";
 import { repoPage } from "../../../../../lib/repo/page";
 import type { Place } from "../../../../../lib/secrets/secrets";
 import { modeOf, secretsPage } from "../../../../../lib/secrets/secrets-page";
@@ -42,10 +45,37 @@ try {
 if (environment === "" || (area !== undefined && area !== "secrets")) return Astro.rewrite("/404");
 const here = environmentSettingsPath(name, environment);
 
+/** The one branch an environment made from a secret's form takes: what's merged, and nothing before that. */
+const onlyFrom = refName(repo.defaultBranch ?? "main");
 const place: Place = { level: { kind: "repository", id: found.repoId, name, environment }, kind: "actions", mayChange: true };
 const mode = area === undefined ? undefined : modeOf(false, more.join("/"));
 if (area !== undefined && mode === undefined) return Astro.rewrite("/404");
-const secrets = mode === undefined ? undefined : await secretsPage(Astro, place, mode);
+/** The form has nowhere to keep a secret yet: what the page says in its place. */
+let nowhere: { readonly lost: boolean; readonly failed: string | undefined } | undefined;
+if (mode?.kind === "new") {
+  const post = Astro.request.method === "POST";
+  const asked = new URLSearchParams(Astro.url.searchParams);
+  let failed: string | undefined;
+  if (post && asked.get("make") === "1") {
+    asked.delete("make");
+    try {
+      await makeEnvironment(services, found.repoId, environment, { name: onlyFrom, type: "branch" });
+      asked.set("done", `${environment} is there now, and only what's on ${onlyFrom} can use what you save in it. Paste the secret below.`);
+      return Astro.redirect(`${here}/secrets/new?${asked}`, 303);
+    } catch (e) {
+      if (!(e instanceof HttpError) || e.status >= 500) throw e;
+      failed = `${e.message.charAt(0).toUpperCase()}${e.message.slice(1)}.`;
+      Astro.response.status = e.status;
+    }
+  }
+  if (failed !== undefined || !(await hasEnvironment(services, found.repoId, environment))) {
+    // It can go while the form is open: what was sent then is kept nowhere, and has to be given again.
+    const lost = post && failed === undefined;
+    if (lost) Astro.response.status = 409;
+    nowhere = { lost, failed };
+  }
+}
+const secrets = mode === undefined || nowhere !== undefined ? undefined : await secretsPage(Astro, place, mode);
 if (secrets instanceof Response) return secrets;
 
 const policyIn = (text: (k: string) => string) => ({ name: text("pattern"), type: text("type") === "tag" ? ("tag" as const) : ("branch" as const) });
@@ -115,9 +145,9 @@ if (mode === undefined && Astro.request.method === "POST") {
     Astro.response.status = e.status;
   }
 }
-const view = secrets === undefined ? await load(Astro, () => environmentView(services, found, environment)) : undefined;
+const view = mode === undefined ? await load(Astro, () => environmentView(services, found, environment)) : undefined;
 if (view instanceof Response) return view;
-if (secrets === undefined && view === undefined) return Astro.rewrite("/404");
+if (mode === undefined && view === undefined) return Astro.rewrite("/404");
 const note = flash(Astro.url);
 const confirming = Astro.url.searchParams.get("confirm") === "delete";
 const rules = view?.rules;
@@ -134,6 +164,8 @@ const agents = view?.admins.filter((a) => a.type === "Bot") ?? [];
 const teams = view?.teams ?? [];
 ---
 <SettingsLayout title={environment} repo={{ name, detail: repo, openPulls: found.openPulls }} current="environments">
+  {nowhere !== undefined && <NowhereYet repo={name} environment={environment} branch={onlyFrom} asked={Astro.url.searchParams} {...nowhere} />}
+  {secrets?.mode === "form" && note?.kind === "ok" && <Flash variant="success" title="Done." focus>{note.text}</Flash>}
   {secrets !== undefined && <SecretsView place={place} view={secrets} />}
   {view !== undefined && rules !== undefined && (
     <>

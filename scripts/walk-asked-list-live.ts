@@ -6,14 +6,15 @@
 //   GITHOST_WALK_TOKEN=… node scripts/live.ts --stand-in <login> scripts/walk-asked-list-live.ts
 //   node scripts/live-here.ts scripts/walk-asked-list-live.ts
 //
-// Everything it makes is named yard-…, and goes at the end. It counts what the account asked for, so nobody else's walk
+// Everything it makes is named yard…, and goes at the end. It counts what the account asked for, so nobody else's walk
 // should be on that account meanwhile.
 import type { LiveWalk } from "./live.ts";
 import { tool, turn } from "./play-agent.ts";
 import { playComputer, type PlayedComputer } from "./play-computer.ts";
 
 export const minutes = 30;
-const TAG = "yard";
+// New each time: a deleted repository holds its name for a while.
+const TAG = `yard${Date.now().toString(36).slice(-4)}`;
 const field = (v: unknown, name: string): unknown =>
   typeof v === "object" && v !== null ? Reflect.get(v, name) : undefined;
 const flat = (t: string): string => t.replace(/\s+/g, " ").trim();
