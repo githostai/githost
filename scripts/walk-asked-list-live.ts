@@ -362,6 +362,32 @@ export default async function walk(w: LiveWalk): Promise<void> {
       );
     });
     await shot("search-earlier", true);
+
+    step("she retires ivo herself, its job not done (githost#1165)");
+    await must("POST", `/users/${me}/${TAG}-ivo/retire`, {});
+    await until(
+      "Home says that she did that, and not that it went wrong",
+      async () => {
+        now = await home();
+        const row = flat(
+          await page
+            .locator("details.yr li", { hasText: NINTH })
+            .first()
+            .innerText(),
+        );
+        return row.includes("You retired the agent");
+      },
+      async () => now,
+    );
+    check(
+      "and counts it among what she put aside",
+      /you put aside \d+/.test(now.lead),
+      now.lead,
+    );
+    await four("retired", async () => {
+      await page.goto(`${base}/`);
+      await open();
+    });
   } finally {
     step("takes away what was made");
     for (const name of agents) {

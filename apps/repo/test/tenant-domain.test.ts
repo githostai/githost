@@ -72,7 +72,7 @@ import { OBJECT_ROWS } from "../src/routes.ts";
 import { POSTED_SQL } from "../src/events/excerpt.ts";
 import * as InboxClient from "../src/inbox/inbox-client.ts";
 import * as DirectoryCursor from "../src/tenant/directory/directory-cursor.ts";
-import type * as Waiting from "../src/tenant/waiting/waiting.ts";
+import * as Waiting from "../src/tenant/waiting/waiting.ts";
 import * as StatusSql from "../src/tenant/status/status-sql.ts";
 import * as Status from "../src/tenant/status/status.ts";
 import type * as Timeline from "../src/tenant/timeline/timeline.ts";
@@ -13936,6 +13936,22 @@ describe("the feed and reviews, as a reader sees them", () => {
       read: 15,
       written: 0,
     });
+    expect(
+      Waiting.oneOfEach([
+        {
+          on: "mention",
+          person: true,
+          until: 24,
+          what: { account: A.member, repoId: REPOS.orgRepo, thing: "issue/9" },
+        },
+        {
+          on: "mention",
+          person: false,
+          until: 1,
+          what: { account: 7, repoId: REPOS.orgRepo, thing: "issue/9" },
+        },
+      ]),
+    ).toMatchObject([{ person: false, until: 24, accounts: [A.member, 7] }]);
 
     // Every mention it reads (MAX_ASKED) in a repository of its own: each is checked once.
     for (let n = 1; n < 13; n++) {
@@ -14348,6 +14364,8 @@ describe("the feed and reviews, as a reader sees them", () => {
           person: false,
           until: hours(0.9) + 24 * HOUR + 1,
           what: { account: A.person, ...message },
+          // Its person counts longest; the other agent is named beside them (githost#1161).
+          accounts: [A.orgAgent, A.person],
         },
         {
           on: "mention",

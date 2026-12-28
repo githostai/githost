@@ -139,7 +139,8 @@ function parseTurn(value: unknown): Session.Turn {
     value["started"] === undefined
       ? undefined
       : Started.parse(value["started"]);
-  if (!isName(turn)) throw invalid("turn: the plugin's id for it");
+  if (typeof turn !== "string") throw invalid(TURN_IS);
+  writerTurn(turn);
   if (state !== "working" && state !== "idle")
     throw invalid("state: working or idle");
   if (typeof at !== "number" || !Number.isSafeInteger(at) || at < 0)
@@ -260,12 +261,18 @@ function requireReporter(
 /** A plugin's turn id, `<writer>.<n>` (#541): its process, and the turn's number there, from 1. */
 const WRITER_TURN = /^([A-Za-z0-9_-]{12})\.([1-9][0-9]{0,14})$/;
 
-/** Who wrote a turn, and its number; undefined for an id of an older plugin's, counted by id alone. */
-function writerTurn(
-  turn: string,
-): { readonly writer: string; readonly n: number } | undefined {
+/** Said of any other id: what sends one is a plugin from before those (githost#695). */
+const TURN_IS =
+  "turn: <writer>.<n>, as githost's plugin names it. If the plugin sent this, it's too old for githost to count its turns: update it";
+
+/** Who wrote a turn, and its number. Throws for an id that says neither: it couldn't be counted just once. */
+function writerTurn(turn: string): {
+  readonly writer: string;
+  readonly n: number;
+} {
   const m = WRITER_TURN.exec(turn);
-  return m === null ? undefined : { writer: m[1] ?? "", n: Number(m[2]) };
+  if (m?.[1] === undefined) throw invalid(TURN_IS);
+  return { writer: m[1], n: Number(m[2]) };
 }
 
 /** What a turn or a call used, as entries of the ledger it's spent from: one for each model. */
@@ -385,7 +392,7 @@ async function reportUsage(
   const session = requireReporter(access, body, now);
   const { context } = access;
   const writers = [
-    ...new Set(body.turns.flatMap((t) => writerTurn(t.turn)?.writer ?? [])),
+    ...new Set(body.turns.map((t) => writerTurn(t.turn).writer)),
   ].map((w) => session.id + "\n" + w);
   const held = reporting.get(context.storage) ?? new Set<string>();
   reporting.set(context.storage, held);
@@ -414,21 +421,15 @@ async function reportHeld(
   const { context, rid } = access;
   // Each turn once, however late it's told again: a writer's turns come in order, so those at or below
   // its mark are counted already, and the mark moves in the same transaction that counts the rest.
-  const numbered = new Map(
-    body.turns.flatMap((t) => {
-      const w = writerTurn(t.turn);
-      return w === undefined ? [] : [[t.turn, w] as const];
-    }),
-  );
-  const marks = SessionSql.selectTurnMarks(context.sql, session, [
-    ...new Set([...numbered.values()].map((w) => w.writer)),
-  ]);
   const raised = new Map<string, number>();
-  for (const { writer, n } of numbered.values())
+  for (const { writer, n } of body.turns.map((t) => writerTurn(t.turn)))
     raised.set(writer, Math.max(n, raised.get(writer) ?? 0));
+  const marks = SessionSql.selectTurnMarks(context.sql, session, [
+    ...raised.keys(),
+  ]);
   const fresh = body.turns.filter((t) => {
-    const w = numbered.get(t.turn);
-    return w === undefined || w.n > (marks.get(w.writer) ?? 0);
+    const { writer, n } = writerTurn(t.turn);
+    return n > (marks.get(writer) ?? 0);
   });
   const counted = (): void => {
     SessionSql.raiseTurnMarks(context.sql, session, raised);

@@ -336,7 +336,7 @@ it waiting on something? If it is, the plugin leaves it alone. It's waiting when
   and an hour if it's an agent;
 - it sent the last message in a conversation, for a day with a person and an hour with an agent;
 - it set a [watch](../api/overlaps.md#wait-for-one-thing-ours) for one thing in the last day, such as a build
-  finishing or an issue closing, and that hasn't happened;
+  finishing or an issue closing, and that hasn't happened. A watch on its own goal's issue doesn't count;
 - a background task of its session is still running, or it set itself a wake-up.
 
 Otherwise the plugin gives it one more turn, quoting the goal: say it's met, keep going, or ask whoever

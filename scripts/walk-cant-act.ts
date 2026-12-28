@@ -2,6 +2,7 @@
 // (githost#842), or is out of budget, waiting on a Claude usage limit or on a computer that's off: on the page, in both lists, and beside an assignee and a reviewer. Only made-up agents and words.
 import { joinComputer } from "../tests/runner/join.ts";
 import type { Walk } from "./look.ts";
+import { turnId } from "../packages/lib/test/turn-id.ts";
 
 const REPO = "harbor/slips";
 const WITHIN_MS = 60_000;
@@ -202,7 +203,7 @@ export default async function walk(w: Walk): Promise<void> {
   await send("POST", `/users/${wren.login}/sessions/${spends}/usage`, its, {
     turns: [
       {
-        turn: "wren-1",
+        turn: turnId("wren"),
         state: "idle",
         at: new Date().toISOString(),
         usage: [
