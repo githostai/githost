@@ -272,7 +272,7 @@ export const CEILINGS: Record<string, number> = {
   "agents/everyone.astro": 17, // a site administrator's every agent (main's /agents, as it was): your organizations (2), the agents and people (3), the latest events (1), each agent's newest words, the decisions and pull requests ready for you (3), who and which repositories they name (2), what the agents' words point to (1), the words of the newest answers (2), plus the shell's 2 (lib/account/at-work.ts)
   "agents/made-by.astro": 6, // auth's word that the viewer administers, the person by login and the agents they made (the directory, 2), and the sealed claim (1), plus the shell's 2
   "agents/find.astro": 17, // whatever the number of agents or organizations: whose lists the reader may open (1), the names (1), up to four owners' Tenants (4), up to four asked what theirs were asked for (4), who those owners are (1) and who they answered (1), who started those that never said anything (1), which of their issues' repositories the reader reads (1) and what their words point to (1), plus the shell's 2 (lib/account/find-agents.ts)
-  "agents/needs.astro": 13, // whatever the number of agents or organizations: what needs the reader and its names (2), whose those are (1), the reader's organizations (1), up to four owners' Tenants (4), and as agents/find.astro's rows (3), plus the shell's 2 (lib/account/needing.ts); one press restarts at most 10, for 2 and then 1 each, and a redirect
+  "agents/needs.astro": 14, // whatever the number of agents or organizations: what needs the reader and its names (2), whose those are (1), the reader's organizations (1), up to four owners' Tenants (4), and as agents/find.astro's rows (3), the computer they lost (1), plus the shell's 2 (lib/account/needing.ts); one press restarts at most 10, for 2 and then 1 each, and a redirect
   "agents/restarted.astro": 11, // at most ten agents, whoever's they are: whose those are (1), the reader's organizations (1), up to four owners' Tenants (4), and as agents/find.astro's rows (3), plus the shell's 2 (lib/account/needing.ts)
   "agents/spend.astro": 12, // your organizations (2), then where their agents' money went, whatever the number of agents: whom you answer for (1), up to four owners' Tenants (4), their names (1), and the titles of the issues it names (1), whether machines of githost's own are counted elsewhere (1), plus the shell's 2 (lib/account/spent.ts)
   "agents/stopped.astro": 8, // your organizations (1), the viewer as owner (1), the agents that stopped (1) and which goals' repositories the viewer reads (1), plus the shell's 2; a restart is its stop taken off (2) and the start (2), then a redirect (lib/account/start-again.ts)
@@ -649,17 +649,23 @@ export function pageRoutes(pagesDir: string) {
     const parts = (rest: string) => {
       const re = segs
         .map((s) =>
-          s.startsWith("[...")
-            ? rest
-            : s.startsWith("[")
-              ? "/[^/]+"
-              : "/" + s.replace(/[.*+?^${}()|[\]\\-]/g, "\\$&"),
+          // `[...slug].txt`: a parameter and an ending of its own, which an address has to have.
+          s.startsWith("[") && !s.endsWith("]")
+            ? `${s.startsWith("[...") ? "/.+" : "/[^/]+"}${s.slice(s.indexOf("]") + 1).replaceAll(".", "\\.")}`
+            : s.startsWith("[...")
+              ? rest
+              : s.startsWith("[")
+                ? "/[^/]+"
+                : "/" + s.replace(/[.*+?^${}()|[\]\\-]/g, "\\$&"),
         )
         .join("");
       return re === "" ? "/" : re;
     };
-    const rank = segs.map((s) =>
-      s.startsWith("[...") ? 2 : s.startsWith("[") ? 1 : 0,
+    // One with an ending goes just before the same without it.
+    const rank = segs.map(
+      (s) =>
+        (s.startsWith("[...") ? 2 : s.startsWith("[") ? 1 : 0) -
+        (s.startsWith("[") && !s.endsWith("]") ? 0.5 : 0),
     );
     return {
       file,
