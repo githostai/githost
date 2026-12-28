@@ -16,7 +16,7 @@ import type {
   DurableObjectStub,
   WebSocket,
 } from "@cloudflare/workers-types";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import goneMigration from "../migrations/gone/0001-gone.sql";
 import type * as Ctx from "../src/inbox/inbox-context.ts";
 import type { InboxDomain } from "../src/inbox/inbox-domain.ts";
@@ -174,8 +174,8 @@ interface Fake {
   senders: Map<number, Inbox.Sender>;
   /** The forwarded call that fails, once. */
   forwardFails: boolean;
-  /** The heir's Inbox refuses every forwarded call, as it does one it can't read (400). */
-  forwardRefuses: boolean;
+  /** Which forwarded calls the person's Inbox, as an agent's heir, refuses, as it does one it can't read (400). */
+  forwardRefuses: (body: object) => boolean;
   /** Outside calls made, by port. */
   calls: string[];
   /** The questions each person closed by Done, at their repository's Tenant (tenant.closeQuestions). */
@@ -219,7 +219,7 @@ const freshFake = (): Fake => ({
   heirs: new Map(),
   senders: new Map(),
   forwardFails: false,
-  forwardRefuses: false,
+  forwardRefuses: () => false,
   calls: [],
   closed: [],
   recorded: [],
@@ -280,7 +280,7 @@ const ports: Ctx.Ports = {
         fake.forwardFails = false;
         throw new Error("the heir's Inbox is down");
       }
-      if (fake.forwardRefuses)
+      if (accountId === A.person && fake.forwardRefuses(body))
         throw new HttpError({
           status: 400,
           type: "contract",
@@ -298,7 +298,7 @@ const ports: Ctx.Ports = {
         fake.forwardFails = false;
         throw new Error("the heir's Inbox is down");
       }
-      if (fake.forwardRefuses)
+      if (accountId === A.person && fake.forwardRefuses(body))
         throw new HttpError({
           status: 400,
           type: "contract",
@@ -8695,7 +8695,7 @@ describe("a retired agent", () => {
   };
   const unreadIn = async (
     name: string,
-    who: "agent" | "person",
+    who: Parameters<typeof threadsOf>[1],
   ): Promise<unknown[]> =>
     (await threadsOf(name, who)).threads.map((t) => t.text);
 
@@ -8714,41 +8714,238 @@ describe("a retired agent", () => {
     expect(await unreadIn(agent, "agent")).toEqual([]);
   });
 
-  it("keeps what the heir's Inbox refused, unread, and hands it on once it's taken (githost#1174)", async () => {
-    const DAY = 24 * 60 * 60_000;
+  const HOUR = 60 * 60_000;
+  const DAY = 24 * HOUR;
+  const byStranger = {
+    accountId: A.stranger,
+    kind: "User",
+    ownerId: null,
+  } as const;
+  /** Its heir's Inbox refuses all, and a stranger's own hears what they're told. Retired as of now. */
+  const refusing = async (): Promise<
+    Awaited<ReturnType<typeof working>> & {
+      readonly writer: string;
+      readonly retireNow: () => Promise<void>;
+      readonly days: (n: number) => Promise<void>;
+    }
+  > => {
     const { agent, heir } = await working();
-    await deliver(agent, goalWord(A.agent + 1, 1_000, "Done."));
+    const writer = await fresh("stranger");
+    for (const [id, login, kind] of [
+      [A.agent, LOGINS.agent, "agent"],
+      [A.stranger, LOGINS.stranger, "user"],
+    ] as const)
+      fake.senders.set(id, {
+        kind,
+        id,
+        login,
+        owner: kind === "agent" ? A.person : null,
+        chain: kind === "agent" ? [A.person] : [],
+        session: null,
+      });
+    fake.forwardRefuses = () => true;
+    return {
+      agent,
+      heir,
+      writer,
+      async retireNow() {
+        await ok(agent, "PUT", "/retired", auth("retire"), { at: now() });
+        await runQueue(agent);
+      },
+      async days(n) {
+        for (let i = 0; i < n; i++) await settle(agent, DAY + 60_000);
+        await settle(heir);
+        await settle(writer);
+      },
+    };
+  };
+  const forwards = (): number =>
+    fake.calls.filter((c) => c === "forward").length;
+
+  it("keeps what the heir's Inbox refused, unread, and hands it on once it's taken (githost#1174)", async () => {
+    const { agent, heir, retireNow, days } = await refusing();
+    await deliver(agent, goalWord(A.agent + 1, now(), "Done."));
     await deliver(agent, issue(3, 3, { mention: "b" }, { mention: "" }));
-    fake.forwardRefuses = true;
-    await retire(agent);
-    await runQueue(agent);
+    await retireNow();
     // Not at once again: a refusal is the same a moment later.
     fake.calls = [];
     await settle(agent);
     expect(fake.calls).toEqual([]);
     expect((await threadsOf(agent, "agent")).threads).toHaveLength(2);
-    fake.forwardRefuses = false;
-    await settle(agent, DAY);
-    await settle(heir);
+    fake.forwardRefuses = () => false;
+    await days(1);
     expect((await threadsOf(heir, "person")).threads).toHaveLength(2);
     expect((await threadsOf(agent, "agent")).threads).toEqual([]);
     // Nothing refused, so nothing is walked again.
     fake.calls = [];
-    await settle(agent, DAY);
+    await days(1);
     expect(fake.calls).toEqual([]);
   });
 
+  it("keeps only the line the heir's Inbox can't read, and hands on those beside it (githost#1174)", async () => {
+    const { agent, heir, retireNow } = await refusing();
+    fake.forwardRefuses = (body) => JSON.stringify(body).includes("Issue 2");
+    // Its heir's own doing has nothing to hand on, and goes by.
+    await deliver(
+      agent,
+      issue(
+        9,
+        9,
+        { mention: "c" },
+        { mention: "" },
+        { actor: { accountId: A.person, kind: "User", ownerId: null } },
+      ),
+    );
+    for (const n of [1, 2, 3])
+      await deliver(agent, issue(n, n, { mention: "m" }, { mention: "" }));
+    await retireNow();
+    await settle(agent);
+    await settle(heir);
+    const titles = async (
+      name: string,
+      who: "agent" | "person",
+    ): Promise<unknown[]> =>
+      (await threadsOf(name, who)).threads
+        .map((t) => t.subject.title)
+        .toSorted();
+    expect(await titles(heir, "person")).toEqual(["Issue 1", "Issue 3"]);
+    expect(await titles(agent, "agent")).toEqual(["Issue 2"]);
+  });
+
   it("tries what's refused daily for a week, and keeps it unread after (githost#1174)", async () => {
-    const DAY = 24 * 60 * 60_000;
-    const { agent } = await working();
-    await deliver(agent, goalWord(A.agent + 1, 1_000, "Done."));
-    fake.forwardRefuses = true;
+    const { agent, writer, retireNow, days } = await refusing();
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    await deliver(agent, goalWord(A.agent + 1, now(), "Done."));
     fake.calls = [];
-    await retire(agent);
-    await runQueue(agent);
-    for (let day = 0; day < 10; day++) await settle(agent, DAY);
-    expect(fake.calls.filter((c) => c === "forward")).toHaveLength(7);
+    await retireNow();
+    await days(7);
+    const givenUp = (): number =>
+      logged.mock.calls.filter((c) =>
+        String(c[0]).includes("was refused for a week, and isn't tried again"),
+      ).length;
+    expect(givenUp()).toBe(0);
+    await days(2);
+    // As it was retired, and once on each of seven days.
+    expect(forwards()).toBe(8);
     expect(await unreadIn(agent, "agent")).toEqual(["Done."]);
+    // Another refused since keeps the daily walk going, which says it of the first only once.
+    await deliver(agent, goalWord(A.agent + 2, now(), "Also done."));
+    await days(3);
+    expect(givenUp()).toBe(1);
+    logged.mockRestore();
+    expect(await unreadIn(agent, "agent")).toHaveLength(2);
+    // No person wrote it, so nobody is told.
+    expect(await unreadIn(writer, "stranger")).toEqual([]);
+  });
+
+  it("tells whoever wrote to the agent, once, when it's still refused after a day (githost#1174)", async () => {
+    const { agent, heir, writer, retireNow, days } = await refusing();
+    const words = `What you wrote to ${LOGINS.agent} hasn't reached anybody. ${LOGINS.agent} is retired, and githost couldn't pass your words on to ${LOGINS.person}, who stands in for it. If they still matter, write to ${LOGINS.person}.`;
+    await deliver(
+      agent,
+      delivery(0, {
+        event: "message:b1",
+        at: now(),
+        repo: null,
+        subject: { type: "Message", id: "b1", title: "Stop.", url: "/x" },
+        reason: "message",
+        actor: byStranger,
+        state: { v: 1, now: { message: "Stop." }, was: { message: "" } },
+      }),
+    );
+    await retireNow();
+    // One that comes once it's retired is kept too, though whoever sent it was told it arrived.
+    await deliver(
+      agent,
+      delivery(1, { event: "late", at: now(), actor: byStranger }),
+    );
+    await settle(writer);
+    expect(await unreadIn(writer, "stranger")).toEqual([]);
+    await days(4);
+    const told = (await threadsOf(writer, "stranger")).threads;
+    expect(told.map((t) => [t.text, t.actor?.accountId])).toEqual([
+      [words, A.agent],
+      [words, A.agent],
+    ]);
+    // Taken since: whoever stands in has both after all.
+    fake.forwardRefuses = () => false;
+    await days(1);
+    expect((await threadsOf(heir, "person")).threads).toHaveLength(2);
+    expect(await unreadIn(writer, "stranger")).toHaveLength(2);
+  });
+
+  it.each(["New.", ""])(
+    "never hands on words their author took back while they were kept: now %j (githost#1174)",
+    async (after) => {
+      const { agent, heir, retireNow, days } = await refusing();
+      const KEY = "wrote:comment:1";
+      const quote = (text: string): string =>
+        text === ""
+          ? ""
+          : JSON.stringify({
+              by: A.stranger,
+              at: 1,
+              words: text,
+              more: false,
+              passages: [],
+            });
+      await deliver(
+        agent,
+        issue(
+          1,
+          1,
+          { mention: "a", [KEY]: quote("Old.") },
+          { mention: "", [KEY]: "" },
+          { actor: byStranger, at: now() },
+        ),
+      );
+      await retireNow();
+      await deliver(
+        agent,
+        issue(
+          1,
+          2,
+          { [KEY]: quote(after) },
+          { [KEY]: quote("Old.") },
+          { reason: null, rewrite: true, actor: byStranger, at: now() },
+        ),
+      );
+      fake.forwardRefuses = () => false;
+      await days(1);
+      const got = JSON.stringify((await threadsOf(heir, "person")).threads);
+      expect(got).toContain("Issue 1");
+      expect(got).not.toContain("Old.");
+      if (after !== "") expect(got).toContain(after);
+    },
+  );
+
+  it("lets go of a refused line about an agent once what it said is over (githost#1173)", async () => {
+    const { agent, heir, retireNow, days } = await refusing();
+    const at = now();
+    const line: Inbox.Delivery = {
+      ...delivery(1, { event: "unheard:7", at }),
+      repo: null,
+      subject: {
+        type: "Session",
+        title: "unheard",
+        url: "/agents/mona/helper",
+      },
+      reason: "delegated",
+      involved: null,
+      state: { v: at, now: { wake: "unheard" }, was: { wake: "" } },
+    };
+    await deliver(agent, line);
+    await retireNow();
+    fake.forwardRefuses = () => false;
+    await deliver(agent, {
+      ...line,
+      event: "over:7",
+      reason: "state_change",
+      state: { v: at, now: { wake: "" }, was: { wake: "" } },
+      quiet: true,
+    });
+    await days(1);
+    expect((await threadsOf(heir, "person")).threads).toEqual([]);
   });
 
   it("hands on no word that a question of its own was closed, which nobody who stands in asked", async () => {

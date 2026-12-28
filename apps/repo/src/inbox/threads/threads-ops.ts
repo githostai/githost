@@ -549,6 +549,8 @@ function deliverIn(
   context: Ctx.Context,
   delivery: Inbox.Delivery,
   t: number,
+  /** A retired agent's Inbox keeps it all the same: whoever stands in was refused it (HandoffOps.keep). */
+  kept = false,
 ): void {
   const sql = context.sql;
   // A retired agent's Inbox too: it still has what it was told before.
@@ -561,8 +563,17 @@ function deliverIn(
     SlotsOps.quiet(context, delivery, t);
     return;
   }
-  // A retired agent keeps nothing: what was addressed to it has gone on (heir-ops.ts).
-  if (context.entity.retiredAt !== null) return;
+  // A retired agent keeps nothing new: what was addressed to it has gone on (heir-ops.ts). What it still holds, not
+  // handed on yet, follows the text and what's so, or its heir would be handed words their author took back (githost#1174).
+  if (
+    context.entity.retiredAt !== null &&
+    !kept &&
+    delivery.rewrite !== true &&
+    (delivery.quiet !== true ||
+      delivery.subject.type === "PermissionAsk" ||
+      delivery.subject.type === "AccountNotice")
+  )
+    return;
   if (GoneOps.isLate(context, delivery)) return;
   // Muted or not: what's held still follows the text. It isn't remembered as seen: one that comes again
   // changes nothing (its version says), most who get one hold nothing, and an heir's own copy mustn't

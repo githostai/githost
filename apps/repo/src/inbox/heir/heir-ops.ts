@@ -19,6 +19,8 @@ import { addressed } from "../inbox-addressed.ts";
 import { deliveryOf } from "../inbox-json.ts";
 import type * as Inbox from "../inbox.ts";
 import * as Stream from "../stream/stream.ts";
+import * as HandoffOps from "./handoff-ops.ts";
+import { isFinal, isMessageId } from "./heir-rules.ts";
 import * as ThreadsOps from "../threads/threads-ops.ts";
 
 /**
@@ -55,17 +57,10 @@ async function passUp(
   }
 }
 
-/** A refusal a retry would meet again: the heir's Inbox is gone, or won't take it. */
-const isFinal = (error: unknown): boolean =>
-  error instanceof HttpError &&
-  error.status >= 400 &&
-  error.status < 500 &&
-  error.status !== 408 &&
-  error.status !== 429;
-
 /**
  * Pass what's addressed to this retired agent to whoever stands in for it (2 calls, or none when
  * nothing is), and what became of an issue to the agent above it (1 more: passUp). Dropped when no one does. Throws when a call fails, for the sender to try again.
+ * What the heir's Inbox refused is kept here, to try again (HandoffOps.keep): whoever sent it is told it arrived.
  */
 async function forward(
   context: Ctx.Context,
@@ -108,10 +103,11 @@ async function forward(
     if (!isFinal(error)) throw error;
     console.error(
       failureLine(
-        `inbox: what was sent to a retired agent ${String(accountId)}`,
+        `inbox: what was sent to a retired agent was refused, and is kept ${String(accountId)}`,
         error,
       ),
     );
+    HandoffOps.keep(context, meant);
   }
 }
 
@@ -176,16 +172,6 @@ function deliveriesOf(
   });
 }
 
-/** A message's id, as ThreadsOps.message makes it. */
-const MESSAGE_ID = /^[0-9a-f]{1,64}$/;
-
-/**
- * Whether it's the id of a message somebody sent. What githost says itself, of a goal (`goal-…`) or a question that was
- * closed (`closed-…`), has another kind, and is a line like any other.
- */
-const isMessageId = (id: unknown): id is string =>
-  typeof id === "string" && MESSAGE_ID.test(id);
-
 /** `POST /forwarded/message`'s body. */
 function messageOf(
   body: Readonly<Record<string, unknown>>,
@@ -241,12 +227,4 @@ function take(
   });
 }
 
-export {
-  deliveriesOf,
-  forward,
-  forwardMessage,
-  isFinal,
-  isMessageId,
-  messageOf,
-  take,
-};
+export { deliveriesOf, forward, forwardMessage, isMessageId, messageOf, take };
