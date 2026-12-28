@@ -462,9 +462,31 @@ export default async function walk(w: Walk): Promise<void> {
   );
   await says("Done: Notifications has neither", "/notifications", NEEDS, true);
 
+  // A pull request it leaves open still waits for somebody, though the agent doesn't.
+  const wrote = await live.host.mcp.call("githost", "commit_files", {
+    repo: "mara/tides",
+    branch: "tables",
+    from: "main",
+    message: "The tables for June",
+    edits: [{ path: "june.md", base: null, content: "June 1: 2.4 m\n" }],
+  });
+  check("it commits the tables", wrote.isError !== true, wrote);
+  const pull = await live.host.mcp.call("githost", "open_pull_request", {
+    repo: "mara/tides",
+    title: "The tables for June",
+    head: "tables",
+    base: "main",
+  });
+  check("it opens a pull request", pull.isError !== true, pull);
+  const opened: unknown = pull.structuredContent;
+  const number =
+    typeof opened === "object" && opened !== null && "number" in opened
+      ? String(opened.number)
+      : "";
+  await live.host.mcp.call("githost", "status", {
+    text: `The tables are in, on mara/tides#${number}. Waiting for you to look and merge.`,
+  });
   // Retired with a question open, it waits for nobody.
-  const words = "The tables are in. Waiting for you to look and merge.";
-  await live.host.mcp.call("githost", "status", { text: words });
   await ask("@mara May I publish them?");
   await says("asked once more: Notifications", "/notifications", NEEDS);
   await turn(6, "idle");
@@ -487,7 +509,7 @@ export default async function walk(w: Walk): Promise<void> {
   await says(
     "its row on the Agents page says so before its last words",
     "/agents",
-    /It's retired, and waits for nothing now\. Its last status, [^:]{1,30}: The tables are in\. Waiting for you to look and merge\./,
+    /It's retired\. Its last status, [^:]{1,30}: The tables are in, on [^ ]+\. Waiting for you to look and merge\./,
   );
-  await four("retired-row", "text=waits for nothing now");
+  await four("retired-row", "text=It's retired.");
 }

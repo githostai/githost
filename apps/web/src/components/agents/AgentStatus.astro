@@ -194,8 +194,9 @@ const idleMine = idle !== null && idleForYou(a, viewer) !== null;
       !asksMe && !answered && a.wroteBack === null && inboxAsk === undefined && !heldOther && <p class="sr-none">{a.creator !== null && a.creator.includes("/") ? <>Started by <a href={accountPath(a.creator, "agent")}>{agentShown(a.creator, owner)}</a>. </> : null}{a.retired ? <>It never gave a status.</> : /* It said that much, right below. */ goals !== undefined && a.goal?.state === "says_done" ? null : /* What it said in its session, this list doesn't read: only its page does (githost#1032). */ <>No status yet.</>}</p>
     ) : (
       <div class:list={["sr-words", { "sr-past": a.retired || restarted !== undefined || askedFor !== null }]}>
-        {/* "Waiting for you to merge it" was read as something left to do: small, under its name, "Retired" was missed (githost#1164). */}
-        {lastWords && <p class="sr-none">It's retired, and waits for nothing now. Its last status, <Time at={said.at} format="words" />:</p>}
+        {/* "Waiting for you to merge it" was read as something left to do: small, under its name, "Retired" was missed (githost#1164).
+            What it leaves open may still wait for somebody, as the links beside this show, so nothing here says that nothing does. */}
+        {lastWords && <p class="sr-none">It's retired. Its last status, <Time at={said.at} format="words" />:</p>}
         {/* Said about whatever it had before: beside the job, it would read as what came of it (githost#1127). */}
         {older && !lastWords && <p class="sr-none">Nothing said about this yet. Before it was asked, <Time at={said.at} format="words" />, it said:</p>}
         {lead !== "" && <p class="sr-lead markdown status-md" set:html={lead} />}
