@@ -299,7 +299,8 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
       if (lead !== null && whose !== undefined && whose !== "")
         put("[data-sp-lead-name]", `${whose}/${lead.value === "" ? "…" : lead.value}`);
       const n = dollars(amount?.value ?? "");
-      if (go !== null) go.textContent = startLabel(Number.isFinite(n) && n > 0 ? amountWords(n) : null);
+      // Only when it differs: Safari drops a click whose button had its words written again during the press.
+      put("[data-sp-go]", startLabel(Number.isFinite(n) && n > 0 ? amountWords(n) : null));
       const picked = one<HTMLInputElement>("input[name=where]:checked");
       const spend = picked?.dataset["spend"];
       // Adding a key is the page's next step only while githost alone is picked; where it can't go there, it isn't asked for.
