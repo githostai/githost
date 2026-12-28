@@ -6,7 +6,7 @@
 // The program that builds githost has dozens of agents on one computer, so where it keeps an away.ts beside its
 // cargo home, this runs on GitHub's machines. GitHub's copy is public and what's pushed there can't be taken back:
 // --here checks on this machine, for a fix nobody may read before it's live. CI, and anyone without that file, check here.
-// The scans, format, lint and types run here before it asks for a machine there (--quick is those alone): about 20 s of
+// The scans, format, lint, types and the tests that only read source run here before it asks for a machine there (--quick is those alone): about 20 s of
 // processor, where 20 of 22 failed checks had failed on lint or types after half an hour in line (2026-12-20).
 //
 // The source scans, the format of its files, lint over them and all that imports them, the fields it reads that the last
@@ -132,7 +132,9 @@ if (
 const changed = changedFiles(root, base);
 if (changed === undefined) {
   console.error(
-    `check: git can't say what changed since ${base}: fetch it, or set GATE_BASE`,
+    (process.env.CI ?? "") === ""
+      ? `check: git can't say what changed since ${base}: fetch it, or set GATE_BASE`
+      : `check: git can't say what changed since ${base}, which this machine doesn't have. Run node scripts/check.ts on your own machine, not through away.ts: it asks for one of these itself, and tells it what changed.`,
   );
   process.exit(2);
 }
@@ -415,11 +417,24 @@ const inWorkerd = (dir: string, file: string): boolean => {
   if (!script.includes("vitest")) return false;
   return !script.includes("node --test") || file.startsWith("test/workerd/");
 };
+/**
+ * The tests that only read source files: nothing built, a few seconds together. They're a step of their own, so
+ * `--quick` runs them on the author's machine. Five checks in a day were refused by one of these, some for a single
+ * raw length, after four minutes of the web's other tests on GitHub (2026-12-28, #288).
+ */
+const READS = [
+  "apps/web/test/custom-properties.test.ts",
+  "apps/web/test/global-reach.test.ts",
+  "apps/web/test/spacing.test.ts",
+  "tests/build/pages-asked.test.ts",
+].filter((t) => chosen.has(t));
+if (READS.length > 0) step("reads", "node", ...NODE_TEST, ...READS);
 const byRunner = new Map<
   string,
   { dir: string; workerd: boolean; at: string[] }
 >();
 for (const t of [...chosen].sort()) {
+  if (READS.includes(t)) continue;
   const dir = packageOf(t) ?? ".";
   const file = dir === "." ? t : t.slice(dir.length + 1);
   const workerd = dir !== "." && inWorkerd(dir, file);
@@ -540,7 +555,7 @@ const wanted = args.includes("--types")
   ? soon.filter((s) => /^(?:astro-)?types/.test(s.name))
   : args.includes("--quick")
     ? soon.filter((s) =>
-        /^(?:scans|format|lint|astro-types|answers|types)/.test(s.name),
+        /^(?:scans|format|lint|astro-types|answers|reads|types)/.test(s.name),
       )
     : steps;
 console.log(
@@ -607,7 +622,7 @@ for (const { name, cmd } of wanted) {
 const passed = args.includes("--types")
   ? "the types passed, and nothing else has run"
   : args.includes("--quick")
-    ? "the quick steps passed, and no test has run"
+    ? "the quick steps passed, and the rest of the tests are still to run"
     : noTests
       ? "passed, with no test run"
       : "passed";

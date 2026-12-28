@@ -609,11 +609,11 @@ async function stillToSay(ctx: ToolContext, it: JustOpened): Promise<string> {
       // It's open all the same, and what's known is said without it.
       console.error(failureLine("open_pull_request: its goal", error));
     }
-  const confirm = it.listed ? undefined : toConfirm(it.words);
+  const confirm = it.listed ? [] : toConfirm(it.words);
   const waits = [
     ...(day === undefined ? [] : ["Wait until " + day]),
-    ...(confirm === undefined ? [] : [confirm]),
-  ];
+    ...confirm,
+  ].slice(0, MAX_MERGE_LINES);
   const parts: string[] = [];
   if (it.alone)
     parts.push(
@@ -627,9 +627,11 @@ async function stillToSay(ctx: ToolContext, it: JustOpened): Promise<string> {
       "Is there something your person has to know or do before this is merged? " +
         [
           ...(day === undefined ? [] : [`${where} speaks of "${day}".`]),
-          ...(confirm === undefined ? [] : [`You wrote: “${confirm}”`]),
+          ...(confirm.length === 0
+            ? []
+            : ["You wrote: " + confirm.map((c) => `“${c}”`).join(" ")]),
         ].join(" ") +
-        " If merging without that could put something wrong in front of people, list it in `before_merge`, which stands over Merge. If not, or if it's about something else, leave it out",
+        " If merging without that could put something wrong in front of people, list it in `before_merge`, which stands over Merge. Leave out whatever isn't like that",
     );
   else if (it.alone && !it.listed)
     parts.push(
@@ -637,7 +639,7 @@ async function stillToSay(ctx: ToolContext, it: JustOpened): Promise<string> {
     );
   if (it.site)
     parts.push(
-      `Nothing on githost puts this site online, so after the merge people may still not see it. Can they see it anywhere yet? Unless you know they can, ask your person, and list it in \`after_merge\`. How to put it online: ${ctx.links}/docs/using/put-a-site-online`,
+      `Nothing on githost puts this site online, so after the merge people may still not see it. Can they see it anywhere yet? Unless you know they can, ask your person, and list it in \`after_merge\`. How to put it online, with the messages to send them word for word: \`curl -s ${ctx.links}/docs/using/put-a-site-online.txt\`. Read all of it: a tool that sums it up leaves the messages out. Never ask them to send you a key`,
     );
   if (parts.length === 0) return "";
   // Shown whole, as it's to be sent: agents given several things to do each did one or two of them. Whom to ask is always

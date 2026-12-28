@@ -522,8 +522,8 @@ Then the agent doesn't start, and you're told why. Until the computer is back, i
 issue was closed days before. If you renewed an agent, its old session goes on as it was.
 
 The agent starts with the model, role and rules you started it with, and with the code as it is when it begins. If it
-waited an hour or more, it's told when you asked, so it can tell that "tonight" has passed. That needs a githost-runner
-newer than 0.9.11.
+waited an hour or more, it's told when you asked, so it can tell that "tonight" has passed. That needs
+githost-runner 0.9.12 or later.
 
 **When another agent sent the start,** it waits 15 minutes for the computer. Then that agent is told it couldn't start,
 so it can do something else.
@@ -650,8 +650,8 @@ happens when the computer goes offline, updating, and taking it off githost.
   wherever it stands: under **Waiting for you** while it needs you, where it comes before what your agents' own agents ask, among what's gone
   wrong if its agent stopped short, under **Your agents** while it's being worked on, and in what was done once it's
   done. That holds whichever agent you gave it to, one that another agent leads too.
-  At the top, **You asked for 9 things** counts them all and says how many wait for you, have stopped, are being worked on
-  or are done. Press it for the list, by the day you asked. Each line has where that job stands, when you asked, and what its agent said last, or what it needs from you.
+  At the top, **You asked for 9 things** counts them all and says how many wait for you, have stopped, are being worked on,
+  haven't begun or are done. A job its agent hasn't read, because it's still on another, hasn't begun. Press it for the list, by the day you asked. Each line has where that job stands, when you asked, and what its agent said last, or what it needs from you.
   The latest few that are done say whether they're online, where githost can tell. The list stays open when you come back to it.
   A job its agent was taken off before it was done is there too, for a week, and says so: **Not done: the agent was given another job**.
   Where you gave it that other job yourself, it says that instead, and isn't counted among those that have stopped.

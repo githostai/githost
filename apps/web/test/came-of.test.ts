@@ -42,6 +42,12 @@ void test("says whose move it is", () => {
 void test("at rest since before it was asked, it hasn't begun", () => {
   const resting = stands({ is: "resting", since: 5 });
   assert.equal(cameOf(resting, "mara", 9), CAME.unbegun);
+  // At work on what it was asked before, with this unread: "Still being worked on" isn't so.
+  const working = stands({ is: "working" });
+  assert.equal(cameOf(working, "mara", 9, true), CAME.unbegun);
+  assert.equal(cameOf(working, "mara", 9), CAME.going);
+  // Started on it, it's about to read it.
+  assert.equal(cameOf(stands({ is: "starting" }), "mara", 9, true), CAME.going);
   assert.equal(cameOf(resting, "mara", 3)?.says, "Resting");
 });
 

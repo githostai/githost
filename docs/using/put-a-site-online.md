@@ -34,6 +34,9 @@ each one goes out, and to keep the key from anything you haven't looked at, say 
 
 ### If you're the agent
 
+**Read this page whole.** A tool that fetches pages may give you a summary, and leave out the messages below. This gives
+you all of it: `curl -s https://<your githost>/docs/using/put-a-site-online.txt`.
+
 1. **Look for what's there already:** a workflow that puts the site online, or something outside githost, such as a host
    that watches the repository on GitHub. Ask your person about the second. If there is one, suggest they keep it and set
    up a mirror, as above: only a person can. Two of them would overwrite each other.

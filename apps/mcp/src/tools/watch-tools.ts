@@ -1,6 +1,6 @@
 // The watch tools (watch and unwatch): a watch lives in its repository's Repo object, which judges the globs and
 // keeps a replaced or removed watch as a version; the caller's Inbox keeps the copy `watches`
-// lists. Each is one directory batch, then one call to the Repo (2).
+// lists. Each is one directory batch, then one call to the Repo (2); a wait on an issue also reads the agent's goal (3).
 import {
   siteWords,
   thingOf,
@@ -19,6 +19,7 @@ import {
   resolve,
   strings,
 } from "./collab-kit.ts";
+import { ASKS_PURPOSE, isGoalsIssue } from "./asks-kit.ts";
 import {
   badArguments,
   object,
@@ -113,12 +114,12 @@ async function subscribe(
 /** `watch` on one thing: kept until it's done, or answered now when it is already. */
 async function watchOnce(
   ctx: ToolContext,
-  repoId: number,
+  repo: { readonly id: number; readonly full: string },
   id: string,
   ask: { readonly thing: Watches.Thing; readonly why: string },
 ): Promise<ToolResult> {
   const put = await ctx.call("repo", (token) =>
-    WatchesClient.putOnce(collab(ctx, token), repoId, id, ask),
+    WatchesClient.putOnce(collab(ctx, token), repo.id, id, ask),
   );
   if ("done" in put)
     return toolResult(
@@ -136,6 +137,12 @@ async function watchOnce(
         ". No watch was kept." +
         siteWords(put.done.site),
     );
+  // Said here since small agents act on an answer: two leads of four waited so for their helper (githost#1161).
+  const issue = /^issue\/(\d+)$/.exec(ask.thing)?.[1];
+  const own =
+    issue !== undefined &&
+    ctx.principal.kind === "agent" &&
+    (await isGoalsIssue(ctx, repo.full, Number(issue)));
   return toolResult(
     false,
     { ...shaped(put.watch), waits_for: put.waitsFor },
@@ -143,7 +150,10 @@ async function watchOnce(
       put.waitsFor +
       "; you'll be told once, as \"" +
       put.watch.watchId +
-      '"',
+      '"' +
+      (own
+        ? ". But that's your own goal's issue: it may well stay open until you've called your goal done, so githost doesn't count this as something you wait for. When an agent you gave a goal to says it's done, you're told without a watch"
+        : ""),
   );
 }
 
@@ -214,7 +224,9 @@ const watch: Tool = {
     destructiveHint: false,
   },
   purpose: COLLAB_PURPOSE,
-  bound: 2,
+  otherPurposes: [ASKS_PURPOSE],
+  // The directory read and the Repo, then its goal, for a wait on an issue.
+  bound: 3,
   write: true,
   async handler(a, ctx) {
     const r = repoName(a);
@@ -241,7 +253,12 @@ const watch: Tool = {
         );
       const names = await resolve(ctx, r.owner, r.name, []);
       if (isResult(names)) return names;
-      return watchOnce(ctx, names.repo.id, id, { thing: named.thing, why });
+      return watchOnce(
+        ctx,
+        { id: names.repo.id, full: r.owner + "/" + r.name },
+        id,
+        { thing: named.thing, why },
+      );
     }
     const paths = strings(a, "paths", MAX_GLOBS);
     if (typeof paths === "string") return badArguments(paths);

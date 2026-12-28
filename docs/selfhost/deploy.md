@@ -122,6 +122,11 @@ after, what an instance runs, its limits and cost, and plans and billing.
    `cf` answering its own question, and harmless. If a run is cut off partway, run it again: it finds
    what the first made and carries on.
 
+   **If the account already uses one of those names** for something that isn't githost's, such as a bucket with your own
+   files in it, it stops before it changes anything and lists all of them. Take another prefix, and they stay as they are.
+   Only if githost may have them, run it again with the `--include` it prints: githost then writes into them and deletes
+   old files there, and removing the instance deletes them.
+
    A new hostname's certificate can take some minutes to be issued. Until it is, that hostname
    fails the TLS handshake (`sslv3 alert handshake failure`, or the browser's equivalent) rather
    than answering with an error page; `<host>` itself may answer while `api.`, `www.` and `mcp.`
@@ -149,8 +154,8 @@ the instance ran before: [Upgrading](upgrading.md) says what that means for stor
 pnpm selfhost --remove --host git.example.com --prefix gh
 ```
 
-lists everything the instance has in the account and removes nothing. To remove it, name the prefix
-again:
+lists everything the instance has in the account, with how many files each bucket holds and the names of a few, and
+removes nothing. To remove it, name the prefix again:
 
 ```sh
 pnpm selfhost --remove --host git.example.com --prefix gh --confirm gh
@@ -163,6 +168,9 @@ R2 buckets (emptied first, since R2 won't delete a bucket that holds anything) a
 It needs
 neither the secrets folder nor the settings file: `--host` only finds the account. If Cloudflare
 refuses something, it says what's still there, and the same command picks up where it stopped.
+
+If no githost database is there under the prefix, whatever holds something may be yours and not githost's. Then it lists
+those and removes nothing until you name them too, with `--include`.
 
 engine and hooks bind api, which reaches both of them in turn, and Cloudflare refuses to delete either of two
 Workers bound to each other. So before deleting anything, removal uploads engine and hooks once more without
@@ -276,6 +284,7 @@ passes on to `pnpm selfhost` ([below](#giving-an-instance-another-ones-address))
 | `--acceptance`                 | Also makes `ACCEPTANCE_TOKEN`, which githost's own acceptance tests use.                                                                                                                                     |
 | `--remove`                     | Lists the instance's Workers and resources; with `--confirm <prefix>`, deletes them ([above](#removing-an-instance)).                                                                                        |
 | `--confirm <prefix>`           | With `--remove`, the prefix again: deletes what it lists. With `--take-address-from`, the instance that stops.                                                                                               |
+| `--include <names>`            | Uses, or with `--remove` deletes, what's under these names though it doesn't look like githost's, such as `gh-packs,gh-web`. The run that stops for them prints it.                                          |
 | `--take-address-from <prefix>` | Gives this instance the address `--host` names, which that instance has now ([below](#giving-an-instance-another-ones-address)). Without `--confirm` it only looks.                                          |
 | `--undo`                       | With `--take-address-from`: gives the address back.                                                                                                                                                          |
 | `--saved-keys-from <dir>`      | On an instance's first deploy: takes the key that opens people's saved keys and Codespaces secrets from another instance's secrets folder ([below](#giving-an-instance-another-ones-address)).               |

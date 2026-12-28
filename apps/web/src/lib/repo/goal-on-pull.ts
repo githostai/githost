@@ -50,6 +50,7 @@ export async function readGoalOnPull(
       {
         repo,
         number,
+        openedAt: pull.issue.createdAt,
         mergedAt: merged?.at ?? null,
         commit: merged?.oid ?? null,
       },

@@ -13,23 +13,23 @@
 // - Only an answer is kept, never a refusal or a failure (an oid missing now may arrive with the
 //   next push), and never one past MAX_VALUE: those ask the engine each time.
 // - Nor an answer the engine says will be fuller next time (`hlLate`: a diff whose highlighting ran
-//   out of its second, crates/engine code.rs DiffHl). Kept for everybody, its first reader's plain lines would be
-//   everyone's for a day. Its reader is told, and may ask again (`hlWait`). A page that waits for no colors (`hlWait` 0)
-//   takes a plain one as it is and asks for the colors after, so for such pages it's kept, still saying `hlLate`, under
-//   a key of its own (`/plain`). Whoever waits never reads that key, and the whole answer they get is given before it.
-//   One key for both would lose the colors: they're often ready within a second, and KV refuses a second put to a key
-//   in the same second.
-// - A KV failure is a miss, never the read's failure: the cache only saves the engine its work.
+//   out of its second, crates/engine code.rs DiffHl). Kept, its first reader's plain lines would be
+//   everyone's for a day. Its reader is told, and may ask again (`hlWait`).
+//   Keeping such a diff for pages that wait for no colors was tried in release 73 and taken out: over an hour, kept
+//   answers were given no more often for it, and each was one more write (githost#411).
+// - A KV failure is a miss, never the read's failure: the cache only saves the engine its work. So is a get that hasn't
+//   answered within LOOKS_MS: comparisons the engine answered in under 0.1 s took 12 to 21 s, with nothing else to
+//   wait for (githost#411).
 //
-// Subrequests: one get, of both keys at once for a page that waits for no colors; on a miss, the engine's call and one put. A blob's bytes (≤ MAX_VALUE) are
+// Subrequests: one get; on a miss, the engine's call and one put. A blob's bytes (≤ MAX_VALUE) are
 // kept the same way by RepoService, under `blob/`, after the Repo DO's plan has decided the read.
 import { failureLine } from "@githost/lib/failure-line";
 import { LEFT_OUT } from "@githost/lib/left-out";
 import type * as Engine from "../repo/engine-port.ts";
 
-/** What the cache needs of KV: a JSON get of a few keys in one call, and a put with an expiry (a KVNamespace is one). */
+/** What the cache needs of KV: a JSON get and a put with an expiry (a KVNamespace is one). */
 interface CodeCacheKv {
-  get(keys: string[], type: "json"): Promise<Map<string, unknown>>;
+  get(key: string, type: "json"): Promise<unknown>;
   put(
     key: string,
     value: string,
@@ -43,9 +43,19 @@ interface CacheScope {
   readonly epoch: number;
 }
 
-/** The answers being kept now by one repository's object. */
+/** How long a read waits for its kept answer before it asks the engine. A get that finds nothing takes well under this. */
+const LOOKS_MS = 1_000;
+/**
+ * How long an object asks the engine without looking first, once a get has taken longer than that. A get can't be
+ * called off, and holds one of the object's six places (MOST_KEEPING) until KV answers it: asked on and on, they'd
+ * hold them all, and everything else that needs one would wait.
+ */
+const LOOKS_AGAIN_MS = 10_000;
+
+/** One repository's object and KV: the answers it's keeping now, and when it may look for one again (0: at once). */
 interface Keeping {
   now: number;
+  looksFrom: number;
 }
 /**
  * How many answers are kept at once; past it, one is given and not kept. A Durable Object may have six calls to KV
@@ -132,17 +142,9 @@ function settled<T>(value: T): { readonly value: T; readonly late: boolean } {
   return { value: rest as T, late: hlLate === true };
 }
 
-/** Whether `value` is a diff that says some of its colors weren't ready. */
-const plain = (value: unknown): boolean =>
-  typeof value === "object" &&
-  value !== null &&
-  "hlLate" in value &&
-  value.hlLate === true;
-
 /**
  * The engine's answer to `action` with `params`, from the cache when it holds it, else from
- * `ask` (the engine), kept when it's an answer of at most MAX_VALUE. `takesPlain`: the reader waits for no colors, so
- * a diff without them all does, and is kept for the next such reader. Nobody waits for the keeping:
+ * `ask` (the engine), kept when it's an answer of at most MAX_VALUE. Nobody waits for the keeping:
  * a put takes about a quarter of a second (githost#796). This runs in a Durable Object, which
  * finishes it after the answer has gone.
  */
@@ -152,43 +154,53 @@ async function cachedRead<T>(
   action: string,
   params: Engine.Params,
   keeping: Keeping,
-  takesPlain: boolean,
   ask: () => Promise<Engine.Answer<T>>,
 ): Promise<Engine.Answer<T>> {
   const key = await keyOf(scope, action, params);
-  const plainKey = `${key}/plain`;
-  let held: { readonly hit: unknown } | undefined;
-  try {
-    const stored = await kv.get(takesPlain ? [key, plainKey] : [key], "json");
-    held = storedValue(stored.get(key)) ?? storedValue(stored.get(plainKey));
-  } catch (error) {
-    console.error(
-      failureLine("code cache: get failed, asking the engine", error),
-    );
-  }
+  let stored: unknown = null;
+  if (Date.now() >= keeping.looksFrom)
+    try {
+      stored = await within(kv.get(key, "json"), () => {
+        keeping.looksFrom = Date.now() + LOOKS_AGAIN_MS;
+      });
+    } catch (error) {
+      console.error(
+        failureLine("code cache: get failed, asking the engine", error),
+      );
+    }
+  const held = storedValue(stored);
   // The engine's JSON as it answered it, kept whole: typed as the caller types the engine's
   // (ports.ts engineAnswer), unchecked here.
   if (held !== undefined) return { ok: true, value: held.hit as T };
   const asked = await ask();
   if (!asked.ok) return asked;
-  const late = settled(asked.value).late;
-  const keeps = !late || (takesPlain && plain(asked.value));
-  if (keeps && keeping.now < MOST_KEEPING) {
+  if (!settled(asked.value).late && keeping.now < MOST_KEEPING) {
     keeping.now++;
     let counted = true;
     const done = (): void => {
       if (counted) keeping.now--;
       counted = false;
     };
-    const overdue = setTimeout(done, KEEPS_MS);
-    const under = late ? plainKey : key;
-    void keep(kv, under, JSON.stringify({ a: asked.value })).finally(() => {
-      clearTimeout(overdue);
+    const late = setTimeout(done, KEEPS_MS);
+    void keep(kv, key, JSON.stringify({ a: asked.value })).finally(() => {
+      clearTimeout(late);
       done();
     });
   }
   return asked;
 }
+
+/** What `got` answers, or a failure once LOOKS_MS have passed, with `late` called. */
+const within = (got: Promise<unknown>, late: () => void): Promise<unknown> =>
+  new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      late();
+      reject(new Error(`no answer within ${String(LOOKS_MS)} ms`));
+    }, LOOKS_MS);
+    void got.then(resolve, reject).finally(() => {
+      clearTimeout(timer);
+    });
+  });
 
 /** Put `body` under `key`, when it's at most MAX_VALUE. A failure only costs the next read the engine. */
 async function keep(kv: CodeCacheKv, key: string, body: string): Promise<void> {
@@ -290,6 +302,8 @@ async function putBlob(
 export type { BlobCacheKv, BlobFacts, CacheScope, CodeCacheKv, Keeping };
 export {
   KEEPS_MS,
+  LOOKS_AGAIN_MS,
+  LOOKS_MS,
   MAX_VALUE,
   MOST_KEEPING,
   TTL_S,
