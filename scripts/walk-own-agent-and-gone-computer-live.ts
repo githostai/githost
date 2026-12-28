@@ -19,6 +19,15 @@ const WAITING: Record<string, string> = {
   [`${TAG}-hours`]: "Say when the ferry goes on Sundays",
   [`${TAG}-prices`]: "Put the new prices on the front page",
 };
+/** The rest of the team: some with a job, some with none, and names that say little, as a real team's do. */
+const TEAM = 40;
+const JOBS = [
+  "Check the tide tables against last year's, and say on the issue where they differ by more than ten minutes",
+  "Answer the harbor's mail",
+  "Move the photos to the new gallery",
+  undefined,
+  "Find out why the picture of the jetty doesn't load on a phone, mend it, and look at the other pages for the same mistake",
+];
 const field = (v: unknown, name: string): unknown =>
   typeof v === "object" && v !== null ? Reflect.get(v, name) : undefined;
 const flat = (t: string): string => t.replace(/\s+/g, " ").trim();
@@ -91,6 +100,27 @@ export default async function walk(w: LiveWalk): Promise<void> {
     agents.push(PICTURES);
     await must("PUT", `/users/${me}/${PICTURES}/goal`, { sentence: JOB });
 
+    step("makes the team around it");
+    // An account may make 80 changes a minute, and what takes all this away again needs room among them.
+    for (let from = 0; from < TEAM; from += 8) {
+      await Promise.all(
+        Array.from({ length: 8 }, async (_, k) => {
+          const i = from + k;
+          const name = `${["tides", "mail", "web", "keeper", "jetty"][i % 5] ?? ""}-${String(i)}`;
+          await must("POST", `/orgs/${ORG}/agents`, {
+            name,
+            repositories: [REPO],
+            role: "write",
+            token: false,
+          });
+          const sentence = JOBS[(i * 3) % JOBS.length];
+          if (sentence !== undefined)
+            await must("PUT", `/users/${ORG}%2F${name}/goal`, { sentence });
+        }),
+      );
+      await page.waitForTimeout(13_000);
+    }
+
     step("types an @ on the issue");
     await page.goto(`${base}/${REPO}/issues/${String(field(issue, "number"))}`);
     const text = page.locator("[data-md-people] textarea").last();
@@ -105,11 +135,19 @@ export default async function walk(w: LiveWalk): Promise<void> {
       await page.waitForTimeout(700);
       const said =
         (await list.count()) === 0 ? "" : flat(await list.innerText());
-      check(
-        `after ${word}, her own agent says what she asked it for`,
-        said.includes(PICTURES) && said.includes(JOB),
-        said,
-      );
+      // After a bare @, whoever's work changed last comes first, so on a team this size hers needn't be among them.
+      if (word === "@")
+        check(
+          "after @, the team says what each was asked for",
+          said.includes("You asked: "),
+          said,
+        );
+      else
+        check(
+          `after ${word}, her own agent is found by what she asked it for`,
+          said.includes(PICTURES) && said.includes(JOB),
+          said,
+        );
       await both(word === "@" ? "at-all" : "at-by-what-was-asked");
     }
     await text.fill("");
