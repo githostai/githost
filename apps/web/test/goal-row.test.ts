@@ -75,6 +75,7 @@ void test("a list that hasn't heard of an answer just sent counts it, and not on
     claimedAt: 200,
     shows: [],
     idleSince: null,
+    teamWorks: null,
     lastCall: null,
     mayCall: true,
   } as const;

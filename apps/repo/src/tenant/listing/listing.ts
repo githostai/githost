@@ -120,6 +120,8 @@ const LED_SCAN = 20;
 
 /** How many of the agents below one, of those with a session up, Home's read looks at for whether any is at work. */
 const TEAM_LOOK = 30;
+/** Agents stopped with their goal not done whose teams one page of rows is told of: each reads at most TEAM_LOOK + 2 rows. */
+const TEAMS_LISTED = 20;
 
 /** How long an agent not at work and asking nobody has been still before Home folds it into a count. */
 const QUIET_MS = 24 * 3_600_000;
@@ -809,6 +811,11 @@ interface ListingListed extends Omit<ListingRow, "machine"> {
   /** Absent unless it was asked for. */
   readonly withMe?: ListingWithMe | undefined;
   /**
+   * Of one stopped with its goal not done (`held.idleSince`), whether any agent below it is at work, and it needs nobody
+   * meanwhile (githost#1130). Null where that can't be told. Said beside `withMe`, of the first TEAMS_LISTED on a page; absent otherwise.
+   */
+  readonly teamWorks?: boolean | null | undefined;
+  /**
    * The newest message the reader sent it, once it has read it: when it did, and when it first wrote to them after
    * that message (githost#981). Said of those a person leads, on Home; absent otherwise.
    */
@@ -1020,6 +1027,7 @@ export {
   QUIET_MS,
   RESTS_ON_WORD_MS,
   TEAM_LOOK,
+  TEAMS_LISTED,
 };
 export {
   ENDED_WITHIN_MS,

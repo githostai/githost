@@ -152,6 +152,23 @@ export default async function walk(w: Walk): Promise<void> {
     above,
   );
   await pictures("lead");
+  // The list knows it too, and asks nothing of her for it (githost#1130).
+  const leads = page.locator(`[data-agent="harbor/${LEAD}"]`);
+  let list = "";
+  for (let i = 0; i < 15 && !list.includes("Goal not done"); i++) {
+    await page.goto(`${base}/agents`);
+    list = (await leads.first().innerText()).replace(/\s+/g, " ");
+    if (!list.includes("Goal not done")) await page.waitForTimeout(5_000);
+  }
+  check(
+    "the list says that its agents work, with nothing for her to do",
+    /Goal not done\. It stopped for now [^.]{1,30}, while agents it started work\./.test(
+      list,
+    ) && !list.includes("when you write to it"),
+    list,
+  );
+  await leads.first().scrollIntoViewIfNeeded();
+  await pictures("lead-in-list");
   await turn(team, await sessionToken(team, ITS), ITS, "over");
   // The list hears of a rest once it has lasted 45 seconds. Its page said so from the start.
   const row = page.locator(`[data-agent="harbor/${ITS}"]`);

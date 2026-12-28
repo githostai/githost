@@ -2070,6 +2070,37 @@ describe("the owner's listing row", () => {
     expect(await team("starting", null, "computer")).toEqual(works(false));
     expect(await team("starting", null, null, "Queued")).toEqual(works(false));
     expect(await team("none", null, null)).toEqual(works(false));
+    // The list says so of one stopped with its goal not done, and only beside the reader's own conversation (githost#1130).
+    const idles = async (more: string) => {
+      const res = await call(
+        "GET",
+        "/agents/listing?sort=status" + more,
+        await personSeal(),
+      );
+      expect(res.status).toBe(200);
+      const { agents } = await res.json<Listing.Page>();
+      return agents.flatMap((a) =>
+        "teamWorks" in a ? [[a.accountId, a.teamWorks]] : [],
+      );
+    };
+    await within((sql) => {
+      sql.exec(
+        "UPDATE agent_listing SET needs = 'idle', goal_state = 'idle', goal_sentence = 'Name it', goal_set_by = ?, goal_set_at = 1, goal_idle_since = 5 WHERE account_id = ?",
+        A.person,
+        id(0),
+      );
+    });
+    expect(await idles("&with_me=1")).toEqual([[id(0), false]]);
+    await team("running", null, null);
+    expect(await idles("&with_me=1")).toEqual([[id(0), true]]);
+    expect(await idles("")).toEqual([]);
+    await team("none", null, null);
+    await within((sql) => {
+      sql.exec(
+        "UPDATE agent_listing SET needs = NULL, goal_state = NULL, goal_sentence = NULL, goal_set_by = NULL, goal_set_at = NULL, goal_idle_since = NULL WHERE account_id = ?",
+        id(0),
+      );
+    });
     // One that has never said anything: what it opened, its open pull request before a newer issue, where the caller
     // reads the repository (githost/program#474). One that has spoken says that.
     expect(first.led.opened).toEqual([]);

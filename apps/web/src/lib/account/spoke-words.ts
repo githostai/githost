@@ -388,9 +388,11 @@ export const idleSince = (a: Spoke): number | null =>
     ? null
     : (a.goal?.idleSince ?? null);
 
-/** The same where that word is the viewer's first of all: they set the goal. */
+/** The same where that word is the viewer's first of all: they set the goal, and no agent under it is at work, which it may only be waiting for (githost#1130). */
 export const idleForYou = (a: Spoke, viewer: string | null): number | null =>
-  viewer !== null && a.goal?.setBy.toLowerCase() === viewer.toLowerCase()
+  viewer !== null &&
+  a.goal?.teamWorks !== true &&
+  a.goal?.setBy.toLowerCase() === viewer.toLowerCase()
     ? idleSince(a)
     : null;
 
@@ -476,6 +478,8 @@ export interface HeldGoal {
   readonly shows: readonly { readonly ref: string }[];
   /** Since when it has been stopped with this goal not done, and nobody it answers to has written to it; null where it isn't. */
   readonly idleSince: number | null;
+  /** While it's idle, whether any agent under it is at work; null where it isn't idle, or that isn't known. */
+  readonly teamWorks: boolean | null;
   /** The last answer anyone gave it. */
   readonly lastCall: {
     readonly verdict: "done" | "not_yet";

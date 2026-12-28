@@ -606,6 +606,7 @@ void test("waitsOnYou: what it asked the viewer, or a goal it says is met that t
       claimedAt: state === "says_done" ? 9 : null,
       shows: [],
       idleSince: null,
+      teamWorks: null,
       lastCall: null,
       mayCall,
     },
@@ -660,6 +661,7 @@ void test("idleForYou: stopped with a goal the viewer set not done, for as long 
       claimedAt: null,
       shows: [],
       idleSince: 8,
+      teamWorks: null,
       lastCall: null,
       mayCall: true,
     },
@@ -669,6 +671,13 @@ void test("idleForYou: stopped with a goal the viewer set not done, for as long 
   assert.equal(idleForYou(a, "ada"), null);
   assert.equal(idleForYou(a, null), null);
   assert.equal(idleSince(a), 8);
+  // Agents under it are at work: it may only be waiting for them, and asks nothing of whoever set its goal (githost#1130).
+  const leads: Spoke = {
+    ...a,
+    goal: a.goal === null ? null : { ...a.goal, teamWorks: true },
+  };
+  assert.equal(idleForYou(leads, "mara"), null);
+  assert.equal(idleSince(leads), 8);
   assert.equal(idleSince({ ...a, working: true }), null);
   assert.equal(idleSince({ ...a, retired: true }), null);
   assert.equal(
@@ -786,6 +795,7 @@ void test("one at rest after saying its goal is met is marked as waiting for who
     mayCall: true,
     version: 1,
     idleSince: null,
+    teamWorks: null,
   } as const;
   const rests = { working: false, retired: false, goal, creator: "mara" };
   assert.equal(restsForAnswer(rests, "Mara"), true);

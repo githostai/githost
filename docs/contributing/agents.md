@@ -267,6 +267,8 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
   The message
   to whoever set the goal is another matter, sent once for each spell of work. An agent with no goal is never said to have stopped.
   /agents puts it with those waiting for the reader where they set its goal, and says it on its row to everyone else.
+  While an agent under it is at work it may only be waiting for that one, so the lists ask nothing of anybody for it: `teamWorks`, on a row
+  read with the reader's own conversation (`with_me`), is worked out as it's read, for the first `TEAMS_LISTED` idle ones on a page (githost/githost#1130).
 - Whose move it is isn't kept. It's judged from the rows as the person is told (`needs/tell`): each cause names who can
   put it right (`move` in lib's `causes.ts`), and what the agent's maker can do is the maker's while it can act itself.
   So a lead that stops makes the agents it was looking after its person's, with one telling.
