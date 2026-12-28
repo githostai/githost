@@ -5,6 +5,8 @@ import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Ctx from "../inbox-context.ts";
 import type * as Inbox from "../inbox.ts";
+import * as SlotsOps from "../slots/slots-ops.ts";
+import * as SlotsSql from "../slots/slots-sql.ts";
 import { isFinal } from "./heir-rules.ts";
 
 const RETRY_MS = 60_000;
@@ -17,7 +19,15 @@ interface UntoldMessage {
   /** The line it was, as it's handed on: the same one again tells them nothing new. */
   readonly event: string;
   readonly url: string;
+  /** Where the line is kept: handed on since, there's nothing to tell. */
+  readonly key: string;
   readonly failed: number;
+}
+
+/** A line that's still refused, and where it's kept. */
+interface Stuck {
+  readonly key: string;
+  readonly line: Inbox.Delivery;
 }
 
 const untoldPolicy: Queue.TypePolicy = {
@@ -41,13 +51,14 @@ function enqueue(context: Ctx.Context, message: UntoldMessage): void {
 }
 
 /** Tell the person who wrote it, where one did, that it has reached nobody. In a transaction. */
-function untold(context: Ctx.Context, d: Inbox.Delivery): void {
+function untold(context: Ctx.Context, { key, line: d }: Stuck): void {
   if (d.actor?.kind !== "User") return;
   enqueue(context, {
     type: "heir/untold",
     to: d.actor.accountId,
     event: d.event,
     url: d.subject.url,
+    key,
     failed: 0,
   });
 }
@@ -69,7 +80,15 @@ async function tellWriter(
   message: UntoldMessage,
 ): Promise<void> {
   const { accountId } = context.entity;
-  const { to, event, url } = message;
+  const { to, event, url, key } = message;
+  // Told late, after a call that failed or a release that didn't know how: it may have been handed on meanwhile.
+  const row = SlotsSql.select(context.sql, key);
+  if (
+    row === undefined ||
+    SlotsOps.differing(SlotsSql.heldOf(row.seen), SlotsSql.heldOf(row.now))
+      .length === 0
+  )
+    return;
   try {
     const agent = await context.ports.heir.sender(context.directory, accountId);
     const heir = await context.ports.heir.of(context.directory, accountId);
@@ -128,5 +147,5 @@ async function tellWriter(
   }
 }
 
-export type { UntoldMessage as Message };
+export type { Stuck, UntoldMessage as Message };
 export { tellWriter, untold, untoldPolicy as policy };

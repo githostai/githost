@@ -8838,6 +8838,126 @@ describe("a retired agent", () => {
     expect(await unreadIn(writer, "stranger")).toEqual([]);
   });
 
+  /** A line in a private repository, which the retired agent has lost its access to. */
+  const kept = (n: number, over: Partial<Inbox.Delivery> = {}) =>
+    issue(
+      n,
+      n,
+      { mention: "m" },
+      { mention: "" },
+      {
+        repo: { repoId: 7501, tenantId: A.person, visibility: "private" },
+        at: now(),
+        ...over,
+      },
+    );
+  const lose = (): void => {
+    fake.roles.set("7501:" + String(A.agent), null);
+  };
+
+  it("keeps every line refused in a private repository the agent can't read any more (githost#1174)", async () => {
+    const { agent, heir, retireNow, days } = await refusing();
+    lose();
+    await retireNow();
+    // One more than an Inbox holds of what its reader can't read yet.
+    for (let n = 1; n <= 21; n++) await deliver(agent, kept(n));
+    await settle(agent);
+    expect((await threadsOf(heir, "person")).threads).toEqual([]);
+    fake.forwardRefuses = () => false;
+    await days(1);
+    expect((await threadsOf(heir, "person")).threads).toHaveLength(21);
+  });
+
+  it("hands on a line in a private repository only to an heir who may read it (githost#1174)", async () => {
+    const { agent, heir, retireNow, days } = await refusing();
+    lose();
+    fake.roles.set("7501:" + String(A.person), null);
+    await retireNow();
+    await deliver(agent, kept(1));
+    await settle(agent);
+    fake.forwardRefuses = () => false;
+    await days(1);
+    expect((await threadsOf(heir, "person")).threads).toEqual([]);
+  });
+
+  it("keeps a line refused in a private repository past its week, and says so once (githost#1174)", async () => {
+    const { agent, retireNow, days } = await refusing();
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    lose();
+    await retireNow();
+    await deliver(agent, kept(1));
+    await days(9);
+    expect(
+      logged.mock.calls.filter((c) =>
+        String(c[0]).includes("was refused for a week, and isn't tried again"),
+      ),
+    ).toHaveLength(1);
+    logged.mockRestore();
+    const unheard = await runInDurableObject(
+      stubOf(agent),
+      (_: InboxDomain, state) =>
+        SlotsSql.unheard(state.storage.sql, undefined, 20).length,
+    );
+    expect(unheard).toBe(1);
+  });
+
+  it("hands on a run of its that failed since, once it's taken (githost#1174)", async () => {
+    const { agent, heir, retireNow, days } = await refusing();
+    await retireNow();
+    await deliver(
+      agent,
+      issue(
+        1,
+        1,
+        { ci: "failure" },
+        { ci: "" },
+        { reason: "ci_activity", at: now() },
+      ),
+    );
+    await settle(agent);
+    fake.forwardRefuses = () => false;
+    await days(1);
+    expect(
+      (await threadsOf(heir, "person")).threads.map((t) => t.reason),
+    ).toEqual(["ci_activity"]);
+  });
+
+  it("tells a writer nothing once their words were handed on after all (githost#1174)", async () => {
+    const { agent, heir, writer, retireNow } = await refusing();
+    await deliver(agent, kept(1, { actor: byStranger }));
+    await retireNow();
+    const key = await runInDurableObject(
+      stubOf(agent),
+      (_: InboxDomain, state) => {
+        const [row] = SlotsSql.unheard(state.storage.sql, undefined, 20);
+        return row?.key;
+      },
+    );
+    expect(key).toBeDefined();
+    fake.forwardRefuses = () => false;
+    await settle(agent, 24 * 60 * 60_000 + 60_000);
+    await settle(heir);
+    expect((await threadsOf(heir, "person")).threads).toHaveLength(1);
+    // The word to its writer, queued before and late.
+    await runInDurableObject(stubOf(agent), (_: InboxDomain, state) => {
+      QueueSql.enqueue(
+        state.storage.sql,
+        {
+          type: "heir/untold",
+          to: A.stranger,
+          event: "late",
+          url: "/x",
+          key,
+          failed: 1,
+        },
+        { priority: 0, scheduled: 0 },
+      );
+    });
+    await settle(agent);
+    await settle(writer);
+    expect(await unreadIn(writer, "stranger")).toEqual([]);
+  });
+
   it("tells whoever wrote to the agent, once, when it's still refused after a day (githost#1174)", async () => {
     const { agent, heir, writer, retireNow, days } = await refusing();
     const words = `What you wrote to ${LOGINS.agent} hasn't reached anybody. ${LOGINS.agent} is retired, and githost couldn't pass your words on to ${LOGINS.person}, who stands in for it. If they still matter, write to ${LOGINS.person}.`;

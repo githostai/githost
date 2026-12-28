@@ -148,7 +148,10 @@ function deliveriesOf(
     const held = now[k];
     if (held === undefined) continue;
     const [value, v, reason] = held;
-    if (!isReason(reason) || !addressed(reason)) continue;
+    if (!isReason(reason)) continue;
+    // A run that failed once an agent was retired goes on, as HeirOps.forward sends it: nobody else would say so.
+    const since = reason === "ci_activity" && row.retiredMentionId !== null;
+    if (!addressed(reason) && !since) continue;
     const id = String(v) + "|" + reason;
     const part = parts.get(id) ?? { reason, v, now: {}, was: {} };
     part.now[k] = value;
@@ -222,7 +225,7 @@ async function handoff(
   let done: string[] = [];
   let { after, refused } = message;
   let one = singly;
-  let stuck: Inbox.Delivery | undefined;
+  let stuck: UntoldOps.Stuck | undefined;
   try {
     const heir = await context.ports.heir.of(
       context.directory,
@@ -284,11 +287,13 @@ async function handoff(
         refused = true;
         // A day on, whoever wrote it may still do something about it.
         const line = letter ?? lines[0];
+        const key = done.at(-1);
         if (
           line !== undefined &&
+          key !== undefined &&
           t - Math.max(line.retiredMentionAt ?? 0, entity.retiredAt) >= DAY_MS
         )
-          stuck = line;
+          stuck = { key, line };
         // The last is the one refused: those before it had nothing to hand on.
         done = done.slice(0, -1);
       }
