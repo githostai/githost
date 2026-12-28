@@ -279,6 +279,8 @@ export interface RestClause {
 export interface SaidThere {
   readonly words: string;
   readonly href: string;
+  /** How many paragraphs of that comment `words` leave out. */
+  readonly left: number;
 }
 
 /** What the page knows of the agents it waits for, each by its account's id; undefined where it knows nothing. */
@@ -434,6 +436,16 @@ export function restWords(
     askedPlace === null || asked?.account == null
       ? null
       : (of.askedOn?.(asked.account, askedPlace) ?? null);
+  const line = ((): SaidThere | null => {
+    const on = askedClause?.on ?? null;
+    if (said === null || on === null || asked?.account == null) return null;
+    const { words, left } = questionLine(said.words, said.whole);
+    return {
+      words: withoutMention(words, who(asked.account)?.login ?? ""),
+      href: atWrote(on.href, said.wrote),
+      left,
+    };
+  })();
   const writer =
     asked !== undefined || back === undefined || back.account === null
       ? undefined
@@ -469,16 +481,7 @@ export function restWords(
                   askedKind === "message"
                     ? messageNamed(asked?.thing ?? null)
                     : null,
-                said:
-                  said === null || askedClause.on === null
-                    ? null
-                    : {
-                        words: withoutMention(
-                          questionLine(said.words, said.whole),
-                          who(asked?.account ?? 0)?.login ?? "",
-                        ),
-                        href: atWrote(askedClause.on.href, said.wrote),
-                      },
+                said: line,
               },
         wroteBack,
         reviewed,

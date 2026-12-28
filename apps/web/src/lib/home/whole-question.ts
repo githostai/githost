@@ -67,28 +67,46 @@ export function questionShown(
 /** About as many characters of the paragraph that asks as one line gives it, on the asker's own page. */
 const LINE = 600;
 
+/** A question on one line, and how many paragraphs of what it was asked in that line leaves out. */
+export interface QuestionLine {
+  readonly words: string;
+  readonly left: number;
+}
+
 /**
  * The question alone, in plain words, for a line with no room for a report. `quote` is kept short, and one that was cut
  * may have lost the very sentence that asks ("Tell me which date is right"), so its paragraph is taken from `whole`.
  */
-export function questionLine(quote: string, whole: Whole | undefined): string {
+export function questionLine(
+  quote: string,
+  whole: Whole | undefined,
+): QuestionLine {
   const short = askShown(statusWords(quote));
-  const cut = quote.endsWith("…") || short.length < plainOf(quote).length;
-  if (whole === undefined || !cut) return short;
+  if (whole === undefined) return { words: short, left: 0 };
   const parts = whole.text
     .trim()
     .split(/\n\s*\n/)
     .filter((p) => p.trim() !== "");
-  // What was quoted begins as its paragraph does, but for whoever is named first.
+  const cut = quote.endsWith("…") || short.length < plainOf(quote).length;
   const begins = lettersOf(quote).slice(0, BEGINS);
-  const at = parts.find((p) => lettersOf(p).includes(begins));
-  return at === undefined
-    ? short
-    : askShown(statusWords(withOtherQuestions(parts, at, LINE)), LINE);
+  const at = cut ? parts.find((p) => lettersOf(p).includes(begins)) : undefined;
+  const words =
+    at === undefined
+      ? short
+      : askShown(statusWords(withOtherQuestions(parts, at, LINE)), LINE);
+  const has = lettersOf(words);
+  const shown = parts.filter((p) =>
+    has.includes(lettersOf(p.replace(NAMED_FIRST, "")).slice(0, BEGINS)),
+  ).length;
+  const total = Math.max(whole.paragraphs, parts.length);
+  return { words, left: total - Math.max(1, shown) };
 }
 
 /** How much of a quote tells its paragraph from the others. */
 const BEGINS = 80;
+
+/** Whoever a paragraph names before anything else: a quote leaves that out. */
+const NAMED_FIRST = /^\s*@[\w/-]+/;
 
 const plainOf = (text: string): string =>
   statusWords(text).replace(/\s+/g, " ").trim();

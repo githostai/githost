@@ -56,15 +56,42 @@ void test("one line has all of the question, in plain words, though the quote of
   const asks =
     "**Please check one date before parents see it:** the notes say \"Saturday, June 13\" for the parents' visit, but June 13, 2027 is a Sunday (June 12 is the Saturday). I've copied the notes as written, and nothing else on the page depends on it. Tell me which date is right and I'll change the line.";
   const whole = { text: `${REPORT}\n\n@mara ${asks}`, paragraphs: 2 };
-  const line = questionLine(`… ${asks.slice(0, 200)}…`, whole);
-  assert.match(line, /^@mara Please check one date before parents see it: the/);
-  assert.match(line, /Tell me which date is right and I'll change the line\.$/);
-  // Cut in the middle of the bold words, it's still found.
-  assert.equal(questionLine(`${asks.slice(0, 30)}…`, whole), line);
-  // A short one is what was quoted; with no whole, there's no more to give.
-  assert.equal(
-    questionLine("Is **June 13** right?", whole),
-    "Is June 13 right?",
+  const { words, left } = questionLine(`… ${asks.slice(0, 200)}…`, whole);
+  assert.match(
+    words,
+    /^@mara Please check one date before parents see it: the/,
   );
-  assert.doesNotMatch(questionLine(`${asks.slice(0, 200)}…`, undefined), /\*/);
+  assert.match(
+    words,
+    /Tell me which date is right and I'll change the line\.$/,
+  );
+  // Nobody takes the line for all that was written.
+  assert.equal(left, 1);
+  // Cut in the middle of the bold words, it's still found.
+  assert.equal(questionLine(`${asks.slice(0, 30)}…`, whole).words, words);
+  // With no whole, there's no more to give, and no count.
+  const alone = questionLine(`${asks.slice(0, 200)}…`, undefined);
+  assert.doesNotMatch(alone.words, /\*/);
+  assert.equal(alone.left, 0);
+});
+
+void test("the paragraph that names the reader isn't always the one that asks: the line says how many it leaves out", () => {
+  const named = "Both pages are **up**.";
+  const whole = {
+    text: `@mara ${named}\n\nThe first says June 12.\n\nWhich date is right?`,
+    paragraphs: 3,
+  };
+  assert.deepEqual(questionLine(named, whole), {
+    words: "Both pages are up.",
+    left: 2,
+  });
+  assert.deepEqual(questionLine(`${named} Which date is right?`, whole), {
+    words: "Both pages are up. Which date is right?",
+    left: 1,
+  });
+  // All there is.
+  assert.equal(
+    questionLine(named, { text: `@mara ${named}`, paragraphs: 1 }).left,
+    0,
+  );
 });

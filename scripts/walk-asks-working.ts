@@ -354,7 +354,7 @@ export default async function walk(w: Walk): Promise<void> {
   await says(
     "its page quotes all of a question that ends a long comment, in plain words",
     "/agents/mara/tidewater",
-    /It has a question for you on mara\/tides#\d+, asked [^:]{1,30}: “?"?Please check one date before anybody sees it: the notes [^*]+ Tell me which date is right and I'll change the line\./,
+    /It has a question for you on mara\/tides#\d+, asked [^:]{1,30}: “?"?Please check one date before anybody sees it: the notes [^*]+ Tell me which date is right and I'll change the line\.”? ?"?1 more paragraph/,
   );
   check(
     "and links that comment",
