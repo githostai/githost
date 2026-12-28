@@ -116,7 +116,7 @@ const held = (state: Listing.GoalState): Partial<Listing.Listed> => ({
 
 void test("a goal is unread while the session it was given to is still the one running (githost#1130)", () => {
   const { held: goal } = held("working");
-  assert.ok(goal);
+  assert.ok(goal != null);
   const unread = (unreadIn?: string) =>
     one({ held: { ...goal, unreadIn } }, 1)?.goal?.unread;
   assert.equal(unread("s"), true);

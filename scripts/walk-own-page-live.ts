@@ -7,7 +7,7 @@
 //
 // Everything it makes is named walk-own-…, and goes at the end.
 import type { LiveWalk } from "./live.ts";
-import { tool, turn } from "./play-agent.ts";
+import { hear, tool, turn } from "./play-agent.ts";
 import { playComputer, type PlayedComputer } from "./play-computer.ts";
 
 export const minutes = 15;
@@ -158,6 +158,45 @@ export default async function walk(w: LiveWalk): Promise<void> {
       !/Status They took 1,240/.test(two),
     );
 
+    step("the same two on Home, before the agent reads the second and after");
+    /** Home's list, with the row of `words`, in the four ways it's looked at. */
+    const onHome = async (name: string, words: string): Promise<string> => {
+      let row = "";
+      for (const width of [390, 1440])
+        for (const colorScheme of ["light", "dark"] as const) {
+          await page.setViewportSize({ width, height: 844 });
+          await page.emulateMedia({ colorScheme });
+          await page.goto(`${base}/`);
+          if ((await page.locator(".yr[open]").count()) === 0)
+            await page.locator(".yr summary").click();
+          await page.waitForTimeout(1_200);
+          await shot(`${name}-${String(width)}-${colorScheme}`);
+          const rows = (await page.locator(".yr li").allInnerTexts()).map(flat);
+          row = rows.find((r) => r.startsWith(words)) ?? "";
+        }
+      return row;
+    };
+    const before = await onHome("home-unread", SECOND);
+    check(
+      "on Home, unread, it hasn't begun",
+      before.startsWith(`${SECOND} Hasn't begun on it`),
+      before,
+    );
+    await hear(team, sums);
+    await page.waitForTimeout(4_000);
+    const after = await onHome("home-read", SECOND);
+    check(
+      "on Home, once it has read it, it's being worked on",
+      after.startsWith(`${SECOND} Still being worked on`),
+      after,
+    );
+    const read = await four("two-jobs-read", `/agents/${me}/${SUMS}`, [SECOND]);
+    check(
+      "and on the agent's own page",
+      read.includes(`${SECOND} Still being worked on`),
+      read.slice(0, 700),
+    );
+
     step("somebody else gives the second agent another job");
     const boatsGoal = `/users/${me}/${BOATS}/goal`;
     await must("PUT", boatsGoal, { sentence: REPLACED });
@@ -186,11 +225,6 @@ export default async function walk(w: LiveWalk): Promise<void> {
     check(
       "Home has all three, by the words they were asked in",
       [FIRST, SECOND, REPLACED].every((t) => rows.some((r) => r.includes(t))),
-      rows,
-    );
-    check(
-      "Home says the same of the one that's unread",
-      rows.some((t) => t.startsWith(`${SECOND} Hasn't begun on it`)),
       rows,
     );
     for (const width of [390, 1440]) {
