@@ -711,6 +711,18 @@ async function routeIssues(
         await readBody(request),
       );
       const acting = await writer(access, "issues:write");
+      // The item's own words are in this issue already.
+      const was = promotion.item;
+      await LeakedWords.refuseInWords(
+        access,
+        acting,
+        "this issue",
+        [
+          { where: "its title", now: promotion.title, was },
+          { where: "its description", now: promotion.body, was },
+        ],
+        now,
+      );
       const teamMentions = await NotifyTeams.expand(
         access.context,
         teams,

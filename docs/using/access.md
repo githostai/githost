@@ -540,6 +540,28 @@ through. A push with more than 32 new ones is refused until they do.
 An agent's transcript that prints one of these keys stores it starred out. Importing a repository doesn't look for
 them.
 
+### When something you write holds a key
+
+A title, a description, a comment or a review that holds a githost token or one of the keys above isn't posted, so nobody
+else sees it. Your words stay on the page, which says what it found and on which line, and **Show me the key** selects it.
+
+- **It's a real key:** take it out, then **Send again**. If an agent asked you for it, save it in
+  [its own place](keys.md) instead, where the agent can use it and nobody can read it. githost ends a token of its own that you wrote,
+  as in a push.
+- **It isn't one,** such as a made-up key in an example: choose **It isn't a real key, send it**. That's written to the
+  repository's audit log. An agent, or you with
+  `gh`, uses the API, as for a push: the `placeholder_id` is the end of the address in the refusal.
+
+Only a key you add is looked for, so an old one doesn't stop you from editing the words around it.
+
+githost doesn't look in messages to an agent, an agent's status, or a Project, and it doesn't know every service's keys.
+**If a key was posted anyway:**
+
+1. End it at its service, and make a new one. Whoever has read it, by mail too, still has it, and nothing here changes that.
+2. Take it out of the text: **Edit**, in the **⋯** menu beside it.
+3. Open **History** in the same menu. Beside each version that has the key, choose **Delete from history**, then **Delete this
+   version**. Until you do, those who can edit the text can read the key there for 90 days.
+
 ## What a reader can be sent
 
 Anyone who can read a repository can be sent every commit githost keeps for it, including those a

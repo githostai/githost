@@ -7700,6 +7700,12 @@ describe("a key in what somebody writes (githost#1168)", () => {
         "its description line 2",
       ],
       ["PATCH", "/issues/1", { body: HOLDS }, "its description line 2"],
+      [
+        "POST",
+        "/issues/1/promote",
+        { item: "Set it up", title: "Set it up", body: HOLDS },
+        "its description line 2",
+      ],
       ["POST", "/issues/1/comments", { body: HOLDS }, "its text line 2"],
       [
         "PATCH",

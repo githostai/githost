@@ -104,6 +104,7 @@ export const CEILINGS: Record<string, number> = {
   "-/deleted-org/[org].astro": 6, // a deleted organization's page, rewritten to from [org].astro and counted there: the deleted organization (lib/account/org-deletion.ts deletedOrg, 3), and Restore (1), plus the shell's 2
   "-/kept.astro": 2, // a save that wasn't made, with its words: counted in the page it stands for; asked for directly, the shell's alone
   "-/unsure.astro": 2, // something sent that nobody can say was posted: counted in the page it stands for; asked for directly, the shell's alone
+  "-/not-a-key.astro": 6, // what was taken for a key goes in (a post): the repository (2), and each of at most 3 allowed (1); asked for directly, the shell's alone
   "-/sent.astro": 6, // what became of it (a post): the repository (2), its standing with the reader and the send (1), or an edit of what it posted (2); asked for directly, the shell's alone
   "-/refused.astro": 2, // a 403 the middleware rewrites to, counted in the page it stands for; requested directly, the shell's alone
   "-/busy.astro": 2, // a repository with more visitors than places: counted in the page it stands for; asked for directly, the shell's alone
@@ -540,6 +541,7 @@ const NOT_ASKED = new Set([
   "-/unanswered.astro",
   "-/kept.astro",
   "-/unsure.astro",
+  "-/not-a-key.astro",
   "-/sent.astro",
   "-/deleted-org/[org].astro",
   "-/edit-conflict.astro",
