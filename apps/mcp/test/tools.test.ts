@@ -5881,7 +5881,7 @@ describe("the pull request tools", () => {
     const asks = (quoted: string, before_merge: readonly string[]) =>
       "opened #7. Is there something your person has to know or do before this is merged? " +
       quoted +
-      " If merging without that could put something wrong in front of people, list it in `before_merge`, which stands over Merge. If not, or if it's about something else, leave it out" +
+      " If merging without that could put something wrong in front of people, list it in `before_merge`, which stands over Merge. Leave out whatever isn't like that" +
       oneCall({ before_merge });
     const wait = "Wait until " + day;
     const hint = (where: string) =>

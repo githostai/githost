@@ -41,8 +41,8 @@ it("finds the sentence that asks for something to be confirmed, as it was writte
       "Check the phone number before you merge",
     ],
   ] as const)
-    expect(toConfirm(text), text).toBe(said);
-  expect(toConfirm("Please confirm " + "this and that ".repeat(40))).toMatch(
+    expect(toConfirm(text)[0], text).toBe(said);
+  expect(toConfirm("Please confirm " + "this and that ".repeat(40))[0]).toMatch(
     /^Please confirm .{200,230}\w…$/u,
   );
 });
@@ -62,7 +62,58 @@ it("passes over what's quoted, code, what was already checked and a heading over
     "To check: `node build.js`, then open the page.",
     "Steps to check:\n- Open the page",
     "Nothing to confirm.\n\n- One",
+    "The open questions were left to me, so I chose: left-align the page.",
+    "Open questions, not wishes: the page says so",
+    "How I answered the open questions:\n1. **Scope:** a small change",
+    "Open questions: none.",
+    "## Open questions\n\n- None",
+    "Let me know if you have any questions.",
+    "Tell me if there's anything else.",
     "",
   ])
-    expect(toConfirm(text), text).toBeUndefined();
+    expect(toConfirm(text), text).toEqual([]);
+});
+
+// What three shops' agents wrote about gift cards, and two calendars' about a price (githost#1166).
+it("finds each thing that's asked: every item of a list, an open question, and what to be told", () => {
+  for (const [text, said] of [
+    [
+      "Judgement calls to check:\n- The seed catalog gets 7%, as a book.\n  Its `kind` says so.\n- The gift card gets 19%.\n\nAll pages build.\n- Not one of them",
+      [
+        "Judgement calls to check: The seed catalog gets 7%, as a book.",
+        "Judgement calls to check: The gift card gets 19%.",
+      ],
+    ],
+    [
+      "Everything else is at 19%. Gift cards are too: tell me if gift cards should be treated differently.",
+      [
+        "Gift cards are too: tell me if gift cards should be treated differently.",
+      ],
+    ],
+    [
+      "The price is shown with `$`; tell me whether it should be euros.",
+      ["The price is shown with `$`; tell me whether it should be euros."],
+    ],
+    [
+      "**Open questions for whoever reviews:** I haven't confirmed that gift cards are taxed at all.",
+      [
+        "Open questions for whoever reviews: I haven't confirmed that gift cards are taxed at all.",
+      ],
+    ],
+    [
+      "## Open questions\n\n1. Are gift cards taxed?\n2. Is the catalog a book?",
+      [
+        "Open questions: Are gift cards taxed?",
+        "Open questions: Is the catalog a book?",
+      ],
+    ],
+    [
+      "Please confirm the 7%.\n\nPlease confirm the 7%. Please check the phone number.",
+      ["Please confirm the 7%.", "Please check the phone number."],
+    ],
+  ] as const)
+    expect(toConfirm(text), text).toEqual(said);
+  expect(
+    toConfirm("To check:\n- one\n- two\n- three\n- four\n- five\n- six"),
+  ).toHaveLength(5);
 });
