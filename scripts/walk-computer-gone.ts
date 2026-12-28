@@ -73,6 +73,12 @@ export default async function walk(w: Walk): Promise<void> {
     "it doesn't say to put it right",
     !said.includes("Put the computer right"),
   );
+  check(
+    "each says what it was asked for",
+    said.includes("The gull-hours are right") &&
+      said.includes("The gull-prices are right"),
+    said.slice(0, 700),
+  );
   await four("agents");
   await page.getByRole("link", { name: "Add a computer" }).click();
   await page.waitForLoadState("load");

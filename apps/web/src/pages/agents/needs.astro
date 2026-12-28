@@ -49,9 +49,13 @@ const first = at === null ? null
   : at.kind === "computer" ? { text: "See the computer", href: runnersPath(at.org, at.id) }
   : at.kind === "computers" ? { text: "Add a computer", href: `${runnersPath(at.org)}#add-computer` }
   : { text: at.kind === "key" ? "Save a new key or sign-in" : "Save a new sign-in", href: codespaceSecretsPath(at.kind === "key" ? at.org : null) };
-/** The reader's own computer that was removed under them, by its name and with what ended it. Unread, the sentence above says the rest. */
-const gone = at?.kind !== "computers" || at.org !== null ? undefined
-  : (await runnersAndRemoved(services, { id: viewerRef(services).accountId, login: me.name }).catch(() => undefined))?.removed.find((r) => r.id === at.id);
+/** The reader's own computers, where one of theirs was removed under these agents. Unread, the sentence above says the rest. */
+const computers = at?.kind !== "computers" || at.org !== null ? undefined
+  : await runnersAndRemoved(services, { id: viewerRef(services).accountId, login: me.name }).catch(() => undefined);
+/** That one, by its name and with what ended it. */
+const gone = at?.kind !== "computers" ? undefined : computers?.removed.find((r) => r.id === at.id);
+/** With another one on, starting each agent there is the way, so adding a computer isn't the loud button. */
+const another = computers?.runners.some((r) => r.online) === true;
 /** Its own address, with the cause an older link left out. */
 const page = found === undefined ? here : needsPath(need, found.why);
 /** Those one press restarts: running, and hearing nothing for too long to come back by themselves, where that's the reader's to do. */
@@ -80,7 +84,7 @@ const title = over ? `${only ?? "None of them"} ${only === undefined ? "needs" :
       <div class="nd">
         {first !== null && (
           <div class="nd-first">
-            <Button href={first.href} variant="primary">{first.text}</Button>
+            <Button href={first.href} variant={another ? "default" : "primary"}>{first.text}</Button>
             {at?.kind === "computer" && <p>{found.said.count === 1 ? "Put the computer right first. Until then, a restart stops for the same reason." : "Put the computer right first, once for all of them. Until then, a restart stops for the same reason."}</p>}
           </div>
         )}
@@ -94,7 +98,7 @@ const title = over ? `${only ?? "None of them"} ${only === undefined ? "needs" :
           <div class="nd-first"><Button href={`${page}&confirm=restart#restart`}>{deaf.length === found.said.count ? `Restart all ${String(deaf.length)}…` : `Restart ${String(deaf.length)} of them…`}</Button></div>
         )}
         <ol class="said-list" aria-label="Agents">
-          {found.agents.map((f) => <AgentStatus agent={f.agent} viewer={self} selfId={services.viewerId} links={found.links} whose={f.owner.toLowerCase() === self ? "Yours" : f.owner} mayAct={f.mayAct} />)}
+          {found.agents.map((f) => <AgentStatus agent={f.agent} viewer={self} selfId={services.viewerId} links={found.links} whose={f.owner.toLowerCase() === self ? "Yours" : f.owner} mayAct={f.mayAct} goals={{ viewer: self, action: "/agents", acted: null }} />)}
         </ol>
         {(rest > 0 || found.unread.length > 0) && (
           <p class="nd-note" role="status">
