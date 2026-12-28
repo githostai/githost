@@ -306,7 +306,10 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
       // What githost needs is said while a choice that runs it there is picked, or before any is.
       const picked = form.querySelector<HTMLInputElement>("input[name=where]:checked");
       for (const p of form.querySelectorAll<HTMLElement>("[data-sf-githost]")) p.hidden = picked !== null && !picked.hasAttribute("data-githost");
-      go.textContent = startLabel(n === null || n <= 0 ? null : amountWords(n), form.querySelector("[data-sf-add]:not([hidden])") !== null);
+      const label = startLabel(n === null || n <= 0 ? null : amountWords(n), form.querySelector("[data-sf-add]:not([hidden])") !== null);
+      // Pressing it from a box just typed in changes the form in the middle of the press, and Safari drops a click
+      // whose button had its words written again, even the same ones.
+      if (go.textContent !== label) go.textContent = label;
     };
     amount.addEventListener("input", update);
     // Adding it is about the repository the form named: with another typed, it's neither shown nor sent.
