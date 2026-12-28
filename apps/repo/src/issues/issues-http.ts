@@ -1540,6 +1540,25 @@ async function routeIssues(
         await readBody(request),
       );
       const acting = await writerOrJob(access, "issues:triage");
+      const label = IssuesSql.selectLabelByName(sql, repoId, save.name);
+      await LeakedWords.refuseInWords(
+        access,
+        acting,
+        "this label",
+        [
+          {
+            where: "its name",
+            now: save.newName ?? save.name,
+            was: label?.name,
+          },
+          {
+            where: "its description",
+            now: save.description,
+            was: label?.description,
+          },
+        ],
+        now,
+      );
       return json(IssuesOps.saveLabel(access, acting, save, now));
     }
     case "DELETE /labels/:name": {
@@ -1587,6 +1606,24 @@ async function routeIssues(
         await readBody(request),
       );
       const acting = await writerOrJob(access, "issues:triage");
+      const milestone =
+        save.number === undefined
+          ? undefined
+          : IssuesSql.selectMilestone(sql, repoId, save.number);
+      await LeakedWords.refuseInWords(
+        access,
+        acting,
+        "this milestone",
+        [
+          { where: "its title", now: save.title, was: milestone?.title },
+          {
+            where: "its description",
+            now: save.description,
+            was: milestone?.description,
+          },
+        ],
+        now,
+      );
       return json(
         IssuesOps.saveMilestone(access, acting, save, now),
         route.method === "POST" ? 201 : 200,

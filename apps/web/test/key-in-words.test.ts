@@ -1,7 +1,12 @@
 // The refusal of a key in what somebody wrote, read for the page (src/lib/key-in-words.ts).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { allowedOf, keysIn } from "../src/lib/key-in-words.ts";
+import {
+  allowedOf,
+  foundIn,
+  keysIn,
+  linesIn,
+} from "../src/lib/key-in-words.ts";
 
 const at = (c: string) => c.repeat(27);
 const UNBLOCK =
@@ -36,6 +41,24 @@ void test("each key's kind and place, the repository and what allows it", () => 
       placeholders: [at("a"), at("b")],
     },
   );
+});
+
+void test("where each is, as a page says it, and the lines to point at", () => {
+  const found = keysIn(
+    refusal(
+      [
+        "Stripe API Key in its name line 1",
+        "npm Access Token in its notes line 7",
+      ],
+      [],
+    ),
+  );
+  assert.ok(found !== undefined);
+  assert.equal(
+    foundIn(found),
+    "Stripe API Key, in the name; npm Access Token, line 7",
+  );
+  assert.deepEqual(linesIn(found, "its notes", "its text"), [7]);
 });
 
 void test("more than a page allows at once: named, and none to allow", () => {

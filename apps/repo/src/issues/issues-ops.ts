@@ -2440,7 +2440,8 @@ function deleteRevision(
 
 /**
  * What a restore would show everybody again, beside what shows now (repo/leaked-words.ts): a title's, a description's or
- * a comment's words. A deleted comment shows nothing. Empty for anything else, or no such version.
+ * a comment's words, a label's or a milestone's. A deleted one shows nothing. Empty for anything else, or no such
+ * version.
  */
 function restoredWords(
   access: Repo.ContextAccess,
@@ -2458,6 +2459,32 @@ function restoredWords(
       part === "title"
         ? { where: "its title", now: text(prior, part), was: row?.title }
         : { where: "its description", now: text(prior, part), was: row?.body },
+    ];
+  }
+  if (kind === "label" || kind === "milestone") {
+    const row =
+      kind === "label"
+        ? IssuesSql.selectLabelRow(sql, id)
+        : IssuesSql.selectMilestoneRow(sql, id);
+    const shown = row?.deletedAt === null ? row : undefined;
+    const field = kind === "label" ? "name" : "title";
+    const about = fieldOf(prior, "description");
+    return [
+      {
+        where: `its ${field}`,
+        now: text(prior, field),
+        was:
+          shown === undefined
+            ? undefined
+            : "name" in shown
+              ? shown.name
+              : shown.title,
+      },
+      {
+        where: "its description",
+        now: typeof about === "string" ? about : undefined,
+        was: shown?.description,
+      },
     ];
   }
   if (kind !== "comment") return [];

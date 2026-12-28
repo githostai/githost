@@ -1,4 +1,5 @@
-// A key in what somebody writes on an issue or a pull request (githost#1168): a title, a description, a comment, a review.
+// A key in what somebody writes on an issue, a pull request or a release (githost#1168): a title, a description, a
+// comment, a review, a release's notes, a label, a milestone.
 // It's looked for once, here, by each route that stores such words, so a page, REST, GraphQL and the tools all meet it, and
 // the text is refused before it's stored: once posted, anybody who can read it has the key, and mail and webhooks carry it
 // further. A commit is refused the same way (leaked.ts), with the same bypass for a key that isn't real.
@@ -6,7 +7,6 @@
 // Only a key that's new to the text is refused. An old one, from an import or from before this, would otherwise stop
 // every later edit, by somebody who didn't write it too, and an edit that takes a key out has to go in.
 import { MAX_LEAKS } from "@githost/lib/leaked";
-import type * as Issues from "../issues/issues.ts";
 import * as Leaked from "./leaked.ts";
 import { JOB_ID, MODS_ID } from "@githost/directory/read";
 import type * as Repo from "./repo.ts";
@@ -41,7 +41,7 @@ async function keysIn(
  */
 async function refuseInWords(
   access: Repo.ContextAccess,
-  acting: Pick<Issues.Acting, "actor">,
+  acting: { readonly actor: Pick<Repo.Actor, "accountId"> },
   what: string,
   texts: readonly Written[],
   now: number,
