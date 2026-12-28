@@ -147,6 +147,12 @@ export default async function walk(w: LiveWalk): Promise<void> {
       two.includes(`${FIRST} Done`),
       two.slice(0, 700),
     );
+    // At work on something else, it hasn't read this: nobody is on it, whatever the agent's own state says.
+    check(
+      "unread, the second isn't said to be worked on",
+      two.includes(`${SECOND} Hasn't begun on it`),
+      two.slice(0, 700),
+    );
     check(
       "what it said about the first isn't said of the second",
       !/Status They took 1,240/.test(two),
@@ -180,6 +186,11 @@ export default async function walk(w: LiveWalk): Promise<void> {
     check(
       "Home has all three, by the words they were asked in",
       [FIRST, SECOND, REPLACED].every((t) => rows.some((r) => r.includes(t))),
+      rows,
+    );
+    check(
+      "Home says the same of the one that's unread",
+      rows.some((t) => t.startsWith(`${SECOND} Hasn't begun on it`)),
       rows,
     );
     for (const width of [390, 1440]) {
