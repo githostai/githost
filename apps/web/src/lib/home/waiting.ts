@@ -152,6 +152,8 @@ export interface WaitingRow {
   readonly act: { readonly label: string; readonly href: string } | null;
   /** The reader may close the question without answering: the issue it's on, the message (messageAsked), or null for one whose id isn't here. Undefined for anything else. */
   readonly closes: string | null | undefined;
+  /** Nobody waits for an answer to it, so the reader may put it away: its notification (githost/githost#1173). */
+  readonly away?: string | undefined;
   /** Its start waits for a computer however long that takes, and the reader may call it off (githost/githost#1156). */
   readonly callsOff?: true | undefined;
   /** With `callsOff`: how what the reader asked for begins, in their own words, where they asked in any. */
@@ -682,6 +684,7 @@ function readyRow(l: ReadyLine, look: Asked | null = null): WaitingRow {
       l.kind === "mention" && l.who?.includes("/") === true
         ? l.href.split("#")[0]
         : undefined,
+    ...(l.thread === undefined ? {} : { away: l.thread }),
   };
 }
 

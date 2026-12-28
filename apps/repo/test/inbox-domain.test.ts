@@ -11213,6 +11213,22 @@ describe("what's ready (GET /ready)", () => {
     expect(kinds(await ready(name))).toEqual(["review:1"]);
   });
 
+  it("names an ask's thread, and one that nobody waits on goes once that's read (githost#1173)", async () => {
+    const name = await fresh("person");
+    await deliver(
+      name,
+      on(REPOS.personRepo, 1, 10, "delegated", { goal: "done" }, { goal: "" }),
+    );
+    await settle(name);
+    const asks = async () => (await ready(name)).groups.flatMap((g) => g.asks);
+    const id = (await threadsOf(name, "person")).threads[0]?.threadId;
+    expect((await asks()).map((a) => [a.kind, a.thread])).toEqual([
+      ["ask", id],
+    ]);
+    await ok(name, "POST", "/threads/" + String(id) + "/read", as("person"));
+    expect(await asks()).toEqual([]);
+  });
+
   it("ends a question whose agent takes it back, and leaves anybody else's (githost#886)", async () => {
     const name = await fresh("person");
     const word = (v: number, from: number, answer?: string) => {

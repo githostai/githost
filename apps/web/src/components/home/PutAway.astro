@@ -1,0 +1,27 @@
+---
+/**
+ * Put a line of Home's "Waiting for you" away, where nobody waits for an answer to it (githost/githost#1173). It marks the
+ * notification read, which is all that keeps the line there, and it stays in Notifications.
+ *
+ * @example <PutAway thread="666" title="yard-help says its goal is done" />
+ */
+import Button from "../Button.astro";
+import { notificationsPath } from "../../lib/format";
+
+interface Props {
+  /** The notification's id. */
+  thread: string;
+  title: string;
+}
+const { thread, title } = Astro.props;
+---
+<form method="post" action={notificationsPath()} data-live-key="away">
+  <input type="hidden" name="action" value="away" />
+  <input type="hidden" name="id" value={thread} />
+  <input type="hidden" name="title" value={title} />
+  <input type="hidden" name="back" value={Astro.url.pathname} />
+  <Button type="submit" size="sm" variant="invisible">Put away<span class="sr-only"> {title}</span></Button>
+</form>
+<style>
+  form { margin: 0; }
+</style>

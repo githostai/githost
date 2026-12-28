@@ -19,6 +19,7 @@ import CouldntRead from "../CouldntRead.astro";
 import Icon from "../Icon.astro";
 import HeardYou from "./HeardYou.astro";
 import Mentions from "./Mentions.astro";
+import PutAway from "./PutAway.astro";
 import IdentityMark from "../IdentityMark.astro";
 import StatusText from "../StatusText.astro";
 import Time from "../Time.astro";
@@ -103,6 +104,7 @@ const written = (p: NamePart) => ("text" in p ? p.text : p.code);
                     ? <QuestionActs login={r.who} shown={name} on={r.closes} since={r.since}><a class="btn btn-sm" data-live-key="act" href={r.act.href}>{r.act.label}<span class="sr-only"> {name}{about}</span></a></QuestionActs>
                     : <a class="btn btn-sm" data-live-key="act" href={r.act.href}>{r.act.label}<span class="sr-only">{name !== null && ` ${name}`}{about}</span></a>}
                   {r.callsOff === true && r.who !== null && name !== null && <CallItOff login={r.who} shown={name} />}
+                  {r.away !== undefined && <PutAway thread={r.away} title={r.on?.title ?? "this"} />}
                 </div>
               )}
               {r.also !== undefined && (
