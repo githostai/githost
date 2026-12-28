@@ -12816,6 +12816,15 @@ void describe("server rendering", () => {
         "Kept mallory@example.com. You can sign in with it again.",
       );
       assert.doesNotMatch(await get(), /later leaked/);
+      // One from an administrator's link says whose leaked: it wasn't hers.
+      assert.match(paused, /a token or browser of yours that later leaked/);
+      await press("unlink", "by-link");
+      const byLink = await get();
+      assert.match(
+        byLink,
+        /what the administrator made that link with later leaked\.[\s\S]*?confirm=keep/,
+      );
+      assert.doesNotMatch(byLink, /browser of yours/);
       // Alone it still works, so there's nothing to keep, only another to link.
       await press("unlink", "leaked");
       const alone = await get();

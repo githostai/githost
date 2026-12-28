@@ -128,9 +128,11 @@ An agent, by `owner%2Fname` or its id, retired or not, tells its owner's search 
 One account's profile: `{"login", "id", "type", "name", "bio", "owner",
 "siteAdmin", "rateLimit" (users and agents), "revoked",
 "createdAt", "identities"}`. `identities`: a user's linked sign-in identities, `[{"provider",
-"issuer", "subject", "email", "createdAt", "lastUsedAt", "standing"}]` (empty for agents and organizations).
+"issuer", "subject", "email", "createdAt", "lastUsedAt", "standing",
+"linkedBy"}]` (empty for agents and organizations).
 `standing` is `good`; `paused`, when what it was linked from leaked, so nobody signs in with it until its person keeps it;
-or `leaked`, the same, but it still works because they have no other.
+or `leaked`, the same, but it still works because they have no other. `linkedBy` is `administrator` for one linked by a
+sign-in link an administrator made, and `person` otherwise.
 Never a token, session or secret.
 
 ### Why an administrator steps in

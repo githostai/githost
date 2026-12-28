@@ -1401,6 +1401,13 @@ describe("a way to sign in added from something that leaks", () => {
     const { to, jar } = await tryAs(code(back));
     expect(to).toBe("/dashboard");
     expect(await standings(jar)).toEqual({ "701": "paused", "703": "good" });
+    // Which of them the page may call theirs.
+    const { identities } = await (
+      await asWeb("GET", "", jar)
+    ).json<{ identities: { subject: string; linkedBy: string }[] }>();
+    expect(
+      Object.fromEntries(identities.map((i) => [i.subject, i.linkedBy])),
+    ).toEqual({ "701": "person", "703": "administrator" });
     // The administrator's leaked too: theirs still lets the person in, and the first stays paused.
     await leak(await rawToken("admin", "personal", "admin"), "admin");
     expect((await tryAs(code(T))).to).toBe("/signin?error=paused");

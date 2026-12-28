@@ -900,6 +900,7 @@ async function fakeAuth(
             createdAt: 1,
             lastUsedAt: 2,
             standing: "good",
+            linkedBy: "person",
           },
         ],
       } satisfies Service.IdentityList,
