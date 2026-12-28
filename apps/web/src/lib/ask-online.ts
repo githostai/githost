@@ -87,7 +87,8 @@ export function askOnline(it: ToPutOnline): OnlineAsked | undefined {
       `What's online now went out with the workflow \`${workflow.file}\`, started by hand. To start it again: \`gh workflow run ${workflow.file} --ref ${branch} -R ${host}/${it.repo}\`. ` +
         (others?.length === 0
           ? `Nothing else on \`${branch}\` is waiting to go out.`
-          : `It puts everything on \`${branch}\` online: this change and ${along}. Say so when you report.`),
+          : `It puts everything on \`${branch}\` online: this change and ${along}. Say so when you report. ` +
+            `If your person asks you to keep one of them back, that comes first: take it off \`${branch}\` before you start the workflow, and comment on its own pull request that it isn't online, and what will put it back.`),
       `Started isn't online yet. Call ${watch}, an \`id\` and a \`why\` of your own, and end your turn: you're woken when it's online, or when that failed. If you start the workflow again, \`watch\` again.`,
       it.site === undefined
         ? "githost doesn't know the site's address, so don't look for it, and don't take a page on githost for it. Tell your person that it went out, and that you haven't seen the site itself."

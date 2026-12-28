@@ -2575,6 +2575,22 @@ jobs:
           ),
         `opening the mention: ${opened.status} ${opened.location}`,
       );
+      // Home puts a line away from its own list, and is told there (githost#1173); never at another site.
+      for (const [back, to] of [
+        ["/", "/?done="],
+        ["//elsewhere.test/", "/notifications?done="],
+      ] as const) {
+        const away = await b.post("/notifications", {
+          action: "away",
+          id,
+          title: "Describe the parser",
+          back,
+        });
+        expect(
+          away.status === 303 && away.location?.startsWith(to) === true,
+          `put away, back to ${back}: ${away.status} ${away.location}`,
+        );
+      }
       const p = await b.post("/notifications", {
         action: "done",
         id,

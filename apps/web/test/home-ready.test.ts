@@ -20,6 +20,7 @@ const group = (
   },
   asks: pages.map((page) => ({
     kind,
+    thread_id: "12",
     reason: "mention",
     subject: {
       title: `About ${page}`,
@@ -90,6 +91,26 @@ void test("an organization's agent is told from another person's (githost#1038)"
   };
   assert.equal(theirs("Organization"), true);
   assert.equal(theirs("User"), undefined);
+});
+
+void test("a line can be put away only where nobody waits for an answer (githost#1173)", () => {
+  const threads = (id: string | null) => {
+    const groups = (["review", "mention", "key", "ask"] as const).map((k) => {
+      const g = group(k, ["pull/3"]);
+      return { ...g, asks: g.asks.map((a) => ({ ...a, thread_id: id })) };
+    });
+    return readyOf({ groups, more: false }, "ada").lines.map((l) => [
+      l.kind,
+      l.thread,
+    ]);
+  };
+  assert.deepEqual(threads("12"), [
+    ["review", undefined],
+    ["mention", undefined],
+    ["key", undefined],
+    ["ask", "12"],
+  ]);
+  assert.deepEqual(threads(null).at(-1), ["ask", undefined]);
 });
 
 void test("a question is quoted, says who asked, and opens at the comment it's in", () => {

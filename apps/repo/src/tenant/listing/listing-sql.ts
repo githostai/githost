@@ -1983,6 +1983,27 @@ function setSpend(
   return row.grew > 0 ? "grew" : "same";
 }
 
+/** Those of `ids` that `leaderId`, an agent, leads: it made them, or set the goal they last had. A row each. */
+const selectLed = (
+  sql: SqlStorage,
+  leaderId: number,
+  ids: readonly number[],
+): ReadonlySet<number> =>
+  new Set(
+    ids.length === 0
+      ? []
+      : sql
+          .exec<{ accountId: number }>(
+            "SELECT account_id AS accountId FROM agent_listing WHERE account_id IN (SELECT value FROM json_each(?)) " +
+              "AND (creator_id = ? OR goal_set_by = ?)",
+            JSON.stringify(ids),
+            leaderId,
+            leaderId,
+          )
+          .toArray()
+          .map((r) => r.accountId),
+  );
+
 /** The most agents at work on goals of one agent's that a turn's end looks at. */
 const MAX_WORKING = 50;
 
@@ -2597,6 +2618,7 @@ export {
   MAX_TRIERS,
   teamOf,
   asksMoved,
+  selectLed,
   selectClaudeWaits,
   selectOnIssue,
   selectLimitResets,

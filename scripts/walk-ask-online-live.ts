@@ -320,7 +320,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
       "its card says that it has said nothing since",
       its,
       (s) =>
-        s.includes("hasn't said anything since you asked") &&
+        s.includes("No new status since you asked") &&
         !s.includes("212 of the 340"),
     );
     await four("card-new-request", ".hl-agent");

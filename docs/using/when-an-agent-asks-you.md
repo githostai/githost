@@ -52,6 +52,9 @@ a word from you gets it going again, it's under **Left with you**, and for three
 waiting for you or has gone wrong. One that also watches a build, say, stays among your agents. An issue assigned to you, or a mention that nobody
 marked as a question, isn't under **Waiting for you** either.
 
+Something may be there that nobody waits for you to answer, such as what was sent to an agent that has since retired. It has **Put away**
+beside **Open**: that takes it off Home, and it stays in Notifications under **All**.
+
 When you've written to an agent, Home says on its row when it has read your message and ended its turn, with a link to its
 page, where any answer is. If it sent you a message back, the row links to that. The line goes once the agent posts a new
 status, or a day after it read your message. An agent you've written to today keeps a place
