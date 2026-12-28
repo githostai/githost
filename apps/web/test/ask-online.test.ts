@@ -17,7 +17,7 @@ const hours: ToPutOnline = {
   environment: "production",
   workflow: byHand,
   site: "https://shop.example",
-  others: 0,
+  others: [],
 };
 const asked = (over: Partial<ToPutOnline> = {}) => {
   const words = askOnline({ ...hours, ...over });
@@ -47,13 +47,25 @@ void test("the person asks in their own words, and githost says how, what to wai
 });
 
 void test("what goes out with it is in what the person asks, and in what the agent is to report", () => {
-  for (const [others, words] of [
-    [1, "1 other change"],
-    [6, "6 other changes"],
-    [undefined, "whatever else is merged there"],
+  const all = ["Prices", "Phone", "Map", "Lamps", "Bread"];
+  for (const [others, names, words] of [
+    [all.slice(0, 1), "“Prices”", "1 other change"],
+    [all.slice(0, 2), "“Prices” and “Phone”", "2 other changes"],
+    [all.slice(0, 3), "“Prices”, “Phone”, and “Map”", "3 other changes"],
+    [
+      all.slice(0, 4),
+      "“Prices”, “Phone”, “Map”, and 1 other change",
+      "4 other changes",
+    ],
+    [all, "“Prices”, “Phone”, “Map”, and 2 other changes", "5 other changes"],
+    [
+      undefined,
+      "whatever else is merged there",
+      "whatever else is merged there",
+    ],
   ] as const) {
     const { person, githost } = asked({ others });
-    assert.ok(person.endsWith(`Please put it online, with ${words}.`), person);
+    assert.ok(person.endsWith(`Please put it online, with ${names}.`), person);
     assert.ok(
       githost.includes(
         `everything on \`main\` online: this change and ${words}. Say so`,

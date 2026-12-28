@@ -12,11 +12,12 @@
  * - In each of those, a change that isn't online can be asked for: how its agent showed that it was done has nothing to do
  *   with that, and the person can't see it (githost#1136). While it asks, that answers it too: not yet, with what's missing.
  * - They asked it to put the change online: that they did, and when, until githost sees it there. Without it, whoever came
- *   back an hour later read only that it isn't online (githost#1136).
+ *   back an hour later read only that it isn't online (githost#1136). Where the agent waits for them since, that too, with
+ *   the way to its own page, which has the question and the way to answer it.
  *
  * @example <GoalTold told={told} agent={{ id: 7, login: "ada/builder-1", shown: "builder-1" }} viewer="ada" repo="ada/boats" />
  */
-import type { GoalOnPull } from "../../lib/goal-on-pull";
+import type { GoalOnPull, Needs } from "../../lib/goal-on-pull";
 import { agentPath } from "../../lib/format";
 import GoalForms from "../agents/GoalForms.astro";
 import type { Waiting } from "../../lib/repo/ask-online";
@@ -36,6 +37,12 @@ const { told, agent, viewer, repo, waiting } = Astro.props;
 const at = agentPath(agent.login);
 /** Which setting of its goal asking it to put this online answers; undefined where it can't be asked. */
 const version = told.kind === "told" ? (told.mayCall ? told.version : undefined) : told.kind === "asks" ? told.version : undefined;
+const NEEDS: Record<Needs, { readonly says: string; readonly act: string }> = {
+  answer: { says: "has a question for you", act: "Answer it" },
+  permission: { says: "asks for your permission", act: "Answer it" },
+  "sign-in": { says: "waits until you sign in to Claude where it runs", act: "See where" },
+};
+const needs = told.kind === "asked-online" && told.needs !== undefined ? NEEDS[told.needs] : undefined;
 ---
 {told.kind === "told" ? (
   <div class="mb-told" data-live-key="goal-told">
@@ -62,7 +69,7 @@ const version = told.kind === "told" ? (told.mayCall ? told.version : undefined)
   </div>
 ) : told.kind === "asked-online" ? waiting !== undefined && (
   <div class="mb-told" data-live-key="goal-asked-online">
-    <p class="mb-told-t">You asked <a href={at}>{agent.shown}</a> to put it online <Time at={told.at} format="words" />.</p>
+    <p class="mb-told-t">You asked <a href={at}>{agent.shown}</a> to put it online <Time at={told.at} format="words" />{needs !== undefined && <>, and <strong>{agent.shown} {needs.says}</strong></>}.{needs !== undefined && <>{" "}<a href={at}>{needs.act}</a></>}</p>
   </div>
 ) : (
   <div class="mb-told" data-live-key="goal-open">

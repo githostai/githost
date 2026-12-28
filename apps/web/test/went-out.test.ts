@@ -111,6 +111,15 @@ void test("replaced by one that has it, it's still live, and opens where that on
       ?.open?.href,
     "https://shop.example/today",
   );
+  // When that one went out isn't when this did.
+  const [there] = stillThere(
+    over,
+    mayHaveIt(over, [later], landed),
+    landed,
+    () => "has",
+  );
+  assert.equal(there?.along, true);
+  assert.equal(wentOut([one])[0]?.along, undefined);
 });
 
 void test("replaced by one without it, it's over, and it says less where nobody can tell", () => {
@@ -240,7 +249,7 @@ void test("its agent is offered to put it online only once it's had time to go o
 void test("a row says whether it's online both ways, in the place that counts, and nothing where nothing is known (githost#1154)", () => {
   assert.equal(inShort([]), undefined);
   assert.deepEqual(inShort(wentOut([one])), {
-    words: "online now",
+    words: "it went online",
     open: { href: "https://shop.example/boats", host: "shop.example" },
   });
   const said = (state: "failure" | "in_progress" | "queued"): string =>
@@ -278,6 +287,6 @@ void test("a row says whether it's online both ways, in the place that counts, a
   assert.equal(
     inShort(wentOut([{ ...one, environment: "Staging", production: false }]))
       ?.words,
-    "online on Staging now",
+    "it went online on Staging",
   );
 });
