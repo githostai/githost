@@ -1,7 +1,7 @@
 // Each route's subrequest bound (routes.ts): its worst case, driven through the service against the
 // fakes, makes no more calls than the table says (resources.ts declares the table's most).
 import { issueId } from "@githost/github-shapes/ids";
-import { FOUND_RETRIES } from "@githost/directory/read";
+import { REQUEST_RETRIES } from "@githost/directory/read";
 import { describe, expect, it } from "vitest";
 import { agentAccount, messageInbox } from "./agent-fakes.ts";
 import * as Orgs from "@githost/rest/orgs";
@@ -87,8 +87,8 @@ import { ADMIN_AUTH, ORIGIN, call, lastStatus, stated } from "./http.ts";
 import { SESSION, sessionAccount } from "./session-fakes.ts";
 import { TOKEN_ID, tokenAccount } from "./token-fakes.ts";
 
-/** An authenticated caller's fixed calls (routes.ts CALLER_CALLS): a limiter or auth's charge, and auth's verify (2), and found()'s retry. */
-const CALLER = 2 + FOUND_RETRIES;
+/** An authenticated caller's fixed calls (routes.ts CALLER_CALLS): a limiter or auth's charge, and auth's verify (2), and what its Reads may add (REQUEST_RETRIES). */
+const CALLER = 2 + REQUEST_RETRIES;
 
 function boundOf(method: string, path: string): number {
   const route = API_ROUTES.find((r) => r.method === method && r.path === path);
@@ -292,6 +292,8 @@ interface Case {
   readonly name: string;
   /** Exactly the bound: the worst case reaches it. */
   readonly exact: boolean;
+  /** Of an exact one's bound, what's kept for its Reads' retries, which a directory that answers in time never needs. */
+  readonly spare?: number | undefined;
   run(): Promise<FakeWorld>;
 }
 
@@ -4320,6 +4322,7 @@ const CASES: readonly Case[] = [
       route: base + "/:runner_id/workflows" + suffix,
       name: "a computer's workflow repositories",
       exact: true,
+      spare: REQUEST_RETRIES,
       async run() {
         const offered = {
           repoId: 700,
@@ -6019,7 +6022,7 @@ describe("each route's subrequest bound", () => {
         boundOf(c.method, c.route) +
         (refused ? REFUSAL_CALLS : 0) +
         (beside ? BESIDE_CALLS : 0);
-      if (c.exact) expect(w.subrequests()).toBe(bound);
+      if (c.exact) expect(w.subrequests()).toBe(bound - (c.spare ?? 0));
       else expect(w.subrequests()).toBeLessThanOrEqual(bound);
     });
 
@@ -6825,7 +6828,7 @@ describe("each route's subrequest bound", () => {
     });
   });
 
-  it("the bounds: agents 1, repos 4, log 2, sign-in links 4, the instance lists 5, kept expiry 6, a restored grant 7, a recovery 7, GraphQL 20, a start's secrets 52, api's most; then a pull request with its body rendered", () => {
+  it("the bounds: agents 1, repos 4, log 2, sign-in links 4, the instance lists 5, kept expiry 6, a restored grant 7, a recovery 7, GraphQL 21, a start's secrets 52, api's most with its retries 54; then a pull request with its body rendered", () => {
     expect(
       Object.fromEntries(
         API_ROUTES.filter((r) => !r.path.startsWith("/api/v3/")).map((r) => [
@@ -6835,24 +6838,24 @@ describe("each route's subrequest bound", () => {
       ),
     ).toEqual({
       "POST /acceptance/agents": 1,
-      "GET /api/accounts/:login/keys": 6,
-      "POST /api/accounts/:login/keys": 8,
-      "GET /api/accounts/:login/keys/:name": 6,
-      "PUT /api/accounts/:login/keys/:name": 6,
-      "DELETE /api/accounts/:login/keys/:name": 5,
-      "GET /api/accounts/:login/keys/:name/uses": 6,
-      "PUT /api/accounts/:login/keys/:name/agents/:agent": 7,
-      "DELETE /api/accounts/:login/keys/:name/agents/:agent": 6,
-      "PUT /api/accounts/:login/keys/:name/repositories/:repo": 7,
-      "DELETE /api/accounts/:login/keys/:name/repositories/:repo": 6,
-      "GET /api/accounts/:login/keys/asks": 5,
-      "GET /api/repos/:owner/:repo/keys/asks/:id": 5,
-      "GET /api/accounts/:login/keys/asks/:id": 6,
-      "PUT /api/accounts/:login/keys/asks/:id": 6,
-      "DELETE /api/accounts/:login/keys/asks/:id": 5,
-      "POST /api/keys/asks": 5,
-      "PUT /api/keys/:name/agents/:agent": 5,
-      "DELETE /api/keys/:name/agents/:agent": 5,
+      "GET /api/accounts/:login/keys": CALLER + 3,
+      "POST /api/accounts/:login/keys": CALLER + 5,
+      "GET /api/accounts/:login/keys/:name": CALLER + 3,
+      "PUT /api/accounts/:login/keys/:name": CALLER + 3,
+      "DELETE /api/accounts/:login/keys/:name": CALLER + 2,
+      "GET /api/accounts/:login/keys/:name/uses": CALLER + 3,
+      "PUT /api/accounts/:login/keys/:name/agents/:agent": CALLER + 4,
+      "DELETE /api/accounts/:login/keys/:name/agents/:agent": CALLER + 3,
+      "PUT /api/accounts/:login/keys/:name/repositories/:repo": CALLER + 4,
+      "DELETE /api/accounts/:login/keys/:name/repositories/:repo": CALLER + 3,
+      "GET /api/accounts/:login/keys/asks": CALLER + 2,
+      "GET /api/repos/:owner/:repo/keys/asks/:id": CALLER + 2,
+      "GET /api/accounts/:login/keys/asks/:id": CALLER + 3,
+      "PUT /api/accounts/:login/keys/asks/:id": CALLER + 3,
+      "DELETE /api/accounts/:login/keys/asks/:id": CALLER + 2,
+      "POST /api/keys/asks": CALLER + 2,
+      "PUT /api/keys/:name/agents/:agent": CALLER + 2,
+      "DELETE /api/keys/:name/agents/:agent": CALLER + 2,
       "POST /acceptance/repos": 4,
       "GET /tunnels/:tunnel_id": TunnelsRest.BOUNDS.tunnelCall,
       "GET /tunnels/:tunnel_id/ports": 1,
@@ -6861,33 +6864,33 @@ describe("each route's subrequest bound", () => {
       "PUT /tunnels/:tunnel_id/ports/:port": 1,
       "DELETE /tunnels/:tunnel_id/ports/:port": 1,
       "GET /acceptance/repos/:name/log": 2,
-      "GET /api/admin/repos": 4 + FOUND_RETRIES,
-      "POST /api/admin/repos": 5 + FOUND_RETRIES,
-      "GET /api/admin/agents": 4 + FOUND_RETRIES,
-      "GET /api/admin/export/accounts": 4 + FOUND_RETRIES,
-      "POST /api/admin/repos/:repo/kept/expire": 5 + FOUND_RETRIES,
-      "POST /api/admin/projects/:project_id/retell": 5,
-      "GET /api/admin/projects/:project_id/retell": 5,
-      "POST /api/admin/repos/:repo/retell": 5 + FOUND_RETRIES,
-      "GET /api/admin/repos/:repo/retell": 5 + FOUND_RETRIES,
-      "GET /api/admin/repos/:repo/reclaim": 5 + FOUND_RETRIES,
-      "POST /api/admin/repos/:repo/reclaim": 5 + FOUND_RETRIES,
-      "GET /api/admin/repos/:repo/check": 5 + FOUND_RETRIES,
-      "PUT /api/admin/repos/:repo/grants/:login": 6 + FOUND_RETRIES,
+      "GET /api/admin/repos": 4 + REQUEST_RETRIES,
+      "POST /api/admin/repos": 5 + REQUEST_RETRIES,
+      "GET /api/admin/agents": 4 + REQUEST_RETRIES,
+      "GET /api/admin/export/accounts": 4 + REQUEST_RETRIES,
+      "POST /api/admin/repos/:repo/kept/expire": 5 + REQUEST_RETRIES,
+      "POST /api/admin/projects/:project_id/retell": CALLER + 2,
+      "GET /api/admin/projects/:project_id/retell": CALLER + 2,
+      "POST /api/admin/repos/:repo/retell": 5 + REQUEST_RETRIES,
+      "GET /api/admin/repos/:repo/retell": 5 + REQUEST_RETRIES,
+      "GET /api/admin/repos/:repo/reclaim": 5 + REQUEST_RETRIES,
+      "POST /api/admin/repos/:repo/reclaim": 5 + REQUEST_RETRIES,
+      "GET /api/admin/repos/:repo/check": 5 + REQUEST_RETRIES,
+      "PUT /api/admin/repos/:repo/grants/:login": 6 + REQUEST_RETRIES,
       // An account's administration: the caller, the site-admin check, the directory and one call,
       // the places' PUT once for each number it sets.
-      "GET /api/admin/accounts/:login/refused": 5 + FOUND_RETRIES,
-      "POST /api/admin/accounts/:login/refused/replay": 5 + FOUND_RETRIES,
-      "GET /api/admin/accounts/:login/caps": 5 + FOUND_RETRIES,
-      "PUT /api/admin/accounts/:login/caps": 5 + FOUND_RETRIES,
-      "GET /api/admin/accounts/:login/plan": 5 + FOUND_RETRIES,
-      "PUT /api/admin/accounts/:login/plan": 5 + FOUND_RETRIES,
-      "GET /api/admin/accounts/:login/places": 5 + FOUND_RETRIES,
-      "PUT /api/admin/accounts/:login/places": 6 + FOUND_RETRIES,
-      "GET /api/admin/accounts/:login/machines": 5 + FOUND_RETRIES,
-      "PUT /api/admin/accounts/:login/machines": 5 + FOUND_RETRIES,
-      "PATCH /api/admin/users/:login/rate_limit": 5 + FOUND_RETRIES,
-      "GET /api/admin/users/:login/notification-stats": 5 + FOUND_RETRIES,
+      "GET /api/admin/accounts/:login/refused": 5 + REQUEST_RETRIES,
+      "POST /api/admin/accounts/:login/refused/replay": 5 + REQUEST_RETRIES,
+      "GET /api/admin/accounts/:login/caps": 5 + REQUEST_RETRIES,
+      "PUT /api/admin/accounts/:login/caps": 5 + REQUEST_RETRIES,
+      "GET /api/admin/accounts/:login/plan": 5 + REQUEST_RETRIES,
+      "PUT /api/admin/accounts/:login/plan": 5 + REQUEST_RETRIES,
+      "GET /api/admin/accounts/:login/places": 5 + REQUEST_RETRIES,
+      "PUT /api/admin/accounts/:login/places": 6 + REQUEST_RETRIES,
+      "GET /api/admin/accounts/:login/machines": 5 + REQUEST_RETRIES,
+      "PUT /api/admin/accounts/:login/machines": 5 + REQUEST_RETRIES,
+      "PATCH /api/admin/users/:login/rate_limit": 5 + REQUEST_RETRIES,
+      "GET /api/admin/users/:login/notification-stats": 5 + REQUEST_RETRIES,
       "POST /api/admin/orgs": CALLER + AdminOrgs.ROUTE_CALLS.create,
       "GET /api/admin/orgs/:org/members":
         CALLER + AdminOrgs.ROUTE_CALLS.members,
@@ -6902,28 +6905,28 @@ describe("each route's subrequest bound", () => {
         CALLER + AdminOrgs.ROUTE_CALLS.grantTeam,
       "PUT /api/admin/orgs/:org/members/:login":
         CALLER + AdminOrgs.ROUTE_CALLS.addMember,
-      "POST /api/admin/accounts/:name/revoke": 5 + FOUND_RETRIES,
-      "GET /api/admin/accounts/:name/retell": 5 + FOUND_RETRIES,
-      "POST /api/admin/accounts/:name/retell": 5 + FOUND_RETRIES,
+      "POST /api/admin/accounts/:name/revoke": 5 + REQUEST_RETRIES,
+      "GET /api/admin/accounts/:name/retell": 5 + REQUEST_RETRIES,
+      "POST /api/admin/accounts/:name/retell": 5 + REQUEST_RETRIES,
       "GET /api/admin/orgs/without-owner":
-        3 + FOUND_RETRIES + AdminOwners.BOUNDS.settled,
+        3 + REQUEST_RETRIES + AdminOwners.BOUNDS.settled,
       "GET /api/admin/accounts/:login/owns-alone":
-        4 + FOUND_RETRIES + AdminOwners.BOUNDS.settled,
+        4 + REQUEST_RETRIES + AdminOwners.BOUNDS.settled,
       // The caller's, auth's site-admin, the directory, the Tenant.
-      "PUT /api/admin/accounts/:name": 5 + FOUND_RETRIES,
-      "POST /api/admin/pitr": 14 + FOUND_RETRIES,
-      "GET /api/admin/instance": 4 + FOUND_RETRIES,
-      "POST /api/admin/signin/links": 3 + FOUND_RETRIES,
-      "DELETE /api/admin/signin/links/:login": 3 + FOUND_RETRIES,
-      "GET /api/admin/signin": 4 + FOUND_RETRIES,
-      "PUT /api/admin/signin": 3 + FOUND_RETRIES,
-      "POST /api/admin/signin/invites": 3 + FOUND_RETRIES,
+      "PUT /api/admin/accounts/:name": 5 + REQUEST_RETRIES,
+      "POST /api/admin/pitr": 14 + REQUEST_RETRIES,
+      "GET /api/admin/instance": 4 + REQUEST_RETRIES,
+      "POST /api/admin/signin/links": 3 + REQUEST_RETRIES,
+      "DELETE /api/admin/signin/links/:login": 3 + REQUEST_RETRIES,
+      "GET /api/admin/signin": 4 + REQUEST_RETRIES,
+      "PUT /api/admin/signin": 3 + REQUEST_RETRIES,
+      "POST /api/admin/signin/invites": 3 + REQUEST_RETRIES,
       "GET /api/instance": 2,
       "GET /api/v3": CALLER,
       "GET /api/me": CALLER + Me.BOUNDS.viewerMe,
-      "PUT /api/admin/instance": 3 + FOUND_RETRIES,
+      "PUT /api/admin/instance": 3 + REQUEST_RETRIES,
       "GET /api/events": CALLER + Events.BOUNDS.feed,
-      "GET /api/admin/accounts/:name": 7 + FOUND_RETRIES,
+      "GET /api/admin/accounts/:name": 7 + REQUEST_RETRIES,
       "GET /api/repos/:owner/:repo/keys/:name": CALLER + 2,
       "PUT /api/repos/:owner/:repo/keys/:name": CALLER + 2,
       "DELETE /api/repos/:owner/:repo/keys/:name": CALLER + 2,
@@ -7005,7 +7008,7 @@ describe("each route's subrequest bound", () => {
           return [m + " /api/runner/ci/jobs/:repoId/:jobId" + suffix, 1];
         }),
       ),
-      "POST /api/graphql": 20,
+      "POST /api/graphql": 21,
       ...Object.fromEntries(
         ["/api/repos/:owner/:repo/imports"].flatMap((p) => [
           ["POST " + p, CALLER + 1],
@@ -7038,6 +7041,6 @@ describe("each route's subrequest bound", () => {
       GRAPHQL_SUBREQUESTS,
     );
     // An agent's start with no goal, which asks where it may write (githost#755).
-    expect(apiMaxSubrequests()).toBe(52);
+    expect(apiMaxSubrequests()).toBe(52 + REQUEST_RETRIES);
   });
 });

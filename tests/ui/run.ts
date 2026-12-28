@@ -57,10 +57,10 @@ import {
   writeFileSync,
 } from "node:fs";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
+import { availableParallelism, loadavg, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Browser } from "playwright-core";
+import type { Browser, Request as PageRequest } from "playwright-core";
 import { serveDemo } from "../../scripts/demo-served.ts";
 import { servePort } from "../port.ts";
 import {
@@ -671,9 +671,25 @@ try {
               const page = await (
                 p.joining === true ? joiner : p.auth === false ? anon : ctx
               ).newPage();
+              // What the page said went wrong, and what it was still waiting for: a page that never settles fails
+              // with these, since "an island never hydrated" alone doesn't tell a script lost from a machine too busy.
+              const wrong: string[] = [];
+              const waiting = new Set<PageRequest>();
               page.on("console", (m) => {
                 if (/Content Security Policy/i.test(m.text()))
                   refused.push(`${name} (${p.path}): ${m.text()}`);
+                else if (m.type() === "error") wrong.push(m.text());
+              });
+              page.on("pageerror", (e) => wrong.push(e.message));
+              page.on("request", (r) => waiting.add(r));
+              page.on("requestfinished", (r) => waiting.delete(r));
+              page.on("response", (r) => {
+                if (r.status() >= 400)
+                  wrong.push(`${r.url()}: answered ${String(r.status())}`);
+              });
+              page.on("requestfailed", (r) => {
+                waiting.delete(r);
+                wrong.push(`${r.url()}: ${r.failure()?.errorText ?? "failed"}`);
               });
               try {
                 const res = await page.goto(BASE + p.path, {
@@ -934,8 +950,19 @@ try {
               } catch (e) {
                 // One page that won't settle (a diagram still busy under load) is that page's failure,
                 // named with its view; the other pages are still measured.
+                const said = [
+                  ...wrong,
+                  ...[...waiting].map((r) => `${r.url()}: not answered yet`),
+                ];
                 overflows.push(
-                  `${p.id} (${p.path}) ${view}: ${message(e).split("\n")[0]}`,
+                  [
+                    `${p.id} (${p.path}) ${view}: ${message(e).split("\n")[0]}`,
+                    ...(said.length > 0
+                      ? said.slice(0, 5)
+                      : ["the page reported no error, and waited for nothing"]
+                    ).map((l) => `    ${l.split("\n")[0]}`),
+                    `    the machine's load: ${(loadavg()[0] ?? 0).toFixed(1)} on ${String(availableParallelism())} cores`,
+                  ].join("\n"),
                 );
               } finally {
                 await page.close();

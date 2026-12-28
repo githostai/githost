@@ -4,7 +4,7 @@
 // (CredentialLimiter), or by address when none is presented. A shed request goes back to the
 // sign-in page with `busy`. A route whose body isn't ported answers 501.
 import { addressKey } from "@githost/lib/client-ip";
-import { reads } from "@githost/directory/d1";
+import { reads, requestReads } from "@githost/directory/d1";
 import { HttpError } from "@githost/lib/http-error";
 import { errorResponse } from "./error-response.ts";
 import type { Env } from "./cloudflare.ts";
@@ -75,7 +75,7 @@ async function route(request: Request, env: Env): Promise<Response> {
     env,
     rid: request.headers.get("X-Request-Id") ?? crypto.randomUUID(),
     now: Date.now(),
-    directory: reads(env.directory),
+    directory: requestReads(env.directory),
     signin: reads(env.signin),
   };
   const provider = (): ReturnType<typeof SignInFlow.providerOf> =>

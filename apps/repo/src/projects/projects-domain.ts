@@ -19,7 +19,7 @@ import {
 import { principal } from "@githost/lib/route-table";
 import { DIRECTORY_MIGRATIONS } from "@githost/directory/schema";
 import * as DirectoryProjects from "@githost/directory/projects";
-import { batch, reads, type Reads } from "@githost/directory/d1";
+import { batch, reads, requestReads, type Reads } from "@githost/directory/d1";
 import {
   MAX_LOOKUP,
   namedByIds,
@@ -562,7 +562,7 @@ class ProjectDomain extends DurableObject<Env> {
   override async fetch(request: Request): Promise<Response> {
     try {
       // The request is a unit of work: one directory Reads for all of it (packages/directory d1.ts).
-      return await this.route(request, reads(this.env.directory));
+      return await this.route(request, requestReads(this.env.directory));
     } catch (error) {
       if (!(error instanceof HttpError) || error.status === 500)
         console.error(failureLine("unexpected error", error));

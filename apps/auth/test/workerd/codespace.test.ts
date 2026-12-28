@@ -86,42 +86,54 @@ type Cursor = ReturnType<SqlStorage["exec"]>;
 /**
  * Every cursor the agent's Account makes from now on; each call sums those since the last and starts again. Its alarm is
  * held until the test is over: what a route leaves to deliver could otherwise go inside that route's own count.
+ *
+ * The runtime may start the object again at any time, as it has on a busy machine, and what's put on one is gone with
+ * it. So each call begins on whichever object is there.
  */
 async function countAgentRows(): Promise<
-  () => {
+  () => Promise<{
     readonly read: number;
     readonly written: number;
     readonly statements: readonly string[];
-  }
+  }>
 > {
   const cursors: { readonly query: string; readonly cursor: Cursor }[] = [];
-  await runInDurableObject(stubOf("agent"), async (instance, state) => {
-    if (!(instance instanceof AccountDomain)) throw new Error("not an Account");
-    const storage = instance.context?.storage ?? state.storage;
-    const setAlarm = storage.setAlarm.bind(storage);
-    const hold = (value: typeof storage.setAlarm): void => {
-      Object.defineProperty(storage, "setAlarm", { configurable: true, value });
-    };
-    hold(async () => {});
-    await storage.deleteAlarm();
-    onTestFinished(async () => {
-      await runInDurableObject(stubOf("agent"), async () => {
-        hold(setAlarm);
-        await setAlarm(Date.now());
+  const counted = new WeakSet<DurableObjectState["storage"]>();
+  const count = (): Promise<void> =>
+    runInDurableObject(stubOf("agent"), async (instance, state) => {
+      if (!(instance instanceof AccountDomain))
+        throw new Error("not an Account");
+      const storage = instance.context?.storage ?? state.storage;
+      if (counted.has(storage)) return;
+      counted.add(storage);
+      Object.defineProperty(storage, "setAlarm", {
+        configurable: true,
+        value: async () => {},
+      });
+      await storage.deleteAlarm();
+      const sql = instance.context?.sql ?? state.storage.sql;
+      const exec = sql.exec.bind(sql);
+      Object.defineProperty(sql, "exec", {
+        configurable: true,
+        value: (query: string, ...bindings: unknown[]): Cursor => {
+          const cursor = exec(query, ...bindings);
+          cursors.push({ query, cursor });
+          return cursor;
+        },
       });
     });
-    const sql = instance.context?.sql ?? state.storage.sql;
-    const exec = sql.exec.bind(sql);
-    Object.defineProperty(sql, "exec", {
-      configurable: true,
-      value: (query: string, ...bindings: unknown[]): Cursor => {
-        const cursor = exec(query, ...bindings);
-        cursors.push({ query, cursor });
-        return cursor;
-      },
+  await count();
+  onTestFinished(async () => {
+    await runInDurableObject(stubOf("agent"), async (instance, state) => {
+      if (!(instance instanceof AccountDomain))
+        throw new Error("not an Account");
+      const storage = instance.context?.storage ?? state.storage;
+      // Its own again, where it was held.
+      Reflect.deleteProperty(storage, "setAlarm");
+      await storage.setAlarm(Date.now());
     });
   });
-  return () => {
+  return async () => {
     const sum = cursors.reduce(
       (n, { cursor }) => ({
         read: n.read + cursor.rowsRead,
@@ -134,6 +146,7 @@ async function countAgentRows(): Promise<
         `${String(cursor.rowsRead)}/${String(cursor.rowsWritten)} ${query.replace(/\s+/g, " ").trim()}`,
     );
     cursors.length = 0;
+    await count();
     return { ...sum, statements };
   };
 }
@@ -415,9 +428,9 @@ describe("an agent's codespace (program#394)", () => {
     ): Promise<Response> => {
       // What the call before left to deliver goes first, so that every count begins with nothing pending.
       await toldHome();
-      rows();
+      await rows();
       const res = await run();
-      const { statements: ran, ...counted } = rows();
+      const { statements: ran, ...counted } = await rows();
       statements.set(name, ran);
       measured[name] = {
         status: res.status,
@@ -482,8 +495,10 @@ describe("an agent's codespace (program#394)", () => {
     if (relayed.webSocket === null) throw new Error("no tunnel opened");
     relayed.webSocket.accept();
     relayed.webSocket.close(1000, "done");
-    await vi.waitFor(() => {
-      expect(rows().statements.join("\n")).toContain("INSERT INTO audit_entry");
+    await vi.waitFor(async () => {
+      expect((await rows()).statements.join("\n")).toContain(
+        "INSERT INTO audit_entry",
+      );
     });
     await measure("POST /codespace/stop", async () =>
       stubOf("agent").fetch("https://auth/codespace/stop", {
@@ -506,6 +521,8 @@ describe("an agent's codespace (program#394)", () => {
       );
       const ran = [name, ...(statements.get(name) ?? [])].join("\n");
       expect(field(m, "status"), name).toBeLessThan(300);
+      // Each reads something: none read is an object nobody was counting.
+      expect(field(m, "read"), ran).toBeGreaterThan(0);
       expect(field(m, "read"), ran).toBeLessThanOrEqual(
         route?.rows?.read ?? -1,
       );
