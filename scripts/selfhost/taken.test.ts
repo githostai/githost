@@ -100,7 +100,13 @@ void describe(
       const { code, out, a } = await on({
         workers: ["gh-web", "my-site"],
         databases: { "gh-signin": ["customers"], "gh-facts": [] },
-        buckets: { "gh-packs": ["photos/cat.jpg", "tmp/draft.txt"] },
+        buckets: {
+          "gh-packs": ["photos/cat.jpg", "tmp/draft.txt"],
+          // Enough others with the prefix in their names that a page of buckets ends before it.
+          ...Object.fromEntries(
+            Array.from({ length: 25 }, (_, i) => [`a-gh-${String(i)}`, []]),
+          ),
+        },
         namespaces: { "gh-reads": ["a-key"] },
         queues: {
           "gh-dead": { ends: 1, waiting: 0 },

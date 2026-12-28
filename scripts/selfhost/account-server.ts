@@ -58,6 +58,7 @@ export async function accountServer(
     const named = (kind: Record<string, unknown>, field: string) =>
       Object.keys(kind)
         .filter((n) => (query.get("name") ?? n) === n)
+        .filter(() => Number(query.get("page") ?? 1) === 1)
         .map((n) => ({ [field]: n, name: n, uuid: n, id: n }));
     const at = path.split("/").slice(1).map(decodeURIComponent);
     const [kind, , name = ""] = at;
@@ -75,7 +76,9 @@ export async function accountServer(
     if (path.startsWith(`/zones/${ZONE_ID}/settings/`))
       return { id: "browser_check", value: method === "GET" ? "on" : "off" };
     if (path === "/workers/workers" && method === "GET")
-      return account.workers.map((n) => ({ id: n, name: n }));
+      return (Number(query.get("page") ?? 1) === 1 ? account.workers : []).map(
+        (n) => ({ id: n, name: n }),
+      );
     if (path.startsWith("/workers/workers/") && method === "GET")
       return account.workers.includes(name) ? { id: name, name } : undefined;
     if (kind === "workers" && method === "DELETE") {
@@ -104,7 +107,16 @@ export async function accountServer(
       return { uuid: name, name, read_replication: { mode: "auto" } };
     }
     if (path === "/r2/buckets") {
-      if (method === "GET") return { buckets: named(account.buckets, "name") };
+      // Twenty at a time whatever's asked for, by name, as a page Cloudflare cuts short would be.
+      if (method === "GET")
+        return {
+          buckets: Object.keys(account.buckets)
+            .filter((n) => n.includes(query.get("name_contains") ?? ""))
+            .filter((n) => n > (query.get("start_after") ?? ""))
+            .sort()
+            .slice(0, 20)
+            .map((n) => ({ name: n })),
+        };
       const made = String(sent()["name"]);
       account.buckets[made] = [];
       return { name: made };
@@ -139,7 +151,9 @@ export async function accountServer(
     }
     if (path === "/queues") {
       if (method === "GET")
-        return Object.entries(account.queues).map(([n, q]) => ({
+        return Object.entries(
+          Number(query.get("page") ?? 1) === 1 ? account.queues : {},
+        ).map(([n, q]) => ({
           queue_id: n,
           queue_name: n,
           producers_total_count: q.ends,

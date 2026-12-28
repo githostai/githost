@@ -140,7 +140,12 @@ import {
   readLiveVersion,
   type Live,
 } from "./selfhost/keep-live.ts";
-import { removeInstance, type Removal } from "./selfhost/remove.ts";
+import {
+  listAll,
+  LISTINGS,
+  removeInstance,
+  type Removal,
+} from "./selfhost/remove.ts";
 import {
   baseDigest,
   imageTag,
@@ -1299,11 +1304,9 @@ else {
   if (packsBucket !== undefined) {
     const tokenName = `${packsBucket}-s3`;
     const ours = (
-      await mustJson<{ id: string; name: string }[]>([
-        "accounts",
-        "tokens",
-        "list",
-      ])
+      await listAll(run, LISTINGS(prefix)["API token"]).catch((e: unknown) =>
+        fail((e as Error).message),
+      )
     ).filter((t) => t.name === tokenName);
     if (
       kept.R2_ACCESS_KEY_ID !== undefined &&

@@ -67,17 +67,22 @@ export function instanceNames(prefix: string): Names {
 
 export interface Listing {
   list: string[];
-  paged: boolean;
+  /** The flags for page `n`, `last` the last name before it; without it, one answer has all of them. */
+  page?: (n: number, last: string | undefined) => string[];
   name: string;
   id: string;
   del: string[];
   /** A token that may list everything else may not list this: left unread, and said so. */
   optional?: true;
 }
+/** Pages by number, `size` rows to each. */
+const numbered =
+  (size: number) =>
+  (n: number): string[] => ["--page", String(n), "--per-page", String(size)];
 export const LISTINGS = (prefix: string): Record<Kind, Listing> => ({
   Worker: {
     list: ["workers", "list"],
-    paged: true,
+    page: numbered(100),
     name: "name",
     id: "name",
     del: [
@@ -90,42 +95,44 @@ export const LISTINGS = (prefix: string): Record<Kind, Listing> => ({
   },
   "container application": {
     list: ["containers", "applications", "list"],
-    paged: false,
     name: "name",
     id: "id",
     del: ["containers", "applications", "delete", "--force"],
   },
   queue: {
     list: ["queues", "list"],
-    paged: true,
+    page: numbered(100),
     name: "queue_name",
     id: "queue_id",
     del: ["queues", "delete", "--force"],
   },
   database: {
     list: ["d1", "list"],
-    paged: true,
+    page: numbered(100),
     name: "name",
     id: "uuid",
     del: ["d1", "delete", "--force"],
   },
   "KV namespace": {
     list: ["kv", "namespaces", "list"],
-    paged: true,
+    page: numbered(100),
     name: "title",
     id: "id",
     del: ["kv", "namespaces", "delete", "--force"],
   },
   bucket: {
     list: ["r2", "buckets", "list", "--name-contains", `${prefix}-`],
-    paged: false,
+    page: (_, last) => [
+      ...["--per-page", "1000"],
+      ...(last === undefined ? [] : ["--start-after", last]),
+    ],
     name: "name",
     id: "name",
     del: ["r2", "buckets", "delete", "--force"],
   },
   "API token": {
     list: ["accounts", "tokens", "list"],
-    paged: false,
+    page: numbered(50),
     name: "name",
     id: "id",
     del: ["accounts", "tokens", "delete", "--force"],
@@ -166,27 +173,25 @@ export async function listAll(
   run: Run,
   l: Listing,
 ): Promise<{ name: string; id: string; row: Row }[]> {
-  const rows: Row[] = [];
-  for (let page = 1; ; page++) {
-    const args = [
-      ...l.list,
-      ...(l.paged ? ["--page", String(page), "--per-page", "100"] : []),
-    ];
-    const r = await run(args);
+  // Until a page brings nothing new, not until a short one: how many a page holds is Cloudflare's to say.
+  const found = new Map<string, { name: string; id: string; row: Row }>();
+  let last: string | undefined;
+  for (let n = 1; ; n++) {
+    const r = await run([...l.list, ...(l.page?.(n, last) ?? [])]);
     if (r.code !== 0)
       throw new Error(`cf ${l.list.join(" ")}: ${said(r).trim()}`);
     const got = parse(r, `cf ${l.list.join(" ")}`) as
       | Row[]
       | { buckets: Row[] };
-    const batch = Array.isArray(got) ? got : got.buckets;
-    rows.push(...batch);
-    if (!l.paged || batch.length < 100) break;
+    const before = found.size;
+    for (const row of Array.isArray(got) ? got : got.buckets) {
+      last = String(row[l.name]);
+      const id = String(row[l.id]);
+      found.set(id, { name: last, id, row });
+    }
+    if (l.page === undefined || found.size === before)
+      return [...found.values()];
   }
-  return rows.map((r) => ({
-    name: String(r[l.name]),
-    id: String(r[l.id]),
-    row: r,
-  }));
 }
 
 export interface RemovePorts {
