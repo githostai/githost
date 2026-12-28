@@ -734,8 +734,12 @@ export interface NeedSaid {
   /** The one place to put it right for all of them, where there is one: a computer, or where a key or sign-in is saved. */
   readonly at:
     | Extract<Trouble["act"], { readonly kind: "computer" | "key" | "sign-in" }>
-    /** A computer that was removed has no page: the list it was on says when it went, and why. */
-    | { readonly kind: "computers"; readonly org: string | null }
+    /** A computer that was removed has no page: the list it was on says when it went, and why, and adds one. */
+    | {
+        readonly kind: "computers";
+        readonly id: string;
+        readonly org: string | null;
+      }
     | null;
 }
 
@@ -800,7 +804,11 @@ export function needSaid(
     at:
       group.machine !== null
         ? group.why === "computer-removed"
-          ? { kind: "computers", org: group.machine.owner }
+          ? {
+              kind: "computers",
+              id: group.machine.id,
+              org: group.machine.owner,
+            }
           : { kind: "computer", id: group.machine.id, org: group.machine.owner }
         : act?.kind === "key" || act?.kind === "sign-in"
           ? act

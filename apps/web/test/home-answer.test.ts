@@ -1189,7 +1189,7 @@ void test("agents whose computer was removed lead to the list that says why, as 
     "mara",
     when,
   );
-  assert.deepEqual(said?.at, { kind: "computers", org: null });
+  assert.deepEqual(said?.at, { kind: "computers", id: "r1", org: null });
   assert.match(said?.detail ?? "", /turning it on won't bring them back/);
 });
 

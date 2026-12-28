@@ -15,6 +15,9 @@ import { codespaceSecretsPath, needsPath, plural, restartedPath, runnersPath } f
 import { flash } from "../../lib/page";
 import { pressed } from "../../lib/press";
 import Layout from "../../layouts/Layout.astro";
+import { viewerRef } from "../../lib/account/read";
+import { goneWords } from "../../lib/account/removed-words";
+import { runnersAndRemoved } from "../../lib/account/runners";
 
 const { services, me } = Astro.locals;
 // Under /agents/, which an agent's public profile shares, so the middleware lets a stranger through:
@@ -44,8 +47,11 @@ const rest = found === undefined ? 0 : Math.max(0, found.said.count - found.agen
 const at = found?.said.at ?? null;
 const first = at === null ? null
   : at.kind === "computer" ? { text: "See the computer", href: runnersPath(at.org, at.id) }
-  : at.kind === "computers" ? { text: "See when it was removed, and why", href: `${runnersPath(at.org)}#removed-h` }
+  : at.kind === "computers" ? { text: "Add a computer", href: `${runnersPath(at.org)}#add-computer` }
   : { text: at.kind === "key" ? "Save a new key or sign-in" : "Save a new sign-in", href: codespaceSecretsPath(at.kind === "key" ? at.org : null) };
+/** The reader's own computer that was removed under them, by its name and with what ended it. Unread, the sentence above says the rest. */
+const gone = at?.kind !== "computers" || at.org !== null ? undefined
+  : (await runnersAndRemoved(services, { id: viewerRef(services).accountId, login: me.name }).catch(() => undefined))?.removed.find((r) => r.id === at.id);
 /** Its own address, with the cause an older link left out. */
 const page = found === undefined ? here : needsPath(need, found.why);
 /** Those one press restarts: running, and hearing nothing for too long to come back by themselves, where that's the reader's to do. */
@@ -70,7 +76,7 @@ const title = over ? `${only ?? "None of them"} ${only === undefined ? "needs" :
     </>
   ) : (
     <>
-      <PageHeader title={title} description={over ? (only === undefined ? "They were restarted, or they get their messages again." : "It was restarted, or it gets its messages again.") : (found.said.detail ?? undefined)} />
+      <PageHeader title={title} description={over ? (only === undefined ? "They were restarted, or they get their messages again." : "It was restarted, or it gets its messages again.") : gone !== undefined ? `${goneWords(gone)} Turning it on won't bring ${found.said.count === 1 ? "the agent" : "them"} back. Add it again, or start the ${found.said.count === 1 ? "agent" : "agents"} on another one.` : (found.said.detail ?? undefined)} />
       <div class="nd">
         {first !== null && (
           <div class="nd-first">
