@@ -75,6 +75,36 @@ const row = (
   closes: undefined,
   ...over,
 });
+const waitedForYou: NonNullable<LedAgent["rests"]> = {
+  words: "Waiting for you",
+  since: 1,
+  happened: false,
+  // As one that asked in a comment stands: asking, and not at rest for them.
+  forReader: false,
+  ended: true,
+  wrote: null,
+  itsWords: null,
+  word: null,
+};
+void test("one whose question the reader has answered or closed doesn't say that it waits for them (githost#1160)", () => {
+  const says = (answered: boolean) =>
+    yoursOf({
+      waiting: [],
+      agents: [
+        agent("mara/hall", {
+          goal: goal("A shorter page"),
+          rests: waitedForYou,
+          wroteBack: { id: 1, at: 9, answered },
+        }),
+      ],
+      done: [],
+      left: [],
+      said: new Map(),
+    }).map((r) => [r.came, r.says]);
+  assert.deepEqual(says(true), [["going", "You answered"]]);
+  assert.deepEqual(says(false), [["going", "You closed its question"]]);
+});
+
 const leftOff: NonNullable<LedAgent["rests"]> = {
   words: "Left off with its goal not done",
   since: 7,

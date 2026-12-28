@@ -1366,7 +1366,7 @@ describe("an ask by an agent that's gone (githost#873)", () => {
     await settle(OWNER);
   });
 
-  it("ends its questions to people too, more than a page of them, but not where another agent waits for the same answer (githost#886)", async () => {
+  it("ends its questions to people too, more than a page of them, and its own alone where another agent waits for the same answer (githost#886)", async () => {
     const agent = await makeAgent(await makeRepo());
     const other = await makeAgent(await makeRepo());
     // Issues 1 to 7 of a repository here; both asked on the last.
@@ -1409,7 +1409,7 @@ describe("an ask by an agent that's gone (githost#873)", () => {
           body.gone,
         ])
         .toSorted((x, y) => Number(x[2]) - Number(y[2])),
-    ).toEqual([1, 2, 3, 4, 5, 6].map((n) => [OWNER, agent.id, n, true]));
+    ).toEqual([1, 2, 3, 4, 5, 6, 7].map((n) => [OWNER, agent.id, n, true]));
   });
 
   it("closes a question its person won't answer: its agent hears that's no yes, and only that one ends, or all of them there (githost#886)", async () => {
@@ -1473,12 +1473,15 @@ describe("an ask by an agent that's gone (githost#873)", () => {
       await settle(OWNER);
     };
     await close({ asker: one.id, on: { repoId, number: 1 } });
-    // The other agent's stands, so the line in the person's Inbox does too.
+    // The other agent's stands, and the person's Inbox hears whose is over, or their Home would go on showing it (githost#1160).
     expect(await open()).toEqual([
       { asker: two.id, number: 1 },
       { asker: one.id, number: 2 },
     ]);
-    expect(judged).not.toHaveBeenCalled();
+    expect(
+      judged.mock.calls.map(([, , b]) => [b.from, b.number, b.closed]),
+    ).toEqual([[one.id, 1, true]]);
+    judged.mockClear();
     expect(told()).toEqual([
       [
         one.id,

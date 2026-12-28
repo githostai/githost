@@ -116,24 +116,16 @@ function selectAsked(
   ];
 }
 
-/** An agent's open questions here, the newest first: at most `limit`. `others`: another agent waits for the same answer. */
+/** An agent's open questions here, the newest first: at most `limit`. */
 function selectQuestionsOf(
   sql: SqlStorage,
   askerId: number,
   limit: number,
-): (Pick<AskedRow, "repoId" | "number" | "accountId"> & {
-  readonly others: number;
-})[] {
+): Pick<AskedRow, "repoId" | "number" | "accountId">[] {
   return sql
-    .exec<
-      Pick<AskedRow, "repoId" | "number" | "accountId"> & {
-        readonly others: number;
-      }
-    >(
-      "SELECT repo_id AS repoId, number, account_id AS accountId, EXISTS (" +
-        "SELECT 1 FROM mention_asked o INDEXED BY mention_asked_on WHERE o.repo_id = q.repo_id AND o.number = q.number " +
-        "AND o.account_id = q.account_id AND o.asks = 1 AND o.asker_id <> q.asker_id) AS others " +
-        "FROM mention_asked q INDEXED BY mention_asked_open WHERE asker_id = ? AND asks = 1 ORDER BY at DESC LIMIT ?",
+    .exec<Pick<AskedRow, "repoId" | "number" | "accountId">>(
+      "SELECT repo_id AS repoId, number, account_id AS accountId " +
+        "FROM mention_asked INDEXED BY mention_asked_open WHERE asker_id = ? AND asks = 1 ORDER BY at DESC LIMIT ?",
       askerId,
       limit,
     )
