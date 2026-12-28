@@ -32,14 +32,18 @@ export const KEY_FIELDS: ReadonlySet<string> = new Set([
 export const MOST_ALLOWED = 3;
 
 const EACH =
-  /([A-Z][^:;]*?|npm [^:;]*?) in (its (?:title|description|text|comment on [^;]+?)) line (\d+), which you can allow at https?:\/\/[^\s/]+\/([\w.-]+\/[\w.-]+)\/security\/secret-scanning\/unblock-secret\/([0-9A-Za-z]{27})/gu;
+  /([A-Z][^:;]*?|npm [^:;]*?) in (its (?:title|description|text|comment on [^;]+?)) line (\d+)(?=; |\. Take it out)/gu;
+const PLACE =
+  /https?:\/\/[^\s/]+\/([\w.-]+\/[\w.-]+)\/settings\/secrets\/actions\/new/u;
+const ALLOWED_BY = /\/unblock-secret\/([0-9A-Za-z]{27})/gu;
 
 /** The keys a refusal names, or undefined when it's about something else. */
 export function keysIn(why: string): KeysIn | undefined {
   if (!why.startsWith("Push protection refused this ")) return undefined;
   const found = [...why.matchAll(EACH)];
-  const repo = found[0]?.[4];
-  if (repo === undefined) return undefined;
+  const repo = PLACE.exec(why)?.[1];
+  if (repo === undefined || found.length === 0) return undefined;
+  const placeholders = [...why.matchAll(ALLOWED_BY)].map((m) => m[1] ?? "");
   return {
     keys: found.map(([, kind = "", where = "", line = ""]) => ({
       kind,
@@ -47,8 +51,7 @@ export function keysIn(why: string): KeysIn | undefined {
       line: Number(line),
     })),
     repo,
-    placeholders:
-      found.length > MOST_ALLOWED ? [] : found.map((m) => m[5] ?? ""),
+    placeholders: placeholders.length > MOST_ALLOWED ? [] : placeholders,
   };
 }
 

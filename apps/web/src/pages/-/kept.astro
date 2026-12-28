@@ -4,8 +4,10 @@
 // for directly it's not found.
 import Button from "../../components/Button.astro";
 import Flash from "../../components/Flash.astro";
+import { viewerCan } from "../../lib/can";
 import { KEPT_AS, TYPED, typedAgain } from "../../lib/kept-words";
 import { KEY_ALLOW, KEY_REPO, KEY_SEND, keysIn, NOT_A_KEY_PAGE } from "../../lib/key-in-words";
+import { readRepo } from "../../lib/repo/read";
 import { saysNotAllowed } from "../../lib/rule-words";
 import { SEND_ID, SENT_DO, SENT_MADE, SENT_PAGE, SENT_TO } from "../../lib/sent";
 import Layout from "../../layouts/Layout.astro";
@@ -27,6 +29,15 @@ const rowsFor = (v: string) => Math.min(Math.max(v.split("\n").length + 1, v.len
 const inArea = (v: string) => (/^\r?\n/.test(v) ? `\n${v}` : v);
 /** A key in it, which stopped it: said here in a person's words, and pointed out in their own. */
 const key = keysIn(kept.why);
+/** Whether they may save a key there: a link that opens nothing helps nobody. Its repository is read (2) only for a key. */
+let mayKeep = false;
+if (key !== undefined && !kept.signedOut)
+  try {
+    const found = await readRepo(Astro.locals.services, key.repo);
+    mayKeep = !found.moved && viewerCan(found.detail, "secrets:write");
+  } catch {
+    // Nothing told: no link.
+  }
 const keyed = (f: { name: string }): number[] =>
   key?.keys.filter((k) => k.where === (f.name === "title" ? "its title" : "its description") || (f.name !== "title" && k.where === "its text")).map((k) => k.line) ?? [];
 const signIn = `/signin?${new URLSearchParams({ next: kept.back })}`;
@@ -43,7 +54,7 @@ const signIn = `/signin?${new URLSearchParams({ next: kept.back })}`;
       : sends && stands ? <p>What you wrote is below, to copy. Sending it again works only once you're allowed to.</p>
       : posted !== undefined ? <p>Your new words are below. They can replace the ones that were {draft ? "added, or be added" : "posted, or be posted"} beside them.</p>
       : stopped ? <p>What you wrote is below, to change and {draft ? "add" : "post"} after all, or to copy.</p>
-      : key !== undefined ? <p>What you wrote is below. Take the key out, then send it again. If somebody asked you for the key, <a href={`/${key.repo}/settings/secrets/actions/new`} target="_blank">save it in its own place</a>, where nobody can read it.</p>
+      : key !== undefined ? <p>What you wrote is below. Take the key out, then send it again. {mayKeep && <>If somebody asked you for the key, <a href={`/${key.repo}/settings/secrets/actions/new`} target="_blank">save it in its own place</a>, where nobody can read it.</>}</p>
       : sends ? <p>What you wrote is below, to change and send again, or to copy.</p>
       : <p data-kept-there>What you wrote is below. Copy it, then {kept.signedOut ? <a href={signIn} target="_blank">sign in in a new tab</a> : <a href={kept.back} target="_blank">open the page in a new tab</a>} to use it there.{kept.secret && " The secret you typed isn't kept, so you'll need to type that again."}</p>}
     <form method="post" action={kept.action} class="stack">

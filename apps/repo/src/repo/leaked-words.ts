@@ -19,17 +19,22 @@ interface Written {
 
 const utf8 = new TextEncoder();
 
-/** The hashes of every key in `text`, githost's own and other services'. */
-async function hashesIn(text: string): Promise<Set<string>> {
+/** The hashes of every key in `text`, githost's own and other services', and whether it holds more than are told apart. */
+async function hashesIn(
+  text: string,
+): Promise<{ hashes: readonly string[]; more: boolean }> {
   const files = [{ path: "", content: utf8.encode(text) }];
   const [own, outside] = await Promise.all([
     Leaked.inFiles("", files),
     Leaked.outsideInFiles("", files),
   ]);
-  return new Set([
-    ...(own?.tokens ?? []).map((t) => t.hash),
-    ...outside.found.map((k) => k.hash),
-  ]);
+  return {
+    hashes: [
+      ...(own?.tokens ?? []).map((t) => t.hash),
+      ...outside.found.map((k) => k.hash),
+    ],
+    more: own?.more === true || outside.more,
+  };
 }
 
 /**
@@ -57,18 +62,27 @@ async function refuseInWords(
   if (own === null && outside.found.length === 0) return;
   // What the texts said before is read only here, since nearly none holds a key.
   const before = new Set<string>();
+  // One with too many to tell apart can still be edited, or nobody could take them out.
+  let many = false;
   for (const t of texts)
-    if (typeof t.was === "string")
-      for (const hash of await hashesIn(t.was)) before.add(hash);
+    if (typeof t.was === "string") {
+      const held = await hashesIn(t.was);
+      for (const hash of held.hashes) before.add(hash);
+      many ||= held.more;
+    }
   const tokens = (own?.tokens ?? []).filter((t) => !before.has(t.hash));
-  if (own !== null && (tokens.length > 0 || own.more))
-    throw await Leaked.refusal(access, { tokens, more: own.more }, what);
+  if (own !== null && (tokens.length > 0 || (own.more && !many)))
+    throw await Leaked.refusal(
+      access,
+      { tokens, more: own.more && !many },
+      what,
+    );
   const { accountId } = acting.actor;
   const refusal = await Leaked.outsideRefusal(
     access,
     {
       found: outside.found.filter((k) => !before.has(k.hash)),
-      more: outside.more,
+      more: outside.more && !many,
     },
     // A job and a mod have no account to take a bypass with.
     accountId === JOB_ID || accountId === MODS_ID ? null : accountId,

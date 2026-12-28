@@ -38,6 +38,7 @@ import { rank, type Role } from "../repo/actions.ts";
 import type { Answer as CanAnswer } from "../repo/can.ts";
 import type * as Notify from "../notify/notify.ts";
 import * as NotifyStands from "../notify/notify-stands.ts";
+import type * as LeakedWords from "../repo/leaked-words.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as IssuesChecklist from "./issues-checklist.ts";
 import * as Issues from "./issues.ts";
@@ -2438,6 +2439,39 @@ function deleteRevision(
 }
 
 /**
+ * What a restore would show everybody again, beside what shows now (repo/leaked-words.ts): a title's, a description's or
+ * a comment's words. A deleted comment shows nothing. Empty for anything else, or no such version.
+ */
+function restoredWords(
+  access: Repo.ContextAccess,
+  { thingId, version }: Issues.Restore,
+): readonly LeakedWords.Written[] {
+  const { sql } = access.context;
+  const [kind, idText, part] = thingId.split("/");
+  const id = Number(idText);
+  const kept = readVersion(sql, IssuesSql.VERSIONS_TABLE, thingId, version);
+  if (kept === undefined) return [];
+  const prior: unknown = JSON.parse(kept.prior);
+  if (kind === "issue" && (part === "title" || part === "body")) {
+    const row = IssuesSql.selectRow(sql, id);
+    return [
+      part === "title"
+        ? { where: "its title", now: text(prior, part), was: row?.title }
+        : { where: "its description", now: text(prior, part), was: row?.body },
+    ];
+  }
+  if (kind !== "comment") return [];
+  const row = IssuesSql.selectShownCommentRow(sql, id);
+  return [
+    {
+      where: "its text",
+      now: text(prior, "body"),
+      was: row?.deletedAt === null ? row.body : undefined,
+    },
+  ];
+}
+
+/**
  * POST …/versions/:v/restore: bring a prior version back as the current value, through the same
  * rules as the change it undoes (so who may restore is who may make the change). The restore is a
  * new version itself ("restore v<N>"); history is never rewritten.
@@ -3096,6 +3130,7 @@ export {
   deleteLabel,
   saveMilestone,
   deleteMilestone,
+  restoredWords,
   restoreVersion,
   deleteRevision,
   sweep,

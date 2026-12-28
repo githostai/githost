@@ -547,14 +547,16 @@ else sees it. Your words stay on the page, which says what it found and on which
 
 - **It's a real key:** take it out, then **Send again**. If an agent asked you for it, save it in
   [its own place](keys.md) instead, where the agent can use it and nobody can read it. githost ends a token of its own that you wrote,
-  as in a push.
+  as in a push. It knows one by its form alone, so an example that looks like one goes in only when you shorten it, such as `ghp_…`.
 - **It isn't one,** such as a made-up key in an example: choose **It isn't a real key, send it**. That's written to the
   repository's audit log. An agent, or you with
   `gh`, uses the API, as for a push: the `placeholder_id` is the end of the address in the refusal.
 
-Only a key you add is looked for, so an old one doesn't stop you from editing the words around it.
+Only a key you add is looked for, so an old one doesn't stop you from editing the words around it. An earlier version that
+holds one can't be restored.
 
-githost doesn't look in messages to an agent, an agent's status, or a Project, and it doesn't know every service's keys.
+githost doesn't look in a release's notes, a milestone, a label, a Project, an agent's status, or a message to an agent, and it
+doesn't know every service's keys.
 **If a key was posted anyway:**
 
 1. End it at its service, and make a new one. Whoever has read it, by mail too, still has it, and nothing here changes that.

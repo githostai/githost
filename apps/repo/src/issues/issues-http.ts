@@ -1624,6 +1624,15 @@ async function routeIssues(
         access,
         thingActionFor(access, restore.thingId, "issues:write", "pulls:write"),
       );
+      // Only whoever may read the version is told what's in it; the restore refuses anybody else.
+      if (IssuesOps.mayReadHistory(access, acting, restore.thingId))
+        await LeakedWords.refuseInWords(
+          access,
+          acting,
+          "this version",
+          IssuesOps.restoredWords(access, restore),
+          now,
+        );
       IssuesOps.restoreVersion(access, acting, restore, now);
       return noContent();
     }

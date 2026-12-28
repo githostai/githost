@@ -3074,16 +3074,18 @@ export class RepoDomain {
         ? json({ reason: b.reason, expire_at: null, token_type: "stripe" })
         : json({ type: "not-found", message: "Not Found" }, 404);
     }
+    const wrote = /^\/issues(?:\/5)?$/.test(new URL(request.url).pathname)
+      ? "its description"
+      : "its text";
     if (
-      request.method === "POST" &&
+      (request.method === "POST" || request.method === "PATCH") &&
       !this.allowed &&
-      new URL(request.url).pathname === "/issues/5/comments" &&
       (await request.clone().text()).includes(KEYED)
     )
       return json(
         {
           type: "credential-found",
-          message: `Push protection refused this comment, and none of it was kept: it holds another service's key: Stripe API Key in its text line 2, which you can allow at https://githost.test/acceptance/atlas/security/secret-scanning/unblock-secret/${KEYED_AT}. Remove it, or allow it and try again. If it's live, end it where it was made, since it has left where it was kept: https://dashboard.stripe.com/apikeys.`,
+          message: `Push protection refused this comment, and none of it was kept: it holds another service's key: Stripe API Key in ${wrote} line 2. Take it out, then try again. A key that's needed goes in the repository's secrets, where nobody can read it: https://githost.test/acceptance/atlas/settings/secrets/actions/new. If it's live, end it where it was made, since it has left where it was kept: https://dashboard.stripe.com/apikeys. Only if it's made up, as in an example, allow it and send the same again: https://githost.test/acceptance/atlas/security/secret-scanning/unblock-secret/${KEYED_AT}`,
         },
         422,
       );

@@ -1260,6 +1260,15 @@ async function routePulls(
     case "POST /pulls/versions/restore": {
       const restore = Parse.parseRestore(await readBody(request));
       const acting = await writer(access, "pulls:write");
+      // Only whoever may read the version is told what's in it; the restore refuses anybody else.
+      if (PullsOps.mayReadHistory(access, acting, restore.thingId))
+        await LeakedWords.refuseInWords(
+          access,
+          acting,
+          "this version",
+          PullsOps.restoredWords(access, restore),
+          now,
+        );
       PullsOps.restoreVersion(access, acting, restore, now);
       return noContent();
     }

@@ -11,12 +11,14 @@ import { allowSecret } from "../../lib/repo/secret-scanning";
 import { ownPath } from "../../lib/sent";
 
 const s = Astro.locals.services;
-if (Astro.request.method !== "POST" || s.viewerId === null) return Astro.rewrite("/404");
+if (Astro.request.method !== "POST") return Astro.rewrite("/404");
 const form = await Astro.request.formData();
 const to = ownPath(formText(form, KEY_SEND));
 const repo = formText(form, KEY_REPO);
 const allowed = allowedOf(formText(form, KEY_ALLOW));
 if (to === undefined || allowed === undefined || !/^[\w.-]+\/[\w.-]+$/.test(repo)) return Astro.rewrite("/404");
+// Signed out since: their words are kept, as from the form itself.
+if (s.viewerId === null) return Astro.redirect(`/signin?${new URLSearchParams({ next: to })}`, 303);
 const found = await load(Astro, async () => {
   const r = await readRepo(s, repo);
   return r.moved ? readRepo(s, r.fullName) : r;

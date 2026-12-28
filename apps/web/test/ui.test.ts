@@ -5695,12 +5695,16 @@ void describe("server rendering", () => {
   });
 
   void test("a comment refused for a key keeps its words, says where, and goes in once it's said not to be one", async () => {
-    const send = (to: string, fields: Record<string, string>) =>
+    const send = (
+      to: string,
+      fields: Record<string, string>,
+      session: string | null = SESSION,
+    ) =>
       fetch(base + to, {
         method: "POST",
         redirect: "manual",
         headers: {
-          cookie: `githost_session=${SESSION}`,
+          ...(session === null ? {} : { cookie: `githost_session=${session}` }),
           origin: base,
           "sec-fetch-dest": "document",
           "content-type": "application/x-www-form-urlencoded",
@@ -5736,16 +5740,23 @@ void describe("server rendering", () => {
       key_allow: field("key_allow"),
     };
     assert.equal(fields.key_send, at);
-    // Elsewhere than on githost, a list nobody was given, or no session: nothing is sent on.
+    // Elsewhere than on githost, or a list nobody was given: nothing is sent on.
     for (const wrong of [
       { key_send: "https://example.com/" },
       { key_send: "//example.com/" },
+      { key_send: "/\t/example.com/" },
+      { key_send: "/\t\\example.com/" },
+      { key_send: "/.//example.com/" },
       { key_allow: "a,b" },
     ]) {
       const res = await send("/-/not-a-key", { ...fields, ...wrong });
       assert.equal(res.headers.get("location"), null);
       assert.ok(res.status >= 400);
     }
+    // Signed out since: nothing is allowed, and the words are still there.
+    const out = await send("/-/not-a-key", fields, null);
+    assert.equal(out.status, 401);
+    assert.match(await out.text(), /MADE-UP-KEY<\/textarea>/);
     const on = await send("/-/not-a-key", fields);
     assert.equal(on.status, 307);
     assert.equal(on.headers.get("location"), at);

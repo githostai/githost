@@ -347,13 +347,11 @@ async function outsideRefusal(
     const kind = kindOf(k.type);
     const where =
       k.path === null ? "in its message" : `in ${k.path} line ${k.line}`;
-    return (
-      `${kind?.name ?? k.type} ${where}` +
-      (k.placeholder === null
-        ? ""
-        : `, which you can allow at ${page(k.placeholder)}`)
-    );
+    return `${kind?.name ?? k.type} ${where}`;
   });
+  const allow = placed.flatMap((k) =>
+    k.placeholder === null ? [] : [page(k.placeholder)],
+  );
   const ends = [...new Set(placed.map((k) => kindOf(k.type)?.end))].flatMap(
     (end) => (end === undefined ? [] : [end]),
   );
@@ -363,10 +361,17 @@ async function outsideRefusal(
     message:
       `Push protection refused ${what}, and none of it was kept: it holds another service's key: ${each.join("; ")}` +
       (scanned.more ? "; and more beyond these, so none can be allowed" : "") +
-      ". Remove it, or allow it and try again. " +
+      ". Take it out, then try again. " +
+      (owner === undefined
+        ? ""
+        : `A key that's needed goes in the repository's secrets, where nobody can read it: ${origin}/${owner}/${repo.name}/settings/secrets/actions/new. `) +
       (ends.length === 0
         ? ""
-        : `If it's live, end it where it was made, since it has left where it was kept: ${ends.join(", ")}.`),
+        : `If it's live, end it where it was made, since it has left where it was kept: ${ends.join(", ")}.`) +
+      // Last, and only for what it's for: a small agent does what it reads first.
+      (allow.length === 0
+        ? ""
+        : ` Only if it's made up, as in an example, allow it and send the same again: ${allow.join(" , ")}`),
   });
 }
 

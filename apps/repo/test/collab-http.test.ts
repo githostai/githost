@@ -7661,6 +7661,8 @@ describe("what a reader may not change on a pull request", () => {
 });
 
 describe("a key in what somebody writes (githost#1168)", () => {
+  /** Signed in, with no part in the repository or the comment. */
+  const STRANGER = 987_654;
   // Made up as the test runs, so no scanner takes this file for a leak.
   const KEY = "sk_live_" + "aB3dE5fG7hJ9kLmNpQrStUvW";
   const OTHER_KEY = "sk_live_" + "zY8xW6vU4tS2rQpNmLkJhGfE";
@@ -7812,5 +7814,17 @@ describe("a key in what somebody writes (githost#1168)", () => {
     expect((await edit(HOLDS + "\n" + OTHER_KEY)).status).toBe(422);
     expect((await edit("Taken out")).status).toBe(200);
     expect((await edit(HOLDS)).status).toBe(422);
+    // Nor is it shown to everybody again by a restore, and only somebody who may read the history hears what's in it.
+    const restore = (who: number) =>
+      call(stub, who, "POST", "/issues/versions/restore", {
+        thingId: `comment/${String(commentId)}`,
+        version: 2,
+      });
+    const back = await restore(OWNER);
+    expect(back.status).toBe(422);
+    expect(messageOf(back)).toContain("Stripe API Key in its text line 2");
+    const stranger = await restore(STRANGER);
+    expect(stranger.status).toBe(403);
+    expect(messageOf(stranger)).not.toContain("Stripe");
   });
 });

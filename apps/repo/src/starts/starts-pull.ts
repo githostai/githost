@@ -13,6 +13,7 @@ import { isStarts } from "../refs/refs.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import { actingOf } from "../repo/acting.ts";
 import { canOrProgram } from "../repo/program.ts";
+import * as LeakedWords from "../repo/leaked-words.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as StartsGuide from "./starts-guide.ts";
 import type * as Starts from "./starts.ts";
@@ -47,6 +48,17 @@ async function open(
   const acting = actingOf(access, await canOrProgram(access, "pulls:write"));
   const held = PullsSql.selectNewestFrom(sql, entity.repoId, branch);
   if (held !== undefined) return { number: held };
+  // The description quotes what the person asked for.
+  await LeakedWords.refuseInWords(
+    access,
+    acting,
+    "this pull request",
+    [
+      { where: "its title", now: title },
+      { where: "its description", now: says },
+    ],
+    now,
+  );
   if (RefsSql.select(sql, "refs/heads/" + branch) === undefined)
     await CommitsOps.commitFiles(
       access,
