@@ -253,6 +253,7 @@ function askShown(
   return {
     kind: c.kind,
     key: row.key,
+    ...(row.threadId === null ? {} : { thread: row.threadId }),
     repo: repoOf(row.repo),
     subject,
     reason: row.reason,

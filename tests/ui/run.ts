@@ -200,7 +200,9 @@ const UI_NOW = process.env.UI_NOW;
 const readAt = given(UI_NOW) ? Date.parse(UI_NOW) : undefined;
 // Pages measured at once in each of the four views (light and dark, 1440 and 390). The DOM checks
 // share nothing between pages; a capture uses the window's one screencast, so shooting goes one by one.
-const CONCURRENCY = given(RULE) ? 6 : 1;
+// Three in each of the four views, so twelve at once. With six, a GitHub machine (4 cores) fell so far behind that a script
+// waited 12 s for one of the browser's connections, and a page 10 s for its answer. Three took no longer in all.
+const CONCURRENCY = given(RULE) ? 3 : 1;
 /** Run `work` over `items`, at most `n` at a time. */
 async function pool<T>(
   items: readonly T[],

@@ -3039,6 +3039,13 @@ export class GoalCheck {
   private nudged = false;
   /** The nudge went in as a prompt of its own (look), not by keeping a turn going. */
   private prompted = false;
+  /**
+   * That nudge came before it had done anything on a goal just set: the goal's own words were still on their way. What
+   * follows is its work, and where that stops, it's nudged as after any (githost#1161).
+   */
+  private early = false;
+  /** The version of the goal it last stopped with. */
+  private goalSeen: number | undefined;
   private running = false;
   /** As its last turn left this computer: work of its own here still holds it. */
   private left: Machine = { background: false };
@@ -3109,6 +3116,8 @@ export class GoalCheck {
     this.prompted = false;
     this.usedTool = false;
     if (nudged && !usedTool) this.toolless++;
+    const worked = this.early && usedTool;
+    this.early = false;
     let end: TurnEnd | undefined;
     try {
       end = parseTurnEnd(
@@ -3122,17 +3131,20 @@ export class GoalCheck {
     }
     if (end === undefined) return undefined;
     this.open = end.questions ?? [];
+    const justSet = end.goal?.version !== this.goalSeen;
+    this.goalSeen = end.goal?.version;
     // Answered already, or never githost's to ask: a later question of another conversation's isn't this one's.
     if (!end.waiting.some((w) => w.on === "permission")) this.newlyPut = false;
     const verdict = continueOrRest({
       ...end,
       ...machine,
-      nudged,
+      nudged: nudged && !worked,
       toolless: this.toolless,
     });
     if (end.goal === undefined || verdict === "none") return undefined;
     if (verdict === "continue") {
       this.nudged = true;
+      this.early = justSet && !usedTool;
       return renderNudge(
         end.goal,
         left.background ? LONG_COMMAND : undefined,

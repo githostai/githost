@@ -36,6 +36,7 @@ void test("the person asks in their own words, and githost says how, what to wai
     /`gh workflow run online\.yml --ref main -R githost\.example\/ada\/shop`/,
   );
   assert.match(githost, /Nothing else on `main` is waiting/);
+  assert.doesNotMatch(githost, /keep one/);
   assert.ok(
     githost.includes(
       `\`watch\` with \`repo\`: "ada/shop", \`live\`: "${"3".repeat(40)}", an \`id\` and a \`why\``,
@@ -72,6 +73,8 @@ void test("what goes out with it is in what the person asks, and in what the age
       ),
       githost,
     );
+    // Without it, an agent that kept one back told nobody that it still has to go on (githost#1136).
+    assert.match(githost, /keep one of them back, .* on its own pull request/);
   }
 });
 

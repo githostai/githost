@@ -1339,6 +1339,43 @@ void test("what an old status waits for is said to be done, once it is (githost#
   assert.deepEqual(doneSince(null, links), []);
 });
 
+void test("the row of a lead whose helpers work doesn't say that it left off (githost#1164)", () => {
+  const lead = row(1, 9);
+  const goal = held("idle").held;
+  assert.ok(goal != null);
+  const atRest = {
+    ...lead,
+    held: { ...goal, idleSince: 60_000 },
+    run: { ...lead.run, resting: 60_000 },
+  };
+  const words = (...teams: { accountId: number; working: boolean }[]) =>
+    ledOf(
+      [
+        {
+          agents: [atRest],
+          more: false,
+          quiet: 0,
+          quietIds: [],
+          whole: true,
+          teams,
+          away: [],
+          finished: [],
+          opened: [],
+        },
+      ],
+      "ada",
+      1,
+      LED_SHOWN,
+      10 * 60_000,
+    ).agents[0]?.rests?.words;
+  assert.equal(words(), "Left off with its goal not done");
+  assert.equal(
+    words({ accountId: 1, working: false }),
+    "Left off with its goal not done",
+  );
+  assert.equal(words({ accountId: 1, working: true }), "Stopped for now");
+});
+
 void test("the teams of leads left out for being still are looked at too, and one at work settles it (githost#157)", () => {
   const of = (...teams: (boolean | null)[]) => {
     const led = ledOf(

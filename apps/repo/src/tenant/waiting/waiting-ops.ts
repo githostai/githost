@@ -148,7 +148,9 @@ interface Word {
 /**
  * `GET /waiting`: what the agent acting waits on here, at its home or at another owner's. There, only
  * in repositories it reads now: it may have been taken off one since, and then that one's reviews and
- * checks aren't its to hear of. A word to an agent that has retired waits on nobody (githost#878).
+ * checks aren't its to hear of. A word to an agent that has retired waits on nobody (githost#878). Nor does one that asks
+ * nothing of an agent it leads: "no action needed" kept a lead that had finished from being asked about its goal
+ * (githost#1161), and that agent's work counts by its own goal (selectWorkingFor).
  */
 function waiting(access: Tenant.ContextAccess, now: number): Waiting.Waiting {
   const { sql, entity } = access.context;
@@ -190,7 +192,15 @@ function waiting(access: Tenant.ContextAccess, now: number): Waiting.Waiting {
   const retired = DirectorySql.selectRetired(sql, [
     ...new Set(all.map((w) => w.account).filter(isAgentId)),
   ]);
-  const words = all.filter((w) => !retired.has(w.account));
+  const agents = all.flatMap((w) =>
+    w.asks !== true && isAgentId(w.account) ? [w.account] : [],
+  );
+  const led = atHome
+    ? ListingSql.selectLed(sql, id, [...new Set(agents)])
+    : new Set<number>();
+  const words = all.filter(
+    (w) => !retired.has(w.account) && (w.asks === true || !led.has(w.account)),
+  );
   const facts: Waiting.Fact[] = WaitingSql.selectOpenPulls(sql, id, MAX_PULLS)
     .filter((pull) => reads(pull.repoId))
     .flatMap(pending);

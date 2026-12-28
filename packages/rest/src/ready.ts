@@ -93,6 +93,8 @@ function askShape(
   said: Said,
 ): {
   readonly kind: AskKind;
+  /** Its thread in the caller's notifications, to mark read or done; null where it has none, or it isn't known here. */
+  readonly thread_id: string | null;
   readonly reason: string;
   readonly subject: {
     readonly title: string;
@@ -145,6 +147,7 @@ function askShape(
   });
   return {
     kind: a.kind,
+    thread_id: a.thread === undefined ? null : String(a.thread),
     reason: a.reason,
     subject: {
       title: a.subject.title,

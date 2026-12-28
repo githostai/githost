@@ -87,6 +87,24 @@ const waitedForYou: NonNullable<LedAgent["rests"]> = {
   itsWords: null,
   word: null,
 };
+void test("a lead that stopped while agents it started work hasn't left off (githost#1164)", () => {
+  const says = (team: LedAgent["team"]) =>
+    yoursOf({
+      waiting: [],
+      agents: [
+        agent("mara/lead", { goal: goal("Two sites"), rests: leftOff, team }),
+      ],
+      done: [],
+      left: [],
+      said: new Map(),
+    }).map((a) => [a.came, a.says]);
+  assert.deepEqual(says("working"), [
+    ["going", "Stopped for now, while agents it started work"],
+  ]);
+  for (const team of ["still", "unknown", null] as const)
+    assert.deepEqual(says(team), [["stopped", "Left off, and isn't done"]]);
+});
+
 void test("one whose question the reader has answered or closed doesn't say that it waits for them (githost#1160)", () => {
   const says = (answered: boolean) =>
     yoursOf({
@@ -198,7 +216,7 @@ void test("what ended without being done is there too, and says how (githost#113
       { day: "Last night", asked: [own ?? one] },
       { day: "Dec 20", asked: [own ?? one] },
     ]),
-    "you replaced 2.",
+    "You replaced 2.",
   );
   const [retired] = yoursOf({
     waiting: [],
@@ -243,6 +261,26 @@ void test("one its agent hasn't read isn't being worked on, though the agent is 
   assert.equal(
     counted(undefined, true, true),
     "1 is being worked on and 2 haven't begun.",
+  );
+});
+
+void test("one that hasn't started isn't counted as stopped (githost#1164)", () => {
+  const asked = (over: Partial<LedAgent>) =>
+    yoursOf({
+      waiting: [],
+      agents: [agent("mara/lamps", { goal: goal("New lamps"), ...over })],
+      done: [],
+      left: [],
+      said: new Map(),
+    });
+  const never = asked({ unstarted: true });
+  const left = asked({ rests: leftOff });
+  const counted = (...of: (typeof never)[]) =>
+    yoursWords([{ day: null, asked: of.flat() }]);
+  assert.equal(counted(never), "1 hasn't started.");
+  assert.equal(
+    counted(left, never, never),
+    "1 has stopped and 2 haven't started.",
   );
 });
 
