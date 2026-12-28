@@ -4123,6 +4123,15 @@ jobs:
         held.conclusion === "action_required" && runner.jobs.length === before,
         `held: ${JSON.stringify(held)}`,
       );
+      // The pull request's ref is here once the fork's commits are copied, which the parent does from its queue.
+      await until(
+        () =>
+          b.get(
+            `/acceptance/atlas/blob?ref=${encodeURIComponent(`refs/pull/${pr.number}/head`)}&path=outside.html`,
+          ),
+        (r) => r.status === 200,
+        "the fork's commits copied here",
+      );
       // The fork's page opens at this repository's address, and isn't said to be this repository's (githost#773).
       for (const [ref, says] of [
         [
@@ -4577,11 +4586,17 @@ jobs:
         },
       });
       const at = `${parent}/compare?base=main&head=${encodeURIComponent("ada:crossed-copy:main")}`;
-      const card = await b.get("/ada/crossed-copy");
-      expect(
-        card.html.includes(at.replace("&", "&amp;")) ||
-          card.html.includes(at.replace("&", "&#38;")) ||
-          card.html.includes(at),
+      // A comparison that takes longer than its page waits comes after the page (githost#796): asked again until it's in it.
+      await until(
+        async () => {
+          const { html } = await b.get("/ada/crossed-copy");
+          return (
+            html.includes(at.replace("&", "&amp;")) ||
+            html.includes(at.replace("&", "&#38;")) ||
+            html.includes(at)
+          );
+        },
+        (there) => there,
         "the card's count opens the parent's comparison",
       );
       // A branch just pushed to the fork is offered to the repository it was forked from.
