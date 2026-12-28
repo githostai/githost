@@ -389,9 +389,8 @@ export default async function walk(w: Walk): Promise<void> {
     runner: seed.runner?.token ?? "",
     sessions: seed.sessions,
   };
-  const other = Object.keys(seed.sessions).find((a) => a !== "ledger-check");
-  if (other === undefined) throw new Error("nobody else to write");
-  await tool(team, await sessionToken(team, other), "comment", {
+  // Still at work when the made-up day ends: most of the others' sessions are over by then.
+  await tool(team, await sessionToken(team, "agents-routes"), "comment", {
     repo: "harbor/host",
     number: issue,
     markdown:
