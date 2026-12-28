@@ -71,7 +71,7 @@ export async function readAskOnline(
     site: /^https?:\/\//i.test(there.environmentUrl)
       ? there.environmentUrl
       : undefined,
-    others: others?.length,
+    others: others?.map((o) => o.title),
   });
   return asked === undefined ? undefined : { ...asked, others };
 }

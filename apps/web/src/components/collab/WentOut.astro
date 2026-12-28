@@ -2,7 +2,8 @@
 /**
  * On a merged pull request's card, and a commit's page: whether the change is on its website yet, and where to open it (githost#1056), from
  * the deployments githost has a record of for the commit the merge made. The page keeps up, so it goes from "going out"
- * to "live" while somebody waits.
+ * to "went out" while somebody waits. It says no more than that: a later change may have taken this one off the page again,
+ * and an agent did just that with one its person didn't want out yet (githost#1136).
  *
  * One that isn't there yet says who put there what is, since that's whom to ask, and nobody could tell (githost#1136).
  *
@@ -34,7 +35,7 @@ const ICON = { waits: "clock", going: "clock", live: "check", failed: "x", over:
     <li class:list={["mb-out-i", `mb-out-${p.now}`]} data-live-key={`out:${p.environment.toLowerCase()}`}>
       <span class="mb-out-m" aria-hidden="true"><Icon name={ICON[p.now]} /></span>
       <p class="mb-out-t ink-links">
-        {p.now === "live" ? <><strong>It's live</strong> on {p.environment}.{p.open !== undefined && <>{" "}<a href={p.open.href} rel="nofollow noopener">Open {p.open.host}</a></>}</>
+        {p.now === "live" ? <><strong>It went out</strong> to {p.environment}{p.along !== true && <>{" "}<Time at={p.at} format="words" /></>}.{p.open !== undefined && <>{" "}<a href={p.open.href} rel="nofollow noopener">Open {p.open.host}</a></>}</>
           : p.now === "going" ? <><strong>It's going out</strong> to {p.environment} now.{p.log !== undefined && <>{" "}<a href={p.log} rel="nofollow noopener">See how it's going{on(p.log)}</a></>}</>
           : p.now === "waits" ? <><strong>It's waiting to go out</strong> to {p.environment}.{p.log !== undefined && <>{" "}<a href={p.log} rel="nofollow noopener">See what for{on(p.log)}</a></>}</>
           : p.now === "failed" ? <>{live ? <><strong>It didn't get</strong> to {p.environment}: putting it there failed.</> : <><strong>It's merged, but it isn't live:</strong> putting it on {p.environment} failed.</>} <a href={p.log ?? environmentPath(repo, p.environment)} rel="nofollow noopener">See what went wrong{p.log !== undefined && on(p.log)}</a></>

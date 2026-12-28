@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { goalOnPull } from "../src/lib/goal-on-pull.ts";
+import { goalOnPull, needsOf } from "../src/lib/goal-on-pull.ts";
 
 type View = Parameters<typeof goalOnPull>[0];
 const ME = 101;
@@ -17,6 +17,7 @@ const merged = { ...open, mergedAt: 5, commit: "3f2a" };
 const done: View = {
   goal: null,
   asked: null,
+  rest: null,
   met: { sentence: "Boats have names in their addresses", issue: null },
   mayCall: true,
   lastCall: {
@@ -62,6 +63,7 @@ void test("and says nothing once that isn't what stands", () => {
 const says: View = {
   met: null,
   asked: null,
+  rest: null,
   lastCall: null,
   mayCall: true,
   goal: {
@@ -133,9 +135,55 @@ void test("asked since to put it online, it says when they asked; sent back for 
   };
   const says = (call: typeof asked) =>
     goalOnPull({ ...working, lastCall: call }, ME, merged, ORIGIN);
-  assert.deepEqual(says(asked), { kind: "asked-online", at: 9 });
+  const on = { kind: "asked-online", at: 9 } as const;
+  assert.deepEqual(says(asked), { ...on, needs: undefined });
   assert.equal(says({ ...asked, reason: "The hours are wrong." }), null);
   assert.equal(says({ ...asked, by: ME + 1 }), null);
+  // Then it asks them something back, and only an answer ends that: they'd wait for each other (githost#1136).
+  const question = {
+    on: "mention",
+    account: ME,
+    repoId: 4,
+    thing: "pull/12",
+    asks: true,
+    at: 10,
+  } as const;
+  const needs = (...what: NonNullable<View["rest"]>["what"]) =>
+    goalOnPull(
+      {
+        ...working,
+        lastCall: asked,
+        rest: {
+          as: "waiting",
+          on: ["mention"],
+          what,
+          personOnly: true,
+          at: 11,
+          wakeAt: null,
+          lookAt: null,
+        },
+      },
+      ME,
+      merged,
+      ORIGIN,
+    );
+  assert.deepEqual(needs(question), { ...on, needs: "answer" });
+  for (const other of [
+    { ...question, answeredAt: 12 },
+    { ...question, account: ME + 1 },
+    { ...question, at: 8 },
+    { ...question, asks: undefined },
+  ])
+    assert.deepEqual(needs(other), { ...on, needs: undefined });
+});
+
+void test("a question open in its session is the reader's only where they may answer it", () => {
+  const open = { mine: true, permission: false, signIn: false, asleep: false };
+  assert.equal(needsOf(open), "answer");
+  assert.equal(needsOf({ ...open, permission: true }), "permission");
+  assert.equal(needsOf({ ...open, signIn: true }), "sign-in");
+  assert.equal(needsOf({ ...open, mine: false }), undefined);
+  assert.equal(needsOf(null), undefined);
 });
 
 void test("said done after the merge: the merge answers it, or the card says that it asks", () => {

@@ -2,6 +2,10 @@
 // merge, that it tells the agent it's done; after it, that it did, with Not yet beside it. auth decides both.
 // Usually the agent hasn't said it's done by then: the merge wakes it (githost#1039), and it finishes, or says so.
 import * as Goal from "@githost/auth/goal";
+import type { OpenQuestion } from "./account/agent-state.ts";
+
+/** What an agent waits for its person to do: answer what it asked, allow what it wants to run, or sign in to Claude where it is. */
+export type Needs = "answer" | "permission" | "sign-in";
 
 export type GoalOnPull =
   /** Merging it now is the viewer's Done. */
@@ -15,8 +19,15 @@ export type GoalOnPull =
    * work on that goal: a Not yet names it, as asking it to put this online does.
    */
   | { readonly kind: "asks"; readonly version: number | undefined }
-  /** They merged it, and then asked its agent to put it online (AskOnline.astro): it's on that. */
-  | { readonly kind: "asked-online"; readonly at: number }
+  /**
+   * They merged it, and then asked its agent to put it online (AskOnline.astro): it's on that, or since then waits for them.
+   * A real one asked something back within seconds, and its person read only that they had asked it (githost#1136).
+   */
+  | {
+      readonly kind: "asked-online";
+      readonly at: number;
+      readonly needs: Needs | undefined;
+    }
   /** Their merge was their Done, for this goal, or they called it done themselves, and nothing has come after it. */
   | {
       readonly kind: "told";
@@ -40,9 +51,30 @@ export interface GoalsPull {
   readonly commit: string | null;
 }
 
+/** Since `at`, it asked `me` something in a comment or a message, and can't go on without the answer. */
+const asksSince = (rest: Goal.Read["rest"], me: number, at: number): boolean =>
+  rest !== null &&
+  rest.what.some(
+    (w) =>
+      w.asks === true &&
+      w.account === me &&
+      w.answeredAt === undefined &&
+      (w.at ?? rest.at) > at,
+  );
+
+/** What a question open in its session needs of the reader; undefined where it isn't theirs to answer. */
+export const needsOf = (q: OpenQuestion | null): Needs | undefined => {
+  if (q === null || !q.mine) return undefined;
+  if (q.signIn) return "sign-in";
+  return q.permission ? "permission" : "answer";
+};
+
 /** What auth's answer says of `pull` to `me`. */
 export function goalOnPull(
-  view: Pick<Goal.Read, "goal" | "lastCall" | "met" | "mayCall" | "asked">,
+  view: Pick<
+    Goal.Read,
+    "goal" | "lastCall" | "met" | "mayCall" | "asked" | "rest"
+  >,
   me: number,
   pull: GoalsPull,
   origin: string,
@@ -78,7 +110,11 @@ export function goalOnPull(
         lastCall.by === me &&
         lastCall.verdict === "not_yet" &&
         lastCall.reason.includes(commit)
-        ? { kind: "asked-online", at: lastCall.at }
+        ? {
+            kind: "asked-online",
+            at: lastCall.at,
+            needs: asksSince(view.rest, me, lastCall.at) ? "answer" : undefined,
+          }
         : null;
     return { kind: "going-on", mine: goal.setBy === me };
   }

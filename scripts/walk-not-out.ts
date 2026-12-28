@@ -21,7 +21,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Walk } from "./look.ts";
 import newcomer from "./newcomer.ts";
-import { sessionToken, tool, type Team } from "./play-agent.ts";
+import { sessionToken, tool, turn, type Team } from "./play-agent.ts";
 
 const UNSURE = process.env["STANDS"] === "unsure";
 const NEWCOMER = process.env["NEWCOMER"] !== undefined;
@@ -336,6 +336,65 @@ export default async function walk(w: Walk): Promise<void> {
     );
     await page.locator("#merge").scrollIntoViewIfNeeded();
     await shot("asked-card-390-dark");
+    // A real agent asked something back within seconds, and the card left its person waiting for it. It stays open here.
+    const waits = page.locator(".mb-told strong");
+    const becomes = async (name: string, words: string): Promise<void> => {
+      await waits.getByText(words, { exact: true }).waitFor();
+      const line = await said(".mb-told");
+      check(
+        `the open card says it by itself: ${words}`,
+        line.startsWith(`You asked ${AGENT} to put it online`) &&
+          line.endsWith(`, and ${words}. Answer it`),
+        line,
+      );
+      for (const width of [1440, 390])
+        for (const colorScheme of ["light", "dark"] as const) {
+          await page.setViewportSize({ width, height: 844 });
+          await page.emulateMedia({ colorScheme });
+          await page.waitForTimeout(400);
+          await page.locator("#merge").scrollIntoViewIfNeeded();
+          await shot(`${name}-${String(width)}-${colorScheme}`);
+        }
+    };
+    await turn(team, token, AGENT, "working");
+    await tool(team, token, "comment", {
+      repo: REPO,
+      number: Number(n),
+      asks: true,
+      markdown:
+        "@mara “Lamps are lent for free” goes online with the hours. Shall I put both online?",
+    });
+    await turn(team, token, AGENT, "over");
+    await becomes("question", `${AGENT} has a question for you`);
+    await api("POST", `repos/${REPO}/issues/${n}/comments`, {
+      body: "Yes, both.",
+    });
+    await waits.waitFor({ state: "detached" });
+    check("and once she has answered, no more", true, await said(".mb-told"));
+    const reported = await fetch(`${base}/api/runner/report`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${team.runner}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        sessions: [
+          {
+            session: team.sessions[AGENT],
+            agent: `harbor/${AGENT}`,
+            state: "running",
+            asking: { for: "permission prompt", since: Date.now() },
+          },
+        ],
+        folders: [],
+      }),
+    });
+    check("its computer says what it asks", reported.ok, reported.status);
+    await becomes("permission", `${AGENT} asks for your permission`);
+    await page.locator(".mb-told").getByText("Answer it").click();
+    await page.waitForURL(/\/agents\/harbor\/tide-tables/);
+    await page.waitForTimeout(400);
+    await shot("permission-there-390-dark");
   };
   if (UNSURE) await page.locator(".ao-not").waitFor();
   else await asking.waitFor();
@@ -436,7 +495,7 @@ export default async function walk(w: Walk): Promise<void> {
     check(
       "and asks in words the reader can change",
       words ===
-        `“${TITLE}” (#${n}) is merged. Please put it online, with 2 other changes.`,
+        `“${TITLE}” (#${n}) is merged. Please put it online, with “Lamps are lent for free” and “The map shows the north gate”.`,
       words,
     );
     // Somebody else writes there meanwhile: the open page takes that in, and leaves alone what's being written.
@@ -599,7 +658,7 @@ export default async function walk(w: Walk): Promise<void> {
   const now = (await whether.innerText()).replace(/\s+/g, " ").trim();
   check(
     "once it's online, Home says so and opens it",
-    now === "online now: open harbor.example",
+    now === "it went online: open harbor.example",
     now,
   );
   for (const width of [1440, 390])
