@@ -166,4 +166,26 @@ export default async function walk(w: Walk): Promise<void> {
     );
   }
   await shot("opened-390-dark", true);
+
+  // Asked for something else, what it said of the photos would read as the answer to that.
+  const NEXT = "Say which course is nearly full";
+  await api("PUT", "/users/mara/studio-j/goal", { sentence: NEXT });
+  await page.waitForTimeout(4_000);
+  await page.goto(`${base}/`);
+  const card = page.locator(".hl-agent", { hasText: NEXT });
+  const says = (await card.innerText()).replace(/\s+/g, " ");
+  check(
+    "its card has the new request, and none of what it said before that",
+    says.includes("studio-j hasn't said anything since you asked.") &&
+      !says.includes("212 of the 340"),
+    says,
+  );
+  for (const width of [390, 1440])
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.emulateMedia({ colorScheme });
+      await page.waitForTimeout(400);
+      await card.scrollIntoViewIfNeeded();
+      await shot(`card-${String(width)}-${colorScheme}`);
+    }
 }
