@@ -317,20 +317,30 @@ function asideFrom(days: readonly AskedOn[]): string {
 export function yoursWords(days: readonly AskedOn[]): string {
   const asked = days.flatMap((d) => d.asked);
   // Counted by itself: "1 is being worked on" stood right above a row that said its agent hasn't begun on it.
-  const unbegun = asked.filter((a) => a.says === CAME.unbegun.says).length;
+  // And "1 has stopped" above one that never started (githost#1164).
+  const count = (is: CameOf): number =>
+    asked.filter((a) => a.says === is.says).length;
+  const apart: Partial<Record<Came, readonly [number, string]>> = {
+    going: [count(CAME.unbegun), "begun"],
+    stopped: [count(CAME.unstarted), "started"],
+  };
   const parts = ORDER.flatMap((c) => {
     const all = asked.filter((a) => a.came === c).length;
-    const n = c === "going" ? all - unbegun : all;
+    const [not, begun] = apart[c] ?? [0, ""];
+    const n = all - not;
     return [
       ...(n === 0
         ? []
         : [SAYS[c](n, asked) + (c === "aside" ? asideFrom(days) : "")]),
-      ...(c === "going" && unbegun > 0
-        ? [`${String(unbegun)} ${unbegun === 1 ? "hasn't" : "haven't"} begun`]
+      ...(not > 0
+        ? [`${String(not)} ${not === 1 ? "hasn't" : "haven't"} ${begun}`]
         : []),
     ];
   });
-  return parts.length < 2
-    ? `${parts.join("")}.`
-    : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1) ?? ""}.`;
+  const said =
+    parts.length < 2
+      ? parts.join("")
+      : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1) ?? ""}`;
+  // "you put aside 2" may be all there is to say.
+  return `${said.replace(/^./, (c) => c.toUpperCase())}.`;
 }

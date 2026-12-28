@@ -216,7 +216,7 @@ void test("what ended without being done is there too, and says how (githost#113
       { day: "Last night", asked: [own ?? one] },
       { day: "Dec 20", asked: [own ?? one] },
     ]),
-    "you replaced 2.",
+    "You replaced 2.",
   );
   const [retired] = yoursOf({
     waiting: [],
@@ -261,6 +261,26 @@ void test("one its agent hasn't read isn't being worked on, though the agent is 
   assert.equal(
     counted(undefined, true, true),
     "1 is being worked on and 2 haven't begun.",
+  );
+});
+
+void test("one that hasn't started isn't counted as stopped (githost#1164)", () => {
+  const asked = (over: Partial<LedAgent>) =>
+    yoursOf({
+      waiting: [],
+      agents: [agent("mara/lamps", { goal: goal("New lamps"), ...over })],
+      done: [],
+      left: [],
+      said: new Map(),
+    });
+  const never = asked({ unstarted: true });
+  const left = asked({ rests: leftOff });
+  const counted = (...of: (typeof never)[]) =>
+    yoursWords([{ day: null, asked: of.flat() }]);
+  assert.equal(counted(never), "1 hasn't started.");
+  assert.equal(
+    counted(left, never, never),
+    "1 has stopped and 2 haven't started.",
   );
 });
 
