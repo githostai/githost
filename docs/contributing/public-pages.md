@@ -21,10 +21,10 @@ The front page is served at `/` only to someone who isn't signed in (`strangerAt
 
 ## A change elsewhere can change these pages
 
-- **The front page's pictures are the product's own components.** The merge box, the team list, the
-  comments and the agent's header are the ones the real pages use, given made-up data from
-  `components/front/demo.ts`. That's how the page can say "this is the product". So after changing
-  `AgentHeader`, `AgentTreeList`, `MergeBox` or `Comment`, look at the front page too.
+- **The front page's pictures are the product's own components.** What each agent says, Home's list of
+  what you asked for, the comments and the agent's header are the ones the real pages use, given made-up
+  data from `components/front/demo.ts`. That's how the page can say "this is the product". So after
+  changing `AgentHeader`, `AgentStatus`, `Yours` or `Comment`, look at the front page too.
 - **The front page and /features share words.** The cards under "What githost does today" are the
   areas and claims in `features.ts`, and the button under them counts its lines. Adding a line changes
   the front page.
