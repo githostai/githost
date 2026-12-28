@@ -179,8 +179,9 @@ const silent = gone && status === null && lines.length === 0 && box === "";
       )}
       {!gone && words !== null && status !== null && !beforeAsked && <p class="on-stopped">{words.at !== null && status.at > words.at ? "After that, it gave its status:" : "Before that, its status was:"}</p>}
       {/* Words about another job, right under what they asked, were read as its answer (githost#1130). */}
+      {/* It may have commented or asked since, so only its status is said to be old. */}
       {status !== null && beforeAsked ? (
-        words === null && <p class="on-none ink-links">{short} hasn't said anything since you asked. It last said something <SaidAt login={login} at={status.at} session={status.session} />.</p>
+        words === null && <p class="on-none ink-links">No new status since you asked. The last one was <SaidAt login={login} at={status.at} session={status.session} />.</p>
       ) : status !== null ? (
         <>
           <WithLinks said={status} links={links}><div class:list={["on-text", { "on-old": !gone && words !== null }]}><StatusText text={status.text} home={status.issue?.repo} links={links} /></div></WithLinks>
