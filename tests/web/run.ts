@@ -6254,6 +6254,56 @@ jobs:
         (await answer(colleague.as, "scout")).includes(`${org}/scout`),
         "the colleague doesn't find it by its name, so the rest holds for nothing",
       );
+      // The reader's own agent, at work in the organization's repository: its goal is kept at the reader's home, not the
+      // organization's. It says what it was asked for however it's found, and to nobody else.
+      const own = await api<{ login: string; token: string }>(
+        "POST",
+        "/api/v3/user/agents",
+        { auth, body: { name: "pier-painter" } },
+      );
+      await grant(
+        `${org}/times`,
+        { name: own.login, token: own.token },
+        "push",
+        ada,
+      );
+      await api("PUT", `/api/v3/users/${encodeURIComponent(own.login)}/goal`, {
+        auth,
+        body: { sentence: "Give every gangway a lantern" },
+      });
+      await until(
+        () => answer(b, "lantern"),
+        (found) => found.includes(own.login),
+      );
+      for (const text of ["", "lantern", "painter"]) {
+        const { people } = JSON.parse(await answer(b, text)) as {
+          people: {
+            login: string;
+            asked?: { words: string; yours: boolean };
+          }[];
+        };
+        const it = people.filter((p) => p.login === own.login);
+        expect(
+          it.length === 1 &&
+            it[0]?.asked?.words === "Give every gangway a lantern" &&
+            it[0].asked.yours,
+          `ada's own agent, typing "${text}": ${JSON.stringify(people)}`,
+        );
+      }
+      for (const [who, as] of [
+        ["a colleague", colleague.as],
+        ["somebody from outside with triage", outside.as],
+      ] as const) {
+        expect(
+          (await answer(as, "lantern")) === (await answer(as, "zeppelin")),
+          `${who} finds ada's agent by what she asked it for`,
+        );
+        for (const text of ["", "painter"])
+          expect(
+            !(await answer(as, text)).includes("gangway"),
+            `${who} reads what ada asked her agent for`,
+          );
+      }
       // A name being spelled: a goal with one word of it isn't whose name it is.
       expect(
         (await answer(b, "winter-ferry")) === (await answer(b, "zeppelin")),
