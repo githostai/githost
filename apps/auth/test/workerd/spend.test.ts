@@ -1849,6 +1849,33 @@ describe("the engine's count, for an agent in githost's container", () => {
     expect(await spentNow()).toBe(200);
   });
 
+  it("counts a call once that waited for its budget, where its second copy was counted meanwhile", async () => {
+    await world();
+    await funded(1e6);
+    await metered();
+    const { since } = await inAgent(ACCOUNTS.agent, (context) =>
+      context.sql
+        .exec<{ since: number }>("DELETE FROM SpendsFrom RETURNING since")
+        .one(),
+    );
+    const one = used("c1", 10);
+    expect((await door(one)).status).toBe(200);
+    expect(await spentNow()).toBe(0);
+    await inAgent(ACCOUNTS.agent, (context) => {
+      context.sql.exec(
+        "INSERT INTO SpendsFrom (accountId, since, budgetId) VALUES (?, ?, ?)",
+        ACCOUNTS.agent,
+        since,
+        ACCOUNTS.agent,
+      );
+    });
+    // Handed over again under a new number, and counted at once; then the queue runs the first.
+    expect((await door({ ...one, seq: ++reports })).status).toBe(200);
+    expect(await spentNow()).toBe(200);
+    await runs(ACCOUNTS.agent, "budget/spend");
+    expect(await spentNow()).toBe(200);
+  });
+
   it("has no session to count on for an agent not in githost's container", async () => {
     await world();
     const r = await door(used("c1", 1));
