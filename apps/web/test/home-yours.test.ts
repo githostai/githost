@@ -172,7 +172,7 @@ void test("what ended without being done is there too, and says how (githost#113
 });
 
 void test("one its agent hasn't read isn't being worked on, though the agent is at work (githost#1130)", () => {
-  const says = (unread?: true) =>
+  const asked = (unread?: true) =>
     yoursOf({
       waiting: [],
       agents: [
@@ -184,9 +184,18 @@ void test("one its agent hasn't read isn't being worked on, though the agent is 
       done: [],
       left: [],
       said: new Map(),
-    }).map((a) => [a.came, a.says]);
+    });
+  const says = (unread?: true) => asked(unread).map((a) => [a.came, a.says]);
   assert.deepEqual(says(true), [["going", "Hasn't begun on it"]]);
   assert.deepEqual(says(), [["going", "Still being worked on"]]);
+  // The line above the list counts them as the rows say it.
+  const counted = (...of: (true | undefined)[]) =>
+    yoursWords([{ day: null, asked: of.flatMap((u) => asked(u)) }]);
+  assert.equal(counted(true), "1 hasn't begun.");
+  assert.equal(
+    counted(undefined, true, true),
+    "1 is being worked on and 2 haven't begun.",
+  );
 });
 
 void test("each thing asked for is there once, what waits for the reader first", () => {

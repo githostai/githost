@@ -182,6 +182,12 @@ export default async function walk(w: LiveWalk): Promise<void> {
       before.startsWith(`${SECOND} Hasn't begun on it`),
       before,
     );
+    const line = flat(await page.locator(".yr summary").innerText());
+    check(
+      "the line above the list counts it so too",
+      line.includes("hasn't begun") || line.includes("haven't begun"),
+      line,
+    );
     await hear(team, sums);
     await page.waitForTimeout(4_000);
     const after = await onHome("home-read", SECOND);
