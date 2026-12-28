@@ -655,7 +655,13 @@ happens when the computer goes offline, updating, and taking it off githost.
   The latest few that are done say whether they're online, where githost can tell. The list stays open when you come back to it.
   A job its agent was taken off before it was done is there too, for a week, and says so: **Not done: the agent was given another job**.
   Where you gave it that other job yourself, it says that instead, and isn't counted among those that have stopped.
-  What was done more than a week ago isn't in it: [search](search.md) finds that by your words.
+  What was done more than a week ago isn't in it. **Everything you've asked for**, under the list, has that too.
+
+- **See everything you've ever asked for.** **What you asked for**, on **Agents**, has every request you made of an agent yourself, however
+  long ago, with what came of it and what its agent last said. What isn't done comes first, those you asked last at the top,
+  so one you'd forgotten is there. Those you put aside yourself, by giving the agent another job or retiring it, are folded
+  under them. Then comes what's done, by the day it was. It covers your own agents and those of two of your organizations, and names any others.
+  To find one by its words, use the box at the top or [search](search.md).
 
 - **See what's left with you.** **Left with you**, on Home, has the jobs that are between you and an agent, though none of
   them waits. One is an agent you wrote to last whose goal isn't done: it read that and stopped, and goes on when you write to it
