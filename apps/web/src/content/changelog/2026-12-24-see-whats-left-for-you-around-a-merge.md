@@ -14,3 +14,6 @@ to tick, and once it's merged, the page shows what's still yours to do.
 
 An open box never holds up the merge. In a pull request you write yourself, put task lists under the headings **Before
 you merge** and **After you merge**.
+
+Since December 28, when an agent writes in its description that it guessed something and wants you to check it, githost asks the agent to put that over the
+merge button too, up to five of them. githost goes by the words the agent uses, so it can miss one.
