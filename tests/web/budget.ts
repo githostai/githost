@@ -649,17 +649,23 @@ export function pageRoutes(pagesDir: string) {
     const parts = (rest: string) => {
       const re = segs
         .map((s) =>
-          s.startsWith("[...")
-            ? rest
-            : s.startsWith("[")
-              ? "/[^/]+"
-              : "/" + s.replace(/[.*+?^${}()|[\]\\-]/g, "\\$&"),
+          // `[...slug].txt`: a parameter and an ending of its own, which an address has to have.
+          s.startsWith("[") && !s.endsWith("]")
+            ? `${s.startsWith("[...") ? "/.+" : "/[^/]+"}${s.slice(s.indexOf("]") + 1).replaceAll(".", "\\.")}`
+            : s.startsWith("[...")
+              ? rest
+              : s.startsWith("[")
+                ? "/[^/]+"
+                : "/" + s.replace(/[.*+?^${}()|[\]\\-]/g, "\\$&"),
         )
         .join("");
       return re === "" ? "/" : re;
     };
-    const rank = segs.map((s) =>
-      s.startsWith("[...") ? 2 : s.startsWith("[") ? 1 : 0,
+    // One with an ending goes just before the same without it.
+    const rank = segs.map(
+      (s) =>
+        (s.startsWith("[...") ? 2 : s.startsWith("[") ? 1 : 0) -
+        (s.startsWith("[") && !s.endsWith("]") ? 0.5 : 0),
     );
     return {
       file,
