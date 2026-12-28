@@ -540,6 +540,8 @@ export default async function walk(w: Walk): Promise<void> {
   await shot("agents-390-dark", true);
   // And much later: with more done since than a page holds, last evening's are a press further back.
   for (let n = 1; n <= 55; n++) {
+    // Two writes each, and githost takes 80 a minute from one person.
+    if (n % 30 === 1) await page.waitForTimeout(61_000);
     await api("PUT", "/users/harbor/tide-tables/goal", {
       sentence: `Paint the name on boat ${String(n)}`,
     });
