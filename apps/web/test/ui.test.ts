@@ -12799,7 +12799,7 @@ void describe("server rendering", () => {
       const paused = await get();
       assert.match(
         paused,
-        /Paused<[\s\S]*?mallory@example\.com[\s\S]*?nobody can sign in with it[\s\S]*?confirm=keep[\s\S]*?confirm=unlink/,
+        /Paused<[\s\S]*?mallory@example\.com[\s\S]*?Nobody can sign in with it while it's paused\.[\s\S]*?confirm=keep[\s\S]*?confirm=unlink/,
       );
       // Only the one in question can be kept.
       assert.doesNotMatch(paused, /confirm=keep[^"]*subject=1001/);
