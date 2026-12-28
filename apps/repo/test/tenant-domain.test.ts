@@ -14624,6 +14624,34 @@ describe("the feed and reviews, as a reader sees them", () => {
     await tell(wrote("orgAgent", 18, [], hours(0.0502)));
     expect(asks(await answer())).toEqual([]);
 
+    // A word that asks nothing of an agent it leads is no wait: its thanks to a person is left, or nothing (githost#1161).
+    // A question to that agent is one.
+    const led = (by: number | null): Promise<unknown> =>
+      runInDurableObject(
+        env.TenantDomain.getByName(home),
+        (_d: TenantDomain, state: DurableObjectState) =>
+          state.storage.sql
+            .exec(
+              "INSERT INTO agent_listing (account_id, login, name, path, creator_id, changed_at) VALUES (?, 'x/helper', '', '/1/', ?, 1) " +
+                "ON CONFLICT (account_id) DO UPDATE SET creator_id = excluded.creator_id",
+              A.orgAgent,
+              by,
+            )
+            .toArray(),
+      );
+    await say("led1", hours(0.0501), true, "orgAgent");
+    await tell(wrote("agent", 19, [A.person], hours(0.0501)));
+    expect(asks(await answer())).toHaveLength(2);
+    await led(A.agent);
+    expect(asks(await answer())).toEqual([[A.person, false]]);
+    await say("led2", hours(0.05005), true, "orgAgent", true);
+    expect(asks(await answer())).toHaveLength(2);
+    await say("led3", hours(0.05004), false, "orgAgent");
+    await tell(wrote("person", 19, [], hours(0.05004)));
+    await say("led4", hours(0.05003), true, "orgAgent");
+    expect(await answer()).toMatchObject({ waiting: [], lapsed: null });
+    await led(null);
+
     // One that retires will never answer: a message to it, or a mention of it, waits on nobody, and isn't
     // said to have gone unanswered either (githost#878).
     await say("r1", hours(0.05), true, "orgAgent", true);
@@ -14673,7 +14701,7 @@ describe("the feed and reviews, as a reader sees them", () => {
       env.TenantDomain.getByName(home),
       answer,
     );
-    expect({ read, written }).toEqual({ read: 43, written: 0 });
+    expect({ read, written }).toEqual({ read: 46, written: 0 });
 
     // When its own writes fail (here, for want of their table), whatever they came with is kept; and
     // the answer fails rather than say nothing is pending, so the plugin lets the agent rest.
