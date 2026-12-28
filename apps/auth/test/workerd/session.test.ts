@@ -12480,7 +12480,7 @@ describe("an agent whose session was canceled", () => {
         },
       },
     ]);
-    // What's put right wakes nobody again: an agent has no line to settle.
+    // What's put right wakes nobody again: it's taken back, as no news (githost#1173).
     await inAccount(AGENT, (c) => {
       Money.given(c, 5_000_000);
     });
@@ -12489,7 +12489,9 @@ describe("an agent whose session was canceled", () => {
       wake: false,
       why: "started",
     });
-    expect(await lines()).toHaveLength(1);
+    expect((await lines()).slice(1)).toMatchObject([
+      { quiet: true, reason: "state_change", state: { now: { wake: "" } } },
+    ]);
   });
 
   it("tells whoever wrote what else is in the way once it's funded, for the same words (#902)", async () => {
