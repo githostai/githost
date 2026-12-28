@@ -894,7 +894,11 @@ async function proposedWords(
       { actor: { accountId } },
       "this pull request",
       [
-        { where: "its title", now: propose.title },
+        // A title goes only on one it opens.
+        {
+          where: "its title",
+          now: open === undefined ? propose.title : undefined,
+        },
         { where: "its description", now: propose.description, was },
       ],
       now,
@@ -1239,8 +1243,11 @@ function applyReceive(
         continue;
       }
       if (c.ref.startsWith(FOR)) {
-        if (facts.tips.get(c.new)?.kind === "commit") proposing.push(c);
-        else refused.push({ ref: c.ref, error: NOT_A_COMMIT });
+        if (facts.tips.get(c.new)?.kind !== "commit")
+          refused.push({ ref: c.ref, error: NOT_A_COMMIT });
+        else if (words !== undefined)
+          refused.push({ ref: c.ref, error: words });
+        else proposing.push(c);
         continue;
       }
       const grow = addsTo(c)
@@ -1411,7 +1418,7 @@ function applyReceive(
       proposing,
       facts,
       write,
-      req.atomic && results.some((r) => !r.ok) ? "atomic push failed" : words,
+      req.atomic && results.some((r) => !r.ok),
       now,
     );
     // What was made through the API and waited for a ref has one now (objects-ops.ts).
@@ -1799,8 +1806,7 @@ interface ProposedAll {
 /**
  * The push's refs/for refs, each opening or updating its pull request (git-propose.ts) in its own
  * savepoint inside the push's transaction, so one refused (a base that isn't a branch, nothing to
- * merge, a title too long) refuses only its ref. `refuseAll`: why none is made, as for an atomic push that applied
- * nothing.
+ * merge, a title too long) refuses only its ref. `refuseAll`: an atomic push that applied nothing.
  * A signed-out push never gets here (start's can()).
  */
 function proposeAll(
@@ -1809,18 +1815,15 @@ function proposeAll(
   proposing: readonly Command[],
   facts: PushFacts,
   write: Refs.Write,
-  refuseAll: string | undefined,
+  refuseAll: boolean,
   now: number,
 ): ProposedAll {
   const acting = pusherOf(access, write);
   if (proposing.length === 0)
     return { refs: [], links: [], heads: [], opened: 0 };
-  if (refuseAll !== undefined || acting === null)
+  if (refuseAll || acting === null)
     return {
-      refs: proposing.map((c) => ({
-        ref: c.ref,
-        error: refuseAll ?? "atomic push failed",
-      })),
+      refs: proposing.map((c) => ({ ref: c.ref, error: "atomic push failed" })),
       links: [],
       heads: [],
       opened: 0,
