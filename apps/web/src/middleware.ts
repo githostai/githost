@@ -32,8 +32,10 @@ import {
   unseen,
   wordsOf,
 } from "./lib/kept-words";
+import { KEY_SEND, NOT_A_KEY_PAGE, keysIn } from "./lib/key-in-words";
 import {
   anew,
+  ownPath,
   postedAt,
   saidBefore,
   sendingOf,
@@ -883,8 +885,14 @@ async function keepingWords(
       (f) => [...f.entries()],
       () => [],
     );
-  // Read before the page runs: a rewrite changes ctx.url.
-  const from = new URL(ctx.url);
+  // Read before the page runs: a rewrite changes ctx.url. A form sent past a key that isn't one (pages/-/not-a-key.astro)
+  // is still the form it was: if that fails, it's sent again to where it was going.
+  const past = entries.find(([name]) => name === KEY_SEND)?.[1];
+  const going =
+    ctx.url.pathname === NOT_A_KEY_PAGE && typeof past === "string"
+      ? ownPath(past)
+      : undefined;
+  const from = new URL(going ?? ctx.url, ctx.url);
   const written = wordsOf(entries);
   const sending = sendingOf(entries, from.pathname + from.search);
   if (written === null && sending === null) return handle(ctx, next, slot);
@@ -963,7 +971,8 @@ async function keepingWords(
     sendAs:
       lost === "another" ||
       words.secret ||
-      onlyToCopy(lost.status, words.fields)
+      // A key is taken out and the rest sent again, whatever page it was written on.
+      (onlyToCopy(lost.status, words.fields) && keysIn(lost.why) === undefined)
         ? null
         : writer,
     secret: words.secret,

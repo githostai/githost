@@ -51,6 +51,7 @@ import type { Compare } from "../../../lib/api";
 import { ApiError, overCap } from "../../../lib/api";
 import { viewerCan } from "../../../lib/can";
 import { failure } from "../../../lib/collab-forms";
+import { keyedAway } from "../../../lib/key-in-words";
 import { archivePath, commitPath, commitsPath, compareColorsPath, comparePath, counted, pullFilesPath, pullInto, pullPath, refName, repoParam, repoPath, short } from "../../../lib/format";
 import { diffView, withView } from "../../../lib/diff-view";
 import { loadFound } from "../../../lib/page";
@@ -108,6 +109,8 @@ if (form !== null && isWikiRepo(name) && form.get("action") === "discard-wiki") 
       return Astro.redirect(`${pullPath(name, n)}?${new URLSearchParams({ done: withLeftOut(`Opened ${draft ? "draft " : ""}pull request #${n}.`, place.full, posted.body) })}`, 303);
     } catch (e) {
       refused = failure(e);
+      const away = keyedAway(Astro.url, refused, Astro.locals.writing !== undefined);
+      if (away !== undefined) return Astro.redirect(away, 303);
     }
   }
 }

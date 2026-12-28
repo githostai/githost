@@ -130,8 +130,6 @@ interface Props {
   resting?: RestShown | null | undefined;
   /** What it has asked somebody while it goes on working: said under its state, which still says that it works. */
   asksNow?: AgentHead["asksNow"] | undefined;
-  /** The words of a question it asked the viewer on an issue, by when it asked and the issue's page (work.ts askedAt); null where the page doesn't have them. */
-  wordsAsked?: ((href: string, since: number) => string | null) | undefined;
   /** The next of the timers it set itself (agent-header.ts timerOf). */
   timer?: TimerShown | null | undefined;
   /** That it was written to, and rests or waits with its goal open (githost#1067). */
@@ -168,7 +166,7 @@ interface Props {
   /** Its computer, where that's offline. */
   offline?: AwayComputer | null | undefined;
 }
-const { login, short, name = null, state, stands, limit, wordsAsked, leadBelow = false, askedBelow = false, viewer, newest, uses = null, nextOnYourLogin, person, org, budget, live, liveOn = null, labels = [], canAct, canFund, halted, finishing, machineOn = false, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRetire = false, mayRestore = false, goalAt = null, goalHere = false, startHere = false, newKeyAt = null, resting = null, asksNow = null, timer = null, wroteBack = null, word = null, reviewed = null, wrote = null, answerAt = null, goalWaits = null, reviews = [], held = null, personRevoked = false, level = 1, outran = null, afresh = false, canMove = true, startsAgain = false, startedNothing = null, whyNotStarted = null, firstUnread = false, startsOnceFunded = false, spentAbove = null, startsByWriting, offline = null } = Astro.props;
+const { login, short, name = null, state, stands, limit, leadBelow = false, askedBelow = false, viewer, newest, uses = null, nextOnYourLogin, person, org, budget, live, liveOn = null, labels = [], canAct, canFund, halted, finishing, machineOn = false, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRetire = false, mayRestore = false, goalAt = null, goalHere = false, startHere = false, newKeyAt = null, resting = null, asksNow = null, timer = null, wroteBack = null, word = null, reviewed = null, wrote = null, answerAt = null, goalWaits = null, reviews = [], held = null, personRevoked = false, level = 1, outran = null, afresh = false, canMove = true, startsAgain = false, startedNothing = null, whyNotStarted = null, firstUnread = false, startsOnceFunded = false, spentAbove = null, startsByWriting, offline = null } = Astro.props;
 /** What comes of what somebody wrote back to it, as Home and the lists say it (githost#1089). */
 const afterThat = (back: { readonly at: number; readonly unread: boolean }): string => {
   const next = nextOf(back.at, offline !== null, Date.now());
@@ -367,9 +365,8 @@ const hasActs = (closes !== undefined && !closedNow) || steer || (answerAt !== n
       {asksLine !== null && (
         <p class="ah-need ink-links">{(() => {
           const mine = asksLine.login === viewer;
-          const { kind, answerAt: page, pre, on } = asksLine.asked;
-          const words = mine && on !== null && kind === "mention" ? (wordsAsked?.(on.href, asksLine.since) ?? null) : null;
-          return <>It {kind === "key" ? <>asked {mine ? "you" : <a href={whoHref(asksLine.login)}>{asksLine.login}</a>} for {mine && page !== null ? <a href={page}>a key</a> : "a key"}</> : <>has a question for {mine ? "you" : <a href={whoHref(asksLine.login)}>{asksLine.login}</a>}</>}{on !== null && <>{pre}<a href={on.href}>{on.text}</a></>}, {kind !== "key" && "asked "}<Time at={asksLine.since} format="words" />{words === null ? "." : <>: <q>{askShown(words)}</q></>}</>;
+          const { kind, answerAt: page, pre, on, said } = asksLine.asked;
+          return <>It {kind === "key" ? <>asked {mine ? "you" : <a href={whoHref(asksLine.login)}>{asksLine.login}</a>} for {mine && page !== null ? <a href={page}>a key</a> : "a key"}</> : <>has a question for {mine ? "you" : <a href={whoHref(asksLine.login)}>{asksLine.login}</a>}</>}{on !== null && <>{pre}<a href={said?.href ?? on.href}>{on.text}</a></>}, {kind !== "key" && "asked "}<Time at={asksLine.since} format="words" />{said === null ? "." : <>: <q>{askShown(said.words)}</q></>}</>;
         })()}</p>
       )}
       {/* After what it asked, which its person can act on. Beside the press that moves it, on every page under its tabs. */}

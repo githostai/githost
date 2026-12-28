@@ -102,8 +102,9 @@ export const CEILINGS: Record<string, number> = {
   "-/port.astro": 4, // a browser sent by an app's address: the agent's machine (1), then its name where it's asleep or a one-use code where it's up (1), plus the shell's 2; a wake (POST) is 1, then a redirect
   "404.astro": 2,
   "-/deleted-org/[org].astro": 6, // a deleted organization's page, rewritten to from [org].astro and counted there: the deleted organization (lib/account/org-deletion.ts deletedOrg, 3), and Restore (1), plus the shell's 2
-  "-/kept.astro": 2, // a save that wasn't made, with its words: counted in the page it stands for; asked for directly, the shell's alone
+  "-/kept.astro": 2, // a save that wasn't made, with its words, and one refused for a key reads its repository (2): counted in the page it stands for; asked for directly, the shell's alone
   "-/unsure.astro": 2, // something sent that nobody can say was posted: counted in the page it stands for; asked for directly, the shell's alone
+  "-/not-a-key.astro": 6, // what was taken for a key goes in (a post): the repository (2), and each of at most 3 allowed (1); asked for directly, the shell's alone
   "-/sent.astro": 6, // what became of it (a post): the repository (2), its standing with the reader and the send (1), or an edit of what it posted (2); asked for directly, the shell's alone
   "-/refused.astro": 2, // a 403 the middleware rewrites to, counted in the page it stands for; requested directly, the shell's alone
   "-/busy.astro": 2, // a repository with more visitors than places: counted in the page it stands for; asked for directly, the shell's alone
@@ -540,6 +541,7 @@ const NOT_ASKED = new Set([
   "-/unanswered.astro",
   "-/kept.astro",
   "-/unsure.astro",
+  "-/not-a-key.astro",
   "-/sent.astro",
   "-/deleted-org/[org].astro",
   "-/edit-conflict.astro",
@@ -649,17 +651,23 @@ export function pageRoutes(pagesDir: string) {
     const parts = (rest: string) => {
       const re = segs
         .map((s) =>
-          s.startsWith("[...")
-            ? rest
-            : s.startsWith("[")
-              ? "/[^/]+"
-              : "/" + s.replace(/[.*+?^${}()|[\]\\-]/g, "\\$&"),
+          // `[...slug].txt`: a parameter and an ending of its own, which an address has to have.
+          s.startsWith("[") && !s.endsWith("]")
+            ? `${s.startsWith("[...") ? "/.+" : "/[^/]+"}${s.slice(s.indexOf("]") + 1).replaceAll(".", "\\.")}`
+            : s.startsWith("[...")
+              ? rest
+              : s.startsWith("[")
+                ? "/[^/]+"
+                : "/" + s.replace(/[.*+?^${}()|[\]\\-]/g, "\\$&"),
         )
         .join("");
       return re === "" ? "/" : re;
     };
-    const rank = segs.map((s) =>
-      s.startsWith("[...") ? 2 : s.startsWith("[") ? 1 : 0,
+    // One with an ending goes just before the same without it.
+    const rank = segs.map(
+      (s) =>
+        (s.startsWith("[...") ? 2 : s.startsWith("[") ? 1 : 0) -
+        (s.startsWith("[") && !s.endsWith("]") ? 0.5 : 0),
     );
     return {
       file,

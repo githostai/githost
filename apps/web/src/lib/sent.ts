@@ -75,9 +75,18 @@ const textOf = (
   return typeof v === "string" ? v : "";
 };
 
-/** A path of this site's from a form's field; undefined for anything else. */
-export const ownPath = (raw: string): string | undefined =>
-  /^\/(?![/\\])/.test(raw) ? raw : undefined;
+/** Any origin that's nobody's: only to resolve a path as a browser does. */
+const NOWHERE = "https://githost.invalid";
+
+/** A path of this site's from a form's field, as a browser reads it; undefined for anything else. */
+export function ownPath(raw: string): string | undefined {
+  if (!raw.startsWith("/") || !URL.canParse(raw, NOWHERE)) return undefined;
+  const at = new URL(raw, NOWHERE);
+  // A path that starts with two slashes is another site's address where it's used next.
+  return at.origin === NOWHERE && !at.pathname.startsWith("//")
+    ? at.pathname + at.search
+    : undefined;
+}
 
 /**
  * The page of what the box that writes to an agent posts on (components/agents/WriteBox.astro): the repository's,
