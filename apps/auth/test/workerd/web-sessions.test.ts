@@ -76,6 +76,37 @@ async function opened(token: string): Promise<string> {
   return String(body["session"]);
 }
 
+/** A computer added with a code from the browser whose cookie is `cookie`: its credential. */
+async function computerFrom(cookie: string): Promise<string> {
+  const page = await sealFor(cookie);
+  const auth = await serviceSeal("auth", "join", { for: ACCOUNTS.person });
+  const api = await serviceSeal("api", "join", { for: ACCOUNTS.person });
+  const secret = "5e".repeat(32);
+  const code = await post("/joins", page, {});
+  expect(code.status).toBe(201);
+  const join = "/joins/" + String(code.body["id"]);
+  const answered = await post("/joins/answer", auth, {
+    code: code.body["code"],
+    secret,
+    name: "laptop",
+    system: "test",
+    capacity: null,
+    ip: "192.0.2.1",
+    place: "",
+  });
+  expect(answered.status).toBe(200);
+  const words = (answered.body["words"] as string[]).join(" ");
+  const yes = await call("POST", join + "/said", api, { secret, yes: true });
+  expect(yes.status).toBe(204);
+  expect((await post(join + "/add", page, { words })).status).toBe(200);
+  const collected = await post(join + "/collect", api, { secret });
+  expect(collected.body["state"]).toBe("joined");
+  return String(collected.body["token"]);
+}
+
+const computerWorks = async (credential: string): Promise<number> =>
+  (await post("/runner/verify", credential, undefined)).status;
+
 const ids = (list: Credential.WebSessionList): readonly string[] => [
   ...list.signedIn.map((b) => b.id),
   ...(list.opened.by === null ? list.opened.tokens : []).map((t) => t.id),
@@ -121,6 +152,24 @@ describe("the browsers a person is signed in on", () => {
     });
     expect(JSON.stringify(mine)).not.toContain(await Credential.hash(phone));
     expect(JSON.stringify(mine)).not.toContain(IDENTITY);
+  });
+
+  it("signed out, keeps the computer added there; one added in a browser a token opened goes with the token (githost#1156)", async () => {
+    const phone = await onAPhone();
+    const token = await fullToken(phone);
+    const script = await opened(token.text);
+    const added = await computerFrom(phone);
+    const scripted = await computerFrom(script);
+    const signOut = (cookie: string) =>
+      call("DELETE", "/sessions/current", cookie, undefined);
+    expect((await signOut(phone)).status).toBe(204);
+    expect((await signOut(script)).status).toBe(204);
+    expect(await verifies(phone)).toBe(401);
+    expect(await computerWorks(added)).toBe(200);
+    expect(await computerWorks(scripted)).toBe(200);
+    await revoke(token.id);
+    expect(await computerWorks(added)).toBe(200);
+    expect(await computerWorks(scripted)).toBe(401);
   });
 
   it("names the token that opened one, and a full-access token sees and ends the same", async () => {

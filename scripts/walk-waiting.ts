@@ -5,6 +5,7 @@
 import { session as agentSession } from "../plugins/githost/test/live.ts";
 import { joinComputer } from "../tests/runner/join.ts";
 import type { Walk } from "./look.ts";
+import { turnId } from "../packages/lib/test/turn-id.ts";
 
 type J = Record<string, unknown>;
 
@@ -154,7 +155,7 @@ export default async function walk(w: Walk): Promise<void> {
       call("POST", `/api/v3/user/sessions/${id}/usage`, token, {
         turns: [
           {
-            turn: `turn-${String(n)}`,
+            turn: turnId("walk", n),
             state,
             at: new Date().toISOString(),
             usage: [],

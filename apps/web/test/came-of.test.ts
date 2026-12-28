@@ -64,7 +64,11 @@ void test("what the reader ended themself isn't told as something gone wrong", (
     endedWithout("taken-away", true, true).says,
     "You took the job back",
   );
-  assert.equal(endedWithout("retired", false, true).came, "stopped");
+  assert.deepEqual(endedWithout("retired", false, true), {
+    came: "aside",
+    says: "You retired the agent",
+  });
+  assert.equal(endedWithout("retired", false).came, "stopped");
 });
 
 void test("one said to be done that nobody looked at isn't called not done", () => {

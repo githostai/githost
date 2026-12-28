@@ -200,6 +200,18 @@ void test("what ended without being done is there too, and says how (githost#113
     ]),
     "you replaced 2.",
   );
+  const [retired] = yoursOf({
+    waiting: [],
+    agents: [],
+    done: [],
+    left: [{ ...left, ended: "retired", byYou: true }],
+    said: new Map(),
+  });
+  assert.equal(retired?.says, "You retired the agent");
+  assert.equal(
+    yoursWords([{ day: null, asked: [one, own ?? one, retired] }]),
+    "1 has stopped and you put aside 2.",
+  );
 });
 
 void test("one its agent hasn't read isn't being worked on, though the agent is at work (githost#1130)", () => {

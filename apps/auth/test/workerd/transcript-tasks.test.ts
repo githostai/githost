@@ -22,6 +22,7 @@ import {
   storeRunner,
 } from "./replay.ts";
 import { countRowsAt, expectWithinRoute } from "./rows-at.ts";
+import { turnId } from "../../../../packages/lib/test/turn-id.ts";
 
 const AGENT = ACCOUNTS.agent;
 const REF = { accountId: AGENT, session: "s1" };
@@ -141,7 +142,7 @@ async function turnEnds(more: object = {}): Promise<void> {
       session: "s1",
       turns: [
         {
-          turn: crypto.randomUUID(),
+          turn: turnId(crypto.randomUUID()),
           state: "idle",
           at: Date.now(),
           usage: [],

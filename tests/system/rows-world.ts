@@ -32,6 +32,7 @@ import { itemActions } from "./rows-items.ts";
 import { modsActions } from "./rows-mods.ts";
 import { projectActions } from "./rows-projects.ts";
 import { stated } from "../runner/stated.ts";
+import { turnId } from "../../packages/lib/test/turn-id.ts";
 
 const ROOT = join(import.meta.dirname, "../..");
 const PERSON = "rhea";
@@ -1055,7 +1056,7 @@ export async function startWorld(): Promise<World> {
             session: worker.session,
             turns: [
               {
-                turn: `t-${String(turn)}`,
+                turn: turnId("rows", turn),
                 state: "idle",
                 at: new Date().toISOString(),
                 usage: [
