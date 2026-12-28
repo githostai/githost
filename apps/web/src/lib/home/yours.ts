@@ -70,10 +70,10 @@ const saidSince = (
 function stands(a: LedAgent, askedAt: number): CameOf {
   if (a.stopped !== null)
     return a.stopped.act === "fund" ? CAME.budget : CAME.stopped;
-  // Its account says that it waits for the reader until it has read what they wrote. They've done their part, and nothing
-  // of theirs waits, which is why it isn't among those that do (githost#1160).
-  if (a.rests?.forReader === true && a.asksYou === null && a.wroteBack !== null)
-    return a.wroteBack.answered === false ? CAME.closed : CAME.answered;
+  // Its account says that it waits for the reader until it has read what they wrote. They've done their part, as their own
+  // Inbox knows (led.ts ledAsLeft), so it isn't among those that wait for them (githost#1160).
+  if (a.rests !== null && a.wroteBack?.answered !== undefined)
+    return a.wroteBack.answered ? CAME.answered : CAME.closed;
   if (a.rests !== null)
     return a.rests.happened
       ? CAME.leftOff

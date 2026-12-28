@@ -79,7 +79,8 @@ const waitedForYou: NonNullable<LedAgent["rests"]> = {
   words: "Waiting for you",
   since: 1,
   happened: false,
-  forReader: true,
+  // As one that asked in a comment stands: asking, and not at rest for them.
+  forReader: false,
   ended: true,
   wrote: null,
   itsWords: null,
