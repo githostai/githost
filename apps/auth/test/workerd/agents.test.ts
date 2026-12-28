@@ -441,7 +441,7 @@ describe("making an agent", () => {
     expect(
       (await asPerson("GET", "/tree/named?part=old", null)).body,
     ).toMatchObject({ within: 2_000 });
-  }, 30_000);
+  });
 
   it("seals the agent with its chain, and shows its tree to a site administrator", async () => {
     await makeWorld(AGENTS_FIXTURES.treeNear);

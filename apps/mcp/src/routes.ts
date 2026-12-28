@@ -12,7 +12,7 @@ import {
   service,
   type Route,
 } from "@githost/lib/route-table";
-import { FOUND_RETRIES } from "@githost/directory/read";
+import { REQUEST_RETRIES } from "@githost/directory/read";
 
 /**
  * The most subrequests one tool may make (each tool declares a fixed bound). 13: `open_issue` into a
@@ -34,10 +34,10 @@ const SESSION_ACCEPT = { iss: ["mcp"], purpose: "session" } as const;
  * agent changed since, the session read, on a Domain's `grant-stale` one re-verify and the one
  * retried call, on a `grant-pending` the one call retried after its wait, and on a tool's error the
  * one read that says whether the caller reads the repository it's about, and one of its owner's Tenant where
- * that isn't answering. And found()'s one primary
- * retry for the directory, the one database a request reads through it (d1.ts FOUND_RETRIES).
+ * that isn't answering. And what its one Reads of
+ * the directory may add: found()'s one primary retry, and one late read asked again (d1.ts REQUEST_RETRIES).
  */
-const MCP_FIXED_CALLS = 1 + 2 + 1 + 2 + 1 + 2 + FOUND_RETRIES;
+const MCP_FIXED_CALLS = 1 + 2 + 1 + 2 + 1 + 2 + REQUEST_RETRIES;
 
 const MCP_ROUTES: readonly Route[] = [
   {

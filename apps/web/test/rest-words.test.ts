@@ -588,6 +588,7 @@ void test("a question it asked the reader in a comment is said in its words, whe
   assert.deepEqual(asked(3, "issue/12"), {
     words: "Shall I take the old one down?",
     href: "/harbor/host/issues/12#issuecomment-31",
+    left: 1,
   });
   assert.equal(asked(3, "issue/13"), null);
   // Asked of somebody else: the reader's Inbox isn't where that is.

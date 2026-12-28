@@ -21,7 +21,7 @@ import {
   type ObjectRows,
   type Route,
 } from "@githost/lib/route-table";
-import { FOUND_RETRIES } from "@githost/directory/d1";
+import { FOUND_RETRIES, REQUEST_RETRIES } from "@githost/directory/d1";
 import { TELL_STUCK_COST } from "@githost/directory/stuck";
 
 /** The Account Domain's routes. */
@@ -4099,12 +4099,12 @@ const ALARM_BUDGETS = {
 
 /**
  * The most subrequests any one auth invocation makes: what `limits.subrequests` is set from. Past
- * its route's own, a unit may make found()'s one primary retry for the directory, the one database
- * auth reads through it (d1.ts FOUND_RETRIES). An alarm's budget counts its messages' retries already.
+ * its route's own, a request's one Reads of the directory may add found()'s one primary retry, and one
+ * late read asked again (d1.ts REQUEST_RETRIES). An alarm's budget counts its messages' retries already.
  */
 function maxSubrequests(): number {
   return Math.max(
-    FOUND_RETRIES +
+    REQUEST_RETRIES +
       Math.max(
         ...ACCOUNT_ROUTES.map((r) => r.subrequests),
         ...PUBLIC_ROUTES.map((r) => r.subrequests),

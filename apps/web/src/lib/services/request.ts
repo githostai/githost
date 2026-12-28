@@ -10,7 +10,7 @@ import type { Budget } from "../budget";
 import type { SendSaid } from "../sent";
 import { serviceClaim } from "./claims";
 import { addressLimiter, chargeAddress } from "./identity";
-import { reads, type Reads } from "@githost/directory/read";
+import { requestReads, type Reads } from "@githost/directory/read";
 import * as RepoClient from "@githost/repo/repo-client";
 import type * as Rest from "@githost/rest/deps";
 import { ownedRepos } from "@githost/rest/search";
@@ -329,7 +329,7 @@ export function services(init: ServicesInit): Services {
       return code;
     },
     async directory() {
-      dir ??= reads((await env()).directory);
+      dir ??= requestReads((await env()).directory);
       return dir;
     },
     async chargeAddress(limit) {

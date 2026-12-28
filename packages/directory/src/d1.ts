@@ -9,6 +9,10 @@
 // limit on how far: a lookup by name or id that a replica answers with nothing asks the primary
 // before saying so (`found`), and a read that decides something reads the primary (`primary`).
 // There's no ambient state: a Worker makes a Reads per request and passes it down.
+//
+// Now and then D1 takes many seconds to answer one read while the same copy answers others at once
+// (githost#1172), so a read somebody is waiting for is asked once more when it's late, and the first
+// answer is taken (`inTime`). A write never is.
 
 /**
  * The part of D1's binding this module uses (a D1Database satisfies it), so tests can run the
@@ -62,11 +66,18 @@ export interface Reads {
   wrote: string | undefined;
   /** How many write batches this request made (the read audit: no GET may write). */
   writes: number;
+  /** How many more of its reads may be asked again when their answer is late (`inTime`). */
+  again: number;
 }
 
-/** A request's Reads of `db`. */
+/** A unit of work's Reads of `db` that nobody is waiting for, such as an alarm's message: a late read is waited for. */
 export function reads(db: D1Like): Reads {
-  return { db, session: undefined, wrote: undefined, writes: 0 };
+  return { db, session: undefined, wrote: undefined, writes: 0, again: 0 };
+}
+
+/** A request's Reads of `db`: somebody is waiting, so a late read is asked again, ASKED_AGAIN times at most. */
+export function requestReads(db: D1Like): Reads {
+  return { ...reads(db), again: ASKED_AGAIN };
 }
 
 /**
@@ -80,6 +91,7 @@ export function primaryReads(db: D1Like): Reads {
     session: db.withSession("first-primary"),
     wrote: undefined,
     writes: 0,
+    again: 0,
   };
 }
 
@@ -104,15 +116,118 @@ function session(r: Reads): D1SessionLike {
   return r.session;
 }
 
+/**
+ * How long a read is waited for before it's asked again. Most answer within 0.3 s, so one this late is
+ * one of the few that hang; asked again, 17 of 20 were answered within 1.4 s more (githost#1172).
+ */
+export const LATE_MS = 1_000;
+
+/** What D1 answers a read with: a batch's results, or one statement's own. */
+type Got = readonly D1ResultLike[] | { readonly meta?: D1Meta | undefined };
+
+/** Which copy answered, where D1 says. */
+function copyOf(got: Got): "primary" | "replica" | undefined {
+  const meta = "length" in got ? got[0]?.meta : got.meta;
+  const primary = meta?.served_by_primary;
+  return primary === undefined ? undefined : primary ? "primary" : "replica";
+}
+
+/** What a read answered, and the session it was read through. */
+interface Answer<T extends Got> {
+  readonly got: T;
+  readonly from: D1SessionLike;
+}
+
+/**
+ * `ask`'s answer through `first`; and when that's late and the request may still ask again, the first
+ * answer of two, the second through a session `again` opens. The one that loses is left to finish, and
+ * its failure is nobody's. A read that fails before it's late fails as it did: D1 has already retried it.
+ * For reads alone: a write asked twice could happen twice.
+ */
+async function inTime<T extends Got>(
+  r: Reads,
+  first: D1SessionLike,
+  again: () => D1SessionLike,
+  ask: (s: D1SessionLike) => Promise<T>,
+): Promise<Answer<T>> {
+  const through = async (s: D1SessionLike): Promise<Answer<T>> => ({
+    got: await ask(s),
+    from: s,
+  });
+  const asked = through(first);
+  if (r.again <= 0) return asked;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<"late">((resolve) => {
+    timer = setTimeout(() => {
+      resolve("late");
+    }, LATE_MS);
+  });
+  try {
+    const soon = await Promise.race([asked, late]);
+    if (soon !== "late") return soon;
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+  // Another of the request's reads may have been late meanwhile, and taken the last try.
+  if (r.again <= 0) return asked;
+  r.again--;
+  const since = Date.now();
+  const second = through(again());
+  try {
+    const won = await Promise.any([asked, second]);
+    // Workers Logs: whether asking again helps, and which copy was late or quick.
+    console.log(
+      JSON.stringify({
+        d1: "asked again",
+        answered: won.from === first ? "first" : "second",
+        by: copyOf(won.got),
+        afterMs: LATE_MS + Date.now() - since,
+      }),
+    );
+    return won;
+  } catch {
+    // Both failed: the first's own error.
+    return asked;
+  }
+}
+
+/** Whether `s` has seen all that `other` has. */
+function reaches(s: D1SessionLike, other: D1SessionLike): boolean {
+  const seen = other.getBookmark();
+  const b = s.getBookmark();
+  return seen === null || (b !== null && b >= seen);
+}
+
+/** A read through the request's session, which becomes the one that answered. */
+async function read<T extends Got>(
+  r: Reads,
+  ask: (s: D1SessionLike) => Promise<T>,
+): Promise<T> {
+  const first = session(r);
+  const { got, from } = await inTime(
+    r,
+    first,
+    // From what the first session has seen, so the request never reads further back than it has.
+    () =>
+      r.db.withSession(first.getBookmark() ?? r.wrote ?? "first-unconstrained"),
+    ask,
+  );
+  // Unless a write or a primary read has moved the request on meanwhile, or another of its reads has seen
+  // more through the first session than the second has.
+  if (from !== first && r.session === first && reaches(from, first))
+    r.session = from;
+  return got;
+}
+
 const prepare = (s: D1SessionLike, q: Query<unknown>): D1StatementLike =>
   s.prepare(q.sql).bind(...q.params);
 
-/** One query: its rows. One subrequest. */
+/** One query: its rows. One subrequest, and one more when it's asked again (ASKED_AGAIN). */
 export async function query<R>(r: Reads, q: Query<R[]>): Promise<R[]> {
-  return (await prepare(session(r), q).all<R>()).results;
+  return (await read(r, (s) => prepare(s, q).all<R>())).results;
 }
 
-/** Several queries in one batch: each one's rows, in order. One subrequest. */
+/** Several queries in one batch: each one's rows, in order. One subrequest, and one more when it's asked again (ASKED_AGAIN). */
 export async function batch<const Q extends readonly Query<unknown[]>[]>(
   r: Reads,
   qs: Q,
@@ -122,8 +237,8 @@ export async function batch(
   qs: readonly Query<unknown[]>[],
 ): Promise<unknown> {
   if (qs.length === 0) return [];
-  const s = session(r);
-  return (await s.batch(qs.map((q) => prepare(s, q)))).map((x) => x.results);
+  const out = await read(r, (s) => s.batch(qs.map((q) => prepare(s, q))));
+  return out.map((x) => x.results);
 }
 
 /**
@@ -133,6 +248,12 @@ export async function batch(
  * the directory alone), so a database that gains a `found` raises the bound in the same change.
  */
 export const FOUND_RETRIES = 1;
+
+/** How many of a request's late reads of one database are asked again: a fixed number, so a slow D1 isn't asked much more. */
+export const ASKED_AGAIN = 1;
+
+/** The subrequests a request's Reads (`requestReads`) may add to its reads: both of the above. */
+export const REQUEST_RETRIES = FOUND_RETRIES + ASKED_AGAIN;
 
 /**
  * A lookup by name or id: `qs` in one batch, and when a replica answered it and `missing` says it
@@ -163,17 +284,16 @@ async function answered(
   qs: readonly Query<unknown[]>[],
 ): Promise<{ rows: unknown; replica: boolean }> {
   if (qs.length === 0) return { rows: [], replica: false };
-  const s = session(r);
   const [only] = qs;
   if (qs.length === 1 && only !== undefined) {
     // One statement runs as itself, as `query` does, not as a batch of one.
-    const one = await prepare(s, only).all();
+    const one = await read(r, (s) => prepare(s, only).all());
     return {
       rows: [one.results],
       replica: one.meta?.served_by_primary === false,
     };
   }
-  const out = await s.batch(qs.map((q) => prepare(s, q)));
+  const out = await read(r, (s) => s.batch(qs.map((q) => prepare(s, q))));
   return {
     rows: out.map((x) => x.results),
     replica: out.some((x) => x.meta.served_by_primary === false),
@@ -287,7 +407,8 @@ export async function write(
 
 /**
  * Reads a write decides from (an account an earlier request may just have made): on the primary,
- * whatever the request's session, so a replica's lag can't hide it. One subrequest.
+ * whatever the request's session, so a replica's lag can't hide it. One subrequest, and one more, on the
+ * primary too, when it's asked again (ASKED_AGAIN).
  */
 export async function primary<const Q extends readonly Query<unknown[]>[]>(
   r: Reads,
@@ -298,9 +419,11 @@ export async function primary(
   qs: readonly Query<unknown[]>[],
 ): Promise<unknown> {
   if (qs.length === 0) return [];
-  const s = r.db.withSession("first-primary");
-  const out = await s.batch(qs.map((q) => prepare(s, q)));
-  sawPrimary(r, s);
+  const open = (): D1SessionLike => r.db.withSession("first-primary");
+  const { got: out, from } = await inTime(r, open(), open, (s) =>
+    s.batch(qs.map((q) => prepare(s, q))),
+  );
+  sawPrimary(r, from);
   return out.map((x) => x.results);
 }
 

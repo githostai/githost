@@ -32,7 +32,7 @@ function pageOf(kind: Kind, name: string, ref: string, path: string): string {
 /**
  * Answer GitHub's address with ours, keeping the query (`?plain=1`); a browser keeps `#L10-L20`
  * itself. 302, as what a ref's name covers can change. The repository (2) and its refs (1), and none
- * of them for a commit or HEAD: the page it leads to reads the repository, and refuses as it does.
+ * of them for a commit, HEAD or a pull request's head: the page it leads to reads the repository, and refuses as it does.
  */
 export async function fromGitHubPath(
   kind: Kind,

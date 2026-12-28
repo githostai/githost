@@ -150,7 +150,17 @@ D1 can answer a read from a replica, and a replica can be any amount behind what
 - **It looks something up by name or id: use `found()`.** It reads wherever the session reads, and asks the primary once only when a replica answered and found fewer than were asked for (a repository made a moment ago, an agent just started). A replica that finds everything costs nothing extra, and so does a primary that answers with nothing. That covers `repoByName`, the `reposBy…` lookups, `accountsByLogins`, `accountsByIds`, `agentsByLogins`, `ownersOfAgents` and `isWikiNamed`. Its `missing` callback says what "fewer" means for the query: count only the ids the query can find.
 - **It lists, counts or shows: use plain `batch()`.** A list a moment behind is a list a moment behind, and reading it again fixes it.
 
-Each `Reads` asks the primary at most once through `found()`, and after any primary read or write its later reads start from the primary's bookmark. The bound is per `Reads`, so a request passes its one `Reads` down rather than opening another. The test D1 can lag (`new SqliteD1({ behind: true })` in `packages/directory/test/sqlite-d1.ts`). `lagging.test.ts` shows how to check that a new lookup finds what a replica hasn't seen yet.
+Each `Reads` asks the primary at most once through `found()`, and after any primary read or write its later reads start from the primary's bookmark. The bound is per `Reads`, so a request passes its one `Reads` down rather than opening another.
+
+### A read that's late is asked again
+
+Now and then D1 takes many seconds over one read while the same copy answers others at once ([#1172](https://githost.ai/githost/githost/issues/1172)). So a request's `Reads` (`requestReads`) asks a read once more when it hasn't answered in a second (`LATE_MS`), and takes whichever answers first. It does that once for each request (`ASKED_AGAIN`), starting from the same bookmark, and on the primary for a read that has to be there. Writes are never asked again. An alarm's message uses plain `reads`, which waits, since nobody is waiting for it. Each second try logs which of the two answered first, and which copy it was.
+
+Each Worker's bound counts both extras (`REQUEST_RETRIES`).
+
+### Testing against a replica
+
+The test D1 can lag (`new SqliteD1({ behind: true })` in `packages/directory/test/sqlite-d1.ts`). `lagging.test.ts` shows how to check that a new lookup finds what a replica hasn't seen yet.
 
 ## R2
 

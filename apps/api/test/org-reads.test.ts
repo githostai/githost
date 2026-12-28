@@ -3,7 +3,7 @@
 // makes more calls than routes.ts says. Whether someone is a member answers anyone outside by whether
 // it's public (org-public-members.test.ts). The fake acceptance org (fakes.ts fakeOrgReach) has mona
 // (admin) as its one member, an owner, on its team core as its maintainer; hubot (person) is outside it.
-import { FOUND_RETRIES } from "@githost/directory/read";
+import { REQUEST_RETRIES } from "@githost/directory/read";
 import { describe, expect, it } from "vitest";
 import { API_ROUTES } from "../src/routes.ts";
 import { fakeWorld, type FakeWorld } from "./fakes.ts";
@@ -62,9 +62,9 @@ describe("an organization's member and team reads", () => {
         expect(m.status).toBe(status);
         expect(inside.subrequests()).toBeLessThanOrEqual(boundOf(route));
         // The route's own calls are exactly its rest function's bound: none grows with the data. The
-        // caller's fixed calls (routes.ts CALLER_CALLS) are the limiter and auth (3), and found()'s
-        // retry, which a directory with no replica never makes.
-        expect(routeCalls(inside)).toBe(boundOf(route) - 2 - FOUND_RETRIES);
+        // caller's fixed calls (routes.ts CALLER_CALLS) are the limiter and auth (2), and what its Reads may
+        // add, which a directory with no replica that answers in time never does.
+        expect(routeCalls(inside)).toBe(boundOf(route) - 2 - REQUEST_RETRIES);
       },
     );
   }
