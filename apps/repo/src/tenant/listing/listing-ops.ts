@@ -524,7 +524,11 @@ async function listedOf(
         (r) => words.has(r.accountId) && typeof r.held?.idleSince === "number",
       )
       .slice(0, Listing.TEAMS_LISTED)
-      .map((r) => [r.accountId, ListingSql.teamOf(sql, r)?.working ?? null]),
+      .map((r) => {
+        const team = ListingSql.teamOf(sql, r);
+        // Nobody is under it, so nobody there is at work.
+        return [r.accountId, team === undefined ? false : team.working];
+      }),
   );
   return rows.map((row) => {
     const reads = answers.has(row.accountId);

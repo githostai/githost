@@ -169,6 +169,15 @@ export default async function walk(w: Walk): Promise<void> {
     ) && !list.includes("when you write to it"),
     list,
   );
+  const alone = await page
+    .locator(`[data-agent="harbor/${HERS}"]`)
+    .first()
+    .innerText();
+  check(
+    "the list says of one with nobody under it what its page says",
+    alone.includes("It left off"),
+    alone,
+  );
   await pictures("lead-in-list", leads.first());
   await turn(team, await sessionToken(team, ITS), ITS, "over");
   // The list hears of a rest once it has lasted 45 seconds. Its page said so from the start.

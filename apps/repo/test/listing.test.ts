@@ -2094,11 +2094,21 @@ describe("the owner's listing row", () => {
     await team("running", null, null);
     expect(await idles("&with_me=1")).toEqual([[id(0), true]]);
     expect(await idles("")).toEqual([]);
+    // Of one with nobody under it, nobody there works.
+    await within((sql) => {
+      sql.exec(
+        "UPDATE agent_listing SET needs = 'idle', goal_state = 'idle', goal_sentence = 'Name it', goal_set_by = ?, goal_set_at = 1, goal_idle_since = 5 WHERE account_id = ?",
+        A.person,
+        id(1),
+      );
+    });
+    expect(await idles("&with_me=1")).toContainEqual([id(1), false]);
     await team("none", null, null);
     await within((sql) => {
       sql.exec(
-        "UPDATE agent_listing SET needs = NULL, goal_state = NULL, goal_sentence = NULL, goal_set_by = NULL, goal_set_at = NULL, goal_idle_since = NULL WHERE account_id = ?",
+        "UPDATE agent_listing SET needs = NULL, goal_state = NULL, goal_sentence = NULL, goal_set_by = NULL, goal_set_at = NULL, goal_idle_since = NULL WHERE account_id IN (?, ?)",
         id(0),
+        id(1),
       );
     });
     // One that has never said anything: what it opened, its open pull request before a newer issue, where the caller
