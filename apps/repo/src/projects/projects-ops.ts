@@ -381,7 +381,7 @@ async function refusal(ctx: ProjectContext, e: unknown): Promise<unknown> {
 }
 
 /** The distinct repositories of these items (drafts have none), for roleOf. */
-function reposOf(items: readonly Projects.ItemVal[]): number[] {
+function reposOf(items: readonly ProjectsSql.ItemAlone[]): number[] {
   const ids = new Set<number>();
   for (const i of items)
     if (i.content.type === "Issue" || i.content.type === "PullRequest")
@@ -394,7 +394,7 @@ function reposOf(items: readonly Projects.ItemVal[]): number[] {
  * name people by, for roleOf to name as they are now (githost#679).
  */
 function peopleOf(
-  items: readonly Projects.ItemVal[],
+  items: readonly ProjectsSql.ItemAlone[],
   filters: readonly (string | null)[] = [],
 ): Projects.PeopleAsk {
   const ids = new Set<number>();
@@ -420,7 +420,7 @@ function askedOfItem(
   ctx: ProjectContext,
   itemId: number,
 ): [number[], Projects.OwnersAsk, Projects.PeopleAsk | undefined] {
-  const had = ProjectsSql.selectItem(ctx.sql, itemId);
+  const had = ProjectsSql.selectItemAlone(ctx.sql, itemId);
   return had === undefined
     ? [[], "read", undefined]
     : [reposOf([had]), "read", peopleOf([had])];
@@ -3764,15 +3764,6 @@ function itemExpected(
   return had;
 }
 
-/** An item read before `allowed` asked who may see it, as it is now: another write may have come in between. */
-const readAgain = (
-  ctx: ProjectContext,
-  found: Projects.ItemVal | undefined,
-): Projects.ItemVal | undefined =>
-  found === undefined
-    ? undefined
-    : ProjectsSql.selectItem(ctx.sql, found.itemId);
-
 /** A 409 with the item as it is, unless it still holds each of `holds` (null: no value). */
 function itemHolds(
   ctx: ProjectContext,
@@ -3941,15 +3932,10 @@ async function patchItem(
   itemId: number,
   p: Projects.ItemPatch,
 ): Promise<Projects.ChangedItem> {
+  const { readable } = await allowed(ctx, "write", ...askedOfItem(ctx, itemId));
+  // Read after the wait, not before it: another write may have come meanwhile, and `expect` is for that.
   const found = ProjectsSql.selectItem(ctx.sql, itemId);
-  const { readable } = await allowed(
-    ctx,
-    "write",
-    found === undefined ? [] : reposOf([found]),
-    "read",
-    found === undefined ? undefined : peopleOf([found]),
-  );
-  let had = itemExpected(ctx, readAgain(ctx, found), p.expect, readable);
+  let had = itemExpected(ctx, found, p.expect, readable);
   if (p.holds !== undefined) itemHolds(ctx, had, p.holds, readable);
   const fields = ProjectsSql.selectFields(ctx.sql);
   const values = [...p.values, ...p.named.map((n) => namedSetOf(fields, n))];
@@ -4170,15 +4156,10 @@ async function moveItem(
   itemId: number,
   move: Projects.ItemMove,
 ): Promise<Projects.ChangedItem> {
+  const { readable } = await allowed(ctx, "write", ...askedOfItem(ctx, itemId));
+  // Read after the wait, not before it: another write may have come meanwhile, and `expect` is for that.
   const found = ProjectsSql.selectItem(ctx.sql, itemId);
-  const { readable } = await allowed(
-    ctx,
-    "write",
-    found === undefined ? [] : reposOf([found]),
-    "read",
-    found === undefined ? undefined : peopleOf([found]),
-  );
-  const had = itemExpected(ctx, readAgain(ctx, found), move.expect, readable);
+  const had = itemExpected(ctx, found, move.expect, readable);
   const before = beforeOf(ctx, had, []);
   moveTo(ctx, itemId, move.after);
   ProjectsSql.touchItem(ctx.sql, itemId, ctx.now);
