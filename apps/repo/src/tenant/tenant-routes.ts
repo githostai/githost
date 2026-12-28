@@ -2285,6 +2285,18 @@ const TENANT_ROUTES: readonly Route[] = [
   {
     aspect: "asked-for",
     method: "GET",
+    path: "/agents/asked",
+    accepts: [principal],
+    subrequests: 0,
+    summary:
+      "A page of what the caller asked for themselves, of whichever agent (githost#1169): ?list=open, what isn't done, those asked last first, or ?list=done, those done last first; &limit=<1 to 50>, not counting those that are `aside`, which the caller put aside themself, or were taken back, or whose agent was revoked or retired by nobody known: they come with the rest, up to four times as many read,&before=<id>&at=<ms>, from before that place, a page's `next` (no `at` for a done one nobody knows the moment of): {jobs, agents, starts, next}. Each job with how it ended, null while its agent is on it, and what that last said during it; `agents`, those still on one, each a row as /agents/listing/rows has it with the caller's own conversation; and on the first page of what isn't done `starts`, the agents whose start waits for the caller's own computer, with how what they asked for begins. One they may no longer read is left out, so a page may hold fewer, or none, with more behind it: `next` is null only at the end.",
+    // Fifty, each with its agent's standing, the goal after it and what was said, and a row as /agents/listing/rows (asked-for.test.ts:
+    // 1,961 for fifty still under way among a hundred and fifty put aside, and 306 for fifty that are done).
+    rows: { read: 3_000, written: 0 },
+  },
+  {
+    aspect: "asked-for",
+    method: "GET",
     path: "/agents/goals",
     accepts: [principal],
     subrequests: 0,

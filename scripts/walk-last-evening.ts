@@ -289,7 +289,7 @@ export async function lastEvening(w: Walk): Promise<Api> {
 
 export default async function walk(w: Walk): Promise<void> {
   const { page, base, shot, check } = w;
-  await lastEvening(w);
+  const api = await lastEvening(w);
   if (NEWCOMER) {
     await newcomer(w);
     return;
@@ -351,7 +351,7 @@ export default async function walk(w: Walk): Promise<void> {
   );
   // What the last reader went to each agent's page for: the boats pictured so far, and the links left.
   const behind = await all
-    .locator("li:has(.yr-going, .yr-stopped):not(:has(.yr-words))")
+    .locator("li:has(.ar-going, .ar-stopped):not(:has(.ar-words))")
     .allInnerTexts();
   check(
     "each at work or left off says how far it came",
@@ -479,7 +479,98 @@ export default async function walk(w: Walk): Promise<void> {
       await page.waitForTimeout(300);
       await shot(`all-done-${String(width)}-${colorScheme}`, true);
     }
+  // Everything she ever asked for is on a page of its own, and Home leads there (githost#1169).
+  await page.goto(`${base}/`);
+  if (!(await all.locator("li").first().isVisible()))
+    await all.locator("summary").click();
+  await all.getByRole("link", { name: "Everything you've asked for" }).click();
+  await page.waitForURL("**/agents/asked");
+  const theUndone = page.locator("section[aria-labelledby=undone-h] li.ar");
+  const theDone = page.locator("section[aria-labelledby=done-h] li.ar");
+  await page.evaluate(
+    "document.querySelectorAll('.ask-aside').forEach((d) => { d.open = true; })",
+  );
+  const undone = await theUndone.allInnerTexts();
+  const finished = await theDone.allInnerTexts();
+  console.log(`UNDONE | ${undone.join(" || ").replace(/\s+/g, " ")}`);
+  console.log(`DONE | ${finished.join(" || ").replace(/\s+/g, " ")}`);
+  for (const a of ASKED) {
+    const done = a.now.startsWith("done");
+    check(
+      `on the page of all she asked for once: ${a.now}`,
+      [...undone, ...finished].filter((t) => t.includes(a.words)).length ===
+        1 && (done ? finished : undone).some((t) => t.includes(a.words)),
+      done ? finished : undone,
+    );
+  }
+  /** What a row says came of it, and what its agent said: all but when it was asked, which each says its own way. */
+  const saidOf = (rows: readonly string[], words: string): string | undefined =>
+    rows
+      .find((t) => t.includes(words))
+      ?.split("\n")
+      .filter((l) => l !== "" && !l.startsWith("asked "))
+      .slice(1)
+      .join(" | ");
+  const readOnHome = (words: string): string | undefined => saidOf(list, words);
+  const readHere = (words: string): string | undefined =>
+    saidOf([...undone, ...finished], words);
+  for (const a of ASKED)
+    if (!a.now.startsWith("done"))
+      check(
+        `Home and the page say the same of it: ${a.now}`,
+        readHere(a.words) === readOnHome(a.words),
+        [readOnHome(a.words), readHere(a.words)],
+      );
+  for (const width of [1440, 390])
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.emulateMedia({ colorScheme });
+      await page.goto(`${base}/agents/asked`);
+      await page.waitForTimeout(800);
+      const over = await page.evaluate<number>(
+        "document.documentElement.scrollWidth - innerWidth",
+      );
+      check(`all she asked for fits ${String(width)}`, over <= 0, over);
+      await shot(`asked-${String(width)}-${colorScheme}`, true);
+      await theDone.first().scrollIntoViewIfNeeded();
+      await shot(`asked-done-${String(width)}-${colorScheme}`);
+    }
   await page.goto(`${base}/agents`);
   await page.waitForTimeout(800);
   await shot("agents-390-dark", true);
+  // And much later: with more done since than a page holds, last evening's are a press further back.
+  for (let n = 1; n <= 55; n++) {
+    // Two writes each, and githost takes 80 a minute from one person.
+    if (n % 30 === 1) await page.waitForTimeout(61_000);
+    await api("PUT", "/users/harbor/tide-tables/goal", {
+      sentence: `Paint the name on boat ${String(n)}`,
+    });
+    await api("POST", "/users/harbor/tide-tables/goal/calls", {
+      verdict: "done",
+      reason: "",
+    });
+  }
+  await page.goto(`${base}/agents/asked`);
+  check(
+    "a page has fifty that are done, and all that isn't",
+    (await theDone.count()) === 50 &&
+      (await theUndone.count()) === undone.length,
+    [await theDone.count(), await theUndone.count(), undone.length],
+  );
+  const older = page.getByRole("link", { name: "Older" });
+  await older.scrollIntoViewIfNeeded();
+  await shot("asked-older-390-dark");
+  await older.click();
+  await page.waitForURL("**/agents/asked?*");
+  const further = await theDone.allInnerTexts();
+  check(
+    "the next has the rest, once, and ends there",
+    further.length === 5 + finished.length &&
+      finished.every((f) =>
+        further.some((t) => t.split("\n")[0] === f.split("\n")[0]),
+      ) &&
+      (await older.count()) === 0,
+    further,
+  );
+  await shot("asked-page-2-390-dark", true);
 }
