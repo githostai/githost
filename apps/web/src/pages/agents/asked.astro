@@ -47,9 +47,9 @@ const names = new Intl.ListFormat("en-US");
     )}
     {showsOpen && (open.length > 0 || openRest !== null) && (
       <section aria-labelledby="undone-h">
-        <h2 id="undone-h" class="ask-h">Not done<span class="ask-n">{later !== undefined ? "older" : openRest !== null ? `${plural(undone.length, "thing")} or more` : plural(undone.length, "thing")}</span></h2>
+        <h2 id="undone-h" class="ask-h">Not done<span class="ask-n">{later !== undefined ? "older" : openRest !== null ? (undone.length === 0 ? "" : `${plural(undone.length, "thing")} or more`) : plural(undone.length, "thing")}</span></h2>
         <Pagination label="Not done" newest={newest} older={nextOf("open", openRest)}>
-          {undone.length > 0 ? <ul class="sheet">{undone.map((a) => <AskedRow asked={a} online={false} when="date" />)}</ul> : <p class="hint">{openRest !== null ? "None of these. Older has more." : "Nothing is left to do."}</p>}
+          {undone.length > 0 ? <ul class="sheet">{undone.map((a) => <AskedRow asked={a} online={false} when="date" />)}</ul> : (unread.length === 0 && <p class="hint">{openRest !== null ? "None of these. Older has more." : "Nothing is left to do."}</p>)}
           {aside.length > 0 && (
             <details class="ask-aside">
               <summary>You put aside {plural(aside.length, "thing")}</summary>
@@ -69,11 +69,11 @@ const names = new Intl.ListFormat("en-US");
               <ul class="sheet">{d.asked.map((a) => <AskedRow asked={a} online={online.has(a)} when="date" />)}</ul>
             </div>
           ))}
-          {done.length === 0 && <p class="hint">None of these. Older has more.</p>}
+          {done.length === 0 && unread.length === 0 && <p class="hint">None of these. Older has more.</p>}
         </Pagination>
       </section>
     )}
-    {none && later !== undefined && openRest === null && doneRest === null && <p class="hint ink-links">There's nothing older. <a href={ASKED_PATH}>Back to the newest</a></p>}
+    {none && unread.length === 0 && later !== undefined && openRest === null && doneRest === null && <p class="hint ink-links">There's nothing older. <a href={ASKED_PATH}>Back to the newest</a></p>}
     {unasked.length > 0 && <p class="hint">What you asked the agents of {names.format(unasked)} for isn't here: this page looks at three owners' agents.</p>}
   </div>
 </Layout>

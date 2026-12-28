@@ -126,6 +126,49 @@ void test("page after page, everything is there once, the latest first, whoever'
     }
 });
 
+void test("an owner that couldn't be read is asked again by the next page, from where it was", () => {
+  const at = { id: 12, at: 90 };
+  const some = pageFrom("done", [job(32, 90)], 5);
+  const one = asOne(
+    "done",
+    [
+      some({ ownerId: 8, from: undefined }),
+      { ownerId: 7, from: at, page: null },
+      { ownerId: 9, from: undefined, page: null },
+    ],
+    50,
+  );
+  assert.deepEqual(
+    one.jobs.map((j) => j.words),
+    ["Job 32"],
+  );
+  assert.deepEqual(one.rest, [
+    { ownerId: 7, from: at },
+    { ownerId: 9, from: undefined },
+  ]);
+});
+
+void test("an owner that answered, with nothing shown yet, isn't asked as for the first time", () => {
+  const each = pageFrom("open", [job(60, 6), job(50, 5)], 5);
+  const none = pageFrom("open", [job(40, 4)], 5);
+  const { rest } = asOne(
+    "open",
+    [
+      each({ ownerId: 7, from: undefined }),
+      none({ ownerId: 8, from: undefined }),
+    ],
+    2,
+  );
+  // With a place, its starts that wait don't come again; and the place is before all it has.
+  const [its] = restOf(restText(rest)) ?? [];
+  assert.equal(its?.ownerId, 8);
+  assert.ok(its.from !== undefined);
+  assert.deepEqual(
+    none(its).page?.jobs.map((j) => j.words),
+    ["Job 40"],
+  );
+});
+
 void test("an address that names no place is none", () => {
   for (const text of ["", "x", "7.", "7.1", "7.1.2.3", "7,", "-7", "7.1.x"])
     assert.equal(restOf(text), undefined, text);

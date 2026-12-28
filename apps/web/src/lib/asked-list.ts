@@ -14,16 +14,25 @@ type List = Tenant.AskedFor.OwnQuery["list"];
 type Place = Tenant.AskedFor.Place;
 type Own = Tenant.AskedFor.Own;
 
-/** Where one owner's list goes on: from before `from`, or from its start where nothing of it has been shown. */
+/** Where one owner's list goes on: from before `from`, or from its start where that owner hasn't answered yet. */
 export interface GoesOn {
   readonly ownerId: number;
   readonly from: Place | undefined;
 }
 
-/** What one owner answered, and from where it was asked. */
+/** What one owner answered, and from where it was asked; null where it couldn't be read. */
 export interface OwnerPage extends GoesOn {
-  readonly page: Pick<Tenant.AskedFor.OwnPage, "jobs" | "next">;
+  readonly page: Pick<Tenant.AskedFor.OwnPage, "jobs" | "next"> | null;
 }
+
+/**
+ * Before everything an owner has, and still a place: it has answered once, so the starts that wait, which come with a
+ * list read from its start, have been shown and don't come again.
+ */
+const TOP: Place = {
+  id: Number.MAX_SAFE_INTEGER - 1,
+  at: Number.MAX_SAFE_INTEGER,
+};
 
 /** By when it was asked, which its id begins with whoever's it is, or done; one done at a moment nobody knows comes last. */
 const orderOf = (list: List, p: Place): number =>
@@ -32,7 +41,8 @@ const orderOf = (list: List, p: Place): number =>
 /**
  * The owners' pages as one, the latest first, at most `most`, and where each owner's list goes on after it: none for a
  * list that ends. Nothing is shown from before where some owner's reading stopped, since that owner may have more from
- * between. So a page may hold less than `most`, or nothing, and still have one after it.
+ * between. So a page may hold less than `most`, or nothing, and still have one after it. An owner that couldn't be read is
+ * asked again from the same place by the next page, so what's its isn't lost from all of them: it comes late instead.
  */
 export function asOne(
   list: List,
@@ -41,13 +51,19 @@ export function asOne(
 ): { readonly jobs: readonly Own[]; readonly rest: readonly GoesOn[] } {
   const stops = owners
     .flatMap(({ ownerId, page }) =>
-      page.next === null ? [] : [{ ownerId, at: orderOf(list, page.next) }],
+      page === null || page.next === null
+        ? []
+        : [{ ownerId, at: orderOf(list, page.next) }],
     )
     .toSorted((a, b) => b.at - a.at);
   const [stop] = stops;
   const shown = owners
     .flatMap(({ ownerId, page }) =>
-      page.jobs.map((job) => ({ ownerId, job, at: orderOf(list, job.place) })),
+      (page?.jobs ?? []).map((job) => ({
+        ownerId,
+        job,
+        at: orderOf(list, job.place),
+      })),
     )
     .filter(
       (x) => stop === undefined || x.at > stop.at || x.ownerId === stop.ownerId,
@@ -57,10 +73,11 @@ export function asOne(
   return {
     jobs: shown.map((x) => x.job),
     rest: owners.flatMap(({ ownerId, from, page }): GoesOn[] => {
+      if (page === null) return [{ ownerId, from }];
       const its = shown.filter((x) => x.ownerId === ownerId);
       if (its.length === page.jobs.length)
         return page.next === null ? [] : [{ ownerId, from: page.next }];
-      return [{ ownerId, from: its.at(-1)?.job.place ?? from }];
+      return [{ ownerId, from: its.at(-1)?.job.place ?? from ?? TOP }];
     }),
   };
 }

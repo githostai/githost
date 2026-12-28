@@ -50,8 +50,7 @@ export interface AskedByMe {
   readonly unasked: readonly string[];
 }
 
-interface OwnerRead extends GoesOn {
-  /** null: it couldn't be read. */
+interface OwnerRead extends OwnerPage {
   readonly page: Tenant.AskedFor.OwnPage | null;
 }
 
@@ -81,8 +80,6 @@ async function pageOf(
   }
 }
 
-const read = (o: OwnerRead): o is OwnerPage & OwnerRead => o.page !== null;
-
 export async function askedByMe(
   s: Services,
   me: string,
@@ -103,8 +100,8 @@ export async function askedByMe(
       ).map((at) => pageOf(s, list, at)),
     );
   const [open, done] = await Promise.all([reads("open"), reads("done")]);
-  const opened = asOne("open", open.filter(read), MOST);
-  const finished = asOne("done", done.filter(read), MOST);
+  const opened = asOne("open", open, MOST);
+  const finished = asOne("done", done, MOST);
   const failed = [...open, ...done].flatMap((o) =>
     o.page === null ? [o.ownerId] : [],
   );
