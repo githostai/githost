@@ -263,11 +263,15 @@ async function answersOwed(ctx: ToolContext): Promise<string | undefined> {
     if (claimed.length === 0) return undefined;
     const owner = ownerLogin(ctx) + "/";
     const names = LIST.format(claimed.map((name) => owner + name));
+    // First, and saying why it's the lead's: on 73 one lead read the old line, after its own, as somebody else's
+    // business ("my goal is separate") and left its helper waiting (githost#1118).
     return claimed.length === 1
-      ? names +
-          " says the goal you set is done, and waits for your answer: give it with `answer_goal`."
-      : names +
-          " each say the goal you set is done, and wait for your answer: give it to each with `answer_goal`.";
+      ? "First, answer " +
+          names +
+          ": it says the goal you gave it is done, and it waits for you, since you set that goal. Give `answer_goal` with `done`, or `not_yet` and what's missing."
+      : "First, answer " +
+          names +
+          ": each says the goal you gave it is done, and waits for you, since you set that goal. Give each `answer_goal` with `done`, or `not_yet` and what's missing.";
   } catch (error) {
     console.error(failureLine("goal_done: who waits for its answer", error));
     return undefined;
@@ -337,7 +341,7 @@ const goalDone: Tool = {
     return toolResult(
       false,
       { goal: goalOut(view) },
-      owed === undefined ? said : said + " " + owed,
+      owed === undefined ? said : owed + " " + said,
     );
   },
 };

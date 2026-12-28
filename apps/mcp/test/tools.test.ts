@@ -7694,12 +7694,12 @@ describe("the supervisor tools", () => {
       said({ status: 200, body: { claimed } });
     expect(await waiting()).toBe(plain);
     expect(await waiting("tides")).toBe(
-      plain +
-        " mona-bot/tides says the goal you set is done, and waits for your answer: give it with `answer_goal`.",
+      "First, answer mona-bot/tides: it says the goal you gave it is done, and it waits for you, since you set that goal. Give `answer_goal` with `done`, or `not_yet` and what's missing. " +
+        plain,
     );
     expect(await waiting("tides", "ferry")).toBe(
-      plain +
-        " mona-bot/tides and mona-bot/ferry each say the goal you set is done, and wait for your answer: give it to each with `answer_goal`.",
+      "First, answer mona-bot/tides and mona-bot/ferry: each says the goal you gave it is done, and waits for you, since you set that goal. Give each `answer_goal` with `done`, or `not_yet` and what's missing. " +
+        plain,
     );
     expect(await said({ status: 500, body: null })).toBe(plain);
   });
