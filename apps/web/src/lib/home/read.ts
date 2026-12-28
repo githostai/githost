@@ -459,9 +459,12 @@ export async function readHome(
       : lessOver(
           needs,
           new Set(
-            // Nor is anything wrong with one that left its work for them to look at: that's what it waits for.
+            // Nor is anything wrong with one that left its work for them to look at: that's what it waits for. Nor with a
+            // lead whose helpers are at work: "left off" was taken for abandoned (githost#1164).
             led.flatMap((a) =>
-              a.goal?.over === undefined && a.unasked === null
+              a.goal?.over === undefined &&
+              a.unasked === null &&
+              a.team !== "working"
                 ? []
                 : [a.agentId],
             ),

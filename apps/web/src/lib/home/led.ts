@@ -254,6 +254,7 @@ function notAtWork(
   viewer: string | null,
   viewerId: number | null,
   now: number,
+  team: LedAgent["team"],
 ): NotAtWork | null {
   if (
     a.asks === null &&
@@ -292,7 +293,10 @@ function notAtWork(
   return {
     words:
       stands.is === "goal-not-done"
-        ? "Left off with its goal not done"
+        ? team === "working"
+          ? // The row goes on: "while agents it started work". "Left off" there was taken for abandoned (githost#1164).
+            "Stopped for now"
+          : "Left off with its goal not done"
         : standingWords(stands, viewerId).label,
     since: stands.since,
     happened,
@@ -1262,7 +1266,8 @@ export function ledOf(
     const o = opened.get(a.accountId);
     const u = unasked.get(a.accountId);
     const push = pushed.get(a.accountId);
-    const rests = notAtWork(a, viewer, viewerId, now);
+    const team = teamOf(teams.get(a.accountId));
+    const rests = notAtWork(a, viewer, viewerId, now, team);
     return {
       heardYou: heardYouOf(a, rests?.wrote != null, viewerId, now),
       opened: o === undefined ? null : { ...o, repo: null },
@@ -1306,7 +1311,7 @@ export function ledOf(
       unasked: u === undefined ? null : { ...u, repo: null },
       pushed: push === undefined ? null : { ...push, repo: null },
       left: null,
-      team: teamOf(teams.get(a.accountId)),
+      team,
       working:
         Listing.isLiveRun(a.run.state) &&
         (a.asks === null || !(isHeldStart(a.asks) || isQuestion(a.asks))),

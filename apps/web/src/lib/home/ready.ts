@@ -80,6 +80,8 @@ const isAsked = (kind: string): kind is Asked => Object.hasOwn(ASKED, kind);
 /** One thing asked of the person, as Home says it. */
 export interface ReadyLine {
   readonly kind: Asked;
+  /** Its notification, where the reader may put the line away: nobody waits for an answer to it (githost#1173). */
+  readonly thread?: string | undefined;
   readonly words: string;
   readonly act: string;
   readonly title: string;
@@ -327,6 +329,9 @@ export function readyOf(answer: ReadyShape, viewer: string | null): Ready {
       return [
         {
           kind,
+          ...(kind === "ask" && a.thread_id !== null
+            ? { thread: a.thread_id }
+            : {}),
           act: ASKED[kind].act,
           words:
             kind === "transcripts"

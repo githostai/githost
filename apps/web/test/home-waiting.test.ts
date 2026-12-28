@@ -138,6 +138,25 @@ const from = (over: Partial<WaitingFrom> = {}): WaitingFrom => ({
 });
 const keys = (f: Partial<WaitingFrom>) => waitingOf(from(f)).map((r) => r.key);
 
+void test("a line that nobody waits on can be put away, and says no more than its title (githost#1173)", () => {
+  const title = "mara/kelp had its last turn refused by Claude";
+  const rows = waitingOf(
+    from({
+      ready: [
+        line("ask", { title, thread: "12", repo: null, words: "for you" }),
+        line("review", { href: "/mara/tides/pull/2" }),
+      ],
+    }),
+  );
+  assert.deepEqual(
+    rows.map((r) => [r.words, r.away, briefOf(r).says]),
+    [
+      ["", "12", ""],
+      ["review words", undefined, "review words"],
+    ],
+  );
+});
+
 void test("those stopped until the reader answers come first, then what was asked, then a computer that may come back, then who works on", () => {
   assert.deepEqual(
     keys({
