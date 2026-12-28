@@ -107,7 +107,12 @@ export default async function walk(w: Walk): Promise<void> {
       body: text === "" ? undefined : (JSON.parse(text) as unknown),
     };
   };
-  const computer = await playComputer({ base, api, check }, "mara", "desk");
+  const computer = await playComputer(
+    { base, api, check },
+    "mara",
+    "desk",
+    SAID.length,
+  );
   for (const { name, ask, said } of SAID) {
     await api("POST", "/user/agents", {
       name,
