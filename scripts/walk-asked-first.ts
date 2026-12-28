@@ -291,7 +291,7 @@ export default async function walk(w: Walk): Promise<void> {
   );
   check(
     "it says it hasn't spoken since, and its words about another job aren't there",
-    /hasn't said anything since you asked/.test(again) &&
+    /No new status since you asked/.test(again) &&
       !/^.*Status.*Mended 14 of the 31/.test(again),
     again.slice(0, 600),
   );
