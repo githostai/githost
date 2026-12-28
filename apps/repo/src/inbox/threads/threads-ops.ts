@@ -556,6 +556,11 @@ function deliverIn(
     GoneOps.apply(context, delivery, delivery.stands, t);
     return;
   }
+  // What it was told is over: not yet handed on, it isn't to be (handoff-ops.ts).
+  if (delivery.quiet === true && delivery.subject.type === "Session") {
+    SlotsOps.quiet(context, delivery, t);
+    return;
+  }
   // A retired agent keeps nothing: what was addressed to it has gone on (heir-ops.ts).
   if (context.entity.retiredAt !== null) return;
   if (GoneOps.isLate(context, delivery)) return;
@@ -568,7 +573,7 @@ function deliverIn(
   }
   // The same holds of one that tells nobody anything.
   if (delivery.quiet === true && delivery.subject.type !== "AccountNotice") {
-    SlotsOps.quiet(context, delivery);
+    SlotsOps.quiet(context, delivery, t);
     return;
   }
   // One push can match several of one principal's watches: each is its own delivery of the event.

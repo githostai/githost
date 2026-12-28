@@ -34,6 +34,10 @@ void test("says whose move it is", () => {
     CAME.leftOff,
   );
   assert.equal(
+    cameOf(stands({ is: "goal-not-done" }), "mara", null, false, true),
+    CAME.teamWorks,
+  );
+  assert.equal(
     cameOf(stands({ is: "stuck", cause: "budget" }), "mara", null),
     CAME.budget,
   );

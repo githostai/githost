@@ -32,7 +32,7 @@ export default async function walk(w: Walk): Promise<void> {
   const unstarted = flat(await page.locator("main").innerText());
   check(
     "one that hasn't started leads to what it needs, and isn't asked about again",
-    unstarted.includes("githost hasn't started it yet.") &&
+    unstarted.includes("It hasn't started, and may need something from you.") &&
       unstarted.includes("See what it needs") &&
       !unstarted.includes("Say what it should do"),
     unstarted,

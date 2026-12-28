@@ -901,8 +901,8 @@ function notBegun(names: readonly string[]): string | undefined {
   const [only] = names;
   if (only === undefined) return undefined;
   return names.length === 1
-    ? `githost hasn't started ${only} yet.`
-    : "githost hasn't started any of your agents yet.";
+    ? `${only} hasn't started yet.`
+    : "None of your agents has started yet.";
 }
 
 /** The agents the reader leads directly that don't wait for them: how many are in a turn or on their way up. */

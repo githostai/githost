@@ -23,35 +23,56 @@ const AHEAD_MS = 183 * DAY_MS;
 /** The most of a text that's looked through: a hint isn't worth more of a Worker's time. */
 const MAX_LOOKED = 10_000;
 
+/** A day that something begins on, or ends with, is one a change may have to wait for. "On Friday, January 8" is an evening. */
+const WAITS = /^(?:from|until|till|after|starting|as of) $/i;
+
 const SPOKEN = new RegExp(
-  String.raw`\b(?<iso>20\d\d-\d\d-\d\d)\b|(?<before>\b(?:from|until|till|before|after|in|by) )?\b(?:(?<first>\d{1,2})(?:st|nd|rd|th|\.)? )?(?<month>${MONTHS.join("|")})\b(?: (?<then>\d{1,2})(?:st|nd|rd|th)?\b)?(?:,? (?<year>20\d\d)\b)?`,
+  String.raw`(?:\b(?<before>(?:[Ff]rom|[Uu]ntil|[Tt]ill|[Bb]efore|[Aa]fter|[Ii]n|[Bb]y|[Ss]tarting|[Aa]s of) ))?(?:\b(?<iso>20\d\d-\d\d-\d\d)\b|\b(?:(?<first>\d{1,2})(?:st|nd|rd|th|\.)? )?(?<month>${MONTHS.join("|")})\b(?: (?<then>\d{1,2})(?:st|nd|rd|th)?\b)?(?:,? (?<year>20\d\d)\b)?)`,
   "gu",
 );
 
-/** The first day or month still to come that a text names, in its own words; undefined for none. Code and addresses don't count. */
-export function comingDay(text: string, now: number): string | undefined {
+/** A day to come, as a text names it. */
+export interface ComingDay {
+  readonly said: string;
+  /** The text says that something begins on it or holds until it, and doesn't only name it. */
+  readonly waits: boolean;
+}
+
+/**
+ * The first day or month still to come that a text names, or the first it says to wait for where there's one; undefined
+ * for none. Code and addresses don't count.
+ */
+export function comingDay(text: string, now: number): ComingDay | undefined {
+  let named: ComingDay | undefined;
   const own = text
     .slice(0, MAX_LOOKED)
     .replaceAll(/`[^`\n]*`/gu, " ")
     .replaceAll(/\]\([^)\s]*\)|https?:\/\/\S+/gu, " ");
   for (const { 0: said, groups } of own.matchAll(SPOKEN)) {
     const { iso, before, first, month, then, year } = groups ?? {};
+    const day = {
+      said: said.slice(before?.length ?? 0),
+      waits: before !== undefined && WAITS.test(before),
+    };
     if (iso !== undefined) {
-      if (Date.parse(iso) > now) return iso;
+      if (Date.parse(iso) > now) {
+        if (day.waits) return day;
+        named ??= day;
+      }
       continue;
     }
     if (month === undefined) continue;
-    const day = first ?? then;
+    const date = first ?? then;
     // "May" alone may be the verb.
     if (
       month === "May" &&
-      day === undefined &&
+      date === undefined &&
       year === undefined &&
       before === undefined
     )
       continue;
     const on = (y: number): number =>
-      Date.UTC(y, MONTHS.indexOf(month), Number(day ?? 1));
+      Date.UTC(y, MONTHS.indexOf(month), Number(date ?? 1));
     const thisYear = new Date(now).getUTCFullYear();
     const at =
       year !== undefined
@@ -59,8 +80,10 @@ export function comingDay(text: string, now: number): string | undefined {
         : on(thisYear) > now
           ? on(thisYear)
           : on(thisYear + 1);
-    if (at > now && (year !== undefined || at - now <= AHEAD_MS))
-      return said.slice(before?.length ?? 0);
+    if (at > now && (year !== undefined || at - now <= AHEAD_MS)) {
+      if (day.waits) return day;
+      named ??= day;
+    }
   }
-  return undefined;
+  return named;
 }

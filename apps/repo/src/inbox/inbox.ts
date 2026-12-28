@@ -1153,6 +1153,8 @@ interface ReadyAsk {
   readonly kind: AskKind;
   /** The slot's (and its thread's) key. */
   readonly key: string;
+  /** Its thread, to mark read from where the ask is shown (githost#1173). Absent where it has none yet, and on what isn't a slot's ask. */
+  readonly thread?: number | undefined;
   readonly repo: RepoRef | null;
   readonly subject: Subject;
   readonly reason: string;

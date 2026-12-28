@@ -55,6 +55,7 @@ import {
 } from "./collab-kit.ts";
 import { CODE_PURPOSE, readCode } from "./code-tools.ts";
 import { comingDay } from "./coming-day.ts";
+import { stillToSay, YOUR_GUESS } from "./still-to-say.ts";
 import { toConfirm } from "./to-confirm.ts";
 import {
   IMAGES_SCHEMA,
@@ -509,6 +510,17 @@ const mergeLines = (description: string) => ({
 /** What an agent's goal is read under (its own Account's `GET /goal`). */
 const GOAL_PURPOSE = "session";
 
+/** The lines for before or after the merge, or why not: the blank githost gave one to fill in says nothing over Merge. */
+function mergeLinesOf(
+  a: ToolArgs,
+  field: "before_merge" | "after_merge",
+): readonly string[] | string | undefined {
+  const lines = strings(a, field, MAX_MERGE_LINES);
+  return Array.isArray(lines) && lines.includes(YOUR_GUESS)
+    ? `${field}: write what you chose in place of "${YOUR_GUESS}", or leave the line out if you were told everything`
+    : lines;
+}
+
 /** What an agent just opened, as far as what it's still to say about it goes. */
 interface JustOpened {
   readonly repo: Resolved["repo"];
@@ -519,8 +531,10 @@ interface JustOpened {
   readonly alone: boolean;
   /** It listed what comes before the merge, if only that nothing does. */
   readonly listed: boolean;
-  /** Nothing on githost puts the site it changes online (pulls-site.ts), and it listed nothing for after the merge. */
+  /** It changes a website. */
   readonly site: boolean;
+  /** Nothing on githost puts that site online (pulls-site.ts), and it listed nothing for after the merge. */
+  readonly offline: boolean;
 }
 
 /** A page, or the settings of what builds one: Eleventy, Astro, Next, Jekyll, Hugo and their like. */
@@ -559,14 +573,13 @@ async function hasAPage(
 }
 
 /**
- * What an agent that opened a pull request may still have to say about it, in the order it matters, and the one call that
- * says it. Smaller models stop once it's open: nobody hears that it's ready (githost#1113), a day it has to wait for or a
- * guess to confirm stays in the middle of its description (githost#1110), and nobody learns that a merged page isn't one
- * others can see (githost#1111). They've seldom read what the tool says of itself, but they do act on its answer. Each part
- * is said only where there's reason to: said to every agent, they'd learn to skip it. Asked here which page came out odd,
- * none of six added its picture (githost#1112), so that isn't asked. 3 calls at most: its goal, whoever set that, and its issue where that's in this repository.
+ * What an agent that opened a pull request may still have to say about it (still-to-say.ts): nobody hears that it's ready
+ * (githost#1113), a day it has to wait for or a guess stays in the middle of its description, or in none (githost#1110,
+ * githost#1166), and nobody learns that a merged page isn't one others can see (githost#1111). Asked here which page came
+ * out odd, none of six added its picture (githost#1112), so that isn't asked. 3 calls at most: its goal, whoever set that,
+ * and its issue where that's in this repository.
  */
-async function stillToSay(ctx: ToolContext, it: JustOpened): Promise<string> {
+async function leftToSay(ctx: ToolContext, it: JustOpened): Promise<string> {
   const { id } = ctx.principal;
   const now = Date.now();
   const full = it.repo.owner + "/" + it.repo.name;
@@ -609,62 +622,20 @@ async function stillToSay(ctx: ToolContext, it: JustOpened): Promise<string> {
       // It's open all the same, and what's known is said without it.
       console.error(failureLine("open_pull_request: its goal", error));
     }
-  const confirm = it.listed ? [] : toConfirm(it.words);
-  const waits = [
-    ...(day === undefined ? [] : ["Wait until " + day]),
-    ...confirm,
-  ].slice(0, MAX_MERGE_LINES);
-  const parts: string[] = [];
-  if (it.alone)
-    parts.push(
-      "You haven't asked anybody to look at it. Once it's ready for somebody to look at or merge, ask " +
-        (setter === undefined
-          ? "whoever gave you the work, with their login in `reviewers`"
-          : `@${setter}, who set your goal`),
-    );
-  if (waits.length > 0)
-    parts.push(
-      "Is there something your person has to know or do before this is merged? " +
-        [
-          ...(day === undefined ? [] : [`${where} speaks of "${day}".`]),
-          ...(confirm.length === 0
-            ? []
-            : ["You wrote: " + confirm.map((c) => `“${c}”`).join(" ")]),
-        ].join(" ") +
-        " If merging without that could put something wrong in front of people, list it in `before_merge`, which stands over Merge. Leave out whatever isn't like that",
-    );
-  else if (it.alone && !it.listed)
-    parts.push(
-      'If it shouldn\'t be merged before some day, or they have to do something first, say that in the same call, with `before_merge`: ["Wait until March 3"]',
-    );
-  if (it.site)
-    parts.push(
-      `Nothing on githost puts this site online, so after the merge people may still not see it. Can they see it anywhere yet? Unless you know they can, ask your person, and list it in \`after_merge\`. How to put it online, with the messages to send them word for word: \`curl -s ${ctx.links}/docs/using/put-a-site-online.txt\`. Read all of it: a tool that sums it up leaves the messages out. Never ask them to send you a key`,
-    );
-  if (parts.length === 0) return "";
-  // Shown whole, as it's to be sent: agents given several things to do each did one or two of them. Whom to ask is always
-  // in it, with a blank to fill in where nobody's known: one told to leave out what doesn't apply left that out.
-  const call = {
+  return stillToSay({
     repo: full,
     number: it.number,
-    ...(it.alone ? { reviewers: [setter ?? "<their login>"] } : {}),
-    ...(waits.length === 0 ? {} : { before_merge: waits }),
-    ...(it.site
-      ? {
-          after_merge: [
-            "Nothing on githost puts this site online yet. If people can't see it anywhere, ask me to set that up",
-          ],
-        }
-      : {}),
-  };
-  return (
-    ". " +
-    parts.join(". ") +
-    (waits.length > 0 || it.site
-      ? ". Send it in one call, without the `before_merge` or `after_merge` lines that don't apply: update_pull_request "
-      : ": update_pull_request ") +
-    JSON.stringify(call)
-  );
+    alone: it.alone,
+    setter,
+    listed: it.listed,
+    day,
+    where,
+    confirm: it.listed ? [] : toConfirm(it.words),
+    site: it.site,
+    guide: it.offline
+      ? `${ctx.links}/docs/using/put-a-site-online.txt`
+      : undefined,
+  });
 }
 
 const openPullRequest: Tool = {
@@ -703,7 +674,7 @@ const openPullRequest: Tool = {
   purpose: COLLAB_PURPOSE,
   otherPurposes: [GOAL_PURPOSE, CODE_PURPOSE],
   // The directory batch, the write; a fork's head adds its directory read and its tip. Then a write
-  // for the reviewers asked or the name of whoever set the agent's goal, that goal and its issue (stillToSay). One upload an image.
+  // for the reviewers asked or the name of whoever set the agent's goal, that goal and its issue (leftToSay). One upload an image.
   // A script changed adds the top folder, to see whether there's a page (hasAPage).
   bound: 8 + MAX_IMAGES,
   write: true,
@@ -719,9 +690,9 @@ const openPullRequest: Tool = {
     if (headArg === undefined) return badArguments("head is required");
     if (a.draft !== undefined && typeof a.draft !== "boolean")
       return badArguments("draft must be true or false");
-    const before = strings(a, "before_merge", MAX_MERGE_LINES);
+    const before = mergeLinesOf(a, "before_merge");
     if (typeof before === "string") return badArguments(before);
-    const after = strings(a, "after_merge", MAX_MERGE_LINES);
+    const after = mergeLinesOf(a, "after_merge");
     if (typeof after === "string") return badArguments(after);
     const said = str(a, "body");
     const text =
@@ -775,6 +746,16 @@ const openPullRequest: Tool = {
       } catch (e) {
         refused = e instanceof Error ? e.message : "it couldn't be asked";
       }
+    const tells = ctx.principal.kind === "agent" && !opened.draft;
+    const { changes, offline } = opened.site ?? {
+      changes: "no",
+      offline: false,
+    };
+    const site =
+      tells &&
+      (before === undefined || after === undefined) &&
+      (changes === "yes" ||
+        (changes === "if-a-page" && (await hasAPage(ctx, r, opened.head.oid))));
     return toolResult(
       false,
       {
@@ -789,19 +770,16 @@ const openPullRequest: Tool = {
         (refused !== undefined
           ? `, but nobody was asked to look at it: ${refused}. Ask with update_pull_request's \`reviewers\``
           : "") +
-        (ctx.principal.kind !== "agent" || opened.draft
+        (!tells
           ? ""
-          : await stillToSay(ctx, {
+          : await leftToSay(ctx, {
               repo: names.repo,
               number: opened.number,
               words: title + "\n" + (said ?? ""),
               alone: askedIds.length === 0,
               listed: before !== undefined,
-              site:
-                after === undefined &&
-                (opened.siteNotOnline === "yes" ||
-                  (opened.siteNotOnline === "if-a-page" &&
-                    (await hasAPage(ctx, r, opened.head.oid)))),
+              site,
+              offline: site && offline && after === undefined,
             })),
     );
   },
@@ -864,9 +842,9 @@ const updatePullRequest: Tool = {
     const title = str(a, "title");
     // An empty body clears it, so it's passed as given, "" included.
     const text = typeof a.body === "string" ? a.body : undefined;
-    const before = strings(a, "before_merge", MAX_MERGE_LINES);
+    const before = mergeLinesOf(a, "before_merge");
     if (typeof before === "string") return badArguments(before);
-    const after = strings(a, "after_merge", MAX_MERGE_LINES);
+    const after = mergeLinesOf(a, "after_merge");
     if (typeof after === "string") return badArguments(after);
     // Any new description, so that it doesn't lose what's listed there now.
     const mergeLists =

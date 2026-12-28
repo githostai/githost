@@ -35,6 +35,7 @@ import { asksWhenArchived, readyOrder } from "../../lib/ready-list";
 import { forYou, READY_WORDS, stillReady } from "../../lib/ready";
 import { notificationsPath, ownerObvious, repoPath } from "../../lib/format";
 import { flash, loadFound } from "../../lib/page";
+import { backPath } from "../../lib/watch";
 
 const s = Astro.locals.services;
 const sp = Astro.url.searchParams;
@@ -60,7 +61,8 @@ if (Astro.request.method === "POST") {
   const action = String(form.get("action") ?? "");
   const id = String(form.get("id") ?? "");
   const title = String(form.get("title") ?? "");
-  const back = here();
+  // Home puts a line away from its own list, and says there what came of it.
+  const back = backPath(String(form.get("back") ?? "")) ?? here();
   const sep = back.includes("?") ? "&" : "?";
   let done = "";
   /** What Undo needs, where there's something to undo. */
@@ -69,6 +71,9 @@ if (Astro.request.method === "POST") {
     if (action === "read" && id !== "") {
       await Inbox.markRead(s, id);
       done = `Marked “${title}” read.`;
+    } else if (action === "away" && id !== "") {
+      await Inbox.markRead(s, id);
+      done = `“${title}” is put away. It's still in Notifications, under All.`;
     } else if (action === "unread" && id !== "") {
       await Inbox.markUnread(s, id);
       done = `Marked “${title}” unread.`;

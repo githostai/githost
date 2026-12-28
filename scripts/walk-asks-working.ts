@@ -349,12 +349,12 @@ export default async function walk(w: Walk): Promise<void> {
   );
   // A report first, and the question in its last paragraph, past what an event keeps of a comment (githost#1160).
   await ask(
-    `${"The tables for June are in, and they match the harbor's own. ".repeat(9)}\n\n@mara Shall I add July's too?`,
+    `${"The tables for June are in, and they match the harbor's own. ".repeat(9)}\n\n@mara **Please check one date before anybody sees it:** the notes say "Saturday, June 13" for the open day, but June 13, 2027 is a Sunday (June 12 is the Saturday). I've copied the notes as they were written, and nothing else in the tables depends on it. Tell me which date is right and I'll change the line.`,
   );
   await says(
-    "its page quotes a question that ends a long comment",
+    "its page quotes all of a question that ends a long comment, in plain words",
     "/agents/mara/tidewater",
-    /It has a question for you on mara\/tides#\d+, asked [^:]{1,30}: “?"?Shall I add July's too\?/,
+    /It has a question for you on mara\/tides#\d+, asked [^:]{1,30}: “?"?Please check one date before anybody sees it: the notes [^*]+ Tell me which date is right and I'll change the line\.”? ?"?1 more paragraph/,
   );
   check(
     "and links that comment",
@@ -462,6 +462,30 @@ export default async function walk(w: Walk): Promise<void> {
   );
   await says("Done: Notifications has neither", "/notifications", NEEDS, true);
 
+  // A pull request it leaves open still waits for somebody, though the agent doesn't.
+  const wrote = await live.host.mcp.call("githost", "commit_files", {
+    repo: "mara/tides",
+    branch: "tables",
+    from: "main",
+    message: "The tables for June",
+    edits: [{ path: "june.md", base: null, content: "June 1: 2.4 m\n" }],
+  });
+  check("it commits the tables", wrote.isError !== true, wrote);
+  const pull = await live.host.mcp.call("githost", "open_pull_request", {
+    repo: "mara/tides",
+    title: "The tables for June",
+    head: "tables",
+    base: "main",
+  });
+  check("it opens a pull request", pull.isError !== true, pull);
+  const opened: unknown = pull.structuredContent;
+  const number =
+    typeof opened === "object" && opened !== null && "number" in opened
+      ? String(opened.number)
+      : "";
+  await live.host.mcp.call("githost", "status", {
+    text: `The tables are in, on mara/tides#${number}. Waiting for you to look and merge.`,
+  });
   // Retired with a question open, it waits for nobody.
   await ask("@mara May I publish them?");
   await says("asked once more: Notifications", "/notifications", NEEDS);
@@ -481,4 +505,11 @@ export default async function walk(w: Walk): Promise<void> {
   );
   await four("retired-notifications");
   await says("nor Home", "/", WAITS, true);
+  // Its last status still says that it waits: whoever reads that is told first that it doesn't (githost#1164).
+  await says(
+    "its row on the Agents page says so before its last words",
+    "/agents",
+    /It's retired\. Its last status, [^:]{1,30}: The tables are in, on [^ ]+\. Waiting for you to look and merge\./,
+  );
+  await four("retired-row", "text=It's retired.");
 }

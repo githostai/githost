@@ -8423,6 +8423,69 @@ describe("a retired agent", () => {
     ).toEqual(["Issue 1"]);
   });
 
+  it("takes back what it was told of an agent of its once that's over, wherever the line has gone (githost#1173)", async () => {
+    // As auth's deliverAbout sends them (its session.test.ts holds the same shapes).
+    const line = (at: number, said: string): Inbox.Delivery => ({
+      ...delivery(1, { event: `${said}:7:${String(at)}`, at }),
+      repo: null,
+      subject: { type: "Session", title: said, url: "/agents/mona/helper" },
+      reason: "delegated",
+      involved: null,
+      state: {
+        v: at,
+        now: { wake: `${said}@${String(at)}` },
+        was: { wake: "" },
+      },
+    });
+    const over = (at: number): Inbox.Delivery => ({
+      ...line(at, "over"),
+      reason: "state_change",
+      state: { v: at, now: { wake: "" }, was: { wake: "" } },
+      quiet: true,
+    });
+    const unread = async (
+      name: string,
+      who: "agent" | "person",
+    ): Promise<unknown[]> => {
+      await settle(name);
+      const asked = (await ok(name, "GET", "/ready", as(who))) as {
+        readonly groups: readonly unknown[];
+      };
+      const { threads } = await threadsOf(name, who);
+      // What's ready is what's unread: neither outlives the other.
+      expect(asked.groups).toHaveLength(threads.length);
+      return threads.map((t) => t.subject.title);
+    };
+    // Over while it still works: nothing is left to hand on.
+    const first = await working();
+    await deliver(first.agent, line(10, "unheard"));
+    expect(await unread(first.agent, "agent")).toEqual(["unheard"]);
+    await deliver(first.agent, over(10));
+    expect(await unread(first.agent, "agent")).toEqual([]);
+    await retire(first.agent);
+    await runQueue(first.agent);
+    expect(await unread(first.heir, "person")).toEqual([]);
+    // Retired first: its person has the line, and hears the end of it. Said since, another stands.
+    const second = await working();
+    await deliver(second.agent, line(10, "unheard"));
+    await retire(second.agent);
+    await runQueue(second.agent);
+    expect(await unread(second.heir, "person")).toEqual(["unheard"]);
+    await deliver(second.agent, over(10));
+    expect(await unread(second.heir, "person")).toEqual([]);
+    await deliver(second.agent, line(20, "ended"));
+    await deliver(second.agent, over(10));
+    expect(await unread(second.heir, "person")).toEqual(["ended"]);
+    // Retired, and not handed on yet.
+    const third = await working();
+    await deliver(third.agent, line(10, "unheard"));
+    await settle(third.agent);
+    await retire(third.agent);
+    await deliver(third.agent, over(10));
+    await runQueue(third.agent);
+    expect(await unread(third.heir, "person")).toEqual([]);
+  });
+
   it("hands on more than a page, and each once when a call fails", async () => {
     const { agent, heir } = await working();
     for (let n = 1; n <= 45; n++)
@@ -11211,6 +11274,22 @@ describe("what's ready (GET /ready)", () => {
     await ok(name, "POST", "/threads/" + String(id) + "/read", as("person"));
     expect(await mentions()).toEqual([]);
     expect(kinds(await ready(name))).toEqual(["review:1"]);
+  });
+
+  it("names an ask's thread, and one that nobody waits on goes once that's read (githost#1173)", async () => {
+    const name = await fresh("person");
+    await deliver(
+      name,
+      on(REPOS.personRepo, 1, 10, "delegated", { goal: "done" }, { goal: "" }),
+    );
+    await settle(name);
+    const asks = async () => (await ready(name)).groups.flatMap((g) => g.asks);
+    const id = (await threadsOf(name, "person")).threads[0]?.threadId;
+    expect((await asks()).map((a) => [a.kind, a.thread])).toEqual([
+      ["ask", id],
+    ]);
+    await ok(name, "POST", "/threads/" + String(id) + "/read", as("person"));
+    expect(await asks()).toEqual([]);
   });
 
   it("ends a question whose agent takes it back, and leaves anybody else's (githost#886)", async () => {

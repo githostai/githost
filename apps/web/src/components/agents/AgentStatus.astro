@@ -118,6 +118,8 @@ const fault = trouble?.kind === "fault" ? causeAndRemedy(trouble.cause, trouble.
 const readersOwn = owner.toLowerCase() === viewer?.toLowerCase();
 const issue = said?.issue ?? null;
 const writable = steer !== undefined && !a.retired;
+/** What it said is the last it'll say, whatever it says it waits for: that comes before the words. */
+const lastWords = a.retired && said !== null && !a.withheld;
 const box = writable ? steer.open : null;
 // Waiting for the viewer, with what it asked (githost#653): that leads the row, and their own last words give way to it.
 const sent = steer?.sent ?? null;
@@ -160,7 +162,7 @@ const idleMine = idle !== null && idleForYou(a, viewer) !== null;
     <div class="sr-id">
       <a class="sr-name" href={accountPath(a.login, "agent")} title={a.login}>{shown}</a>
       {/* One asking the reader that never said anything is dated by its ask, below, not by when it was made (githost#681). */}
-      {at !== null && !older && !(asksMe && said === null) && <span class="sr-when">{a.retired && said !== null && "Last said "}<Time at={at} format="words" /></span>}
+      {at !== null && !older && !lastWords && !(asksMe && said === null) && <span class="sr-when"><Time at={at} format="words" /></span>}
       {(whose !== null || a.working || a.waiting || asksMe || waitsToAgree || inboxAsk !== undefined || asksOther || heldOther || a.retired || trouble?.kind === "unavailable") && (
         <span class="sr-meta">
           {whose !== null && <span>{whose}</span>}
@@ -192,8 +194,11 @@ const idleMine = idle !== null && idleForYou(a, viewer) !== null;
       !asksMe && !answered && a.wroteBack === null && inboxAsk === undefined && !heldOther && <p class="sr-none">{a.creator !== null && a.creator.includes("/") ? <>Started by <a href={accountPath(a.creator, "agent")}>{agentShown(a.creator, owner)}</a>. </> : null}{a.retired ? <>It never gave a status.</> : /* It said that much, right below. */ goals !== undefined && a.goal?.state === "says_done" ? null : /* What it said in its session, this list doesn't read: only its page does (githost#1032). */ <>No status yet.</>}</p>
     ) : (
       <div class:list={["sr-words", { "sr-past": a.retired || restarted !== undefined || askedFor !== null }]}>
+        {/* "Waiting for you to merge it" was read as something left to do: small, under its name, "Retired" was missed (githost#1164).
+            What it leaves open may still wait for somebody, as the links beside this show, so nothing here says that nothing does. */}
+        {lastWords && <p class="sr-none">It's retired. Its last status, <Time at={said.at} format="words" />:</p>}
         {/* Said about whatever it had before: beside the job, it would read as what came of it (githost#1127). */}
-        {older && <p class="sr-none">Nothing said about this yet. Before it was asked, <Time at={said.at} format="words" />, it said:</p>}
+        {older && !lastWords && <p class="sr-none">Nothing said about this yet. Before it was asked, <Time at={said.at} format="words" />, it said:</p>}
         {lead !== "" && <p class="sr-lead markdown status-md" set:html={lead} />}
         {rest !== "" && (restUnderMore && lead !== ""
           ? <details class="sr-later"><summary>More<span class="sr-only"> of what {shown} said</span></summary><div class="sr-rest markdown status-md" set:html={rest} /></details>
@@ -247,15 +252,16 @@ const idleMine = idle !== null && idleForYou(a, viewer) !== null;
           : <a class="sr-act" href={sessionsPath(a.login, { start: "1" })}>Start it again…<span class="sr-only"> {shown}</span></a>)}
       </div>
     )}
+    {/* This list doesn't know whether agents it started are at work, so it doesn't say that it left off (githost#1164). */}
     {idle !== null && (idleMine ? (
       <div class="sr-fault sr-wait">
         <Icon name="alert" />
-        <div class="sr-why"><p><strong>Goal not done.</strong> It left off <Time at={idle} format="words" />{a.window === undefined ? <>, and it goes on when you write to it. You can also change its goal.</> : <>. {windowWords(shown, a.window)}</>}</p></div>
+        <div class="sr-why"><p><strong>Goal not done.</strong> It stopped for now <Time at={idle} format="words" />{a.window === undefined ? <>, and it goes on when you write to it. You can also change its goal.</> : <>. {windowWords(shown, a.window)}</>}</p></div>
         {box === null && (writable
           ? <a class="sr-act" href={steer.href} data-write-open={a.login}>Write<span class="sr-only"> to {shown}</span></a>
           : mayAct && <a class="sr-act" href={`${accountPath(a.login, "agent")}#write-text`}>Write<span class="sr-only"> to {shown}</span></a>)}
       </div>
-    ) : <p class="sr-chosen">Goal not done. It left off <Time at={idle} format="words" />.{a.goal !== null && a.goal.setBy !== "" && <> It's <a href={accountPath(a.goal.setBy, a.goal.setBy.includes("/") ? "agent" : "user")}>{agentShown(a.goal.setBy, owner)}</a>'s move: {agentShown(a.goal.setBy, owner)} set the goal{a.goal.setBy.includes("/") && ", and was told that it stopped"}.</>}</p>)}
+    ) : <p class="sr-chosen">Goal not done. It stopped for now <Time at={idle} format="words" />.{a.goal !== null && a.goal.setBy !== "" && <> It's <a href={accountPath(a.goal.setBy, a.goal.setBy.includes("/") ? "agent" : "user")}>{agentShown(a.goal.setBy, owner)}</a>'s move: {agentShown(a.goal.setBy, owner)} set the goal{a.goal.setBy.includes("/") && ", and was told that it stopped"}.</>}</p>)}
     {a.wroteBack !== null && <p class="sr-back"><WroteBack back={a.wroteBack} self={selfId} shown={shown} offline={trouble?.kind === "away" ? trouble : null} onGithost={a.onGithost} /></p>}
     {inboxAsk !== undefined && (
       <div class="sr-asked">

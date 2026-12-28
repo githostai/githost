@@ -958,12 +958,12 @@ function selectAsk(
   sql: SqlStorage,
   on: AskAt,
   scope: Inbox.Scope | null,
-): AskRow | undefined {
+): (AskRow & { readonly threadId: number | null }) | undefined {
   const scoped = scopeTerm(scope, "s", on.repoId);
   return sql
-    .exec<AskRow>(
+    .exec<AskRow & { readonly threadId: number | null }>(
       "SELECT s.key, s.repo, s.subject, s.reason, s.seen_facets AS seen, s.now_facets AS now, s.ask_at AS at, " +
-        "ifnull(t.unread = 0, 0) AS read FROM slots s LEFT JOIN threads t ON t.key = s.key " +
+        "ifnull(t.unread = 0, 0) AS read, t.thread_id AS threadId FROM slots s LEFT JOIN threads t ON t.key = s.key " +
         "WHERE s.key = ? AND s.held = 0 AND " +
         scoped.sql,
       on.key,

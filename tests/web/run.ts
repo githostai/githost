@@ -2575,6 +2575,22 @@ jobs:
           ),
         `opening the mention: ${opened.status} ${opened.location}`,
       );
+      // Home puts a line away from its own list, and is told there (githost#1173); never at another site.
+      for (const [back, to] of [
+        ["/", "/?done="],
+        ["//elsewhere.test/", "/notifications?done="],
+      ] as const) {
+        const away = await b.post("/notifications", {
+          action: "away",
+          id,
+          title: "Describe the parser",
+          back,
+        });
+        expect(
+          away.status === 303 && away.location?.startsWith(to) === true,
+          `put away, back to ${back}: ${away.status} ${away.location}`,
+        );
+      }
       const p = await b.post("/notifications", {
         action: "done",
         id,
@@ -4160,6 +4176,15 @@ jobs:
           );
         }
       }
+      // GitHub's own address for it, which people paste, leads to the same page.
+      const theirs = `/acceptance/atlas/blob/refs/pull/${pr.number}/head/outside.html`;
+      const led = await b.get(theirs);
+      expect(
+        led.status === 302 &&
+          led.location ===
+            `/acceptance/atlas/blob?ref=${encodeURIComponent(`refs/pull/${pr.number}/head`)}&path=outside.html`,
+        `${theirs}: ${led.status} ${led.location}`,
+      );
       const prPath = `/acceptance/atlas/pull/${pr.number}`;
       const runPage = `/acceptance/atlas/actions/runs/${held.id}`;
       for (const path of [prPath, runPage]) {
@@ -4369,6 +4394,64 @@ jobs:
         id: /name="id" value="(\d+)"/.exec(settings.html)?.[1] ?? "",
         who: "ada",
       });
+    },
+  );
+
+  await check(
+    "Actions: a link to a new secret's form, for an environment that isn't there, takes no value until one press makes it, for the default branch alone; axe-clean",
+    async () => {
+      const auth = { auth: `Bearer ${ada.token}` };
+      const here = "/acceptance/atlas/settings/environments/storefront";
+      const form = `${here}/secrets/new?name=CLOUDFLARE_API_TOKEN`;
+      const box = 'id="secret-value"';
+      const before = await b.get(form);
+      expect(
+        before.html.includes("First, add storefront") &&
+          !before.html.includes(box),
+        `${form} doesn't say there's nowhere to keep it (${before.status})`,
+      );
+      const v = await audit(form, before.html);
+      expect(v.length === 0, v.join("\n    "));
+      // One whose environment went while the form was open: said, and nothing made.
+      const late = await b.post(form, { name: "CLOUDFLARE_API_TOKEN" });
+      expect(
+        late.status === 409 &&
+          late.html.includes("Not saved.") &&
+          !late.html.includes(box),
+        `a value sent to no environment: ${late.status}`,
+      );
+      const made = await b.post(`${form}&make=1`, {});
+      const back = made.location ?? "";
+      expect(
+        back.includes("name=CLOUDFLARE_API_TOKEN") &&
+          back.includes("done=") &&
+          !back.includes("make="),
+        `making it: ${made.status} ${back}`,
+      );
+      const after = await b.get(back);
+      expect(
+        after.html.includes(box) &&
+          after.html.includes('value="CLOUDFLARE_API_TOKEN"') &&
+          after.html.includes("s on main can use what you save"),
+        `${back} isn't the form it was asked for`,
+      );
+      const w = await audit(back, after.html);
+      expect(w.length === 0, w.join("\n    "));
+      const { branch_policies } = await api<{
+        branch_policies: { name: string }[];
+      }>(
+        "GET",
+        `${V3}/environments/storefront/deployment-branch-policies`,
+        auth,
+      );
+      expect(
+        branch_policies.map((p) => p.name).join() === "main",
+        `it takes ${JSON.stringify(branch_policies)}`,
+      );
+      // Pressed twice, it stays as it is.
+      const twice = await b.post(`${form}&make=1`, {});
+      expect(twice.status === 303, `made again: ${twice.status}`);
+      await b.post(here, { action: "delete" });
     },
   );
 

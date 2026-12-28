@@ -94,8 +94,8 @@ export default async function walk(w: Walk): Promise<void> {
   await page.waitForURL(/\/agents\/ines\/tide-reader/);
 
   await homeSays(
-    "Home says githost hasn't started the agent, and leads to what it should do",
-    /^githost hasn't started tide-reader yet\. .*githost hasn't started it yet\. Say what it should do/,
+    "Home says the agent hasn't started, and leads to what it should do",
+    /^tide-reader hasn't started yet\. .*It hasn't started, and may need something from you\. Say what it should do/,
   );
   await shots("first-agent");
   await page

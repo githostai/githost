@@ -464,11 +464,11 @@ void test("that none waits is never said, since an agent may need something it d
   // A newcomer's first agent has nothing to ask yet. One that waits for them is still what comes first.
   assert.equal(
     say(needs([]), null, { unstarted: ["tide-reader"] }),
-    "githost hasn't started tide-reader yet.|",
+    "tide-reader hasn't started yet.|",
   );
   assert.equal(
     say(needs([]), null, { unstarted: ["tide-reader", "bell-ringer"] }),
-    "githost hasn't started any of your agents yet.|",
+    "None of your agents has started yet.|",
   );
   assert.match(say(null), /^Home couldn't read how your agents are doing/);
   assert.equal(
