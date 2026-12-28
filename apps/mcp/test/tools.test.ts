@@ -5721,7 +5721,7 @@ describe("the pull request tools", () => {
         ...more,
       });
       expect(at(r.body, "result", "isError")).not.toBe(true);
-      return JSON.stringify(r.body);
+      return String(at(r.body, "result", "structuredContent", "says"));
     };
     const world = () => fakeWorld({ repo: repoAnswer, account: accountAnswer });
     const asked =
@@ -5816,7 +5816,7 @@ describe("the pull request tools", () => {
         ...more,
       });
       expect(at(r.body, "result", "isError")).not.toBe(true);
-      return JSON.stringify(r.body);
+      return String(at(r.body, "result", "structuredContent", "says"));
     };
     const asked = await says("agent", { reviewers: ["mona"] });
     expect(asked).toMatch(
@@ -5908,7 +5908,7 @@ describe("the pull request tools", () => {
         reviewers: ["mona"],
         ...more,
       });
-      return JSON.stringify(r.body);
+      return String(at(r.body, "result", "structuredContent", "says"));
     };
     const asks = (quoted: string, before_merge: readonly string[]) =>
       "opened #7. Is there something your person has to know or do before this is merged? " +

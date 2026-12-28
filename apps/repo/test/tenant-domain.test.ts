@@ -14364,6 +14364,8 @@ describe("the feed and reviews, as a reader sees them", () => {
           person: false,
           until: hours(0.9) + 24 * HOUR + 1,
           what: { account: A.person, ...message },
+          // Its person counts longest; the other agent is named beside them (githost#1161).
+          accounts: [A.orgAgent, A.person],
         },
         {
           on: "mention",
