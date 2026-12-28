@@ -10,7 +10,7 @@ import type { LiveWalk } from "./live.ts";
 import { hear, tool, turn } from "./play-agent.ts";
 import { playComputer, type PlayedComputer } from "./play-computer.ts";
 
-export const minutes = 15;
+export const minutes = 20;
 
 const TAG = `walk-own-${Date.now().toString(36).slice(-5)}`;
 const SUMS = `${TAG}-sums`;
@@ -22,6 +22,7 @@ const FIRST = "Add up what the boats took in July";
 const SECOND = "Say which boat took the most in August";
 const REPLACED = "List every boat that came back late in August";
 const OTHER = "Count the life jackets in the shed";
+const QUESTION = "Shall I count the ferry as a boat?";
 const FOUND = "Six boats came back late so far.";
 
 const field = (v: unknown, name: string): unknown =>
@@ -126,6 +127,14 @@ export default async function walk(w: LiveWalk): Promise<void> {
     computer = await playComputer(w, me, `${TAG}-desk`, 8);
     const { team, start } = computer;
 
+    step("before its first job");
+    const fresh = await four("fresh", `/agents/${me}/${SUMS}`, []);
+    check(
+      "it says that a message isn't on Home's list, and what is",
+      fresh.includes("Messages aren't on Home's list of what you asked for."),
+      fresh.slice(0, 900),
+    );
+
     step("one job done, and a second asked of the same agent");
     const sumsGoal = `/users/${me}/${SUMS}/goal`;
     await must("PUT", sumsGoal, { sentence: FIRST });
@@ -188,6 +197,14 @@ export default async function walk(w: LiveWalk): Promise<void> {
       line.includes("hasn't begun") || line.includes("haven't begun"),
       line,
     );
+    // Its card further down: what it said of the first job, right under the second, read as the answer (githost#1130).
+    const homeNow = await main();
+    check(
+      "its card on Home has nothing it said before that",
+      homeNow.includes(`${SUMS} hasn't said anything since you asked`) &&
+        !homeNow.includes("They took 1,240"),
+      homeNow.slice(0, 1_500),
+    );
     await hear(team, sums);
     await page.waitForTimeout(4_000);
     const after = await onHome("home-read", SECOND);
@@ -202,6 +219,40 @@ export default async function walk(w: LiveWalk): Promise<void> {
       read.includes(`${SECOND} Still being worked on`),
       read.slice(0, 700),
     );
+
+    step("it reports in a comment, and asks at its end (githost#1160)");
+    const issue = await must("POST", `/repos/${repo}/issues`, {
+      title: "Which boats count for August",
+    });
+    const number = Number(field(issue, "number"));
+    await tool(team, sums, "comment", {
+      repo,
+      number,
+      markdown: `${"The August pages are in, and they match the harbor's own. ".repeat(9)}\n\n@${me} ${QUESTION}`,
+      asks: true,
+    });
+    await page.waitForTimeout(4_000);
+    const asking = await four("asks-last", `/agents/${me}/${SUMS}`, [QUESTION]);
+    check(
+      "its page quotes the question",
+      asking.includes(`It has a question for you on ${repo}#${String(number)}`),
+      asking.slice(0, 700),
+    );
+    const link = await page
+      .getByRole("link", { name: `${repo}#${String(number)}` })
+      .first()
+      .getAttribute("href");
+    check(
+      "and links that comment",
+      /#issuecomment-\d+$/.test(link ?? ""),
+      link,
+    );
+    await page.goto(`${base}/`);
+    check("Home has it too", (await main()).includes(QUESTION));
+    await shot("asks-last-home", true);
+    await must("POST", `/repos/${repo}/issues/${String(number)}/comments`, {
+      body: "Yes, please.",
+    });
 
     step("somebody else gives the second agent another job");
     const boatsGoal = `/users/${me}/${BOATS}/goal`;

@@ -226,8 +226,13 @@ void test("one its agent hasn't read isn't being worked on, though the agent is 
       ],
       done: [],
       left: [],
-      said: new Map(),
+      said: new Map([["mara/boats", { text: "The hire book.", at: 2 }]]),
     });
+  // Nor is what it says then about this.
+  assert.deepEqual(
+    [asked(true)[0]?.words, asked()[0]?.words],
+    [null, "The hire book."],
+  );
   const says = (unread?: true) => asked(unread).map((a) => [a.came, a.says]);
   assert.deepEqual(says(true), [["going", "Hasn't begun on it"]]);
   assert.deepEqual(says(), [["going", "Still being worked on"]]);
