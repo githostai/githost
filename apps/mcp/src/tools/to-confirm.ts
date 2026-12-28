@@ -27,7 +27,6 @@ const BEFORE =
 const asks = (sentence: string): boolean =>
   ASKS.test(sentence) ||
   TELL.test(sentence) ||
-  OPEN.test(bare(sentence)) ||
   (BEGINS.test(sentence) && BEFORE.test(sentence));
 
 /** A line over a list that asks the same of each: "Choices to check:", "Judgment calls, for review:". */
@@ -87,6 +86,11 @@ export function toConfirm(text: string): readonly string[] {
     at += line.length + 1;
     if (listed.has(i)) continue;
     const head = bare(looked);
+    // One question may take a few sentences: "Open question: prices are shown with $. Tell me if it should be euros."
+    if (OPEN.test(head)) {
+      found.add(cut(bare(line)));
+      continue;
+    }
     if (HEADS.test(head) || OPEN_HEAD.test(head)) {
       for (const item of itemsAfter(lines, i)) {
         listed.add(item);

@@ -74,30 +74,38 @@ it("passes over what's quoted, code, what was already checked and a heading over
     expect(toConfirm(text), text).toEqual([]);
 });
 
-// What three shops' agents wrote about gift cards, and two calendars' about a price (githost#1166).
+// The first five are what agents wrote on 73: three about gift cards, two about a price (githost#1166).
 it("finds each thing that's asked: every item of a list, an open question, and what to be told", () => {
   for (const [text, said] of [
     [
-      "Judgement calls to check:\n- The seed catalog gets 7%, as a book.\n  Its `kind` says so.\n- The gift card gets 19%.\n\nAll pages build.\n- Not one of them",
+      '- Gift cards and "other" items use the 19% default. The issue doesn\'t say otherwise; tell me if gift cards should be treated differently.\n- `seed-catalog` is kind `books`, so it gets 7%.',
       [
-        "Judgement calls to check: The seed catalog gets 7%, as a book.",
-        "Judgement calls to check: The gift card gets 19%.",
+        "The issue doesn't say otherwise; tell me if gift cards should be treated differently.",
       ],
     ],
     [
-      "Everything else is at 19%. Gift cards are too: tell me if gift cards should be treated differently.",
+      "Open questions for whoever reviews: gift cards and the bird feeder fall under the 19% default. The issue only specifies books and seeds, so I haven't confirmed that gift cards are taxed at all.",
       [
-        "Gift cards are too: tell me if gift cards should be treated differently.",
+        "Open questions for whoever reviews: gift cards and the bird feeder fall under the 19% default. The issue only specifies books and seeds, so I haven't confirmed that gift cards are taxed at all.",
       ],
     ],
     [
-      "The price is shown with `$`; tell me whether it should be euros.",
-      ["The price is shown with `$`; tell me whether it should be euros."],
+      "Judgement calls to check:\n- `seed-catalog` is `kind: books`, so it gets 7%.\n  Its kind says so.\n- Gift card and bird feeder (`gift`, `other`) get the general 19%.\n\nScreenshots: list page.\n- Not one of them",
+      [
+        "Judgement calls to check: `seed-catalog` is `kind: books`, so it gets 7%.",
+        "Judgement calls to check: Gift card and bird feeder (`gift`, `other`) get the general 19%.",
+      ],
     ],
     [
-      "**Open questions for whoever reviews:** I haven't confirmed that gift cards are taxed at all.",
+      "- The `$` sign is my assumption; the site doesn't say what currency it uses, so tell me if it should be different.",
       [
-        "Open questions for whoever reviews: I haven't confirmed that gift cards are taxed at all.",
+        "The `$` sign is my assumption; the site doesn't say what currency it uses, so tell me if it should be different.",
+      ],
+    ],
+    [
+      "Open question: prices are shown with `$`. The issue doesn't name a currency, so tell me if it should be something else.",
+      [
+        "Open question: prices are shown with `$`. The issue doesn't name a currency, so tell me if it should be something else.",
       ],
     ],
     [
