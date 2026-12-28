@@ -1,0 +1,52 @@
+---
+/**
+ * One thing the reader asked an agent for, by their own words, and what came of it: in Home's list (Yours.astro) and on the
+ * page with everything they've asked for (pages/agents/asked.astro), so that both say the same of it.
+ *
+ * @example <AskedRow asked={a} online when="words" />
+ */
+import type { Asked } from "../../lib/home/yours";
+import { agentShown } from "../../lib/format";
+import { gist } from "../../lib/feedrows";
+import OnlineYet from "../collab/OnlineYet.astro";
+import Time from "../Time.astro";
+
+interface Props {
+  asked: Asked;
+  /** Says whether what finished it is online, in a request of its own (OnlineYet.astro): for the latest few. */
+  online: boolean;
+  /** When it was asked: the time alone under the day it was asked, or how long ago, which is what makes one look forgotten. */
+  when?: "time" | "words";
+}
+const { asked: a, online, when = "time" } = Astro.props;
+const agent = agentShown(a.agent, a.agent.split("/").at(0) ?? a.agent);
+---
+<li class="item-row ar">
+  <div class="item-main">
+    {/* The one thing to press in the line, and it looks it: in plain ink, only the agent's name did (githost#1130). */}
+    <p class="ink-links ar-what"><a href={a.href}>{gist(a.title, 160)}</a></p>
+    <p class="meta-line facts-line"><span class:list={["ar-came", `ar-${a.came}`]}>{a.says}</span>{a.work !== null && online && <span data-live-keep={`asked-online:${a.href}`}><OnlineYet server:defer work={a.work} as="words" /></span>}<span title={a.agent}>{agent}</span>{a.askedAt !== null && <span>asked <Time at={a.askedAt} format={when} /></span>}</p>
+    {a.words !== null && a.whole === null && <p class="ar-words">{a.words}</p>}
+    {a.whole !== null && (
+      <details class="ar-long" data-live-key={`far:${a.href}`}>
+        <summary><span class="ar-words ar-part">{a.words}</span> <span class="ar-toggle ar-all">Show all<span class="sr-only"> that {agent} said</span></span><span class="ar-toggle ar-less">Show less</span></summary>
+        <p class="ar-words">{a.whole}</p>
+      </details>
+    )}
+  </div>
+</li>
+<style>
+  .ar { grid-template-columns: minmax(0, 1fr); }
+  .ar-what { font-size: var(--text-body); overflow-wrap: anywhere; }
+  .ar-words { font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; white-space: pre-line; max-width: 72ch; }
+  /* What's longer opens in place: its words are the toggle, and opened, all of them take their place. */
+  .ar-long > summary { max-width: 72ch; list-style: none; cursor: pointer; border-radius: var(--radius-control); }
+  .ar-long > summary::-webkit-details-marker { display: none; }
+  .ar-long > summary::before { content: none; }
+  .ar-toggle { font-size: var(--text-sm); color: var(--fg-accent); }
+  .ar-long > summary:is(:hover, :focus-visible) .ar-toggle { text-decoration: underline; }
+  .ar-less, .ar-long[open] .ar-part, .ar-long[open] .ar-all { display: none; }
+  .ar-long[open] .ar-less { display: inline; }
+  .ar-came { color: var(--fg-default); font-weight: var(--fw-medium); }
+  .ar-stopped { color: var(--fg-danger); }
+</style>

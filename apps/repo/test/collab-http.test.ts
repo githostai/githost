@@ -7708,6 +7708,24 @@ describe("a key in what somebody writes (githost#1168)", () => {
         { item: "Set it up", title: "Set it up", body: HOLDS },
         "its description line 2",
       ],
+      ["PUT", "/labels/cards", { description: KEY }, "its description line 1"],
+      ["PUT", "/labels/cards", { newName: KEY }, "its name line 1"],
+      ["POST", "/issues/1/labels", { labels: [KEY] }, "a label's name line 1"],
+      ["PUT", "/issues/1/labels", { labels: [KEY] }, "a label's name line 1"],
+      ["PATCH", "/issues/1", { labels: [KEY] }, "a label's name line 1"],
+      [
+        "POST",
+        "/issues",
+        { title: "A", labels: [KEY] },
+        "a label's name line 1",
+      ],
+      ["POST", "/milestones", { title: KEY }, "its title line 1"],
+      [
+        "POST",
+        "/milestones",
+        { title: "May", description: HOLDS },
+        "its description line 2",
+      ],
       ["POST", "/issues/1/comments", { body: HOLDS }, "its text line 2"],
       [
         "PATCH",
@@ -7855,5 +7873,14 @@ describe("a key in what somebody writes (githost#1168)", () => {
     expect(ours.status).toBe(422);
     expect(messageOf(ours)).toContain("a githost credential");
     expect((await edit(old.slice(0, 39))).status).toBe(200);
+    // Nor does an old label that holds one stop anybody from putting it on an issue.
+    await call(stub, OWNER, "PUT", "/labels/cards", { color: "ededed" });
+    await runInDurableObject(stub, (_, state) => {
+      state.storage.sql.exec("UPDATE labels SET name = ?", KEY);
+    });
+    const put = { labels: [KEY] };
+    expect(
+      (await call(stub, OWNER, "POST", "/issues/1/labels", put)).status,
+    ).toBe(200);
   });
 });

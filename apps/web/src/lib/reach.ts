@@ -816,11 +816,12 @@ export const askedByName = (c: {
     ? []
     : (c.reach ?? []).map((m) => m.agent);
 
-/** The mark's words after the verb: " and asked builder-7 to look now", " and asked builder-7 and
- *  scout to look now". The same whether the agent was working or asleep: the ask is the same. */
+/** The mark's words after the verb: " and asked builder-7 to look", " and asked builder-7 and scout to look". The same whether
+ *  the agent was working or asleep: the ask is the same. When it reads it is the next line's to say, and "now" beside "after
+ *  the step it's on" read as a contradiction (githost#1122). */
 export function markWords(
   agents: string[],
 ): { lead: string; names: string[]; tail: string } | null {
   if (agents.length === 0) return null;
-  return { lead: " and asked ", names: agents, tail: " to look now" };
+  return { lead: " and asked ", names: agents, tail: " to look" };
 }

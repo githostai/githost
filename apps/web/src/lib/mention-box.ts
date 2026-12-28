@@ -7,6 +7,7 @@ import {
   type Begun,
   named,
   narrowed,
+  noteFor,
   whomPath,
 } from "./mention-text";
 import type { Suggestion } from "./people-box/login-text";
@@ -75,6 +76,8 @@ function mentionBox(box: HTMLElement, id: string): void {
   let asked: AbortController | undefined;
   /** The last answer, for this one name: after an owner's slash it's narrowed here, since each ask ranks everybody with a role. */
   let answered: Answered | undefined;
+  /** Whether a plain @ offers this reader anybody here; undefined until something has told. */
+  let offers: boolean | undefined;
   /** The name the list is for. */
   let at: Begun | undefined;
   const stop = (): void => {
@@ -121,16 +124,23 @@ function mentionBox(box: HTMLElement, id: string): void {
     if (wanted === undefined) return;
     let people =
       answered === undefined ? undefined : narrowed(answered, wanted.typed);
+    let more = false;
+    const ask = (typed: string) =>
+      read<{ people: Suggestion[]; more?: boolean | undefined }>(
+        whomPath(repo, typed, near()),
+        me.signal,
+      );
     if (people === undefined) {
-      const [answer] = await Promise.all([
-        read<{ people: Suggestion[] }>(
-          whomPath(repo, wanted.typed, near()),
-          me.signal,
-        ),
-        pictures(),
-      ]);
-      if (me.signal.aborted || document.activeElement !== text) return;
+      const [answer] = await Promise.all([ask(wanted.typed), pictures()]);
       people = answer?.people ?? [];
+      more = answer?.more === true;
+      if (people.length > 0) offers = true;
+      // Nobody found: worth saying only where somebody could have been.
+      else if (offers === undefined && answer !== undefined) {
+        const all = wanted.typed === "" ? answer : await ask("");
+        if (all !== undefined) offers = all.people.length > 0;
+      }
+      if (me.signal.aborted || document.activeElement !== text) return;
       answered =
         answer === undefined ? undefined : { typed: wanted.typed, people };
     }
@@ -139,7 +149,12 @@ function mentionBox(box: HTMLElement, id: string): void {
       people.length === 1 &&
       people[0]?.login.toLowerCase() === wanted.typed.toLowerCase();
     list.style.top = `${String(text.offsetTop + lineFoot(text, wanted.from) + 4)}px`;
-    suggestions.show(whole ? [] : people);
+    if (whole) suggestions.close();
+    else
+      suggestions.show(
+        people,
+        noteFor(wanted.typed, people.length, more, offers === true),
+      );
   };
   text.addEventListener("input", (e) => {
     stop();

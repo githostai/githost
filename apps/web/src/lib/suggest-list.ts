@@ -12,8 +12,8 @@
 const SETTLES_MS = 350;
 
 export interface SuggestList<T> {
-  /** Shows `items` in place of what was there; none closes it. */
-  readonly show: (items: readonly T[]) => void;
+  /** Shows `items` in place of what was there, with `note` under them, which can't be chosen; neither closes it. */
+  readonly show: (items: readonly T[], note?: string) => void;
   readonly close: () => void;
 }
 
@@ -89,8 +89,17 @@ export function suggestList<T>(p: SuggestParts<T>): SuggestList<T> {
     if (by > 0) window.scrollBy({ top: by });
   };
 
-  const show = (next: readonly T[]): void => {
-    if (next.length === 0) {
+  /** Words in the list that nobody can choose: `said` tells them, since a listbox holds only what can be. */
+  const noteRow = (words: string): HTMLElement => {
+    const li = document.createElement("li");
+    li.className = "suggest-note";
+    li.setAttribute("aria-hidden", "true");
+    li.textContent = words;
+    return li;
+  };
+
+  const show = (next: readonly T[], note?: string): void => {
+    if (next.length === 0 && note === undefined) {
       close();
       return;
     }
@@ -108,13 +117,18 @@ export function suggestList<T>(p: SuggestParts<T>): SuggestList<T> {
         li.append(...p.row(item));
         return li;
       }),
+      ...(note === undefined ? [] : [noteRow(note)]),
     );
     list.hidden = false;
     list.scrollTop = 0;
-    if (p.first === true) choose(0);
-    expanded(true);
-    said.textContent =
+    if (p.first === true && next.length > 0) choose(0);
+    expanded(next.length > 0);
+    const count =
       next.length === 1 ? "1 suggestion" : `${String(next.length)} suggestions`;
+    said.textContent = [
+      ...(next.length === 0 ? [] : [count]),
+      ...(note === undefined ? [] : [note]),
+    ].join(". ");
     reveal();
   };
 
@@ -133,9 +147,13 @@ export function suggestList<T>(p: SuggestParts<T>): SuggestList<T> {
     if (items.length === 0) {
       if (e.key === "ArrowDown") {
         p.open();
-        if (list.hidden !== false) return;
+        if (list.querySelector("[role=option]") === null) return;
         e.preventDefault();
         mark(0);
+      } else if (e.key === "Escape" && list.hidden === false) {
+        e.preventDefault();
+        e.stopPropagation();
+        close();
       }
       return;
     }

@@ -17,7 +17,12 @@ import type {
   AlarmInvocationInfo,
   DurableObjectState,
 } from "@cloudflare/workers-types";
-import { FOUND_RETRIES, reads, type Reads } from "@githost/directory/d1";
+import {
+  FOUND_RETRIES,
+  reads,
+  requestReads,
+  type Reads,
+} from "@githost/directory/d1";
 import { TELL_STUCK_COST, tellStuck } from "@githost/directory/stuck";
 import { importIssuerKeys } from "@githost/lib/claims";
 import { postPitr, postPitrRestart } from "@githost/lib/pitr";
@@ -225,7 +230,7 @@ class AccountDomain extends DurableObject<Env> {
 
   override async fetch(request: Request): Promise<Response> {
     // The request is a unit of work: one Reads per database for all of it (packages/directory d1.ts).
-    const directory = reads(this.env.directory);
+    const directory = requestReads(this.env.directory);
     const signin = reads(this.env.signin);
     try {
       return await this.route(request, directory, signin);
@@ -1502,6 +1507,11 @@ class AccountDomain extends DurableObject<Env> {
         type: "invalid",
         message: "An agent's name can't be changed here. Its bio can",
       });
+    await AccountOps.requireNoKey(
+      access.context.env,
+      { now: change.bio, was: access.context.entity.bio },
+      AuditActs.actorOf(access),
+    );
     const context = this.initContext(
       access.context.directory,
       access.context.signin,

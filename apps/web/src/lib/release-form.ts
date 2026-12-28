@@ -217,7 +217,8 @@ export function releaseForm(form: HTMLFormElement): void {
       r.redirected && /^\/[^/]+\/[^/]+\/releases\/edit\//.test(at.pathname);
     take(doc, STATE);
     if (!saved) {
-      // Refused: the form says why, and the files are still chosen.
+      // Refused: the form says why, with the notes to edit where they were in Preview, and the files are still chosen.
+      take(doc, ".pt-box");
       form.toggleAttribute("data-posted", true);
       one(STATE).querySelector<HTMLElement>("[tabindex]")?.focus();
       return;

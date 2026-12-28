@@ -61,7 +61,7 @@ const open = failing !== undefined && failing.on === null ? failing : undefined;
 const code = await s.code();
 /** Who pushed the commit that failed, where it's known. */
 const pusher = open === undefined || open.commit === null ? undefined : await code.commits(name, { ref: open.commit, limit: 1 }).then((l) => l[0]?.pushedBy?.agent, () => undefined);
-const agents = open === undefined ? [] : await loadFound(Astro, "The agents who can take this", () => agentsHere(s, { in: full, asked: true }, q.toLowerCase(), pusher === undefined ? [] : [pusher]));
+const agents = open === undefined ? [] : await loadFound(Astro, "The agents who can take this", async () => (await agentsHere(s, { in: full, asked: true }, q.toLowerCase(), pusher === undefined ? [] : [pusher])).people);
 if (agents instanceof Response) return agents;
 const isPusher = (login: string) => login.toLowerCase() === pusher?.toLowerCase();
 ---

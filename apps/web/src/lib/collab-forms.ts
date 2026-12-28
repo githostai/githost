@@ -1,6 +1,7 @@
 // The form posts that issue and pull request pages share: comment, react, close / reopen, edit
 // the title and text, labels, assignees, milestone. Each page posts back to itself, then
 // redirects (303) with `done=` or `failed=` so a reload never repeats an action.
+import { changedOf, changeSaid } from "./form-changes";
 import { saidAt } from "./flash";
 import { reviewSaid } from "./earlier-review";
 import { notAllowed, refusedByMod, refusedByRule } from "./rule-words";
@@ -41,11 +42,28 @@ export interface IssueUpdate {
   body_was?: string | undefined;
   state?: "open" | "closed" | undefined;
   state_reason?: "completed" | "not_planned" | undefined;
-  labels?: string[] | undefined;
-  assignees?: string[] | undefined;
+  labels?: readonly string[] | undefined;
+  /** The labels its form was drawn with: only what changed of them is done (githost#1170). */
+  labels_was?: readonly string[] | undefined;
+  assignees?: readonly string[] | undefined;
+  assignees_was?: readonly string[] | undefined;
   milestone?: number | null | undefined;
   /** Its issue type by name; null takes it off. */
   type?: string | null | undefined;
+}
+
+/** A list a form carries as JSON (`listed`'s other half is JSON.stringify); a 422 for anything else. */
+function listed(json: string): readonly string[] {
+  if (json === "") return [];
+  let read: unknown;
+  try {
+    read = JSON.parse(json);
+  } catch {
+    read = undefined;
+  }
+  if (Array.isArray(read) && read.every((x) => typeof x === "string"))
+    return read;
+  throw new ApiError(422, "This form can't be read. Load the page again.");
 }
 
 /**
@@ -409,22 +427,30 @@ export async function issueAction(
       const labels = form.getAll("label").map(String).filter(Boolean);
       const extra = formText(form, "new_label").trim();
       if (extra !== "" && !labels.includes(extra)) labels.push(extra);
-      await w.update({ labels });
+      const was = listed(formText(form, "labels_was"));
+      const { added, gone } = changedOf(was, labels);
+      if (added.length + gone.length > 0)
+        await w.update({ labels, labels_was: was });
       return {
-        done:
-          labels.length > 0
-            ? `Labels set: ${labels.join(", ")}.`
-            : "Labels cleared.",
+        done: changeSaid(
+          { added, gone },
+          ["Added", "Took off"],
+          "You changed no labels.",
+        ),
       };
     }
     case "assignees": {
       const assignees = form.getAll("assignee").map(String).filter(Boolean);
-      await w.update({ assignees });
+      const was = listed(formText(form, "assignees_was"));
+      const { added, gone } = changedOf(was, assignees);
+      if (added.length + gone.length > 0)
+        await w.update({ assignees, assignees_was: was });
       return {
-        done:
-          assignees.length > 0
-            ? `Assigned to ${assignees.join(", ")}.`
-            : "No one is assigned now.",
+        done: changeSaid(
+          { added, gone },
+          ["Assigned to", "Unassigned"],
+          "You didn't change who's assigned.",
+        ),
       };
     }
     // Subscribe and Unsubscribe in the sidebar (components/collab/SideSubscribe.astro).

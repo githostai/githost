@@ -6,6 +6,7 @@ import migration0002 from "../../../migrations/asked-for/0002-jobs.sql";
 import migration0003 from "../../../migrations/asked-for/0003-old-gone.sql";
 import done0001 from "../../../migrations/asked-for-done/0001-index.sql";
 import left0001 from "../../../migrations/asked-for-left/0001-index.sql";
+import open0001 from "../../../migrations/asked-for-open/0001-index.sql";
 import type * as AskedFor from "./asked-for.ts";
 
 const askedForMigrations: readonly Migration[] = [
@@ -14,6 +15,7 @@ const askedForMigrations: readonly Migration[] = [
   { aspect: "asked-for", version: 3, name: "old-gone", sql: migration0003 },
   { aspect: "asked-for-done", version: 1, name: "index", sql: done0001 },
   { aspect: "asked-for-left", version: 1, name: "index", sql: left0001 },
+  { aspect: "asked-for-open", version: 1, name: "index", sql: open0001 },
 ];
 
 /** How many goals set in one millisecond have an id of their own (0002-jobs.sql). */
@@ -341,6 +343,70 @@ const selectLeftBy = (
     .toArray()
     .map(keptOf);
 
+/** The goals the person `setBy` set that aren't done, the newest first, from before the one with id `before`: at most `limit`, by the index on that. */
+const selectOpenBy = (
+  sql: SqlStorage,
+  setBy: number,
+  before: number,
+  limit: number,
+): readonly AskedFor.Kept[] =>
+  sql
+    .exec<Row>(
+      "SELECT " +
+        COLUMNS +
+        " FROM job j INDEXED BY job_open_by WHERE set_by < 1073741824 AND state <> 'done' " +
+        "AND set_by = ? AND id < ? ORDER BY id DESC LIMIT ?",
+      setBy,
+      before,
+      limit,
+    )
+    .toArray()
+    .map(keptOf);
+
+/**
+ * The goals `setBy` set that are done, the latest done first, from before `before`: at most `limit`. Two can be done in one
+ * millisecond, so a place is that moment and the id. Those nobody knows the moment of (`at` null) come last, by id.
+ */
+function selectDonePage(
+  sql: SqlStorage,
+  setBy: number,
+  { at, id }: AskedFor.Place,
+  limit: number,
+): readonly AskedFor.Kept[] {
+  const from =
+    "SELECT " +
+    COLUMNS +
+    " FROM job j INDEXED BY job_done_by WHERE state = 'done' AND set_by = ? AND ";
+  const timed =
+    at === null
+      ? []
+      : sql
+          .exec<Row>(
+            from +
+              "json_extract(called, '$.at') <= ? AND (json_extract(called, '$.at') < ? OR id < ?) " +
+              "ORDER BY json_extract(called, '$.at') DESC, id DESC LIMIT ?",
+            setBy,
+            at,
+            at,
+            id,
+            limit,
+          )
+          .toArray();
+  const rest =
+    timed.length === limit
+      ? []
+      : sql
+          .exec<Row>(
+            from +
+              "json_extract(called, '$.at') IS NULL AND id < ? ORDER BY id DESC LIMIT ?",
+            setBy,
+            at === null ? id : Number.MAX_SAFE_INTEGER,
+            limit - timed.length,
+          )
+          .toArray();
+  return [...timed, ...rest].map(keptOf);
+}
+
 /** The goal the agent was given after the one set at `setAt`; undefined for none. */
 function selectAfter(
   sql: SqlStorage,
@@ -394,7 +460,9 @@ export {
   selectAfter,
   selectBetween,
   selectDoneBy,
+  selectDonePage,
   selectLeftBy,
+  selectOpenBy,
   selectNamed,
   saidDuring,
   saidSince,

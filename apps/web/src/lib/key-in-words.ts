@@ -6,7 +6,7 @@
 export interface KeyIn {
   /** "Stripe API Key". */
   readonly kind: string;
-  /** "its text", "its title", "its comment on a.ts". */
+  /** "its text", "its title", "its notes", "its comment on a.ts". */
   readonly where: string;
   readonly line: number;
 }
@@ -32,7 +32,7 @@ export const KEY_FIELDS: ReadonlySet<string> = new Set([
 export const MOST_ALLOWED = 3;
 
 const EACH =
-  /([A-Z][^:;]*?|npm [^:;]*?) in (its (?:title|description|text|comment on [^;]+?)) line (\d+)(?=; |\. Take it out)/gu;
+  /([A-Z][^:;]*?|npm [^:;]*?) in (its (?:title|name|description|notes|text|comment on [^;]+?)|a label's name) line (\d+)(?=; |\. Take it out)/gu;
 const PLACE =
   /https?:\/\/[^\s/]+\/([\w.-]+\/[\w.-]+)\/settings\/secrets\/actions\/new/u;
 const ALLOWED_BY = /\/unblock-secret\/([0-9A-Za-z]{27})/gu;
@@ -54,6 +54,22 @@ export function keysIn(why: string): KeysIn | undefined {
     placeholders: placeholders.length > MOST_ALLOWED ? [] : placeholders,
   };
 }
+
+/** What was found and where, as a page says it: "Stripe API Key, line 2". A title and a name have one line. */
+export const foundIn = (found: KeysIn): string =>
+  found.keys
+    .map(({ kind, where, line }) =>
+      where === "its title" || where === "its name"
+        ? `${kind}, in the ${where.slice("its ".length)}`
+        : where === "a label's name"
+          ? `${kind}, in ${where}`
+          : `${kind}, line ${String(line)}`,
+    )
+    .join("; ");
+
+/** The lines the keys are on, of those found at one of `where`. */
+export const linesIn = (found: KeysIn, ...where: string[]): number[] =>
+  found.keys.filter((k) => where.includes(k.where)).map((k) => k.line);
 
 /**
  * Where a page that draws its own form again sends a refusal for a key instead: back to itself with the reason, which

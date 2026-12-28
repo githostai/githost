@@ -198,7 +198,7 @@ import { countItems } from "@githost/lib/row-meter-part";
 import { meterRows } from "@githost/lib/row-meter";
 import { isNamed, noteUnnamed } from "@githost/lib/object-name";
 import { noteSlowWrites } from "@githost/lib/slow-writes";
-import { reads, type Reads } from "@githost/directory/d1";
+import { reads, requestReads, type Reads } from "@githost/directory/d1";
 
 /** Every aspect's migrations, in the order they apply. A new aspect adds its spread here. */
 const MIGRATIONS: readonly Migration[] = [
@@ -984,7 +984,7 @@ class TenantDomain extends DurableObject<Env> {
   override async fetch(request: Request): Promise<Response> {
     try {
       // The request is a unit of work: one directory Reads for all of it (packages/directory d1.ts).
-      return await this.route(request, reads(this.env.directory));
+      return await this.route(request, requestReads(this.env.directory));
     } catch (error) {
       if (!(error instanceof HttpError) || error.status === 500)
         console.error(failureLine("unexpected error", error));
@@ -1259,6 +1259,13 @@ class TenantDomain extends DurableObject<Env> {
         }
         if (key === "GET /agents/goals")
           return json(AskedForOps.during(access, url.searchParams));
+        if (key === "GET /agents/asked")
+          return json(
+            await AskedForOps.own(
+              access,
+              AskedForOps.ownQueryOf(url.searchParams),
+            ),
+          );
         return json(
           await AskedForOps.find(access, AskedForOps.queryOf(url.searchParams)),
         );
@@ -2704,7 +2711,7 @@ class TenantDomain extends DurableObject<Env> {
         return json({ inside: StatusOps.inside(access) });
       case "PUT /user-status": {
         const def = StatusOps.parseUserBody(await readObject(request));
-        return json(StatusOps.changeUser(access, def, Date.now()));
+        return json(await StatusOps.changeUser(access, def, Date.now()));
       }
       case "DELETE /user-status":
         StatusOps.clearUser(access, Date.now());

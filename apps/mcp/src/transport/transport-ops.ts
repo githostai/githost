@@ -12,7 +12,7 @@
 // MCP_FIXED_CALLS).
 import { isUnanswered } from "@githost/lib/domain-fetch";
 import { byRepo, silentTo, silentWords } from "@githost/rest/silent";
-import { reads } from "@githost/directory/read";
+import { requestReads } from "@githost/directory/read";
 import { sealExpiry } from "@githost/lib/claims";
 import { statusOf } from "@githost/lib/domain-fetch";
 import { HttpError } from "@githost/lib/http-error";
@@ -414,7 +414,7 @@ function toolContext(
       call.session === undefined
         ? undefined
         : { id: call.session.sessionId, clientName: call.session.clientName },
-    directory: reads(call.env.directory),
+    directory: requestReads(call.env.directory),
     run,
     about: {},
     async call(callee, fn, asked) {

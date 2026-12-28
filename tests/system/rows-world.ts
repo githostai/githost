@@ -640,6 +640,29 @@ export async function startWorld(): Promise<World> {
       }
     };
     await askedEnd();
+    // What the person asked for over a while, as somebody who leads agents has: thirty things done, and eight they put
+    // aside by giving the agent another. Home counts the newest of them, and has to cost the same whatever is behind
+    // those; and the page with all of them reads one page of each kind (githost#1169).
+    const past = String(
+      field(
+        await rest("POST", "/api/v3/user/agents", person, {
+          name: "past",
+          repositories: [shop],
+          budget_usd: 1,
+        }),
+        "login",
+      ),
+    );
+    for (let n = 1; n <= 38; n++) {
+      await rest("PUT", `/api/v3/users/${past}/goal`, person, {
+        sentence: `${String(n)} ${"boats painted by the harbor wall ".repeat((n % 4) + 1)}${String(n * 7)}`,
+      });
+      if (n <= 30)
+        await rest("POST", `/api/v3/users/${past}/goal/calls`, person, {
+          verdict: "done",
+          reason: "",
+        });
+    }
     let rested = 0;
     let askedRested = 0;
     let turn = 0;
@@ -966,6 +989,28 @@ export async function startWorld(): Promise<World> {
             );
         },
         rows: { read: 1100, written: 8 },
+      },
+      {
+        // Both lists at the one owner, and whose agents they are. A page of either is at most fifty that count
+        // (asked-for-ops.ts), so it's no more for whoever has asked for hundreds.
+        name: "What you asked for, the person signed in",
+        act: async () => {
+          const res = await fetch(base + "/agents/asked", {
+            headers: { cookie: "githost_session=" + signedIn.session },
+          });
+          const html = await res.text();
+          const words = wordsOf(html);
+          if (
+            res.status !== 200 ||
+            !words.includes("Not done") ||
+            !words.includes("You put aside 7 things") ||
+            !words.includes("30 boats painted")
+          )
+            throw new Error(
+              `What you asked for: ${String(res.status)} ${words.slice(0, 1_500)}`,
+            );
+        },
+        rows: { read: 700, written: 8 },
       },
       {
         name: "the repository's Agents page, as the other agent reads it",

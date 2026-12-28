@@ -110,7 +110,12 @@ import * as WatchesSql from "./watches/watches-sql.ts";
 import { meterRows } from "@githost/lib/row-meter";
 import { isNamed, noteUnnamed } from "@githost/lib/object-name";
 import { noteSlowWrites } from "@githost/lib/slow-writes";
-import { FOUND_RETRIES, reads, type Reads } from "@githost/directory/d1";
+import {
+  FOUND_RETRIES,
+  reads,
+  requestReads,
+  type Reads,
+} from "@githost/directory/d1";
 import { TELL_STUCK_COST, tellStuck } from "@githost/directory/stuck";
 
 /** How long a watch that answers once counts as waiting, as an unanswered mention does (tenant/waiting). */
@@ -645,7 +650,7 @@ class InboxDomain extends DurableObject<Env> {
       let response: Response;
       try {
         // The request is a unit of work: one directory Reads for all of it (packages/directory d1.ts).
-        response = await this.route(request, reads(this.env.directory));
+        response = await this.route(request, requestReads(this.env.directory));
       } catch (error) {
         if (!(error instanceof HttpError) || error.status === 500)
           console.error(failureLine("unexpected error", error));

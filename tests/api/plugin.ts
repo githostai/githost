@@ -19,6 +19,7 @@ import {
   port,
   reporter,
 } from "../../plugins/githost/hooks/register.ts";
+import { turnId } from "../../packages/lib/test/turn-id.ts";
 import { live, session } from "../../plugins/githost/test/live.ts";
 import { joinComputer } from "../runner/join.ts";
 import { type Helpers, must } from "./types.ts";
@@ -473,7 +474,7 @@ export async function run(t: Helpers): Promise<void> {
         // A session githost no longer keeps (pruned, or never one): its answer says so by type, which is
         // what lets the plugin drop the turns rather than keep them forever.
         const lost: Turn = {
-          turn: "gone-writer.1",
+          turn: turnId("gone-writer"),
           state: "idle",
           at: new Date().toISOString(),
           usage: [

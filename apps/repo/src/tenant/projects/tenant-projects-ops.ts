@@ -5,6 +5,8 @@ import * as DirectoryProjects from "@githost/directory/projects";
 import { isAgentId } from "@githost/directory/read";
 import { DIRECTORY_MIGRATIONS } from "@githost/directory/schema";
 import type { Principal as ClaimsPrincipal } from "@githost/lib/claims";
+import * as Audit from "@githost/lib/audit";
+import { keysNewIn, refusalOf } from "@githost/lib/keys-written";
 import { HttpError } from "@githost/lib/http-error";
 import { countItems } from "@githost/lib/row-meter-part";
 import { mintRepoSeal } from "../../repo/mint.ts";
@@ -291,6 +293,18 @@ async function create(
       message: "title must be 1 to 256 characters",
     });
   const { env, entity, directory } = access.context;
+  // The title alone: a copy's other words were in the Project it's of.
+  const keys = keysNewIn([{ where: "its title", now: title }]);
+  if (keys !== undefined)
+    throw await refusalOf(
+      env.CredentialLeakedQueue,
+      {
+        what: "this Project",
+        place: "a Project",
+        by: Audit.actorOf(access.opened),
+      },
+      keys,
+    );
   const writer = {
     reads: directory,
     expected: DIRECTORY_MIGRATIONS,

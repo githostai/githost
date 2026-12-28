@@ -95,7 +95,7 @@ export function farWords(text: string): Words {
 }
 
 /** What it said of work it calls done, which begins with what there is to use now; the rest for whoever wants it. */
-function doneWords(text: string): Words {
+export function doneWords(text: string): Words {
   const all = statusWords(text).trim();
   if (all === "") return NONE;
   const words = askShown(statusWords(leadWords(text)));
@@ -176,6 +176,7 @@ export function yoursOf(from: {
     const { goal, login } = a;
     if (goal?.byYou !== true || goal.state === "done" || rows.has(login))
       continue;
+    const is = stands(a, goal.setAt);
     rows.set(login, {
       title: goal.sentence,
       href:
@@ -183,10 +184,13 @@ export function yoursOf(from: {
           ? accountPath(login, "agent")
           : issuePath(goal.on.repo, goal.on.number),
       agent: login,
-      ...stands(a, goal.setAt),
-      ...(a.rests !== null && a.rests.itsWords !== null
-        ? only(a.rests.itsWords.text)
-        : saidSince(from.said.get(login), goal.setAt)),
+      ...is,
+      // Not read yet, so what its agent says is about something else (githost#1169).
+      ...(is === CAME.unbegun
+        ? NONE
+        : a.rests !== null && a.rests.itsWords !== null
+          ? only(a.rests.itsWords.text)
+          : saidSince(from.said.get(login), goal.setAt)),
       work: null,
       askedAt: goal.setAt,
     });

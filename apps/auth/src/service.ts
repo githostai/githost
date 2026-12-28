@@ -3,7 +3,7 @@
 // (claims opened with lib, addressed to auth), check it against the row's `accepts`, dispatch by
 // route, and answer errors as lib's HttpError bodies. A route whose body isn't ported answers 501.
 import { importIssuerKeys } from "@githost/lib/claims";
-import { reads } from "@githost/directory/d1";
+import { reads, requestReads } from "@githost/directory/d1";
 import { HttpError } from "@githost/lib/http-error";
 import { readReason } from "@githost/lib/reason";
 import { errorResponse } from "./error-response.ts";
@@ -41,7 +41,7 @@ async function route(request: Request, env: Env): Promise<Response> {
     caller,
     rid,
     reason: readReason(request.headers),
-    directory: reads(env.directory),
+    directory: requestReads(env.directory),
     signin: reads(env.signin),
   };
   const param = (name: string): string => params[name] ?? "";

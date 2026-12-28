@@ -210,6 +210,13 @@ describe("creating an account", () => {
       { login: "p2", type: "User", name: "", ownerless: true },
       { login: "o2", type: "Organization", name: "", bio: "x".repeat(161) },
       { login: "o3", type: "Organization", name: "", ownerless: "yes" },
+      // Made up.
+      {
+        login: "o4",
+        type: "Organization",
+        name: "",
+        bio: "sk_live_" + "4eC39HqLyjWDarjtT1zdp7dc",
+      },
     ])
       expect((await create(admin, bad)).status, JSON.stringify(bad)).toBe(422);
   });

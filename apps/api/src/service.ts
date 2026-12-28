@@ -8,7 +8,7 @@
 import { failureLine } from "@githost/lib/failure-line";
 import { answeringWithin } from "@githost/lib/answer-within";
 import { WorkerEntrypoint } from "cloudflare:workers";
-import { isWikiNamed, reads, type Reads } from "@githost/directory/read";
+import { isWikiNamed, requestReads, type Reads } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import { toHttpErrorResponse } from "@githost/lib/http-error-response";
 import { isPathEnd, nextPathSegment, type Routing } from "@githost/lib/routing";
@@ -3055,7 +3055,7 @@ async function answerApiRequest(
   const url = new URL(request.url);
   // The request's one Reads of the directory, passed down to every route: its reads after it writes
   // or reads the primary see what it did, and `found` asks the primary once (directory's d1.ts).
-  const directory = reads(env.directory);
+  const directory = requestReads(env.directory);
   try {
     // A stranger's JSON leaves out what's about people (rest/strangers.ts), for every route.
     return settleRate(

@@ -19,7 +19,7 @@ import {
 import { principal } from "@githost/lib/route-table";
 import { DIRECTORY_MIGRATIONS } from "@githost/directory/schema";
 import * as DirectoryProjects from "@githost/directory/projects";
-import { batch, reads, type Reads } from "@githost/directory/d1";
+import { batch, reads, requestReads, type Reads } from "@githost/directory/d1";
 import {
   MAX_LOOKUP,
   namedByIds,
@@ -27,6 +27,7 @@ import {
   reposByIdsQuery,
 } from "@githost/directory/read";
 import * as Audit from "@githost/lib/audit";
+import { refusalOf } from "@githost/lib/keys-written";
 import * as AuditSql from "@githost/lib/audit-sql";
 import { HttpError } from "@githost/lib/http-error";
 import { toHttpErrorResponse } from "@githost/lib/http-error-response";
@@ -561,7 +562,7 @@ class ProjectDomain extends DurableObject<Env> {
   override async fetch(request: Request): Promise<Response> {
     try {
       // The request is a unit of work: one directory Reads for all of it (packages/directory d1.ts).
-      return await this.route(request, reads(this.env.directory));
+      return await this.route(request, requestReads(this.env.directory));
     } catch (error) {
       if (!(error instanceof HttpError) || error.status === 500)
         console.error(failureLine("unexpected error", error));
@@ -862,6 +863,12 @@ class ProjectDomain extends DurableObject<Env> {
       asPerson: isPerson(opened),
       now,
       zone: zoneOf(request),
+      keyRefusal: (what, keys) =>
+        refusalOf(
+          this.env.CredentialLeakedQueue,
+          { what, place: "a Project", by: Audit.actorOf(opened) },
+          keys,
+        ),
     };
     try {
       return await this.served(ctx, request, opened, { route, params });

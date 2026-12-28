@@ -5721,7 +5721,7 @@ void describe("server rendering", () => {
     assert.match(page, /Stripe API Key, line 2/);
     assert.match(
       page,
-      /<textarea[^>]*data-key-lines="2"[^>]*>Here you go:\r?\nMADE-UP-KEY<\/textarea>/,
+      /<textarea[^>]*>Here you go:\r?\nMADE-UP-KEY<\/textarea>/,
     );
     assert.match(
       page,
@@ -5740,8 +5740,40 @@ void describe("server rendering", () => {
       key_allow: field("key_allow"),
     };
     assert.equal(fields.key_send, at);
+    // A release's form says it itself, since it may hold chosen files: ticked and sent again, it's saved.
+    const notes = {
+      tag: "v9.9.9",
+      target: "main",
+      name: "Cards",
+      body: said,
+      do: "draft",
+    };
+    const release = await (
+      await send("/acceptance/atlas/releases/new", notes)
+    ).text();
+    assert.match(release, /There(?:'|&#39;)s a key in it\./);
+    assert.match(release, /data-show-key="rel-body" data-lines="2"/);
+    assert.match(
+      release,
+      /<input type="checkbox" name="key_allow" value="0+A"/,
+    );
+    assert.match(release, /MADE-UP-KEY<\/textarea>/);
+    assert.doesNotMatch(release, /Push protection/);
     // A page that draws its own form again, and a comment on a line of a commit: the same page, to send again.
     for (const [on, form] of [
+      [
+        "/acceptance/atlas/labels",
+        {
+          action: "save",
+          name: "cards",
+          color: "ededed",
+          description: said.replace("\r\n", " "),
+        },
+      ],
+      [
+        "/acceptance/atlas/milestones",
+        { action: "save", title: "Cards", description: said },
+      ],
       ["/acceptance/atlas/issues/new", { title: "Cards", body: said }],
       [
         "/acceptance/atlas/compare?base=main&head=topic/000",
@@ -5763,7 +5795,7 @@ void describe("server rendering", () => {
       const res = await send(on, form);
       assert.equal(res.status, 422, on);
       const again = await res.text();
-      assert.match(again, /data-key-lines="2"/, on);
+      assert.match(again, /data-lines="2"/, on);
       assert.match(again, /formaction="\/-\/not-a-key"/, on);
     }
     // Elsewhere than on githost, or a list nobody was given: nothing is sent on.
@@ -5783,6 +5815,7 @@ void describe("server rendering", () => {
     const out = await send("/-/not-a-key", fields, null);
     assert.equal(out.status, 401);
     assert.match(await out.text(), /MADE-UP-KEY<\/textarea>/);
+    assert.match(page, /data-show-key="kept-\d+" data-lines="2"/);
     const on = await send("/-/not-a-key", fields);
     assert.equal(on.status, 307);
     assert.equal(on.headers.get("location"), at);

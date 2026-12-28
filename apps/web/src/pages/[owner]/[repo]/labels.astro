@@ -6,6 +6,7 @@
 // requests lists. Subrequests: the repository (2), then one page of labels, those deleted lately (1, for
 // triage), and a write (1). The same for any number of labels.
 import { HttpError } from "@githost/lib/http-error";
+import { keyedAway } from "../../../lib/key-in-words";
 import * as IssuesClient from "@githost/repo/issues-client";
 import Blankslate from "../../../components/Blankslate.astro";
 import Button from "../../../components/Button.astro";
@@ -77,6 +78,8 @@ if (Astro.request.method === "POST") {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
     const error = `${e.message.charAt(0).toUpperCase()}${e.message.slice(1)}${/[.!?]$/.test(e.message) ? "" : "."}`;
     if (action === "delete") return Astro.redirect(`${here}?${new URLSearchParams({ failed: error })}`, 303);
+    const away = keyedAway(Astro.url, error, Astro.locals.writing !== undefined);
+    if (away !== undefined) return Astro.redirect(away, 303);
     form = { was, name: typed, color: colorTyped.trim(), description, error };
     Astro.response.status = e.status;
   }

@@ -11,7 +11,7 @@
 // purge refused by the rate limit leaves a stale "public" for under a minute, never longer.
 import { failureLine } from "@githost/lib/failure-line";
 import { WorkerEntrypoint } from "cloudflare:workers";
-import { reads } from "@githost/directory/d1";
+import { requestReads } from "@githost/directory/d1";
 import { repoByName, type Reads } from "@githost/directory/read";
 import type { Env } from "../cloudflare.ts";
 import type { CollabAccess } from "../issues/issues-client.ts";
@@ -130,7 +130,7 @@ function purgeCacheOf(ctx: unknown): PurgeCache | null {
 class Beacon extends WorkerEntrypoint<Env> {
   override async fetch(request: Request): Promise<Response> {
     return await answerBeacon(request, {
-      directory: reads(this.env.directory),
+      directory: requestReads(this.env.directory),
       repo: { RepoDomain: this.env.RepoDomain, token: undefined },
     });
   }
