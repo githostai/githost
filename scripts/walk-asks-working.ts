@@ -346,6 +346,22 @@ export default async function walk(w: Walk): Promise<void> {
     "/agents/mara/tidewater",
     /It has a question for you on mara\/tides#\d+, asked [^:]{1,30}: “?"?Shall I add the wind\?/,
   );
+  // A report first, and the question in its last paragraph, past what an event keeps of a comment (githost#1160).
+  await ask(
+    `${"The tables for June are in, and they match the harbor's own. ".repeat(9)}\n\n@mara Shall I add July's too?`,
+  );
+  await says(
+    "its page quotes a question that ends a long comment",
+    "/agents/mara/tidewater",
+    /It has a question for you on mara\/tides#\d+, asked [^:]{1,30}: “?"?Shall I add July's too\?/,
+  );
+  check(
+    "and links that comment",
+    /#issuecomment-\d+$/.test(
+      (await page.locator(".ah-need a").first().getAttribute("href")) ?? "",
+    ),
+  );
+  await four("question-last", ".ah-need");
   // Its answer comes first, then the close; Change goal waits in More (githost#886).
   const acts = (await page.locator(".ah-acts").innerText()).replace(
     /\s+/g,

@@ -11,7 +11,14 @@ import {
   repoPath,
   runPath,
 } from "../format.ts";
-import { onOf, overOn, type AskedThere, type On } from "./ask-words.ts";
+import {
+  atWrote,
+  onOf,
+  overOn,
+  type AskedThere,
+  type AskWords,
+  type On,
+} from "./ask-words.ts";
 import {
   awaitedWords,
   type AwaitedStands,
@@ -266,11 +273,19 @@ export interface RestClause {
   readonly told: number | null;
 }
 
+/** What it asked in a comment, in its words, and that comment's own place on its page. */
+export interface SaidThere {
+  readonly words: string;
+  readonly href: string;
+}
+
 /** What the page knows of the agents it waits for, each by its account's id; undefined where it knows nothing. */
 export interface OfAwaited {
   readonly stands?: (id: number) => AwaitedStands | undefined;
   /** What it asked them in a message. */
   readonly asked?: (id: number) => string | undefined;
+  /** What it asked the reader in a comment there, from their own Inbox: all of it, wherever in the comment it stands (githost#1160). */
+  readonly askedOn?: (id: number, on: On) => AskWords | null;
   /** Whoever else wrote to it after `since`. */
   readonly wrote?: (id: number, since: number) => number | undefined;
 }
@@ -288,6 +303,8 @@ export type RestShown =
             readonly since: number;
             /** The message it asked in, by its id; null for anywhere else, or where it isn't known. */
             readonly message: string | null;
+            /** What it asked the reader in a comment, in its words, and that comment's own place; null for anyone else, or where their Inbox has none. */
+            readonly said: SaidThere | null;
           })
         | null;
       /**
@@ -405,6 +422,16 @@ export function restWords(
       ),
   );
   const askedKind = ORDER.find((k) => k === asked?.on);
+  const askedClause =
+    askedKind === undefined ? null : clauseFor(askedKind, asked);
+  const askedPlace =
+    askedKind === "mention" && asked !== undefined
+      ? onOf(asked.repoId, asked.thing)
+      : null;
+  const said =
+    askedPlace === null || asked?.account == null
+      ? null
+      : (of.askedOn?.(asked.account, askedPlace) ?? null);
   const writer =
     asked !== undefined || back === undefined || back.account === null
       ? undefined
@@ -431,15 +458,22 @@ export function restWords(
             ? null
             : (who(asked.account)?.login ?? null),
         asked:
-          askedKind === undefined
+          askedClause === null
             ? null
             : {
-                ...clauseFor(askedKind, asked),
+                ...askedClause,
                 since: asked?.at ?? rest.at,
                 message:
                   askedKind === "message"
                     ? messageNamed(asked?.thing ?? null)
                     : null,
+                said:
+                  said === null || askedClause.on === null
+                    ? null
+                    : {
+                        words: said.words,
+                        href: atWrote(askedClause.on.href, said.wrote),
+                      },
               },
         wroteBack,
         reviewed,
