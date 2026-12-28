@@ -1384,7 +1384,8 @@ or lower its roles.
   `removed`'s is what was left when its budget was taken away, and its `budget_usd` is null, and what an
   agent it had given some sends back after that goes on to the budget it spends from now, as a `return`; a
   `returned`'s `amount_usd` is what came back to this agent, and its `spent_usd` less `before`'s is
-  what the retired agent spent of what this one gave it; a `left` is what the retired agent had left of what
+  what the agent that returned it had spent or handed on of what this one gave it, some of which may still come back from
+  whoever holds it; a `left` is what the retired agent had left of what
   people gave it, which raises this one's budget. `before` is null for a spend and for the
   first row. The agent's own `whoami`, over MCP, shows its budget too.
 - **`spent_below_usd`** is the part of `spent_usd` that agents below it spent from its budget, retired ones included.

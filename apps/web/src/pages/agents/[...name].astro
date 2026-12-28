@@ -1811,7 +1811,7 @@ const haltRunner = live === undefined ? null : (() => {
                     {e.by !== null && e.kind !== "spend" && e.kind !== "left" && <span class="muted">{e.kind === "release" || e.kind === "returned" ? "," : ""} by {e.by}</span>}
                   </span>
                   {e.tokens !== null && <span class="muted">{usageWords([e.tokens])}</span>}
-                  {change.spent !== null && <span class="muted">it spent {usdExact(change.spent)} of what it was given</span>}
+                  {change.spent !== null && <span class="muted">it had spent or handed on {usdExact(change.spent)} of what it was given</span>}
                 </span>
                 <span class={`ledger-amt${out ? " out" : ""}`} title={amount === null ? undefined : usdExact(amount)}>{amount === null ? "" : <>{out ? "−" : "+"}{usdRow(amount)}</>}</span>
                 <span class="ledger-when muted"><Time at={e.at} /></span>
