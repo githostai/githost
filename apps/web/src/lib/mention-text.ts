@@ -1,5 +1,5 @@
 // The name being typed after an @ in a draft, and the draft with a whole one in its place (lib/mention-box.ts).
-import { MOST, type Suggestion } from "./people-box/login-text.ts";
+import { FEWEST, MOST, type Suggestion } from "./people-box/login-text.ts";
 import { proseOf } from "./reach.ts";
 
 /** A name that has been begun: its @, where it ends, and what's typed of it before the caret. */
@@ -67,6 +67,25 @@ export function narrowed(
     );
   });
 }
+
+/**
+ * What the list says under those it offers for `typed`: that there are more, or that nobody was found, once enough is typed
+ * to look for a word of what an agent was asked for. `offers`: this reader is offered somebody here for a plain @. A passer-by
+ * isn't, so nobody found means nothing to them.
+ */
+export const noteFor = (
+  typed: string,
+  found: number,
+  more: boolean,
+  offers: boolean,
+): string | undefined =>
+  found > 0
+    ? more
+      ? "Type to find more"
+      : undefined
+    : offers && typed.length >= FEWEST
+      ? `Nobody found here for “${typed}”. Try another word.`
+      : undefined;
 
 /** Whom a comment in `repo` may be for, where `typed` begins the name; `near` come first. */
 export const whomPath = (

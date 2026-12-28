@@ -200,6 +200,12 @@ const latestFirst = (
 ): readonly Row[] =>
   [...rows].sort((a, b) => when(b) - when(a)).slice(0, RANKED);
 
+/** Whom a list offers, and whether it was cut, where that's known: more were found than it holds. */
+export interface Offered {
+  readonly people: readonly Suggestion[];
+  readonly more?: boolean | undefined;
+}
+
 /** Nothing typed yet: those whose work changed last, since one of them is most likely who somebody came for. */
 async function latest(
   s: Services,
@@ -207,7 +213,7 @@ async function latest(
   owner: string,
   near: readonly string[],
   except: string | undefined,
-): Promise<Suggestion[]> {
+): Promise<Offered> {
   const home = homeOf(s, owner);
   const byChange: Ask<Listing.Page> = (on, at) =>
     Tenant.listing(on, at, {
@@ -223,9 +229,11 @@ async function latest(
     });
   const what = "tenant agents by change";
   if ("of" in from)
-    return ((await atHome(s, home, what, byChange))?.agents ?? []).map((r) =>
-      offered(`${owner}/${r.name}`, r),
-    );
+    return {
+      people: ((await atHome(s, home, what, byChange))?.agents ?? []).map((r) =>
+        offered(`${owner}/${r.name}`, r),
+      ),
+    };
   const [theirs, mine] = await Promise.all([
     atHome(s, home, what, byChange),
     atMine(s, home, what, byChange),
@@ -246,12 +254,16 @@ async function latest(
     .map((a) =>
       a.type === "Bot" ? offered(a.login, byId.get(a.id)) : person(a.login),
     );
-  if (!saysAsked(from)) return all.slice(0, MOST);
-  return withAsked(
-    s,
-    hearersFirst(all, near).slice(0, MOST),
-    byLogin(found, byId),
-  );
+  const more = all.length > MOST;
+  if (!saysAsked(from)) return { people: all.slice(0, MOST), more };
+  return {
+    people: await withAsked(
+      s,
+      hearersFirst(all, near).slice(0, MOST),
+      byLogin(found, byId),
+    ),
+    more,
+  };
 }
 
 /** Each of `found`'s rows, by its login as the directory spells it: a page's address may spell the owner otherwise. */
@@ -328,7 +340,7 @@ export async function agentsHere(
   typed: string,
   near: readonly string[] = [],
   except?: string,
-): Promise<Suggestion[]> {
+): Promise<Offered> {
   const owner = "of" in from ? from.of : (from.in.split("/")[0] ?? "");
   // A whole list is told of everybody on it, so it's read by who they are, whenever their work last changed.
   if (typed === "" && mostOf(from) === MOST)
@@ -340,7 +352,7 @@ export async function agentsHere(
       await agentsOf(s, owner, typed),
     );
     const byId = new Map(rows.map((r) => [r.accountId, r]));
-    return agents.map((a) => offered(a.login, byId.get(a.id)));
+    return { people: agents.map((a) => offered(a.login, byId.get(a.id))) };
   }
   const home = homeOf(s, owner);
   const [named, asked] = await Promise.all([
@@ -373,20 +385,23 @@ export async function agentsHere(
   const suggested = found.map((a) =>
     a.type === "Bot" ? offered(a.login, byId.get(a.id)) : person(a.login),
   );
-  if (!saysAsked(from)) return suggested.slice(0, mostOf(from));
+  const most = mostOf(from);
+  if (!saysAsked(from))
+    return { people: suggested.slice(0, most), more: all.length > most };
   const already = new Set([...all.map((a) => a.login), except]);
-  return withAsked(
-    s,
-    hearersFirst(
-      [
-        ...suggested,
-        ...[...asked].flatMap(([login, row]) =>
-          already.has(login) ? [] : [offered(login, row)],
-        ),
-      ],
-      near,
-    ).slice(0, mostOf(from)),
-    new Map([...asked, ...byLogin(found, byId)]),
-    typed,
-  );
+  const both = [
+    ...suggested,
+    ...[...asked].flatMap(([login, row]) =>
+      already.has(login) ? [] : [offered(login, row)],
+    ),
+  ];
+  return {
+    people: await withAsked(
+      s,
+      hearersFirst(both, near).slice(0, most),
+      new Map([...asked, ...byLogin(found, byId)]),
+      typed,
+    ),
+    more: both.length > most,
+  };
 }

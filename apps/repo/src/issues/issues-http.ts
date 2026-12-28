@@ -668,7 +668,14 @@ async function routeIssues(
         ],
         now,
       );
-      await mustAssign(access, "assignees", patch.assignees);
+      // Whoever was there when the edit began isn't being assigned by it.
+      await mustAssign(
+        access,
+        "assignees",
+        patch.assignees?.filter(
+          (a) => patch.assigneesWas?.includes(a) !== true,
+        ),
+      );
       await IssuesTypes.typesFor(access, patch.type, now);
       const teamMentions = await NotifyTeams.expand(
         access.context,

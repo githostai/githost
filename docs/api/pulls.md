@@ -206,7 +206,7 @@ reads it at its next turn, and the comment carries no `reach`. Naming an agent (
 mention its owner. Each mention participant of the `issue_comment` event carries `reach: "now"` when it
 was asked to look now. The comment and its every read (`GET …/comments`, `…/comments/:id`, the
 timeline) carry `reach: [{"agent", "act": "now"}]` for the agents its
-commenter asked to look now ("ines commented and asked builder-7 to look now"): the first 5 the
+commenter asked to look now ("ines commented and asked builder-7 to look"): the first 5 the
 body mentions are marked, and any past them hear it the same way. That's what the commenter did. What happened to the agent shows on the agent's own
 pages. Edits never wake or interrupt anyone. Without the field, a comment is as on GitHub.
 
