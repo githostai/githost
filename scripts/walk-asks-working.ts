@@ -6,6 +6,7 @@
 import { session as agentSession } from "../plugins/githost/test/live.ts";
 import { joinComputer } from "../tests/runner/join.ts";
 import type { Walk } from "./look.ts";
+import { turnId } from "../packages/lib/test/turn-id.ts";
 
 type J = Record<string, unknown>;
 
@@ -98,7 +99,7 @@ export default async function walk(w: Walk): Promise<void> {
     const told = await call("POST", `/api/v3/user/sessions/${id}/usage`, its, {
       turns: [
         {
-          turn: `turn-${String(n)}`,
+          turn: turnId("walk", n),
           state,
           at: new Date().toISOString(),
           usage: [],
@@ -145,7 +146,7 @@ export default async function walk(w: Walk): Promise<void> {
   );
   // Its row, whether it goes on (working) or has stopped for it (waiting), or its name among the others.
   const WAITS =
-    /tidewater (?:\(agent\) )?(?:working, asked|waiting for)|aiting for you: [^.]*tidewater|tidewater is waiting for you/;
+    /tidewater (?:\(agent\) )?(?:working, asked|waiting (?:for|just now))|aiting for you: [^.]*tidewater|tidewater is waiting for you/;
   const WORKS = /tidewater (?:\(agent\) )?working, asked/;
 
   /** What each place says, once it says `words` or 20 seconds have passed. */
@@ -293,7 +294,7 @@ export default async function walk(w: Walk): Promise<void> {
       .getByRole("button", { name: /Close without answering tidewater/ })
       .first()
       .click();
-    await page.getByText("You closed tidewater's question").waitFor();
+    await page.getByText("You closed tidewater's question").first().waitFor();
     const main = (await page.locator("main").innerText()).replace(/\s+/g, " ");
     check(
       `${path} says it's closed, and offers it no more`,
@@ -346,6 +347,22 @@ export default async function walk(w: Walk): Promise<void> {
     "/agents/mara/tidewater",
     /It has a question for you on mara\/tides#\d+, asked [^:]{1,30}: “?"?Shall I add the wind\?/,
   );
+  // A report first, and the question in its last paragraph, past what an event keeps of a comment (githost#1160).
+  await ask(
+    `${"The tables for June are in, and they match the harbor's own. ".repeat(9)}\n\n@mara Shall I add July's too?`,
+  );
+  await says(
+    "its page quotes a question that ends a long comment",
+    "/agents/mara/tidewater",
+    /It has a question for you on mara\/tides#\d+, asked [^:]{1,30}: “?"?Shall I add July's too\?/,
+  );
+  check(
+    "and links that comment",
+    /#issuecomment-\d+$/.test(
+      (await page.locator(".ah-need a").first().getAttribute("href")) ?? "",
+    ),
+  );
+  await four("question-last", ".ah-need");
   // Its answer comes first, then the close; Change goal waits in More (githost#886).
   const acts = (await page.locator(".ah-acts").innerText()).replace(
     /\s+/g,
@@ -440,7 +457,7 @@ export default async function walk(w: Walk): Promise<void> {
   await says(
     "Done: Home has no question of the second's",
     "/",
-    /ebb-keeper (?:\(agent\) )?(?:working, asked|waiting for)|aiting for you: [^.]*ebb-keeper/,
+    /ebb-keeper (?:\(agent\) )?(?:working, asked|waiting (?:for|just now))|aiting for you: [^.]*ebb-keeper/,
     true,
   );
   await says("Done: Notifications has neither", "/notifications", NEEDS, true);

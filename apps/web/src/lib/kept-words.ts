@@ -7,6 +7,7 @@
 // So every form keeps what's written in it, with nothing of its own to add. A page that draws itself
 // again with the words in place does better, and isn't touched.
 
+import { KEY_FIELDS } from "./key-in-words.ts";
 import type { Sending } from "./sent.ts";
 
 /** The fields people write prose in, by name. Only these: a secret's `value` is never shown back. */
@@ -183,7 +184,12 @@ export function wordsOf(
   // form's `reason` is the one a close was given, not something they wrote.
   const byName = said.size === 0;
   for (const [name, value] of sent) {
-    if (typeof value !== "string" || name === KEPT_AS || name === TYPED)
+    if (
+      typeof value !== "string" ||
+      name === KEPT_AS ||
+      name === TYPED ||
+      KEY_FIELDS.has(name)
+    )
       continue;
     if (SECRET.test(name)) {
       secret ||= value !== "";
@@ -216,7 +222,10 @@ export function wordsOf(
 /** A form with no words in it, carried whole. */
 export const unseen = (entries: Iterable<[string, unknown]>): KeptField[] =>
   [...entries].flatMap(([name, value]) =>
-    typeof value === "string" && name !== KEPT_AS && name !== TYPED
+    typeof value === "string" &&
+    name !== KEPT_AS &&
+    name !== TYPED &&
+    !KEY_FIELDS.has(name)
       ? [{ name, value, as: "hidden" as const }]
       : [],
   );

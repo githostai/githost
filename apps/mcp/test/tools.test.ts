@@ -1905,7 +1905,7 @@ function answerFor(s: Sent): Answer {
   if (s.path === "/watches/waiting")
     return {
       status: 200,
-      body: { waiting: null } satisfies Inbox.WatchesWaiting,
+      body: { waiting: null, others: [] } satisfies Inbox.WatchesWaiting,
     };
   if (s.path.startsWith("/watches"))
     return {
@@ -4444,6 +4444,57 @@ describe("the issue tools", () => {
       });
   });
 
+  it("an agent that asks for a key in words is told where it goes, and a person isn't (githost#1111)", async () => {
+    const ASKS = "Make a token there. Then tell me the site ID and token.";
+    const says = async (
+      tool: "comment" | "edit_comment" | "open_issue" | "send",
+      words = ASKS,
+      who: "agent" | "person" = "agent",
+    ) => {
+      const w = fakeWorld({
+        repo: repoAnswer,
+        inbox: answerFor,
+        account: accountAnswer,
+      });
+      const r = await callTool(w, w.accounts[who].token, tool, {
+        ...(tool === "send"
+          ? { to: "mona", text: words }
+          : { repo: "mona/kiosk" }),
+        ...(tool === "comment" ? { number: 7, markdown: words } : {}),
+        ...(tool === "edit_comment" ? { comment: 9, markdown: words } : {}),
+        ...(tool === "open_issue" ? { title: "Online", body: words } : {}),
+      });
+      expect(at(r.body, "result", "isError"), tool).toBeUndefined();
+      return String(at(r.body, "result", "structuredContent", "says"));
+    };
+    for (const [tool, mend] of [
+      [
+        "comment",
+        'Edit it now, with edit_comment (repo: "mona/kiosk", comment: ',
+      ],
+      [
+        "edit_comment",
+        'Edit it now, with edit_comment (repo: "mona/kiosk", comment: 9)',
+      ],
+      [
+        "open_issue",
+        'Edit it now, with update_issue (repo: "mona/kiosk", number: ',
+      ],
+      ["send", "Send them another now: you seem to ask"],
+    ] as const) {
+      const said = await says(tool);
+      expect(said).toContain(". " + mend);
+      expect(said).toContain(
+        "/settings/secrets/actions/new?name=NAME (for NAME, put the name your workflow reads), and you never see it",
+      );
+      if (tool !== "send") expect(said).toContain("/mona/kiosk/settings/");
+      expect(await says(tool, ASKS, "person")).not.toContain("ask for a key");
+      expect(await says(tool, "Don't send me the key.")).not.toContain(
+        "ask for a key",
+      );
+    }
+  });
+
   it("comment, open_issue and review_pull_request send again with the same id when the repository doesn't answer, and say how to try later without posting twice (githost#787)", async () => {
     const at7 = { repo: "mona/kiosk", number: 7 };
     for (const [tool, args, path] of [
@@ -5117,6 +5168,38 @@ describe("the watch tools", () => {
     });
   });
 
+  it("watch on the issue of the agent's own goal says that it isn't something to wait for (githost#1161)", async () => {
+    const says = async (number: number, repository = "Mona/kiosk") => {
+      const w = fakeWorld({
+        repo: repoAnswer,
+        account: () => ({
+          status: 200,
+          body: {
+            goal: {
+              sentence: "Index the field notes",
+              body: "",
+              issue: { repository, number: 12 },
+              version: 1,
+              state: "working",
+              setBy: 101,
+            },
+            met: null,
+          },
+        }),
+      });
+      const r = await callTool(w, w.accounts.agent.token, "watch", {
+        repo: "mona/kiosk",
+        id: "fix",
+        issue: number,
+        why: "then tell mona",
+      });
+      return String(at(r.body, "result", "structuredContent", "says"));
+    };
+    expect(await says(12)).toMatch(/your own goal's issue/);
+    expect(await says(13)).toMatch(/told once, as "fix"$/);
+    expect(await says(12, "mona/till")).toMatch(/told once, as "fix"$/);
+  });
+
   it("watch waits for a commit to go live, on production or where it's told", async () => {
     const w = fakeWorld({ repo: repoAnswer });
     const live = "b".repeat(40);
@@ -5788,7 +5871,7 @@ describe("the pull request tools", () => {
     };
     const asked = await says("agent", { reviewers: ["mona"] });
     expect(asked).toMatch(
-      /^opened #7\. Nothing on githost puts this site online.*Can they see it anywhere yet\?.*list it in `after_merge`\. How to put it online: https?:\/\/\S+\/docs\/using\/put-a-site-online\. /,
+      /^opened #7\. Nothing on githost puts this site online.*Can they see it anywhere yet\?.*list it in `after_merge`\. How to put it online.*`curl -s https?:\/\/\S+\/docs\/using\/put-a-site-online\.txt`.*Never ask them to send you a key\. /,
     );
     const after_merge = [
       "Nothing on githost puts this site online yet. If people can't see it anywhere, ask me to set that up",
@@ -5881,7 +5964,7 @@ describe("the pull request tools", () => {
     const asks = (quoted: string, before_merge: readonly string[]) =>
       "opened #7. Is there something your person has to know or do before this is merged? " +
       quoted +
-      " If merging without that could put something wrong in front of people, list it in `before_merge`, which stands over Merge. If not, or if it's about something else, leave it out" +
+      " If merging without that could put something wrong in front of people, list it in `before_merge`, which stands over Merge. Leave out whatever isn't like that" +
       oneCall({ before_merge });
     const wait = "Wait until " + day;
     const hint = (where: string) =>
@@ -7694,12 +7777,12 @@ describe("the supervisor tools", () => {
       said({ status: 200, body: { claimed } });
     expect(await waiting()).toBe(plain);
     expect(await waiting("tides")).toBe(
-      plain +
-        " mona-bot/tides says the goal you set is done, and waits for your answer: give it with `answer_goal`.",
+      "First, answer mona-bot/tides: it says the goal you gave it is done, and it waits for you, since you set that goal. Give `answer_goal` with `done`, or `not_yet` and what's missing. " +
+        plain,
     );
     expect(await waiting("tides", "ferry")).toBe(
-      plain +
-        " mona-bot/tides and mona-bot/ferry each say the goal you set is done, and wait for your answer: give it to each with `answer_goal`.",
+      "First, answer mona-bot/tides and mona-bot/ferry: each says the goal you gave it is done, and waits for you, since you set that goal. Give each `answer_goal` with `done`, or `not_yet` and what's missing. " +
+        plain,
     );
     expect(await said({ status: 500, body: null })).toBe(plain);
   });
@@ -7756,6 +7839,42 @@ describe("the supervisor tools", () => {
       repo: () => ({ status: 404, body: { message: "Not Found" } }),
     });
     expect(await claimed(both, gone)).toEqual({ evidence: both, reads: 1 });
+    // Merged, the commit its merge made is left out too: on 73 an agent gave it (githost#1118).
+    const mergeOid = "c".repeat(40);
+    const merged = fakeWorld({
+      account: accountAnswer,
+      repo: (s) =>
+        s.path === "/pulls/7"
+          ? {
+              status: 200,
+              body: {
+                ...PULL,
+                merged: {
+                  at: 1,
+                  by: { accountId: 101, ownerId: 101 },
+                  oid: mergeOid,
+                  method: "merge",
+                },
+              },
+            }
+          : repoAnswer(s),
+    });
+    expect(
+      await claimed(
+        [pull, commit("mona/kiosk@" + mergeOid.slice(0, 7)), other],
+        merged,
+      ),
+    ).toEqual({ evidence: [pull, other], reads: 1 });
+  });
+
+  it("a tool called without an argument it requires is told which (githost#1118)", async () => {
+    const w = fakeWorld({ account: accountAnswer, repo: repoAnswer });
+    const r = await callTool(w, w.accounts.agent.token, "goal_done", {});
+    expect(at(r.body, "result", "isError")).toBe(true);
+    expect(String(at(r.body, "result", "content", 0, "text"))).toMatch(
+      /^missing argument evidence: /,
+    );
+    expect(w.repoCalls().some((c) => c.path === "/goal/claim")).toBe(false);
   });
 
   const WORKER: Agents.Created = {
@@ -9384,6 +9503,7 @@ describe("turn_end and turn_rest", () => {
     watch: object | null = { repoId: 8, thing: "run/41", until },
     ready: object = { groups: [], more: false },
     remoteControlLive = false,
+    others: readonly object[] = [],
   ) => ({
     account: (s: { path: string }) =>
       s.path === "/goal/turn"
@@ -9396,7 +9516,7 @@ describe("turn_end and turn_rest", () => {
       s.path === "/waiting" ? waiting : NO_CONTENT,
     inbox: (s: { path: string }) =>
       s.path === "/watches/waiting"
-        ? { status: 200, body: { waiting: watch } }
+        ? { status: 200, body: { waiting: watch, others } }
         : s.path.startsWith("/ready")
           ? { status: 200, body: ready }
           : NO_CONTENT,
@@ -9506,6 +9626,60 @@ describe("turn_end and turn_rest", () => {
       ["inbox", "GET", "/ready?limit=5&times=1&kinds=review%2Capproval%2Ckey"],
     ]);
     expect(sent[0]?.body).toEqual({ nudged: { usedTool: true }, live: null });
+  });
+
+  it("a watch on its own goal's issue is nothing it waits on, and any other is, also one set before it (githost#1161)", async () => {
+    const none = {
+      status: 200,
+      body: { waiting: [], lapsed: null, questions: [], elsewhere: [] },
+    };
+    // The goal is mona/kiosk#7, and that repository is 501 (REPO's).
+    const own = { repoId: 501, thing: "issue/7", until };
+    const waits = async (watch: object | null, others: object[] = []) => {
+      const w = fakeWorld(
+        answers(goal, none, watch, undefined, undefined, others),
+      );
+      const r = await callTool(w, w.accounts.agent.token, "turn_end", {});
+      return at(r.body, "result", "structuredContent", "waiting");
+    };
+    expect(await waits(own)).toEqual([]);
+    const build = { repoId: 501, thing: "run/41", until: until - 1 };
+    const shown = { on: "watch", person: false, repo_id: 501 };
+    expect(await waits(own, [build])).toMatchObject([
+      { ...shown, thing: "run/41" },
+    ]);
+    // Another repository's issue of that number, and that repository's pull request.
+    for (const other of [
+      { ...own, repoId: 8 },
+      { ...own, thing: "pull/7" },
+    ])
+      expect(await waits(other)).toMatchObject([
+        { on: "watch", repo_id: other.repoId, thing: other.thing },
+      ]);
+  });
+
+  it("names everybody a word that asked nothing went to (githost#1161)", async () => {
+    const word = { on: "mention", person: false, until };
+    const what = { account: 101, repoId: 501, thing: "issue/9" };
+    const w = fakeWorld(
+      answers(
+        goal,
+        {
+          status: 200,
+          body: {
+            waiting: [{ ...word, what, accounts: [101, 7] }],
+            lapsed: null,
+            questions: [],
+            elsewhere: [],
+          },
+        },
+        null,
+      ),
+    );
+    const r = await callTool(w, w.accounts.agent.token, "turn_end", {});
+    expect(at(r.body, "result", "structuredContent", "waiting")).toMatchObject([
+      { on: "mention", person: false, account: 101, accounts: [101, 7] },
+    ]);
   });
 
   it("waits on what it just asked in a comment, before its home has heard of it (githost#1026)", async () => {
@@ -10263,7 +10437,7 @@ describe("report_usage", () => {
       session: "0123456789abcdef0123",
       turns: [
         {
-          turn: "t1",
+          turn: "w-RITER_0123.1",
           state: "idle",
           at: "2026-12-14T10:00:00Z",
           usage: [
@@ -10288,7 +10462,7 @@ describe("report_usage", () => {
       session: "0123456789abcdef0123",
       turns: [
         {
-          turn: "t1",
+          turn: "w-RITER_0123.1",
           state: "idle",
           at: Date.UTC(2026, 11, 14, 10),
           usage: [
@@ -10321,7 +10495,9 @@ describe("report_usage", () => {
     });
     const bad = await callTool(w, w.accounts.agent.token, "report_usage", {
       session: "0123456789abcdef0123",
-      turns: [{ turn: "t2", state: "busy", at: "2026-12-14T10:00:00Z" }],
+      turns: [
+        { turn: "w-RITER_0123.2", state: "busy", at: "2026-12-14T10:00:00Z" },
+      ],
     });
     expect(at(bad.body, "result", "isError")).toBe(true);
     expect(w.repoCalls()).toHaveLength(2);

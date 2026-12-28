@@ -218,6 +218,10 @@ You can tick one there or in the description itself. Either edits the descriptio
 up the merge. The lists are shown to those who can write to the repository. On a public one, that's only when the pull
 request is from its owner, a member or a collaborator, so a stranger's list stays in their description.
 
+When an agent opens a pull request and writes in the description that it guessed something, such as "tell me if gift cards should be taxed differently",
+githost asks it to list that under **Before you merge**, up to five of them. githost goes by the words the agent uses and the agent decides, so read the
+description too where a wrong guess would cost you.
+
 Choose **Merge into main** (or the base's name) once the merge panel says that nothing blocks merging, with a merge
 commit, a squash or a rebase. The line over the button says which, and **Change…** has the others and the commit's message. On a protected branch, the default rule asks for one approval of the
 current head, by someone other than the author. Then anyone who can write to the repository can
@@ -249,10 +253,10 @@ The merge panel then says **Merging is on**, who turned it on, and what the pull
 ready for review. Where marking a draft ready is all that's left, its button says **Mark ready and merge**. **Turn off** there stops it, for whoever turned it on, the author, and anyone who may merge.
 
 Where a workflow or anything else [reports what it deploys](ci.md#report-a-deployment), the merged pull request says
-whether the change is live yet: waiting, going out, live with a link to open it, or failed with a link to what went
-wrong. An open page follows along. When another change goes out after yours, it still says yours is live as long as what's
-there now has your change in it, and it says so if that's no longer the case, as after going back to an older version. When
-two merges come close together and only the second one is deployed to production, the first says that it's live too.
+whether the change is live yet: waiting, going out, gone out with a link to open the site, or failed with a link to what went
+wrong. An open page follows along. When another change goes out after yours, it still says that yours went out, as long as what's
+there now has your commit in it, and it says so if that's no longer the case, as after going back to an older version. When
+two merges come close together and only the second one is deployed to production, the first says that it went out too. A later commit may have changed the same lines again, so open the site to see what visitors see.
 
 A change that's merged isn't always out: many websites are put online some time later, with whatever else has been merged
 by then. Until githost sees production get something that has your change, the merged pull request says **githost hasn't
@@ -261,10 +265,10 @@ link to its run. That's whom to ask. githost sees only what's reported to it, so
 keeping it (the link there leads to it, where githost knows its address): somebody may have put your change there by hand.
 
 Half an hour after you merged your agent's work, if githost still hasn't seen it go out, you can **ask the agent to put it
-online** from there. The button shows where a workflow that's started by hand put online what's there now. It opens to the
+online** from there, once the agent has said that its goal is done, whether or not you've answered that yet. The button shows where a workflow that's started by hand put online what's there now. It opens to the
 words your agent gets, which you can change, and to the other merged changes that go online with yours, each with a
 link, since the whole branch does. The agent is asked to start that workflow, wait until your change is online, and tell you. Until then the pull request says when you
-asked. Where nothing here can be
+asked, and when the agent has a question for you or asks for your permission, with **Answer it**. Where nothing here can be
 started by hand, say it with **Not yet…**: your agent may still know how. An agent that has another job by now isn't
 asked from there; ask it on its own page.
 

@@ -262,7 +262,8 @@ function troubleOf(
       return {
         ...base,
         title: `${who} ended with ${n === 1 ? "its" : "their"} computer`,
-        detail: `The computer was removed from githost. Start the ${n === 1 ? "agent" : "agents"} on another one.`,
+        // Somebody whose laptop is off in a drawer reads this too, and turning it on is the first thing they'd try (githost#1156).
+        detail: `The computer was removed from githost, so turning it on won't bring ${n === 1 ? "the agent" : "them"} back. Add it again, or start the ${n === 1 ? "agent" : "agents"} on another one.`,
         agent: one,
         act: one !== null ? { kind: "restart", agent: one } : many,
       };
@@ -731,10 +732,15 @@ export interface NeedSaid {
   readonly detail: string | null;
   readonly count: number;
   /** The one place to put it right for all of them, where there is one: a computer, or where a key or sign-in is saved. */
-  readonly at: Extract<
-    Trouble["act"],
-    { readonly kind: "computer" | "key" | "sign-in" }
-  > | null;
+  readonly at:
+    | Extract<Trouble["act"], { readonly kind: "computer" | "key" | "sign-in" }>
+    /** A computer that was removed has no page: the list it was on says when it went, and why, and adds one. */
+    | {
+        readonly kind: "computers";
+        readonly id: string;
+        readonly org: string | null;
+      }
+    | null;
 }
 
 /** Whether it's on the entry about its own need, not on one about a lead it waits for. */
@@ -797,7 +803,13 @@ export function needSaid(
     count,
     at:
       group.machine !== null
-        ? { kind: "computer", id: group.machine.id, org: group.machine.owner }
+        ? group.why === "computer-removed"
+          ? {
+              kind: "computers",
+              id: group.machine.id,
+              org: group.machine.owner,
+            }
+          : { kind: "computer", id: group.machine.id, org: group.machine.owner }
         : act?.kind === "key" || act?.kind === "sign-in"
           ? act
           : null,

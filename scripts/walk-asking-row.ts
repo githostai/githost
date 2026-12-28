@@ -6,6 +6,7 @@
 //
 //   SEED_MORNING=1 node scripts/look.ts --walk scripts/walk-asking-row.ts
 import type { Walk } from "./look.ts";
+import { sessionToken, tool, type Team } from "./play-agent.ts";
 
 /** Words from the seed's two questions (scripts/seed-team.ts, `coming`). */
 const LEDGER = "Which day does a month's spend close on";
@@ -381,4 +382,31 @@ export default async function walk(w: Walk): Promise<void> {
   check("and the newer one isn't", (await unread()).includes(SINCE));
   await words("/agents");
   await shot("list-answered-there", true);
+
+  // One that isn't marked as a question is one of the unread lines: in one line, a phone ended it before it said what was asked.
+  const team: Team = {
+    base,
+    runner: seed.runner?.token ?? "",
+    sessions: seed.sessions,
+  };
+  // Still at work when the made-up day ends: most of the others' sessions are over by then.
+  await tool(team, await sessionToken(team, "agents-routes"), "comment", {
+    repo: "harbor/host",
+    number: issue,
+    markdown:
+      "@mara One question that only you can settle: the notes say Saturday, March 13, and that's a Friday. Is it the 13th or the 14th?",
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${base}/`);
+  const unmarked = page.locator(".mt li a", { hasText: "only you can settle" });
+  await unmarked.waitFor();
+  const cut = await page.evaluate<{ shown: number; needs: number }>(
+    `(() => {
+      const a = [...document.querySelectorAll(".mt li a")].find((x) => x.textContent.includes("only you can settle"));
+      return { shown: a.clientHeight, needs: a.scrollHeight };
+    })()`,
+  );
+  check("a phone shows all of what it asks", cut.needs <= cut.shown + 1, cut);
+  await unmarked.scrollIntoViewIfNeeded();
+  await views("home-unread", "/");
 }

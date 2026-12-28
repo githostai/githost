@@ -12,6 +12,7 @@ import { servePort } from "../port.ts";
 import { joinComputer } from "../runner/join.ts";
 import { claimFirstAdminSession, claimIdp } from "../signin/claim.ts";
 import { keepModelSecret } from "./model-secret.ts";
+import { turnId } from "../../packages/lib/test/turn-id.ts";
 
 const PERSON = "rhea";
 const SHOP = `${PERSON}/shop`;
@@ -151,7 +152,7 @@ try {
       session,
       turns: [
         {
-          turn: `t-${String(turns)}`,
+          turn: turnId("walk", turns),
           state: "idle",
           at: new Date().toISOString(),
           usage: [],

@@ -117,6 +117,8 @@ const WORKS = "walk-the-agent";
 const KILLED = "walk-outlives-its-runner";
 /** What a session's hook tells it once githost-runner is gone, as the model is sent it. */
 const STOPPED = "githost-runner has stopped on this computer";
+/** What every answer of the model says it used, so what githost counted can be told from how many it gave. */
+const USED = { input_tokens: 1000, output_tokens: 100 };
 let refused = false;
 const beat = join(me, "project", "beat");
 const asked: Record<string, number> = {};
@@ -191,7 +193,7 @@ function reply(
     content: [content],
     stop_reason: stop,
     stop_sequence: null,
-    usage: { input_tokens: 1, output_tokens: 1 },
+    usage: USED,
   };
   if (!streamed) return json(res, message);
   res.writeHead(200, { "content-type": "text/event-stream" });
@@ -220,7 +222,7 @@ function reply(
     {
       type: "message_delta",
       delta: { stop_reason: stop, stop_sequence: null },
-      usage: { output_tokens: 1 },
+      usage: { output_tokens: USED.output_tokens },
     },
     { type: "message_stop" },
   ];
@@ -852,6 +854,31 @@ async function walk(
     "the agent did all it was told",
     240,
     () => (asked[WORKS] ?? 0) >= 3,
+  );
+  // The plugin inside githost-runner reports the turn, and a githost newer than it has to go on taking that (githost#695).
+  type Reported = {
+    activity: string;
+    models: { output_tokens: number }[];
+  } | null;
+  let reported: Reported = null;
+  const written = (): number =>
+    (reported?.models ?? []).reduce((sum, m) => sum + m.output_tokens, 0);
+  await until("githost hears that the agent's turn is over", 120, async () => {
+    const { sessions: all } = await ask<{
+      sessions: { reported_usage: Reported }[];
+    }>("GET", `/api/v3/users/${agent}/sessions`, ines.token);
+    reported = all[0]?.reported_usage ?? null;
+    return reported?.activity === "idle" && written() >= 3 * USED.output_tokens;
+  });
+  // Claude Code may ask the model something beside the turn, which the plugin needn't see.
+  check(
+    "what the turn used is counted, and once",
+    written() >= 3 * USED.output_tokens &&
+      written() <= (asked[WORKS] ?? 0) * USED.output_tokens,
+    `${JSON.stringify(reported)} for ${String(asked[WORKS])} answers`,
+  );
+  console.log(
+    `     output tokens counted: ${String(written())}, of ${String(asked[WORKS])} answers of ${String(USED.output_tokens)}`,
   );
   says("Stop it (Ctrl-C");
   let said = await running.stop();

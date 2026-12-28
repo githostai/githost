@@ -412,14 +412,17 @@ const SETUP: Readonly<Record<string, () => Promise<void>>> = {
       );
       if (response.status !== 200) throw new Error(await response.text());
     };
-    await reported(null, turn("a3", { input: 25, output: 0, cacheRead: 0 }));
+    await reported(
+      null,
+      turn("a3__________.1", { input: 25, output: 0, cacheRead: 0 }),
+    );
     await reported(
       { repo: "mona/notes", number: 7 },
-      turn("a1", { input: 1, output: 31, cacheRead: 5 }),
+      turn("a1__________.1", { input: 1, output: 31, cacheRead: 5 }),
     );
     await reported(
       { repo: "mona/notes", number: 8 },
-      turn("a2", { input: 0, output: 10, cacheRead: 0 }),
+      turn("a2__________.1", { input: 0, output: 10, cacheRead: 0 }),
     );
   },
   "an agent's person owner reads one of its sessions": agentsSession,

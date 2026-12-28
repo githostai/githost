@@ -566,6 +566,40 @@ async function tellAbout(
   }
 }
 
+/**
+ * One line about the agent, to say from its queue at once. Call it in the step that writes what it's about: said after
+ * that step instead, it's lost where the request stops in between, since whoever sent it finds the step taken when it
+ * tries again (githost#1092).
+ */
+function queueAbout(
+  context: Account.Context,
+  about: Omit<Session.About, "attempt">,
+): void {
+  QueueSql.enqueue(
+    context.sql,
+    { type: "session/about", about: { ...about, attempt: 0 } },
+    { priority: Queue.PRIORITY_FOREGROUND, scheduled: Date.now() },
+  );
+}
+
+/** Work that's left where a session ended and nowhere else (leftLine, lostLeftLine), to the agent's person. */
+function queueUnsaved(
+  context: Account.Context,
+  agent: Account.BotDef,
+  title: string,
+  at: number,
+  fold?: Fold,
+): void {
+  queueAbout(context, {
+    to: SessionOps.personOf(context, agent),
+    title,
+    url: agentPage(agent.login),
+    kind: "unsaved",
+    at,
+    fold,
+  });
+}
+
 function sayAgain(context: Account.Context, about: Session.About): void {
   QueueSql.enqueue(
     context.sql,
@@ -585,7 +619,7 @@ async function tellAboutAgain(
 ): Promise<void> {
   const agent = context.entity;
   if (agent.type !== "Bot") return;
-  const { to, title, url, kind, at, key, fold } = about;
+  const { to, title, url, kind, at, key, fold, settled } = about;
   try {
     await deliverAbout(
       { context, rid: crypto.randomUUID() },
@@ -596,6 +630,7 @@ async function tellAboutAgain(
       at,
       fold,
       key,
+      { settled },
     );
   } catch (error) {
     console.error(failureLine(`session/about: failed ${kind}`, error));
@@ -732,27 +767,26 @@ async function deliverAbout(
 /** Why an agent isn't working, as its maker is told it: the cause, and the runner's words. */
 type Stopped = Pick<Ending.Ending, "cause" | "detail">;
 
-/** The agent hears what became of what it left on a machine githost runs (1), in its next turn: it wakes nobody. */
-async function tellSaved(
+/** The agent hears what became of what it left on a machine githost runs, in its next turn: it wakes nobody. In the step that notes it. */
+function queueSaved(
   context: Account.Context,
   agent: Account.BotDef,
   session: Session.Val,
   work: Inbound.RetiredWork,
   kept: readonly Inbound.KeptWork[] | null,
-): Promise<void> {
-  await tellAbout(
-    { context, rid: crypto.randomUUID() },
-    agent,
-    agent.accountId,
-    savedLine(
+): void {
+  queueAbout(context, {
+    to: agent.accountId,
+    title: savedLine(
       session.place === "codespace",
       movedOffComputer(session),
       work,
       kept,
     ),
-    "left-work",
-    Date.now(),
-  );
+    url: agentPage(agent.login),
+    kind: "left-work",
+    at: Date.now(),
+  });
 }
 
 /** The computer `session` was left on when its agent went on somewhere else (leaveLost), by name; undefined for any other. */
@@ -769,49 +803,39 @@ const movedFold = (session: Session.Val): Fold => ({
 
 /**
  * The computer an agent was moved off is back, and `session` ended there: its person's line about the move says
- * where what it hadn't pushed is, and opens the session that keeps the branch's name (1). With nothing to save, the
- * line has nothing left to say, and is done.
+ * where what it hadn't pushed is, and opens the session that keeps the branch's name. With nothing to save, the
+ * line has nothing left to say, and is done. In the step that ends it.
  */
-async function tellMovedSaved(
+function queueMovedSaved(
   context: Account.Context,
   agent: Account.BotDef,
   session: Session.Val,
   computer: string,
   kept: readonly Inbound.KeptWork[] | null,
-): Promise<void> {
+): void {
   const branches = branchesOf(kept);
   const leftOut = Inbound.leftOutOf(kept);
-  try {
-    await deliverAbout(
-      { context, rid: crypto.randomUUID() },
-      agent,
-      EndingOps.personOf(context, agent),
-      {
-        title:
-          computer +
-          " is back, and " +
-          (branches !== undefined
-            ? "what " +
-              agent.login +
-              " hadn't pushed there is saved, and not merged anywhere: " +
-              branches +
-              (leftOut === 0 ? "" : ". " + onlyThere(leftOut, "its"))
-            : leftOut > 0
-              ? onlyThere(leftOut, agent.login + "'s")
-              : agent.login + " had left nothing to save there"),
-        url: agentPage(agent.login) + "/sessions/" + session.id,
-      },
-      "moved-saved",
-      Date.now(),
-      movedFold(session),
-      session.id,
-      { settled: branches === undefined && leftOut === 0 },
-    );
-  } catch (error) {
-    console.error(
-      failureLine("session: telling where a moved agent's work is", error),
-    );
-  }
+  queueAbout(context, {
+    to: EndingOps.personOf(context, agent),
+    title:
+      computer +
+      " is back, and " +
+      (branches !== undefined
+        ? "what " +
+          agent.login +
+          " hadn't pushed there is saved, and not merged anywhere: " +
+          branches +
+          (leftOut === 0 ? "" : ". " + onlyThere(leftOut, "its"))
+        : leftOut > 0
+          ? onlyThere(leftOut, agent.login + "'s")
+          : agent.login + " had left nothing to save there"),
+    url: agentPage(agent.login) + "/sessions/" + session.id,
+    kind: "moved-saved",
+    at: Date.now(),
+    fold: movedFold(session),
+    key: session.id,
+    settled: branches === undefined && leftOut === 0,
+  });
 }
 
 /** The files a save left out, too large or too many, and where they are: in `whose` folder on that machine. */
@@ -838,7 +862,7 @@ function branchesOf(
   );
 }
 
-/** What tellSaved says: where its work is now, and that nobody merged it. `computer`: it was left on that one. */
+/** What queueSaved says: where its work is now, and that nobody merged it. `computer`: it was left on that one. */
 function savedLine(
   codespace: boolean,
   computer: string | undefined,
@@ -1184,8 +1208,9 @@ export {
   tellAbout,
   tellAboutAgain,
   deliverAbout,
-  tellSaved,
-  tellMovedSaved,
+  queueMovedSaved,
+  queueSaved,
+  queueUnsaved,
   movedFold,
   movedOffComputer,
   movedWords,

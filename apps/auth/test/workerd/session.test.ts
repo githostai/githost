@@ -95,6 +95,7 @@ import {
 } from "./replay.ts";
 import { countRowsAt, expectWithinRoute } from "./rows-at.ts";
 import { callsWithin, expectWithin, spentBy } from "./rows-spent.ts";
+import { turnId } from "../../../../packages/lib/test/turn-id.ts";
 
 /** Matchers, typed (vitest types them `any`). */
 const anyNumber: unknown = expect.any(Number);
@@ -331,6 +332,17 @@ async function owedSent(): Promise<void> {
       };
       await OwedOps.tell(c, m.to, m.attempt ?? 0);
     }
+    // What an end left where it ran, said for the first time.
+    const lines = c.sql
+      .exec<{ payload: string }>(
+        "DELETE FROM actor_queue WHERE type = 'session/about' AND json_extract(payload, '$.about.attempt') = 0 RETURNING payload",
+      )
+      .toArray();
+    for (const { payload } of lines)
+      await TellingOps.tellAboutAgain(
+        c,
+        (JSON.parse(payload) as { readonly about: Session.About }).about,
+      );
   });
 }
 
@@ -3189,6 +3201,7 @@ describe("starting", () => {
     expect((await start({})).status).toBe(202);
     await stoppedEarlier(lost, 24 * 3600_000);
     await inAccount(AGENT, (c) => SessionOps.tellStop(c, { session: lost }));
+    await owedSent();
     const old = await inAccount(AGENT, (c) =>
       SessionSql.select(c.sql, { accountId: AGENT, id: lost }),
     );
@@ -4711,10 +4724,12 @@ describe("an agent revoked or retired while its session runs", () => {
     },
   ];
   /** What the agent was told became of it, each title. */
-  const heard = async (): Promise<unknown[]> =>
-    (await sentTo(env.InboxDomain, "i" + String(AGENT)))
+  const heard = async (): Promise<unknown[]> => {
+    await owedSent();
+    return (await sentTo(env.InboxDomain, "i" + String(AGENT)))
       .filter((s) => String(field(s.body, "event")).startsWith("left-work:"))
       .map((s) => field(s.body, "subject", "title"));
+  };
 
   it("started somewhere else, has what it left on githost's machine saved by its old session, and hears where", async () => {
     const { id, next } = await wentOn("githost");
@@ -8627,7 +8642,7 @@ describe("a Claude limit that may have lifted before its reset (githost#1049)", 
         session: id,
         turns: [
           {
-            turn,
+            turn: turnId(turn),
             state: "idle",
             at,
             usage: [
@@ -9453,7 +9468,7 @@ describe("a session's run, for its supervisors", () => {
             session: id,
             turns: [
               {
-                turn,
+                turn: turnId(turn),
                 state: "idle",
                 at,
                 usage: [
@@ -9691,6 +9706,58 @@ describe("a session's run, for its supervisors", () => {
     ]);
     expect(await heard([folder, left("c", "skipped")])).toEqual([
       "mona/scout's session ended and its folder couldn't be saved, so anything it hadn't pushed may be lost",
+    ]);
+  });
+
+  it("work its runner couldn't push is noted in the step that ends the session, so a request that stops right after it loses nothing (githost#1092)", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    const end = moveOf(id, 2, "ended", {
+      why: "stopped",
+      kept: [
+        {
+          repo: "site",
+          repository: "mona/site",
+          ref: null,
+          sha: null,
+          result: "failed",
+          notes: [],
+        },
+      ],
+    });
+    const caller = {
+      kind: "claims",
+      opened: await open(
+        await serviceSeal("auth", "runner-queue/moved", { for: AGENT }),
+      ),
+    } as const;
+    await inAccount(AGENT, async (c) => {
+      const moving = SessionOps.sessionMoved(
+        {
+          context: c,
+          caller,
+          rid: "test",
+          admitted: { onlyAsAdmin: false, reason: undefined },
+        },
+        end,
+        Date.now(),
+      );
+      // Nothing awaited yet: what's written now is what a stopped request leaves.
+      const written = c.sql
+        .exec(
+          "SELECT (SELECT count(*) FROM actor_queue WHERE type = 'session/about') AS lines, " +
+            "(SELECT state FROM Session WHERE id = ?) AS state",
+          id,
+        )
+        .one();
+      await moving;
+      expect(written).toEqual({ lines: 1, state: "ended" });
+    });
+    // Its runner says it again, as after no answer: the line is said, and once.
+    await move(end);
+    expect(await toMaker()).toEqual([
+      "mona/scout's session ended with work in mona/site that couldn't be pushed: it's only in the agent's folder where it ran",
     ]);
   });
 
@@ -10705,7 +10772,7 @@ describe("the wake check", () => {
           session: id,
           turns: [
             {
-              turn: "t" + String(at),
+              turn: turnId("t", at),
               state: "working",
               at: Date.now(),
               usage: [],
@@ -10772,7 +10839,7 @@ describe("the wake check", () => {
         {
           session: id,
           turns: [
-            { turn: "t-" + from, state: "working", at: Date.now(), usage: [] },
+            { turn: turnId(from), state: "working", at: Date.now(), usage: [] },
           ],
         },
       );
@@ -10793,7 +10860,9 @@ describe("the wake check", () => {
         // Its turn ends, so that the next one is heard as new.
         await call(AGENT, await seal("agent"), "POST", "/session/usage", {
           session: id,
-          turns: [{ turn: "end", state: "idle", at: Date.now(), usage: [] }],
+          turns: [
+            { turn: turnId("end"), state: "idle", at: Date.now(), usage: [] },
+          ],
         });
     }
   });
@@ -11124,7 +11193,9 @@ describe("the wake check", () => {
     await move(moveOf(id, 1, "running"));
     await call(AGENT, await seal("agent"), "POST", "/session/usage", {
       session: id,
-      turns: [{ turn: "t1", state: "working", at: Date.now(), usage: [] }],
+      turns: [
+        { turn: turnId("t1"), state: "working", at: Date.now(), usage: [] },
+      ],
     });
     const answer = await call(
       AGENT,
@@ -13474,7 +13545,7 @@ describe("the owner's list", () => {
         "/session/usage",
         {
           session: id,
-          turns: [{ turn: "f" + String(turns), state, at, usage: [] }],
+          turns: [{ turn: turnId("f", turns), state, at, usage: [] }],
         },
       );
       expect(said.status, JSON.stringify(said.body)).toBe(200);
@@ -13898,7 +13969,7 @@ describe("the owner's list", () => {
           session: id,
           turns: [
             {
-              turn: "t" + String(n),
+              turn: turnId("t", n),
               state,
               at: Date.now(),
               usage: [],
@@ -14126,9 +14197,7 @@ describe("the owner's list", () => {
           "/session/usage",
           {
             session: id,
-            turns: [
-              { turn: "t" + String(n), state, at: Date.now(), usage: [] },
-            ],
+            turns: [{ turn: turnId("t", n), state, at: Date.now(), usage: [] }],
           },
         );
         expect(answer.status, JSON.stringify(answer.body)).toBe(200);
@@ -14628,7 +14697,7 @@ describe("retention", () => {
           session,
           turns: [
             {
-              turn: "t-" + session,
+              turn: turnId(session),
               state: "idle",
               at: Date.now(),
               usage: [
@@ -14656,7 +14725,7 @@ describe("retention", () => {
             session,
             turns: [
               {
-                turn: "t-old",
+                turn: turnId("old"),
                 state: "idle",
                 at: 1,
                 usage: [
@@ -15180,8 +15249,7 @@ describe("how a session's transcript is kept", () => {
     );
     await world();
     expect(await keptOf(await started())).toBe(undefined);
-    // Three worlds, each start's queue run: longer than the default under the whole suite.
-  }, 15_000);
+  });
 
   it("a renewed session without a new goal keeps its setting", async () => {
     await world();

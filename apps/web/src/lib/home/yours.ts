@@ -1,7 +1,13 @@
 // Everything the reader asked for themselves that Home has, in one line each, by their own words, with what came of it: a
 // new reader who knew the seven things they had asked for found them all in four lists, and thought they'd have missed two
 // had they not known (githost#1130). From what Home has read already, so it costs no call. Pure.
-import { CAME, endedWithout, type Came, type CameOf } from "../came-of.ts";
+import {
+  ASIDE,
+  CAME,
+  endedWithout,
+  type Came,
+  type CameOf,
+} from "../came-of.ts";
 import { chosen, LAST_NIGHT } from "../events/stretch.ts";
 import {
   accountPath,
@@ -38,10 +44,12 @@ export interface Asked {
   /** What came of it, plainly: "Ready for you to check". */
   readonly says: string;
   /**
-   * Its agent's own latest words on it, on one line, or what it asks; null for none since. "Still being worked on" sent a
+   * Its agent's own latest words on it, each paragraph on a line, or what it asks; null for none since. "Still being worked on" sent a
    * reader to each agent's page for "Nine of the 14 boats have a picture now" (githost#1130).
    */
   readonly words: string | null;
+  /** All of what its agent said, where `words` are only its beginning; null where they're all of it. */
+  readonly whole: string | null;
   /** What finished it, for whether that's online: "Done" alone was nearly told a meeting as live. Null for anything else. */
   readonly work: Finished | null;
   /** When they asked, in ms: which of what they've asked this is, for whoever remembers seven and reads nine. Null where nobody knows. */
@@ -57,19 +65,63 @@ const waits = (r: WaitingRow): CameOf =>
         ? CAME.asks
         : CAME.waits;
 
+type Words = Pick<Asked, "words" | "whole">;
+
+const NONE: Words = { words: null, whole: null };
+
+/** What isn't an agent's status: there's no more of it than this. */
+const only = (words: string): Words => ({ words, whole: null });
+
+/**
+ * About as many characters of a status as a row shows. Agents say what's done first, and what's left or whom they wait
+ * for last: at a question's length, four of ten lost that, and read as if all were well (githost#1164). Those ten were
+ * 226 to 593 long.
+ */
+const FAR = 600;
+
+/**
+ * What an agent said, with its paragraphs. A longer one is as many of them as fit, or the start of the first where that's
+ * longer still, and all of it for whoever wants the rest.
+ */
+export function farWords(text: string): Words {
+  const all = statusWords(text).trim();
+  if (all === "") return NONE;
+  if (all.length <= FAR) return only(all);
+  const end = all.lastIndexOf("\n", FAR);
+  return {
+    words: end > 0 ? all.slice(0, end).trim() : askShown(all, FAR),
+    whole: all,
+  };
+}
+
+/** What it said of work it calls done, which begins with what there is to use now; the rest for whoever wants it. */
+function doneWords(text: string): Words {
+  const all = statusWords(text).trim();
+  if (all === "") return NONE;
+  const words = askShown(statusWords(leadWords(text)));
+  return words === askShown(all, all.length)
+    ? only(words)
+    : { words, whole: all };
+}
+
 /** What an agent last said, where that was after it was asked: from before, it's about another job. */
 const saidSince = (
   said: Said | undefined,
   askedAt: number | null,
-): string | null =>
+  shown = farWords,
+): Words =>
   said === undefined || (askedAt !== null && said.at < askedAt)
-    ? null
-    : askShown(statusWords(leadWords(said.text)));
+    ? NONE
+    : shown(said.text);
 
 /** One that doesn't wait for the reader: at work, or why not. */
 function stands(a: LedAgent, askedAt: number): CameOf {
   if (a.stopped !== null)
     return a.stopped.act === "fund" ? CAME.budget : CAME.stopped;
+  // Its account says that it waits for the reader until it has read what they wrote. They've done their part, as their own
+  // Inbox knows (led.ts ledAsLeft), so it isn't among those that wait for them (githost#1160).
+  if (a.rests !== null && a.wroteBack?.answered !== undefined)
+    return a.wroteBack.answered ? CAME.answered : CAME.closed;
   if (a.rests !== null)
     return a.rests.happened
       ? CAME.leftOff
@@ -77,7 +129,9 @@ function stands(a: LedAgent, askedAt: number): CameOf {
         ? CAME.unbegun
         : { came: "going", says: a.rests.words };
   // One on a token of its own may be at work where githost can't see it.
-  return a.unstarted ? CAME.unstarted : a.working ? CAME.going : CAME.noSign;
+  if (a.unstarted) return CAME.unstarted;
+  if (!a.working) return CAME.noSign;
+  return a.goal?.unread === true ? CAME.unbegun : CAME.going;
 }
 
 interface Said {
@@ -104,13 +158,16 @@ export function yoursOf(from: {
         href,
         agent: r.who,
         ...waits(r),
-        words:
-          r.quote !== null
-            ? askShown(statusWords(r.quote))
-            : // What only the reader can do about it: its link led to a computer that says nothing of what they asked for.
-              r.callsOff === true
-              ? r.words
-              : saidSince(from.said.get(r.who), r.askedAt ?? null),
+        ...(r.quote !== null
+          ? only(askShown(statusWords(r.quote)))
+          : // What only the reader can do about it: its link led to a computer that says nothing of what they asked for.
+            r.callsOff === true
+            ? only(r.words)
+            : saidSince(
+                from.said.get(r.who),
+                r.askedAt ?? null,
+                saysDone(r) ? doneWords : farWords,
+              )),
         work: null,
         askedAt: r.askedAt ?? null,
       });
@@ -127,8 +184,9 @@ export function yoursOf(from: {
           : issuePath(goal.on.repo, goal.on.number),
       agent: login,
       ...stands(a, goal.setAt),
-      words:
-        a.rests?.itsWords?.text ?? saidSince(from.said.get(login), goal.setAt),
+      ...(a.rests !== null && a.rests.itsWords !== null
+        ? only(a.rests.itsWords.text)
+        : saidSince(from.said.get(login), goal.setAt)),
       work: null,
       askedAt: goal.setAt,
     });
@@ -143,7 +201,7 @@ export function yoursOf(from: {
             href: d.kind === "job" ? d.href : issuePath(d.repo, d.number),
             agent,
             ...CAME.done,
-            words: null,
+            ...NONE,
             work: d.kind === "job" ? (d.shown?.work ?? null) : d.work,
             askedAt: d.askedAt ?? null,
           },
@@ -154,7 +212,11 @@ export function yoursOf(from: {
     href: j.href,
     agent: j.agent,
     ...endedWithout(j.ended, j.claimed, j.byYou),
-    words: j.said === null ? null : askShown(statusWords(leadWords(j.said))),
+    ...(j.said === null
+      ? NONE
+      : j.claimed
+        ? doneWords(j.said)
+        : farWords(j.said)),
     work: null,
     askedAt: j.askedAt,
   }));
@@ -221,15 +283,21 @@ export function yoursLead(days: readonly AskedOn[], more: boolean): string {
       : `${lead}, ${named.map((d) => `${String(d.n)} ${d.day}`).join(" and ")}.`;
 }
 
-const SAYS: Readonly<Record<Came, (n: number) => string>> = {
+const SAYS: Readonly<
+  Record<Came, (n: number, of: readonly Asked[]) => string>
+> = {
   waits: (n) => `${String(n)} ${n === 1 ? "waits" : "wait"} for you`,
   stopped: (n) => `${String(n)} ${n === 1 ? "has" : "have"} stopped`,
   going: (n) => `${String(n)} ${n === 1 ? "is" : "are"} being worked on`,
   done: (n) => `${String(n)} ${n === 1 ? "is" : "are"} done`,
-  aside: (n) => `you replaced ${String(n)}`,
+  // One whose agent the reader retired wasn't replaced (githost#1165).
+  aside: (n, of) =>
+    of.every((a) => a.came !== "aside" || a.says === ASIDE.replaced.says)
+      ? `you replaced ${String(n)}`
+      : `you put aside ${String(n)}`,
 };
 
-/** The day all of those the reader replaced are from, among several: "you replaced 1" was taken for one of last night's, and it was yesterday's (githost#1130). */
+/** The day all of those the reader put aside are from, among several: "you replaced 1" was taken for one of last night's, and it was yesterday's (githost#1130). */
 function asideFrom(days: readonly AskedOn[]): string {
   const [on, ...others] = days.filter((d) =>
     d.asked.some((a) => a.came === "aside"),
@@ -242,9 +310,19 @@ function asideFrom(days: readonly AskedOn[]): string {
 /** "3 wait for you, 1 has stopped, 2 are being worked on, 1 is done and you replaced 1 from yesterday." */
 export function yoursWords(days: readonly AskedOn[]): string {
   const asked = days.flatMap((d) => d.asked);
+  // Counted by itself: "1 is being worked on" stood right above a row that said its agent hasn't begun on it.
+  const unbegun = asked.filter((a) => a.says === CAME.unbegun.says).length;
   const parts = ORDER.flatMap((c) => {
-    const n = asked.filter((a) => a.came === c).length;
-    return n === 0 ? [] : [SAYS[c](n) + (c === "aside" ? asideFrom(days) : "")];
+    const all = asked.filter((a) => a.came === c).length;
+    const n = c === "going" ? all - unbegun : all;
+    return [
+      ...(n === 0
+        ? []
+        : [SAYS[c](n, asked) + (c === "aside" ? asideFrom(days) : "")]),
+      ...(c === "going" && unbegun > 0
+        ? [`${String(unbegun)} ${unbegun === 1 ? "hasn't" : "haven't"} begun`]
+        : []),
+    ];
   });
   return parts.length < 2
     ? `${parts.join("")}.`

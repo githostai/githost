@@ -131,10 +131,21 @@ async function readGrant(
   pull: number | null = null,
   reading: readonly Repo.Oid[] | null = null,
 ): Promise<CodeGranted> {
-  return marked(
-    call,
-    await codeGrant(call.context, call.forId, "code", pull, reading),
-  );
+  try {
+    return marked(
+      call,
+      await codeGrant(call.context, call.forId, "code", pull, reading),
+    );
+  } catch (error) {
+    // The fork doesn't lend a head that was asked for by its ref: this repository doesn't have that ref.
+    if (
+      call.lentRef !== undefined &&
+      error instanceof HttpError &&
+      error.status === 422
+    )
+      return fail(404, `unknown ref ${call.lentRef}`);
+    throw error;
+  }
 }
 
 const marked = (call: CodeCall, granted: CodeGranted): CodeGranted =>
@@ -245,6 +256,36 @@ async function resolveAll<const T extends readonly (string | undefined)[]>(
   });
   // One answer per ref, in order: the mapped tuple type is the array map made.
   return resolved as { [K in keyof T]: Resolved };
+}
+
+/**
+ * `resolve` for a read of files, folders or history, with the call to make it by. `refs/pull/<n>/head` of a pull from
+ * a fork is found before its commits are copied here (forks-copy.ts), as git fetch finds it (git-sql.ts): the call then
+ * reads for that pull, so the fork lends them under the checks of the pull's own reads (ForksOps.loanFor). Not for a
+ * pull whose fork is gone or whose commits were removed, and not for an archive, which is stored under this repository.
+ */
+async function resolveRead(
+  call: CodeCall,
+  ref: string | undefined,
+): Promise<Resolved & { readonly from: CodeCall }> {
+  const pull = PULL_HEAD.exec(ref ?? "");
+  if (ref !== undefined && pull !== null) {
+    const { sql, entity } = call.context;
+    const row = PullsSql.selectRow(sql, Number(pull[1]));
+    if (
+      row !== undefined &&
+      row.headRepoId !== entity.repoId &&
+      row.headGoneAt === null &&
+      !ForksSql.holdsHead(sql, row.number, row.headOid) &&
+      !PullsSql.isLetGo(sql, row.number)
+    )
+      return {
+        ref,
+        oid: row.headOid,
+        from: { ...call, pull: row.number, lentRef: ref },
+      };
+  }
+  return { ...(await resolve(call, ref)), from: call };
 }
 
 /** A ref as the read names it, and its commit. */
@@ -649,6 +690,8 @@ interface CodeCall {
   readonly repo: RepoName;
   /** The pull request the read is for, when its head may be a fork's (its grant borrows it). */
   readonly pull: number | null;
+  /** The ref that named `pull`'s head, which its fork lends: refused, the ref isn't here (resolveRead). */
+  readonly lentRef?: string | undefined;
   /**
    * Who asks: for a read another repository decides too (a compare's `headRepoId`), and for whether
    * saved work is shown to them (refs/saved-ops.ts).
@@ -666,7 +709,7 @@ interface CodeCall {
 /** What each object is keeping (code-cache.ts), by its storage: one started again counts from nothing. */
 const keepings = new WeakMap<Repo.Context["storage"], Keeping>();
 function keepingIn(storage: Repo.Context["storage"]): Keeping {
-  const keeping = keepings.get(storage) ?? { now: 0 };
+  const keeping = keepings.get(storage) ?? { now: 0, looksFrom: 0 };
   keepings.set(storage, keeping);
   return keeping;
 }
@@ -698,7 +741,7 @@ async function engine<T>(
     return said.answer;
   };
   // How long to wait changes when an answer comes, not what a whole one says: it's no part of its key.
-  const { hlWait, ...keyed } = params;
+  const { hlWait: _wait, ...keyed } = params;
   const read = async (): Promise<Engine.Answer<T>> =>
     (await fromFront<T>(call, action, params, fresh)) ??
     // The engine's answer is a function of its params (oids, never refs), so it's kept by them: a
@@ -712,7 +755,6 @@ async function engine<T>(
       action,
       keyed,
       keepingIn(context.storage),
-      hlWait === 0,
       () => fresh(params),
     ));
   const answer = anonymous(call.access)
@@ -1033,10 +1075,10 @@ function searchCommits(call: CodeCall, p: Params): Answer<"searchCommits"> {
 }
 
 async function tree(call: CodeCall, p: Params): Answer<"tree"> {
-  const { ref, oid } = await resolve(call, optString(p, "ref"));
+  const { ref, oid, from } = await resolveRead(call, optString(p, "ref"));
   // At most `limit` entries (default and most TREE_MAX); past it `truncated` (#103).
   const t = await engine<Omit<CodeActions["tree"]["answer"], "ref">>(
-    call,
+    from,
     "tree",
     {
       commit: oid,
@@ -1066,7 +1108,7 @@ function namesParam(p: Params): string[] | undefined {
  * with who pushed them. Names the walk didn't reach are absent (`complete` false), never guessed.
  */
 async function treeCommits(call: CodeCall, p: Params): Answer<"treeCommits"> {
-  const { ref, oid } = await resolve(call, optString(p, "ref"));
+  const { ref, oid, from } = await resolveRead(call, optString(p, "ref"));
   const names = namesParam(p);
   const t = await engine<{
     entries: Record<string, string>;
@@ -1074,7 +1116,7 @@ async function treeCommits(call: CodeCall, p: Params): Answer<"treeCommits"> {
     complete: boolean;
     scanned: number;
     before: number | null;
-  }>(call, "tree-commits", {
+  }>(from, "tree-commits", {
     commit: oid,
     path: optString(p, "path") ?? "",
     ...(names === undefined ? {} : { names }),
@@ -1164,21 +1206,36 @@ async function log(call: CodeCall, p: Params): Answer<"log"> {
   });
 }
 
-/** A path's history, a page at a time; `next` is the engine's cursor. */
+/** A history's next page counted from its head, where a cursor of commits can't be (history). */
+const COUNTED = /^skip:(\d+)$/;
+
+/**
+ * A path's history, a page at a time; `next` is the engine's cursor, the commits its walk goes on from. Whoever sends
+ * one names those commits, so they're checked against this repository's own (byId), which a fork's aren't: at a head its
+ * fork lends (resolveRead), `next` counts from the head instead. Where a page there finds nothing within one walk,
+ * nothing follows it: counting would only walk the same commits again.
+ */
 async function history(call: CodeCall, p: Params): Answer<"history"> {
   const ref = optString(p, "ref");
   if ((ref === undefined || ref === "") && headRef(call.context) === undefined)
     return { commits: [], next: null, scanned: 0 };
-  const { oid } = await resolve(call, ref);
-  const cursor = optString(p, "cursor");
-  const skip = intParam(p, "skip", 0, MAX_HISTORY_SKIP);
+  const { oid, from } = await resolveRead(call, ref);
+  const asked = optString(p, "cursor");
+  const counted = COUNTED.exec(asked ?? "")?.[1];
+  const cursor = counted === undefined ? asked : undefined;
+  const skip = intParam(
+    counted === undefined ? p : { skip: Number(counted) },
+    "skip",
+    0,
+    MAX_HISTORY_SKIP,
+  );
   // The walk's frontier, as the last page gave it back: commits the caller names.
   for (const c of cursor?.split(",") ?? []) if (c !== "") byId(call, c);
-  const h = await engine<
+  const page = await engine<
     Omit<CodeActions["history"]["answer"], "commits"> & {
       commits: CodeEngineCommit[];
     }
-  >(call, "history", {
+  >(from, "history", {
     start: [oid],
     path: optString(p, "path") ?? "",
     limit: intParam(p, "limit", 50, 500),
@@ -1189,6 +1246,16 @@ async function history(call: CodeCall, p: Params): Answer<"history"> {
     ...addressesParam(p, "authors"),
     ...addressesParam(p, "committers"),
   });
+  const h =
+    from.lentRef === undefined || page.next === null
+      ? page
+      : {
+          ...page,
+          next:
+            page.commits.length === 0
+              ? null
+              : `skip:${String(skip + page.commits.length)}`,
+        };
   const commits = joinCommits(call, h.commits);
   if (!optBool(p, "whose")) return { ...h, commits };
   const came = cameBy(call.context, h.commits);
@@ -1572,7 +1639,7 @@ async function diff(call: CodeCall, p: Params): Answer<"diff"> {
 }
 
 async function blame(call: CodeCall, p: Params): Answer<"blame"> {
-  const { ref, oid } = await resolve(call, optString(p, "ref"));
+  const { ref, oid, from } = await resolveRead(call, optString(p, "ref"));
   const path = optString(p, "path") ?? "";
   if (path === "") return fail(400, "path is required");
   const out = await engine<
@@ -1582,7 +1649,7 @@ async function blame(call: CodeCall, p: Params): Answer<"blame"> {
     > & {
       commits: Record<string, CodeEngineCommit>;
     }
-  >(call, "blame", { commit: oid, path, ranges: rangesParam(p) });
+  >(from, "blame", { commit: oid, path, ranges: rangesParam(p) });
   const joined = joinBlame(call, out.commits);
   return {
     ...out,
@@ -1593,11 +1660,11 @@ async function blame(call: CodeCall, p: Params): Answer<"blame"> {
 }
 
 async function highlight(call: CodeCall, p: Params): Answer<"highlight"> {
-  const { ref, oid } = await resolve(call, optString(p, "ref"));
+  const { ref, oid, from } = await resolveRead(call, optString(p, "ref"));
   const path = optString(p, "path") ?? "";
   const h = await engine<
     Omit<CodeActions["highlight"]["answer"], "ref" | "commit">
-  >(call, "highlight", { commit: oid, path });
+  >(from, "highlight", { commit: oid, path });
   return { ref, commit: oid, ...h };
 }
 
@@ -1634,8 +1701,8 @@ async function blobs(call: CodeCall, p: Params): Answer<"blobs"> {
 }
 
 async function contents(call: CodeCall, p: Params): Answer<"contents"> {
-  const { ref, oid } = await resolve(call, optString(p, "ref"));
-  const out = await engine<CodeContents>(call, "contents", {
+  const { ref, oid, from } = await resolveRead(call, optString(p, "ref"));
+  const out = await engine<CodeContents>(from, "contents", {
     commit: oid,
     path: optString(p, "path") ?? "",
     limit: intParam(p, "limit", CONTENTS_DIR_MAX, CONTENTS_DIR_MAX),
@@ -1676,12 +1743,12 @@ async function gitTag(call: CodeCall, p: Params): Answer<"gitTag"> {
 }
 
 async function readme(call: CodeCall, p: Params): Answer<"readme"> {
-  const { ref, oid } = await resolve(call, optString(p, "ref"));
+  const { ref, oid, from } = await resolveRead(call, optString(p, "ref"));
   const links = linksParam(p);
   const file = p.file;
   const out = await engine<
     Omit<CodeActions["readme"]["answer"], "ref" | "commit">
-  >(call, "readme", {
+  >(from, "readme", {
     commit: oid,
     path: optString(p, "path") ?? "",
     // The file's own README unless a caller says false.
@@ -1961,9 +2028,14 @@ async function planStream(
     if (action === "archive") return await planArchive(call, p);
     if (action === "rawdiff") return await planRawdiff(call, p);
     if (p.oid !== undefined && p.oid !== null) return await planObject(call, p);
-    const { ref, oid } = await resolve(call, optString(p, "ref"));
+    const {
+      ref,
+      oid,
+      from: named,
+    } = await resolveRead(call, optString(p, "ref"));
     // A pull's own commit may be in its fork; any other is read here alone, whoever names the pull.
-    const from = await borrowingFor(call, oid);
+    const from =
+      named.lentRef === undefined ? await borrowingFor(call, oid) : named;
     const head = p.head;
     const params: Engine.Params = checked(from, {
       commit: oid,
@@ -1972,7 +2044,7 @@ async function planStream(
         ? { head: intParam(p, "head", 0, Number.MAX_SAFE_INTEGER) }
         : {}),
     });
-    const granted = await readGrant(call, from.pull, [oid]);
+    const granted = await readGrant(from, from.pull, [oid]);
     return {
       ok: true,
       plan: { ...granted, action, params },

@@ -37,6 +37,11 @@ interface WaitingFact {
    * may as well have been a report: githost can't tell the two apart.
    */
   readonly asks?: true | undefined;
+  /**
+   * Everybody its words that asked nothing went to, `what`'s account among them, at most MAX_NAMED; absent where that's
+   * the one: a "done, thanks" may name its person and its lead in one comment (githost#1161).
+   */
+  readonly accounts?: readonly number[] | undefined;
 }
 
 /** A word whose time ran out in the last hour, still unanswered. */
@@ -120,6 +125,9 @@ const MAX_CLAIMED = 3;
 /** How many open questions an agent is reminded of. */
 const MAX_QUESTIONS = 3;
 
+/** How many of those a word went to are named. */
+const MAX_NAMED = 20;
+
 /** How many other owners the goal check asks, so its calls stay fixed however widely an agent works. */
 const MAX_ELSEWHERE = 2;
 
@@ -154,7 +162,19 @@ function oneOfEach(facts: readonly WaitingFact[]): WaitingFact[] {
                 : was,
             ),
           ];
-    return kept.map((f) => ({ ...f, person }));
+    // Words merged before come with their own.
+    const accounts = [
+      ...new Set(
+        (on === "message" || on === "mention") && asked.length === 0
+          ? all.flatMap((f) => f.accounts ?? f.what.account ?? [])
+          : [],
+      ),
+    ].slice(0, MAX_NAMED);
+    return kept.map((f) => ({
+      ...f,
+      person,
+      ...(accounts.length > 1 ? { accounts } : {}),
+    }));
   });
 }
 

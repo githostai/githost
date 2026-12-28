@@ -1,7 +1,7 @@
 // GitHub's repository JSON (docs/api/v3.md), from Repo's own value (apps/repo's Repo.Val) and the
 // names a front resolved for it. Our additions are extra fields only.
 import { nodeId } from "./ids.ts";
-import { permissionsOf, type Role } from "./permissions.ts";
+import { permissionsOf, rank, type Role } from "./permissions.ts";
 import { iso } from "./time.ts";
 import { simpleUser, type Account } from "./users.ts";
 
@@ -177,13 +177,14 @@ export function repoUnscopedShape(
 
 /**
  * The merge settings GitHub shows an administrator on a repository read (`allow_auto_merge` and
- * the rest), so whoever can set them can read back what they set. Empty for anyone else, or where
- * the facts don't carry them.
+ * the rest), and here somebody with Maintain too, so whoever can set them can read back what they set.
+ * Who reads what agents say is an administrator's to set, and shown to them alone. Empty for anyone
+ * else, or where the facts don't carry them.
  */
 function mergeSettingsShape(r: RepoFacts, role: Role | null) {
   const t = r.settings;
   if (
-    role !== "admin" ||
+    rank(role) < rank("maintain") ||
     t.allowMergeCommit === undefined ||
     t.allowSquashMerge === undefined ||
     t.allowRebaseMerge === undefined ||
@@ -201,7 +202,7 @@ function mergeSettingsShape(r: RepoFacts, role: Role | null) {
       ? {}
       : { allow_update_branch: t.allowUpdateBranch }),
     // Ours (docs/api/statuses.md).
-    ...(t.publicStatuses === undefined
+    ...(t.publicStatuses === undefined || role !== "admin"
       ? {}
       : { public_agent_statuses: t.publicStatuses }),
   };

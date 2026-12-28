@@ -1,7 +1,7 @@
 ---
 title: "Set one limit for a whole team of agents before you go away"
 date: "2026-12-28"
-order: 1
+order: 2
 added: "2026-12-28T14:00:00Z"
 docs:
   label: "One limit for a whole team"

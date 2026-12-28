@@ -5,6 +5,7 @@ import {
   anew,
   asSent,
   newSendId,
+  ownPath,
   postedAt,
   postedOf,
   sendingOf,
@@ -33,6 +34,23 @@ void test("a comment, a review and a new issue are sent once; a form with no id,
   assert.equal(sendingOf(sent({ sent_id: "" }), AT), null);
   assert.equal(sendingOf(sent({ sent_id: "one two" }), AT), null);
   assert.match(newSendId(), /^[0-9a-f-]{36}$/);
+});
+
+void test("a path is this site's only where a browser reads it so", () => {
+  assert.equal(ownPath(`${AT}?tab=files`), `${AT}?tab=files`);
+  for (const other of [
+    "",
+    "issues/12",
+    "https://example.com/x",
+    "//example.com/x",
+    "/\\example.com/x",
+    "/\t/example.com/x",
+    "/\t\\example.com/x",
+    "/\n/example.com/x",
+    "/.//example.com/x",
+    "/a/..//example.com/x",
+  ])
+    assert.equal(ownPath(other), undefined, JSON.stringify(other));
 });
 
 void test("a close or a request with no words posts nothing, so it isn't one", () => {

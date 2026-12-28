@@ -199,6 +199,9 @@ A new fact about an agent is a row, unless somebody has to act on it.
   to whoever may read the agent's sessions, and holds only their own request. The few they asked before that (`askedBefore`) stand
   under it (`AskedToo.astro`): a reader took the one shown for all they'd asked. A status from before the request isn't shown, only when it was: two readers
   took it for the answer to theirs.
+  An agent at work on an older job hasn't begun on this one until it has read it, and both pages say so: "Still being worked
+  on" stood right above "Not read yet". Home asks no agent for that. An agent's account tells its home when a goal is given
+  to a session under way (`unreadIn`, the session that hasn't read it), and again once it's read.
   **Ask for this again…** names the request in its link (`?again=` the agent and when it was asked) and never carries its words:
   `lib/account/asked-again.ts` reads them, the brief and what the agent last said as the reader, and only where the reader set
   that goal, so nobody's words are left in an address. The page of the goals it has had offers it too, on the one a link
@@ -435,6 +438,9 @@ suggested over the other.
 - **A start that would leave its saved keys behind says so above Send,** since none works on somebody's own computer, and links
   to a start that has them. The form it opens (`?on=keys`) never has a computer picked: githost or a codespace where only
   one is there to choose, and nothing where both are. What was typed in the box comes along, there and by **What should it do?**
+- **To an agent that has never done anything, the box says that messages aren't on Home's list of what you asked for,** and
+  links to the start form, which puts the words there. The person chooses: made its goal without asking, a message would be
+  read by more people than the box had just said ([#1130](https://githost.ai/githost/githost/issues/1130)).
 - **Sending never starts an agent that someone stopped.** The words wait, and Start is its own button.
 - **"Not read yet" becomes "Read"** once the agent has taken them. Nothing links what an agent sent to what it was told,
   so the page claims only the order: the first thing it said after it read yours.

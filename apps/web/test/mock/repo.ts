@@ -2116,6 +2116,9 @@ const QUIET_BUILDER = { agentId: BUILDER, days: 4 };
 /** How long ada's fork takes to be compared with atlas; below zero, it fails. */
 let standingMs = 0;
 let standingHeld = false;
+/** What the stand-in takes for a key in a comment, and the placeholder it's allowed by. */
+const KEYED = "MADE-UP-KEY";
+const KEYED_AT = "0".repeat(26) + "A";
 /** Whether a suggestion on a fork's pull was applied. */
 let wentIntoFork = false;
 
@@ -2941,6 +2944,8 @@ export class RepoDomain {
   going: Going = null;
   /** What each send's id made: its words, or null for one that was withdrawn. */
   readonly sends = new Map<string, { said: string; path: string } | null>();
+  /** Whether what's taken for a key in a comment (KEYED) was allowed. */
+  allowed = false;
   /** `r13` is legacy, its history pushed in one go. */
   readonly legacy: boolean;
   /** `r11` is ada's deleted old-notes, `r12` the org's deleted retired. */
@@ -3053,6 +3058,37 @@ export class RepoDomain {
         if (one !== null) this.sends.set(id, { ...one, said: body });
       return json({ repoId: 7, commentId: 52, body });
     }
+    // A comment with a key in it, as apps/repo/src/repo/leaked-words.ts refuses it, until its writer allows it.
+    if (
+      request.method === "POST" &&
+      new URL(request.url).pathname ===
+        "/secret-scanning/push-protection-bypasses"
+    ) {
+      const b = (await request.json()) as {
+        reason: string;
+        placeholder_id: string;
+      };
+      this.allowed =
+        b.reason === "false_positive" && b.placeholder_id === KEYED_AT;
+      return this.allowed
+        ? json({ reason: b.reason, expire_at: null, token_type: "stripe" })
+        : json({ type: "not-found", message: "Not Found" }, 404);
+    }
+    const wrote = /^\/issues(?:\/5)?$/.test(new URL(request.url).pathname)
+      ? "its description"
+      : "its text";
+    if (
+      (request.method === "POST" || request.method === "PATCH") &&
+      !this.allowed &&
+      (await request.clone().text()).includes(KEYED)
+    )
+      return json(
+        {
+          type: "credential-found",
+          message: `Push protection refused this comment, and none of it was kept: it holds another service's key: Stripe API Key in ${wrote} line 2. Take it out, then try again. A key that's needed goes in the repository's secrets, where nobody can read it: https://githost.test/acceptance/atlas/settings/secrets/actions/new. If it's live, end it where it was made, since it has left where it was kept: https://dashboard.stripe.com/apikeys. Only if it's made up, as in an example, allow it and send the same again: https://githost.test/acceptance/atlas/security/secret-scanning/unblock-secret/${KEYED_AT}`,
+        },
+        422,
+      );
     if (request.method === "POST") {
       const once = await this.sendOnce(request.clone());
       if (this.going === "lost" && once !== "none")

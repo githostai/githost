@@ -34,6 +34,10 @@ cuts. Ours hands Astro an `<img>` it leaves alone, and `html.ts` makes that a `<
 Pages are prerendered, so reading one is a static file and runs no Worker. `astro.config.ts` says why they're built in
 Node and not `workerd`.
 
+Each page is also there whole, in Markdown, at its address and `.txt` (`/docs/using/ci.txt`). An agent's fetching tool sums up
+a web page, and leaves out what it was sent there to copy, so give an agent this address. The file's own `.md`
+address goes to the page, since a person who follows it from GitHub wants to read it.
+
 The header depends on who's reading, so it's a server island (`DocsHeader.astro`), asked for after the page. Until it
 comes, the page shows the signed-out header at the same size, so nothing moves.
 

@@ -53,6 +53,11 @@ interface Props {
   waits?: string | null;
   /** After it: that the start it tells of wouldn't have the agent's saved keys, and the way to one that would. */
   keys?: (KeysAtStart & { readonly href: string }) | null;
+  /**
+   * Where an agent that has done nothing yet is told what it should do. A message starts it too, and yet isn't on Home among
+   * what they asked for: made its goal, it would be read by more people than this box says (githost#1130).
+   */
+  firstJob?: string | undefined;
   /** Where everything the two have written to each other is; not on that page itself. */
   all?: string | undefined;
   /** Inside the "On" card: no sheet of its own. */
@@ -73,7 +78,7 @@ interface Props {
   /** That message where the box is the one to show it: its question stands above the words, and it's what they answer, whatever else the page shows (githost#955). */
   answering?: { readonly id: string; readonly text: string } | null;
 }
-const { to, title, login, short, action, tab = "message", draft = "", offer = "", chain = null, viewer = "", writerAgent = false, waits = null, keys = null, all, inCard = false, quiet = false, inRow = false, failed = null, saidHere = false, answers = null, answering = null } = Astro.props;
+const { to, title, login, short, action, tab = "message", draft = "", offer = "", chain = null, viewer = "", writerAgent = false, waits = null, keys = null, firstJob, all, inCard = false, quiet = false, inRow = false, failed = null, saidHere = false, answers = null, answering = null } = Astro.props;
 const thread = to?.kind === "thread" ? to : null;
 const repos = to?.kind === "open" ? to.repos : [];
 const canComment = to !== null && (thread !== null || repos.length > 0);
@@ -147,7 +152,7 @@ const anyone = thread?.public === true || (thread === null && repos.length > 0 &
       <textarea id="write-text" name="text" rows={4} required maxlength="16384" placeholder={isMessage ? `Write to ${short}…` : thread !== null ? `Comment on ${cut}` : "What it's to do…"} aria-describedby="write-who" data-write data-placeholder-message={`Write to ${short}…`} data-placeholder-comment={thread !== null ? `Comment on ${cut}` : "What it's to do…"} data-offer={draft === "" && offer !== "" ? "" : undefined}>{draft === "" ? offer : draft}</textarea>
       {/* The one line that tells the two apart: who can read it. */}
       <span class="hint" id="write-who">
-        <span data-for="message" hidden={!isMessage}><ReadersLine short={short} above={above} writerAgent={writerAgent} /></span>
+        <span data-for="message" hidden={!isMessage}><ReadersLine short={short} above={above} writerAgent={writerAgent} />{firstJob !== undefined && <> Messages aren't on Home's list of what you asked for. For that, <a href={firstJob}>say what {short} should do</a>. What you've typed goes along.</>}</span>
         {canComment && (
           <span data-for="comment" hidden={isMessage}>
             {anyone ? "Anyone" : <>Anyone who can see {where}</>} can read this.{" "}

@@ -719,7 +719,10 @@ describe("revoking and restoring an agent", () => {
       await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.stranger))
     )
       .map((s) => s.body)
-      .filter((b) => field(b, "subject", "type") === "AccountNotice");
+      // This agent's alone: one an earlier test made can tell of its own adoption late, on a busy machine.
+      .filter((b) =>
+        String(field(b, "event")).startsWith(`adopted:${String(id)}:`),
+      );
     expect(told).toEqual([
       expect.objectContaining({
         subject: {

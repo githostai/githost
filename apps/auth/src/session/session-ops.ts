@@ -6530,23 +6530,22 @@ async function tellStop(
       // Its codespace may not have heard, or may be gone: asked until it answers for the work there.
       if (!asked && savesThere(context, session))
         askSaved(context, session, now);
+      // Left on a computer that's gone: its stop still waits there, and githostd keeps the folder when
+      // it comes back, but its token has ended, so nothing it hadn't pushed reaches githost. Its person
+      // hears where that work is, as a computer's removal says it (githost#245).
+      const agent = context.entity;
+      if (agent.type === "Bot" && session.stopsBy !== null)
+        TellingOps.queueUnsaved(
+          context,
+          agent,
+          TellingOps.lostLeftLine(agent, session),
+          now,
+        );
       return true;
     });
     if (ended && context.entity.type === "Bot") {
       const access = { context, rid: crypto.randomUUID() };
-      // Left on a computer that's gone: its stop still waits there, and githostd keeps the folder when
-      // it comes back, but its token has ended, so nothing it hadn't pushed reaches githost. Its person
-      // hears where that work is, as a computer's removal says it (githost#245).
-      if (session.stopsBy !== null)
-        await TellingOps.tellAbout(
-          access,
-          context.entity,
-          personOf(context, context.entity),
-          TellingOps.lostLeftLine(context.entity, session),
-          "unsaved",
-          now,
-        );
-      else if (!savesThere(context, session))
+      if (session.stopsBy === null && !savesThere(context, session))
         await TellingOps.tellStopUnconfirmed(
           access,
           context.entity,
@@ -6713,7 +6712,7 @@ async function tellRetire(
   const saving = session.place === "githost" && waits;
   const why = retired ? UNSAVED_WHY : null;
   // It wasn't saved, and nobody goes on asking: a live agent hears it, as it was told it would be.
-  const unsaved = async (work: "later" | "gone"): Promise<void> => {
+  const unsaved = (work: "later" | "gone"): void => {
     context.storage.transactionSync(() => {
       if (work === "gone")
         SessionSql.setRetiredWork(
@@ -6727,14 +6726,13 @@ async function tellRetire(
         endSaving(context, session, why, now);
         noteUnanswered(context, session, now);
       }
+      if (!retired) TellingOps.queueSaved(context, agent, session, work, null);
     });
-    if (!retired)
-      await TellingOps.tellSaved(context, agent, session, work, null);
   };
   if (message.over === true) {
     // Asked for anew since, by the agent's retire: that has an hour of its own.
     if (saving && !Session.mayHoldToken(agent, session, Date.now()))
-      await unsaved("later");
+      unsaved("later");
     return;
   }
   let done: boolean;
@@ -6761,10 +6759,10 @@ async function tellRetire(
   } catch (error) {
     done = isFinalRefusal(error);
     // Its codespace is gone, and what was only there with it. Refused for anything else, the work is there still.
-    if (done && saving) await unsaved("later");
+    if (done && saving) unsaved("later");
     else if (done && waits) {
       if (error instanceof HttpError && error.type === "revoked")
-        await unsaved("gone");
+        unsaved("gone");
       else
         context.storage.transactionSync(() => {
           askSaved(context, session, Date.now() + SAVE_AGAIN_MS);
@@ -9807,6 +9805,66 @@ function tellMoved(context: Account.Context, now: number): void {
 }
 
 /**
+ * Who hears of what an ended session left where it ran: the agent, and its person where work couldn't be pushed. In the
+ * move's own step, so a request that stops right after it loses none of them (githost#1092).
+ */
+function queueLeft(
+  context: Account.Context,
+  agent: Account.BotDef,
+  session: Session.Val,
+  /** The session as the move left it; undefined where it moved nothing. */
+  moved: Session.Val | undefined,
+  body: Pick<Session.MovedBody, "kept"> & {
+    readonly cause: Ending.Cause | null;
+  },
+  /** What became of it, where the agent hears that from this answer. */
+  work: Inbound.RetiredWork | undefined,
+  now: number,
+): void {
+  if (work !== undefined)
+    TellingOps.queueSaved(
+      context,
+      agent,
+      session,
+      work,
+      body.kept ?? session.kept,
+    );
+  // Said once: as it ended, or, ended before its codespace could look, at the first try there.
+  // On githost's own machine a retired agent's people hear what to do about it instead (left-ops.ts).
+  const left =
+    !(body.cause === "retired" && session.place === "githost") &&
+    (moved?.state === "ended" ||
+      (session.retiredWork === "later" && session.kept === null))
+      ? TellingOps.leftLine(agent, body.kept)
+      : undefined;
+  // The computer it was moved off is back: the agent, at work somewhere else, hears where what it left there is, or
+  // it does that work again; and so does its person (githost#237).
+  const back =
+    moved?.state === "ended" && moved.stopCause === "moved"
+      ? TellingOps.movedOffComputer(session)
+      : undefined;
+  if (back !== undefined) {
+    TellingOps.queueSaved(
+      context,
+      agent,
+      session,
+      left === undefined ? "saved" : "left",
+      body.kept,
+    );
+    if (left === undefined)
+      TellingOps.queueMovedSaved(context, agent, session, back, body.kept);
+  }
+  if (left !== undefined)
+    TellingOps.queueUnsaved(
+      context,
+      agent,
+      left,
+      now,
+      back === undefined ? undefined : TellingOps.movedFold(session),
+    );
+}
+
+/**
  * POST /session/moved: a runner moved the session (the githost-session-moved consumer, auth
  * `runner-queue/moved` for this agent). Applied when its seq is past the last applied, by the runner
  * the session is on; anything else changes nothing. A move to asleep tells the agent's Inbox, from its
@@ -9835,8 +9893,9 @@ async function sessionMoved(
   requireActingFor(access, context.entity.accountId);
   if (heard.agentId !== context.entity.accountId)
     throw invalid("agentId: this agent's");
-  if (context.entity.type !== "Bot") return;
-  const ref = { accountId: context.entity.accountId, id: heard.session };
+  const agent = context.entity;
+  if (agent.type !== "Bot") return;
+  const ref = { accountId: agent.accountId, id: heard.session };
   const session = SessionSql.select(context.sql, ref);
   if (session === undefined || session.runner !== heard.runner) return;
   const inVain = triedInVain(heard, session, now);
@@ -10083,6 +10142,15 @@ async function sessionMoved(
         },
         { priority: Queue.PRIORITY_FOREGROUND, scheduled: now },
       );
+    queueLeft(
+      context,
+      agent,
+      session,
+      after,
+      { ...body, cause },
+      caught.left,
+      now,
+    );
     return after;
   });
   // Back at work after a wait or a refused wake: whoever made it hears (1). Told its renewal didn't
@@ -10096,8 +10164,8 @@ async function sessionMoved(
   )
     await TellingOps.tellMaker(
       access,
-      context.entity,
-      context.entity.login +
+      agent,
+      agent.login +
         (caught.notRenewed
           ? " is back at work in its session: its renewal didn't start, so that one goes on"
           : " is back at work"),
@@ -10108,80 +10176,21 @@ async function sessionMoved(
   if (moved?.state === "ended" && cause !== null) {
     const starting = session.state === "starting";
     if (cause === "stop-unconfirmed")
-      await TellingOps.tellStopUnconfirmed(
-        access,
-        context.entity,
-        session.id,
-        now,
-      );
+      await TellingOps.tellStopUnconfirmed(access, agent, session.id, now);
     else if (!causeRow(cause).asked)
       TellingOps.oweMaker(
         context,
-        context.entity,
+        agent,
         ref.id,
-        TellingOps.failure(
-          context,
-          context.entity,
-          starting ? "start" : "stopped",
-          {
-            cause,
-            detail: body.why,
-          },
-        ),
+        TellingOps.failure(context, agent, starting ? "start" : "stopped", {
+          cause,
+          detail: body.why,
+        }),
         "ended",
         now,
         TellingOps.foldOf(cause, starting, body.incident ?? undefined),
       );
   }
-  if (caught.left !== undefined)
-    await TellingOps.tellSaved(
-      context,
-      context.entity,
-      session,
-      caught.left,
-      body.kept ?? session.kept,
-    );
-  // Said once: as it ended, or, ended before its codespace could look, at the first try there.
-  // On githost's own machine a retired agent's people hear what to do about it instead (left-ops.ts).
-  const left =
-    !(cause === "retired" && session.place === "githost") &&
-    (moved?.state === "ended" ||
-      (session.retiredWork === "later" && session.kept === null))
-      ? TellingOps.leftLine(context.entity, body.kept)
-      : undefined;
-  // The computer it was moved off is back: the agent, at work somewhere else, hears where what it left there is, or
-  // it does that work again; and so does its person (githost#237).
-  const back =
-    moved?.state === "ended" && moved.stopCause === "moved"
-      ? TellingOps.movedOffComputer(session)
-      : undefined;
-  if (back !== undefined) {
-    await TellingOps.tellSaved(
-      context,
-      context.entity,
-      session,
-      left === undefined ? "saved" : "left",
-      body.kept,
-    );
-    if (left === undefined)
-      await TellingOps.tellMovedSaved(
-        context,
-        context.entity,
-        session,
-        back,
-        body.kept,
-      );
-  }
-  if (left !== undefined)
-    await TellingOps.tellAbout(
-      access,
-      context.entity,
-      personOf(context, context.entity),
-      left,
-      "unsaved",
-      now,
-      back === undefined ? undefined : TellingOps.movedFold(session),
-    );
   const backAsleep = caught.notRenewed && body.state === "asleep";
   if (moved?.state !== "asleep" && !backAsleep && !caught.refused) return;
   if (body.why !== null && !backAsleep) {
@@ -10192,13 +10201,13 @@ async function sessionMoved(
       session.state !== "asleep" &&
       !restsWithNothing(session)
     )
-      TellingOps.oweLost(context, context.entity, session, lost, now);
+      TellingOps.oweLost(context, agent, session, lost, now);
     // While githost is going to try again by itself, nobody has anything to do (stillRefused, or the last
     // refusal, tells them). Refused again for the same reason, it's told already (OwedOps.owe).
     else if (lost === undefined && cause !== null && again === null)
       TellingOps.oweWakeRefused(
         context,
-        context.entity,
+        agent,
         ref.id,
         { cause, detail: body.why },
         now,
@@ -10211,7 +10220,7 @@ async function sessionMoved(
     !backAsleep &&
     !triesEarly(session, now)
   )
-    await TellingOps.tellWaiting(access, context.entity, until, now);
+    await TellingOps.tellWaiting(access, agent, until, now);
 }
 
 /**

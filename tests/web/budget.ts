@@ -83,7 +83,7 @@ export const CEILINGS: Record<string, number> = {
   "-/read/reach.ts": 7, // the repository and the agent (one batch), its Account, the names (one batch), the viewer's role, the goal's title, plus the shell's 2
   "-/read/orgs.ts": 4, // the viewer's organizations and their names (2), plus the shell's 2
   "-/read/roles.ts": 4, // whether the viewer reads the repository and its roles (2), plus the shell's 2
-  "-/read/agents.ts": 8, // the agents a box offers for a repository: who may be assigned there (1), its owner's id (1), and what each last said at that owner's home (1), and after a comment's @ those asked for what's typed (1), who of them has a role (1) and their issues' titles (1), plus the shell's 2
+  "-/read/agents.ts": 10, // the agents a box offers for a repository: who may be assigned there (1), its owner's id (1), and what each last said at that owner's home and at the reader's own (2), and after a comment's @ those asked for what's typed at each (2), who of them has a role (1) and their issues' titles (1), plus the shell's 2
   "-/read/people.ts": 5, // whom a login box suggests: the organization's members (1), the directory (1), and for part of an agent's name whether the viewer may read its owner's list (1), plus the shell's 2
   "-/read/who.ts": 4, // who a login is: the directory (1), then whether they're the organization's member (1), plus the shell's 2
   "-/read/changelog.ts": 3, // where the reader last read the changelog to, and this read, from the Inbox (1), plus the shell's 2
@@ -102,8 +102,9 @@ export const CEILINGS: Record<string, number> = {
   "-/port.astro": 4, // a browser sent by an app's address: the agent's machine (1), then its name where it's asleep or a one-use code where it's up (1), plus the shell's 2; a wake (POST) is 1, then a redirect
   "404.astro": 2,
   "-/deleted-org/[org].astro": 6, // a deleted organization's page, rewritten to from [org].astro and counted there: the deleted organization (lib/account/org-deletion.ts deletedOrg, 3), and Restore (1), plus the shell's 2
-  "-/kept.astro": 2, // a save that wasn't made, with its words: counted in the page it stands for; asked for directly, the shell's alone
+  "-/kept.astro": 2, // a save that wasn't made, with its words, and one refused for a key reads its repository (2): counted in the page it stands for; asked for directly, the shell's alone
   "-/unsure.astro": 2, // something sent that nobody can say was posted: counted in the page it stands for; asked for directly, the shell's alone
+  "-/not-a-key.astro": 6, // what was taken for a key goes in (a post): the repository (2), and each of at most 3 allowed (1); asked for directly, the shell's alone
   "-/sent.astro": 6, // what became of it (a post): the repository (2), its standing with the reader and the send (1), or an edit of what it posted (2); asked for directly, the shell's alone
   "-/refused.astro": 2, // a 403 the middleware rewrites to, counted in the page it stands for; requested directly, the shell's alone
   "-/busy.astro": 2, // a repository with more visitors than places: counted in the page it stands for; asked for directly, the shell's alone
@@ -173,7 +174,7 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/issues/index.astro": 13, // a typed query: the repository 2, search at most 5, its issues by number 1 and their people 1, the label and milestone menus 2, who can be assigned 1, and the shell's
   "[owner]/[repo]/issues/new.astro": 14, // the repository (2), on a first draw its issue templates (1), the labels, milestones and who can be assigned (3), and for triage the types (1), the linked Projects (2) and those an issue form names (1); started from a Project, that Project by its number and as the viewer sees it (2); a post names its people (1), opens it (1) and adds it to the Projects chosen (at most 5, or the starting one and 4 more, which adds it and sets its place: 2), then redirects, or, refused, draws the form again; plus the shell's fixed calls
   "[owner]/[repo]/issues/new/choose.astro": 9, // the repository (2) and its issue templates (1), plus the shell's fixed calls
-  "[owner]/[repo]/issues/new/who.astro": 14, // the repository (2), how its default branch stands (1), who pushed the commit that failed (1), and who can take it with what each was asked for (6, lib/people-box/agents-here.ts), plus the shell's fixed calls; choosing one names them (1) and opens the issue (1), then redirects, or, refused, draws the list again
+  "[owner]/[repo]/issues/new/who.astro": 16, // the repository (2), how its default branch stands (1), who pushed the commit that failed (1), and who can take it with what each was asked for (8, lib/people-box/agents-here.ts), plus the shell's fixed calls; choosing one names them (1) and opens the issue (1), then redirects, or, refused, draws the list again
   "[owner]/[repo]/issues/[n]/projects/[project]/fields/index.astro": 8, // the repository (2) and the item with its Project's fields (1), saving it (1), plus the shell's fixed calls
   "[owner]/[repo]/issues/[n]/projects/[project]/fields/[field].astro": 9, // the repository (2), the Project's fields and the issue's place in it (2), setting it (1), plus the shell's fixed calls
   "[owner]/[repo]/issues/[n]/projects/[project]/fields/[field]/menu.astro": 6, // the repository (2) and the Project's fields and the issue's place in it (2), plus the session's
@@ -188,7 +189,7 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/pull/[n]/[...rest].ts": 2, // a redirect: the shell's
   "[owner]/[repo]/pull/[n]/commits.astro": 12, // +1 the names of the teams asked to review it, only where one was; +1 the owner of a fork's head (the header's owner:branch); 5, +1 the last page (the newest), +1 the slice Load more opened
   "[owner]/[repo]/pull/[n]/files.astro": 13, // +1 its merge box, for whoever's approval may count (whether approving merges it); +1 the names of the teams asked to review it, only where one was; +1 the owner of a fork's head (the header's owner:branch); +1 a later page of line comments (comments_page, only then); +1 the head's check-run annotations (…/commits/:sha/check-annotations, ci-runner, collab-lead ok); repo, …/pulls/:n/page (pull, reviews, review comments), …/pulls/:n/files?hl=1, plus the shell's and page's fixed calls (was 8: pull, reviews, review comments each a call)
-  "[owner]/[repo]/pull/[n]/index.astro": 35, // +1 while it's open, where its newest commit has been put online (lib/repo/went-out.ts); +3 while it's open, or once its own agent merged it with no person's review, and it changes a page of words: which files, then the old and the new versions of at most 20, all of each at once (lib/repo/words-changed.ts); +1 once its merge was the viewer's Done, the title of the issue its agent's goal was; +2 once merged, the deployments of the commit its merge made and what stands in each environment, and +3 only where another deployment is there, whether that has it (at most 3, lib/repo/went-out.ts); +1 where the viewer left off (their Inbox's read marker); +1 the names of the teams asked to review it, only where one was; +3 merged by a push at another commit than its head: that commit's checks (2, and 1 their roll-up past 100); +1 which of its images the viewer may delete (one read, only when it shows any); at most, however much it holds: the owner of a fork's head (1, the header's owner:branch); the shell's 2, the repository (2), the pull's page (1), its merge box, GET pull (3), its head's checks (2, and 1 their roll-up past 100), the people all of it names (1), its bodies as HTML (3), which other repositories it names (1), who may be assigned (1), and what someone said to it (1, left out beside a roll-up unless the viewer just sent it). run.ts's "where the work stands" drives all of it at once
+  "[owner]/[repo]/pull/[n]/index.astro": 35, // +1 while it's open, where its newest commit has been put online (lib/repo/went-out.ts); +3 while it's open, or once its own agent merged it with no person's review, and it changes a page of words: which files, then the old and the new versions of at most 20, all of each at once (lib/repo/words-changed.ts); +1 once its merge was the viewer's Done, the title of the issue its agent's goal was, or, where they asked it since to put this online, the question open in its session; +2 once merged, the deployments of the commit its merge made and what stands in each environment, and +3 only where another deployment is there, whether that has it (at most 3, lib/repo/went-out.ts); +1 where the viewer left off (their Inbox's read marker); +1 the names of the teams asked to review it, only where one was; +3 merged by a push at another commit than its head: that commit's checks (2, and 1 their roll-up past 100); +1 which of its images the viewer may delete (one read, only when it shows any); at most, however much it holds: the owner of a fork's head (1, the header's owner:branch); the shell's 2, the repository (2), the pull's page (1), its merge box, GET pull (3), its head's checks (2, and 1 their roll-up past 100), the people all of it names (1), its bodies as HTML (3), which other repositories it names (1), who may be assigned (1), and what someone said to it (1, left out beside a roll-up unless the viewer just sent it). run.ts's "where the work stands" drives all of it at once
   "[owner]/[repo]/pulls/index.astro": 11, // repo, the page, open and closed counts, the names of the teams asked to review (1, inside the organization), and for "Compare & pull request" refs, the ref log (30) and the open pulls (100), plus the shell's fixed calls
   "[owner]/[repo]/runs/[id].astro": 12, // at most: the shell's 2, the repository (2), the check run (1), then its annotations, the person who reported it and its summary and text rendered (at most 5), and the pull requests holding its commit (1)
   "[owner]/[repo]/history.astro": 7, // a thing's kept versions (githost#416): the repository (2), whether the viewer ignores it, for the header (1), its versions (1) and the people who made them (1, however many; none for an empty history), plus the shell's 2; a restore or a delete has a write (1) for those last two, then redirects
@@ -272,7 +273,7 @@ export const CEILINGS: Record<string, number> = {
   "agents/everyone.astro": 17, // a site administrator's every agent (main's /agents, as it was): your organizations (2), the agents and people (3), the latest events (1), each agent's newest words, the decisions and pull requests ready for you (3), who and which repositories they name (2), what the agents' words point to (1), the words of the newest answers (2), plus the shell's 2 (lib/account/at-work.ts)
   "agents/made-by.astro": 6, // auth's word that the viewer administers, the person by login and the agents they made (the directory, 2), and the sealed claim (1), plus the shell's 2
   "agents/find.astro": 17, // whatever the number of agents or organizations: whose lists the reader may open (1), the names (1), up to four owners' Tenants (4), up to four asked what theirs were asked for (4), who those owners are (1) and who they answered (1), who started those that never said anything (1), which of their issues' repositories the reader reads (1) and what their words point to (1), plus the shell's 2 (lib/account/find-agents.ts)
-  "agents/needs.astro": 13, // whatever the number of agents or organizations: what needs the reader and its names (2), whose those are (1), the reader's organizations (1), up to four owners' Tenants (4), and as agents/find.astro's rows (3), plus the shell's 2 (lib/account/needing.ts); one press restarts at most 10, for 2 and then 1 each, and a redirect
+  "agents/needs.astro": 14, // whatever the number of agents or organizations: what needs the reader and its names (2), whose those are (1), the reader's organizations (1), up to four owners' Tenants (4), and as agents/find.astro's rows (3), the computer they lost (1), plus the shell's 2 (lib/account/needing.ts); one press restarts at most 10, for 2 and then 1 each, and a redirect
   "agents/restarted.astro": 11, // at most ten agents, whoever's they are: whose those are (1), the reader's organizations (1), up to four owners' Tenants (4), and as agents/find.astro's rows (3), plus the shell's 2 (lib/account/needing.ts)
   "agents/spend.astro": 12, // your organizations (2), then where their agents' money went, whatever the number of agents: whom you answer for (1), up to four owners' Tenants (4), their names (1), and the titles of the issues it names (1), whether machines of githost's own are counted elsewhere (1), plus the shell's 2 (lib/account/spent.ts)
   "agents/stopped.astro": 8, // your organizations (1), the viewer as owner (1), the agents that stopped (1) and which goals' repositories the viewer reads (1), plus the shell's 2; a restart is its stop taken off (2) and the start (2), then a redirect (lib/account/start-again.ts)
@@ -473,6 +474,7 @@ export const CEILINGS: Record<string, number> = {
   // (static assets: no Worker invocation, so no header; see PRERENDERED); search runs in the Worker
   // over an index bundled with it, and an address with no page gets the docs 404.
   "docs/[...slug].astro": 0,
+  "docs/[...slug].txt.ts": 0,
   "docs/search.astro": 0,
   "docs/search.json.ts": 0,
   "-/docs-missing.astro": 0,
@@ -523,6 +525,7 @@ export const CEILINGS: Record<string, number> = {
  *  make no subrequest and carry no header. */
 export const PRERENDERED = new Set([
   "docs/[...slug].astro",
+  "docs/[...slug].txt.ts",
   "changelog.astro",
   "changelog/feed.atom.ts",
   "manifest.webmanifest.ts",
@@ -538,6 +541,7 @@ const NOT_ASKED = new Set([
   "-/unanswered.astro",
   "-/kept.astro",
   "-/unsure.astro",
+  "-/not-a-key.astro",
   "-/sent.astro",
   "-/deleted-org/[org].astro",
   "-/edit-conflict.astro",
@@ -647,17 +651,23 @@ export function pageRoutes(pagesDir: string) {
     const parts = (rest: string) => {
       const re = segs
         .map((s) =>
-          s.startsWith("[...")
-            ? rest
-            : s.startsWith("[")
-              ? "/[^/]+"
-              : "/" + s.replace(/[.*+?^${}()|[\]\\-]/g, "\\$&"),
+          // `[...slug].txt`: a parameter and an ending of its own, which an address has to have.
+          s.startsWith("[") && !s.endsWith("]")
+            ? `${s.startsWith("[...") ? "/.+" : "/[^/]+"}${s.slice(s.indexOf("]") + 1).replaceAll(".", "\\.")}`
+            : s.startsWith("[...")
+              ? rest
+              : s.startsWith("[")
+                ? "/[^/]+"
+                : "/" + s.replace(/[.*+?^${}()|[\]\\-]/g, "\\$&"),
         )
         .join("");
       return re === "" ? "/" : re;
     };
-    const rank = segs.map((s) =>
-      s.startsWith("[...") ? 2 : s.startsWith("[") ? 1 : 0,
+    // One with an ending goes just before the same without it.
+    const rank = segs.map(
+      (s) =>
+        (s.startsWith("[...") ? 2 : s.startsWith("[") ? 1 : 0) -
+        (s.startsWith("[") && !s.endsWith("]") ? 0.5 : 0),
     );
     return {
       file,

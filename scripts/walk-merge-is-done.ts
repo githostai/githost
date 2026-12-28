@@ -130,7 +130,7 @@ export default async function walk(w: Walk): Promise<void> {
       environment_url: "https://tides.example/today",
       log_url: `${base}/harbor/host/actions`,
     });
-  const hears = async (name: string, words: string): Promise<void> => {
+  const hears = async (name: string, words: string | RegExp): Promise<void> => {
     const line = out.locator("li", { hasText: words });
     const came = await line.waitFor({ timeout: 90_000 }).then(
       () => true,
@@ -222,7 +222,10 @@ export default async function walk(w: Walk): Promise<void> {
   );
   const live = await deploy("production");
   await stands(live, "success");
-  await hears("live", "It's live on production. Open tides.example");
+  await hears(
+    "live",
+    /It went out to production (just now|1 minute ago)\.\s+Open tides\.example/,
+  );
   check(
     "and opens it where it's served",
     (await out.getByRole("link", { name: "Open" }).getAttribute("href")) ===
@@ -239,7 +242,7 @@ export default async function walk(w: Walk): Promise<void> {
   const next = await commitFile("next.md", "The next change", "main");
   await stands(await deployAt(next), "success");
   await page.goto(at);
-  await hears("still-live", "It's live on production. Open tides.example");
+  await hears("still-live", "It went out to production. Open tides.example");
   await stands(await deployAt(was), "success");
   await hears(
     "gone-back",

@@ -142,3 +142,42 @@ void test("a token that may not list API tokens removes the rest and says the to
     a.calls.some((c) => c.includes("delete") && c.includes("walk-web")),
   );
 });
+
+void test("the databases go last, and stay while anything else is left, so a removal that broke off can be told and run again", async () => {
+  const have = {
+    Worker: ["walk-web"],
+    bucket: ["walk-packs"],
+    database: ["walk-directory"],
+  };
+  const a = account(have);
+  let refuse = true;
+  const run = (args: string[]): Promise<CfResult> =>
+    refuse && args.slice(0, 3).join(" ") === "r2 buckets delete"
+      ? Promise.resolve({ code: 1, stdout: "", stderr: "[10008] not empty" })
+      : a.run(args);
+  const said: string[] = [];
+  const ports = { run, say: (l: string) => void said.push(l) };
+  assert.deepEqual((await removeInstance("walk", true, ports)).left, [
+    "walk-packs",
+    "walk-directory",
+  ]);
+  assert.deepEqual(have.database, ["walk-directory"]);
+  refuse = false;
+  assert.deepEqual((await removeInstance("walk", true, ports)).left, []);
+  assert.deepEqual(have.database, []);
+});
+
+void test("the list says what each bucket holds", async () => {
+  const a = account({ bucket: ["walk-packs", "walk-folders"] });
+  const out: string[] = [];
+  await removeInstance("walk", false, {
+    run: a.run,
+    say: (l) => out.push(l),
+    holds: (b) =>
+      Promise.resolve(b === "walk-packs" ? "2 files, such as a, b" : undefined),
+  });
+  assert.ok(
+    out.includes("  bucket: walk-folders; walk-packs (2 files, such as a, b)"),
+    out.join("\n"),
+  );
+});

@@ -5,6 +5,7 @@
 // menu she opened and where she's typing stay as they were. Only made-up people and work.
 import { joinComputer } from "../tests/runner/join.ts";
 import type { Walk } from "./look.ts";
+import { turnId } from "../packages/lib/test/turn-id.ts";
 
 type J = Record<string, unknown>;
 
@@ -129,7 +130,7 @@ export default async function walk(w: Walk): Promise<void> {
       {
         turns: [
           {
-            turn: `turn-${String(n)}`,
+            turn: turnId("walk", n),
             state: now,
             at: new Date().toISOString(),
             usage: [],

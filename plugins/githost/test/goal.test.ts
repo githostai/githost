@@ -178,7 +178,7 @@ void describe("continue or rest", () => {
     };
     assert.match(
       (await stops([word])) ?? "",
-      /^githost: you stopped with your goal open.*`asks: true`/,
+      /^githost: you stopped with your goal open.*`asks: true`.*`goal_done`/,
     );
     assert.equal(rested.at(-1)?.["as"], "waiting");
     // Told of this one, it isn't again; of a newer one, it is.
@@ -231,6 +231,32 @@ void describe("continue or rest", () => {
     assert.equal(await stops([word(7)]), undefined);
     t.mock.timers.setTime(from + 60 * 60_000);
     assert.notEqual(await stops([word(70)]), undefined);
+    // It used that telling to ask: what it writes after the answer is a new word, told within the hour too.
+    assert.equal(await stops([{ ...word(71), asks: true }]), undefined);
+    assert.notEqual(await stops([word(72)]), undefined);
+  });
+
+  void test("a word to a person and to the agent that set its goal, in one comment: told as of a word to that agent alone (githost#1161)", async () => {
+    const { check, githost } = setUp();
+    const [LEAD, PERSON, PEER] = [7, 101, 8];
+    // githost names the one that counts longest, and everybody beside it.
+    const word = (thing: string, accounts: readonly number[]) => ({
+      on: "mention",
+      person: false,
+      until: new Date(Date.UTC(2026, 11, 25)).toISOString(),
+      account: PERSON,
+      accounts,
+      thing,
+    });
+    const stops = async (waiting: readonly object[]) => {
+      const said = answer();
+      const goal = { ...said.goal, set_by: LEAD };
+      githost(async () => ({ ...said, goal, waiting }));
+      return await check.stopping({ background: false }, false);
+    };
+    assert.equal(await stops([word("issue/1", [PERSON, PEER])]), undefined);
+    const said = (await stops([word("issue/2", [PERSON, LEAD])])) ?? "";
+    assert.match(said, /whoever set it[^]*`asks: true`[^]*`goal_done`/);
   });
 
   void test("all it waits on is a command its person was asked about: asked once for each whether its goal is met, and it still rests as waiting (githost#1075)", async () => {

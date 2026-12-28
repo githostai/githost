@@ -5694,6 +5694,103 @@ void describe("server rendering", () => {
     assert.doesNotMatch(saved.headers.get("location") ?? "", /failed=/);
   });
 
+  void test("a comment refused for a key keeps its words, says where, and goes in once it's said not to be one", async () => {
+    const send = (
+      to: string,
+      fields: Record<string, string>,
+      session: string | null = SESSION,
+    ) =>
+      fetch(base + to, {
+        method: "POST",
+        redirect: "manual",
+        headers: {
+          ...(session === null ? {} : { cookie: `githost_session=${session}` }),
+          origin: base,
+          "sec-fetch-dest": "document",
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        body: new URLSearchParams(fields),
+      });
+    const said = "Here you go:\r\nMADE-UP-KEY";
+    const at = "/acceptance/atlas/issues/5";
+    const refused = await send(at, { action: "comment", body: said });
+    assert.equal(refused.status, 422);
+    assert.equal(refused.headers.get("location"), null);
+    const page = await refused.text();
+    assert.match(page, /There(?:'|&#39;)s a key in it\./);
+    assert.match(page, /Stripe API Key, line 2/);
+    assert.match(
+      page,
+      /<textarea[^>]*data-key-lines="2"[^>]*>Here you go:\r?\nMADE-UP-KEY<\/textarea>/,
+    );
+    assert.match(
+      page,
+      /href="\/acceptance\/atlas\/settings\/secrets\/actions\/new"/,
+    );
+    assert.doesNotMatch(page, /Push protection|unblock-secret/);
+    const field = (name: string) =>
+      new RegExp(`name="${name}" value="([^"]*)"`).exec(page)?.[1] ?? "";
+    assert.match(page, /formaction="\/-\/not-a-key"/);
+    const fields = {
+      action: "comment",
+      body: said,
+      kept_as: field("kept_as"),
+      key_repo: field("key_repo"),
+      key_send: field("key_send"),
+      key_allow: field("key_allow"),
+    };
+    assert.equal(fields.key_send, at);
+    // A page that draws its own form again, and a comment on a line of a commit: the same page, to send again.
+    for (const [on, form] of [
+      ["/acceptance/atlas/issues/new", { title: "Cards", body: said }],
+      [
+        "/acceptance/atlas/compare?base=main&head=topic/000",
+        { title: "Cards", body: said, base: "main", head: "topic/000" },
+      ],
+      [
+        "/acceptance/atlas/pull/3/files",
+        {
+          action: "line-comment",
+          path: "src/parse.ts",
+          line: "1",
+          side: "RIGHT",
+          head: "a".repeat(40),
+          mode: "single",
+          body: said,
+        },
+      ],
+    ] as const) {
+      const res = await send(on, form);
+      assert.equal(res.status, 422, on);
+      const again = await res.text();
+      assert.match(again, /data-key-lines="2"/, on);
+      assert.match(again, /formaction="\/-\/not-a-key"/, on);
+    }
+    // Elsewhere than on githost, or a list nobody was given: nothing is sent on.
+    for (const wrong of [
+      { key_send: "https://example.com/" },
+      { key_send: "//example.com/" },
+      { key_send: "/\t/example.com/" },
+      { key_send: "/\t\\example.com/" },
+      { key_send: "/.//example.com/" },
+      { key_allow: "a,b" },
+    ]) {
+      const res = await send("/-/not-a-key", { ...fields, ...wrong });
+      assert.equal(res.headers.get("location"), null);
+      assert.ok(res.status >= 400);
+    }
+    // Signed out since: nothing is allowed, and the words are still there.
+    const out = await send("/-/not-a-key", fields, null);
+    assert.equal(out.status, 401);
+    assert.match(await out.text(), /MADE-UP-KEY<\/textarea>/);
+    const on = await send("/-/not-a-key", fields);
+    assert.equal(on.status, 307);
+    assert.equal(on.headers.get("location"), at);
+    const posted = await send(at, fields);
+    assert.equal(posted.status, 303);
+    assert.doesNotMatch(posted.headers.get("location") ?? "", /failed=/);
+  });
+
   /** What atlas's repository does with what's sent to it (mock/repo.ts); answers with what it made so far. */
   const going = async (how: "silent" | "lost" | null): Promise<unknown> => {
     if (server === undefined) throw new Error("the workers aren't up");
@@ -14353,6 +14450,13 @@ void describe("docs", () => {
       const used = res.headers.get("x-githost-web-subrequests");
       assert.ok(used === null || used === "0", `${path}: ${used} subrequests`);
     }
+    // A page whole, as its file has it: an agent's fetching tool sums up the page itself (githost#1111).
+    const whole = await fetch(`${base}/docs/using/put-a-site-online.txt`);
+    assert.equal(whole.status, 200);
+    assert.match(whole.headers.get("content-type") ?? "", /^text\/plain/);
+    const words = await whole.text();
+    assert.match(words, /^# Put your site online\n/);
+    assert.equal(words.split("```markdown\n").length, 5);
     const hits = (await (
       await fetch(`${base}/docs/search.json?q=merge+queue`)
     ).json()) as { hits: { href: string }[] };

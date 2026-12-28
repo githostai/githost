@@ -518,7 +518,11 @@ const dayEntry = (e: Ledger.Entry): string =>
 
 /** The running totals a new one is made beside, in case the next call adds to one of them. */
 const KEPT_RUNS = 8;
-/** The turns and calls remembered, beside those of the last report: what's told again was told lately. */
+/**
+ * The calls and queued spends remembered by id, beside those of the last: the queue may run one again, and the engine
+ * may hand a call over again under a new number (agent-egress.ts `counted`), each soon after. A plugin's turns have
+ * their writer's mark in place of this (githost#695).
+ */
 const KEPT_COUNTED = 64;
 
 /** What each running total was when its budget last took it, by the object's storage. */
@@ -657,7 +661,11 @@ function count(
       spentOn,
     } = LedgerSql.selectCounting(context.sql, self);
     if (mark !== undefined && isMarked(marks, mark)) return;
-    const more = entries.filter((e) => ids?.includes(e.id) !== true);
+    // A plugin's turns are told once by their writer's mark, which `counted` moves.
+    const byId = counted === undefined;
+    const more = byId
+      ? entries.filter((e) => ids?.includes(e.id) !== true)
+      : entries;
     const fresh = more.map((e) => ({
       ...e,
       at: countsAt(e.at, now),
@@ -676,7 +684,14 @@ function count(
       spentOn: Ledger.addSpentOn(spentOn, fresh),
       // When it was used, however late it's told: `at` is when it counts.
       usedAt: Math.min(now, Math.max(...more.map((e) => e.at))),
-      counted: [...(ids ?? []).slice(-KEPT_COUNTED), ...fresh.map((e) => e.id)],
+      ...(byId
+        ? {
+            counted: [
+              ...(ids ?? []).slice(-KEPT_COUNTED),
+              ...fresh.map((e) => e.id),
+            ],
+          }
+        : {}),
       ...(mark === undefined
         ? {}
         : { marks: { ...marks, [mark.stream]: mark.seq } }),

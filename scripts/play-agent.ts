@@ -9,6 +9,7 @@
 // <folder>/heard.txt has what each was sent. Answer only from what that agent could know.
 import { appendFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { turnId } from "../packages/lib/test/turn-id.ts";
 
 /** What it takes to act as any of them. */
 export interface Team {
@@ -94,7 +95,7 @@ export async function turn(
     session: sessionOf(team, name),
     turns: [
       {
-        turn: `${name}-${String(Date.now())}`,
+        turn: turnId(name, Date.now()),
         state: now === "over" ? "idle" : "working",
         at: new Date().toISOString(),
         usage: [],

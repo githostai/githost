@@ -1,7 +1,7 @@
 ---
 title: "See what holds up an agent that waits for another"
 date: "2026-12-28"
-order: 9
+order: 10
 added: "2026-12-28T15:00:00Z"
 docs:
   label: "Talk to it"

@@ -40,6 +40,7 @@ import {
   claimIdp,
   signInByLink,
 } from "../signin/claim.ts";
+import { turnId } from "../../packages/lib/test/turn-id.ts";
 
 /** The environment variable `k`, or `fallback` where it's unset or empty. */
 /** A page with each login and path read as its text: Path's parts (components/Path.astro) joined again. */
@@ -1151,6 +1152,12 @@ jobs:
           `${path}: ${r.status}`,
         );
       }
+      // A docs page whole, as its file has it, for an agent to read (githost#1111).
+      const whole = await b.get("/docs/using/ci.txt");
+      expect(
+        whole.status === 200 && whole.html.startsWith("# "),
+        `a docs page as text: ${whole.status}`,
+      );
       // The web app manifest: prerendered too, its icons at hashed URLs.
       const m = await b.get("/manifest.webmanifest");
       expect(
@@ -4130,7 +4137,15 @@ jobs:
           [`With pull request #${pr.number}`, " not merged yet"],
         ],
         [head, [`From commit ${head.slice(0, 7)}`, " maybe not part of "]],
-      ] as const)
+      ] as const) {
+        // The pull request's ref opens at once (githost#1163). Its commit's id is here once the fork's commits are
+        // copied, which the parent does from its queue.
+        if (ref === head)
+          await until(
+            () => b.get(`/acceptance/atlas/blob?ref=${head}&path=outside.html`),
+            (r) => r.status === 200,
+            "the fork's commits copied here",
+          );
         for (const view of ["blob", "open"]) {
           const at = `/acceptance/atlas/${view}?ref=${encodeURIComponent(ref)}&path=outside.html`;
           const r = await b.get(at);
@@ -4144,6 +4159,7 @@ jobs:
             `${at}: ${r.status} ${line}`,
           );
         }
+      }
       const prPath = `/acceptance/atlas/pull/${pr.number}`;
       const runPage = `/acceptance/atlas/actions/runs/${held.id}`;
       for (const path of [prPath, runPage]) {
@@ -4577,11 +4593,17 @@ jobs:
         },
       });
       const at = `${parent}/compare?base=main&head=${encodeURIComponent("ada:crossed-copy:main")}`;
-      const card = await b.get("/ada/crossed-copy");
-      expect(
-        card.html.includes(at.replace("&", "&amp;")) ||
-          card.html.includes(at.replace("&", "&#38;")) ||
-          card.html.includes(at),
+      // A comparison that takes longer than its page waits comes after the page (githost#796): asked again until it's in it.
+      await until(
+        async () => {
+          const { html } = await b.get("/ada/crossed-copy");
+          return (
+            html.includes(at.replace("&", "&amp;")) ||
+            html.includes(at.replace("&", "&#38;")) ||
+            html.includes(at)
+          );
+        },
+        (there) => there,
         "the card's count opens the parent's comparison",
       );
       // A branch just pushed to the fork is offered to the repository it was forked from.
@@ -6231,6 +6253,61 @@ jobs:
       expect(
         (await answer(colleague.as, "scout")).includes(`${org}/scout`),
         "the colleague doesn't find it by its name, so the rest holds for nothing",
+      );
+      // The reader's own agent, at work in the organization's repository: its goal is kept at the reader's home, not the
+      // organization's. It says what it was asked for however it's found, and to nobody else.
+      const own = await api<{ login: string; token: string }>(
+        "POST",
+        "/api/v3/user/agents",
+        { auth, body: { name: "pier-painter" } },
+      );
+      await grant(
+        `${org}/times`,
+        { name: own.login, token: own.token },
+        "push",
+        ada,
+      );
+      await api("PUT", `/api/v3/users/${encodeURIComponent(own.login)}/goal`, {
+        auth,
+        body: { sentence: "Give every gangway a lantern" },
+      });
+      await until(
+        () => answer(b, "lantern"),
+        (found) => found.includes(own.login),
+      );
+      for (const text of ["", "lantern", "painter"]) {
+        const { people } = JSON.parse(await answer(b, text)) as {
+          people: {
+            login: string;
+            asked?: { words: string; yours: boolean };
+          }[];
+        };
+        const it = people.filter((p) => p.login === own.login);
+        expect(
+          it.length === 1 &&
+            it[0]?.asked?.words === "Give every gangway a lantern" &&
+            it[0].asked.yours,
+          `ada's own agent, typing "${text}": ${JSON.stringify(people)}`,
+        );
+      }
+      for (const [who, as] of [
+        ["a colleague", colleague.as],
+        ["somebody from outside with triage", outside.as],
+      ] as const) {
+        expect(
+          (await answer(as, "lantern")) === (await answer(as, "zeppelin")),
+          `${who} finds ada's agent by what she asked it for`,
+        );
+        for (const text of ["", "painter"])
+          expect(
+            !(await answer(as, text)).includes("gangway"),
+            `${who} reads what ada asked her agent for`,
+          );
+      }
+      // Its name alone, so the lines above hold for something.
+      expect(
+        (await answer(colleague.as, "painter")).includes(own.login),
+        "a colleague isn't offered ada's agent by its name",
       );
       // A name being spelled: a goal with one word of it isn't whose name it is.
       expect(
@@ -17616,7 +17693,7 @@ export function register(on) {
           body: {
             turns: [
               {
-                turn: "t1",
+                turn: turnId("t1"),
                 state: "idle",
                 at: new Date().toISOString(),
                 // Opus 5.5's output is $20 a million tokens.

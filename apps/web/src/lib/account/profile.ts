@@ -107,6 +107,7 @@ import {
   NOTHING_ASKED,
   onceAnswered,
 } from "./asked-there";
+import { askWords } from "./ask-words";
 import {
   restAsLeft,
   restIds,
@@ -1843,6 +1844,10 @@ async function profileOf(
       {
         stands: (id) => standsNow.get(id),
         asked: (id) => itAsked.get(id),
+        askedOn: (id, on) =>
+          id === s.viewerId
+            ? askWords(inInbox.asked, agent.id, on, loginOf(id))
+            : null,
         wrote: (id, since) => wroteSince(streamRead?.events ?? [], id, since),
       },
     ),

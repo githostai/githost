@@ -194,8 +194,8 @@ function commitIn(
 }
 
 /**
- * The evidence without the last commit of the one pull request it gives, which that pull request's link already shows
- * (githost#1090). Merging counts as Done only where the pull request is all that was given, so an agent that names both
+ * The evidence without the last commit of the one pull request it gives, or the commit its merge made, which that pull
+ * request's link already shows (githost#1090; on release 73 an agent gave its merge's, githost#1118). Merging counts as Done only where the pull request is all that was given, so an agent that names both
  * would otherwise leave a person who merged it to press Done as well. Any other commit may be work of its own, so it
  * stays, and so does every commit when the pull request can't be read: Done is then theirs to press.
  *
@@ -221,14 +221,17 @@ async function withoutItsHead(
   try {
     const { repo } = await repoAndLogins(ctx.directory, owner, name, []);
     if (repo === undefined) return given;
-    const { head } = await ctx.call(
+    const { head, merged } = await ctx.call(
       "repo",
       (token) => PullsClient.get(collab(ctx, token), repo.id, named.number),
       COLLAB_PURPOSE,
     );
     return given.filter((e) => {
       const oid = commitIn(e, named.repo, ctx.links);
-      return oid === undefined || !head.oid.startsWith(oid);
+      return (
+        oid === undefined ||
+        !(head.oid.startsWith(oid) || merged?.oid.startsWith(oid) === true)
+      );
     });
   } catch {
     // What shows it is the agent's to say: a pull request that can't be read now doesn't stop it.
@@ -260,11 +263,15 @@ async function answersOwed(ctx: ToolContext): Promise<string | undefined> {
     if (claimed.length === 0) return undefined;
     const owner = ownerLogin(ctx) + "/";
     const names = LIST.format(claimed.map((name) => owner + name));
+    // First, and saying why it's the lead's: on 73 one lead read the old line, after its own, as somebody else's
+    // business ("my goal is separate") and left its helper waiting (githost#1118).
     return claimed.length === 1
-      ? names +
-          " says the goal you set is done, and waits for your answer: give it with `answer_goal`."
-      : names +
-          " each say the goal you set is done, and wait for your answer: give it to each with `answer_goal`.";
+      ? "First, answer " +
+          names +
+          ": it says the goal you gave it is done, and it waits for you, since you set that goal. Give `answer_goal` with `done`, or `not_yet` and what's missing."
+      : "First, answer " +
+          names +
+          ": each says the goal you gave it is done, and waits for you, since you set that goal. Give each `answer_goal` with `done`, or `not_yet` and what's missing.";
   } catch (error) {
     console.error(failureLine("goal_done: who waits for its answer", error));
     return undefined;
@@ -284,7 +291,7 @@ const goalDone: Tool = {
         type: "array",
         maxItems: Goal.MAX_EVIDENCE,
         description:
-          'What shows it, up to 5: `{"kind": "pull_request", "ref": "owner/name#12"}`. For work you pushed without one, its last commit: `{"kind": "commit", "ref": "owner/name@6e998f1"}`. Leave out commits that are in a pull request you name. For a page or numbers, a `comment` that has them, by its address. Empty if nothing of these kinds shows it.',
+          'What shows it, up to 5. Your pull request, alone: `[{"kind": "pull_request", "ref": "owner/name#12"}]`. Then whoever set your goal merging it is their Done. Your comments about it, and its commits, add nothing for them to look at. For work you pushed without one, its last commit: `{"kind": "commit", "ref": "owner/name@6e998f1"}`. For a page or numbers that nothing pushed shows, a `comment` that has them, by its address. Empty only if you made nothing of these kinds.',
         items: {
           type: "object",
           properties: {
@@ -334,7 +341,7 @@ const goalDone: Tool = {
     return toolResult(
       false,
       { goal: goalOut(view) },
-      owed === undefined ? said : said + " " + owed,
+      owed === undefined ? said : owed + " " + said,
     );
   },
 };

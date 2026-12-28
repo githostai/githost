@@ -60,6 +60,7 @@ import {
   setMembers,
   stubOf,
 } from "./replay.ts";
+import { turnId } from "../../../../packages/lib/test/turn-id.ts";
 
 /**
  * The world: the agent, its person owner, a stranger and an administrator; the agent's session
@@ -157,7 +158,8 @@ const seal = (as: FixtureAccount): Promise<string> =>
 
 /** One turn on claude-opus-5-5: 4 micro-dollars an input token, 20 an output one. */
 const turn = (id: string, at: number, output: number): Session.Turn => ({
-  turn: id,
+  // One not named as the plugin names them is a writer's first.
+  turn: id.includes(".") ? id : turnId(id),
   state: "working",
   at,
   usage: [
@@ -842,7 +844,7 @@ describe("usage", () => {
     expect((await report([turn(w(1), 1, 1)])).status).toBe(200);
     const once = await spent();
     expect(once).toBeGreaterThan(0);
-    // More than the last 64 ids counted, which is all an id of an older plugin's is checked against.
+    // Many reports later.
     for (let b = 0; b < 6; b++)
       expect(
         (
@@ -869,6 +871,72 @@ describe("usage", () => {
     // Another process on the same session counts from its own start.
     expect((await report([turn("other_writer.1", 4, 1)])).status).toBe(200);
     expect(await spent()).toBe(123 * once);
+  });
+
+  it("refuses a report with a turn no writer numbered, as a plugin too old for that sends, and counts none of it (#695)", async () => {
+    await world();
+    await funded(10_000_000);
+    const spent = async (): Promise<number> =>
+      (
+        await inAgent(ACCOUNTS.agent, (context) =>
+          BudgetSpendOps.standingHere(context, ACCOUNTS.agent),
+        )
+      ).used.microUsd;
+    for (const id of [
+      crypto.randomUUID(),
+      "",
+      "w-RITER_0123",
+      "w-RITER_0123.0",
+      "short.1",
+    ]) {
+      const old = await report([
+        turn("w-RITER_0123.1", 1, 1),
+        { ...turn("x", 2, 1), turn: id },
+      ]);
+      expect(old.status, id).toBe(422);
+      expect(JSON.stringify(old.body)).toContain("update it");
+    }
+    expect(await spent()).toBe(0);
+    // What was refused with it is counted once it's told by itself.
+    expect((await report([turn("w-RITER_0123.1", 1, 1)])).status).toBe(200);
+    expect(await spent()).toBeGreaterThan(0);
+  });
+
+  it("counts a queued spend once when the queue runs it again, however many turns were counted between (#695)", async () => {
+    await world();
+    await funded(10_000_000);
+    const queued = {
+      type: "budget/spend",
+      budgetId: null,
+      entries: [
+        {
+          ...Ledger.moneyEntry({
+            id: "call:queued:m",
+            kind: "open",
+            at: Date.now(),
+            microUsd: -7,
+            agentId: ACCOUNTS.agent,
+          }),
+          kind: "spend",
+          model: "claude-opus-5-5",
+        },
+      ],
+    } as const;
+    const run = (): Promise<number> =>
+      inAgent(ACCOUNTS.agent, (context) => {
+        BudgetSpendOps.receiveSpend(context, queued);
+        return BudgetSpendOps.standingHere(context, ACCOUNTS.agent).used
+          .microUsd;
+      });
+    expect(await run()).toBe(7);
+    for (let b = 0; b < 5; b++)
+      await report(
+        Array.from({ length: 20 }, (_, i) =>
+          turn("w-RITER_0123." + String(1 + 20 * b + i), 1, 1),
+        ),
+      );
+    // 100 turns of 20 micro-dollars, and the 7 once.
+    expect(await run()).toBe(2007);
   });
 
   it("counts one report of a writer's at a time: one sent again while the first waits is told to wait (#541)", async () => {
@@ -1442,14 +1510,20 @@ describe("the engine's count, for an agent in githost's container", () => {
     // Told twice, counted once.
     expect((await door(used("c1", 10))).status).toBe(200);
     expect(await spentNow()).toBe(200);
+    // Handed over again under a new number, after another call's: by its id, still once.
+    const twice = used("c1b", 10);
+    expect((await door(twice)).status).toBe(200);
+    expect((await door(used("c1c", 10))).status).toBe(200);
+    expect((await door({ ...twice, seq: ++reports })).status).toBe(200);
+    expect(await spentNow()).toBe(600);
     // One Claude refused used nothing.
     expect((await door({ ...used("c0", 0, 6), usage: null })).status).toBe(200);
 
     // The plugin says the turn cost far more, and is idle now: only the second is taken.
     const plugin = await report([{ ...turn("t1", 50, 1000), state: "idle" }]);
     expect(plugin.status).toBe(200);
-    expect(plugin.body).toMatchObject({ budget: { spent: 200 } });
-    expect(await spentNow()).toBe(200);
+    expect(plugin.body).toMatchObject({ budget: { spent: 600 } });
+    expect(await spentNow()).toBe(600);
     const doing = await inAgent(
       ACCOUNTS.agent,
       (context) =>
@@ -1459,7 +1533,7 @@ describe("the engine's count, for an agent in githost's container", () => {
     expect(doing).toMatchObject({ activity: "idle", activityAt: 50 });
 
     await door(used("c2", 5, 60));
-    expect(await spentNow()).toBe(300);
+    expect(await spentNow()).toBe(700);
   });
 
   it("is priced as its call ran: twice in fast mode, and a cent for each web search (#621)", async () => {
@@ -1771,6 +1845,33 @@ describe("the engine's count, for an agent in githost's container", () => {
         ACCOUNTS.agent,
       );
     });
+    await runs(ACCOUNTS.agent, "budget/spend");
+    expect(await spentNow()).toBe(200);
+  });
+
+  it("counts a call once that waited for its budget, where its second copy was counted meanwhile", async () => {
+    await world();
+    await funded(1e6);
+    await metered();
+    const { since } = await inAgent(ACCOUNTS.agent, (context) =>
+      context.sql
+        .exec<{ since: number }>("DELETE FROM SpendsFrom RETURNING since")
+        .one(),
+    );
+    const one = used("c1", 10);
+    expect((await door(one)).status).toBe(200);
+    expect(await spentNow()).toBe(0);
+    await inAgent(ACCOUNTS.agent, (context) => {
+      context.sql.exec(
+        "INSERT INTO SpendsFrom (accountId, since, budgetId) VALUES (?, ?, ?)",
+        ACCOUNTS.agent,
+        since,
+        ACCOUNTS.agent,
+      );
+    });
+    // Handed over again under a new number, and counted at once; then the queue runs the first.
+    expect((await door({ ...one, seq: ++reports })).status).toBe(200);
+    expect(await spentNow()).toBe(200);
     await runs(ACCOUNTS.agent, "budget/spend");
     expect(await spentNow()).toBe(200);
   });

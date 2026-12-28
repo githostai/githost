@@ -8,6 +8,7 @@ import type { WaitingRow } from "../src/lib/home/waiting.ts";
 import {
   type Asked,
   byDay,
+  farWords,
   yoursLead,
   yoursOf,
   yoursWords,
@@ -75,6 +76,36 @@ const row = (
   closes: undefined,
   ...over,
 });
+const waitedForYou: NonNullable<LedAgent["rests"]> = {
+  words: "Waiting for you",
+  since: 1,
+  happened: false,
+  // As one that asked in a comment stands: asking, and not at rest for them.
+  forReader: false,
+  ended: true,
+  wrote: null,
+  itsWords: null,
+  word: null,
+};
+void test("one whose question the reader has answered or closed doesn't say that it waits for them (githost#1160)", () => {
+  const says = (answered: boolean) =>
+    yoursOf({
+      waiting: [],
+      agents: [
+        agent("mara/hall", {
+          goal: goal("A shorter page"),
+          rests: waitedForYou,
+          wroteBack: { id: 1, at: 9, answered },
+        }),
+      ],
+      done: [],
+      left: [],
+      said: new Map(),
+    }).map((r) => [r.came, r.says]);
+  assert.deepEqual(says(true), [["going", "You answered"]]);
+  assert.deepEqual(says(false), [["going", "You closed its question"]]);
+});
+
 const leftOff: NonNullable<LedAgent["rests"]> = {
   words: "Left off with its goal not done",
   since: 7,
@@ -169,6 +200,45 @@ void test("what ended without being done is there too, and says how (githost#113
     ]),
     "you replaced 2.",
   );
+  const [retired] = yoursOf({
+    waiting: [],
+    agents: [],
+    done: [],
+    left: [{ ...left, ended: "retired", byYou: true }],
+    said: new Map(),
+  });
+  assert.equal(retired?.says, "You retired the agent");
+  assert.equal(
+    yoursWords([{ day: null, asked: [one, own ?? one, retired] }]),
+    "1 has stopped and you put aside 2.",
+  );
+});
+
+void test("one its agent hasn't read isn't being worked on, though the agent is at work (githost#1130)", () => {
+  const asked = (unread?: true) =>
+    yoursOf({
+      waiting: [],
+      agents: [
+        agent("mara/boats", {
+          goal: goal("Late boats", { unread }),
+          working: true,
+        }),
+      ],
+      done: [],
+      left: [],
+      said: new Map(),
+    });
+  const says = (unread?: true) => asked(unread).map((a) => [a.came, a.says]);
+  assert.deepEqual(says(true), [["going", "Hasn't begun on it"]]);
+  assert.deepEqual(says(), [["going", "Still being worked on"]]);
+  // The line above the list counts them as the rows say it.
+  const counted = (...of: (true | undefined)[]) =>
+    yoursWords([{ day: null, asked: of.flatMap((u) => asked(u)) }]);
+  assert.equal(counted(true), "1 hasn't begun.");
+  assert.equal(
+    counted(undefined, true, true),
+    "1 is being worked on and 2 haven't begun.",
+  );
 });
 
 void test("each thing asked for is there once, what waits for the reader first", () => {
@@ -227,6 +297,11 @@ void test("each thing asked for is there once, what waits for the reader first",
       ["Opening hours", "done", "Done", 3, null],
     ],
   );
+  // Of work it calls done, the first paragraph, and the rest for whoever wants it.
+  assert.deepEqual(
+    asked.map((a) => a.whole),
+    ["It's on the page.\nMore.", null, null, null, null, null],
+  );
   assert.deepEqual(
     asked.map((a) => a.work),
     [null, null, null, null, null, { repo: "mara/host", pull: 30 }],
@@ -250,6 +325,7 @@ void test("they stand by when they were asked for, a night whole, and the count 
     came: "going",
     says: "Still being worked on",
     words: null,
+    whole: null,
     work: null,
     askedAt: Date.UTC(2026, 11, day, hour + 6),
   });
@@ -289,4 +365,30 @@ void test("they stand by when they were asked for, a night whole, and the count 
     yoursLead(byDay(asked, morning), true),
     "You asked for 7 things or more.",
   );
+});
+
+void test("what an agent said is there to its end, where it says what's left; and cut, it says so (githost#1164)", () => {
+  // One of the ten small leads', of 474 characters: at a question's length, the camp page and the open question were gone.
+  const one =
+    "Studio page on main now shows spring 2027 courses from `notes/2027.md`. " +
+    "It has the prices, the open studio and the March closure, each checked against the notes a second time. ".repeat(
+      2,
+    ) +
+    "Not yet done: the camp page. Waiting on mara to say whether under-10s need a parent.";
+  assert.deepEqual(farWords(one), {
+    words: one.replaceAll("`", ""),
+    whole: null,
+  });
+  assert.deepEqual(farWords("212 of 340 are over.\n\nLeft: autumn."), {
+    words: "212 of 340 are over.\nLeft: autumn.",
+    whole: null,
+  });
+  const long = `${"Each photo opens. ".repeat(40).trim()}\n\nLeft: autumn.`;
+  const { words, whole } = farWords(long);
+  assert.ok(words !== null && words.length <= 600 && words.endsWith("opens."));
+  assert.equal(whole?.endsWith("Left: autumn."), true);
+  // Cut between two of its paragraphs, and not inside one, where it has several.
+  const several = `212 of 340 are over.\n\n${"Each opens. ".repeat(60).trim()}`;
+  assert.equal(farWords(several).words, "212 of 340 are over.");
+  assert.deepEqual(farWords("  "), { words: null, whole: null });
 });
