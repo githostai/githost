@@ -1204,16 +1204,25 @@ it("tells Home what the reader asked for that ended without being done, and how,
     accountId: gone,
     at: at + 10,
   });
+  const mine = await ended("Tar the old hull", null, {}, 5);
+  await deliver("account", mine, {
+    type: "account/retired",
+    accountId: mine,
+    at: at + 11,
+    by: A.person,
+  });
   // A word mended is the same request, still at work; and somebody else's is theirs.
   await ended("Scrub the slipway steps today", "Scrub the slipway steps");
   await ended("Paint the buoy", "Oil the winch", { setBy: MINE });
   const { left } = await homeOf(owner, Date.now());
   const mineOf = (left ?? []).filter((j) =>
-    [other, claimed, gone, byLead].includes(j.accountId),
+    [other, claimed, gone, byLead, mine].includes(j.accountId),
   );
   expect(
     mineOf.map((j) => [j.accountId, j.words, j.ended, j.claimed, j.byYou]),
   ).toEqual([
+    // Retired by whoever asked, it went as they wanted (githost#1165).
+    [mine, "Tar the old hull", "retired", false, true],
     [byLead, "Weigh the spare chain", "replaced", false, undefined],
     [gone, "Splice the anchor rope", "retired", false, undefined],
     [claimed, "Chart the sandbank", "replaced", true, true],
@@ -1259,6 +1268,23 @@ it("reads a few rows for those too, however many there are (githost#1130)", asyn
   const all = await ownRowsOf(org, () => homeOf(owner, Date.now()));
   console.log("LEFT JOBS", JSON.stringify({ none, all }));
   expect(all.read - none.read).toBeLessThanOrEqual(AskedForOps.LEFT_ROWS);
+  // Retired, each is asked for one row more: who retired it (githost#1165).
+  for (const accountId of team)
+    await deliver("account", accountId, {
+      type: "account/retired",
+      accountId,
+      at: Date.now(),
+      by: A.person,
+    });
+  const { left: now } = await homeOf(owner, Date.now());
+  const theirs = (now ?? []).filter((j) => team.includes(j.accountId));
+  expect(theirs.length).toBeGreaterThan(0);
+  expect(theirs.map((j) => [j.ended, j.byYou])).toEqual(
+    theirs.map(() => ["retired", true]),
+  );
+  const after = await ownRowsOf(org, () => homeOf(owner, Date.now()));
+  console.log("LEFT JOBS, RETIRED", JSON.stringify(after));
+  expect(after.read - none.read).toBeLessThanOrEqual(AskedForOps.LEFT_ROWS);
   expect(all.written).toBe(0);
 });
 
