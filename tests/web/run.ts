@@ -6309,6 +6309,13 @@ jobs:
         (await answer(colleague.as, "painter")).includes(own.login),
         "a colleague isn't offered ada's agent by its name",
       );
+      // A list that holds everybody says there are no more.
+      for (const text of ["", "lantern"])
+        expect(
+          (JSON.parse(await answer(b, text)) as { more?: boolean }).more ===
+            false,
+          `"${text}" doesn't say that it's everybody`,
+        );
       // A name being spelled: a goal with one word of it isn't whose name it is.
       expect(
         (await answer(b, "winter-ferry")) === (await answer(b, "zeppelin")),
