@@ -177,7 +177,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
           await page.emulateMedia({ colorScheme });
           await page.goto(`${base}/`);
           if ((await page.locator(".yr[open]").count()) === 0)
-            await page.locator(".yr summary").click();
+            await page.locator(".yr > summary").click();
           await page.waitForTimeout(1_200);
           await shot(`${name}-${String(width)}-${colorScheme}`);
           const rows = (await page.locator(".yr li").allInnerTexts()).map(flat);
@@ -191,7 +191,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
       before.startsWith(`${SECOND} Hasn't begun on it`),
       before,
     );
-    const line = flat(await page.locator(".yr summary").innerText());
+    const line = flat(await page.locator(".yr > summary").innerText());
     check(
       "the line above the list counts it so too",
       line.includes("hasn't begun") || line.includes("haven't begun"),
@@ -199,11 +199,14 @@ export default async function walk(w: LiveWalk): Promise<void> {
     );
     // Its card further down: what it said of the first job, right under the second, read as the answer (githost#1130).
     const homeNow = await main();
+    const quiet = homeNow.indexOf(
+      `${SUMS} hasn't said anything since you asked`,
+    );
     check(
       "its card on Home has nothing it said before that",
-      homeNow.includes(`${SUMS} hasn't said anything since you asked`) &&
-        !homeNow.includes("They took 1,240"),
-      homeNow.slice(0, 1_500),
+      quiet > 0 &&
+        !homeNow.slice(quiet - 200, quiet + 200).includes("They took 1,240"),
+      homeNow.slice(Math.max(0, quiet - 200), quiet + 200),
     );
     await hear(team, sums);
     await page.waitForTimeout(4_000);
@@ -237,6 +240,12 @@ export default async function walk(w: LiveWalk): Promise<void> {
       "its page quotes the question",
       asking.includes(`It has a question for you on ${repo}#${String(number)}`),
       asking.slice(0, 700),
+    );
+    check(
+      "and its status is said to be older, not that it has said nothing",
+      asking.includes("No new status since you asked") &&
+        !asking.includes("hasn't said anything"),
+      asking.slice(0, 900),
     );
     const link = await page
       .getByRole("link", { name: `${repo}#${String(number)}` })
@@ -276,7 +285,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
     step("the same words on Home");
     await page.goto(`${base}/`);
     if ((await page.locator(".yr[open]").count()) === 0)
-      await page.locator(".yr summary").click();
+      await page.locator(".yr > summary").click();
     const rows = (await page.locator(".yr li").allInnerTexts()).map(flat);
     console.log(`HOME: ${rows.join(" || ")}`);
     check(

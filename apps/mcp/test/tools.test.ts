@@ -2,6 +2,7 @@
 // a call makes at most its bound in client calls (counted by the fakes), tools/list lists only the
 // registered tools a caller's kind sees, and each registered tool against fakes of its clients:
 // what it sends, with which claims, and what it answers.
+import { YOUR_GUESS } from "../src/tools/still-to-say.ts";
 import { describe, expect, it } from "vitest";
 import { MAX_TOOL_BOUND } from "../src/routes.ts";
 import { MAX_IMAGES } from "../src/tools/image-kit.ts";
@@ -5750,7 +5751,7 @@ describe("the pull request tools", () => {
   /** The one call an agent is shown, with the arguments that apply (githost#1110). */
   const oneCall = (more: Record<string, unknown>): string =>
     ("before_merge" in more || "after_merge" in more
-      ? ". Send it in one call, without the `before_merge` or `after_merge` lines that don't apply"
+      ? ". Send it in one call, with every line that applies and without those that don't"
       : "") +
     ": update_pull_request " +
     JSON.stringify({ repo: "mona/kiosk", number: 7, ...more });
@@ -5819,10 +5820,11 @@ describe("the pull request tools", () => {
   });
 
   it("open_pull_request asks an agent whether a site that nothing here puts online can be seen, unless it listed that (githost#1111)", async () => {
+    const OFFLINE = { changes: "yes", offline: true };
     const says = async (
       who: "agent" | "person",
       more: Record<string, unknown> = {},
-      answered: Record<string, unknown> = { siteNotOnline: "yes" },
+      answered: Record<string, unknown> = { site: OFFLINE },
       top: readonly string[] | "refused" = [],
     ) => {
       const w = fakeWorld({
@@ -5869,7 +5871,8 @@ describe("the pull request tools", () => {
       expect(at(r.body, "result", "isError")).not.toBe(true);
       return String(at(r.body, "result", "structuredContent", "says"));
     };
-    const asked = await says("agent", { reviewers: ["mona"] });
+    const none = { before_merge: [] };
+    const asked = await says("agent", { reviewers: ["mona"], ...none });
     expect(asked).toMatch(
       /^opened #7\. Nothing on githost puts this site online.*Can they see it anywhere yet\?.*list it in `after_merge`\. How to put it online.*`curl -s https?:\/\/\S+\/docs\/using\/put-a-site-online\.txt`.*Never ask them to send you a key\. /,
     );
@@ -5881,9 +5884,23 @@ describe("the pull request tools", () => {
     const both = await says("agent");
     expect(both).toContain("ask @mona, who set your goal");
     expect(both).toContain("Nothing on githost puts this site online");
-    expect(both).toContain("`before_merge`: [");
-    expect(both.endsWith(oneCall({ reviewers: ["mona"], after_merge }))).toBe(
-      true,
+    // And what it guessed at: no words of its own need say so, and what to write is left blank (githost#1166).
+    const guessed = "Did you settle something yourself that nobody told you";
+    const before_merge = [YOUR_GUESS];
+    expect(both).toContain(guessed);
+    expect(
+      both.endsWith(
+        oneCall({ reviewers: ["mona"], before_merge, after_merge }),
+      ),
+    ).toBe(true);
+    // A site that's online already is asked that alone.
+    const online = { site: { changes: "yes", offline: false } };
+    const there = await says("agent", { reviewers: ["mona"] }, online);
+    expect(there).toContain(guessed);
+    expect(there.endsWith(oneCall({ before_merge }))).toBe(true);
+    expect(there).not.toContain("Nothing on githost");
+    expect(await says("agent", { reviewers: ["mona"], ...none }, online)).toBe(
+      "opened #7",
     );
     const quiet = "Nothing on githost";
     expect(
@@ -5892,11 +5909,11 @@ describe("the pull request tools", () => {
     expect(await says("person")).toBe("opened #7");
     // A repository's object still at the release before says nothing of it.
     expect(await says("agent", {}, {})).not.toContain(quiet);
-    expect(await says("agent", {}, { siteNotOnline: "no" })).not.toContain(
-      quiet,
-    );
+    expect(
+      await says("agent", {}, { site: { changes: "no", offline: false } }),
+    ).not.toContain(quiet);
     // A calendar's page can be all script: it's a site's change where the repository has a page.
-    const script = { siteNotOnline: "if-a-page" };
+    const script = { site: { changes: "if-a-page", offline: true } };
     for (const page of [
       "index.html",
       ".eleventy.js",
@@ -5961,14 +5978,11 @@ describe("the pull request tools", () => {
       });
       return String(at(r.body, "result", "structuredContent", "says"));
     };
-    const asks = (quoted: string, before_merge: readonly string[]) =>
-      "opened #7. Is there something your person has to know or do before this is merged? " +
-      quoted +
-      " If merging without that could put something wrong in front of people, list it in `before_merge`, which stands over Merge. Leave out whatever isn't like that" +
-      oneCall({ before_merge });
     const wait = "Wait until " + day;
+    const dated = (where: string) =>
+      `${where} speaks of "${day}". If merging before then could put something wrong in front of people, keep that line in \`before_merge\``;
     const hint = (where: string) =>
-      asks(`${where} speaks of "${day}".`, [wait]);
+      "opened #7. " + dated(where) + oneCall({ before_merge: [wait] });
     expect(await says({ title: "New prices from " + day })).toBe(hint("It"));
     expect(await says({ body: "From " + day })).toBe(hint("It"));
     const inIssue = {
@@ -5988,19 +6002,45 @@ describe("the pull request tools", () => {
     expect(await says({ before_merge: [] }, inIssue)).toBe("opened #7");
     // What it asks for in its own words is the same question, with or without a day.
     const confirm = "Please confirm the 19% on gift cards.";
+    const wrote = `You wrote: “${confirm}” List it in \`before_merge\` if it could be wrong in front of people`;
     expect(await says({ body: "New prices. " + confirm })).toBe(
-      asks(`You wrote: “${confirm}”`, [confirm]),
+      "opened #7. " + wrote + oneCall({ before_merge: [confirm] }),
     );
     expect(await says({ body: confirm }, inIssue)).toBe(
-      asks(
-        `Your goal's issue, #7, speaks of "${day}". You wrote: “${confirm}”`,
-        [wait, confirm],
-      ),
+      `opened #7. ${dated("Your goal's issue, #7,")}. ${wrote}` +
+        oneCall({ before_merge: [wait, confirm] }),
     );
+    // A day that's only named isn't filled in: one such line cost two right ones beside it (githost#1166).
+    const named = await says({ body: `The page now says "${day}".` });
+    expect(named).toContain(`say so in \`before_merge\`: "${wait}"`);
+    expect(named.endsWith(oneCall({}))).toBe(true);
     expect(await says({ body: confirm, before_merge: [] })).toBe("opened #7");
     expect(
       await says({ title: "New prices from " + day }, { who: "person" }),
     ).toBe("opened #7");
+  });
+
+  it("refuses the blank githost gave an agent to fill in, sent back as it was (githost#1166)", async () => {
+    const w = fakeWorld({ repo: repoAnswer });
+    const PULL = {
+      repo: "mona/kiosk",
+      head: "fix",
+      base: "main",
+      title: "Fix",
+    };
+    for (const [tool, args] of [
+      ["open_pull_request", PULL],
+      ["update_pull_request", { repo: "mona/kiosk", number: 7 }],
+    ] as const)
+      for (const field of ["before_merge", "after_merge"]) {
+        const r = await callTool(w, w.accounts.agent.token, tool, {
+          ...args,
+          [field]: ["Check the rate", YOUR_GUESS],
+        });
+        expect(at(r.body, "result", "isError")).toBe(true);
+        expect(JSON.stringify(r.body)).toContain("write what you chose");
+      }
+    expect(w.repoCalls().filter((s) => s.method !== "GET")).toEqual([]);
   });
 
   it("update_pull_request sends a new base with its tip; review_pull_request needs a body to ask for changes", async () => {

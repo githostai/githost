@@ -259,25 +259,37 @@ async function teamIdOf(
   return id;
 }
 
-/** Make the environment `name`, asking for nothing; one that's there stays as it is. */
+/** Whether the repository has an environment of that name (1). */
+export async function hasEnvironment(
+  s: Services,
+  repoId: number,
+  name: string,
+): Promise<boolean> {
+  try {
+    await environmentOf(s, repoId, name);
+    return true;
+  } catch (e) {
+    if (!(e instanceof HttpError) || e.status !== 404) throw e;
+    return false;
+  }
+}
+
+/** Make the environment `name`, for any branch or only `refs`; one that's there stays as it is. */
 export async function makeEnvironment(
   s: Services,
   repoId: number,
   name: string,
+  refs: Deployments.RefPolicyPut | null = null,
 ): Promise<void> {
-  try {
-    await environmentOf(s, repoId, name);
-  } catch (e) {
-    if (!(e instanceof HttpError) || e.status !== 404) throw e;
+  if (!(await hasEnvironment(s, repoId, name)))
     await onRepo(s, "repo environment put", (a) =>
       DeploymentsClient.putEnvironment(a, repoId, name, {
         waitMinutes: 0,
         preventSelfReview: false,
         reviewers: [],
-        refs: null,
+        refs,
       }),
     );
-  }
 }
 
 export async function saveRules(
