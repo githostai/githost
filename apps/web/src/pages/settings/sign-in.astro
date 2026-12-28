@@ -113,6 +113,11 @@ interface Linked extends Service.Identity {
 }
 /** A provider's name when this instance no longer offers it (auth's providers are github, google, oidc). */
 const FORMER: Record<string, string> = { github: "GitHub", google: "Google", oidc: "Single sign-on" };
+/** What a paused one, or one to check, was linked from, and that it leaked. An administrator's leak isn't the reader's. */
+const cameFrom = (i: Linked): string =>
+  i.linkedBy === "administrator"
+    ? "It was linked through a sign-in link an administrator made, and what the administrator made that link with later leaked."
+    : "It was linked from a token or browser of yours that later leaked.";
 const identities: Linked[] = list.identities.map((i) => {
   const offered = info.providers.find((p) => p.id === i.provider);
   return { ...i, providerName: offered?.name ?? FORMER[i.provider] ?? i.provider, enabled: offered !== undefined };
@@ -167,8 +172,8 @@ const describe = (i: Linked) => i.email ?? `${i.providerName} account ${i.subjec
                         <div><dt>Linked</dt><dd><Time at={i.createdAt} format="long" /></dd></div>
                         <div><dt>Last used</dt><dd>{i.lastUsedAt ? <Time at={i.lastUsedAt} /> : "Never"}</dd></div>
                       </dl>
-                      {i.standing === "paused" && <p class="si-why">It was linked from a token or browser of yours that later leaked, so nobody can sign in with it. If you didn't link it, unlink it. If you did, keep it.</p>}
-                      {i.standing === "leaked" && <p class="si-why">It was linked from a token or browser of yours that later leaked. It still works, because you have no other to sign in with. If you didn't link it, link an account of your own, then unlink this one.</p>}
+                      {i.standing === "paused" && <p class="si-why">{cameFrom(i)} Nobody can sign in with it while it's paused. If you didn't link it, unlink it. If you did, keep it.</p>}
+                      {i.standing === "leaked" && <p class="si-why">{cameFrom(i)} It still works, because you have no other to sign in with. If you didn't link it, link an account of your own, then unlink this one.</p>}
                     </div>
                   </div>
                   {confirm !== i && keeping !== i && (

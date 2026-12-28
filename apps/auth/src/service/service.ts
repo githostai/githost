@@ -266,6 +266,8 @@ interface ServiceIdentity {
   readonly createdAt: number;
   readonly lastUsedAt: number | null;
   readonly standing: ServiceIdentityStanding;
+  /** Who made what it was linked from: the person themselves, or an administrator, with a sign-in link. */
+  readonly linkedBy: "person" | "administrator";
 }
 
 /** GET /signin/identities: the signed-in person's linked identities. */

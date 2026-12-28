@@ -6,6 +6,7 @@ import * as Client from "../client.ts";
 import { query, segment } from "../client.ts";
 import type * as Credential from "../credential/credential.ts";
 import type * as Service from "./service.ts";
+import type { Older } from "@githost/lib/older";
 import type * as Rate from "@githost/lib/ratelimit";
 
 /** `POST /service/credentials/verify`: a raw credential (a token, a session cookie's token, an OAuth bearer) to a principal seal for `aud`: the front's one call for who is asking. */
@@ -221,6 +222,15 @@ async function checkSiteAdmin(access: Client.ServiceAccess): Promise<void> {
   await Client.callService(access, "GET", "/service/site-admin", null);
 }
 
+interface OlderIdentities {
+  readonly identities: readonly Older<Service.Identity, "linkedBy">[];
+}
+
+/** An auth on the version before doesn't say who linked each: a person's own is the usual one. */
+const whole = ({ identities }: OlderIdentities): Service.IdentityList => ({
+  identities: identities.map((i) => ({ linkedBy: "person", ...i })),
+});
+
 /** `GET /service/signin/identities`: the signed-in person's linked identities. */
 async function listIdentities(
   access: Client.ServiceAccess,
@@ -231,7 +241,7 @@ async function listIdentities(
     "/service/signin/identities",
     null,
   );
-  return response.json<Service.IdentityList>();
+  return whole(await response.json<OlderIdentities>());
 }
 
 /** `GET /service/signin/accounts/:login/identities`: a person's identities: administrators. */
@@ -245,7 +255,7 @@ async function listIdentitiesOf(
     "/service/signin/accounts/" + segment(login) + "/identities",
     null,
   );
-  return response.json<Service.IdentityList>();
+  return whole(await response.json<OlderIdentities>());
 }
 
 /** `POST /service/signin/identities/:provider/:subject/keep`: a paused way in is its person's after all. */
