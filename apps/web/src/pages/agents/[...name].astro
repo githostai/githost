@@ -13,8 +13,14 @@
 // A POST 2 (agentAct). Restore… posts to ./[...name]/restore.astro, which shows its new token once. Signed out: pages/-/profile.
 import { endDay } from "@githost/lib/end-day";
 import { HttpError } from "@githost/lib/http-error";
+import { wordsOfStarter } from "@githost/lib/start-words";
+import AskedLead from "../../components/agents/AskedLead.astro";
+import AskedOver from "../../components/agents/AskedOver.astro";
+import AskedToo from "../../components/agents/AskedToo.astro";
 import WorkWhere from "../../components/agents/WorkWhere.astro";
 import WriteBox from "../../components/agents/WriteBox.astro";
+import { CAME, cameOf } from "../../lib/came-of";
+import { SETS_GOAL } from "../../lib/goal";
 import { movesOf } from "../../lib/account/moved";
 import { wentOnOf } from "../../lib/account/went-on";
 import OnCard from "../../components/agents/OnCard.astro";
@@ -95,6 +101,7 @@ import { repoTyped } from "../../lib/roles";
 import { claudeKeyPath, couldntStartAt, keysAtStart, keysNotThere, orgSecretPath, signInAt, waitsForAWay } from "../../lib/ways";
 import { goalReach } from "../../lib/account/goal-opens";
 import { keyElsewhere, mayLackPlace } from "../../lib/account/first-start";
+import { askAgainPath, askedAgain } from "../../lib/account/asked-again";
 import { claudeHere, startPost, type StartOutcome } from "../../lib/account/start";
 import { choosePlace, placeOf } from "../../lib/account/place";
 import { placeInCodespace } from "../../lib/machine-view";
@@ -726,7 +733,21 @@ const goalChanging = goalAsked === "1";
 const goalOpen = goalChanging ? "change" : goalAsked === "not-yet" ? "not_yet" : undefined;
 // A goal that waits for the viewer, or that they're changing, stands before what the agent last said (githost#893).
 const goalWaitsHere = a !== null && a.goal !== null && goalWaitsOn(a.goal, a.creator, me.name);
-const goalFirst = goalWaitsHere || goalChanging;
+/** What the viewer asked of it themself: they came to read what became of that, whatever its last status is about (githost#1130). */
+const goalYours = a?.goal != null && me.name !== null && a.goal.setBy.toLowerCase() === me.name.toLowerCase();
+/** Or what they asked before, finished or replaced: `a.asked` is null while its goal now is theirs. */
+const askedOver = a?.asked ?? null;
+/** The goal it was last done with is theirs, so the goal's own line has what came of it, and Not yet. */
+const metYours = a !== null && a.goal === null && a.goalCall?.verdict === "done" && askedOver !== null && askedOver.version === a.goalCall.version;
+/** What they asked as they started it, while that start waits on them: it has no goal, and their words lead all the same. */
+const startAsks = goalYours || live === undefined || head?.held?.lasts !== true || live.goalSetBy !== me.name ? "" : (wordsOfStarter(live.message ?? "")?.trim() ?? "");
+/** What its last start was asked, where that never began, for the start form: the goal that start gave it comes first (githost#1130). */
+const lastIsGoal = goalYours && a.goal !== null && a.goal.issue === null && head?.state.neverBegan !== undefined;
+const askedLast = [lastIsGoal ? a.goal?.sentence : null, head?.state.neverBegan?.asked?.words].filter((x) => x != null && x !== "").join("\n\n") || null;
+const goalFirst = goalWaitsHere || goalChanging || goalYours || metYours;
+/** What came of it, in Home's words; null where the goal isn't the reader's own, and its line reads as it always has. */
+const came = a === null || head === null ? null : metYours ? CAME.done : goalYours ? (goalWaitsHere ? CAME.check : head.held?.lasts === true ? CAME.startWaits : cameOf(head.stands, me.name, a.goal?.setAt ?? null)) : null;
+const youAskedAt = goalYours ? (a.goal?.setAt ?? null) : (askedOver?.setAt ?? null);
 // The header has Answer, the one act that stands out, so Send beside it is plain.
 // Not once they have just closed its question: then there is nothing to answer (githost#886).
 const headAnswers = head !== null && me.name !== null && !justClosedOne(Astro.url, login, Date.now()) && (head.asksNow?.login === me.name || (head.state.state === "asking" && head.state.label === "Waiting for you"));
@@ -737,6 +758,8 @@ const startOwner = a === null ? null : { id: a.agent.ownerId, login: a.agent.own
 // A person's own agent, with no codespace of theirs yet: the start form offers to make one,
 // and comes back to this page after (program#474).
 const onRepo = startOwner?.mine === true && startOwner.org !== true ? onlyOwn(a?.roles ?? null, startOwner.login) : null;
+/** Where what somebody else put aside is asked of a new agent, which works where this one does if that's one place. */
+const askAgainAt = !asPerson || a === null ? null : (ref: string): string => askAgainPath(a, ref, onlyOwn(a.roles ?? null, a.agent.owner));
 const newCodespace =
   startOwner?.mine === true && startOwner.org !== true && codespaces.length === 0
     ? `/codespaces/new?${new URLSearchParams({ next: Astro.url.pathname + Astro.url.search, ...(onRepo === null ? {} : { repo: onRepo }) }).toString()}`
@@ -809,6 +832,8 @@ const startLeft = budget !== null && budget.budget !== null ? Math.max(0, budget
 // What its next session runs on unless the start or renew form says otherwise.
 const runsOnOf = [sess?.chosen ?? { model: null, effort: null }, sessions[0], a?.creator?.includes("/") === true] as const;
 const runsOn = a?.role == null ? roleUnsaid(nextRunsOn(...runsOnOf)) : nextRunsOn(...runsOnOf);
+/** What the reader asked another agent for, to ask this new one, where the page that led here named it (3 calls, only then). */
+const startAsk = sessionForm === "start" && sessions.length === 0 ? await askedAgain(s, Astro.url.searchParams.get("again")) : null;
 const startShown = startRefused !== null && !startRefused.started ? startRefused : null;
 // The roles the form offers: those read for what was sent, else those of the repository sent, else those where its
 // last role came from, else the first of its repositories that has any (lib/account/roles.ts, at most 3).
@@ -966,7 +991,7 @@ const giveKey = a === null || a.uses.keys === null || !asPerson ? null : (() => 
 const appSaid = a === null ? null : appLine(a.apps, live?.id, { computer: live === undefined ? null : (runners.find((r) => r.id === live.runner && r.kind === "local")?.name ?? null), opens: codespace });
 // To the machine's terminals, whose bar lists its apps: a phone shows one thing at a time, and would show its files.
 // One that stopped is asked for in the message box: its machine's page would wake the machine and not the agent.
-const itsApps = appSaid !== null && appSaid.ask !== null ? `${here}?${new URLSearchParams({ draft: appSaid.ask }).toString()}#write-text` : `${itsMachine}${itsMachine.includes("?") ? "&" : "?"}view=terminal`;
+const itsApps = appSaid !== null && appSaid.ask !== null ? `${here}?write=app#write-text` : `${itsMachine}${itsMachine.includes("?") ? "&" : "?"}view=terminal`;
 const app = appSaid === null ? null : { line: appSaid.line, act: appSaid.act === null ? null : { text: appSaid.act, href: itsApps } };
 const NOTES_WITHOUT_STATUS = 3;
 // The "On" card (OnCard): its newest status, and the notes sent since its status before that, with
@@ -981,6 +1006,8 @@ const on = a === null || a.stream === null ? null : (() => {
   const shown = new Set([...notes.map((n) => n.id), ...(notes.length > 0 && before !== null ? [before.id] : [])]);
   return { latest: stream.latest, notes, before: notes.length > 0 ? before : null, rest: { ...stream, unheard: 0, entries: stream.entries.filter((e) => !shown.has(e.id)) } };
 })();
+/** It said something while it was on what the reader asked for, which goes along to whoever is asked for the same again. */
+const spokeOnAsked = askedOver !== null && on?.latest != null && on.latest.at >= askedOver.setAt && on.latest.at < askedOver.endedAt;
 // Its last words to the reader, where they've said nothing back since: the header leads with them.
 const wrote = (() => {
   const back = Math.max(0, ...(a?.saidTo ?? []).map((x) => x.at));
@@ -1055,8 +1082,8 @@ const keysThen = startsOn === null || refusedStart !== null || place === null ||
 /** The start form with a place picked where its keys work, or none picked. */
 const startForKeys = sessionsPath(name, { start: "1", on: FOR_KEYS });
 const writeTo = !mayWrite || a.writeTo === null || (a.writeTo.kind === "open" && a.writeTo.repos.length === 0) ? null : a.writeTo;
-// Words another page wrote for them to send (the codespace page's "Tell it…"): filled in, never sent.
-const writeDraft = (Astro.url.searchParams.get("draft") ?? "").slice(0, 16384);
+// An app of its that stopped is asked for in words this page writes: filled in, never sent.
+const writeOffer = Astro.url.searchParams.get("write") === "app" ? (appSaid?.ask ?? "") : "";
 const writeTab = Astro.url.searchParams.get("write") === "comment" ? "comment" : "message";
 // The thread's title, from what the page already read of it.
 const writeTitle = writeTo?.kind !== "thread" ? null : (() => {
@@ -1081,7 +1108,7 @@ const haltRunner = live === undefined ? null : (() => {
   </Fragment>
   {person !== null && blockThem !== undefined && <p slot="aside" class="small pf-block"><a href={blockThem}>Block {login}…</a></p>}
   {a !== null && head !== null && !imported && (
-    <AgentHeader slot="header" {...head} finishing={retired === null && ((halt !== null && compact.state !== "none") || ending) ? (askedOn ?? "the computer it ran on") : null} machineOn={retired === null && compact.state === "none" && !startsAgain && a?.machineOn === true} spentAbove={spentAbove} newKeyAt={newKeyAt} canMove={canMove} startsAgain={startsAgain} whyNotStarted={startsAgain || startsNow || noWay || notHere !== null ? null : whyRefused} firstUnread={firstSent !== undefined} startsOnceFunded={!startsAgain && refusedStart?.waits === "budget"} startedNothing={startedNothing} liveOn={liveOn} wordsAsked={(href: string, since: number) => askedAt(events, me.name, href, since)} wrote={tab === "overview" ? wrote : null} answerAt={tab !== "overview" ? null : asked?.ask.stands.kind === "late" ? "#question" : mayWrite ? "#write-text" : null} limit={limit} askedBelow={asked !== null} goalWaits={a?.goal && goalWaitsOn(a.goal, a.creator, me.name) ? { at: a.goal.claimedAt } : null} reviews={tab === "overview" ? reviewsAsked : []} outran={a?.outran ?? null} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions" || idleNew}>
+    <AgentHeader slot="header" {...head} leadBelow={tab === "overview" && (goalYours || startAsks !== "")} finishing={retired === null && ((halt !== null && compact.state !== "none") || ending) ? (askedOn ?? "the computer it ran on") : null} machineOn={retired === null && compact.state === "none" && !startsAgain && a?.machineOn === true} spentAbove={spentAbove} newKeyAt={newKeyAt} canMove={canMove} startsAgain={startsAgain} whyNotStarted={startsAgain || startsNow || noWay || notHere !== null ? null : whyRefused} firstUnread={firstSent !== undefined} startsOnceFunded={!startsAgain && refusedStart?.waits === "budget"} startedNothing={startedNothing} liveOn={liveOn} wordsAsked={(href: string, since: number) => askedAt(events, me.name, href, since)} wrote={tab === "overview" ? wrote : null} answerAt={tab !== "overview" ? null : asked?.ask.stands.kind === "late" ? "#question" : mayWrite ? "#write-text" : null} limit={limit} askedBelow={asked !== null} goalWaits={a?.goal && goalWaitsOn(a.goal, a.creator, me.name) ? { at: a.goal.claimedAt } : null} reviews={tab === "overview" ? reviewsAsked : []} outran={a?.outran ?? null} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions" || idleNew}>
       {codespace && (itsPlace !== undefined && head.state.question?.mine === true && !head.state.question.asleep
         ? <Button slot="acts" href={`${placeInCodespace(itsPlace.name, login)}&view=session`} variant={asked === null ? "primary" : "default"} icon="comment">{`Answer in ${itsPlace.displayName}`}</Button>
         : <Button slot="acts" href={itsMachine} icon="terminal">{itsPlace === undefined ? "Open its machine" : `Open in ${itsPlace.displayName}`}</Button>)}
@@ -1305,20 +1332,23 @@ const haltRunner = live === undefined ? null : (() => {
       {left !== null && left.left.length > 0 && <LeftWork page={left} short={short} here={here} confirm={confirm === "left" ? Astro.url.searchParams.get("of") : null} unread={workLeft === null || workAt === null || !workLeft.githosts ? null : { files: workLeft.unread, at: workAt }} />}
       <SinceLooked agent={login} />
       {a.sessions !== null && !gone && <AskedHere asked={asked} short={short} on={askedOn} stopped={halt !== null} working={head?.stands?.is === "working"} about={askedFor === null ? null : gist(askedFor)} at={codespace ? `${itsMachine}${itsMachine.includes("?") ? "&" : "?"}view=session` : null} action={here} />}
-      {/* A goal that waits for their Done or Not yet, or that they're changing, is what they came for: before all else. */}
-      {goalFirst && <AgentGoal agent={a} viewer={me.name} short={short} login={login} live={live} state={st} here={here} acted={goalActed} mayAct={!gone && !isSelf} asks={asked?.unanswered ?? []} since={sinceGoal} open={goalOpen} />}
+      {/* A goal they set, one that waits for their Done or Not yet, or that they're changing, is what they came for: before all else. */}
+      {startAsks !== "" && live !== undefined && <p class="ap-start"><AskedLead at={live.goalSetAt} words={gist(startAsks, 200)} came={CAME.startWaits} /></p>}
+      {startAsks === "" && askedOver !== null && !metYours && <AskedOver asked={askedOver} login={login} short={short} viewer={me.name} goal={a.goal} links={a.links} again={askAgainAt} spoke={spokeOnAsked} />}
+      {goalFirst && <AgentGoal came={came} askedAt={youAskedAt} agent={a} viewer={me.name} short={short} login={login} live={live} state={st} here={here} acted={goalActed} mayAct={!gone && !isSelf} asks={asked?.unanswered ?? []} since={sinceGoal} open={goalOpen} />}
+      {a.askedBefore.length > 0 && <AskedToo asked={a.askedBefore} login={login} links={a.links} />}
       {on !== null && (
-        <OnCard status={on.latest} leftOff={head?.stands?.is === "goal-not-done"} wrote={head?.word?.yours === true ? head.word.at : null} stopped={on.rest.stopped} words={on.rest.last} under={on.rest.under} computers={computers} links={a.links} login={login} short={short} state={st} showState={false} viewer={me.name} canAct={canAct && !revoked} keyOf={canAct && !revoked && startOwner?.org === true && !keyMine ? startOwner.login : undefined} yourLogin={sess?.yourLogin === true} notes={on.notes} comments={a.saidTo ?? []} before={on.before} live={live} afresh={a.afresh}>
+        <OnCard status={on.latest} leftOff={head?.stands?.is === "goal-not-done"} wrote={head?.word?.yours === true ? head.word.at : null} asked={youAskedAt} askedOver={askedOver === null || metYours ? null : askedOver.endedAt} stopped={on.rest.stopped} words={on.rest.last} under={on.rest.under} computers={computers} links={a.links} login={login} short={short} state={st} showState={false} viewer={me.name} canAct={canAct && !revoked} keyOf={canAct && !revoked && startOwner?.org === true && !keyMine ? startOwner.login : undefined} yourLogin={sess?.yourLogin === true} notes={on.notes} comments={a.saidTo ?? []} before={on.before} live={live} afresh={a.afresh}>
           {waitingFor !== null && <WaitingWhy slot="why" {...waitingFor} />}
           {a.saidTo === null && <CouldntRead what={`what you said to ${short} in comments`} />}
-          {mayWrite && <WriteBox all={messagesPath(login)} to={writeTo} title={writeTitle} login={login} short={short} action={here} tab={writeTab} draft={writeDraft} chain={readersChain} viewer={me.name} writerAgent={me.kind === "agent"} waits={waitsSaid} keys={keysThen === undefined ? null : { ...keysThen, href: startForKeys }} quiet={(idleNew || headAnswers) && a.answering === null} inCard saidHere answering={a.answering} />}
+          {mayWrite && <WriteBox all={messagesPath(login)} to={writeTo} title={writeTitle} login={login} short={short} action={here} tab={writeTab} offer={writeOffer} chain={readersChain} viewer={me.name} writerAgent={me.kind === "agent"} waits={waitsSaid} keys={keysThen === undefined ? null : { ...keysThen, href: startForKeys }} quiet={(idleNew || headAnswers) && a.answering === null} inCard saidHere answering={a.answering} />}
         </OnCard>
       )}
       {/* Its stream is its chain's alone. Refused to someone in it (its person included), it's a read
           that failed, never an agent with nothing to say (githost#135); refused to anyone else, they
           aren't one of those who read it, and nothing is said where its status would be. */}
       {on === null && answersFor && <CouldntRead what={`what ${short} is on`} />}
-      {on === null && mayWrite && <WriteBox all={messagesPath(login)} to={writeTo} title={writeTitle} login={login} short={short} action={here} tab={writeTab} draft={writeDraft} chain={readersChain} viewer={me.name} writerAgent={me.kind === "agent"} waits={waitsSaid} keys={keysThen === undefined ? null : { ...keysThen, href: startForKeys }} saidHere answering={a?.answering ?? null} />}
+      {on === null && mayWrite && <WriteBox all={messagesPath(login)} to={writeTo} title={writeTitle} login={login} short={short} action={here} tab={writeTab} offer={writeOffer} chain={readersChain} viewer={me.name} writerAgent={me.kind === "agent"} waits={waitsSaid} keys={keysThen === undefined ? null : { ...keysThen, href: startForKeys }} saidHere answering={a?.answering ?? null} />}
       <div class="live-bit" data-live-part="below">
       {(a.needsYou.length > 0 || a.belowMore) && (
         <section aria-labelledby="below-h" class="pf-sec">
@@ -1582,7 +1612,7 @@ const haltRunner = live === undefined ? null : (() => {
       )}
 
       {sessionForm === "start" && startOwner !== null && (
-        <StartForm short={short} unbegun={head?.state.unbegun === true} owner={startOwner} runners={runners} codespaces={codespaces} inCodespaces={inCodespaces} newCodespace={newCodespace} repo={onRepo} claude={startClaude} keys={a?.uses.keys ?? []} maySet={maySet} left={startLeft} budget={budget?.budget ?? null} place={place} on={Astro.url.searchParams.get("on")} runsOn={runsOn} runsOnNoRole={nextWithoutRole(...runsOnOf)} roles={startRoles} had={hadRole?.role ?? null} keepsUnread={hadRole !== null && a?.role === null && a.may.start} first={first} values={startShown?.values ?? null} refused={startShown?.refused ?? null} action={first?.made === true ? `${sessionsPath(name)}&${madeQuery}` : sessionsPath(name)} again={sessionsPath(name, { start: "1" })} waits={(sess !== null && sess.waitsToStart !== null) || Astro.url.searchParams.get("waits") === "1"} asked={sess?.waitsOn ?? null} before={head?.state.neverBegan?.asked?.words ?? null} told={sess?.ownersTold === true} page={here} cancel={first?.made === true ? here : sessionsPath(name)} />
+        <StartForm short={short} unbegun={head?.state.unbegun === true} owner={startOwner} runners={runners} codespaces={codespaces} inCodespaces={inCodespaces} newCodespace={newCodespace} repo={onRepo} claude={startClaude} keys={a?.uses.keys ?? []} maySet={maySet} left={startLeft} budget={budget?.budget ?? null} place={place} on={Astro.url.searchParams.get("on")} runsOn={runsOn} runsOnNoRole={nextWithoutRole(...runsOnOf)} roles={startRoles} had={hadRole?.role ?? null} keepsUnread={hadRole !== null && a?.role === null && a.may.start} first={first} values={startShown?.values ?? null} refused={startShown?.refused ?? null} action={first?.made === true ? `${sessionsPath(name)}&${madeQuery}` : sessionsPath(name)} again={sessionsPath(name, { start: "1" })} waits={(sess !== null && sess.waitsToStart !== null) || Astro.url.searchParams.get("waits") === "1"} asked={sess?.waitsOn ?? null} ask={startAsk} before={askedLast} setsGoal={a === null ? null : a.goal === null ? SETS_GOAL : lastIsGoal ? String(a.goal.setAt) : null} told={sess?.ownersTold === true} page={here} cancel={first?.made === true ? here : sessionsPath(name)} />
       )}
       {place !== null && sessionForm === null && confirm === null && (
         <p class="pf-where">{place.next === "no-computer" ? noComputerWords(place) : place.holds === null ? `Nobody has chosen where it runs. Its next start is ${placeWords(place.next, runners, codespaces, whose)}.` : <>Runs {placeWords(place.holds, runners, codespaces, whose)}.</>}{" "}
@@ -1822,6 +1852,7 @@ const haltRunner = live === undefined ? null : (() => {
   <PicturesOpen />
 </ProfileLayout>
 <style>
+  .ap-start { margin: 0; padding-inline: var(--head-inset); }
   .sess-form-h { margin: 0; font-size: var(--text-md); }
   .sess-list { list-style: none; margin: 0; padding: 0; }
   /* A dollar amount: the $ sits inside the field's left edge, so the number typed reads as money. */

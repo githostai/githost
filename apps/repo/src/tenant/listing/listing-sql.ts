@@ -16,6 +16,7 @@ import listingIncident0002 from "../../../migrations/listing-incident/0002-aslee
 import listingIncident0003 from "../../../migrations/listing-incident/0003-whose.sql";
 import listingSpend0001 from "../../../migrations/listing-spend/0001-tables.sql";
 import listingSpend0002 from "../../../migrations/listing-spend/0002-live.sql";
+import listingSpend0003 from "../../../migrations/listing-spend/0003-no-unlimited.sql";
 import listingRetired0001 from "../../../migrations/listing-retired/0001-tables.sql";
 import listingResting0001 from "../../../migrations/listing-resting/0001-since.sql";
 import listingRunCause0001 from "../../../migrations/listing-run-cause/0001-cause.sql";
@@ -48,6 +49,7 @@ import listingGoalWorking0001 from "../../../migrations/listing-goal-working/000
 import listingNeeds0001 from "../../../migrations/listing-needs/0001-columns.sql";
 import listingNeeds0003 from "../../../migrations/listing-needs/0003-idle.sql";
 import listingNeeds0005 from "../../../migrations/listing-needs/0005-answered.sql";
+import listingAsked0001 from "../../../migrations/listing-asked/0001-index.sql";
 import listingSentBack0001 from "../../../migrations/listing-sent-back/0001-index.sql";
 import listingAnswered0001 from "../../../migrations/listing-answered/0001-index.sql";
 import * as Queue from "@githost/lib/queue";
@@ -181,6 +183,12 @@ const listingMigrations: readonly Migration[] = [
     name: "live",
     sql: listingSpend0002,
   },
+  {
+    aspect: "listing-spend",
+    version: 3,
+    name: "no-unlimited",
+    sql: listingSpend0003,
+  },
   // The order of those that aren't at work: two indexes of agent_listing, an aspect of its own, after the
   // columns its condition reads.
   {
@@ -250,6 +258,13 @@ const listingMigrations: readonly Migration[] = [
     version: 1,
     name: "index",
     sql: listingSentBack0001,
+  },
+  // Those on a goal a person set, by who and when: an index of agent_listing, an aspect of its own.
+  {
+    aspect: "listing-asked",
+    version: 1,
+    name: "index",
+    sql: listingAsked0001,
   },
   // Those at work on a goal an agent set: an index of agent_listing, an aspect of its own.
   {
@@ -1686,6 +1701,26 @@ function selectSentBack(
     .map(fromRow);
 }
 
+/** The agents on a goal the person `by` set that isn't done yet, the newest first: at most `limit`, by the index on that. */
+function selectAskedBy(
+  sql: SqlStorage,
+  by: number,
+  limit: number,
+): Listing.Row[] {
+  return sql
+    .exec<Row>(
+      "SELECT " +
+        COLUMNS +
+        " FROM agent_listing INDEXED BY agent_listing_asked " +
+        "WHERE goal_set_by < 1073741824 AND goal_state IN ('working', 'idle') AND revoked_at IS NULL " +
+        "AND goal_set_by = ? ORDER BY goal_set_at DESC LIMIT ?",
+      by,
+      limit,
+    )
+    .toArray()
+    .map(fromRow);
+}
+
 /** The question in a message that its row says it asks, for its own page: undefined for none, or where it has a session. */
 function selectOpenAsk(
   sql: SqlStorage,
@@ -1951,6 +1986,23 @@ function selectWorkingFor(
       setterId,
     )
     .toArray()[0];
+}
+
+/** Those on a goal `setterId`, an agent, set that say it's done and have no answer, the longest waiting first. */
+function selectClaimedTo(
+  sql: SqlStorage,
+  setterId: number,
+  limit: number,
+): string[] {
+  return sql
+    .exec<{ login: string }>(
+      "SELECT login FROM agent_listing INDEXED BY agent_listing_claimed WHERE goal_set_by = ? " +
+        "AND goal_state = 'says_done' AND revoked_at IS NULL ORDER BY claimed_at LIMIT ?",
+      setterId,
+      limit,
+    )
+    .toArray()
+    .map((r) => r.login);
 }
 
 /**
@@ -2540,9 +2592,11 @@ export {
   selectAnswered,
   selectSentBack,
   selectCalled,
+  selectClaimedTo,
   selectWorkingFor,
   selectAsk,
   selectOpenAsk,
+  selectAskedBy,
   selectAskedOf,
   selectWaitersOn,
   tellPerson,

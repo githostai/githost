@@ -28,6 +28,10 @@ interface Props {
   live: AgentSession | undefined;
   /** How it stands, for why it hasn't read a goal yet. */
   state: AgentState;
+  /** What came of it, where the reader is who asked and it stands first; else null or left out. */
+  came?: ComponentProps<typeof GoalLine>["came"];
+  /** When they asked. */
+  askedAt?: number | null | undefined;
   /** The agent's page, where the forms post. */
   here: string;
   acted: ComponentProps<typeof GoalLine>["acted"];
@@ -40,7 +44,7 @@ interface Props {
   /** Which of its forms is open: to change the goal, or to say what's missing. */
   open: "change" | "not_yet" | undefined;
 }
-const { agent: a, viewer, short, login, live, state, here, acted, mayAct, asks, since, open } = Astro.props;
+const { agent: a, viewer, short, login, live, state, here, acted, mayAct, asks, since, open, came = null, askedAt = null } = Astro.props;
 const may = a.may.goal;
 const on = a.goal?.issue ?? null;
 const closing = a.goal === null ? undefined : closingOf({ sentence: a.goal.sentence, issue: on === null ? undefined : { repo: on.repository, number: on.number } }, a.links, login);
@@ -50,7 +54,7 @@ const work = !asksViewer ? null : a.shows !== null && a.shows.length > 0 ? lastC
 const session = live === undefined ? "none" : live.queued ? "waiting" : live.state === "asleep" ? "asleep" : live.state === "running" || live.state === "starting" ? "working" : "none";
 ---
 <div id="goal" data-live-part="goal">
-  {(a.goal !== null || a.goalCall !== null) && <GoalLine goal={a.goal} call={a.goalCall} viewer={viewer} links={a.links} shows={a.shows} since={since} short={short} unread={notHeard(state, Math.max(a.goal?.setAt ?? 0, a.goalCall?.verdict === "not_yet" ? a.goalCall.at : 0))} earlier={may ? goalsPath(login) : null} acted={acted} action={viewer !== null && mayAct ? here : null} />}
+  {(a.goal !== null || a.goalCall !== null) && <GoalLine came={came} askedAt={askedAt} goal={a.goal} call={a.goalCall} viewer={viewer} links={a.links} shows={a.shows} since={since} short={short} unread={notHeard(state, Math.max(a.goal?.setAt ?? 0, a.goalCall?.verdict === "not_yet" ? a.goalCall.at : 0), true)} earlier={may ? goalsPath(login) : null} acted={acted} action={viewer !== null && mayAct ? here : null} />}
   {work !== null && <div class="gone-in" data-live-keep={`gone-${work.oid}`}><WorkWords server:defer repo={work.repo} oid={work.oid}><WorkWordsComing slot="fallback" href={here} /></WorkWords></div>}
   {a.goal !== null && viewer !== null && mayAct && (may || a.goal.mayCall) && (
     <div class="acts">

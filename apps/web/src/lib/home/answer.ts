@@ -609,7 +609,7 @@ export function troublesOf(
         {
           incident: incidentOf(g, n, agent, viewer),
           kind: "idle",
-          title: `${who} ended ${n === 1 ? "its turn with its goal" : "their turns with their goals"} not done`,
+          title: `${who} left off with ${n === 1 ? "its goal" : "their goals"} not done`,
           detail:
             agent === null
               ? `${someOf(named, n)}${closedOf(named, n)}`
@@ -878,6 +878,8 @@ export interface Answer {
   readonly left: string;
   /** The sentence in either that says spend is far past usual, which the page makes a link to who spent it; "" for none. */
   readonly spends: string;
+  /** The sentence in `lead` that says what's gone wrong, which the page makes a link to that; "" for none. */
+  readonly wrong: string;
   /** It's about something gone wrong. */
   readonly bad: boolean;
 }
@@ -1171,6 +1173,7 @@ export function answerOf(i: {
       written: "",
       left: "",
       spends,
+      wrong: "",
       bad: true,
     };
   const waits = waitsWords(i.waiting);
@@ -1248,6 +1251,7 @@ export function answerOf(i: {
       written,
       left,
       spends,
+      wrong: lead,
       bad: true,
     };
   }
@@ -1302,6 +1306,7 @@ export function answerOf(i: {
     written,
     left,
     spends,
+    wrong: "",
     bad: spends !== "" || unheard !== "",
   };
 }

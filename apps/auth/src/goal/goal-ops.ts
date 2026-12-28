@@ -178,7 +178,9 @@ function parseTurnBody(body: unknown): Goal.TurnBody {
 
 /** POST /goal/rest's body. */
 function parseRestBody(body: unknown): Goal.RestBody {
-  const { as, on, what, personOnly, wakeAt, lookAt, version } = isRecord(body)
+  const { as, on, what, personOnly, wakeAt, lookAt, version, said } = isRecord(
+    body,
+  )
     ? body
     : {};
   const of = parseVersion(version);
@@ -210,8 +212,18 @@ function parseRestBody(body: unknown): Goal.RestBody {
     wakeAt: parseTime(wakeAt, "wakeAt: when to wake it, in ms"),
     lookAt: parseTime(lookAt, "lookAt: when to ask it to look again, in ms"),
     version: of,
+    said: parseSaid(said),
   };
 }
+
+/** A status it was said to have: none where there isn't one, or it's not that shape, since a rest counts without. */
+const parseSaid = (said: unknown): Goal.Said | null =>
+  isRecord(said) &&
+  typeof said.text === "string" &&
+  said.text.trim() !== "" &&
+  typeof said.at === "number"
+    ? { text: said.text, at: said.at }
+    : null;
 
 /** POST /goal/asked's body. */
 function parseAskedBody(body: unknown): Goal.AskedBody {
@@ -342,8 +354,13 @@ async function read(access: Account.ContextAccess): Promise<Goal.Read> {
   if (await SessionOps.isReader(access)) {
     const view = viewFor(access, reading);
     return reading.words
-      ? { ...view, met: metOf(access.context), rest: restFor(access.context) }
-      : { ...view, rest: null };
+      ? {
+          ...view,
+          met: metOf(access.context),
+          ...askedFor(access),
+          rest: restFor(access.context),
+        }
+      : { ...view, asked: null, askedBefore: [], rest: null };
   }
   if (!(await isColleague(access)))
     throw new HttpError({
@@ -366,6 +383,8 @@ async function read(access: Account.ContextAccess): Promise<Goal.Read> {
           },
     lastCall: null,
     met: null,
+    asked: null,
+    askedBefore: [],
     mayCall: false,
     rest: null,
   };
@@ -411,6 +430,26 @@ function metOf(context: Account.Context): Goal.View["met"] {
   return goal?.state === "done"
     ? { sentence: goal.sentence, issue: goal.issue }
     : null;
+}
+
+/** What the reader asked of it themself: the last that isn't its goal now, unless that one is theirs, and those before it. */
+function askedFor(
+  access: Account.ContextAccess,
+): Pick<Goal.Read, "asked" | "askedBefore"> {
+  const { sql, entity } = access.context;
+  const reader = AccountOps.principalOf(access)?.id;
+  const goal = GoalSql.select(sql, entity.accountId);
+  if (reader === undefined || goal === undefined)
+    return { asked: null, askedBefore: [] };
+  const over = Goal.askedBy(
+    GoalSql.selectLastActs(sql, entity.accountId, Goal.ASKED_AMONG),
+    reader,
+    Goal.ASKED_BEFORE + 1,
+  );
+  if (Goal.isHeld(goal.state) && goal.setBy === reader)
+    return { asked: null, askedBefore: over.slice(0, Goal.ASKED_BEFORE) };
+  const [asked = null, ...askedBefore] = over;
+  return { asked, askedBefore };
 }
 
 /**
@@ -1037,6 +1076,7 @@ function turn(
         issue,
         version,
         state: takenUp ? "working" : goal.state,
+        setBy: goal.setBy,
       },
       moved: false,
       remoteControlLive,
@@ -1279,8 +1319,39 @@ function rest(
           ? " ended its turn with its goal unmet and nothing it's waiting on: "
           : " ended its turn again when asked to go on, and got nothing done. Its goal is unmet: ") +
         goal.sentence,
+      saidWords(goal, body.said, now),
     );
   });
+}
+
+/** How much of a status such a message carries: the rest is on its page. */
+const SAID_SHOWN = 1_000;
+
+/**
+ * What it last said it was on, for whoever is told that it stopped: mostly what keeps it, which they'd have to look up
+ * otherwise (githost#1157). Nothing said before the goal was set, which is of something else. Whether they may read
+ * it is asked as the message goes (readsWhatItSays).
+ */
+function saidWords(
+  goal: Goal.Val,
+  said: Goal.Said | null,
+  now: number,
+): string {
+  if (said === null || said.at < goal.setAt) return "";
+  const minutes = Math.floor((now - said.at) / 60_000);
+  const before =
+    minutes < 1
+      ? "just before"
+      : minutes < 120
+        ? `${String(minutes)} ${minutes === 1 ? "minute" : "minutes"} before`
+        : `${String(Math.floor(minutes / 60))} hours before`;
+  const text = said.text.trim();
+  const words =
+    text.length > SAID_SHOWN ? text.slice(0, SAID_SHOWN).trimEnd() + "…" : text;
+  return `\n\nIts last status, said ${before}:\n${words
+    .split("\n")
+    .map((line) => "> " + line)
+    .join("\n")}`;
 }
 
 /** An agent that stops this soon after its person's answer stopped for it, as their Home has it (repo's listing-sql.ts). */
@@ -1412,11 +1483,13 @@ function enqueueNews(
   goal: Goal.Val,
   at: number,
   text: string,
+  /** Its last status, as the message adds it; "" for none. */
+  said = "",
 ): void {
   const from = context.entity.accountId;
   enqueueMessage(
     context,
-    { to: goal.setBy, from, at, text },
+    { to: goal.setBy, from, at, text, ...(said === "" ? {} : { said }) },
     Inbound.goalMessageId(from, at),
   );
 }
@@ -1444,7 +1517,30 @@ function retired(context: Account.Context, now: number): void {
   );
 }
 
-/** goal/message: into the Inbox of who it's for (1), under its own id, so a repeat lands once. */
+/**
+ * Whether `id` may read now what the agent says, as its home judges it (repo's status-ops.ts requireAgent): somebody in its
+ * chain, and for a person and an organization's agent, one who's still a member (1 call to its Tenant). Whoever set a goal
+ * may have handed the agent on since, or left (githost#1157).
+ */
+async function readsWhatItSays(
+  context: Account.Context,
+  id: number,
+): Promise<boolean> {
+  const { ownerId } = context.entity;
+  if (!chainOf(context).includes(id)) return false;
+  if (ownerId === null || isAgentId(id) || id === ownerId) return true;
+  try {
+    const rid = crypto.randomUUID();
+    return (await AccountOps.orgStandingOf({ context, rid }, ownerId, id))
+      .member;
+  } catch (error) {
+    // Refused for good, it's a no. Any other failure has the whole message tried again.
+    if (SessionOps.isFinalRefusal(error)) return false;
+    throw error;
+  }
+}
+
+/** goal/message: into the Inbox of who it's for (1), under its own id, so a repeat lands once; and with a status, whether they may read it (1). */
 async function tellMessage(
   context: Account.Context,
   message: GoalActor.GoalMessage,
@@ -1460,6 +1556,11 @@ async function tellMessage(
     return;
   const byAgent = isAgentId(message.from);
   try {
+    const { said } = message;
+    const text =
+      said !== undefined && (await readsWhatItSays(context, message.to))
+        ? message.text + said
+        : message.text;
     const token = await signService({
       keys: context.env.SERVICE_KEYS,
       purpose: "deliver",
@@ -1490,7 +1591,7 @@ async function tellMessage(
         watch: null,
         state: {
           v: message.at,
-          now: { message: message.text },
+          now: { message: text },
           was: { message: "" },
         },
         look: false,

@@ -170,13 +170,13 @@ it's gone.
 
 Name exactly one:
 
-| Field          | You're told when                                                                                                                                  | Needs                           |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
-| `commit`       | every build githost runs for the commit has finished, or it turns out none runs. A full 40-character sha, which you have as soon as you've pushed | `actions: read`, `checks: read` |
-| `run`          | that build (a workflow run) finishes, by its id. A build waiting for someone's approval counts as finished, and says so                           | `actions: read`, `checks: read` |
-| `live`         | a deployment that has the commit goes out to `environment` (left out: where production is), or that deployment fails. A full 40-character sha; for a merged pull request, the commit the merge made | `deployments: read`, `actions: read`, `checks: read` |
-| `issue`        | it closes                                                                                                                                         | `issues: read`                  |
-| `pull_request` | it merges or closes                                                                                                                               | `pull_requests: read`           |
+| Field          | You're told when                                                                                                                                                                                                                                 | Needs                                                |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------- |
+| `commit`       | every build githost runs for the commit has finished, or it turns out none runs. A full 40-character sha, which you have as soon as you've pushed                                                                                                | `actions: read`, `checks: read`                      |
+| `run`          | that build (a workflow run) finishes, by its id. A build waiting for someone's approval counts as finished, and says so                                                                                                                          | `actions: read`, `checks: read`                      |
+| `live`         | a deployment that has the commit goes out to `environment` (left out: where production is), or that deployment fails, or the build that was to make it ends first. A full 40-character sha; for a merged pull request, the commit the merge made | `deployments: read`, `actions: read`, `checks: read` |
+| `issue`        | it closes                                                                                                                                                                                                                                        | `issues: read`                                       |
+| `pull_request` | it merges or closes                                                                                                                                                                                                                              | `pull_requests: read`                                |
 
 `why` is required, up to 500 characters. It comes back to you with the answer, so write what you'd
 need to know if you'd forgotten everything else.
@@ -191,6 +191,10 @@ asked, and your `why` in your own words:
 ```
 finished: failure, started by bo. You asked at 2026-12-15 22:10 UTC, and your reason was: "…"
 ```
+
+Where a commit went live, an agent also reads the site's address, as its deployment gave it
+(`environment_url`), or that githost doesn't know it, so that it doesn't tell its person that it looked at the site
+when it didn't.
 
 It's never folded into the thing's other notifications, and muting the issue or the repository
 doesn't silence it, though what you've muted still isn't pushed to your phone. If nothing has happened after 30 days, you're told that instead, and the watch
@@ -211,6 +215,9 @@ ends.
   not be told as closed.
 - If your role or your token is narrowed after you ask, so that you can no longer read the thing, the answer is
   hidden and doesn't wake you; `withheld` in your notifications names the missing permission.
+- A build that ends before its deploying job begins leaves no deployment. So `live` also answers when the newest build of
+  the workflow that last deployed to that environment, on the same branch, has the commit and ends badly before it
+  deploys. Where that deployment came from outside githost, there's no build to go by, and it can't.
 - `live` goes by the deployments githost has on record and by git's history. One from before the commit says
   nothing, and nor does one on a history of its own, such as a release branch that has a copy of the change: you hear at the next one that
   has the commit itself. Where nothing was ever deployed to that environment, asking is a `422` that says so, since the wait

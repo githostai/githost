@@ -3,13 +3,17 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../../migrations/asked-for/0001-tables.sql";
 import migration0002 from "../../../migrations/asked-for/0002-jobs.sql";
+import migration0003 from "../../../migrations/asked-for/0003-old-gone.sql";
 import done0001 from "../../../migrations/asked-for-done/0001-index.sql";
+import left0001 from "../../../migrations/asked-for-left/0001-index.sql";
 import type * as AskedFor from "./asked-for.ts";
 
 const askedForMigrations: readonly Migration[] = [
   { aspect: "asked-for", version: 1, name: "tables", sql: migration0001 },
   { aspect: "asked-for", version: 2, name: "jobs", sql: migration0002 },
+  { aspect: "asked-for", version: 3, name: "old-gone", sql: migration0003 },
   { aspect: "asked-for-done", version: 1, name: "index", sql: done0001 },
+  { aspect: "asked-for-left", version: 1, name: "index", sql: left0001 },
 ];
 
 /** How many goals set in one millisecond have an id of their own (0002-jobs.sql). */
@@ -317,6 +321,44 @@ const selectDoneBy = (
     .toArray()
     .map(keptOf);
 
+/** The goals the person `setBy` set after `since` that stopped being their agent's and aren't done, the latest first: at most `limit`, by the index on that. */
+const selectLeftBy = (
+  sql: SqlStorage,
+  setBy: number,
+  since: number,
+  limit: number,
+): readonly AskedFor.Kept[] =>
+  sql
+    .exec<Row>(
+      "SELECT " +
+        COLUMNS +
+        " FROM job j INDEXED BY job_left_by WHERE set_by < 1073741824 AND now = 0 AND state <> 'done' " +
+        "AND set_by = ? AND set_at > ? ORDER BY set_at DESC LIMIT ?",
+      setBy,
+      since,
+      limit,
+    )
+    .toArray()
+    .map(keptOf);
+
+/** The goal the agent was given after the one set at `setAt`; undefined for none. */
+function selectAfter(
+  sql: SqlStorage,
+  accountId: number,
+  setAt: number,
+): AskedFor.Kept | undefined {
+  const row = sql
+    .exec<Row>(
+      "SELECT " +
+        COLUMNS +
+        " FROM job j WHERE account_id = ? AND set_at > ? ORDER BY set_at LIMIT 1",
+      accountId,
+      setAt,
+    )
+    .toArray()[0];
+  return row === undefined ? undefined : keptOf(row);
+}
+
 /**
  * The ids from `from` on whose entry matches. A range, never a list of ids: FTS5 would go through the whole match again
  * for each of those, seconds for a few hundred (githost#1127). Cast, since a number is bound as a float, and FTS5 takes
@@ -349,8 +391,10 @@ export {
   remove,
   retitle,
   select,
+  selectAfter,
   selectBetween,
   selectDoneBy,
+  selectLeftBy,
   selectNamed,
   saidDuring,
   saidSince,

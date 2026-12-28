@@ -1,0 +1,79 @@
+---
+/**
+ * On the card of a merged pull request githost hasn't seen go online, the button that asks its agent to put it there
+ * (githost#1136). It opens to what the agent is asked, for the reader to change; what else goes online with it, since
+ * that's what they decide; and what githost tells the agent besides, folded. Sent, it's a Not yet on the goal their merge
+ * finished: that's what starts the agent on it again. The agent's own page says what came of it.
+ *
+ * Where asking wouldn't put it online, as where nothing here did the last time, it says that Not yet can still ask for it.
+ *
+ * It's a server island: the page waits for none of it, and one that can't be read leaves that sentence.
+ * Subrequests, at most 8: the shell's 2, and lib/repo/ask-online.ts's 6.
+ *
+ * @example <AskOnline server:defer change={{ repo: "ada/boats", number: 9, title: "Hours", commit: "1f…" }} agent={{ id: 7, login: "ada/builder-1", shown: "builder-1" }} version={3} />
+ */
+import { failureLine } from "@githost/lib/failure-line";
+import { HttpError } from "@githost/lib/http-error";
+import { agentPath, commitPath, plural, pullPath } from "../../lib/format";
+import { readAskOnline, type Waiting } from "../../lib/repo/ask-online";
+
+interface Props {
+  change: Waiting;
+  agent: { readonly id: number; readonly login: string; readonly shown: string };
+  /** Which setting of its goal the merge finished: one set anew since refuses this. */
+  version: number;
+}
+const { change, agent, version } = Astro.props;
+// What a viewer can read differs by viewer: never shared from a cache.
+Astro.response.headers.set("cache-control", "private, no-store");
+const asked = await readAskOnline(Astro.locals.services, Astro.url.origin, change).catch((e: unknown) => {
+  if (!(e instanceof HttpError && e.status === 404)) console.error(failureLine("what puts a merged change online: couldn't be read", e));
+  return undefined;
+});
+/** The most it names; the rest are counted. */
+const NAMED = 5;
+const others = asked?.others;
+const more = (others?.length ?? 0) - NAMED;
+const field = `ask-online-${String(change.number)}`;
+---
+{asked === undefined ? <p class="ao-not">Need it online? Press Not yet and say so.</p> : (
+  <details class="ao">
+    <summary class="btn btn-sm">Ask {agent.shown} to put it online…</summary>
+    <form class="ao-form" method="post" action={agentPath(agent.login)} data-awaits>
+      <input type="hidden" name="action" value="goal-call" />
+      <input type="hidden" name="agent" value={agent.id} />
+      <input type="hidden" name="login" value={agent.login} />
+      <input type="hidden" name="verdict" value="not_yet" />
+      <input type="hidden" name="version" value={version} />
+      <input type="hidden" name="besides" value={asked.githost} />
+      {others === undefined
+        ? <p>Anything else that's merged and waiting goes online with it.</p>
+        : others.length > 0 && (
+          <div>
+            <p><strong>{plural(others.length, "other change goes", "other changes go")} online with it:</strong></p>
+            <ul>{others.slice(0, NAMED).map((t) => <li><a href={t.pull === null ? commitPath(change.repo, t.commit) : pullPath(change.repo, t.pull)}>{t.title}</a></li>)}{more > 0 && <li>and {more} more</li>}</ul>
+          </div>
+        )}
+      <label for={field}>What {agent.shown} reads from you</label>
+      <textarea id={field} name="reason" rows="3" required>{asked.person}</textarea>
+      <details class="ao-besides">
+        <summary>What githost tells it besides</summary>
+        <div class="ao-text">{asked.githost}</div>
+      </details>
+      <button class="btn btn-sm btn-primary" type="submit">Ask {agent.shown}</button>
+    </form>
+  </details>
+)}
+<style>
+  .ao-not { margin: 0; color: var(--fg-muted); font-size: var(--text-sm); }
+  .ao > summary { list-style: none; width: fit-content; }
+  .ao > summary::-webkit-details-marker, .ao > summary::before { content: none; display: none; }
+  .ao[open] { display: flex; flex-direction: column; gap: var(--space-inline); margin-bottom: var(--space-parts); }
+  .ao-form { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-inline); font-size: var(--text-sm); }
+  .ao-form p, .ao-form ul { margin: 0; overflow-wrap: anywhere; }
+  .ao-form ul { margin-top: var(--space-pair); padding-inline-start: 1.25rem; } /* spacing: the bullets' own room */
+  .ao-form textarea { width: 100%; padding: var(--space-inline) var(--space-3) /* spacing: a control's own padding */; border: 1px solid var(--border-control); border-radius: var(--radius-control); background: var(--bg-canvas); color: var(--fg-default); font: inherit; font-size: var(--text-body); resize: vertical; }
+  .ao-besides { width: 100%; min-width: 0; }
+  .ao-besides > summary { width: fit-content; min-height: 24px; color: var(--fg-muted); cursor: pointer; }
+  .ao-text { margin-top: var(--space-pair); color: var(--fg-muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+</style>

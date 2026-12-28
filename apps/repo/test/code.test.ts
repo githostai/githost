@@ -694,7 +694,12 @@ describe("RepoService /code", () => {
         const kept = await env.reads.list({
           prefix: `code/3114/0/${action}/`,
         });
-        expect(kept.keys).toHaveLength(1);
+        // The plain answer was kept beside it, for pages that wait for no colors.
+        const colored = kept.keys.filter((k) => !k.name.endsWith("/plain"));
+        expect(colored).toHaveLength(1);
+        expect(await env.reads.get(colored[0]?.name ?? "")).not.toContain(
+          "hlLate",
+        );
       });
       // Kept by what it says, not by how long its reader would have waited.
       expect(await read({ hl: true, hlWait: 0 })).toEqual(whole);
@@ -931,7 +936,7 @@ describe("RepoService /code", () => {
     ]);
   });
 
-  it("says that a merged pull request's head has landed, where the merge kept it and the branch still holds the merge (githost#1130)", async () => {
+  it("names the pull request that a commit was merged with, however it was, while the default branch holds the merge (githost#1130)", async () => {
     const oid = (n: number): string => n.toString(16).padStart(40, "0");
     await repository(3184, "merged-heads", "public", REFS, () => ({
       ok: true,
@@ -990,21 +995,13 @@ describe("RepoService /code", () => {
             },
           );
           if (!("ok" in out) || !out.ok) throw new Error("history failed");
-          return out.value.landed === true;
+          return out.value.mergedPull;
         }),
       );
-    expect(await all()).toEqual([
-      true,
-      true,
-      false,
-      false,
-      false,
-      false,
-      false,
-    ]);
+    expect(await all()).toEqual([1, 2, 3, 4, undefined, undefined, undefined]);
     // Taken back by a force push.
     await moved(14, 15, 1);
-    expect((await all()).includes(true)).toBe(false);
+    expect((await all()).every((n) => n === undefined)).toBe(true);
   });
 
   it("hands the engine a history's filters, each kept answer its own, and refuses what isn't one (githost#840)", async () => {

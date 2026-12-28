@@ -28,6 +28,7 @@ import {
   goalRefs,
   saidRefs,
   ledAsLeft,
+  waitsSince,
   LEFT_SHOWN_MS,
   leftOf,
   openedReadable,
@@ -53,8 +54,11 @@ import * as HomeRest from "@githost/rest/home";
 import {
   doneBeside,
   doneOf,
+  askedBeside,
   jobsBeside,
   jobsOf,
+  leftJobsOf,
+  type LeftJob,
   type Done,
   type DoneJob,
 } from "./done.ts";
@@ -128,6 +132,10 @@ export interface Home {
   readonly failing: readonly Failing[] | Unread;
   /** What the viewer's agents finished since that they can use now (./to-try.ts), a few. */
   readonly toTry: readonly ToTry[];
+  /** What's done of all the viewer asked for themselves, the last week's too, past what Home lists. */
+  readonly yoursDone: readonly (Done | DoneJob)[];
+  /** And what they asked for that ended without being done. */
+  readonly yoursLeft: readonly LeftJob[];
   /** What else got done since, newest first: issues closed in repositories the viewer reads now, and what they asked for themselves: a few (./done.ts). */
   readonly done: readonly (Done | DoneJob)[];
   /** How many more got done than `done` and `toTry` show: 0 for none, null where there are some and nobody counted them. */
@@ -188,6 +196,16 @@ export async function readHome(
   const teams = readsOf(s);
   // A page left open all night asks again for itself, and still "since you last looked" is since they did (githost#746).
   const visit = opened ? orUnread(visitSince(s)) : Promise.resolve(undefined);
+  /** When Home tells from: 0 where that's simply where things stand. */
+  const from = visit.then(
+    (v) =>
+      sinceWhen(
+        back,
+        v === UNREAD ? undefined : v,
+        currentZone(),
+        Date.now(),
+      ) ?? 0,
+  );
   const [ready, seen, saying, totals, needs, version] = await Promise.all([
     orUnread(readReady(s, viewer)),
     visit,
@@ -195,23 +213,12 @@ export async function readHome(
     teams.then((t) => agentsSaid(s, t, viewer)),
     // And beside the words, once the visit says where "since" is, one call to each owner and their
     // names: what they spent, and what a merge got done since.
-    Promise.all([teams, visit]).then(([t, v]) =>
+    Promise.all([teams, from]).then(([t, since]) =>
       t.owners === null
         ? t.unread
           ? UNREAD
           : null
-        : orUnread(
-            totalsOf(
-              s,
-              t.owners,
-              sinceWhen(
-                back,
-                v === UNREAD ? undefined : v,
-                currentZone(),
-                Date.now(),
-              ) ?? 0,
-            ),
-          ),
+        : orUnread(totalsOf(s, t.owners, since)),
     ),
     teams.then((t) =>
       t.owners === null ? (t.unread ? UNREAD : null) : orUnread(needsOf(s)),
@@ -229,7 +236,7 @@ export async function readHome(
     totals === null || totals === UNREAD ? [] : totals.to_try.offers;
   // Where their agents asked them in a comment: those they lead, and those that somebody else started.
   const places = [
-    ...saying.led.agents.flatMap(
+    ...[...saying.led.agents, ...saying.led.asked].flatMap(
       (a) => onOf(a.ask?.repoId ?? null, a.ask?.thing ?? null) ?? [],
     ),
     ...(needs === null || needs === UNREAD ? [] : placesAsked(needs)),
@@ -247,6 +254,8 @@ export async function readHome(
     totals === null || totals === UNREAD ? [] : totals.done.closed;
   const askedFor =
     totals === null || totals === UNREAD ? [] : totals.asked_for.jobs;
+  const askedLeft =
+    totals === null || totals === UNREAD ? [] : totals.asked_for.left;
   const mergeOf = (o: (typeof offers)[number]): number | null =>
     o.pull_number ??
     closings.find(
@@ -267,8 +276,10 @@ export async function readHome(
         ...told.map((a) => a.agentId),
         ...offers.map((o) => o.author_id),
         ...askedFor.map((j) => j.agent_id),
+        ...askedLeft.map((j) => j.agent_id),
         ...saying.led.finished.map((a) => a.agentId),
         ...saying.led.sentBack.map((a) => a.agentId),
+        ...saying.led.asked.map((a) => a.agentId),
         ...saying.led.away.flatMap((c) => [
           ...c.agents,
           ...(c.name === null && c.of !== null ? [c.of] : []),
@@ -286,7 +297,9 @@ export async function readHome(
               : totals.failing.repository_ids),
             ...told.flatMap((a) => a.said?.issue?.repoId ?? []),
             // What one that has said nothing opened: its row says so in place of words.
-            ...saying.led.agents.flatMap((a) => a.opened?.repoId ?? []),
+            ...[...saying.led.agents, ...saying.led.asked].flatMap(
+              (a) => a.opened?.repoId ?? [],
+            ),
             // What one left open with nobody asked to look at it.
             ...saying.led.agents.flatMap((a) => a.unasked?.repoId ?? []),
             // Where one that says it's done, and gave nothing that shows it, last pushed.
@@ -317,11 +330,16 @@ export async function readHome(
             ...saying.led.agents,
             ...saying.led.finished,
             ...saying.led.sentBack,
+            ...saying.led.asked,
           ]),
-          ...saidRefs([...saying.led.agents, ...saying.led.sentBack]),
+          ...saidRefs([
+            ...saying.led.agents,
+            ...saying.led.sentBack,
+            ...saying.led.asked,
+          ]),
           // What the rest that wait were asked for may be an issue, which its title says.
           ...[...saying.led.askedFor.values()].flatMap(
-            (sentence) => onlyRef(sentence) ?? [],
+            ({ sentence }) => onlyRef(sentence) ?? [],
           ),
         ].map((issue) => ({ text: "", issue })),
         {
@@ -334,7 +352,7 @@ export async function readHome(
                 : [{ repoId: o.repository_id, number }];
             }),
             // What a row says its agent opened may be closed since.
-            ...saying.led.agents.flatMap((a) =>
+            ...[...saying.led.agents, ...saying.led.asked].flatMap((a) =>
               a.said !== null || a.opened === null
                 ? []
                 : [{ repoId: a.opened.repoId, number: a.opened.number }],
@@ -353,22 +371,25 @@ export async function readHome(
   const names =
     readable === UNREAD ? new Map<number, string>() : readable.names;
 
-  const done =
+  const closed =
     totals === null || totals === UNREAD
       ? []
       : doneOf(totals.done.closed, names);
-  const jobs = jobsBeside(
-    jobsOf(
-      askedFor,
-      names,
-      (id) => {
-        const { type, login } = who(id);
-        return type === "Bot" ? login : undefined;
-      },
-      origin,
-    ),
-    done,
-  );
+  const agentLogin = (id: number): string | undefined => {
+    const { type, login } = who(id);
+    return type === "Bot" ? login : undefined;
+  };
+  const theirs = jobsOf(askedFor, names, agentLogin, origin);
+  const alone = jobsBeside(theirs, closed);
+  // The last week's come too, for the list of all they asked for (./yours.ts): only what's since is news.
+  const since = await from;
+  const jobs = alone.filter((j) => j.at > since);
+  const moreJobs =
+    totals !== null &&
+    totals !== UNREAD &&
+    totals.asked_for.more &&
+    alone.length === jobs.length;
+  const done = askedBeside(closed, theirs);
   const toTry = toTryOf(
     offers,
     names,
@@ -416,6 +437,22 @@ export async function readHome(
     since: doneSince(a.said, links),
     pushed: pushedReadable(a.pushed, names),
   }));
+  const asking = issuesReadable(saying.led.asked, names)
+    .map((a) =>
+      goalAnswered(
+        ledAsLeft(a, asked, s.viewerId, inMessage.get(a.agentId) ?? null),
+        links,
+        s.viewerId,
+        origin,
+      ),
+    )
+    // One that still waits for the viewer has its row among those that do.
+    .filter((a) => waitsSince(a) === null && a.goal?.state !== "done")
+    .map((a) => ({
+      ...goalNamed(a, links),
+      since: doneSince(a.said, links),
+      opened: openedReadable(a.opened, names, links),
+    }));
   const needing =
     needs === null || needs === UNREAD
       ? needs
@@ -442,13 +479,15 @@ export async function readHome(
       messages,
       answered,
       askedFor: new Map(
-        [...saying.led.askedFor].map(([id, sentence]) => {
+        [...saying.led.askedFor].map(([id, { sentence, byYou, setAt }]) => {
           const words = goalWords(sentence, links);
           return [
             id,
             {
               sentence: words,
               ...(words === sentence ? {} : { titled: true as const }),
+              byYou,
+              ...(setAt === undefined ? {} : { setAt }),
             },
           ] as const;
         }),
@@ -480,6 +519,7 @@ export async function readHome(
       agents: led,
       finished,
       sentBack,
+      asked: asking,
       askedIn: names,
     },
     agentsUnread: saying.unread,
@@ -487,13 +527,13 @@ export async function readHome(
     orders,
     failing: readable === UNREAD ? UNREAD : readable.failing,
     toTry,
+    yoursDone: [...done.filter((d) => d.asked !== undefined), ...alone],
+    yoursLeft: leftJobsOf(askedLeft, agentLogin),
     ...doneBeside(
       done,
       jobs,
       toTry,
-      totals !== null &&
-        totals !== UNREAD &&
-        (totals.done.more || totals.asked_for.more),
+      totals !== null && totals !== UNREAD && (totals.done.more || moreJobs),
     ),
     finished: {
       count: offeredAlone.length + done.length + jobs.length,
@@ -501,7 +541,7 @@ export async function readHome(
       more:
         totals !== null &&
         totals !== UNREAD &&
-        (totals.done.more || totals.to_try.more || totals.asked_for.more),
+        (totals.done.more || totals.to_try.more || moreJobs),
     },
     fix:
       version === null || version === UNREAD

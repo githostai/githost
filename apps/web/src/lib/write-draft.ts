@@ -16,6 +16,8 @@ export interface WriteDraft {
   tab: string;
   /** Its box's id (lib/sent.ts): sent again with it, these words go once. */
   id?: string | undefined;
+  /** A page wrote these words for them (`offer`), and they've changed nothing in them. */
+  offered?: boolean | undefined;
 }
 
 type Store = Pick<
@@ -47,7 +49,8 @@ const parse = (s: string | null): WriteDraft | undefined => {
       typeof d.text === "string" &&
       typeof d.title === "string" &&
       typeof d.tab === "string" &&
-      (d.id === undefined || typeof d.id === "string")
+      (d.id === undefined || typeof d.id === "string") &&
+      (d.offered === undefined || typeof d.offered === "boolean")
       ? (d as WriteDraft)
       : undefined;
   } catch {
@@ -67,6 +70,29 @@ export function kept(
 ): WriteDraft | undefined {
   const d = parse(store.getItem(PREFIX + at));
   return d?.login === login ? d : undefined;
+}
+
+/**
+ * Words for `login` to send from the message box at `at`, unless they've typed something there themselves. Ones offered
+ * before and still as they were gain a line, as both hold.
+ */
+export function offer(
+  store: Store,
+  at: string,
+  login: string,
+  text: string,
+): void {
+  const had = kept(store, at, login);
+  if (had !== undefined && had.offered !== true) return;
+  const lines = had?.text.split("\n") ?? [];
+  if (lines.includes(text)) return;
+  keep(store, at, {
+    login,
+    text: [...lines, text].join("\n"),
+    title: "",
+    tab: "message",
+    offered: true,
+  });
 }
 
 /** Whether `texts` are what's kept in the box on the page at `pathname`. */

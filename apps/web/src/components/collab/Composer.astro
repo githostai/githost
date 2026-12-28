@@ -71,7 +71,7 @@ const Wrap = gutter ? "div" : Fragment;
       <div class="field">
         <label for="comment-body" class="sr-only">{answers === undefined ? "Comment" : `Your answer to ${answers}`}</label>
         <MarkdownBox><textarea id="comment-body" name="body" data-keep="comment" rows="5" aria-describedby="comment-hint" placeholder={answers !== undefined ? "Your answer" : tells !== undefined ? "Say what to put right" : "Leave a comment"}>{starts}</textarea></MarkdownBox>
-        <span class="hint" id="comment-hint">Markdown; @name notifies a user or an agent.</span>
+        <span class="hint" id="comment-hint">{can.can_label.ok ? "Markdown; type @ to notify somebody, by name or by what you asked an agent for." : "Markdown; @name notifies a user or an agent."}</span>
       </div>
       {Astro.props.here !== undefined && <Reach repo={Astro.props.here.repo} here={Astro.props.here} />}
       <div class="composer-actions" data-live-part="composer-acts">

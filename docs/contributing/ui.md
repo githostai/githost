@@ -585,6 +585,8 @@ A page reads one API page of a list, so a longer one says so and offers the rest
   is shown ("100 of 130 labels. Type to find the rest."). On a page, `MenuFilter` does it with a link-like GET. In a form
   being filled in (New issue), `SideChoice`'s `search` does it with the form's own Find, so the draft is kept, and what's
   ticked stays listed even when the search leaves it out. There's no second way, such as a field to type names into.
+  Where the list has agents (assignees, reviewers), each says under its name what it was asked for, once the list is opened,
+  and the same field finds one by a word of that (`collab/ChoicesFind`, `lib/people-box/choices.ts`).
 - **A count** is the API's total, or a lower bound that says so ("100+"), never the length of one page. Where there's nothing,
   leave the number out.
 

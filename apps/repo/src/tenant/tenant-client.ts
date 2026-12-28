@@ -1929,6 +1929,16 @@ async function waitingOfAgent(
   ).json<Waiting.Waiting>();
 }
 
+/** `GET /waiting/answers` (mcp, for the agent acting), at its home: who says the goal it set is done and waits for its answer. */
+async function answersOwed(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+): Promise<Waiting.Answers> {
+  return (
+    await callTenant(access, ref, "GET", "/waiting/answers")
+  ).json<Waiting.Answers>();
+}
+
 /** `GET /statuses/beside` (as `GET /statuses/around`): what its maker's agents said, newest first. */
 async function statusesBesideAgent(
   access: Tenant.DomainAccess,
@@ -3380,6 +3390,7 @@ export {
   statusSinceOfAgent as statusSince,
   statusesAroundAgent as statusesAround,
   statusesBesideAgent as statusesBeside,
+  answersOwed,
   waitingOfAgent as waiting,
   closeQuestions,
   tenantWaitsForKey as waitsForKey,

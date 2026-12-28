@@ -17,6 +17,7 @@
 import { foldedOf, isWrong, moreWords, type Trouble } from "../../lib/home/answer";
 import { FAILING_SHOWN, failedAt, failedWhen, failingTitle, failsLonger, fixWaiting, newerSaid, othersSaid, runsSaid, type Failing } from "../../lib/home/failing";
 import { agentPath, codespaceSecretsPath, issuePath, needsPath, pullPath, runnersPath, sessionsPath, whoFixesPath } from "../../lib/format";
+import { gist } from "../../lib/feedrows";
 import Icon from "../Icon.astro";
 import IdentityMark from "../IdentityMark.astro";
 import Time from "../Time.astro";
@@ -26,9 +27,12 @@ interface Props {
   failing?: readonly Failing[];
   /** What each agent last said, by login: its words alone (lib/status-html.ts statusWords). */
   said: ReadonlyMap<string, string>;
+  /** What the reader asked for themselves that isn't done yet, by whom they asked, by login: "its goal" alone told nobody that it was theirs (githost#1130). */
+  asked?: ReadonlyMap<string, string>;
 }
 const { troubles, said } = Astro.props;
 const failing = Astro.props.failing ?? [];
+const askedOf = (t: Trouble) => (t.agent === null ? undefined : Astro.props.asked?.get(t.agent));
 const branchesShown = failing.slice(0, FAILING_SHOWN);
 const branchesMore = failing.length - branchesShown.length;
 /** How many the quiet line names. */
@@ -107,7 +111,10 @@ const groups = foldedOf(entered);
           <li class="tr-one">
             <span class:list={["tr-tile", quiet(t) && "quiet"]}><Icon name={quiet(t) ? "clock" : "alert"} /></span>
             <div class="tr-main">
+              <div class="tr-what">
               <h3>{t.title}</h3>
+              {askedOf(t) !== undefined && <p class="tr-asked">You asked: <q>{gist(askedOf(t) ?? "", 160)}</q></p>}
+              </div>
               <p class="tr-why"><Time at={Date.parse(t.incident.since)} format="words" />.{t.detail !== null && <>{" "}{t.detail}</>}</p>
               {t.agent !== null && words !== undefined && (
                 <p class="tr-said ink-links"><a href={agentPath(t.agent)}><IdentityMark name={t.agent} kind="agent" size={16} /> {nameOf(t.agent)}</a> was on: “{words}”</p>
@@ -132,6 +139,7 @@ const groups = foldedOf(entered);
   .tr-tile.quiet { background: var(--bg-neutral); color: var(--fg-muted); }
   .tr-main { min-width: 0; display: flex; flex-direction: column; gap: var(--space-pair); }
   .tr-main h3 { margin: 0; font-size: var(--text-body); font-weight: var(--fw-semibold); line-height: 1.4; overflow-wrap: anywhere; }
+  .tr-what { display: flex; flex-direction: column; gap: var(--space-pair); min-width: 0; }
   .tr-main p { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
   .tr-why::first-letter { text-transform: uppercase; }
   .tr-main .tr-said { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }

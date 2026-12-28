@@ -11,6 +11,7 @@
 // names, repositories; 4 on a refused cursor), accountTokens 1; agentProfile 13 at most (see
 // there); the POSTs 2 (the directory's login, then the agent's or the person's Account).
 
+import { nearlySame } from "@githost/directory/tokens";
 import * as AccountClient from "@githost/auth/account-client";
 import type * as AgentGoal from "@githost/auth/goal";
 import { parseGoal } from "../goal";
@@ -560,8 +561,32 @@ export interface AgentRetired {
   readonly work: LeftWork | null;
 }
 
+/** How long something asked and over stays first on the agent's page: as long as Home keeps what was finished. */
+const ASKED_KEPT_MS = 7 * 86_400_000;
+
 /** How long what an agent is for may be (auth's Account.MAX_BIO). */
 export const BIO_MAX = 160;
+
+/** One thing the viewer asked of an agent, once that was over. */
+export interface AskedOnce {
+  readonly sentence: string;
+  readonly issue: AgentGoal.Issue | null;
+  readonly setAt: number;
+  readonly version: number;
+  readonly claimedAt: number | null;
+  readonly ended: AgentGoal.Asked["ended"];
+  /** The viewer ended it themself. */
+  readonly byYou: boolean;
+  readonly endedAt: number;
+  /** The answer that ended it, or the last one it had. */
+  readonly call: {
+    readonly verdict: "done" | "not_yet";
+    readonly by: string;
+    readonly at: number;
+    readonly reason: string;
+    readonly pull: StatusRef | null;
+  } | null;
+}
 
 export interface AgentProfile {
   readonly agent: DirectoryAgent;
@@ -630,6 +655,8 @@ export interface AgentProfile {
     readonly reason: string;
     /** Nobody pressed Done or Not yet: this is the pull request they merged, or asked for changes on (githost#1038). */
     readonly pull: StatusRef | null;
+    /** What the agent gave as showing it when it was judged. */
+    readonly evidence: readonly AgentGoal.Evidence[];
     /** Which setting of the goal it judged: a later answer names it. */
     readonly version: number;
     /** The viewer may answer after it. */
@@ -640,6 +667,13 @@ export interface AgentProfile {
       readonly issue: AgentGoal.Issue | null;
     } | null;
   } | null;
+  /**
+   * What the viewer last asked of it themself, where that isn't its goal now, and how it ended: only a week of it, as
+   * Home keeps what was finished (githost#1130). Null where there's none, or it's not theirs to read.
+   */
+  readonly asked: AskedOnce | null;
+  /** The few they asked it before that, or before its goal now where that's theirs, as long as `asked` is kept. */
+  readonly askedBefore: readonly AskedOnce[];
   /** The person at the top of its chain is no longer in its organization: which one, and whether the viewer may take it over. */
   readonly stopped: { readonly org: string; readonly mayTake: boolean } | null;
   /** Someone stopped it (its Stop): on the overview, what that did; null when nobody has. */
@@ -1296,6 +1330,30 @@ async function profileOf(
   const goal = sentenceNamed(
     shown === null ? null : { ...shown, sentence: shown.sentence ?? "" },
   );
+  const stillShown = (a: AgentGoal.Asked): boolean =>
+    Date.now() - a.endedAt < ASKED_KEPT_MS;
+  const askedOnce = sentenceNamed(goalView?.asked ?? null);
+  const askedLately =
+    askedOnce !== null && stillShown(askedOnce) ? askedOnce : null;
+  // One they only put in other words is there already, as what came after it.
+  const askedToo = (goalView?.askedBefore ?? [])
+    .flatMap((x) => sentenceNamed(x) ?? [])
+    .filter(
+      (x, n, all) =>
+        stillShown(x) &&
+        ![askedLately, goal, ...all.slice(0, n)].some(
+          (y) =>
+            y !== null &&
+            (x.issue === null
+              ? y.issue === null && nearlySame(x.sentence, y.sentence)
+              : x.issue.repository === y.issue?.repository &&
+                x.issue.number === y.issue.number),
+        ),
+    );
+  const askedAll = [
+    ...(askedLately === null ? [] : [askedLately]),
+    ...askedToo,
+  ];
   const calledOn: StatusRef | null =
     call?.pull === undefined
       ? null
@@ -1404,6 +1462,7 @@ async function profileOf(
     ...pullEntries.flatMap((e) => e.pull?.waitingOn.accounts ?? []),
     ...(goal === null ? [] : [goal.setBy]),
     ...(call === null ? [] : [call.by]),
+    ...askedAll.flatMap((x) => (x.call === null ? [] : [x.call.by])),
     ...made.flatMap((m) => Tenant.Standing.ofRow(m, now).who ?? []),
     ...needing.flatMap((m) => [
       ...(m.creatorId === null ? [] : [m.creatorId]),
@@ -1595,6 +1654,12 @@ async function profileOf(
       ...[
         ...shownRefs(shows ?? []),
         ...(calledOn === null ? [] : [calledOn]),
+        ...askedAll.flatMap((x) => [
+          ...(x.call?.pull === undefined ? [] : [x.call.pull]),
+          ...(x.issue === null
+            ? []
+            : [{ repo: x.issue.repository, number: x.issue.number }]),
+        ]),
       ].map((issue) => ({ text: "", issue })),
       ...saidOn.map((st) => ({ text: st.text, issue: namedOn(st.issue) })),
     ],
@@ -1720,10 +1785,13 @@ async function profileOf(
             at: call.at,
             reason: call.reason,
             pull: calledOn,
+            evidence: call.evidence,
             version: call.version,
             mayCall: goalView?.mayCall ?? false,
             met,
           },
+    asked: askedLately === null ? null : askedAs(askedLately, loginOf),
+    askedBefore: askedToo.map((x) => askedAs(x, loginOf)),
     stopped:
       creatorLeft === null
         ? null
@@ -1748,7 +1816,7 @@ async function profileOf(
     role: roleNow !== null && reads(roleNow.program) ? roleNow : null,
     resting: restShown(
       restReviewed(
-        restAsLeft(rest, inInbox.asked, s.viewerId, inInbox.answered),
+        restAsLeft(rest, inInbox.asked, s.viewerId, agent.id, inInbox.answered),
         pullEntries.flatMap(({ repoId, number, state, pull }) =>
           pull === null
             ? []
@@ -2613,7 +2681,7 @@ export async function agentRestore(
  * has no issue of its own is read as that issue, with what's said after it for its sentence: the goal
  * line names an issue only to a reader who reads its repository.
  */
-function sentenceNamed<
+export function sentenceNamed<
   G extends { sentence: string; issue: AgentGoal.Issue | null },
 >(goal: G | null): G | null {
   if (goal === null || goal.issue !== null) return goal;
@@ -2622,3 +2690,22 @@ function sentenceNamed<
   const issue = { repository: named.repo, number: named.number };
   return { ...goal, issue, sentence: named.text ?? "" };
 }
+
+/** One thing the viewer asked, with whoever answered it by login. */
+const askedAs = (
+  a: AgentGoal.Asked,
+  loginOf: (id: number) => string,
+): AskedOnce => ({
+  ...a,
+  call:
+    a.call === null
+      ? null
+      : {
+          ...a.call,
+          by: loginOf(a.call.by),
+          pull:
+            a.call.pull === undefined
+              ? null
+              : { repo: a.call.pull.repo, number: a.call.pull.number },
+        },
+});

@@ -48,6 +48,11 @@ interface WatchDone {
   readonly how: string;
   /** Who did it, as the record has it. */
   readonly by: Repo.Actor | null;
+  /**
+   * For a commit that went live: the site's address, as its deployment gave it; "" where it gave none. Absent for any
+   * other answer (githost#1138).
+   */
+  readonly site?: string | undefined;
 }
 
 /** What stood in an environment as somebody asked to wait for a commit there, and what came of it if it has the commit. */
@@ -56,6 +61,8 @@ interface WatchSeen {
   /** The one judged; undefined where there was none, or it couldn't be. */
   readonly deploymentId: number | undefined;
   readonly done: WatchDone | undefined;
+  /** The newest build that was to deploy there, where it ended before it did. */
+  readonly unsent: number | undefined;
 }
 
 /** Which watch: its watcher and the id they named it. */

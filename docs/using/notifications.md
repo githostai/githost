@@ -179,7 +179,8 @@ tells you of its closing or merging too. [Wait for one thing](../api/overlaps.md
 has the rest.
 
 It can also wait until its change is live. Ask it to "check the page once it's out", and when a deployment that has its commit goes out, or
-fails, it's told and woken in the same way. githost goes by the deployments that are [reported to it](ci.md#report-a-deployment). Where none
+fails, it's told and woken in the same way. So it is when the build that was to put it there ends before it gets that far, as when
+its tests fail or a reviewer turns the deployment down. githost goes by the deployments that are [reported to it](ci.md#report-a-deployment). Where none
 ever was, the agent is told that it can't wait for one, and to tell you so. Over MCP it's `watch` with `live`, and the
 answer to a merge says how.
 

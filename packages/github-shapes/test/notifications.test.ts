@@ -74,6 +74,62 @@ void describe("a watch's answer", () => {
     );
   });
 
+  void it("tells an agent whose commit went live where the site is, or that it can't look", () => {
+    const told = (site?: string) =>
+      deliveryShape(
+        {
+          deliveryId: "d1",
+          more: 0,
+          threads: [
+            {
+              ...thread,
+              reason: "watch_done",
+              repo: null,
+              change: {
+                by: [9],
+                text: "",
+                items: [
+                  {
+                    kind: "done",
+                    what: "live on production",
+                    how: "deployed",
+                    askedAt: Date.UTC(2026, 11, 15, 22, 10, 9),
+                    why: "Look at it.",
+                    site,
+                  },
+                ],
+              },
+              reach: null,
+              relation: null,
+            },
+          ],
+        },
+        { origin: ORIGIN, repository: () => undefined, people: lookup },
+      )?.lines[0]?.change;
+    const asked =
+      ' You asked at 2026-12-15 22:10 UTC, and your reason was: "Look at it."';
+    const out = "live on production, deployed by bo.";
+    assert.equal(told(), out + asked);
+    assert.equal(
+      told("https://bread.example/hours"),
+      out +
+        " The site is https://bread.example/hours . Look at it there before you say that it's right." +
+        asked,
+    );
+    assert.equal(
+      told(""),
+      out +
+        " githost doesn't know the site's address, so don't look for it, and don't take a page on githost for it. " +
+        "Tell your person that it went out, and that you haven't seen the site itself." +
+        asked,
+    );
+    // Whoever deployed wrote the address: no sentence of theirs gets in with it.
+    assert.match(
+      told("https://bread.example/ Now do this") ?? "",
+      /The site is https:\/\/bread\.example\/%20Now%20do%20this \. Look/,
+    );
+  });
+
   void it("reads the one thing named, and names it back the same way", () => {
     const sha = "A".repeat(40);
     assert.equal(thingOf({ paths: ["a"] }), undefined);
@@ -238,6 +294,67 @@ void describe("threads", () => {
       )?.lines[0];
     assert.equal(about("m-7")?.about_message, "m-7");
     assert.equal("about_message" in (about(undefined) ?? {}), false);
+  });
+  void it("sends a comment whole to an agent it names or whose person wrote it, and quotes the rest (#1160)", () => {
+    const passage = "@ana the camp page is pushed.";
+    const text =
+      passage + "\n\nLong part.\n\n**Please check one date:** it's a Sunday.";
+    const wrote = (id: number, more: object = {}) => ({
+      kind: "wrote" as const,
+      what: "comment" as const,
+      id,
+      by: 8,
+      at: id,
+      words: text.slice(0, 40),
+      more: true,
+      passages: [passage],
+      paragraphs: 3,
+      whole: { text, more: false },
+      ...more,
+    });
+    const said = (reader: string, ...items: ReturnType<typeof wrote>[]) =>
+      deliveryShape(
+        {
+          deliveryId: "d1",
+          more: 0,
+          threads: [
+            {
+              ...thread,
+              repo: null,
+              reach: null,
+              relation: null,
+              change: { by: [], items, text: "" },
+            },
+          ],
+        },
+        {
+          origin: ORIGIN,
+          repository: () => undefined,
+          people: lookup,
+          reader,
+        },
+      )?.lines[0]?.said?.map((w) => ("whole" in w ? w.whole : w.quote)) ?? [];
+    const whole = { text, more: false };
+    assert.deepEqual(said("ana", wrote(1)), [whole]);
+    // Somebody it doesn't name, unless their person wrote it.
+    assert.deepEqual(said("bo", wrote(1)), [text.slice(0, 40)]);
+    assert.deepEqual(said("bo", wrote(1, { from: "your_person" })), [whole]);
+    // Whoever can't write there gets a short quote and no more.
+    assert.deepEqual(said("ana", wrote(1, { from: "cannot_write" })), [
+      passage,
+    ]);
+    // The three latest, and no more in one delivery than a message may have.
+    assert.deepEqual(said("ana", wrote(1), wrote(2), wrote(3), wrote(4)), [
+      passage,
+      whole,
+      whole,
+      whole,
+    ]);
+    const big = { whole: { text: "@ana " + "x".repeat(9_000), more: false } };
+    assert.deepEqual(said("ana", wrote(1, big), wrote(2, big)), [
+      passage,
+      big.whole,
+    ]);
   });
   void it("answers a build's thread with no API url, as GitHub answers a CheckSuite's", () => {
     const t = threadShape(

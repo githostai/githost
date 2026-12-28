@@ -60,7 +60,8 @@ async function standingOf(
  * What each of `people` is to this agent, as standingOf would find them had they asked by hand, or
  * null for one who couldn't start it: an agent in its chain; its person owner; for an organization's,
  * an owner of it, or a member in the agent's chain (one call for them all). A site administrator
- * counts for nothing here: a mod borrows no one's administration. For a mod's start (startByMod).
+ * counts for nothing here: a mod borrows no one's administration. For a mod's start (startByMod), and an assignment's.
+ * SessionOps' isReader is the same rule, and what New issue says before an agent is assigned rests on that.
  */
 async function standingsOf(
   access: Account.ContextAccess,

@@ -2167,10 +2167,11 @@ const TENANT_ROUTES: readonly Route[] = [
     // GET /agents/spend's 127, the team's month (1), what got done (githost#218): OutcomesOps.READ_ROWS, 82, and what
     // there is to try (githost#716): OutcomesOps.TRY_ROWS, 100. And the month's machines: the limits,
     // what was charged and what runs now by size, at most 8. And the failing default branches (githost#157): 10.
-    // What the caller asked for that's done (githost#1154): AskedForOps.DONE_ROWS, 100.
-    rows: { read: 428, written: 0 },
+    // What the caller asked for that's done (githost#1154): AskedForOps.DONE_ROWS, 320. And that ended without being
+    // done (githost#1130): AskedForOps.LEFT_ROWS, 160.
+    rows: { read: 808, written: 0 },
     summary:
-      "Home's read 2, what got done since and what there is to try since, in one call: {spend, month, done, askedFor, toTry, machines, failing}, `spend` as GET /agents/spend?at= answers it, `month` what was spent on each day between ?month= bounds (2 to 31; none asked for, none told), `askedFor` what the caller set as a goal themselves that was called done since, whichever agent had it, and `machines` what cloud machines cost this month, {period, usedMicros}, and `failing` the repositories whose default branch is failing, by id. The Tenant's owners.",
+      "Home's read 2, what got done since and what there is to try since, in one call: {spend, month, done, askedFor, toTry, machines, failing}, `spend` as GET /agents/spend?at= answers it, `month` what was spent on each day between ?month= bounds (2 to 31; none asked for, none told), `askedFor` what the caller set as a goal themselves that was called done since, or in the last week where that's longer, whichever agent had it, and `askedFor.left` what they set in the last week that ended without being done, and `machines` what cloud machines cost this month, {period, usedMicros}, and `failing` the repositories whose default branch is failing, by id. The Tenant's owners.",
   },
   {
     aspect: "listing",
@@ -2197,6 +2198,7 @@ const TENANT_ROUTES: readonly Route[] = [
     // What the caller was last told waits for them, in one row, the at most 20 agents it names, by key, and at most MAX_LED of those
     // looked at as the ones past the LED_SCAN are (githost#1124).
     // The at most 3 * MAX_LED agents the caller sent back, by index, and at most MAX_LED of them listed as the led are (githost#1142).
+    // The newest ASKED_SCAN on a goal the caller set, one row each by index, and at most MAX_LED of them listed as the led are (githost#1130).
     rows: {
       read:
         812 +
@@ -2212,12 +2214,14 @@ const TENANT_ROUTES: readonly Route[] = [
         20 +
         6 * (11 + 4 + 1 + 4 + 2 * 20 + 40) +
         3 * 6 +
-        6 * (11 + 4 + 1 + 4 + 2 * 20 + 40),
+        6 * (11 + 4 + 1 + 4 + 2 * 20 + 40) +
+        40 +
+        6 * 11,
       written: 0,
       each: { read: 11, written: 0, most: 100 },
     },
     summary:
-      "Home's read of the agents, in one call: {said, led}. `said` is GET /statuses/latest?creatorId=&limit= as that answers it, for whoever may read it; `led` the agents that answer to the caller directly, of the newest LED_SCAN and those past them that rest on what the caller wrote within the week: those asking the caller, then those that wrote to the caller and stopped, then those the caller wrote to within the day, then those at work, then whoever spoke last, with `quiet` the stopped or done ones still a day and more, counted and not shown, and `finished` those not among them, whoever leads them, whose goal the caller set or merged and a merge made done within the week, the latest first, and `sentBack` those not among them, whoever leads them, whose goal is still open after the caller said not yet, however long ago, and `away` those on a computer that's been offline a day or more with a goal still open or a message of the caller's unread, and `opened` what each that has never said anything opened here (its newest open pull request, or else the newest), where the caller may read it, `unasked` the newest open pull request that nobody was asked to look at of each that stopped, at most MAX_LED more agents than the rest, where the caller may read it, `pushed` what each that says its goal is done, with nothing given that shows it, last merged itself, or else pushed to a branch, since it was asked, where the caller may call it done and read it, and what each whose goal is still open after the caller said not yet has made since then, `askedFor` the goal of each looked at that waits for the caller and isn't among them, and `teams` whether anybody below each is at work; each as GET /agents/listing has it, and whether there are more.",
+      "Home's read of the agents, in one call: {said, led}. `said` is GET /statuses/latest?creatorId=&limit= as that answers it, for whoever may read it; `led` the agents that answer to the caller directly, of the newest LED_SCAN and those past them that rest on what the caller wrote within the week: those asking the caller, then those that wrote to the caller and stopped, then those the caller wrote to within the day, then those at work, then whoever spoke last, with `quiet` the stopped or done ones still a day and more, counted and not shown, and `finished` those not among them, whoever leads them, whose goal the caller set or merged and a merge made done within the week, the latest first, and `sentBack` those not among them, whoever leads them, whose goal is still open after the caller said not yet, however long ago, and `asked` the newest not among any of those, whoever leads them, on a goal the caller set that isn't done yet, and `away` those on a computer that's been offline a day or more with a goal still open or a message of the caller's unread, and `opened` what each that has never said anything opened here (its newest open pull request, or else the newest), where the caller may read it, `unasked` the newest open pull request that nobody was asked to look at of each that stopped, at most MAX_LED more agents than the rest, where the caller may read it, `pushed` what each that says its goal is done, with nothing given that shows it, last merged itself, or else pushed to a branch, since it was asked, where the caller may call it done and read it, and what each whose goal is still open after the caller said not yet has made since then, `askedFor` the goal of each looked at that waits for the caller and isn't among them, and `teams` whether anybody below each is at work; each as GET /agents/listing has it, and whether there are more.",
   },
   {
     aspect: "listing",
@@ -2684,6 +2688,17 @@ const TENANT_ROUTES: readonly Route[] = [
     // At its home, 32 at most, and a row for each agent it wrote to or mentioned. At another owner's, each repository named is checked once, about 5 rows and a
     // few more for the agent's person: 50 measured for the 8 mentions' alone, and 5 pull requests' besides.
     rows: { read: 140, written: 0 },
+  },
+  {
+    aspect: "waiting",
+    method: "GET",
+    path: "/waiting/answers",
+    accepts: [service(["mcp"], "status")],
+    subrequests: 0,
+    summary:
+      "The agent acting, at its home: Waiting.Answers, the names of the agents that say the goal it set them is done and have no answer from it, the longest waiting first, at most 3. `goal_done` says them to a lead that calls its own goal done first. 404 for anyone but an agent.",
+    // agent_listing_claimed, and a row for each it names.
+    rows: { read: 12, written: 0 },
   },
   {
     aspect: "waiting",

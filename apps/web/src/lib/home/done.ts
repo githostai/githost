@@ -22,6 +22,10 @@ export interface Done {
   readonly see: { readonly href: string; readonly words: string } | null;
   /** What finished it, for whether that's online yet; null where githost knows of nothing. */
   readonly work: Finished | null;
+  /** The agent the reader asked for this themselves, by login: the row says so, as one of a job alone does (githost#1130). */
+  readonly asked?: string | undefined;
+  /** When they did. */
+  readonly askedAt?: number | undefined;
   /** When it was closed, in ms. */
   readonly at: number;
 }
@@ -42,6 +46,8 @@ export interface DoneJob {
    * the change, and was two presses away from it on the conversation (githost#1154). Null where its agent gave neither.
    */
   readonly shown: ShownPaths | null;
+  /** When it was asked, in ms. */
+  readonly askedAt: number;
   /** When it was called done, in ms. */
   readonly at: number;
 }
@@ -124,11 +130,72 @@ export function jobsOf(
             ? null
             : { repo, number: j.issue.number },
         shown: j.shown === null ? null : shownPaths(j.shown, origin),
+        askedAt: j.set_at,
         at: Date.parse(j.done_at),
       },
     ];
   });
 }
+
+/** What the reader asked an agent for that stopped being its job before it was done (githost#1130). */
+export interface LeftJob {
+  readonly title: string;
+  /** It among the goals its agent had. */
+  readonly href: string;
+  readonly agent: string;
+  readonly askedAt: number;
+  readonly ended: "replaced" | "retired" | "taken-away";
+  /** The reader gave its agent the job that took this one's place: they know, so nothing went wrong. */
+  readonly byYou: boolean;
+  /** Its agent had said that it was done. */
+  readonly claimed: boolean;
+  /** What the agent last said while it had the job. */
+  readonly said: string | null;
+}
+
+/** Those in `left` whose agent has a page, by its login. */
+export const leftJobsOf = (
+  left: HomeRest.Home["asked_for"]["left"],
+  loginOf: (id: number) => string | undefined,
+): LeftJob[] =>
+  left.flatMap((j): LeftJob[] => {
+    const agent = loginOf(j.agent_id);
+    return agent === undefined
+      ? []
+      : [
+          {
+            title:
+              j.issue === null || j.issue.title === ""
+                ? gist(j.words)
+                : j.issue.title,
+            href: goalSetPath(agent, j.set_at),
+            agent,
+            askedAt: j.set_at,
+            ended: j.ended,
+            byYou: j.by_you,
+            claimed: j.claimed,
+            said: j.said?.text ?? null,
+          },
+        ];
+  });
+
+/** The issue is what the job was, or was closed by the pull request or commit that showed it. */
+const sameWork = (j: DoneJob, d: Done): boolean =>
+  (j.issue?.repo === d.repo && j.issue.number === d.number) ||
+  (j.shown !== null &&
+    (j.shown.page === d.pull?.href || j.shown.page === d.see?.href));
+
+/** `done`, each with whom the reader asked for it, where it's one of their `jobs`. */
+export const askedBeside = (
+  done: readonly Done[],
+  jobs: readonly DoneJob[],
+): Done[] =>
+  done.map((d) => {
+    const job = jobs.find((j) => sameWork(j, d));
+    return job === undefined
+      ? d
+      : { ...d, asked: job.agent, askedAt: job.askedAt };
+  });
 
 /**
  * Those of `jobs` that no issue in `done` says already: that's the issue the job is, or it was closed by the same pull
@@ -137,16 +204,7 @@ export function jobsOf(
 export const jobsBeside = (
   jobs: readonly DoneJob[],
   done: readonly Done[],
-): DoneJob[] =>
-  jobs.filter(
-    (j) =>
-      !done.some(
-        (d) =>
-          (j.issue?.repo === d.repo && j.issue.number === d.number) ||
-          (j.shown !== null &&
-            (j.shown.page === d.pull?.href || j.shown.page === d.see?.href)),
-      ),
-  );
+): DoneJob[] => jobs.filter((j) => !done.some((d) => sameWork(j, d)));
 
 /**
  * The first few of `done`, and of the `jobs` that aren't in it (jobsBeside), that "Ready to use" doesn't show already, and how many that leaves: said once is enough, and

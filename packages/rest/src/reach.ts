@@ -70,6 +70,11 @@ interface AgentReach {
   readonly owner: string;
   readonly funder: string;
   readonly manage: boolean;
+  /**
+   * The viewer could start it by hand, so assigning it something starts it: also for an owner of its organization outside
+   * its chain, and no more for somebody in the chain who left the organization, where `manage` says otherwise.
+   */
+  readonly can_start: boolean;
   /** Its session is on its way up: it reads what's waiting as it starts. */
   readonly starting: boolean;
   /** `stopped` because someone stopped it, so it stays so until it's started again. */
@@ -258,6 +263,8 @@ async function agentReach(
     // Whose budget it spends: the agent that made it, else its person or organization.
     funder: creator ?? owner,
     manage: agentView.manage,
+    // Who may read its sessions and who may start it are one rule (auth's isReader and standingsOf), but for itself.
+    can_start: agentView.sees && viewer.accountId !== agent.id,
     starting: agentView.session?.state === "starting",
     halted: agentView.halted,
     starts_again: agentView.startsAgain,

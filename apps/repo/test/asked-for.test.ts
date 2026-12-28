@@ -10,7 +10,9 @@ import type { Principal } from "@githost/lib/claims";
 import { beforeAll, expect, it } from "vitest";
 import tables from "../migrations/asked-for/0001-tables.sql";
 import jobs from "../migrations/asked-for/0002-jobs.sql";
+import oldGone from "../migrations/asked-for/0003-old-gone.sql";
 import doneBySetter from "../migrations/asked-for-done/0001-index.sql";
+import leftBySetter from "../migrations/asked-for-left/0001-index.sql";
 import type * as AskedFor from "../src/tenant/asked-for/asked-for.ts";
 import * as AskedForOps from "../src/tenant/asked-for/asked-for-ops.ts";
 import * as AskedForSql from "../src/tenant/asked-for/asked-for-sql.ts";
@@ -529,8 +531,7 @@ it("fills itself from the goals an owner's agents have as it writes them after",
   await inOrg((sql) => {
     const written = kept(sql);
     expect(written.entries.length).toBeGreaterThan(10);
-    for (const table of ["asked_for", "asked_for_issue", "job", "job_words"])
-      sql.exec("DROP TABLE " + table);
+    for (const table of ["job", "job_words"]) sql.exec("DROP TABLE " + table);
     sql.exec(tables);
     // Left from a goal before, where a release that didn't write this ran in between.
     sql.exec(
@@ -539,6 +540,15 @@ it("fills itself from the goals an owner's agents have as it writes them after",
     );
     sql.exec(jobs);
     sql.exec(doneBySetter);
+    sql.exec(leftBySetter);
+    expect(kept(sql)).toEqual(written);
+    // The tables of the release before go in the one after, and leave this as it was.
+    sql.exec(oldGone);
+    expect(
+      sql
+        .exec("SELECT name FROM sqlite_master WHERE name LIKE 'asked_for%'")
+        .toArray(),
+    ).toEqual([]);
     expect(kept(sql)).toEqual(written);
   });
 });
@@ -1119,7 +1129,13 @@ it("tells Home what the reader asked for themselves that's done, whichever agent
       { kind: "pull_request", ref: "octo-org/held#9" },
     ],
   ]);
-  expect((await homeOf(owner, before + 1)).jobs).toHaveLength(1);
+  // Read again since, a week's are still there, and none from before that (githost#1130).
+  expect((await homeOf(owner, Date.now())).jobs).toHaveLength(2);
+  await finish("Tar the hull", {
+    ...doneBy(""),
+    at: Date.now() - 8 * 86_400_000,
+  });
+  expect((await homeOf(owner, Date.now())).jobs).toHaveLength(2);
   // One that's an issue goes by its title. A token for some of the repositories is told nothing of any of it.
   await deliver("repo", SHUT, titled(SHUT, 61, "Wind the orrery"));
   await finish("octo-org/shut#61", called(6));
@@ -1146,6 +1162,104 @@ it("tells Home what the reader asked for themselves that's done, whichever agent
   );
   expect(status, text).toBe(403);
   expect(text).not.toContain("orrery");
+});
+
+it("tells Home what the reader asked for that ended without being done, and how, so none drops out without a word (githost#1130)", async () => {
+  const at = Date.now() - 60_000;
+  const by = (
+    id: number,
+    words: string,
+    minutes: number,
+    more: Readonly<Record<string, unknown>> = {},
+  ) => now(goalOf(id, words), { setAt: at + minutes, ...more });
+  const ended = async (
+    words: string,
+    then: string | null,
+    during: Readonly<Record<string, unknown>> = {},
+    n = 1,
+  ): Promise<number> => {
+    const id = await agentOf([MINE], "Rest");
+    await deliver("account", id, by(id, words, n, during));
+    if (then !== null) await deliver("account", id, by(id, then, n + 20));
+    return id;
+  };
+  const other = await ended("Rig the ferry's lamps", "Coil the hawser");
+  // Whoever leads its agent gave it something else, which they didn't ask for.
+  const byLead = await agentOf([MINE], "Rest");
+  await deliver("account", byLead, by(byLead, "Weigh the spare chain", 4));
+  await deliver(
+    "account",
+    byLead,
+    by(byLead, "Oil the capstan", 24, { setBy: MINE }),
+  );
+  const claimed = await ended(
+    "Chart the sandbank",
+    "Coil the other hawser",
+    { state: "says_done" },
+    2,
+  );
+  const gone = await ended("Splice the anchor rope", null, {}, 3);
+  await deliver("account", gone, {
+    type: "account/retired",
+    accountId: gone,
+    at: at + 10,
+  });
+  // A word mended is the same request, still at work; and somebody else's is theirs.
+  await ended("Scrub the slipway steps today", "Scrub the slipway steps");
+  await ended("Paint the buoy", "Oil the winch", { setBy: MINE });
+  const { left } = await homeOf(owner, Date.now());
+  const mineOf = (left ?? []).filter((j) =>
+    [other, claimed, gone, byLead].includes(j.accountId),
+  );
+  expect(
+    mineOf.map((j) => [j.accountId, j.words, j.ended, j.claimed, j.byYou]),
+  ).toEqual([
+    [byLead, "Weigh the spare chain", "replaced", false, undefined],
+    [gone, "Splice the anchor rope", "retired", false, undefined],
+    [claimed, "Chart the sandbank", "replaced", true, true],
+    [other, "Rig the ferry's lamps", "replaced", false, true],
+  ]);
+  expect((left ?? []).map((j) => j.words).join()).not.toMatch(/slipway|buoy/);
+  await inOrg((sql) => {
+    const plan = sql
+      .exec<{ detail: string }>(
+        "EXPLAIN QUERY PLAN SELECT id FROM job j INDEXED BY job_left_by WHERE set_by < 1073741824 AND now = 0 " +
+          "AND state <> 'done' AND set_by = ? AND set_at > ? ORDER BY set_at DESC LIMIT ?",
+        1,
+        1,
+        1,
+      )
+      .toArray()
+      .map((r) => r.detail)
+      .join();
+    expect(plan).toContain("job_left_by");
+    expect(plan).not.toContain("TEMP B-TREE");
+  });
+});
+
+it("reads a few rows for those too, however many there are (githost#1130)", async () => {
+  const none = await ownRowsOf(org, () => homeOf(owner, Date.now()));
+  const team = await Promise.all(
+    Array.from({ length: 12 }, () => agentOf([MINE], "Rest")),
+  );
+  const from = Date.now() - 3_600_000;
+  await inOrg((sql) => {
+    sql.exec(
+      "INSERT INTO job (id, account_id, set_at, set_by, words, now, state) " +
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 3000) " +
+        "SELECT (?1 + i) * 512 + 400, ?2 + (i % 12), ?1 + i, ?3, 'Task number ' || i || ' of ' || (i * 7), 0, 'idle' FROM n",
+      from,
+      Math.min(...team),
+      A.person,
+    );
+  });
+  const { left, more } = await homeOf(owner, Date.now());
+  expect(left?.length).toBeLessThanOrEqual(10);
+  expect(more).toBe(true);
+  const all = await ownRowsOf(org, () => homeOf(owner, Date.now()));
+  console.log("LEFT JOBS", JSON.stringify({ none, all }));
+  expect(all.read - none.read).toBeLessThanOrEqual(AskedForOps.LEFT_ROWS);
+  expect(all.written).toBe(0);
 });
 
 it("reads a few rows for that, by its index, however many they've asked for (githost#1154)", async () => {
@@ -1184,7 +1298,7 @@ it("reads a few rows for that, by its index, however many they've asked for (git
   });
   const { jobs, more } = await homeOf(owner, before);
   expect(jobs.map((j) => j.words)).toEqual(
-    Array.from({ length: 8 }, (_, i) => "Job " + String(many - i)),
+    Array.from({ length: 30 }, (_, i) => "Job " + String(many - i)),
   );
   expect(more).toBe(true);
   const all = await cost();
@@ -1210,8 +1324,9 @@ it("costs what it declares with thousands of earlier jobs, and a handover what i
       A.person,
     );
     sql.exec(
-      "INSERT INTO job_words (rowid, asked, who) SELECT id, words, 'xwas c' || account_id || ' c' || ? FROM job WHERE set_at > 1000000",
+      "INSERT INTO job_words (rowid, asked, who) SELECT id, words, 'xwas c' || account_id || ' c' || ? FROM job WHERE set_at BETWEEN 1000001 AND 1000000 + ?",
       THEIRS,
+      many,
     );
   });
   const most = declared(TENANT_ROUTES, "GET", "/agents/asked-for").read;

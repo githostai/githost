@@ -32,6 +32,7 @@ const STILL_ON_FILE = "../components/agents/StillOn.astro";
 const STILL_HOLDS_FILE = "../components/agents/StillHolds.astro";
 const WORK_WORDS_FILE = "../components/agents/WorkWords.astro";
 const ONLINE_YET_FILE = "../components/collab/OnlineYet.astro";
+const ASK_ONLINE_FILE = "../components/collab/AskOnline.astro";
 const SIDE_PROJECTS_FILE = "../components/collab/SideProjects.astro";
 const LATE_FRONT_FILE = "../components/repo/LateFront.astro";
 const LATE_FORK_FILE = "../components/repo/LateFork.astro";
@@ -49,6 +50,7 @@ const ISLANDS = new Map([
   ["/_server-islands/StillHolds", STILL_HOLDS_FILE],
   ["/_server-islands/WorkWords", WORK_WORDS_FILE],
   ["/_server-islands/OnlineYet", ONLINE_YET_FILE],
+  ["/_server-islands/AskOnline", ASK_ONLINE_FILE],
   ["/_server-islands/LateFront", LATE_FRONT_FILE],
   ["/_server-islands/LateFork", LATE_FORK_FILE],
 ]);
@@ -236,7 +238,7 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/wiki/[...page].astro": 14, // a wiki page (lib/wiki.ts): the repository (2), its wiki's (2), the wiki's file list (1: where the page's file is), then at once the page rendered, _Sidebar.md, _Footer.md rendered and the page's last edit (4), and on Home and Recent edits, for a writer, the work saved and not published (1), plus the shell's fixed calls (2); the worst case is a page deleted from a folder, below; a save that overlaps: the first five, the save and whose the other was (7); one edit: the first five, its history, then the page before and after, rendered, and _Sidebar.md (9); two versions compared: those, and the edit the older one was (10); undoing one: the first five, the edit, the page before and after, and the save (9); a page that isn't there (no footer, as it shows under a page's text): the first five, _Renamed.md, _Sidebar.md, then at once the file's history at the root, the latest edits and commit search for its deletion, then, for a page that was in a folder, the deletion's files to find its path (11); renaming one: the first five, the save, the page read back if it was merged, _Sidebar.md, _Renamed.md, and the move (10)
   "[owner]/[repo]/tree.astro": 19, // on a fork, at the top, its parent and how the branch stands (3, lib/repo/forks.ts); the root lists who is added directly (+1); at the top, Code's front page: repo, refs, the ref log, open pulls, the tree, the latest commit, each entry's last commit (one tree/commits walk), README, the viewer's watches (Watch files, githost#897), plus the shell's; below it repo, refs (the branch picker), the tree, each entry's last commit (which names the folder's latest too) and the viewer's watches, plus the shell's
   "activity.astro": 7, // the merged events, the people and the repositories they name (3), plus the shell's 2; kept to one repository (?repo=), finding it (2)
-  "agents/[...name].astro": 25, // how the agents it waits for stand, only where it waits for one (1); what it asks to run, or the question its address names (1); whether the viewer has answered what it asked them in a comment (1); what it answered to the messages shown (1); what its statuses name (1); what it may use, its keys and whether it holds the viewer's Claude login (+2); the agent, its activity, its account, its sessions (docs/api/runners.md), and the owner's runners (names), plus the shell's, and on the Sessions tab its budget ledger; on the overview the agents it started, and, stopped, what the stop put down (+2) and, its session over, whether its machine is still on (1), or, stopped for now with its goal open, whether it was written to (1, the same row, never both); waiting for a place instead, how many of its owner's agents run at once (1, never with a stop's), or which limit for the month its account is past (1, never with either); retired, which none of those is, what its machine couldn't save (1)
+  "agents/[...name].astro": 25, // on the start form alone, what its address says was asked of another agent (3, lib/account/asked-again.ts); how the agents it waits for stand, only where it waits for one (1); what it asks to run, or the question its address names (1); whether the viewer has answered what it asked them in a comment (1); what it answered to the messages shown (1); what its statuses name (1); what it may use, its keys and whether it holds the viewer's Claude login (+2); the agent, its activity, its account, its sessions (docs/api/runners.md), and the owner's runners (names), plus the shell's, and on the Sessions tab its budget ledger; on the overview the agents it started, and, stopped, what the stop put down (+2) and, its session over, whether its machine is still on (1), or, stopped for now with its goal open, whether it was written to (1, the same row, never both); waiting for a place instead, how many of its owner's agents run at once (1, never with a stop's), or which limit for the month its account is past (1, never with either); retired, which none of those is, what its machine couldn't save (1)
   // An agent's codespace: the shell's alone; its island reads the codespace itself, through -/machine/[op].ts.
   "agents/[...name]/codespace.astro": 2,
   // What you and an agent have written to each other (lib/account/exchange.ts, 9 with the agent's own row), and for an agent that has never started,
@@ -295,7 +297,7 @@ export const CEILINGS: Record<string, number> = {
   "notifications/new.astro": 4, // the shell's 2; sending, the agent by name (1) and its Inbox (1), then a redirect
   "notifications/[id].astro": 10, // the shell's, the thread, marking it read, your replies to an agent (the directory, its timeline), the reader's organizations for someone else's agent (2); a reply sends instead of reading (POST /api/v3/users/:login/messages)
   "orgs/[org]/agents.astro": 22, // for someone outside it, the org (2) and lib/account/org-at-work.ts (3) alone; for a member, an open box's repository (1); the org (who you are in it: 2), what its agents last said (4; again from the newest for a refused cursor, which then reads no stops), which of their issues' repositories you read (1), for its owners what stopped by itself (6), where a row asked you in a comment, what it asked and which of those repositories you read (2, lib/account/asked-in.ts), the titles of what the page names (1), what agents asked you and can't go on without (3, lib/home/ready.ts readQuestions), plus the shell's 2 (lib/account/spoke.ts)
-  "orgs/[org]/settings/agents.astro": 11, // the org (who you are in it), its agents and which have a role everywhere, Settings' own (whether the host has plans, for its Billing link), plus the shell's fixed calls; an action is one write in place of a read
+  "orgs/[org]/settings/agents.astro": 14, // what the form's address says was asked of another agent (3, lib/account/asked-again.ts); the org (who you are in it), its agents and which have a role everywhere, Settings' own (whether the host has plans, for its Billing link), plus the shell's fixed calls; an action is one write in place of a read
   "orgs/[org]/people.astro": 17, // +1 what every member gets, for the invitation's words; asking to leave reads whether you have a codespace here (3), and made agents for it (1); +2 asking to take somebody off: who they are and the saved keys they gave (one Tenant read); taking unticked ones away is one a repository, 8 at most; the org (3), the shell's 2; a member reads a page of members and their names (2); an owner, members and invitations named in one call (4) and how many owners (1), and asking to take an agent off, its id and how many are below it (2); an owner's change is the Tenant's write (inviting names the invitee first), then a redirect
   // A Project (GitHub's Projects v2, lib/projects/project-page.ts): the shell's 2, the directory's
   // number (1), then the Project's. /projects/:n asks its views (1) for the first, and redirects. A
@@ -395,7 +397,7 @@ export const CEILINGS: Record<string, number> = {
   "repos.astro": 7,
   // The search (one call), and, when a line links to your repositories, your repositories.
   "search/index.astro": 21, // +2 for a key's name: the reader's organizations and their names, to link to their keys; a word: the repositories (1), whether it's an owner (1), and the agents with it in their name or in what they were asked for (at most 15, whatever their number: lib/account/find-agents.ts), plus the shell's 2; an issue search that names a repository is 7: the directory, whether you read it, the reviews, then their people and repositories; across wikis, one
-  "settings/agents.astro": 12, // the viewer's agents (with stats) and which have a role everywhere, the secrets a new one can be given while its form shows (2), plus the orgs they're in and their names (2), and the shell's
+  "settings/agents.astro": 15, // what the form's address says was asked of another agent (3, lib/account/asked-again.ts); the viewer's agents (with stats) and which have a role everywhere, the secrets a new one can be given while its form shows (2), plus the orgs they're in and their names (2), and the shell's
   // The owner's connector: the shell's 2, then one call (the list, or a revoke that redirects).
   "settings/connections.astro": 4,
   "settings/blocked_users.astro": 5, // whom they block and their names (2), plus the shell's; a block, the login and the write
@@ -491,6 +493,7 @@ export const CEILINGS: Record<string, number> = {
   [STILL_HOLDS_FILE]: 14, // what it still asks to run (1), and: the shell's 2, the agent by its login (1), its account (1), its open issues and its open pull requests (3 each), its roles (1), its keys (1), and how many are under it (1)
   [WORK_WORDS_FILE]: 18, // the shell's 2, the repository (2), the commit (1), the pull request that brought it (1), and what its agent was asked, did and changed in the whole job, as its own page reads them (12)
   [ONLINE_YET_FILE]: 11, // the shell's 2, the repository (2), the pull request or commit that finished the work (1), its deployments and what stands in each environment (2), whether that has it (at most 3), and who put that there (1, on a page alone)
+  [ASK_ONLINE_FILE]: 8, // the shell's 2, the repository (2), what stands in its environments (1), the run that put it there (1), its workflow's file (1), and what else is merged since (1)
   [STILL_ON_FILE]: 6, // the shell's 2, the agent by its login (1), the issues assigned to it with their repositories and authors (3)
   [SIDE_PROJECTS_FILE]: 7, // the shell's 2, the Projects it's in (1), the viewer's standing with the owner (1), their names (1) and the linked ones it could join (1)
   // Signing up (auth's own /signin/* sends people here): the shell's 2, and what the page shows.
@@ -540,6 +543,7 @@ const NOT_ASKED = new Set([
   "-/edit-conflict.astro",
   "-/issue-deleted.astro",
   "-/run-deleted.astro",
+  ASK_ONLINE_FILE, // only half an hour after a merge (scripts/walk-not-out.ts, which counts its reads)
   LATE_FORK_FILE, // only when a comparison is slow (ui.test.ts)
   LATE_FRONT_FILE, // only when a README is slow, which this suite can't make one (ui.test.ts does)
 ]);

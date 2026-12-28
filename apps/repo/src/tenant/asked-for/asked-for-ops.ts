@@ -20,10 +20,10 @@ import * as TenantAuth from "../tenant-auth.ts";
 import { isInt, isObject, isStr } from "../tenant-parse.ts";
 import type * as Tenant from "../tenant.ts";
 import * as AskedFor from "./asked-for.ts";
+import { nearlySame } from "@githost/directory/tokens";
 import {
   chainWord,
   matchOf,
-  nearlySame,
   whichWord,
   wordsOf,
   type Which,
@@ -35,14 +35,19 @@ const JUDGED = 500;
 /** The longest `q` read. */
 const MAX_QUERY = 256;
 
-/** How many of a reader's own that are done Home hears of an owner, as many as of its closed issues (outcomes-ops.ts). */
-const DONE = 8;
+/** How many of a reader's own that are done Home hears of an owner: a week's, for whoever asks a few a day (githost#1130). */
+const DONE = 30;
 /** The newest of them read to find those; past them, the answer says there's more. */
-const DONE_SCAN = 10;
+const DONE_SCAN = 32;
 /** How far back Home looks for them, as for closed issues. */
 const DONE_MS = 9 * 86_400_000;
+/** How many Home hears of that ended without being done, and the newest read to find those. */
+const LEFT = 10;
+const LEFT_SCAN = 12;
+/** The rows it reads for those, at most: each, the goal after it, its agent, and what that last said. */
+const LEFT_ROWS = 160;
 /** The rows GET /agents/home reads for them, at most (asked-for.test.ts): each, and whether the reader still reads its agent and its issue's repository. */
-const DONE_ROWS = 100;
+const DONE_ROWS = 320;
 
 const invalid = (message: string): HttpError =>
   new HttpError({ status: 422, type: "invalid", message });
@@ -402,6 +407,12 @@ function during(
       };
 }
 
+/** The issue a goal is, where it's only that. */
+const issueOf = (j: AskedFor.Kept): AskedFor.OnIssue | null =>
+  j.repoId === null || j.number === null
+    ? null
+    : { repoId: j.repoId, number: j.number, title: j.title ?? "" };
+
 /** What showed a goal done: the pull request whose merge did, or the first pull request or commit given as showing it. */
 function shownBy(call: Listing.GoalCall): AskedFor.DoneJob["shown"] {
   if (call.pull !== undefined)
@@ -417,8 +428,8 @@ function shownBy(call: Listing.GoalCall): AskedFor.DoneJob["shown"] {
 }
 
 /**
- * What the reader asked for themselves here that was called done since `since`, the latest first, for Home: of any agent,
- * whoever leads it, that they may still read. One they set and may no longer read isn't there, nor told of.
+ * What the reader asked for themselves here that was called done since `since`, or in the last week where that's longer, the latest
+ * first, for Home, whose list of all they asked for would lose one at their next visit (githost#1130): of any agent, whoever leads it, that they may still read. One they set and may no longer read isn't there, nor told of.
  */
 function doneFor(
   access: Tenant.ContextAccess,
@@ -431,7 +442,7 @@ function doneFor(
   const scanned = AskedForSql.selectDoneBy(
     sql,
     TenantAuth.principalOf(access).id,
-    Math.max(since, now - DONE_MS),
+    Math.max(Math.min(since, now - Listing.KEEPS_FINISHED_MS), now - DONE_MS),
     DONE_SCAN,
   );
   const repo = readsRepo(access);
@@ -446,18 +457,70 @@ function doneFor(
             accountId: j.accountId,
             setAt: j.setAt,
             words: j.words.slice(0, ListingGoal.MAX_WORDS),
-            issue:
-              j.repoId === null || j.number === null
-                ? null
-                : { repoId: j.repoId, number: j.number, title: j.title ?? "" },
+            issue: issueOf(j),
             at: call.at,
             shown: shownBy(call),
           },
         ];
   });
+  const left = leftFor(access, now);
   return {
     jobs: jobs.slice(0, DONE),
-    more: jobs.length > DONE || scanned.length === DONE_SCAN,
+    ...(left.jobs.length === 0 ? {} : { left: left.jobs }),
+    more: jobs.length > DONE || scanned.length === DONE_SCAN || left.more,
+  };
+}
+
+/**
+ * What the reader asked for themselves in the last week that stopped being its agent's before it was done: whoever asked
+ * for seven things and finds six would never know which is gone (githost#1130). One asked again of the same agent in
+ * nearly the same words is there as that.
+ */
+function leftFor(
+  access: Tenant.ContextAccess,
+  now: number,
+): { readonly jobs: readonly AskedFor.LeftJob[]; readonly more: boolean } {
+  if (StatusOps.lacksForWords(access).length > 0)
+    return { jobs: [], more: false };
+  const { sql } = access.context;
+  const scanned = AskedForSql.selectLeftBy(
+    sql,
+    TenantAuth.principalOf(access).id,
+    now - Listing.KEEPS_FINISHED_MS,
+    LEFT_SCAN,
+  );
+  const repo = readsRepo(access);
+  const jobs = scanned.flatMap((j): AskedFor.LeftJob[] => {
+    const next = AskedForSql.selectAfter(sql, j.accountId, j.setAt);
+    if (
+      (next !== undefined &&
+        nearlySame(next.title ?? next.words, j.title ?? j.words)) ||
+      !ListingOps.readsStatus(access, j.accountId) ||
+      (j.repoId !== null && !repo(j.repoId))
+    )
+      return [];
+    const { ended, said } = jobOf(sql, j);
+    // With nothing after it and its agent still here, nobody can say what became of it.
+    return ended === "done" || (ended === "replaced" && next === undefined)
+      ? []
+      : [
+          {
+            accountId: j.accountId,
+            setAt: j.setAt,
+            words: j.words.slice(0, ListingGoal.MAX_WORDS),
+            issue: issueOf(j),
+            ended,
+            ...(ended === "replaced" && next?.setBy === j.setBy
+              ? { byYou: true }
+              : {}),
+            claimed: j.state === "says_done",
+            said,
+          },
+        ];
+  });
+  return {
+    jobs: jobs.slice(0, LEFT),
+    more: jobs.length > LEFT || scanned.length === LEFT_SCAN,
   };
 }
 
@@ -694,6 +757,7 @@ export {
   chained,
   deleted,
   DONE_ROWS,
+  LEFT_ROWS,
   doneFor,
   during,
   find,

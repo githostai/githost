@@ -12,10 +12,12 @@ import { namedOf } from "../reviews/read";
 import type { Services } from "../services/request";
 import { readStatusLinks } from "../status-links";
 import type { RefsNow } from "../status-refs";
-import { aboutIds, aboutOf, readAbout } from "./agent-about";
+import { aboutIds, aboutOf, readAbout, type AboutRead } from "./agent-about";
 import type { HeaderFacts } from "./agent-header";
 import { goalsOf, type GoalHad } from "./goals-of";
 import { onTenant } from "./on-tenant";
+import { partOrNull } from "./page-parts";
+import { sentenceNamed } from "./profile";
 import { agentNamed, onAccount } from "./sessions";
 
 /** How many acts a page reads: a goal is one, and as many more as it was called done and answered. */
@@ -29,6 +31,15 @@ export interface GoalsHad {
     number,
     { readonly at: number; readonly text: string }
   >;
+  /**
+   * The goal that took the place of the one at `setAt`, where that was the viewer's: who gave the agent that, and when.
+   * Null for any other, and once the agent has had another since.
+   */
+  readonly after: {
+    readonly by: number;
+    readonly at: number;
+    readonly sentence: string;
+  } | null;
   readonly nameOf: (id: number) => string;
   /** What the goals and the answers to them name: what the viewer can't read isn't in it. */
   readonly links: RefsNow;
@@ -113,8 +124,24 @@ async function goalsWith(
     about: aboutOf(read, nameOf, personRevoked),
     goals,
     saidDuring: new Map((said ?? []).map((x) => [x.setAt, x])),
+    after: afterOf(read, setAt),
     nameOf,
     links,
     older,
+  };
+}
+
+/** The header's own read says it, so it costs no call. */
+function afterOf({ page }: AboutRead, setAt: number | null): GoalsHad["after"] {
+  const read = partOrNull(page.goal);
+  const goal = read?.goal ?? null;
+  if (read === null || goal === null || setAt === null) return null;
+  const was = [read.asked, ...read.askedBefore].find((a) => a?.setAt === setAt);
+  if (was?.ended !== "replaced" || was.endedAt !== goal.setAt) return null;
+  const named = sentenceNamed({ ...goal, sentence: goal.sentence ?? "" });
+  return {
+    by: goal.setBy,
+    at: goal.setAt,
+    sentence: named?.sentence.trim() ?? "",
   };
 }

@@ -153,6 +153,11 @@ interface DoneFacet {
   readonly how: string;
   readonly askedAt: number;
   readonly why: string;
+  /**
+   * For a commit that went live: the site's address, as its deployment gave it; "" where it gave none. Absent for any
+   * other answer (githost#1138).
+   */
+  readonly site?: string | undefined;
 }
 
 /**
@@ -202,6 +207,19 @@ interface Wrote {
   readonly words: string;
   readonly more: boolean;
   readonly passages: readonly string[];
+  /** How many paragraphs it has, where it's more than one: what a quote left out is said with it. */
+  readonly paragraphs?: number | undefined;
+  /**
+   * All of it, to WHOLE_CHARS, where `words` isn't: for an agent it names or whose person wrote it, which acts on what
+   * it reads and seldom opens the rest (githost#1160).
+   */
+  readonly whole?: WroteWhole | undefined;
+}
+
+/** A comment's whole text, and whether even that was cut. */
+interface WroteWhole {
+  readonly text: string;
+  readonly more: boolean;
 }
 
 /** The issue whose closing left nothing open blocking the subject (githost#640). */
@@ -1174,6 +1192,10 @@ interface ReadyMention {
   readonly passages: readonly string[];
   /** Which comment, review comment or review it is: a link opens there. */
   readonly wrote: { readonly what: WroteWhat; readonly id: number };
+  /** The first of its author's here, all of it to WHOLE_CHARS, and its paragraphs' count (githost#1160): it may be what they wait on. Absent for the rest, and where only its beginning was kept. */
+  readonly whole?:
+    | { readonly text: string; readonly paragraphs: number }
+    | undefined;
 }
 
 /** `GET /ready`'s groups: one kind in one repository, the newest asked first, at most 3 each. */
@@ -1227,10 +1249,14 @@ interface AskedOn {
 interface AskedThere extends AskedOn {
   readonly mentions: readonly ReadyMention[];
   /**
-   * Since when nobody waits on the owner's answer there, and whether they wrote there; else they put the question
-   * away, or it was closed or taken back. Null while somebody waits, and where that isn't known.
+   * When the owner last answered everybody there, or put it all away. Whoever asked before then waits no more, and whoever
+   * asked since does. Null for never, or not known.
    */
   readonly over: { readonly at: number; readonly answered: boolean } | null;
+  /** The same of one asker's question alone, by account id: anybody else who asked there still waits. */
+  readonly overFor?:
+    | { readonly by: number; readonly at: number; readonly answered: boolean }
+    | undefined;
 }
 
 /** A message to the owner, by its id, in the words it was sent in, cut to MAX_ASKED_TEXT. */
