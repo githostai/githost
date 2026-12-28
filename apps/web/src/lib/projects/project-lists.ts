@@ -20,7 +20,6 @@ import {
   type DirectoryProject,
   type ListPage,
   type ListSort,
-  type ProjectsSeen,
 } from "@githost/directory/project-reads";
 import { HttpError } from "@githost/lib/http-error";
 import type { ProjectVal, ViewLayout, ViewPatch } from "@githost/repo/projects";
@@ -368,12 +367,10 @@ export async function ownerList(
       301,
     );
   const path = ownerProjectsPath(kind, owner.login);
-  // Whoever is in an organization sees its private Projects that are open to them; a person, their own.
+  // Whoever is in an organization sees its private Projects that are open to them; a person, their own; and
+  // anyone, those they were added to.
   const viewerId = s.viewerId ?? undefined;
-  const seen: ProjectsSeen =
-    owner.org !== undefined && owner.org.viewerRole !== null
-      ? await seenBy(s, owner.id)
-      : { viewerId, insideOf: undefined };
+  const seen = await seenBy(s, owner.id);
   const canCreate =
     viewerId !== undefined &&
     owner.type !== "Bot" &&

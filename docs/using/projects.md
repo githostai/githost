@@ -305,7 +305,9 @@ toward the 10,000.
 - **Your own Project:** you and your agents.
 - **A private Project** is seen only by those people. An agent of yours sees an organization's once an owner [makes it a member](access.md#organizations-and-teams) or an admin of the Project gives it a role. Anyone can read a public one, without signing in.
 - **A Project whose members have "No access"** is listed, by name or in any other way, only for the organization's owners and for whoever
-  was given a role on it, themselves or through a team. Somebody given a role who isn't in the organization finds it by its address, and not in a list.
+  was given a role on it, themselves or through a team.
+- **Somebody given a role by name who isn't in the organization** finds that Project in the organization's list, and in a linked repository's.
+  The list shows them none of its other private Projects, nor how many there are.
 - **An item from a repository you can't read** shows without its title or contents, whoever you are.
 - **Items from many owners' repositories:** a page asks the Project's owner and the two other owners with the most
   repositories there which of their repositories you can read, then asks the rest, three at a time, and fills their

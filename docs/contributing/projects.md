@@ -114,7 +114,8 @@ been removed act a little longer.
 the directory what that rests on, with the rest of its row: whether its base role lets members read (`members_read`), its
 teams, and whom it names and since when (`project_people`). `VISIBLE` in `packages/directory/src/project-reads.ts` is the
 one rule every list goes by, on the owner's Tenant's word of the caller (`GET /projects/standing`: who they are there, their
-teams, and when roles by name ended for them). A new way to list Projects takes a `ProjectsSeen` and that rule. A page
+teams, and when roles by name ended for them). A role by name counts for somebody outside too, and is kept apart from being
+inside (`named` and `insideOf` in `ProjectsSeen`), so it opens nothing else of the owner's. A new way to list Projects takes a `ProjectsSeen` and that rule. A page
 that shows one Project's title reads that Project (`readable` in `project-page.ts`). `members_read` is null for a Project
 that has told nothing since the column came, and it's then left out for a member: showing too little is put right by asking
 it to tell again (`POST /api/admin/projects/:project_id/retell`), and showing too much can't be.

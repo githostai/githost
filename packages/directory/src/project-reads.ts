@@ -389,6 +389,11 @@ export interface ProjectsSeen {
   readonly viewerId: number | undefined;
   /** The owner whose list it is, where the viewer isn't outside it; undefined where they are, or for a stranger. */
   readonly insideOf: InsideOwner | undefined;
+  /**
+   * Whom that owner's Projects may name, inside it or not: each that gives them a role shows. It says nothing of
+   * being inside, so it opens no other Project to somebody outside. Undefined where no role by name counts.
+   */
+  readonly named: NamedAt | undefined;
 }
 
 /** What an owner's private Projects a list shows somebody inside it, by what its Tenant says of them. */
@@ -398,10 +403,13 @@ export interface InsideOwner {
   readonly all: boolean;
   /** The organization's teams they're in: a Project that gives one of these a role shows. */
   readonly teams: readonly number[];
-  /** Whom a Project may name, and since when: a role given then or before counts no more. Undefined where none counts. */
-  readonly named:
-    | { readonly accountId: number; readonly since: number }
-    | undefined;
+}
+
+/** An account a Project of `ownerId`'s may name, and since when: a role given then or before counts no more. */
+export interface NamedAt {
+  readonly ownerId: number;
+  readonly accountId: number;
+  readonly since: number;
 }
 
 /** An owner's Tenant's answer about the caller (apps/repo's GET /projects/standing), as a list reads it. */
@@ -411,45 +419,57 @@ export interface StandingWord {
   readonly named: { readonly accountId: number; readonly since: number } | null;
 }
 
-/** Who the caller is inside `ownerId`, by its Tenant's `word`; undefined for somebody outside. */
-export const insideOwner = (
+/** What `ownerId`'s Projects a list shows the caller, by its Tenant's `word`. `viewerId`: as ProjectsSeen has it. */
+export const seenAt = (
+  viewerId: number | undefined,
   ownerId: number,
   word: StandingWord,
-): InsideOwner | undefined =>
-  word.standing === "outside"
-    ? undefined
-    : {
-        ownerId,
-        all: word.standing === "owner" || word.standing === "owner-reader",
-        teams: word.teams,
-        named: word.named ?? undefined,
-      };
+): ProjectsSeen => ({
+  viewerId,
+  insideOf:
+    word.standing === "outside"
+      ? undefined
+      : {
+          ownerId,
+          all: word.standing === "owner" || word.standing === "owner-reader",
+          teams: word.teams,
+        },
+  named: word.named === null ? undefined : { ownerId, ...word.named },
+});
 
-/** The Projects a member was given a role on, themselves or through a team: for an IN, which takes one named twice once. */
+/** What a list shows whoever no owner's Tenant is asked about: the public ones, and `viewerId`'s own. */
+export const seenAlone = (viewerId: number | undefined): ProjectsSeen => ({
+  viewerId,
+  insideOf: undefined,
+  named: undefined,
+});
+
+/** The Projects somebody was given a role on, themselves or through a team: for an IN, which takes one named twice once. */
 const GIVEN =
   "SELECT project_id FROM project_teams WHERE owner_id = ? AND team_id IN (SELECT value FROM json_each(?))" +
   " UNION ALL SELECT project_id FROM project_people WHERE account_id = ? AND owner_id = ? AND given_at > ?";
 
-const givenParams = (
-  inside: InsideOwner | undefined,
-): readonly (string | number | null)[] => [
-  inside?.ownerId ?? null,
-  JSON.stringify(inside?.teams ?? []),
-  inside?.named?.accountId ?? null,
-  inside?.ownerId ?? null,
-  inside?.named?.since ?? null,
+const givenParams = ({
+  insideOf,
+  named,
+}: ProjectsSeen): readonly (string | number | null)[] => [
+  insideOf?.ownerId ?? null,
+  JSON.stringify(insideOf?.teams ?? []),
+  named?.accountId ?? null,
+  named?.ownerId ?? null,
+  named?.since ?? null,
 ];
 
 /**
- * The Projects `p` a list may show `seen`, for every list there is: public ones, the viewer's own, and of the
- * owner they're inside, all of them to its owners, and to a member those its members read and those they're
- * given. One the directory was never told about (members_read NULL) isn't shown to a member. The Project
+ * The Projects `p` a list may show `seen`, for every list there is: public ones, the viewer's own, of the owner
+ * they're inside, all of them to its owners and to a member those its members read, and whichever they're given,
+ * inside or not. One the directory was never told about (members_read NULL) isn't shown to a member. The Project
  * decides who opens it; this only lists.
  */
 const VISIBLE =
-  "(p.public = 1 OR p.owner_id = ? OR (p.owner_id = ? AND (? = 1 OR p.members_read = 1 OR p.id IN (" +
+  "(p.public = 1 OR p.owner_id = ? OR (p.owner_id = ? AND (? = 1 OR p.members_read = 1)) OR p.id IN (" +
   GIVEN +
-  "))))";
+  "))";
 
 const visibleParams = (
   seen: ProjectsSeen,
@@ -457,7 +477,7 @@ const visibleParams = (
   seen.viewerId ?? null,
   seen.insideOf?.ownerId ?? null,
   seen.insideOf?.all === true ? 1 : 0,
-  ...givenParams(seen.insideOf),
+  ...givenParams(seen),
 ];
 
 /**
@@ -672,8 +692,9 @@ export async function ownerTemplates(
 
 /**
  * An owner's counts, kept on its project_counts row (directory 0020, 0029), so a list needn't count its rows:
- * all of them for whoever sees every private Project, the public ones for a stranger, and for a member
- * those its members see and, counted beside them, the ones only they are given.
+ * all of them for whoever sees every private Project, the public ones for a stranger, and for anyone else what
+ * whoever stands as they do sees (its members' for a member, the public ones outside) and, counted beside those, the
+ * ones only they are given.
  */
 function keptCounts(
   owner: number,
@@ -694,20 +715,23 @@ function keptCounts(
     return isPrivate
       ? of("n - public", "closed - public_closed")
       : of("n", "closed");
-  if (inside === undefined)
+  if (inside === undefined && seen.named?.ownerId !== owner)
     return isPrivate ? of("0", "0") : of("public", "public_closed");
+  const kept = inside === undefined ? "public" : "members";
   return {
     sql:
-      "SELECT c.members + g.n" +
+      `SELECT c.${kept} + g.n` +
       (isPrivate ? " - c.public" : "") +
-      " AS n, c.members_closed + g.closed" +
+      ` AS n, c.${kept}_closed + g.closed` +
       (isPrivate ? " - c.public_closed" : "") +
       " AS closed FROM project_counts c, (SELECT count(*) AS n, coalesce(sum(p.closed), 0) AS closed FROM projects p WHERE p.id IN (" +
       GIVEN +
       // `+`: by the ids given, few, and not by the owner's index, which is every Project of theirs.
-      ") AND +p.owner_id = ? AND p.public = 0 AND p.members_read IS NOT 1) g" +
+      ") AND +p.owner_id = ? AND p.public = 0" +
+      (inside === undefined ? "" : " AND p.members_read IS NOT 1") +
+      ") g" +
       " WHERE c.owner_id = ?",
-    params: [...givenParams(inside), owner, owner],
+    params: [...givenParams(seen), owner, owner],
   };
 }
 

@@ -35,23 +35,24 @@ export interface ListedRow {
 
 /** The scope and the caller's filter both statements open with. */
 const WHERE =
-  /WHERE (l\.repo_id|p\.owner_id) = \? AND p\.title_lc LIKE \? ESCAPE '\\' AND \(p\.public = 1 OR p\.owner_id = \? OR \(p\.owner_id = \? AND \(\? = 1 OR p\.members_read = 1 OR p\.id IN \(/;
+  /WHERE (l\.repo_id|p\.owner_id) = \? AND p\.title_lc LIKE \? ESCAPE '\\' AND \(p\.public = 1 OR p\.owner_id = \? OR \(p\.owner_id = \? AND \(\? = 1 OR p\.members_read = 1\)\) OR p\.id IN \(/;
 
-/** Whether a member was given a role on it, by the five parameters project-reads.ts givenParams makes. */
+/** Whether the caller was given a role on it, by the five parameters project-reads.ts givenParams makes. */
 const given = (r: ListedRow, params: readonly unknown[]): boolean => {
-  const [owner, teams, account, , since] = params;
+  const [inside, teams, account, owner, since] = params;
   const inTeams = JSON.parse(String(teams)) as readonly number[];
   return (
-    r.owner_id === owner &&
-    ((r.teams ?? []).some((t) => inTeams.includes(t)) ||
-      (typeof since === "number" &&
-        (r.people ?? []).some((p) => p.id === account && p.at > since)))
+    (r.owner_id === inside &&
+      (r.teams ?? []).some((t) => inTeams.includes(t))) ||
+    (r.owner_id === owner &&
+      typeof since === "number" &&
+      (r.people ?? []).some((p) => p.id === account && p.at > since))
   );
 };
 
-/** What keptCounts reads for a member: the counts kept for every member, and those only they were given. */
-const MEMBERS =
-  /^SELECT c\.members \+ g\.n( - c\.public)? AS n, .+ FROM project_counts c, /;
+/** What keptCounts reads for whoever may be given some: the counts kept for every member, or of the public ones, and those only they were given. */
+const GIVEN_TOO =
+  /^SELECT c\.(members|public) \+ g\.n( - c\.public)? AS n, .+ FROM project_counts c, /;
 
 /** An owner's kept counts (project_counts, directory 0018), as keptCounts reads them. */
 const KEPT =
@@ -80,14 +81,15 @@ export function listedAnswer(
   params: readonly unknown[],
   rows: readonly ListedRow[],
 ): unknown[] | undefined {
-  const members = MEMBERS.exec(sql);
-  if (members !== null) {
+  const too = GIVEN_TOO.exec(sql);
+  if (too !== null) {
     const own = rows.filter((r) => r.owner_id === params.at(-1));
     if (own.length === 0) return [];
     const shown = own.filter(
       (r) =>
-        (members[1] === undefined && r.public === 1) ||
-        (r.public === 0 && (r.members_read === 1 || given(r, params))),
+        (too[2] === undefined && r.public === 1) ||
+        (r.public === 0 &&
+          ((too[1] === "members" && r.members_read === 1) || given(r, params))),
     );
     return [
       {
@@ -127,8 +129,8 @@ export function listedAnswer(
       r.title.toLowerCase().includes(words) &&
       (r.public === 1 ||
         r.owner_id === viewer ||
-        (r.owner_id === inside &&
-          (all === 1 || r.members_read === 1 || given(r, byName)))) &&
+        (r.owner_id === inside && (all === 1 || r.members_read === 1)) ||
+        given(r, byName)) &&
       (!sql.includes(" AND p.public = 1") || r.public === 1) &&
       (!sql.includes(" AND p.public = 0") || r.public === 0),
   );

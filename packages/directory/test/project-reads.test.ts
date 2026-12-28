@@ -15,7 +15,8 @@ import {
   listedProjects,
   projectsByIds,
   projectsNamed,
-  insideOwner,
+  seenAlone,
+  seenAt,
   teamProjects,
   type InsideOwner,
   NEWEST_NUMBER,
@@ -64,7 +65,6 @@ const OWNS: InsideOwner = {
   ownerId: 3,
   all: true,
   teams: [],
-  named: undefined,
 };
 /** A member of acme, in its team 7, whom a Project may name; what they were given at 50 or before has ended. */
 const member = (
@@ -73,14 +73,16 @@ const member = (
   since = 50,
 ): ProjectsSeen => ({
   viewerId: id,
-  insideOf: {
-    ownerId: 3,
-    all: false,
-    teams,
-    named: { accountId: id, since },
-  },
+  insideOf: { ownerId: 3, all: false, teams },
+  named: { ownerId: 3, accountId: id, since },
 });
-const stranger = { viewerId: undefined, insideOf: undefined };
+/** Somebody outside acme whom a Project of its may name: a person of their own, or another owner's agent. */
+const outsider = (id: number, since = 0): ProjectsSeen => ({
+  viewerId: id,
+  insideOf: undefined,
+  named: { ownerId: 3, accountId: id, since },
+});
+const stranger = seenAlone(undefined);
 const all: ListQuery = {
   query: "",
   closed: false,
@@ -130,19 +132,14 @@ void describe("a repository's linked Projects", () => {
     const inside = await listedProjects(
       r,
       { repo: 10 },
-      { viewerId: undefined, insideOf: OWNS },
+      { viewerId: undefined, insideOf: OWNS, named: undefined },
       all,
     );
     assert.deepEqual(
       inside.projects.map((p) => p.title),
       ["Secret plans", "Launch", "Roadmap"],
     );
-    const bob = await listedProjects(
-      r,
-      { repo: 10 },
-      { viewerId: 4, insideOf: undefined },
-      all,
-    );
+    const bob = await listedProjects(r, { repo: 10 }, seenAlone(4), all);
     assert.deepEqual(
       bob.projects.map((p) => p.title),
       ["Launch", "Bob road", "Roadmap"],
@@ -179,7 +176,7 @@ void describe("a repository's linked Projects", () => {
 
   void it("pages by its cursor", async () => {
     const r = fresh();
-    const seen = { viewerId: 4, insideOf: OWNS };
+    const seen = { viewerId: 4, insideOf: OWNS, named: undefined };
     const one = await listedProjects(r, { repo: 10 }, seen, {
       ...all,
       first: 2,
@@ -215,7 +212,7 @@ void describe("an owner's Projects", () => {
     const inside = await listedProjects(
       r,
       { owner: 3 },
-      { viewerId: 4, insideOf: OWNS },
+      { viewerId: 4, insideOf: OWNS, named: undefined },
       { ...all, visibility: "private" },
     );
     assert.deepEqual(
@@ -225,7 +222,7 @@ void describe("an owner's Projects", () => {
     const pub = await listedProjects(
       r,
       { owner: 3 },
-      { viewerId: 4, insideOf: OWNS },
+      { viewerId: 4, insideOf: OWNS, named: undefined },
       { ...all, visibility: "public" },
     );
     assert.equal(pub.open, 3);
@@ -233,7 +230,7 @@ void describe("an owner's Projects", () => {
 
   void it("sorts by title, by creation and by least recently updated, and pages in each order", async () => {
     const r = fresh();
-    const seen = { viewerId: undefined, insideOf: OWNS };
+    const seen = { viewerId: undefined, insideOf: OWNS, named: undefined };
     const titles = async (
       sort: Parameters<typeof listedProjects>[3]["sort"],
     ) => {
@@ -282,7 +279,7 @@ void describe("an owner's Projects", () => {
 
 void describe("what Link a project offers", () => {
   const repo = { id: 10, ownerId: 3 };
-  const inside = { viewerId: undefined, insideOf: OWNS };
+  const inside = { viewerId: undefined, insideOf: OWNS, named: undefined };
   const found = async (
     r: Reads,
     seen: Parameters<typeof linkChoices>[2],
@@ -344,7 +341,7 @@ void describe("an organization's templates", () => {
         "(4, 3, 4, 'Roadmap', 'roadmap', 1, 0, 0, 1, 4);",
     );
     const r = reads(d1);
-    const inside = { viewerId: 9, insideOf: OWNS };
+    const inside = { viewerId: 9, insideOf: OWNS, named: undefined };
     const titles = (ps: readonly { readonly title: string }[]) =>
       ps.map((p) => p.title);
     assert.deepEqual(titles(await ownerTemplates(r, 3, inside)), [
@@ -398,7 +395,7 @@ void describe("the API's lists: open and closed in one, in number order", () => 
 
   void it("goes by number either way, and by title, paging with nothing repeated or lost", async () => {
     const r = fresh();
-    const inside = { viewerId: undefined, insideOf: OWNS };
+    const inside = { viewerId: undefined, insideOf: OWNS, named: undefined };
     assert.deepEqual(
       await numbers(r, { owner: 3 }, inside, { ...both, first: 2 }),
       [5, 4, 3, 2, 1],
@@ -425,7 +422,7 @@ void describe("the API's lists: open and closed in one, in number order", () => 
       await numbers(
         r,
         { repo: 10 },
-        { viewerId: 4, insideOf: OWNS },
+        { viewerId: 4, insideOf: OWNS, named: undefined },
         {
           ...both,
           first: 1,
@@ -441,15 +438,7 @@ void describe("the API's lists: open and closed in one, in number order", () => 
     const seen = await numbers(r, { owner: 3 }, stranger, both);
     assert.deepEqual(seen, [5, 4, 2, 1]);
     assert.deepEqual(await numbers(r, { owner: 4 }, stranger, both), []);
-    assert.deepEqual(
-      await numbers(
-        r,
-        { owner: 4 },
-        { viewerId: 4, insideOf: undefined },
-        both,
-      ),
-      [1],
-    );
+    assert.deepEqual(await numbers(r, { owner: 4 }, seenAlone(4), both), [1]);
   });
 
   void it("walks its order's index for an owner's page in any order, seeking to the cursor", async () => {
@@ -500,11 +489,13 @@ void describe("the API's lists: open and closed in one, in number order", () => 
     const r = reads(d1);
     const callers: ProjectsSeen[] = [
       stranger,
-      { viewerId: 4, insideOf: undefined },
-      { viewerId: 7, insideOf: OWNS },
+      seenAlone(4),
+      { viewerId: 7, insideOf: OWNS, named: undefined },
       member(7),
       member(7, [7, 8]),
       member(8, [7], 10),
+      outsider(7),
+      outsider(8, 10),
     ];
     const agrees = async (when: string) => {
       for (const owner of [3, 4, 5])
@@ -514,8 +505,8 @@ void describe("the API's lists: open and closed in one, in number order", () => 
               .prepare(
                 "SELECT count(*) AS n, coalesce(sum(closed), 0) AS closed FROM projects " +
                   "WHERE owner_id = ?1 AND (public = 1 OR owner_id = ?2 OR (owner_id = ?3 AND (?4 = 1 OR members_read IS 1" +
-                  " OR EXISTS (SELECT 1 FROM project_teams t WHERE t.project_id = projects.id AND t.team_id IN (SELECT value FROM json_each(?5)))" +
-                  " OR EXISTS (SELECT 1 FROM project_people x WHERE x.project_id = projects.id AND x.account_id = ?6 AND x.given_at > ?7))))" +
+                  " OR EXISTS (SELECT 1 FROM project_teams t WHERE t.project_id = projects.id AND t.team_id IN (SELECT value FROM json_each(?5)))))" +
+                  " OR (owner_id = ?8 AND EXISTS (SELECT 1 FROM project_people x WHERE x.project_id = projects.id AND x.account_id = ?6 AND x.given_at > ?7)))" +
                   (visibility === "public"
                     ? " AND public = 1"
                     : visibility === "private"
@@ -528,8 +519,9 @@ void describe("the API's lists: open and closed in one, in number order", () => 
                 seen.insideOf?.ownerId ?? null,
                 seen.insideOf?.all === true ? 1 : 0,
                 JSON.stringify(seen.insideOf?.teams ?? []),
-                seen.insideOf?.named?.accountId ?? null,
-                seen.insideOf?.named?.since ?? null,
+                seen.named?.accountId ?? null,
+                seen.named?.since ?? null,
+                seen.named?.ownerId ?? null,
               );
             const page = await listedProjects(r, { owner }, seen, {
               ...both,
@@ -690,10 +682,12 @@ void describe("the fakes' listedProjects (fixtures/listed-fake.ts)", () => {
     for (const scope of [{ owner: 3 }, { repo: 10 }] as const)
       for (const seen of [
         stranger,
-        { viewerId: 4, insideOf: OWNS },
+        { viewerId: 4, insideOf: OWNS, named: undefined },
         member(4),
         member(4, [7]),
         member(5, [], 0),
+        outsider(4),
+        outsider(5),
       ])
         for (const sort of [
           NEWEST_NUMBER,
@@ -780,7 +774,7 @@ void describe("a private Project with no access for members", () => {
     const w = { reads: primaryReads(d1), expected: DIRECTORY_MIGRATIONS };
     await setListing(w, 3, 3, LISTING);
     assert.deepEqual(
-      await shown(d1, { viewerId: 5, insideOf: OWNS }),
+      await shown(d1, { viewerId: 5, insideOf: OWNS, named: undefined }),
       everywhere(true),
     );
     assert.deepEqual(await shown(d1, member(8)), everywhere(false));
@@ -790,6 +784,10 @@ void describe("a private Project with no access for members", () => {
     // They left the organization as it was given, or since, and are in it again.
     assert.deepEqual(await shown(d1, member(9, [], 60)), everywhere(false));
     assert.deepEqual(await shown(d1, stranger), everywhere(false));
+    // Outside the organization, only by their own name, and by none given before it last ended for them.
+    assert.deepEqual(await shown(d1, outsider(9)), everywhere(true));
+    assert.deepEqual(await shown(d1, outsider(8)), everywhere(false));
+    assert.deepEqual(await shown(d1, outsider(9, 60)), everywhere(false));
     // Somebody of that name in another organization is nobody here.
     assert.deepEqual(
       await shown(d1, {
@@ -798,8 +796,8 @@ void describe("a private Project with no access for members", () => {
           ownerId: 4,
           all: true,
           teams: [7],
-          named: { accountId: 9, since: 0 },
         },
+        named: { ownerId: 4, accountId: 9, since: 0 },
       }),
       everywhere(false),
     );
@@ -812,7 +810,8 @@ void describe("a private Project with no access for members", () => {
     d1.db.exec("UPDATE projects SET template = 1 WHERE id = 3");
     assert.equal((await shown(d1, member(8))).owner, false);
     assert.equal(
-      (await shown(d1, { viewerId: 5, insideOf: OWNS })).owner,
+      (await shown(d1, { viewerId: 5, insideOf: OWNS, named: undefined }))
+        .owner,
       true,
     );
     // Renamed before it told the whole, it still hasn't.
@@ -837,27 +836,67 @@ void describe("a private Project with no access for members", () => {
     assert.deepEqual(await shown(d1, member(8)), everywhere(false));
   });
 
-  void it("gives a member nothing by a Tenant's word that doesn't speak of teams or names", () => {
+  void it("shows somebody outside whom one names that one, and no other nor how many there are", async () => {
+    const d1 = seeded();
+    const w = { reads: primaryReads(d1), expected: DIRECTORY_MIGRATIONS };
+    // One that names them, one every member reads, and one that names nobody.
+    await setListing(w, 3, 3, LISTING);
+    d1.db.exec(
+      "INSERT INTO projects (id, owner_id, number, title, title_lc, public, closed, created_at, updated_at) VALUES " +
+        "(8, 3, 6, 'For members', 'for members', 0, 0, 2, 2), (9, 3, 7, 'For nobody', 'for nobody', 0, 1, 2, 2);",
+    );
+    await setListing(w, 8, 3, {
+      ...LISTING,
+      title: "For members",
+      membersRead: true,
+      people: [],
+    });
+    const list = async (seen: ProjectsSeen, q: Partial<ListQuery> = {}) => {
+      const page = await listedProjects(reads(d1), { owner: 3 }, seen, {
+        ...all,
+        visibility: "private",
+        closed: undefined,
+        ...q,
+      });
+      return [page.projects.map((p) => p.title), page.open, page.closed];
+    };
+    assert.deepEqual(await list(outsider(9)), [["Secret plans"], 1, 0]);
+    assert.deepEqual(await list(outsider(8)), [[], 0, 0]);
+    assert.deepEqual(await list(member(9)), [
+      ["For members", "Secret plans"],
+      2,
+      0,
+    ]);
+    // A search counts what it matches, and says no more.
+    assert.deepEqual(await list(outsider(9), { query: "for" }), [[], 0, 0]);
+    // One that members read too is counted once for whoever it names.
+    await setListing(w, 3, 3, { ...LISTING, membersRead: true });
+    assert.deepEqual(await list(outsider(9)), [["Secret plans"], 1, 0]);
+  });
+
+  void it("goes by a Tenant's word of the caller, and gives nothing by one that doesn't speak of teams or names", () => {
+    const word = (standing: string) =>
+      seenAt(5, 3, { standing, teams: [], named: null });
+    assert.deepEqual(word("member"), {
+      viewerId: 5,
+      insideOf: { ownerId: 3, all: false, teams: [] },
+      named: undefined,
+    });
+    assert.deepEqual(word("outside"), seenAlone(5));
+    assert.equal(word("owner-reader").insideOf?.all, true);
+    assert.equal(word("reader").insideOf?.all, false);
+    // Named, somebody outside is still outside.
     assert.deepEqual(
-      insideOwner(3, { standing: "member", teams: [], named: null }),
-      {
-        ownerId: 3,
-        all: false,
+      seenAt(5, 3, {
+        standing: "outside",
         teams: [],
-        named: undefined,
+        named: { accountId: 5, since: 7 },
+      }),
+      {
+        viewerId: 5,
+        insideOf: undefined,
+        named: { ownerId: 3, accountId: 5, since: 7 },
       },
-    );
-    assert.equal(
-      insideOwner(3, { standing: "outside", teams: [], named: null }),
-      undefined,
-    );
-    assert.equal(
-      insideOwner(3, { standing: "owner-reader", teams: [], named: null })?.all,
-      true,
-    );
-    assert.equal(
-      insideOwner(3, { standing: "reader", teams: [], named: null })?.all,
-      false,
     );
   });
 });
