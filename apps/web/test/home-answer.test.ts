@@ -1190,7 +1190,7 @@ void test("agents whose computer was removed lead to the list that says why, as 
     when,
   );
   assert.deepEqual(said?.at, { kind: "computers", id: "r1", org: null });
-  assert.match(said?.detail ?? "", /turning it on won't bring them back/);
+  assert.match(said.detail ?? "", /turning it on won't bring them back/);
 });
 
 void test("an agent in a window githost can't open is said to read its words only once that's open (githost#981)", () => {

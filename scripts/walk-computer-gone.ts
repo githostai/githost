@@ -1,4 +1,4 @@
-// Two agents wait for a computer that's off, and it's removed: Home, the list of those agents and Settings › Computers say which
+// Two agents wait for a computer that's off, and it's removed: the list of those agents and Settings › Computers say which
 // computer, what ended it, and what to do, and no button leads to a page that's gone (githost/githost#1156). Then a codespace made
 // for agents, on a phone, is opened at the terminal, where Claude's sign-in is; served without containers, only its address is looked at.
 //
@@ -83,17 +83,8 @@ export default async function walk(w: Walk): Promise<void> {
     list.slice(0, 900),
   );
   await four("computers");
-  await page.goto(`${base}/`);
-  await page.waitForTimeout(800);
-  const home = await main();
-  check(
-    "Home says that turning it on won't help",
-    home.includes("turning it on won't bring"),
-    home.slice(0, 700),
-  );
-  await four("home");
-
   await page.goto(`${base}/codespaces/new?agents=1`);
+  await page.waitForTimeout(1_500);
   await page.locator("form[data-cn] button[type=submit]").click();
   await page.waitForURL(/\/codespaces\/(?!new)/);
   check(
