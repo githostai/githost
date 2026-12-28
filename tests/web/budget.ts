@@ -473,6 +473,7 @@ export const CEILINGS: Record<string, number> = {
   // (static assets: no Worker invocation, so no header; see PRERENDERED); search runs in the Worker
   // over an index bundled with it, and an address with no page gets the docs 404.
   "docs/[...slug].astro": 0,
+  "docs/[...slug].txt.ts": 0,
   "docs/search.astro": 0,
   "docs/search.json.ts": 0,
   "-/docs-missing.astro": 0,
@@ -523,6 +524,7 @@ export const CEILINGS: Record<string, number> = {
  *  make no subrequest and carry no header. */
 export const PRERENDERED = new Set([
   "docs/[...slug].astro",
+  "docs/[...slug].txt.ts",
   "changelog.astro",
   "changelog/feed.atom.ts",
   "manifest.webmanifest.ts",

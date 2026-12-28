@@ -42,6 +42,8 @@
 // --take-address-from gives the instance another's address (scripts/selfhost/take-address.ts).
 // --remove lists the instance's Workers and resources, and with --confirm <prefix> deletes them
 // (scripts/selfhost/remove.ts).
+// --include <names> uses, or with --remove deletes, what's under those names though it doesn't look like githost's
+// (scripts/selfhost/taken.ts).
 // Secret values are never printed. Node built-ins and the repository's own modules only.
 import { execFileSync, spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
@@ -138,7 +140,12 @@ import {
   readLiveVersion,
   type Live,
 } from "./selfhost/keep-live.ts";
-import { removeInstance, type Removal } from "./selfhost/remove.ts";
+import {
+  listAll,
+  LISTINGS,
+  removeInstance,
+  type Removal,
+} from "./selfhost/remove.ts";
 import {
   baseDigest,
   imageTag,
@@ -148,6 +155,13 @@ import {
   root,
 } from "./selfhost/images.ts";
 import { prepareImages, type ToPrepare } from "./selfhost/prepare-images.ts";
+import {
+  filesIn,
+  included,
+  includeFlag,
+  takenLines,
+  takenNames,
+} from "./selfhost/taken.ts";
 import { removeForgotten } from "./selfhost/remove-disks.ts";
 import { INSTANCE_ENV, type Instance } from "./selfhost/instance.ts";
 import { BROWSER_CHECK, browserCheckChange } from "./selfhost/scripted.ts";
@@ -175,6 +189,7 @@ const { values: flags } = parseArgs({
     "new-signing-keys": { type: "boolean", default: false },
     remove: { type: "boolean", default: false },
     confirm: { type: "string" },
+    include: { type: "string" },
     "keep-live": { type: "boolean", default: false },
     "keep-images": { type: "boolean", default: false },
     "new-images": { type: "string" },
@@ -266,6 +281,16 @@ if (flags.remove) {
       ? `Removing the instance with prefix ${prefix}`
       : `What the instance with prefix ${prefix} has`,
   );
+  // Before anything is touched, whether this is a githost at all: its names may be on somebody's own things.
+  const unknown = await takenNames(prefix, (args) => cf.run(args)).catch(
+    (e: unknown) => fail((e as Error).message),
+  );
+  const include = included(flags.include);
+  const unnamed = unknown.filter((t) => !include.has(t.name));
+  if (remove && unnamed.length > 0)
+    fail(
+      `nothing was removed. No githost database is there under the prefix ${prefix}, so these may not be githost's:\n${takenLines(unnamed)}\nTo delete them all the same, with no way back, name them too:\n  pnpm selfhost --remove --host ${host} --prefix ${prefix} --confirm ${prefix} ${includeFlag(unknown)}`,
+    );
   // Two Workers bound to each other can't be deleted, either one first ([10142]). The delete's force flag says it
   // deletes despite bindings; as well as that, a Worker with an edge against the order goes up again without it
   // first (scripts/selfhost/order.ts), built from the instance file the last deploy from this checkout wrote.
@@ -315,6 +340,7 @@ if (flags.remove) {
     removal = await removeInstance(prefix, remove, {
       run: (args) => cf.run(args),
       say,
+      holds: (bucket) => filesIn((args) => cf.run(args), bucket),
     });
   } catch (e) {
     fail((e as Error).message);
@@ -328,10 +354,14 @@ if (flags.remove) {
       `  !! unread, so neither listed nor removed: ${removal.unread.join("; ")}\n  !! delete ${prefix}'s of them with a profile that can read them`,
     );
   if (!remove) {
+    if (unknown.length > 0)
+      say(
+        `\n  !! No githost database is there under this prefix, so these may not be githost's:\n${takenLines(unknown).replace(/^/gm, "  ")}`,
+      );
     say(
       removal.left.length === 0
         ? "\n  nothing to remove"
-        : `\n  nothing was removed. To delete all of it, every repository and account included, with no way back:\n    pnpm selfhost --remove --host ${host} --prefix ${prefix} --confirm ${prefix}`,
+        : `\n  nothing was removed. To delete all of it, every repository, account and file included, with no way back:\n    pnpm selfhost --remove --host ${host} --prefix ${prefix} --confirm ${prefix}${unknown.length > 0 ? ` ${includeFlag(unknown)}` : ""}`,
     );
     process.exit(0);
   }
@@ -716,6 +746,23 @@ say(`  the account holding ${zoneName}; instance ${host}, prefix ${prefix}`);
   if (problems.length > 0)
     fail(
       `prefix ${prefix} can't have ${host}:\n  ${problems.join("\n  ")}\nCheck --host and --prefix. If a DNS record is in the way and nothing needs it, delete it in the Cloudflare dashboard (${zoneName} › DNS › Records) and rerun.`,
+    );
+}
+
+// Its names, too: what the account has under them already, and isn't a githost's, may be somebody's own.
+{
+  const taken = await takenNames(prefix, run).catch((e: unknown) =>
+    fail((e as Error).message),
+  );
+  const include = included(flags.include);
+  // A trial's sign-in provider goes up before its githost (scripts/trial/up.ts), and no deploy uses its name.
+  const theirs = taken.filter(
+    (t) => t.kind !== "Worker" || t.name !== `${prefix}-signin`,
+  );
+  const unnamed = theirs.filter((t) => !include.has(t.name));
+  if (unnamed.length > 0)
+    fail(
+      `prefix ${prefix} is in use in this account, and not by a githost:\n${takenLines(unnamed)}\nNothing in the account has been changed. Take another --prefix, and all of it stays as it is.\nOr, if githost may have them, run the same command with ${includeFlag(theirs)}. githost then writes into them and deletes old files there, and removing this instance deletes them.`,
     );
 }
 
@@ -1257,11 +1304,9 @@ else {
   if (packsBucket !== undefined) {
     const tokenName = `${packsBucket}-s3`;
     const ours = (
-      await mustJson<{ id: string; name: string }[]>([
-        "accounts",
-        "tokens",
-        "list",
-      ])
+      await listAll(run, LISTINGS(prefix)["API token"]).catch((e: unknown) =>
+        fail((e as Error).message),
+      )
     ).filter((t) => t.name === tokenName);
     if (
       kept.R2_ACCESS_KEY_ID !== undefined &&

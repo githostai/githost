@@ -22,7 +22,10 @@ export const CAME = {
   leftOff: { came: "stopped", says: "Left off, and isn't done" },
   unstarted: { came: "stopped", says: "Hasn't started yet" },
   noSign: { came: "stopped", says: "No sign of work now" },
-  /** At rest since before it was asked: "Resting" right under a new request reads as "it stopped working on this". */
+  /**
+   * At rest since before it was asked: "Resting" right under a new request reads as "it stopped working on this". Or at work
+   * on something else, and it hasn't read this: "Still being worked on" stood right above "Not read yet".
+   */
   unbegun: { came: "going", says: "Hasn't begun on it" },
   going: { came: "going", says: "Still being worked on" },
   /** What it waited for is given, and it hasn't read that yet. */
@@ -31,11 +34,12 @@ export const CAME = {
   done: { came: "done", says: "Done" },
 } as const satisfies Readonly<Record<string, CameOf>>;
 
-/** What came of the goal an agent has now, by how the agent stands and when it was asked; null where nobody knows how it stands. */
+/** What came of the goal an agent has now, by how the agent stands, when it was asked, and whether it has yet to read it; null where nobody knows how it stands. */
 export function cameOf(
   stands: Stands<string> | null,
   viewer: string,
   askedAt: number | null,
+  unread = false,
 ): CameOf | null {
   if (stands === null) return null;
   const yours = stands.who?.toLowerCase() === viewer.toLowerCase();
@@ -46,6 +50,7 @@ export function cameOf(
     case "asking":
       return yours ? CAME.asks : { came: "going", says: label };
     case "working":
+      return unread ? CAME.unbegun : CAME.going;
     case "starting":
       return CAME.going;
     case "goal-not-done":
