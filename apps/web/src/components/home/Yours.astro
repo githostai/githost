@@ -5,7 +5,7 @@
  *
  * @example <Yours asked={yours} more={false} />
  */
-import type { Asked } from "../../lib/home/yours";
+import type { Asked, AskedOn } from "../../lib/home/yours";
 import { byDay, yoursLead, yoursWords } from "../../lib/home/yours";
 import { agentShown, plural, searchPath } from "../../lib/format";
 import { gist } from "../../lib/feedrows";
@@ -16,14 +16,16 @@ interface Props {
   asked: readonly Asked[];
   /** There may be more than Home has read. */
   more: boolean;
+  /** Only for the front page's picture (front/Asked.astro), never on Home: these days, whatever the time is, and the list standing open. */
+  drawn?: readonly AskedOn[] | undefined;
 }
-const { asked, more } = Astro.props;
-const days = byDay(asked);
+const { asked, more, drawn } = Astro.props;
+const days = drawn ?? byDay(asked);
 /** The latest few finished ones say whether they're online, each in a request of its own (OnlineYet.astro). */
 const ONLINE_SAID = 5;
 const saysOnline = new Set(days.flatMap((d) => d.asked).filter((a) => a.work !== null).slice(0, ONLINE_SAID));
 ---
-<details class="yr" data-live-key="yours">
+<details class:list={["yr", { "yr-drawn": drawn !== undefined }]} data-live-key="yours" open={drawn !== undefined}>
   <summary><strong>{yoursLead(days, more)}</strong> {yoursWords(days)}</summary>
   {days.map((d) => (<>
   {days.length > 1 && <h2 class="yr-day">{d.day ?? "Before that"}<span class="yr-n">{plural(d.asked.length, "thing")}</span></h2>}
@@ -44,7 +46,7 @@ const saysOnline = new Set(days.flatMap((d) => d.asked).filter((a) => a.work !==
 </details>
 <script>
   import { keepAsLeft } from "../../lib/kept-open";
-  keepAsLeft("details.yr", "githost:home-asked");
+  keepAsLeft("details.yr:not(.yr-drawn)", "githost:home-asked");
 </script>
 <style>
   .yr > summary { cursor: pointer; color: var(--fg-muted); text-wrap: pretty; }

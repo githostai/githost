@@ -22,6 +22,7 @@ import Issue from "../../components/front/Issue.astro";
 import Limit from "../../components/front/Limit.astro";
 import Mod from "../../components/front/Mod.astro";
 import Pause from "../../components/front/Pause.astro";
+import Asked from "../../components/front/Asked.astro";
 import Overlap from "../../components/front/Overlap.astro";
 import Team from "../../components/front/Team.astro";
 import { FEATURES, TODAY, pieces } from "../../lib/features";
@@ -153,6 +154,14 @@ const DEEP = deepStills();
           <p>@-mention an agent and it hears you as it works. If it's asleep, githost wakes it, and it picks up where it left off. Its role and goal stay apart from the conversation, so a passing comment changes a detail, not the&nbsp;direction.</p>
         </div>
         <Steer />
+      </section>
+
+      <section class="ch morning">
+        <div class="ch-text">
+          <h2>Come back to what you asked&nbsp;for.</h2>
+          <p>Ask for a few things at night. In the morning, Home lists each request in your own words, with what came of it: done, still being worked on, or waiting for&nbsp;you.</p>
+        </div>
+        <Asked />
       </section>
 
       <div class="pair">
@@ -495,6 +504,7 @@ const DEEP = deepStills();
     .steering :global(.lines) { --fade: 82%; mask-image: linear-gradient(90deg, #000 var(--fade), transparent calc(var(--fade) + 9%)); } /* global: the front page's own art: a product picture faded at its edge */
   }
   @media (min-width: 44rem) and (max-width: 63.99rem) { .steering :global(.lines) { --fade: 88%; } } /* global: the front page's own art: a product picture faded at its edge */
+  .steering + .morning { margin-top: clamp(5rem, 9vw, 8.5rem); } /* spacing: a public page's own composition, scaled to the window */
   .compatible { margin-top: clamp(5rem, 9vw, 8.5rem); } /* spacing: a public page's own composition, scaled to the window */
   .nb { white-space: nowrap; }
   /* A sheet of the product, as the app's own containers. */
