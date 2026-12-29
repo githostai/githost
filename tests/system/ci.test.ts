@@ -304,6 +304,41 @@ void describe("CI on serve:system, the real runner", () => {
     };
     return { token, ask };
   };
+  /** The first run of the workflow named so at `R`, once it's over, and each of its jobs' logs by name. */
+  const finished = async (
+    ask: Awaited<ReturnType<typeof signedIn>>["ask"],
+    R: string,
+    name: string,
+  ): Promise<{ run: unknown; logs: ReadonlyMap<string, string> }> => {
+    const got = async (path: string, key: string) =>
+      list(JSON.parse(await ask("GET", R + path, 200)), key);
+    const deadline = Date.now() + WAIT_MS;
+    let ran: unknown;
+    while (field(ran, "status") !== "completed") {
+      ok(
+        Date.now() < deadline,
+        `no completed run of ${name}: ${JSON.stringify(ran)}`,
+      );
+      await new Promise((r) => setTimeout(r, 500));
+      ran = (await got("/actions/runs", "workflow_runs")).findLast(
+        (r) => field(r, "name") === name,
+      );
+    }
+    const logs = new Map<string, string>();
+    for (const j of await got(
+      `/actions/runs/${String(field(ran, "id"))}/jobs`,
+      "jobs",
+    ))
+      logs.set(
+        String(field(j, "name")),
+        await ask(
+          "GET",
+          `${R}/actions/jobs/${String(field(j, "id"))}/logs`,
+          200,
+        ),
+      );
+    return { run: ran, logs };
+  };
 
   void it("ends every workflow of a push in a run, and one that can't run says why", async () => {
     const served = await started(true);
@@ -470,38 +505,74 @@ void describe("CI on serve:system, the real runner", () => {
         `name: Places\non: push\njobs:\n${job("there", "    environment: staging\n")}${job("beside", "")}`,
       ).toString("base64"),
     });
-    const deadline = Date.now() + WAIT_MS;
-    let ran: unknown;
-    while (field(ran, "status") !== "completed") {
-      ok(Date.now() < deadline, `no completed run: ${JSON.stringify(ran)}`);
-      await new Promise((r) => setTimeout(r, 500));
-      ran = list(
-        JSON.parse(await ask("GET", `${R}/actions/runs`, 200)),
-        "workflow_runs",
-      )[0];
-    }
-    const jobs = list(
-      JSON.parse(
-        await ask(
-          "GET",
-          `${R}/actions/runs/${String(field(ran, "id"))}/jobs`,
-          200,
-        ),
-      ),
-      "jobs",
-    );
+    const { logs } = await finished(ask, R, "Places");
     for (const [name, want] of [
       ["there", "staging,us-east"],
       ["beside", "everywhere,us-east"],
-    ] as const) {
-      const one = jobs.find((j) => field(j, "name") === name);
-      const log = await ask(
-        "GET",
-        `${R}/actions/jobs/${String(field(one, "id"))}/logs`,
-        200,
-      );
-      match(log, new RegExp(`^.*got=${want}$`, "m"));
-    }
+    ] as const)
+      match(logs.get(name) ?? "", new RegExp(`^.*got=${want}$`, "m"));
+  });
+
+  void it("runs a workflow that waits for another, on what that one made (githost#414)", async () => {
+    const served = serving[0] ?? (await started(true));
+    const { ask } = await signedIn(served);
+    const R = `/api/v3/repos/${OWNER}/ci-after`;
+    await ask("POST", "/api/v3/user/repos", 201, {
+      name: "ci-after",
+      private: true,
+      auto_init: true,
+    });
+    const add = (file: string, text: string) =>
+      ask("PUT", `${R}/contents/.github/workflows/${file}`, 201, {
+        message: `Add ${file}`,
+        content: Buffer.from(text).toString("base64"),
+      });
+    // The one that waits first, so it's listening when the other runs.
+    await add(
+      "deploy.yml",
+      `name: Deploy
+on:
+  workflow_run: {workflows: [Tests], types: [completed], branches: [main]}
+permissions: {actions: read}
+jobs:
+  deploy:
+    if: github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: site
+          run-id: \${{ github.event.workflow_run.id }}
+          github-token: \${{ github.token }}
+      - run: echo "deploying=$(cat page.txt) after=\${{ github.event.workflow_run.name }}"
+`,
+    );
+    await add(
+      "tests.yml",
+      `name: Tests
+on: push
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo built-here > page.txt
+      - uses: actions/upload-artifact@v4
+        with: {name: site, path: page.txt}
+`,
+    );
+    const first = await finished(ask, R, "Tests");
+    strictEqual(field(first.run, "conclusion"), "success");
+    const then = await finished(ask, R, "Deploy");
+    match(
+      then.logs.get("deploy") ?? "",
+      /^.*deploying=built-here after=Tests$/m,
+    );
+    strictEqual(field(then.run, "conclusion"), "success");
+    strictEqual(field(then.run, "event"), "workflow_run");
+    strictEqual(
+      field(field(then.run, "started_by_run"), "id"),
+      field(first.run, "id"),
+    );
   });
 
   void it("lets every job of a line go in turn, and refuses only the job with a key nobody knows (githost#1181)", async () => {

@@ -16,6 +16,7 @@ import Flash from "../../../components/Flash.astro";
 import Follow from "../../../components/Follow.astro";
 import PageHeader from "../../../components/PageHeader.astro";
 import Time from "../../../components/Time.astro";
+import TitleText from "../../../components/TitleText.astro";
 import GithubToken from "../../../components/repo/GithubToken.astro";
 import KeyWhy from "../../../components/keys/KeyWhy.astro";
 import Who from "../../../components/Who.astro";
@@ -135,7 +136,7 @@ const title = copied?.state === "stopped" ? "The copy from GitHub stopped" : cop
               <section aria-labelledby="gi-give">
                 <h2 id="gi-give">Put an agent on an issue</h2>
                 <ul class="set-sheet gi-list gi-open">
-                  {give.map((i) => <li class="gi-give"><a href={`${repoIssuesPath(name)}/${String(i.number)}`}>{i.title} <span class="muted">#{i.number}</span></a><span class="gi-act"><Button size="sm" href={newAgentPath(name, i.number)} aria-label={`Give #${String(i.number)} to an agent`}>Give to an agent</Button></span></li>)}
+                  {give.map((i) => <li class="gi-give"><a href={`${repoIssuesPath(name)}/${String(i.number)}`}><TitleText text={i.title} /> <span class="muted">#{i.number}</span></a><span class="gi-act"><Button size="sm" href={newAgentPath(name, i.number)} aria-label={`Give #${String(i.number)} to an agent`}>Give to an agent</Button></span></li>)}
                   <li><a href={repoIssuesPath(name)}>All its issues</a></li>
                 </ul>
               </section>
@@ -153,7 +154,7 @@ const title = copied?.state === "stopped" ? "The copy from GitHub stopped" : cop
               <section class="set-sheet" aria-labelledby="gi-now">
                 <div class="set-body">
                   <h2 id="gi-now">{copied.waitUntil === null ? readingWords(copied) : "Waiting for GitHub"}</h2>
-                  {copied.waitUntil !== null && <p class="gi-p">GitHub answers only so many requests an hour, and copies begun without a token share githost's. This goes on by itself {copied.waitUntil > Date.now() ? <Time at={copied.waitUntil} /> : "in a moment"}{waitAgainWords(copied)}.{admin && " If it was begun without a token, you can stop it and go on with one, and it won't have to wait as long."}</p>}
+                  {copied.waitUntil !== null && <p class="gi-p">GitHub answers only so many requests an hour, and a copy begun without a token shares them with others.{admin && " If this one was, you can stop it and go on with a token, and it won't have to wait as long."} {admin ? "Left alone, it" : "It"} goes on by itself {copied.waitUntil > Date.now() ? <Time at={copied.waitUntil} /> : "in a moment"}{waitAgainWords(copied)}.</p>}
                   <p class="gi-p gi-n">{came.length === 0 ? "Nothing has come yet." : `${came.join(", ")} so far.`} You can leave this page.</p>
                   {copied.commits?.state === "coming" ? <p class="gi-p">Everything else is here but the reviews, which come last.</p> : copied.list === "reviews" && <p class="gi-p">Everything else is here. GitHub gives one pull request's reviews at a time, so these come last.</p>}
                 </div>
@@ -208,7 +209,7 @@ const title = copied?.state === "stopped" ? "The copy from GitHub stopped" : cop
                 <h2 id="gi-open">Still open on GitHub</h2>
                 <p class="gi-p gi-lead sec-sub">Somebody has to finish these there, or push their branches here and open them again.</p>
                 <ul class="set-sheet gi-list gi-open">
-                  {elsewhere.map((p) => <li><a href={`${there}/pull/${p.number}`}>{p.title}</a> <span class="muted">#{p.number}</span></li>)}
+                  {elsewhere.map((p) => <li><a href={`${there}/pull/${p.number}`}><TitleText text={p.title} /></a> <span class="muted">#{p.number}</span></li>)}
                   {more > 0 && <li><a href={`${there}/pulls`}>{count(more, "more on GitHub", "more on GitHub")}</a></li>}
                 </ul>
               </section>

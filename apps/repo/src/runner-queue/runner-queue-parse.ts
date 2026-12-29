@@ -496,6 +496,10 @@ function containerOf(v: unknown): ContainerDef | undefined {
     return contract("container.size must be one of " + agentSizesSaid());
   if (v.image !== undefined && !isAgentImage(v.image))
     return contract("container.image must be one of " + agentImagesSaid());
+  if (v.base !== undefined && v.base !== null && !isAgentImage(v.base))
+    return contract(
+      "container.base must be null or one of " + agentImagesSaid(),
+    );
   if (v.sizeAtLeast !== undefined && !isAgentSize(v.sizeAtLeast))
     return contract("container.sizeAtLeast must be one of " + agentSizesSaid());
   return {
@@ -504,6 +508,7 @@ function containerOf(v: unknown): ContainerDef | undefined {
     name: v.name,
     ...(v.size === undefined ? {} : { size: v.size }),
     ...(v.image === undefined ? {} : { image: v.image }),
+    ...(v.base === undefined ? {} : { base: v.base }),
     ...(v.sizeAtLeast === undefined ? {} : { sizeAtLeast: v.sizeAtLeast }),
   };
 }

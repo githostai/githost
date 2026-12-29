@@ -1175,6 +1175,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
           agentId: body.agentId,
           size: atLeast(made.size, made.sizeAtLeast),
           image: made.image,
+          base: made.base,
         },
         Date.now(),
       );
@@ -1190,6 +1191,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
         if (size !== undefined && size !== row.size)
           RunnerSql.setSize(sql, size);
         if (made.image !== undefined) RunnerSql.setImage(sql, made.image);
+        if (made.base !== undefined) RunnerSql.setBase(sql, made.base);
       }
     });
   }

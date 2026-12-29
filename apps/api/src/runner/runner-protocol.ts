@@ -417,8 +417,8 @@ function expiresAtIn(body: Record<string, unknown>): number {
 }
 
 /**
- * The Remote Control login for a container's agent, on the engine's claim for that container alone (the wiki's
- * Secrets-variables-and-the-instance). Each is auth's standing at the owner (1: the agent may
+ * The Remote Control login for a container's agent, on the engine's claim for that container alone
+ * (docs/contributing/secrets.md). Each is auth's standing at the owner (1: the agent may
  * hold its person's login, and who that person is) then one call to that person's keys object (1), where the login
  * is their REMOTE_CONTROL_CREDENTIALS_JSON and its lease is kept. An agent that may not hold it loses any lease it
  * had there instead. One letting go of its lease does so at the person the engine names: whose login is in that

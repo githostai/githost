@@ -33,33 +33,42 @@ void test("a computer's summary names the githost-runner and Claude Code it runs
 });
 
 void test("a computer up to date, or that hasn't said, has no notice", () => {
-  assert.deepEqual(versionNotices(none), []);
+  assert.deepEqual(versionNotices(none, true), []);
   assert.deepEqual(
-    versionNotices({
-      runnerVersion: "0.2.0",
-      runnerInstalledVersion: "0.2.0",
-      claudeCodeVersion: "2.1.348",
-    }),
+    versionNotices(
+      {
+        runnerVersion: "0.2.0",
+        runnerInstalledVersion: "0.2.0",
+        claudeCodeVersion: "2.1.348",
+      },
+      true,
+    ),
     [],
   );
   // Installed unknown: nothing to say of it.
   assert.deepEqual(
-    versionNotices({
-      ...none,
-      runnerVersion: "0.1.0",
-      claudeCodeVersion: "2.1.1000",
-    }),
+    versionNotices(
+      {
+        ...none,
+        runnerVersion: "0.1.0",
+        claudeCodeVersion: "2.1.1000",
+      },
+      true,
+    ),
     [],
   );
 });
 
 void test("a githost-runner installed but not yet running says to start it", () => {
   assert.deepEqual(
-    versionNotices({
-      ...none,
-      runnerVersion: "0.1.0",
-      runnerInstalledVersion: "0.2.0",
-    }),
+    versionNotices(
+      {
+        ...none,
+        runnerVersion: "0.1.0",
+        runnerInstalledVersion: "0.2.0",
+      },
+      true,
+    ),
     [
       {
         lead: "githost-runner 0.2.0 is installed on this computer, but 0.1.0 is still running. It goes on as the new one once no job is under way. If this stays, stop githost-runner there (Ctrl-C) and run",
@@ -71,25 +80,31 @@ void test("a githost-runner installed but not yet running says to start it", () 
 });
 
 void test("a Claude Code older than githost-runner needs says to update it, compared by number", () => {
-  assert.deepEqual(versionNotices({ ...none, claudeCodeVersion: "2.1.347" }), [
-    {
-      lead: "Claude Code 2.1.347 on this computer is older than githost-runner needs (2.1.348 or later), so agents may stop starting there. Run",
-      command: "claude update",
-      tail: "on it.",
-    },
-  ]);
+  assert.deepEqual(
+    versionNotices({ ...none, claudeCodeVersion: "2.1.347" }, true),
+    [
+      {
+        lead: "Claude Code 2.1.347 on this computer is older than githost-runner needs (2.1.348 or later), so agents may stop starting there. Run",
+        command: "claude update",
+        tail: "on it.",
+      },
+    ],
+  );
   // 2.1.1000 is newer than 2.1.348, though it sorts first as text.
   assert.deepEqual(
-    versionNotices({ ...none, claudeCodeVersion: "2.1.1000" }),
+    versionNotices({ ...none, claudeCodeVersion: "2.1.1000" }, true),
     [],
   );
   // Both at once: the runner's first.
   assert.deepEqual(
-    versionNotices({
-      runnerVersion: "0.1.0",
-      runnerInstalledVersion: "0.2.0",
-      claudeCodeVersion: "2.0.9",
-    }).map((n) => n.command),
+    versionNotices(
+      {
+        runnerVersion: "0.1.0",
+        runnerInstalledVersion: "0.2.0",
+        claudeCodeVersion: "2.0.9",
+      },
+      true,
+    ).map((n) => n.command),
     ["githost-runner", "claude update"],
   );
 });
@@ -155,7 +170,30 @@ void test("the last update asked for says why it failed, until another goes thro
   assert.equal(failedUpdate([made, failed]), null);
   assert.equal(failedUpdate([]), null);
   // One that found the newest there already changed nothing.
-  assert.deepEqual(madeUpdates([{ at: 3, from: "1", to: "1" }, failed, made]), [
-    made,
+  assert.deepEqual(
+    madeUpdates([{ at: 3, from: "1", to: "1" }, failed, made], "0.9.12"),
+    [made],
+  );
+});
+
+void test("an update counts once its version runs: installed and not heard from, the page says to start it", () => {
+  const update = { at: 1, from: "0.9.12", to: "0.9.13" };
+  assert.deepEqual(madeUpdates([update], "0.9.12"), []);
+  assert.deepEqual(madeUpdates([update], null), []);
+  assert.deepEqual(madeUpdates([update], "0.9.13"), [update]);
+  // A later one, however it came there, has been through it.
+  assert.deepEqual(madeUpdates([update], "0.9.14"), [update]);
+  const v = {
+    ...none,
+    runnerVersion: "0.9.12",
+    runnerInstalledVersion: "0.9.13",
+  };
+  assert.deepEqual(versionNotices(v, false), [
+    {
+      lead: "githost-runner 0.9.13 is installed on this computer, but hasn't connected yet. To start it, run",
+      command: "githost-runner",
+      tail: "there.",
+    },
   ]);
+  assert.match(versionNotices(v, true)[0]?.lead ?? "", /is still running/);
 });
