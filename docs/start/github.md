@@ -35,10 +35,7 @@ with **Contents** and **Workflows** set to read and write. If it has only Conten
 whose workflow files it can't add, and says so. Push again with a token that has both, and the rest arrive
 ([Tokens](../using/access.md#personal-access-tokens-pats)).
 
-One push can be at most 100 MB. A push over that fails with `HTTP 413`, and git may then print
-`Everything up-to-date`, which is wrong: nothing arrived. Bring a larger history as an
-[import](../using/repositories.md#imports), which goes up in parts. githost opens a repository of
-[up to about 15 GB of history](../using/repositories.md#how-large-a-repository-can-be).
+githost opens a repository of [up to about 15 GB of history](../using/repositories.md#how-large-a-repository-can-be).
 
 The default branch is `main` if you pushed one, otherwise `master`, otherwise the first branch that
 arrived. If yours is another, choose it under **Settings**, in **General**. Or use the API, with a token that also has
@@ -48,6 +45,27 @@ arrived. If yours is another, choose it under **Settings**, in **General**. Or u
 curl -s -X PATCH -H "Authorization: Bearer $TOKEN" \
   https://git.example.com/api/v3/repos/<owner>/<name> -d '{"default_branch": "develop"}'
 ```
+
+### A history over 100 MB
+
+One push can be at most 100 MB. A push over that fails with `HTTP 413`, and git may then print
+`Everything up-to-date`, which is wrong: nothing arrived.
+
+Push it in parts, older commits first, since each push sends only what isn't here yet. This sends 1,000 commits of `main`
+at a time, then the rest:
+
+```sh
+URL=https://git.example.com/<owner>/<name>.git
+git rev-list --reverse --first-parent main | awk 'NR % 1000 == 0' |
+  while read -r commit; do git push "$URL" "${commit}:refs/heads/main" </dev/null; done
+git push "$URL" "refs/heads/*:refs/heads/*" "refs/tags/*:refs/tags/*"
+```
+
+If one part is still too large, use a smaller number than 1000, and it goes on from what arrived. A commit that's over
+100 MB by itself needs an [import](../using/repositories.md#imports), which goes up in parts whatever is in it.
+
+Each push starts the workflows that run on a push to `main`, as they were at that commit. If you don't want that,
+[turn them off here](../using/ci.md#turn-a-workflow-off) after the first one.
 
 ### Its issues, pull requests and releases
 
