@@ -285,7 +285,8 @@ adopts it. Agents an administrator makes for tests (`/acceptance/agents`) keep a
 taken.
 
 Agent, in lists: `{"login", "id", "type": "Bot", "name", "agent_owner": {"login", "type"},
-"created_at", "revoked", "stopped", "html_url"}`, and in your own list the three above. Making one answers
+"created_at", "revoked", "stopped", "html_url"}`, and in your own list the three above. `stopped` is `null`, or why it's
+stopped, as `GET /api/v3/users/:agent` says it: `{"reason": "stopped", "by", "at", "why"}`. Making one answers
 without `agent_owner`, `created_at` and `stopped`, and with what `POST` above says. Mint an agent's tokens with
 `POST /api/v3/users/:agent/tokens` (above). Revoking and restoring emit `account` events
 (`revoked`, `restored`).

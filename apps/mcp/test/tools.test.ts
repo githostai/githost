@@ -2259,7 +2259,9 @@ describe("the tool table", () => {
               early && !(x.path === "/" && x.method === "GET")
                 ? { status: 422, body: { message: "Validation Failed" } }
                 : gone,
-            tenant: tenantAnswer,
+            // Who can get into a repository is its owner's Tenant's to say, which answers for one the caller can't read.
+            tenant: (x) =>
+              x.path.startsWith("/reach/people/") ? gone : tenantAnswer(x),
             // A Project adds an issue its Repo answers the caller for, and no other.
             project: (x) =>
               x.path === "/items" && x.method === "POST"
@@ -2507,6 +2509,179 @@ describe("each tool", () => {
     });
     expect(at(bad.body, "result", "isError")).toBe(true);
     expect(w.repoCalls()).toHaveLength(1);
+  });
+
+  it("repos with a repository says who can get in, how, and who can't use their role now", async () => {
+    const LOOKOUT = SCOUT + 1;
+    const person = (
+      accountId: number,
+      role: Tenant.Reach.Role | null,
+      over: Partial<Tenant.Reach.Person> = {},
+    ): Tenant.Reach.Person => ({
+      accountId,
+      role,
+      sources: [{ kind: "direct", role: role ?? "write" }],
+      refs: null,
+      paths: null,
+      limitedBy: null,
+      ...over,
+    });
+    const answer = (trimmed: boolean): Tenant.Reach.PeopleByRoleAnswer => ({
+      groups: [
+        {
+          role: "admin",
+          people: [
+            person(PERSON.id, "admin", {
+              sources: [{ kind: "owner", role: "admin" }],
+            }),
+            person(LOOKOUT, "admin", {
+              sources: [{ kind: "all", role: "admin" }],
+            }),
+          ],
+          next: null,
+          total: 2,
+        },
+        {
+          role: "write",
+          people: [
+            person(102, "write", {
+              sources: [{ kind: "team", team: "crew", role: "write" }],
+              refs: ["refs/heads/docs"],
+            }),
+          ],
+          next: "0.102.hubot",
+          total: 31,
+        },
+        {
+          role: null,
+          people: [
+            person(SCOUT, null, { limitedBy: { accountId: 102, role: null } }),
+          ],
+          next: null,
+          total: 1,
+        },
+      ],
+      everywhere: 1,
+      shutOut: [],
+      trimmed,
+    });
+    const w = fakeWorld({
+      reads: answerFor,
+      tenant: () => ({ status: 200, body: answer(false) }),
+    });
+    const r = await callTool(w, w.accounts.person.token, "repos", {
+      repo: "mona/kiosk",
+    });
+    expect(
+      w.repoCalls().flatMap((c) => (c.to === "directory" ? [] : [c.path])),
+    ).toEqual(["/reach/people/by-role?repoId=501&limit=100"]);
+    expect(w.repoCalls()).toHaveLength(3);
+    const said = at(r.body, "result", "structuredContent");
+    expect(said).toMatchObject({
+      full_name: "mona/kiosk",
+      access: [
+        {
+          login: "mona",
+          access: "admin",
+          how: [{ by: "owns it", access: "admin" }],
+        },
+        {
+          login: "mona/lookout",
+          access: "admin",
+          how: [
+            { by: "a role on all of mona's repositories", access: "admin" },
+          ],
+          off: "stopped",
+        },
+        {
+          login: "hubot",
+          access: "write",
+          how: [{ by: "through the team crew", access: "write" }],
+          only_refs: ["refs/heads/docs"],
+        },
+        {
+          login: "mona/scout",
+          access: "none",
+          limited_by: { login: "hubot", access: "none" },
+        },
+      ],
+      next: { write: "0.102.hubot" },
+    });
+    expect(at(said, "withheld")).toBeUndefined();
+    // Its owner's Tenant takes the claim it's asked with, from a person's own connection as well.
+    await callTool(w, w.accounts.connector.token, "repos", {
+      repo: "mona/kiosk",
+    });
+    expect((await refusedOf("repos", w.repoCalls())).refused).toEqual([]);
+    expect(JSON.stringify(r.body)).toContain(
+      "Who can get into mona/kiosk, by role: admin: mona, 1 that can't use it now; write: hubot, 30 not on this page; held to nothing: mona/scout.",
+    );
+
+    // More of one role, and a reader who isn't shown everybody is told so.
+    const t = fakeWorld({
+      reads: answerFor,
+      tenant: () => ({ status: 200, body: answer(true) }),
+    });
+    const more = await callTool(t, t.accounts.person.token, "repos", {
+      repo: "mona/kiosk",
+      role: "write",
+      after: "0.102.hubot",
+      limit: 10,
+    });
+    expect(
+      t.repoCalls().flatMap((c) => (c.to === "directory" ? [] : [c.path])),
+    ).toEqual([
+      "/reach/people/by-role?repoId=501&role=write&after=0.102.hubot&limit=10",
+    ]);
+    expect(
+      String(at(more.body, "result", "structuredContent", "withheld")),
+    ).toContain("not who has one through mona");
+  });
+
+  it("repos leaves who may ask to the repository's owner, and asks nothing for a call it can't take", async () => {
+    const w = fakeWorld({
+      reads: answerFor,
+      repo: repoAnswer,
+      tenant: (x) =>
+        x.path.startsWith("/reach/people/")
+          ? {
+              status: 403,
+              body: {
+                type: "forbidden",
+                message:
+                  "Must have push access to view repository collaborators.",
+              },
+            }
+          : {
+              // Whether they read it, asked before they're told why.
+              status: 200,
+              body: {
+                standing: "member",
+                cap: null,
+                membersOnly: null,
+                unasked: [],
+                teams: [],
+                readable: [501],
+              },
+            },
+    });
+    const { token } = w.accounts.person;
+    const r = await callTool(w, token, "repos", { repo: "mona/kiosk" });
+    expect(at(r.body, "result", "isError")).toBe(true);
+    expect(JSON.stringify(r.body)).toContain("Must have push access");
+    const before = w.repoCalls().length;
+    for (const args of [
+      { role: "write" },
+      { repo: "mona/kiosk", role: "boss" },
+      { repo: "mona/kiosk", after: "0.102.hubot" },
+      { repo: "kiosk" },
+    ]) {
+      const bad = await callTool(w, token, "repos", args);
+      expect(at(bad.body, "result", "isError"), JSON.stringify(args)).toBe(
+        true,
+      );
+    }
+    expect(w.repoCalls()).toHaveLength(before);
   });
 
   it("status says it at the agent's home, indexed by the first issue its words name, as the agent reads it", async () => {

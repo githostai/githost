@@ -102,7 +102,8 @@ describe("what a person's connection can call", () => {
     // 200 more for waiting until a commit is live (githost#1138): two fields of `watch`, in a few words.
     // 500 more for finding a word in an agent's conversation, and opening a row, a moment or what a subagent did
     // (githost#402): the whole log was the only way to read it, which no chat could hold.
-    expect(listed.length).toBeLessThan(58_000);
+    // 200 more for who can get into a repository (githost#1196): nothing here could say, and a person asks it in a chat.
+    expect(listed.length).toBeLessThan(58_200);
   });
 });
 
