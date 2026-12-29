@@ -3,8 +3,10 @@
 // from githost or anywhere. The pictures, stylesheets and fonts that its committed source names are handed to it by the
 // page around it (lib/page-files.ts, githost/githost#1054), and its scripts can read those: nothing else of the
 // repository, which its scripts can't ask for. What it can still do is said on the page around it (components/RunningPage.astro):
-// it can look like anything, so whose it is stays in sight above it. WebRTC gets past this policy in every browser
-// (webkit.org/b/255651), so githost never says that what's typed stays in the page.
+// it can look like anything, so whose it is stays in sight above it. In Safari, WebRTC (webkit.org/b/255651) and a
+// connection made ahead of a link get past this policy, and `history.back()` takes the tab to a page it has been on, which
+// may be the page of whoever sent the link. So githost never says that what's typed stays in the page. In Chrome,
+// NO_CONNECTIONS stops what the policy doesn't. test/page-wall.ts tries them all.
 import { CSS_URL } from "../page-files.ts";
 
 /** The policy of a page that runs. The page around it names this file's path alone as what it may frame. */
@@ -21,6 +23,12 @@ export const PAGE_CSP =
 export const COPY_CSP =
   "sandbox allow-same-origin allow-modals; default-src 'none'; style-src 'unsafe-inline'; img-src data:; " +
   "font-src data:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'";
+
+/**
+ * No connection of any kind, whatever begins it: a policy says nothing of WebRTC, or of a page that a `prerender` link has
+ * fetched ahead. Chrome's, since 152; other browsers pass over it. `data:` and `blob:` addresses connect to nothing.
+ */
+const NO_CONNECTIONS = "()";
 
 /** The most characters a page's copy for the printer may have: a page made as one file has its pictures in it. */
 export const COPY_MAX = 20_000_000;
@@ -211,6 +219,7 @@ const headersOf = (policy: string): Headers =>
   new Headers({
     "content-type": "text/html; charset=utf-8",
     "content-security-policy": policy,
+    "connection-allowlist": NO_CONNECTIONS,
     "x-content-type-options": "nosniff",
     "cross-origin-resource-policy": "same-origin",
     "referrer-policy": "no-referrer",
