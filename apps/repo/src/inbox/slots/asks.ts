@@ -278,6 +278,9 @@ function inOrder(
 ): number | undefined {
   const newest = now[ANSWER];
   for (const q of allKept(now)) {
+    // Its asker has asked anew since, through a release that kept nothing here.
+    if (awaited(now) !== undefined && newest?.[3] === q.by && !isNewest(now, q))
+      dropBehind(seen, now, q.by);
     if (!isOverNow(now, q, done)) continue;
     // The owner's answer, handled after it had moved up.
     if (newest !== undefined && isNewest(now, q)) {

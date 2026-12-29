@@ -175,7 +175,15 @@ function askShape(
     ready_since: iso(a.at),
     by: asker?.login ?? null,
     agent_owner: asker?.owner ?? null,
-    mention: first === undefined ? null : withoutBy(first),
+    mention:
+      first === undefined
+        ? null
+        : {
+            author: first.author,
+            quote: first.quote,
+            ...(first.whole === undefined ? {} : { whole: first.whole }),
+            html_url: first.html_url,
+          },
     also_asking: others.map((o) => {
       const by = names?.accounts.get(o.by);
       const said = mentions.find((m) => m.by === o.by);
@@ -195,11 +203,6 @@ function askShape(
     step: a.step,
   };
 }
-
-const withoutBy = <T extends { readonly by: number }>({
-  by: _,
-  ...rest
-}: T): Omit<T, "by"> => rest;
 
 /** An ask whose repository couldn't be checked: its kind, its reason and when, and nothing of who or what. */
 const hidden = (origin: string, a: ReadyAsk): ReadyAsk => ({

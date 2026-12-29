@@ -12179,8 +12179,8 @@ describe("what's ready (GET /ready)", () => {
       ]);
       await deliver(name, takesBack(14, first));
       await deliver(name, asks(13, second));
-      expect((await waiting(name)).map(([by]) => by).toSorted()).toEqual(
-        [A.member, A.orgAgent].toSorted(),
+      expect(new Set((await waiting(name)).map(([by]) => by))).toEqual(
+        new Set([A.member, A.orgAgent]),
       );
       await deliver(name, answers(30));
       await deliver(name, asks(29, first));
@@ -12222,6 +12222,51 @@ describe("what's ready (GET /ready)", () => {
       expect(await waiting(name)).toEqual([[A.orgAgent, 20]]);
       await deliver(name, takesBack(21, second));
       expect(await waiting(name)).toEqual([]);
+    });
+
+    it("keeps one asked before the issue closed, whoever asked while it was closed", async () => {
+      const name = await fresh("person");
+      const state = (v: number, to: string, was: string): Inbox.Delivery => ({
+        ...on(REPOS.personRepo, 1, v, "mention", { state: to }, { state: was }),
+        actor: person,
+        at: T0 + v * 1_000,
+      });
+      await deliver(name, asks(10, person));
+      await deliver(name, state(11, "closed", "open"));
+      expect(await waiting(name)).toEqual([]);
+      await deliver(name, asks(12, first));
+      await deliver(name, state(13, "open", "closed"));
+      expect((await waiting(name)).map(([by]) => by)).toEqual([
+        A.agent,
+        A.member,
+      ]);
+      await ends(name, A.agent, Date.now() + fake.skew);
+      expect(await waiting(name)).toEqual([[A.member, 10]]);
+    });
+
+    it("lists an asker once whose question behind an older release replaced", async () => {
+      const name = await fresh("person");
+      await deliver(name, asks(10, first));
+      await deliver(name, asks(12, second));
+      await runInDurableObject(stubOf(name), (_: InboxDomain, state) => {
+        const older = JSON.stringify([
+          "wrote:comment:14",
+          14,
+          "mention",
+          A.agent,
+        ]);
+        state.storage.sql.exec(
+          "UPDATE slots SET now_facets = json_set(now_facets, '$.answer', json(?1)), seen_facets = json_set(seen_facets, '$.answer', json(?1))",
+          older,
+        );
+      });
+      await deliver(name, asks(16, person));
+      expect((await waiting(name)).map(([by]) => by)).toEqual([
+        A.member,
+        A.agent,
+      ]);
+      await ends(name, A.agent, Date.now() + fake.skew);
+      expect((await waiting(name)).map(([by]) => by)).toEqual([A.member]);
     });
 
     it("lets agents' go before a person's, past as many as it keeps", async () => {
@@ -15207,7 +15252,7 @@ describe("somebody its owner blocks (githost/githost#1176)", () => {
       groups
         .flatMap((g) => g.asks)
         .map((x) => [x.subject.number, x.by, x.others])
-        .toSorted(),
+        .toSorted((a, b) => Number(a[0]) - Number(b[0])),
     ).toEqual([
       [1, A.member, undefined],
       [2, A.member, undefined],

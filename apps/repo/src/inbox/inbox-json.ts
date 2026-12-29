@@ -532,7 +532,6 @@ const APPROVAL = "approval:";
 const wroteKey = (what: Inbox.WroteWhat, id: number): string =>
   "wrote:" + what + ":" + String(id);
 
-/** A `wrote:<what>:<id>` facet's value as its change; undefined when it's been taken back (""). */
 /** Which words a `wrote:<what>:<id>` facet keeps, by its name alone; undefined for another facet. */
 function wroteAt(key: string): Pick<Inbox.Wrote, "what" | "id"> | undefined {
   const [facet, what, id] = key.split(":");
@@ -541,6 +540,7 @@ function wroteAt(key: string): Pick<Inbox.Wrote, "what" | "id"> | undefined {
     : undefined;
 }
 
+/** A `wrote:<what>:<id>` facet's value as its change; undefined when it's been taken back (""). */
 function wroteOf(key: string, value: string): Inbox.Wrote | undefined {
   const [, what, id] = key.split(":");
   if (value === "" || !isWhat(what)) return undefined;

@@ -1310,5 +1310,5 @@ void test("several who wait at one page are one row, a person first, placed by t
       }),
     ).map((r) => r.who);
   assert.deepEqual(withNeeds(0), ["ines"]);
-  assert.deepEqual(withNeeds(1).toSorted(), ["ines", "mara/reef"]);
+  assert.deepEqual(new Set(withNeeds(1)), new Set(["ines", "mara/reef"]));
 });

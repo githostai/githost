@@ -666,7 +666,11 @@ function deliverSlot(
   const held: Held = { ...now };
   // Another question asked there would hide that they ended the one before it.
   const over =
-    row === undefined || st.now[Asks.ANSWER] === undefined
+    row === undefined ||
+    st.now[Asks.ANSWER] === undefined ||
+    // One still held and not put away waits though nothing there is ready: the issue is closed, and may be reopened.
+    (Asks.awaited(now) !== undefined &&
+      (now[Asks.ANSWER]?.[1] ?? 0) > row.askDone)
       ? null
       : Asks.overOf({ now, ask: row.ask, askAt: row.askAt });
   if (over !== null) Asks.keepOver(seen, now, over);
