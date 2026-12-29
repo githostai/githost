@@ -243,7 +243,13 @@ const LEAVES_IT: readonly string[] = ["watch", "message", "mention"];
  * check, review, time, agent or command of its own. What it opened and asked nobody to look at is then theirs to judge,
  * and nothing else says so (githost#1113). One that something holds, or that somebody stopped, isn't one: that comes first.
  */
-function leavesTo(r: RowFacts, who: number, now: number): boolean {
+function leavesTo(
+  r: RowFacts,
+  who: number,
+  now: number,
+  /** Waiting for a review leaves it too: no reviewer mends a conflict (githost#1197). */
+  reviewed = false,
+): boolean {
   const s = ofRow(r, now);
   switch (s.is) {
     case "goal-not-done":
@@ -259,7 +265,9 @@ function leavesTo(r: RowFacts, who: number, now: number): boolean {
         s.until === null &&
         s.waits.started === null &&
         (s.who === null || s.who === who) &&
-        s.waits.on.every((on) => LEAVES_IT.includes(on))
+        s.waits.on.every(
+          (on) => LEAVES_IT.includes(on) || (reviewed && on === "review"),
+        )
       );
     default:
       return false;

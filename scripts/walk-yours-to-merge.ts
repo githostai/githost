@@ -302,7 +302,11 @@ export default async function walk(w: Walk): Promise<void> {
   });
   await until("sent back, it's gone", "new prices", false);
   await until("closed, it's gone", "Swap the photo", false);
-  await until("with a conflict, it's gone", "summer hours", false);
+  await until(
+    "with a conflict, it's its author's for another ten minutes",
+    "summer hours",
+    false,
+  );
 
   // From Home to merged, with what the page offers.
   await page.setViewportSize({ width: 390, height: 844 });
