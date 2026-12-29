@@ -84,9 +84,9 @@ const INBOX_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/deliver",
     accepts: [service(["repo", "auth"], "deliver")],
-    subrequests: 3,
+    subrequests: 4,
     summary:
-      "A notification arriving (the notify-deliver consumer, invitations, messages; auth's account notices). Idempotent by event; sets marks, and settling runs on the queue. A retired agent's goes on to who stands in for it: the directory and their Inbox; what became of an issue, to the Inbox of the agent above it.",
+      "A notification arriving (the notify-deliver consumer, invitations, messages; auth's account notices). Idempotent by event; sets marks, and settling runs on the queue. A retired agent's goes on to who stands in for it: the directory and their Inbox; what became of an issue, to the Inbox of the agent above it. Whether any is from somebody this Inbox's owner blocks is asked of the directory (1), unless each is from its own account or owner.",
     // A subject new to the Inbox: its slot and its two indexes (4), its event remembered as seen (2),
     // and the settle that will tell it queued (4); its mention waiting to be heard (1), retention
     // armed (1), and two old seen events forgotten. Measured with the api suite: 17 read, 13 written.
@@ -118,9 +118,9 @@ const INBOX_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/forwarded/deliveries",
     accepts: [service(["repo"], "forward")],
-    subrequests: 3,
+    subrequests: 4,
     summary:
-      "From a retired agent's Inbox: what was addressed to it, for its nearest active ancestor. Idempotent by event. Retired itself since, this one passes it on, as POST /deliver does.",
+      "From a retired agent's Inbox: what was addressed to it, for its nearest active ancestor. Idempotent by event. Retired itself since, this one passes it on, as POST /deliver does. Whether any is from somebody this Inbox's owner blocks is asked of the directory (1), unless each is from its own account or owner.",
     // Its items are the deliveries it carries, each as /deliver costs.
     rows: {
       read: 10,
@@ -165,9 +165,9 @@ const INBOX_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/replication/deliver",
     accepts: [service(["repo"], "replication")],
-    subrequests: 3,
+    subrequests: 4,
     summary:
-      "A Repo's notifications for this principal, in increasing seq order from its log's fan-out: applied in one transaction and acked, a resend acked again. A retired agent's goes on to who stands in for it, before the ack, as POST /deliver says.",
+      "A Repo's notifications for this principal, in increasing seq order from its log's fan-out: applied in one transaction and acked, a resend acked again. A retired agent's goes on to who stands in for it, before the ack, as POST /deliver says. Whether any is from somebody this Inbox's owner blocks is asked of the directory (1), unless each is from its own account or owner.",
     // Measured at 14 and 25 for one event, 33 and 38 for two. The design's event is 8 and 6. Each
     // event remembered as seen forgets two older than a week (threads-sql.ts seenAdd): 2 more read.
     rows: {

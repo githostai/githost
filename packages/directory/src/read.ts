@@ -1094,31 +1094,6 @@ export async function agentNamed(
   return rows.length > 0;
 }
 
-/** Where a message's recipient stands in the directory (messageEnds). */
-export interface MessageEnds {
-  /** The recipient's root: a person's is its own id, an agent's its owner's. */
-  readonly root: number;
-}
-
-/**
- * Whether a message reaches the account, and its root: anyone may message any person or agent
- * (#105). Undefined for an organization, a revoked agent, or no such account. A retired agent has its
- * root still: its Inbox passes a message on. One query.
- */
-export async function messageEnds(
-  r: Reads,
-  id: number,
-): Promise<MessageEnds | undefined> {
-  const rows = await query<{ root: number }>(r, {
-    sql: isAgentId(id)
-      ? "SELECT a.owner_id AS root FROM agents a WHERE a.id = ? AND (a.revoked = 0 OR a.retired_at IS NOT NULL)"
-      : "SELECT a.id AS root FROM accounts a WHERE a.id = ? AND a.type = 'User'",
-    params: [id],
-  });
-  const [row] = rows;
-  return row === undefined ? undefined : { root: row.root };
-}
-
 /** Whether repository `id` is public, of the facts database (`facts`): search's copy, so it can be a little behind. One subrequest. */
 export async function publicRepo(facts: Reads, id: number): Promise<boolean> {
   const [row] = await query<{ public: number }>(facts, {

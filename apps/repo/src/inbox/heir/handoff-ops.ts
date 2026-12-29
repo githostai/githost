@@ -105,7 +105,7 @@ function keep(context: Ctx.Context, refused: readonly Inbox.Delivery[]): void {
   if (lines.length === 0) return;
   const t = context.ports.now();
   context.storage.transactionSync(() => {
-    for (const d of lines) ThreadsOps.deliverIn(context, d, t, true);
+    for (const d of lines) ThreadsOps.deliverIn(context, d, t, { kept: true });
     armAgain(context);
   });
 }

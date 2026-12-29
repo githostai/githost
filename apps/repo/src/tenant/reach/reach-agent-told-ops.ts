@@ -608,6 +608,8 @@ function deliveriesOf(
     state: null,
     look: false,
     admin: false,
+    // A role it had, changed: heard whoever did it, somebody they've blocked too.
+    ...(m.from === null ? {} : { yours: true }),
     at: m.at,
   });
   const { through, came } = causeOf(m);

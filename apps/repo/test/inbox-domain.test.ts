@@ -21,6 +21,7 @@ import goneMigration from "../migrations/gone/0001-gone.sql";
 import type * as Ctx from "../src/inbox/inbox-context.ts";
 import type { InboxDomain } from "../src/inbox/inbox-domain.ts";
 import type * as Inbox from "../src/inbox/inbox.ts";
+import * as BlockedOps from "../src/inbox/blocked/blocked-ops.ts";
 import * as ChainSql from "../src/inbox/chain/chain-sql.ts";
 import * as PushOps from "../src/inbox/push/push-ops.ts";
 import * as PushSql from "../src/inbox/push/push-sql.ts";
@@ -14511,5 +14512,280 @@ describe("an issue deleted, and brought back (githost#551)", () => {
     // One that never said who's above it: whoever stands in for it hears.
     await deliver(agent, stands("restored", T + 5));
     expect((await threadsOf(person, "person")).threads).toHaveLength(1);
+  });
+});
+
+describe("somebody its owner blocks (githost/githost#1176)", () => {
+  /** An agent of stranger's, whose owner a sender may not know. */
+  const THEIRS = 2 ** 40 + 9_176;
+  const SECRET = "come to the cellar";
+  const db = env.directory;
+  const block = (owner: Account, who: number) =>
+    db
+      .prepare(
+        "INSERT OR IGNORE INTO blocks (owner_id, blocked_id) VALUES (?, ?)",
+      )
+      .bind(A[owner], who)
+      .run();
+
+  beforeEach(async () => {
+    for (const who of ["person", "stranger", "member"] as const)
+      await addAccount(db, { id: A[who], login: LOGINS[who] });
+    const agent = db.prepare(
+      "INSERT OR REPLACE INTO agents (id, owner_id, maker_id, name, name_lc) VALUES (?, ?, ?, ?, ?)",
+    );
+    await db.batch([
+      db.prepare("DELETE FROM blocks"),
+      agent.bind(THEIRS, A.stranger, A.stranger, "crow-bot", "crow-bot"),
+      agent.bind(A.agent, A.person, A.person, "mona-bot", "mona-bot"),
+      // stranger made it for the organization, and has left since.
+      agent.bind(A.orgAgent, A.org, A.stranger, "octo-bot", "octo-bot"),
+    ]);
+  });
+
+  /** Everything this Inbox has of its lines and messages. */
+  const stored = (name: string): Promise<string> =>
+    runInDurableObject(
+      stubOf(name),
+      (_: InboxDomain, state: DurableObjectState) =>
+        JSON.stringify(
+          ["slots", "threads", "asks", "mention_pending", "unheard"].map((t) =>
+            state.storage.sql.exec("SELECT * FROM " + t).toArray(),
+          ),
+        ),
+    );
+  const bot = { accountId: THEIRS, kind: "Bot", ownerId: null } as const;
+  const member = { accountId: A.member, kind: "User", ownerId: null } as const;
+  const notice = (
+    event: string,
+  ): Partial<Inbox.Delivery> & { event: string } => ({
+    event,
+    repo: null,
+    subject: { type: "AccountNotice", title: SECRET, url: "/x" },
+    reason: "access",
+  });
+  const titles = async (name: string, who: Account): Promise<string[]> =>
+    (await threadsOf(name, who)).threads.map((t) => t.subject.title);
+
+  it("tells them nothing that one or an agent of theirs does, by either door, and everything else", async () => {
+    const name = await fresh("person");
+    await block("person", A.stranger);
+    await deliver(name, delivery(1, { event: "b1" }));
+    await deliver(name, delivery(2, { event: "b2", actor: bot }));
+    await deliver(name, delivery(3, notice("b3")));
+    await deliver(name, delivery(4, { ...notice("b4"), quiet: true }));
+    await deliver(
+      name,
+      delivery(5, {
+        event: "b5",
+        repo: null,
+        subject: {
+          type: "OrganizationInvitation",
+          id: "5",
+          title: SECRET,
+          url: "/x",
+        },
+        reason: "invitation",
+      }),
+    );
+    await ok(name, "POST", "/replication/deliver", repoSvc("replication"), {
+      stream: { kind: "repo", id: REPOS.personRepo, epoch: 0 },
+      events: [
+        delivery(6, { event: "s6" }),
+        delivery(7, { event: "s7", actor: member }),
+        delivery(8, { event: "s8", actor: bot }),
+      ].map((d, i) => ({
+        type: "inbox/delivery",
+        seq: i + 1,
+        at: d.at,
+        delivery: d,
+      })),
+    });
+    await settle(name);
+    expect(await titles(name, "person")).toEqual(["Issue 7"]);
+    expect(await stored(name)).not.toContain(SECRET);
+    // Unblocked, what they do from then on arrives.
+    await db.prepare("DELETE FROM blocks").run();
+    await deliver(name, delivery(9, { event: "b9" }));
+    await settle(name);
+    expect(await titles(name, "person")).toEqual(["Issue 9", "Issue 7"]);
+  });
+
+  it("still tells them what they may do where they are, whoever changed it", async () => {
+    const name = await fresh("person");
+    await block("person", A.stranger);
+    await deliver(name, delivery(1, { ...notice("y1"), yours: true }));
+    expect(await titles(name, "person")).toEqual([SECRET]);
+  });
+
+  it("goes by the organization's list for its agent, and asks of whoever made it, who may have left", async () => {
+    const name = await fresh("orgAgent");
+    await chainOf(
+      name,
+      { owner: A.org, chain: [A.stranger], version: 1 },
+      "orgAgent",
+    );
+    await deliver(name, delivery(1, { event: "o1" }));
+    await settle(name);
+    expect(await titles(name, "orgAgent")).toEqual(["Issue 1"]);
+    await block("org", A.stranger);
+    await deliver(name, delivery(2, { event: "o2" }));
+    await call(name, "POST", "/messages", as("stranger"), {
+      text: SECRET,
+      repoId: null,
+    }).then((r) => r.text());
+    await settle(name);
+    expect(await titles(name, "orgAgent")).toEqual(["Issue 1"]);
+    expect(await stored(name)).not.toContain(SECRET);
+  });
+
+  it("keeps up with how a subject stands, and leaves another's news to be told", async () => {
+    const name = await fresh("person");
+    const said = (id: number, by: number, words: string) =>
+      JSON.stringify({ by, at: 5, words, more: false, passages: [] });
+    const comment = (
+      n: number,
+      actor: Inbox.ActorRef,
+      words: string,
+    ): Inbox.Delivery =>
+      delivery(1, {
+        event: "c" + String(n),
+        actor,
+        reason: "subscribed",
+        state: {
+          v: 10 * n,
+          now: {
+            comments: String(n),
+            ["wrote:comment:" + String(n)]: said(n, actor.accountId, words),
+          },
+          was: {
+            comments: String(n - 1),
+            ["wrote:comment:" + String(n)]: "",
+          },
+        },
+      });
+    await block("person", A.stranger);
+    const stranger = { ...member, accountId: A.stranger };
+    await deliver(name, comment(1, member, "first"));
+    await deliver(name, comment(2, stranger, SECRET));
+    await deliver(name, comment(3, member, "third"));
+    // They close it, which nobody is told, and the line that's still to come is right.
+    await deliver(
+      name,
+      delivery(1, {
+        event: "closed",
+        reason: "subscribed",
+        state: { v: 40, now: { state: "closed" }, was: { state: "open" } },
+      }),
+    );
+    const slot = await runInDurableObject(
+      stubOf(name),
+      (_: InboxDomain, state: DurableObjectState) => {
+        const row = state.storage.sql
+          .exec<{ seen: string; now: string }>(
+            "SELECT seen_facets AS seen, now_facets AS now FROM slots",
+          )
+          .one();
+        return {
+          seen: SlotsSql.heldOf(row.seen),
+          now: SlotsSql.heldOf(row.now),
+        };
+      },
+    );
+    // Two comments to tell of, not three.
+    expect([slot.seen["comments"]?.[0], slot.now["comments"]?.[0]]).toEqual([
+      "1",
+      "3",
+    ]);
+    expect([slot.seen["state"]?.[0], slot.now["state"]?.[0]]).toEqual([
+      "closed",
+      "closed",
+    ]);
+    expect(Object.keys(slot.now)).not.toContain("wrote:comment:2");
+    await settle(name);
+    expect(await unread(name, "person")).toBe(1);
+    const all = await stored(name);
+    expect(all).not.toContain(SECRET);
+    // Their edit of words heard before the block takes the old ones back, and shows no new ones.
+    await deliver(
+      name,
+      delivery(1, {
+        event: "edit",
+        reason: null,
+        rewrite: true,
+        state: {
+          v: 50,
+          now: { "wrote:comment:3": said(3, A.member, SECRET) },
+          was: { "wrote:comment:3": "" },
+        },
+      }),
+    );
+    await settle(name);
+    expect(await stored(name)).not.toContain(SECRET);
+  });
+
+  it("keeps a message's id and time alone, and answers its sender as one nobody has read", async () => {
+    const sent = { text: SECRET, repoId: null, sentId: "s-1" };
+    const answers: unknown[] = [];
+    for (const blocked of [false, true]) {
+      const name = await fresh("person");
+      const agent = await fresh("agent");
+      if (blocked) await block("person", A.stranger);
+      for (const to of [name, agent]) {
+        const first = await ok(to, "POST", "/messages", as("stranger"), sent);
+        const again = await ok(to, "POST", "/messages", as("stranger"), sent);
+        const other = await ok(to, "POST", "/messages", as("stranger"), {
+          ...sent,
+          text: "other words",
+        });
+        const id: unknown = Reflect.get(Object(first), "messageId");
+        const state = await ok(
+          to,
+          "GET",
+          "/messages/" + String(id),
+          as("stranger"),
+        );
+        answers.push([first, again, other, { ...Object(state), sentAt: 0 }]);
+        if (!blocked) continue;
+        expect(await stored(to)).not.toContain(SECRET);
+        const asked = await call(
+          to,
+          "GET",
+          "/messages/" + String(id),
+          as("member"),
+        );
+        expect(asked.status).toBe(404);
+        await asked.text();
+      }
+      if (blocked) {
+        await settle(name);
+        expect(await titles(name, "person")).toEqual([]);
+      }
+    }
+    expect(answers.slice(2)).toEqual(answers.slice(0, 2));
+  });
+
+  it("takes nothing in while it can't find out", async () => {
+    const name = await fresh("person");
+    const d = delivery(1, { event: "x1" });
+    await runInDurableObject(stubOf(name), async (domain: InboxDomain) => {
+      const { context } = domain;
+      if (context === undefined) throw new Error("no context");
+      const down = {
+        ...context,
+        directory: reads({
+          withSession: () => {
+            throw new Error("down");
+          },
+        }),
+      };
+      await expect(BlockedOps.among(down, [d])).rejects.toThrow();
+      // Its own account's needs no asking.
+      expect(
+        await BlockedOps.among(down, [
+          { ...d, actor: { ...member, accountId: A.person } },
+        ]),
+      ).toEqual(new Set());
+    });
   });
 });

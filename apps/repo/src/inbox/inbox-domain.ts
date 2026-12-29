@@ -67,6 +67,8 @@ import {
   type Json,
 } from "../tenant/tenant-parse.ts";
 import { agentEnded } from "../tenant/reach/agent-standing.ts";
+import * as BlockedOps from "./blocked/blocked-ops.ts";
+import * as UnheardSql from "./blocked/unheard-sql.ts";
 import * as ChainSql from "./chain/chain-sql.ts";
 import * as GoneSql from "./gone/gone-sql.ts";
 import * as HandoffOps from "./heir/handoff-ops.ts";
@@ -142,6 +144,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...InboxMentionsSql.migrations,
   // Last: it corrects what the slots' and the wake's tables hold.
   ...GoneSql.migrations,
+  ...UnheardSql.migrations,
 ];
 
 /** Who sends a message: the principal, and the program a person sent it through (githost#112). */
@@ -1291,7 +1294,7 @@ class InboxDomain extends DurableObject<Env> {
       ))
     )
       throw refusal;
-    const how = await ThreadsOps.requireMessageable(context);
+    const how = await ThreadsOps.requireMessageable(context, principal.id);
     // Counted before it's taken, so a send past the rate wakes no one.
     await port.take(principal.id);
     const answer = await this.message(
@@ -1308,9 +1311,11 @@ class InboxDomain extends DurableObject<Env> {
   /** `POST /replication/deliver`: a retired agent's deliveries go on before the batch is acked. */
   async stream(context: Ctx.Context, body: Json): Promise<Response> {
     const batch = StreamOps.parse(body);
+    const unacked = StreamOps.unacked(context, batch);
+    const blocked = await BlockedOps.among(context, unacked);
     if (context.entity.retiredAt !== null)
-      await HeirOps.forward(context, StreamOps.unacked(context, batch));
-    return json(StreamOps.deliver(context, batch));
+      await HeirOps.forward(context, unacked);
+    return json(StreamOps.deliver(context, batch, blocked));
   }
 
   /** A message to this account, or to whoever stands in for a retired one. */
@@ -1326,6 +1331,9 @@ class InboxDomain extends DurableObject<Env> {
     const as =
       id ??
       (await ThreadsOps.sentAs(sender, context.entity.accountId, body.sentId));
+    // To a retired agent, whoever stands in for it is who may have blocked them.
+    if (how.blocked && context.entity.retiredAt === null)
+      return BlockedOps.message(context, sender, body, how.home, as);
     return context.entity.retiredAt === null
       ? ThreadsOps.message(context, sender, body, how, meantFor, as, written)
       : HeirOps.forwardMessage(context, sender, body, {
@@ -1345,14 +1353,15 @@ class InboxDomain extends DurableObject<Env> {
       case "POST /forwarded/deliveries": {
         const deliveries = HeirOps.deliveriesOf(body);
         countItems(deliveries.length);
+        const blocked = await BlockedOps.among(context, deliveries);
         if (context.entity.retiredAt !== null)
           await HeirOps.forward(context, deliveries);
-        HeirOps.take(context, deliveries);
+        HeirOps.take(context, deliveries, blocked);
         return noContent();
       }
       case "POST /forwarded/message": {
         const m = HeirOps.messageOf(body);
-        const how = await ThreadsOps.requireMessageable(context);
+        const how = await ThreadsOps.requireMessageable(context, m.sender.id);
         return json(
           await this.message(
             context,
@@ -1429,9 +1438,10 @@ class InboxDomain extends DurableObject<Env> {
       case "POST /deliver": {
         const d = deliveryOf(await readObject(request));
         if (typeof d === "string") return contract(d);
+        const blocked = await BlockedOps.among(context, [d]);
         if (context.entity.retiredAt !== null)
           await HeirOps.forward(context, [d]);
-        ThreadsOps.deliver(context, d);
+        ThreadsOps.deliver(context, d, blocked.has(d));
         return noContent();
       }
       case "GET /threads": {
@@ -1558,7 +1568,7 @@ class InboxDomain extends DurableObject<Env> {
       case "POST /messages": {
         if (principal === undefined) return notFound();
         const body = ThreadsOps.messageOf(await readObject(request));
-        const how = await ThreadsOps.requireMessageable(context);
+        const how = await ThreadsOps.requireMessageable(context, principal.id);
         return json(
           await this.message(context, senderOf(principal), body, how, null),
           201,
@@ -1568,7 +1578,8 @@ class InboxDomain extends DurableObject<Env> {
         const said = personSaidOf(await readObject(request));
         // It's about what this agent asked for, so nobody who stands in for it has a use for it.
         if (context.entity.retiredAt !== null) return noContent();
-        const how = await ThreadsOps.requireMessageable(context);
+        const how = await ThreadsOps.requireMessageable(context, said.by.id);
+        if (how.blocked) return noContent();
         ThreadsOps.message(
           context,
           {
@@ -1590,7 +1601,9 @@ class InboxDomain extends DurableObject<Env> {
         if (principal === undefined) return notFound();
         const messageId = idParam(params, "messageId", MESSAGE_ID);
         return json(
-          SlotsOps.messageState(context, principal, messageId) ?? notFound(),
+          SlotsOps.messageState(context, principal, messageId) ??
+            BlockedOps.messageState(context, principal.id, messageId) ??
+            notFound(),
         );
       }
       case "POST /marks/:thing": {

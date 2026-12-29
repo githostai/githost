@@ -425,6 +425,8 @@ function deliveryOf(body: Json): Inbox.Delivery | string {
     return "quiet must be a boolean";
   if (body.settled !== undefined && typeof body.settled !== "boolean")
     return "settled must be a boolean";
+  if (body.yours !== undefined && typeof body.yours !== "boolean")
+    return "yours must be a boolean";
   if (
     body.settled === true &&
     (repo.value !== null || subject.id === undefined)
@@ -465,6 +467,7 @@ function deliveryOf(body: Json): Inbox.Delivery | string {
     ...(body.rewrite === true ? { rewrite: true } : {}),
     ...(body.quiet === true ? { quiet: true } : {}),
     ...(body.settled === true ? { settled: true } : {}),
+    ...(body.yours === true ? { yours: true } : {}),
     ...(body.push === undefined ? {} : { push: body.push }),
     ...(stands.value === undefined ? {} : { stands: stands.value }),
     admin: body.admin,

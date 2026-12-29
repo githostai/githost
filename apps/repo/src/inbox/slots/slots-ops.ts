@@ -531,6 +531,29 @@ function answered(seen: Held, now: Held): void {
 }
 
 /**
+ * Whoever asked takes their question back: its own alone, as a person's, or another agent's asked since, still waits on
+ * the owner. Whether it was the one held.
+ */
+function tookBack(
+  seen: Held,
+  now: Held,
+  st: Inbox.SlotState,
+  actor: Inbox.ActorRef | null,
+): boolean {
+  const question = now[Asks.ANSWER];
+  if (
+    question === undefined ||
+    question[1] >= st.v ||
+    question[3] !== actor?.accountId ||
+    Asks.awaited(now) === undefined
+  )
+    return false;
+  now[Asks.ANSWER] = ["", st.v, Asks.TOOK_BACK];
+  seen[Asks.ANSWER] = ["", st.v, Asks.TOOK_BACK];
+  return true;
+}
+
+/**
  * Fold a delivery into its slot (the principal's own repository notification, or a subject with no
  * repository). Returns the slot's deadline when one is pending, undefined when nothing is. Call
  * inside the delivery's transaction.
@@ -559,18 +582,7 @@ function deliverSlot(
   let earlier = false;
   for (const [k, value] of Object.entries(st.now)) {
     if (k === Asks.ANSWER && value === Inbox.TAKEN_BACK) {
-      // Its own question alone: a person's, or another agent's asked since, still waits on them.
-      const question = now[k];
-      if (
-        question !== undefined &&
-        question[1] < st.v &&
-        question[3] === d.actor?.accountId &&
-        Asks.awaited(now) !== undefined
-      ) {
-        now[k] = ["", st.v, Asks.TOOK_BACK];
-        seen[k] = ["", st.v, Asks.TOOK_BACK];
-        moved = true;
-      }
+      moved = tookBack(seen, now, st, d.actor) || moved;
       continue;
     }
     const s0 = seen[k];
@@ -968,6 +980,65 @@ function quietSlot(context: Ctx.Context, d: Inbox.Delivery, t: number): void {
     SlotsSql.settleNothing(sql, key, t);
     AsksSql.forget(sql, key);
   }
+}
+
+/** The facets that say how a subject stands, whoever is told: nobody's words, and nothing asked of anybody. */
+const STANDS: ReadonlySet<string> = new Set([
+  "comments",
+  "state",
+  "draft",
+  "title",
+  "body",
+  "base",
+  "head",
+]);
+
+/** Whether a facet only says that something asked of the owner is over. */
+const isOver = (k: string, value: string): boolean =>
+  ((k === "assigned" || k === "review") && value === "0") ||
+  (k.startsWith(APPROVAL) && value === "");
+
+/**
+ * What a line nobody is to hear of changes in a slot this Inbox has (threads-ops.ts deliverBlocked): how the subject
+ * stands, and what's over. Held as seen, unless another's change to the same facet is still to be told: that one stays
+ * to be told, as things are now. So a count of comments leaves this one out. No slot, nothing to do.
+ */
+function followSlot(context: Ctx.Context, d: Inbox.Delivery): void {
+  const sql = context.sql;
+  const key = keyOf(d);
+  const row = SlotsSql.select(sql, key);
+  if (row === undefined) return;
+  const st = stateOf(d);
+  const seen = SlotsSql.heldOf(row.seen);
+  const now = SlotsSql.heldOf(row.now);
+  let moved = false;
+  for (const [k, value] of Object.entries(st.now)) {
+    const n0 = now[k];
+    if (k === Asks.ANSWER && value === Inbox.TAKEN_BACK) {
+      moved = tookBack(seen, now, st, d.actor) || moved;
+      continue;
+    }
+    if (!STANDS.has(k) && !isOver(k, value)) continue;
+    if (n0 !== undefined && n0[1] >= st.v) continue;
+    const s0 = seen[k];
+    const unheard = n0 !== undefined && s0?.[0] !== n0[0];
+    const more = Number(value) - Number(st.was[k]);
+    if (!unheard || isOver(k, value)) seen[k] = [value, st.v, "r"];
+    else if (k === "comments" && s0 !== undefined && Number.isInteger(more))
+      seen[k] = [String(Number(s0[0]) + more), s0[1], s0[2]];
+    now[k] = [value, st.v, n0?.[2] ?? row.reason];
+    moved = true;
+  }
+  if (moved)
+    SlotsSql.quiet(
+      sql,
+      key,
+      undefined,
+      seen,
+      now,
+      rowAsk(row, seen, now),
+      d.at,
+    );
 }
 
 /**
@@ -2959,6 +3030,7 @@ export {
   dropQuotes,
   isQuote,
   settleAt,
+  followSlot as follow,
   quietSlot as quiet,
   lookSlot as look,
   mayWait,

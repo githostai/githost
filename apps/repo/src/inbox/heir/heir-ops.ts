@@ -220,10 +220,13 @@ function messageOf(
 function take(
   context: Ctx.Context,
   deliveries: readonly Inbox.Delivery[],
+  /** Those from somebody this Inbox's owner blocks (blocked-ops.ts). */
+  blocked: ReadonlySet<Inbox.Delivery>,
 ): void {
   const now = context.ports.now();
   context.storage.transactionSync(() => {
-    for (const d of deliveries) ThreadsOps.deliverIn(context, d, now);
+    for (const d of deliveries)
+      ThreadsOps.deliverIn(context, d, now, { blocked: blocked.has(d) });
   });
 }
 

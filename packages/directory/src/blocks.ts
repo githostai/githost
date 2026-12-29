@@ -72,3 +72,37 @@ export async function blockedAmong(
   const rows = await query(r, blockedAmongQuery(accountId, actors));
   return new Set(rows.map((x) => x.actor));
 }
+
+/** Where a message's recipient stands in the directory (messageEnds). */
+export interface MessageEnds {
+  /** The recipient's root: a person's is its own id, an agent's its owner's. */
+  readonly root: number;
+  /** The recipient's root blocks the sender, as blockedAmong has it. */
+  readonly blocked: boolean;
+}
+
+/**
+ * Whether a message reaches the account, its root, and whether that one blocks `senderId`: anyone may message any person
+ * or agent (#105). Undefined for an organization, a revoked agent, or no such account. A retired agent has its
+ * root still: its Inbox passes a message on. One query.
+ */
+export async function messageEnds(
+  r: Reads,
+  id: number,
+  senderId: number,
+): Promise<MessageEnds | undefined> {
+  const blocked = blockedAmongQuery(id, [senderId]);
+  const [row] = await query<{ root: number; blocked: number }>(r, {
+    sql:
+      "SELECT " +
+      (isAgentId(id) ? "a.owner_id" : "a.id") +
+      ` AS root, EXISTS (${blocked.sql}) AS blocked FROM ` +
+      (isAgentId(id)
+        ? "agents a WHERE a.id = ?1 AND (a.revoked = 0 OR a.retired_at IS NOT NULL)"
+        : "accounts a WHERE a.id = ?1 AND a.type = 'User'"),
+    params: blocked.params,
+  });
+  return row === undefined
+    ? undefined
+    : { root: row.root, blocked: row.blocked === 1 };
+}
