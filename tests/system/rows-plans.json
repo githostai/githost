@@ -12,6 +12,7 @@
     "AccountDomain scan: DELETE FROM WaitsToStart WHERE (?1 IS NULL OR key = ?1) AND (?2 IS NULL OR at <= ?2) RETURNING kind": "what one agent waits to start for: at most three rows, one of each kind (its key)",
     "AccountDomain scan: UPDATE Timer SET held = 0 WHERE held = 1": "as an agent's session sleeps or ends: the timers it has set itself, at most 50 rows (MAX_TIMERS)",
     "AccountDomain scan: UPDATE Timer SET waits = 0 WHERE waits = 1": "as a turn is answered: the timers one agent has set itself, at most 50 rows (MAX_TIMERS), and it writes only those githost has said",
+    "AccountDomain sort: DELETE FROM GoalAsker WHERE accountId = ?1 AND by NOT IN (SELECT by FROM GoalAsker WHERE accountId = ?1 ORDER BY at DESC LIMIT ?2) RETURNING by": "who wrote to one agent by name since it last stopped: ten rows are kept (AskerSql.MOST), beside those just handed to it",
     "AccountDomain sort: SELECT name, gone_why AS goneWhy FROM audit_names WHERE kind = ? AND id = ? ORDER BY since <= ? DESC, CASE WHEN since <= ? THEN -since ELSE since END, rowid DESC LIMIT 1": "one subject's names, a few: one for each rename",
     "InboxDomain scan: SELECT 1 FROM put_back LIMIT 1": "one row at most, however many there are: whether any is",
     "InboxDomain scan: SELECT account_id AS accountId, created_at AS createdAt, retired_at AS retiredAt FROM inbox LIMIT 1": "one row: the object's own record (by convention; CHECK on its key would exempt it)",

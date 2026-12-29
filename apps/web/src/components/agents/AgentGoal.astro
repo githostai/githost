@@ -39,17 +39,19 @@ interface Props {
   mayAct: boolean;
   /** What it still asks to do, which Done names and closes. */
   asks: readonly StillAsked[];
+  /** It stopped with its goal open, which the viewer set, and no agent under it is known to be at work. */
+  stopped?: boolean | undefined;
   /** What it did since it was set its goal, for when it gave nothing that shows it's done. */
   since: ComponentProps<typeof GoalLine>["since"];
   /** Which of its forms is open: to change the goal, or to say what's missing. */
   open: "change" | "not_yet" | undefined;
 }
-const { agent: a, viewer, short, login, live, state, here, acted, mayAct, asks, since, open, came = null, askedAt = null } = Astro.props;
+const { agent: a, viewer, short, login, live, state, here, acted, mayAct, asks, since, open, stopped = false, came = null, askedAt = null } = Astro.props;
 const may = a.may.goal;
 const on = a.goal?.issue ?? null;
 const closing = a.goal === null ? undefined : closingOf({ sentence: a.goal.sentence, issue: on === null ? undefined : { repo: on.repository, number: on.number } }, a.links, login);
 // What was lost, right over the answer: Done… says yes to that too. What it gave to show it's done, or else what it pushed last.
-const asksViewer = a.goal?.state === "says_done" && a.goal.mayCall && viewer !== null && mayAct;
+const asksViewer = (a.goal?.state === "says_done" || (stopped && a.goal?.state === "idle")) && a.goal.mayCall && viewer !== null && mayAct;
 const work = !asksViewer ? null : a.shows !== null && a.shows.length > 0 ? lastCommit(a.shows, Astro.url.origin) : since?.on !== undefined && "branch" in since.on ? since.on.commit : null;
 const session = live === undefined ? "none" : live.queued ? "waiting" : live.state === "asleep" ? "asleep" : live.state === "running" || live.state === "starting" ? "working" : "none";
 ---
@@ -58,7 +60,7 @@ const session = live === undefined ? "none" : live.queued ? "waiting" : live.sta
   {work !== null && <div class="gone-in" data-live-keep={`gone-${work.oid}`}><WorkWords server:defer repo={work.repo} oid={work.oid}><WorkWordsComing slot="fallback" href={here} /></WorkWords></div>}
   {a.goal !== null && viewer !== null && mayAct && (may || a.goal.mayCall) && (
     <div class="acts">
-      <GoalForms goal={{ state: a.goal.state, sentence: a.goal.sentence, setBy: a.goal.setBy, version: a.goal.version, mayCall: a.goal.mayCall, body: a.goal.body }} login={login} agentId={a.agent.id} shown={short} viewer={viewer.toLowerCase()} mayChange={may} session={session} action={here} acted={acted} cancel={here} asks={asks} open={open} closing={closing} />
+      <GoalForms goal={{ state: a.goal.state, sentence: a.goal.sentence, setBy: a.goal.setBy, version: a.goal.version, mayCall: a.goal.mayCall, body: a.goal.body }} login={login} agentId={a.agent.id} shown={short} viewer={viewer.toLowerCase()} mayChange={may} session={session} action={here} acted={acted} cancel={here} stopped={stopped} asks={asks} open={open} closing={closing} />
     </div>
   )}
   {/* Merging its pull request finished it: whoever did never pressed Done, so Not yet stays for what they find later. */}

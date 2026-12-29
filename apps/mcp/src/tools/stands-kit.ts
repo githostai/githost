@@ -85,7 +85,11 @@ function standsView(
     return !forYou
       ? view(says)
       : told.teamWorks === false
-        ? view(says + ", and goes on when you write to it: `send`", true)
+        ? view(
+            says +
+              ". If you can see that it's done, `answer_goal`; or `send`, and it goes on",
+            true,
+          )
         : // Not known: a word to it would interrupt one that only waits for its own agents.
           view(
             says +
@@ -172,7 +176,7 @@ const COUNTED: Readonly<Record<Told["is"], string>> = {
   starting: "starting",
   asking: "waiting for somebody else's answer",
   "says-done": "done by their own word, waiting for whoever set the goal",
-  "goal-not-done": "stopped for now with their goal not done",
+  "goal-not-done": "stopped for now with their goal still open",
   waiting: "waiting",
   "goes-on": "waiting, and going on by themselves",
   stuck: "unable to go on",

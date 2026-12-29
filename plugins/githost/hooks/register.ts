@@ -214,6 +214,7 @@ const TIER_OF: Record<string, Tier> = {
   invitation: "ready_for_you",
   role: "ready_for_you",
   ci_activity: "ready_for_you",
+  merge_conflict: "ready_for_you",
   comment: "in_it",
   author: "in_it",
   subscribed: "in_it",
@@ -465,6 +466,7 @@ const WHY: Record<string, string> = {
   author: "yours",
   state_change: "its state changed",
   ci_activity: "your CI run",
+  merge_conflict: "your change can't be merged as it is",
   watch: "your watch",
   watch_done: "you asked to be told",
   next: "you're next",
@@ -684,7 +686,34 @@ function lineOf(l: Line, now: number): string {
       .filter((line) => line.trim() !== "")
       .map((line) => `  > ${unbroken(line)}`.trimEnd()),
     ...renderSaid(l.said, flat(l.subject.url, 200), quoteTime),
+    ...answerThere(l),
   ].join("\n");
+}
+
+/**
+ * Where a person who asked by name reads the answer. The words start a turn "in the user's place", so an agent may
+ * answer in its own session, where whoever asked never sees it (githost#1203). An agent's is mostly a report, which
+ * wants no answer.
+ */
+function answerThere({ said, subject }: Line): string[] {
+  const { repo, number } = subject;
+  if (repo === "" || number === undefined) return [];
+  const people = new Set(
+    said
+      .slice(-SAID_SHOWN)
+      .filter(
+        (s) =>
+          s.mentionsYou && s.from !== "cannot_write" && !s.author.includes("/"),
+      )
+      .map((s) => flat(s.author, 60)),
+  );
+  if (people.size === 0) return [];
+  const [who = ""] = people;
+  const [asked, reads] =
+    people.size === 1 ? [who, `${who} reads`] : ["they", "they read"];
+  return [
+    `  (If ${asked} asked you something, answer there, with \`comment\` on ${flat(repo, 80)}#${number}: ${reads} it there, not in this session.)`,
+  ];
 }
 
 /** What was said on a subject shown at most: the latest, with how many came before. */
