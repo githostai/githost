@@ -464,7 +464,7 @@ const selectOnIssue = (
     .toArray();
 
 /**
- * The agents given `issue` (`owner/name#12`), whoever was given it first first, at most `limit`: those whose session is on
+ * The agents given `issue` (`owner/name#12`), the oldest agent first, at most `limit`: those whose session is on
  * it, however they stand, and those started on it that wait for a way to run. One whose goal is done isn't: it was, and
  * something new it's started on waits with the old goal still beside it. The condition is the index's own
  * (migrations/listing-given).
