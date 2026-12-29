@@ -2823,8 +2823,10 @@ describe("the owner's listing row", () => {
         since: long,
       },
     ]);
-    // Approved a moment ago it may be merged by whoever approved it; a person's own isn't an agent's; it waits on
+    // Approved by nobody with a role there, a stranger's stays off their Home. Approved a moment ago, it may be merged by
+    // whoever approved it; a person's own isn't an agent's; it waits on
     // somebody else, or in a queue; or the reader can't open where it is.
+    await opens(9, theirs[0], merger(), long);
     await opens(2, theirs[0], merger(theirs[1]), lately);
     await opens(3, A.stranger, merger(theirs[1]), long);
     await opens(4, theirs[0], { kind: "author", accounts: [] }, long);

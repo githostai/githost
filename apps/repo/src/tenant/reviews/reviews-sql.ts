@@ -1823,7 +1823,8 @@ const TO_MERGE_LOOK = 40;
 /**
  * The agents' pull requests that are approved and wait for whoever merges them since `before` or earlier, the latest first
  * (githost#1197): Pulls.waitingOn, which waits on the author instead for a draft, a conflict or a failing required
- * check. Never one in a merge queue: it's on its way in.
+ * check. Never one that only somebody without a role there approved, who isn't among its approvers, so a stranger's
+ * agents put nothing before anybody. Nor one in a merge queue: it's on its way in.
  */
 function selectToMerge(
   sql: SqlStorage,
@@ -1838,6 +1839,7 @@ function selectToMerge(
         "WHERE kind = 'pull' AND state = 'open' AND waiting_since <= ? " +
         "ORDER BY waiting_since DESC LIMIT ?) AS v " +
         "WHERE accountId >= ? AND json_extract(waits, '$.kind') = 'merger' " +
+        "AND json_array_length(waits, '$.accounts') > 0 " +
         "AND NOT EXISTS (SELECT 1 FROM review_queue AS q WHERE q.repo_id = v.repoId AND q.number = v.number) " +
         "ORDER BY since DESC LIMIT ?",
       before,

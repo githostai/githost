@@ -1053,7 +1053,7 @@ function toMergeOf(
   ).filter(
     (p) =>
       p.since <= now - Listing.TO_MERGE_MS ||
-      (p.approvers.length > 0 && [p.accountId, ...p.approvers].every(stopped)),
+      [p.accountId, ...p.approvers].every(stopped),
   );
 }
 
