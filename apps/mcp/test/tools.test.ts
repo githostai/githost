@@ -4441,83 +4441,51 @@ describe("the issue tools", () => {
       asks: undefined,
     });
     expect(JSON.stringify(at(unmarked.body, "result", "content"))).toContain(
-      "If you can't, ask it again with asks: true",
+      "ask it again with asks: true",
     );
   });
 
-  it("comment and send tell an agent whose goal is done how to ask, whatever its words end in, and one still at work nothing (githost#1129)", async () => {
-    const NEEDS = "@mona, what I need from you:\n\n1. Pick a host.";
-    const open = goalAnswer({ path: "/goal" } as Sent);
-    const { goal } = open;
-    if (goal === null) throw new Error("no goal");
-    const says_done = { ...open, goal: { ...goal, state: "says_done" } };
-    const done = {
-      ...open,
-      goal: null,
-      met: { sentence: goal.sentence, issue: null },
-    };
+  it("an agent's unmarked words to a person: comment and send say how to ask, whatever they end in and however its goal stands (githost#1118)", async () => {
     const says = async (
-      answer: object | undefined,
       tool: "comment" | "send",
-      more: Record<string, unknown> = {},
+      words: string,
+      asks?: boolean,
       who: "agent" | "person" = "agent",
+      to = "mona",
     ) => {
       const w = fakeWorld({
         repo: repoAnswer,
         inbox: answerFor,
-        account: (s) =>
-          s.path !== "/goal"
-            ? accountAnswer(s)
-            : answer === undefined
-              ? { status: 503, body: { type: "unavailable", message: "no" } }
-              : { status: 200, body: answer },
+        account: accountAnswer,
       });
       const r = await callTool(w, w.accounts[who].token, tool, {
         ...(tool === "comment"
-          ? { repo: "mona/kiosk", number: 7, markdown: NEEDS }
-          : { to: "mona", text: NEEDS }),
-        ...more,
+          ? { repo: "mona/kiosk", number: 7, markdown: words }
+          : { to, text: words }),
+        ...(asks === undefined ? {} : { asks }),
       });
       expect(at(r.body, "result", "isError")).toBeUndefined();
-      return {
-        says: String(at(r.body, "result", "structuredContent", "says")),
-        read: w.repoCalls().filter((c) => c.path === "/goal").length,
-      };
+      // Its goal isn't read for it.
+      expect(w.repoCalls().filter((c) => c.path === "/goal")).toEqual([]);
+      return String(at(r.body, "result", "structuredContent", "says"));
     };
-    const told = {
-      says: expect.stringContaining(
-        ". If you only told them something, there's nothing to do. If you need them to do or decide something, ask for that again with asks: true",
-      ) as unknown,
-      read: 1,
-    };
+    const needs = "@mona, here's how it stands. Tell me where you want it.";
     for (const tool of ["comment", "send"] as const) {
-      const plain = tool === "comment" ? "commented" : "sent to mona";
-      expect(await says(says_done, tool)).toEqual(told);
-      expect(await says(done, tool)).toEqual(told);
-      // At work, or never given a goal, it hears nothing; nor when its goal can't be read, and its words are there.
-      expect(await says(open, tool)).toEqual({ says: plain, read: 1 });
-      expect(await says({ ...open, goal: null }, tool)).toEqual({
-        says: plain,
-        read: 1,
-      });
-      expect((await says(undefined, tool)).says).toBe(plain);
-      // Its goal isn't read for a person's words, for a question it marked, or for one it's told of anyway.
-      expect((await says(says_done, tool, {}, "person")).read).toBe(0);
-      expect((await says(says_done, tool, { asks: true })).read).toBe(0);
-      const asked = { markdown: "@mona, which host?", text: "Which host?" };
-      const { [tool === "comment" ? "markdown" : "text"]: words } = asked;
-      const question = await says(says_done, tool, {
-        [tool === "comment" ? "markdown" : "text"]: words,
-      });
-      expect(question.read).toBe(0);
-      expect(question.says).toContain("If you can go on without their answer");
+      const told = await says(tool, needs);
+      expect(told).toMatch(/\. If you only told them .*nothing to do\. /);
+      expect(told).toContain("ask for that again with asks: true");
+      const question = await says(tool, "@mona, which host?");
+      expect(question).toContain("If their answer would change your work");
+      expect(question).not.toContain("nothing to do");
+      // One it marked, or a person's words.
+      expect(await says(tool, needs, true)).not.toContain("If you only told");
+      expect(await says(tool, needs, undefined, "person")).not.toContain(
+        "asks: true",
+      );
     }
     // Nobody named, or only an agent: nobody's list is in question.
-    for (const more of [{ markdown: "Done." }, { markdown: "@mona/scout, go" }])
-      expect(await says(says_done, "comment", more)).toEqual({
-        says: "commented",
-        read: 0,
-      });
+    for (const words of ["Done.", "@mona/scout, go"])
+      expect(await says("comment", words)).toBe("commented");
   });
 
   it("an agent that asks for a key in words is told where it goes, and a person isn't (githost#1111)", async () => {
@@ -9079,12 +9047,14 @@ describe("send", () => {
       return String(at(sent.body, "result", "structuredContent", "says"));
     };
     expect(await saysOf("mona", "Feet or meters?")).toContain(
-      "If you can go on without their answer, there's nothing to do",
+      "If their answer would change your work, ask it again",
     );
     expect(await saysOf("mona/scout", "Feet or meters?")).toBe(
       "sent to mona/scout",
     );
-    expect(await saysOf("mona", "I used meters.")).toBe("sent to mona");
+    expect(await saysOf("mona", "I used meters.")).toMatch(
+      /^sent to mona\. If you only told them /,
+    );
     // Taken back, the answer says so too (githost#886).
     const gone = fakeWorld({ inbox: answerFor });
     const back = await callTool(gone, gone.accounts.agent.token, "send", {
@@ -9193,7 +9163,9 @@ describe("send", () => {
     silent = false;
     const again = await send({ sent_id: sentId });
     expect(at(again.body, "result", "structuredContent")).toMatchObject({
-      says: "sent to hubot, mona/scout. mona/scout had it from the first time, so nothing was sent there now",
+      says: expect.stringContaining(
+        "sent to hubot, mona/scout. mona/scout had it from the first time, so nothing was sent there now",
+      ) as unknown,
       refused: [],
     });
     expect(
@@ -9220,8 +9192,8 @@ describe("send", () => {
       to: "mona",
       text: "stuck: I can't push",
     });
-    expect(at(r.body, "result", "structuredContent", "says")).toBe(
-      "sent to mona. On your fine-grained token you may message only your person and the agents above you; each message says so",
+    expect(at(r.body, "result", "structuredContent", "says")).toMatch(
+      "On your fine-grained token you may message only your person and the agents above you; each message says so",
     );
   });
 

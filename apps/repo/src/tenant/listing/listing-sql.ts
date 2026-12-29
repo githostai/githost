@@ -2014,7 +2014,10 @@ function setSpend(
   return row.grew > 0 ? "grew" : "same";
 }
 
-/** Those of `ids` that `leaderId`, an agent, leads: it made them, or set the goal they last had. A row each. */
+/**
+ * Those of `ids` that `leaderId`, an agent, leads by a goal: it made them or set the goal they last had, and they've had
+ * one, so githost follows their work by it. A row each.
+ */
 const selectLed = (
   sql: SqlStorage,
   leaderId: number,
@@ -2026,7 +2029,7 @@ const selectLed = (
       : sql
           .exec<{ accountId: number }>(
             "SELECT account_id AS accountId FROM agent_listing WHERE account_id IN (SELECT value FROM json_each(?)) " +
-              "AND (creator_id = ? OR goal_set_by = ?)",
+              "AND goal_state IS NOT NULL AND (creator_id = ? OR goal_set_by = ?)",
             JSON.stringify(ids),
             leaderId,
             leaderId,
