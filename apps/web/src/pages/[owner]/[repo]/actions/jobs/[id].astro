@@ -184,6 +184,8 @@ const canRerun = Astro.locals.me !== null && viewerCan(found.detail, "actions:wr
 <style>
   /* The job at a glance: a row of facts, small labels over values (as the run page). */
   .sum { padding: var(--pad-sheet); }
+  /* dl.summary's own margin would put it against the notice of how the job ended. */
+  :global(.flash) + .sum { margin-top: var(--gap-rows); }
   .job-summary { padding: var(--pad-sheet); overflow-x: auto; }
 </style>
 <style is:global>

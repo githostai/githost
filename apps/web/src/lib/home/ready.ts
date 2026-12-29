@@ -95,6 +95,8 @@ export interface ReadyLine {
   readonly quote: string | null;
   /** All that was written there, where somebody waits for the answer. */
   readonly whole?: Whole | undefined;
+  /** Everybody else who waits for an answer there, the newest first; undefined for nobody. */
+  readonly also?: readonly AlsoAsked[] | undefined;
   /** The step an agent asks its reader to allow. */
   readonly step: ReadyItem["step"];
   /** `owner/name`, or null for an invitation to one they can't read yet. */
@@ -105,6 +107,16 @@ export interface ReadyLine {
   /** A computer's name, for a question about one. */
   readonly name?: string | undefined;
   /** Where it's done: a question's own comment, a review's changes. */
+  readonly href: string;
+}
+
+/** Somebody else's question on the same issue or pull request (githost#1162). */
+export interface AlsoAsked {
+  /** By login; null where their account is gone. */
+  readonly who: string | null;
+  readonly since: number | null;
+  /** Null where its words aren't kept. */
+  readonly quote: string | null;
   readonly href: string;
 }
 
@@ -354,6 +366,19 @@ export function readyOf(answer: ReadyShape, viewer: string | null): Ready {
           ...(kind === "mention" && a.asks
             ? wholeTo(a.mention?.whole, viewer ?? "")
             : {}),
+          ...(kind === "mention" && a.also_asking.length > 0
+            ? {
+                also: a.also_asking.map((o) => ({
+                  who: o.by,
+                  since: o.asked_at === null ? null : Date.parse(o.asked_at),
+                  quote:
+                    o.quote === null
+                      ? null
+                      : withoutMention(o.quote, viewer ?? ""),
+                  href: localOf(o.html_url),
+                })),
+              }
+            : {}),
           step: a.step,
           repo: g.repository?.full_name ?? null,
           repoId: g.repository?.id ?? null,
@@ -367,16 +392,22 @@ export function readyOf(answer: ReadyShape, viewer: string | null): Ready {
   });
   const asking = answer.groups.flatMap((g) =>
     g.asks.flatMap((a) => {
-      const who = a.mention?.author ?? a.by;
-      return a.asks && who?.includes("/") === true
-        ? [
-            {
-              login: who,
-              title: a.subject.title,
-              href: localOf(a.mention?.html_url ?? a.subject.html_url),
-            },
-          ]
-        : [];
+      const { title } = a.subject;
+      return [
+        ...(a.asks
+          ? [
+              {
+                login: a.mention?.author ?? a.by,
+                url: a.mention?.html_url ?? a.subject.html_url,
+              },
+            ]
+          : []),
+        ...a.also_asking.map((o) => ({ login: o.by, url: o.html_url })),
+      ].flatMap(({ login, url }) =>
+        login?.includes("/") === true
+          ? [{ login, title, href: localOf(url) }]
+          : [],
+      );
     }),
   );
   const partial = lines.some((l) => l.title === "");

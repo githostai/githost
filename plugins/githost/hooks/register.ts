@@ -7662,7 +7662,7 @@ const fromCoordinator = (said: Record<string, unknown>): boolean =>
 
 /**
  * What leaves of a line of Claude Code's file: what githost's session page shows of it, and nothing
- * else (apps/web/src/lib/transcript.ts; test/transcript.test.ts has the page read both the same).
+ * else (packages/lib/src/transcript.ts; test/transcript.test.ts has the page read both the same).
  * Undefined for a line it shows nothing of, which stays. The file holds much that isn't the
  * conversation (each request whole, whose session it is, an error's headers, what Claude Code told
  * the model about the person), so what goes is built from the fields named here. A type or field a

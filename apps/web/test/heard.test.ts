@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { folds, heardPieces, heardRuns, heardWords } from "../src/lib/heard.ts";
-import type { DeliveryPart } from "../src/lib/transcript.ts";
+import type { DeliveryPart } from "@githost/lib/transcript";
 
 const from = (login: string, who = "an agent"): DeliveryPart => ({
   kind: "message",

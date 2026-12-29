@@ -8,6 +8,7 @@ import Label from "../Label.astro";
 import StateLabel from "../StateLabel.astro";
 import Time from "../Time.astro";
 import { whoDid } from "../../lib/format";
+import { updateNotice } from "../../lib/account/runner-versions";
 import { runnerState } from "../../lib/runner-state";
 import { RUNNER_KIND, type Runner } from "../../lib/sessions";
 
@@ -20,6 +21,8 @@ interface Props {
 }
 const { runners, here, whose } = Astro.props;
 const viewer = Astro.locals.me?.name ?? null;
+/** The newest githost-runner, which the page's header has read. The list is of use without it. */
+const newest = await Astro.locals.services.signInInfo().then((i) => i.runner, () => null);
 /** Those an agent can start on: up, with nothing there that stops it, as far as githost-runner can tell. */
 const ready = runners.filter((r) => runnerState(r) === "online").length;
 ---
@@ -35,6 +38,7 @@ const ready = runners.filter((r) => runnerState(r) === "online").length;
         {runners.map((r) => {
           const on = r.online;
           const last = r.seenAt ?? r.lastUsedAt;
+          const update = r.kind === "local" ? updateNotice(r, newest, null) : null;
           return (
             <li>
               <div class="set-row">
@@ -49,6 +53,7 @@ const ready = runners.filter((r) => runnerState(r) === "online").length;
                       {/* What githost-runner there says needs doing (a Claude Code sign-in it can't find, Claude Code's sandbox): the
                           computer's own page has its words and what to do. */}
                       {r.conditions.length > 0 && <div><dt>To look at</dt><dd><a href={`${here}/${encodeURIComponent(r.id)}`}>{r.conditions.length === 1 ? "one thing" : `${r.conditions.length} things`}</a></dd></div>}
+                      {update !== null && <div><dt>githost-runner</dt><dd><a href={`${here}/${encodeURIComponent(r.id)}`}>{update.needed ? "Update it soon" : "A newer one is out"}</a></dd></div>}
                       <div><dt>Agents at once</dt><dd>{r.capacity}</dd></div>
                     </dl>
                   </div>
