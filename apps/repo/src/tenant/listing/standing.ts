@@ -20,7 +20,7 @@ interface RowFacts {
   readonly run: Pick<
     Listing.Run,
     "state" | "since" | "resting" | "rests" | "last" | "unbegun"
-  >;
+  > & { readonly session?: string | null | undefined };
   readonly asks: Pick<Listing.Asks, "account" | "at" | "on" | "thing"> | null;
   readonly held: {
     readonly state: Listing.GoalState;
@@ -28,6 +28,8 @@ interface RowFacts {
     /** Since when it's been idle with nobody it answers to having written; null where they have, or it isn't idle. */
     readonly idleSince: number | null;
     readonly claim: { readonly at: number } | null;
+    /** The session that was at something else as it was set, until it has read it. */
+    readonly unreadIn?: string | undefined;
   } | null;
   readonly stop: { readonly at: number } | null;
   /** What it last said: one that has said something has begun, whether or not the row knows a session of its. */
@@ -47,6 +49,8 @@ interface RowFacts {
     | undefined;
   /** The person it worked for has left its organization, which stops it. Absent on the home's own. */
   readonly creatorLeft?: boolean | undefined;
+  /** Whether an agent below it is at work; absent where that wasn't looked up, as on the home's own (listing-sql.ts teamOf). */
+  readonly teamWorks?: boolean | null | undefined;
   /** As a listed row says it: absent on the home's own, whose reader is told everything. */
   readonly unavailable?: boolean | undefined;
   /** The reader isn't told its goal or whom it asked, so null says nothing of either. Absent on the home's own. */
@@ -177,6 +181,12 @@ function factsOf(r: RowFacts): StandingFacts<number> {
               until: rests.until,
               who: rests.who,
             },
+    teamWorks: r.teamWorks ?? undefined,
+    // Another session since makes it old news.
+    unread:
+      held === null
+        ? undefined
+        : held.unreadIn !== undefined && held.unreadIn === run.session,
   };
 }
 

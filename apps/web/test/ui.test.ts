@@ -4039,6 +4039,37 @@ void describe("server rendering", () => {
     assert.equal(gone.status, 404);
   });
 
+  void test("a page a browser fetches before it's opened marks nothing read and begins no visit (#1190)", async () => {
+    const ask = (path: string, purpose?: string, cookie = SESSION) =>
+      fetch(base + path, {
+        headers: {
+          ...(cookie === "" ? {} : { cookie: `githost_session=${cookie}` }),
+          ...(purpose === undefined ? {} : { "sec-purpose": purpose }),
+          "sec-fetch-dest": "document",
+        },
+        redirect: "manual",
+      });
+    for (const purpose of ["prefetch", "prefetch;prerender"])
+      for (const path of ["/", "/notifications/42", "/notifications/41"]) {
+        const early = await ask(path, purpose);
+        // An error is what makes the browser throw it away; nothing of theirs is in it, and nothing was asked for.
+        assert.equal(early.status, 403, `${path} ${purpose}`);
+        assert.equal(await early.text(), "Not before it's opened.");
+        assert.equal(early.headers.get("location"), null);
+        assert.match(early.headers.get("cache-control") ?? "", /no-store/);
+        assert.ok(
+          Number(early.headers.get("x-githost-web-subrequests")) <= 2,
+          `${path} asked ${String(early.headers.get("x-githost-web-subrequests"))}`,
+        );
+      }
+    assert.equal((await ask("/")).status, 200);
+    assert.equal((await ask("/notifications/42")).status, 200);
+    assert.equal((await ask("/notifications/41")).status, 303);
+    // A stranger's front page begins no visit, and a page that only reads is anybody's to have ready.
+    assert.equal((await ask("/", "prefetch", "")).status, 200);
+    assert.equal((await ask("/notifications", "prefetch")).status, 200);
+  });
+
   void test("a message from an agent shows what you've sent it since, from its timeline (program#185)", async () => {
     const res = await fetch(`${base}/notifications/45`, {
       headers: { cookie: `githost_session=${SESSION}` },
@@ -11379,6 +11410,17 @@ void describe("server rendering", () => {
       ),
       /done=release\/\* is protected\./,
     );
+    // Made by naming a check, it says what else it asks for, which nobody chose.
+    assert.match(
+      where(
+        await post("/acceptance/atlas/settings/branches/release/*", [
+          ["strict_was", "off"],
+          ["action", "add"],
+          ["context", "build"],
+        ]),
+      ),
+      /done=build is required.*This new rule also asks for a pull request with 1 approval, .*choose no approval needed below\./,
+    );
     // New branches under the rule: refused only when its box is ticked, and the page says what leaving it off costs.
     assert.match(fresh, /name="blockCreations"(?![^>]*\bchecked\b)[^>]*>/);
     assert.match(fresh, /commits nobody has reviewed/);
@@ -11477,6 +11519,13 @@ void describe("server rendering", () => {
     );
     assert.doesNotMatch(samples, /refused by a push hook/);
     assert.match(samples, /There(?:'|&#39;)s no way to merge it here:/);
+    // Who opened it and works alone is told what to change; on every other box, nothing of it.
+    assert.equal(
+      samples.split("so your own approval can").length - 1,
+      2,
+      "in one box, drawn in light and in dark",
+    );
+    assert.match(samples, /set the rule to need no approval/);
     // Turning on a rule somebody deleted meanwhile protects nothing, and says so.
     assert.match(
       where(

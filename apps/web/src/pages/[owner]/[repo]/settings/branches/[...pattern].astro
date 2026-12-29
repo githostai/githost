@@ -57,6 +57,8 @@ const { conversationResolution: conversations, blockCreations, linearHistory, lo
 const refuseForce = !rule.forcePushes;
 const refuseDelete = !rule.deletions;
 const LOST = "That form came without all its boxes, so nothing changed.";
+/** What a rule made by adding a check asks for besides: nobody who only named a check has chosen it. */
+const NEW_ASKS = " This new rule also asks for a pull request with 1 approval, and authors can't approve their own. If you work here alone, choose no approval needed below.";
 
 let formError: string | null = null;
 // What was typed in a form that was refused, to put back in its box.
@@ -173,7 +175,7 @@ if (Astro.request.method === "POST") {
         const source = defaultSource(context, jobs);
         await saveRule(services, page, pattern, found, checksAfter(rows, { kind: "add", row: { context, source } }), strict);
         return Astro.redirect(
-          withQ({ done: source === "runner" ? `${context} is required, and githost runs it: a workflow job makes it. Only githost's run counts.` : `${context} is required. Anyone with write can report it.` }),
+          withQ({ done: `${source === "runner" ? `${context} is required, and githost runs it: a workflow job makes it. Only githost's run counts.` : `${context} is required. Anyone with write can report it.`}${own ? "" : NEW_ASKS}` }),
           303,
         );
       }

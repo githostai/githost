@@ -71,6 +71,8 @@ const read = (
   held: null,
   wakingSince: null,
   writtenSince: undefined,
+  teamWorks: undefined,
+  unread: undefined,
   person: "ada",
   viewer: "ada",
   ...over,

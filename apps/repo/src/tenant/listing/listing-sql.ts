@@ -2516,11 +2516,8 @@ function deletionCounts(sql: SqlStorage): Counted {
     .one();
 }
 
-/** Whether anybody below `lead` is at work, which one whose start is held or waits for a place isn't; undefined where nobody answers to it. Reads one of them, and at most TEAM_LOOK + 1 with a session up. */
-function teamOf(
-  sql: SqlStorage,
-  lead: Pick<Listing.Row, "accountId" | "path">,
-): Listing.Team | undefined {
+/** Whether anybody answers to `lead`, at any depth: one row read. */
+function hasTeam(sql: SqlStorage, lead: Pick<Listing.Row, "path">): boolean {
   const { from, to } = CreatorPath.subtreeRange(lead.path);
   const any = sql
     .exec(
@@ -2529,7 +2526,16 @@ function teamOf(
       to,
     )
     .toArray();
-  if (any.length === 0) return undefined;
+  return any.length > 0;
+}
+
+/** Whether anybody below `lead` is at work, which one whose start is held or waits for a place isn't; undefined where nobody answers to it. Reads one of them, and at most TEAM_LOOK + 1 with a session up. */
+function teamOf(
+  sql: SqlStorage,
+  lead: Pick<Listing.Row, "accountId" | "path">,
+): Listing.Team | undefined {
+  if (!hasTeam(sql, lead)) return undefined;
+  const { from, to } = CreatorPath.subtreeRange(lead.path);
   const { up, working } = sql
     .exec<{ up: number; working: number | null }>(
       "SELECT COUNT(*) AS up, MAX(CASE run_state " +
@@ -2616,6 +2622,7 @@ function moveCounted(sql: SqlStorage, before: Counted, after: Counted): void {
 export type { BudgetsAbove };
 export {
   MAX_TRIERS,
+  hasTeam,
   teamOf,
   asksMoved,
   selectLed,
