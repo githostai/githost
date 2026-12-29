@@ -1199,6 +1199,9 @@ const UNSAVED: &str = "saving the agent's memory failed";
 /// its agent (`helper::left_word`): the agent can do something about it only while its machine is up.
 const UNSAVED_WORD: &str = "unsaved-word";
 
+/// The same for a clone that came back once its agent was at work (`leave_clone_word`).
+pub const CLONE_WORD: &str = "clone-word";
+
 /// The file in a session's folder where its plugin notes what githost hasn't counted (`settle_uncounted`).
 const UNCOUNTED: &str = "uncounted.json";
 
@@ -1440,6 +1443,10 @@ struct Way {
     asked: std::sync::OnceLock<Instant>,
     /// When a session was launched here, first.
     launched: std::sync::OnceLock<Instant>,
+    /// The clones small enough to make no way, and for a first turn to wait for.
+    quick: std::sync::OnceLock<Vec<PathBuf>>,
+    /// Those an agent was told are still coming. It's told when each is there.
+    told: Mutex<Vec<PathBuf>>,
 }
 
 impl Way {
@@ -1457,6 +1464,11 @@ const MAKES_WAY: Duration = Duration::from_secs(30);
 /// The longest it does with no such job, from when the machine first asked for one: it can be up for something else.
 const MAKES_WAY_FOR_A_JOB: Duration = Duration::from_secs(2);
 const MAKES_WAY_LAUNCHED: Duration = Duration::from_secs(10);
+/// Clones of this many bytes together are quick: an agent looks for its clone as soon as it wakes, and one that found
+/// none worked around it (githost#1201).
+const QUICK: u64 = 64 << 20;
+/// The longest a first turn waits for them, since how long they take isn't known.
+const QUICK_WITHIN: Duration = Duration::from_secs(10);
 
 pub struct Runner {
     /// Clones the memory's restore left for [`Runner::restore_behind`] that aren't back yet.
@@ -2578,6 +2590,7 @@ fn not_saved(person: &Path, home: &Path) -> Vec<PathBuf> {
         home.join("githostd.sock"),
         // It says what this machine has.
         home.join(UNSAVED_WORD),
+        home.join(CLONE_WORD),
         // A person's own sign-in to Claude, where someone signed in here: theirs, and never
         // githost's to keep. It ends with the container. Under Remote Control it can still be here at the
         // last save, while its last refresh waits to be put back.
@@ -8267,6 +8280,7 @@ impl Runner {
     /// which is taken away first. Clones the memory brought back without their objects are put back
     /// after too; one of those that never finished is taken away, and said.
     fn plan_behind(&self, s: &Session, repos: &[crate::api::Repo]) -> Res<(Behind, String)> {
+        self.quick_clones_back(s);
         let mut note = String::new();
         let mut clones = Vec::new();
         let mut restoring = Vec::new();
@@ -8282,10 +8296,16 @@ impl Runner {
         if !coming.is_empty() {
             note += "\n\nThese are coming back from your saved folder now, in the background, so you \
                      can begin meanwhile:";
+            self.way
+                .told
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .extend(coming.iter().cloned());
             for p in &coming {
                 note += &format!("\n- {}", p.display());
             }
-            note += "\nEach folder appears only when it's complete (it's put back elsewhere and moved \
+            note += "\nIf your work needs one, wait for it rather than work around it: `until [ -e <folder> ] || \
+                     [ -e <folder>.clone-failed ]; do sleep 1; done`. You're told when it's there. Each folder appears only when it's complete (it's put back elsewhere and moved \
                      into place), so one that's there has everything you left in it. The older history of a large one \
                      comes after it: until then its .git/githost-names-to-come or .git/githost-history is \
                      there, git log stops short, and fetching, merging, rebasing and reverting should wait. \
@@ -8513,6 +8533,13 @@ impl Runner {
         let Some(behind) = self.memory_within(None).and_then(|m| m.behind()) else {
             return;
         };
+        if let Some(coming) = &self.coming {
+            let at = |rel: &String| coming.root().join(crate::memory::path_of(rel));
+            let _ = self
+                .way
+                .quick
+                .set(behind.quick(QUICK).iter().map(at).collect());
+        }
         /// However the thread ends, nobody goes on waiting for it.
         struct Over(Arc<Runner>);
         impl Drop for Over {
@@ -8554,6 +8581,7 @@ impl Runner {
                         Ok(at) => {
                             let _ = std::fs::remove_file(failed_note(&at));
                             r.drop_unfinished(&at);
+                            r.leave_clone_word(&at, "is back, with everything you left in it");
                             back += 1;
                             short.push(at.clone());
                             record(
@@ -8593,6 +8621,10 @@ impl Runner {
                             "githost-runner couldn't put this clone back from your saved folder: {e}\n\
                              It's still saved, as you left it, and comes back at your next wake.\n"
                         ),
+                    );
+                    r.leave_clone_word(
+                        &home,
+                        "couldn't be put back this time. It's still saved, and <folder>.clone-failed beside it says why",
                     );
                 }
             }
@@ -8642,11 +8674,41 @@ impl Runner {
         }
     }
 
-    /// Whether something waits for the clone saved at `rel`, inside it or around it.
+    /// Whether something waits for the clone saved at `rel`, inside it or around it, or it's too small to be in the way.
     fn clone_wanted(&self, rel: &str) -> bool {
-        self.coming
-            .as_ref()
-            .is_some_and(|c| self.way.wants(&c.root().join(crate::memory::path_of(rel))))
+        self.coming.as_ref().is_some_and(|c| {
+            let at = c.root().join(crate::memory::path_of(rel));
+            self.way.wants(&at) || self.quick().contains(&at)
+        })
+    }
+
+    fn quick(&self) -> &[PathBuf] {
+        self.way.quick.get().map_or(&[], Vec::as_slice)
+    }
+
+    /// Wait for a session's quick clones, for no longer than QUICK_WITHIN: its agent looks for them first of all.
+    fn quick_clones_back(&self, s: &Session) {
+        let began = Instant::now();
+        let live = || !self.stopping.load(Ordering::Relaxed) && began.elapsed() < QUICK_WITHIN;
+        for clone in self.quick().iter().filter(|c| c.starts_with(&s.workdir)) {
+            self.clones_settled(clone, live);
+        }
+    }
+
+    /// Say to an agent at work what became of a clone it was told is coming, left where its next tool call takes it.
+    fn leave_clone_word(&self, clone: &Path, what: &str) {
+        use std::io::Write;
+        let mut told = self.way.told.lock().unwrap_or_else(PoisonError::into_inner);
+        let before = told.len();
+        told.retain(|c| c != clone);
+        if told.len() == before {
+            return;
+        }
+        let _ = std::fs::File::options()
+            .create(true)
+            .append(true)
+            .open(self.home.join(CLONE_WORD))
+            .and_then(|mut f| writeln!(f, "Your clone in {} {what}.", clone.display()));
     }
 
     /// Put back the history of a clone that `restore_behind` put back without it (githost#973): githost has all of it,
