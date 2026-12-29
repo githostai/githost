@@ -2,6 +2,7 @@
 import type { HttpError } from "@githost/lib/http-error";
 import type * as GithubLook from "@githost/repo/github-look";
 import { formText } from "../form.ts";
+import type { HeldName } from "./held-name.ts";
 
 /** The form as it was sent. The token is never written back to a page. */
 export interface Typed {
@@ -18,6 +19,7 @@ export type BesideOf = "project" | "token" | "name" | "told";
 export interface NotBrought {
   readonly at: BesideOf;
   readonly why: string;
+  readonly link?: HeldName["link"] | undefined;
   /** githost's own share of what GitHub answers is used up, and a token brings its own. */
   readonly tokenHelps?: true;
 }

@@ -96,12 +96,21 @@ export function failedUpdate(
   return { at: last.at, why: last.failed.replace(/\.?$/, ".") };
 }
 
-/** The updates that changed what the computer has. */
+/**
+ * The updates that went through. A computer says what it installed before that version has run, so one counts only
+ * once a githost-runner no older than it has said it's running there: `running`, as its last report said.
+ */
 export function madeUpdates(
   updates: readonly RunnerUpdate[],
+  running: string | null,
 ): { readonly at: number; readonly from: string; readonly to: string }[] {
   return updates.flatMap(({ at, from, to }) =>
-    to === undefined || to === from ? [] : [{ at, from, to }],
+    to === undefined ||
+    to === from ||
+    running === null ||
+    olderThan(running, to)
+      ? []
+      : [{ at, from, to }],
   );
 }
 
@@ -121,20 +130,31 @@ export function versionRows(
 
 /**
  * What the page warns of: a githost-runner installed that isn't the one running, and a Claude Code older
- * than CLAUDE_CODE_OLDEST. Nothing it can't tell from what was said.
+ * than CLAUDE_CODE_OLDEST. Nothing it can't tell from what was said. `online`: whether githost-runner is connected now.
  */
-export function versionNotices(v: RunnerVersions): VersionNotice[] {
+export function versionNotices(
+  v: RunnerVersions,
+  online: boolean,
+): VersionNotice[] {
   const notices: VersionNotice[] = [];
   if (
     v.runnerInstalledVersion !== null &&
     v.runnerVersion !== null &&
     v.runnerInstalledVersion !== v.runnerVersion
   )
-    notices.push({
-      lead: `githost-runner ${v.runnerInstalledVersion} is installed on this computer, but ${v.runnerVersion} is still running. It goes on as the new one once no job is under way. If this stays, stop githost-runner there (Ctrl-C) and run`,
-      command: "githost-runner",
-      tail: "again.",
-    });
+    notices.push(
+      online
+        ? {
+            lead: `githost-runner ${v.runnerInstalledVersion} is installed on this computer, but ${v.runnerVersion} is still running. It goes on as the new one once no job is under way. If this stays, stop githost-runner there (Ctrl-C) and run`,
+            command: "githost-runner",
+            tail: "again.",
+          }
+        : {
+            lead: `githost-runner ${v.runnerInstalledVersion} is installed on this computer, but hasn't connected yet. To start it, run`,
+            command: "githost-runner",
+            tail: "there.",
+          },
+    );
   if (
     v.claudeCodeVersion !== null &&
     olderThan(v.claudeCodeVersion, CLAUDE_CODE_OLDEST)

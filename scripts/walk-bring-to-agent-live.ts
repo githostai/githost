@@ -55,10 +55,20 @@ export default async function walk(w: LiveWalk): Promise<void> {
     await page
       .getByLabel("Project on GitHub", { exact: true })
       .fill(`https://github.com/${FROM}?tab=readme-ov-file`);
+    // A deleted repository holds its name for 90 days, and this walk deletes what it makes.
+    await push(page.getByText(/^Change its name here/));
+    const tag = Date.now().toString(36).slice(-4);
+    await page.getByLabel(/^Name/).fill(`${FROM.replace(/^.*\//, "")}-${tag}`);
     await both("1-pasted");
     const began = Date.now();
     await push(page.getByRole("button", { name: "Copy it here" }));
-    await page.waitForURL((u) => /^\/[^/]+\/[^/]+\/import$/.test(u.pathname));
+    await page
+      .waitForURL((u) => /^\/[^/]+\/[^/]+\/import$/.test(u.pathname))
+      .catch(async (e: unknown) => {
+        check("the form takes it", false, (await text()).slice(0, 700));
+        await shot("refused", true);
+        throw e;
+      });
     const at = new URL(page.url()).pathname;
     repo = at.replace(/^\/|\/import$/g, "");
     await both("2-coming");
@@ -104,10 +114,12 @@ export default async function walk(w: LiveWalk): Promise<void> {
     const issue = new URL(page.url()).searchParams.get("issue") ?? "";
     check("the form is for that issue", issue.startsWith(`${repo}#`), issue);
     await both("5-new-agent");
+    await page.getByLabel("Login", { exact: true }).fill(`queue-mender-${tag}`);
     await push(page.getByRole("button", { name: "Create agent" }));
     await page.locator("[data-start-form]").waitFor();
     // Known from here on, so it's retired even if it never starts.
-    agent = new URL(page.url()).pathname.replace(/^.*\//, "");
+    const its = new URL(page.url()).pathname;
+    agent = its.replace(/^.*\//, "");
     const form = await text("[data-start-form]");
     check("it says which issue it works from", form.includes(issue), form);
     await both("6-start");
@@ -144,7 +156,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
     await page.goto(`${base}/${repo}/issues/${issue.replace(/^.*#/, "")}`);
     check("they're on the issue", (await text()).includes(FIRST));
     await both("7-first-words");
-    await page.goto(`${base}/${me}/${agent}`);
+    await page.goto(base + its);
     await both("8-agent");
     await page.goto(base);
     await both("9-home");

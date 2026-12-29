@@ -675,8 +675,8 @@ class ContainerDomain extends DurableObject<EngineEnv> {
   }
 
   /**
-   * The Codespaces secrets of a start, and a stand-in for each saved key and each held back (the wiki's
-   * How-an-agent-uses-a-key-it-never-sees), its hosts on the key door. Saved keys are kept from Claude's hosts as
+   * The Codespaces secrets of a start, and a stand-in for each saved key and each held back
+   * (docs/contributing/secrets.md), its hosts on the key door. Saved keys are kept from Claude's hosts as
    * they're read. Only githost's own (all of them: githostHosts) are kept from a held-back secret: a person may hold their model login back toward Anthropic's API, which the
    * agent's commands call directly (Claude Code's own calls go to the gateway, never there).
    */
