@@ -6140,14 +6140,18 @@ describe("lists", () => {
         expect(told.map((l) => l.to)).toEqual([A.stranger]);
         expect(told[0]?.title).toMatch(/ made you a member of \S+\.$/);
         await ok(o, "PUT", at, ADMIN, { role: "owner" });
-        expect(await lines(o)).toEqual([]);
-        await ok(
-          o,
-          "DELETE",
-          "/reach/members/" + String(A.stranger),
-          as("person"),
-        );
-        await lines(o);
+        expect(await sent(o)).toEqual([]);
+        const removal = "/reach/members/" + String(A.stranger);
+        await ok(o, "DELETE", removal, as("person"));
+        const removed = await lines(o);
+        expect(removed[0]?.title).toMatch(/ removed you from /);
+        // Made an owner once they'd been removed: nothing twice, and the line that said so is settled.
+        await ok(o, "PUT", at, ADMIN, { role: "owner" });
+        expect(await sent(o)).toMatchObject([
+          { to: A.stranger, id: removed[0]?.id, settled: true, actor: null },
+        ]);
+        await ok(o, "DELETE", removal, as("person"));
+        await sent(o);
       }));
 
     it("within the rows its message declares, on a team that opens more repositories than it counts", () =>
