@@ -652,6 +652,17 @@ const CI_ROUTES: readonly Route[] = [
   {
     aspect: "ci",
     method: "GET",
+    path: "/ci/workflows/jobs",
+    accepts: read,
+    subrequests: 2,
+    summary:
+      "The checks the default branch's workflows would make on a pull request, by name (actions:read): {names}, read from their files whether or not any has run. The engine's read of the files, and the planner. 503 while the files can't be read.",
+    // The branch, the grant's live packs (kept few by repacking) and the workflows that are off.
+    rows: { read: 60, written: 0 },
+  },
+  {
+    aspect: "ci",
+    method: "GET",
     path: "/ci/workflows/:id(\\d+)/runs",
     accepts: read,
     subrequests: 1,
