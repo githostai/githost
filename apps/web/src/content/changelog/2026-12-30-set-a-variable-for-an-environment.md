@@ -1,7 +1,7 @@
 ---
 title: "Set a variable for one environment"
 date: "2026-12-30"
-order: 4
+order: 5
 added: "2026-12-30T23:00:00Z"
 docs:
   label: "Variables"

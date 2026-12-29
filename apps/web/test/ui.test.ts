@@ -14602,9 +14602,14 @@ void describe("docs", () => {
     const whole = await fetch(`${base}/docs/using/put-a-site-online.txt`);
     assert.equal(whole.status, 200);
     assert.match(whole.headers.get("content-type") ?? "", /^text\/plain/);
-    const words = await whole.text();
-    assert.match(words, /^# Put your site online\n/);
-    assert.equal(words.split("```markdown\n").length, 5);
+    const guide = readFileSync(
+      new URL("../../../docs/using/put-a-site-online.md", import.meta.url),
+      "utf8",
+    );
+    assert.equal(
+      await whole.text(),
+      guide.replace(/^---\n[\s\S]*?\n---\n/, "").trimStart(),
+    );
     const hits = (await (
       await fetch(`${base}/docs/search.json?q=merge+queue`)
     ).json()) as { hits: { href: string }[] };
