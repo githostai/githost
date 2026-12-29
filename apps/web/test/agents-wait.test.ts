@@ -95,7 +95,10 @@ void test("one whose start waits for the reader's computer says that, and not th
     since: 3,
     says: "is waiting for you to start mara-laptop",
     act: "open",
-    at: { href: "/settings/runners", label: "Open mara-laptop" },
+    at: {
+      href: "/settings/runners?named=mara-laptop",
+      label: "Open mara-laptop",
+    },
   });
   const open = { ...ask, on: "session", thing: "question", machine: null };
   assert.equal(waitOf({ ...at, asksYou: 3, ask: open })?.act, "session");

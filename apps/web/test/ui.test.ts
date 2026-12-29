@@ -7816,6 +7816,16 @@ void describe("server rendering", () => {
         redirect: "manual",
       });
     const runnersPage = await get("/settings/runners");
+    // What waits on a computer leads to it by its name, and one nobody has leads to the list.
+    const byName = async (name: string) =>
+      await fetch(`${base}/settings/runners?named=${name}`, {
+        headers: { cookie },
+        redirect: "manual",
+      });
+    const studioNow = await byName("studio");
+    assert.equal(studioNow.status, 303);
+    assert.equal(studioNow.headers.get("location"), "/settings/runners/r3");
+    assert.equal((await byName("nobodys")).status, 200);
     assert.match(runnersPage, /laptop/);
     // Somebody with a Claude plan learns where it works (githost#388).
     assert.match(

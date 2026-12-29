@@ -470,7 +470,7 @@ void test("heldAsk: a start held on the viewer's codespace or computer, in heldW
   assert.deepEqual(heldAsk(held("computer", "offline"), 7), {
     head: "Waiting for you to start garden",
     line: "Waiting for you to start garden: wake it or turn it on. If it stays offline, open a terminal there and run githost-runner. The agent starts by itself if garden connects within 15 minutes. After that, start it again.",
-    at: { href: "/settings/runners", label: "Open garden" },
+    at: { href: "/settings/runners?named=garden", label: "Open garden" },
     lasts: false,
   });
   // Asked for by its person, it waits however long that takes, and can be called off (githost/githost#1156).
@@ -491,7 +491,7 @@ void test("heldAsk: a start held on the viewer's codespace or computer, in heldW
   assert.deepEqual(heldAsk(held("computer", "offline", true), 7), {
     head: "Waiting for you to start garden",
     line: "Waiting for you to start garden: wake it or turn it on. If it stays offline, open a terminal there and run githost-runner. The agent carries on by itself then.",
-    at: { href: "/settings/runners", label: "Open garden" },
+    at: { href: "/settings/runners?named=garden", label: "Open garden" },
     lasts: false,
   });
   // Words it said aren't a held start.

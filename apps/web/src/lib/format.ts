@@ -390,6 +390,9 @@ export const momentQuery = (at: number, of: MomentOf): string =>
 /** Computers in your settings (`/settings/runners`), or an organization's Runners (`/orgs/<org>/settings/runners`); one runner with `id`. */
 export const runnersPath = (org?: string | null, id?: string | null) =>
   `${org !== undefined && org !== null && org !== "" ? `/orgs/${seg(org)}/settings/runners` : "/settings/runners"}${id !== undefined && id !== null && id !== "" ? `/${seg(id)}` : ""}`;
+/** One of your computers by the name you know it by, for what waits on it and has no id of it: the list, which goes on to it. */
+export const computerNamedPath = (name: string): string =>
+  `${runnersPath()}?${new URLSearchParams({ named: name })}`;
 /** The agents `login`, a person, made, and those those made: a site administrator's list. */
 export const agentsMadeByPath = (login: string): string =>
   `/agents?${new URLSearchParams({ everyone: "1", by: login })}`;
