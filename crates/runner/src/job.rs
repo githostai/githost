@@ -2419,7 +2419,7 @@ impl Runner<'_> {
         Ok(())
     }
 
-    /// `actions/download-artifact`: artifacts of this run, by name, pattern, or all.
+    /// `actions/download-artifact`: artifacts of this run or the one `run-id` names, by name, pattern, or all.
     fn download_artifact(&mut self, action: &str, with: &Value) -> Result<(), String> {
         self.line(&format!("##[group]Run {action} (githost builtin)"));
         let r = self.download_inner(with);
@@ -2428,12 +2428,29 @@ impl Runner<'_> {
     }
 
     fn download_inner(&mut self, with: &Value) -> Result<(), String> {
-        for k in ["run-id", "github-token", "repository"] {
-            if Self::with_str(with, k).is_some() {
-                return Err(format!(
-                    "with.{k}: githost's builtin download-artifact reads artifacts of this run only"
-                ));
-            }
+        let own = self.run_id()?;
+        let run = match Self::with_str(with, "run-id") {
+            None => own,
+            Some(r) => r
+                .trim()
+                .parse::<u64>()
+                .map_err(|_| format!("with.run-id: {r:?} isn't a run's id"))?,
+        };
+        if let Some(r) = Self::with_str(with, "repository")
+            && !r.eq_ignore_ascii_case(&self.env.repo)
+        {
+            return Err(format!(
+                "with.repository: {r}: githost's builtin download-artifact reads this repository's artifacts only"
+            ));
+        }
+        // It reads with the job's own token, whichever run's they are, so another is said rather than ignored.
+        if Self::with_str(with, "github-token")
+            .is_some_and(|t| self.env.token.as_deref() != Some(t.as_str()))
+        {
+            return Err(
+                "with.github-token: githost's builtin download-artifact reads with the job's own token: give ${{ github.token }}, and `permissions: actions: read` for another run's"
+                    .into(),
+            );
         }
         let name = Self::with_str(with, "name");
         let pattern = Self::with_str(with, "pattern");
@@ -2443,18 +2460,19 @@ impl Runner<'_> {
         if !dest.starts_with(&self.root) {
             return Err(format!("path {rel:?} is outside the job's directory"));
         }
-        let all = self
-            .env
-            .gw
-            .artifacts(self.run_id()?)
-            .map_err(|e| e.to_string())?;
+        let all = self.env.gw.artifacts(run).map_err(|e| e.to_string())?;
         let chosen: Vec<ArtifactInfo> = match &name {
             Some(n) => match all.iter().find(|a| &a.name == n) {
                 Some(a) => vec![a.clone()],
                 None => {
                     let have: Vec<&str> = all.iter().map(|a| a.name.as_str()).collect();
                     return Err(format!(
-                        "Unable to download artifact(s): Artifact not found for name: {n}. This run has: {}",
+                        "Unable to download artifact(s): Artifact not found for name: {n}. {} has: {}",
+                        if run == own {
+                            "This run".to_owned()
+                        } else {
+                            format!("Run {run}")
+                        },
                         if have.is_empty() {
                             "no artifacts".into()
                         } else {

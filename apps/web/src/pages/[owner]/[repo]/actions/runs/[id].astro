@@ -186,6 +186,7 @@ const apiUrl = `${Astro.url.origin}${ciApiPath(name)}/actions/runs/${run.id}`;
       {attempt && <Flash variant="attention" title="Earlier attempt">This is attempt {attempt} of {run.run_attempt}. <a href={here}>See the latest attempt</a>.</Flash>}
       <dl class="summary sum panel">
         <div><dt>Triggered by</dt><dd><Who name={run.triggering_actor.login} kind={run.triggering_actor.type === "Bot" ? "Bot" : "User"} forWhom={run.triggering_actor.agent_owner?.login} /><span class="muted">on {run.event.replace(/_/g, " ")}</span></dd></div>
+        {run.after !== null && <div><dt>Started by</dt><dd><a href={runPath(name, String(run.after.run_id))}>{run.after.workflow} run {run.after.run_number}</a></dd></div>}
         {waiting || approved ? <div><dt>Queued</dt><dd><Time at={Date.parse(run.created_at)} /></dd></div> : runTook === DIDNT_START || noneRan ? <div><dt>Started</dt><dd>No job started: canceled{noneRan && runTook !== DIDNT_START && ` after waiting ${runTook}`}</dd></div> : <>
           {started && !queued && <div><dt>Started</dt><dd><Time at={started} /></dd></div>}
           {/* A live run's time is as of this page: Reload beside it, not a loose line under the card. */}

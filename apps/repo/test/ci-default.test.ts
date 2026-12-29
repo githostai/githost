@@ -341,7 +341,7 @@ const open = (w: World, title: string, by = 77) =>
 describe("the default branch's events", () => {
   it("says which workflows nothing starts, as the default branch's files stand", async () => {
     const follow = ".github/workflows/follow.yml";
-    const w = await withFiles([{ path: follow, content: "on: workflow_run" }]);
+    const w = await withFiles([{ path: follow, content: "on: check_run" }]);
     const of = () =>
       withAccess(w, (a) =>
         CiRunsSql.workflowAt(a.context.sql, a.context.entity.repoId, follow),
@@ -349,14 +349,14 @@ describe("the default branch's events", () => {
     await drain(w, Date.now());
     expect(await of()).toMatchObject({
       canStart: false,
-      unsupportedEvents: ["workflow_run"],
+      unsupportedEvents: ["check_run"],
     });
-    w.files = [{ path: follow, content: "on: [push, workflow_run]" }];
+    w.files = [{ path: follow, content: "on: [push, check_run]" }];
     await moveMain(w, B);
     await drain(w, Date.now());
     expect(await of()).toMatchObject({
       canStart: true,
-      unsupportedEvents: ["workflow_run"],
+      unsupportedEvents: ["check_run"],
     });
     // Gone from the branch, there's nothing to say of it.
     w.files = [];
@@ -726,7 +726,7 @@ describe("the default branch's events", () => {
       conclusion: "failure",
     });
     expect((await why(w, run?.runId ?? 0))[0]).toContain(
-      "it can't say whether this change to #1, or anything on an issue since, should have started one",
+      "it can't say whether this change to #1, or anything on an issue or any run since, should have started one",
     );
   });
 
