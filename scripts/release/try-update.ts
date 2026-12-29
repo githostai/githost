@@ -11,7 +11,7 @@
 //
 // It writes where this account's own githost-runner lives, so it runs only on GitHub's machines (update.yml).
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   chmodSync,
@@ -163,8 +163,9 @@ async function told(
   } finally {
     clearTimeout(timer);
     // On Windows the new one is the old one's child, so both go.
-    if (windows) spawn("taskkill", ["/pid", String(proc.pid), "/T", "/F"]);
+    if (windows) spawnSync("taskkill", ["/pid", String(proc.pid), "/T", "/F"]);
     else proc.kill("SIGTERM");
+    await ended.catch(() => undefined);
     server.close();
     server.closeAllConnections();
     for (const s of sockets) s.destroy();
@@ -224,7 +225,15 @@ if (went !== undefined)
 console.log(`it went from ${first.versions.running} to ${newest}, and runs`);
 
 // The published one, as it was just installed, and the one built here installed over it.
-renameSync(OWN, join(work, "joined-before"));
+// Windows holds a program's folder for a moment after the program ends.
+for (let tries = 0; existsSync(OWN); tries++) {
+  try {
+    renameSync(OWN, join(work, "joined-before"));
+  } catch (e) {
+    if (tries === 60) throw e;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+}
 const over = await told(
   exe,
   (r) => r.versions.running === first.versions.running,

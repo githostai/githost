@@ -295,36 +295,9 @@ pub fn read(args: &[String], codespace: bool) -> Result<Typed, String> {
     })
 }
 
-/// What the next version is started with, in place of one started with `args`: the same, but for `join`, which is
-/// over by then. Its code is used up, and joining again is refused (githost/githost#1202).
-pub fn onward(args: &[String]) -> Vec<String> {
-    let home = match read(args, false) {
-        Ok(Typed {
-            asked: Asked::Join { .. },
-            home,
-        }) => home,
-        _ => return args.to_vec(),
-    };
-    home.map(|h| vec!["--home".to_string(), h.to_string_lossy().into_owned()])
-        .unwrap_or_default()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_next_version_runs_and_never_joins_again() {
-        for (was, next) in [
-            ("join C", ""),
-            ("join C --host https://x --home /h", "--home /h"),
-            ("", ""),
-            ("--home=/h", "--home=/h"),
-        ] {
-            let was: Vec<String> = was.split_whitespace().map(str::to_string).collect();
-            assert_eq!(onward(&was).join(" "), next, "{was:?}");
-        }
-    }
 
     fn typed(line: &str) -> Result<Typed, String> {
         let args: Vec<String> = line.split_whitespace().map(str::to_string).collect();

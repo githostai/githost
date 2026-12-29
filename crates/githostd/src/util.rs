@@ -428,8 +428,9 @@ pub fn here() -> PathBuf {
     here.real().unwrap_or(here)
 }
 
-/// How long after a version handed over the next may begin: it's started at once.
-const HANDED_OVER_SECS: u64 = 60;
+/// How long after a version handed over the next may begin. It's started at once, but the computer may be busy, or
+/// put to sleep just then, and one that comes too late leaves it offline.
+const HANDED_OVER_SECS: u64 = 10 * 60;
 
 /// Whether the githost-runner of `home` has just ended to go on as the version installed now (`main`'s `switch`),
 /// which is this one, then. Its record says so as it ends, and nothing else in the next one's reach does: every
@@ -442,13 +443,13 @@ pub fn handed_over(home: &Path) -> bool {
         f.seek(SeekFrom::Start(from))?;
         f.read_to_end(&mut last)
     });
-    // A session's helper may have written after it. Of the two that say how it went, the later one counts.
+    // A session's helper may have written after it, and a session's own `stopped` isn't this one's.
     read.is_ok()
         && last
             .split(|b| *b == b'\n')
             .rev()
             .filter_map(|l| serde_json::from_slice::<serde_json::Value>(l).ok())
-            .find(|v| v["stopped"].is_string())
+            .find(|v| v["stopped"].is_string() && v["session"].is_null())
             .is_some_and(|v| {
                 v["stopped"] == "upgraded"
                     && v["at"]

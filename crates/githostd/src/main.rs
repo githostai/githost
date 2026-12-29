@@ -661,7 +661,7 @@ fn run(home: PathBuf, in_container: bool) {
         // which sessions go on asking at, for the new one to bind.
         #[cfg(windows)]
         githostd::helper::close();
-        switch(&exe, r.installed());
+        switch(&exe, r.installed(), &home);
     }
     // Taken off githost, it has said how to add this computer again: running it wouldn't.
     if !in_container && !r.was_removed() {
@@ -669,7 +669,7 @@ fn run(home: PathBuf, in_container: bool) {
     }
 }
 
-/// Run the version now installed at `exe` in this one's place, with the same arguments but for `join`, as the same
+/// Run the version now installed at `exe` in this one's place, with the `home` this one ran with, as the same
 /// process: whatever runs it (a terminal, tmux, a service of the person's own) goes on with that one,
 /// and it adopts the sessions this one left running. If it can't be run, this ends as having failed,
 /// saying why.
@@ -677,7 +677,10 @@ fn run(home: PathBuf, in_container: bool) {
 /// Windows can't run another program as the same process, so there this one starts it, with the same
 /// console, and waits for it, ending as it ends. Whatever runs it sees one program running throughout.
 /// A stop reaches both (the console's Ctrl-C goes to every process on it).
-fn switch(exe: &std::path::Path, to: Option<String>) -> ! {
+///
+/// Never with this one's own arguments: a `join` is over by then, and from the same folder another home may be found
+/// than when this one began (githost/githost#1202).
+fn switch(exe: &std::path::Path, to: Option<String>, home: &std::path::Path) -> ! {
     say!(
         "{} Upgraded from {} to {}, and going on.",
         githostd::util::clock(),
@@ -685,8 +688,7 @@ fn switch(exe: &std::path::Path, to: Option<String>) -> ! {
         to.as_deref().unwrap_or("the version installed now"),
     );
     let mut c = githostd::sys::command(exe);
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    c.args(cli::onward(&args));
+    c.arg("--home").arg(home);
     // The terminal's, not this one's longer one: the next version tells the person what to type there too.
     c.env("PATH", githostd::claude_code::terminals_path());
     #[cfg(unix)]
@@ -901,6 +903,17 @@ fn join(
     }
 }
 
+/// The home to go on with, where a version up to 0.9.13 has just handed over to this one with the `join` it was
+/// started with itself (githost/githost#1202). It's the one a plain run finds here, or else the person's own, which
+/// that one may have run with before the folder had one. Never one that's still running.
+fn left_to_run(home: Option<PathBuf>, here: &std::path::Path) -> Option<PathBuf> {
+    let found = whole(config::chosen(home, here, false));
+    let own = config::person_of(&found).map(std::path::Path::to_path_buf);
+    std::iter::once(found).chain(own).find(|h| {
+        githostd::util::handed_over(h) && matches!(githostd::util::lock_home(h), Ok(Some(_)))
+    })
+}
+
 fn status(home: &std::path::Path) {
     let cfg = joined(home);
     let st = runner::State::saved(home);
@@ -992,13 +1005,8 @@ fn main() {
     githostd::util::echo_records(false);
     let here = githostd::util::here();
     let joining = matches!(typed.asked, Asked::Join { .. });
-    // Up to 0.9.13, the one before this handed on the `join` it was started with (githost/githost#1202). It ran here,
-    // so this one does. Which home was its is asked as a plain run asks it: a second `join` would begin a project's.
-    if joining {
-        let home = whole(config::chosen(typed.home.clone(), &here, false));
-        if githostd::util::handed_over(&home) {
-            return run(home, false);
-        }
+    if joining && let Some(home) = left_to_run(typed.home.clone(), &here) {
+        return run(home, false);
     }
     let home = whole(config::chosen(typed.home, &here, joining));
     match typed.asked {

@@ -450,6 +450,9 @@ fn handed_a_join_by_the_version_before_it_goes_on_running() {
         .unwrap()
         .path();
     goes_on(&harbor, &theirs, CLIENTS);
+    // The person's own, started there before the project had its own.
+    std::fs::remove_file(theirs.join("records.jsonl")).unwrap();
+    goes_on(&harbor, &c.home(), mine);
 
     hands_over(&c.home(), 3600);
     let (ok, said) = given(join(&c.0, mine), b"");
