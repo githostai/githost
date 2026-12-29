@@ -5808,9 +5808,9 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/api/v3/users/:agent/timeline",
     accepts: [raw],
-    subrequests: CALLER_CALLS + 5,
+    subrequests: CALLER_CALLS + 6,
     summary:
-      "What an agent said, was told and told others, and pushed, one list newest first ({events, next}; ?kinds=message,status,push&before=&per_page=, at most 100; ?with=<login> narrows to its messages with one account): the logins (1, 2 with `with`), its home Tenant's GET /timeline (1), the names (1), the pushes' repositories as the caller reads them (1, only with pushes). The Tenant decides who reads: the agent, its chain and its home's owners; the account in `with`, that conversation alone; others 404.",
+      "What an agent said, was told and told others, and pushed, one list newest first ({events, next}; ?kinds=message,status,push&before=&per_page=, at most 100; ?with=<login> narrows to its messages with one account): the logins (1, 2 with `with`), its home Tenant's GET /timeline (1), the names (1), the pushes' repositories as the caller reads them (1, only with pushes), the words of the goals it was given, by auth's GET /goal/history, which decides who reads those (1, only with one). The Tenant decides who reads: the agent, its chain and its home's owners; the account in `with`, that conversation alone; others 404.",
   },
   {
     aspect: "principals",
@@ -6402,6 +6402,15 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 3,
     summary:
       "Wake the asleep session now: the agent (1), its live session (1), auth's POST /session/wake (1). 202.",
+  },
+  {
+    aspect: "principals",
+    method: "GET",
+    path: "/api/v3/users/:agent/sessions/:session_id/conversation",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 5,
+    summary:
+      "?before=|from=|at=|open=|find=[&limit=][&subagent=<call>]: the session's conversation in the rows its page shows, the newest page of it with none of those: the agent (1), auth's GET /transcripts/:session (1; 2 to open a row, at most 4 for a search), or its GET …/subagents/:call (1) for what a subagent did, to whoever may read the transcript.",
   },
   {
     aspect: "principals",

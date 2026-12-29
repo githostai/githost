@@ -37,6 +37,7 @@ import * as GoalClient from "@githost/auth/goal-client";
 import * as PlaceClient from "@githost/auth/place-client";
 import * as Runner from "@githost/auth/runner";
 import * as Session from "@githost/auth/session";
+import * as Conversation from "@githost/rest/conversation";
 import * as SessionClient from "@githost/auth/session-client";
 import type * as StopWalk from "@githost/auth/stop-walk";
 import * as StopWalkClient from "@githost/auth/stop-walk-client";
@@ -2486,30 +2487,27 @@ const renewAgent: Tool = {
 
 // ---- transcript ----
 
-/** Bytes one transcript read asks for: JSON-escaped, a page stays within a tool result. */
-const TRANSCRIPT_BYTES = 40_000;
-
-/**
- * A page without the spaces that keep each stored line at its length (@githost/lib/conversation), which
- * would fill its reader's context; offsets count them still. A last line the page cuts may end in a space
- * of somebody's words, so it's left as it is unless it's done.
- */
-function unpadded(text: string): string {
-  const lines = text.split("\n");
-  return lines
-    .map((line, i) => {
-      const bare = line.trimEnd();
-      const cut = i === lines.length - 1 && bare !== "" && !bare.endsWith("}");
-      return cut ? line : bare;
-    })
-    .join("\n");
+/** What `transcript`'s arguments ask for, or the message why they don't. */
+function conversationAsked(a: ToolArgs): Conversation.Asked | string {
+  const places: Partial<Record<"before" | "from" | "open", number>> = {};
+  for (const name of ["before", "from", "open"] as const) {
+    const place = int(a, name, 0, Number.MAX_SAFE_INTEGER);
+    if (typeof place === "string") return place;
+    if (place !== undefined) places[name] = place;
+  }
+  const limit = int(a, "limit", 1, Conversation.MAX_ROWS);
+  if (typeof limit === "string") return limit;
+  const when = str(a, "at");
+  const moment = when === undefined ? undefined : Date.parse(when);
+  if (Number.isNaN(moment)) return "at is a time, as 2026-12-21T09:00:00Z";
+  return { ...places, limit, at: moment, find: str(a, "find") };
 }
 
 const transcript: Tool = {
   name: "transcript",
   title: "A report's transcript",
   description:
-    "Read a report's session transcript (its harness's log: one JSON object a line), a page from byte `offset`. Default: its newest session, from the start. Read on from `next` while it isn't null; on a live session, ask again from `next` later to follow it. With `save: true`, nothing of it comes back here: you get a shell command that saves the whole transcript, byte for byte, to a file in your workspace (it waits while githost puts it together whole). The command signs in as you (`$GITHOST_TOKEN`, or else git's credential for githost), and githost checks you may read it as it's downloaded: there's no link that opens it to anyone else.",
+    "Read what was said and done in a report's session, as its page shows it. You get its newest session's newest rows: the last one is what it's doing now. Each has its `place`, when, and its `kind`: `said` (the agent), `told` (whoever is at its terminal), `brief` (who started it, its goal, their words), `delivery` (what githost brought it), `goal` and `githost` (githost's own words to it), `tool` (what it used, `with` what, the start of its `answer`; `ended` when it `failed`, was `refused` or left `unanswered`), `note`. Pages are short: `earlier` has how many rows come before and the `before` that reads them, `later` the `from` that reads on, where a live session's new rows will be. What ends in … was shortened, and `cut` says from how long: `open` its `place` to read it whole, with the rows beside it. To check something you were told, `find` a word: the rows with it, newest first, back to `searched_back_to`. With `save: true` you get, in place of the rows, a shell command that saves the whole log, byte for byte, to a file in your workspace. It signs in as you (`$GITHOST_TOKEN`, or else git's credential for githost).",
   inputSchema: object(
     {
       agent: AGENT,
@@ -2517,23 +2515,54 @@ const transcript: Tool = {
         type: "string",
         description: "A session's id (from `agent`). Default: the newest.",
       },
-      offset: {
+      find: {
+        type: "string",
+        description:
+          "Words to look for, in what was said and what tools were given and answered.",
+      },
+      open: {
         type: "integer",
         minimum: 0,
-        description: "The byte to read from (a read's `next`). Default 0.",
+        description: "A row's `place`, to read it whole.",
+      },
+      before: {
+        type: "integer",
+        minimum: 0,
+        description:
+          "The rows before this place; with `find`, search on from there.",
+      },
+      from: {
+        type: "integer",
+        minimum: 0,
+        description: "The rows from this place on.",
+      },
+      at: {
+        type: "string",
+        description: "The rows from this time on, as 2026-12-21T09:00:00Z.",
+      },
+      subagent: {
+        type: "string",
+        description:
+          "What a subagent did, once finished: the `subagent` of the row that started it.",
+      },
+      limit: {
+        type: "integer",
+        minimum: 1,
+        maximum: Conversation.MAX_ROWS,
+        description:
+          "Rows a page at most. Default 30; long ones make it fewer.",
       },
       save: {
         type: "boolean",
-        description:
-          "Save the whole transcript to a file instead: answers the command to run, never the transcript itself.",
+        description: "Answers a command that saves the whole log to a file.",
       },
     },
     ["agent"],
   ),
   annotations: { title: "A report's transcript", ...READ },
   purpose: "session",
-  // The directory read, the newest session when none is named, the page.
-  bound: 3,
+  // The directory read, the newest session when none is named, the page (a search reads back as far as 4).
+  bound: 2 + Conversation.BOUNDS.conversation,
   write: false,
   async handler(a, ctx) {
     const named = str(a, "session");
@@ -2542,9 +2571,8 @@ const transcript: Tool = {
       (named === undefined || !SESSION_ID.test(named))
     )
       return badArguments("session is a session's id");
-    const offset = a.offset ?? 0;
-    if (typeof offset !== "number" || !Number.isInteger(offset) || offset < 0)
-      return badArguments("offset is a byte, 0 or more");
+    const asked = conversationAsked(a);
+    if (typeof asked === "string") return badArguments(asked);
     const report = await reportOf(ctx, a);
     if (!isReport(report)) return report;
     let session = named;
@@ -2609,22 +2637,35 @@ const transcript: Tool = {
           ", downloaded as you.",
       );
     }
-    const page = await ctx.call("auth", (token) =>
-      SessionClient.getTranscript(
-        at(ctx, token),
-        { accountId: report.id },
-        id,
-        // A page a result holds (MAX_TEXT 90,000 characters, escaping counted): as main's 40,000.
-        { from: offset, limit: TRANSCRIPT_BYTES },
-      ),
-    );
+    const did = str(a, "subagent");
+    const read: Conversation.Read =
+      did === undefined
+        ? (where) =>
+            ctx.call("auth", (token) =>
+              SessionClient.getTranscript(
+                at(ctx, token),
+                { accountId: report.id },
+                id,
+                where,
+              ),
+            )
+        : Conversation.readIn(
+            await ctx.call("auth", async (token) =>
+              (
+                await SessionClient.getSubagent(
+                  at(ctx, token),
+                  { accountId: report.id },
+                  id,
+                  did,
+                )
+              ).text(),
+            ),
+          );
     return toolResult(false, {
       agent: report.login,
       session: id,
-      offset: page.from,
-      next: page.next,
-      complete: page.final && page.next === null,
-      text: unpadded(page.text),
+      ...(did === undefined ? {} : { subagent: did }),
+      ...(await Conversation.conversation(read, asked)),
     });
   },
 };

@@ -4,7 +4,7 @@
 // A file that changes while an agent runs something wasn't always changed by it: its person may have saved it, or
 // another agent there. So every changed file is marked, and the agent's face goes only to one the machine says is
 // its own (`by`).
-import { type Picture, picturesOf, wordsTold } from "../transcript.ts";
+import { type Picture, picturesOf, wordsTold } from "@githost/lib/transcript";
 import type { Sight } from "./pace.ts";
 
 /** What the agent, or somebody writing to it, said. */

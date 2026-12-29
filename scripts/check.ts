@@ -40,6 +40,7 @@ import { join } from "node:path";
 import {
   bearing,
   callersOf,
+  imageSuites,
   importersOf,
   pagesReached,
   unrun,
@@ -66,6 +67,17 @@ const leftOut = (files: readonly string[]): string => {
     ? ""
     : `not run: ${not.join(", ")}, which this change edits. Run ${not.length === 1 ? "it" : "them"} before you land: docs/contributing/checks.md, "What it can't see"`;
 };
+/**
+ * An image's own tests that this check doesn't run, and how to. The runner's take 6 to 8 minutes, so a check on GitHub's
+ * machines runs them on a second one beside the rest; the agents' image takes about 20 (2026-12-28, #288).
+ */
+const imagesLeft = (files: readonly string[], ran: boolean): string[] =>
+  imageSuites(files)
+    .filter((s) => !(ran && s === "job-image"))
+    .map((s) => {
+      const run = `node scripts/gate.ts --only ${s}`;
+      return `not run: the tests in ${s === "codespace" ? "the agents'" : "the runner's"} image, which this change reaches. They run only on GitHub's machines, so before you land: ${existsSync(away) ? `node ${away} -- "${run}"` : run}`;
+    });
 const cargoHome = process.env.CARGO_HOME ?? "";
 const away = join(cargoHome, "..", "away.ts");
 // The types alone stay here: a landing looks at them again each time main moves, and a machine there takes minutes to start.
@@ -108,7 +120,15 @@ if (
   // That machine is told which files changed and has no base to read the change itself against.
   const quoted = quoting(root, base);
   const there = `GATE_QUOTED='${quoted.join(",")}' node scripts/check.ts${args.includes("--no-tests") ? " --no-tests" : ""}`;
-  const run = spawn(process.execPath, [away, "--", there], {
+  const its = changedFiles(root, base) ?? [];
+  const image =
+    !args.includes("--no-tests") && imageSuites(its).includes("job-image");
+  if (image)
+    console.log(
+      "check: this reaches the runner's image, so its own tests run too, on a second machine: 6 to 8 minutes.",
+    );
+  const beside = image ? ["node scripts/gate.ts --only job-image"] : [];
+  const run = spawn(process.execPath, [away, "--", there, ...beside], {
     cwd: root,
     stdio: "inherit",
   });
@@ -123,9 +143,9 @@ if (
     run.on("close", (c) => done(c ?? 1));
   });
   // That machine said it too, in a log nobody opens after "all 1 passed".
-  const its = changedFiles(root, base) ?? [];
   const left = leftOut(its);
   if (left !== "") console.log(`check: ${left}`);
+  for (const line of imagesLeft(its, image)) console.log(`check: ${line}`);
   for (const line of migrationsSaid(root, its)) console.log(`check: ${line}`);
   process.exit(code);
 }
@@ -633,6 +653,11 @@ const left =
 console.log(
   `\ncheck: ${failed.length === 0 ? passed : `FAILED: ${failed.join(", ")}`} in ${((performance.now() - began) / 1000).toFixed(0)} s${left === "" ? "" : `; ${left}`}`,
 );
-if (!args.includes("--quick"))
+if (!args.includes("--quick")) {
   for (const line of migrations) console.log(`check: ${line}`);
+  // On GitHub's machine, whoever asked for it says this where its author reads.
+  if (!args.includes("--types") && process.env.GITHUB_ACTIONS !== "true")
+    for (const line of imagesLeft(changed, false))
+      console.log(`check: ${line}`);
+}
 process.exit(failed.length === 0 ? 0 : 1);

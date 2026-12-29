@@ -414,9 +414,8 @@ session hears whose words its first message is.
 **An agent something stopped, asleep.** When a turn was refused, its Claude Code kept crashing or its disk filled, the
 agent sleeps and keeps its conversation. A start wakes that same session, and it hears the `message` and `goal` the
 start gives. Words alone leave its goal as it was, or leave it with none: only the start form on its page makes them its goal, where it has none. A start that names another model, effort, role,
-repositories, size or place is a 409: stop the session first, then start the agent with the change. There are two
-exceptions. On `no-model`, a start that names a `model` renews it. In a codespace its person stopped, a start that names
-another place moves the agent there. A start that names no place gets the same 409 once a place that rules out the one it's in is chosen for the agent. The rule about places also holds for an agent
+repositories or size restarts it: a new session (`renews`) goes on with the same conversation where it was, and reads all of that again on a new model. If the new one doesn't start, the old one goes back to sleep as it was.
+On `no-model`, the new session begins a new conversation instead. A start that names another place is a 409: stop the session first. In a codespace its person stopped, though, a start that names another place moves the agent there. A start that names no place gets the same 409 once a place that rules out the one it's in is chosen for the agent. All this also holds for an agent
 asleep for want of budget or of a Claude secret, once it has one.
 
 **Resuming.** An agent whose last session was stopped resumes it: a start with no `fresh`
@@ -728,7 +727,7 @@ agent hears each of these as it happens, and again when the agent is back at wor
 `setup` says how the setup its repository asks for ([devcontainer.json](../using/devcontainer.md)) went on its machine,
 where there's something to say, and is null otherwise. `skipped` is why nothing of the file was applied, `failed` the
 step it stopped at, and `size` the machine's size where the file asked for it. `image` is the image the file asks for
-where githost doesn't have it, as `{"by": "build"}`, `{"by": "dockerComposeFile"}` or `{"by": "image", "image"}`.
+where githost hasn't built it, as `{"by": "build"}`, `{"by": "dockerComposeFile"}` or `{"by": "image", "image"}`.
 `getting` is true while its start waits for
 the repository's newest files, and `settings` is why the repository's [Claude Code
 settings](../using/claude-code-settings.md) aren't used.
@@ -1066,6 +1065,25 @@ after that, and githost puts together a new one if there's more. A copy can stil
 said while you waited isn't in it, and one that somebody else asked for and never took can be up to 5 minutes
 old. `X-Githost-Transcript-Now` says where the transcript
 ends now. When that's past `-To`, read the rest with `…/transcript?offset=` and `-To`.
+
+### The conversation in rows
+
+`GET /api/v3/users/<agent>/sessions/<id>/conversation` answers what the session's page shows, for whoever would rather read it than parse
+its log: to the same readers as the transcript, asked again on each page. With nothing else it's the newest rows, the oldest of them first:
+
+`{session, rows, earlier: {before, rows?, more} | null, later: {from, more}, complete}`
+
+- A row has `place`, `at` and `kind`. `place` is the byte its line starts at, and never changes. The kinds are `brief`, `delivery`, `goal`,
+  `githost` (githost's own words to the agent), `told`, `said`, `tool`, `thought`, `note` and `back`. An `answer` is a tool's
+  whose call is on an earlier page.
+- A `tool` row says what it was used `with`, and the start of its `answer`. `ended` is `failed`, `refused` or `unanswered` where it didn't end well.
+  With `answer` null, `no_answer` is `none yet`, or `after this page` where a later page has it.
+- A page is about 10,000 characters and at most 30 rows (`limit`, to 100). `cut` names each field that's shortened, with its whole length.
+- `?before=` reads the rows before a place, `?from=` those from one on, and `?at=` those from a time on. On a live session, ask again from `later.from`.
+- `?open=<place>` answers a row whole in `rows`, up to 30,000 characters a field, with a few rows each side in `before_it` and `after_it`.
+- `?find=<words>` answers `{found, searched_back_to, earlier}`: up to 20 rows that have the words, newest first, each with the text around them. It reads
+  back up to 4 MiB at a time. Go on with `&before=` from `earlier`, which is null once it has searched to the start.
+- `&subagent=<call>` reads [what a subagent did](#what-its-subagents-did) in the same way. Its call's row has that id as `subagent`.
 
 ### The pictures an agent looked at
 

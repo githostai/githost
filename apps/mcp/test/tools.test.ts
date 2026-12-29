@@ -7206,6 +7206,106 @@ describe("the supervisor tools", () => {
       ).toBe(true);
   });
 
+  it("timeline gives one agent's goals in words, a long brief's start, and reads it whole by its place (githost#581)", async () => {
+    const at0 = Date.UTC(2026, 11, 5);
+    const body = "Read the tide tables first. ".repeat(100);
+    const page: Tenant.Timeline.Page = {
+      events: [
+        {
+          id: "a9",
+          at: at0,
+          agentId: SCOUT,
+          kind: "act",
+          act: "x1",
+          what: "goal",
+          by: { kind: "user", id: PERSON.id, owner: null, chain: [] },
+          admin: false,
+          session: null,
+          why: null,
+          before: { version: 1, state: "done" },
+          after: { version: 2, state: "working" },
+        },
+      ],
+      next: null,
+      retainedSince: 0,
+      unheard: 0,
+      latest: null,
+      made: [],
+    };
+    const world = (status = 200) =>
+      fakeWorld({
+        account: (s) =>
+          s.path.startsWith("/goal/history")
+            ? status === 200
+              ? {
+                  status,
+                  body: {
+                    acts: [
+                      {
+                        seq: 4,
+                        kind: "set",
+                        at: at0,
+                        by: PERSON.id,
+                        version: 2,
+                        goal: {
+                          sentence: "The tide tables load",
+                          body,
+                          issue: { repository: "mona/kiosk", number: 7 },
+                        },
+                      },
+                    ],
+                    newest: true,
+                    next: null,
+                  } satisfies Goal.History,
+                }
+              : { status, body: { error: { type: "x", message: "x" } } }
+            : accountAnswer(s),
+        reads: answerFor,
+        tenant: (s) =>
+          s.path.startsWith("/timeline?")
+            ? { status: 200, body: page }
+            : tenantAnswer(s),
+      });
+    const ask = async (
+      w: ReturnType<typeof world>,
+      args: Record<string, unknown>,
+    ) =>
+      at(
+        (await callTool(w, w.accounts.person.token, "timeline", args)).body,
+        "result",
+        "structuredContent",
+      );
+    const w = world();
+    const one = await ask(w, { agent: "scout" });
+    expect(at(one, "events", 0, "goal")).toEqual({
+      place: 4,
+      sentence: "The tide tables load",
+      issue: "mona/kiosk#7",
+      brief: body.slice(0, 1_500) + "…",
+      brief_cut: body.length,
+    });
+    expect(await ask(w, { agent: "scout", open: 4 })).toMatchObject({
+      by: "mona",
+      goal: { place: 4, brief: body },
+    });
+    expect(w.repoCalls().map((c) => c.path)).toContain(
+      "/goal/history?before=5&limit=1",
+    );
+    // Not the reader's: the act as it is, and nothing said of it. Unread: said.
+    const refused = await ask(world(404), { agent: "scout" });
+    expect(at(refused, "events", 0)).toMatchObject({ what: "goal" });
+    expect(JSON.stringify(refused)).not.toMatch(/"goal":|goals_unread/);
+    expect(await ask(world(503), { agent: "scout" })).toHaveProperty(
+      "goals_unread",
+    );
+    // Many agents' together asks none of them: a call for each would grow with the team.
+    const tree = world();
+    await ask(tree, {});
+    expect(
+      tree.repoCalls().some((c) => c.path.startsWith("/goal/history")),
+    ).toBe(false);
+  });
+
   it("agent answers how it's getting on in one call: what it last said, and its pull requests with whose move each is (githost#583)", async () => {
     const w = fakeWorld({
       account: accountAnswer,
@@ -8624,27 +8724,75 @@ describe("the supervisor tools", () => {
     expect(none.repoCalls().filter((c) => c.to === "account")).toEqual([]);
   });
 
-  it("transcript reads the newest session's page from the offset", async () => {
-    const w = fakeWorld({ account: accountAnswer });
-    const r = await callTool(w, w.accounts.person.token, "transcript", {
-      agent: "scout",
-      offset: 0,
+  it("transcript reads the newest session as its page shows it, a call for each page, and what a subagent did", async () => {
+    const w = fakeWorld({
+      account: (s) =>
+        s.path.startsWith("/transcripts/") && !s.path.includes("/subagents/")
+          ? {
+              status: 200,
+              body: {
+                from: 0,
+                // As githost stores it: each line at the length it came in.
+                text:
+                  JSON.stringify({
+                    type: "user",
+                    message: { content: "How are the tides?" },
+                  }) +
+                  "      \n          \n" +
+                  JSON.stringify({
+                    type: "assistant",
+                    message: { content: [{ type: "text", text: "High." }] },
+                  }) +
+                  "\n",
+                next: null,
+                before: null,
+                final: false,
+                pluginOld: false,
+              } satisfies Session.TranscriptPage,
+            }
+          : accountAnswer(s),
     });
-    expect(at(r.body, "result", "structuredContent")).toMatchObject({
-      session: SCOUT_SESSION.id,
-      offset: 0,
-      next: null,
-      text: '{"type":"user"}\n\n{"type":"user","message":"a ',
+    const read = async (args: Record<string, unknown>) => {
+      const from = w.repoCalls().length;
+      const r = await callTool(w, w.accounts.person.token, "transcript", {
+        agent: "scout",
+        ...args,
+      });
+      return {
+        out: at(r.body, "result", "structuredContent"),
+        error: at(r.body, "result", "isError"),
+        asked: w
+          .repoCalls()
+          .slice(from)
+          .filter((c) => c.to === "account")
+          .map((c) => c.path),
+      };
+    };
+    const id = SCOUT_SESSION.id;
+    const newest = await read({});
+    expect(newest.out).toMatchObject({
+      session: id,
+      rows: [
+        { place: 0, kind: "told", text: "How are the tides?" },
+        { kind: "said", text: "High." },
+      ],
+      earlier: null,
+      later: { more: false },
     });
-    expect(
-      w
-        .repoCalls()
-        .filter((c) => c.to === "account")
-        .map((c) => c.path),
-    ).toEqual([
+    expect(newest.asked).toEqual([
       "/session/list?limit=1",
-      "/transcripts/" + SCOUT_SESSION.id + "?from=0&limit=40000",
+      "/transcripts/" + id + "?latest=1",
     ]);
+    const found = await read({ session: id, find: "TIDES" });
+    expect(found.out).toMatchObject({
+      found: [{ place: 0, found: "How are the tides?" }],
+    });
+    expect((await read({ session: id, open: 0 })).asked).toEqual([
+      "/transcripts/" + id + "?from=0",
+      "/transcripts/" + id + "?before=0",
+    ]);
+    for (const wrong of [{ at: "yesterday" }, { before: 1, from: 2 }])
+      expect((await read({ session: id, ...wrong })).error).toBe(true);
   });
 
   it("transcript with save answers the command that downloads it as the caller, never its text or a key (program#390)", async () => {

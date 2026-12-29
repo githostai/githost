@@ -390,24 +390,33 @@ function stillGoing(context: Repo.Context, jobId: number): void {
   if (CiPlansSql.toldToStop(context.sql, jobId)) throw stopped(jobId);
 }
 
-/** Run `runId`, if job `jobId` is of it (any attempt), else 403: a job reads only its run's artifacts. */
-function requireOwnRun(
+/**
+ * Refuses job `jobId` the artifacts of run `runId` where it's another run (any attempt of its own is fine) and the job's
+ * token may not read Actions: 403. That's what the token itself could fetch through REST, and what a workflow that
+ * waits for another one is for.
+ */
+function requireReadable(
   context: Repo.Context,
   jobId: number,
   runId: number,
 ): void {
-  if (ownJob(context, jobId).runId !== runId)
+  if (ownJob(context, jobId).runId === runId) return;
+  const perms = CiRunsSql.selectJobPerms(context.sql, jobId);
+  if (perms?.actions === undefined)
     throw new HttpError({
       status: 403,
       type: "forbidden",
-      message: "run " + String(runId) + " isn't this job's",
+      message:
+        "run " +
+        String(runId) +
+        " isn't this job's, and reading another run's artifacts takes `permissions: actions: read`",
     });
 }
 
 /**
  * GET /ci/running/:jobId/runs/:runId/artifacts: the runner's view for download-artifact, main's
- * artifactsForRun. Per name, the newest ready artifact of any attempt of the job's own run,
- * newest first: {artifacts: [{id, name, size, digest}]}.
+ * artifactsForRun. Per name, the newest ready artifact of any attempt of the job's own run, or of another
+ * where it may read Actions (404 for a run that isn't here), newest first: {artifacts: [{id, name, size, digest}]}.
  */
 function runnerArtifacts(
   access: Repo.ContextAccess,
@@ -421,7 +430,10 @@ function runnerArtifacts(
     digest: string;
   }[];
 } {
-  requireOwnRun(access.context, jobId, runId);
+  requireReadable(access.context, jobId, runId);
+  const { sql, entity } = access.context;
+  if (CiRunsSql.selectRun(sql, entity.repoId, runId) === undefined)
+    return notFound("there's no run " + String(runId) + " in this repository");
   return {
     artifacts: ArtifactsSql.selectRunNewest(access.context.sql, runId).map(
       (a) => ({
@@ -435,8 +447,8 @@ function runnerArtifacts(
 }
 
 /**
- * GET /ci/running/:jobId/artifacts/:artifactId/zip: where a ready artifact of the job's own
- * run is, for RepoService's one R2 get (403 for another run's; 404 for none; 410 once expired).
+ * GET /ci/running/:jobId/artifacts/:artifactId/zip: where a ready artifact of a run the job may read is, for
+ * RepoService's one R2 get (403 for one it may not; 404 for none; 410 once expired).
  */
 function runnerZip(
   access: Repo.ContextAccess,
@@ -444,7 +456,7 @@ function runnerZip(
   artifactId: number,
 ): { readonly key: string; readonly name: string; readonly size: number } {
   const row = listed(access.context, artifactId);
-  requireOwnRun(access.context, jobId, row.runId);
+  requireReadable(access.context, jobId, row.runId);
   return artifactZip(access, artifactId);
 }
 

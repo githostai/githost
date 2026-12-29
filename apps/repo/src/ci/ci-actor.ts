@@ -162,9 +162,9 @@ const ciPolicies: Queue.Policies<CiMessage> = {
   "ci/trigger": {
     kind: "must-not-be-lost",
     ifStuck: "waiting",
-    why: "It is the only thing that starts an issue's or a comment's workflows: lost, the run never happens and nothing says so. Its receiver never throws: a failed call queues its own retry, for 6 hours, and then a failed run says it didn't start.",
-    // The engine's read, when ci/learn hasn't made it yet, and the names in the event's body.
-    cost: 2,
+    why: "It is the only thing that starts an issue's or a comment's workflows, or those that wait for another's run: lost, the run never happens and nothing says so. Its receiver never throws: a failed call queues its own retry, for 6 hours, and then a failed run says it didn't start.",
+    // The engine's read, when ci/learn hasn't made it yet, and the names in the event's body, with a run's commit.
+    cost: 3,
     // Each workflow listening for the event, and when it reads a push first, what ci/learn reads.
     rows: {
       read: 30,

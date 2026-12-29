@@ -149,17 +149,56 @@ describe("artifacts", () => {
     );
     expect(runnerZip.status, await runnerZip.clone().text()).toBe(200);
     expect(await runnerZip.text()).toBe(bytes);
-    // Not another run's.
-    expect(
-      (
-        await service(
-          w,
-          "GET",
-          r.path + "/runs/" + String(r.runId + 1000) + "/artifacts",
-          r.seal,
-        )
-      ).status,
-    ).toBe(403);
+    // Another run's, only for a job that may read Actions (githost#414).
+    const other = await withAccess(w, (a) => {
+      const { sql } = a.context;
+      const id = r.runId + 1000;
+      sql.exec(
+        "INSERT INTO ci_runs (run_id, workflow_id, run_number, event, head_oid, actor_id, triggering_actor_id, act, " +
+          "status, suite_id, created_at, updated_at, started_at) SELECT ?, workflow_id, run_number + 1, event, " +
+          "head_oid, actor_id, triggering_actor_id, act, status, suite_id + 1000, created_at, updated_at, started_at " +
+          "FROM ci_runs WHERE run_id = ?",
+        id,
+        r.runId,
+      );
+      sql.exec("UPDATE ci_artifacts SET run_id = ?", id);
+      return id;
+    });
+    const fetched = async (runId: number) => ({
+      list: await service(
+        w,
+        "GET",
+        r.path + "/runs/" + String(runId) + "/artifacts",
+        r.seal,
+      ),
+      zip: await service(
+        w,
+        "GET",
+        r.path + "/artifacts/" + String(s.artifactId) + "/zip",
+        r.seal,
+      ),
+    });
+    const may = (perms: string) =>
+      withAccess(w, (a) => {
+        a.context.sql.exec(
+          "UPDATE ci_checks SET perms = ? WHERE check_id = ?",
+          perms,
+          r.build,
+        );
+      });
+    await may('{"contents":"write"}');
+    const no = await fetched(other);
+    expect([no.list.status, no.zip.status]).toEqual([403, 403]);
+    await may('{"actions":"read"}');
+    const yes = await fetched(other);
+    expect(await yes.list.json()).toMatchObject({
+      artifacts: [{ id: s.artifactId, name: "dist" }],
+    });
+    expect(await yes.zip.text()).toBe(bytes);
+    expect((await fetched(other + 1000)).list.status).toBe(404);
+    await withAccess(w, (a) => {
+      a.context.sql.exec("UPDATE ci_artifacts SET run_id = ?", r.runId);
+    });
     // A stranger can't read a private repository's artifacts.
     expect(
       (
