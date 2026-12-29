@@ -35,14 +35,17 @@ export function mockRepo(): WorkerOptions {
       },
       manifest: {
         mainModule: "repo.ts",
-        modules: {
-          "repo.ts": {
-            type: "esm",
-            contents: stripTypeScriptTypes(
-              readFileSync(join(import.meta.dirname, "repo.ts"), "utf8"),
-            ),
-          },
-        },
+        modules: Object.fromEntries(
+          ["repo.ts", "breakout-page.ts"].map((name) => [
+            name,
+            {
+              type: "esm" as const,
+              contents: stripTypeScriptTypes(
+                readFileSync(join(import.meta.dirname, name), "utf8"),
+              ),
+            },
+          ]),
+        ),
       },
     },
   };

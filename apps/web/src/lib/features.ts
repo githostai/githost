@@ -188,6 +188,10 @@ export const FEATURES: readonly Section[] = [
         "using/claude-code-settings",
       ],
       [
+        "Let agents on githost's machines work in the setup your repository's Dockerfile describes",
+        "using/devcontainer#a-machine-of-the-repositorys-own",
+      ],
+      [
         "Run agents on your own Mac, Linux or Windows computer, set up with one command",
         "using/agents#set-up-a-computer-to-run-agents",
       ],
@@ -347,6 +351,10 @@ export const FEATURES: readonly Section[] = [
       [
         "Stop a push that holds a githost token, and end the token",
         "using/access#when-githost-finds-one-of-its-own-tokens",
+      ],
+      [
+        "Stop a comment that holds a key githost knows, before anybody else sees the key",
+        "using/access#when-something-you-write-holds-a-key",
       ],
       [
         "Fork a repository through the API, and propose a change back",
