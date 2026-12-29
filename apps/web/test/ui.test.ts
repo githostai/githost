@@ -34,6 +34,7 @@ import {
   mockAuth,
 } from "./mock/auth-worker.ts";
 import { mockRepo, seedDirectory } from "./mock/repo-worker.ts";
+import { CONNECTED, gotOut, OPEN_IN_WEBKIT, unheld } from "./page-wall.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const app = join(here, "..");
@@ -5016,10 +5017,21 @@ void describe("server rendering", () => {
     const ran = await asked(ours);
     assert.equal(ran.status, 200);
     assert.equal(ran.headers.get("content-type"), "text/html; charset=utf-8");
-    assert.match(
-      ran.headers.get("content-security-policy") ?? "",
-      /^sandbox allow-scripts allow-forms; default-src 'none';.*frame-ancestors 'self'$/,
+    // Word for word, both of them: a word more is a way out, and a change here is one to try test/page-wall.ts on.
+    assert.equal(
+      ran.headers.get("content-security-policy"),
+      "sandbox allow-scripts allow-forms; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; " +
+        "img-src data: blob:; font-src data: blob:; media-src data: blob:; form-action 'none'; frame-src 'none'; " +
+        "base-uri 'none'; frame-ancestors 'self'",
     );
+    const copy = await asked(ours, frame + "&copy=1");
+    assert.equal(
+      copy.headers.get("content-security-policy"),
+      "sandbox allow-same-origin allow-modals; default-src 'none'; style-src 'unsafe-inline'; img-src data:; " +
+        "font-src data:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'",
+    );
+    for (const answer of [ran, copy])
+      assert.equal(answer.headers.get("connection-allowlist"), "()");
     assert.equal(ran.headers.get("x-frame-options"), null);
     const text = await ran.text();
     assert.ok(text.startsWith("<!doctype html><script>"));
@@ -15167,6 +15179,60 @@ void describe("in a browser", () => {
         [],
       );
       await ctx.close();
+    });
+
+  // Safari's engine too where the platform lends one ($PROGRAM_WEBKIT): GitHub's machines have none.
+  for (const engine of ["Chrome", "WebKit"] as const)
+    void test(`a page written to break out of its frame gets nothing out (githost#773, ${engine})`, async (t) => {
+      const lent = process.env.PROGRAM_WEBKIT ?? "";
+      if (browser === undefined) return t.skip(browserError);
+      if (engine === "WebKit" && lent === "")
+        return t.skip("no WebKit here (PROGRAM_WEBKIT)");
+      const at =
+        engine === "Chrome" ? browser : await playwright().webkit.connect(lent);
+      try {
+        // The same page in a frame with no wall reaches the outside, so silence means something.
+        const open = engine === "WebKit" ? OPEN_IN_WEBKIT : [];
+        const [loose, beside, filling] = await Promise.all([
+          unheld(at),
+          gotOut(at, base, SESSION, "blob", open),
+          gotOut(at, base, SESSION, "open", open),
+        ]);
+        for (const way of [
+          "/fetch",
+          "/xhr",
+          "/picture",
+          "/frame",
+          "/script",
+          CONNECTED,
+          "a call",
+        ])
+          assert.ok(loose.includes(way), `${way} of ${loose.join(" ")}`);
+        for (const out of [beside, filling]) {
+          const { tried, ...rest } = {
+            ...out,
+            called: out.called.filter(
+              (c) => engine === "Chrome" || c !== CONNECTED,
+            ),
+          };
+          assert.ok(tried.length === 2 && tried.every((n) => n > 30));
+          assert.deepEqual(rest, {
+            got: [],
+            called: [],
+            walls: [
+              "allow-scripts allow-forms",
+              "clipboard-write *; web-share *",
+              "allow-same-origin allow-modals",
+              null,
+            ],
+            opened: [],
+            broke: null,
+            went: [],
+          });
+        }
+      } finally {
+        if (engine === "WebKit") await at.close();
+      }
     });
 
   // A desktop and a phone: target size and reflow faults often show at one width only.
