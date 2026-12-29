@@ -1432,6 +1432,13 @@
           "userIds": ["VV8y"]
         }
       }
+    },
+    {
+      "operation": "MapRepositoryNames",
+      "sha256": "0663f58a298c6016",
+      "commands": ["gh variable set"],
+      "query": "query MapRepositoryNames { \n      repo_000: repository(owner: \"gwen\", name: \"more-{R}\") {\n        databaseId\n      }\n     }",
+      "variables": null
     }
   ],
   "rest": [
@@ -1920,12 +1927,12 @@
     },
     {
       "method": "POST",
-      "path": "/repos/gwen/more-{R}/environments/staging/variables",
+      "path": "/repositories/{n}/environments/staging/variables",
       "commands": ["gh variable set"]
     },
     {
       "method": "PATCH",
-      "path": "/repos/gwen/more-{R}/environments/staging/variables/V_ENV",
+      "path": "/repositories/{n}/environments/staging/variables/V_ENV",
       "commands": ["gh variable set"]
     },
     {
