@@ -2229,6 +2229,8 @@ describe("a copy that was given no token", () => {
       context: Repo.Context,
       sent: { readonly auth: Sent[]; readonly github: Sent[] },
     ) => Promise<T>,
+    /** What GitHub answers whoever asks it without the app. */
+    github: () => Response = () => Response.json([]),
   ): Promise<T> {
     const sent = { auth: [] as Sent[], github: [] as Sent[] };
     const keep = (to: Sent[], url: string, init?: RequestInit): void => {
@@ -2240,7 +2242,7 @@ describe("a copy that was given no token", () => {
     };
     vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
       keep(sent.github, url, init);
-      return Promise.resolve(Response.json([]));
+      return Promise.resolve(github());
     });
     try {
       return await inNew((context) =>
@@ -2325,6 +2327,28 @@ describe("a copy that was given no token", () => {
         expect(sent.auth).toHaveLength(1);
         expect(sent.github.map((g) => g.auth)).toEqual([null]);
       },
+    );
+  });
+
+  it("asks for a token where githost has no app and GitHub has answered that address enough (githost#1180)", async () => {
+    await withAuth(
+      () => Response.json({ type: "no-app", message: "None" }, { status: 404 }),
+      async (context) => {
+        await expect(begin(context)).rejects.toMatchObject({
+          status: 503,
+          type: "github-alone",
+          message: expect.stringContaining("Give a GitHub token") as string,
+        });
+        // With a token of theirs that's used up, waiting is what helps.
+        await expect(begin(context, "ghp_theirs")).rejects.toMatchObject({
+          type: "github-limit",
+        });
+      },
+      () =>
+        new Response(null, {
+          status: 403,
+          headers: { "x-ratelimit-remaining": "0" },
+        }),
     );
   });
 

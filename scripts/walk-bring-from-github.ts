@@ -258,7 +258,8 @@ export default async function walk(w: Walk): Promise<void> {
     await both("2-nowhere");
     await project.fill("tides/busy");
     await push(press);
-    await page.getByText(/as much as it may just now/).waitFor();
+    await page.getByText(/a GitHub app of its own/).waitFor();
+    // Nothing here is githost's app: it's asked for a token, and not told that waiting helps (githost#1180).
     await both("2-no-requests-left", true);
     await page.goto(form);
     await project.fill("tides/huge");
