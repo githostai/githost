@@ -72,7 +72,11 @@ COPY --chmod=0755 crates/githostd/gh.sh /usr/local/bin/gh
 # machine a repository's devcontainer.json builds from a Dockerfile, a Compose file or an image of its own
 # (docs/using/devcontainer.md): 2 MB.
 COPY --chmod=0755 crates/githostd/docker.sh /usr/local/bin/docker
-RUN npm install -g @devcontainers/cli@0.93.0 && npm cache clean --force && devcontainer --version
+# `devcontainer` is githost-runner's, which signs git in to githost there and runs the CLI (devcontainer_up.rs).
+RUN npm install --prefix /opt/githost/devcontainers --no-audit --no-fund @devcontainers/cli@0.93.0 && npm cache clean --force \
+ && /opt/githost/devcontainers/node_modules/.bin/devcontainer --version \
+ && printf '#!/bin/sh\nexec /usr/local/bin/githost-runner devcontainer "$@"\n' > /usr/local/bin/devcontainer \
+ && chmod 0755 /usr/local/bin/devcontainer
 # Headless Chrome for web work, from Playwright at the workspace catalog's version, with the
 # libraries it needs; browsers.ts serves it on loopback, a browser per connection (githostd starts
 # it). Playwright's protocol changes between minor versions, so a session is told this one. WebKit is

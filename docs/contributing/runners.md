@@ -397,6 +397,10 @@ An agent in githost's containers has one machine, and githost answers GitHub's [
 
 **`docker` is a script until it's used** (`docker.sh`). Docker in the image would be pulled at every cold start, for the few that use it. The first call installs it and starts `githost-runner docker`, the job runner's `dockerd.rs` in a process of its own. That comes before Docker for one reason above all: a container's processes all begin in the top cgroup, and once Docker has started there, any container with a memory limit is refused until the machine is new. `docker-in-docker` is passed over for the same reason, and because its own start belongs to an entrypoint githost doesn't run.
 
+**git is signed in to githost for that machine's own commands** (`devcontainer_up.rs`, githost/githost#1191), where githost would run the file with nobody asked (`unasked`, which repo's `starts-devcontainer.ts` says for an agent and a person's codespace alike) and the clone has the default branch's files and nobody else's commits. It's the one copy of a sign-in that sits in an environment, so nothing keeps it: `tests/devcontainer-image.sh` looks for it in the built image, everywhere Docker or the CLI might. It's the session's whole sign-in. One that could only read would be enough, and githost can't make one yet.
+
+Only a container made from the repository's own files gets it, and one that a stranger's files have run something in since doesn't. That's known for what goes through `devcontainer`. Three things don't: `docker exec` run directly, a named volume a stranger's container wrote to, and a server left running there that reloads its code, which picks up a stranger's files as soon as they're checked out. The machine outside has the same three.
+
 **A setup isn't kept from one wake to the next** (githost/githost#314). It runs in the background, so what waits is a tool and not the agent.
 
 ### Its terminals

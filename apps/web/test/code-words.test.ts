@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   codeMissed,
+  hereTitle,
   comingWords,
   hereWords,
   onlyThereWords,
@@ -79,7 +80,7 @@ void test("none of something isn't the same as nobody having looked", () => {
       largeFiles: { count: 214, bytes: 1_200_000_000 },
       submodules: 2,
     }).map((m) => m.what),
-    ["214 large files, 1.2 GB"],
+    ["214 files kept in Git LFS, 1.2 GB"],
   );
   assert.deepEqual(
     submodulesLeft({ submodules: 2 }).map((m) => m.what),
@@ -98,4 +99,19 @@ void test("names what this project has only on GitHub, and nothing it hasn't", (
     onlyThereWords({ wiki: true, protectedBranches: 1 }).map((m) => m.what),
     ["Its wiki", "The rules on 1 protected branch"],
   );
+});
+
+void test("the page's heading never says all of it is here while some of its files aren't", () => {
+  const files = (count: number) => ({ largeFiles: { count, bytes: 274_000 } });
+  assert.equal(hereTitle(files(0), true), "The project is here");
+  assert.equal(
+    hereTitle(files(3), true),
+    "The project is here, without 3 of its files",
+  );
+  assert.equal(
+    hereTitle(files(1), false),
+    "The code is here, without 1 of its files",
+  );
+  // Nobody could look: the line under it says so.
+  assert.equal(hereTitle({}, true), "The project is here");
 });
