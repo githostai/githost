@@ -164,6 +164,8 @@ interface SlotWrite {
   readonly asked: Inbound.WakeAsked | null;
   /** What's ready on it now (slots/asks.ts); undefined: unchanged, for a slot that's there. */
   readonly ask: Inbox.AskKind | null | undefined;
+  /** When that was asked, where `ask` is written. */
+  readonly askAt: number;
   /** Both null where nothing is to be told. */
   readonly firstAt: number | null;
   readonly due: number | null;
@@ -203,7 +205,7 @@ function upsertSlot(sql: SqlStorage, w: SlotWrite): void {
       w.reach,
       w.asked === null ? null : JSON.stringify(w.asked),
       w.ask ?? null,
-      w.at,
+      w.askAt,
       w.firstAt,
       w.due,
       w.at,
@@ -222,7 +224,8 @@ interface SlotWords {
   /** When to settle for them, where nothing pending does already; null leaves it. */
   readonly due: number | null;
   readonly ask: Inbox.AskKind | null | undefined;
-  readonly t: number;
+  /** When that was asked, where `ask` is written. */
+  readonly askAt: number;
 }
 
 /** The words as the line keeps them, for an edit to replace. */
@@ -249,7 +252,7 @@ function rewriteSlot(sql: SqlStorage, key: string, w: SlotWords): void {
     .exec(
       "UPDATE slots SET seen_facets = ?, now_facets = ?, said_facets = ?, change = ?, repo = ?, " +
         "due = COALESCE(due, ?), first_at = COALESCE(first_at, ?)" +
-        askSet(w.ask, w.t).sql +
+        askSet(w.ask, w.askAt).sql +
         " WHERE key = ? RETURNING key",
       JSON.stringify(w.seen),
       JSON.stringify(w.now),
@@ -258,7 +261,7 @@ function rewriteSlot(sql: SqlStorage, key: string, w: SlotWords): void {
       w.repo,
       w.due,
       w.due,
-      ...askSet(w.ask, w.t).args,
+      ...askSet(w.ask, w.askAt).args,
       key,
     )
     .toArray();

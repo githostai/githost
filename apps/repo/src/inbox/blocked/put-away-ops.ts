@@ -2,7 +2,8 @@
 // agents', that are unread, still settling, or ask something of them. Each is put away as Done puts one away: it's off
 // their list and off what waits for them, and stays where they can look back. Nobody is told that it was, as a question
 // closed by hand would tell whoever asked. A line that also holds somebody else's news stays, and so
-// does one that may, and a watch's answer (SlotsOps.sayers).
+// does one that may, and a watch's answer (SlotsOps.sayers): there only what the blocked one asked is over, and anybody
+// else's question goes on waiting (githost/githost#1162).
 import { blockedAmongLatest } from "@githost/directory/blocks";
 import type * as Queue from "@githost/lib/queue";
 import { PRIORITY_FOREGROUND } from "@githost/lib/queue";
@@ -57,7 +58,10 @@ async function putAway(
   const page = SlotsSql.pageWaiting(sql, after, PAGE);
   countItems(page.walked);
   const by = new Map(
-    page.waiting.map((slot) => [slot.key, SlotsOps.sayers(slot)]),
+    page.waiting.map((slot) => [
+      slot.key,
+      [...SlotsOps.sayers(slot), ...SlotsOps.askers(slot)],
+    ]),
   );
   // On the primary: this follows the block by moments, and no later turn would look at these again.
   const blocked = await blockedAmongLatest(directory, entity.accountId, [
@@ -70,7 +74,11 @@ async function putAway(
       const slot = SlotsSql.select(sql, key);
       if (slot === undefined) continue;
       const ids = SlotsOps.sayers(slot);
-      if (ids.length === 0 || !ids.every((id) => blocked.has(id))) continue;
+      if (ids.length === 0 || !ids.every((id) => blocked.has(id))) {
+        const theirs = SlotsOps.askers(slot).filter((id) => blocked.has(id));
+        if (theirs.length > 0) SlotsOps.endAsked(context, slot, theirs, now);
+        continue;
+      }
       if (threadId !== null) ThreadsSql.done(sql, threadId);
       AsksSql.forget(sql, key);
       SlotsOps.readSubjects(context, [key], now, true);
