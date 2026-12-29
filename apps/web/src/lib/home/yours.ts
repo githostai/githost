@@ -59,11 +59,13 @@ export interface Asked {
 const waits = (r: WaitingRow): CameOf =>
   saysDone(r)
     ? CAME.check
-    : r.callsOff === true
-      ? CAME.startWaits
-      : r.quote !== null
-        ? CAME.asks
-        : CAME.waits;
+    : r.stopped !== undefined
+      ? CAME.leftOff
+      : r.callsOff === true
+        ? CAME.startWaits
+        : r.quote !== null
+          ? CAME.asks
+          : CAME.waits;
 
 type Words = Pick<Asked, "words" | "whole">;
 
