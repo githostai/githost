@@ -303,6 +303,9 @@ there overrides yours. Its agents follow your [settings for agents](#limit-what-
 When a newer `githost-runner` is out, the computer's page in **Settings › Computers** says so within about an hour. What githost
 has mended for agents on your computer reaches them only once it's updated.
 
+The list of computers marks each one that has an older version. Your Home says so only when an update shouldn't wait, such
+as one that keeps your agents to what you let them reach, and the line goes once the computer has it.
+
 The page also has what to do about it, which is one of two things:
 - **A command to run on the computer.** That's what you get when its `githost-runner` is 0.9.12 or older, or was installed
   with Homebrew or by hand.
