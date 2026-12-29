@@ -1,7 +1,8 @@
-// Three things on a deployed githost, as a test account: the Agents page and a lead's own page say that it stopped for now
-// while agents it started work, though its helper's turn is over and only a command it left runs (githost#1130), a helper's page has room on a phone for what a lead with a long name asked it
-// (githost#1130), and an agent's page has the whole question it asked, in plain words (githost#1160). No model runs: the
-// agents' own calls are made here.
+// Three things on a deployed githost, as a test account. No model runs: the agents' own calls are made here.
+// - The Agents page and a lead's own page say that it stopped for now while agents it started work, though its helper's
+//   turn is over and only a command the helper left is running (githost#1130).
+// - The helper's page has room on a phone for what a lead with a long name asked it (githost#1130).
+// - An agent's page has the whole question it asked, in plain words (githost#1160).
 //
 //   LOOK_OUT=<folder> GITHOST_WALK_TOKEN=… node scripts/live.ts --stand-in <login> scripts/walk-lead-and-question-live.ts
 //
@@ -215,6 +216,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
         !above.includes("left off"),
       above,
     );
+    await shot("lead-390");
 
     step("the Agents page, once it has heard that both rest");
     const row = page.locator(`[data-agent="${me}/${LEAD}"]`).first();
