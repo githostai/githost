@@ -998,6 +998,9 @@ class InboxDomain extends DurableObject<Env> {
         return this.stream(context, await readObject(request));
       case "heir":
         return this.forwarded(context, key, await readObject(request));
+      case "blocked":
+        context.storage.transactionSync(() => PutAwayOps.begin(context));
+        return noContent();
       case "held":
         HeldOps.take(context, context.ports.now());
         return noContent();
@@ -1438,9 +1441,6 @@ class InboxDomain extends DurableObject<Env> {
     const sql = context.sql;
     const now = context.ports.now();
     switch (key) {
-      case "POST /blocked":
-        context.storage.transactionSync(() => PutAwayOps.begin(context));
-        return noContent();
       case "POST /deliver": {
         const d = deliveryOf(await readObject(request));
         if (typeof d === "string") return contract(d);
