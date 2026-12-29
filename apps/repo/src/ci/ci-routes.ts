@@ -122,7 +122,7 @@ const CI_SERVICE_ROUTES: readonly Route[] = [
     accepts: [report],
     subrequests: 1,
     summary:
-      "The runner's view of its run's artifacts: the Repo's (1), as it answers.",
+      "The runner's view of its run's artifacts, or another run's its job may read: the Repo's (1), as it answers.",
   },
   {
     aspect: "ci",
@@ -131,7 +131,7 @@ const CI_SERVICE_ROUTES: readonly Route[] = [
     accepts: [report],
     subrequests: 2,
     summary:
-      "An artifact's ZIP for the runner's download-artifact (its own run's only): the Repo's plan (1; 410 once expired), then R2's get (1), streamed with its Content-Length.",
+      "An artifact's ZIP for the runner's download-artifact (its own run's, or another's its job may read): the Repo's plan (1; 410 once expired), then R2's get (1), streamed with its Content-Length.",
   },
   {
     aspect: "ci",
@@ -378,7 +378,7 @@ const CI_ROUTES: readonly Route[] = [
     accepts: [report],
     subrequests: 0,
     summary:
-      "The runner's view of its own run's artifacts, for download-artifact (403 for another run): per name the newest ready one of any attempt, newest first. {artifacts: [{id, name, size, digest}]}.",
+      "The runner's view of a run's artifacts, for download-artifact (its own; another with actions: read, else 403; 404 for none): per name the newest ready one of any attempt, newest first. {artifacts: [{id, name, size, digest}]}.",
     // The run's ready artifacts, newest of each name: at most MAX_RUN_ARTIFACTS (500), two rows
     // each.
     rows: { read: 20 + 2 * 500, written: 0 },
@@ -390,7 +390,7 @@ const CI_ROUTES: readonly Route[] = [
     accepts: [report],
     subrequests: 0,
     summary:
-      "Where a ready artifact of the job's own run is, for RepoService's one R2 get: {key, name, size}. 403 for another run's, 404 for none, 410 once expired.",
+      "Where a ready artifact of the job's own run is, or of another with actions: read, for RepoService's one R2 get: {key, name, size}. 403 for one it may not read, 404 for none, 410 once expired.",
     rows: { read: 20, written: 0 },
   },
   {

@@ -195,6 +195,17 @@ function enqueue(
       (mine?.state === "starting" || mine?.state === "asleep")
         ? JobsSql.selectUntaken(sql, mine.id)
         : undefined;
+    // Nor is it woken first, as money that came with the renewal would: it would begin a turn as it was, and spend
+    // on it, only to be ended (githost#1185).
+    if (waiting?.kind === "wake") {
+      JobsSql.markDone(
+        sql,
+        waiting.id,
+        { ok: false, error: "renewed before a runner took it" },
+        now,
+      );
+      HeldOps.left(context, waiting.id);
+    }
     const untaken =
       waiting !== undefined && waiting.kind !== "wake" ? waiting : undefined;
     if (spec.kind === "fresh" && mine !== undefined && untaken !== undefined) {

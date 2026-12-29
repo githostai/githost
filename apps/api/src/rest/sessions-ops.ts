@@ -34,6 +34,7 @@
 import { updateProfile } from "@githost/auth/account-client";
 import type { RemoteControlLink } from "@githost/lib/remote-control";
 import * as Budget from "@githost/auth/budget";
+import * as Conversation from "@githost/rest/conversation";
 import * as Session from "@githost/auth/session";
 import * as Ending from "@githost/auth/ending";
 import * as Started from "@githost/auth/started";
@@ -1060,6 +1061,58 @@ function wholeOf(text: string, digits: number): number | undefined {
     : undefined;
 }
 
+/** What a conversation's query asks: a number for each place, a time for `at`. 422 for anything else. */
+function askedOf(q: URLSearchParams): Conversation.Asked {
+  const whole = (name: string): number | undefined => {
+    const text = q.get(name);
+    if (text === null) return undefined;
+    const n = wholeOf(text, 15);
+    if (n === undefined)
+      throw fail(422, name + " is a number, as an answer gave it");
+    return n;
+  };
+  const at = q.get("at");
+  const moment = at === null ? undefined : Date.parse(at);
+  if (Number.isNaN(moment))
+    throw fail(422, "at is a time, as 2026-12-21T09:00:00Z");
+  return {
+    before: whole("before"),
+    from: whole("from"),
+    at: moment,
+    open: whole("open"),
+    find: q.get("find") ?? undefined,
+    limit: whole("limit"),
+  };
+}
+
+/**
+ * The session's conversation in the rows its page shows (@githost/rest/conversation), the newest page of it unless
+ * asked otherwise: auth's GET /transcripts/:session, once a page and at most 4 times for a search; or what one of
+ * its subagents did, by the call that started it (GET /transcripts/:session/subagents/:call, 1).
+ */
+async function conversation(
+  call: RestCall,
+  login: string,
+  id: string,
+): Promise<Response> {
+  const asked = askedOf(call.url.searchParams);
+  const did = call.url.searchParams.get("subagent");
+  const r = await resolve(call, login, false);
+  const read: Conversation.Read =
+    did === null
+      ? async (at) =>
+          await SessionClient.getTranscript(access(call, r), ref(r), id, at)
+      : Conversation.readIn(
+          await (
+            await SessionClient.getSubagent(access(call, r), ref(r), id, did)
+          ).text(),
+        );
+  return json({
+    session: id,
+    ...(await Conversation.conversation(read, asked)),
+  });
+}
+
 /**
  * A page of the session's transcript from byte `offset` (newline-delimited JSON, as its harness
  * wrote it), and `Link: <…?offset=N>; rel="next"` while there's more stored. auth bounds the page
@@ -1756,6 +1809,10 @@ async function sessionsRoute(
   if (act === undefined) {
     if (m === "GET") return await getOne(call, agent, id);
     if (m === "PATCH") return await patch(call, agent, id);
+    throw notAllowed();
+  }
+  if (act === "conversation") {
+    if (m === "GET") return await conversation(call, agent, id);
     throw notAllowed();
   }
   if (act === "transcript") {

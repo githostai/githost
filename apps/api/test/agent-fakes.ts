@@ -88,7 +88,24 @@ function agentAccount(s: Sent): Answer | undefined {
   if (path === "/goal/history")
     return {
       status: 200,
-      body: { acts: [], next: null, newest: true } satisfies Goal.History,
+      body: {
+        acts: [
+          {
+            seq: 2,
+            kind: "set",
+            at: Date.UTC(2026, 11, 2),
+            by: 1,
+            version: 1,
+            goal: {
+              sentence: "The carriers are moved",
+              body: "Start with the pin.",
+              issue: { repository: "acceptance/pin", number: 3 },
+            },
+          },
+        ],
+        next: null,
+        newest: true,
+      } satisfies Goal.History,
     };
   if (path === "/goal/told")
     return s.method === "POST"

@@ -206,8 +206,8 @@ merging a site like that on GitHub.
   - **Every branch you push starts the workflows that run on a push to it,** old branches too. A push of more than three tags
     starts none for its tags.
   - **Secrets don't come.** Set them again under **Settings**. A job that fails names the ones with no value here.
-  - **A job that asks for the old name is skipped.** If its `if:` compares `github.repository` or
-    `github.repository_owner` with your name on GitHub, change it to the one here.
+  - **A job that asks for the old name is skipped,** and says so on the run's page. If its `if:` compares
+    `github.repository` or `github.repository_owner` with your name on GitHub, change it to the one here.
 - **A pull request's checks run on its own commit,** not on a merge with the base.
 - **Branches and commits made over REST** work as they do on GitHub (`git/refs`, `git/trees`,
   `git/commits`), so bots and release tools can make theirs that way. Moving a branch counts as a push:

@@ -153,7 +153,7 @@ const saidByGithost = (parts: readonly object[]): boolean =>
 
 /**
  * What's kept of a line of Claude Code's file: what githost's session page shows of it, and nothing
- * else (apps/web/src/lib/transcript.ts). Undefined for a line it shows nothing of. What's kept is built
+ * else (packages/lib/src/transcript.ts). Undefined for a line it shows nothing of. What's kept is built
  * from the fields named here, so a type or field a later Claude Code adds isn't kept until it's named.
  */
 function conversation(line: unknown): object | undefined {

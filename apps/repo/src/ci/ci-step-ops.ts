@@ -256,6 +256,8 @@ function apply(
         run,
         { status: "completed", conclusion: e.conclusion, completedAt: now },
         now,
+        // Skipped for the repository's name, which nobody would guess from the word.
+        e.error === undefined ? undefined : { title: "Skipped", why: e.error },
       );
     ended.add(runId);
   }

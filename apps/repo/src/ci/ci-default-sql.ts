@@ -6,7 +6,11 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import { isBuiltinBot } from "@githost/directory/read";
 import type * as Repo from "../repo/repo.ts";
 import type { Schedule } from "./ci-cron.ts";
-import type { DefaultBranchEvent } from "./ci-triggers.ts";
+import {
+  type DefaultBranchEvent,
+  type RunFilter,
+  followsRun,
+} from "./ci-triggers.ts";
 
 const DAY_MS = 24 * 3600_000;
 
@@ -171,6 +175,8 @@ interface Listener {
   readonly event: DefaultBranchEvent;
   readonly path: string;
   readonly types: readonly string[] | null;
+  /** workflow_run's: whose runs. */
+  readonly filter?: RunFilter | undefined;
 }
 
 /** What the default branch's workflows listen for is `listeners`. Writes what changed. */
@@ -179,23 +185,28 @@ function putListeners(sql: SqlStorage, listeners: readonly Listener[]): void {
     l.event + "\n" + l.path;
   const was = new Map(
     sql
-      .exec<{ event: string; path: string; types: string | null }>(
-        "SELECT event, path, types FROM ci_listeners",
-      )
+      .exec<{
+        event: string;
+        path: string;
+        types: string | null;
+        filter: string | null;
+      }>("SELECT event, path, types, filter FROM ci_listeners")
       .toArray()
       .map((l) => [keyOf(l), l]),
   );
   for (const l of listeners) {
     const types = l.types === null ? null : JSON.stringify(l.types);
+    const filter = l.filter === undefined ? null : JSON.stringify(l.filter);
     const at = was.get(keyOf(l));
     was.delete(keyOf(l));
-    if (at === undefined || at.types !== types)
+    if (at === undefined || at.types !== types || at.filter !== filter)
       sql.exec(
-        "INSERT INTO ci_listeners (event, path, types) VALUES (?, ?, ?) " +
-          "ON CONFLICT (event, path) DO UPDATE SET types = excluded.types",
+        "INSERT INTO ci_listeners (event, path, types, filter) VALUES (?, ?, ?, ?) " +
+          "ON CONFLICT (event, path) DO UPDATE SET types = excluded.types, filter = excluded.filter",
         l.event,
         l.path,
         types,
+        filter,
       );
   }
   for (const l of was.values())
@@ -233,6 +244,29 @@ function listening(
       action,
     )
     .toArray()
+    .map((r) => r.path);
+}
+
+/** The workflows that start on `action` of a run of the workflow named `name` on `branch`, the disabled ones left out. */
+function following(
+  sql: SqlStorage,
+  action: string | null,
+  name: string,
+  branch: string | null,
+): string[] {
+  return sql
+    .exec<{ path: string; filter: string | null }>(
+      "SELECT l.path, l.filter FROM ci_listeners l JOIN ci_workflows w ON w.path = l.path " +
+        "WHERE l.event = 'workflow_run' AND w.state = 'active' " +
+        "AND (l.types IS NULL OR ? IN (SELECT value FROM json_each(l.types))) ORDER BY l.path",
+      action,
+    )
+    .toArray()
+    .filter(
+      (r) =>
+        r.filter !== null &&
+        followsRun(JSON.parse(r.filter) as RunFilter, name, branch),
+    )
     .map((r) => r.path);
 }
 
@@ -355,6 +389,7 @@ export {
   askedBy,
   deleteSchedule,
   due,
+  following,
   forget,
   putListeners,
   insertSchedule,

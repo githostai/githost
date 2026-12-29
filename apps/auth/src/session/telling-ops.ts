@@ -3,6 +3,7 @@
 // nothing here changes a session. What somebody has to put right is kept until it's over by owed-ops.ts, which sends it
 // with deliverAbout. A line that didn't arrive is said again from the agent's queue (tellAbout).
 import { failureLine } from "@githost/lib/failure-line";
+import { modelLabel } from "@githost/lib/agent-model";
 import * as Ending from "./ending.ts";
 import { type Cause } from "@githost/lib/causes";
 import { isAgentId } from "@githost/directory/read";
@@ -474,6 +475,8 @@ function failure(
   ending: Stopped,
   /** What brought on the start, when it wasn't by hand: "hook triage in mona/site asked". */
   brought?: string,
+  /** What a start that failed leaves as it was, once more of it is to say (stillOn). */
+  still = "",
 ): Line {
   // Which cause it is, and what a person is told of it, are the causes table's (ending.ts).
   const told = Ending.toldOf(ending, what === "wake");
@@ -494,15 +497,35 @@ function failure(
                 : page + "?tab=sessions&start=1";
   const asked = brought === undefined ? "" : " (" + brought + ")";
   if (told.words !== null)
-    return { title: agent.login + " " + told.words + asked, url };
+    return { title: agent.login + " " + told.words + asked + still, url };
   const title =
     what === "stopped"
       ? agent.login + " stopped without being asked"
       : agent.login +
         (what === "start" ? " didn't start" : " didn't wake") +
         asked +
-        ": githost couldn't run it just now";
+        ": githost couldn't run it just now" +
+        still;
   return { title, url };
+}
+
+/**
+ * `session` was to go on from the one it renews on another model, and didn't start: what the agent is on still, to end
+ * the line that says so, since whoever asked for a smaller one would think that it's on that (githost#1185). "" where
+ * that isn't so, or the old one has ended.
+ */
+function stillOn(context: Account.Context, session: Session.Val): string {
+  if (session.renews === null || session.model === null) return "";
+  const was = SessionSql.select(context.sql, {
+    accountId: session.accountId,
+    id: session.renews,
+  });
+  if (was === undefined || was.state === "ended" || was.model === session.model)
+    return "";
+  return (
+    ". It's still on " +
+    (was.model === null ? "the model it had" : modelLabel(was.model))
+  );
 }
 
 /** Where a person saves their Claude sign-in for Remote Control: one of their own Codespaces secrets. */
@@ -1208,6 +1231,7 @@ export {
   leftLine,
   lostLeftLine,
   failure,
+  stillOn,
   tellAbout,
   tellAboutAgain,
   deliverAbout,
