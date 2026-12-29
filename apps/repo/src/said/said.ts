@@ -131,6 +131,14 @@ const MAX_LEFT = 30;
 /** And how many approved ones say whether they can be merged now. */
 const MAX_MERGE_STATES = 10;
 
+/** An approved pull request, for asking its author to mend it, or bringing it up to date, from another page. */
+interface SaidMergeOf {
+  readonly head: string;
+  /** Its name: "main". */
+  readonly base: string;
+  readonly wroteByYou?: number | undefined;
+}
+
 /** An issue or pull request a status named, as it stands now. */
 interface SaidIssueNow {
   readonly issue: SaidIssue;
@@ -154,6 +162,8 @@ interface SaidIssueNow {
   readonly changesByYou?: number | undefined;
   /** Only where that was asked for, of an open pull request that's approved: whether its base's rules let it be merged now, and why not. */
   readonly mergeState?: Merge.MergeableState | undefined;
+  /** With it: the commit it's at, the branch it goes into, and when the caller last commented there, if they did. */
+  readonly mergeOf?: SaidMergeOf | undefined;
   /**
    * Of one merged since then: what its description still leaves for whoever
    * merged it, as it reads now, where the caller is one the merged card shows it to (githost#1084).
@@ -163,6 +173,7 @@ interface SaidIssueNow {
 
 export type {
   SaidIssueNow as IssueNow,
+  SaidMergeOf as MergeOf,
   SaidLanded as Landed,
   SaidIssue as Issue,
   SaidRef as Ref,

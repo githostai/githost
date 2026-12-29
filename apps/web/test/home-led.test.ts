@@ -1932,16 +1932,64 @@ void test("an approved change waits for a Merge only while its repository would 
               },
         ],
       ]),
+      20,
     ).map((p) => `${p.repo} ${p.title}`);
   for (const mergeState of ["clean", "unstable", "unknown"])
     assert.deepEqual(at({ mergeState }), ["geo/orbit Tides, renamed"]);
-  for (const mergeState of ["blocked", "behind", "dirty", "draft"])
+  for (const mergeState of ["blocked", "dirty", "draft"])
     assert.deepEqual(at({ mergeState }), [], mergeState);
   assert.deepEqual(at({ state: "merged", closedAt: 20 }), []);
   // Out of the reader's sight; and where its repository didn't answer, what their account was told stands.
   assert.deepEqual(at(null), []);
-  assert.deepEqual(toMergeReadable([change], new Map(), new Map()), []);
-  assert.equal(toMergeReadable([change], names, new Map()).length, 1);
+  assert.deepEqual(toMergeReadable([change], new Map(), new Map(), 20), []);
+  assert.equal(toMergeReadable([change], names, new Map(), 20).length, 1);
+});
+
+void test("an approved change in conflict waits for the reader until they write there, and again an hour after (githost#1197)", () => {
+  const HOUR = 3_600_000;
+  const change = {
+    accountId: 1,
+    approvers: [],
+    repoId: 5,
+    number: 1,
+    title: "Tides",
+    since: 10,
+    conflicts: true as const,
+  };
+  const mend = (
+    mergeState: "clean" | "dirty" | "behind",
+    wroteByYou: number | undefined,
+    now: number,
+    of: object = change,
+  ) =>
+    toMergeReadable(
+      [{ ...change, conflicts: undefined, ...of }],
+      new Map([[5, "geo/orbit"]]),
+      new Map([
+        [
+          "geo/orbit#1",
+          {
+            repo: "geo/orbit",
+            title: "Tides",
+            isPull: true,
+            state: "open" as const,
+            mergeState,
+            mergeOf: { head: "abc", base: "main", wroteByYou },
+          },
+        ],
+      ]),
+      now,
+    ).map((p) => p.mend);
+  const [first] = mend("dirty", undefined, 20);
+  assert.equal(first?.why, "conflicts");
+  assert.equal(first.wroteAt, undefined);
+  // What they wrote before it conflicted says nothing of that.
+  assert.equal(mend("dirty", 5, 20)[0]?.wroteAt, undefined);
+  assert.deepEqual(mend("dirty", 15, 20), []);
+  assert.equal(mend("dirty", 15, 15 + HOUR)[0]?.wroteAt, 15);
+  // Mended, though their account hasn't heard yet.
+  assert.deepEqual(mend("clean", undefined, 20), []);
+  assert.equal(mend("behind", undefined, 20, {})[0]?.why, "behind");
 });
 
 void test("what the viewer sent back stays, whoever leads its agent, until it says again that it's done (githost#1142)", () => {

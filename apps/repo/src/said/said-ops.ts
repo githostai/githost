@@ -368,6 +368,25 @@ async function mergeStates(
   );
 }
 
+/** Where an approved pull request is, and when `reader` last commented there. */
+function mergeOf(
+  sql: SqlStorage,
+  number: number,
+  reader: number | null,
+): Said.MergeOf | undefined {
+  const pull = PullsSql.selectRow(sql, number);
+  if (pull === undefined) return undefined;
+  const wrote =
+    reader === null
+      ? undefined
+      : IssuesSql.selectCommentedAt(sql, number, reader);
+  return {
+    head: pull.headOid,
+    base: pull.baseRef.replace(/^refs\/heads\//, ""),
+    ...(wrote === undefined ? {} : { wroteByYou: wrote }),
+  };
+}
+
 /**
  * `GET /statuses/issues`, without what's `withheld` from the caller, and which open issues they may close: with `since`, what landed for the first of them since then, and
  * with `left`, what the first pull requests merged since its `since` still leave for the caller, by what can() answered,
@@ -470,7 +489,10 @@ function issues(
     ...lefts.get(number),
     ...changes.get(number),
     ...(open.has(number) && states.has(number)
-      ? { mergeState: states.get(number) }
+      ? {
+          mergeState: states.get(number),
+          mergeOf: mergeOf(sql, number, reader),
+        }
       : {}),
     ...(since === undefined || now.isPull || !first.has(number)
       ? {}

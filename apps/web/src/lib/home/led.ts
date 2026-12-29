@@ -633,26 +633,78 @@ export function unaskedReadable(
     : { ...u, repo };
 }
 
+/** What an approved pull request needs before it can be merged. */
+export interface Mend {
+  /** It conflicts with what was merged since, which its author mends; or it's only behind, which a press does. */
+  readonly why: "conflicts" | "behind";
+  /** Where it is and what it goes into; undefined where its repository didn't answer. */
+  readonly at?: { readonly head: string; readonly base: string } | undefined;
+  /** When the reader wrote there, if that changed nothing in an hour. */
+  readonly wroteAt?: number | undefined;
+}
+
 /** An agent's approved pull request, by the name its repository has now. */
-export type ToMerge = Listing.ToMerge & { readonly repo: string };
+export type ToMerge = Listing.ToMerge & {
+  readonly repo: string;
+  readonly mend?: Mend | undefined;
+};
+
+/** How long an author has to mend a conflict that the reader wrote to it about, before that waits for them again. */
+const MENDS_MS = 60 * 60_000;
+
+/** What's in the way of one that conflicts, or null where the reader has just written there and it's its author's again. */
+function conflicting(
+  since: number,
+  of: RefNow["mergeOf"],
+  now: number,
+): Mend | null {
+  const wrote = of?.wroteByYou ?? 0;
+  if (wrote > since && now - wrote < MENDS_MS) return null;
+  return {
+    why: "conflicts",
+    at: of,
+    ...(wrote > since ? { wroteAt: wrote } : {}),
+  };
+}
 
 /**
- * Those that can be merged now, as their repositories say (githost#1197). Where one didn't answer, or is working out
- * whether it merges cleanly, what the reader's account was last told stands: approved, and nothing in its way.
+ * Those that can be merged now, as their repositories say, or that something small is in the way of (githost#1197): what
+ * was merged first, most often by the reader. Where one didn't answer, or is working out whether it merges cleanly, what
+ * the reader's account was last told stands.
  */
 export function toMergeReadable(
   pulls: readonly Listing.ToMerge[],
   names: ReadonlyMap<number, string>,
   links: RefsNow,
+  at: number,
 ): readonly ToMerge[] {
   return pulls.flatMap((p) => {
     const repo = names.get(p.repoId);
     if (repo === undefined) return [];
     const now = links.get(refKey({ repo, number: p.number }));
     if (now === null || (now !== undefined && now.state !== "open")) return [];
-    const { mergeState: state = "unknown" } = now ?? {};
-    return state === "clean" || state === "unstable" || state === "unknown"
-      ? [{ ...p, title: now?.title ?? p.title, repo }]
+    const change = { ...p, title: now?.title ?? p.title, repo };
+    const state = now?.mergeState;
+    // Mended, or not yet known to be in its way: its account hears of either in a moment.
+    if (
+      p.conflicts === true
+        ? state !== undefined && state !== "dirty"
+        : state === "dirty"
+    )
+      return [];
+    if (p.conflicts === true) {
+      const mend = conflicting(p.since, now?.mergeOf, at);
+      return mend === null ? [] : [{ ...change, mend }];
+    }
+    if (state === "behind")
+      return [
+        { ...change, mend: { why: "behind" as const, at: now?.mergeOf } },
+      ];
+    return state === undefined ||
+      state === "clean" ||
+      state === "unstable" ||
+      state === "unknown"
+      ? [change]
       : [];
   });
 }

@@ -287,7 +287,10 @@ interface ListingSaid {
 
 /** An agent's pull request that's approved and waits to be merged; `accountId` opened it. */
 interface ListingToMerge extends ListingUnasked {
+  /** None named with `conflicts`. */
   readonly approvers: readonly number[];
+  /** It conflicts with its base since it was approved, so it waits for its author to mend that, `since` then. */
+  readonly conflicts?: true | undefined;
 }
 
 /** The agents that answer to the caller directly, whoever spoke last first. */

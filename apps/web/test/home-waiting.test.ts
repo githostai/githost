@@ -1,5 +1,6 @@
 // Home's Waiting for you (lib/home/waiting.ts, githost/githost#388): one list of what stands still until the reader does
 // something, whoever waits, those who have stopped for it first; and what they've answered already isn't in it.
+import type { Mend } from "../src/lib/home/led.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { goalSaidDone } from "@githost/lib/inbound";
@@ -1206,8 +1207,47 @@ void test("an approved change that only waits for the reader's Merge says so, wh
   assert.equal(done.length, 1);
   assert.equal(done[0]?.act?.label, "Answer");
   assert.equal(done[0].look, undefined);
-  assert.equal(done[0].also?.merge, true);
+  assert.equal(done[0].also?.merge?.words, "Ready for you to merge:");
   assert.equal(done[0].also.href, "/mara/tides/pull/2");
+});
+
+void test("an approved change that something is in the way of stays, with one press that sees to it (githost#1197)", () => {
+  const change = {
+    accountId: 9,
+    approvers: [],
+    repoId: 5,
+    repo: "mara/tides",
+    number: 2,
+    title: "The café is closed on Monday",
+    since: T0,
+    who: "oss/helper",
+    by: [],
+  };
+  const at = { head: "0123456789abcdef", base: "main" };
+  const row = (mend: Mend) =>
+    waitingOf(from({ toMerge: [{ ...change, mend }] }))[0];
+  const conflicts = row({ why: "conflicts", at });
+  assert.equal(
+    conflicts?.words,
+    "Approved, but another change went in first, and this one doesn't fit any more:",
+  );
+  assert.equal(conflicts.act?.label, "Ask helper to fix it");
+  // As its own page asks, so that page says that it was asked.
+  assert.deepEqual(conflicts.sends, {
+    action: "comment",
+    body: "01234567 conflicts with `main`. Please rebase onto `main` and push.",
+  });
+  assert.equal(
+    briefOf(conflicts).says,
+    "has a change that doesn't fit any more",
+  );
+  const behind = row({ why: "behind", at });
+  assert.equal(behind?.act?.label, "Bring it up to date");
+  assert.deepEqual(behind.sends, { action: "update-branch", head: at.head });
+  assert.equal(briefOf(behind).says, "has a change to bring up to date");
+  // Its repository didn't say where it is: the page does.
+  assert.equal(row({ why: "conflicts" })?.act?.label, "Look at it");
+  assert.equal(row({ why: "conflicts" })?.sends, undefined);
 });
 
 void test("work an agent left open with nobody asked to look at it waits for whoever leads that agent (githost#1113)", () => {

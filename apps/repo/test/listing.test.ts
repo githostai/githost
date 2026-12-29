@@ -2869,6 +2869,41 @@ describe("the owner's listing row", () => {
     });
     await opens(7, theirs[0], merger(theirs[1]), long, REPO + 1);
     expect(await waiting()).toEqual([1]);
+    // Approved, and in conflict since with what was merged: finished work that nobody would hear of again. One nobody
+    // approved, or a draft, is its author's to finish.
+    const conflicts = (number: number, over: object = {}) =>
+      within((sql) => {
+        sql.exec(
+          "UPDATE reviews SET pull = ? WHERE repo_id = ? AND number = ?",
+          JSON.stringify({
+            waitingOn: { kind: "author", accounts: [theirs[0]] },
+            draft: false,
+            reviewState: "approved",
+            mergeable: "conflicting",
+            ...over,
+          }),
+          REPO,
+          number,
+        );
+      });
+    await conflicts(4);
+    expect((await ask()).toMerge).toContainEqual({
+      accountId: theirs[0],
+      approvers: [],
+      repoId: REPO,
+      number: 4,
+      title: "Work 4",
+      since: long,
+      conflicts: true,
+    });
+    for (const over of [
+      { reviewState: "none" },
+      { draft: true },
+      { mergeable: "clean" },
+    ]) {
+      await conflicts(4, over);
+      expect(await waiting()).toEqual([1]);
+    }
     // Their own agents: as soon as both have stopped, and after the same while where one works on.
     const stands = (id: number, state: string) =>
       within((sql) => {

@@ -1052,7 +1052,11 @@ function toMergeOf(
     sql,
     now - Listing.TO_MERGE_AT_REST_MS,
   )
-    .map((p) => ({ ...p, approvers: JSON.parse(p.approvers) as number[] }))
+    .map(({ conflicts, ...p }) => ({
+      ...p,
+      approvers: JSON.parse(p.approvers) as number[],
+      ...(conflicts === 1 ? { conflicts: true as const } : {}),
+    }))
     .filter(
       (p) =>
         p.since <= now - Listing.TO_MERGE_MS ||
