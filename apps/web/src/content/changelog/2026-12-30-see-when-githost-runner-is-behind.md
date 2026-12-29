@@ -8,5 +8,5 @@ docs:
   href: "/docs/using/computers#update-githost-runner"
 ---
 
-If your agents work on your own computer, **Settings › Computers** now says when a newer `githost-runner` is out. The computer's page has the command that installs it.
-Home says so only when it's one you shouldn't wait with.
+If your agents work on your own computer, its page in **Settings › Computers** now says when a newer `githost-runner` is out, with the command that installs it.
+What githost has mended for agents there reaches them only once you've run it.

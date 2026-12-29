@@ -1,6 +1,7 @@
 //! A computer's socket to githost (docs/contributing/runners.md): `GET /api/runner/channel`, a WebSocket githost
 //! pushes this runner's jobs down, `{"kind":"job","job":…}`, so githostd never polls for work, and asks for a
-//! report now, `{"kind":"report"}`, when its answer has something to stop. It pings
+//! report now, `{"kind":"report"}`, when its answer has something to stop, or, once its person pressed Update now, that
+//! it update itself, `{"kind":"update"}`, which says no more than that (update.rs). It pings
 //! each minute ("ping"; githost's runtime answers "pong" without waking anything), and githost sees it
 //! gone by the socket closing or its pings stopping: no heartbeat is written anywhere.
 //!
@@ -72,6 +73,7 @@ pub struct Channel {
     connected: Arc<AtomicBool>,
     connects: Arc<AtomicU64>,
     asked: Arc<AtomicBool>,
+    update: Arc<AtomicBool>,
     stopping: Arc<AtomicBool>,
     thread: Mutex<Option<std::thread::JoinHandle<()>>>,
     /// The last thing that went wrong connecting, once, for the record.
@@ -85,16 +87,19 @@ impl Channel {
         let connected = Arc::new(AtomicBool::new(false));
         let connects = Arc::new(AtomicU64::new(0));
         let asked = Arc::new(AtomicBool::new(false));
+        let update = Arc::new(AtomicBool::new(false));
         let stopping = Arc::new(AtomicBool::new(false));
         let problems = Arc::new(Mutex::new(Vec::new()));
         let (c, n, a) = (connected.clone(), connects.clone(), asked.clone());
+        let u = update.clone();
         let (s, p) = (stopping.clone(), problems.clone());
-        let thread = std::thread::spawn(move || hold(&url, &token, &tx, (&c, &n, &a), &s, &p));
+        let thread = std::thread::spawn(move || hold(&url, &token, &tx, (&c, &n, &a, &u), &s, &p));
         Channel {
             jobs: rx,
             connected,
             connects,
             asked,
+            update,
             stopping,
             thread: Mutex::new(Some(thread)),
             problems,
@@ -115,6 +120,11 @@ impl Channel {
     /// Whether githost has asked for a report since this was last called.
     pub fn report_asked(&self) -> bool {
         self.asked.swap(false, Ordering::Relaxed)
+    }
+
+    /// Whether its person has asked for an update since this was last called.
+    pub fn update_asked(&self) -> bool {
+        self.update.swap(false, Ordering::Relaxed)
     }
 
     /// The next job pushed, waiting at most `wait`; None when none came (or the socket dropped).
@@ -282,7 +292,7 @@ fn hold(
     url: &str,
     token: &str,
     jobs: &Sender<Job>,
-    (connected, connects, asked): (&AtomicBool, &AtomicU64, &AtomicBool),
+    (connected, connects, asked, update): (&AtomicBool, &AtomicU64, &AtomicBool, &AtomicBool),
     stopping: &AtomicBool,
     problems: &Mutex<Vec<String>>,
 ) {
@@ -294,7 +304,7 @@ fn hold(
                 let since = Instant::now();
                 connects.fetch_add(1, Ordering::Relaxed);
                 connected.store(true, Ordering::Relaxed);
-                let end = serve(&mut ws, (url, token), jobs, asked, stopping);
+                let end = serve(&mut ws, (url, token), jobs, (asked, update), stopping);
                 connected.store(false, Ordering::Relaxed);
                 // One that drops as soon as it opens waits longer each time, as one refused does.
                 if since.elapsed() >= LIVED {
@@ -329,7 +339,7 @@ fn serve(
     ws: &mut Socket,
     (url, token): (&str, &str),
     jobs: &Sender<Job>,
-    asked: &AtomicBool,
+    (asked, update): (&AtomicBool, &AtomicBool),
     stopping: &AtomicBool,
 ) -> Result<(), String> {
     let mut pinged = Instant::now();
@@ -387,6 +397,10 @@ fn serve(
                     }
                     Ok(Frame { kind, .. }) if kind == "report" => {
                         asked.store(true, Ordering::Relaxed);
+                    }
+                    // Nothing else in it is read: what to update to is this computer's to find out.
+                    Ok(Frame { kind, .. }) if kind == "update" => {
+                        update.store(true, Ordering::Relaxed);
                     }
                     // A page's call into this computer's machine door: answered on a connection of its own,
                     // dialed back once, so nothing here waits on it (door_bridge.rs).
@@ -485,6 +499,23 @@ mod tests {
         assert!(ch.connected());
         assert_eq!(ch.connects(), 1);
         // Read on, so its close is answered.
+        let reader = std::thread::spawn(move || while ws.read().is_ok() {});
+        ch.close();
+        reader.join().unwrap();
+    }
+
+    #[test]
+    fn an_update_is_heard_once_and_whatever_else_it_says_is_passed_over() {
+        let server = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("ws://{}", server.local_addr().unwrap());
+        let ch = Channel::open(url, "t".into());
+        let mut ws = tungstenite::accept(server.accept().unwrap().0).unwrap();
+        assert!(!ch.update_asked());
+        let more = r#"{"kind":"update","version":"0.1.0","url":"https://example.com/x"}"#;
+        ws.send(Message::text(more)).unwrap();
+        within("the update is heard", || ch.update_asked());
+        assert!(!ch.update_asked() && !ch.report_asked());
+        assert!(ch.connected());
         let reader = std::thread::spawn(move || while ws.read().is_ok() {});
         ch.close();
         reader.join().unwrap();

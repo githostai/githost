@@ -7,6 +7,8 @@
 //
 //   node scripts/codespace.ts    on GitHub's Linux machines, which build the image; elsewhere it says it checked nothing
 //
+// And git's sign-in in the machine a project describes (crates/githostd/tests/devcontainer-image.sh).
+//
 // About seventeen minutes, the second part half of it.
 import { spawnSync } from "node:child_process";
 import { dirname } from "node:path";
@@ -41,5 +43,12 @@ run(
   ".",
 );
 run("node", "tests/system/walk-codespace-of-ones-own.ts");
+// Docker runs inside it, on a disk of its own: one layered on this machine's can't hold another's layers.
+run(
+  "docker",
+  ...["run", "--rm", "--privileged", "-v", "/var/lib/docker"],
+  ...["-v", "./crates/githostd/tests/devcontainer-image.sh:/test.sh:ro"],
+  ...["--entrypoint", "sh", IMAGE, "/test.sh"],
+);
 for (const claude of ["key", "token"])
   run("node", "tests/runner/container/run.ts", IMAGE, claude);

@@ -86,6 +86,9 @@ pub struct Devcontainer {
     /// The file didn't parse or broke the spec's shape: nothing of it is applied, and a note says why.
     #[serde(default)]
     pub recovery: bool,
+    /// githost would run it with nobody asked (lib's devcontainer.ts). Absent from one kept before this was said: no.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unasked: bool,
     /// The base it asked for that githost has built (`base`, `rust`, …): the codespace runs as `vscode`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base: Option<String>,

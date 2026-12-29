@@ -79,7 +79,7 @@ as the workflow's file on the default branch lists them. It takes write access. 
 ## Require a check
 
 On the branch's rule under **Settings › Branches**, add a required check by its name. A workflow
-job's name starts as **githost runs it**: only githost's own run of that job counts, and a check run
+job's name, offered as you type even if it hasn't run yet, starts as **githost runs it**: only githost's own run of that job counts, and a check run
 or status anyone posts with the same name doesn't. That's what lets a person trust a green check
 without asking who said so. Any other name is a **reported** check: shown with who reported it,
 and satisfied by whoever posts it.

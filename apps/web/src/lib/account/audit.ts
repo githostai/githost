@@ -247,6 +247,7 @@ const WHAT: Readonly<Record<Audit.What | "export", string>> = {
   block: "blocked",
   computer: "computer",
   "computer-name": "what a computer is called",
+  "computer-update": "a computer's githost-runner updated",
   rule: "branch or environment rule",
   bypass: "branch rule skipped",
   "push-protection-bypass": "push protection bypassed",
@@ -742,6 +743,7 @@ const SAID = new Set([
   "owner",
   "computer",
   "computer-name",
+  "computer-update",
   "computer-use",
   "computer-workflows",
   "workflow",
@@ -980,6 +982,8 @@ function sentenceOf(
     }
     case "computer-name":
       return `${by} renamed the computer ${quotedName(before)} to ${quotedName(after)}`;
+    case "computer-update":
+      return `${by} had ${computerNamed(after, r.on)} update githost-runner`;
     case "computer-use": {
       const computer = computerNamed(after ?? before, r.on);
       return made

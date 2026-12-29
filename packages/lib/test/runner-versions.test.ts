@@ -6,6 +6,7 @@ import {
   CLAUDE_CODE_OLDEST,
   isVersion,
   olderThan,
+  updateOf,
   versionsOf,
 } from "../src/runner-versions.ts";
 
@@ -13,13 +14,29 @@ void describe("versionsOf", () => {
   void it("keeps each version said", () => {
     assert.deepEqual(
       versionsOf({ running: "0.1.0", installed: "0.2.0", claude: "2.1.350" }),
-      { running: "0.1.0", installed: "0.2.0", claude: "2.1.350" },
+      {
+        running: "0.1.0",
+        installed: "0.2.0",
+        claude: "2.1.350",
+        updates: undefined,
+      },
     );
     assert.deepEqual(versionsOf({ running: "0.1.0-dev" }), {
       running: "0.1.0-dev",
       installed: undefined,
       claude: undefined,
+      updates: undefined,
     });
+  });
+
+  void it("keeps that it can update itself only when it says true", () => {
+    for (const [said, kept] of [
+      [true, true],
+      [false, undefined],
+      ["true", undefined],
+      [1, undefined],
+    ])
+      assert.equal(versionsOf({ updates: said })?.updates, kept);
   });
 
   void it("drops a field that isn't a version, and keeps the others", () => {
@@ -29,17 +46,56 @@ void describe("versionsOf", () => {
         installed: "v0.2.0",
         claude: "2.1.350 (Claude Code)",
       }),
-      { running: "0.1.0", installed: undefined, claude: undefined },
+      {
+        running: "0.1.0",
+        installed: undefined,
+        claude: undefined,
+        updates: undefined,
+      },
     );
     assert.deepEqual(
       versionsOf({ running: 1, installed: "1".repeat(41), claude: "" }),
-      { running: undefined, installed: undefined, claude: undefined },
+      {
+        running: undefined,
+        installed: undefined,
+        claude: undefined,
+        updates: undefined,
+      },
     );
   });
 
   void it("is none for anything but an object", () => {
     for (const v of [undefined, null, "0.1.0", ["0.1.0"], 3])
       assert.equal(versionsOf(v), undefined);
+  });
+});
+
+void describe("updateOf", () => {
+  void it("keeps where it went, or why it didn't", () => {
+    const at = 1_700_000_000_000;
+    assert.deepEqual(updateOf({ at, from: "0.1.0", to: "0.2.0" }), {
+      at,
+      from: "0.1.0",
+      to: "0.2.0",
+    });
+    assert.deepEqual(updateOf({ at, from: "0.1.0", failed: "x".repeat(400) }), {
+      at,
+      from: "0.1.0",
+      failed: "x".repeat(300),
+    });
+  });
+
+  void it("is none for anything that isn't one", () => {
+    for (const v of [
+      undefined,
+      null,
+      "0.2.0",
+      { at: 1.5, from: "0.1.0", to: "0.2.0" },
+      { at: 1, from: "v1", to: "0.2.0" },
+      { at: 1, from: "0.1.0" },
+      { at: 1, from: "0.1.0", failed: "" },
+    ])
+      assert.equal(updateOf(v), undefined);
   });
 });
 
