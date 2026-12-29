@@ -14637,13 +14637,15 @@ describe("somebody its owner blocks (githost/githost#1176)", () => {
 
   it("wakes an agent with a watch's answer, whoever did what it waited for, and leaves the answer in place", async () => {
     const name = await fresh("agent");
-    await chainOf(name, { owner: A.person, chain: [A.person], version: 1 });
+    // It takes what's its own, then sleeps: only then is an agent woken.
+    await (await call(name, "POST", "/deliveries/take", as("agent"))).text();
     await block("person", A.stranger);
     fake.wakes.length = 0;
     const answer = delivery(1, { event: "done1", reason: "watch_done" });
     await deliver(name, answer);
     await deliver(name, delivery(2, { event: "other" }));
-    await settle(name);
+    await settle(name, 10_000);
+    await settle(name, 2 * 60_000);
     expect(await titles(name, "agent")).toEqual(["Issue 1"]);
     expect(said()).toMatchObject([
       { kind: "wake", agentId: A.agent, reasons: ["watch_done"] },
@@ -14807,6 +14809,22 @@ describe("somebody its owner blocks (githost/githost#1176)", () => {
     );
     await settle(name);
     expect(await stored(name)).not.toContain(SECRET);
+  });
+
+  it("leaves what a blocked agent wrote in that agent's own record, and in nobody else's", async () => {
+    const name = await fresh("orgAgent");
+    await block("org", A.person);
+    fake.recorded = [];
+    await ok(name, "POST", "/messages", as("agent"), {
+      text: SECRET,
+      repoId: null,
+    });
+    await settle(name);
+    expect(
+      fake.recorded.flatMap(({ homeId, body }) =>
+        body.messages.map((m) => [homeId, m.accountId, m.direction, m.text]),
+      ),
+    ).toEqual([[A.person, A.agent, "sent", SECRET]]);
   });
 
   it("puts away what already waits from them when its person blocks them, and tells nobody", async () => {

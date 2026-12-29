@@ -1,5 +1,5 @@
 // The one-time round that has each account's object start and tell the directory whom it blocks (githost#1176): it asks
-// every person and organization, a page at a time, and isn't over while one that's there hasn't answered.
+// every person and organization, a page at a time, and stops at the first that githost fails to answer for.
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createServer } from "node:http";
@@ -83,20 +83,24 @@ void describe("asking every account once", { concurrency: true }, () => {
       answered: 452,
       agents: 150,
       others: 0,
-      no_answer: { 404: [1] },
+      never_made: [1],
+      last: 602,
       over: true,
     });
   });
 
-  void it("names one that doesn't answer, asks the rest, and isn't over", async () => {
+  void it("stops at one that fails, without asking again, and says which", async () => {
     const { code, out, asked } = await round("u0600");
     assert.equal(code, 1);
-    assert.equal(new Set(asked).size, 453);
+    assert.deepEqual(asked.slice(-2), ["u0598", "u0600"]);
+    assert.equal(asked.length, 451);
     assert.deepEqual(out, {
-      answered: 451,
+      answered: 449,
       agents: 150,
       others: 0,
-      no_answer: { 404: [1], 500: [600] },
+      never_made: [1],
+      stopped_at: 600,
+      last: 598,
       over: false,
     });
   });

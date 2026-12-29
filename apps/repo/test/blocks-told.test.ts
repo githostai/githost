@@ -16,7 +16,9 @@ import type { TenantDomain } from "../src/tenant/tenant-domain.ts";
 import type * as Tenant from "../src/tenant/tenant.ts";
 import { addAccount } from "./directory.ts";
 import {
+  AT,
   OWNER,
+  deleted,
   makeOrg,
   setUp,
   signedIn,
@@ -194,18 +196,23 @@ describe("whom an account blocks, told to the directory", () => {
     expect(asked).toEqual([one, one]);
   });
 
-  it("hears of those blocked before it kept a copy, once the object wakes", async () => {
-    await call("PUT", OWNER, CROW);
-    await settle(OWNER);
+  /** Its blocks as they'd be from before the directory kept a copy, its object not started since. */
+  async function untold(owner: number): Promise<void> {
+    await settle(owner);
     await env.directory.prepare("DELETE FROM blocks").run();
-    await at(OWNER, ({ sql }) => {
+    await at(owner, ({ sql }) => {
       sql.exec(
         "DROP TRIGGER blocks_untold_ai; DROP TRIGGER blocks_untold_ad; DROP TABLE blocks_untold;",
       );
       sql.exec(migration0002);
     });
-    // The object starts afresh, and somebody asks it something that has nothing to do with telling.
-    await evictDurableObject(tenantOf(OWNER));
+    await evictDurableObject(tenantOf(owner));
+  }
+
+  it("hears of those blocked before it kept a copy, once the object wakes", async () => {
+    await call("PUT", OWNER, CROW);
+    await untold(OWNER);
+    // Somebody asks it something that has nothing to do with telling.
     const asked = await tenantOf(OWNER).fetch("https://do.local/blocks", {
       headers: { authorization: "Bearer " + (await signedIn()) },
     });
@@ -213,6 +220,17 @@ describe("whom an account blocks, told to the directory", () => {
     expect(asked.status).toBe(200);
     await settle(OWNER);
     expect(await told(OWNER)).toEqual([CROW]);
+  });
+
+  it("hears of those a deleted organization blocked before then, once it's restored", async () => {
+    const { org } = await makeOrg();
+    await call("PUT", org, CROW);
+    await deleted(org, { at: AT, until: Date.now() + 86_400_000 });
+    await untold(org);
+    expect(await told(org)).toEqual([]);
+    await deleted(org, null);
+    await settle(org);
+    expect(await told(org)).toEqual([CROW]);
   });
 
   it("reads and writes no more than it says, for a page of them", async () => {
