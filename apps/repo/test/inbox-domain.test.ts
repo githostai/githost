@@ -11952,6 +11952,81 @@ describe("what's ready (GET /ready)", () => {
     });
   });
 
+  describe("a question there, whoever asks after it (githost#1162)", () => {
+    const T0 = 1_700_000_000_000;
+    const person = {
+      accountId: A.member,
+      kind: "User",
+      ownerId: null,
+    } as const;
+    const bot = (accountId: number) =>
+      ({ accountId, kind: "Bot", ownerId: A.person }) as const;
+    const asks = (v: number, actor: Inbox.ActorRef): Inbox.Delivery => ({
+      ...on(
+        REPOS.personRepo,
+        1,
+        v,
+        "mention",
+        {
+          mention: "c-" + String(v),
+          answer: "wrote:comment:" + String(v),
+          ["wrote:comment:" + String(v)]: wroteBy(actor.accountId, v),
+        },
+        { mention: "", answer: "", ["wrote:comment:" + String(v)]: "" },
+      ),
+      actor,
+      at: T0 + v * 1_000,
+    });
+    const wroteBy = (by: number, v: number): string =>
+      JSON.stringify({
+        by,
+        at: T0 + v * 1_000,
+        words: "Q" + String(v),
+        more: false,
+        passages: ["@mona Q" + String(v)],
+      });
+    const read = (name: string) =>
+      ok(name, "POST", "/subjects/read", as("person"), {
+        repoId: REPOS.personRepo,
+        type: "PullRequest",
+        id: "1",
+      });
+    /** Whose questions still wait, by what they wrote. */
+    const waiting = async (name: string): Promise<string[]> =>
+      (await ready(name)).groups.flatMap((g) =>
+        g.asks.flatMap((a) =>
+          a.mentions.flatMap((m) =>
+            m.asks === true ? m.passages.map((p) => p.slice(6)) : [],
+          ),
+        ),
+      );
+    const ends = (name: string, from: number, at: number) =>
+      ok(
+        name,
+        "POST",
+        "/subjects/judged",
+        { kind: "service", iss: "repo", purpose: "deliver", for: "person" },
+        {
+          repoId: REPOS.personRepo,
+          number: 1,
+          from,
+          at,
+          done: true,
+          gone: false,
+          closed: false,
+        },
+      );
+
+    it("keeps a person's once the agent's that came after it is over", async () => {
+      const name = await fresh("person");
+      await deliver(name, asks(10, person));
+      await deliver(name, asks(12, bot(A.agent)));
+      await settle(name);
+      await ends(name, A.agent, Date.now() + fake.skew);
+      expect(kinds(await ready(name))).toEqual(["mention:1"]);
+    });
+  });
+
   it("gives a list of what waits every question there, however many newer mentions ask nothing (githost#388)", async () => {
     const name = await fresh("person");
     // Four questions, then four mentions that nobody waits on.
