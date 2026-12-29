@@ -70,30 +70,39 @@ export default async function walk(w: Walk): Promise<void> {
   });
   const ines = await signInByLink(base, String(link["url"]), "ines", "ines");
 
+  /** Gives `login` a role in mara's repository, who takes it with one of `tokens`. */
+  const asksIn = async (
+    login: string,
+    ...tokens: readonly string[]
+  ): Promise<void> => {
+    const r = await ask(
+      mara,
+      "PUT",
+      `/api/v3/repos/${REPO}/collaborators/${encodeURIComponent(login)}`,
+      { permission: "push" },
+    );
+    let isIn = r.status === 204;
+    if (r.status === 201) {
+      const id = String(Reflect.get(Object(r.body), "id"));
+      for (const token of tokens) {
+        const took = await ask(
+          token,
+          "PATCH",
+          `/api/v3/user/repository_invitations/${id}`,
+        );
+        isIn = took.status < 300;
+        if (isIn) break;
+      }
+    }
+    check(`${login} has a role there`, isIn, r.status);
+  };
   /** Another person's agent, with a role in mara's repository. */
   const theirs = async (name: string): Promise<string> => {
     const made = await must(ines.token, "POST", "/api/v3/user/agents", {
       name,
     });
-    const r = await ask(
-      mara,
-      "PUT",
-      `/api/v3/repos/${REPO}/collaborators/ines%2F${name}`,
-      { permission: "push" },
-    );
-    check(`ines/${name} is asked in`, r.status < 300, r.status);
     const token = String(made["token"]);
-    if (r.status === 201) {
-      const id = String(Reflect.get(Object(r.body), "id"));
-      for (const who of [token, ines.token]) {
-        const took = await ask(
-          who,
-          "PATCH",
-          `/api/v3/user/repository_invitations/${id}`,
-        );
-        if (took.status < 300) break;
-      }
-    }
+    await asksIn(`ines/${name}`, token, ines.token);
     return token;
   };
   const opens = async (
@@ -121,14 +130,25 @@ export default async function walk(w: Walk): Promise<void> {
       )["number"],
     );
   };
-  const approves = (token: string, number: number) =>
-    tool(team, token, "review_pull_request", {
+  /** Approves what it read: the commit and the branch it goes into, as githost asks of an agent. */
+  const approves = async (token: string, number: number): Promise<void> => {
+    const read = await must(
+      token,
+      "GET",
+      `/api/v3/repos/${REPO}/pulls/${String(number)}`,
+    );
+    await tool(team, token, "review_pull_request", {
       repo: REPO,
       number,
       event: "APPROVE",
+      commit_id: String(Reflect.get(Object(read["head"]), "sha")),
+      base: String(Reflect.get(Object(read["base"]), "ref")),
       body: "Looks right to me. I'm not merging it: that's yours.",
     });
+  };
 
+  // An agent may do no more there than the person it works for.
+  await asksIn("ines", ines.token);
   const hand = await theirs("bun-hand");
   const lead = await theirs("bun-lead");
   const closedDay = await opens(
@@ -199,6 +219,10 @@ export default async function walk(w: Walk): Promise<void> {
       for (const colorScheme of ["light", "dark"] as const) {
         await page.setViewportSize({ width, height: 844 });
         await page.emulateMedia({ colorScheme });
+        // What waits is under what's gone wrong, past the first screen.
+        await page.evaluate(
+          "[...document.querySelectorAll('h2')].find((h) => h.textContent.includes('Waiting for you'))?.scrollIntoView()",
+        );
         await page.waitForTimeout(400);
         await shot(`${name}-${String(width)}-${colorScheme}`);
         const over = await page.evaluate<number>(
@@ -289,6 +313,12 @@ export default async function walk(w: Walk): Promise<void> {
     .click();
   await page.waitForURL(`**/pull/${String(closedDay)}`);
   await shot("pull-390");
+  const next = flat(await page.locator("main").innerText());
+  check(
+    "the page it opens says so too",
+    /You can merge it/.test(next) && !/for bun-lead to merge/.test(next),
+    next.slice(0, 600),
+  );
   const merge = page.getByRole("button", { name: /merge/i }).first();
   console.log(`The button there: ${flat(await merge.innerText())}`);
   await merge.click();

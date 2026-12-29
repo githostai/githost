@@ -1190,7 +1190,7 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "reach",
     method: "GET",
     path: "/reach/people/by-role",
-    accepts: [principal],
+    accepts: [principal, service(["mcp"], "access")],
     subrequests: 1,
     // 29,027 for a page of ROLE_WINDOW agents past the people, each with a limit of its own, asked who can write to a
     // ref while somebody is blocked; 26,525 without the ref (reach-rows.test.ts).
@@ -2217,12 +2217,12 @@ const TENANT_ROUTES: readonly Route[] = [
     // The at most 3 * MAX_LED agents the caller sent back, by index, and at most MAX_LED of them listed as the led are (githost#1142).
     // The newest ASKED_SCAN on a goal the caller set, one row each by index, and at most MAX_LED of them listed as the led are (githost#1130).
     // To the person whose account it is, the 40 open pull requests whose wait began last, by index, whether each approved one is
-    // queued, and for the MAX_TO_MERGE of those the rows of who opened and approved it, and their repositories, ranked (githost#1197).
+    // queued, and for those approved within TO_MERGE_MS the row of each agent that opened or approved one, and their repositories, ranked (githost#1197).
     rows: {
       read:
         40 * 2 +
         40 +
-        10 * (4 + 4) +
+        40 * (4 + 4) +
         812 +
         40 +
         6 * 11 +
