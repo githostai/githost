@@ -2,43 +2,12 @@
 // branch shows today comes by itself, after the code. What only older commits or other branches use comes when somebody asks:
 // each download counts against the allowance of the project's owner on GitHub. Pure.
 import { formatBytes } from "@githost/lib/plan-config";
+import type * as GithubImport from "@githost/repo/github-import";
 import { count, type Missed } from "./github-import-words.ts";
 
-/** Why some didn't come. */
-export type FilesWhy =
-  | "gone"
-  | "too-large"
-  | "too-many"
-  | "refused"
-  | "allowance"
-  | "no-room"
-  | "trouble";
-
-/** How many of them there are, and how many are here. */
-export interface FilesTally {
-  readonly files: number;
-  readonly bytes: number;
-  readonly came: number;
-  readonly cameBytes: number;
-}
-
-/** How these files stand, as the copy keeps it. */
-export interface Files {
-  /** "missing": it's over, and some that were to come didn't. */
-  readonly state: "coming" | "here" | "missing";
-  readonly today: FilesTally;
-  /** `wanted`: somebody asked for them. Until then `state` is of today's alone. */
-  readonly older: FilesTally & { readonly wanted: boolean };
-  /** When the step under way began; undefined between two. */
-  readonly stepAt?: number | undefined;
-  readonly left: Readonly<
-    Partial<
-      Record<FilesWhy, { readonly today: number; readonly older: number }>
-    >
-  >;
-  /** Up to three paths of today's that didn't come. */
-  readonly names: readonly string[];
-}
+type Files = GithubImport.Files;
+type FilesWhy = GithubImport.FilesLeft;
+type FilesTally = Files["today"];
 
 const LIST = new Intl.ListFormat("en-US", { type: "conjunction" });
 
@@ -110,16 +79,32 @@ export const filesComing = (
   };
 };
 
-/** Today's that didn't come: a line for each reason, the first with a few names. */
-export const filesLeft = (files: Files | undefined): readonly Missed[] => {
+/**
+ * Today's that didn't come: a line for each reason, the first with a few names. Those GitHub still has carry a `short`: they'd
+ * go with the original. `stopped`: the copy ended before they were through.
+ */
+export const filesLeft = (
+  files: Files | undefined,
+  stopped = false,
+): readonly Missed[] => {
+  if (files?.state === "coming" && stopped && missing(files.today) > 0) {
+    const n = count(missing(files.today), "large file");
+    return [
+      {
+        what: `${n} the project shows today`,
+        short: n,
+        why: "The copy stopped before they came. Going on brings them.",
+      },
+    ];
+  }
   if (files?.state !== "missing") return [];
   const whys = WHY.flatMap(([why, said]) => {
     const n = files.left[why]?.today ?? 0;
-    return n === 0 ? [] : [{ n, said }];
+    return n === 0 ? [] : [{ n, said, why }];
   });
   const all = whys.reduce((sum, { n }) => sum + n, 0);
   const named = files.names.slice(0, 3);
-  return whys.map(({ n, said }, i) => {
+  return whys.map(({ n, said, why }, i) => {
     const what = `${count(n, "large file")} the project shows today`;
     // The names aren't told apart by reason, so they're said once, of all of them.
     const names =
@@ -128,7 +113,11 @@ export const filesLeft = (files: Files | undefined): readonly Missed[] => {
         : all <= named.length
           ? ` ${whys.length === 1 ? (all === 1 ? "It's" : "They're") : "Those that didn't come are"} ${LIST.format(named)}.`
           : ` ${whys.length === 1 ? "Among them" : "Among those that didn't come"}: ${LIST.format(named)}.`;
-    return { what, short: count(n, "large file"), why: `${said}${names}` };
+    return {
+      what,
+      short: why === "gone" ? undefined : count(n, "large file"),
+      why: `${said}${names}`,
+    };
   });
 };
 

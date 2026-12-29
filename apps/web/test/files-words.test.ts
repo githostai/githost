@@ -8,8 +8,10 @@ import {
   olderComing,
   olderLeft,
   todayMissing,
-  type Files,
 } from "../src/lib/repo/files-words.ts";
+import type * as GithubImport from "@githost/repo/github-import";
+
+type Files = GithubImport.Files;
 
 const none = { files: 0, bytes: 0, came: 0, cameBytes: 0 };
 const of = (files: number, came: number, each = 1_000_000) => ({
@@ -88,7 +90,7 @@ void test("what didn't come is said by reason, with names, and only what could c
   assert.deepEqual(filesLeft(gone), [
     {
       what: "2 large files the project shows today",
-      short: "2 large files",
+      short: undefined,
       why: "GitHub no longer has them, so they were missing there too. They're photos/chia-seeds.jpg and photos/oats.jpg.",
     },
   ]);
@@ -125,4 +127,10 @@ void test("older ones left on GitHub are said before somebody deletes the origin
   };
   assert.match(olderLeft(tried)?.why ?? "", /GitHub no longer has them/);
   assert.equal(mayBring(tried), undefined);
+});
+
+void test("a copy stopped partway says how many hadn't come", () => {
+  const files: Files = { ...whole, state: "coming", today: of(214, 12) };
+  assert.deepEqual(filesLeft(files), []);
+  assert.equal(filesLeft(files, true)[0]?.short, "202 large files");
 });

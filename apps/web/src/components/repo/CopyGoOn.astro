@@ -16,10 +16,15 @@ interface Props {
   why?: string | undefined;
   /** The token it had isn't accepted anymore. */
   another: boolean;
+  /** For the older files in Git LFS as well (githost#1193). */
+  older?: boolean | undefined;
+  /** The project needs no token: the press alone, until one is refused. */
+  isPublic?: boolean | undefined;
 }
-const { action, open, why, another } = Astro.props;
+const { action, open, why, another, older = false, isPublic = false } = Astro.props;
 ---
 <form method="post" action={action} class="set-sheet" aria-label="Go on">
-  <div class="set-body"><GithubToken open={open} why={why} another={another} /></div>
+  {older && <input type="hidden" name="older" value="1" />}
+  {(!isPublic || why !== undefined) && <div class="set-body"><GithubToken open={open} why={why} another={another} /></div>}
   <div class="set-foot"><Button type="submit" variant="primary" name="action" value="start"><slot /></Button></div>
 </form>

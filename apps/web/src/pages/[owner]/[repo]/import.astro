@@ -26,6 +26,7 @@ import { kindOf } from "../../../lib/collab";
 import { formText } from "../../../lib/form";
 import { flash } from "../../../lib/page";
 import { codeMissed, hereTitle, hereWords, onlyThereWords, submodulesLeft } from "../../../lib/repo/code-words";
+import { filesComing, filesLeft, mayBring, olderComing, olderLeft } from "../../../lib/repo/files-words";
 import { issuesToGive } from "../../../lib/repo/issues-to-give";
 import { githubImportPath, newAgentPath, newIssuePath, repoIssuesPath, repoSettingsPath, repoPullsPath, releasesPath, repoParam, repoPath } from "../../../lib/format";
 import { codeNow, startImport, stillOpenThere, stopImport } from "../../../lib/repo/github-import";
@@ -53,7 +54,7 @@ if (Astro.request.method === "POST" && admin) {
   asked = copied?.repository ?? formText(form, "repository").trim();
   const token = formText(form, "token").trim();
   // The token is never written back to the page.
-  why = asked === "" ? "Say which repository, as owner/name." : await startImport(s, found, { repository: asked, ...(token === "" ? {} : { token }) });
+  why = asked === "" ? "Say which repository, as owner/name." : await startImport(s, found, { repository: asked, ...(token === "" ? {} : { token }), ...(formText(form, "older") === "1" ? { older: true } : {}) });
   if (why === undefined) return Astro.redirect(here, 303);
   Astro.response.status = 422;
 }
@@ -63,7 +64,13 @@ const by = copied === undefined || copied.by === null ? undefined : (await peopl
 const code = copied?.code;
 const came = copied === undefined ? [] : cameWords(copied.came);
 const left = copied === undefined ? { there: [], rest: [] } : missedInTwo(copied.missed);
-const missed = copied === undefined ? [] : [...(copied.state === "stopped" ? [unreadYet(copied)] : []), ...submodulesLeft(code?.here), ...left.rest];
+const files = copied?.files;
+/** Those of today's in Git LFS that didn't come: the ones GitHub still has are only there. */
+const lostFiles = filesLeft(files, copied?.state === "stopped");
+const older = copied?.state === "running" ? undefined : olderLeft(files);
+const comingFiles = copied?.state === "running" ? filesComing(files) : undefined;
+const comingOlder = copied?.state === "running" ? olderComing(files) : undefined;
+const missed = copied === undefined ? [] : [...(copied.state === "stopped" ? [unreadYet(copied)] : []), ...submodulesLeft(code?.here), ...lostFiles.filter((m) => m.short === undefined), ...left.rest];
 const there = copied === undefined ? "" : `https://github.com/${copied.repository}`;
 // A copy made before pull requests or releases came can go on for them.
 // For whoever can set a mirror up.
@@ -76,7 +83,7 @@ const more = copied === undefined ? 0 : moreElsewhere({ missed: copied.missed, e
 // Its code isn't here until all of it is: what hangs on it comes after.
 const noCode = code !== undefined && code.state !== "here";
 const far = await codeNow(s, found, copied);
-const only = copied === undefined ? [] : [...codeMissed(code?.here), ...(copied.state === "running" ? [] : [...left.there, ...commitsLeft(copied.commits)]), ...onlyThereWords(copied.onlyThere)];
+const only = copied === undefined ? [] : [...(files === undefined ? codeMissed(code?.here) : []), ...lostFiles.filter((m) => m.short !== undefined), ...(older === undefined ? [] : [older]), ...(copied.state === "running" ? [] : [...left.there, ...commitsLeft(copied.commits)]), ...onlyThereWords(copied.onlyThere)];
 const leftShort = leftInShort(only);
 const take = commitsTake(copied?.commits);
 const resolved = copied === undefined ? undefined : resolvedWords(copied.came);
@@ -88,6 +95,8 @@ const note = copied === undefined ? flash(Astro.url) : null;
 const bringsCode = copied === undefined ? found.view.empty : code !== undefined;
 // What GitHub shows nobody by itself, or refused with the token it had, which may have ended before the copy began.
 const wantsToken = why !== undefined || note?.kind === "bad" || copied?.private === true || ["token", "forbidden", "not-found"].includes(copied?.stopped ?? "");
+// Its files in Git LFS that a press could still bring, once nothing else is to come (githost#1193).
+const bring = admin && copied?.state === "done" && !lacks ? mayBring(files) : undefined;
 // Stopped with its code here, the way on comes right under why, before what came and what didn't.
 const goOnFirst = takes && copied?.state === "stopped" && !noCode;
 const goOn = lacksPulls ? "Bring pull requests" : lacks ? "Bring releases" : noCode ? "Try again" : "Go on";
@@ -125,7 +134,7 @@ const title = copied?.state === "stopped" ? "The copy from GitHub stopped" : cop
             {!noCode && code?.here !== undefined && (
               <section class="set-sheet" aria-labelledby="gi-code">
                 <div class="set-body">
-                  <h2 id="gi-code">{hereTitle(code.here, copied.state === "done")}</h2>
+                  <h2 id="gi-code">{hereTitle(code.here, copied.state === "done", files)}</h2>
                   <p class="gi-p gi-n">{hereWords(code.here)}, each at the commit it had on GitHub <Time at={code.here.listedAt} />.{code.here.workflows === true && " Its workflows came too, and none runs until something changes here."}</p>
                   {copied.state === "done" && leftShort !== undefined && <p class="gi-p gi-n gi-left">{leftShort} <a href="#gi-only">What that is</a></p>}
                   {copied.state === "done" && <p class="gi-p">What changes on GitHub from now on doesn't come here. <a href="#gi-two">Why</a></p>}
@@ -136,6 +145,7 @@ const title = copied?.state === "stopped" ? "The copy from GitHub stopped" : cop
             {give.length > 0 && (
               <section aria-labelledby="gi-give">
                 <h2 id="gi-give">Put an agent on an issue</h2>
+                {comingFiles !== undefined && <p class="gi-p gi-lead sec-sub">Its large files are still coming. An agent that starts now may find some of them missing.</p>}
                 <ul class="set-sheet gi-list gi-open">
                   {give.map((i) => <li class="gi-give"><a href={`${repoIssuesPath(name)}/${String(i.number)}`}><TitleText text={i.title} /> <span class="muted">#{i.number}</span></a><span class="gi-act"><Button size="sm" href={newAgentPath(name, i.number)} aria-label={`Give #${String(i.number)} to an agent`}>Give to an agent</Button></span></li>)}
                   <li><a href={repoIssuesPath(name)}>All its issues</a></li>
@@ -154,9 +164,12 @@ const title = copied?.state === "stopped" ? "The copy from GitHub stopped" : cop
             {!noCode && copied.state === "running" && (
               <section class="set-sheet" aria-labelledby="gi-now">
                 <div class="set-body">
-                  <h2 id="gi-now">{copied.waitUntil === null ? readingWords(copied) : "Waiting for GitHub"}</h2>
+                  <h2 id="gi-now">{copied.waitUntil !== null ? "Waiting for GitHub" : comingFiles !== undefined ? comingFiles.now : comingOlder !== undefined ? "Bringing its older large files" : readingWords(copied)}</h2>
+                  {comingFiles !== undefined && <progress class="gi-bar" aria-labelledby="gi-now" max="100" value={comingFiles.share}></progress>}
+                  {comingFiles !== undefined && <p class="gi-p gi-n">{comingFiles.more} The issues and pull requests come next.</p>}
+                  {comingOlder !== undefined && <p class="gi-p gi-n">{comingOlder}</p>}
                   {copied.waitUntil !== null && <p class="gi-p">GitHub answers only so many requests an hour, and a copy begun without a token shares them with others.{admin && " If this one was, you can stop it and go on with a token, and it won't have to wait as long."} {admin ? "Left alone, it" : "It"} goes on by itself {copied.waitUntil > Date.now() ? <Time at={copied.waitUntil} /> : "in a moment"}{waitAgainWords(copied)}.</p>}
-                  <p class="gi-p gi-n">{came.length === 0 ? "Nothing has come yet." : `${came.join(", ")} so far.`} You can leave this page.</p>
+                  <p class="gi-p gi-n">{came.length === 0 ? (comingFiles !== undefined ? "" : "Nothing has come yet.") : `${came.join(", ")} so far.`} You can leave this page.</p>
                   {copied.commits?.state === "coming" ? <p class="gi-p">Everything else is here but the reviews, which come last.</p> : copied.list === "reviews" && <p class="gi-p">Everything else is here. GitHub gives one pull request's reviews at a time, so these come last.</p>}
                 </div>
                 {admin && <form method="post" action={here} class="set-foot"><Button type="submit" size="sm" name="action" value="stop">Stop</Button></form>}
@@ -195,6 +208,7 @@ const title = copied?.state === "stopped" ? "The copy from GitHub stopped" : cop
                 <dl class="set-sheet gi-list">
                   {only.map((m) => <div><dt>{m.what}</dt><dd>{m.why}</dd></div>)}
                 </dl>
+                {bring !== undefined && <div class="gi-bring"><CopyGoOn action={here} open={copied.private === true} why={why} another={false} older={bring === "older"} isPublic={copied.private !== true}>{bring === "older" ? "Bring them too" : "Try again"}</CopyGoOn></div>}
               </section>
             )}
             {copied.state !== "running" && !noCode && missed.length > 0 && (
@@ -258,6 +272,11 @@ const title = copied?.state === "stopped" ? "The copy from GitHub stopped" : cop
   .gi-n { font-variant-numeric: tabular-nums; }
   .gi-list { margin: 0; }
   .gi-lead { margin: 0 0 var(--space-inline); }
+  .gi-bring { margin-top: var(--space-inline); }
+  .gi-bar { appearance: none; display: block; width: 100%; height: 8px; border: 0; border-radius: 4px; overflow: hidden; background: var(--bg-neutral); } /* spacing: a drawn mark's corner, smaller than any control's */
+  .gi-bar::-webkit-progress-bar { background: var(--bg-neutral); }
+  .gi-bar::-webkit-progress-value { background: var(--bg-accent-emphasis); }
+  .gi-bar::-moz-progress-bar { background: var(--bg-accent-emphasis); }
   .gi-open { padding: 0; list-style: none; }
   .gi-list > :is(div, li) { padding: var(--pad-row); }
   .gi-list > :is(div + div, li + li) { border-top: 1px solid var(--border-muted); }
