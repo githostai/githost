@@ -166,7 +166,9 @@ void describe("a running job's log on serve:system", () => {
 
     const watched = async (): Promise<string> => {
       if (BROWSER === "") {
-        t.diagnostic("$PROGRAM_BROWSER isn't set: no browser watched the page");
+        t.diagnostic(
+          "SKIP watching the page in a browser: $PROGRAM_BROWSER isn't set",
+        );
         return "";
       }
       const chrome = await chromium.connectOverCDP(BROWSER);
