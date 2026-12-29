@@ -22,7 +22,7 @@ const GITHUB_IMPORT_ROUTES: readonly Route[] = [
     // The import's row, the act, the first step queued and the newest number kept.
     rows: { read: 60, written: 20 },
     summary:
-      "Copy a GitHub repository's issues here, or have a copy that stopped go on (members:admin, someone with an account): GithubImport.Start. 202 GithubImport.View. 409 has-issues, running, done or other-repository; 422 what GitHub refused, in words; 503 github-limit or github-down. can (1), GitHub (2: through auth, then itself where githost has no app there).",
+      "Copy a GitHub repository's issues here, or have a copy that stopped go on (members:admin, or contents:write for the agent that made the repository; someone with an account): GithubImport.Start. 202 GithubImport.View. 409 has-issues, running, done or other-repository; 422 what GitHub refused, in words; 503 github-limit or github-down. can (1), GitHub (2: through auth, then itself where githost has no app there).",
   },
   {
     aspect: "github-import",
@@ -32,7 +32,7 @@ const GITHUB_IMPORT_ROUTES: readonly Route[] = [
     subrequests: 1,
     rows: { read: 40, written: 15 },
     summary:
-      "Stop the copy (members:admin): what came stays, its token goes, and it can go on later. 200 GithubImport.View; 404 when there's none. can (1).",
+      "Stop the copy (as it's begun): what came stays, its token goes, and it can go on later. 200 GithubImport.View; 404 when there's none. can (1).",
   },
 ];
 

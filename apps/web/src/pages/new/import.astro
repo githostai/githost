@@ -12,7 +12,8 @@ import Icon from "../../components/Icon.astro";
 import PageHeader from "../../components/PageHeader.astro";
 import KeyWhy from "../../components/keys/KeyWhy.astro";
 import Layout from "../../layouts/Layout.astro";
-import { bring, typedIn, type NotBrought, type Typed } from "../../lib/account/bring";
+import { bring } from "../../lib/account/bring";
+import { typedIn, type NotBrought, type Typed } from "../../lib/account/bring-words";
 import { owners as ownersOf } from "../../lib/account/new-repo";
 import { formText } from "../../lib/form";
 import { bringPath, newRepoPath } from "../../lib/format";
@@ -109,7 +110,8 @@ const changed = typed.name !== "" || typed.visibility === "public" || typed.owne
         <li>It's private here unless you choose otherwise.</li>
         <li>A small project takes a minute or two, and a large one longer. You can leave: githost tells you when it's done, or if it stops.</li>
         <li>Its workflows come along, and none of them runs until something changes here.</li>
-        <li>Nobody on GitHub or here is notified.</li>
+        <li>Nobody else hears of it, on GitHub or here.</li>
+        <li>A website that goes online from GitHub stays there as it is. What you change here reaches it only once githost passes it on, and <a href="/docs/start/github#if-it-puts-a-website-online">you can set that up</a>.</li>
       </ul>
       <p class="br-p">Nothing to bring? <a href={newRepoPath()}>Start a new repository</a></p>
     </section>
