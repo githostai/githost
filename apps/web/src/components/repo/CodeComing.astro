@@ -45,7 +45,7 @@ const quiet = code === undefined ? undefined : quietSince(code, Date.now());
       )}
       <slot />
     </div>
-    {href !== undefined ? <div class="set-foot"><Button size="sm" variant={state === "stopped" && admin ? "primary" : undefined} href={href}>{state === "stopped" && admin ? "Try again" : "About this copy"}</Button></div> : <slot name="foot" />}
+    {href !== undefined ? <div class="set-foot"><Button size="sm" variant={state === "stopped" && admin ? "primary" : "default"} href={href}>{state === "stopped" && admin ? "Try again" : "About this copy"}</Button></div> : <slot name="foot" />}
   </section>
 )}
 <style>
