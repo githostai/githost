@@ -404,6 +404,34 @@ function recordYours(
   });
 }
 
+/**
+ * A change an agent handed over conflicts with `base`, for the agent that opened it: ready for it, so it's woken, since
+ * nobody else will mend it (githost#1197). `base` null: it's over, which is no news, and takes back a line it hasn't read.
+ */
+function recordConflict(
+  context: Pick<Repo.Context, "sql" | "entity">,
+  number: number,
+  base: string | null,
+  outbox: Notify.Outbox,
+  at: number,
+): void {
+  const row = IssuesSql.selectRow(context.sql, number);
+  if (row === undefined) return;
+  const state: NotifyState.Change = {
+    now: { conflict: base ?? "" },
+    was: { conflict: "" },
+  };
+  const delivery = quietly(context, row, ".c", state, at);
+  outbox.put(Notify.inboxDest(row.authorId), {
+    type: "inbox/delivery",
+    at,
+    delivery:
+      base === null
+        ? delivery
+        : { ...delivery, reason: "merge_conflict", quiet: false },
+  });
+}
+
 /** A facet of an issue or pull request that's so and is no news, its version this log's newest. */
 function quietly(
   context: Pick<Repo.Context, "sql" | "entity">,
@@ -1416,6 +1444,7 @@ export {
   recordParticipantPage,
   recordTeamPage,
   recordTurn,
+  recordConflict,
   recordYours,
   recordWatcherPage,
   rewriteTeamPage,
