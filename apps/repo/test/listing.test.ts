@@ -2940,14 +2940,28 @@ describe("the owner's listing row", () => {
     expect(await waiting()).toEqual([1]);
     await stands(own[1], "ended");
     expect(await waiting()).toEqual([8, 1]);
-    await stands(own[1], "running");
+    const waitsSince = (at: number) =>
+      within((sql) => {
+        sql.exec(
+          "UPDATE reviews SET waiting_since = ? WHERE repo_id = ? AND number = 8",
+          at,
+          REPO,
+        );
+      });
+    // In conflict, it's its agent's for longer: githost wakes it to mend that.
+    await conflicts(8);
+    expect(await waiting()).toEqual([1]);
+    await waitsSince(now - Listing.TO_MEND_MS - 1000);
+    expect(await waiting()).toEqual([8, 1]);
     await within((sql) => {
       sql.exec(
-        "UPDATE reviews SET waiting_since = ? WHERE repo_id = ? AND number = 8",
-        long + 1,
+        "UPDATE reviews SET pull = ? WHERE repo_id = ? AND number = 8",
+        JSON.stringify({ waitingOn: merger(own[1]) }),
         REPO,
       );
     });
+    await stands(own[1], "running");
+    await waitsSince(long + 1);
     expect(await waiting()).toEqual([8, 1]);
     // As many as can be, among as many as are looked at.
     for (let n = 20; n < 70; n++)
@@ -2956,6 +2970,22 @@ describe("the owner's listing row", () => {
     const used = await routeRows(env.TenantDomain.getByName(T), ask);
     console.log("SAID ROWS, TO MERGE", JSON.stringify(used));
     expect(used.read).toBeLessThanOrEqual(
+      declared(TENANT_ROUTES, "GET", "/agents/said").read,
+    );
+    // And all of them in conflict, with the owner asked to review each.
+    await within((sql) => {
+      sql.exec(
+        "INSERT INTO review_people (repo_id, number, account_id, roles, waiting_since) " +
+          "SELECT repo_id, number, ?, 2, waiting_since FROM reviews WHERE repo_id = ? AND number >= 20",
+        A.person,
+        REPO,
+      );
+    });
+    for (let n = 20; n < 70; n++) await conflicts(n, { reviewState: "none" });
+    expect(await waiting()).toHaveLength(Listing.MAX_TO_MERGE);
+    const inConflict = await routeRows(env.TenantDomain.getByName(T), ask);
+    console.log("SAID ROWS, IN CONFLICT", JSON.stringify(inConflict));
+    expect(inConflict.read).toBeLessThanOrEqual(
       declared(TENANT_ROUTES, "GET", "/agents/said").read,
     );
   });

@@ -236,6 +236,7 @@ export default async function walk(w: Walk): Promise<void> {
   await until("one approved is there", HOURS, true, 4 * MINUTE);
 
   // Something else goes in first.
+  const inFirst = Date.now();
   await Promise.all([
     writes(STRICT, "CELLAR.md", "Keep the door shut.\n"),
     (async () => {
@@ -269,19 +270,24 @@ export default async function walk(w: Walk): Promise<void> {
     "approved and in conflict, it says so, with who mends it",
     HOURS,
     /Approved, but another change went in first.*Ask fair-hours to fix it/,
-    4 * MINUTE,
+    9 * MINUTE,
+  );
+  check(
+    "once its agent has had five minutes to mend it",
+    Date.now() - inFirst >= 5 * MINUTE,
+    Math.round((Date.now() - inFirst) / 1000),
   );
   await says(
     "only asked for a review, it says so and nothing of an approval",
     PLACE,
     /(?<!Approved, but )another change went in first.*Ask fair-place to fix it/i,
-    4 * MINUTE,
+    9 * MINUTE,
   );
   await says(
     "asked about too, its one row says it",
     FOOD,
     /face the gate or the river.*doesn't fit any more/,
-    2 * MINUTE,
+    9 * MINUTE,
   );
   check("and is still one row", (await row(FOOD).count()) === 1);
   await says(

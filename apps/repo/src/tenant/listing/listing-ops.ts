@@ -1068,7 +1068,8 @@ function toMergeOf(
     .filter(
       (p) =>
         p.since <= now - Listing.TO_MERGE_MS ||
-        [p.accountId, ...p.approvers].every(stopped),
+        ((p.conflicts === undefined || p.since <= now - Listing.TO_MEND_MS) &&
+          [p.accountId, ...p.approvers].every(stopped)),
     );
   return readableOf(access, theirs).slice(0, Listing.MAX_TO_MERGE);
 }

@@ -128,6 +128,12 @@ const TO_MERGE_MS = 10 * 60_000;
 const TO_MERGE_AT_REST_MS = 60_000;
 
 /**
+ * How long one that conflicts is its agent's, at rest or not: githost wakes it to mend that (githost#1197), which takes
+ * it a minute or two, and nobody needs to hear of what's mended by then.
+ */
+const TO_MEND_MS = 5 * 60_000;
+
+/**
  * How many of those on a goal the caller set Home's read looks at for MAX_LED it hasn't shown: past MAX_LED and what
  * waits to be looked at, and with room for the ones that wait for the caller or stopped long ago, which have no row there.
  */
@@ -1079,6 +1085,7 @@ export {
   MAX_LED,
   MAX_TO_MERGE,
   TO_MERGE_MS,
+  TO_MEND_MS,
   TO_MERGE_AT_REST_MS,
   MAX_GIVEN,
   MAX_PAGE,
