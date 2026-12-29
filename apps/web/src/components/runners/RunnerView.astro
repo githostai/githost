@@ -127,7 +127,7 @@ const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
   )}
   {update !== null && (
     <div class:list={["flash", "small", "rv-update", update.needed && "flash-attention"]}>
-      <p><strong>{update.title}</strong>{update.why !== null && <>{" "}{update.why}</>}</p>
+      <p><strong>{update.title}</strong>{update.why.map((w) => ` ${w}`)}</p>
       <p>To update it, run the command for how it was installed. Agents at work there carry on.</p>
       <dl>{update.commands.map((c) => <div><dt>{c.on}</dt><dd><code>{c.command}</code></dd></div>)}</dl>
     </div>

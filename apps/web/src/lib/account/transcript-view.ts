@@ -1,5 +1,5 @@
 // A transcript page read for people: the harness's lines parsed into the conversation's rows
-// (lib/transcript.ts), and everything in it that's Markdown (what the agent said, its brief, the
+// (@githost/lib/transcript), and everything in it that's Markdown (what the agent said, its brief, the
 // messages delivered to it) drawn as a status's words are (lib/status-html.ts), whatever the
 // session's goal. A `#n` alone is its goal's repository's; with no goal there, it's left as words.
 //
@@ -11,8 +11,15 @@ import * as IssuesClient from "@githost/repo/issues-client";
 import { onRepo } from "../repo/collab";
 import type { Services } from "../services/request";
 import { statusHtml } from "../status-html";
-import { markdownOf, parse, type Answer, type Row } from "../transcript";
-import type { SubagentRead, TranscriptChunk } from "./sessions";
+import {
+  parse,
+  type Answer,
+  type Row,
+  subagentsRows,
+} from "@githost/lib/transcript";
+import { markdownOf } from "../transcript-page";
+import type { Chunk } from "@githost/rest/conversation";
+import type { SubagentRead } from "./sessions";
 
 /** A chunk of a transcript as the page and its tail show it. */
 export interface TranscriptRows {
@@ -74,20 +81,14 @@ export interface SubagentRows {
 }
 
 /**
- * What a subagent did, read into rows as the conversation it's in is. The pictures it looked at are named there
- * and not kept, and Claude Code's note that it was interrupted is its own, said here in the page's words.
+ * What a subagent did, read into rows as the conversation it's in is. That it was interrupted is said here in the
+ * page's words (`cutOff`).
  */
 export function subagentRows(
   read: SubagentRead,
   home: string | null,
 ): SubagentRows {
-  const rows = parse(read.text).rows.filter(
-    (r) =>
-      r.kind !== "told" || !r.text.startsWith("[Request interrupted by user"),
-  );
-  for (const r of rows)
-    if (r.kind === "tool")
-      r.pictures = r.pictures.map((x) => ({ ...x, id: null }));
+  const rows = subagentsRows(parse(read.text).rows);
   for (const w of markdownOf(rows)) w.set(statusHtml(w.text, { home }));
   return { rows, cutOff: read.state === "cut-off" };
 }
@@ -97,7 +98,7 @@ export function subagentRows(
  * repository, `owner/name`, where a `#n` alone is; null for none.
  */
 export function rowsOf(
-  chunk: TranscriptChunk,
+  chunk: Chunk,
   line: number,
   home: string | null,
 ): TranscriptRows {

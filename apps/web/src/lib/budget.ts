@@ -5,11 +5,11 @@
 import { REQUEST_RETRIES } from "@githost/directory/read";
 
 /**
- * 27, a fixed count far inside the Workers Paid limit. Home sets it, at 25 with the shell's, for a site administrator
+ * 28, a fixed count far inside the Workers Paid limit. Home sets it, at 26 with the shell's, for a site administrator
  * who owns several organizations (lib/home/read.ts), plus what the page's one Reads of the directory may add: found()'s one primary retry, and one late read asked again (d1.ts REQUEST_RETRIES).
  * Each page's own count is held by its ceiling, not by this.
  */
-export const BUDGET = 25 + REQUEST_RETRIES;
+export const BUDGET = 26 + REQUEST_RETRIES;
 
 /**
  * Calls a page may make again, apart from its BUDGET, when a seal is refused for its grant

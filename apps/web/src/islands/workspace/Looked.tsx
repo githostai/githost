@@ -3,7 +3,7 @@
 // address and the same check of who may see them (pages/-/read/picture.ts). githost has one once the turn that looked
 // at it has ended, and its machine says it here sooner, so it's asked for until it's there.
 import { type ReactNode, useEffect, useLayoutEffect, useState } from "react";
-import type { Picture } from "../../lib/transcript";
+import type { Picture } from "@githost/lib/transcript";
 import { PictureOver } from "../PictureOver.tsx";
 
 /** Between looks for one that isn't there yet, and how many: a turn can go on a while after a picture. */

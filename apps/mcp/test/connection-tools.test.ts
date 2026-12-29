@@ -100,7 +100,9 @@ describe("what a person's connection can call", () => {
     // own Claude Code writes those on this connection, and an image it couldn't give was posted broken.
     // 200 more for whom to ask to look at a pull request as it's opened (githost#1016): it was a second call.
     // 200 more for waiting until a commit is live (githost#1138): two fields of `watch`, in a few words.
-    expect(listed.length).toBeLessThan(57_500);
+    // 500 more for finding a word in an agent's conversation, and opening a row, a moment or what a subagent did
+    // (githost#402): the whole log was the only way to read it, which no chat could hold.
+    expect(listed.length).toBeLessThan(58_000);
   });
 });
 

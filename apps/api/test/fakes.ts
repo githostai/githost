@@ -2718,6 +2718,21 @@ async function fakeTenant(
             before: null,
             after: { at: at - 1, by: 1, rank: 0 },
           },
+          // What it was asked before that: its words are its Account's (agent-fakes.ts GET /goal/history).
+          {
+            id: "a2",
+            at: Date.UTC(2026, 11, 2),
+            agentId,
+            kind: "act",
+            act: "act-0",
+            what: "goal",
+            by: { kind: "user", id: 1, owner: null, chain: [] },
+            admin: false,
+            session: null,
+            why: null,
+            before: null,
+            after: { version: 1, state: "working" },
+          },
           // The session that stop ended.
           {
             id: "n4",

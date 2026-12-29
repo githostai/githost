@@ -639,6 +639,7 @@ export type {
   GoalHeard as Heard,
   GoalHears as Hears,
   GoalSetView as SetView,
+  GoalShown as Shown,
   GoalView as View,
   GoalWords as Words,
 };

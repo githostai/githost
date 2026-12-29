@@ -1,7 +1,7 @@
 // What an agent heard between its own words, as its conversation shows it (islands/Transcript.tsx): a run
 // of messages folds into one row that counts them and says who they're from. Someone reads a session for
 // what the agent did and said; a dozen messages from other agents in a row bury it.
-import type { DeliveryPart } from "./transcript.ts";
+import type { DeliveryPart } from "@githost/lib/transcript";
 
 /** How many entries in a row it heard before they fold: fewer read as they are. */
 const RUN = 3;

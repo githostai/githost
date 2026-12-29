@@ -15,7 +15,7 @@ import {
   endedAs,
   parse,
   sentOut,
-} from "../../../apps/web/src/lib/transcript.ts";
+} from "../../../packages/lib/src/transcript.ts";
 
 const byteLength = (text: string): number =>
   new TextEncoder().encode(text).byteLength;
@@ -1004,7 +1004,10 @@ void describe("sending a session's transcript", () => {
     assert.doesNotMatch(w.githost(), /STAYS/);
     const page = (t: string): unknown => {
       const { rows, answers } = parse(t);
-      return { rows: rows.map((r) => ({ ...r, n: 0 })), answers };
+      return {
+        rows: rows.map((r) => ({ ...r, n: 0 })),
+        answers: answers.map((a) => ({ ...a, n: 0 })),
+      };
     };
     const whole = new TextDecoder().decode(await w.dock.read(PATH, 0, 1 << 20));
     assert.deepEqual(page(w.githost()), page(whole));
