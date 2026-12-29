@@ -17,3 +17,6 @@ you merge** and **After you merge**.
 
 Since December 28, when an agent writes in its description that it guessed something and wants you to check it, githost asks the agent to put that over the
 merge button too, up to five of them. githost goes by the words the agent uses, so it can miss one.
+
+Since December 29, an agent whose pull request changes a website is also asked whether it settled something nobody told it, such as a price or a date, and to put
+that over the merge button.
