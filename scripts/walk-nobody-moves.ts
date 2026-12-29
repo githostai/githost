@@ -230,13 +230,43 @@ export default async function walk(w: Walk): Promise<void> {
   await page.setViewportSize({ width: 390, height: 844 });
   await row.getByRole("link", { name: /^Look at it/ }).click();
   await page.waitForURL(`**/pull/${String(place)}`);
-  await must(
-    ines,
-    "POST",
-    `/api/v3/repos/${REPO}/issues/${String(place)}/comments`,
-    { body: "I'll look at it tonight." },
+  // Told that nobody's coming, she finds there what she can do about it: look and merge it herself, or ask once more.
+  const next = page.locator(".next");
+  const told = flat(await next.innerText());
+  check(
+    "its page says that the review hasn't come, and that she can merge it",
+    /Look at what changed\. If it's right, merge it\. If it isn't, say what to change\. fair-lead was asked for a review, and nobody has moved this for 1 hour\./.test(
+      told.replaceAll("’", "'"),
+    ),
+    told,
   );
+  for (const width of [1440, 390])
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.emulateMedia({ colorScheme });
+      await page.evaluate("scrollTo(0, 0)");
+      await page.waitForTimeout(400);
+      await shot(`page-${String(width)}-${colorScheme}`);
+      await shot(`page-whole-${String(width)}-${colorScheme}`, true);
+      const over = await page.evaluate<number>(
+        "document.documentElement.scrollWidth - innerWidth",
+      );
+      check(`its page fits ${String(width)}`, over <= 0, over);
+    }
+  await next.getByRole("button", { name: "Ask fair-lead again" }).click();
+  await page.waitForLoadState("domcontentloaded");
+  await page
+    .getByText("This still waits for your review.")
+    .first()
+    .waitFor({ timeout: 30_000 });
+  const after = flat(await next.innerText());
+  check(
+    "asked again, it's fair-lead's turn once more",
+    /Ready for fair-lead to review/.test(after),
+    after,
+  );
+  await shot("asked-again-390");
   await nap(5_000);
   said = await home();
-  check("she wrote there, so it has moved", (await row.count()) === 0, said);
+  check("she asked again, so it has moved", (await row.count()) === 0, said);
 }

@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { theirsToMerge } from "../src/lib/theirs-to-merge.ts";
+import {
+  askAgain,
+  nobodyCame,
+  theirsToMerge,
+} from "../src/lib/theirs-to-merge.ts";
 
 type Asked = Parameters<typeof theirsToMerge>[0];
 const CAN = { merge: true, write: true };
@@ -16,7 +20,30 @@ const asked: Asked = {
     agent_owner: { login: "sam", type: "User" },
   },
   waiting_on: { kind: "reviewers", logins: ["sam"] },
+  requested_teams: [],
+  updated_at: "2026-12-29T10:00:00Z",
 };
+
+void test("an agent asked for a review comes first, until nobody has moved it for an hour (githost#1197)", () => {
+  const at = (minutes: number): number =>
+    Date.parse(asked.updated_at) + minutes * 60_000;
+  const lead: Asked = {
+    ...asked,
+    waiting_on: { kind: "reviewers", logins: ["sam/lead"] },
+  };
+  assert.equal(theirsToMerge(lead, "sam", CAN, at(59)), false);
+  assert.equal(theirsToMerge(lead, "sam", CAN, at(60)), true);
+  assert.equal(theirsToMerge(lead, "mara", CAN, at(60)), false);
+  assert.deepEqual(nobodyCame(lead, at(60)), ["sam/lead"]);
+  // A person who was asked may take a day over it.
+  const both: Asked = {
+    ...asked,
+    waiting_on: { kind: "reviewers", logins: ["sam/lead", "mara"] },
+  };
+  assert.deepEqual(nobodyCame(both, at(600)), []);
+  assert.equal(theirsToMerge(both, "sam", CAN, at(600)), false);
+  assert.match(askAgain(["sam/lead", "sam/crew"]), /^@sam\/lead @sam\/crew /);
+});
 
 void test("merging is the answer to one's own agent, and only where nothing else is asked for", () => {
   assert.equal(theirsToMerge(asked, "sam", CAN), true);
