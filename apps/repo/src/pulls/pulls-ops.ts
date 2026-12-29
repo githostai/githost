@@ -373,6 +373,34 @@ function authorsMove(
     : null;
 }
 
+/**
+ * The head whose conflict with the base `row`'s author, an agent, has been told of, as it now stands (githost#1197). Once
+ * its change is approved, or somebody is asked to review it, an agent thinks it's done, and another merge can make it one
+ * nobody can merge: it's told then, or by the approval or request of one that conflicts already. One nobody was asked
+ * about is still being worked on, so a busy repository's merges don't wake its author.
+ *
+ * Once for a head, however many merges leave it so; pushed again and still in conflict, it's told again, since it thinks
+ * it mended that. While nobody knows whether it merges, as just after the base moved, what it was told stands.
+ */
+function toldConflict(
+  sql: SqlStorage,
+  row: PullsSql.PullRow,
+  authorId: Repo.AccountId,
+  waits: Pulls.WaitingOn,
+): Repo.Oid | undefined {
+  if (waits.kind === "nobody" || !isAgentId(authorId)) return undefined;
+  const told = PullsSql.toldConflictOf(row.waitingOn);
+  const known = row.factsHead === row.headOid;
+  if (known && row.mergeable === "clean") return undefined;
+  if (!known || row.mergeable !== "conflicting" || row.draft !== 0) return told;
+  const handedOver = (): boolean => {
+    if (row.decision !== "none") return row.decision === "approved";
+    const { accounts, teams } = PullsSql.selectReviewers(sql, row.number);
+    return accounts.length + teams.length > 0;
+  };
+  return told !== row.headOid && handedOver() ? row.headOid : told;
+}
+
 /** Whose review made `move` the author's: the newest that stands for it (decide's own read). */
 const movedBy = (
   sql: SqlStorage,
@@ -388,7 +416,8 @@ const movedBy = (
  * Everyone asked to review hears whether it's the author's move when that changes, and one just
  * `asked` while it is, so what's ready for them follows (NotifyRecord.recordTurn). So do those whose
  * review the author's answer hands back to them (selectAnswerable), though not when it passes to
- * whoever merges it. Its author hears when what they have to do next changes (authorsMove).
+ * whoever merges it. Its author hears when what they have to do next changes (authorsMove), and an agent when a
+ * change it handed over can't be merged any more (toldConflict).
  */
 function nextWaiting(
   access: Repo.ContextAccess,
@@ -403,11 +432,26 @@ function nextWaiting(
   });
   const yours = authorsMove(access, row, waits);
   const by = yours === null ? null : movedBy(context.sql, row, yours);
+  const { authorId } = mustIssueRow(access, number);
+  const conflict = toldConflict(context.sql, row, authorId, waits);
   const next: Pulls.StoredWaitingOn = {
     ...waits,
     ...(yours === null ? {} : { yours }),
     ...(by === null ? {} : { yoursBy: by }),
+    ...(conflict === undefined ? {} : { conflict }),
   };
+  if (conflict !== PullsSql.toldConflictOf(row.waitingOn)) {
+    const now = Date.now();
+    ReplicationOps.batched(context, now, (outbox) => {
+      NotifyRecord.recordConflict(
+        context,
+        number,
+        conflict === undefined ? null : row.baseRef,
+        outbox,
+        now,
+      );
+    });
+  }
   const before = PullsSql.authorsMoveOf(row.waitingOn);
   if (yours !== before.move || by !== before.by) {
     const now = Date.now();

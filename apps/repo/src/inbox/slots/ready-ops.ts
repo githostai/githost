@@ -110,7 +110,7 @@ function mentionsIn(
  * What was asked of the owner on these issues and pull requests, read or not: a list of agents waiting for an
  * answer quotes the question until it's answered, and reading a mention ends it as something ready
  * (githost#666). `messages`: those they were sent, by id, for one that asked in a message; none for a token narrowed
- * to repositories. A row by its key for each, at most MAX_ASKED of either, and for a message two more: when they last
+ * to repositories. A row by its key for each, two for one named as the other kind, at most MAX_ASKED of either, and for a message two more: when they last
  * wrote to its sender, and when they read it.
  */
 function asked(
@@ -140,12 +140,17 @@ function asked(
                 ];
           }),
     asked: on.flatMap((o) => {
-      const row = SlotsSql.selectAsked(
-        sql,
-        `${String(o.repoId)}|${o.type}|${String(o.number)}`,
-        o.repoId,
-        scope,
-      );
+      const lineOf = (type: Inbox.AskedOn["type"]) =>
+        SlotsSql.selectAsked(
+          sql,
+          `${String(o.repoId)}|${type}|${String(o.number)}`,
+          o.repoId,
+          scope,
+        );
+      // A repository numbers both together, and what an agent waits on calls either an issue: a question asked on a pull
+      // request had no words on Home (githost#1197).
+      const row =
+        lineOf(o.type) ?? lineOf(o.type === "Issue" ? "PullRequest" : "Issue");
       if (row === undefined) return [];
       const mentions = mentionsIn(row, "all");
       const now = SlotsSql.heldOf(row.now);

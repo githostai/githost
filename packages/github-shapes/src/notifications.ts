@@ -71,6 +71,8 @@ export type ChangeFacts =
       readonly kind: "reviewed";
       readonly verdict: "approved" | "changes_requested" | "commented";
     }
+  /** A change the agent handed over can't be merged any more: it conflicts with `base` (githost#1197). */
+  | { readonly kind: "conflict"; readonly base: string }
   /** A merge the agent had arranged here was put down when `by` stopped it. */
   | {
       readonly kind: "merge_off";
@@ -715,6 +717,15 @@ export const REASONS = {
     tier: "ready_for_you",
     addressed: true,
     settle: "comment",
+    told: false,
+  },
+  // A change an agent handed over (approved, or a review asked for) conflicts with its base (githost#1197). It thought it
+  // was done, and nobody else mends it. A plugin that doesn't know the name says it as written here.
+  merge_conflict: {
+    github: false,
+    tier: "ready_for_you",
+    addressed: false,
+    settle: "file",
     told: false,
   },
   // A build of the reader's own work failed.
@@ -1450,6 +1461,8 @@ function changeOf(
       return c.verdict === "commented"
         ? "reviewed"
         : c.verdict.replace(/_/g, " ");
+    case "conflict":
+      return "conflicts with " + c.base;
     case "merge_off":
       return c.what === "auto_merge"
         ? "auto-merge turned off when " + c.by + " stopped you"

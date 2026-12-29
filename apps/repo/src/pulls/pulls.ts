@@ -206,6 +206,8 @@ interface PullStoredWaitingOn extends PullWaitingOn {
   readonly yours?: PullAuthorsMove;
   /** Whose review made it the author's: the newest that stands for it. */
   readonly yoursBy?: Repo.AccountId;
+  /** The head whose conflict with the base its author, an agent, was told of (githost#1197). */
+  readonly conflict?: Repo.Oid;
 }
 
 /** The reviews' outcome so far: the decisive verdict at the current head, else whether any spoke. */

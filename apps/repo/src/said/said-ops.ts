@@ -345,7 +345,7 @@ function landedOf(
 }
 
 /**
- * Of `numbers`, how the first Said.MAX_MERGE_STATES approved pull requests stand against their base's rules. An archived
+ * Of `numbers`, how the first Said.MAX_MERGE_STATES pull requests that are approved or conflict stand against their base's rules. An archived
  * repository merges nothing. A subrequest where a rule wants approvals, whose givers' roles are the Tenant's to say.
  */
 async function mergeStates(
@@ -354,7 +354,13 @@ async function mergeStates(
 ): Promise<ReadonlyMap<number, Merge.MergeableState>> {
   const { sql, entity } = access.context;
   const approved = numbers
-    .filter((n) => PullsSql.selectRow(sql, n)?.decision === "approved")
+    .filter((n) => {
+      const pull = PullsSql.selectRow(sql, n);
+      return (
+        pull?.decision === "approved" ||
+        (pull?.mergeable === "conflicting" && pull.factsHead === pull.headOid)
+      );
+    })
     .slice(0, Said.MAX_MERGE_STATES);
   if (approved.length === 0) return new Map();
   if (entity.settings.archived)
@@ -366,6 +372,25 @@ async function mergeStates(
       MergeOps.standing(access, n, reviewers).mergeableState,
     ]),
   );
+}
+
+/** Where a pull request with a merge state is, and when `reader` last commented there. */
+function mergeOf(
+  sql: SqlStorage,
+  number: number,
+  reader: number | null,
+): Said.MergeOf | undefined {
+  const pull = PullsSql.selectRow(sql, number);
+  if (pull === undefined) return undefined;
+  const wrote =
+    reader === null
+      ? undefined
+      : IssuesSql.selectCommentedAt(sql, number, reader);
+  return {
+    head: pull.headOid,
+    base: pull.baseRef.replace(/^refs\/heads\//, ""),
+    ...(wrote === undefined ? {} : { wroteByYou: wrote }),
+  };
 }
 
 /**
@@ -470,7 +495,10 @@ function issues(
     ...lefts.get(number),
     ...changes.get(number),
     ...(open.has(number) && states.has(number)
-      ? { mergeState: states.get(number) }
+      ? {
+          mergeState: states.get(number),
+          mergeOf: mergeOf(sql, number, reader),
+        }
       : {}),
     ...(since === undefined || now.isPull || !first.has(number)
       ? {}

@@ -1,0 +1,29 @@
+---
+/**
+ * One press on Home that a pull request's own page would take (githost#1197): asking its author to mend what's in the
+ * way, or bringing its branch up to date. It lands on that page, which says what came of it.
+ *
+ * @example <SendThere to="/mara/bakery/pull/3" sends={{ action: "comment", body: "…" }}>Ask bun-hand to fix it</SendThere>
+ */
+import type { Sends } from "../../lib/home/waiting";
+import Button from "../Button.astro";
+import SendId from "../SendId.astro";
+
+interface Props {
+  /** The pull request's page. */
+  to: string;
+  sends: Sends;
+}
+const { to, sends } = Astro.props;
+---
+<form method="post" action={to} data-live-key="act">
+  <input type="hidden" name="action" value={sends.action} />
+  <input type="hidden" name="at" value="merge" />
+  {sends.action === "comment"
+    ? <><SendId /><input type="hidden" name="body" value={sends.body} /></>
+    : <><input type="hidden" name="head" value={sends.head} /><input type="hidden" name="method" value="merge" /></>}
+  <Button type="submit" size="sm"><slot /></Button>
+</form>
+<style>
+  form { margin: 0; }
+</style>

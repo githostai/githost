@@ -93,11 +93,11 @@ const REFUSED = {
 void test("up isn't at work: between turns it says what its goal and its own work say", () => {
   assert.deepEqual(says(read(IN_TURN)), ["Working", 300]);
   assert.deepEqual(says(read(BETWEEN)), ["Resting", 300]);
-  assert.deepEqual(says(read(BETWEEN, { goal: IDLE })), ["Goal not done", 300]);
+  assert.deepEqual(says(read(BETWEEN, { goal: IDLE })), ["Goal open", 300]);
   // It has had a turn since its goal went idle: counted from that turn's end, asleep since or not.
   const again = usage("idle", 700);
   assert.deepEqual(says(read(session({ usage: again }), { goal: IDLE })), [
-    "Goal not done",
+    "Goal open",
     700,
   ]);
   assert.deepEqual(
@@ -106,7 +106,7 @@ void test("up isn't at work: between turns it says what its goal and its own wor
         goal: IDLE,
       }),
     ),
-    ["Goal not done", 700],
+    ["Goal open", 700],
   );
   assert.deepEqual(says(read(IN_TURN, { goal: IDLE })), ["Working", 300]);
   // Written to since, the page is waiting to see it go on.
@@ -154,7 +154,7 @@ void test("what it waits for: a command by its own time, or whatever else its tu
   const server = { ...own({ started }), goal: IDLE };
   assert.deepEqual(says(server), ["Running a command", 280]);
   const idle = { kind: "idle", since: 300 } as const;
-  assert.deepEqual(says({ ...server, resting: idle }), ["Goal not done", 300]);
+  assert.deepEqual(says({ ...server, resting: idle }), ["Goal open", 300]);
   const review = {
     kind: "review",
     words: "for a review",

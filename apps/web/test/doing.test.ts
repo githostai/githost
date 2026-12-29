@@ -128,7 +128,7 @@ void test("the row says who waits for its person first, also in a codespace that
         state: "asleep",
       }),
     ),
-    ["Goal not done", true, "target attention"],
+    ["Goal open", true, "target attention"],
   );
   // So does one that waits for their review, though it asked nothing.
   assert.deepEqual(
