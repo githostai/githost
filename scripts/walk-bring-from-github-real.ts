@@ -197,11 +197,15 @@ export default async function walk({
     await waits.waitFor({ timeout: WAIT_MS }).catch(() => undefined);
     const said = (await page.locator("main").innerText()).replace(/\s+/g, " ");
     check(
-      "GitHub's own limit: the page says it waits, and until when",
-      (await waits.isVisible()) && said.includes("This goes on by itself"),
+      "GitHub's own limit: the page says it waits, until when, and that it may again",
+      (await waits.isVisible()) &&
+        said.includes("This goes on by itself") &&
+        said.includes("may have to wait again"),
       said.slice(0, 1500),
     );
     await shot("limit", true);
+    await page.goto(`${base}/mara/${LIMIT.split("/")[1] ?? LIMIT}`);
+    await shot("limit-front");
     // The next project's form, with nothing left of the hour.
     await page.goto(`${base}/new/import`);
     await page
