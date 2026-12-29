@@ -33,8 +33,8 @@ const quiet = code === undefined ? undefined : quietSince(code, Date.now());
           <h2 id="cc-h">{words.now}</h2>
           {code.step !== "asking" && <progress class="cc-bar" aria-labelledby="cc-h" max="100" value={code.step === "checking" ? undefined : share}></progress>}
           <p class="cc-p">{words.more}</p>
-          {quiet !== undefined && <p class="cc-p cc-quiet">Nothing new <Time at={quiet} format="lasting" />. If that goes on, stop it and try again.</p>}
-          <p class="cc-p">Next come the issues, pull requests and releases of <a href={`https://github.com/${repository}`}>{repository}</a>. You can close this page: githost tells you when it's done, or if it stops.</p>
+          {quiet !== undefined && <p class="cc-p cc-quiet">Nothing new <Time at={quiet} format="lasting" />. githost goes on trying by itself, and stops if it has to give up.</p>}
+          <p class="cc-p">Next come the issues, pull requests and releases of <a href={`https://github.com/${repository}`}>{repository}</a>. You can close this page: githost tells you when it's done, or if it stops, with why.</p>
         </>
       ) : (
         <>
