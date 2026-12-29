@@ -69,6 +69,7 @@ import { suspensionShape } from "@githost/rest/suspensions";
 import { agentWords, agoWords, iso, loginOf } from "./collab-kit.ts";
 import { isConnector } from "../caller/caller.ts";
 import { budgetView } from "./session-tools.ts";
+import { CODE_PURPOSE, readCode } from "./code-tools.ts";
 import {
   READ,
   badArguments,
@@ -452,6 +453,41 @@ function roleOf(
   if (program === undefined || !REPO.test(program))
     return "a role needs its program: owner/name, or a goal in it";
   return { program, role };
+}
+
+/**
+ * A `role` that's a permission's name, as `write` is, where its program has no such file: what the caller meant is the
+ * access its agent has, which another argument gives (githost/githost#1187). Null where there's nothing to say; 1 call,
+ * for those names alone.
+ */
+async function accessMeant(
+  ctx: ToolContext,
+  role: Session.StartBody["role"],
+): Promise<string | null> {
+  if (role === undefined || role === null || !isRole(role.role)) return null;
+  const [owner = "", name = ""] = role.program.split("/");
+  const file = role.role + ".md";
+  const tree = await readCode(
+    ctx,
+    { owner, name },
+    "tree",
+    { path: "roles", recursive: false, limit: 500 },
+    "start_agent",
+  );
+  if ("entries" in tree && tree.entries.some((e) => e.name === file))
+    return null;
+  return (
+    "role names the guide an agent reads, a file under roles/, and there's no roles/" +
+    file +
+    " you can read in " +
+    role.program +
+    ". Nothing was started. If you meant the access it has there, leave role out: a new agent gets it in new, as " +
+    '{"repositories": ["' +
+    role.program +
+    '"], "role": "' +
+    role.role +
+    '"}, and one you have already with set_access'
+  );
 }
 
 /** The ids a session names. */
@@ -1622,10 +1658,10 @@ const startAgent: Tool = {
   ),
   annotations: { title: "Start an agent", ...WRITE_ONCE },
   purpose: "session",
-  otherPurposes: ["agents", "reads", "keys"],
-  // Making it (its repositories' read, its creation) or the directory read, its keys (MAX_KEYS), the start, and
-  // keeping where it runs.
-  bound: 4 + MAX_KEYS,
+  otherPurposes: ["agents", "reads", "keys", CODE_PURPOSE],
+  // Whether a role named as a permission is a file, making it (its repositories' read, its creation) or the directory
+  // read, its keys (MAX_KEYS), the start, and keeping where it runs.
+  bound: 5 + MAX_KEYS,
   write: true,
   async handler(a, ctx) {
     const goal = goalOf(a);
@@ -1654,6 +1690,8 @@ const startAgent: Tool = {
     if (typeof making === "string") return badArguments(making);
     const keys = keysIn(a, ctx);
     if (typeof keys === "string") return badArguments(keys);
+    const meant = await accessMeant(ctx, role);
+    if (meant !== null) return badArguments(meant);
     const newOne =
       making === null ? null : await makeAgent(ctx, making, runner);
     const report = newOne ?? (await reportOf(ctx, a));
@@ -2384,8 +2422,9 @@ const renewAgent: Tool = {
   ),
   annotations: { title: "Renew an agent", ...WRITE_ONCE },
   purpose: "session",
-  // The directory read, the renew.
-  bound: 2,
+  otherPurposes: [CODE_PURPOSE],
+  // Whether a role named as a permission is a file, the directory read, the renew.
+  bound: 3,
   write: true,
   async handler(a, ctx) {
     const goal = goalOf(a);
@@ -2403,6 +2442,8 @@ const renewAgent: Tool = {
       typeof a.keep_conversation !== "boolean"
     )
       return badArguments("keep_conversation: true or false");
+    const meant = await accessMeant(ctx, role);
+    if (meant !== null) return badArguments(meant);
     const report = await reportOf(ctx, a);
     if (!isReport(report)) return report;
     const renewed = await ctx.call("auth", (token) =>
