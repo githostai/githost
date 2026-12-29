@@ -27,7 +27,7 @@ One command, `pnpm selfhost`, creates what an instance needs and deploys it.
 Cloudflare protects you from, and what it doesn't.
 
 **From a day after you set it up, it asks GitHub about once a day whether there's a newer githost,** so it can tell you
-about a security fix. GitHub can see your site's domain. [What it asks, and how to turn it off](upgrading.md#hear-of-a-newer-version).
+about a security fix, and once an hour whether there's a newer `githost-runner`. GitHub can see your site's domain. [What it asks, and how to turn it off](upgrading.md#hear-of-a-newer-version).
 
 ## Run it on your own machine
 

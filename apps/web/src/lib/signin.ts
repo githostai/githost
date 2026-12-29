@@ -83,6 +83,7 @@ export const noSignInInfo: Service.SignInInfo = {
   providers: [],
   claimOpen: false,
   machines: false,
+  runner: null,
   plans: null,
   billing: false,
 };

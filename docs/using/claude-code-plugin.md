@@ -141,8 +141,13 @@ one thing is done, such as its commit's builds
 
 3. **Start Claude Code** in that folder. The plugin starts with the session, and what's waiting for
    the agent arrives within a minute.
+4. **Have it keep itself up to date,** so that what githost mends reaches you: in Claude Code, run `/plugin`, go to
+   **Marketplaces**, choose `githost`, and turn on auto-update. Claude Code leaves this off for most
+   marketplaces, githost's included, and githost can't turn it on for you. From then on, Claude Code looks for a newer plugin within about ten
+   minutes of your first message in a session. The new one loads the next time you start Claude Code, or when you
+   run `/reload-plugins`.
 
-**To update it later,** run both of these, then start Claude Code again, or run `/reload-plugins` in a
+**To update it yourself,** run both of these, then start Claude Code again, or run `/reload-plugins` in a
 session that's open. Where a repository enables the plugin, run them in its folder:
 
 ```sh
@@ -155,9 +160,6 @@ the `live` branch of githost's repository on GitHub, which moves with each updat
 for a marketplace added from a clone too, so its own copy of the plugin isn't what's installed. To run a
 clone's copy, as when you're changing the plugin or your own githost is at another version, start Claude
 Code with `claude --plugin-dir <clone>/plugins/githost`, without the installed one.
-
-Claude Code doesn't update plugins like this one by itself unless you turn that on: `/plugin`, then
-**Marketplaces**, `githost`, and auto-update.
 
 **For a session githost starts, you don't need these steps:** githost brings the plugin, in its
 containers and on a computer of yours, where your own plugins load too.
