@@ -149,6 +149,7 @@ import * as TenantProjectsToldOps from "./projects/tenant-projects-told-ops.ts";
 import * as Projects from "../projects/projects.ts";
 import * as BlocksOps from "./blocks/blocks-ops.ts";
 import * as BlocksSql from "./blocks/blocks-sql.ts";
+import * as BlocksTell from "./blocks/blocks-tell.ts";
 import * as OrgGoneOps from "./org-gone-ops.ts";
 import * as OrgStandsSql from "./org-stands/org-stands-sql.ts";
 import { routeOrgHooks } from "./org-hooks/org-hooks-http.ts";
@@ -1121,6 +1122,7 @@ class TenantDomain extends DurableObject<Env> {
     // On new code, what ingest refused is taken again (a deploy may have fixed why).
     RefusedReplayOps.woke(this.context, RefusedReplayOps.codeOf(this.context));
     OwnersOps.queueAt(this.context, Date.now());
+    BlocksTell.queueUntold(this.context);
     // Its limits, and what settles what they ease, or neither.
     const { context } = this;
     context.storage.transactionSync(() =>

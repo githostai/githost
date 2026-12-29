@@ -5,6 +5,7 @@
 // when it changes a rule input, so every older cached signature misses.
 import { failureLine } from "@githost/lib/failure-line";
 import * as BlocksSql from "../blocks/blocks-sql.ts";
+import * as BlocksTell from "../blocks/blocks-tell.ts";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Principal, Token as ClaimsToken } from "@githost/lib/claims";
 import type * as Usage from "../usage/usage.ts";
@@ -1212,7 +1213,7 @@ function joinAs(
   const current = ReachSql.selectMember(context.sql, accountId);
   const invite = ReachSql.removeOrgInvitationOf(context.sql, accountId);
   if (invite !== undefined) ViewsOps.uninvited(context, accountId, invite, now);
-  BlocksSql.remove(context.sql, accountId);
+  if (BlocksSql.remove(context.sql, accountId)) BlocksTell.queueUntold(context);
   const row = ReachSql.putMember(context.sql, accountId, memberRole);
   OwnersOps.queueAt(context, now);
   queueDemoted(context, accountId, current?.role, memberRole, now);

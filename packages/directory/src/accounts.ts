@@ -606,7 +606,7 @@ const UNUSED =
   ")";
 
 /**
- * Take person `id` out of the directory, with their tenant and the old logins that led to them, so
+ * Take person `id` out of the directory, with their tenant, whom they blocked and the old logins that led to them, so
  * the login can be claimed again: only while they hold nothing (AccountHeld), decided in the
  * statements that delete. Undefined once they're gone, by this call or one before it, so it can be
  * sent again; else what they hold. The id is never given to anyone else. One subrequest.
@@ -616,7 +616,7 @@ export async function removeUnusedPerson(
   id: number,
 ): Promise<AccountHeld | undefined> {
   const of = "IN (SELECT id FROM accounts WHERE " + UNUSED + ")";
-  const [, , , , [left]] = await write(w, [
+  const [, , , , , [left]] = await write(w, [
     statement<never[]>({
       sql: "DELETE FROM owner_redirects WHERE account_id " + of,
       params: [id],
@@ -629,7 +629,11 @@ export async function removeUnusedPerson(
       sql: "DELETE FROM account_tenants WHERE id " + of,
       params: [id],
     }),
-    // Last of the four: the others find the account by it.
+    statement<never[]>({
+      sql: "DELETE FROM blocks WHERE owner_id " + of,
+      params: [id],
+    }),
+    // Last of the five: the others find the account by it.
     statement<never[]>({
       sql: "DELETE FROM accounts WHERE " + UNUSED,
       params: [id],

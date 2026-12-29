@@ -76,13 +76,14 @@ export async function setOrgOwners(
 }
 
 /**
- * An organization removed for good (githost/githost#862): what's kept here of its owners, of its Projects'
- * numbers, and the counts of its Projects and repositories. Its account's row stays (accounts.ts releaseLogin). One subrequest.
+ * An organization removed for good (githost/githost#862): what's kept here of its owners, of whom it
+ * blocked, of its Projects' numbers, and the counts of its Projects and repositories. Its account's row stays (accounts.ts releaseLogin). One subrequest.
  */
 export async function releaseOrg(w: Writer, orgId: number): Promise<void> {
   await write(w, [
     { sql: "DELETE FROM org_owners WHERE org_id = ?", params: [orgId] },
     { sql: "DELETE FROM org_owners_told WHERE org_id = ?", params: [orgId] },
+    { sql: "DELETE FROM blocks WHERE owner_id = ?", params: [orgId] },
     { sql: "DELETE FROM project_numbers WHERE owner_id = ?", params: [orgId] },
     { sql: "DELETE FROM project_counts WHERE owner_id = ?", params: [orgId] },
     { sql: "DELETE FROM repo_counts WHERE owner_id = ?", params: [orgId] },
