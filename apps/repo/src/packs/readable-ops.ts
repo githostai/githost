@@ -53,7 +53,8 @@ type ShownBy = Pick<Repo.Val, "repoId" | "visibility">;
 /**
  * The roots a clone may reach: what the advertisement
  * shows (git-sql.ts selectAdvertised), every ref but review refs, and the heads of pull requests
- * whose head is here, but not one a removal let go of. Every other root only keeps what it reaches: kept tips, review refs, other
+ * whose head is here, but not one a removal let go of, nor one whose commits came from GitHub after the
+ * project's own (commits_apart), which would make every clone carry them. Every other root only keeps what it reaches: kept tips, review refs, other
  * pulls' heads, bases and merge commits, the queue, drafts, objects made through
  * the API. Nor, in a public repository, is saved work (refs.ts isEnded): git never signs in to one, so
  * nearly every clone of it is a stranger's, who isn't shown it. Reclaim copies
@@ -65,7 +66,7 @@ type ShownBy = Pick<Repo.Val, "repoId" | "visibility">;
  */
 const visibleQueries = ({ repoId, visibility }: ShownBy): readonly string[] => [
   ...(visibility === "public" ? RefsSql.PUBLIC_ROOTS : RefsSql.SHOWN_ROOTS),
-  `SELECT rowid AS k, head_oid AS oid FROM pulls WHERE +head_repo_id = ${String(Math.trunc(repoId))} AND let_go_at IS NULL`,
+  `SELECT rowid AS k, head_oid AS oid FROM pulls WHERE +head_repo_id = ${String(Math.trunc(repoId))} AND let_go_at IS NULL AND commits_apart = 0`,
 ];
 
 /**

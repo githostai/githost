@@ -20,6 +20,7 @@ import {
   quietSinceAsked,
   saidNotYet,
   stillWithYou,
+  toMergeReadable,
   unaskedReadable,
   openedIsDone,
   answeredYet,
@@ -766,6 +767,10 @@ void test("one githost has never started is told apart from one that's only quie
   assert.equal(unstarted({ spend }), true);
   // Told what to do and waiting for a sign-in to Claude, it hasn't started either (githost#388).
   assert.equal(unstarted({ ...held("working"), goal: null }), true);
+  // Its home knows that a start of its waits for a way to run, so nothing has to be guessed (githost#1194).
+  const trying = { cause: "no-way-to-run", since: 5, until: null } as const;
+  assert.equal(one({ ...never, trying })?.noWay, true);
+  assert.equal(one({ ...never })?.noWay, false);
   // It ran, spoke, spent or stopped on its goal; or the reader isn't told whether it did.
   assert.equal(unstarted({ spend: { ...spend, spent: 1 } }), false);
   assert.equal(unstarted({ ...held("idle"), goal: null }), false);
@@ -1897,6 +1902,46 @@ void test("one that left something to look at takes no place from the others, an
   // The reader asked for changes since: it's the agent's again.
   assert.equal(now({ changesByYou: 20 }), null);
   assert.equal(now({ changesByYou: 5 })?.number, 1);
+});
+
+void test("an approved change waits for a Merge only while its repository would let it in (githost#1197)", () => {
+  const change = {
+    accountId: 1,
+    approvers: [2],
+    repoId: 5,
+    number: 1,
+    title: "Tides",
+    since: 10,
+  };
+  const names = new Map([[5, "geo/orbit"]]);
+  const at = (now: object | null) =>
+    toMergeReadable(
+      [change],
+      names,
+      new Map([
+        [
+          "geo/orbit#1",
+          now === null
+            ? null
+            : {
+                repo: "geo/orbit",
+                title: "Tides, renamed",
+                isPull: true,
+                state: "open",
+                ...now,
+              },
+        ],
+      ]),
+    ).map((p) => `${p.repo} ${p.title}`);
+  for (const mergeState of ["clean", "unstable", "unknown"])
+    assert.deepEqual(at({ mergeState }), ["geo/orbit Tides, renamed"]);
+  for (const mergeState of ["blocked", "behind", "dirty", "draft"])
+    assert.deepEqual(at({ mergeState }), [], mergeState);
+  assert.deepEqual(at({ state: "merged", closedAt: 20 }), []);
+  // Out of the reader's sight; and where its repository didn't answer, what their account was told stands.
+  assert.deepEqual(at(null), []);
+  assert.deepEqual(toMergeReadable([change], new Map(), new Map()), []);
+  assert.equal(toMergeReadable([change], names, new Map()).length, 1);
 });
 
 void test("what the viewer sent back stays, whoever leads its agent, until it says again that it's done (githost#1142)", () => {

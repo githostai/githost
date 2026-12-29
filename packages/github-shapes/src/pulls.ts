@@ -260,7 +260,11 @@ export interface ReviewThreadFacts {
   readonly threadId: number;
   readonly pull: number;
   readonly path: string;
-  readonly resolved: { readonly at: number; readonly by: ActorFacts } | null;
+  /** `at` is null for one resolved on GitHub before it was copied here, which says nothing of when. */
+  readonly resolved: {
+    readonly at: number | null;
+    readonly by: AuthorFacts;
+  } | null;
   readonly outdated: boolean;
   readonly comments: readonly ReviewCommentFacts[];
 }

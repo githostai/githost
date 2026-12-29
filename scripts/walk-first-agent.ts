@@ -94,13 +94,15 @@ export default async function walk(w: Walk): Promise<void> {
   await page.waitForURL(/\/agents\/ines\/tide-reader/);
 
   await homeSays(
-    "Home says the agent hasn't started, and leads to what it should do",
-    /^tide-reader hasn't started yet\. .*It hasn't started, and may need something from you\. Say what it should do/,
+    "Home says the agent hasn't started, and leads to its page",
+    /^tide-reader hasn't started yet\. .*It hasn't started, and may need something from you\. See what it needs/,
   );
   await shots("first-agent");
   await page
-    .getByRole("link", { name: /^Say what it should do\s*: tide-reader/ })
+    .getByRole("link", { name: /^See what it needs\s*: tide-reader/ })
     .click();
+  await page.waitForURL(/\/agents\/ines\/tide-reader/);
+  await page.getByRole("link", { name: "Set one up" }).click();
   await page.waitForURL(/start=1/);
   check(
     "the press opens the box that asks",
@@ -123,8 +125,9 @@ export default async function walk(w: Walk): Promise<void> {
   check("Start can be pressed already", await start.isEnabled());
   const hint = await form.locator("[data-sf-spend]").innerText();
   check(
-    "the budget says nobody is billed by a way that isn't set up",
-    !hint.includes("bills"),
+    "the budget says who bills for each way, and that it's a limit",
+    hint.includes("With an API key, Anthropic bills you") &&
+      hint.includes("the agent stops after this much work"),
     hint,
   );
   await shots("ways");
@@ -351,7 +354,50 @@ export default async function walk(w: Walk): Promise<void> {
   );
   await shots("asked");
 
-  // The key saved in a page beside this one, which says who starts.
+  // Home knows what it waits for, and that it's hers to give (githost#1194).
+  const NO_WAY = /It can't start yet: it has no way to use Claude\./;
+  const BOTH =
+    /^2 agents can't start yet: they have no way to use Claude\. .*Then they start by themselves\./;
+  const atHome = await context.newPage();
+  const homeOf = async (want: (saw: string) => boolean): Promise<string> => {
+    let saw = "";
+    for (let i = 0; i < 30; i++) {
+      await atHome.goto(`${base}/`);
+      saw = (await atHome.locator("main").first().innerText())
+        .replace(/\s+/g, " ")
+        .replaceAll("’", "'");
+      if (want(saw)) break;
+      await atHome.waitForTimeout(1_000);
+    }
+    return saw;
+  };
+  // Its row says so first, and what its person has to do a moment later.
+  const waitsAtHome = await homeOf((saw) => NO_WAY.test(saw) && BOTH.test(saw));
+  check(
+    "Home says that it can't start yet, and what would let it",
+    BOTH.test(waitsAtHome) &&
+      NO_WAY.test(waitsAtHome) &&
+      !/can't go on|Start \S+ again/.test(waitsAtHome),
+    waitsAtHome.slice(0, 1200),
+  );
+  // Its button opens where a way is given, not a page to look for it on.
+  const gives = await atHome
+    .getByRole("link", { name: /^Give it one/ })
+    .first()
+    .getAttribute("href")
+    .catch(() => null);
+  check(
+    "and its button opens the ways to give it one",
+    gives?.endsWith("?tab=sessions&start=1") === true,
+    String(gives),
+  );
+  for (const width of [1440, 390]) {
+    await atHome.setViewportSize({ width, height: width < 600 ? 844 : 900 });
+    await shot(`home-no-way-${String(width)}`, true, atHome);
+  }
+
+  // The key saved in a page beside this one, which says who starts. Behind another page, a press never settles.
+  await page.bringToFront();
   const [beside] = await Promise.all([
     context.waitForEvent("page"),
     ways.getByRole("link", { name: "Add an API key" }).click(),
@@ -390,6 +436,13 @@ export default async function walk(w: Walk): Promise<void> {
   await page
     .waitForURL((u) => !u.search.includes("start=1"), { timeout: 20_000 })
     .catch(() => null);
+  const goesOn = await homeOf((saw) => !saw.includes("can't start yet"));
+  check(
+    "and Home no longer says so once there's a key",
+    !goesOn.includes("can't start yet"),
+    goesOn.slice(0, 1200),
+  );
+  await atHome.close();
   let begun = "";
   for (let i = 0; i < 30; i++) {
     await page.goto(`${base}/agents/ines/tide-keeper?tab=sessions`);

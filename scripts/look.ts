@@ -101,12 +101,7 @@ interface Capture {
   capture: (page: Page, opts?: { full?: boolean }) => Promise<Buffer>;
 }
 const captureModule = "../tests/ui/capture.ts";
-const { capture: frame } = (await import(captureModule)) as Capture;
-/** A picture of `page`. A screenshot in Safari's engine, which has no frames to take, and keeps no display awake. */
-const capture = (page: Page, how?: { full?: boolean }): Promise<Buffer> =>
-  page.context().browser()?.browserType().name() === "webkit"
-    ? page.screenshot({ fullPage: how?.full === true })
-    : frame(page, how);
+const { capture } = (await import(captureModule)) as Capture;
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const opts: Record<string, string> = {
@@ -311,6 +306,9 @@ try {
       if (dir !== "") writeFileSync(join(dir, file), webp);
     });
   };
+  /** WebKit's word that a size changed while it was being laid out, as when a walk resizes the window: nothing failed. */
+  const harmless = (e: Error): boolean =>
+    safari && e.message.startsWith("ResizeObserver loop");
   const open = async (
     width: number,
     theme: string,
@@ -335,9 +333,7 @@ try {
     page.setDefaultTimeout(30_000);
     const errors: string[] = [];
     page.on("pageerror", (e) => {
-      // WebKit's word that a size changed while it was being laid out, as when a walk resizes the window: nothing failed.
-      if (!safari || !e.message.startsWith("ResizeObserver loop"))
-        errors.push(e.message);
+      if (!harmless(e)) errors.push(e.message);
     });
     return { context, page, errors };
   };
@@ -408,7 +404,7 @@ try {
       opened = await open(phone ? 390 : 1440, "light", cookie, 1, phone);
       const { context, page } = opened;
       page.on("pageerror", (e) => {
-        says("no script error", false, e.message);
+        if (!harmless(e)) says("no script error", false, e.message);
       });
       await Promise.race([
         module.default({

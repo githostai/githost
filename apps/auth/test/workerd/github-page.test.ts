@@ -8,6 +8,9 @@ import * as GithubPageOps from "../../src/github/github-page-ops.ts";
 const PAGE =
   "https://api.github.com/repos/mona/hello/issues?state=all&per_page=100";
 const [MINA, OMAR] = [101, 102];
+/** The app's secret, and the ID and secret as they're sent. */
+const SECRET = "fixture-github-secret";
+const BASIC = btoa("fixture-github-client:" + SECRET);
 /** What GitHub answers, and every request it was sent. */
 let answer: () => Response;
 let asked: Request[] = [];
@@ -76,9 +79,7 @@ describe("asking GitHub as the app", () => {
     expect(asked).toHaveLength(1);
     expect(asked[0]?.url).toBe(PAGE);
     expect(asked[0]?.redirect).toBe("manual");
-    expect(asked[0]?.headers.get("authorization")).toBe(
-      "Basic " + btoa("fixture-github-client:fixture-github-secret"),
-    );
+    expect(asked[0]?.headers.get("authorization")).toBe("Basic " + BASIC);
     expect(statusOf(res)).toBe("200");
     expect(res.headers.get("link")).toContain("page=2");
     expect(res.headers.get("x-ratelimit-remaining")).toBe("4500");
@@ -189,7 +190,9 @@ describe("asking GitHub as the app", () => {
     answer = () => new Response("Bad credentials", { status: 401 });
     expect(statusOf(await ask())).toBe("429");
     expect(await stoppedFor(OMAR)).toBeGreaterThan(3500);
-    expect(JSON.stringify(error.mock.calls)).not.toContain("secret-");
+    const logged = JSON.stringify(error.mock.calls);
+    expect(logged).not.toContain(SECRET);
+    expect(logged).not.toContain(BASIC);
     expect(error).toHaveBeenCalledOnce();
     error.mockRestore();
   });

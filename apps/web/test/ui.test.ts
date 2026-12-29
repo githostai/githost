@@ -34,6 +34,7 @@ import {
   mockAuth,
 } from "./mock/auth-worker.ts";
 import { mockRepo, seedDirectory } from "./mock/repo-worker.ts";
+import { CONNECTED, gotOut, OPEN_IN_WEBKIT, unheld } from "./page-wall.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const app = join(here, "..");
@@ -5016,10 +5017,21 @@ void describe("server rendering", () => {
     const ran = await asked(ours);
     assert.equal(ran.status, 200);
     assert.equal(ran.headers.get("content-type"), "text/html; charset=utf-8");
-    assert.match(
-      ran.headers.get("content-security-policy") ?? "",
-      /^sandbox allow-scripts allow-forms; default-src 'none';.*frame-ancestors 'self'$/,
+    // Word for word, both of them: a word more is a way out, and a change here is one to try test/page-wall.ts on.
+    assert.equal(
+      ran.headers.get("content-security-policy"),
+      "sandbox allow-scripts allow-forms; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; " +
+        "img-src data: blob:; font-src data: blob:; media-src data: blob:; form-action 'none'; frame-src 'none'; " +
+        "base-uri 'none'; frame-ancestors 'self'",
     );
+    const copy = await asked(ours, frame + "&copy=1");
+    assert.equal(
+      copy.headers.get("content-security-policy"),
+      "sandbox allow-same-origin allow-modals; default-src 'none'; style-src 'unsafe-inline'; img-src data:; " +
+        "font-src data:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'",
+    );
+    for (const answer of [ran, copy])
+      assert.equal(answer.headers.get("connection-allowlist"), "()");
     assert.equal(ran.headers.get("x-frame-options"), null);
     const text = await ran.text();
     assert.ok(text.startsWith("<!doctype html><script>"));
@@ -7804,6 +7816,16 @@ void describe("server rendering", () => {
         redirect: "manual",
       });
     const runnersPage = await get("/settings/runners");
+    // What waits on a computer leads to it by its name, and one nobody has leads to the list.
+    const byName = async (name: string) =>
+      await fetch(`${base}/settings/runners?named=${name}`, {
+        headers: { cookie },
+        redirect: "manual",
+      });
+    const studioNow = await byName("studio");
+    assert.equal(studioNow.status, 303);
+    assert.equal(studioNow.headers.get("location"), "/settings/runners/r3");
+    assert.equal((await byName("nobodys")).status, 200);
     assert.match(runnersPage, /laptop/);
     // Somebody with a Claude plan learns where it works (githost#388).
     assert.match(
@@ -7917,6 +7939,11 @@ void describe("server rendering", () => {
       /Claude Code 2\.1\.300 on this computer is older than githost-runner needs \(2\.1\.348 or later\), so agents may stop starting there\. Run <code[^>]*>claude update<\/code> on it\./,
     );
     const unsaid = await get("/orgs/acceptance/settings/runners/r2");
+    // The laptop is offline: how to start it, which Home's row for an agent that waits for it leads to. The rack is on.
+    const start =
+      /To bring it back online,<\/strong> wake it or turn it on\. If it still shows as offline after a minute, open a terminal there and run <code[^>]*>githost-runner<\/code>, in the project(?:'|&#39;)s folder/;
+    assert.match(one, start);
+    assert.doesNotMatch(unsaid, start);
     assert.doesNotMatch(
       unsaid,
       />githost-runner<\/dt>|>Claude Code<\/dt>|is still running\. It goes on/,
@@ -14585,9 +14612,14 @@ void describe("docs", () => {
     const whole = await fetch(`${base}/docs/using/put-a-site-online.txt`);
     assert.equal(whole.status, 200);
     assert.match(whole.headers.get("content-type") ?? "", /^text\/plain/);
-    const words = await whole.text();
-    assert.match(words, /^# Put your site online\n/);
-    assert.equal(words.split("```markdown\n").length, 5);
+    const guide = readFileSync(
+      new URL("../../../docs/using/put-a-site-online.md", import.meta.url),
+      "utf8",
+    );
+    assert.equal(
+      await whole.text(),
+      guide.replace(/^---\n[\s\S]*?\n---\n/, "").trimStart(),
+    );
     const hits = (await (
       await fetch(`${base}/docs/search.json?q=merge+queue`)
     ).json()) as { hits: { href: string }[] };
@@ -15164,6 +15196,60 @@ void describe("in a browser", () => {
       await ctx.close();
     });
 
+  // Safari's engine too where the platform lends one ($PROGRAM_WEBKIT): GitHub's machines have none.
+  for (const engine of ["Chrome", "WebKit"] as const)
+    void test(`a page written to break out of its frame gets nothing out (githost#773, ${engine})`, async (t) => {
+      const lent = process.env.PROGRAM_WEBKIT ?? "";
+      if (browser === undefined) return t.skip(browserError);
+      if (engine === "WebKit" && lent === "")
+        return t.skip("no WebKit here (PROGRAM_WEBKIT)");
+      const at =
+        engine === "Chrome" ? browser : await playwright().webkit.connect(lent);
+      try {
+        // The same page in a frame with no wall reaches the outside, so silence means something.
+        const open = engine === "WebKit" ? OPEN_IN_WEBKIT : [];
+        const [loose, beside, filling] = await Promise.all([
+          unheld(at),
+          gotOut(at, base, SESSION, "blob", open),
+          gotOut(at, base, SESSION, "open", open),
+        ]);
+        for (const way of [
+          "/fetch",
+          "/xhr",
+          "/picture",
+          "/frame",
+          "/script",
+          CONNECTED,
+          "a call",
+        ])
+          assert.ok(loose.includes(way), `${way} of ${loose.join(" ")}`);
+        for (const out of [beside, filling]) {
+          const { tried, ...rest } = {
+            ...out,
+            called: out.called.filter(
+              (c) => engine === "Chrome" || c !== CONNECTED,
+            ),
+          };
+          assert.ok(tried.length === 2 && tried.every((n) => n > 30));
+          assert.deepEqual(rest, {
+            got: [],
+            called: [],
+            walls: [
+              "allow-scripts allow-forms",
+              "clipboard-write *; web-share *",
+              "allow-same-origin allow-modals",
+              null,
+            ],
+            opened: [],
+            broke: null,
+            went: [],
+          });
+        }
+      } finally {
+        if (engine === "WebKit") await at.close();
+      }
+    });
+
   // A desktop and a phone: target size and reflow faults often show at one width only.
   for (const scheme of ["light", "dark"] as const)
     for (const width of [1280, 390]) {
@@ -15391,9 +15477,12 @@ void test("Home is no wider than a phone, however long the words it quotes from 
   ]);
   const page = await ctx.newPage();
   await page.goto(`${base}/`);
-  const quoted = page.getByRole("link", { name: /Shall I give the reviews/ });
+  const said = page.locator(".mt li", { hasText: "Shall I give the reviews" });
+  // What it's about is the way there (githost#1197).
   assert.match(
-    (await quoted.getAttribute("href")) ?? "",
+    (await said
+      .getByRole("link", { name: "Rate limits" })
+      .getAttribute("href")) ?? "",
     /\/issues\/3#issuecomment-42$/,
   );
   assert.equal(

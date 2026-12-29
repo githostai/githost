@@ -75,6 +75,16 @@ const STATES: Readonly<Record<string, State>> = {
     code: { state: "here", step: "checking", bytes: 102_000_000 },
     here: { branches: 14, tags: 32, submodules: 0, workflows: true },
   },
+  "commits-coming": {
+    row: {
+      state: "running",
+      list: "reviews",
+      came: { issues: 4, pulls: 640, comments: 1820, labels: 9, releases: 14 },
+      commits: { state: "coming", came: 0, left: 0, bytes: 0 },
+    },
+    code: { state: "here", step: "checking", bytes: 102_000_000 },
+    here: { branches: 14, tags: 32, submodules: 0, workflows: true },
+  },
   "rest-stopped": {
     row: {
       state: "stopped",
@@ -103,6 +113,7 @@ const STATES: Readonly<Record<string, State>> = {
       missed: { "open-pull-requests": 31, "release-files": 42, reactions: 77 },
       pulls: 1,
       releases: 1,
+      commits: { state: "here", came: 606, left: 3, bytes: 48_000_000 },
     },
     code: { state: "here", step: "checking", bytes: 102_000_000 },
     here: {
@@ -350,7 +361,12 @@ export default async function walk(w: Walk): Promise<void> {
     await both("9-new-agent");
     await page.getByLabel("Login", { exact: true }).fill("tide-reader");
     await push(page.getByRole("button", { name: "Create agent" }));
-    await page.locator("#start-goal").waitFor();
+    const works = await page.locator("[data-sf-for]").innerText();
+    check(
+      "the start form says which issue it works from, first",
+      works.startsWith(`It works from ${owner}/partway#8: `),
+      works,
+    );
     const goal = await page.locator("#start-goal").inputValue();
     check("the start form has the issue", goal === `${owner}/partway#8`, goal);
     await both("10-start");

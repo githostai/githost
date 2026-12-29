@@ -672,7 +672,10 @@ function selectLastEnded(
       readonly id: string;
       readonly endedAt: number;
       readonly stopCause: string | null;
-      /** 1: it went with its codespace before a conversation began in it, so a page says the agent didn't start. */
+      /**
+       * 1: no conversation began in it, and it went with its codespace or was called off, so a page says the agent didn't
+       * start. One in a window on somebody's computer has begun, as everBegan has it.
+       */
       readonly unbegun: number;
     }
   | undefined {
@@ -683,8 +686,9 @@ function selectLastEnded(
       stopCause: string | null;
       unbegun: number;
     }>(
-      "SELECT id, endedAt, stopCause, deletedWith IS NOT NULL AND nativeId IS NULL AS unbegun FROM Session WHERE accountId = ? AND endedAt IS NOT NULL " +
-        "ORDER BY endedAt DESC LIMIT 1",
+      "SELECT id, endedAt, stopCause, nativeId IS NULL AND (deletedWith IS NOT NULL OR " +
+        "(coalesce(stopCause, '') IN ('stopped', 'called-off') AND runner NOT GLOB 'machine:*')) AS unbegun " +
+        "FROM Session WHERE accountId = ? AND endedAt IS NOT NULL ORDER BY endedAt DESC LIMIT 1",
       accountId,
     )
     .toArray()[0];

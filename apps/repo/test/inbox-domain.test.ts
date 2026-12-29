@@ -67,7 +67,11 @@ import { acting, withCollab } from "./fixtures/collab-world.ts";
 import { addAccount } from "./directory.ts";
 import type { D1Like } from "@githost/directory/d1";
 import { answersFor, JOB_ID, MODS_ID, reads } from "@githost/directory/read";
-import { goalMessageId, isWakeQueueMessage } from "@githost/lib/inbound";
+import {
+  goalMessageId,
+  isWakeQueueMessage,
+  overMessageId,
+} from "@githost/lib/inbound";
 import { noStanding } from "../src/tenant/reach/agent-standing.ts";
 import * as HeldOps from "../src/inbox/held/held-ops.ts";
 import { TEST_KEYS } from "./keys.ts";
@@ -9123,9 +9127,12 @@ describe("a retired agent", () => {
       });
     // As tenant/waiting names it: not a message's id, which the heir's Inbox refused (400) on 73.
     await deliver(agent, said("closed-m-" + String(A.agent) + "-7-q1", true));
+    // Nor that an agent it had asked has stopped, before it retired or since (githost#1198).
+    await deliver(agent, said(overMessageId(other, 1), false));
     await deliver(agent, said("b1", false));
     await retire(agent);
     await runQueue(agent);
+    await deliver(agent, said(overMessageId(other, 2), false));
     await settle(agent);
     await settle(heir);
     const got = (await threadsOf(heir, "person")).threads;

@@ -446,6 +446,8 @@ const inWorkerd = (dir: string, file: string): boolean => {
 const READS = [
   "apps/web/test/custom-properties.test.ts",
   "apps/web/test/global-reach.test.ts",
+  "apps/web/test/no-capture.test.ts",
+  "apps/web/test/routes.test.ts",
   "apps/web/test/spacing.test.ts",
   "tests/build/pages-asked.test.ts",
 ].filter((t) => chosen.has(t));
@@ -606,8 +608,14 @@ if (args.includes("--list")) {
   process.exit(0);
 }
 
-// One at a time, each saying how long it took; a failure doesn't hide the next one's.
+// One at a time, each saying how long it took; a failure doesn't hide the next one's, though the tests wait for the steps before them (SOON).
 const failed: string[] = [];
+/**
+ * The steps before the tests. One of them failed is a change to check again whatever the tests say, so the tests don't start:
+ * four checks in a day held a page's type error, found in seconds, for the 11 to 20 minutes the rest took (2026-12-29, #288).
+ */
+const SOON = /^(?:scans|format|lint|astro-types|answers|mod-types|reads|types)/;
+let stoppedAt: string | undefined;
 let current: ReturnType<typeof spawn> | undefined;
 for (const [signal, code] of [
   ["SIGINT", 130],
@@ -620,6 +628,10 @@ for (const [signal, code] of [
   });
 const began = performance.now();
 for (const { name, cmd } of wanted) {
+  if (failed.length > 0 && !SOON.test(name)) {
+    stoppedAt = name;
+    break;
+  }
   const t = performance.now();
   console.log(`\n== ${name}`);
   const ok = await new Promise<boolean>((done) => {
@@ -654,7 +666,7 @@ const left =
     ? ""
     : leftOut(files);
 console.log(
-  `\ncheck: ${failed.length === 0 ? passed : `FAILED: ${failed.join(", ")}`} in ${((performance.now() - began) / 1000).toFixed(0)} s${left === "" ? "" : `; ${left}`}`,
+  `\ncheck: ${failed.length === 0 ? passed : `FAILED: ${failed.join(", ")}`} in ${((performance.now() - began) / 1000).toFixed(0)} s${stoppedAt === undefined ? "" : `; stopped before "${stoppedAt}", so the tests haven't run`}${left === "" ? "" : `; ${left}`}`,
 );
 if (!args.includes("--quick")) {
   for (const line of migrations) console.log(`check: ${line}`);

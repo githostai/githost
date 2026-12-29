@@ -141,3 +141,41 @@ void test("asleep, its run waits with a refused wake's cause (#209)", () => {
     { status: "waiting", conclusion: null, cause: "no-model" },
   );
 });
+
+void test("a list says who stopped an agent, when and why, as the agent's own user does", () => {
+  const stoppedOf = (over: Partial<Listing.Listed>): unknown =>
+    listedShape(
+      ORIGIN,
+      { login: "harbor", type: "Organization" },
+      { ...LISTED_ROW, accountId: AGENT, login: "helper", ...over },
+      undefined,
+      { accounts: new Map(), agents: new Map() },
+    ).stopped;
+  const stop = { at: 0, by: "mona", why: "It kept opening issues" };
+  assert.equal(stoppedOf({ stop: null }), null);
+  assert.deepEqual(stoppedOf({ stop }), {
+    reason: "stopped",
+    by: "mona",
+    at: "1970-01-01T00:00:00Z",
+    why: "It kept opening issues",
+  });
+  // A token that doesn't read why is told that there's a reason, and not which.
+  assert.deepEqual(
+    stoppedOf({ stop: { at: 0, by: "mona", whyWithheld: true } }),
+    {
+      reason: "stopped",
+      by: "mona",
+      at: "1970-01-01T00:00:00Z",
+      why: null,
+      why_withheld: true,
+    },
+  );
+  assert.deepEqual(stoppedOf({ stop, creatorLeft: true }), {
+    reason: "creator_left",
+    org: "harbor",
+  });
+  // Whoever doesn't read its statuses hears nothing of who or why.
+  assert.deepEqual(stoppedOf({ stop: null, unavailable: true }), {
+    reason: "unavailable",
+  });
+});

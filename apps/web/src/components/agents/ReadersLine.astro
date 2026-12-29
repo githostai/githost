@@ -14,8 +14,16 @@ interface Props {
   writerAgent?: boolean;
 }
 const { short, above, writerAgent = false } = Astro.props;
+// A comma or a period stays with the name before it: after a name as wide as the line, it would stand on a line alone.
+const parts = readersParts({ short, above, writerAgent });
+const ends = (i: number): string => /^[.,]/.exec(parts[i]?.text ?? "")?.[0] ?? "";
+const drawn = parts.map((p, i) =>
+  p.name
+    ? { ...p, text: p.text + ends(i + 1) }
+    : { ...p, text: parts[i - 1]?.name === true ? p.text.slice(ends(i).length) : p.text },
+);
 ---
-<span class="readers"><Icon name="lock" /><span>{readersParts({ short, above, writerAgent }).map((p) => (p.name ? <span class="readers-name">{p.text}</span> : p.text))}</span></span>
+<span class="readers"><Icon name="lock" /><span>{drawn.map((p) => (p.name ? <span class="readers-name">{p.text}</span> : p.text))}</span></span>
 <style>
   .readers { display: flex; gap: var(--space-inline); align-items: flex-start; }
   .readers > :global(.octicon) { flex: none; margin-top: 2px; } /* spacing: sets it on the line beside it by eye */

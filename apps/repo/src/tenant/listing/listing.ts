@@ -14,6 +14,8 @@ import type * as Status from "../status/status.ts";
 
 /** Most rows one page answers. */
 const MAX_PAGE = 100;
+/** The most agents GET /agents/listing/given names. */
+const MAX_GIVEN = 10;
 /**
  * How long ago a session may have ended for its agent's machine to be asked after: somebody in it keeps one on for up to
  * its longest run (the engine's container-life.ts), a day, and an hour more for the asking.
@@ -54,11 +56,14 @@ interface ListingStarted {
   readonly since: number | null;
 }
 
-/** What githost tries again by itself to start it past, since when, and when it next does. */
+/**
+ * What githost tries again by itself to start it past, since when, and when it next does: null where that's once
+ * somebody has given it something to run on (githost#1194).
+ */
 interface ListingTrying {
   readonly cause: Cause;
   readonly since: number;
-  readonly until: number;
+  readonly until: number | null;
 }
 
 interface ListingRun {
@@ -83,8 +88,8 @@ interface ListingRun {
   /** With no live session (`none`): its newest ended session, the run that ended. Null otherwise. */
   readonly last: string | null;
   /**
-   * That one went with its codespace before a conversation began in it, so the agent didn't start. Absent where one
-   * began, and where its Account hasn't said since it could.
+   * That one went with its codespace before a conversation began in it, or was called off, which `cause` says, so the agent
+   * didn't start. Absent where one began, and where its Account hasn't said since it could.
    */
   readonly unbegun?: true | undefined;
 }
@@ -109,6 +114,19 @@ const MAX_INCIDENTS = 20;
 /** Most agents one answer names as the caller's own to lead: the rest are on the Agents page. */
 const MAX_LED = 6;
 
+/** How many approved pull requests that only wait to be merged Home is told of. */
+const MAX_TO_MERGE = 10;
+/**
+ * How long after its approval an agent's pull request waits for the person whose repository it's in: many agents merge
+ * their own as soon as it's approved, and whether somebody else's agent means to can't be seen from here (githost#1197).
+ */
+const TO_MERGE_MS = 10 * 60_000;
+/**
+ * And where that account can see that whoever approved it and whoever opened it have stopped, and wait for nothing of
+ * their own: only as long as it takes for one that sleeps to hear of the approval.
+ */
+const TO_MERGE_AT_REST_MS = 60_000;
+
 /**
  * How many of those on a goal the caller set Home's read looks at for MAX_LED it hasn't shown: past MAX_LED and what
  * waits to be looked at, and with room for the ones that wait for the caller or stopped long ago, which have no row there.
@@ -120,6 +138,13 @@ const LED_SCAN = 20;
 
 /** How many of the agents below one, of those with a session up, Home's read looks at for whether any is at work. */
 const TEAM_LOOK = 30;
+/**
+ * How long after its turn a command an agent left running counts as its work, to whoever it answers to. A test run and a
+ * web server look the same, and a server left up all night would keep its lead from ever reading as having left off: a
+ * lead said to have stopped once too often costs a look, and one never said to costs the night (githost#1130). It's as long
+ * as githost's own machines keep an app up (WAITING_SECS in crates/githostd/src/harness.rs).
+ */
+const LEFT_RUNNING_MS = 30 * 60_000;
 /** Agents stopped with their goal not done whose teams one page of rows is told of: each reads at most TEAM_LOOK + 2 rows. */
 const TEAMS_LISTED = 20;
 
@@ -252,6 +277,17 @@ interface ListingHome {
 interface ListingSaid {
   readonly said: Status.LatestPage;
   readonly led: ListingLed;
+  /**
+   * Only to the person whose account this is: the agents' pull requests in their repositories, whoever's agents those are,
+   * that are approved and wait for nothing but a Merge, the latest approved first, at most MAX_TO_MERGE (githost#1197).
+   * Absent from an answer by a release before it.
+   */
+  readonly toMerge?: readonly ListingToMerge[] | undefined;
+}
+
+/** An agent's pull request that's approved and waits to be merged; `accountId` opened it. */
+interface ListingToMerge extends ListingUnasked {
+  readonly approvers: readonly number[];
 }
 
 /** The agents that answer to the caller directly, whoever spoke last first. */
@@ -317,7 +353,7 @@ interface ListingAskedFor {
   readonly youSetAt?: number | undefined;
 }
 
-/** Whether any agent below `accountId` is in a turn or starting; null where none is among the TEAM_LOOK looked at, of more with a session up. */
+/** Whether any agent below `accountId` is in a turn, starting, or for LEFT_RUNNING_MS after a turn with a command or helper of its own still running; null where none is among the TEAM_LOOK looked at, of more with a session up. */
 interface ListingTeam {
   readonly accountId: number;
   readonly working: boolean | null;
@@ -661,7 +697,7 @@ interface ListingRow {
    * Nothing says it's the answer. Withheld as `asks` is.
    */
   readonly wroteBack: ListingWroteBack | null;
-  /** What its live session is on (`owner/name#12`), or null. */
+  /** What its live session is on (`owner/name#12`), or the issue it was started on, while that start waits for a way to run (githost#1194); or null. */
   readonly goal: string | null;
   /** The goal it was set, with its claim and last call; null when none ever was. */
   readonly held: ListingHeldGoal | null;
@@ -674,7 +710,8 @@ interface ListingRow {
    */
   readonly offline: ListingOffline | null;
   /**
-   * Asleep on something that may pass, which githost tries again by itself at `until`: it hasn't stopped, so
+   * Asleep on something that may pass, which githost tries again by itself at `until`, or started with nothing to run
+   * on yet (githost#1194): it hasn't stopped, so
    * `incident` is null. Absent where it isn't so, or isn't known. Withheld as `incident` is.
    */
   readonly trying?: ListingTrying | undefined;
@@ -982,7 +1019,7 @@ function tryingOf(v: unknown): ListingTrying | undefined {
   const cause = causeOfWire(field(v, "cause"));
   const since = field(v, "since");
   const until = field(v, "until");
-  return cause !== null && isCount(since) && isCount(until)
+  return cause !== null && isCount(since) && (until === null || isCount(until))
     ? { cause, since, until }
     : undefined;
 }
@@ -1024,6 +1061,7 @@ export {
   FINISHED_SCAN,
   KEEPS_FINISHED_MS,
   LED_SCAN,
+  LEFT_RUNNING_MS,
   QUIET_MS,
   RESTS_ON_WORD_MS,
   TEAM_LOOK,
@@ -1033,6 +1071,10 @@ export {
   ENDED_WITHIN_MS,
   MAX_INCIDENTS,
   MAX_LED,
+  MAX_TO_MERGE,
+  TO_MERGE_MS,
+  TO_MERGE_AT_REST_MS,
+  MAX_GIVEN,
   MAX_PAGE,
   MAX_SAID,
   MAX_STARTABLE,
@@ -1073,6 +1115,7 @@ export type {
   ListingOpened as Opened,
   ListingAskedFor as AskedFor,
   ListingPushed as Pushed,
+  ListingToMerge as ToMerge,
   ListingUnasked as Unasked,
   ListingTeam as Team,
   ListingBudgets as Budgets,

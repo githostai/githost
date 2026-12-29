@@ -2226,10 +2226,20 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 0,
     summary:
-      "{wrote: [{by, at, on: {repoId, number} | null}], goalAt?}: the agent itself, as a delivery hands it what others wrote, at most 20: whom it had asked and who wrote since, it waits for no more, and its home hears (account/run). `goalAt`: when the goal change that delivery tells it of was made, so its goal says it was read. Written only where one of them was asked, or the goal wasn't read yet. 204.",
+      "{wrote: [{by, at, on: {repoId, number} | null, named?}], goalAt?}: the agent itself, as a delivery hands it what others wrote, at most 20: whom it had asked and who wrote since, it waits for no more, and its home hears (account/run). `goalAt`: when the goal change that delivery tells it of was made, so its goal says it was read. Written only where one of them was asked, or the goal wasn't read yet. An agent among them that wrote to it by name (`named`) is kept, the newest 10, to be told as this one stops (goal/over). 204.",
     // Past 12 only as it first reads a Not yet, or a goal given to a session under way, which its home then hears
-    // (githost#1142, githost#1130).
-    rows: { read: 30, written: 15 },
+    // (githost#1142, githost#1130). And up to 20 agents kept, and 10 let go for them.
+    rows: { read: 85, written: 45 },
+  },
+  {
+    aspect: "goal",
+    method: "GET",
+    path: "/goal/awaits",
+    accepts: [service(["auth"], "goal")],
+    subrequests: 0,
+    rows: { read: 15, written: 0 },
+    summary:
+      "?agent=: at an agent, whether it wants to hear that the one auth acts for, whom it wrote to, has stopped (githost#1198): {wants, ownerId}. False where it has retired or been stopped, or has no open goal.",
   },
   {
     aspect: "goal",
@@ -3248,8 +3258,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // Measured in the agents system suite at 52 read and 28 written. The entry (2, with its index), the
     // standing beside it (1), the queued messages that tell who it concerns, 2 rows each, and once for
     // each landing its record in the audit log (githost#732): the entry with its indexes (8), the name it
-    // keeps (2) and the act it joins (2).
-    rows: { read: 52, written: 28 },
+    // keeps (2) and the act it joins (2). And one read where no session is open: whether a start waits (githost#1194).
+    rows: { read: 53, written: 28 },
   },
   {
     aspect: "budget",
@@ -3270,8 +3280,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     summary:
       "Fund this agent: its person owner, a person in its chain or an owner of its organization (the organization's Tenant says, 1), or an administrator (the caller's Account says it is one, 1). One with no budget of its own gets one, and whether the one it spent from was spent is asked there first (1, and 1 for each it's passed on to). Never itself: an agent hands on its own (PUT /budget/children/:id). It's told on its own Inbox from its queue (budget/tell), after the answer, so its session goes on. The owner's list hears the change from the agent's queue (session/listed).",
     // Measured at 47 read and 21 written: 35 and 10 as it was, and once for each funding its record in
-    // the audit log (githost#732), as for /budget/land.
-    rows: { read: 47, written: 22 },
+    // the audit log (githost#732), as for /budget/land. And its look for a start that waits.
+    rows: { read: 48, written: 22 },
   },
   {
     aspect: "budget",
@@ -3281,15 +3291,15 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 8,
     summary:
       "Set the budget to a number, from the one the caller saw (`was`; changed since, nothing moves): its person owner, an owner of its organization, a person in its chain or a site administrator (as POST /budget/fund, 2), or the agent that made it, lowering only. Never below what it spent and handed on, which a lower number is set to instead, stopping it. `budget` null takes it away: what's left goes back as a lowering's does, and it spends from its maker's budget, or with no limit where a person made it; an agent takes away only one it and no person gave. A lowering takes what people gave first, then what agents gave, newest first, each back to the budget it came from, from its queue (budget/land). The agent hears it on its Inbox, from its queue (budget/tell). `more` in place of `budget`: what it may still spend, whatever is gone as it's set. With `takeBack`, a person's alone, everyone under it gives back what they haven't spent first and spends from this one (githost#1139): its queue asks them (budget/gather), and the number is set once it's all back; GET /budget says how far that is (`gathering`).",
-    // Taken away from three funders, measured at 51 read and 22 written (funders.test): 40 and 16 as
+    // Taken away from three funders, measured at 53 read and 22 written (funders.test): 40 and 16 as
     // it was, and the caller's act in the audit log (its row and name), its funds entry and the copy
     // queued for its home, the act each return carries (githost#732), and the looks that recompact takes
     // for an open question (githost#841), for one that nothing holds (githost#918) and for one that can still be
     // answered late (githost#1004).
     // `takeBack` writes a row and three index entries for each agent it made itself.
-    // And the look for a walk to call off.
+    // And the look for a walk to call off, and with no session open, the one for a start that waits (githost#1194).
     rows: {
-      read: 52,
+      read: 53,
       written: 22,
       each: { read: 6, written: 6, most: 1000 },
     },

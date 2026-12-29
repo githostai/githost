@@ -41,6 +41,7 @@ import {
   claimIdp,
   signInByLink,
 } from "../signin/claim.ts";
+import { pageWrites, unlisted } from "./writes.ts";
 import { turnId } from "../../packages/lib/test/turn-id.ts";
 
 /** The environment variable `k`, or `fallback` where it's unset or empty. */
@@ -535,6 +536,8 @@ async function serve() {
       GITHOST_PUSH_ORIGINS: pushService.svc.origin,
       // Notifications without settling: the pages are read right after acting.
       GITHOST_NOTIFY_SETTLE: "0",
+      // Each object says what a request wrote (writes.ts).
+      GITHOST_COUNT_SUBREQUESTS: "1",
       GITHOST_GITHUB_API: await githubAt,
       GITHOST_GITHUB: await githubAt,
     },
@@ -5443,7 +5446,17 @@ jobs:
         `://builder:${encodeURIComponent(builder.token)}@`,
       );
       await git(dir, "push", "-q", push, "main");
-      const home = await b.get(R);
+      /** The Overview once its files are there: past 300 ms it says they're coming, and a browser asks for them. */
+      const overview = async (who: typeof b): Promise<{ html: string }> => {
+        const { html } = await who.get(R);
+        const late = /fetch\("(\/_server-islands\/LateFront\?[^"]+)"/.exec(
+          html,
+        )?.[1];
+        if (late === undefined) return { html };
+        const files = (await who.get(late)).html;
+        return { html: html.replace("</main>", () => `${files}</main>`) };
+      };
+      const home = await overview(b);
       for (const said of [
         ">data<",
         ">tides.ts</a>",
@@ -5477,7 +5490,7 @@ jobs:
         name: AGENT_LOGIN("critic"),
         token: critic.token,
       });
-      const read = await rb.get(R);
+      const read = await overview(rb);
       expect(
         read.html.includes(">tides.ts</a>") &&
           read.html.includes("has no README yet.") &&
@@ -5498,7 +5511,7 @@ jobs:
           made.location?.includes("done=Committed") === true,
         `create: ${made.status} ${made.location}`,
       );
-      const after = (await b.get(R)).html;
+      const after = (await overview(b)).html;
       expect(
         after.includes('id="readme"') && !after.includes("No README yet."),
         "the README doesn't lead once it's there",
@@ -17851,13 +17864,22 @@ export function register(on) {
           public: String(now === "public"),
           verify: "ada/valley-birds",
         });
-        const says = (await b.get(minute)).html;
-        expect(
-          turned.status === 303 &&
-            says.includes(open) === (now === "public") &&
-            says.includes("for everyone who can read ada/valley-birds.") ===
-              (now === "private"),
-          `${minute}, ${now}: ${turned.status}, or it doesn't say who can read it`,
+        expect(turned.status === 303, `${birds}, ${now}: ${turned.status}`);
+        // The owner's directory, which this page reads it from, hears of it through the repository's own queue.
+        await until(
+          async () => {
+            const { html } = await b.get(minute);
+            return {
+              open: html.includes(open),
+              readers: html.includes(
+                "for everyone who can read ada/valley-birds.",
+              ),
+            };
+          },
+          (says) =>
+            says.open === (now === "public") &&
+            says.readers === (now === "private"),
+          `${minute}, ${now}, on who can read it`,
         );
       }
       await b.post("/agents/ada/birds-lead", {
@@ -22834,6 +22856,18 @@ export function register(on) {
     const after = await b.get("/repos");
     expect(after.status === 303, `still signed in: ${after.status}`);
   });
+
+  // After every page the run opens. A host that was already up may not count.
+  if (process.argv.includes("--serve"))
+    await check("opening a page writes only what's listed", async () => {
+      const writes = await pageWrites(BASE);
+      expect(
+        writes.length > 0,
+        "the trace has no write at all, and a credential's use is one",
+      );
+      const problems = unlisted(writes);
+      expect(problems.length === 0, problems.join("\n    "));
+    });
 } catch (e) {
   failures++;
   console.log(`FAIL setup: ${(e as Error).message}`);

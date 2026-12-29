@@ -1190,7 +1190,7 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "reach",
     method: "GET",
     path: "/reach/people/by-role",
-    accepts: [principal],
+    accepts: [principal, service(["mcp"], "access")],
     subrequests: 1,
     // 29,027 for a page of ROLE_WINDOW agents past the people, each with a limit of its own, asked who can write to a
     // ref while somebody is blocked; 26,525 without the ref (reach-rows.test.ts).
@@ -2216,8 +2216,13 @@ const TENANT_ROUTES: readonly Route[] = [
     // looked at as the ones past the LED_SCAN are (githost#1124).
     // The at most 3 * MAX_LED agents the caller sent back, by index, and at most MAX_LED of them listed as the led are (githost#1142).
     // The newest ASKED_SCAN on a goal the caller set, one row each by index, and at most MAX_LED of them listed as the led are (githost#1130).
+    // To the person whose account it is, the 40 open pull requests whose wait began last, by index, whether each approved one is
+    // queued, and for those approved within TO_MERGE_MS the row of each agent that opened or approved one, and their repositories, ranked (githost#1197).
     rows: {
       read:
+        40 * 2 +
+        40 +
+        40 * (4 + 4) +
         812 +
         40 +
         6 * 11 +
@@ -2238,7 +2243,7 @@ const TENANT_ROUTES: readonly Route[] = [
       each: { read: 11, written: 0, most: 100 },
     },
     summary:
-      "Home's read of the agents, in one call: {said, led}. `said` is GET /statuses/latest?creatorId=&limit= as that answers it, for whoever may read it; `led` the agents that answer to the caller directly, of the newest LED_SCAN and those past them that rest on what the caller wrote within the week: those asking the caller, then those that wrote to the caller and stopped, then those the caller wrote to within the day, then those at work, then whoever spoke last, with `quiet` the stopped or done ones still a day and more, counted and not shown, and `finished` those not among them, whoever leads them, whose goal the caller set or merged and a merge made done within the week, the latest first, and `sentBack` those not among them, whoever leads them, whose goal is still open after the caller said not yet, however long ago, and `asked` the newest not among any of those, whoever leads them, on a goal the caller set that isn't done yet, and `away` those on a computer that's been offline a day or more with a goal still open or a message of the caller's unread, and `opened` what each that has never said anything opened here (its newest open pull request, or else the newest), where the caller may read it, `unasked` the newest open pull request that nobody was asked to look at of each that stopped, at most MAX_LED more agents than the rest, where the caller may read it, `pushed` what each that says its goal is done, with nothing given that shows it, last merged itself, or else pushed to a branch, since it was asked, where the caller may call it done and read it, and what each whose goal is still open after the caller said not yet has made since then, `askedFor` the goal of each looked at that waits for the caller and isn't among them, and `teams` whether anybody below each is at work; each as GET /agents/listing has it, and whether there are more.",
+      "Home's read of the agents, in one call: {said, led, toMerge}. `said` is GET /statuses/latest?creatorId=&limit= as that answers it, for whoever may read it; `led` the agents that answer to the caller directly, of the newest LED_SCAN and those past them that rest on what the caller wrote within the week: those asking the caller, then those that wrote to the caller and stopped, then those the caller wrote to within the day, then those at work, then whoever spoke last, with `quiet` the stopped or done ones still a day and more, counted and not shown, and `finished` those not among them, whoever leads them, whose goal the caller set or merged and a merge made done within the week, the latest first, and `sentBack` those not among them, whoever leads them, whose goal is still open after the caller said not yet, however long ago, and `asked` the newest not among any of those, whoever leads them, on a goal the caller set that isn't done yet, and `away` those on a computer that's been offline a day or more with a goal still open or a message of the caller's unread, and `opened` what each that has never said anything opened here (its newest open pull request, or else the newest), where the caller may read it, `unasked` the newest open pull request that nobody was asked to look at of each that stopped, at most MAX_LED more agents than the rest, where the caller may read it, `pushed` what each that says its goal is done, with nothing given that shows it, last merged itself, or else pushed to a branch, since it was asked, where the caller may call it done and read it, and what each whose goal is still open after the caller said not yet has made since then, `askedFor` the goal of each looked at that waits for the caller and isn't among them, and `teams` whether anybody below each is at work; each as GET /agents/listing has it, and whether there are more. `toMerge`, only to the person whose account this is: the agents' pull requests in their repositories, whoever's agents those are, that are approved and only wait to be merged, at most 10, the latest approved first: ten minutes after the approval, or sooner where the account can see that whoever opened and approved it have stopped.",
   },
   {
     aspect: "listing",
@@ -2345,6 +2350,18 @@ const TENANT_ROUTES: readonly Route[] = [
     // A row each, then what /agents/listing costs for it (listing-words.test.ts); with the caller's
     // conversation, its chain and two index seeks more, and the teams of the idle ones as there.
     rows: { read: 650, written: 0, each: { read: 18, written: 0, most: 100 } },
+  },
+  {
+    aspect: "listing",
+    method: "GET",
+    path: "/agents/listing/given",
+    // mcp's `issue`, for who was given it.
+    accepts: [principal, service(["mcp"], "status")],
+    subrequests: 2, // As /agents/listing.
+    summary:
+      "The agents given an issue (githost#1194): ?issue=<owner/name#number>, at most 10, each a row as /agents/listing/rows has it. Those whose session is on it, however they stand, and those started on it that wait for a way to run; none whose goal is done. To whoever reads the Tenant's people, and only an agent whose goal they may know, as on /agents/listing: one left out is left out with nothing said. The issue goes by its name, so one renamed or moved since finds nobody until each agent's account next tells its home.",
+    // Ten rows by the index, each then as /agents/listing/rows has it, and the team of each idle one: TEAM_LOOK + 2 rows.
+    rows: { read: 260 + 10 * 32, written: 0 },
   },
   {
     aspect: "feed",
@@ -2701,7 +2718,8 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "status",
     method: "GET",
     path: "/statuses/since",
-    accepts: [service(["mcp"], "status")],
+    // auth, for what an agent that stopped last said (goal/over-tell).
+    accepts: [service(["mcp", "auth"], "status")],
     subrequests: 0,
     summary:
       "The agent acting: the newest thing it said, or null, and what it did since wherever it acted, newest first (at most 20, and whether there's more). For githost's plugin, which asks whether the status still holds. 404 for anyone but an agent homed here.",

@@ -510,9 +510,11 @@ interface Named {
   readonly rows: Tally;
 }
 
-/** How many of an invocation's costliest statements its span names, and how much of each's text. */
+/** How many of an invocation's costliest statements its span names, and how much of the text of each. */
 const TOP = 80;
 const TOP_TEXT = 160;
+/** The same for one that wrote: enough to tell which columns it set (tests/web/writes.ts). */
+const TOP_WRITE_TEXT = 400;
 /** How much of a flagged statement's text its span names: enough to tell statements apart in a list. */
 const PLAN_TEXT = 400;
 
@@ -566,7 +568,10 @@ function span(
         "rows.top",
         JSON.stringify(
           top.map(({ part, sql, rows }) => ({
-            sql: sql.replace(/\s+/g, " ").trim().slice(0, TOP_TEXT),
+            sql: sql
+              .replace(/\s+/g, " ")
+              .trim()
+              .slice(0, rows.written > 0 ? TOP_WRITE_TEXT : TOP_TEXT),
             ...(part === undefined ? {} : { part }),
             ...rows,
           })),

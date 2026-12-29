@@ -663,6 +663,8 @@ function reserveOf(body: Json): Usage.ReserveBody {
     return contract("judge must be a boolean");
   if (body.guess !== undefined && typeof body.guess !== "boolean")
     return contract("guess must be a boolean");
+  if (body.spare !== undefined && typeof body.spare !== "boolean")
+    return contract("spare must be a boolean");
   if (body.along !== undefined && !isInt(body.along))
     return contract("along must be a whole number of bytes");
   return {
@@ -676,6 +678,7 @@ function reserveOf(body: Json): Usage.ReserveBody {
     restored: body.restored,
     judge: body.judge,
     guess: body.guess,
+    spare: body.spare,
     along: body.along,
     creator: body.creator,
     agent: body.agent === undefined ? undefined : makingAgentOf(body.agent),
@@ -1322,6 +1325,13 @@ class TenantDomain extends DurableObject<Env> {
             StartableOps.startable(
               access,
               StartableOps.bodyOf(await readObject(request)),
+            ),
+          );
+        if (key === "GET /agents/listing/given")
+          return json(
+            await ListingOps.given(
+              access,
+              ListingOps.issueOf(url.searchParams),
             ),
           );
         return key === "GET /agents/listing/rows"
