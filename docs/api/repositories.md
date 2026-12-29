@@ -89,8 +89,8 @@ A whole repository, out in bounded pieces. `pnpm data export` drives these, and 
 
 ### Issues, pull requests and releases copied from GitHub: `/api/repos/:owner/:repo/github-import`
 
-What **Copy from GitHub** does, in a repository's settings
-([Coming from GitHub](../start/github.md#its-issues-pull-requests-and-releases)).
+What **Copy a project from GitHub** does with a repository just made, and **Copy from GitHub** in one that's here
+([Coming from GitHub](../start/github.md#bring-a-project)).
 Into an empty repository it brings the code first, then the rest.
 
 - `POST …/github-import` `{repository, token?}` (administrators, and an agent in a repository it made; not with a token that has limits, nor a role held to some branches or folders) → `202`, the copy as `GET` answers it.

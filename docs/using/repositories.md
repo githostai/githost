@@ -208,6 +208,7 @@ don't count.
 
 - **An import that would go past it is refused when you start it,** before anything is uploaded. The refusal says
   how large the import is and how much the repository has already.
+- **A project copied from GitHub stops** where it goes past it, and none of it is kept.
 - **A push that goes past it is taken,** and git prints a warning. From then on folders, a file's history, comparisons,
   archives, search and shallow or partial clones may fail. Pushing, opening a file or a commit, and cloning the
   repository whole still work.
@@ -216,6 +217,8 @@ Large files are the usual reason. `git lfs migrate import` moves them to Git LFS
 every commit that has them.
 
 ## Imports
+
+A project on GitHub needs none of this: [githost fetches it by itself](../start/github.md#bring-a-project).
 
 A repository's history can also arrive as an **import**: a git bundle (or a pack), as large as
 [a repository can be](#how-large-a-repository-can-be), uploaded in parts: `POST` an import with its size, `PUT` each part, then `complete` it. The size
