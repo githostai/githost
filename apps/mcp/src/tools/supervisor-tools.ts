@@ -799,7 +799,7 @@ const agents: Tool = {
       },
       revoked: {
         type: "boolean",
-        description: "Also the revoked, which can't work any more.",
+        description: "Revoked ones too.",
       },
     },
     [],
