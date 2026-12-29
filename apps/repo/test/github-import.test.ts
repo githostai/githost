@@ -10,6 +10,7 @@ import { describe, expect, it, vi } from "vitest";
 import * as ActsSql from "../src/acts/acts-sql.ts";
 import * as EventsSql from "../src/events/events-sql.ts";
 import * as GithubImportActor from "../src/github-import/github-import-actor.ts";
+import type * as GithubCode from "../src/github-import/github-code.ts";
 import * as GithubImportOps from "../src/github-import/github-import-ops.ts";
 import * as MirrorSql from "../src/mirror/mirror-sql.ts";
 import type * as GithubImport from "../src/github-import/github-import.ts";
@@ -69,6 +70,11 @@ async function inNew<T>(
   return runInDurableObject(stub, async (instance: RepoDomain) => {
     const context = instance.initContext(reads(env.directory));
     if (context === undefined) throw new Error("not constructed");
+    // It has code of its own, so a copy brings none (github-code.test.ts has one that does).
+    context.sql.exec(
+      "INSERT INTO refs (name, oid, peeled) VALUES ('refs/heads/its-own', ?, NULL)",
+      "f".repeat(40),
+    );
     return fn(context);
   });
 }
@@ -372,7 +378,7 @@ const start = (
 function takeStep(
   context: Repo.Context,
 ):
-  | { readonly message: GithubImportOps.StepMessage; readonly due: number }
+  | { readonly message: GithubCode.StepMessage; readonly due: number }
   | undefined {
   const rows = context.sql
     .exec<{ payload: string; scheduled: number }>(
@@ -384,14 +390,14 @@ function takeStep(
   return row === undefined
     ? undefined
     : {
-        message: JSON.parse(row.payload) as GithubImportOps.StepMessage,
+        message: JSON.parse(row.payload) as GithubCode.StepMessage,
         due: row.scheduled,
       };
 }
 
 const step = (
   context: Repo.Context,
-  message: GithubImportOps.StepMessage,
+  message: GithubCode.StepMessage,
   github: Github,
 ): Promise<void> =>
   GithubImportOps.step(
@@ -696,7 +702,7 @@ describe("copying a GitHub repository's issues", () => {
     });
     await inNew(async (context) => {
       await start(context, githubOf(HELLO));
-      GithubImportOps.stop(context);
+      await GithubImportOps.stop(context);
       expect(told(context)).toEqual([]);
     });
   });
@@ -827,7 +833,7 @@ describe("copying a GitHub repository's issues", () => {
       // Labels, milestones, pull requests and the first page of issues.
       for (let i = 0; i < 4; i += 1) await next(context, github);
       const late = takeStep(context);
-      expect(GithubImportOps.stop(context)).toMatchObject({
+      expect(await GithubImportOps.stop(context)).toMatchObject({
         state: "stopped",
         stopped: "asked",
         came: { issues: 1 },
@@ -863,8 +869,8 @@ describe("copying a GitHub repository's issues", () => {
       if (queued === undefined) throw new Error("no step was queued");
       await step(context, queued.message, {
         ...github,
-        send: (url, init) => {
-          GithubImportOps.stop(context);
+        send: async (url, init) => {
+          await GithubImportOps.stop(context);
           return github.send(url, init);
         },
       });

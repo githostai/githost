@@ -650,6 +650,8 @@ function recordPushed(
   now: number,
   /** The new tip doesn't contain the old one (a rebase). */
   forced = false,
+  /** Its workflows don't run for it: code that came from GitHub (githost#1180). */
+  workflowsSkipped = false,
 ): void {
   RecordEvent.event(
     access.context,
@@ -662,6 +664,7 @@ function recordPushed(
         forced,
         reason: write.reason,
         session: write.session,
+        ...(workflowsSkipped ? { workflowsSkipped: true } : {}),
       },
     },
     now,

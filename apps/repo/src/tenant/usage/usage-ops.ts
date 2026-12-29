@@ -24,6 +24,7 @@ import type * as Tenant from "../tenant.ts";
 import type * as UsageActor from "./usage-actor.ts";
 import * as UsageSql from "./usage-sql.ts";
 import type * as Usage from "./usage.ts";
+import { MAX_FETCHING } from "./usage.ts";
 
 /**
  * A reservation not settled in this time holds nothing (a dead push's room comes back). Its row is
@@ -452,6 +453,15 @@ function reserve(
   checkReserve(body);
   const limits = limitsOf(sql);
   const before = metersOf(sql, now);
+  if (
+    body.fetching === true &&
+    UsageSql.countFetching(sql) >= MAX_FETCHING
+  )
+    throw new HttpError({
+      status: 409,
+      type: "fetching",
+      message: `${String(MAX_FETCHING)} projects are on their way to this account already`,
+    });
   let bytes = body.bytes;
   // The instance's own cap holds whatever the plan says, plans off included.
   const making = body.repo === true && body.restored !== true;
@@ -555,6 +565,7 @@ function reserve(
   const notice = storageNotice(limits, before.storageBytes);
   if (
     body.counted === true &&
+    body.fetching !== true &&
     (limits.unlimited ||
       levelOf(
         before.storageBytes + before.reservedBytes + bytes,
@@ -574,6 +585,7 @@ function reserve(
     bytes,
     repo: body.repo === true,
     use: body.use,
+    fetching: body.fetching === true,
     createdAt: now,
     expiresAt: now + RESERVATION_TTL_MS,
   });

@@ -39,6 +39,8 @@ type GithubImportStopped =
   | "no-room"
   /** The code took longer than a fetch may. */
   | "too-long"
+  /** It has more branches and tags than githost takes: `code.refs` says how many. */
+  | "too-many-refs"
   /** A push of the same would be refused: `code.refused` says for what. */
   | "code-refused";
 
@@ -90,6 +92,10 @@ interface GithubImportCode {
   readonly heardAt: Repo.Millis;
   /** What a push of the same would be refused for, in a sentence. */
   readonly refused?: string | undefined;
+  /** How many branches and tags it has, where that's too many. */
+  readonly refs?: number | undefined;
+  /** As many projects as one account may have on their way are: this one's turn comes after one of them. */
+  readonly inLine?: true | undefined;
   /** Only once it's here. */
   readonly here?: GithubImportCodeHere | undefined;
 }

@@ -653,6 +653,8 @@ function reserveOf(body: Json): Usage.ReserveBody {
     return contract("deletes must be a boolean");
   if (body.counted !== undefined && typeof body.counted !== "boolean")
     return contract("counted must be a boolean");
+  if (body.fetching !== undefined && typeof body.fetching !== "boolean")
+    return contract("fetching must be a boolean");
   if (body.creator !== undefined && !isInt(body.creator))
     return contract("creator must be an id");
   if (body.restored !== undefined && typeof body.restored !== "boolean")
@@ -670,6 +672,7 @@ function reserveOf(body: Json): Usage.ReserveBody {
     repo: body.repo,
     deletes: body.deletes,
     counted: body.counted,
+    fetching: body.fetching,
     restored: body.restored,
     judge: body.judge,
     guess: body.guess,

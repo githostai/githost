@@ -5,6 +5,7 @@ import { fromHttpErrorResponse } from "@githost/lib/http-error";
 import type { RepoServiceAccess } from "../repo/repo-service-client.ts";
 import type * as GithubLook from "./github-look.ts";
 import { callRepo, type CollabAccess } from "../issues/issues-client.ts";
+import type * as GithubCode from "./github-code.ts";
 import type * as GithubImport from "./github-import.ts";
 
 const view = async (
@@ -32,6 +33,16 @@ const stop = async (
     await callRepo(access, repoId, "DELETE", "/github-import")
   ).json<GithubImport.View>();
 
+/** Whether the engine's fetch `jobId` may ask GitHub now: its door's question, on its own claim. */
+const door = async (
+  access: CollabAccess,
+  repoId: number,
+  jobId: string,
+): Promise<GithubCode.Door> =>
+  (
+    await callRepo(access, repoId, "POST", "/github-import/door", { jobId })
+  ).json<GithubCode.Door>();
+
 /** What GitHub shows of a project before there's a repository for it here: RepoService's, one call. */
 async function look(
   access: RepoServiceAccess,
@@ -53,4 +64,4 @@ async function look(
   return await response.json<GithubLook.Look>();
 }
 
-export { look, start, stop, view };
+export { door, look, start, stop, view };

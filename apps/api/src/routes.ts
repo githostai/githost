@@ -6898,6 +6898,15 @@ const RUNNER_ROUTES: readonly Route[] = [
     summary:
       "May each of the requests an agent's container is about to make carry its saved key now: {uses: [{key, host, method, path, headers}]}, at most 32 and all of one repository's or one account's keys: whether the agent is stopped, revoked or retired, from its own account (1; a 503 when it can't be asked), then the keys object of the repository or the account (1; its own 1). {answers: [{may: true, box, where} or {may: false, message}]}, in order. A CI job's container asks on the engine's job-key claim, with {job, uses}; a repository's mirror on its mirror-key claim, with {mirror: repoId, uses}.",
   },
+  {
+    aspect: "runner",
+    method: "POST",
+    path: "/api/runner/github-fetch",
+    accepts: [service(["engine"], "github-fetch")],
+    subrequests: 1,
+    summary:
+      "May an engine fetching a project from GitHub make its next call there: {repoId, jobId} → {may: false}, or {may: true, repository, box}, from the repository (1; its own 1). Its door asks before each of the two calls it lets through, on the engine's github-fetch claim.",
+  },
   // A running job's, for that job alone on its report claims: api opens them itself, at no call, and
   // goes to repo. No caller step: the claims are the engine's, not a credential. What decides which
   // jobs run has no route here.

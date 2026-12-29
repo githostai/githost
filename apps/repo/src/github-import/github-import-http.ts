@@ -24,10 +24,16 @@ async function routeGithubImport(
   );
   requireAccepted(route, openedOf(access));
   const { context } = access;
+  if (route.path === "/github-import/door") {
+    const { jobId } = await readObject(request);
+    if (typeof jobId !== "string")
+      throw new HttpError({ status: 400, type: "contract", message: "jobId" });
+    return json(await GithubImportOps.door(access, jobId));
+  }
   if (route.method === "GET") {
     await allows(access, "issues:read");
     const { accountId } = await allows(access, "pulls:read");
-    return json(GithubImportOps.view(context, accountId));
+    return json(await GithubImportOps.viewNow(context, accountId));
   }
   const { claims } = access;
   const caller =
@@ -38,10 +44,12 @@ async function routeGithubImport(
     const isOwn =
       caller !== null &&
       GithubImportOps.standing(context, false)?.by === caller;
-    await can(access, isOwn ? permission : "members:admin");
-    return json(GithubImportOps.stop(context));
+    await can(access, isOwn ? permission : "members:admin", {
+      arrives: true,
+    });
+    return json(await GithubImportOps.stop(context));
   }
-  const answer = await can(access, permission);
+  const answer = await can(access, permission, { arrives: true });
   const { subject, act } = answer;
   if (!GithubImportOps.isUnlimited(answer))
     throw new HttpError({

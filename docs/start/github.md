@@ -17,7 +17,12 @@ project needs no more than that. githost makes the repository, private unless yo
 branch and tag, then its issues, pull requests and releases.
 
 - **You can close the page.** You get a notification when the copy is done, or if it stops, with why. The page itself says how far it is.
-- **The code comes whole or not at all.** Until all of it has arrived and been checked, the repository has none of it.
+- **The code comes whole or not at all.** Until all of it has arrived and been checked, the repository has none of it, and takes no
+  push. If the copy stops first, nothing half made is left behind, and you can have it try again.
+- **It can have up to about 15 GB of history** ([why](../using/repositories.md#how-large-a-repository-can-be)), and up to 5,000
+  branches and tags. A larger one takes [git, from a computer](#with-git-from-a-computer).
+- **Three projects come to an account at a time.** Start as many as you like: the rest wait their turn.
+- **No workflow runs because the code came.** They run from the next push here.
 - **When it's done, the page says what came and what's only on GitHub,** such as the wiki, discussions and files kept in Git LFS.
   Read that before you delete anything there.
 - **From then on there are two projects.** What's pushed or written on GitHub afterward doesn't come here, so work in one of them.

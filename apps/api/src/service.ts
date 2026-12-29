@@ -97,6 +97,7 @@ import {
 } from "./rest/rate-http.ts";
 import { noteNoRoute } from "./rest/unserved.ts";
 import { answerStranger } from "./rest/strangers.ts";
+import * as GithubFetchOps from "./runner/github-fetch-ops.ts";
 import * as KeyOps from "./runner/key-ops.ts";
 import * as RunnerOps from "./runner/runner-ops.ts";
 import { runnerProtocol } from "./runner/runner-protocol.ts";
@@ -2765,6 +2766,11 @@ async function routeRunner(routing: ApiRouting): Promise<Response> {
   if (s.length === 2 && ci === "keys" && whose === "use")
     return routing.request.method === "POST"
       ? await KeyOps.postKeyUse(routing)
+      : notAllowed();
+  // The question of the engine's door to GitHub (github-fetch-ops.ts).
+  if (s.length === 1 && ci === "github-fetch")
+    return routing.request.method === "POST"
+      ? await GithubFetchOps.postGithubFetch(routing)
       : notAllowed();
   // The runner protocol: a registered runner's own calls, on its credential (runner-protocol.ts). A
   // computer's take of a workflow job is one of them (ci-take.ts).
