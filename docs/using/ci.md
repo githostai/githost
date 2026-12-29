@@ -234,9 +234,6 @@ with `PUT …/actions/secrets/<NAME>` `{"encrypted_value", "key_id"}`, sealed to
 GitHub's API has it. Nobody can read a value back, and logs mask it. Settings that aren't secret are variables,
 under **Settings › Actions**.
 
-**A job that reads a secret nobody set gets an empty value,** as on GitHub. Its log names each one, and if the job fails, so
-does its page.
-
 An organization's owners set secrets for several repositories at once, in the organization's settings or with
 `gh secret set --org`: for all of them, its private ones, or the ones they select. Where a repository has a
 secret of the same name, its own is used. The repository's page lists the organization's that come to it, by name,
@@ -370,9 +367,13 @@ even by YAML 1.1 tools that make it `true`.
   with no `types` runs once for each; name the one you want. A draft's `created`, `edited` and
   `deleted` start nothing, and a release whose tag doesn't exist yet starts nothing.
   `github.event` is the body GitHub's webhook has, assets included.
+- **workflow_run**: another workflow's run moves. `workflows` (required) names the workflows it waits for, by their
+  `name:` or a pattern. `types`: `requested`, `in_progress`, `completed` (every one by default). `branches` and
+  `branches-ignore` are matched against the branch of the run it waits for. The run is the default branch's workflow at its last
+  commit. See [After another workflow](#after-another-workflow).
 - **workflow_call** starts nothing by itself: another workflow's job calls the file, and it runs inside that
   one's run.
-- **Other GitHub events** (`workflow_run`, `check_run`, ...)
+- **Other GitHub events** (`check_run`, `deployment_status`, ...)
   are accepted so existing files parse, and start nothing. The workflow's page under **Actions** names the ones its file asks
   for. When they're all it asks for, nothing starts it, and the list of every run says so too. An unknown event name is
   an error.
@@ -400,6 +401,53 @@ listening once it's on the default branch.
 - **In a public repository nobody has touched for 60 days,** scheduled workflows are turned off.
   Changing the `cron`, or turning the workflow on, starts them again. CI's own runs don't count as
   activity. A new fork's scheduled workflows start turned off too.
+
+#### After another workflow
+
+A workflow can wait for another one, to deploy once the tests pass or to report on what they made:
+
+```yaml
+name: Deploy
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+permissions:
+  actions: read
+jobs:
+  deploy:
+    if: github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: site
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+      - run: ./deploy.sh
+        env:
+          TOKEN: ${{ secrets.DEPLOY_TOKEN }}
+```
+
+- **It runs the default branch's file at its last commit,** whatever branch the first run was on, so it starts
+  listening once it's on the default branch. `github.sha` is that commit, and `github.event.workflow_run.head_sha`
+  the one the first run was for.
+- **`completed` is any end,** failed and canceled too, so check the `conclusion` as above.
+- **An environment that takes only `main` looks at both runs.** This one is always on the default branch, so the branch of the
+  run that started it has to be one the environment takes as well. Otherwise the job fails, and says which branch and
+  where to change the rule. On GitHub such a job would deploy.
+- **Say `branches:` when it deploys,** so that it doesn't start for the others at all. A pull request's run counts as on the branch it comes from, so one from
+  a branch or a fork named `main` passes `branches: [main]` too. Check `github.event.workflow_run.event == 'push'` as well
+  if only pushes should deploy.
+- **It has no secrets where the run that started it had none.** After a fork's pull request it has no secrets and a
+  read-only token, and so does any other run it starts in turn. GitHub gives such a run the repository's secrets. So a
+  workflow that comments on a fork's pull request this way can't do that here. The run's page says why, and which run started it.
+- **A run that waits for approval starts nothing** until somebody approves it. What it starts after that needs no approval of its own.
+  A run that never began, such as one whose file couldn't be read, starts nothing at all.
+- **Three in a row at most,** as on GitHub: a run may start another, which starts another, which starts a last one.
+- **Running the first one again** starts it again when that finishes. `requested` is only for the first time.
 
 Filter patterns follow GitHub's: `*` matches anything but `/`, `**` anything, `?` makes the
 preceding character optional, `+` repeats it, `[a-z]` is a class, `\` escapes, and a leading
@@ -619,15 +667,15 @@ and 65,000 files. Unix file modes are kept.
 **actions/download-artifact** (any version) fetches artifacts of the same run, typically one a
 job listed in `needs` uploaded, or of another run of this repository:
 
-| Input            | Notes                                                                                                        |
-| ---------------- | ------------------------------------------------------------------------------------------------------------ |
-| `name`           | One artifact, extracted into `path`. Fails if the run has none of that name (the error lists what it has).   |
-| `pattern`        | Without `name`: every artifact whose name matches the glob.                                                  |
-| `path`           | Default the workspace. Without `name`, each artifact goes into `path/<name>/` unless `merge-multiple: true`. |
-| `merge-multiple` | Extract several artifacts into `path` itself.                                                                |
-| `run-id`         | Another run of this repository to read from, by its id. The job needs `permissions: actions: read`.          |
-| `github-token`   | `${{ github.token }}`. It always reads with the job's own token, so any other is refused.                    |
-| `repository`     | This repository. Another is refused.                                                                         |
+| Input            | Notes                                                                                                                                   |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`           | One artifact, extracted into `path`. Fails if the run has none of that name (the error lists what it has).                              |
+| `pattern`        | Without `name`: every artifact whose name matches the glob.                                                                             |
+| `path`           | Default the workspace. Without `name`, each artifact goes into `path/<name>/` unless `merge-multiple: true`.                            |
+| `merge-multiple` | Extract several artifacts into `path` itself.                                                                                           |
+| `run-id`         | Another run of this repository to read from, such as `${{ github.event.workflow_run.id }}`. The job needs `permissions: actions: read`. |
+| `github-token`   | `${{ github.token }}`. It always reads with the job's own token, so any other is refused.                                               |
+| `repository`     | This repository. Another is refused.                                                                                                    |
 
 **What a fork's run built is a stranger's work.** A job that has secrets shouldn't run it, whichever run's id it was given: the
 script in it could send them anywhere.
@@ -672,7 +720,8 @@ lines, so another set of paths is another cache (as on GitHub).
 fork or not. It reads its own scope, then (a pull request) its base branch's, then the default
 branch's, decided when it asks. So a pull request can use `main`'s cache but never write to it,
 and nothing a pull request saves is seen by any branch or other pull request. A
-`pull_request_target` run is at the default branch, and writes `refs/pull/<n>/target` instead.
+`pull_request_target` run is at the default branch, and writes `refs/pull/<n>/target` instead. A
+run that [another one started](#after-another-workflow) has the first run's scope, though it's at the default branch.
 
 **Size.** A repository's caches hold at most 10 GiB in all (`PATCH …/actions/cache/usage-policy`
 sets less), and at most 10,000 entries. Saving reserves its size first: the least recently used
@@ -982,6 +1031,9 @@ computer offered that matches fails at once, saying what to offer.
   from the same commit or from github.com, not yet from another repository here, and can't call another.
 - A job downloads artifacts of this repository's runs only; the archive endpoint streams the zip instead of
   redirecting.
+- A run started by [another workflow's](#after-another-workflow) gets no secrets where that one had none. On GitHub it does.
+- An environment that takes only some branches takes a run that another one started only if it takes that one's branch
+  too. GitHub looks at the second run's alone, which is always the default branch.
 - Pull request runs use the head commit, not a merge commit; `paths` for pull requests
   compare the base commit's tree with the head's directly (GitHub uses the merge base).
 - Caches are zips, not tar archives, and are evicted by size and past 10,000 entries (GitHub has no
@@ -1003,16 +1055,17 @@ API reference: [Actions API](../api/ci.md); for agents: [Quickstart for agents](
 
 ### What starts a run
 
-| Event                     | When                                                                                                 | `sha` / `ref` the run sees                                           |
-| ------------------------- | ---------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| `push`                    | a branch or tag is created or moved (not deleted; not `refs/reviews/*`, `refs/for/*`)                | the new tip / that ref                                               |
-| `pull_request`            | the PR is `opened`, `synchronize`d (new head) or `reopened`                                          | the PR's **head commit** / `refs/pull/<n>/head`                      |
-| `pull_request_target`     | as `pull_request`, where [the repository allows it](#secrets-and-forks)                              | the default branch's tip / that branch                               |
-| `merge_group`             | the merge queue asks for checks (`checks_requested`) on a group it formed                            | the group's merge commit / `refs/heads/gh-readonly-queue/<base>/...` |
-| `workflow_dispatch`       | `POST …/actions/workflows/<file>/dispatches`                                                         | the tip of the `ref` asked for                                       |
-| `schedule`                | a `cron` line of a workflow on the default branch comes due                                          | the default branch's tip / that branch                               |
-| `release`                 | a release is made, published, edited or deleted, for the `types` a workflow names                    | the commit of the release's tag / that tag                           |
-| `issues`, `issue_comment` | an issue or a conversation's comment changes, for the `types` a workflow on the default branch names | the default branch's tip / that branch                               |
+| Event                     | When                                                                                                      | `sha` / `ref` the run sees                                           |
+| ------------------------- | --------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `push`                    | a branch or tag is created or moved (not deleted; not `refs/reviews/*`, `refs/for/*`)                     | the new tip / that ref                                               |
+| `pull_request`            | the PR is `opened`, `synchronize`d (new head) or `reopened`                                               | the PR's **head commit** / `refs/pull/<n>/head`                      |
+| `pull_request_target`     | as `pull_request`, where [the repository allows it](#secrets-and-forks)                                   | the default branch's tip / that branch                               |
+| `merge_group`             | the merge queue asks for checks (`checks_requested`) on a group it formed                                 | the group's merge commit / `refs/heads/gh-readonly-queue/<base>/...` |
+| `workflow_dispatch`       | `POST …/actions/workflows/<file>/dispatches`                                                              | the tip of the `ref` asked for                                       |
+| `schedule`                | a `cron` line of a workflow on the default branch comes due                                               | the default branch's tip / that branch                               |
+| `release`                 | a release is made, published, edited or deleted, for the `types` a workflow names                         | the commit of the release's tag / that tag                           |
+| `issues`, `issue_comment` | an issue or a conversation's comment changes, for the `types` a workflow on the default branch names      | the default branch's tip / that branch                               |
+| `workflow_run`            | a run of a workflow that one on the default branch waits for is `requested`, `in_progress` or `completed` | the default branch's tip / that branch                               |
 
 githost reads every workflow file at that commit and starts the ones whose `on:` filters match
 (branches, tags, paths, PR `types`). It reads at most 100 files in `.github/workflows`, 512 KiB each
@@ -1130,8 +1183,8 @@ change workflows push the commit.
 This holds however the file came to be there: an old commit of the default branch, one in the middle of
 somebody's push, a tag. Each run is judged by its own workflow file, so one push can start some with
 secrets and some without. A run by hand (`workflow_dispatch`) and a re-run are judged by whoever pushed
-the commit, not by who started them. `schedule`, `issues` and the other events that run the default
-branch's own workflow have the secrets, and so does a merge queue's group, whose every change
+the commit, not by who started them. A run that another one started (`workflow_run`) has them only if that one
+did. `schedule`, `issues` and the other events that run the default branch's own workflow have the secrets, and so does a merge queue's group, whose every change
 whoever queued it could merge.
 
 **A commit githost makes on top of someone's work is held to their limits too.** An applied suggestion,

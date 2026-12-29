@@ -487,13 +487,14 @@ function receive(context: Account.Context, e: Ledger.Entry, now: number): void {
  * spent from), and a session that's up even when it doesn't, since a plugin stopped on its own count,
  * with its use not yet reported, hasn't been counted spent, and only this tells it to go on. One asleep
  * with nothing spent hears nothing: a delivery would wake it to read just this, and it reads its budget
- * when it wakes.
+ * when it wakes. `starts`: nor does one asleep that its funder starts next, which that start wakes.
  */
 function fundedBy(
   context: Account.Context,
   e: Ledger.Entry,
   stopped: boolean,
   now: number,
+  starts = false,
 ): Budget.Funded {
   const wasSpent = LedgerSql.booksOf(context).exhaustedAt !== null;
   receive(context, e, now);
@@ -502,7 +503,7 @@ function fundedBy(
   const resumed =
     (wasSpent || stopped || BudgetOps.waitsOnBudget(context)) &&
     state.exhaustedAt === null;
-  if (resumed || BudgetOps.isUp(context)) {
+  if ((resumed && !starts) || BudgetOps.isUp(context)) {
     const left = Ledger.leftOf(books);
     BudgetOps.noteTell(context, {
       to: books.self,
@@ -574,7 +575,7 @@ async function fund(
     const budget = ownBudget(context);
     if (body.was !== undefined && budget !== body.was) throw changed(budget);
     GatherSql.addMore(context.sql, context.entity.accountId, body.amount);
-    return fundedBy(context, entry, stopped, now);
+    return fundedBy(context, entry, stopped, now, body.starts === true);
   });
 }
 

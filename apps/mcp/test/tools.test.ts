@@ -4310,7 +4310,9 @@ describe("the issue tools", () => {
     // With none of its own at work, whoever set its goal is told what to do.
     const left = await read(scout({ teamWorks: false }));
     expect(at(left.said, "agents", 0, "stands", "waits_for_you")).toBe(true);
-    expect(at(left.said, "agents", 0, "stands", "says")).toMatch(/`send`$/);
+    expect(at(left.said, "agents", 0, "stands", "says")).toMatch(
+      /`answer_goal`; or `send`, and it goes on$/,
+    );
     // Whoever may know it's on this and not what it says hears the first alone.
     // A token that reads what anybody may of it, and not its goal, is told neither that it withholds anything.
     for (const less of [
