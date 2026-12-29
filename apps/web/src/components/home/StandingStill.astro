@@ -7,6 +7,7 @@
  */
 import type { Still } from "../../lib/home/still";
 import { accountPath, agentShown, plural, repoPath } from "../../lib/format";
+import IdentityMark from "../IdentityMark.astro";
 import Time from "../Time.astro";
 
 interface Props {
@@ -20,6 +21,7 @@ const nameOf = (login: string) => agentShown(login, login.split("/").at(0) ?? lo
   <ul class="sheet">
     {still.rows.map((r) => (
       <li class="item-row us-row" data-live-key={r.href}>
+        <IdentityMark name={r.who} kind="agent" size={32} />
         <div class="item-main">
           <p class="us-title"><a href={r.href}>{r.title}</a></p>
           <p class="us-why ink-links"><a href={accountPath(r.who, "agent")} title={r.who}>{nameOf(r.who)}</a> {r.waits}, in <a href={repoPath(r.repo)}>{r.repo}</a> · <Time at={r.since} format="lasting" /></p>

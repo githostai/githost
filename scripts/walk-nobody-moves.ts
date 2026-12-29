@@ -219,6 +219,13 @@ export default async function walk(w: Walk): Promise<void> {
       !/Nothing's waiting for you/.test(said),
     said.slice(0, 300),
   );
+  await page.setViewportSize({ width: 390, height: 844 });
+  const title = await row.locator(".us-title").boundingBox();
+  check(
+    "a phone has its title in two lines at most",
+    title !== null && title.height < 60,
+    title?.height,
+  );
   await four("still");
   await page.setViewportSize({ width: 390, height: 844 });
   await row.getByRole("link", { name: /^Look at it/ }).click();
