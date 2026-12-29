@@ -16,4 +16,6 @@ A workflow brought from GitHub can stop here for reasons its own log doesn't sho
 - **it has a key in its workflow file that githost doesn't know.** Only that job fails, where the whole file did before, and its page names the key;
 - **it publishes to GitHub Pages,** which githost doesn't have. It fails before it starts. A site that's already there stays online.
 
+`concurrency` also takes `queue: max`, so up to 100 runs or jobs wait in line and go in turn. Without it, a newer one still replaces the one that waits.
+
 githost's machines for workflows also have more installed now, such as Yarn, CMake and the programs that talk to PostgreSQL and MySQL.
