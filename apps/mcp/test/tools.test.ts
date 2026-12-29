@@ -7729,6 +7729,65 @@ describe("the supervisor tools", () => {
     expect(none.repoCalls().filter((c) => c.to === "account")).toEqual([]);
   });
 
+  it("a role that names a permission is said to be one, before anything is made, unless the program has that file (githost#1187)", async () => {
+    const start = async (
+      tool: "start_agent" | "renew_agent",
+      role: string,
+      files: readonly string[],
+    ) => {
+      const w = fakeWorld({
+        account: accountAnswer,
+        reads: (s) =>
+          s.path === "/code/tree"
+            ? {
+                status: 200,
+                body: {
+                  ok: true,
+                  value: {
+                    entries: files.map((name) => ({
+                      name,
+                      path: "roles/" + name,
+                      type: "blob",
+                      mode: "100644",
+                      oid: "a".repeat(40),
+                      size: 1,
+                    })),
+                    truncated: false,
+                  },
+                },
+              }
+            : answerFor(s),
+      });
+      const r = await callTool(w, w.accounts.person.token, tool, {
+        agent: "scout",
+        role,
+        program: "mona/kiosk",
+        message: "go",
+      });
+      return {
+        refused: at(r.body, "result", "isError") === true,
+        said: JSON.stringify(r.body),
+        started: w.repoCalls().some((c) => c.path === "/session"),
+        looked: w.repoCalls().some((c) => c.path === "/code/tree"),
+      };
+    };
+    for (const tool of ["start_agent", "renew_agent"] as const) {
+      const meant = await start(tool, "write", ["worker.md"]);
+      expect(meant).toMatchObject({ refused: true, started: false });
+      expect(meant.said).toMatch(/no roles\/write\.md/);
+      expect(meant.said).toMatch(/set_access/);
+      expect(await start(tool, "maintain", ["maintain.md"])).toMatchObject({
+        refused: false,
+        started: true,
+      });
+      // Any other name costs no read: a file that isn't there is the start's to say.
+      expect(await start(tool, "worker", [])).toMatchObject({
+        started: true,
+        looked: false,
+      });
+    }
+  });
+
   it("start_agent resumes unless fresh; renew_agent renews; set_goal needs a goal", async () => {
     const w = fakeWorld({ account: accountAnswer });
     const token = w.accounts.person.token;
