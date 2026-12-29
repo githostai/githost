@@ -78,16 +78,32 @@ enum PostWhat {
     /// A Docker action's `post-entrypoint`, with the arguments its main had.
     Docker {
         uses: String,
-        dir: PathBuf,
+        at: Place,
         runs: Box<DockerRuns>,
         entrypoint: String,
         args: Vec<String>,
     },
 }
 
+/// Where an action's files are: `dir` holds its action.yml, and `root` all of the repository it came with. Actions
+/// published from one repository often share the code beside their folders (`main: ../lib/init.js`).
+#[derive(Clone, Default)]
+pub(super) struct Place {
+    root: PathBuf,
+    pub(super) dir: PathBuf,
+}
+
+impl Place {
+    /// The file its action.yml names as `p`, or none when that would lead out of its repository.
+    pub(super) fn file(&self, p: &str) -> Option<PathBuf> {
+        let from = self.dir.strip_prefix(&self.root).ok()?;
+        inside(from.join(p)).map(|p| self.root.join(p))
+    }
+}
+
 /// An action ready to run: where its files are, and what its action.yml says.
 struct Loaded {
-    dir: PathBuf,
+    at: Place,
     repository: String,
     git_ref: String,
     action: Action,
@@ -226,52 +242,56 @@ impl Runner<'_> {
 
     /// The action `uses` names, read from its action.yml.
     fn load(&mut self, uses: &str) -> Result<Loaded, String> {
-        let (dir, repository, git_ref) = match Uses::parse(uses)? {
-            // An image by itself: what it runs and with what, the step says.
-            Uses::Docker(image) => {
-                let input = |name: &str| Input {
-                    name: name.into(),
-                    default: None,
-                    required: false,
-                    deprecated: None,
-                };
-                let action = Action {
-                    name: uses.into(),
-                    inputs: vec![input("entrypoint"), input("args")],
-                    outputs: vec![],
-                    runs: Runs::Docker(DockerRuns {
-                        image: format!("docker://{image}"),
-                        ..DockerRuns::default()
-                    }),
-                };
-                return Ok(Loaded {
-                    dir: PathBuf::new(),
-                    repository: String::new(),
-                    git_ref: String::new(),
-                    action,
-                });
-            }
-            Uses::Local(p) => (
-                self.workspace.join(
-                    inside(&p)
-                        .ok_or_else(|| format!("uses: {uses} must stay inside the workspace"))?,
+        let (at, repository, git_ref) =
+            match Uses::parse(uses)? {
+                // An image by itself: what it runs and with what, the step says.
+                Uses::Docker(image) => {
+                    let input = |name: &str| Input {
+                        name: name.into(),
+                        default: None,
+                        required: false,
+                        deprecated: None,
+                    };
+                    let action = Action {
+                        name: uses.into(),
+                        inputs: vec![input("entrypoint"), input("args")],
+                        outputs: vec![],
+                        runs: Runs::Docker(DockerRuns {
+                            image: format!("docker://{image}"),
+                            ..DockerRuns::default()
+                        }),
+                    };
+                    return Ok(Loaded {
+                        at: Place::default(),
+                        repository: String::new(),
+                        git_ref: String::new(),
+                        action,
+                    });
+                }
+                Uses::Local(p) => (
+                    Place {
+                        dir: self.workspace.join(inside(&p).ok_or_else(|| {
+                            format!("uses: {uses} must stay inside the workspace")
+                        })?),
+                        root: self.workspace.clone(),
+                    },
+                    String::new(),
+                    String::new(),
                 ),
-                String::new(),
-                String::new(),
-            ),
-            Uses::Remote(r) => {
-                let root = self.fetch(&r)?;
-                (root.join(&r.path), r.repo, r.git_ref)
-            }
-        };
+                Uses::Remote(r) => {
+                    let root = self.fetch(&r)?;
+                    let dir = root.join(&r.path);
+                    (Place { root, dir }, r.repo, r.git_ref)
+                }
+            };
         for name in ["action.yml", "action.yaml"] {
-            let Some(src) = exec::read_regular(&dir.join(name), ACTION_FILE_MAX) else {
+            let Some(src) = exec::read_regular(&at.dir.join(name), ACTION_FILE_MAX) else {
                 continue;
             };
             let action =
                 action::parse(&format!("{uses}: {name}"), &src).map_err(|e| e.to_string())?;
             return Ok(Loaded {
-                dir,
+                at,
                 repository,
                 git_ref,
                 action,
@@ -384,7 +404,7 @@ impl Runner<'_> {
                 .map(|(_, v)| v.clone())
         };
         // An action's own file says its arguments; a step that names an image gives them itself.
-        let bare = l.dir.as_os_str().is_empty();
+        let bare = l.at.dir.as_os_str().is_empty();
         let args = if bare {
             shlex::split(&given("args").unwrap_or_default())
                 .ok_or("with.args has a quote that isn't closed")?
@@ -409,7 +429,7 @@ impl Runner<'_> {
         {
             match self.docker_action(
                 uses,
-                &l.dir,
+                &l.at,
                 runs,
                 Some(pre.clone()),
                 &args,
@@ -425,12 +445,12 @@ impl Runner<'_> {
         let mut main_env = own.clone();
         main_env.extend(state_env(&self.step_state));
         let res = self.docker_action(
-            uses, &l.dir, runs, entrypoint, &args, number, env_ctx, main_env, deadline,
+            uses, &l.at, runs, entrypoint, &args, number, env_ctx, main_env, deadline,
         );
         if let Some(post) = &runs.post {
             let what = PostWhat::Docker {
                 uses: uses.into(),
-                dir: l.dir.clone(),
+                at: l.at.clone(),
                 runs: Box::new(runs.clone()),
                 entrypoint: post.clone(),
                 args,
@@ -480,9 +500,8 @@ impl Runner<'_> {
         deadline: Instant,
     ) -> Result<Proc, String> {
         let script = |p: &str| {
-            inside(p)
-                .map(|p| l.dir.join(p))
-                .ok_or_else(|| format!("uses: {uses}: {p} is outside the action"))
+            l.at.file(p)
+                .ok_or_else(|| format!("uses: {uses}: {p} is outside the action's repository"))
         };
         let own = action_env(step, l, inputs, step_env);
         self.step_state = Vec::new();
@@ -564,7 +583,7 @@ impl Runner<'_> {
         }
         let inputs: Map<String, Value> = inputs.into_iter().map(|(k, v)| (k, json!(v))).collect();
         let frame = Frame {
-            dir: l.dir.clone(),
+            dir: l.at.dir.clone(),
             repository: l.repository.clone(),
             git_ref: l.git_ref.clone(),
             inputs: Value::Object(inputs),
@@ -724,13 +743,13 @@ impl Runner<'_> {
                         }
                         PostWhat::Docker {
                             uses,
-                            dir,
+                            at,
                             runs,
                             entrypoint,
                             args,
                         } => self.docker_action(
                             uses,
-                            dir,
+                            at,
                             runs,
                             Some(entrypoint.clone()),
                             args,
@@ -838,9 +857,9 @@ fn state_env(state: &[(String, String)]) -> Vec<(String, String)> {
 }
 
 /// `p` relative to where it starts, or none when it would lead out of there.
-pub(super) fn inside(p: &str) -> Option<PathBuf> {
+fn inside(p: impl AsRef<Path>) -> Option<PathBuf> {
     let mut out = PathBuf::new();
-    for c in Path::new(p).components() {
+    for c in p.as_ref().components() {
         match c {
             Component::Normal(s) => out.push(s),
             Component::CurDir => {}
@@ -880,5 +899,13 @@ mod tests {
         assert_eq!(inside("../x"), None);
         assert_eq!(inside("a/../../x"), None);
         assert_eq!(inside("/etc/passwd"), None);
+        let at = Place {
+            root: "/a/r".into(),
+            dir: "/a/r/init/deep".into(),
+        };
+        assert_eq!(at.file("../../lib/i.js"), Some("/a/r/lib/i.js".into()));
+        assert_eq!(at.file("i.js"), Some("/a/r/init/deep/i.js".into()));
+        assert_eq!(at.file("../../../other/i.js"), None);
+        assert_eq!(at.file("/etc/passwd"), None);
     }
 }
