@@ -18,6 +18,7 @@ import stuckSteps from "../../../packages/directory/migrations/directory/0026-st
 import deletedProjects from "../../../packages/directory/migrations/directory/0027-deleted-projects.sql";
 import projectMaker from "../../../packages/directory/migrations/directory/0028-project-maker.sql";
 import projectReaders from "../../../packages/directory/migrations/directory/0029-project-readers.sql";
+import sharedProjects from "../../../packages/directory/migrations/directory/0030-shared-projects.sql";
 
 /** The fact store's schema (schema.ts FACTS_MIGRATIONS). */
 const facts = [factsTables, factsTopics, factsEpoch, wikiPages].join("\n");
@@ -34,6 +35,7 @@ const schema = [
   deletedProjects,
   projectMaker,
   projectReaders,
+  sharedProjects,
 ].join("\n");
 
 let applied: Promise<void> | undefined;
