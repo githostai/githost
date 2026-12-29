@@ -121,6 +121,21 @@ type ServiceClaimError = (typeof CLAIM_ERRORS)[number];
 /** A plan as anyone may see it: never its Stripe ids. No subrequest: plans are configuration. */
 type ServicePublicPlan = PlanConfig.PublicPlan;
 
+/** A githost-runner version that a computer older than it is missing something of, and what, as plain text. */
+interface ServiceRunnerMark {
+  readonly version: string;
+  readonly why: string;
+}
+
+/** The newest githost-runner this githost has heard of (githost#1177). */
+interface ServiceRunnerRelease {
+  readonly version: string;
+  /** The last version that changed what an agent does; null where its release doesn't say. */
+  readonly mends: ServiceRunnerMark | null;
+  /** The last version nobody should stay behind; null when there has been none. */
+  readonly needed: ServiceRunnerMark | null;
+}
+
 /** GET /signin/info: what the sign-in page shows, to anyone. */
 interface ServiceSignInInfo {
   readonly name: string;
@@ -137,6 +152,8 @@ interface ServiceSignInInfo {
   readonly billing: boolean;
   /** Whether this githost runs agents on machines of its own, whose time each account's month counts. */
   readonly machines: boolean;
+  /** The newest githost-runner; null before one has been heard of, or where this githost doesn't look. */
+  readonly runner: ServiceRunnerRelease | null;
 }
 
 /** GET /signin/settings and PUT's body: the join policy (administrators only). */
@@ -362,6 +379,8 @@ export type {
   ServiceSignInLinkBody as SignInLinkBody,
   ServiceSignInLink as SignInLink,
   ServiceInstanceName as InstanceName,
+  ServiceRunnerMark as RunnerMark,
+  ServiceRunnerRelease as RunnerRelease,
   ServiceInstanceVersion as InstanceVersion,
   ServiceInstanceVersionChange as InstanceVersionChange,
   ServiceStuck as Stuck,
