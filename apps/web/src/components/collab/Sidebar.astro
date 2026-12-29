@@ -46,8 +46,8 @@ interface Props {
   /** The owner's issue types that can be set (an organization's; none for a person's repository). */
   types?: { name: string; description: string | null }[];
   assignees: User[];
-  /** The form that makes a new agent and starts it on this, for whoever may make one that writes here. It shows while
-   *  no agent is on it: somebody who has none finds nobody else to assign (githost#1180). */
+  /** The form that makes a new agent and starts it on this, for whoever may make one that writes here. Outright
+   *  for somebody with no agent to assign (githost#1180), and at the end of the list for whoever finds none there that fits. */
   newAgent?: string | undefined;
   /** Come to assign somebody: that menu is open. */
   assigning?: boolean;
@@ -88,6 +88,8 @@ const type = "type" in issue ? issue.type : undefined;
 const has = new Set(issue.labels.map((l) => l.name));
 const assigned = new Set(issue.assignees.map((a) => a.login));
 const allLabels = [...labels, ...issue.labels.filter((l) => !labels.some((x) => x.name === l.name))];
+const hasAgents = fa !== null || assignees.some((a) => a.login.includes("/"));
+const offersNew = newAgent !== undefined && !top && !issue.assignees.some((a) => a.login.includes("/"));
 const people = [...assignees, ...issue.assignees.filter((a) => !assignees.some((x) => x.login === a.login))];
 ---
 <Tag class:list={["side", top ? "side-top" : "stack"]} aria-label={top ? undefined : "Details"}>
@@ -110,9 +112,10 @@ const people = [...assignees, ...issue.assignees.filter((a) => !assignees.some((
           </fieldset>
           <button type="submit" class="btn btn-sm">Apply assignees</button>
         </form>
+        {offersNew && hasAgents && <p class="small"><a href={newAgent}>Start a new agent on it</a></p>}
       </details>
     )}
-    {newAgent !== undefined && !top && !issue.assignees.some((a) => a.login.includes("/")) && <p class="small"><a href={newAgent}>Start a new agent on it</a></p>}
+    {offersNew && !hasAgents && <p class="small"><a href={newAgent}>Start a new agent on it</a></p>}
   </Sec>
   <Sec class="side-sec facts-sec" aria-labelledby={top ? undefined : id("side-labels")} data-live-part={top ? undefined : "side-labels"}>
     <h2 id={id("side-labels")} class="side-h">Labels</h2>
