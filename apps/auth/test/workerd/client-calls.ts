@@ -749,6 +749,8 @@ const CALLS = {
       arg(f, 0),
       f.body.name,
     ),
+  "POST /runners/:id/update": (f: AnyFixture, sent: Sent[]) =>
+    RunnerClient.updateRunner(account(f, sent), refOf(f), arg(f, 0)),
   "DELETE /runners/:id": (f: AnyFixture, sent: Sent[]) => {
     const access = account(f, sent);
     const ref = refOf(f);

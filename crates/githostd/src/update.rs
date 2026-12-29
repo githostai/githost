@@ -542,7 +542,8 @@ mod tests {
             let was = String::from_utf8(f.0[&at("SHA256SUMS")].clone()).unwrap();
             f.0.insert(at("SHA256SUMS"), change(was).into());
         };
-        let cases: [(&str, &dyn Fn(&mut Files)); 5] = [
+        type Change<'a> = &'a dyn Fn(&mut Files);
+        let cases: [(&str, Change); 5] = [
             ("another archive under its name", &|f| {
                 let other = packed(&[(PROGRAM, &says("0.9.13")), ("LICENSE", "")]);
                 f.0.insert(archive.clone(), other);
