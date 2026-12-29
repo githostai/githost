@@ -78,6 +78,7 @@ import {
   SCOUT_ID,
   reportSeal,
   fakeWorld,
+  githubFetchSeal,
   keyUseSeal,
   update,
   type Answer,
@@ -4303,6 +4304,26 @@ const CASES: readonly Case[] = [
   })),
   {
     method: "POST",
+    route: "/api/runner/github-fetch",
+    name: "the engine's question before a call to GitHub",
+    exact: true,
+    async run() {
+      const w = fakeWorld({
+        repo: (s) =>
+          s.path === "/github-import/door"
+            ? { status: 200, body: { may: false } }
+            : undefined,
+      });
+      const r = await call(w, "POST", "/api/runner/github-fetch", {
+        auth: "Bearer " + (await githubFetchSeal()),
+        body: { repoId: 501, jobId: "j-1" },
+      });
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      return w;
+    },
+  },
+  {
+    method: "POST",
     route: "/api/runner/keys/use",
     name: "the engine's question about a saved key",
     exact: true,
@@ -7070,6 +7091,7 @@ describe("each route's subrequest bound", () => {
       "POST /api/runner/claude": 14,
       "POST /api/runner/claude/used": 2,
       "POST /api/runner/claude-login": 3,
+      "POST /api/runner/github-fetch": 1,
       "POST /api/runner/secrets": 52,
       "POST /api/runner/secrets/key": 6,
       "POST /api/runner/secrets/use": 22,

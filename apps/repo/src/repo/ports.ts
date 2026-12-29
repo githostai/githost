@@ -663,6 +663,9 @@ function enginePort(env: Env): Engine.Port {
     async startJob(req) {
       return engineDomain.startJob({ EngineDomain: env.EngineDomain }, req);
     },
+    async lookAtJob(req) {
+      return engineDomain.lookAtJob({ EngineDomain: env.EngineDomain }, req);
+    },
     async adopt(req) {
       return engineDomain.adopt({ EngineDomain: env.EngineDomain }, req);
     },

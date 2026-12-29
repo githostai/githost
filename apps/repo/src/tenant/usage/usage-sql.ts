@@ -9,6 +9,7 @@ import migration0008 from "../../../migrations/usage/0008-totals.sql";
 import migration0009 from "../../../migrations/usage/0009-reserved.sql";
 import migration0010 from "../../../migrations/usage/0010-totals-from-rows.sql";
 import migration0011 from "../../../migrations/usage/0011-assigned.sql";
+import migration0012 from "../../../migrations/usage/0012-fetching.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type * as Usage from "./usage.ts";
 
@@ -30,6 +31,7 @@ const migrations: readonly Migration[] = [
     sql: migration0010,
   },
   { aspect: "usage", version: 11, name: "assigned", sql: migration0011 },
+  { aspect: "usage", version: 12, name: "fetching", sql: migration0012 },
 ];
 
 // ---- the instance's caps ----
@@ -394,6 +396,15 @@ function releaseExpired(sql: SqlStorage, now: number, limit: number): number {
   return gone.length;
 }
 
+/** How many projects are on their way from GitHub: of what's held, which is what's in flight. */
+function countFetching(sql: SqlStorage): number {
+  return sql
+    .exec<{ n: number }>(
+      "SELECT COUNT(*) AS n FROM reservations WHERE held = 1 AND fetching = 1",
+    )
+    .one().n;
+}
+
 function insertReservation(
   sql: SqlStorage,
   r: {
@@ -402,13 +413,14 @@ function insertReservation(
     readonly bytes: number;
     readonly repo: boolean;
     readonly use: Usage.Use;
+    readonly fetching: boolean;
     readonly createdAt: number;
     readonly expiresAt: number;
   },
 ): ReservationRow {
   const held = sql
     .exec<ReservationRow>(
-      "INSERT INTO reservations (reservation_id, repo_id, bytes, repo, use_kind, created_at, expires_at, held) VALUES (?, ?, ?, ?, ?, ?, ?, 1) RETURNING " +
+      "INSERT INTO reservations (reservation_id, repo_id, bytes, repo, use_kind, created_at, expires_at, fetching, held) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1) RETURNING " +
         RESERVATION_COLUMNS,
       r.reservationId,
       r.repoId,
@@ -417,6 +429,7 @@ function insertReservation(
       r.use,
       r.createdAt,
       r.expiresAt,
+      r.fetching ? 1 : 0,
     )
     .one();
   moveReserved(sql, [held], 1);
@@ -574,6 +587,7 @@ function deleteNoticesAbove(
 
 export type { TotalsRow, PeriodRow, RepoBytesRow, ReservationRow, AppliedKind };
 export {
+  countFetching,
   migrations,
   selectAssigned,
   selectLimits,

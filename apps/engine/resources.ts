@@ -150,6 +150,9 @@ export const resources: ResourcesOf = (mode) => ({
     // sets both with GITHOST_AGENT_CONTAINERS=1, and nothing deployed has either.
     AGENT_CONTAINER_HOST: "",
     AGENT_CONTAINER_SECRET: "",
+    // Where an engine served locally, with no Container, asks for a project on GitHub (scripts/github-door-served.ts).
+    // Nothing deployed has it, and an engine in a Container never reads it.
+    GITHUB_DOOR: "",
     // The origin serving /api/runner: an instance sets its own public origin, as api's PUBLIC_ORIGIN.
     RUNNER_GATEWAY: LOCAL_ORIGIN,
     // Every host the instance answers on, which no key or held-back secret is swapped toward (agent-keys.ts

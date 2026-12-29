@@ -9,6 +9,7 @@
 //   item with no number, id or time can't be placed, so it's counted as unread and never guessed at.
 import { textWithin, type JsonBody } from "@githost/lib/body-within";
 import { HttpError } from "@githost/lib/http-error";
+import type { Look as GithubLook } from "./github-look.ts";
 
 const API = "https://api.github.com";
 /** GitHub's most items a page. */
@@ -42,6 +43,9 @@ interface GithubAbout {
   readonly topics: readonly string[];
   /** Whether only some may read it; undefined where GitHub didn't say. */
   readonly private?: boolean | undefined;
+  /** Whether its wiki and its discussions are on; a wiki that's on may have no page. Undefined where GitHub didn't say. */
+  readonly hasWiki?: boolean | undefined;
+  readonly hasDiscussions?: boolean | undefined;
 }
 
 /**
@@ -244,17 +248,29 @@ type GithubSend = (
 
 // ---- which page ----
 
-/** `owner/name`, or its address on github.com; undefined for anything else. */
+/** The most protected branches counted. */
+const MAX_PROTECTED = 100;
+
+/** Its address on github.com, however it's written: a browser's, or git's own. */
+const ADDRESS =
+  /^(?:(?:https?:\/\/)?(?:www\.)?github\.com\/|(?:ssh:\/\/)?git@github\.com[:/])/i;
+
+/**
+ * `owner/name`, or its address on github.com; undefined for anything else. An address may be of any page in it, as a phone's
+ * browser gives it (`…/ky?tab=readme-ov-file`, `…/ky/tree/main`): only its owner and name are taken.
+ */
 function repositoryOf(text: string): GithubRepository | undefined {
-  const [owner, name, ...rest] = text
-    .trim()
-    .replace(/^(https?:\/\/)?(www\.)?github\.com\//i, "")
-    .replace(/\/$/, "")
-    .replace(/\.git$/i, "")
-    .split("/");
+  const typed = text.trim();
+  const address = ADDRESS.exec(typed)?.[0];
+  const path =
+    address === undefined
+      ? typed
+      : typed.slice(address.length).replace(/[?#].*$/s, "");
+  const [owner, called, ...rest] = path.replace(/\/$/, "").split("/");
+  const name = called?.replace(/\.git$/i, "");
   return owner !== undefined &&
     name !== undefined &&
-    rest.length === 0 &&
+    (rest.length === 0 || address !== undefined) &&
     NAME.test(owner) &&
     NAME.test(name)
     ? { owner, name }
@@ -331,6 +347,14 @@ const aboutAddress = ({ owner, name }: GithubRepository): string =>
 const deploymentsAddress = ({ owner, name }: GithubRepository): string =>
   `${API}/repos/${owner}/${name}/deployments?per_page=30`;
 
+/** Its protected branches: the first 100. */
+const protectedAddress = ({ owner, name }: GithubRepository): string =>
+  `${API}/repos/${owner}/${name}/branches?protected=true&per_page=${String(MAX_PROTECTED)}`;
+
+/** Where git reads its wiki, which only github.com says has a page or not. */
+const wikiAddress = ({ owner, name }: GithubRepository): string =>
+  `https://github.com/${owner}/${name}.wiki.git/info/refs?service=git-upload-pack`;
+
 /** The newest issue or pull request alone, whose number is the highest: a page of `issues`. */
 const newestPage = ({ owner, name }: GithubRepository): string =>
   `${API}/repos/${owner}/${name}/issues?state=all&sort=created&direction=desc&per_page=1`;
@@ -370,7 +394,8 @@ function nextOf(
 }
 
 /**
- * The address to fetch for `url` where it's one a copy reads: a page of a list, a repository's latest release, its newest deployments, or the repository itself.
+ * The address to fetch for `url` where it's one a copy reads: a page of a list, a repository's latest release, its newest deployments,
+ * its branches, or the repository itself.
  * auth asks for nothing else as githost's own app (its github-page-ops.ts).
  */
 function copied(url: string): string | undefined {
@@ -379,6 +404,7 @@ function copied(url: string): string | undefined {
     (at.rest === "" ||
       at.rest === "releases/latest" ||
       at.rest === "deployments" ||
+      at.rest === "branches" ||
       Object.values(LISTS).some(({ path }) => path.test(at.rest)))
     ? at.href
     : undefined;
@@ -790,18 +816,66 @@ async function readAbout(
     });
     const about: unknown = text === null ? null : JSON.parse(text);
     const homepage = textOf(at(about, "homepage")) ?? "";
-    const closed = at(about, "private");
-    const isPrivate = typeof closed === "boolean" ? closed : undefined;
+    const flag = (key: string): boolean | undefined => {
+      const said = at(about, key);
+      return typeof said === "boolean" ? said : undefined;
+    };
     return {
       description: textOf(at(about, "description")) ?? "",
       // GitHub keeps whatever was typed there.
       homepage: /^https?:\/\//i.test(homepage) ? homepage : "",
       topics: listOf(at(about, "topics")).map(textOf).filter(present),
-      private: isPrivate,
+      private: flag("private"),
+      hasWiki: flag("has_wiki"),
+      hasDiscussions: flag("has_discussions"),
     };
   } catch {
     return nothing;
   }
+}
+
+/** What the repository is, before it's brought here: GitHub's name for it, whether it's private, and its size. One call. */
+async function readLook(
+  send: GithubSend,
+  repository: GithubRepository,
+  token: string | null,
+  now: number,
+): Promise<
+  | { readonly kind: "look"; readonly look: GithubLook }
+  | Exclude<GithubPage<never>, { readonly kind: "page" }>
+> {
+  const got = await ask(send, aboutAddress(repository), token, now);
+  if (got.kind !== "answer") return got;
+  let about: unknown;
+  try {
+    const text = await textWithin(got.res, MAX_PAGE_BYTES, {
+      status: 413,
+      type: "too-large",
+      message: "GitHub's repository is too large",
+    });
+    about = text === null ? null : JSON.parse(text);
+  } catch (e) {
+    return e instanceof HttpError || e instanceof SyntaxError
+      ? { kind: "refused", why: "unreadable" }
+      : { kind: "wait", at: now + PAUSE_MS, limited: false };
+  }
+  const called = repositoryOf(textOf(at(about, "full_name")) ?? "");
+  const closed = at(about, "private");
+  if (called === undefined || typeof closed !== "boolean")
+    return { kind: "refused", why: "unreadable" };
+  const kilobytes = at(about, "size");
+  return {
+    kind: "look",
+    look: {
+      repository: `${called.owner}/${called.name}`,
+      private: closed,
+      description: textOf(at(about, "description")) ?? "",
+      bytes:
+        typeof kilobytes === "number" && kilobytes >= 0
+          ? kilobytes * 1024
+          : undefined,
+    },
+  };
 }
 
 /** Which host a deployment is one of; undefined for any other's. */
@@ -845,6 +919,54 @@ async function readSite(
   }
 }
 
+/** How many of its branches are protected, MAX_PROTECTED at most; undefined where GitHub doesn't say. One call. */
+async function readProtected(
+  send: GithubSend,
+  repository: GithubRepository,
+  token: string | null,
+  now: number,
+): Promise<number | undefined> {
+  const got = await ask(send, protectedAddress(repository), token, now);
+  if (got.kind !== "answer") return undefined;
+  try {
+    const text = await textWithin(got.res, MAX_PAGE_BYTES, {
+      status: 413,
+      type: "too-large",
+      message: "GitHub's branches are too large",
+    });
+    const branches: unknown = text === null ? null : JSON.parse(text);
+    return Array.isArray(branches) ? branches.length : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Whether the wiki of a public repository has a page: git finds one there or doesn't. Undefined where that isn't
+ * certain. Asked as anybody, so a token never goes to github.com for it. One call.
+ */
+async function readWiki(
+  send: GithubSend,
+  repository: GithubRepository,
+): Promise<boolean | undefined> {
+  try {
+    const res = await send(wikiAddress(repository), {
+      headers: { "user-agent": "githost-import" },
+      redirect: "manual",
+      signal: AbortSignal.timeout(WAIT_MS),
+    });
+    await res.body?.cancel();
+    // GitHub asks for a name and password where a wiki has no page, as it does where there's nothing at all.
+    return res.status === 200
+      ? true
+      : res.status === 401 || res.status === 404
+        ? false
+        : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export type {
   GithubAbout as About,
   GithubComment as Comment,
@@ -873,8 +995,11 @@ export {
   nextOf,
   readAbout,
   readLatest,
+  readLook,
   readPage,
+  readProtected,
   readSite,
+  readWiki,
   repositoryOf,
   reviewedAt,
   reviewsPage,

@@ -10,6 +10,7 @@ import { describe, expect, it, vi } from "vitest";
 import * as ActsSql from "../src/acts/acts-sql.ts";
 import * as EventsSql from "../src/events/events-sql.ts";
 import * as GithubImportActor from "../src/github-import/github-import-actor.ts";
+import type * as GithubCode from "../src/github-import/github-code.ts";
 import * as GithubImportOps from "../src/github-import/github-import-ops.ts";
 import * as MirrorSql from "../src/mirror/mirror-sql.ts";
 import type * as GithubImport from "../src/github-import/github-import.ts";
@@ -69,6 +70,11 @@ async function inNew<T>(
   return runInDurableObject(stub, async (instance: RepoDomain) => {
     const context = instance.initContext(reads(env.directory));
     if (context === undefined) throw new Error("not constructed");
+    // It has code of its own, so a copy brings none (github-code.test.ts has one that does).
+    context.sql.exec(
+      "INSERT INTO refs (name, oid, peeled) VALUES ('refs/heads/its-own', ?, NULL)",
+      "f".repeat(40),
+    );
     return fn(context);
   });
 }
@@ -123,6 +129,10 @@ interface World {
   readonly about?: object;
   /** Its newest deployments; without them GitHub refuses, as it does a token that may not read them. */
   readonly deployments?: readonly object[];
+  /** Its protected branches. */
+  readonly guarded?: readonly object[];
+  /** Whether git finds a wiki. */
+  readonly wiki?: boolean;
 }
 
 const oid = (n: number): string => n.toString(16).padStart(40, "0");
@@ -326,6 +336,12 @@ function githubOf(world: World, size = 2): Github {
             ? new Response(null, { status: 403 })
             : Response.json(world.deployments),
         );
+      if (url.pathname.endsWith("/branches"))
+        return Promise.resolve(Response.json(world.guarded ?? []));
+      if (url.hostname === "github.com")
+        return Promise.resolve(
+          new Response(null, { status: world.wiki === true ? 200 : 401 }),
+        );
       const list = listOf(world, url.pathname);
       if (url.searchParams.get("direction") === "desc")
         return Promise.resolve(Response.json(list.slice(-1)));
@@ -362,7 +378,7 @@ const start = (
 function takeStep(
   context: Repo.Context,
 ):
-  | { readonly message: GithubImportOps.StepMessage; readonly due: number }
+  | { readonly message: GithubCode.StepMessage; readonly due: number }
   | undefined {
   const rows = context.sql
     .exec<{ payload: string; scheduled: number }>(
@@ -374,14 +390,14 @@ function takeStep(
   return row === undefined
     ? undefined
     : {
-        message: JSON.parse(row.payload) as GithubImportOps.StepMessage,
+        message: JSON.parse(row.payload) as GithubCode.StepMessage,
         due: row.scheduled,
       };
 }
 
 const step = (
   context: Repo.Context,
-  message: GithubImportOps.StepMessage,
+  message: GithubCode.StepMessage,
   github: Github,
 ): Promise<void> =>
   GithubImportOps.step(
@@ -617,7 +633,81 @@ describe("copying a GitHub repository's issues", () => {
     });
   });
 
-  it("tells nobody: no event, mention, subscription, webhook or run", async () => {
+  it("finds out what's only on GitHub, and never takes a token to its wiki", async () => {
+    const onlyThere = (over: Partial<World>, token?: string) =>
+      inNew(async (context) => {
+        const github = githubOf({ ...HELLO, ...over });
+        await start(context, github, { token });
+        await finish(context, github);
+        const wiki = github.asked.filter((a) =>
+          a.url.startsWith("https://github.com/"),
+        );
+        return { found: viewOf(context).onlyThere, wiki };
+      });
+    const about = { private: false, has_wiki: true, has_discussions: true };
+    const guarded = [{ name: "main" }];
+    expect(await onlyThere({ about, guarded, wiki: true }, TOKEN)).toEqual({
+      found: { wiki: true, discussions: true, protectedBranches: 1 },
+      wiki: [
+        {
+          url: "https://github.com/mona/hello.wiki.git/info/refs?service=git-upload-pack",
+          auth: undefined,
+        },
+      ],
+    });
+    // Turned on with nothing in it, as GitHub leaves it.
+    expect(await onlyThere({ about, wiki: false })).toMatchObject({
+      found: { wiki: false, protectedBranches: 0 },
+    });
+    expect(
+      await onlyThere(
+        { about: { ...about, private: true }, wiki: true },
+        TOKEN,
+      ),
+    ).toMatchObject({ found: { wiki: "unsure" }, wiki: [] });
+    expect(
+      await onlyThere({ about: { ...about, has_wiki: false } }),
+    ).toMatchObject({ found: { wiki: false }, wiki: [] });
+  });
+
+  it("tells whoever began it once it's done or stopped, and not when somebody stops it", async () => {
+    const told = (context: Repo.Context): readonly string[] =>
+      context.sql
+        .exec<{ payload: string }>(
+          "SELECT sends AS payload FROM repo_events WHERE sends LIKE '%github-import-ended%'",
+        )
+        .toArray()
+        .map((r) => r.payload);
+    await inNew(async (context) => {
+      const github = githubOf(HELLO);
+      await start(context, github);
+      expect(told(context)).toEqual([]);
+      await finish(context, github);
+      expect(told(context)).toHaveLength(1);
+      expect(told(context)[0]).toContain(
+        "The copy of mona/hello from GitHub is done",
+      );
+      expect(told(context)[0]).toContain(
+        `/repos/${String(context.entity.repoId)}/import`,
+      );
+    });
+    await inNew(async (context) => {
+      const github = githubOf(HELLO);
+      await start(context, github);
+      github.instead.push(new Response(null, { status: 404 }));
+      await finish(context, github);
+      expect(told(context)[0]).toContain(
+        "stopped partway: GitHub no longer shows it",
+      );
+    });
+    await inNew(async (context) => {
+      await start(context, githubOf(HELLO));
+      await GithubImportOps.stop(context);
+      expect(told(context)).toEqual([]);
+    });
+  });
+
+  it("tells nobody else: no event, mention, subscription, webhook or run", async () => {
     await inNew(async (context) => {
       const before = events(context);
       const github = githubOf(HELLO);
@@ -743,7 +833,7 @@ describe("copying a GitHub repository's issues", () => {
       // Labels, milestones, pull requests and the first page of issues.
       for (let i = 0; i < 4; i += 1) await next(context, github);
       const late = takeStep(context);
-      expect(GithubImportOps.stop(context)).toMatchObject({
+      expect(await GithubImportOps.stop(context)).toMatchObject({
         state: "stopped",
         stopped: "asked",
         came: { issues: 1 },
@@ -779,8 +869,8 @@ describe("copying a GitHub repository's issues", () => {
       if (queued === undefined) throw new Error("no step was queued");
       await step(context, queued.message, {
         ...github,
-        send: (url, init) => {
-          GithubImportOps.stop(context);
+        send: async (url, init) => {
+          await GithubImportOps.stop(context);
           return github.send(url, init);
         },
       });
@@ -1596,6 +1686,151 @@ describe("who may see how a copy went", () => {
     const text = await own.text();
     expect(text).toContain('"open-pull-requests":1');
     expect(text).not.toContain("Issue 2");
+  });
+});
+
+describe("who may begin a copy, and have it go on", () => {
+  const AGENT = 77;
+  /** `context` as a repository AGENT made, whose role there is write, held to branches of `patterns` where there are any. */
+  const madeByAgent = (
+    context: Repo.Context,
+    patterns: readonly string[],
+  ): Repo.Context => ({
+    ...context,
+    entity: { ...context.entity, madeBy: AGENT },
+    ports: {
+      ...context.ports,
+      tenant: {
+        ...context.ports.tenant,
+        role: () =>
+          Promise.resolve({
+            role: "write",
+            inside: true,
+            epoch: 1,
+            refs:
+              patterns.length === 0
+                ? []
+                : [{ accountId: AGENT, login: "scout", patterns }],
+            paths: [],
+            countsAs: null,
+            named: false,
+            blocked: false,
+            cappedBy: null,
+            version: 1,
+            ended: false,
+            stopped: null,
+            teams: [],
+            shutOut: false,
+            org: false,
+          }),
+      },
+    },
+  });
+  const agentAct = { ...actOf(AGENT), ownerId: OWNER, chain: [OWNER] };
+
+  it("goes on for the agent that made the repository, until its role is held to some branches", async () => {
+    const stateAfter = (patterns: readonly string[], madeIt = true) =>
+      inNew(async (context) => {
+        const github = githubOf(HELLO);
+        await GithubImportOps.start(
+          context,
+          agentAct,
+          { repository: "mona/hello", token: undefined },
+          github.send,
+        );
+        const made = madeByAgent(context, patterns);
+        await next(
+          madeIt
+            ? made
+            : { ...made, entity: { ...made.entity, madeBy: AGENT + 1 } },
+          github,
+        );
+        return viewOf(context);
+      });
+    expect(await stateAfter([])).toMatchObject({ state: "running" });
+    expect(await stateAfter(["feature/*"])).toMatchObject({
+      state: "stopped",
+      stopped: "access",
+    });
+    // Another agent that writes here administers nothing.
+    expect(await stateAfter([], false)).toMatchObject({ stopped: "access" });
+  });
+
+  it("takes a credential with no limits, an administrator's too", async () => {
+    let repoId = 0;
+    await inNew((context) => {
+      repoId = context.entity.repoId;
+    });
+    const res = await env.RepoDomain.getByName("r" + String(repoId)).fetch(
+      "https://repo/github-import",
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization:
+            "Bearer " +
+            (await testSeal({
+              iss: "auth",
+              key: TEST_KEYS.authPrivate,
+              sub: {
+                kind: "user",
+                id: OWNER,
+                login: "owner",
+                owner: null,
+                chain: [],
+                token: {
+                  id: "t1",
+                  scopes: { administration: "write", contents: "write" },
+                  repos: "all",
+                  refs: null,
+                  paths: null,
+                  expiresAt: null,
+                  agentsOrg: null,
+                },
+                grantVersion: null,
+                credential: { kind: "signed-in" },
+                session: null,
+              },
+            })),
+        },
+        body: JSON.stringify({ repository: "mona/hello" }),
+      },
+    );
+    expect(res.status).toBe(403);
+    expect(await res.text()).toContain("a token with limits");
+  });
+
+  it("tells everybody how it went, and only its beginner and administrators why code was refused", async () => {
+    await inNew(async (context) => {
+      await start(context, githubOf(HELLO));
+      context.sql.exec(
+        "UPDATE github_import SET there_private = 1, only_there = ?, code = ? WHERE id = 1",
+        JSON.stringify({ protectedBranches: 2 }),
+        JSON.stringify({
+          state: "missing",
+          step: "checking",
+          bytes: 1,
+          heardAt: 1,
+          refused: "secrets/key.pem",
+        }),
+      );
+      const everybody = GithubImportOps.view(context, 5);
+      expect(everybody?.code?.state).toBe("missing");
+      expect(JSON.stringify(everybody)).not.toContain("key.pem");
+      expect(everybody?.onlyThere).toBeUndefined();
+      for (const told of [
+        GithubImportOps.view(context, OWNER),
+        GithubImportOps.standing(context, true),
+      ])
+        expect(told).toMatchObject({
+          code: { refused: "secrets/key.pem" },
+          onlyThere: { protectedBranches: 2 },
+        });
+      context.sql.exec("UPDATE github_import SET there_private = 0");
+      expect(GithubImportOps.view(context, null)?.onlyThere).toEqual({
+        protectedBranches: 2,
+      });
+    });
   });
 });
 

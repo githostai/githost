@@ -40,6 +40,7 @@ import * as Acts from "../acts/acts.ts";
 import * as ActsSql from "../acts/acts-sql.ts";
 import * as CiRunsSql from "../ci/ci-runs-sql.ts";
 import type * as Issues from "../issues/issues.ts";
+import * as GithubImportSql from "../github-import/github-import-sql.ts";
 import * as ProtectionSql from "../protection/protection-sql.ts";
 import * as PushHooksStop from "../pushhooks/pushhooks-stop.ts";
 import * as PushHooksCallsSql from "../pushhooks/pushhooks-calls-sql.ts";
@@ -123,6 +124,8 @@ interface CanParams {
    * with the ref.
    */
   readonly maintainers?: boolean | undefined;
+  /** The write is the code's own arrival from GitHub, which every other waits for. */
+  readonly arrives?: true | undefined;
 }
 
 type CanSubjectKind =
@@ -197,7 +200,7 @@ interface CanAnswer {
    * can()'s check of `ref`, by the facts already read: the refusal thrown, or the pattern bypassed.
    * For a route that learns its ref after can() (asked without one), or asks about several.
    */
-  readonly on: (ref: string) => string | null;
+  readonly on: (ref: string, how?: Pick<CanParams, "create">) => string | null;
   /**
    * The caller could push here: the write role, and contents:write on its token or job token (each it has).
    */
@@ -1996,6 +1999,18 @@ async function canAs(
   // so unarchiving (settings:write) lifts it. One place every write passes through, not route by route.
   if (repo.settings.archived && READ_ONLY_WHEN_ARCHIVED.has(action))
     refuse(403, "forbidden", ARCHIVED_MESSAGE);
+  // Its code is on its way from GitHub, and lands all at once where there's none (githost#1180).
+  if (
+    action === "contents:write" &&
+    params.arrives !== true &&
+    GithubImportSql.codeComing(access.context.sql)
+  )
+    refuse(
+      403,
+      "forbidden",
+      "This repository's code is still on its way from GitHub",
+      "push once it's here, or have an admin stop the copy",
+    );
   // Blocked by whoever owns it (githost#363): the caller, or anyone its chain runs through. It reads what it could
   // anyway, and changes nothing here.
   if (f.reach?.blocked === true && !action.endsWith(":read"))
@@ -2097,7 +2112,7 @@ async function canAs(
         ? act
         : { ...act, credential: { ...act.credential, through } },
     teams: f.reach?.teams ?? [],
-    on: (ref) => on(ref),
+    on: (ref, how) => on(ref, how),
     refs: refScopes(f, false),
     paths: pathGate(pathScopes(f)),
   };

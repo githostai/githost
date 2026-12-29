@@ -564,6 +564,20 @@ async function mirrorKeySeal(): Promise<string> {
   });
 }
 
+/** The engine's claim for its door to GitHub, which names nobody. */
+async function githubFetchSeal(): Promise<string> {
+  const key = await importSigningKey(testServiceKeys("engine"), {
+    iss: "engine",
+    ring: "service",
+  });
+  return await signClaims(key, {
+    sub: { kind: "service", purpose: "github-fetch", anonymous: true },
+    aud: ["api", "repo"],
+    exp: Date.now() + 60_000,
+    rid: "test-" + String(++sealsSigned),
+  });
+}
+
 /** A principal seal as auth signs it, for `aud`. */
 async function sealFor(
   principal: Principal,
@@ -6256,6 +6270,7 @@ export {
   reportSeal,
   fakeWorld,
   field,
+  githubFetchSeal,
   jobKeySeal,
   keyUseSeal,
   mirrorKeySeal,
