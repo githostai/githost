@@ -38,6 +38,8 @@ interface DispatchAfter {
   readonly attempt: number;
   /** How many runs on from the first this one is: 1 for one started by a run that nothing else started. */
   readonly depth: number;
+  /** The first run's `github.ref`: an environment that takes only some branches has to take this one as well. */
+  readonly ref: string;
   /** Why it has no secrets, a read-only token and nothing of the organization's; null when the first had them. */
   readonly noSecrets: string | null;
   /** The first run's caches, which it saves to and reads. */

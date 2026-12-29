@@ -392,6 +392,12 @@ async function learn(
           title: "Not scheduled",
           why: `on.schedule: ${problem}. None of its schedules run until this is fixed.`,
         });
+      if (on.runProblem !== null && commit !== null)
+        refuse(context, { path, name }, commit, next, {
+          event: "workflow_run",
+          title: "Waits for no workflow",
+          why: `on.workflow_run: ${on.runProblem}. No other workflow's run starts it until this is fixed.`,
+        });
     }
     CiRunsSql.putAsks(sql, asks);
     CiDefaultSql.putListeners(sql, listeners);
