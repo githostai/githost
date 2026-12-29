@@ -44,12 +44,12 @@ async function ownChrome(endpoint: string) {
     if (m.id === undefined) for (const h of heard) h(m);
     else waiting.get(m.id)?.(m);
   });
-  const send = (method: string, params: object = {}) =>
+  const send = (method: string, params: object = {}, wait = 30_000) =>
     new Promise<Record<string, unknown>>((ok, no) => {
       const id = ++last;
       const late = setTimeout(() => {
         no(new Error(`${method}: no answer`));
-      }, 30_000);
+      }, wait);
       waiting.set(id, (m) => {
         clearTimeout(late);
         waiting.delete(id);
@@ -82,12 +82,12 @@ async function ownChrome(endpoint: string) {
     send,
     on: (h: (m: Said) => void) => heard.push(h),
     /** What a line of the page's own script gives. */
-    run: async (expression: string): Promise<unknown> => {
-      const got = await send("Runtime.evaluate", {
-        expression,
-        userGesture: true,
-        returnByValue: true,
-      });
+    run: async (expression: string, wait?: number): Promise<unknown> => {
+      const got = await send(
+        "Runtime.evaluate",
+        { expression, userGesture: true, returnByValue: true },
+        wait,
+      );
       return (got["result"] as { value?: unknown }).value;
     },
     close: () => {
@@ -152,12 +152,18 @@ export async function fetchedAhead(
     }
     return false;
   };
+  // Asked as one page gives way to the next, Chrome may never answer: it's asked again.
   const reads = (path: string, text: string) =>
-    until(
-      async () =>
-        (await chrome.run(
+    until(() =>
+      chrome
+        .run(
           `location.pathname === ${JSON.stringify(path)} && document.readyState !== "loading" && document.body.innerText.includes(${JSON.stringify(text)})`,
-        )) === true,
+          3_000,
+        )
+        .then(
+          (is) => is === true,
+          () => false,
+        ),
     );
   const early: string[] = [];
   const asked: string[] = [];
