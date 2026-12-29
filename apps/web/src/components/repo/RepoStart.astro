@@ -64,6 +64,7 @@ const admin = viewerCan(repo, "administration:write");
       <Step n={2} title="Push the first commit">
         <p>From a repository of your own with a commit in it:</p>
         <CloneUrl id="start-push" url={`git push ${url} HEAD:main`} label="Push command" labelHidden copyLabel="Copy the push command" size="md" />
+        <p>One push can hold 100 MB. If git says <code>HTTP 413</code>, yours held more: <a href="/docs/start/github#a-history-over-100-mb">push it in parts</a>.</p>
       </Step>
     </Steps>
     <div class="start-way">

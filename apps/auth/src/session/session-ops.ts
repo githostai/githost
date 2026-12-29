@@ -19,12 +19,7 @@
 // queued in the change's transaction (session/line) and sent from the agent's queue after the
 // request, so the request's calls stay as its row says.
 import { failureLine, wordsShown } from "@githost/lib/failure-line";
-import {
-  ownWords,
-  withBrief,
-  withEarlierStart,
-  wordsOfStarter,
-} from "@githost/lib/start-words";
+import { ownWords, wordsOfStarter } from "@githost/lib/start-words";
 import { type DiskFolder, diskLargestOf } from "@githost/lib/disk-largest";
 import type * as Audit from "@githost/lib/audit";
 import * as Ending from "./ending.ts";
@@ -158,6 +153,7 @@ import * as WaitingStartQueue from "../waiting-start/waiting-start-queue.ts";
 import * as WaitingStartSql from "../waiting-start/waiting-start-sql.ts";
 import * as SessionSql from "./session-sql.ts";
 import * as Starting from "./starting.ts";
+import * as FirstWords from "./first-words.ts";
 import * as ShellRelay from "./shell-relay.ts";
 
 const notFound = (): HttpError =>
@@ -2548,7 +2544,8 @@ const tookItsMachine = (cause: string | null | undefined): boolean =>
  * (2 calls), and whether the starter may have a role's guide is asked of its program (2).
  *
  * The same start asked again by the same caller while its session is live answers that session
- * (200), so a client that lost the answer can ask again; another start is busy (409).
+ * (200), so a client that lost the answer can ask again, unless something has stopped it asleep since;
+ * another start is busy (409).
  *
  * A suspended agent isn't started (409 `suspended`, naming who suspended it and when): its
  * suspension is lifted first (DELETE /stop), as its own act. A suspension that comes while this
@@ -2576,7 +2573,13 @@ async function startSession(
       : undefined;
   const key = await startKey(by, body);
   const live = SessionSql.selectLive(context.sql, context.entity.accountId);
-  const again = startedAgain(access, key, live);
+  // Something has stopped that session since: whoever asks again wants it going, so it's a start as any (githost#1186).
+  // Woken for that already, as by a button pressed twice, it isn't woken and told the same words once more.
+  const stopped =
+    live !== undefined &&
+    Session.stoppedAsleep(live) &&
+    (live.wokenAt === null || live.wokenAt < live.since);
+  const again = stopped ? undefined : startedAgain(access, key, live);
   if (again !== undefined) return again;
   const budget = await BudgetSpendOps.standing(context, access.rid);
   // What a start by hand alone does. Anything else is decided in startAs, once it's known that it may start.
@@ -2996,71 +2999,21 @@ async function startAs(
   // Or it was stopped, and is started on another machine: a new conversation too, which is told the same
   // of the one it was stopped in (githost#742).
   const without = resumes === undefined && !theirs ? last : undefined;
-  // Given something new to do, it's no longer what it's doing.
-  // A start that was to go on from it and never ran leaves what it was given to do for this one.
-  // One that goes on with that conversation takes only what such a start was given, and not where somebody
-  // stopped that start, words and all: the conversation has heard its own.
-  const toldLast =
-    body.goal === null && body.message === null && last !== undefined && !theirs
-      ? [SessionSql.selectNeverWentOn(sql, accountId, last), without].find(
-          (s) =>
-            typeof s?.message === "string" &&
-            (resumes === undefined || s.endedBy === null),
-        )
-      : undefined;
-  /** The agent's own goal, where that's what it starts on. */
-  const itsGoal =
-    agentGoal !== undefined &&
-    goal !== null &&
-    Session.goalKey(Goal.toSession(agentGoal)) === Session.goalKey(goal)
-      ? agentGoal
-      : undefined;
-  // A Not yet that conversation may not have heard, or that this one, beginning anew, can't know of.
-  const notYet =
-    itsGoal === undefined ? undefined : Goal.standingNotYet(itsGoal);
-  const tellsNotYet =
-    notYet !== undefined &&
-    (resumes === undefined || !heardSince(resumes, notYet.at));
-  // Words a goal or an answer brought are only as good as that goal: what it says now is told in their place.
-  const earlier =
-    toldLast === undefined
-      ? undefined
-      : agentGoal === undefined ||
-          (toldLast.goalVersion === 0 && agentGoal.setAt <= toldLast.startedAt)
-        ? { words: toldLast.message, by: toldLast.goalSetBy }
-        : // Going on, it's told the goal's brief below, if it hasn't heard it.
-          tellsNotYet || resumes !== undefined || !Goal.isHeld(agentGoal.state)
-          ? undefined
-          : { words: Goal.briefOf(agentGoal.body), by: agentGoal.setBy };
-  const toldBefore = earlier?.words ?? null;
-  // Whose words the session is recorded with: who reads them goes by that (readsBrief), whoever starts it now.
-  const saidBy = toldBefore === null ? by.id : (earlier?.by ?? by.id);
-  // Set before this start, its goal says only a sentence by itself: its brief goes too, to a conversation that
-  // hasn't been told it, unless it's from before somebody else took the agent over (githost#831).
-  const brief =
-    itsGoal === undefined ||
-    beforeItsPerson(context, itsGoal.setAt) ||
-    tellsNotYet ||
-    toldBefore !== null ||
-    (resumes !== undefined && heardSince(resumes, itsGoal.setAt))
-      ? null
-      : Goal.briefOf(itsGoal.body);
-  const tellsBrief = brief !== null && brief !== body.message;
-  // Going on, what a start that never ran was given to say is said with this one, as somebody else's where it is.
-  const carriedOn =
-    resumes === undefined || toldBefore === null
-      ? undefined
-      : saidBy === by.id
-        ? toldBefore
-        : withEarlierStart(toldBefore);
-  // With words of whoever starts it, before them, saying where it's somebody else's. Alone, it's told as the words of
-  // whoever wrote it: this start's, or its goal's, once this start is recorded.
-  const briefIsTheirs = itsGoal !== undefined && itsGoal.setBy !== by.id;
-  const saysMore = body.message !== null && body.message.trim() !== "";
-  const message =
-    tellsBrief && (saysMore || !briefIsTheirs)
-      ? withBrief(body.message, brief, briefIsTheirs)
-      : (carriedOn ?? body.message);
+  const words = FirstWords.firstWords({
+    by: by.id,
+    message: body.message,
+    given: body.goal,
+    goal,
+    agentGoal,
+    goalBeforeItsPerson: (setAt) => beforeItsPerson(context, setAt),
+    last,
+    goesOn: resumes !== undefined,
+    takenOver: theirs,
+    neverRan: () =>
+      last === undefined
+        ? undefined
+        : SessionSql.selectNeverWentOn(sql, accountId, last),
+  });
   // Taken over since, it's told where its unpushed work is and whether that will be saved, and nothing that was
   // said there.
   const leftWork =
@@ -3076,7 +3029,7 @@ async function startAs(
           TranscriptOps.transcriptOf(context, leftWork.id).bytes > 0
             ? { transcript: true as const }
             : {}),
-          message: toldBefore ?? undefined,
+          message: words.earlier ?? undefined,
           saves: savesOf(leftWork, leftWork.id === lost?.id),
           saved: savedOf(leftWork),
           unsaved:
@@ -3118,7 +3071,7 @@ async function startAs(
       resumes: resumes?.id,
       native_id: resumes?.nativeId ?? undefined,
       goal: goal ?? undefined,
-      message: message ?? undefined,
+      message: words.message ?? undefined,
       // A person's own, on a computer: it waits there until that's back, and an agent hears within minutes that its
       // couldn't start (githost#1156).
       ...(was.asked && !isAgentId(by.id) && on.kind === "computer"
@@ -3200,8 +3153,8 @@ async function startAs(
         startedBy: by.id,
         goal,
         // Kept on, so another move has it too.
-        message: message ?? toldBefore,
-        saidBy,
+        message: words.message ?? words.earlier,
+        saidBy: words.saidBy,
         renews: renewed?.id ?? null,
         resumes: resumes?.id ?? null,
         overflowed,
@@ -3221,26 +3174,8 @@ async function startAs(
     const named = body.repos ?? kept;
     if (named !== undefined) SessionSql.setRepos(sql, ref, named);
     // Set as its caller's words after the start's own, so githost's plugin says them as the session begins.
-    if (tellsNotYet && agentGoal !== undefined)
-      SessionSql.setGoal(sql, ref, {
-        goal,
-        message: Goal.notYetWords(
-          notYet.reason,
-          resumes === undefined && !beforeItsPerson(context, agentGoal.setAt)
-            ? Goal.briefOf(agentGoal.body)
-            : null,
-          agentGoal.setBy !== notYet.by,
-        ),
-        by: notYet.by,
-        now,
-      });
-    if (tellsBrief && itsGoal !== undefined && briefIsTheirs && !saysMore)
-      SessionSql.setGoal(sql, ref, {
-        goal,
-        message: brief,
-        by: itsGoal.setBy,
-        now,
-      });
+    if (words.line !== undefined)
+      SessionSql.setGoal(sql, ref, { goal, ...words.line, now });
     // Its machine, as its codespace shows it (program#394): a container keeps its size until a start
     // names another; a computer is no machine of githost's.
     SessionSql.setMachineSize(
@@ -6769,14 +6704,6 @@ function giveGoal(
 /** Whether a goal's change gives its agent nothing to do: it has none now, and nobody said anything with it. */
 const leavesNothing = (to: Session.GoalBody): boolean =>
   to.goal === null && (to.message ?? "").trim() === "";
-
-/**
- * Whether a turn of its began or ended after `at`, so what was said then should have reached its
- * conversation: the plugin says a goal between turns. One stopped just as that turn ended may not have
- * heard. Not known, no: said twice is better than never.
- */
-const heardSince = (session: Session.Val, at: number): boolean =>
-  session.doing !== null && session.doing.activitySince > at;
 
 /** What the live session is told of its agent's goal. */
 interface GoalFollowed extends Session.GoalBody {

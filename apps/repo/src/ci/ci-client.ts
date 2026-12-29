@@ -898,10 +898,27 @@ async function deleteSecret(
   );
 }
 
+const variablesPath = (environment: string | undefined): string =>
+  environment === undefined
+    ? "/ci/variables"
+    : "/ci/environments/" + nameSeg(environment) + "/variables";
+
+/** `GET /ci/environments`: what each environment holds, by name. */
+async function environmentsHeld(
+  access: CollabAccess,
+  repoId: number,
+): Promise<Ci.EnvironmentsHeld> {
+  return (
+    await callRepo(access, repoId, "GET", "/ci/environments")
+  ).json<Ci.EnvironmentsHeld>();
+}
+
 /** `GET /ci/variables`: a page by `limit` and `offset`. */
 async function listVariables(
   access: CollabAccess,
   repoId: number,
+  /** An environment's; undefined for the repository's own. */
+  environment: string | undefined,
   limit: number,
   offset: number,
 ): Promise<Ci.Variables> {
@@ -910,7 +927,11 @@ async function listVariables(
       access,
       repoId,
       "GET",
-      "/ci/variables?limit=" + String(limit) + "&offset=" + String(offset),
+      variablesPath(environment) +
+        "?limit=" +
+        String(limit) +
+        "&offset=" +
+        String(offset),
     )
   ).json<Ci.Variables>();
 }
@@ -919,10 +940,17 @@ async function listVariables(
 async function getVariable(
   access: CollabAccess,
   repoId: number,
+  /** An environment's; undefined for the repository's own. */
+  environment: string | undefined,
   name: string,
 ): Promise<Ci.VariableVal> {
   return (
-    await callRepo(access, repoId, "GET", "/ci/variables/" + nameSeg(name))
+    await callRepo(
+      access,
+      repoId,
+      "GET",
+      variablesPath(environment) + "/" + nameSeg(name),
+    )
   ).json<Ci.VariableVal>();
 }
 
@@ -930,14 +958,17 @@ async function getVariable(
 async function writeVariable(
   access: CollabAccess,
   repoId: number,
+  /** An environment's; undefined for the repository's own. */
+  environment: string | undefined,
   name: string | undefined,
   body: unknown,
 ): Promise<void> {
+  const path = variablesPath(environment);
   await callRepo(
     access,
     repoId,
     name === undefined ? "POST" : "PATCH",
-    name === undefined ? "/ci/variables" : "/ci/variables/" + nameSeg(name),
+    name === undefined ? path : path + "/" + nameSeg(name),
     body,
   );
 }
@@ -946,9 +977,16 @@ async function writeVariable(
 async function deleteVariable(
   access: CollabAccess,
   repoId: number,
+  /** An environment's; undefined for the repository's own. */
+  environment: string | undefined,
   name: string,
 ): Promise<void> {
-  await callRepo(access, repoId, "DELETE", "/ci/variables/" + nameSeg(name));
+  await callRepo(
+    access,
+    repoId,
+    "DELETE",
+    variablesPath(environment) + "/" + nameSeg(name),
+  );
 }
 
 /** A run's jobs: one attempt's, or the latest's when `attempt` is absent. */
@@ -1252,6 +1290,7 @@ export {
   getVariable,
   listOrgSecrets,
   listSecrets,
+  environmentsHeld,
   listVariables,
   putSecret,
   secretsKey,

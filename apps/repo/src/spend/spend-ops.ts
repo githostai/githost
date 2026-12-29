@@ -15,6 +15,7 @@ import { countItems } from "@githost/lib/row-meter-part";
 import type * as Acts from "../acts/acts.ts";
 import * as ActedSql from "../acted/acted-sql.ts";
 import * as ActsSql from "../acts/acts-sql.ts";
+import * as IssuesOps from "../issues/issues-ops.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
 import * as RecordEvent from "../events/record.ts";
 import * as Can from "../repo/can.ts";
@@ -188,67 +189,53 @@ async function tellSpent(
 /** How many rows GET /spend and GET /spend/rules answer when none is asked (at most MAX_ROWS). */
 const DEFAULT_ROWS = 50;
 
-/** GET /spend's query, or null when it isn't one: `limit`, and one issue by `number`. */
+/** The issue a kept key names. */
+const issueOf = (key: string): Spend.Issue => ({
+  number: Number(key.slice(1)),
+});
+
+/** GET /spend's query, or null when it isn't one: the issue's or pull request's `number`, and `limit`. */
 interface ListQuery {
   readonly limit: number;
-  readonly issue: Spend.Issue | undefined;
+  readonly issue: Spend.Issue;
 }
 
 function parseList(params: URLSearchParams): ListQuery | null {
   const limitText = params.get("limit");
   const limit = limitText === null ? DEFAULT_ROWS : Number(limitText);
   if (!Number.isSafeInteger(limit) || limit < 1) return null;
-  const numberText = params.get("number");
-  const bounded = Math.min(limit, MAX_ROWS);
-  if (numberText !== null) {
-    const number = Number(numberText);
-    return Number.isSafeInteger(number) && number >= 1
-      ? { limit: bounded, issue: { number } }
-      : null;
-  }
-  return { limit: bounded, issue: undefined };
-}
-
-/** The issue a kept key names. */
-const issueOf = (key: string): Spend.Issue => ({
-  number: Number(key.slice(1)),
-});
-
-/** An issue's title now; null with none. */
-function titleOf(
-  { sql }: Repo.Context,
-  { number }: Spend.Issue,
-): string | null {
-  const title = IssuesSql.selectRow(sql, number)?.title ?? "";
-  return title === "" ? null : title;
+  const number = Number(params.get("number") ?? "");
+  return Number.isSafeInteger(number) && number >= 1
+    ? { limit: Math.min(limit, MAX_ROWS), issue: { number } }
+    : null;
 }
 
 /**
- * GET /spend: the largest rows here, or one issue's. The caller reads issues here (the route's can());
- * which agents' money it may see is auth's to say, and the reader filters before showing any.
+ * GET /spend: one issue's or pull request's rows, which the caller may read (the route's can()); 410 for a
+ * deleted one, 404 for none. Which agents' money it may see is auth's to say, and the reader filters before
+ * showing any.
  */
 function listSpend(access: Repo.ContextAccess, q: ListQuery): Spend.Rows {
-  const { context } = access;
-  const { sql } = context;
-  let rows: SpendSql.CostRow[];
-  if (q.issue === undefined)
-    rows = SpendSql.selectTop(sql, "issues", q.limit + 1);
-  else {
-    const key = issueKey(access, q.issue);
-    rows =
-      key === undefined ? [] : SpendSql.selectSubject(sql, key, q.limit + 1);
-  }
+  const { sql } = access.context;
+  const { issue } = q;
+  const row = IssuesSql.selectRow(sql, issue.number);
+  const key = issueKey(access, issue);
+  if (row === undefined || key === undefined)
+    return IssuesOps.missing(sql, issue.number);
+  const rows = SpendSql.selectSubject(sql, key, q.limit + 1);
+  const title = row.title === "" ? null : row.title;
   const kept = rows.slice(0, q.limit);
   countItems(kept.length);
-  // One read each, inside this object (no subrequest), at most once per issue.
-  const titles = new Map<string, string | null>();
   return {
-    rows: kept.map(({ subject, ...row }) => {
-      const issue = issueOf(subject);
-      const title = titles.get(subject) ?? titleOf(context, issue);
-      titles.set(subject, title);
-      return { ...row, issue, title };
-    }),
+    rows: kept.map(({ agentId, budgetId, ownerId, microUsd, at }) => ({
+      issue,
+      title,
+      agentId,
+      budgetId,
+      ownerId,
+      microUsd,
+      at,
+    })),
     more: rows.length > q.limit,
   };
 }
@@ -298,7 +285,7 @@ function parseRulesLimit(params: URLSearchParams): number | null {
 /** GET /spend/rules: unfiltered, as GET /spend; the reader filters before showing any. */
 function listRules(access: Repo.ContextAccess, limit: number): Spend.RuleRows {
   const { sql } = access.context;
-  const rows = SpendSql.selectTop(sql, "rules", limit + 1);
+  const rows = SpendSql.selectTopRules(sql, limit + 1);
   countItems(Math.min(rows.length, limit));
   const now = Date.now();
   return {

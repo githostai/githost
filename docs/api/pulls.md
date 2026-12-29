@@ -217,8 +217,9 @@ Every issue comment in the repository, in the order they were made (`sort=create
 `since` keeps those changed at or after a time. One comment; edit (`{"body"}`) or delete (its author,
 or triage).
 
-A comment takes the permission of what it's on: `issues` for an issue's, `pull_requests` for a pull request's. So
-do its pin, its reactions and its history. In a private repository, the list leaves out the comments on what a
+Reading a comment, its history and its reactions, or pinning it, takes the permission of what it's on: `issues` for an
+issue's, `pull_requests` for a pull request's. Writing, editing, deleting and reacting take `issues` on an issue, and
+either of the two on a pull request. In a private repository, the list leaves out the comments on what a
 token doesn't read, and its pages are as full without them. An `X-Githost-Withheld` header then names the
 permission the token lacks, whether or not anything was left out, as it does on the list of issues.
 

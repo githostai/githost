@@ -87,6 +87,55 @@ describe("REST v3 issues", () => {
     expect(again.status).toBe(304);
   });
 
+  it("answers what agents spent on an issue: only those whose budgets the caller may read", async () => {
+    const row = (agentId: number, ownerId: number, microUsd: number) => ({
+      issue: { number: 1 },
+      title: null,
+      agentId,
+      budgetId: agentId,
+      ownerId,
+      microUsd,
+      at: Date.UTC(2026, 11, 3),
+    });
+    const w = fakeWorld({
+      repo: (s) =>
+        s.path.startsWith("/spend?")
+          ? {
+              status: 200,
+              body: {
+                rows: [row(104, 101, 2_000_000), row(105, 101, 500_000)],
+                more: false,
+              },
+            }
+          : undefined,
+      account: (s) =>
+        s.path.startsWith("/budget/readers?")
+          ? { status: 200, body: { readers: [104] } }
+          : undefined,
+    });
+    const auth = "Bearer " + w.accounts.person.token;
+    const r = await call(w, "GET", PIN + "/issues/1/spend", { auth });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({
+      basis: "estimate",
+      total_usd: 2,
+      agents: [{ usd: 2, last_spent_at: "2026-12-03T00:00:00Z" }],
+      withheld: true,
+    });
+    const asked = w.sent.filter(
+      (s) => s.path.startsWith("/spend?") || s.path.startsWith("/budget/r"),
+    );
+    expect(asked.map((s) => [s.name, s.path])).toEqual([
+      ["r501", "/spend?limit=200&number=1"],
+      ["a101", "/budget/readers?ids=104,105"],
+    ]);
+    // Money is for somebody signed in: nothing is asked for a stranger.
+    const stranger = fakeWorld();
+    const no = await call(stranger, "GET", PIN + "/issues/1/spend");
+    expect(no.status).toBe(401);
+    expect(stranger.sent.some((s) => s.path.startsWith("/spend?"))).toBe(false);
+  });
+
   it("edits, comments, reacts, and makes labels and milestones", async () => {
     const w = fakeWorld();
     const auth = "Bearer " + w.accounts.person.token;
