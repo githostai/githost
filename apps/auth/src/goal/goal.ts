@@ -258,6 +258,8 @@ interface GoalAnsweredBody {
 /** GET /goal/awaits, at an agent: whether it wants to hear that one it wrote to has stopped. */
 interface GoalAwaits {
   readonly wants: boolean;
+  /** Whose agent it is, where it does: only an agent of the same owner is told why the other stopped. */
+  readonly ownerId: number | null;
 }
 
 /** When its agent read a goal as it is now: null for not yet. */

@@ -106,7 +106,7 @@ function awaits(access: Account.ContextAccess, other: number): Goal.Awaits {
   SessionOps.requireActingFor(access, other);
   const { context } = access;
   const { sql, entity } = context;
-  const no = { wants: false };
+  const no: Goal.Awaits = { wants: false, ownerId: null };
   if (
     entity.type !== "Bot" ||
     entity.retiredAt !== null ||
@@ -116,19 +116,9 @@ function awaits(access: Account.ContextAccess, other: number): Goal.Awaits {
     return no;
   const goal = GoalSql.select(sql, entity.accountId);
   if (goal === undefined || !Goal.isOpen(goal.state)) return no;
-  const live = SessionSql.selectLive(sql, entity.accountId);
-  const rest = live === undefined ? null : GoalSql.selectRest(sql, live);
-  // Its last turn ended on something else, so it has read what the other wrote or gone on without it. On a watch, it may
-  // have meant that to be how it hears.
-  if (
-    live?.doing?.activity !== "working" &&
-    rest?.as === "waiting" &&
-    rest.what.length > 0 &&
-    !rest.on.includes("watch") &&
-    rest.what.every((w) => w.account !== other)
-  )
-    return no;
-  return { wants: true };
+  // Whatever its last turn's end said it waits on: that names one of several, or its person alone where it asked them,
+  // so an end left out for it may be the one it sleeps for. An end it had no use for costs it a short turn.
+  return { wants: true, ownerId: entity.ownerId };
 }
 
 /** `?agent=`: the one that stopped. */
@@ -174,7 +164,7 @@ async function tell(
   if (agent.type !== "Bot" || agent.ownerId === null) return;
   const { to, asked, at, how } = message;
   try {
-    const { wants } = await GoalClient.awaits(
+    const { wants, ownerId } = await GoalClient.awaits(
       {
         AccountDomain: context.env.AccountDomain,
         token: await signService({
@@ -189,6 +179,10 @@ async function tell(
       agent.accountId,
     );
     if (!wants) return;
+    // Why is its owner's affair: a spent budget, a machine, a sign-in. An agent of anybody else's that wrote to it, as on a
+    // public repository, hears only that it stopped.
+    const ours =
+      ownerId === agent.ownerId || GoalOps.chainOf(context).includes(to);
     const said = GoalOps.saidWords(
       asked,
       await lastSaid(context, agent.ownerId),
@@ -201,7 +195,7 @@ async function tell(
           to,
           from: agent.accountId,
           at,
-          text: `${agent.login} ${how}. You wrote to it, so githost tells you, this once. What it did is where you asked, or in what it changed: look before you go on, and write to it again if there's more for it to do.`,
+          text: `${agent.login} ${ours ? how : "has stopped"}. You wrote to it, so githost tells you, this once. What it did is where you asked, or in what it changed: look before you go on, and write to it again if there's more for it to do.`,
           said:
             said === ""
               ? "\n\nIt has said nothing in its status since you wrote."
