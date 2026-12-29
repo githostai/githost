@@ -457,6 +457,10 @@ pub struct EndedFolder {
     /// The clone its last session began in (`Session::begins_in`), where a resume goes on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub begins_in: Option<PathBuf>,
+    /// Its codespace's disk went back since its last session was told so (`Session::went_back`): that one ended with
+    /// nobody waking it, so a session that goes on with its conversation is told instead (githost#1189).
+    #[serde(default)]
+    pub went_back: bool,
 }
 
 impl EndedFolder {
@@ -2890,7 +2894,8 @@ const SIGNED_IN: &str = "Claude stopped taking the sign-in on this computer in t
      things stand before you repeat anything, then carry on. If you had finished, end your turn.";
 
 /// What a session is told, once, that was between turns when its codespace's machine died: nothing of it was cut
-/// off, but the disk it wakes on may be older than what it did last.
+/// off, but the disk it wakes on may be older than what it did last. One that's restarted on it is told the same
+/// (`resume`), cut off or not: it has words of its own to go on with.
 const WENT_BACK: &str = "The codespace you work in stopped without warning since your last turn, and its disk came \
      back as it was last saved, which can be up to half an hour before that. If you changed files or made \
      commits shortly before it stopped and didn't push them, check that they're still there.";
@@ -8036,6 +8041,7 @@ impl Runner {
                             retired: false,
                             begins_in: None,
                             newest: None,
+                            went_back: false,
                         }),
                     );
                 });
@@ -9972,7 +9978,7 @@ impl Runner {
         }
         self.at_capacity()?;
         self.check_disk()?;
-        let (files_of, ran_on, began_in, had) = self
+        let (files_of, ran_on, began_in, had, went_back) = self
             .state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -9984,6 +9990,7 @@ impl Runner {
                     (e.model.clone(), e.effort.clone()),
                     e.begins_in.clone(),
                     e.newest.clone(),
+                    e.went_back,
                 )
             })
             .unwrap_or_default();
@@ -10088,7 +10095,11 @@ impl Runner {
             };
             let begins = begins + &self.catch_up(&mut s, job, true);
             let (mut behind, note) = self.plan_behind(&s, &job.repos)?;
-            let note = begins + &note;
+            let mut note = begins + &note;
+            if went_back {
+                note += "\n\n";
+                note += WENT_BACK;
+            }
             let (wiki, beside) = self.wiki_beside(&s, job, false);
             behind.clones.extend(wiki);
             let mut l = self.launch(
@@ -11603,6 +11614,7 @@ impl Runner {
                     retired: false,
                     begins_in: s.begins_in.clone(),
                     newest: s.newest.clone(),
+                    went_back: s.went_back,
                 },
             );
         });
