@@ -637,6 +637,34 @@ describe("the tree below an agent", () => {
         )
       ).agents,
     ).toEqual([["helper", 2, 0]]);
+    // Only those that can work, the revoked counted on the first page (githost#1178); one below a revoked agent stays.
+    const revokedAt = (at: number | null) =>
+      within(ACCOUNTS.person, (context) =>
+        context.sql.exec(
+          "UPDATE OwnedAgent SET revokedAt = ? WHERE accountId = ?",
+          at,
+          worker.id,
+        ),
+      );
+    const active = async (q: string) => {
+      const { status, body: page } = await send(
+        ACCOUNTS.person,
+        await verified(maker.id, maker.token),
+        "GET",
+        "/agents?tree=1&under=" + String(maker.id) + q,
+      );
+      return [
+        status,
+        shape({ status, body: page }).agents,
+        field(page, "revoked"),
+      ];
+    };
+    await revokedAt(5);
+    expect(await active("&state=active")).toEqual([200, [["helper", 2, 0]], 1]);
+    expect((await active(""))[2]).toBeUndefined();
+    await revokedAt(null);
+    expect((await active("&state=active"))[2]).toBe(0);
+    expect((await active("&state=revoked"))[0]).toBe(422);
     // The worker sees what's below it, not what's above or beside it.
     expect((await asks(worker, "under=" + String(worker.id))).agents).toEqual([
       ["helper", 1, 0],

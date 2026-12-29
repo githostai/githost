@@ -92,8 +92,12 @@ export const SEEN =
 const THEIRS = /^\/(?:notifications|user\/(?:notices|ready))(?:[/?]|$)/;
 
 const SESSION = /^(?:__Host-)?githost_session$/;
-/** The longest one walk may take, unless its `minutes` says it needs longer. */
+/** The longest one walk may take, unless its `minutes` says it needs longer, or LIVE_MINUTES says otherwise for all. */
 const WALK_MS = 10 * 60_000;
+/** The longest one picture may take. One that took longer never came at all (githost#1206). Its test asks for less. */
+const PICTURE_MS = Number(env("LIVE_PICTURE_SECONDS") ?? 60) * 1_000;
+/** How long a walk that ran out of time has to take away what it made. */
+const AWAY_MS = 90_000;
 /** A page unanswered for this long is said with how far the browser got: one left sooner was only gone on from. */
 const UNANSWERED_MS = 8_000;
 
@@ -333,8 +337,8 @@ async function main(): Promise<void> {
           return await call(token, method, path, body);
         },
         keep: async (name, full, of) => {
-          const png = await capture(of, { full }).catch(() =>
-            capture(of, { full }),
+          const png = await inTime(of, name, () =>
+            capture(of, { full }).catch(() => capture(of, { full })),
           );
           writeFileSync(join(dir, `${mark}${name}.png`), png);
           console.log(`live: ${join(dir, `${mark}${name}.png`)}`);
@@ -503,6 +507,43 @@ async function sayUnanswered(
   await chrome.send("Network.enable");
 }
 
+/** A picture within its time, or why there's none: a browser that stopped answering reads like a fault in the page otherwise. */
+async function inTime(
+  page: Page,
+  name: string,
+  take: () => Promise<Buffer>,
+): Promise<Buffer> {
+  const picture = take();
+  // Late, it fails as the browser closes, when nobody waits for it any more.
+  picture.catch(() => undefined);
+  const png = await within(picture, PICTURE_MS);
+  if (png !== undefined) return png;
+  const answers = await within(
+    page.evaluate("true").catch(() => undefined),
+    5_000,
+  );
+  throw new Said(
+    `the picture "${name}" wasn't done after ${String(PICTURE_MS / 1_000)} seconds, and the page ${answers === undefined ? "answers nothing at all: that's the browser, and says nothing of githost" : "still answers"}`,
+  );
+}
+
+/** What `work` comes to, or undefined once `ms` have passed. */
+async function within<T>(work: Promise<T>, ms: number): Promise<T | undefined> {
+  let clock: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      work,
+      new Promise<undefined>((done) => {
+        clock = setTimeout(() => {
+          done(undefined);
+        }, ms);
+      }),
+    ]);
+  } finally {
+    clearTimeout(clock);
+  }
+}
+
 async function run(
   file: string,
   context: BrowserContext,
@@ -517,7 +558,8 @@ async function run(
   const steps: { what: string; line: number }[] = [];
   let status: number | undefined;
   let over = false;
-  let clock: NodeJS.Timeout | undefined;
+  let walking: Promise<void> | undefined;
+  let late = false;
   page.on("response", (r) => {
     if (r.request().isNavigationRequest() && r.frame() === page.mainFrame())
       status = r.status();
@@ -533,30 +575,31 @@ async function run(
       default: (w: LiveWalk) => Promise<void>;
       minutes?: number;
     };
-    const limit = Math.max(WALK_MS, (module.minutes ?? 0) * 60_000);
-    await Promise.race([
-      module.default({
-        page,
-        context,
-        base: given.base,
-        slow: given.slow,
-        check: says,
-        api: async (method, path, body) => {
-          // One that ran out of time may still be going.
-          if (over) throw new Said("the walk is over");
-          return await given.api(method, path, body);
-        },
-        step: (what) => {
-          steps.push({ what, line: linesIn(new Error(), path).at(-1) ?? 0 });
-        },
-        shot: (name, full = false, of = page) => given.keep(name, full, of),
-      }),
-      new Promise<never>((_, fail) => {
-        clock = setTimeout(() => {
-          fail(new Said(`not done after ${String(limit / 60_000)} minutes`));
-        }, limit);
-      }),
-    ]);
+    const asked = Number(env("LIVE_MINUTES") ?? 0) * 60_000;
+    const limit =
+      asked > 0 ? asked : Math.max(WALK_MS, (module.minutes ?? 0) * 60_000);
+    walking = module.default({
+      page,
+      context,
+      base: given.base,
+      slow: given.slow,
+      check: says,
+      api: async (method, path, body) => {
+        // One that ran out of time, and then of time to take away what it made, may still be going.
+        if (over) throw new Said("the walk is over");
+        return await given.api(method, path, body);
+      },
+      step: (what) => {
+        steps.push({ what, line: linesIn(new Error(), path).at(-1) ?? 0 });
+      },
+      shot: (name, full = false, of = page) => given.keep(name, full, of),
+    });
+    const done = walking.then(() => true);
+    // Late, its failure is the closed page's, and this has said already that it ran out of time.
+    done.catch(() => undefined);
+    late = (await within(done, limit)) === undefined;
+    if (late)
+      throw new Said(`not done after ${String(limit / 60_000)} minutes`);
   } catch (error) {
     // A walk's own `finally` may have gone on to a later step: the one that failed began above the failing line.
     const line =
@@ -574,9 +617,27 @@ async function run(
         "live: that page marks things as seen for whoever is signed in, so it isn't opened on somebody's own account",
       );
   } finally {
+    // However stuck its page is, closing it ends what the walk waits for there.
+    await within(
+      page.close().catch(() => undefined),
+      5_000,
+    );
+    // So its own `finally` runs, and takes away what it made.
+    if (late && walking !== undefined) {
+      const away = await within(
+        walking.then(
+          () => true,
+          () => true,
+        ),
+        AWAY_MS,
+      );
+      if (away === undefined)
+        says(
+          "it didn't come to its end, so what it made may still be there",
+          false,
+        );
+    }
     over = true;
-    clearTimeout(clock);
-    await page.close().catch(() => undefined);
   }
 }
 

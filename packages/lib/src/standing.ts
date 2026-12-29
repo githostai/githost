@@ -401,6 +401,23 @@ const NO_WAY: StandingWords = {
 const ranOut = (cause: Cause | null): boolean =>
   cause !== null && SPENT[cause] !== undefined;
 
+/** What one waits for that it didn't start, where that's one kind of thing and nobody the reader is told of. */
+const KINDS: Readonly<Partial<Record<string, string>>> = {
+  review: "a review",
+  check: "checks to finish",
+  merge: "a pull request to be merged",
+  message: "a word from somebody",
+  mention: "a word from somebody",
+  key: "a key",
+  agent: "another agent",
+};
+const awaitedKind = (on: readonly string[]): string => {
+  const [kind, ...others] = new Set(on.map((k) => KINDS[k]));
+  return kind === undefined || others.length > 0
+    ? "somebody or something else"
+    : kind;
+};
+
 /** A state's words. A state left out doesn't compile. */
 const WORDS: Readonly<
   Record<Standing, (s: Stands, who: Awaited) => StandingWords>
@@ -447,7 +464,7 @@ const WORDS: Readonly<
       return { label: `Waiting for ${whom}`, says: `is waiting for ${whom}` };
     return on.length === 0 && until !== null
       ? { label: "Waiting", says: "is waiting until a time it set" }
-      : { label: "Waiting", says: "is waiting for somebody or something else" };
+      : { label: "Waiting", says: `is waiting for ${awaitedKind(on)}` };
   },
   "goes-on": ({ cause }) =>
     cause === "limit"

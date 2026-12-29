@@ -253,7 +253,7 @@ async function bring(
   to: { readonly key: string; readonly oid: string; readonly bytes: number },
 ): Promise<boolean> {
   try {
-    const body = await GithubLfsRead.readFile(send, url);
+    const body = await GithubLfsRead.readFile(send, url, to.bytes);
     if (body === undefined) return false;
     // It ends at the pointer's size, or the write fails; and R2 checks it against the file's own SHA-256.
     await context.env.packs.put(
@@ -360,7 +360,9 @@ async function step(
         Date.now(),
       );
     });
+  const from = Date.now();
   let arrived = 0;
+  let bytes = 0;
   await fewAtOnce(asked, async (file) => {
     const answer = answers.get(file.oid);
     const url = there.get(file.oid);
@@ -380,6 +382,7 @@ async function step(
       // Somebody may have sent the same file here meanwhile.
       if (LfsSql.select(sql, file.oid)?.state === "here") {
         arrived += 1;
+        bytes += file.bytes;
         return came(sql, k, file);
       }
       return GithubFilesSql.tried(sql, file.oid) >= MAX_TRIES
@@ -387,6 +390,16 @@ async function step(
         : k;
     });
   });
+  // How long the repository's other queued work waited, for how much: what FILES and STEP_BYTES are chosen by.
+  console.log(
+    JSON.stringify({
+      githubFiles: arrived,
+      of: asked.length,
+      bytes,
+      ms: Date.now() - from,
+      repo: `r${String(entity.repoId)}`,
+    }),
+  );
   write(
     context,
     run,

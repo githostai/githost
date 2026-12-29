@@ -218,6 +218,8 @@ interface AgentsTreePage {
   readonly agents: readonly AgentsInTree[];
   /** The cursor to pass as `after` for the next page; null: the last. */
   readonly next: string | null;
+  /** How many revoked ones were left out, 100 for that many or more: on the first page of those that can work. */
+  readonly revoked?: number | undefined;
 }
 
 /** GET /agents?after=&limit=&creator=&state=: a page by name. */
