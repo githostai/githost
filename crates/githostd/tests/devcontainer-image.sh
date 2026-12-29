@@ -74,11 +74,30 @@ see='git config --get-urlmatch http.extraheader https://githost.test/o/r'
 devcontainer exec --githost-git --workspace-folder "$w" $see | grep -qF "$sent" || fail "exec asked, and had none"
 nowhere
 
-say "a stranger's, though somebody said to run it"
+say "a stranger's, though somebody said to run it: it makes its containers, and leaves something in them"
 kept false
 start
 [ ! -s "$w/seen.txt" ] || fail "a stranger's had it"
 grep -q "isn't signed in to githost inside" /tmp/up.log || fail "nothing said why"
+theirs=$(docker ps -q --no-trunc | sort)
+
+say "back to its own files: those containers still get none"
+kept true
+[ -z "$(devcontainer exec --githost-git --workspace-folder "$w" $see 2> /tmp/why || true)" ] || fail "exec gave it to a stranger's container"
+grep -q -- --remove-existing-container /tmp/why || fail "nothing said how to go on"
+rm -f "$w/seen.txt"
+devcontainer up --workspace-folder "$w" > /tmp/up.log 2>&1 || { cat /tmp/up.log; fail "up again"; }
+[ ! -s "$w/seen.txt" ] || fail "up gave it to a stranger's container"
+start
+grep -qF "$sent" "$w/seen.txt" || { cat /tmp/up.log; fail "a new one has none"; }
+for c in $theirs; do ! docker ps -aq --no-trunc | grep -q "$c" || fail "one of a stranger's containers is still there"; done
+devcontainer exec --githost-git --workspace-folder "$w" $see | grep -qF "$sent" || fail "exec in the new one had none"
+
+say "a command run there from a stranger's files takes it away again"
+kept false
+devcontainer exec --workspace-folder "$w" true
+kept true
+[ -z "$(devcontainer exec --githost-git --workspace-folder "$w" $see 2> /dev/null || true)" ] || fail "exec had it after a stranger's command"
 
 say "changed on a branch"
 kept true

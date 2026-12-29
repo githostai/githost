@@ -8,6 +8,8 @@
 //!
 //! - **where githost would have run that file with nobody asked** (`Devcontainer::unasked`), and it, what it names and
 //!   the commits checked out are the repository's own (`not_its_own`). Anything else starts without, and says why;
+//! - **to a container made while that held** (`Made`). One that a stranger's file made, or that ran a stranger's code,
+//!   may have something of theirs still running, which could read what a later command there is given;
 //! - **to the commands,** and not the image's build. For `up` it's in a file held in memory, which goes when this ends
 //!   however it ends, and whose values the CLI keeps out of its log. A value there is blanked wherever it appears, so
 //!   only the sign-in is in it. `exec` takes variables as arguments alone, so it gets one only when asked (`ASKED`);
@@ -32,27 +34,195 @@ pub fn run(args: &[String]) -> i32 {
     if asked {
         args.remove(1);
     }
-    if verb != "up" && !asked || args.iter().any(|a| a == "--help" || a == "-h") {
+    let helps = args.get(1).is_some_and(|a| a == "--help" || a == "-h");
+    if !matches!(verb, "up" | "exec" | "run-user-commands") || helps {
         return cli(&args, None);
     }
-    let signed_in = why_not(&args).map_or_else(|| header(&githost()?), Err);
-    let header = match signed_in {
-        Ok(h) => h,
+    let made = Made::kept();
+    let ours = read(&args).and_then(|on| may_run(&on).map(|()| on));
+    if ours.is_err() {
+        // Before anything runs there: from here on, whatever is in any of them may be somebody else's.
+        made.none();
+    }
+    if verb != "up" && !asked {
+        return cli(&args, None);
+    }
+    let ready = ours.and_then(|on| {
+        let at = githost()?;
+        made.only_these(&on, verb == "up")?;
+        Ok((on, header(&at)?, at))
+    });
+    let (on, header, at) = match ready {
+        Ok(r) => r,
         Err(why) => {
             eprintln!("githost: git isn't signed in to githost inside this machine: {why}.");
             return cli(&args, None);
         }
     };
-    let Ok(at) = githost() else { return 1 };
     args.splice(1..1, plain(&at));
     if asked {
         args.splice(1..1, ["--remote-env".into(), format!("{VALUE}={header}")]);
         return cli(&args, None);
     }
-    cli(
+    let code = cli(
         &args,
         Some(&serde_json::json!({ VALUE: header }).to_string()),
-    )
+    );
+    made.now(&on.folder);
+    code
+}
+
+/// What the CLI is asked, where every option is one read here.
+#[derive(Debug, PartialEq)]
+struct Asked {
+    folder: PathBuf,
+    config: Option<String>,
+    /// `--remove-existing-container`.
+    fresh: bool,
+}
+
+/// `args` as the CLI takes them. It knows other spellings of its options, and more of them than are here: one that isn't
+/// known is refused, since what it changes isn't. For `exec`, what comes after the first word that's no option is the
+/// command's own, whatever it looks like.
+fn read(args: &[String]) -> Result<Asked, String> {
+    let (mut folder, mut config, mut fresh) = (None, None, false);
+    let mut rest = args.iter().skip(1);
+    while let Some(a) = rest.next() {
+        if !a.starts_with('-') {
+            if args[0] == "exec" {
+                break;
+            }
+            return Err(format!("{a} isn't an option of its"));
+        }
+        if a == "--remove-existing-container" {
+            fresh = true;
+            continue;
+        }
+        let (name, value) = match a.split_once('=') {
+            Some((n, v)) => (n, Some(v.to_string())),
+            None => (a.as_str(), None),
+        };
+        let of = match name {
+            "--workspace-folder" => Some(&mut folder),
+            "--config" => Some(&mut config),
+            "--log-level" | "--log-format" | "--remote-env" => None,
+            _ => return Err(format!("githost doesn't sign it in with {name}")),
+        };
+        let value = value
+            .or_else(|| rest.next().cloned())
+            .ok_or_else(|| format!("{name} has no value"))?;
+        if let Some(of) = of
+            && of.replace(value).is_some()
+        {
+            return Err(format!("{name} is there twice"));
+        }
+    }
+    let folder = Path::new(folder.as_deref().unwrap_or("."))
+        .canonicalize()
+        .map_err(|_| "its folder isn't there".to_string())?;
+    Ok(Asked {
+        folder,
+        config,
+        fresh,
+    })
+}
+
+/// The containers made while the rules held, by id, in a file of githostd's own folder. Any command the CLI runs in one
+/// while they don't takes them all off, since what it leaves running there isn't known.
+struct Made(PathBuf);
+
+impl Made {
+    fn kept() -> Made {
+        Made(crate::config::codespaces_home().join("signed-in-containers"))
+    }
+
+    fn ids(&self) -> Vec<String> {
+        let text = std::fs::read_to_string(&self.0).unwrap_or_default();
+        text.lines().map(String::from).collect()
+    }
+
+    fn none(&self) {
+        if !self.ids().is_empty() && std::fs::write(&self.0, "").is_err() {
+            // Not emptied, it would still vouch for them.
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
+
+    /// The containers `folder` has once a signed-in `up` is over.
+    fn now(&self, folder: &Path) {
+        let ids = containers(folder).unwrap_or_default().join("\n");
+        if let Some(up) = self.0.parent() {
+            let _ = std::fs::create_dir_all(up);
+        }
+        let _ = crate::util::write_private(&self.0, ids.as_bytes());
+    }
+
+    /// Every container this folder has is one of them, or `up` is about to make them all. Asked to make its container
+    /// anew, the CLI leaves a Compose file's other services as they are, so where any isn't one of them, all go here.
+    fn only_these(&self, on: &Asked, up: bool) -> Result<(), String> {
+        let there = containers(&on.folder)?;
+        let ids = self.ids();
+        if there.is_empty() && !up {
+            return Err("it hasn't been started".into());
+        }
+        if there.iter().all(|c| ids.contains(c)) {
+            return Ok(());
+        }
+        if !(up && on.fresh) {
+            return Err(
+                "it was made, or something ran in it, when git couldn't be signed in there. \
+                 devcontainer up with --remove-existing-container makes a new one"
+                    .into(),
+            );
+        }
+        let gone = crate::sys::command("docker")
+            .args(["rm", "-f"])
+            .args(&there)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success());
+        if gone && containers(&on.folder)?.is_empty() {
+            Ok(())
+        } else {
+            Err("Docker couldn't remove the containers it had".into())
+        }
+    }
+}
+
+/// The containers made for `folder`: the CLI's own, and a Compose file's others with them.
+fn containers(folder: &Path) -> Result<Vec<String>, String> {
+    let said = crate::sys::command("docker")
+        .args(["ps", "-a", "--no-trunc", "--format"])
+        .arg(
+            "{{.ID}}\t{{.Label \"com.docker.compose.project\"}}\t{{.Label \"devcontainer.local_folder\"}}",
+        )
+        .stdin(Stdio::null())
+        .stderr(Stdio::inherit())
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .ok_or("Docker couldn't say which containers there are")?;
+    Ok(those_of(folder, &String::from_utf8_lossy(&said.stdout)))
+}
+
+/// Of Docker's list, `folder`'s.
+fn those_of(folder: &Path, list: &str) -> Vec<String> {
+    let rows: Vec<Vec<&str>> = list
+        .lines()
+        .map(|l| l.splitn(3, '\t').collect())
+        .filter(|r: &Vec<&str>| r.len() == 3)
+        .collect();
+    let own = |r: &[&str]| crate::runner::same_folder(Path::new(r[2]), folder);
+    let projects: Vec<&str> = rows
+        .iter()
+        .filter(|r| own(r) && !r[1].is_empty())
+        .map(|r| r[1])
+        .collect();
+    rows.iter()
+        .filter(|r| own(r) || projects.contains(&r[1]))
+        .map(|r| r[0].to_string())
+        .collect()
 }
 
 const VALUE: &str = "GIT_CONFIG_VALUE_1";
@@ -160,53 +330,17 @@ fn in_memory(_: &str) -> std::io::Result<(std::fs::File, PathBuf)> {
     Err(std::io::Error::other("only on Linux"))
 }
 
-/// An option's value, as `--name value` or `--name=value`.
-fn option<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
-    args.iter().enumerate().find_map(|(i, a)| {
-        let rest = a.strip_prefix(name)?;
-        if rest.is_empty() {
-            return args.get(i + 1).map(String::as_str);
-        }
-        rest.strip_prefix('=')
-    })
-}
-
-/// Why the machine these arguments start gets no sign-in; None: it gets one.
-fn why_not(args: &[String]) -> Option<String> {
-    for (name, why) in [
-        (
-            "--override-config",
-            "another file is used in place of its own",
-        ),
-        (
-            "--dotfiles-repository",
-            "dotfiles' own commands would have it too",
-        ),
-        ("--secrets-file", "it was given secrets of its own"),
-        (
-            "--container-id",
-            "it's named by its container, and not by its folder",
-        ),
-    ] {
-        if option(args, name).is_some() {
-            return Some(why.into());
-        }
-    }
-    let folder = option(args, "--workspace-folder").unwrap_or(".");
-    let Ok(folder) = Path::new(folder).canonicalize() else {
-        return Some("its folder isn't there".into());
-    };
+/// Whether githost signs git in to what this starts; why not, where it doesn't.
+fn may_run(on: &Asked) -> Result<(), String> {
     let homes = [false, true].map(|container| crate::config::home(None, container));
-    let kept = homes.iter().find_map(|h| {
-        crate::runner::devcontainer_kept(h, &folder)
-            .or_else(|| crate::own_codespace::devcontainer_kept(h, &folder))
-    });
-    let Some(dc) = kept else {
-        return Some(
-            "githost gives it only for the repository this machine was started for".into(),
-        );
-    };
-    not_its_own(&dc, &folder, option(args, "--config"))
+    let dc = homes
+        .iter()
+        .find_map(|h| {
+            crate::runner::devcontainer_kept(h, &on.folder)
+                .or_else(|| crate::own_codespace::devcontainer_kept(h, &on.folder))
+        })
+        .ok_or("githost does it only for the repository this machine was started for")?;
+    not_its_own(&dc, &on.folder, on.config.as_deref()).map_or(Ok(()), Err)
 }
 
 /// Why what would run in `folder` isn't what githost would run there with nobody asked: a stranger's file, another file
@@ -256,20 +390,53 @@ fn not_its_own(dc: &Devcontainer, folder: &Path, config: Option<&str>) -> Option
         if let Some(p) = changed.split('\0').find(|p| makes_the_machine(p, &text)) {
             return Ok(Some(format!("{p} isn't as it is on the default branch")));
         }
-        // Commits githost's own copy of the repository doesn't have on any branch: this session's, or a pull request's
-        // from somebody who can't write here.
-        let mine = git(&["config", "user.email"])?;
-        let makers = git(&["log", "--format=%ce", "HEAD", "--not", "--remotes=origin"])?;
-        Ok(makers
-            .lines()
-            .any(|m| m != mine.trim())
-            .then(|| "somebody else's commits are checked out, and they're on no branch of the repository".into()))
+        if made_here(&git)? {
+            return Ok(None);
+        }
+        Ok(Some(
+            "it has commits that weren't made here, and that no branch of the repository on githost has. If they're \
+             yours, push them first"
+                .into(),
+        ))
     };
     look().unwrap_or_else(Some)
 }
 
+type Git<'a> = &'a dyn Fn(&[&str]) -> Result<String, String>;
+
+/// Whether every commit checked out is on a branch githost has, or was made in this clone. A name or an address in a
+/// commit is its writer's to choose, and a pull request's writer may be anybody. What git did here isn't: a commit
+/// made here is in HEAD's own log as one, and a fetched, picked or rebased one never is. One that amends another is as
+/// good as that one was.
+fn made_here(git: Git) -> Result<bool, String> {
+    let list = |args: &[&str]| -> Result<Vec<String>, String> {
+        Ok(git(args)?.lines().map(String::from).collect())
+    };
+    let unknown = list(&["rev-list", "HEAD", "--not", "--remotes=origin"])?;
+    if unknown.is_empty() {
+        return Ok(true);
+    }
+    let log = list(&["log", "-g", "--format=%H %gs", "HEAD"])?;
+    let mut here: Vec<&str> = Vec::new();
+    let mut before = "";
+    for (id, did) in log.iter().rev().filter_map(|l| l.split_once(' ')) {
+        let made = ["commit: ", "commit (initial): ", "commit (merge): "];
+        let good = made.iter().any(|m| did.starts_with(m))
+            || did.starts_with("commit (amend): ")
+                && (here.contains(&before)
+                    || !before.is_empty()
+                        && list(&["rev-list", "-n1", before, "--not", "--remotes=origin"])?
+                            .is_empty());
+        if good {
+            here.push(id);
+        }
+        before = id;
+    }
+    Ok(unknown.iter().all(|c| here.contains(&c.as_str())))
+}
+
 /// The default branch as this clone last had it. Asked of githost where the clone doesn't say which one that is.
-fn default_branch(git: &dyn Fn(&[&str]) -> Result<String, String>) -> Result<String, String> {
+fn default_branch(git: Git) -> Result<String, String> {
     if let Ok(at) = git(&["rev-parse", "--verify", "-q", "refs/remotes/origin/HEAD"]) {
         return Ok(at.trim().into());
     }
@@ -414,7 +581,22 @@ mod tests {
         git(&up, &["update-ref", "refs/pull/1/head", "HEAD"]);
         git(&w, &["fetch", "-q", "origin", "refs/pull/1/head"]);
         git(&w, &["switch", "-q", "--detach", "FETCH_HEAD"]);
-        says("somebody else's commits");
+        says("push them first");
+        // Amended or picked here, it's still theirs.
+        git(&w, &["commit", "-q", "--amend", "-m", "mine now"]);
+        says("push them first");
+        git(&w, &["switch", "-q", "work"]);
+        git(&w, &["cherry-pick", "FETCH_HEAD"]);
+        says("push them first");
+        // The agent's own, amended, is its own: its first, and then one made on a published commit.
+        git(&w, &["reset", "-q", "--hard", "HEAD~1"]);
+        git(&w, &["commit", "-q", "--amend", "-m", "work again"]);
+        assert_eq!(why(&dc, None), None);
+        // Restored without its logs, it can't say.
+        std::fs::rename(w.join(".git/logs"), d.join("logs")).unwrap();
+        says("push them first");
+        std::fs::rename(d.join("logs"), w.join(".git/logs")).unwrap();
+        git(&w, &["switch", "-q", "--detach", "FETCH_HEAD"]);
         // The same commits on a branch of the repository are its own writers' word.
         git(
             &w,
@@ -440,15 +622,42 @@ mod tests {
              --remote-env GIT_CONFIG_KEY_1=http.https://githost.example/.extraHeader"
         );
         let a = |s: &str| s.split(' ').map(String::from).collect::<Vec<_>>();
-        assert_eq!(option(&a("up --config=x"), "--config"), Some("x"));
-        assert_eq!(option(&a("up --config x"), "--config"), Some("x"));
-        assert_eq!(option(&a("up --configure x"), "--config"), None);
-        for own in [
-            "--dotfiles-repository o/d",
-            "--secrets-file f",
-            "--override-config=x",
+        let here = Path::new(".").canonicalize().unwrap();
+        let asked = |fresh| Asked {
+            folder: here.clone(),
+            config: Some("x".into()),
+            fresh,
+        };
+        assert_eq!(
+            read(&a("up --config=x --remove-existing-container")),
+            Ok(asked(true))
+        );
+        // What's after the command's first word is the command's.
+        let run =
+            "exec --config x --workspace-folder . npm --workspace-folder /elsewhere --config y";
+        assert_eq!(read(&a(run)), Ok(asked(false)));
+        for no in [
+            "up --dotfiles-repository o/d",
+            "up --secrets-file f",
+            "up --override-config=x",
+            "up --id-label a=b",
+            "up --workspaceFolder /elsewhere",
+            "up --config x --config y",
+            "exec --container-id c ls",
+            "exec --workspace-folder",
         ] {
-            assert!(why_not(&a(&format!("up {own}"))).is_some(), "{own}");
+            assert!(read(&a(no)).is_err(), "{no}");
         }
+    }
+
+    #[test]
+    fn a_folders_containers_are_the_clis_and_their_projects() {
+        let here = Path::new(".").canonicalize().unwrap();
+        let list = format!(
+            "a\tshop\t{0}\nb\tshop\t\nc\tother\t/\nd\t\t\ne\t\t{0}\n",
+            here.display()
+        );
+        assert_eq!(those_of(&here, &list), ["a", "b", "e"]);
+        assert!(those_of(&here, "").is_empty());
     }
 }
