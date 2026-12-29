@@ -3,15 +3,11 @@
 //
 //   LOOK_OUT=<folder> node scripts/look.ts --walk scripts/walk-bring-from-github-real.ts
 //
-// Where the network is reached through a proxy (HTTPS_PROXY), the Workers served here don't use it. Then have them ask the
-// walk, which asks GitHub through it: NODE_USE_ENV_PROXY=1 GITHOST_GITHUB_API=http://127.0.0.1:7811
-// GITHOST_GITHUB_WEB=http://127.0.0.1:7812 before the command.
+// Where the network is reached through a proxy, serve it with scripts/github-relay.ts beside it, whose header says how.
 //
 // FROM names them, `owner/name` and commas: small public ones, since GitHub answers whoever sends no token 60 requests
 // an hour, and a copy asks about 15 and one more for each pull request.
 import { execFile } from "node:child_process";
-import { createServer, type Server } from "node:http";
-import { Readable } from "node:stream";
 import { promisify } from "node:util";
 import type { Walk } from "./look.ts";
 
@@ -68,63 +64,7 @@ async function refsHere(
   return lines(refs);
 }
 
-/** What's asked of `at`, asked of `origin` as it was sent; undefined where nothing is to be passed on. */
-async function relay(
-  at: string | undefined,
-  origin: string,
-): Promise<Server | undefined> {
-  if (at === undefined) return undefined;
-  const server = createServer((req, res) => {
-    void (async () => {
-      const { host: _, connection: __, ...headers } = req.headers;
-      const got = await fetch(origin + (req.url ?? "/"), {
-        method: req.method ?? "GET",
-        headers: Object.entries(headers).flatMap(
-          ([name, value]): [string, string][] =>
-            typeof value === "string" ? [[name, value]] : [],
-        ),
-        redirect: "manual",
-        ...(req.method === "POST"
-          ? { body: Readable.toWeb(req), duplex: "half" as const }
-          : {}),
-      });
-      // Read already, and so neither packed nor as long as it was.
-      const kept = [...got.headers].filter(
-        ([name]) =>
-          !/^(content-encoding|content-length|transfer-encoding|connection)$/.test(
-            name,
-          ),
-      );
-      res.writeHead(got.status, Object.fromEntries(kept));
-      if (got.body !== null) for await (const part of got.body) res.write(part);
-      res.end();
-    })().catch((error: unknown) => {
-      console.log(`relay to ${origin}: ${String(error)}`);
-      res.destroy();
-    });
-  });
-  await new Promise<void>((up) =>
-    server.listen(Number(new URL(at).port), "127.0.0.1", up),
-  );
-  return server;
-}
-
-export default async function walk(w: Walk): Promise<void> {
-  const servers = await Promise.all([
-    relay(process.env["GITHOST_GITHUB_API"], "https://api.github.com"),
-    relay(process.env["GITHOST_GITHUB_WEB"], "https://github.com"),
-  ]);
-  try {
-    await bringThem(w);
-  } finally {
-    for (const server of servers) {
-      server?.closeAllConnections();
-      server?.close();
-    }
-  }
-}
-
-async function bringThem({
+export default async function walk({
   page,
   base,
   shot,

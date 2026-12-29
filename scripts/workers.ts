@@ -131,6 +131,11 @@ export function workerOptions(
   };
 }
 
+/** `o` with `dev`'s settings beside its own, so a Worker may have both a direct socket and an outbound. */
+function withDev(o: WorkerOptions, dev: WorkerOptions["dev"]): WorkerOptions {
+  return dev === undefined ? o : { ...o, dev: { ...o.dev, ...dev } };
+}
+
 /**
  * `o` taking `routes` on Miniflare's entry: Miniflare matches its Workers' fetch triggers there, as
  * Cloudflare matches routes on a zone, and sends what none takes to the first Worker.
@@ -165,7 +170,7 @@ export type Outbound = (
  * public https name, so its address checks stay on and no setting turns them off. `.test` is
  * reserved (RFC 2606): nothing real answers there. GITHOST_GITHUB_API=<origin> has a made-up GitHub there
  * answer what's sent to api.github.com (walk-copy-from-github.ts), and GITHOST_GITHUB_WEB=<origin> what's sent to github.com
- * (walk-bring-from-github-real.ts). Otherwise undefined: the network, as in production.
+ * (github-relay.ts). Otherwise undefined: the network, as in production.
  */
 export function testReceivers(): Outbound | undefined {
   const github = process.env.GITHOST_GITHUB_API;
@@ -248,16 +253,16 @@ export async function startWorkers({
     workers.map(async (w) =>
       "dir" in w
         ? withRoutes(
-            {
-              ...workerOptions(
+            withDev(
+              workerOptions(
                 (await readBuildOutput(w.dir)).workers.default,
                 // A counting serve meters its Durable Objects' rows too (lib/row-meter.ts).
                 count ? { ...w.text, GITHOST_ROW_METER: "1" } : w.text,
                 w.outbound,
                 w.around,
               ),
-              ...(w.dev !== undefined ? { dev: w.dev } : {}),
-            },
+              w.dev,
+            ),
             w.routes ?? [],
           )
         : w,

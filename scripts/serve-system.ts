@@ -426,6 +426,8 @@ const projects = systemProjects({
   p.dir.endsWith("/apps/engine")
     ? {
         ...p,
+        // It asks GitHub for a copied project's code (apps/engine/src/github-door.ts).
+        outbound: testReceivers(),
         dev: {
           unsafeDirectSockets: [
             {
