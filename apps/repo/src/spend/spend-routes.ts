@@ -13,9 +13,8 @@ const SPEND_ROUTES: readonly Route[] = [
     accepts: [service(FRONTS, "collab")],
     subrequests: 1,
     summary:
-      "What agents spent on issues here (issues:read, can() 1): the `limit` largest rows (50 when none is asked, at most 200), or one issue's by `number`, largest first, each {issue, title, agentId, budgetId, ownerId, microUsd, at}, an agent's spend from two budgets in two rows, and `more` when rows were left out. Unfiltered by whose money it is: the reader asks auth which agents' budgets the viewer may read (requireBudgetReader) and shows only those. Web pages only, on the viewer's seal: never on api, MCP, record or search, since the rows are every agent's, unfiltered.",
-    // A page of the largest rows, of issues or of one issue, each by its own index, and each row's issue's
-    // title: 406 R for 200 rows beside 1,000 rules' and 1,000 agents' (repo-domain.test.ts).
+      "What agents spent on issue or pull request `number` (issues:read or pulls:read, whichever it is, can() 1; 410 for a deleted one): the `limit` largest rows (50 when none is asked, at most 200), largest first, each {issue, title, agentId, budgetId, ownerId, microUsd, at}, an agent's spend from two budgets in two rows, and `more` when rows were left out. Unfiltered by whose money it is: the reader asks auth which agents' budgets the viewer may read (requireBudgetReader) and shows only those, as @githost/rest/issue-spend does for every front.",
+    // One issue's largest rows, by their own index, beside 1,000 rules' and 1,000 agents' (repo-domain.test.ts).
     rows: {
       read: 10,
       written: 0,
