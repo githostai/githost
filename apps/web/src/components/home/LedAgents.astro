@@ -140,8 +140,8 @@ const rows = agents.flatMap((a) => {
         ) : <>
           {r.heardYou !== null && r.held === null && (word(r) === null || r.heardYou.wroteAt !== null) && <p class="hl-back ink-links"><HeardYou heard={r.heardYou} login={r.login} shown={r.shown} /></p>}
           {quoted(r) !== null && <p class="hl-said hl-yours">You wrote to it <Time at={word(r)?.at ?? 0} format="words" />: <q>{quoted(r)}</q></p>}
-          {/* It never ran, so there's nothing it said last, and it hasn't stopped (githost#1156). */}
-          {r.rests?.calledOff === true ? <p class="hl-none">{r.goal?.over !== undefined ? <>Its {r.goal.over.isPull ? "pull request" : "issue"} was {r.goal.over.merged ? "merged" : "closed"} <Time at={r.goal.over.at} format="words" />, so {r.shown} wasn't started.</> : <>{r.rests.words}, <Time at={r.rests.since} format="words" />.</>}</p>
+          {/* It never ran, so there's nothing it said last, and it hasn't stopped. What was closed only afterward isn't why (githost#1156). */}
+          {r.rests?.calledOff === true ? <p class="hl-none">{r.goal?.over !== undefined && r.goal.over.at <= r.rests.since ? <>Its {r.goal.over.isPull ? "pull request" : "issue"} was {r.goal.over.merged ? "merged" : "closed"} <Time at={r.goal.over.at} format="words" />, so {r.shown} wasn't started.</> : <>{r.rests.words}, <Time at={r.rests.since} format="words" />.</>}</p>
           : r.goal?.over !== undefined && r.rests !== null ? <p class="hl-none">Its {r.goal.over.isPull ? "pull request" : "issue"} was {r.goal.over.merged ? "merged" : "closed"} <Time at={r.goal.over.at} format="words" />. {r.shown} has stopped, and hasn't said that its goal is done. <a href={accountPath(r.login, "agent")}>See how it ended<span class="sr-only">: {r.shown}</span></a>.</p>
           : isDone(r) && r.rests !== null && r.team !== "working" ? /* What's left to do is what this row is for. */ r.rests.ended && r.said === null && r.left === null && <p class="hl-none"><a href={accountPath(r.login, "agent")}>See how it ended<span class="sr-only">: {r.shown}</span></a></p>
           : r.rests !== null && r.rests.wrote !== null && r.held === null && r.wroteBack === null ? <>

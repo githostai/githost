@@ -65,7 +65,7 @@ export default async function walk(w: Walk): Promise<void> {
   const number = String(Reflect.get(Object(issue), "number"));
   for (const [name, goal] of [
     ["gull-cakes", { text: CAKES }],
-    ["gull-prices", { issue: `harbor/host#${number}` }],
+    ["gull-prices", { issue: { repo: "harbor/host", number: Number(number) } }],
   ] as const) {
     await send("POST", "/user/agents", {
       name,

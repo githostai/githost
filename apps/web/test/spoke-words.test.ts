@@ -484,7 +484,7 @@ void test("heldAsk: a start held on the viewer's codespace or computer, in heldW
     lasts: true,
   } as const;
   assert.partialDeepStrictEqual(heldAsk({ asks: lasting, asleep: false }, 7), {
-    line: "Waiting for you to start garden: turn it on, then open a terminal there and run githost-runner. The agent starts by itself then, even days from now.",
+    line: "Waiting for you to start garden: turn it on, then open a terminal there and run githost-runner. The agent starts by itself then, even days from now, and is told when it was asked.",
     lasts: true,
   });
   // Asleep there, its wake is what waits, and no wake gives up after 15 minutes (githost#932).
