@@ -10702,6 +10702,27 @@ describe("the code tools", () => {
       expect(named(schema, { n })).toEqual({ n });
   });
 
+  it("takes an agent by the name its list gives it, `login`, in every tool that asks for one (githost#1178)", async () => {
+    const w = fakeWorld({
+      account: accountAnswer,
+      tenant: tenantAnswer,
+      reads: answerFor,
+    });
+    const r = await callTool(w, w.accounts.person.token, "agent", {
+      login: "mona/scout",
+    });
+    expect(at(r.body, "result", "structuredContent", "agent")).toBe(
+      "mona/scout",
+    );
+    const both = await callTool(w, w.accounts.person.token, "agent", {
+      login: "mona/scout",
+      agent: "mona/kit",
+    });
+    expect(JSON.stringify(at(both.body, "result", "content"))).toContain(
+      "agent and login are the same thing: give one",
+    );
+  });
+
   it("refuses an argument the tool doesn't take, naming the closest one, and reads nothing", async () => {
     const w = fakeWorld({ reads: answerFor });
     const said = async (args: Record<string, unknown>): Promise<string> => {

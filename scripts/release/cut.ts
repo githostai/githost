@@ -17,10 +17,12 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { mattering } from "./formula.ts";
 
 const REPO = "githostai/githost";
 const TAP = "githostai/homebrew-tap";
-const FORMULA = "Formula/githost-runner.rb";
+/** The formula people have now. */
+const TAPPED = `repos/${TAP}/contents/Formula/githost-runner.rb`;
 /** Six archives, their sums, the formula and the two install scripts. */
 const FILES = 10;
 /** GitHub's caches of the tap's formula, which the install scripts read, keep it five minutes, each its own. */
@@ -212,18 +214,21 @@ function tried(
   return gh("run", "view", again, "-R", REPO, "--log");
 }
 
-/** The draft, its notes and its formula, once everything publishing rests on has held. */
+/** The draft, and its notes and formula as they go out, once everything publishing rests on has held. */
 function check(
   version: string,
   notes: string,
   again: string,
-): { release: Release; body: string; formula: Buffer } {
+): { release: Release; body: string; formula: string; sha: string } {
   const release = releaseOf(version);
   if (release === undefined) throw new Error(`${version} has no draft`);
   if (!release.draft) throw new Error(`${version} is out already`);
   const log = tried(release, version, again);
-  const body = readFileSync(notes, "utf8");
-  if (!body.includes(`**New in ${version}:**`) || body.includes("TO WRITE"))
+  const written = readFileSync(notes, "utf8");
+  if (
+    !written.includes(`**New in ${version}:**`) ||
+    written.includes("TO WRITE")
+  )
     throw new Error(`${notes} isn't finished, or is another version's`);
   const folder = mkdtempSync(join(tmpdir(), "cut-"));
   try {
@@ -231,7 +236,7 @@ function check(
     const names = readdirSync(folder);
     if (names.length !== FILES)
       throw new Error(`${String(names.length)} files, not ${String(FILES)}`);
-    const formula = readFileSync(join(folder, "githost-runner.rb"));
+    const formula = readFileSync(join(folder, "githost-runner.rb"), "utf8");
     const sums = readFileSync(join(folder, "SHA256SUMS"), "utf8")
       .trim()
       .split("\n");
@@ -247,7 +252,16 @@ function check(
       if (log !== undefined && !log.includes(want))
         throw new Error(`run ${again} doesn't say it had this ${name}`);
     }
-    return { release, body, formula };
+    const now = JSON.parse(gh("api", TAPPED)) as {
+      sha: string;
+      content: string;
+    };
+    const last = Buffer.from(now.content, "base64").toString();
+    return {
+      release,
+      ...mattering(formula, written, version, last),
+      sha: now.sha,
+    };
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
@@ -258,7 +272,7 @@ async function publish(
   notes: string,
   again: string,
 ): Promise<boolean> {
-  const { release, body, formula } = check(version, notes, again);
+  const { release, body, formula, sha } = check(version, notes, again);
   const api = (method: string, path: string, body: object): string =>
     run("gh", ["api", "-X", method, path, "--input", "-"], {
       input: JSON.stringify(body),
@@ -268,11 +282,11 @@ async function publish(
     draft: false,
     make_latest: "true",
   });
-  const at = `repos/${TAP}/contents/${FORMULA}`;
-  api("PUT", at, {
+  api("PUT", TAPPED, {
     message: `githost-runner ${version}`,
-    content: formula.toString("base64"),
-    sha: gh("api", at, "-q", ".sha"),
+    content: Buffer.from(formula).toString("base64"),
+    // The one read above: a formula somebody changed meanwhile isn't written over.
+    sha,
   });
   console.log(
     `out: https://github.com/${REPO}/releases/tag/${release.tag_name}`,
@@ -306,8 +320,12 @@ try {
   else if (step === "watch" && a !== "")
     process.exitCode = (await watch(a)) ? 0 : 1;
   else if (step === "check" && b !== "") {
-    const { release } = check(a, b, c);
+    const { release, formula } = check(a, b, c);
     console.log(`${a} can be published: ${release.target_commitish}`);
+    // What githost will tell people who have an older one.
+    console.log(
+      formula.match(/^ {2}(version|# (mends|needed)) .*$/gm)?.join("\n"),
+    );
   } else if (step === "publish" && b !== "")
     process.exitCode = (await publish(a, b, c)) ? 0 : 1;
   else {
