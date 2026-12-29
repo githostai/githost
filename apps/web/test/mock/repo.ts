@@ -2590,6 +2590,8 @@ function ciAnswer(url: URL): Response | undefined {
   const p = url.pathname;
   if (p === "/ci/workflows")
     return json({ items: [ciNow(), ciIdle], next: null });
+  // A job that runs only on pull requests, so no check on the default branch names it.
+  if (p === "/ci/workflows/jobs") return json({ names: ["docs", "test"] });
   // One past the list's first page: only asking for it finds it.
   if (p === "/ci/workflows/files/past-the-page.yml")
     return json({

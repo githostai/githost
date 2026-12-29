@@ -14,6 +14,7 @@ import { describe, expect, it } from "vitest";
 import * as CiActor from "../src/ci/ci-actor.ts";
 import runIssue from "../migrations/ci/0042-run-issue.sql";
 import * as CiControlOps from "../src/ci/ci-control-ops.ts";
+import * as CiJobNames from "../src/ci/ci-job-names.ts";
 import * as CiDefaultOps from "../src/ci/ci-default-ops.ts";
 import type * as Dispatch from "../src/ci/ci-dispatch.ts";
 import * as CiPlansSql from "../src/ci/ci-plans-sql.ts";
@@ -1614,5 +1615,35 @@ describe("ci/trigger's rows", () => {
         );
       }
     }
+  });
+});
+
+describe("the checks a rule may require before anything has run", () => {
+  it("are the jobs the default branch's files name, for the events that check a pull request", async () => {
+    const w = await withFiles([
+      workflow(
+        {
+          on: ["pull_request"],
+          jobs: { test: { matrix: ["22", "24"] }, late: { matrix: "late" } },
+        },
+        ".github/workflows/ci.yml",
+      ),
+      workflow(
+        { on: ["push"], jobs: { lint: {}, "test (22)": {} } },
+        ".github/workflows/lint.yml",
+      ),
+      // It never runs on a pull request's commit, so a rule that required it would wait for good.
+      workflow(
+        { on: ["issues"], jobs: { triage: {} } },
+        ".github/workflows/triage.yml",
+      ),
+      workflow(
+        { on: ["push"], error: "Invalid workflow file", jobs: { bad: {} } },
+        ".github/workflows/bad.yml",
+      ),
+    ]);
+    const names = () => withAccess(w, (a) => CiJobNames.jobNames(a));
+    expect(await names()).toEqual(["lint", "test (22)", "test (24)"]);
+    expect(w.started).toEqual([]);
   });
 });
