@@ -32,7 +32,15 @@ type GithubImportStopped =
   /** Whoever began it doesn't administer this repository now, or it's another owner's. */
   | "access"
   /** Someone stopped it. */
-  | "asked";
+  | "asked"
+  /** The code is larger than a repository here can be: by GitHub's word at the start, or as it arrived. */
+  | "code-too-large"
+  /** Whoever pays for the repository has no room left for it. */
+  | "no-room"
+  /** The code took longer than a fetch may. */
+  | "too-long"
+  /** A push of the same would be refused: `code.refused` says for what. */
+  | "code-refused";
 
 /** What didn't come, by kind. */
 type GithubImportMissed =
@@ -63,6 +71,57 @@ type GithubImportCounts<K extends string> = Readonly<
   Partial<Record<K, number>>
 >;
 
+/**
+ * The code: every branch and tag, fetched before anything that hangs on them, so that a pull request open on GitHub finds
+ * its branches here. Its refs land all at once or not at all: until `state` is "here", none of it is (githost#1180).
+ */
+interface GithubImportCode {
+  /** "coming" while the copy runs and it isn't here; "missing" once a copy stopped without it. */
+  readonly state: "coming" | "here" | "missing";
+  /** What's being done, or was as it stopped. */
+  readonly step: "asking" | "fetching" | "checking";
+  /** Git's own count, as GitHub gave it, and how many of them have arrived; missing until GitHub has said. */
+  readonly objects?:
+    | { readonly arrived: number; readonly of: number }
+    | undefined;
+  /** Bytes that have arrived. */
+  readonly bytes: number;
+  /** When the fetch last said anything: silence is shown as silence. */
+  readonly heardAt: Repo.Millis;
+  /** What a push of the same would be refused for, in a sentence. */
+  readonly refused?: string | undefined;
+  /** Only once it's here. */
+  readonly here?: GithubImportCodeHere | undefined;
+}
+
+/**
+ * What came of the code. It's written only after the refs here were compared with GitHub's list and each was at the
+ * commit GitHub had: somebody may delete the original on the strength of it.
+ */
+interface GithubImportCodeHere {
+  /** When GitHub gave its list of branches and tags. What's pushed there later isn't here. */
+  readonly listedAt: Repo.Millis;
+  readonly branches: number;
+  readonly tags: number;
+  /** Files kept in Git LFS whose bytes stayed on GitHub, and their size together; missing where nobody looked. */
+  readonly largeFiles?:
+    | { readonly count: number; readonly bytes: number }
+    | undefined;
+  /** Folders that are another repository (submodules), on the default branch; missing where nobody looked. */
+  readonly submodules?: number | undefined;
+  /** Whether it has workflows, which came and don't run until something changes here. */
+  readonly workflows?: boolean | undefined;
+}
+
+/** What the project has on GitHub that a copy never brings, where GitHub says: missing, or a field missing, where it didn't. */
+interface GithubImportOnlyThere {
+  /** Its wiki has pages. */
+  readonly wiki?: boolean | undefined;
+  readonly discussions?: boolean | undefined;
+  /** How many of its branches are protected. */
+  readonly protectedBranches?: number | undefined;
+}
+
 interface GithubImportView {
   /** `owner/name` on github.com. */
   readonly repository: string;
@@ -92,6 +151,9 @@ interface GithubImportView {
    * and where it's private there and anybody may read it here.
    */
   readonly site?: GithubImportSite | undefined;
+  /** The code; missing for a copy into a repository that had its own. */
+  readonly code?: GithubImportCode | undefined;
+  readonly onlyThere?: GithubImportOnlyThere | undefined;
   /** Those still open on GitHub that didn't come: the first MAX_ELSEWHERE. */
   readonly elsewhere?: readonly GithubImportElsewhere[] | undefined;
 }
@@ -121,9 +183,12 @@ interface GithubImportStart {
 }
 
 export type {
+  GithubImportCode as Code,
+  GithubImportCodeHere as CodeHere,
   GithubImportCounts as Counts,
   GithubImportElsewhere as Elsewhere,
   GithubImportMissed as Missed,
+  GithubImportOnlyThere as OnlyThere,
   GithubImportSite as Site,
   GithubImportStanding as Standing,
   GithubImportStart as Start,
