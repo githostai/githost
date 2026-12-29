@@ -81,7 +81,8 @@ async function getSignInInfo(
     "/service/signin/info",
     null,
   );
-  return response.json<Service.SignInInfo>();
+  const info = await response.json<Older<Service.SignInInfo, "runner">>();
+  return { ...info, runner: info.runner ?? null };
 }
 
 /** `GET /service/signin/settings`: the sign-in settings: administrators. */

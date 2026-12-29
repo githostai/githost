@@ -1,8 +1,10 @@
 // What a computer's page says of what it runs (githost#331 and #472): githost-runner's version and Claude
 // Code's in its summary, and a notice when the githost-runner installed isn't the one running, or when
-// Claude Code is older than githost-runner needs. Pure, so its words are tested without the page.
+// Claude Code is older than githost-runner needs, or when a newer githost-runner is out (githost#1177). Pure, so its words are tested without the page.
 
+import type * as Service from "@githost/auth/service";
 import { CLAUDE_CODE_OLDEST, olderThan } from "@githost/lib/runner-versions";
+import { INSTALL_SCRIPT, INSTALL_WINDOWS, UPGRADE_HOMEBREW } from "./join.ts";
 
 /** What a computer runs, as its last report said: null where it didn't. */
 export interface RunnerVersions {
@@ -16,6 +18,65 @@ export interface VersionNotice {
   readonly lead: string;
   readonly command: string;
   readonly tail: string;
+}
+
+/** A newer githost-runner than a computer has: what it brings, and how to get it there. */
+export interface UpdateNotice {
+  readonly title: string;
+  /** What this computer is missing, in the release's own words; null where it doesn't say. */
+  readonly why: string | null;
+  /** Whether it's one nobody should stay behind: only that is shown as a warning. */
+  readonly needed: boolean;
+  /** The commands, each for the computers it's for. */
+  readonly commands: readonly {
+    readonly on: string;
+    readonly command: string;
+  }[];
+}
+
+/**
+ * Whether a newer githost-runner is out than the one on a computer. Judged by the version installed where that's
+ * known, since the running one goes on as that by itself. Null where it isn't behind, or can't be told: a build of
+ * somebody's own (`-dev`) is no release, so it's behind none. `os` is what the computer says it is; null where it
+ * doesn't, as on Windows, so every command is given.
+ */
+export function updateNotice(
+  v: Pick<RunnerVersions, "runnerVersion" | "runnerInstalledVersion">,
+  newest: Service.RunnerRelease | null,
+  os: string | null,
+): UpdateNotice | null {
+  const has = v.runnerInstalledVersion ?? v.runnerVersion;
+  if (
+    newest === null ||
+    has === null ||
+    has.includes("-") ||
+    !olderThan(has, newest.version)
+  )
+    return null;
+  // Why nobody should stay behind comes before what they'd notice.
+  const missing = [newest.needed, newest.mends].find(
+    (m) => m !== null && olderThan(has, m.version),
+  );
+  return {
+    title: `githost-runner ${newest.version} is out. This computer has ${has}.`,
+    why: missing?.why ?? null,
+    needed: missing !== undefined && missing === newest.needed,
+    commands: [
+      {
+        on:
+          os === "macos"
+            ? "In a terminal on the Mac"
+            : os === "linux"
+              ? "In a terminal there"
+              : "On a Mac or Linux",
+        command: INSTALL_SCRIPT,
+      },
+      { on: "If Homebrew installed it", command: UPGRADE_HOMEBREW },
+      ...(os === null
+        ? [{ on: "On Windows, in PowerShell", command: INSTALL_WINDOWS }]
+        : []),
+    ],
+  };
 }
 
 /** The summary's rows for what it runs, each only when it's known. */

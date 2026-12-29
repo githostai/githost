@@ -130,17 +130,12 @@ function putSpent(
 const COLUMNS =
   "subject, agent_id AS agentId, budget_id AS budgetId, owner_id AS ownerId, micro_usd AS microUsd, at";
 
-/** The `limit` largest rows of issues here, or of rules, largest first (the primary key breaks ties). */
-function selectTop(
-  sql: SqlStorage,
-  of: "issues" | "rules",
-  limit: number,
-): CostRow[] {
+/** The `limit` largest rows of rules here, largest first (the primary key breaks ties). */
+function selectTopRules(sql: SqlStorage, limit: number): CostRow[] {
   return sql
     .exec<CostRow>(
-      `SELECT ${COLUMNS} FROM costs WHERE micro_usd > 0 AND substr(subject, 1, 1) ` +
-        (of === "issues" ? "= '#'" : "!= '#'") +
-        " ORDER BY micro_usd DESC, subject, agent_id, budget_id LIMIT ?",
+      `SELECT ${COLUMNS} FROM costs WHERE micro_usd > 0 AND substr(subject, 1, 1) != '#' ` +
+        "ORDER BY micro_usd DESC, subject, agent_id, budget_id LIMIT ?",
       limit,
     )
     .toArray();
@@ -168,6 +163,6 @@ export {
   putRule,
   putSpent,
   selectSubject,
-  selectTop,
+  selectTopRules,
   selectWeek,
 };

@@ -28,6 +28,15 @@ const SIGN_IN: Service.SignInInfo = {
   ],
   claimOpen: true,
   machines: true,
+  // Newer than the mock's computer has, so its page says there's an update.
+  runner: {
+    version: "0.3.0",
+    mends: {
+      version: "0.3.0",
+      why: "Agents no longer lose a message sent while they sleep.",
+    },
+    needed: null,
+  },
   // A host with plans and billing, as githost's own is: Settings lists Billing.
   plans: [
     {

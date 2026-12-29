@@ -1737,6 +1737,7 @@ async function routeIssues(
 
 export {
   DEFAULT_LIMIT,
+  actionFor,
   json,
   noContent,
   readBody,

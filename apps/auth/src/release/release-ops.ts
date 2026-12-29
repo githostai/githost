@@ -7,8 +7,12 @@
 // githost can't. The settings page says so, and turns it off.
 //
 // The first read waits a day after the instance has its administrator, so there's time to say no. What's
-// known is two rows of the signin database's settings: whether to read, and what was last read and told.
+// known is rows of the signin database's settings: whether to read, and what was last read and told.
 // A quiet minute costs one read.
+//
+// The same switch and the same runs read the newest githost-runner once an hour (./runner-release.ts,
+// githost/githost#1177), so a computer's page can say when its own is behind. It has a row of its own, and
+// goes to everybody with the sign-in info, which reads these rows anyway: no page waits on GitHub for it.
 import { failureLine } from "@githost/lib/failure-line";
 import type { DurableObjectNamespace } from "@cloudflare/workers-types";
 import { query, type Query, type Reads } from "@githost/directory/d1";
@@ -28,12 +32,22 @@ import {
   type NewerRelease,
   type Release,
 } from "./release.ts";
+import {
+  parseFormula,
+  storedRunnerRelease,
+  type RunnerRelease,
+} from "./runner-release.ts";
 
 /** The public list: `releases.json` in githost's mirror on GitHub. */
 const LIST_URL =
   "https://raw.githubusercontent.com/githostai/githost/main/releases.json";
+/** What both install scripts take the newest githost-runner's version from. */
+const FORMULA_URL =
+  "https://raw.githubusercontent.com/githostai/homebrew-tap/HEAD/Formula/githost-runner.rb";
 /** How long between reads, and before the first. */
 const READ_EVERY_MS = 24 * 3_600_000;
+/** How long between reads of the newest githost-runner: a release may be the mend somebody is waiting for. */
+const RUNNER_EVERY_MS = 3_600_000;
 /** How soon a read that failed is tried again. */
 const RETRY_MS = 3_600_000;
 const READ_TIMEOUT_MS = 10_000;
@@ -45,6 +59,7 @@ const TOLD_PAGE = RELEASES_TOLD_PAGE;
 /** The settings rows: whether to read the list (absent: yes), and what's known. */
 const READING = "releasesRead";
 const KNOWN = "releasesKnown";
+const RUNNER = "runnerNewest";
 
 /** What was last read, and who was told of what. */
 interface Known {
@@ -110,30 +125,83 @@ function knownFrom(rows: readonly SettingRow[]): Known | undefined {
   };
 }
 
+/** When to read the newest githost-runner next, and what was last read. */
+interface RunnerKnown {
+  readonly next: number;
+  readonly newest: RunnerRelease | undefined;
+}
+
+/** What's known of it; due at once where nothing is, as on an instance from before it was read. */
+function runnerKnown(rows: readonly SettingRow[]): RunnerKnown {
+  const value = stored(rows, RUNNER);
+  if (typeof value !== "object" || value === null)
+    return { next: 0, newest: undefined };
+  const next: unknown = Reflect.get(value, "next");
+  return {
+    next: typeof next === "number" ? next : 0,
+    newest: storedRunnerRelease(Reflect.get(value, "newest")),
+  };
+}
+
+const keepRunner = (known: RunnerKnown): Query<{ key: string }[]> =>
+  SignInD1.upsertSettingQuery(RUNNER, known);
+
 const isReading = (rows: readonly SettingRow[]): boolean =>
   stored(rows, READING) !== false;
 
 const keep = (known: Known): Query<{ key: string }[]> =>
   SignInD1.upsertSettingQuery(KNOWN, known);
 
-/** The published list, or undefined where GitHub didn't give one. One subrequest. */
-async function readList(): Promise<readonly Release[] | undefined> {
+/** A public file on GitHub, or undefined where GitHub didn't give it. One subrequest. */
+async function readPublic(
+  url: string,
+  accept: string,
+): Promise<string | undefined> {
   try {
-    const response = await fetch(LIST_URL, {
+    const response = await fetch(url, {
       signal: AbortSignal.timeout(READ_TIMEOUT_MS),
-      headers: { Accept: "application/json", "User-Agent": "githost" },
+      headers: { Accept: accept, "User-Agent": "githost" },
     });
     if (response.status !== 200) {
       await response.body?.cancel();
-      console.warn("releases: the list answered " + String(response.status));
+      console.warn(`releases: ${url} answered ${String(response.status)}`);
       return undefined;
     }
-    const text = await capped(response, LIST_MAX);
-    return text === undefined ? undefined : parseReleases(JSON.parse(text));
+    return await capped(response, LIST_MAX);
   } catch (error) {
-    console.warn(failureLine("releases: the list couldn't be read", error));
+    console.warn(failureLine(`releases: ${url} couldn't be read`, error));
     return undefined;
   }
+}
+
+/** The published list, or undefined where GitHub didn't give one. One subrequest. */
+async function readList(): Promise<readonly Release[] | undefined> {
+  const text = await readPublic(LIST_URL, "application/json");
+  if (text === undefined) return undefined;
+  try {
+    return parseReleases(JSON.parse(text));
+  } catch (error) {
+    console.warn(failureLine("releases: the list isn't JSON", error));
+    return undefined;
+  }
+}
+
+/** Read the newest githost-runner, keeping what was known where it can't be. Two subrequests. */
+async function hearRunner(
+  env: Bindings,
+  known: RunnerKnown,
+  now: number,
+): Promise<void> {
+  const text = await readPublic(FORMULA_URL, "text/plain");
+  const newest = text === undefined ? undefined : parseFormula(text);
+  if (text !== undefined && newest === undefined)
+    console.warn("releases: githost-runner's formula names no version");
+  await SignInD1.write(SignInD1.writer(env.signin), [
+    keepRunner({
+      next: now + RUNNER_EVERY_MS,
+      newest: newest ?? known.newest,
+    }),
+  ]);
 }
 
 /** Read the list, trying again in an hour if it can't be. Three subrequests. */
@@ -234,6 +302,7 @@ async function followReleases(
         published: [],
         told: null,
       }),
+      keepRunner({ next: now + READ_EVERY_MS, newest: undefined }),
     ]);
     return 0;
   }
@@ -246,8 +315,22 @@ async function followReleases(
     if (told.after !== null)
       return await tell(env, known, { ...told, after: told.after });
   }
-  if (isReading(rows) && now >= known.next) await hear(env, known, own, now);
+  if (!isReading(rows)) return 0;
+  // One read a run, so a run costs no more than it did; the other waits for the next, two minutes on.
+  if (now >= known.next) await hear(env, known, own, now);
+  else {
+    const runner = runnerKnown(rows);
+    if (now >= runner.next) await hearRunner(env, runner, now);
+  }
   return 0;
+}
+
+/**
+ * The newest githost-runner this githost has heard of, from the settings' rows; undefined before it has, and
+ * where it's told not to look, since what it last heard would then be taken for the newest forever.
+ */
+function newestRunner(rows: readonly SettingRow[]): RunnerRelease | undefined {
+  return isReading(rows) ? runnerKnown(rows).newest : undefined;
 }
 
 /** What an administrator's page shows. `build`: which upload answers, and when it was made. One subrequest. */
@@ -317,11 +400,14 @@ async function setReading(
 }
 
 export {
+  FORMULA_URL,
   LIST_URL,
   READ_EVERY_MS,
   RETRY_MS,
+  RUNNER_EVERY_MS,
   TOLD_PAGE,
   followReleases,
+  newestRunner,
   parseReading,
   readStanding,
   setReading,
