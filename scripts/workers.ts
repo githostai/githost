@@ -191,6 +191,9 @@ export function testReceivers(): Outbound | undefined {
           : url.hostname === "github.com"
             ? code
             : undefined;
+    // A name nobody ever has (RFC 2606). A fetch that fails here would reach the Worker as an answer, a 500, so it gets none
+    // and the Worker's own patience ends it.
+    if (url.hostname.endsWith(".invalid")) return new Promise(() => {});
     if (to === undefined) return miniflareFetch(request);
     const { protocol, host } = new URL(to);
     url.protocol = protocol;
