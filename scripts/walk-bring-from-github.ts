@@ -8,6 +8,7 @@ import { createServer, type ServerResponse } from "node:http";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import type { Locator } from "playwright-core";
 import type { Walk } from "./look.ts";
 
 export const minutes = 30;
@@ -83,6 +84,17 @@ const STATES: Readonly<Record<string, State>> = {
     },
     code: { state: "here", step: "checking", bytes: 102_000_000 },
     here: { branches: 14, tags: 32, submodules: 0, workflows: false },
+  },
+  // All of it came, and none of its issues is open.
+  whole: {
+    row: {
+      state: "done",
+      came: { issues: 10, pulls: 6, comments: 25, labels: 9, releases: 7 },
+      pulls: 1,
+      releases: 1,
+    },
+    code: { state: "here", step: "checking", bytes: 1_200_000 },
+    here: { branches: 1, tags: 7, submodules: 0, workflows: true },
   },
   partway: {
     row: {
@@ -205,6 +217,10 @@ export default async function walk(w: Walk): Promise<void> {
   );
   try {
     page.setDefaultTimeout(60_000);
+    // look.ts --webkit has touch, and its mouse can miss.
+    const safari = w.context.browser()?.browserType().name() === "webkit";
+    const push = (what: Locator): Promise<void> =>
+      safari ? what.tap() : what.click();
     const both = async (name: string, dark = false): Promise<void> => {
       await shot(name, true);
       await page.setViewportSize({ width: 390, height: 844 });
@@ -226,28 +242,27 @@ export default async function walk(w: Walk): Promise<void> {
     await page.goto(form);
     await both("1-form", true);
     await project.fill("https://github.com/tides/nowhere");
-    await press.click();
+    await push(press);
     await page.getByText(/GitHub shows nobody a project/).waitFor();
     await both("2-nowhere");
     await project.fill("tides/busy");
-    await press.click();
+    await push(press);
     await page.getByText(/as much as it may just now/).waitFor();
     await both("2-no-requests-left", true);
     await page.goto(form);
     await project.fill("tides/huge");
-    await press.click();
+    await push(press);
     await page.getByText(/githost opens at most/).waitFor();
     await both("3-too-large");
 
     // Private there and public here: said, and nothing made.
     await project.fill("https://github.com/tides/secret");
-    await page.getByText("Is it private on GitHub?", { exact: true }).click();
+    await push(page.getByText("Is it private on GitHub?", { exact: true }));
     await page.getByLabel("GitHub token", { exact: true }).fill("github_pat_x");
     const more = page.getByText(/^Change its name here/);
-    if (!(await page.getByText(/Public: anyone/).isVisible()))
-      await more.click();
-    await page.getByText(/Public: anyone/).click();
-    await press.click();
+    if (!(await page.getByText(/Public: anyone/).isVisible())) await push(more);
+    await push(page.getByText(/Public: anyone/));
+    await push(press);
     await page.getByText("Not copied yet.").waitFor();
     await both("4-private-to-public", true);
     check(
@@ -260,7 +275,7 @@ export default async function walk(w: Walk): Promise<void> {
       await page.goto(form);
       // As a phone's browser has it.
       await project.fill(`https://github.com/tides/${name}?tab=readme-ov-file`);
-      await press.click();
+      await push(press);
       await page.waitForURL(new RegExp(`/${name}/import$`));
       const mine = new URL(page.url()).pathname.replace(/\/import$/, "");
       if (s.here === undefined) continue;
@@ -298,7 +313,7 @@ export default async function walk(w: Walk): Promise<void> {
     const owner = new URL(page.url()).pathname.split("/")[1] ?? "";
     await page.goto(form);
     await project.fill("tides/arriving");
-    await press.click();
+    await push(press);
     await page.getByText(/can't be made here/).waitFor();
     await both("5-name-taken");
 
@@ -318,14 +333,13 @@ export default async function walk(w: Walk): Promise<void> {
       await both(`7-front-${name}`);
     }
     await page.goto(`${base}/${owner}/partway/import`);
-    await page
-      .getByRole("link", { name: /^Give #\d+ to an agent/ })
-      .first()
-      .click();
+    await push(
+      page.getByRole("link", { name: /^Give #\d+ to an agent/ }).first(),
+    );
     await page.getByLabel("Login", { exact: true }).waitFor();
     await both("9-new-agent");
     await page.getByLabel("Login", { exact: true }).fill("tide-reader");
-    await page.getByRole("button", { name: "Create agent" }).click();
+    await push(page.getByRole("button", { name: "Create agent" }));
     await page.locator("#start-goal").waitFor();
     const goal = await page.locator("#start-goal").inputValue();
     check("the start form has the issue", goal === `${owner}/partway#4`, goal);
