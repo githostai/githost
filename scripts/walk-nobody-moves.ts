@@ -30,8 +30,11 @@ function hourPasses(state: string): number {
     if (!name.endsWith(".sqlite")) continue;
     const db = new DatabaseSync(join(state, name));
     try {
+      // A repository has a table by that name too, of what reviewers said.
       const has = db
-        .prepare("SELECT 1 FROM sqlite_master WHERE name = 'reviews'")
+        .prepare(
+          "SELECT 1 FROM pragma_table_info('reviews') WHERE name = 'waiting_since'",
+        )
         .get();
       if (has === undefined) continue;
       moved += Number(
@@ -215,6 +218,13 @@ export default async function walk(w: Walk): Promise<void> {
     /1 change hasn't moved for an hour/.test(said) &&
       !/Nothing's waiting for you/.test(said),
     said.slice(0, 300),
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  const title = await row.locator(".us-title").boundingBox();
+  check(
+    "a phone has its title in two lines at most",
+    title !== null && title.height < 60,
+    title?.height,
   );
   await four("still");
   await page.setViewportSize({ width: 390, height: 844 });

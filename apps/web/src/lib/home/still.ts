@@ -26,10 +26,7 @@ export interface Still {
 
 const listed = new Intl.ListFormat("en", { type: "conjunction" });
 
-function waitsFor(
-  p: Listing.Still,
-  login: (id: number) => string,
-): string {
+function waitsFor(p: Listing.Still, login: (id: number) => string): string {
   // One of the same owner's goes by its own name, as its author does beside it.
   const owner = login(p.accountId).split("/")[0];
   switch (p.waits) {
