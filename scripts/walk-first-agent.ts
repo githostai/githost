@@ -372,9 +372,7 @@ export default async function walk(w: Walk): Promise<void> {
     return saw;
   };
   // Its row says so first, and what its person has to do a moment later.
-  const waitsAtHome = await homeOf(
-    (saw) => NO_WAY.test(saw) && BOTH.test(saw),
-  );
+  const waitsAtHome = await homeOf((saw) => NO_WAY.test(saw) && BOTH.test(saw));
   check(
     "Home says that it can't start yet, and what would let it",
     BOTH.test(waitsAtHome) &&
