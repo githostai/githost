@@ -1,5 +1,5 @@
-// The one name rule for secrets, at every level and in every store (the wiki's How-an-agent-uses-a-key-it-never-sees: one rule set, at every
-// level; the wiki's Secrets-variables-and-the-instance). Actions and
+// The one name rule for secrets, at every level and in every store (docs/contributing/secrets.md: one rule set, at every
+// level). Actions and
 // Codespaces secrets, user, organization, repository and environment, the engine as a machine starts, and the
 // pages: each asks here and nowhere else.
 //

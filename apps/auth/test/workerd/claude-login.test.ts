@@ -1,4 +1,4 @@
-// The Remote Control login's standing at the owner's object (the wiki's Secrets-variables-and-the-instance):
+// The Remote Control login's standing at the owner's object (docs/contributing/secrets.md):
 // whether the agent the engine's claim names may hold its person's login now, and whose.
 import { env } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";

@@ -144,13 +144,18 @@ async function fundBy(
   amount: number,
   was?: number | null,
   key?: string,
+  starts?: true,
 ): Promise<Budget.Funded | null> {
   const body = {
     amount,
     ...(was === undefined ? {} : { was }),
     ...(key === undefined ? {} : { key }),
   };
-  if (by.kind !== "agent") return await fundBudget(access, ref, body);
+  if (by.kind !== "agent")
+    return await fundBudget(access, ref, {
+      ...body,
+      ...(starts === undefined ? {} : { starts }),
+    });
   const allotted = await allotBudget(
     access,
     { accountId: by.id },
