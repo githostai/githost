@@ -42,7 +42,7 @@ export const cameWords = (came: GithubImport.View["came"]): readonly string[] =>
     return n === 0 ? [] : [count(n, ...CAME[list])];
   });
 
-/** A host that put nothing online for this long may not be the site's any more. */
+/** Vercel, having put nothing online for this long, may not be the site's host any more. GitHub Pages goes on serving. */
 const LATELY_MS = 366 * 24 * 60 * 60_000;
 
 /** What puts its website online on GitHub's side, and whether changes made here may be refused there. */
@@ -59,7 +59,8 @@ export const siteThere = (
   { site }: Pick<GithubImport.View, "site">,
   now: number,
 ): SiteThere | undefined =>
-  site === undefined || now - site.at > LATELY_MS
+  site === undefined ||
+  (site.host !== "github-pages" && now - site.at > LATELY_MS)
     ? undefined
     : {
         host: site.host === "vercel" ? "Vercel" : "GitHub Pages",

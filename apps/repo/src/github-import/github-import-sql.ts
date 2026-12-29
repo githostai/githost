@@ -146,6 +146,19 @@ function setSite(sql: SqlStorage, site: GithubImport.Site | undefined): void {
   );
 }
 
+/** What's only on GitHub, as far as run `run` has found out: `more` joins what was known. */
+function addOnlyThere(
+  sql: SqlStorage,
+  run: string,
+  more: GithubImport.OnlyThere,
+): void {
+  sql.exec(
+    "UPDATE github_import SET only_there = json_patch(COALESCE(only_there, '{}'), ?) WHERE id = 1 AND run = ?",
+    JSON.stringify(more),
+    run,
+  );
+}
+
 function wait(
   sql: SqlStorage,
   run: string,
@@ -187,6 +200,7 @@ function end(
 
 export type { Row };
 export {
+  addOnlyThere,
   advance,
   again,
   end,

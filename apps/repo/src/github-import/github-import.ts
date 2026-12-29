@@ -115,10 +115,10 @@ interface GithubImportCodeHere {
 
 /** What the project has on GitHub that a copy never brings, where GitHub says: missing, or a field missing, where it didn't. */
 interface GithubImportOnlyThere {
-  /** Its wiki has pages. */
-  readonly wiki?: boolean | undefined;
+  /** Its wiki has pages; `unsure`: it's turned on there, and whether it has any couldn't be seen. */
+  readonly wiki?: boolean | "unsure" | undefined;
   readonly discussions?: boolean | undefined;
-  /** How many of its branches are protected. */
+  /** How many of its branches are protected; 100 stands for that many or more. */
   readonly protectedBranches?: number | undefined;
 }
 

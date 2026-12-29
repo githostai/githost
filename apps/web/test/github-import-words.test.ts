@@ -92,6 +92,14 @@ void test("what puts the website online there, and when it may refuse what's mad
     siteThere({ site: { host: "vercel", at: Date.UTC(2025, 10, 1) } }, now),
     undefined,
   );
+  // A small site may stay as it is for years, and still be up.
+  assert.equal(
+    siteThere(
+      { site: { host: "github-pages", at: Date.UTC(2022, 1, 1) } },
+      now,
+    )?.host,
+    "GitHub Pages",
+  );
   assert.equal(siteThere({}, now), undefined);
 });
 

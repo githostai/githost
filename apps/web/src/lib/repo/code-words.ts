@@ -101,14 +101,21 @@ export const onlyThereWords = (
 ): readonly Missed[] => [
   ...(there?.wiki === true
     ? [{ what: "Its wiki", why: "It has pages, and they're only on GitHub." }]
-    : []),
+    : there?.wiki === "unsure"
+      ? [
+          {
+            what: "Its wiki, if it has pages",
+            why: "It's turned on, and githost couldn't see whether anything is in it. Any pages are only on GitHub.",
+          },
+        ]
+      : []),
   ...(there?.discussions === true
     ? [{ what: "Its discussions", why: "They're only on GitHub." }]
     : []),
   ...((there?.protectedBranches ?? 0) > 0
     ? [
         {
-          what: `The rules on ${count(there?.protectedBranches ?? 0, "protected branch", "protected branches")}`,
+          what: `The rules on ${there?.protectedBranches === 100 ? "100 or more protected branches" : count(there?.protectedBranches ?? 0, "protected branch", "protected branches")}`,
           why: "Here, whoever can write can push to any branch until you set rules in Settings, under Branches.",
         },
       ]

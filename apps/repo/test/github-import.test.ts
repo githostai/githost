@@ -123,6 +123,10 @@ interface World {
   readonly about?: object;
   /** Its newest deployments; without them GitHub refuses, as it does a token that may not read them. */
   readonly deployments?: readonly object[];
+  /** Its protected branches. */
+  readonly guarded?: readonly object[];
+  /** Whether git finds a wiki. */
+  readonly wiki?: boolean;
 }
 
 const oid = (n: number): string => n.toString(16).padStart(40, "0");
@@ -325,6 +329,12 @@ function githubOf(world: World, size = 2): Github {
           world.deployments === undefined
             ? new Response(null, { status: 403 })
             : Response.json(world.deployments),
+        );
+      if (url.pathname.endsWith("/branches"))
+        return Promise.resolve(Response.json(world.guarded ?? []));
+      if (url.hostname === "github.com")
+        return Promise.resolve(
+          new Response(null, { status: world.wiki === true ? 200 : 401 }),
         );
       const list = listOf(world, url.pathname);
       if (url.searchParams.get("direction") === "desc")
@@ -617,7 +627,81 @@ describe("copying a GitHub repository's issues", () => {
     });
   });
 
-  it("tells nobody: no event, mention, subscription, webhook or run", async () => {
+  it("finds out what's only on GitHub, and never takes a token to its wiki", async () => {
+    const onlyThere = (over: Partial<World>, token?: string) =>
+      inNew(async (context) => {
+        const github = githubOf({ ...HELLO, ...over });
+        await start(context, github, { token });
+        await finish(context, github);
+        const wiki = github.asked.filter((a) =>
+          a.url.startsWith("https://github.com/"),
+        );
+        return { found: viewOf(context).onlyThere, wiki };
+      });
+    const about = { private: false, has_wiki: true, has_discussions: true };
+    const guarded = [{ name: "main" }];
+    expect(await onlyThere({ about, guarded, wiki: true }, TOKEN)).toEqual({
+      found: { wiki: true, discussions: true, protectedBranches: 1 },
+      wiki: [
+        {
+          url: "https://github.com/mona/hello.wiki.git/info/refs?service=git-upload-pack",
+          auth: undefined,
+        },
+      ],
+    });
+    // Turned on with nothing in it, as GitHub leaves it.
+    expect(await onlyThere({ about, wiki: false })).toMatchObject({
+      found: { wiki: false, protectedBranches: 0 },
+    });
+    expect(
+      await onlyThere(
+        { about: { ...about, private: true }, wiki: true },
+        TOKEN,
+      ),
+    ).toMatchObject({ found: { wiki: "unsure" }, wiki: [] });
+    expect(
+      await onlyThere({ about: { ...about, has_wiki: false } }),
+    ).toMatchObject({ found: { wiki: false }, wiki: [] });
+  });
+
+  it("tells whoever began it once it's done or stopped, and not when somebody stops it", async () => {
+    const told = (context: Repo.Context): readonly string[] =>
+      context.sql
+        .exec<{ payload: string }>(
+          "SELECT sends AS payload FROM repo_events WHERE sends LIKE '%github-import-ended%'",
+        )
+        .toArray()
+        .map((r) => r.payload);
+    await inNew(async (context) => {
+      const github = githubOf(HELLO);
+      await start(context, github);
+      expect(told(context)).toEqual([]);
+      await finish(context, github);
+      expect(told(context)).toHaveLength(1);
+      expect(told(context)[0]).toContain(
+        "The copy of mona/hello from GitHub is done",
+      );
+      expect(told(context)[0]).toContain(
+        `/repos/${String(context.entity.repoId)}/import`,
+      );
+    });
+    await inNew(async (context) => {
+      const github = githubOf(HELLO);
+      await start(context, github);
+      github.instead.push(new Response(null, { status: 404 }));
+      await finish(context, github);
+      expect(told(context)[0]).toContain(
+        "stopped partway: GitHub no longer shows it",
+      );
+    });
+    await inNew(async (context) => {
+      await start(context, githubOf(HELLO));
+      GithubImportOps.stop(context);
+      expect(told(context)).toEqual([]);
+    });
+  });
+
+  it("tells nobody else: no event, mention, subscription, webhook or run", async () => {
     await inNew(async (context) => {
       const before = events(context);
       const github = githubOf(HELLO);
