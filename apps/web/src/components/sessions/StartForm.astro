@@ -253,7 +253,7 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
     ) : canStart && chosen !== null && (
       <>
         <input type="hidden" name="where" value={chosen} />
-        {chosen !== ON_GITHOST && <p class="sf-plain">It runs {choices[0]!.label.replace(/^[OI]n /, (at) => at.toLowerCase())}. <span class="sf-detail">{choices[0]!.detail}</span></p>}
+        {chosen !== ON_GITHOST && <p class="sf-plain">It runs {choices[0]!.label.replace(/^[OI]n /, (at) => at.toLowerCase())}. <span class="sf-detail">{choices[0]!.detail.split("`").map((t, i) => (i % 2 === 1 ? <code>{t}</code> : t))}</span></p>}
         {notThere !== undefined && <p class="sf-plain">{notThere}</p>}
       </>
     )}

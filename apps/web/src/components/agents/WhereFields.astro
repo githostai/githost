@@ -24,7 +24,7 @@ const { choices, chosen, headed = false, note } = Astro.props;
     <div class="wf-choice">
       <label>
         <input type="radio" name="where" value={c.value} checked={c.value === chosen} data-spend={c.spend} data-githost={usesGithost(c.value) ? "" : undefined} required />
-        <span><strong>{c.label}</strong><span class="wf-detail">{c.detail}</span></span>
+        <span><strong>{c.label}</strong><span class="wf-detail">{c.detail.split("`").map((t, i) => (i % 2 === 1 ? <code>{t}</code> : t))}</span></span>
       </label>
       {c.link !== null && <p class="wf-link"><a href={c.link.href} target="_blank" rel="noopener">{c.link.label}</a> (it opens beside this page)</p>}
     </div>
