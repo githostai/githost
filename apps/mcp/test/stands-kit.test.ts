@@ -77,6 +77,10 @@ describe("how an agent stands, to a lead", () => {
     expect(key).toMatch(/Only a person can put that right$/);
     expect(agents).toBe(false);
     expect(view("stuck", { cause: "no-key" }, false)[1]).toBe(true);
+    // Started before there was anything to run it on (githost#1194): nothing has failed, and it has yet to begin.
+    const [noWay, waits] = view("stuck", { cause: "no-way-to-run" }, false);
+    expect(noWay).toMatch(/^can't start yet: it has no way to use Claude yet/);
+    expect(waits).toBe(true);
   });
 
   it("reads a home on the release before, which says less of it", () => {

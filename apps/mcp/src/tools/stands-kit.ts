@@ -56,7 +56,9 @@ function stuckOf(
         (yours ? ": `fund`" : ""),
       yours,
     };
-  const why = "can't go on: " + causeWords(cause);
+  const why =
+    (cause === "no-way-to-run" ? "can't start yet: " : "can't go on: ") +
+    causeWords(cause);
   return move === "person" && isAgent
     ? { says: why + ". Only a person can put that right", yours: false }
     : { says: why, yours };

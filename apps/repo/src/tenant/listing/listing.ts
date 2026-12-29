@@ -54,11 +54,14 @@ interface ListingStarted {
   readonly since: number | null;
 }
 
-/** What githost tries again by itself to start it past, since when, and when it next does. */
+/**
+ * What githost tries again by itself to start it past, since when, and when it next does: null where that's once
+ * somebody has given it something to run on (githost#1194).
+ */
 interface ListingTrying {
   readonly cause: Cause;
   readonly since: number;
-  readonly until: number;
+  readonly until: number | null;
 }
 
 interface ListingRun {
@@ -674,7 +677,8 @@ interface ListingRow {
    */
   readonly offline: ListingOffline | null;
   /**
-   * Asleep on something that may pass, which githost tries again by itself at `until`: it hasn't stopped, so
+   * Asleep on something that may pass, which githost tries again by itself at `until`, or started with nothing to run
+   * on yet (githost#1194): it hasn't stopped, so
    * `incident` is null. Absent where it isn't so, or isn't known. Withheld as `incident` is.
    */
   readonly trying?: ListingTrying | undefined;
@@ -982,7 +986,7 @@ function tryingOf(v: unknown): ListingTrying | undefined {
   const cause = causeOfWire(field(v, "cause"));
   const since = field(v, "since");
   const until = field(v, "until");
-  return cause !== null && isCount(since) && isCount(until)
+  return cause !== null && isCount(since) && (until === null || isCount(until))
     ? { cause, since, until }
     : undefined;
 }

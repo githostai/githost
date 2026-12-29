@@ -1228,6 +1228,22 @@ void test("an agent in a window githost can't open is said to read its words onl
   assert.match(detail(mine, null) ?? "", /One is on a computer where/);
 });
 
+void test("one started with no way to use Claude is given one, never started again (githost#1194)", () => {
+  const [t] = troublesOf(one("harbor/scout", "no-way-to-run"), "mara", when);
+  assert.equal(t!.title, "scout can't start yet: it has no way to use Claude");
+  assert.equal(
+    t!.detail,
+    "A computer, a codespace or an API key will do. Then scout starts by itself.",
+  );
+  assert.deepEqual(t!.act, { kind: "give-way", agent: "harbor/scout" });
+  const [many] = troublesOf(needs([group("no-way-to-run", 3)]), "mara", when);
+  assert.equal(
+    many!.title,
+    "3 agents can't start yet: they have no way to use Claude",
+  );
+  assert.deepEqual(many!.act, { kind: "agents" });
+});
+
 void test("every cause that needs somebody is said, for one agent and for several", () => {
   for (const cause of CAUSES) {
     if (causeRow(cause).asked) continue;
