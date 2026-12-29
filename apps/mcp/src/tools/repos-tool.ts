@@ -151,7 +151,7 @@ const createRepository: Tool = {
       from_github: {
         type: "string",
         description:
-          "Copied from github.com. `owner/name` of a public project there, with its issues, pull requests and releases; you hear when it ends. For a private one, its person goes to /new/import: never take their token.",
+          "`owner/name` of a public project on github.com to copy, issues and releases too; you hear when it ends. For a private one, its person goes to /new/import: never take their token.",
       },
     },
     ["name"],
