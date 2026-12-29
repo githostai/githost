@@ -1,14 +1,15 @@
-// Letting only main put a site online, on a deployed githost (githost#1128): the environment, its one branch, and the
-// place for the key, as an agent's messages lead there (docs/using/put-a-site-online.md, the third and the fourth).
+// Letting only main put a site online, on a deployed githost (githost#1128): the environment and its one branch, made by
+// hand in Settings, and the place for the key (docs/using/put-a-site-online.md).
 // The agent is played, so no model runs. Nothing is sent to a host, and the key is made up.
 //
 //   LOOK_OUT=<folder> node scripts/live-here.ts scripts/walk-only-main-live.ts
 //   LOOK_OUT=<folder> GITHOST_WALK_TOKEN=… node scripts/live.ts --stand-in <login> scripts/walk-only-main-live.ts
 //
-// With NEWCOMER=<folder>, somebody new gets the window at the third message instead (scripts/newcomer.ts), and the
-// fourth comes once they've answered it. What's saved is said at the end: right is `main` alone, and one secret.
+// With NEWCOMER=<folder>, somebody new gets the window at the guide's message about the key instead (scripts/newcomer.ts).
+// What's saved is said at the end: right is `main` alone, and one secret.
 //
 // Everything it makes is named walk-main-…, and goes at the end. A new reader sees names that don't say it's a walk.
+import { readFileSync } from "node:fs";
 import type { LiveWalk } from "./live.ts";
 import newcomer from "./newcomer.ts";
 import { sessionToken, tool } from "./play-agent.ts";
@@ -91,7 +92,7 @@ export default async function walk(w: LiveWalk): Promise<void> {
     made = true;
 
     if (NEW) {
-      step("the agent asks for the place for the key");
+      step("the agent asks for the key");
       await must("PUT", `/repos/${repo}/contents/public/index.html`, {
         message: "The bake sale's page",
         content: Buffer.from(
@@ -121,55 +122,28 @@ export default async function walk(w: LiveWalk): Promise<void> {
       computer = await playComputer(w, me, `desk-${NOW}`);
       const { team } = computer;
       await computer.start(AGENT);
-      const ask = async (markdown: string): Promise<unknown> =>
-        await tool(team, await sessionToken(team, AGENT), "comment", {
-          repo,
-          number,
-          asks: true,
-          markdown,
-        });
-      await ask(
-        `@${me} Thank you. Now a safe place here for the key you'll make next, so that only finished work can use it.
-
-1. Open [Environments](${base}${settings}). The name is \`production\`: write it if it isn't filled in. Press **Add environment**.
-2. Under **Which branches and tags**, choose **Only the branches and tags I name**. Write \`main\` in the box that appears, and press **Save**.
-
-From then on, whatever is merged goes online by itself. If you'd rather say yes each time, add yourself there under **Who approves**.
-
-**Is \`production\` there now, with \`main\` under it?**`,
+      const guide = readFileSync(
+        new URL("../docs/using/put-a-site-online.md", import.meta.url),
+        "utf8",
       );
-      const comments = async (): Promise<number> =>
-        list(
-          await must(
-            "GET",
-            `/repos/${repo}/issues/${String(number)}/comments?per_page=100`,
-          ),
-        ).filter((c) => field(field(c, "user"), "login") === me).length;
-      const over = new AbortController();
-      const answering = (async () => {
-        while (!over.signal.aborted) {
-          await new Promise((done) => setTimeout(done, 10_000));
-          if ((await comments()) === 0) continue;
-          await ask(
-            `@${me} Now the key. Cloudflare shows it only once, so it goes straight from their page to ours.
-
-1. Open [a new key at Cloudflare](https://dash.cloudflare.com/?to=/:account/api-tokens&permissionGroupKeys=%5B%7B%22key%22%3A%22workers_scripts%22%2C%22type%22%3A%22edit%22%7D%5D&name=My%20site%20from%20githost). It's filled in already. Press **Review token**, then **Create token**, and copy what it shows.
-2. Open [its place here](${base}${here}/secrets/new?name=CLOUDFLARE_API_TOKEN). Its name is filled in. Paste the key under **Secret**, and press **Add secret**.
-
-Don't send me the key: I don't need to see it.
-
-**Is it saved?** Then I'll open the change that puts your site online. When you merge it, we'll see whether the key works, and I'll tell you either way.`,
-          );
-          return;
-        }
-      })().catch(() => {
-        check("the agent's second message is sent", false);
+      const markdown = /\*\*3\. The key\*\*\n\n```markdown\n([\s\S]*?)```/u
+        .exec(guide)?.[1]
+        ?.replaceAll("<person>", me)
+        .replaceAll(
+          "https://<githost>/<owner>/<repository>",
+          `${base}/${repo}`,
+        );
+      if (markdown === undefined || markdown.includes("<"))
+        throw new Error("the guide's message about the key isn't as it was");
+      await tool(team, await sessionToken(team, AGENT), "comment", {
+        repo,
+        number,
+        asks: true,
+        markdown,
       });
       step("somebody new has the window");
       process.env["START"] = `/${repo}/issues/${String(number)}`;
       await newcomer(w);
-      over.abort();
-      await answering;
       step("what they saved");
       const saved = await policy();
       const names = saved === undefined ? [] : await named();
