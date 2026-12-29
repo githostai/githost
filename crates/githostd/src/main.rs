@@ -741,6 +741,14 @@ fn internal(cmd: &str, mut args: Vec<String>) {
             };
             std::process::exit(helper::token(&s, &n));
         }
+        // Docker on a machine of githost's, as root, until it ends (docker.sh). Its user is 1000 in
+        // every image (Dockerfile).
+        #[cfg(unix)]
+        "docker" => {
+            if let Err(e) = githost_job_runner::dockerd::serve(1000) {
+                die(format!("docker: {e}"))
+            }
+        }
         "alive" => {
             let Some(s) = socket else {
                 die("alive needs --socket")

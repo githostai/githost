@@ -32,18 +32,18 @@ export function ImageLine(props: {
       <p>
         {missing.by === "image" ? (
           <>
-            This repository asks for the image <code>{missing.image}</code>,
-            which githost didn't have.
+            This repository asks for the image <code>{missing.image}</code>.
           </>
         ) : missing.by === "build" ? (
-          "This repository builds its own image from a Dockerfile, which githost doesn't do yet."
+          "This repository builds its own image from a Dockerfile."
         ) : (
-          "This repository starts with Docker Compose, which githost doesn't do yet."
+          "This repository starts with Docker Compose."
         )}{" "}
-        This codespace runs on githost's standard image, so some tools may be
-        missing.{" "}
-        <a href="/docs/using/codespaces#images-githost-has">
-          Images githost has
+        This codespace is on githost's standard image. To start the repository's
+        own machine in it, run <code>devcontainer up --workspace-folder .</code>{" "}
+        in the repository's folder.{" "}
+        <a href="/docs/using/devcontainer#a-machine-of-the-repositorys-own">
+          How that works
         </a>
       </p>
       <button
