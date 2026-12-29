@@ -20,7 +20,7 @@ interface StandsView {
   readonly says: string;
   readonly since: string | null;
   /** Nothing goes on until the caller does something. */
-  readonly needs_you: boolean;
+  readonly waits_for_you: boolean;
 }
 
 /** Whom it waits for, where that isn't the reader: nobody is told who. */
@@ -69,10 +69,10 @@ function standsView(
   saysDone: boolean,
 ): StandsView {
   const { is, forYou } = told;
-  const view = (says: string, needs_you = false): StandsView => ({
+  const view = (says: string, waits_for_you = false): StandsView => ({
     says,
     since: iso(told.since),
-    needs_you,
+    waits_for_you,
   });
   const { says } = standingWords(wholeOf(told), READER);
   if (is === "stuck") {
@@ -80,9 +80,16 @@ function standsView(
     return view(stuck.says, stuck.yours);
   }
   if (is === "goal-not-done" && told.teamWorks !== true)
-    return forYou
-      ? view(says + ", and goes on when you write to it: `send`", true)
-      : view(says);
+    return !forYou
+      ? view(says)
+      : told.teamWorks === false
+        ? view(says + ", and goes on when you write to it: `send`", true)
+        : // Not known: a word to it would interrupt one that only waits for its own agents.
+          view(
+            says +
+              ". It may have agents at work: look with `agents` and `under` first, and `send` to it if none is",
+            true,
+          );
   if (!forYou) return view(says);
   switch (is) {
     case "says-done":
@@ -124,10 +131,10 @@ function teamWords(
   more: boolean,
 ): string {
   if (rows.length === 0) return "";
-  const yours = rows.filter((r) => r.stands?.needs_you === true);
+  const yours = rows.filter((r) => r.stands?.waits_for_you === true);
   const counts = new Map<string, number>();
   for (const { is, stands } of rows) {
-    if (stands?.needs_you === true) continue;
+    if (stands?.waits_for_you === true) continue;
     const word = is === null ? "that couldn't be read" : COUNTED[is];
     counts.set(word, (counts.get(word) ?? 0) + 1);
   }
@@ -141,13 +148,15 @@ function teamWords(
     return `How ${of} ${rows.length === 1 ? "stands" : "stand"} couldn't be read.`;
   return [
     yours.length === 0
-      ? `Of ${of}, none ${unread === 0 ? "needs" : "is known to need"} you now.`
-      : `Of ${of}, ${String(yours.length)} ${yours.length === 1 ? "needs" : "need"} you now.`,
+      ? `Of ${of}, none is ${unread === 0 ? "" : "known to be "}waiting for you.`
+      : `Of ${of}, ${String(yours.length)} ${yours.length === 1 ? "is" : "are"} waiting for you.`,
     ...yours
       .slice(0, NAMED)
       .map(({ login, stands }) => `${login} ${stands?.says ?? ""}.`),
     ...(yours.length > NAMED
-      ? [`${String(yours.length - NAMED)} more: \`needs_you\` on their rows.`]
+      ? [
+          `${String(yours.length - NAMED)} more: \`waits_for_you\` on their rows.`,
+        ]
       : []),
     ...(rest === ""
       ? []

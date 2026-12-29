@@ -7198,10 +7198,14 @@ describe("the supervisor tools", () => {
     });
     const says =
       "says its goal is done, and waits for you to say whether it is: `answer_goal`";
-    const stands = { says, since: "2026-12-16T09:00:00.000Z", needs_you: true };
+    const stands = {
+      says,
+      since: "2026-12-16T09:00:00.000Z",
+      waits_for_you: true,
+    };
     const all = await callTool(w, w.accounts.person.token, "agents", {});
     expect(at(all.body, "result", "structuredContent")).toMatchObject({
-      says: `Of 1 agent, 1 needs you now. mona/scout ${says}.`,
+      says: `Of 1 agent, 1 is waiting for you. mona/scout ${says}.`,
       agents: [{ login: "mona/scout", stands }],
     });
     // The words come first: what a small model reads before the data.

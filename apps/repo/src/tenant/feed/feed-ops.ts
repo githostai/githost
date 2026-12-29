@@ -574,13 +574,20 @@ function briefly(text: string): {
 }
 
 const standsFor = (
-  { who, waits, ...stands }: Stands<number>,
+  s: Stands<number>,
   reader: number | null,
   creatorId: number | null,
 ): Feed.StandsSaid => ({
-  ...stands,
-  waits: waits === null ? null : { started: waits.started, on: waits.on },
-  forYou: reader !== null && who === reader,
+  // Each by name: what somebody adds to how an agent stands goes to a reader only once it's chosen here.
+  is: s.is,
+  since: s.since,
+  need: s.need,
+  cause: s.cause,
+  until: s.until,
+  teamWorks: s.teamWorks,
+  unread: s.unread,
+  waits: s.waits === null ? null : { started: s.waits.started, on: s.waits.on },
+  forYou: reader !== null && s.who === reader,
   madeByYou: reader !== null && creatorId === reader,
 });
 
@@ -594,8 +601,8 @@ function agentNow(
   reader: number | null,
   /** Whether the reader's token reads what an agent says, and what it was set to do (StatusOps.lacksForWords). */
   words: boolean,
-  /** Whether one stopped with its goal not done is told of its team: TEAM_LOOK + 2 rows more. */
-  withTeam: boolean,
+  /** Whether any agent below one that stopped with its goal not done is at work (ListingOps.teamsLooked, one for the answer). */
+  teamWorksOf: ReturnType<typeof ListingOps.teamsLooked>,
 ): Feed.AgentsNowAnswer["agents"][number] {
   const { sql, entity } = context;
   const listed = ListingSql.selectActed(sql, agentId);
@@ -603,13 +610,22 @@ function agentNow(
   const status = row?.status ?? null;
   const held = row?.held ?? null;
   const teamWorks =
-    withTeam && row !== undefined && typeof held?.idleSince === "number"
-      ? ListingOps.teamWorksOf(sql, row)
+    words && row !== undefined && typeof held?.idleSince === "number"
+      ? teamWorksOf(row)
       : undefined;
   const stands =
     row === undefined
       ? null
-      : Standing.ofRow({ ...row, teamWorks }, Date.now());
+      : Standing.ofRow(
+          // As a list reads for them (listedOf): what isn't told is not known, and never none.
+          {
+            ...row,
+            held: words ? row.held : null,
+            spendWithheld: !words,
+            teamWorks,
+          },
+          Date.now(),
+        );
   return {
     agentId,
     now: TimelineSql.selectAgentNow(sql, agentId, row?.run),
