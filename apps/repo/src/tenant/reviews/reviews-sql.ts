@@ -1863,6 +1863,52 @@ function selectToMerge(
     .toArray();
 }
 
+/** A pull request that stands still, as SQL answers it: a row type, as exec wants one. */
+type StillRow = UnaskedRow & {
+  /** Whose move it is, as Pulls.waitingOn has it: its kind, and the accounts as JSON. */
+  readonly kind: string;
+  readonly accounts: string;
+};
+
+/**
+ * The agents' open pull requests whose wait began between `after` and `before`, and that nothing has happened on since `before`,
+ * the latest first (githost#1197), of the TO_MERGE_LOOK whose wait began last by then. Never a draft, one in a merge queue, one that
+ * waits for `owner`, whom that is said to elsewhere, or one selectToMerge has: approved, or handed over and in conflict.
+ */
+function selectStill(
+  sql: SqlStorage,
+  owner: number,
+  after: number,
+  before: number,
+): readonly StillRow[] {
+  return sql
+    .exec<StillRow>(
+      "SELECT accountId, repoId, number, title, since, json_extract(waits, '$.kind') AS kind, " +
+        "json_extract(waits, '$.accounts') AS accounts FROM (" +
+        "SELECT author_id AS accountId, repo_id AS repoId, number, title, waiting_since AS since, updated_at, " +
+        "json_extract(pull, '$.waitingOn') AS waits, json_extract(pull, '$.draft') AS draft, " +
+        "json_extract(pull, '$.mergeable') AS mergeable " +
+        "FROM reviews INDEXED BY reviews_waiting " +
+        "WHERE kind = 'pull' AND state = 'open' AND waiting_since <= ? AND waiting_since > ? " +
+        "ORDER BY waiting_since DESC LIMIT ?) AS v " +
+        "WHERE accountId >= ? AND updated_at <= ? AND draft = 0 " +
+        "AND coalesce(json_extract(waits, '$.teams'), 0) = 0 " +
+        "AND NOT EXISTS (SELECT 1 FROM json_each(waits, '$.accounts') WHERE value = ?) " +
+        "AND NOT (json_extract(waits, '$.kind') = 'merger' AND json_array_length(waits, '$.accounts') > 0) " +
+        "AND NOT (json_extract(waits, '$.kind') = 'author' AND mergeable = 'conflicting') " +
+        "AND json_extract(waits, '$.kind') <> 'nobody' " +
+        "AND NOT EXISTS (SELECT 1 FROM review_queue AS q WHERE q.repo_id = v.repoId AND q.number = v.number) " +
+        "ORDER BY since DESC",
+      before,
+      after,
+      TO_MERGE_LOOK,
+      AGENT_IDS,
+      before,
+      owner,
+    )
+    .toArray();
+}
+
 /** Whether any closed or merged entry is held. */
 function anyClosed(sql: SqlStorage): boolean {
   return (
@@ -1893,6 +1939,7 @@ export {
   anyClosed,
   newestOpenedBy,
   newestUnasked,
+  selectStill,
   selectToMerge,
   matchOf,
   pruneClosed,

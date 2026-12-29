@@ -5,9 +5,13 @@
 //
 // FROM=<owner/name> is what it brings, sindresorhus/yocto-queue unless you say. The repository here is private, since what
 // comes is other people's conversations, and is deleted at the end, which ends its copy too. One whose code didn't come is
-// left, with its name printed. With CODE_ONLY=1 the end is as soon as the code is compared: a project with thousands of pull
-// requests would use up an hour of what GitHub gives githost. WAIT is how many minutes it may take, 20 unless you say. It
-// prints githost's own words, and nobody else's.
+// left, with its name printed. WAIT is how many minutes it may take, 20 unless you say. It prints githost's own words, and
+// nobody else's.
+// - CODE_ONLY=1 stops the copy once the code is here: a project with thousands of pull requests would use up an hour of
+//   what GitHub gives githost.
+// - SHARE=1, for a project of a gigabyte or so, wants the page to say how much of the code has arrived, more than once.
+// - LEAVE=1 leaves the copy to go on by itself once the code is here. HERE=<that repository> looks at it later, and deletes
+//   it once all of it came.
 import { execFile } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -18,6 +22,8 @@ import type { LiveWalk } from "./live.ts";
 const run = promisify(execFile);
 const FROM = process.env["FROM"] ?? "sindresorhus/yocto-queue";
 const CODE_ONLY = process.env["CODE_ONLY"] === "1";
+const LEAVE = process.env["LEAVE"] === "1";
+const SHARE = process.env["SHARE"] === "1";
 const WAIT = Number(process.env["WAIT"] ?? "20");
 /** Free room this asks for before it begins, in bytes: excalidraw's code is about 115 MB. */
 const ROOM = 250_000_000;
@@ -56,10 +62,32 @@ export default async function walk({
 }: LiveWalk): Promise<void> {
   const dir = await mkdtemp(join(tmpdir(), "bring-walk-"));
   const name = "walk-bring-" + Date.now().toString(36);
-  let repo: string | undefined;
+  let repo = process.env["HERE"];
   let key: string | undefined;
   let keep = false;
   try {
+    if (repo !== undefined) {
+      step("looks at a copy left to go on");
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.goto(`${base}/${repo}/import`);
+      const heading = await page.locator("h1").last().innerText();
+      // One that stopped before its end says why, and stays to be looked into.
+      keep = heading !== "Copied from GitHub";
+      const says = async (what: string): Promise<string> =>
+        (await page.locator(what).allInnerTexts())
+          .join(" ")
+          .replace(/\s+/g, " ");
+      // The sheets that name no issue: what's here, what it's reading or waits for, what came and what didn't.
+      const sheets = ["gi-code", "gi-now", "gi-came", "gi-missed", "gi-only"];
+      console.log(`  ${heading}`);
+      for (const id of sheets)
+        console.log(`  ${await says(`section[aria-labelledby="${id}"]`)}`);
+      await shot("left", true);
+      await page.goto(`${base}/notifications`);
+      await shot("left-notifications", true);
+      if (keep) console.log(`  not done, and left: HERE=${repo}`);
+      return;
+    }
     const refsAt = async (
       url: string,
       env: NodeJS.ProcessEnv,
@@ -224,6 +252,7 @@ export default async function walk({
       }
     };
     let last = "";
+    let shares = 0;
     let compared = false;
     let pictured = 0;
     let heading = "";
@@ -233,6 +262,7 @@ export default async function walk({
       const bar = page.locator("progress.cc-bar");
       const share =
         (await bar.count()) === 1 ? await bar.getAttribute("value") : null;
+      if (share !== null) shares++;
       const line = `${heading}: ${said}${share === null ? "" : ` [bar ${share}]`}`;
       if (line !== last) {
         console.log(`  ${after()} ${line}`);
@@ -246,6 +276,13 @@ export default async function walk({
         compared = true;
         console.log(`  ${after()} ${await code.innerText()}`);
         await shot("3-code-here", true);
+        // Before the clone, which may take long enough to read a thousand pull requests meanwhile.
+        if (CODE_ONLY) {
+          await page.getByRole("button", { name: "Stop", exact: true }).click();
+          await page.locator("#gi-now").waitFor({ state: "detached" });
+          console.log(`  ${after()} stopped: ${await title.innerText()}`);
+        }
+        if (LEAVE) break;
         await compare();
         if (CODE_ONLY) break;
       }
@@ -253,11 +290,18 @@ export default async function walk({
       await page.waitForTimeout(1000);
     }
     check("its code came", compared, last);
-    if (!CODE_ONLY)
+    // Only a project large enough to be watched has one: a small one's code is here before the page asks again.
+    if (SHARE)
+      check(
+        "the page said how much of the code had arrived",
+        shares > 1,
+        shares,
+      );
+    if (!CODE_ONLY && !LEAVE)
       check("it all came", heading === "Copied from GitHub", heading);
     // What it says of a copy that failed is what there is to learn from it, so the repository stays then.
-    keep = !compared;
-    if (keep)
+    keep = LEAVE || !compared;
+    if (!compared)
       console.log(
         `  its page: ${(await page.locator("main").innerText()).replace(/\s+/g, " ").slice(0, 1500)}`,
       );
@@ -274,7 +318,7 @@ export default async function walk({
     if (key !== undefined) await api("DELETE", `/user/tokens/${key}`);
     if (repo !== undefined && keep) {
       console.log(
-        `  its code didn't come, so it's kept to be looked at. Delete it by hand: ${repo}`,
+        `  it's kept, to be looked at with HERE=${repo}, which deletes it once all of it came`,
       );
     } else if (repo !== undefined) {
       const gone = await api("DELETE", `/repos/${repo}`);

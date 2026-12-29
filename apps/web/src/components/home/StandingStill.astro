@@ -1,0 +1,41 @@
+---
+/**
+ * Agents' changes that nobody has moved for an hour, in the reader's own repositories (lib/home/still.ts, githost/githost#1197): the
+ * latest few, each with whom it waits for, and how many more. Each leads to the change, where they can merge it, review it or ask.
+ *
+ * @example <StandingStill still={home.still} />
+ */
+import type { Still } from "../../lib/home/still";
+import { accountPath, agentShown, plural, repoPath } from "../../lib/format";
+import IdentityMark from "../IdentityMark.astro";
+import Time from "../Time.astro";
+
+interface Props {
+  still: Still;
+}
+const { still } = Astro.props;
+const nameOf = (login: string) => agentShown(login, login.split("/").at(0) ?? login);
+---
+<section aria-labelledby="unmoved-h" class="us">
+  <div class="sec-head"><h2 id="unmoved-h">Standing still</h2>{still.more > 0 && <a class="see-all" href="/pulls">{plural(still.more, "more change")}</a>}</div>
+  <ul class="sheet">
+    {still.rows.map((r) => (
+      <li class="item-row us-row" data-live-key={r.href}>
+        <IdentityMark name={r.who} kind="agent" size={32} />
+        <div class="item-main">
+          <p class="us-title"><a href={r.href}>{r.title}</a></p>
+          <p class="us-why ink-links"><a href={accountPath(r.who, "agent")} title={r.who}>{nameOf(r.who)}</a> {r.waits}, in <a href={repoPath(r.repo)}>{r.repo}</a> · <Time at={r.since} format="lasting" /></p>
+        </div>
+        <div class="item-act"><a class="btn btn-sm" href={r.href}>Look at it<span class="sr-only">, {r.title}</span></a></div>
+      </li>
+    ))}
+  </ul>
+</section>
+<style>
+  .us { display: flex; flex-direction: column; gap: var(--space-parts); }
+  .us p { margin: 0; overflow-wrap: anywhere; }
+  .us-title { font-weight: var(--fw-semibold); }
+  .us-title a { color: var(--fg-default); }
+  .us-title a:not(:hover, :focus-visible) { text-decoration-line: none; }
+  .us-why { font-size: var(--text-sm); color: var(--fg-muted); }
+</style>

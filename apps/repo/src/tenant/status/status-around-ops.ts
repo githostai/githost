@@ -5,7 +5,7 @@
 // (status-ops.ts), and it may work in repositories the reader can't see. This Tenant can't judge a
 // repository homed elsewhere, so these two reads answer every status with its repository, and the
 // front leaves out what its caller can't read (POST /reads/readable, one call whoever owns them).
-// That's why only mcp, which does, may ask (tenant-routes.ts).
+// That's why only mcp, which does, may ask (tenant-routes.ts); and auth, for an agent's own last words.
 //
 // No calls. Every list is bounded: MAX_AROUND agents, one page of statuses, and a count that stops.
 import { HttpError } from "@githost/lib/http-error";
@@ -42,6 +42,31 @@ function requireSelf(access: Tenant.ContextAccess): {
       (p.token.scopes["issues"] !== undefined &&
         p.token.scopes["pull_requests"] !== undefined),
   };
+}
+
+/**
+ * The agent auth's queue acts for, by auth's own seal: auth tells an agent that asked this one that it stopped, with
+ * what it last said (goal/over-tell, githost#1198). Undefined for any other caller; 404 for an agent not homed here.
+ */
+function authActsFor(access: Tenant.ContextAccess): number | undefined {
+  const o = access.opened;
+  if (
+    o?.iss !== "auth" ||
+    o.claims.kind !== "service" ||
+    o.claims.purpose !== "status" ||
+    o.claims.acting.kind !== "for"
+  )
+    return undefined;
+  const { id } = o.claims.acting;
+  const { sql, entity } = access.context;
+  const agent = DirectorySql.selectAccount(sql, id);
+  if (agent?.kind !== "Bot" || agent.ownerId !== entity.tenantId)
+    throw new HttpError({
+      status: 404,
+      type: "not-found",
+      message: "No such agent here",
+    });
+  return id;
 }
 
 /** A removed status says nothing. */
@@ -169,13 +194,22 @@ function aboutWhat(
  * `GET /statuses/since`: what the agent acting last said it was on, and what it did since, wherever
  * it acted (its home keeps that: views' actor feed), newest first. For githost's plugin, which asks
  * the agent whether its status still holds once it has done something since. One index read, no
- * calls. Its own acts only, so nothing here is another's to judge.
+ * calls. Its own acts only, so nothing here is another's to judge. auth hears what it said alone:
+ * `acted` has titles from repositories, and is empty for it.
  */
 function since(access: Tenant.ContextAccess, now: number): Status.Since {
   const { sql } = access.context;
+  const retainedSince = now - RetentionOps.KEEP_MS;
+  const spokeFor = authActsFor(access);
+  if (spokeFor !== undefined)
+    return {
+      own: spoken(StatusSql.selectLatest(sql, [spokeFor]).get(spokeFor)),
+      acted: [],
+      more: false,
+      retainedSince,
+    };
   const { id } = requireSelf(access);
   const own = spoken(StatusSql.selectLatest(sql, [id]).get(id));
-  const retainedSince = now - RetentionOps.KEEP_MS;
   // Strictly after it: what it did in the same millisecond came before it said so.
   const from =
     own === null ? retainedSince : Math.max(retainedSince, own.at + 1);

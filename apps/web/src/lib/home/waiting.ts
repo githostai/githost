@@ -675,7 +675,7 @@ export const placesAsked = (needs: Needs): On[] =>
   needs.agents.flatMap((a) => onNeeds(a) ?? []);
 
 /** One pull request, though what an agent asked on says `/issues/4` of it: a repository numbers both together (githost#1197). */
-const samePull = (a: string, b: string): boolean =>
+export const samePull = (a: string, b: string): boolean =>
   pullOf(a).replace("/issues/", "/pull/") ===
   pullOf(b).replace("/issues/", "/pull/");
 

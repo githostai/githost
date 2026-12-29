@@ -4,6 +4,26 @@ import type * as GithubImport from "@githost/repo/github-import";
 import { formatBytes } from "@githost/lib/plan-config";
 import { count, type Missed } from "./github-import-words.ts";
 
+/** What only the machine that fetches the code knows, as it says it now (./github-import.ts codeNow). */
+export type CodeNow = Pick<
+  GithubImport.Code,
+  "step" | "objects" | "bytes" | "heardAt"
+>;
+
+/** The machine's own word in `seen`: undefined where that only repeats what's `kept`, from when the fetch began, since then the machine hasn't answered. */
+export const saidNow = (
+  kept: Pick<GithubImport.Code, "heardAt">,
+  seen: GithubImport.Code | undefined,
+): CodeNow | undefined =>
+  seen?.state !== "coming" || seen.heardAt === kept.heardAt
+    ? undefined
+    : {
+        step: seen.step,
+        objects: seen.objects,
+        bytes: seen.bytes,
+        heardAt: seen.heardAt,
+      };
+
 /** Said nothing for this long, a fetch may be stuck: its page says since when. */
 const QUIET_MS = 3 * 60_000;
 
@@ -16,17 +36,23 @@ export const shareOf = ({
     ? undefined
     : Math.min(99, Math.floor((objects.arrived / objects.of) * 100));
 
-/** What's being done about the code now, as a heading and a sentence. */
+/** What's being done about the code now, as a heading and a sentence. `code`: as its machine says it; undefined where nobody can say. */
 export const comingWords = (
-  code: Pick<GithubImport.Code, "step" | "objects" | "bytes" | "inLine">,
+  code: Omit<CodeNow, "heardAt"> | undefined,
+  inLine = false,
 ): { readonly now: string; readonly more: string } => {
-  const share = shareOf(code);
-  const size = code.bytes > 0 ? formatBytes(code.bytes) : undefined;
-  if (code.inLine === true)
+  if (inLine)
     return {
       now: "Waiting for its turn",
       more: "As many of this account's projects as githost copies at once are on their way. This one begins after one of them.",
     };
+  if (code === undefined)
+    return {
+      now: "The code is on its way",
+      more: "You can use it once all of it is here.",
+    };
+  const share = shareOf(code);
+  const size = code.bytes > 0 ? formatBytes(code.bytes) : undefined;
   switch (code.step) {
     case "asking":
       return {
@@ -52,17 +78,13 @@ export const comingWords = (
   }
 };
 
-/** Since when nothing was heard of a fetch that should be moving; undefined while it is. */
+/** Since when a fetch that should be moving hasn't, by its machine's own word; undefined while it is, or where nobody can say. */
 export const quietSince = (
-  {
-    state,
-    heardAt,
-    inLine,
-  }: Pick<GithubImport.Code, "state" | "heardAt" | "inLine">,
+  code: Pick<CodeNow, "heardAt"> | undefined,
   now: number,
 ): number | undefined =>
-  state === "coming" && inLine !== true && now - heardAt > QUIET_MS
-    ? heardAt
+  code !== undefined && now - code.heardAt > QUIET_MS
+    ? code.heardAt
     : undefined;
 
 /** "14 branches and 32 tags". */

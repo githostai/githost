@@ -1859,7 +1859,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
     if (typeof jobId !== "string" || !JOB_ID.test(jobId))
       throw new HttpError({ status: 400, message: "No job_id" });
     const c = this.container();
-    const none: JobLook = { running: false, progress: null };
+    const none: JobLook = { running: false, progress: null, ended: false };
     if (
       this.ctx.storage.kv.get<JobRecord>(jobKey(jobId)) === undefined ||
       (c !== undefined && !c.running)
@@ -1879,9 +1879,13 @@ export class EngineDomain extends DurableObject<EngineEnv> {
       }),
     );
     const said: unknown = await res.json();
-    if (res.status !== 202) return Response.json(none);
+    if (res.status !== 202)
+      return Response.json({
+        ...none,
+        ended: res.status === 200,
+      } satisfies JobLook);
     const progress: unknown = Reflect.get(Object(said), "progress") ?? null;
-    return Response.json({ running: true, progress });
+    return Response.json({ running: true, progress, ended: false });
   }
 
   /** A mirror's or a fetch's door closed: the host's calls refused from now on (an intercept can't be removed). */

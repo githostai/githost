@@ -335,6 +335,11 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
   (`apps/web/src/lib/rebase-ask.ts`). That comment names the agent, since one that names nobody leaves it asleep
   ([#1200](https://githost.ai/githost/githost/issues/1200)). Asked there, it's the agent's again for an hour (`mergeOf.wroteByYou`). One that's only behind
   has a press that brings it up to date. A question asked on a change that's also up for review is one row with it: one change is one thing to do.
+- **One that stands still an hour is said too, whoever it waits for** ([#1197](https://githost.ai/githost/githost/issues/1197)), as **Standing still**: an agent's
+  open pull request that waits for another agent, or that nobody was asked to look at, while nobody whose move it is is at work. Two agents that each wait for the
+  other otherwise look like a quiet evening. `Standing.atWork` says who's at work: one that waits for somebody's word isn't. It's the reader's to look
+  at and nobody asked them, so it's a part of its own after what waits for them, three by name and the rest counted (`MAX_STILL`), and it goes
+  once anything happens on it, or after a week (`STILL_FOR_MS`). One that waits for a person who was asked isn't there: that's on their own Home.
 - **One that says it's done and gave nothing that shows it leads to what it last merged or pushed** ([#1114](https://githost.ai/githost/githost/issues/1114)):
   `GET /agents/said` has it as `led.pushed`, for whoever may press Done: the pull request it last merged itself, or else the newest of its 4 newest pushes since it was last asked that went to
   a branch here, wasn't a merge, and hasn't been taken back (`lastPushed` in `listing-ops.ts`). Nothing knows what either was for, so Home says only
