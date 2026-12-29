@@ -18,11 +18,11 @@ const GITHUB_IMPORT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/github-import",
     accepts: [principal],
-    subrequests: 4,
+    subrequests: 3,
     // The import's row, the act, the first step queued and the newest number kept.
     rows: { read: 60, written: 20 },
     summary:
-      "Copy a GitHub repository here, its code first where there's none, or have a copy that stopped go on (members:admin, someone with an account): GithubImport.Start. 202 GithubImport.View. 409 has-issues, running, done or other-repository; 422 what GitHub refused, in words; 503 github-limit or github-down. can (1, and 1 for the code), GitHub (2: through auth, then itself where githost has no app there).",
+      "Copy a GitHub repository here, its code first where there's none, or have a copy that stopped go on (members:admin, or contents:write for the agent that made the repository; someone with an account): GithubImport.Start. 202 GithubImport.View. 409 has-issues, running, done or other-repository; 422 what GitHub refused, in words; 503 github-limit or github-down. can (1), GitHub (2: through auth, then itself where githost has no app there).",
   },
   {
     aspect: "github-import",
@@ -32,7 +32,7 @@ const GITHUB_IMPORT_ROUTES: readonly Route[] = [
     subrequests: 2,
     rows: { read: 40, written: 15 },
     summary:
-      "Stop the copy (members:admin): what came stays, its token goes, and it can go on later. 200 GithubImport.View; 404 when there's none. can (1), and the engine told to stop fetching (1).",
+      "Stop the copy (as it's begun): what came stays, its token goes, and it can go on later. 200 GithubImport.View; 404 when there's none. can (1), and the engine told to stop fetching (1).",
   },
   {
     aspect: "github-import",

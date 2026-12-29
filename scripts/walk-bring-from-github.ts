@@ -297,7 +297,7 @@ export default async function walk(w: Walk): Promise<void> {
     await page.getByLabel("Login", { exact: true }).waitFor();
     await both("9-new-agent");
     await page.getByLabel("Login", { exact: true }).fill("tide-reader");
-    await page.getByRole("button", { name: /^Create/ }).click();
+    await page.getByRole("button", { name: "Create agent" }).click();
     await page.locator("#start-goal").waitFor();
     const goal = await page.locator("#start-goal").inputValue();
     check("the start form has the issue", goal === `${owner}/partway#4`, goal);

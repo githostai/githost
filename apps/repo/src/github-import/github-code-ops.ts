@@ -575,7 +575,16 @@ async function landing(
   }
 }
 
-/** Whether whoever began it may still make each branch here: an administrator, whatever a rule says of one's name. */
+/**
+ * Whether nothing narrows whoever answered so: no limit of their token's, and none on branches or files. A project's code
+ * has any branch and any file, workflows and githost's own settings too, and leaving one out would make other commits.
+ */
+const isWhole = (answer: CanAnswer): boolean =>
+  answer.act.credential.limited !== true &&
+  answer.refs.length === 0 &&
+  !answer.paths.limited;
+
+/** Whoever began it, as they stand: undefined unless they may still push all of it, each branch by its own name. */
 async function mayWrite(
   access: Repo.ContextAccess,
   act: Acts.Def,
@@ -587,8 +596,7 @@ async function mayWrite(
       create: true,
       arrives: true,
     });
-    if (answer.role !== "admin" || answer.paths.scopes.length > 0)
-      return undefined;
+    if (!isWhole(answer)) return undefined;
     for (const { ref } of refs) answer.on(ref, { create: true });
     return answer;
   } catch (error) {

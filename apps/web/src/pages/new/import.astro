@@ -10,13 +10,14 @@ import Button from "../../components/Button.astro";
 import Flash from "../../components/Flash.astro";
 import Icon from "../../components/Icon.astro";
 import PageHeader from "../../components/PageHeader.astro";
+import GithubToken from "../../components/repo/GithubToken.astro";
 import KeyWhy from "../../components/keys/KeyWhy.astro";
 import Layout from "../../layouts/Layout.astro";
-import { bring, typedIn, type NotBrought, type Typed } from "../../lib/account/bring";
+import { bring } from "../../lib/account/bring";
+import { typedIn, type NotBrought, type Typed } from "../../lib/account/bring-words";
 import { owners as ownersOf } from "../../lib/account/new-repo";
 import { formText } from "../../lib/form";
 import { bringPath, newRepoPath } from "../../lib/format";
-import { GITHUB_TOKEN_FORM } from "../../lib/repo/github-import-words";
 
 const { services, me } = Astro.locals;
 if (!me) return Astro.redirect(`/signin?${new URLSearchParams({ next: Astro.url.pathname + Astro.url.search })}`, 303);
@@ -60,23 +61,7 @@ const changed = typed.name !== "" || typed.visibility === "public" || typed.owne
           <KeyWhy id="br-project-why" why={why("project")} />
           <span class="hint" id="br-project-hint">Paste its address from your browser or the GitHub app.</span>
         </div>
-        <details class="form-more" open={askToken}>
-          <summary>It's private on GitHub</summary>
-          <div class="br-in">
-            <p class="br-p">githost needs a key from you to read it. GitHub calls it a token.</p>
-            <ol class="br-steps">
-              <li><a href={GITHUB_TOKEN_FORM} target="_blank" rel="noopener">Open GitHub's form</a>. What the token may do is filled in already: it can read, and change nothing.</li>
-              <li>Under <strong>Repository access</strong>, choose <strong>Only select repositories</strong> and this project.</li>
-              <li>Press <strong>Generate token</strong>, copy it, and paste it here.</li>
-            </ol>
-            <div class="field">
-              <label for="br-token">GitHub token</label>
-              <input id="br-token" name="token" type="password" class="mono" maxlength="1000" autocomplete="off" autocapitalize="none" spellcheck="false" {...wrong("token", "br-token", "br-token-hint")} />
-              <KeyWhy id="br-token-why" why={why("token")} />
-              <span class="hint" id="br-token-hint">githost keeps it sealed while it copies, and deletes it when the copy is done or stops.</span>
-            </div>
-          </div>
-        </details>
+        <GithubToken open={askToken} why={why("token")} />
         <details class="form-more" open={changed}>
           <summary>Change its name here, or who can see it</summary>
           <div class="br-in">
@@ -109,7 +94,8 @@ const changed = typed.name !== "" || typed.visibility === "public" || typed.owne
         <li>It's private here unless you choose otherwise.</li>
         <li>A small project takes a minute or two, and a large one longer. You can leave: githost tells you when it's done, or if it stops.</li>
         <li>Its workflows come along, and none of them runs until something changes here.</li>
-        <li>Nobody on GitHub or here is notified.</li>
+        <li>Nobody else hears of it, on GitHub or here.</li>
+        <li>A website that goes online from GitHub stays there as it is. What you change here reaches it only once githost passes it on, and <a href="/docs/start/github#if-it-puts-a-website-online">you can set that up</a>.</li>
       </ul>
       <p class="br-p">Nothing to bring? <a href={newRepoPath()}>Start a new repository</a></p>
     </section>
@@ -119,8 +105,6 @@ const changed = typed.name !== "" || typed.visibility === "public" || typed.owne
   .br { max-width: 44rem; display: flex; flex-direction: column; gap: var(--gap-section); }
   .br-in { display: flex; flex-direction: column; gap: var(--gap-rows); }
   .br-p { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); text-wrap: pretty; }
-  .br-steps { margin: 0; padding-left: 1.25rem; display: grid; gap: var(--space-inline); font-size: var(--text-sm); }
-  .br-steps strong { font-weight: var(--fw-medium); }
   .br-vis { border: 0; margin: 0; padding: 0; display: grid; gap: var(--space-inline); font-size: var(--text-sm); }
   .br-vis legend { padding: 0; margin-bottom: var(--space-inline); font-weight: var(--fw-medium); }
   .br-vis label { display: flex; align-items: center; gap: var(--space-inline); min-height: 1.75rem; }

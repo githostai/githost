@@ -1,0 +1,39 @@
+---
+/**
+ * Where a person gives a GitHub token, for a project that's private there (githost#1180): how to make one, step by step, and
+ * the field, named `token`. Closed until it's needed, since a public project takes none.
+ *
+ * @example <GithubToken open={refused} why={why} />
+ */
+import KeyWhy from "../keys/KeyWhy.astro";
+import { GITHUB_TOKEN_FORM } from "../../lib/repo/github-import-words";
+interface Props {
+  open: boolean;
+  /** Why the one just given wasn't taken. */
+  why?: string | undefined;
+}
+const { open, why } = Astro.props;
+---
+<details class="form-more" open={open}>
+  <summary>It's private on GitHub</summary>
+  <div class="gt">
+    <p class="gt-p">githost needs a key from you to read it. GitHub calls it a token.</p>
+    <ol class="gt-steps">
+      <li><a href={GITHUB_TOKEN_FORM} target="_blank" rel="noopener">Open GitHub's form</a>. What the token may do is filled in already: it can read, and change nothing.</li>
+      <li>Under <strong>Repository access</strong>, choose <strong>Only select repositories</strong> and this project.</li>
+      <li>Press <strong>Generate token</strong>, copy it, and paste it here.</li>
+    </ol>
+    <div class="field">
+      <label for="gt-token">GitHub token</label>
+      <input id="gt-token" name="token" type="password" class="mono" maxlength="1000" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby={why === undefined ? "gt-hint" : "gt-why gt-hint"} aria-invalid={why === undefined ? undefined : "true"} {...(why !== undefined ? { "data-focus-on-load": "" } : {})} />
+      <KeyWhy id="gt-why" why={why} />
+      <span class="hint" id="gt-hint">githost keeps it sealed while it copies, and deletes it when the copy is done or stops.</span>
+    </div>
+  </div>
+</details>
+<style>
+  .gt { display: flex; flex-direction: column; gap: var(--gap-rows); }
+  .gt-p { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); text-wrap: pretty; }
+  .gt-steps { margin: 0; padding-left: 1.25rem; display: grid; gap: var(--space-inline); font-size: var(--text-sm); }
+  .gt-steps strong { font-weight: var(--fw-medium); }
+</style>

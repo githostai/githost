@@ -63,7 +63,7 @@ export const codeMissed = (
   here: GithubImport.CodeHere | undefined,
 ): readonly Missed[] => {
   if (here === undefined) return [];
-  const { largeFiles, submodules } = here;
+  const { largeFiles } = here;
   return [
     ...(largeFiles === undefined
       ? [
@@ -80,6 +80,15 @@ export const codeMissed = (
               why: "They're kept in Git LFS, and only a small stand-in for each came. Anything that opens one here finds the stand-in. Bring them from a computer, with git lfs.",
             },
           ]),
+  ];
+};
+
+/** Folders of the project that were never in it: each is another repository, which a copy leaves where it is. */
+export const submodulesLeft = (
+  here: Pick<GithubImport.CodeHere, "submodules"> | undefined,
+): readonly Missed[] => {
+  const submodules = here?.submodules;
+  return [
     ...(submodules === undefined || submodules === 0
       ? []
       : [

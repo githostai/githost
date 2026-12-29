@@ -10,8 +10,8 @@
 //   ended, in one line (tellEnded).
 // - **A page is written with the place it leads to, in one transaction,** and only from the place it was read
 //   at. So a step that dies, or runs twice, brings nothing twice and counts nothing twice.
-// - **It answers to someone:** each step asks whether whoever began it still administers the repository. If
-//   they don't, or it's another owner's now, it stops.
+// - **It answers to someone:** each step asks whether whoever began it may still (permissionToCopy). If
+//   they mayn't, or it's another owner's now, it stops.
 // - **A public repository needs no token.** GitHub is asked as githost's own app then, by auth (as-the-app.ts),
 //   and all copies share what it's allowed.
 // - **Their token** is sealed for this run, opened only to ask GitHub, and gone as the run ends or stops. To go
@@ -176,6 +176,16 @@ function view(context: Repo.Context): GithubImport.View | null {
         elsewhere: elsewhereOf(row.elsewhere),
       };
 }
+
+/**
+ * What `accountId` needs to have a copy made here, and to have it go on: to administer the repository. An agent that
+ * made it for the purpose needs only to write there, since it may push the same code and open the same issues itself.
+ */
+const permissionToCopy = (
+  { madeBy }: Pick<Repo.Val, "madeBy">,
+  accountId: number | null,
+): "members:admin" | "contents:write" =>
+  madeBy !== null && madeBy === accountId ? "contents:write" : "members:admin";
 
 /** What stands in the way of a copy here, as a refusal; the row to go on from, if one stopped. */
 function mustBeFree(
@@ -828,7 +838,10 @@ async function mayGoOn(
   const { entity, sql } = access.context;
   if (entity.state !== "live" || entity.ownerId !== row.ownerId) return false;
   try {
-    await canStill(access, ActsSql.select(sql, row.act), "members:admin");
+    const act = ActsSql.select(sql, row.act);
+    await canStill(access, act, permissionToCopy(entity, act.accountId), {
+      arrives: true,
+    });
     return true;
   } catch (error) {
     if (!(error instanceof HttpError) || error.status >= 500) throw error;
@@ -901,4 +914,15 @@ async function step(
   );
 }
 
-export { door, requestOf, standing, start, step, stop, view, viewNow };
+export {
+  door,
+  permissionToCopy,
+  requestOf,
+  standing,
+  start,
+  step,
+  stop,
+  view,
+  viewNow,
+  WHY,
+};

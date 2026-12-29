@@ -5,7 +5,7 @@
 // lib/sessions.ts's Runner.
 //
 // Bounds, in subrequests: listRunners 1 (the Account's list); withAdders 1 (the directory's names);
-// loadRunner 5 (the Account's runner, who may start agents on it, its RunnerQueue's view and what it does
+// loadRunner 6 (the sign-in info, once a request, for the newest githost-runner; the Account's runner, who may start agents on it, its RunnerQueue's view and what it does
 // with workflow jobs together, then the directory's names); runnersPost 2 (allow: the directory's id for a login, then the
 // Account's list; disallow: the list alone, or with those they started stopped, that and the RunnerQueue's stop; a code: the Account's make, 1; a name: the Account's rename, 1; the others: the Account's remove, then the same on the runner's
 // RunnerQueue: constructed or revoked, so the queue takes no more than
@@ -13,6 +13,7 @@
 // reads what the queue says of the computer, who added it, and the repository's id by name, then writes the
 // repository's list and the queue's, in that order; a withdrawal the queue's then the repository's.
 
+import type * as Service from "@githost/auth/service";
 import type { AgentFolders } from "@githost/lib/agent-folders";
 
 import * as RunnerClient from "@githost/auth/runner-client";
@@ -61,6 +62,8 @@ export interface RunnerPage extends Runner {
   readonly on: readonly TakingOff.On[];
   /** Only whoever registered it adds someone, or offers it for workflows, whatever anyone's role: it's their machine. */
   readonly mayAllow: boolean;
+  /** The newest githost-runner githost has heard of; null where it knows of none. */
+  readonly newestRunner: Service.RunnerRelease | null;
   /** Where its key was last found leaked; it still works. Null: never, or the viewer isn't an owner, who can end it. */
   readonly keyFound: AuthRunner.KeyFound | null;
   /** Work a session's end couldn't push, so it's only on this computer: the newest jobs' word. */
@@ -306,6 +309,9 @@ export async function loadRunner(
   id: string,
 ): Promise<RunnerPage> {
   const e = await s.env();
+  const info = s.signInInfo();
+  // Awaited last, after calls that may fail first.
+  info.catch(() => undefined);
   const [row, list, view, workflows] = await s.withSeal(async (on) => {
     s.budget.spend("auth runner");
     s.budget.spend("auth runner allowed");
@@ -369,6 +375,11 @@ export async function loadRunner(
     })),
     on: list.on,
     mayAllow: list.createdBy === s.viewerId,
+    // The page is of use without it.
+    newestRunner: await info.then(
+      (i) => i.runner,
+      () => null,
+    ),
     keyFound: row.keyFound,
     workflows: {
       ...workflows,

@@ -18,7 +18,7 @@ import type { Env } from "../cloudflare.ts";
 import { requireCreateRepository } from "../repo/creator.ts";
 import { readJson } from "../repo/repo-service.ts";
 import * as AsTheApp from "./as-the-app.ts";
-import { requestOf } from "./github-import-ops.ts";
+import { requestOf, WHY } from "./github-import-ops.ts";
 import type * as GithubLook from "./github-look.ts";
 import * as GithubRead from "./github-read.ts";
 
@@ -30,7 +30,7 @@ function refused(why: GithubLook.Refusal): never {
   throw new HttpError({
     status: 422,
     type: `github-${why}`,
-    message: "GitHub doesn't show that repository",
+    message: WHY[why],
   });
 }
 

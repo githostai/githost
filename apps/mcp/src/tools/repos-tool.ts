@@ -6,8 +6,11 @@ import { getAccount } from "@githost/auth/account-client";
 import { accountByLogin, repoByName } from "@githost/directory/read";
 import { commitFiles } from "@githost/repo/commits-client";
 import { repos as readRepos } from "@githost/repo/reads";
+import * as GithubImportClient from "@githost/repo/github-import-client";
 import * as RepoClient from "@githost/repo/repo-client";
 import { createRepo } from "@githost/repo/repo-service-client";
+import { LARGEST_REPOSITORY } from "@githost/repo/too-large";
+import { formatBytes } from "@githost/lib/plan-config";
 import {
   FIRST_FILES_CALLS,
   addFirstFiles,
@@ -97,7 +100,7 @@ const createRepository: Tool = {
   name: "create_repository",
   title: "Create a repository",
   description:
-    "Makes a repository as you: under your own account (an agent's: its owner's) by default, or under an organization you own (`owner`). Private unless `visibility` is public. It's empty unless you ask for a first commit (`readme`, `license`, `gitignore`) or give a `template`, whose files arrive in one commit a moment after the answer, without its history. A fine-grained token needs every repository and administration: write. An agent may always make a private one in its person's account, writes there, and may delete it (delete_repository) while it's its own. Answers its full_name (other tools' `repo`), its clone URL and page, and the first steps.",
+    "Makes a repository as you: under your own account (an agent's: its owner's) by default, or under an organization you own (`owner`). Private unless `visibility` is public. It's empty unless you ask for a first commit (`readme`, `license`, `gitignore`) or give a `template`, whose files arrive in one commit a moment after the answer, without its history. `from_github` copies a public project from github.com into it: code, issues, pull requests and releases. A fine-grained token needs every repository and administration: write. An agent may always make a private one in its person's account, writes there, and may delete it (delete_repository) while it's its own. Answers its full_name (other tools' `repo`), its clone URL and page, and the first steps.",
   inputSchema: object(
     {
       name: { type: "string", minLength: 1, maxLength: 100 },
@@ -131,6 +134,11 @@ const createRepository: Tool = {
         description:
           "Every branch of the template. Left out, its default branch alone.",
       },
+      from_github: {
+        type: "string",
+        description:
+          "A public project on github.com to copy here, `owner/name`; not with a template or a first commit. You hear when the copy is done or stops. Never take a person's GitHub token for a private one: they copy it themselves, at /new/import.",
+      },
     },
     ["name"],
   ),
@@ -143,9 +151,9 @@ const createRepository: Tool = {
   },
   purpose: "create",
   otherPurposes: [COLLAB_PURPOSE, PROFILE_PURPOSE],
-  // The owner's directory read (only when named), then the template's, or the name a license says
-  // and the first commit; the create.
-  bound: 3 + FIRST_FILES_CALLS,
+  // The owner's directory read (only when named), then the template's, what GitHub says of a project there, or the name
+  // a license says and the first commit; the create, and a copy's start.
+  bound: 4 + FIRST_FILES_CALLS,
   write: true,
   async handler(a, ctx) {
     const name = str(a, "name");
@@ -182,6 +190,17 @@ const createRepository: Tool = {
       return badArguments(
         "template brings its own files: leave out readme, license and gitignore",
       );
+    const github = str(a, "from_github");
+    if (
+      github !== undefined &&
+      (from !== undefined ||
+        starters.readme ||
+        starters.license !== undefined ||
+        starters.gitignore !== undefined)
+    )
+      return badArguments(
+        "from_github brings its own files: leave out template, readme, license and gitignore",
+      );
     if (from === undefined && a.every_branch === true)
       return badArguments("every_branch is for a template");
     const [ofOwner = "", ofName = ""] = (from ?? "").split("/");
@@ -207,6 +226,20 @@ const createRepository: Tool = {
         return holder.name === "" ? holder.login : holder.name;
       },
     );
+    // Asked before anything is made, so a wrong name leaves nothing behind.
+    const look =
+      github === undefined
+        ? undefined
+        : await ctx.call("repo", (token) =>
+            GithubImportClient.look(
+              { RepoService: ctx.bindings.RepoService, token },
+              { repository: github, token: undefined },
+            ),
+          );
+    if (look?.bytes !== undefined && look.bytes > LARGEST_REPOSITORY)
+      return badArguments(
+        `${look.repository} is about ${formatBytes(look.bytes)}, and githost opens at most ${formatBytes(LARGEST_REPOSITORY)} of history`,
+      );
     const made = await ctx.call("repo", (token) =>
       createRepo(
         { RepoService: ctx.bindings.RepoService, token },
@@ -234,6 +267,16 @@ const createRepository: Tool = {
         COLLAB_PURPOSE,
       ),
     );
+    if (look !== undefined)
+      await ctx.call(
+        "repo",
+        (token) =>
+          GithubImportClient.start(collab(ctx, token), made.repoId, {
+            repository: look.repository,
+            token: undefined,
+          }),
+        COLLAB_PURPOSE,
+      );
     const full = owner.login + "/" + made.name;
     const page = ctx.links + "/" + full;
     const clone = page + ".git";
@@ -245,15 +288,22 @@ const createRepository: Tool = {
         clone_url: clone,
         page,
         first_steps: [
+          ...(look === undefined
+            ? []
+            : [
+                `${look.repository} is being copied here, its code first. Until that's all here the repository is empty, so don't clone or push yet. ${page}/import says how far it is, then what came and what's only on GitHub. You hear when it's done or stops.`,
+              ]),
           (template !== undefined
             ? "Its files are on their way from " +
               template.owner +
               "/" +
               template.name +
               ": `repos` shows its last push once they're there. Then clone it"
-            : files.length > 0
-              ? "It has its first commit. Clone it"
-              : "It's empty: the first push makes its default branch. Clone it") +
+            : look !== undefined
+              ? "Then clone it"
+              : files.length > 0
+                ? "It has its first commit. Clone it"
+                : "It's empty: the first push makes its default branch. Clone it") +
             " with `git clone " +
             clone +
             "`, commit as the identity whoami gives (a session githost's runner started does already; elsewhere `git -c user.name=… -c user.email=…`), then push.",

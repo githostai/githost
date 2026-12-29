@@ -91,6 +91,54 @@ end
 `;
 }
 
+/** What a release changed for somebody who has an older one: the version that did, and a sentence saying what. */
+const MATTERS = /^ {2}# (mends|needed) (\d+\.\d+\.\d+): (\S.{0,199})$/;
+/** The answer in a release's notes that leaves the last version's line standing. */
+const SAME = { mends: "nothing", needed: "no" } as const;
+
+/**
+ * The formula and the notes as they're published, from the notes' first two lines, which say what matters to somebody
+ * who has an older version (githost#1177):
+ *
+ *   Mends: <what an agent, or whoever asks it, would notice>   or   Mends: nothing
+ *   Needed: <why nobody should stay on an older one>           or   Needed: no
+ *
+ * Both have to be answered, so it's decided for each release. githost reads them in the formula, under its version, as
+ * `# mends 1.2.3: …` and `# needed 1.2.3: …`, and a line stands until a later release has its own: somebody two versions
+ * behind is told of what the first of them mended. `last` is the formula people have now.
+ */
+export function mattering(
+  draft: string,
+  notes: string,
+  version: string,
+  last: string,
+): { readonly formula: string; readonly body: string } {
+  const [first = "", second = "", ...rest] = notes.split("\n");
+  const line = (word: "mends" | "needed", from: string): string[] => {
+    const says = word === "mends" ? "Mends: " : "Needed: ";
+    const said = from.startsWith(says) ? from.slice(says.length).trim() : "";
+    if (said === "")
+      throw new Error(`the notes don't begin with "Mends: …" and "Needed: …"`);
+    if (said === SAME[word])
+      return last.split("\n").filter((l) => MATTERS.exec(l)?.[1] === word);
+    const own = `  # ${word} ${version}: ${said}`;
+    if (!MATTERS.test(own))
+      throw new Error(`"${says}…" is over 200 characters: ${said}`);
+    return [own];
+  };
+  const lines = [...line("mends", first), ...line("needed", second)];
+  const under = `  version "${version}"\n`;
+  if (draft.split(under).length !== 2)
+    throw new Error(`the formula doesn't say version ${version} once`);
+  return {
+    formula: draft.replace(
+      under,
+      () => under + lines.map((l) => l + "\n").join(""),
+    ),
+    body: rest.join("\n").trimStart(),
+  };
+}
+
 if (import.meta.main) {
   const [program, version, dir, base] = process.argv.slice(2);
   if (program === undefined || version === undefined || dir === undefined)

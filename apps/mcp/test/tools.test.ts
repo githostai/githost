@@ -39,6 +39,7 @@ import * as Pulls from "@githost/repo/pulls";
 import type * as Reads from "@githost/repo/reads";
 import type * as Refs from "@githost/repo/refs";
 import type * as Repo from "@githost/repo/repo";
+import type * as Spend from "@githost/repo/spend";
 import type * as Said from "@githost/repo/said";
 import type * as Tenant from "@githost/repo/tenant";
 import type * as Watches from "@githost/repo/watches";
@@ -1126,6 +1127,12 @@ function repoAnswer(s: Sent): Answer {
     return { status: 200, body: { repo: {}, protects: [] } };
   if (s.path === "/own" && s.method === "DELETE")
     return { status: 204, body: null };
+  // Nothing was spent here.
+  if (s.path.startsWith("/spend?"))
+    return {
+      status: 200,
+      body: { rows: [], more: false } satisfies Spend.Rows,
+    };
   if (s.path.startsWith("/refs/kept"))
     return s.method === "DELETE"
       ? { status: 202, body: { removed: 1 } satisfies Refs.KeptRemoved }
@@ -3315,10 +3322,11 @@ describe("the issue tools", () => {
       ["repo", "r501", "GET"],
       ["repo", "r501", "GET"],
       ["repo", "r501", "GET"],
+      ["repo", "r501", "GET"],
       ["directory", "", "BATCH"],
       ["inbox", "i101", "POST"],
     ]);
-    expect(w.repoCalls()[5]?.body).toEqual({
+    expect(w.repoCalls()[6]?.body).toEqual({
       subjects: [{ repoId: 501, type: "Issue", number: 7 }],
       // When the page was read: what comes after it stays unread.
       asOf: expect.any(Number) as unknown,
@@ -3844,6 +3852,73 @@ describe("the issue tools", () => {
       body: { statuses: [], next: null } satisfies Said.List,
     };
     expect(await read(none, "statuses_error")).toBeUndefined();
+  });
+
+  it("issue says what each agent spent on it, of those whose budgets the reader may read", async () => {
+    const row = (agentId: number, ownerId: number, microUsd: number) => ({
+      issue: { number: 7 },
+      title: null,
+      agentId,
+      budgetId: agentId,
+      ownerId,
+      microUsd,
+      at: 1,
+    });
+    const read = async (rows: Answer, args = {}) => {
+      const w = fakeWorld({
+        repo: (s) => (s.path.startsWith("/spend?") ? rows : repoAnswer(s)),
+        account: (s) =>
+          s.path.startsWith("/budget/readers?")
+            ? // It vouches for one it wasn't asked about too, which counts for nothing.
+              { status: 200, body: { readers: [SCOUT, 999] } }
+            : accountAnswer(s),
+      });
+      const r = await callTool(w, w.accounts.person.token, "issue", {
+        repo: "mona/kiosk",
+        number: 7,
+        ...args,
+      });
+      expect(at(r.body, "result", "isError")).toBeUndefined();
+      return {
+        w,
+        spent: at(r.body, "result", "structuredContent", "spent"),
+        error: at(r.body, "result", "structuredContent", "spent_error"),
+      };
+    };
+    const rows = (...of: readonly ReturnType<typeof row>[]): Answer => ({
+      status: 200,
+      body: { rows: of, more: false },
+    });
+    const mine = await read(
+      rows(row(SCOUT, 101, 1_250_000), row(999, 0, 3_000_000)),
+    );
+    expect(mine.spent).toEqual({
+      total_usd: 1.25,
+      agents: [{ agent: "mona/scout", usd: 1.25 }],
+      withheld: true,
+    });
+    // All of it is somebody else's: said, and never as free.
+    expect((await read(rows(row(998, 101, 3)))).spent).toEqual({
+      total_usd: null,
+      agents: [],
+      withheld: true,
+    });
+    // The Repo's rows are for a front's claim alone, asked of this issue.
+    expect(
+      mine.w.sent
+        .filter((s) => s.path.startsWith("/spend?"))
+        .map((s) => s.path),
+    ).toEqual(["/spend?limit=200&number=7"]);
+    expect((await read(rows())).spent).toBeUndefined();
+    const failed = await read({
+      status: 503,
+      body: { type: "unavailable", message: "no" },
+    });
+    expect(failed.spent).toBeUndefined();
+    expect(failed.error).toMatch(/couldn't be read/);
+    // Read on from an offset, the money was given already.
+    const later = await read(rows(row(SCOUT, 101, 1)), { from: 0 });
+    expect(later.spent).toBeUndefined();
   });
 
   it("open_issue sends assignees and @mentions as account ids, a bare name as the owner's agent", async () => {
@@ -10702,6 +10777,27 @@ describe("the code tools", () => {
       expect(named(schema, { n })).toEqual({ n });
   });
 
+  it("takes an agent by the name its list gives it, `login`, in every tool that asks for one (githost#1178)", async () => {
+    const w = fakeWorld({
+      account: accountAnswer,
+      tenant: tenantAnswer,
+      reads: answerFor,
+    });
+    const r = await callTool(w, w.accounts.person.token, "agent", {
+      login: "mona/scout",
+    });
+    expect(at(r.body, "result", "structuredContent", "agent")).toBe(
+      "mona/scout",
+    );
+    const both = await callTool(w, w.accounts.person.token, "agent", {
+      login: "mona/scout",
+      agent: "mona/kit",
+    });
+    expect(JSON.stringify(at(both.body, "result", "content"))).toContain(
+      "agent and login are the same thing: give one",
+    );
+  });
+
   it("refuses an argument the tool doesn't take, naming the closest one, and reads nothing", async () => {
     const w = fakeWorld({ reads: answerFor });
     const said = async (args: Record<string, unknown>): Promise<string> => {
@@ -11630,6 +11726,52 @@ describe("create_repository", () => {
         { path: "README.md", content: "# atlas\n", base: null },
       ],
     ]);
+  });
+
+  it("copies a public project from GitHub into it, and makes nothing where GitHub shows none", async () => {
+    const asks = (found: boolean) => {
+      const w = fakeWorld({
+        repo: (s) =>
+          s.path === "/github-import"
+            ? { status: 202, body: {} }
+            : repoAnswer(s),
+        reads: (s) =>
+          s.path !== "/github-look"
+            ? answerFor(s)
+            : found
+              ? {
+                  status: 200,
+                  body: {
+                    repository: "octo/atlas",
+                    private: false,
+                    bytes: 1000,
+                    description: "",
+                  },
+                }
+              : {
+                  status: 422,
+                  body: { type: "github-not-found", message: "No such" },
+                },
+      });
+      const made = callTool(w, w.accounts.agent.token, "create_repository", {
+        name: "atlas",
+        from_github: "octo/atlas",
+      });
+      return { w, made };
+    };
+    const { w, made } = asks(true);
+    const out = at((await made).body, "result", "structuredContent");
+    expect(JSON.stringify(at(out, "first_steps"))).toContain(
+      "octo/atlas is being copied here",
+    );
+    expect(
+      w.sent
+        .filter((c) => c.method === "POST" && c.path === "/github-import")
+        .map((c) => c.body),
+    ).toEqual([{ repository: "octo/atlas" }]);
+    const none = asks(false);
+    expect(at((await none.made).body, "result", "isError")).toBe(true);
+    expect(none.w.sent.filter((c) => c.path === "/repos")).toEqual([]);
   });
 });
 

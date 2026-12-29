@@ -340,6 +340,7 @@ const SIGN_IN: Service.SignInInfo = {
   providers: [],
   claimOpen: false,
   machines: true,
+  runner: null,
   // A host with plans, billing and machines, as githost's own is: Settings lists Billing.
   plans: [
     {
