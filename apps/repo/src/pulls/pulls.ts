@@ -586,15 +586,17 @@ interface ReviewCommentVal extends Repo.Ref, Repo.Versioned {
   readonly session?: string;
 }
 
+/** Who resolved a thread and when. One resolved on GitHub before it was copied here has no time: GitHub doesn't say. */
+type ThreadResolved =
+  | { readonly at: Repo.Millis; readonly by: Repo.Actor }
+  | { readonly at: null; readonly by: Repo.Outsider };
+
 interface ReviewThreadVal {
   /** The root comment's id. */
   readonly threadId: number;
   readonly pull: number;
   readonly path: string;
-  readonly resolved: {
-    readonly at: Repo.Millis;
-    readonly by: Repo.Actor;
-  } | null;
+  readonly resolved: ThreadResolved | null;
   readonly outdated: boolean;
   /** Its first live comments, at most the read's per-thread cap. */
   readonly comments: readonly ReviewCommentVal[];
@@ -823,6 +825,7 @@ export type {
   ReviewThreadVal,
   ReviewThreadRead,
   ReviewThreadsPage,
+  ThreadResolved,
   PendingReviewVal,
   DraftComment,
   PendingCommentVal,
