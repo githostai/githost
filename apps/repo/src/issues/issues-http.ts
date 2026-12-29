@@ -118,12 +118,10 @@ function labelsAfter(
   issue: Issues.Val,
   named: readonly string[],
 ): Issues.Labeled {
-  const { labels } = issue;
-  if (!issue.isPull || !withheld.includes("pulls")) return { labels, issue };
+  if (!issue.isPull || !withheld.includes("pulls")) return issue;
   const names = new Set(named.map((n) => n.toLowerCase()));
   return {
-    labels: labels.filter((l) => names.has(l.name.toLowerCase())),
-    issue: null,
+    labels: issue.labels.filter((l) => names.has(l.name.toLowerCase())),
   };
 }
 

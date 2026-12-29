@@ -2983,8 +2983,8 @@ describe("references over HTTP", () => {
     expect(labeled.map((r) => r.status)).toEqual([200, 200]);
     // Only the label it named, and none of the pull request.
     expect(labeled.map((r): unknown => JSON.parse(r.text))).toMatchObject([
-      { labels: [{ name: "Ready" }], issue: null },
-      { labels: [], issue: null },
+      { labels: [{ name: "Ready" }] },
+      { labels: [] },
     ]);
     const said = await ask(issues, "POST", "/issues/2/comments", {
       body: "Checked",
@@ -3006,7 +3006,8 @@ describe("references over HTTP", () => {
       ),
     ).toMatchObject({
       labels: [{ name: "quiet" }, { name: "Ready" }],
-      issue: { number: 2, title: "Quiet mend" },
+      number: 2,
+      title: "Quiet mend",
     });
 
     // What answers with the pull request, or is the pull request, takes `pull_requests`.
