@@ -1675,6 +1675,7 @@ function tryAgain(
 
 export {
   retired,
+  chainOf,
   enqueueMessage,
   isOwnWork,
   saidWords,

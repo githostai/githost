@@ -25,11 +25,15 @@ function note(
   for (const { by, at, named } of wrote)
     if (named === true && isAgentId(by) && by !== accountId)
       newest.set(by, Math.max(at, newest.get(by) ?? 0));
+  if (newest.size === 0) return;
   AskerSql.note(
     context.sql,
     accountId,
     [...newest].map(([by, at]) => ({ by, at })),
   );
+  // Handed to it between turns, with a look due: its turn on this may not be heard of yet.
+  if (QueueSql.pending(context.sql, "goal/over"))
+    mayBeOver(context, Date.now());
 }
 
 /** It may have stopped: look, once what its turn's end says is in. In a transaction. */

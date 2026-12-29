@@ -2239,7 +2239,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 0,
     rows: { read: 15, written: 0 },
     summary:
-      "?agent=: at an agent, whether it wants to hear that the one auth acts for, whom it wrote to, has stopped (githost#1198): {wants}. False where it has retired or been stopped, has no open goal, or its last turn ended waiting on others alone.",
+      "?agent=: at an agent, whether it wants to hear that the one auth acts for, whom it wrote to, has stopped (githost#1198): {wants, ownerId}. False where it has retired or been stopped, or has no open goal.",
   },
   {
     aspect: "goal",
