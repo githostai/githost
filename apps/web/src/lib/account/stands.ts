@@ -41,6 +41,8 @@ export interface AccountRead {
     readonly live: AgentSession | undefined;
     readonly newest: AgentSession | undefined;
     readonly budget: Budget | null;
+    /** Since when a start of its waits for something to run on (githost#1194); null for none. */
+    readonly waitsToStart: number | null;
   } | null;
   readonly neverRan: boolean;
   readonly lost: LostComputer | null;
@@ -64,7 +66,9 @@ const causeIn = (cause: string) => (isCause(cause) ? cause : null);
 function holdOf(a: AccountRead): StandingHold | null {
   const { sessions, held, lost } = a;
   if (sessions === null || a.wakingSince !== null) return null;
-  const { live, newest, budget } = sessions;
+  const { live, newest, budget, waitsToStart } = sessions;
+  if (live === undefined && waitsToStart !== null && budget?.exhausted !== true)
+    return { cause: "no-way-to-run", since: waitsToStart, until: null };
   if (held?.didnt === true)
     return {
       cause: "never-taken",

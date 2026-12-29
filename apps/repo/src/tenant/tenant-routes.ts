@@ -2347,6 +2347,17 @@ const TENANT_ROUTES: readonly Route[] = [
     rows: { read: 650, written: 0, each: { read: 18, written: 0, most: 100 } },
   },
   {
+    aspect: "listing",
+    method: "GET",
+    path: "/agents/listing/given",
+    accepts: [principal],
+    subrequests: 2, // As /agents/listing.
+    summary:
+      "The agents given an issue (githost#1194): ?issue=<owner/name#number>, at most 10, each a row as /agents/listing/rows has it. Those whose session is on it, however they stand, and those started on it that wait for a way to run; none whose goal is done. To whoever reads the Tenant's people, and only an agent whose goal they may know, as on /agents/listing: one left out is left out with nothing said. The issue goes by its name, so one renamed or moved since finds nobody until each agent's account next tells its home.",
+    // Ten rows by the index, each then as /agents/listing/rows has it.
+    rows: { read: 260, written: 0 },
+  },
+  {
     aspect: "feed",
     method: "GET",
     path: "/feed/agents",

@@ -945,6 +945,8 @@ export interface VariableVal {
   readonly value: string;
   readonly createdAt: Repo.Millis;
   readonly updatedAt: Repo.Millis;
+  /** Who last changed it: kept for an environment's alone. Absent where that isn't known. */
+  readonly updatedBy?: number | undefined;
 }
 
 export interface Variables {

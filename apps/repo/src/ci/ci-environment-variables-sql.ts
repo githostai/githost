@@ -1,4 +1,4 @@
-// The environments' variables (ci_environment_variables, migration ci 0050). Only
+// The environments' variables (ci_environment_variables, migrations ci 0050 and 0053). Only
 // ci-environment-variables-ops.ts writes them, and what deletes an environment or moves the repository.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type * as Deployments from "../deployments/deployments.ts";
@@ -6,14 +6,28 @@ import type * as Ci from "./ci.ts";
 
 type Environment = Pick<Deployments.EnvironmentVal, "environmentId" | "name">;
 
-const COLUMNS = "name, value, created_at AS createdAt, updated_at AS updatedAt";
+const COLUMNS =
+  "name, value, created_at AS createdAt, updated_at AS updatedAt, " +
+  "iif(updated_by_at = updated_at, updated_by, NULL) AS updatedBy";
+
+/** When a variable is saved, and by whose account. */
+interface Saved {
+  readonly now: number;
+  readonly by: number | null;
+}
 
 type VariableRow = {
   readonly name: string;
   readonly value: string;
   readonly createdAt: number;
   readonly updatedAt: number;
+  readonly updatedBy: number | null;
 };
+
+const variableOf = (r: VariableRow): Ci.VariableVal => ({
+  ...r,
+  updatedBy: r.updatedBy ?? undefined,
+});
 
 function select(
   sql: SqlStorage,
@@ -28,7 +42,8 @@ function select(
       environmentId,
       name,
     )
-    .toArray()[0];
+    .toArray()
+    .map(variableOf)[0];
 }
 
 function selectAll(
@@ -46,7 +61,8 @@ function selectAll(
       limit,
       offset,
     )
-    .toArray();
+    .toArray()
+    .map(variableOf);
 }
 
 /** The first `limit` names of every environment's variables. */
@@ -94,15 +110,16 @@ function insert(
   to: Environment,
   name: string,
   value: string,
-  now: number,
+  { now, by }: Saved,
 ): void {
   sql.exec(
-    "INSERT INTO ci_environment_variables (environment_id, environment, name, value, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?5)",
+    "INSERT INTO ci_environment_variables (environment_id, environment, name, value, created_at, updated_at, updated_by, updated_by_at) VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?5)",
     to.environmentId,
     to.name,
     name,
     value,
     now,
+    by,
   );
 }
 
@@ -113,13 +130,14 @@ function update(
   name: string,
   to: string,
   value: string,
-  now: number,
+  { now, by }: Saved,
 ): void {
   sql.exec(
-    "UPDATE ci_environment_variables SET name = ?, value = ?, updated_at = ? WHERE environment_id = ? AND name = ?",
+    "UPDATE ci_environment_variables SET name = ?1, value = ?2, updated_at = ?3, updated_by = ?4, updated_by_at = ?3 WHERE environment_id = ?5 AND name = ?6",
     to,
     value,
     now,
+    by,
     environmentId,
     name,
   );

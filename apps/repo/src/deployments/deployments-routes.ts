@@ -40,9 +40,10 @@ const PAGE_ROWS = {
   each: { read: 2, written: 0, most: MAX_SKIP + 100 },
 };
 
-/** The most jobs that wait before one environment (ci-reviews-ops.ts), and the most secrets it has. */
+/** The most jobs that wait before one environment (ci-reviews-ops.ts), and the most secrets and variables it has. */
 const MAX_WAITING = 250;
 const MAX_SECRETS = 100;
+const MAX_VARIABLES = 100;
 
 /** An environment's rules written, with the audit entry, and each job waiting there and its run's step. */
 const RULES_ROWS = {
@@ -200,14 +201,24 @@ const DEPLOYMENTS_ROUTES: readonly Route[] = [
     accepts: callers,
     subrequests: 1,
     summary:
-      "Delete an environment, its rules and secrets (members:admin): 204; its deployments stay, and a job waiting there fails. 404 when there's none.",
-    // A secret is a row, its audit entry and that one's index; a job waiting, as RULES_ROWS has it.
+      "Delete an environment, its rules, secrets and variables (members:admin): 204; its deployments stay, and a job waiting there fails. 404 when there's none.",
+    // A secret or a variable is a row, its audit entry and that one's index; a job waiting, as RULES_ROWS has it.
     rows: {
-      read: 20,
-      written: 10,
-      each: { read: 6, written: 6, most: MAX_SECRETS + MAX_WAITING },
+      read: 30,
+      written: 20,
+      each: {
+        read: 6,
+        written: 6,
+        most: MAX_SECRETS + MAX_VARIABLES + MAX_WAITING,
+      },
     },
   },
 ];
 
-export { DEPLOYMENTS_ROUTES, MAX_SECRETS, MAX_STATUSES, MAX_WAITING };
+export {
+  DEPLOYMENTS_ROUTES,
+  MAX_SECRETS,
+  MAX_STATUSES,
+  MAX_VARIABLES,
+  MAX_WAITING,
+};

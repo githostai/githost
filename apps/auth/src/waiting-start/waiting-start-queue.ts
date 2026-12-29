@@ -64,6 +64,18 @@ function queueSay(context: Account.Context, began: boolean): void {
 }
 
 /**
+ * At the agent, in the caller's transaction: whether a start of its waits has changed, so its home is to hear
+ * (githost#1194). Its lists, Home and a lead that asks say from it what the agent needs.
+ */
+function queueTold(sql: SqlStorage): void {
+  QueueSql.ensure(
+    sql,
+    { type: "session/told" },
+    { priority: Queue.PRIORITY_FOREGROUND },
+  );
+}
+
+/**
  * At the agent, in the caller's transaction: its waits asked for by `until` end, or the one of `key`, here now and at
  * its owner after.
  * `at`: the owner a start sent again says it waited at, which is told whether or not the agent has kept a wait: one
@@ -79,6 +91,7 @@ function queueEnd(
   if (entity.type !== "Bot") return;
   const kept = WaitingStartSql.endHere(sql, key, until);
   if (!kept && at === undefined) return;
+  if (kept) queueTold(sql);
   QueueSql.enqueue<EndMessage>(
     sql,
     {
@@ -99,4 +112,9 @@ export type {
   TellMessage as Tell,
   WaitingStartMessage as Message,
 };
-export { queueEnd as end, queueLook as look, queueSay as say };
+export {
+  queueEnd as end,
+  queueLook as look,
+  queueSay as say,
+  queueTold as told,
+};

@@ -14,7 +14,7 @@ import { pushedLink } from "../../lib/home/waiting";
 import { heldAsk } from "../../lib/account/spoke-words";
 import type { People } from "../../lib/repo/collab";
 import { refKey, statusParts, statusRefs } from "../../lib/status-refs";
-import { accountPath, agentShown, issuePath, messagesPath, ownerObvious, pullPath, repoPath } from "../../lib/format";
+import { accountPath, agentShown, issuePath, messagesPath, ownerObvious, pullPath, repoPath, sessionsPath } from "../../lib/format";
 import IdentityMark from "../IdentityMark.astro";
 import StatusText from "../StatusText.astro";
 import Time from "../Time.astro";
@@ -151,7 +151,12 @@ const rows = agents.flatMap((a) => {
           : r.rests !== null && r.held === null && r.wroteBack === null && <p class="hl-none">{word(r) !== null && quoted(r) === null && <>{word(r)?.yours === true ? "You wrote to it" : "It was written to"} <Time at={word(r)?.at ?? 0} format="words" />. </>}{r.rests.words} <Time at={r.rests.since} format={r.rests.happened ? "words" : "lasting"} />{r.team === "working" && ", while agents it started work"}.{r.rests.ended && (r.heardYou === null || (word(r) !== null && r.heardYou.wroteAt === null)) && (r.said === null || r.said.at <= r.rests.since) && <> <a href={accountPath(r.login, "agent")}>See what it said last<span class="sr-only">: {r.shown}</span></a>.</>}{r.said !== null && r.said.at <= r.rests.since && ` ${saidWhen(r, r.said.at)}, it said:`}</p>}
           {r.over || itsWords(r) !== null || r.rests?.calledOff === true ? null : opensWithGoal(r) && r.notYet === null && quietSinceAsked(r) ? <p class="hl-none">No new status since {r.goal?.byYou === true ? "you asked" : "it was asked"}.</p>
           : r.said === null ? (
-          r.held === null && (r.unstarted ? (
+          r.held === null && (r.noWay ? (
+            <div class="hl-asked hl-start" data-live-key="no-way">
+              <p>It can't start yet: it has no way to use Claude.</p>
+              <a class="btn btn-sm" data-live-key="start" href={sessionsPath(r.login, { start: "1" })}>Give it one<span class="sr-only">: {r.shown}</span></a>
+            </div>
+          ) : r.unstarted ? (
             <div class="hl-asked hl-start" data-live-key="unstarted">
               <p>It hasn't started, and may need something from you.</p>
               {/* Told already, it may only want a sign-in to Claude: its page's top says which, and Home can't tell (githost#388). */}

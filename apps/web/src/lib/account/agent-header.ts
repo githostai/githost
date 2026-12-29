@@ -110,7 +110,7 @@ export interface HeaderFacts extends Pick<
   readonly offline: AwayComputer | null;
   readonly sessions: Pick<
     ProfileSessions,
-    "sessions" | "compact" | "live" | "budget" | "yourLogin"
+    "sessions" | "compact" | "live" | "budget" | "yourLogin" | "waitsToStart"
   > | null;
 }
 
@@ -442,7 +442,10 @@ export function headerOf(
                   since: goal.stateAt,
                 },
           resting,
-          sessions: sessions === null ? null : { live, newest, budget },
+          sessions:
+            sessions === null
+              ? null
+              : { live, newest, budget, waitsToStart: sessions.waitsToStart },
           neverRan: a.neverRan || a.unbegun,
           lost: a.lost,
           held,

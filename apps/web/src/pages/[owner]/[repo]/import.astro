@@ -28,7 +28,7 @@ import { codeMissed, hereTitle, hereWords, onlyThereWords, submodulesLeft } from
 import { issuesToGive } from "../../../lib/repo/issues-to-give";
 import { githubImportPath, newAgentPath, newIssuePath, repoIssuesPath, repoSettingsPath, repoPullsPath, releasesPath, repoParam, repoPath } from "../../../lib/format";
 import { startImport, stillOpenThere, stopImport } from "../../../lib/repo/github-import";
-import { cameWords, count, mirrorTo, leftInShort, missedInTwo, moreElsewhere, readingWords, siteThere, STOPPED, unreadYet } from "../../../lib/repo/github-import-words";
+import { cameWords, count, mirrorTo, leftInShort, missedInTwo, moreElsewhere, readingWords, siteThere, unreadYet, whyStopped } from "../../../lib/repo/github-import-words";
 import { people } from "../../../lib/repo/collab";
 import { repoPage } from "../../../lib/repo/page";
 
@@ -82,8 +82,8 @@ const give = admin && !noCode && copied !== undefined && copied.state !== "stopp
 const note = copied === undefined ? flash(Astro.url) : null;
 // The code comes too, into a repository that has none.
 const bringsCode = copied === undefined ? found.view.empty : code !== undefined;
-// What GitHub shows nobody by itself, or refused with the token it had.
-const wantsToken = why !== undefined || copied?.private === true || ["token", "forbidden", "not-found"].includes(copied?.stopped ?? "");
+// What GitHub shows nobody by itself, or refused with the token it had, which may have ended before the copy began.
+const wantsToken = why !== undefined || note?.kind === "bad" || copied?.private === true || ["token", "forbidden", "not-found"].includes(copied?.stopped ?? "");
 // Stopped with its code here, the way on comes right under why, before what came and what didn't.
 const goOnFirst = takes && copied?.state === "stopped" && !noCode;
 const goOn = lacksPulls ? "Bring pull requests" : lacks ? "Bring releases" : noCode ? "Try again" : "Go on";
@@ -159,7 +159,7 @@ const title = copied?.state === "stopped" ? "The copy from GitHub stopped" : cop
               </section>
             )}
             {!noCode && copied.state === "stopped" && copied.stopped !== null && (
-              <Flash variant="attention" title="It stopped before the end.">{`${STOPPED[copied.stopped]} ${code === undefined ? "What came is here" : "The code is all here"}${copied.stopped === "too-large" ? "" : ", and going on starts from where it stopped"}.`}</Flash>
+              <Flash variant="attention" title="It stopped before the end.">{`${whyStopped(copied, copied.stopped)} ${code === undefined ? "What came is here" : "The code is all here"}${copied.stopped === "too-large" ? "" : ", and going on starts from where it stopped"}.`}</Flash>
             )}
             {goOnFirst && <CopyGoOn action={here} open={wantsToken} why={why} another={copied.stopped === "token"}>{goOn}</CopyGoOn>}
             {site !== undefined && (
@@ -180,7 +180,7 @@ const title = copied?.state === "stopped" ? "The copy from GitHub stopped" : cop
             {copied.state !== "running" && !noCode && (
               <section aria-labelledby="gi-came">
                 <h2 id="gi-came">What came</h2>
-                <div class="set-sheet"><div class="set-body"><p class="gi-p gi-n">{came.length === 0 ? "Nothing." : `${came.join(", ")}.`} <span class="gi-to"><a href={repoIssuesPath(name)}>Issues</a>{(copied.came.pulls ?? 0) > 0 && <> · <a href={repoPullsPath(name)}>Pull requests</a></>}{(copied.came.releases ?? 0) > 0 && <> · <a href={releasesPath(name)}>Releases</a></>}</span></p>
+                <div class="set-sheet"><div class="set-body"><p class="gi-p gi-n">{came.length === 0 ? (code === undefined ? "Nothing." : copied.state === "stopped" ? "The code. None of the issues or pull requests yet." : "The code.") : `${came.join(", ")}.`}{came.length > 0 && <>{" "}<span class="gi-to"><a href={repoIssuesPath(name)}>Issues</a>{(copied.came.pulls ?? 0) > 0 && <> · <a href={repoPullsPath(name)}>Pull requests</a></>}{(copied.came.releases ?? 0) > 0 && <> · <a href={releasesPath(name)}>Releases</a></>}</span></>}</p>
                   {(copied.came["line-comments"] ?? 0) > 0 && <p class="gi-p">The copy doesn't know which comments on lines were resolved, so none of them is marked either way.</p>}</div></div>
               </section>
             )}
@@ -246,7 +246,6 @@ const title = copied?.state === "stopped" ? "The copy from GitHub stopped" : cop
   )}
 </Layout>
 <style>
-  .gi { max-width: 48rem; }
   .gi h2 { margin: 0 0 var(--space-inline); font-size: var(--text-lg); }
   .gi-p { margin: 0; max-width: 42rem; font-size: var(--text-sm); color: var(--fg-muted); text-wrap: pretty; }
   .gi-to { white-space: nowrap; }

@@ -48,10 +48,10 @@ const askToken = gaveToken || why("token") !== undefined || not?.tokenHelps === 
 const changed = typed.name !== "" || typed.visibility === "public" || typed.owner !== me.name || why("name") !== undefined || told !== undefined;
 ---
 <Layout title="Copy a project from GitHub">
+  <PageHeader title="Copy a project from GitHub">
+    <Fragment slot="description">Its code with all its history, its issues, pull requests and releases. The project on GitHub stays as it is.</Fragment>
+  </PageHeader>
   <div class="br">
-    <PageHeader title="Copy a project from GitHub">
-      <Fragment slot="description">Its code with all its history, its issues, pull requests and releases. The project on GitHub stays as it is.</Fragment>
-    </PageHeader>
     <form method="post" action={bringPath()} class="set-sheet" data-awaits>
       <div class="set-body">
         {told !== undefined && <><Flash variant="attention" title="Not copied yet." focus>{not?.why}</Flash><input type="hidden" name="told" value={told} /></>}
@@ -88,7 +88,7 @@ const changed = typed.name !== "" || typed.visibility === "public" || typed.owne
       </div>
       <div class="set-foot"><Button type="submit" variant="primary">Copy it here</Button></div>
     </form>
-    <section class="br-know" aria-labelledby="br-know-h">
+    <aside class="br-know ink-links" aria-labelledby="br-know-h">
       <h2 id="br-know-h">Good to know</h2>
       <ul>
         <li>It's private here unless you choose otherwise.</li>
@@ -99,11 +99,12 @@ const changed = typed.name !== "" || typed.visibility === "public" || typed.owne
         <li>A website that goes online from GitHub stays there as it is. What you change here reaches it only once githost passes it on, and <a href="/docs/start/github#if-it-puts-a-website-online">you can set that up</a>.</li>
       </ul>
       <p class="br-p">Nothing to bring? <a href={newRepoPath()}>Start a new repository</a></p>
-    </section>
+    </aside>
   </div>
 </Layout>
 <style>
-  .br { max-width: 44rem; display: flex; flex-direction: column; gap: var(--gap-section); }
+  /* The form takes the column beside its notes (ui.md, "Widths"), as /new does. */
+  .br { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 20rem); gap: var(--gap-section); align-items: start; }
   .br-in { display: flex; flex-direction: column; gap: var(--gap-rows); }
   .br-p { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); text-wrap: pretty; }
   .br-vis { border: 0; margin: 0; padding: 0; display: grid; gap: var(--space-inline); font-size: var(--text-sm); }
@@ -111,4 +112,5 @@ const changed = typed.name !== "" || typed.visibility === "public" || typed.owne
   .br-vis label { display: flex; align-items: center; gap: var(--space-inline); min-height: 1.75rem; }
   .br-know h2 { margin: 0 0 var(--space-inline); font-size: var(--text-md); }
   .br-know ul { margin: 0 0 var(--space-parts); padding-left: 1.25rem; display: grid; gap: var(--space-pair); font-size: var(--text-sm); color: var(--fg-muted); } /* spacing: room for a list's own marks */
+  @media (max-width: 63.24rem) { .br { grid-template-columns: minmax(0, 1fr); } }
 </style>

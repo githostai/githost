@@ -350,7 +350,12 @@ export default async function walk(w: Walk): Promise<void> {
     await both("9-new-agent");
     await page.getByLabel("Login", { exact: true }).fill("tide-reader");
     await push(page.getByRole("button", { name: "Create agent" }));
-    await page.locator("#start-goal").waitFor();
+    const works = await page.locator("[data-sf-for]").innerText();
+    check(
+      "the start form says which issue it works from, first",
+      works.startsWith(`It works from ${owner}/partway#8: `),
+      works,
+    );
     const goal = await page.locator("#start-goal").inputValue();
     check("the start form has the issue", goal === `${owner}/partway#8`, goal);
     await both("10-start");

@@ -3,17 +3,17 @@
 // secrets are given to and no others. What a run is planned with never has them, as on GitHub: a job is
 // ready, and its environment named, before it has met that environment's rules.
 import { HttpError } from "@githost/lib/http-error";
-import * as DeploymentsSql from "../deployments/deployments-sql.ts";
-import type * as Deployments from "../deployments/deployments.ts";
+import * as AuditActs from "../audit/audit-acts.ts";
+import { MAX_VARIABLES } from "../deployments/deployments-routes.ts";
+import type { Role } from "../repo/actions.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Ci from "./ci.ts";
 import type * as Plans from "./ci-plans.ts";
+import { changeable, environmentOf } from "./ci-environment-values.ts";
 import * as CiEnvironmentVariablesSql from "./ci-environment-variables-sql.ts";
 import * as CiReviewsSql from "./ci-reviews-sql.ts";
 import * as CiSecretsOps from "./ci-secrets-ops.ts";
 
-/** Most variables an environment keeps (GitHub's 100). */
-const MAX_VARIABLES = 100;
 /** Most bytes of all of one environment's (ours, the repository's own cap): what a job is sent is bounded. */
 const MAX_VARIABLES_TOTAL = CiSecretsOps.MAX_VARIABLES_TOTAL;
 /** Most names of each kind that `held` answers, over every environment. */
@@ -26,13 +26,6 @@ const notFound = (what: string): never => {
     message: what + " not found",
   });
 };
-
-const environmentOf = (
-  context: Repo.Context,
-  name: string,
-): Deployments.EnvironmentVal =>
-  DeploymentsSql.selectEnvironment(context.sql, name) ??
-  notFound("environment");
 
 function list(
   context: Repo.Context,
@@ -67,17 +60,20 @@ function get(
   );
 }
 
-/** A create (`rawName` undefined) or an update, as the repository's (CiSecretsOps.writeVariable). */
+/** A create (`rawName` undefined) or an update, by someone whose role here is `role`, as the repository's (CiSecretsOps.writeVariable). */
 function put(
-  context: Repo.Context,
+  access: Repo.ContextAccess,
+  role: Role,
   environment: string,
   rawName: string | undefined,
   write: Ci.VariableWrite,
   now: number,
 ): void {
+  const { context } = access;
   const { sql } = context;
-  context.storage.transactionSync(() => {
-    const env = environmentOf(context, environment);
+  const by = CiSecretsOps.byOf(access);
+  AuditActs.byCaller(access, { now }, () => {
+    const env = changeable(context, environment, role);
     const { environmentId } = env;
     CiSecretsOps.writeVariable(
       {
@@ -87,7 +83,7 @@ function put(
         bytesBesides: (name) =>
           CiEnvironmentVariablesSql.bytesBesides(sql, environmentId, name),
         insert: (name, value) =>
-          CiEnvironmentVariablesSql.insert(sql, env, name, value, now),
+          CiEnvironmentVariablesSql.insert(sql, env, name, value, { now, by }),
         update: (name, to, value) =>
           CiEnvironmentVariablesSql.update(
             sql,
@@ -95,7 +91,7 @@ function put(
             name,
             to,
             value,
-            now,
+            { now, by },
           ),
         whose: "environment",
         most: MAX_VARIABLES,
@@ -108,14 +104,22 @@ function put(
 }
 
 function remove(
-  context: Repo.Context,
+  access: Repo.ContextAccess,
+  role: Role,
   environment: string,
   rawName: string,
+  now: number,
 ): void {
-  const { environmentId } = environmentOf(context, environment);
+  const { context } = access;
   const name = CiSecretsOps.nameOf(rawName, "variable");
-  if (!CiEnvironmentVariablesSql.remove(context.sql, environmentId, name))
-    notFound("variable");
+  const gone = AuditActs.byCaller(access, { now }, () =>
+    CiEnvironmentVariablesSql.remove(
+      context.sql,
+      changeable(context, environment, role).environmentId,
+      name,
+    ),
+  );
+  if (!gone) notFound("variable");
 }
 
 /**

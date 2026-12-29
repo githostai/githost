@@ -22,6 +22,7 @@ Local development enforces neither, so a design that breaks one passes every tes
 - **Each route, queue consumer and alarm declares its number** in its Worker's `src/routes.ts`, with what the calls are. A Worker's limit in production is its largest number plus a quarter (`subrequestLimit` in `config/resources.ts`).
 - **The test serve counts what really happened.** With `GITHOST_COUNT_SUBREQUESTS=1`, `tests/system/subrequests.ts` reads the runtime's own trace, and fails a request that made more calls than its route declares, or matches no route. It fails an alarm over its budget, and a queued message over its own `cost`, too.
 - **Each web page has a ceiling** in `tests/web/budget.ts`, and its count in the `x-githost-web-subrequests` header. The web suite fails a page that goes past it, or that costs more once there's more data.
+- **Opening a web page writes only what's listed** in `tests/web/writes.ts`, each with why. The web suite reads what every page's Durable Object requests wrote, and fails on a write that isn't there. It doesn't see D1, KV or R2.
 
 ### Work no request is waiting for
 

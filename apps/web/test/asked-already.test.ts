@@ -31,6 +31,7 @@ const listed = (agentId: number, saidAt: number): Led["agents"][number] => ({
   inTurn: false,
   asleep: false,
   unstarted: false,
+  noWay: false,
 });
 const still = (
   accountId: number,

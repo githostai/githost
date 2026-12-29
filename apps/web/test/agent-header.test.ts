@@ -177,6 +177,7 @@ void test("one with no session waits for whoever it asked in a message, ended or
         sessions,
         budget: null,
         yourLogin: false,
+        waitsToStart: null,
       },
     });
   for (const head of [having(), having(endedSession)])
@@ -201,6 +202,7 @@ const ended = () =>
         live: undefined,
         budget: null,
         yourLogin: false,
+        waitsToStart: null,
       },
     }),
     { id: 1, login: "ada" },
@@ -230,6 +232,7 @@ void test("written to while asleep, it reads Waking from the message's own time,
           live: { ...asleep, runner, wokenAt },
           budget: null,
           yourLogin: false,
+          waitsToStart: null,
         },
       }),
       { id: 1, login: "ada" },
@@ -261,6 +264,7 @@ void test("Fund… is offered to whoever may fund it, however their browser was 
           live: undefined,
           budget: null,
           yourLogin: false,
+          waitsToStart: null,
         },
       }),
       { id, login: "ada" },
@@ -290,6 +294,7 @@ void test("a window's session, once ended, waits for somebody to type there: no 
         live: undefined,
         budget: null,
         yourLogin: false,
+        waitsToStart: null,
       },
     }),
     { id: 1, login: "ada" },
@@ -334,6 +339,7 @@ void test("an agent whose codespace was deleted didn't fail, and waits for a pre
           live: undefined,
           budget: null,
           yourLogin: false,
+          waitsToStart: null,
         },
       }),
       { id: 1, login: "ada" },
@@ -388,6 +394,7 @@ void test("writing wakes a resting agent for those it answers to, and for the re
             below: null,
           },
           yourLogin: false,
+          waitsToStart: null,
         },
       }),
       { id: 2, login },
@@ -647,6 +654,7 @@ void test("a start that wasn't wanted once its computer was back says why (githo
         live: undefined,
         budget: null,
         yourLogin: false,
+        waitsToStart: null,
       },
     }),
     { id: 1, login: "ada" },
@@ -773,6 +781,7 @@ void test("a start held on its person's codespace says what to do to them, and o
     live: starting,
     budget: null,
     yourLogin: false,
+    waitsToStart: null,
   };
   const head = headerOf(
     facts({ machineHeld: held("sign-in"), sessions }),
@@ -832,6 +841,7 @@ void test("asleep on a computer that's off, its wake waits for as long as that t
           live: s,
           budget: null,
           yourLogin: false,
+          waitsToStart: null,
         },
       }),
       { id: 1, login: "ada" },
@@ -877,6 +887,7 @@ void test("asleep, with whom it asked having written back: it waits for them no 
           live,
           budget: null,
           yourLogin: false,
+          waitsToStart: null,
         },
       }),
       { id: 1, login: "ada" },
@@ -997,6 +1008,7 @@ void test("asked in a turn it's still working on, it's said to work, with what i
           live: { ...live, state },
           budget: null,
           yourLogin: false,
+          waitsToStart: null,
         },
       }),
       { id: 1, login: "ada" },
@@ -1050,6 +1062,7 @@ void test("a start refused once it was written to isn't Waking: the header says 
         live: asleep,
         budget: null,
         yourLogin: false,
+        waitsToStart: null,
       },
     }),
     { id: 1, login: "ada" },
@@ -1092,6 +1105,7 @@ void test("a session its computer won't wake is renewed, and a message sent to i
         live: asleep,
         budget: null,
         yourLogin: false,
+        waitsToStart: null,
       },
     }),
     { id: 1, login: "ada" },
@@ -1122,6 +1136,7 @@ void test("its computer offline, it waits: never waking or failed, and an open p
     live: s,
     budget: null,
     yourLogin: false,
+    waitsToStart: null,
   };
   const head = headerOf(
     facts({
@@ -1170,6 +1185,7 @@ void test("with a goal and never a session, it hasn't started, and says so (gith
     live: undefined,
     budget: null,
     yourLogin: false,
+    waitsToStart: null,
   };
   assert.equal(
     seen({
@@ -1194,6 +1210,7 @@ void test("writing to an agent that has never been at work starts it, and the bo
     live: undefined,
     budget: null,
     yourLogin: false,
+    waitsToStart: null,
   };
   const mine = { ...may, start: true, startAsAdmin: false };
   const said = (over: Partial<HeaderFacts>) =>
@@ -1396,6 +1413,7 @@ void test("its goal not done, only a word from whoever set it or heads its chain
           live,
           budget: null,
           yourLogin: false,
+          waitsToStart: null,
         },
       }),
       { id: 1, login: "ada" },
@@ -1437,6 +1455,7 @@ void test("a review is news until the agent says again that its goal is done (gi
         live,
         budget: null,
         yourLogin: false,
+        waitsToStart: null,
       },
     }).reviewed;
   assert.deepEqual(head("working"), reviewed);
@@ -1470,6 +1489,7 @@ void test("once it says it's done it waits for whoever answers that, and for no 
         live,
         budget: null,
         yourLogin: false,
+        waitsToStart: null,
       },
     }).stands;
   const seenAs = (...of: Parameters<typeof head>) => {
@@ -1502,6 +1522,7 @@ void test("written to just before it stopped with its goal open, it rests, and s
           live: asleep,
           budget: null,
           yourLogin: false,
+          waitsToStart: null,
         },
       }),
       { id: 1, login },

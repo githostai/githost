@@ -246,3 +246,18 @@ void test("a change to an image is told of the tests that run inside it", () => 
     [],
   );
 });
+
+// Both read folders and named them in a way bearing doesn't see: a screenshot in scripts/ reached main (2026-12-29), and
+// a new page didn't bring the test that keeps its name from being a login.
+void test("the web's tests that read whole folders run for a file in one", () => {
+  const repo = join(import.meta.dirname, "../..");
+  const run = (f: string) => bearing(repo, [f]).run;
+  assert.ok(
+    run("scripts/look.ts").includes("apps/web/test/no-capture.test.ts"),
+  );
+  assert.ok(
+    run("apps/web/src/pages/a-new-page.astro").includes(
+      "apps/web/test/routes.test.ts",
+    ),
+  );
+});

@@ -1324,6 +1324,13 @@ class TenantDomain extends DurableObject<Env> {
               StartableOps.bodyOf(await readObject(request)),
             ),
           );
+        if (key === "GET /agents/listing/given")
+          return json(
+            await ListingOps.given(
+              access,
+              ListingOps.issueOf(url.searchParams),
+            ),
+          );
         return key === "GET /agents/listing/rows"
           ? json(
               await ListingOps.rows(

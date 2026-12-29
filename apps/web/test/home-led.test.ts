@@ -766,6 +766,10 @@ void test("one githost has never started is told apart from one that's only quie
   assert.equal(unstarted({ spend }), true);
   // Told what to do and waiting for a sign-in to Claude, it hasn't started either (githost#388).
   assert.equal(unstarted({ ...held("working"), goal: null }), true);
+  // Its home knows that a start of its waits for a way to run, so nothing has to be guessed (githost#1194).
+  const trying = { cause: "no-way-to-run", since: 5, until: null } as const;
+  assert.equal(one({ ...never, trying })?.noWay, true);
+  assert.equal(one({ ...never })?.noWay, false);
   // It ran, spoke, spent or stopped on its goal; or the reader isn't told whether it did.
   assert.equal(unstarted({ spend: { ...spend, spent: 1 } }), false);
   assert.equal(unstarted({ ...held("idle"), goal: null }), false);

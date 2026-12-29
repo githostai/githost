@@ -150,6 +150,47 @@ void describe("a queued message", () => {
     );
     deepStrictEqual(overOf([a]), []);
   });
+
+  void it("isn't held to a call the one before it made in the ms it ended", () => {
+    const a = ran(
+      [20, 22],
+      [
+        { type: "x/y", from: 15, to: 20, cost: 1 },
+        { type: "x/z", from: 20, to: 30, cost: 1 },
+      ],
+    );
+    deepStrictEqual(overOf([a]), []);
+  });
+
+  void it("holds messages that share a ms to what they may make between them", () => {
+    const messages = [
+      { type: "x/y", from: 100, to: 100, cost: 1 },
+      { type: "x/z", from: 100, to: 103, cost: 1 },
+    ];
+    const [within, past] = [
+      ran([100, 100], messages),
+      ran([100, 100, 100], messages),
+    ];
+    deepStrictEqual(overOf([within]), []);
+    deepStrictEqual(
+      holdCount([past]).over.map((e) => [e.invocation, e.bound]),
+      [[past, 1]],
+    );
+  });
+
+  void it("is over where the ones beside it have no room for the call either", () => {
+    const a = ran(
+      [17, 20, 22],
+      [
+        { type: "x/y", from: 15, to: 20, cost: 1 },
+        { type: "x/z", from: 20, to: 30, cost: 1 },
+      ],
+    );
+    deepStrictEqual(
+      holdCount([a]).over.map((e) => [e.invocation, e.bound]),
+      [[a, 1]],
+    );
+  });
 });
 
 /** One of an Account's reads that ask its organization's Tenant once: `GET /runners` or `GET /claude`. */

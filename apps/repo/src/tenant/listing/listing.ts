@@ -14,6 +14,8 @@ import type * as Status from "../status/status.ts";
 
 /** Most rows one page answers. */
 const MAX_PAGE = 100;
+/** The most agents GET /agents/listing/given names. */
+const MAX_GIVEN = 10;
 /**
  * How long ago a session may have ended for its agent's machine to be asked after: somebody in it keeps one on for up to
  * its longest run (the engine's container-life.ts), a day, and an hour more for the asking.
@@ -54,11 +56,14 @@ interface ListingStarted {
   readonly since: number | null;
 }
 
-/** What githost tries again by itself to start it past, since when, and when it next does. */
+/**
+ * What githost tries again by itself to start it past, since when, and when it next does: null where that's once
+ * somebody has given it something to run on (githost#1194).
+ */
 interface ListingTrying {
   readonly cause: Cause;
   readonly since: number;
-  readonly until: number;
+  readonly until: number | null;
 }
 
 interface ListingRun {
@@ -661,7 +666,7 @@ interface ListingRow {
    * Nothing says it's the answer. Withheld as `asks` is.
    */
   readonly wroteBack: ListingWroteBack | null;
-  /** What its live session is on (`owner/name#12`), or null. */
+  /** What its live session is on (`owner/name#12`), or the issue it was started on, while that start waits for a way to run (githost#1194); or null. */
   readonly goal: string | null;
   /** The goal it was set, with its claim and last call; null when none ever was. */
   readonly held: ListingHeldGoal | null;
@@ -674,7 +679,8 @@ interface ListingRow {
    */
   readonly offline: ListingOffline | null;
   /**
-   * Asleep on something that may pass, which githost tries again by itself at `until`: it hasn't stopped, so
+   * Asleep on something that may pass, which githost tries again by itself at `until`, or started with nothing to run
+   * on yet (githost#1194): it hasn't stopped, so
    * `incident` is null. Absent where it isn't so, or isn't known. Withheld as `incident` is.
    */
   readonly trying?: ListingTrying | undefined;
@@ -982,7 +988,7 @@ function tryingOf(v: unknown): ListingTrying | undefined {
   const cause = causeOfWire(field(v, "cause"));
   const since = field(v, "since");
   const until = field(v, "until");
-  return cause !== null && isCount(since) && isCount(until)
+  return cause !== null && isCount(since) && (until === null || isCount(until))
     ? { cause, since, until }
     : undefined;
 }
@@ -1033,6 +1039,7 @@ export {
   ENDED_WITHIN_MS,
   MAX_INCIDENTS,
   MAX_LED,
+  MAX_GIVEN,
   MAX_PAGE,
   MAX_SAID,
   MAX_STARTABLE,

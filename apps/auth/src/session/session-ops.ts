@@ -1070,6 +1070,17 @@ function againstOf(
           cause: session.stopCause,
           failedTurn: session.failedTurn,
         });
+  // Somebody started it since, and there's nothing to run it on: that's what it waits for, whatever ended the last one.
+  const waits =
+    open === undefined ? WaitingStartSql.selectHere(sql)[0] : undefined;
+  if (waits !== undefined && !spent)
+    return {
+      stopped: null,
+      trying: { cause: "no-way-to-run", since: waits.at, until: null },
+      retries: false,
+      spent,
+      newest: session,
+    };
   if (ending === null && spent)
     return {
       stopped: {
@@ -1337,10 +1348,7 @@ function recordRun(
       answered: answered?.account ?? null,
       answeredAt: answered?.at ?? null,
       waits: (rest ?? restOfLast(context, compact))?.as === "waiting",
-      goal:
-        live === undefined || live.goal === null
-          ? null
-          : Session.goalKey(live.goal),
+      goal: toldGoal(context, live, trying),
       // On a computer that's offline it waits, and isn't stopped.
       stopped: offline === null ? stopped : null,
       offline,
@@ -1359,6 +1367,26 @@ function recordRun(
     now,
   );
   StreamOps.scheduleRecorded(context, now);
+}
+
+/**
+ * What its home hears it's on: its live session's goal, or the issue a start of its that waits was pressed on, so that
+ * issue's page names it (githost#1194). What a waiting start was asked in words stays here until it begins.
+ */
+function toldGoal(
+  context: Account.Context,
+  live: Session.Val | undefined,
+  trying: Ingest.AccountRunEvent["trying"] | null,
+): string | null {
+  const goal =
+    live !== undefined
+      ? live.goal
+      : trying?.cause === "no-way-to-run"
+        ? (WaitingStartSql.selectAsked(context.sql)?.body.goal ?? null)
+        : null;
+  return goal === null || (live === undefined && !("number" in goal))
+    ? null
+    : Session.goalKey(goal);
 }
 
 /** Told by what else its rest says: what it started, and when it wakes. */
@@ -5428,12 +5456,15 @@ async function pickRunner(
     if (picked.startWaits !== true) {
       // Its owner forgot what waited of this kind: this one had taken its place there.
       WaitingStartSql.endKindHere(context.sql, ask.start.kind, ask.start.at);
+      WaitingStartQueue.told(context.sql);
       throw refused;
     }
     requireWaitsStill(context, agent, ask.start);
     // Tried again, it's here already, or was called off while its owner looked.
-    if (ask.start.waited === undefined)
+    if (ask.start.waited === undefined) {
       WaitingStartSql.putHere(context.sql, ask.start, asked);
+      WaitingStartQueue.told(context.sql);
+    }
     const { status, type, message } = refused;
     throw new StartWaits({ status, type, message });
   }
