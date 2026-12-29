@@ -121,7 +121,9 @@ What that means for each way a site goes online:
 
 - **A host that watches your repository on GitHub,** such as Vercel, Netlify or Cloudflare, goes on watching it there, and
   hears of each merge through the mirror. It doesn't hear of pull requests here, so it makes no previews of them.
-- **GitHub Pages** goes on serving what's on GitHub. githost has nothing like it yet.
+- **GitHub Pages** goes on serving what's on GitHub. githost has nothing like it yet. The workflow that publishes there came
+  here too, and the job in it that uses GitHub's Pages actions fails before it starts and says so.
+  [Turn the workflow off here](../using/ci.md#turn-a-workflow-off).
 - **A workflow that deploys** goes on running on GitHub, with its secrets there. It came here along with your files too, and
   its secrets didn't, so here it runs without them and usually fails. [Turn it off here](../using/ci.md#turn-a-workflow-off) while the
   mirror is on. Don't add its secrets here, or both would put the site online.

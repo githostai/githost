@@ -581,12 +581,18 @@ describe("what a job is handed", () => {
       ],
       shadowed: ["SHARED"],
       everyKey: false,
+      // What it names and isn't given, for its runner to say.
+      unset: ["AGENTS_ONLY"],
     });
     expect(every?.keys.map((k) => k.name).sort()).toEqual([
       "DEPLOY_TOKEN",
       "UNNAMED",
     ]);
-    expect(every).toMatchObject({ shadowed: ["SHARED"], everyKey: true });
+    expect(every).toMatchObject({
+      shadowed: ["SHARED"],
+      everyKey: true,
+      unset: [],
+    });
     // Nothing a job is handed is a key's value.
     expect(JSON.stringify(w.started)).not.toContain("made-up-");
     // Each job's row is in the keys object until its stop ends it.

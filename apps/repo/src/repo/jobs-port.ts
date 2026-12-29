@@ -28,6 +28,8 @@ interface JobsJob {
   readonly secrets: { readonly [name: string]: string };
   /** It has every secret its run may have, since the file doesn't say which it uses. */
   readonly allSecrets: boolean;
+  /** The secrets it names that nothing here gives it, so they're empty: none for a run that's given none on purpose. */
+  readonly unset: readonly string[];
   /**
    * The Container size its `runs-on` names, undefined for the default. Its object starts the Container
    * at that size and takes it off before its runner sees the job.

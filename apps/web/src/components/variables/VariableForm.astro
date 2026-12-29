@@ -1,0 +1,43 @@
+---
+/**
+ * The form that adds or changes a variable, a repository's or one of its environments' (lib/ci/variables-form.ts).
+ * It posts to `back`, the list it came from.
+ */
+import Button from "../Button.astro";
+import Flash from "../Flash.astro";
+import type { VariableFormView } from "../../lib/ci/variables-form";
+
+interface Props {
+  form: VariableFormView;
+  back: string;
+  environment: string | undefined;
+}
+const { form, back, environment } = Astro.props;
+---
+<section class="set-sec" aria-labelledby="set-h" id="set">
+  <h2 id="set-h">{form.was !== undefined ? `Update ${form.was}` : "New variable"}</h2>
+  <form method="post" action={back} class="set-sheet">
+    <div class="set-body">
+      {form.refused !== undefined && <Flash variant="danger" title="Couldn't save." focus>{form.refused.why}</Flash>}
+      {form.was !== undefined && <input type="hidden" name="was" value={form.was} />}
+      <div class="field">
+        <label for="set-name">Name</label>
+        <input id="set-name" name="name" type="text" class="mono vf-name" required maxlength="255" pattern="[A-Za-z_][A-Za-z0-9_]*" title="Letters, digits and underscores, not starting with a digit" autocomplete="off" autocapitalize="characters" spellcheck="false" value={form.name} aria-describedby="set-name-hint" />
+        <span class="hint" id="set-name-hint">Letters, digits and underscores, kept in capitals. A {environment === undefined ? "workflow" : `job that deploys to ${environment}`} reads it as <code>{"${{ vars.NAME }}"}</code>.</span>
+      </div>
+      <div class="field">
+        <label for="set-value">Value</label>
+        {/* A textarea drops its first line break, so a value that starts with one gets another. */}
+        <textarea id="set-value" name="value" class="mono" rows="4" autocomplete="off" spellcheck="false" aria-describedby="set-value-hint">{form.value.startsWith("\n") ? `\n${form.value}` : form.value}</textarea>
+        <span class="hint" id="set-value-hint">At most 48 KB. Anyone with a role in this repository can read it, and logs show it.</span>
+      </div>
+    </div>
+    <div class="set-foot">
+      <Button href={back}>Cancel</Button>
+      <Button type="submit" variant="primary" name="action" value="save">{form.was !== undefined ? "Save" : "Add variable"}</Button>
+    </div>
+  </form>
+</section>
+<style>
+  .vf-name { text-transform: uppercase; }
+</style>
