@@ -1127,6 +1127,36 @@ const DEPLOYMENT_CALLS: readonly (readonly [
   ],
   [
     "GET",
+    R_ + "/environments/:environment_name/variables",
+    PIN_ + "/environments/production/variables",
+    undefined,
+  ],
+  [
+    "POST",
+    R_ + "/environments/:environment_name/variables",
+    PIN_ + "/environments/production/variables",
+    { name: "REGION", value: "eu" },
+  ],
+  [
+    "GET",
+    R_ + "/environments/:environment_name/variables/:name",
+    PIN_ + "/environments/production/variables/REGION",
+    undefined,
+  ],
+  [
+    "PATCH",
+    R_ + "/environments/:environment_name/variables/:name",
+    PIN_ + "/environments/production/variables/REGION",
+    { value: "us" },
+  ],
+  [
+    "DELETE",
+    R_ + "/environments/:environment_name/variables/:name",
+    PIN_ + "/environments/production/variables/REGION",
+    undefined,
+  ],
+  [
+    "GET",
     R_ + "/actions/runs/:run_id/pending_deployments",
     PIN_ + "/actions/runs/1/pending_deployments",
     undefined,
@@ -6595,6 +6625,11 @@ describe("each route's subrequest bound", () => {
       "GET /environments/:environment_name/secrets/:secret_name": CALLER + 2,
       "PUT /environments/:environment_name/secrets/:secret_name": CALLER + 2,
       "DELETE /environments/:environment_name/secrets/:secret_name": CALLER + 2,
+      "GET /environments/:environment_name/variables": CALLER + 2,
+      "POST /environments/:environment_name/variables": CALLER + 2,
+      "GET /environments/:environment_name/variables/:name": CALLER + 2,
+      "PATCH /environments/:environment_name/variables/:name": CALLER + 2,
+      "DELETE /environments/:environment_name/variables/:name": CALLER + 2,
     });
     expect(
       Object.fromEntries(

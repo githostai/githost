@@ -2807,6 +2807,51 @@ const REST_ROUTES: readonly Route[] = [
   {
     aspect: "rest",
     method: "GET",
+    path: "/api/v3/repos/:owner/:repo/environments/:environment_name/variables",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "GitHub's {total_count, variables} of an environment, which only a job that deploys there gets, with their values (variables:read, and a role here): the repository (1), the Repo (1).",
+  },
+  {
+    aspect: "rest",
+    method: "POST",
+    path: "/api/v3/repos/:owner/:repo/environments/:environment_name/variables",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "{name, value}: create one, as gh variable set --env does (variables:write). 201; 409 when it exists; 404 for no such environment; 422 past 48 KB, 100 variables or 256 KB in all: the repository (1), the Repo (1).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/repos/:owner/:repo/environments/:environment_name/variables/:name",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "One of an environment's variables (variables:read, and a role here): the repository (1), the Repo (1).",
+  },
+  {
+    aspect: "rest",
+    method: "PATCH",
+    path: "/api/v3/repos/:owner/:repo/environments/:environment_name/variables/:name",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "{name?, value?}: update or rename an environment's variable (variables:write). 204; 404, 409 onto another, 422 as a create's: the repository (1), the Repo (1).",
+  },
+  {
+    aspect: "rest",
+    method: "DELETE",
+    path: "/api/v3/repos/:owner/:repo/environments/:environment_name/variables/:name",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "Delete an environment's variable (variables:write). 204: the repository (1), the Repo (1).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
     path: "/api/v3/repos/:owner/:repo/actions/runs/:run_id/pending_deployments",
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 4,

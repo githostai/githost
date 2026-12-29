@@ -2584,6 +2584,10 @@ describe("the record of who changed whether a repository can be reached", () => 
         q.exec(
           "INSERT INTO ci_variables (name, value, created_at, updated_at) VALUES ('REGION', 'eu', 1, 1)",
         );
+        q.exec(
+          "INSERT INTO ci_environment_variables (environment_id, environment, name, value, created_at, updated_at) " +
+            "VALUES (1, 'production', 'REGION', 'us', 1, 1)",
+        );
         q.exec("INSERT INTO ci_lends (id, allowed) VALUES (1, 1)");
         q.exec("INSERT INTO auto_add_projects (project_id) VALUES (7)");
         q.exec(
@@ -2599,7 +2603,7 @@ describe("the record of who changed whether a repository can be reached", () => 
     expect(await (await left(OWNER)).json()).toEqual({
       hooks: 1,
       secrets: 2,
-      variables: 1,
+      variables: 2,
       bypassRules: 1,
     });
     // Someone who only writes here can't; nor can the owner while a run is unfinished.
@@ -2625,7 +2629,9 @@ describe("the record of who changed whether a repository can be reached", () => 
           .exec<{ n: number }>("SELECT count(*) AS n FROM ci_secrets")
           .one().n,
         variables: q
-          .exec<{ n: number }>("SELECT count(*) AS n FROM ci_variables")
+          .exec<{ n: number }>(
+            "SELECT (SELECT count(*) FROM ci_variables) + (SELECT count(*) FROM ci_environment_variables) AS n",
+          )
           .one().n,
         adding: q
           .exec<{ n: number }>("SELECT count(*) AS n FROM auto_add_projects")
