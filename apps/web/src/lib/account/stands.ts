@@ -13,7 +13,12 @@ import {
   type Stands,
 } from "@githost/lib/standing";
 import type { AgentSession, Budget } from "../sessions";
-import { didntStart, restingSince, workingSince } from "./agent-state.ts";
+import {
+  calledOff,
+  didntStart,
+  restingSince,
+  workingSince,
+} from "./agent-state.ts";
 import type { HeldShown } from "./agent-header";
 import type { LostComputer } from "./away-computer";
 import type { AgentHalt } from "./profile";
@@ -203,8 +208,10 @@ function sessionOf(a: AccountRead): StandingFacts["session"] {
   const live = sessions?.live;
   if (wakingSince !== null) return { state: "starting", since: wakingSince };
   if (live === undefined) {
-    if (neverRan) return { state: "never", since: null };
     const newest = sessions?.newest;
+    if (newest !== undefined && calledOff(newest))
+      return { state: "unbegun", since: newest.endedAt, calledOff: true };
+    if (neverRan) return { state: "never", since: null };
     return {
       state: newest !== undefined && didntStart(newest) ? "unbegun" : "none",
       since: newest?.endedAt ?? null,
