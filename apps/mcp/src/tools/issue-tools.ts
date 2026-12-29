@@ -1896,7 +1896,7 @@ const comment: Tool = {
   purpose: COLLAB_PURPOSE,
   otherPurposes: [ASKS_PURPOSE],
   // The directory batch, the comment (twice where it isn't answered), the thread settled or, of what it asks,
-  // the agent's account told or its goal read (asks-kit.ts), and one upload an image.
+  // the agent's account told (asks-kit.ts), and one upload an image.
   bound: 4 + MAX_IMAGES,
   write: true,
   tells: true,
@@ -2005,7 +2005,7 @@ const comment: Tool = {
         gone.words +
         waiting.words +
         assigned.words +
-        (await standsWords(ctx, asks, mentioned.mentions ?? [], said)) +
+        standsWords(ctx, asks, mentioned.mentions ?? [], said) +
         keyWords(ctx, said, mendComment(full, made.commentId), full),
     );
   },

@@ -18,15 +18,15 @@ it("finds the sentence that asks for something to be confirmed, as it was writte
     ],
     [
       "Judgment calls, for review:\n\n- **Gift card** (`kind: gift`) uses 19%.\n- Another",
-      "Judgment calls, for review: Gift card (`kind: gift`) uses 19%.",
+      "Gift card (`kind: gift`) uses 19%.",
     ],
     [
       "### Choices to confirm:\n- The currency sign is `$`.",
-      "Choices to confirm: The currency sign is `$`.",
+      "The currency sign is `$`.",
     ],
     [
       "Choices to check:\n- The gift card (kind `gift`) gets 19%.",
-      "Choices to check: The gift card (kind `gift`) gets 19%.",
+      "The gift card (kind `gift`) gets 19%.",
     ],
     [
       "All pages build. One thing to check before merging: terracotta can crack in hard frost.",
@@ -92,8 +92,8 @@ it("finds each thing that's asked: every item of a list, an open question, and w
     [
       "Judgement calls to check:\n- `seed-catalog` is `kind: books`, so it gets 7%.\n  Its kind says so.\n- Gift card and bird feeder (`gift`, `other`) get the general 19%.\n\nScreenshots: list page.\n- Not one of them",
       [
-        "Judgement calls to check: `seed-catalog` is `kind: books`, so it gets 7%.",
-        "Judgement calls to check: Gift card and bird feeder (`gift`, `other`) get the general 19%.",
+        "`seed-catalog` is `kind: books`, so it gets 7%.",
+        "Gift card and bird feeder (`gift`, `other`) get the general 19%.",
       ],
     ],
     [
@@ -110,10 +110,7 @@ it("finds each thing that's asked: every item of a list, an open question, and w
     ],
     [
       "## Open questions\n\n1. Are gift cards taxed?\n2. Is the catalog a book?",
-      [
-        "Open questions: Are gift cards taxed?",
-        "Open questions: Is the catalog a book?",
-      ],
+      ["Are gift cards taxed?", "Is the catalog a book?"],
     ],
     [
       "Please confirm the 7%.\n\nPlease confirm the 7%. Please check the phone number.",
