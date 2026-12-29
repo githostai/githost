@@ -46,6 +46,9 @@ interface Props {
   /** The owner's issue types that can be set (an organization's; none for a person's repository). */
   types?: { name: string; description: string | null }[];
   assignees: User[];
+  /** The form that makes a new agent and starts it on this, for whoever may make one that writes here. It shows while
+   *  no agent is on it: somebody who has none finds nobody else to assign (githost#1180). */
+  newAgent?: string | undefined;
   /** Come to assign somebody: that menu is open. */
   assigning?: boolean;
   /** The agents assigned it that haven't said they're on it: each says beside its name whether it has read it. */
@@ -61,7 +64,7 @@ interface Props {
    *  page gets a MenuFilter that searches the server, and opens when a filter is set. */
   menus?: Partial<Record<"labels" | "milestones" | "assignees", { total: Tally; q: string }>>;
 }
-const { repo, issue, labels, milestones, types = [], family = false, dependencies, refusedDep = null, assignees, can, whySaid = false, pull = false, place = "side", menus = {}, asked = [], away = [], assigning = false } = Astro.props;
+const { repo, issue, labels, milestones, types = [], family = false, dependencies, refusedDep = null, assignees, newAgent, can, whySaid = false, pull = false, place = "side", menus = {}, asked = [], away = [], assigning = false } = Astro.props;
 const top = place === "top";
 const id = (s: string) => (top ? `top-${s}` : s);
 // A menu filters on the server once it has more than one page, or while a filter is in force.
@@ -109,6 +112,7 @@ const people = [...assignees, ...issue.assignees.filter((a) => !assignees.some((
         </form>
       </details>
     )}
+    {newAgent !== undefined && !top && !issue.assignees.some((a) => a.login.includes("/")) && <p class="small"><a href={newAgent}>Start a new agent on it</a></p>}
   </Sec>
   <Sec class="side-sec facts-sec" aria-labelledby={top ? undefined : id("side-labels")} data-live-part={top ? undefined : "side-labels"}>
     <h2 id={id("side-labels")} class="side-h">Labels</h2>

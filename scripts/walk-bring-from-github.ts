@@ -333,6 +333,15 @@ export default async function walk(w: Walk): Promise<void> {
       await page.goto(`${base}/${owner}/${name}`);
       await both(`7-front-${name}`);
     }
+    // From the issue itself, by somebody who has read it.
+    await page.goto(`${base}/${owner}/partway/issues/7`);
+    await both("8-issue", true);
+    await push(page.getByRole("link", { name: "Start a new agent on it" }));
+    await page.getByText("It's for").waitFor();
+    check(
+      "the new agent is for the issue they read",
+      new URL(page.url()).searchParams.get("issue") === `${owner}/partway#7`,
+    );
     await page.goto(`${base}/${owner}/partway/import`);
     await push(
       page.getByRole("link", { name: /^Give #\d+ to an agent/ }).first(),
