@@ -91,12 +91,12 @@ export function toConfirm(text: string): readonly string[] {
       found.add(cut(bare(line)));
       continue;
     }
+    // Without the heading, which would take the first words of each line on a phone, right under "before you merge".
     if (HEADS.test(head) || OPEN_HEAD.test(head)) {
       for (const item of itemsAfter(lines, i)) {
         listed.add(item);
         const said = bare(lines[item] ?? "");
-        if (!/^(?:none|nothing|n\/a)\b/iu.test(said))
-          found.add(cut(bare(line).replace(/:$/u, "") + ": " + said));
+        if (!/^(?:none|nothing|n\/a)\b/iu.test(said)) found.add(cut(said));
       }
     }
     // A sentence ends where the next begins with a capital, so "incl. 19%" is inside one.

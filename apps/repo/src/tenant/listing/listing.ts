@@ -88,8 +88,8 @@ interface ListingRun {
   /** With no live session (`none`): its newest ended session, the run that ended. Null otherwise. */
   readonly last: string | null;
   /**
-   * That one went with its codespace before a conversation began in it, so the agent didn't start. Absent where one
-   * began, and where its Account hasn't said since it could.
+   * That one went with its codespace before a conversation began in it, or was called off, which `cause` says, so the agent
+   * didn't start. Absent where one began, and where its Account hasn't said since it could.
    */
   readonly unbegun?: true | undefined;
 }
@@ -138,6 +138,13 @@ const LED_SCAN = 20;
 
 /** How many of the agents below one, of those with a session up, Home's read looks at for whether any is at work. */
 const TEAM_LOOK = 30;
+/**
+ * How long after its turn a command an agent left running counts as its work, to whoever it answers to. A test run and a
+ * web server look the same, and a server left up all night would keep its lead from ever reading as having left off: a
+ * lead said to have stopped once too often costs a look, and one never said to costs the night (githost#1130). It's as long
+ * as githost's own machines keep an app up (WAITING_SECS in crates/githostd/src/harness.rs).
+ */
+const LEFT_RUNNING_MS = 30 * 60_000;
 /** Agents stopped with their goal not done whose teams one page of rows is told of: each reads at most TEAM_LOOK + 2 rows. */
 const TEAMS_LISTED = 20;
 
@@ -346,7 +353,7 @@ interface ListingAskedFor {
   readonly youSetAt?: number | undefined;
 }
 
-/** Whether any agent below `accountId` is in a turn or starting; null where none is among the TEAM_LOOK looked at, of more with a session up. */
+/** Whether any agent below `accountId` is in a turn, starting, or for LEFT_RUNNING_MS after a turn with a command or helper of its own still running; null where none is among the TEAM_LOOK looked at, of more with a session up. */
 interface ListingTeam {
   readonly accountId: number;
   readonly working: boolean | null;
@@ -1054,6 +1061,7 @@ export {
   FINISHED_SCAN,
   KEEPS_FINISHED_MS,
   LED_SCAN,
+  LEFT_RUNNING_MS,
   QUIET_MS,
   RESTS_ON_WORD_MS,
   TEAM_LOOK,

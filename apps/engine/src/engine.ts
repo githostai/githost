@@ -1948,7 +1948,22 @@ export type Job =
       /** Bytes expected, as GitHub states them: what the disk needs room for. */
       coming: number;
       tokens: Pick<TokensRule, "allow" | "report">;
+      /** The pull requests whose commits to bring, in place of the branches and tags: at most MAX_FETCHED_PULLS. */
+      pulls?: readonly FetchedPull[] | undefined;
     };
+
+/** Most pull requests one fetch brings (fetch.rs MAX_PULLS). */
+export const MAX_FETCHED_PULLS = 5000;
+
+/** A pull request's commits, as GitHub's API gave them. */
+export interface FetchedPull {
+  number: number;
+  head: string;
+  /** The commit it was compared with. */
+  base: string;
+  /** The commit its merge made, where it was merged. */
+  merged?: string | undefined;
+}
 
 /** A branch or tag fetched, as the other host listed it. */
 export interface FetchedRef {
@@ -2010,6 +2025,11 @@ export type FetchResult =
       listed_at: number;
       /** githost's own tokens in it that push protection let through: to be revoked. */
       tokens: TokensFound[];
+      /**
+       * For a fetch of pull requests: the numbers of those whose commits are all here now, in this pack or one listed
+       * before it. Some can be even when nothing was `stored`.
+       */
+      whole?: number[] | undefined;
     }
   | {
       why: FetchWhy;

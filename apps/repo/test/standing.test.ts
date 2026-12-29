@@ -167,6 +167,14 @@ describe("how an agent stands, from its row", () => {
     expect(says({ run: { ...gone, unbegun: true }, held: null })[0]).toBe(
       "Didn't start",
     );
+    for (const cause of ["stopped", "called-off"] as const) {
+      expect(
+        says({ run: { ...gone, unbegun: true, cause }, held: null })[0],
+      ).toBe("Called off");
+      expect(says({ run: { ...gone, cause }, held: null })[0]).toBe(
+        "Session ended",
+      );
+    }
   });
 
   it("waits for a place while its machine is queued, and a list alone says so", () => {

@@ -39,6 +39,7 @@ import {
 } from "./egress-auth.ts";
 import { PARTS_MAX } from "./flight-bounds.ts";
 import {
+  MAX_FETCHED_PULLS,
   ENGINE_CUT_TYPE,
   JOB_LOST,
   jobDeadlineMs,
@@ -52,6 +53,7 @@ import {
   SEARCH_MAX_SEGMENTS,
 } from "./engine.ts";
 import type {
+  FetchedPull,
   CheckResult,
   NameCounts,
   ReachesResult,
@@ -300,6 +302,22 @@ const SEGMENT_KEY = /^search\/[^/]+\/[A-Za-z0-9-]+\.seg$/;
 const SEGMENT_PREFIX = /^search\/[^/]+\/[A-Za-z0-9-]+$/;
 const count = (n: unknown): n is number =>
   typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
+/** What a fetch of pull requests is asked for (engine.ts FetchedPull). */
+const isFetchedPulls = (v: unknown): v is FetchedPull[] =>
+  Array.isArray(v) &&
+  v.length <= MAX_FETCHED_PULLS &&
+  v.every((p: unknown) => {
+    if (typeof p !== "object" || p === null) return false;
+    const of = (name: string): unknown => Reflect.get(p, name);
+    const isOid = (id: unknown): boolean =>
+      typeof id === "string" && OID.test(id);
+    return (
+      count(of("number")) &&
+      isOid(of("head")) &&
+      isOid(of("base")) &&
+      (of("merged") === undefined || isOid(of("merged")))
+    );
+  });
 /** A manifest's segment of `repo`'s index. */
 const isSegment = (x: unknown, repo: string): x is SearchSegment => {
   if (typeof x !== "object" || x === null) return false;
@@ -677,6 +695,9 @@ function jobOf(raw: unknown, v: Verified): Job {
         return bad("A fetch's limits are whole numbers");
       const tokens = tokensRuleOf(get("tokens"));
       if (tokens === undefined) return bad("A fetch carries a tokens rule");
+      const pulls = get("pulls");
+      if (pulls !== undefined && !isFetchedPulls(pulls))
+        return bad("A fetch's pull requests are numbers and commits");
       return {
         kind,
         repoId,
@@ -686,6 +707,7 @@ function jobOf(raw: unknown, v: Verified): Job {
         seconds,
         coming,
         tokens: { allow: tokens.allow, report: tokens.report },
+        ...(pulls === undefined ? {} : { pulls }),
       };
     }
     default:
@@ -1614,6 +1636,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
                           coming: job.coming,
                           tokens_allow: job.tokens.allow,
                           tokens_report: job.tokens.report,
+                          pulls: job.pulls,
                         },
                         fetch: job,
                       }

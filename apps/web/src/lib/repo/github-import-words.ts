@@ -1,4 +1,5 @@
 // A copy from GitHub in words: what came, what didn't and why, and why one stopped.
+import { formatBytes } from "@githost/lib/plan-config";
 import type * as GithubImport from "@githost/repo/github-import";
 
 /** GitHub's form for a token that can read a project and change nothing, filled in. */
@@ -11,7 +12,7 @@ const NUMBER = new Intl.NumberFormat("en-US");
 export const count = (n: number, one: string, many = one + "s"): string =>
   `${NUMBER.format(n)} ${n === 1 ? one : many}`;
 
-type List = GithubImport.View["list"];
+type List = Exclude<GithubImport.View["list"], "threads">;
 
 const CAME: Readonly<Record<List, readonly [string, string]>> = {
   issues: ["issue", "issues"],
@@ -41,6 +42,21 @@ export const cameWords = (came: GithubImport.View["came"]): readonly string[] =>
     const n = came[list] ?? 0;
     return n === 0 ? [] : [count(n, ...CAME[list])];
   });
+
+/**
+ * Which conversations on lines were resolved on GitHub, in a line: undefined where there's nothing to say. GitHub tells
+ * only somebody with a token.
+ */
+export const resolvedWords = (
+  came: GithubImport.View["came"],
+): string | undefined =>
+  (came["line-comments"] ?? 0) === 0
+    ? undefined
+    : came.threads === undefined
+      ? "This copy didn't find out which conversations on lines were resolved on GitHub, so none of them is marked. GitHub tells only a copy that has a token."
+      : came.threads === 0
+        ? undefined
+        : `${count(came.threads, "conversation")} on lines of code ${came.threads === 1 ? "was" : "were"} resolved on GitHub, and marked so here.`;
 
 /** Vercel, having put nothing online for this long, may not be the site's host any more. GitHub Pages goes on serving. */
 const LATELY_MS = 366 * 24 * 60 * 60_000;
@@ -102,10 +118,15 @@ export const readingWords = ({
   list,
   reviewed = 0,
   came,
-}: Pick<GithubImport.View, "list" | "reviewed" | "came">): string =>
-  list === "reviews"
-    ? `Reading reviews: ${NUMBER.format(reviewed)} of ${count(came.pulls ?? 0, ...CAME.pulls)} done`
-    : `Reading ${CAME[list][1]}`;
+  commits,
+}: Pick<GithubImport.View, "list" | "reviewed" | "came" | "commits">): string =>
+  commits?.state === "coming"
+    ? "Fetching closed pull requests' commits"
+    : list === "reviews"
+      ? `Reading reviews: ${NUMBER.format(reviewed)} of ${count(came.pulls ?? 0, ...CAME.pulls)} done`
+      : list === "threads"
+        ? "Finding out which comments on lines were resolved"
+        : `Reading ${CAME[list][1]}`;
 
 /**
  * What follows when a copy goes on after GitHub's limit. A large project meets the limit more than once, and one time
@@ -167,6 +188,11 @@ const MISSED: Readonly<
     "comments on pull requests",
     "Each is on a pull request that's only on GitHub, or that GitHub no longer lists.",
   ],
+  threads: [
+    "conversation on lines of code",
+    "conversations on lines of code",
+    "GitHub didn't say which of them were resolved, so they show as open. What was said in each is here.",
+  ],
   "no-issue": [
     "comment without its issue",
     "comments without their issues",
@@ -221,6 +247,7 @@ const MISSED_ORDER = [
   "release-files",
   "taken",
   "unread",
+  "threads",
   "assignees",
   "reactions",
 ] as const;
@@ -265,6 +292,45 @@ export const missedInTwo = (
   ),
 });
 
+/** What closed pull requests' commits take of the owner's storage, in a line: undefined where they take nothing. */
+export const commitsTake = (
+  commits: GithubImport.View["commits"],
+): string | undefined =>
+  commits === undefined || commits.bytes === 0
+    ? undefined
+    : `Closed pull requests' commits: ${formatBytes(commits.bytes)}.`;
+
+const COMMITS_LEFT: Readonly<
+  Record<NonNullable<GithubImport.Commits["why"]>, string>
+> = {
+  "no-room":
+    "They'd have taken the account that pays for this repository past 80% of its plan's storage, so they stayed on GitHub.",
+  "too-large":
+    "With them, this repository would be larger than githost can open.",
+  trouble: "They couldn't be fetched, after several tries.",
+  removal:
+    "A commit was removed here for good, and one of them could bring it back.",
+  refused: "Too many of them hold something that can't be taken here.",
+};
+
+/** The closed pull requests whose commits stayed on GitHub, once the copy is past them. */
+export const commitsLeft = (
+  commits: GithubImport.View["commits"],
+): readonly Missed[] =>
+  commits === undefined || commits.state === "coming" || commits.left === 0
+    ? []
+    : [
+        {
+          what: `Commits of ${count(commits.left, "closed pull request")}`,
+          why: `${
+            commits.why === undefined
+              ? "GitHub no longer has all of them, or something in them can't be taken here."
+              : COMMITS_LEFT[commits.why]
+          } What was said on each is here, with a link to its changes there.`,
+          short: `commits of ${count(commits.left, "closed pull request")}`,
+        },
+      ];
+
 /** That something didn't come, in a line, by the most telling of it: undefined where all of it came. */
 export const missingLine = (
   missed: GithubImport.View["missed"],
@@ -303,11 +369,11 @@ const ORDER: readonly List[] = [
 export const unreadYet = (
   copied: Pick<GithubImport.View, "came" | "list" | "stopped">,
 ): Missed => {
-  const lists = ORDER.slice(ORDER.indexOf(copied.list)).map(
-    (list) => CAME[list][1],
-  );
+  // Past the comments on lines, and only finding out which were resolved.
+  const list = copied.list === "threads" ? "releases" : copied.list;
+  const lists = ORDER.slice(ORDER.indexOf(list)).map((list) => CAME[list][1]);
   const all = new Intl.ListFormat("en-US").format(lists);
-  const begun = (copied.came[copied.list] ?? 0) > 0;
+  const begun = (copied.came[list] ?? 0) > 0;
   return {
     what: begun
       ? `The rest of the ${all}`
@@ -328,6 +394,8 @@ export const whyStopped = (
   stopped: NonNullable<GithubImport.View["stopped"]>,
 ): string =>
   (stopped === "forbidden" || stopped === "not-found") &&
+  // GitHub refusing that never stops a copy.
+  list !== "threads" &&
   (code === undefined || code.state === "here")
     ? `GitHub doesn't show githost the ${CAME[list][1]}. Going on takes a token for this project that may read its contents, issues and pull requests.`
     : STOPPED[stopped];

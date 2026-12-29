@@ -545,6 +545,13 @@ function needsRow(
       (led?.goal != null && led.goal.state !== "says_done"))
   )
     return null;
+  // And that a start they called off doesn't wait: said to wait still, "Its page says what to do" stood under "Done" (githost#1156).
+  if (
+    (a.why === "computer" || a.why === "codespace") &&
+    led !== undefined &&
+    led.ask === null
+  )
+    return null;
   const ask = led?.ask ?? null;
   const held =
     led === undefined || ask === null || ask.machine === null
