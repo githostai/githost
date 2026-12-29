@@ -325,7 +325,10 @@ const READ_ONLY_WHEN_ARCHIVED: ReadonlySet<Action> = new Set<Action>([
   "issues:write",
   "issues:triage",
   "pulls:write",
+  "pulls:comment",
+  "pulls:label",
   "pulls:triage",
+  "labels:triage",
   "pulls:judge",
   "pulls:review",
   "pulls:merge",
@@ -825,12 +828,15 @@ function checkGrantVersion(f: CanFacts): void {
 
 /** The first permission the action needs that `have` lacks, as `perm:level`, or null. */
 function missingPermission(rule: ActionRule, have: CanPerms): string | null {
-  for (const [perm, level] of rule.token) {
+  const lacks = ([perm, level]: ActionRule["token"][number]): boolean => {
     const h = have[perm];
-    if (h === undefined || h === "none" || (level === "write" && h !== "write"))
-      return `${perm}:${level}`;
-  }
-  return null;
+    return (
+      h === undefined || h === "none" || (level === "write" && h !== "write")
+    );
+  };
+  if (rule.or !== undefined && !rule.or.some(lacks)) return null;
+  const missing = rule.token.find(lacks);
+  return missing === undefined ? null : missing.join(":");
 }
 
 /** A refusal by what the caller's credential leaves out, and which credential it is. */
@@ -2011,7 +2017,9 @@ async function canAs(
       lacks.message,
       lacks.hint,
       lacks.code,
-      acceptedPermissions([rule.token]),
+      acceptedPermissions(
+        rule.or === undefined ? [rule.token] : [rule.token, rule.or],
+      ),
     );
   if (f.stopped !== null) checkStopped(f, f.stopped, action, params);
   const through =

@@ -241,8 +241,8 @@
     "a commit its agent put on main says what its goal was, in the words it was set in, to whoever may read its goals: signed out or passing by, there's not a word of them",
     "an agent's goal that's an issue in a private repository is named on its commit's page only to whoever can read that one: its organization's other owner reads neither the name nor the brief",
     "compare highlights a diff as escaped text: markup in a blob stays text",
-    "page /acceptance/atlas/commit/f340e054d30dbbfee85c8cb5226fa82d65f7946b renders CI and is axe-clean",
-    "page /acceptance/atlas/commit/f340e054d30dbbfee85c8cb5226fa82d65f7946b renders real data and is axe-clean",
+    "page /acceptance/atlas/commit/44e98a9f4d14329a61d9223de2a62435c58684bf renders CI and is axe-clean",
+    "page /acceptance/atlas/commit/44e98a9f4d14329a61d9223de2a62435c58684bf renders real data and is axe-clean",
     "search: Repositories, Commits and Issues tabs show results, axe-clean",
     "signed out: a public repository's pages read, with nothing about the viewer or its people; private reads as missing; writes and people sign in; page views are limited per client",
     "work an agent put on main by itself leads to the page it changed: a commit at its top, and a pull request it merged itself by each page's name"
@@ -566,6 +566,7 @@
     "repository settings: General, Collaborators, Branches on a side nav, read-only, axe-clean"
   ],
   "[owner]/[repo]/settings/actions.astro": [
+    "Actions: an environment's variable is added, changed and deleted on its own page, and the repository's page says which environment holds it; axe-clean",
     "page /acceptance/atlas/settings/actions renders real data and is axe-clean",
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
@@ -586,8 +587,10 @@
   "[owner]/[repo]/settings/environments/[...path].astro": [
     "Actions: a job that deploys waits for its environment's reviewer, who approves it on the run's page; axe-clean",
     "Actions: a link to a new secret's form, for an environment that isn't there, takes no value until one press makes it, for the default branch alone; axe-clean",
+    "Actions: an environment's variable is added, changed and deleted on its own page, and the repository's page says which environment holds it; axe-clean",
     "page /acceptance/atlas/settings/environments/preview%2Fparser renders real data and is axe-clean",
     "page /acceptance/atlas/settings/environments/production/secrets renders real data and is axe-clean",
+    "page /acceptance/atlas/settings/environments/production/variables renders real data and is axe-clean",
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
   "[owner]/[repo]/settings/environments/index.astro": [
