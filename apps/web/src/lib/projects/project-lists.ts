@@ -398,11 +398,14 @@ export async function ownerList(
     const form = await Astro.request.formData();
     const leaving = field(form, "project", 16);
     if (form.get("op") === "leave" && own && CURSOR.test(leaving)) {
-      const left = await leaveProject(
-        s,
-        Number(leaving),
-        form.get("agents") === "1",
-      );
+      const left = await leaveProject(s, {
+        projectId: Number(leaving),
+        owner: field(form, "owner", 100),
+        number: field(form, "number", 16),
+        agents: field(form, "named", 300),
+        several: form.get("several") === "1",
+        withAgents: form.get("agents") === "1",
+      });
       return Astro.redirect(`${path}?${new URLSearchParams(left)}`, 303);
     }
     if (form.get("op") !== "create" || !canCreate) return Astro.rewrite("/404");

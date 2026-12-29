@@ -10,7 +10,7 @@ import Button from "../Button.astro";
 import ListSheet from "../collab/ListSheet.astro";
 import Who from "../Who.astro";
 import ProjectRow from "./ProjectRow.astro";
-import type { Shared } from "../../lib/projects/shared";
+import { agentNames, type Shared } from "../../lib/projects/shared";
 
 interface Props {
   shared: Shared;
@@ -20,8 +20,6 @@ interface Props {
 const { shared, path } = Astro.props;
 const { owners, unchecked, next, paged } = shared;
 const names = new Intl.ListFormat("en-US").format(unchecked.map((login) => `${login}'s`));
-/** The first by name, and how many more, however many there are. */
-const agentNames = ([first = "", ...rest]: readonly string[]): string => (rest.length === 0 ? first : rest.length === 1 ? `${first} and ${rest[0] ?? ""}` : `${first} and ${rest.length} more`);
 ---
 <section class="sp" aria-labelledby="shared-h">
   <div>
@@ -39,6 +37,10 @@ const agentNames = ([first = "", ...rest]: readonly string[]): string => (rest.l
           <form slot="side" id={`leave-${p.id}`} method="post" action={path}>
             <input type="hidden" name="op" value="leave" />
             <input type="hidden" name="project" value={p.id} />
+            <input type="hidden" name="owner" value={o.login} />
+            <input type="hidden" name="number" value={p.number} />
+            {agents.length > 0 && <input type="hidden" name="named" value={agentNames(agents)} />}
+            {agents.length > 1 && <input type="hidden" name="several" value="1" />}
             <Button type="submit" size="sm" aria-label={`Leave ${o.login}'s project #${p.number}`}>Leave</Button>
           </form>
         </ProjectRow>

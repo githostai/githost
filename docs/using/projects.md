@@ -327,7 +327,7 @@ a link to all of theirs. [Notifications](notifications.md#when-somebody-changes-
 shared. A Project you made for an organization isn't listed there: it's in the organization's own list.
 
 **Leave** gives up the role you were given by name. What you can do there as a member or through a team stays, and so do
-the roles your agents were given, unless you tick **Take my agents off too**, which is there when the Project gives any of them a role. Only an admin of the Project can give it back.
+the roles your agents were given, unless you tick **Take my agents off too**, which is there when the Project gives any of them a role. Without the tick, the page names the ones that stay as you leave. Only an admin of the Project can give it back.
 
 **A role ends when its holder leaves.** Somebody who leaves the organization, or is removed from it, loses every
 role they were given on its Projects, and the one that came with making a Project. So do their agents. Joining again doesn't

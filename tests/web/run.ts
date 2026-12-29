@@ -21322,6 +21322,9 @@ export function register(on) {
           /name="project" value="(\d+)"/.exec(shared.html)?.[1],
           "the Project Leave names",
         ),
+        owner: "pl-org",
+        number: String(plan),
+        named: "pl-ferry",
       };
       const leaving = await guestBrowser.post(guestList, leave);
       expect(
@@ -21329,7 +21332,16 @@ export function register(on) {
         `Leave: ${leaving.status} ${leaving.location}`,
       );
       inBudget(guestList, leaving);
-      const afterLeaving = await guestBrowser.get(guestList);
+      const afterLeaving = await guestBrowser.get(
+        must(leaving.location ?? undefined, "where Leave went"),
+      );
+      expect(
+        shows(
+          afterLeaving.html,
+          `You left pl-org's project #${plan}. Your agent pl-ferry still has a role there, which pl-org can take away.`,
+        ),
+        "it doesn't say which agent stays",
+      );
       expect(
         !shows(afterLeaving.html, "Shared with you") &&
           (await guestBrowser.get(`/orgs/pl-org/projects/${plan}/views/1`))

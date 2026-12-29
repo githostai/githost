@@ -121,26 +121,56 @@ export async function readShared(
   };
 }
 
+/** The first agent by name, and how many more, however many there are. */
+export const agentNames = ([first = "", ...rest]: readonly string[]): string =>
+  rest.length === 0
+    ? first
+    : rest.length === 1
+      ? `${first} and ${rest[0] ?? ""}`
+      : `${first} and ${String(rest.length)} more`;
+
+/** What Leave's form says of the row it was pressed in, to be said back: the row goes with the role. */
+export interface Leaving {
+  readonly projectId: number;
+  /** Whose it is, by login, and its number: never its title, which is whatever that owner wrote. */
+  readonly owner: string;
+  readonly number: string;
+  /** The viewer's agents that it names (agentNames), "" for none, and whether there's more than one. */
+  readonly agents: string;
+  readonly several: boolean;
+  /** Take those off too. */
+  readonly withAgents: boolean;
+}
+
+/** What the page says once they've left, with the agents that stay: nothing here shows those again. */
+function leftWords(l: Leaving): string {
+  const left = `You left ${l.owner}'s project #${l.number}`;
+  if (l.agents === "") return `${left}.`;
+  if (l.withAgents) return `${left}, and took ${l.agents} off it.`;
+  return (
+    `${left}. ` +
+    (l.several
+      ? `Your agents ${l.agents} still have a role there`
+      : `Your agent ${l.agents} still has a role there`) +
+    `, which ${l.owner} can take away.`
+  );
+}
+
 /**
  * Leave a Project: the role it gives the viewer by name given up, and their agents' with it if they said so (1). What it says once done: the same where they have
  * none any more, which is what they wanted.
  */
 export async function leaveProject(
   s: Services,
-  projectId: number,
-  withAgents: boolean,
+  leaving: Leaving,
 ): Promise<{ readonly done: string } | { readonly failed: string }> {
   try {
     await onProject(s, "project leave", (a) =>
-      ProjectsClient.leave(a, projectId, withAgents),
+      ProjectsClient.leave(a, leaving.projectId, leaving.withAgents),
     );
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
     if (e.status !== 404) return { failed: e.message };
   }
-  return {
-    done: withAgents
-      ? "You left the project, and took your agents off it."
-      : "You left the project.",
-  };
+  return { done: leftWords(leaving) };
 }
