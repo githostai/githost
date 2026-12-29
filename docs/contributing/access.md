@@ -250,6 +250,15 @@ On a public repository a write whose minimum is read (an issue, a comment, a rea
 
 A block is refused for anyone with a standing there: a member, or someone with a direct role on one of its repositories. That has to be removed first, so a block never quietly overrides a role someone was given. Rows their agents hold stay, and give nothing while the block lasts. Blocking someone withdraws their pending invitations in the same act, and tells their home, so the invitations leave their list. Nobody blocked, and no agent of theirs, is invited or newly given a role until they're unblocked (`refuseBlocked`, 422 `blocked`): it would do nothing, and whoever gave it would never know. An invitation their agent already had can't be accepted while the block lasts. A site administrator who makes someone blocked a member or an owner unblocks them in the same act: where nobody can run an organization, nobody could have unblocked them first. Someone blocked can still subscribe to an issue or watch the repository, since that only tells them of what they can already read. Each block and unblock is audited, and it moves the Tenant's epoch, so a role an asking repository cached doesn't outlive it.
 
+**What somebody blocked does isn't told to whoever blocks them** (githost#1176). One place decides it for every kind of line: the Inbox, as a delivery or a message arrives (`inbox/blocked/blocked-ops.ts`), whichever part of githost sent it. So a new kind of notification is covered without a check of its own.
+
+- **The directory answers whether somebody is blocked** (`packages/directory/src/blocks.ts`), in one read, for the Inbox's owner and whoever acted, their makers and each one's owner. An Inbox holds no copy, since it would have to be told of each block. The Tenant keeps the list, and tells the directory from its queue. Triggers on the table mark what changed, so no way of blocking or unblocking can leave the copy behind.
+- **What a subject is now is still kept.** A line somebody else's news brings later says how it stands, with nothing in it that the one blocked wrote.
+- **A message keeps its id, time, sender and a digest of its words,** and answers its sender as one nobody has read, because a different answer would tell them.
+- **`yours` on a delivery arrives whoever did it:** a change to the reader's own access or their agents', or a site administrator stepping in. Losing a role unheard is worse than a line from somebody blocked.
+- **Blocking puts away what already waits** (`blocked/put-away-ops.ts`), a page of slots at a time. A line that also holds somebody else's news stays.
+- **Invitations and shared Projects are left out where they're read,** so unblocking brings them back.
+
 ## When a site administrator steps in
 
 What an administrator does to somebody else's account, repository or organization is always told to them (githost#766). The person is told, or the organization's owners, a page at a time; whoever did it isn't.
