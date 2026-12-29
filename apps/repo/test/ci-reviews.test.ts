@@ -15,6 +15,8 @@ import * as EventsSql from "../src/events/events-sql.ts";
 import * as NotifyRecord from "../src/notify/notify-record.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import { actOf } from "./fixtures/acts.ts";
+import { TEST_KEYS } from "./keys.ts";
+import { testSeal } from "./seal.ts";
 import {
   A,
   B,
@@ -442,6 +444,7 @@ describe("an environment's secrets", () => {
     withAccess(w, async (access) => {
       await CiEnvironmentSecretsOps.put(
         access,
+        "admin",
         environment,
         name,
         await CiSecretsOps.sealedFor(access.context, value),
@@ -643,6 +646,219 @@ describe("an environment's variables", () => {
     expect(
       (await call(w, "POST", VARS, { name: "ONE_MORE", value: "" })).status,
     ).toBe(422);
+  });
+});
+
+describe("changing what an environment holds", () => {
+  const WRITER = 77;
+  const AT = "/ci/environments/production";
+  /** Each way it's changed, in an order in which each finds what it needs. */
+  const all = async (w: World, seal: string) => {
+    const sealed = await withAccess(w, async ({ context }) => {
+      const s = await CiSecretsOps.sealedFor(context, "key");
+      return { encrypted_value: s.encrypted, key_id: s.keyId };
+    });
+    const said: number[] = [];
+    for (const [method, path, body] of [
+      ["PUT", "/secrets/KEY", sealed],
+      ["PUT", "/secrets/KEY", sealed],
+      ["DELETE", "/secrets/KEY", undefined],
+      ["POST", "/variables", { name: "HOST", value: "a" }],
+      ["PATCH", "/variables/HOST", { value: "b" }],
+      ["DELETE", "/variables/HOST", undefined],
+    ] as const)
+      said.push((await call(w, method, AT + path, body, seal)).status);
+    return said;
+  };
+  const DONE = [201, 204, 204, 201, 204, 204];
+  const REFUSED = [403, 403, 403, 403, 403, 403];
+  /** Someone's token for `scopes` alone. */
+  const token = (id: number, scopes: Readonly<Record<string, "write">>) =>
+    testSeal({
+      iss: "auth",
+      key: TEST_KEYS.authPrivate,
+      sub: {
+        kind: "user",
+        id,
+        login: "u" + String(id),
+        owner: null,
+        chain: [],
+        token: {
+          id: "t",
+          scopes,
+          repos: "all",
+          refs: null,
+          paths: null,
+          expiresAt: null,
+          agentsOrg: null,
+        },
+        grantVersion: null,
+        credential: { kind: "token", id: "t", expiresAt: null },
+        session: null,
+      },
+    });
+  const held = async (of: Partial<Deployments.EnvironmentRules>) => {
+    const w = await world();
+    w.roles.set(OWNER, "admin");
+    w.roles.set(WRITER, "write");
+    w.roles.set(OTHER, "maintain");
+    await rules(w, of);
+    return w;
+  };
+
+  it("takes only write access where it has no rules", async () => {
+    const w = await held({});
+    expect(await all(w, await personSeal(WRITER))).toEqual(DONE);
+    // It asks nothing of a job by itself: it's about who approves, and nobody does.
+    await rules(w, { preventSelfReview: true });
+    expect(await all(w, await personSeal(WRITER))).toEqual(DONE);
+  });
+
+  it.each([
+    ["a reviewer", { reviewers: [account(REVIEWER)] }],
+    ["a wait", { waitMinutes: 1 }],
+    ["protected branches", { refs: "protected" }],
+    ["branches, none named yet", { refs: { policies: [], next: 1 } }],
+  ] as const)(
+    "takes an administrator where it has %s, whose token needs no more than before",
+    async (_, of) => {
+      const w = await held(of);
+      expect(await all(w, await personSeal(WRITER))).toEqual(REFUSED);
+      expect(await all(w, await personSeal(OTHER))).toEqual(REFUSED);
+      expect(await all(w, await personSeal())).toEqual(DONE);
+      const both = { secrets: "write", variables: "write" } as const;
+      expect(await all(w, await token(OWNER, both))).toEqual(DONE);
+      expect(await all(w, await token(WRITER, both))).toEqual(REFUSED);
+      expect(await all(w, await token(OWNER, { variables: "write" }))).toEqual([
+        403, 403, 403, 201, 204, 204,
+      ]);
+      const said = await call(
+        w,
+        "DELETE",
+        AT + "/variables/HOST",
+        undefined,
+        await personSeal(WRITER),
+      );
+      expect(JSON.stringify(said.body)).toContain(
+        "this environment has rules, so only an administrator",
+      );
+      expect(JSON.stringify(said.body)).toContain("role_required");
+    },
+  );
+
+  it("goes by the rules there are as it's written", async () => {
+    const w = await held({});
+    await withAccess(w, async (access) => {
+      const { encrypted, keyId } = await CiSecretsOps.sealedFor(
+        access.context,
+        "key",
+      );
+      const put = CiEnvironmentSecretsOps.put(
+        access,
+        "write",
+        "production",
+        "KEY",
+        CiSecretsOps.parseSecretPut({
+          encrypted_value: encrypted,
+          key_id: keyId,
+        }),
+        2,
+      );
+      // Given rules while the value is being sealed.
+      const { sql } = access.context;
+      const env = DeploymentsSql.ensureEnvironment(
+        sql,
+        w.repoId,
+        "production",
+        1,
+      );
+      AuditActs.byCaller(access, { now: 1 }, () =>
+        DeploymentsSql.setRules(sql, env, { ...NONE, waitMinutes: 1 }, 1),
+      );
+      await expect(put).rejects.toMatchObject({ status: 403 });
+      expect(
+        CiEnvironmentSecretsOps.list(access.context, "production", 9, 0),
+      ).toMatchObject({ totalCount: 0 });
+    });
+  });
+
+  it("leaves a deployment its own HOST when a writer would have it take the repository's", async () => {
+    const { w, environment } = await ready({ reviewers: [account(REVIEWER)] });
+    w.roles.set(WRITER, "write");
+    const writer = await personSeal(WRITER);
+    const host = (value: string) => ({ name: "HOST", value });
+    expect(
+      (await call(w, "POST", AT + "/variables", host("production"))).status,
+    ).toBe(201);
+    expect(
+      (await call(w, "POST", "/ci/variables", host("elsewhere"), writer))
+        .status,
+    ).toBe(201);
+    await review(w, environment, "approved");
+    expect(
+      (await call(w, "DELETE", AT + "/variables/HOST", undefined, writer))
+        .status,
+    ).toBe(403);
+    await drive(w);
+    expect(w.started.find((j) => j.key === "ship")?.vars).toEqual({
+      HOST: "production",
+    });
+  });
+
+  it("is in the audit log, and says who changed a variable last, but never its value", async () => {
+    const w = await held({});
+    const writer = await personSeal(WRITER);
+    const at = AT + "/variables";
+    await call(w, "POST", at, { name: "HOST", value: "first.example" }, writer);
+    expect((await call(w, "GET", at)).body).toMatchObject({
+      variables: [{ name: "HOST", updatedBy: WRITER }],
+    });
+    await call(w, "PATCH", at + "/HOST", {
+      name: "PLACE",
+      value: "second.example",
+    });
+    expect((await call(w, "GET", at + "/PLACE")).body).toMatchObject({
+      updatedBy: OWNER,
+    });
+    await call(w, "DELETE", at + "/PLACE", undefined, writer);
+    const entries = await withAccess(w, ({ context }) =>
+      context.sql
+        .exec<{ entry: string }>("SELECT entry FROM audit_log ORDER BY seq")
+        .toArray()
+        .map((r) => r.entry)
+        .filter((e) => e.includes('"variable"')),
+    );
+    expect(entries.join()).not.toContain(".example");
+    const production = { environment: "production" };
+    expect(entries.map((e) => JSON.parse(e) as unknown)).toMatchObject([
+      {
+        by: { id: WRITER },
+        before: null,
+        after: { name: "HOST", ...production },
+      },
+      {
+        by: { id: OWNER },
+        before: { name: "HOST", ...production },
+        after: { name: "PLACE", ...production },
+      },
+      {
+        by: { id: WRITER },
+        before: { name: "PLACE", ...production },
+        after: null,
+      },
+    ]);
+    // Nothing is said of who saved one before that was kept.
+    await withAccess(w, (access) =>
+      AuditActs.byCaller(access, { now: 1 }, () => {
+        access.context.sql.exec(
+          "INSERT INTO ci_environment_variables (environment_id, environment, name, value, created_at, updated_at) " +
+            "SELECT environment_id, name, 'OLD', '', 1, 1 FROM environments",
+        );
+      }),
+    );
+    const old = await call(w, "GET", at + "/OLD");
+    expect(old.status).toBe(200);
+    expect(old.body).not.toHaveProperty("updatedBy");
   });
 });
 

@@ -24,6 +24,7 @@ import migration0024 from "../../migrations/pulls/0024-lines-follow.sql";
 import migration0025 from "../../migrations/pulls/0025-comments-changed.sql";
 import migration0026 from "../../migrations/pulls/0026-base-told.sql";
 import migration0027 from "../../migrations/pulls/0027-outside.sql";
+import migration0028 from "../../migrations/pulls/0028-apart.sql";
 import type * as Forks from "../forks/forks.ts";
 import * as ForksSql from "../forks/forks-sql.ts";
 import * as CommentOrder from "../issues/comment-order.ts";
@@ -61,6 +62,7 @@ const pullsMigrations: readonly Migration[] = [
   },
   { aspect: "pulls", version: 26, name: "base-told", sql: migration0026 },
   { aspect: "pulls", version: 27, name: "outside", sql: migration0027 },
+  { aspect: "pulls", version: 28, name: "apart", sql: migration0028 },
 ];
 
 /** The aspect's versions table (@githost/lib/versions). */
@@ -3493,7 +3495,7 @@ const isLetGo = (sql: SqlStorage, number: number): boolean =>
 function letGo(sql: SqlStorage, number: number, at: number): number | null {
   const done =
     sql.exec(
-      `UPDATE pulls SET let_go_at = ? WHERE number = ? AND let_go_at IS NULL AND NOT (${OPEN})`,
+      `UPDATE pulls SET let_go_at = ?, commits_apart = 0 WHERE number = ? AND let_go_at IS NULL AND NOT (${OPEN})`,
       at,
       number,
     ).rowsWritten > 0;

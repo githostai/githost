@@ -19,6 +19,11 @@ import * as IssuesOps from "../src/issues/issues-ops.ts";
 import * as IssuesSql from "../src/issues/issues-sql.ts";
 import * as MergeOps from "../src/merge/merge-ops.ts";
 import * as MergeSql from "../src/merge/merge-sql.ts";
+import * as GitSql from "../src/git/git-sql.ts";
+import * as PacksSql from "../src/packs/packs-sql.ts";
+import * as ReadableOps from "../src/packs/readable-ops.ts";
+import * as ReclaimOps from "../src/packs/reclaim-ops.ts";
+import * as PullsCopied from "../src/pulls/pulls-copied.ts";
 import * as PullsSql from "../src/pulls/pulls-sql.ts";
 import { MIGRATIONS, type RepoDomain } from "../src/repo/repo-domain.ts";
 import * as ReleasesSql from "../src/releases/releases-sql.ts";
@@ -1251,6 +1256,82 @@ describe("copying a GitHub repository's pull requests", () => {
         ),
       ).toThrow(/copied from GitHub without its commits/);
       expect(pullAt(context, 2)).toEqual(before);
+    });
+  });
+
+  it("keeps the commits of closed ones that come later, and shows them to no clone", async () => {
+    await inNew(async (context) => {
+      await copied(context);
+      const { sql, entity } = context;
+      const rootsOf = (queries: readonly string[], of: readonly string[]) =>
+        [...PacksSql.selectRootsAmong(sql, queries, of)].sort();
+      const one = pullAt(context, 1);
+      const two = pullAt(context, 2);
+      if (one?.merged == null || two === undefined) throw new Error("not here");
+      // What each stands on. The second's head is a fork's, that was never here.
+      const stands = [
+        one.head.oid,
+        one.base.oid,
+        one.merged.oid,
+        two.head.oid,
+        two.base.oid,
+      ];
+      const heads = [one.head.oid, two.head.oid].sort();
+      const kept = () => rootsOf(ReclaimOps.ROOT_QUERIES, stands);
+      const shown = () => rootsOf(ReadableOps.visibleQueries(entity), stands);
+      const before = { kept: kept(), shown: shown() };
+      expect(heads.filter((h) => before.kept.includes(h))).toEqual([]);
+
+      const came = (...pulls: { number: number; head: string }[]): number =>
+        PullsCopied.commitsCame(sql, pulls);
+      const first = { number: 1, head: one.head.oid };
+      expect(came({ number: 1, head: oid(999) })).toBe(0);
+      // The third is open, and holds its commits already.
+      const all = [
+        first,
+        { number: 2, head: two.head.oid },
+        { number: 3, head: oid(903) },
+      ];
+      expect(came(...all)).toBe(2);
+      expect(came(...all)).toBe(0);
+      expect(kept()).toEqual([...new Set(stands)].sort());
+      expect(shown()).toEqual(before.shown);
+      for (const n of [1, 2]) {
+        expect(PullsSql.letGoWhy(sql, n)).toBeUndefined();
+        expect(pullAt(context, n)).not.toHaveProperty("commitsGone");
+        // Nobody is told that a fork has to come back for them.
+        expect(PullsSql.headGoneWhy(sql, entity.repoId, n)).toBeNull();
+      }
+
+      // Asked for by name, each is there, as on GitHub.
+      expect(
+        GitSql.selectAdvertised(
+          sql,
+          entity.repoId,
+          ["refs/pull/1/", "refs/pull/2/"],
+          false,
+        ).map((r) => [r.name, r.oid]),
+      ).toEqual([
+        ["refs/pull/1/head", one.head.oid],
+        ["refs/pull/2/head", two.head.oid],
+      ]);
+
+      // Reclaim's own list has the same two sides.
+      while (!(await ReclaimOps.copyRoots(context)).done);
+      expect(
+        sql
+          .exec<{ oid: string }>(
+            "SELECT oid FROM pack_roots WHERE live = 1 AND visible = 0 AND oid IN (SELECT value FROM json_each(?)) ORDER BY oid",
+            JSON.stringify(heads),
+          )
+          .toArray()
+          .map((r) => r.oid),
+      ).toEqual(heads);
+
+      // Removed for good here, it says so, and not that they never came.
+      PullsSql.letGo(sql, 1, Date.now());
+      expect(PullsSql.letGoWhy(sql, 1)).toBe("removed");
+      expect(came(first)).toBe(0);
     });
   });
 

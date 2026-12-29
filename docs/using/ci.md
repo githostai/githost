@@ -205,6 +205,10 @@ An environment can ask for something before a job deploys there. The repository'
 - **Variables.** Settings that aren't secret, such as the address to deploy to. They go to the same jobs, and win
   over the repository's in the same way ([Variables](#variables)).
 
+**Once an environment has rules, only an administrator changes its secrets and variables.** Rules are who approves, a
+wait, or which branches and tags. Without any, whoever can write in the repository changes them. What's in an environment
+stays when you give it rules, so look through it then: its pages say who saved each secret and variable last.
+
 Whoever can approve it is told: a notification, and a line under **Waiting for you** on Home, that goes once somebody
 answers. The run's page shows what waits, and what would go out: the commits that aren't there yet, since what's
 there now. A reviewer approves or rejects it there, with a note. A rejected job fails with the note as its reason.
@@ -215,9 +219,10 @@ in 30 days fails.
   rules asks again too, until the job has started: one that's approved and queued behind another goes back to wait.
 - **An agent approves only as itself,** when it's named. Naming its person, or a team that person is on, doesn't
   name it, and it never approves a run that it or an agent above or below it started.
-- **Keep what the deployment needs in the environment's secrets.** Anyone who can change a workflow can take
-  `environment:` out of it. The job then doesn't wait, and doesn't get those secrets either. A key kept
-  among the repository's secrets is there for every job.
+- **Keep everything the deployment depends on in the environment,** its address as much as its key. A variable or
+  secret that the environment doesn't have comes from the repository, where whoever can write changes it and every
+  job gets it. Someone who changes a workflow can take `environment:` out of it, but then the job gets nothing from
+  the environment.
 - **A pull request's run is for neither a branch nor a tag,** so an environment kept to some takes none.
 
 GitHub's API sets the same rules, reads what waits and approves it: [Environments](../api/deployments.md#environments).

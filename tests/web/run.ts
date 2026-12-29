@@ -4533,8 +4533,9 @@ jobs:
       const listed = await b.get(list);
       expect(
         listed.html.includes("APP_URL") &&
-          listed.html.includes("https://staging.example.com"),
-        `${list} doesn't list it`,
+          listed.html.includes("https://staging.example.com") &&
+          /Changed\s*<[^]{0,400}? by you</.test(listed.html),
+        `${list} doesn't list it, with who changed it`,
       );
       const form = `${list}?set=variable&name=APP_URL`;
       const open = await b.get(form);

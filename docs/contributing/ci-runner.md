@@ -194,6 +194,10 @@ job that waits for someone holds nobody else up and has no machine. It stays `wa
 - **`protected`, with no protected branch, lets nothing deploy.** GitHub lets everything.
 - **An environment's secrets go by the job's own names** (`Deploys.secrets` in the plan), so a reusable workflow's
   caller can't be given one by a name it passes on.
+- **Who may change its secrets and variables goes by its rules** (`changeable` in `ci-environment-values.ts`): write
+  access where it has none, an administrator's where it has any, whatever the token is for. What a deployment is
+  given decides where it goes, so it's kept by whoever keeps the rules. It's asked in the write's own transaction,
+  since the rules can change while a secret is sealed. Each change is in the audit log, without the value.
 - **The run is `waiting`** while none of its jobs runs and one waits here, as on GitHub, and no event says so.
 
 ## A fork's pull request
