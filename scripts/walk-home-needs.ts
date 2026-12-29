@@ -297,7 +297,8 @@ export default async function walk(w: Walk): Promise<void> {
       ...(on === undefined ? {} : { on: [on] }),
     });
   };
-  const row = page.locator('[data-live-key="harbor/tide-lead"]');
+  // In Waiting for you: at rest, it has one among her agents.
+  const row = page.locator('.wt-row[data-live-key="harbor/tide-lead"]');
   const says =
     /It stopped with what you asked for still open: .*, and waits for your Done or Not yet\./;
   /** Its row in what waits for her, once it reads as `like`, or as it is after a minute; "" for none. */
@@ -326,8 +327,7 @@ export default async function walk(w: Walk): Promise<void> {
   });
   check(
     "with the last thing it said",
-    quiet.includes("The last thing it said: “All 14 tables match") ||
-      quiet.includes('The last thing it said: "All 14 tables match'),
+    quiet.includes("The last thing it said: All 14 tables match"),
     quiet,
   );
   check(
@@ -399,7 +399,7 @@ export default async function walk(w: Walk): Promise<void> {
   for (let n = 0; n < 20 && !asks.includes("I recommend meters"); n++) {
     await page.waitForTimeout(1_500);
     await page.goto(`${base}/`);
-    asks = (await row.innerText()).replace(/\s+/g, " ");
+    asks = ((await row.allInnerTexts())[0] ?? "").replace(/\s+/g, " ");
   }
   check(
     "an agent with only a token that asked says so on its row",

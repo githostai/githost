@@ -295,6 +295,17 @@ void test("one that stopped with its goal open waits among those that say they'r
   );
   assert.match(rows[2]?.stopped?.hint ?? "", /on reef-laptop\. Open it there/);
   assert.equal(briefOf(rows[0]!).says, "stopped, and waits for you to check");
+  // With only a token, what it asks is known from the reader's Inbox alone, and comes first.
+  const [asked] = waitingOf(
+    from({
+      needs: {
+        ...needs(idle("mara/links", 11)),
+        groups: [],
+      },
+      ready: [line("mention", { who: "mara/links", href: "/q" })],
+    }),
+  );
+  assert.deepEqual([asked?.key, asked?.stopped], ["mara/links", undefined]);
 });
 
 void test("a question is quoted in its asker's words, and its links open at the comment it's in", () => {

@@ -1110,6 +1110,11 @@ export function waitingOf(from: WaitingFrom): readonly WaitingRow[] {
   ])
     if (row !== null && !agents.has(row.key)) agents.set(row.key, row);
   const things: WaitingRow[] = [];
+  /** Nothing it asked has its row yet: a question comes before that it stopped, since it goes on from the answer. */
+  const unasked = (login: string): boolean => {
+    const row = agents.get(login);
+    return row === undefined || row.stopped !== undefined;
+  };
   for (const line of from.ready) {
     if (line.kind === "permission" && line.step !== null) {
       const row = stepRow(line, line.step);
@@ -1135,7 +1140,7 @@ export function waitingOf(from: WaitingFrom): readonly WaitingRow[] {
           others: said.others,
         });
       // Something else it asked says it already, and this comes back once that's answered.
-      else if (said === undefined) agents.set(row.key, row);
+      else if (unasked(row.key)) agents.set(row.key, row);
       continue;
     }
     if (line.also !== undefined) {
@@ -1145,8 +1150,7 @@ export function waitingOf(from: WaitingFrom): readonly WaitingRow[] {
     const row = readyRow(line, lookAt(line, from.reader));
     if (line.kind !== "mention" || row.who?.includes("/") !== true)
       things.push(row);
-    else if (!agents.has(row.who))
-      agents.set(row.who, { ...row, key: row.who });
+    else if (unasked(row.who)) agents.set(row.who, { ...row, key: row.who });
   }
   // However much it asked, its row shows one, and says how many more there are (githost#955).
   for (const a of from.needs?.agents ?? []) {
