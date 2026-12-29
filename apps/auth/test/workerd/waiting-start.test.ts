@@ -263,7 +263,7 @@ async function issueStands(stands: boolean): Promise<void> {
 const NONE = { total: 0, starts: [] };
 
 /** What the agent's home is told it waits for: `trying` of its last run told, or to be, once its queue has said it. */
-async function homeHears(): Promise<unknown> {
+async function homeHears(of: "trying" | "goal" = "trying"): Promise<unknown> {
   return await Money.inAccount(AGENT, (context) => {
     const due = context.sql
       .exec("DELETE FROM actor_queue WHERE type = 'session/told' RETURNING 1")
@@ -274,7 +274,7 @@ async function homeHears(): Promise<unknown> {
       .toArray()
       .map((r) => JSON.parse(r.event) as Record<string, unknown>)
       .filter((e) => e["type"] === "account/run");
-    return runs.at(-1)?.["trying"] ?? null;
+    return runs.at(-1)?.[of] ?? null;
   });
 }
 
@@ -834,6 +834,11 @@ describe("a start by hand with nowhere to run", () => {
     expect((await waiting()).starts).toMatchObject([
       { on: { repo: "mona/site", number: 7, pull: false } },
     ]);
+    // Its home too, so that issue's page says who was started on it (githost#1194). Not what it's asked in words.
+    expect(await homeHears("goal")).toBe("mona/site#7");
+    await pressed({ goal: { text: "Keep the tide tables right" } });
+    expect(await homeHears()).toMatchObject({ cause: "no-way-to-run" });
+    expect(await homeHears("goal")).toBeNull();
   });
 
   it("goes by what was pressed last", async () => {
