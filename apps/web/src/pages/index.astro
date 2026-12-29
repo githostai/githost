@@ -25,6 +25,7 @@ import Spend from "../components/home/Spend.astro";
 import SubNav from "../components/SubNav.astro";
 import ToTry from "../components/home/ToTry.astro";
 import Troubles from "../components/home/Troubles.astro";
+import StandingStill from "../components/home/StandingStill.astro";
 import Waiting from "../components/home/Waiting.astro";
 import { behindNames } from "../lib/home/behind";
 import Yours from "../components/home/Yours.astro";
@@ -36,6 +37,7 @@ import { computerCalled } from "../lib/account/after-answer";
 import { sameTitle } from "../lib/home/done";
 import { answeredYet, LEFT_SAID_MS, movingOf, onceDone, onYourWord, wroteAndRests, saidAbove, stillWithYou, waitsSince, wasSentBack, withLeft } from "../lib/home/led";
 import { mineAnswer } from "../lib/home/mine-words";
+import { stillWords } from "../lib/home/still";
 import { orUnread, readHome, UNREAD } from "../lib/home/read";
 import type { AgentSaid } from "../lib/home/agents";
 import { stillWaiting } from "../lib/home/waiting";
@@ -194,10 +196,10 @@ const moving = counted === undefined ? undefined : { ...counted, last: counted.l
 /** New agent, with their one repository already in the form: there's nowhere else it could work. */
 const only = mine !== null && mine !== UNREAD && mine.repos.length === 1 && !mine.moreRepos ? mine.repos[0]?.name : undefined;
 const newAgent = `/settings/agents?${new URLSearchParams({ new: "1", ...(only !== undefined && me !== null && ownerOfLogin(only) === me.name ? { repo: only } : {}) })}`;
-const mineSays = mine === null || mine === UNREAD ? null : mineAnswer({ ready: waiting.length, readyUnread: home.waitingUnread, pulls: mine.pulls, morePulls: mine.morePulls, unread: home.mentioned });
+const mineSays = mine === null || mine === UNREAD ? null : mineAnswer({ ready: waiting.length, readyUnread: home.waitingUnread, pulls: mine.pulls, morePulls: mine.morePulls, unread: home.mentioned, still: stillWords(home.still) });
 const answer = mine !== null && troubles.length + failing.length === 0 && needs !== null && needs.groups.length === 0
   ? mineSays === null ? null : { lead: mineSays, rest: "", waits: "", tries: "", written: "", left: "", spends: "", wrong: "" }
-  : home.needs === null ? null : answerOf({ needs, spend: totals?.spend ?? null, troubles, failing, anyAgents, unstarted, tries: home.toTry.filter((t) => !t.yours).length, written: rested, answered: [...replied.values()], left: withYou.filter((a) => a.left !== null && a.left.at > Date.now() - LEFT_SAID_MS).map(nameOf), moving: asking.length < waiting.length ? undefined : moving, waiting: {
+  : home.needs === null ? null : answerOf({ needs, spend: totals?.spend ?? null, troubles, failing, anyAgents, unstarted, tries: home.toTry.filter((t) => !t.yours).length, written: rested, answered: [...replied.values()], left: withYou.filter((a) => a.left !== null && a.left.at > Date.now() - LEFT_SAID_MS).map(nameOf), moving: asking.length < waiting.length ? undefined : moving, still: stillWords(home.still), waiting: {
     names: asking.map((w) => (w.who === null ? null : agentShown(w.who, ownerOfLogin(w.who)))),
     agents: asking.every((w) => w.who === w.key),
     yours: asking.every((w) => w.who !== null && (home.owners.includes(ownerOfLogin(w.who) ?? "") || agentRows.some((r) => r.login === w.who) || led.some((a) => home.who(a.agentId).login === w.who))),
@@ -298,6 +300,10 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
       {/* Always there, so what comes to wait changes an open Home. Its rows stay put meanwhile: each has something to press. */}
       <div class="hm-live" data-live-part="waiting" data-live-still>
       {(home.waitingUnread || waiting.length > 0 || home.mentioned > 0) && <Waiting rows={waiting} unnamed={home.waitingUnnamed} more={home.waitingMore} unread={home.waitingUnread} mentioned={home.mentioned} news={home.news} />}
+      </div>
+      {/* It waits for somebody else, who isn't at work, and nobody but the reader would do anything about it (githost#1197). */}
+      <div class="hm-live" data-live-part="unmoved">
+      {home.still.rows.length > 0 && <StandingStill still={home.still} />}
       </div>
       {/* Nobody is held up by these, so they aren't waits; but they're the reader's, and come before what's over (githost#1067, githost#1084). */}
       <div class="hm-live" data-live-part="still">

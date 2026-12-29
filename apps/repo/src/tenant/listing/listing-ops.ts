@@ -943,7 +943,10 @@ async function said(
   return {
     said: page,
     ...(entity.kind === "User" && caller === entity.tenantId
-      ? { toMerge: toMergeOf(access, caller, now) }
+      ? {
+          toMerge: toMergeOf(access, caller, now),
+          still: stillOf(access, caller, now),
+        }
       : {}),
     led: {
       agents: listed
@@ -1083,6 +1086,56 @@ function toMergeOf(
           : p.since <= now - Listing.TO_MEND_MS && leavesConflict(p.accountId)),
     );
   return readableOf(access, theirs).slice(0, Listing.MAX_TO_MERGE);
+}
+
+/**
+ * What stands still in `owner`'s own repositories (githost#1197): an agent's change that's ready, that nothing has happened on for an
+ * hour, and whose next step is an agent's that isn't at work, as far as is known here, or nobody's. However it came to that:
+ * three ways were found one by one, each with Home saying that nothing waited. A person who was asked has it on their own Home.
+ */
+function stillOf(
+  access: Tenant.ContextAccess,
+  owner: number,
+  now: number,
+): Listing.StillAll {
+  const { sql } = access.context;
+  const known = new Map<number, boolean>();
+  const works = (id: number): boolean => {
+    const before = known.get(id);
+    if (before !== undefined) return before;
+    const row = ListingSql.select(sql, id);
+    const is = row !== undefined && Standing.atWork(row, now);
+    known.set(id, is);
+    return is;
+  };
+  const all = readableOf(
+    access,
+    ReviewsSql.selectStill(
+      sql,
+      owner,
+      now - Listing.STILL_FOR_MS,
+      now - Listing.STILL_MS,
+    ).flatMap(({ kind, accounts, ...p }): Listing.Still[] => {
+      const on = JSON.parse(accounts) as number[];
+      if (on.some((id) => !isAgentId(id) || works(id))) return [];
+      return [
+        {
+          ...p,
+          waits:
+            kind === "reviewers"
+              ? "review"
+              : kind === "author"
+                ? "author"
+                : "merge",
+          on: kind === "reviewers" ? on : [],
+        },
+      ];
+    }),
+  );
+  return {
+    pulls: all.slice(0, Listing.MAX_STILL),
+    more: Math.max(0, all.length - Listing.MAX_STILL),
+  };
 }
 
 /** `caller` said "not yet" to this goal, and it hasn't said since that it's done (githost#1142). */

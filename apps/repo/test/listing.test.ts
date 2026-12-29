@@ -2963,6 +2963,54 @@ describe("the owner's listing row", () => {
     await stands(own[1], "running");
     await waitsSince(long + 1);
     expect(await waiting()).toEqual([8, 1]);
+    // What nobody has moved for an hour, whoever it waits for (githost#1197): not one that waits for a person, for the owner,
+    // for an agent at work here or for a Merge; nor a draft, one that conflicts after a review, or one somebody just wrote on.
+    const hour = now - Listing.STILL_MS - 1000;
+    const stands4 = async (
+      waitingOn: object,
+      over: object = {},
+      updated = 1,
+    ): Promise<string | undefined> => {
+      await within((sql) => {
+        sql.exec(
+          "UPDATE reviews SET pull = ?, waiting_since = ?, updated_at = ? WHERE repo_id = ? AND number = 4",
+          JSON.stringify({
+            waitingOn,
+            draft: false,
+            reviewState: "none",
+            mergeable: "clean",
+            ...over,
+          }),
+          hour,
+          updated,
+          REPO,
+        );
+      });
+      const it = (await ask()).still?.pulls.find((p) => p.number === 4);
+      return it === undefined
+        ? undefined
+        : `${it.waits} ${it.on.map((id) => id - AGENT).join()}`;
+    };
+    const by = (...accounts: number[]) => ({ kind: "reviewers", accounts });
+    expect(await stands4(by(theirs[1]))).toBe("review 902");
+    expect(await stands4(by())).toBe("review ");
+    expect(await stands4({ kind: "author", accounts: [theirs[0]] })).toBe(
+      "author ",
+    );
+    expect(await stands4(merger())).toBe("merge ");
+    for (const [waitingOn, over, updated] of [
+      [by(A.stranger)],
+      [by(A.person)],
+      [by(own[1])],
+      [merger(theirs[1])],
+      [by(theirs[1]), { draft: true }],
+      [{ kind: "author", accounts: [theirs[0]] }, { mergeable: "conflicting" }],
+      [by(theirs[1]), {}, now - 60_000],
+    ] as const)
+      expect(await stands4(waitingOn, over, updated)).toBeUndefined();
+    await stands(own[1], "ended");
+    expect(await stands4(by(own[1]))).toBe("review 2");
+    await stands(own[1], "running");
     // As many as can be, among as many as are looked at.
     for (let n = 20; n < 70; n++)
       await opens(n, theirs[0], merger(...own), long + n);
