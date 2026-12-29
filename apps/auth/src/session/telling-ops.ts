@@ -21,6 +21,7 @@ import * as OwedOps from "./owed-ops.ts";
 import * as Session from "./session.ts";
 import * as SessionSql from "./session-sql.ts";
 import * as SessionOps from "./session-ops.ts";
+import * as Starting from "./starting.ts";
 
 /**
  * The line githost writes as an assignment's start's first words: what it was given, and the draft
@@ -259,7 +260,7 @@ function lostFold(
   why: string,
   incident: string | undefined,
 ): { readonly computer: string; readonly fold: Fold } | undefined {
-  const computer = SessionOps.LOST_WHY.exec(why)?.[1];
+  const computer = Starting.LOST_WHY.exec(why)?.[1];
   if (computer === undefined || incident?.startsWith("runner-lost:") !== true)
     return undefined;
   return {
@@ -438,7 +439,7 @@ function leftLine(
 
 /** A session left on a computer that didn't come back within a day (leaveLost), as its person reads it. */
 function lostLeftLine(agent: Account.BotDef, session: Session.Val): string {
-  const computer = SessionOps.goneComputer(session) ?? "its old computer";
+  const computer = Starting.goneComputer(session) ?? "its old computer";
   return (
     agent.login +
     "'s session on " +
@@ -795,7 +796,7 @@ function queueSaved(
 function movedOffComputer(session: Session.Val): string | undefined {
   return session.stopsBy === null || session.place === "codespace"
     ? undefined
-    : (SessionOps.goneComputer(session) ?? "your old computer");
+    : (Starting.goneComputer(session) ?? "your old computer");
 }
 
 /** The one line a person has about `session`'s agent going on somewhere else: where it went, then where its work is. */
