@@ -153,8 +153,6 @@ fn on_forms() {
 
 #[test]
 fn errors_name_file_and_line() {
-    let e = errs("on: push\njobs:\n  a:\n    runs-on: x\n    stepz: []\n");
-    assert!(e.contains(".github/workflows/ci.yml:5: unknown key jobs.a.stepz"), "{e}");
     let e = errs("on: push\njobs:\n  a:\n    runs-on: x\n    steps:\n      - run: echo ${{ github.ref \n");
     assert!(e.contains(":6:") && e.contains("closing"), "{e}");
     let e = errs("on: push\njobs:\n  a:\n    runs-on: x\n    steps:\n      - run: x\n        uses: y\n");
@@ -194,7 +192,7 @@ fn containers_calls_and_job_keys() {
     assert_eq!(w.jobs[0].container, Some(json!("node:20")));
     assert_eq!(w.jobs[0].services, [("db".to_string(), json!({"image": "postgres:${{ matrix.v }}", "ports": [5432]}))]);
     let e = errs("on: push\njobs:\n  a:\n    runs-on: x\n    services: {db: {ports: 5432, img: x}}\n    steps: [{run: x}]\n");
-    assert!(e.contains("ports must be a list") && e.contains("unknown key jobs.a.services.db.img") && e.contains("needs an image"), "{e}");
+    assert!(e.contains("ports must be a list") && e.contains("needs an image"), "{e}");
     assert_eq!(w.jobs[1].call.as_ref().map(|c| c.uses.as_str()), Some("./.github/workflows/other.yml"));
     assert_eq!(w.jobs[1].unsupported, None);
     let e = errs("on: push\njobs:\n  a:\n    uses: ./.github/workflows/x.yml\n    runs-on: x\n    steps: [{run: x}]\n  b:\n    runs-on: x\n    with: {a: 1}\n    steps: [{run: x}]\n");
@@ -204,8 +202,8 @@ fn containers_calls_and_job_keys() {
     assert_eq!((c.inputs[0].kind.as_str(), &c.secrets[0], &c.outputs[0].0), ("number", &("KEY".to_string(), true), &"o".to_string()));
     let w = ok("on: push\npermissions: read-all\nconcurrency: x\njobs:\n  a:\n    runs-on: x\n    environment: prod\n    concurrency: y\n    steps: [{uses: actions/setup-node@v4}]\n");
     assert_eq!(w.jobs[0].environment, Some(Environment { name: "prod".into(), ..Default::default() }));
-    assert_eq!(w.concurrency, Some(Concurrency { group: "x".into(), cancel_in_progress: None }));
-    assert_eq!(w.jobs[0].concurrency, Some(Concurrency { group: "y".into(), cancel_in_progress: None }));
+    assert_eq!(w.concurrency, Some(Concurrency { group: "x".into(), ..Default::default() }));
+    assert_eq!(w.jobs[0].concurrency, Some(Concurrency { group: "y".into(), ..Default::default() }));
     assert!(matches!(&w.jobs[0].steps[0].kind, StepKind::Uses { action, .. } if !is_checkout(action)));
     assert!(is_checkout("actions/checkout@v4") && is_checkout("actions/checkout@main") && is_checkout("Actions/Checkout"));
 }
@@ -222,7 +220,7 @@ fn environment_forms_and_evaluation() {
     assert_eq!(of("{name: prod, deployment: \"${{ github.ref_name == 'main' }}\"}").eval(&s), Ok(Some(("prod".to_string(), true))));
     assert_eq!(of("\"${{ github.ref_name == 'x' && 'prod' || '' }}\"").eval(&s), Ok(None), "an empty name is none");
     assert!(of(&"p".repeat(256)).eval(&s).unwrap_err().contains("at most 255"));
-    for (bad, why) in [("{url: x}", "needs a name"), ("[a]", "must be an environment's name"), ("{name: a, on: b}", "unknown key jobs.a.environment.on")] {
+    for (bad, why) in [("{url: x}", "needs a name"), ("[a]", "must be an environment's name")] {
         let e = errs(&format!("on: push\njobs:\n  a:\n    runs-on: x\n    environment: {bad}\n    steps: [{{run: x}}]\n"));
         assert!(e.contains(why), "{e}");
     }
@@ -237,21 +235,19 @@ fn concurrency_forms_and_evaluation() {
     assert_eq!(c.cancel_in_progress, Some(json!(true)));
     let mut s = expr::Scope::default();
     s.set("github", json!({"ref": "refs/heads/main"}));
-    assert_eq!(c.eval(&s).unwrap(), Some(("ci-refs/heads/main".to_string(), true)));
+    assert_eq!(c.eval(&s).unwrap(), Some(plan::Group { group: "ci-refs/heads/main".into(), cancel_in_progress: true, queue_max: false }));
     s.set("matrix", json!({"n": 1}));
-    assert_eq!(w.jobs[0].concurrency.as_ref().unwrap().eval(&s).unwrap(), Some(("deploy-1".to_string(), true)));
+    assert_eq!(w.jobs[0].concurrency.as_ref().unwrap().eval(&s).unwrap(), Some(plan::Group { group: "deploy-1".into(), cancel_in_progress: true, queue_max: false }));
     s.set("matrix", json!({"n": 2}));
-    assert_eq!(w.jobs[0].concurrency.as_ref().unwrap().eval(&s).unwrap(), Some(("deploy-2".to_string(), false)));
+    assert_eq!(w.jobs[0].concurrency.as_ref().unwrap().eval(&s).unwrap(), Some(plan::Group { group: "deploy-2".into(), cancel_in_progress: false, queue_max: false }));
     // An empty group means no concurrency; a bad one is an error.
-    let empty = Concurrency { group: "  ${{ '' }} ".into(), cancel_in_progress: None };
+    let empty = Concurrency { group: "  ${{ '' }} ".into(), ..Default::default() };
     assert_eq!(empty.eval(&s).unwrap(), None);
-    let long = Concurrency { group: "x".repeat(401), cancel_in_progress: None };
+    let long = Concurrency { group: "x".repeat(401), ..Default::default() };
     assert!(long.eval(&s).unwrap_err().contains("400"));
     // Errors: no group, unknown keys, a list, a bad template.
     let e = errs("on: push\nconcurrency:\n  cancel-in-progress: true\njobs:\n  a:\n    runs-on: x\n    steps: [{run: x}]\n");
     assert!(e.contains(":3:") && e.contains("needs a group"), "{e}");
-    let e = errs("on: push\njobs:\n  a:\n    runs-on: x\n    concurrency:\n      group: g\n      queue: max\n    steps: [{run: x}]\n");
-    assert!(e.contains(":7:") && e.contains("jobs.a.concurrency.queue"), "{e}");
     let e = errs("on: push\nconcurrency: [a]\njobs:\n  a:\n    runs-on: x\n    steps: [{run: x}]\n");
     assert!(e.contains(":2:") && e.contains("group name or a mapping"), "{e}");
     let e = errs("on: push\nconcurrency: ${{ github.ref\njobs:\n  a:\n    runs-on: x\n    steps: [{run: x}]\n");
@@ -327,4 +323,67 @@ fn merge_group_trigger() {
     assert!(e.contains("only checks_requested"), "{e}");
     let e = errs("on:\n  merge_group:\n    paths: [src/**]\njobs:\n  a:\n    runs-on: x\n    steps: [{run: x}]\n");
     assert!(e.contains("unknown key on.merge_group.paths"), "{e}");
+}
+
+#[test]
+fn a_waiting_line_is_kept_only_where_it_is_asked_for() {
+    let of = |c: &str| format!("on: push\nconcurrency: {c}\njobs:\n  a:\n    runs-on: x\n    steps: [{{run: x}}]\n");
+    let mut s = expr::Scope::default();
+    s.set("github", json!({"ref": "main"}));
+    let max = |c: &str, s: &expr::Scope| ok(&of(c)).concurrency.unwrap().eval(s).map(|g| g.unwrap().queue_max);
+    assert_eq!(max("{group: g, queue: max}", &s), Ok(true));
+    assert_eq!(max("{group: g, queue: max, cancel-in-progress: false}", &s), Ok(true));
+    assert_eq!(max("{group: g, queue: single, cancel-in-progress: true}", &s), Ok(false));
+    assert_eq!(max("{group: g}", &s), Ok(false));
+    let picked = "{group: g, queue: \"${{ github.ref == 'main' && 'max' || 'some' }}\"}";
+    assert_eq!(max(picked, &s), Ok(true));
+    // Both together contradict each other, in the file or once they're worked out.
+    assert!(errs(&of("{group: g, queue: max, cancel-in-progress: true}")).contains(":2: concurrency: queue: max keeps every run waiting"));
+    assert!(max("{group: g, queue: max, cancel-in-progress: \"${{ github.ref == 'main' }}\"}", &s).unwrap_err().contains("can't go with"));
+    s.set("github", json!({"ref": "other"}));
+    assert!(max(picked, &s).unwrap_err().contains("must be single or max, not \"some\""));
+    assert!(errs(&of("{group: g, queue: 5}")).contains("concurrency.queue must be single or max"));
+}
+
+#[test]
+fn a_key_nobody_knows_costs_its_own_job_and_no_other() {
+    let of = |more: &str| ok(&format!("on: push\njobs:\n  a:\n    runs-on: x\n{more}  b:\n    runs-on: x\n    steps: [{{run: x}}]\n"));
+    let step = "    steps: [{run: x}]\n";
+    for (more, why) in [
+        ("    stepz: []\n".into(), "5: unknown key jobs.a.stepz"),
+        (format!("    cache-mode: read\n{step}"), "5: unknown key jobs.a.cache-mode"),
+        (format!("    permissions: {{contnets: write}}\n{step}"), "5: unknown permission jobs.a.permissions.contnets"),
+        (format!("    concurrency: {{group: g, order: 1}}\n{step}"), "5: unknown key jobs.a.concurrency.order"),
+        (format!("    environment: {{name: a, on: b}}\n{step}"), "5: unknown key jobs.a.environment.on"),
+        (format!("    strategy: {{matrix: {{n: [1]}}, order: 1}}\n{step}"), "5: unknown key strategy.order"),
+        (format!("    services: {{db: {{image: x, img: y}}}}\n{step}"), "5: unknown key jobs.a.services.db.img"),
+        (format!("    defaults: {{run: {{user: x}}}}\n{step}"), "5: unknown key jobs.a.defaults.run.user"),
+        ("    steps: [{run: x, retries: 2}]\n".into(), "5: unknown key jobs.a.steps[0].retries"),
+        ("    steps:\n      - run: x\n      - parallel:\n          - run: y\n".into(), "7: jobs.a.steps[1].parallel: githost doesn't run steps side by side yet"),
+        ("    steps: [{wait-all: null}]\n".into(), "5: jobs.a.steps[0].wait-all: githost doesn't"),
+    ] {
+        let w = of(&more);
+        let said = w.jobs[0].unsupported.clone().unwrap_or_default();
+        assert!(said.contains(&format!(".github/workflows/ci.yml:{why}")), "{more}: {said}");
+        assert_eq!(w.jobs[1].unsupported, None);
+    }
+    // What's wrong rather than new still costs the file, and so does a key that's about every job.
+    for (bad, why) in [
+        ("on: push\npermissions: {contnets: read}\njobs: {a: {runs-on: x, steps: [{run: x}]}}\n", ":2: unknown permission permissions.contnets"),
+        ("on: push\ncache-mode: read\njobs: {a: {runs-on: x, steps: [{run: x}]}}\n", ":2: unknown top-level key"),
+        ("on: push\nconcurrency: {group: g, order: 1}\njobs: {a: {runs-on: x, steps: [{run: x}]}}\n", ":2: unknown key concurrency.order"),
+        ("on: push\njobs: {a: {runs-on: x, steps: [{name: x}]}}\n", "needs run or uses"),
+    ] {
+        assert!(errs(bad).contains(why), "{bad}: {}", errs(bad));
+    }
+}
+
+#[test]
+fn what_other_projects_have() {
+    // A strategy without a matrix is one job.
+    let w = ok("on: push\njobs:\n  a:\n    runs-on: x\n    strategy: {fail-fast: false, max-parallel: 2}\n    steps: [{run: x}]\n");
+    assert_eq!((&w.jobs[0].strategy, &w.jobs[0].unsupported), (&None, &None));
+    // GitHub's newer permissions are known, and grant nothing here.
+    let w = ok("on: push\npermissions: {artifact-metadata: write, code-quality: write, copilot-requests: write, vulnerability-alerts: read, contents: read}\njobs: {a: {runs-on: x, steps: [{run: x}]}}\n");
+    assert_eq!(json!(job_permissions(&w, &w.jobs[0])), json!({"contents": "read", "metadata": "read"}));
 }

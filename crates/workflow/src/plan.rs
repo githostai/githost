@@ -148,6 +148,8 @@ pub struct Run {
 pub struct Group {
     pub group: String,
     pub cancel_in_progress: bool,
+    /// `queue: max`: whoever waits in it goes on waiting when this one comes, as it does itself.
+    pub queue_max: bool,
 }
 
 /// A job of a run: one of the file's, or one combination of its matrix.
@@ -437,7 +439,7 @@ fn base_scope(github: &Value, inputs: &Value, vars: &Map<String, Value>) -> Scop
 }
 
 fn group(c: &Option<crate::Concurrency>, scope: &Scope) -> Result<Option<Group>, String> {
-    Ok(c.as_ref().map(|c| c.eval(scope)).transpose()?.flatten().map(|(group, cancel_in_progress)| Group { group, cancel_in_progress }))
+    Ok(c.as_ref().map(|c| c.eval(scope)).transpose()?.flatten())
 }
 
 /// Whether the job's matrix is made from an earlier job's outputs.

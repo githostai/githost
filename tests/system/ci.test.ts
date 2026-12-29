@@ -2,7 +2,7 @@
 // /api/runner routes: every workflow a push starts ends in a run its reader can see, and one that
 // can't run says why. The runner's own tests play githost with a fake, and the Repo's play the
 // runner, so this is where the two disagreeing about the wire shows.
-import { match, ok, rejects, strictEqual } from "node:assert/strict";
+import { deepEqual, match, ok, rejects, strictEqual } from "node:assert/strict";
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -502,6 +502,80 @@ void describe("CI on serve:system, the real runner", () => {
       );
       match(log, new RegExp(`^.*got=${want}$`, "m"));
     }
+  });
+
+  void it("lets every job of a line go in turn, and refuses only the job with a key nobody knows (githost#1181)", async () => {
+    const served = serving[0] ?? (await started(true));
+    const { ask } = await signedIn(served);
+    const R = `/api/v3/repos/${OWNER}/ci-line`;
+    await ask("POST", "/api/v3/user/repos", 201, {
+      name: "ci-line",
+      private: true,
+      auto_init: true,
+    });
+    await ask("PUT", `${R}/contents/.github/workflows/line.yml`, 201, {
+      message: "Deploy one at a time",
+      content: Buffer.from(
+        `name: Line
+on: push
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        to: [
+          one, two, three, four
+        ]
+    concurrency: {group: deploy, queue: max}
+    steps:
+      - run: echo "to \${{ matrix.to }}"
+  alone:
+    runs-on: ubuntu-latest
+    strategy: {fail-fast: false}
+    steps:
+      - run: "true"
+  beside:
+    runs-on: ubuntu-latest
+    steps:
+      - parallel:
+          - run: "true"
+`,
+      ).toString("base64"),
+    });
+    const deadline = Date.now() + WAIT_MS;
+    let ran: unknown;
+    while (field(ran, "status") !== "completed") {
+      ok(Date.now() < deadline, `no completed run: ${JSON.stringify(ran)}`);
+      await new Promise((r) => setTimeout(r, 500));
+      ran = list(
+        JSON.parse(await ask("GET", `${R}/actions/runs`, 200)),
+        "workflow_runs",
+      )[0];
+    }
+    const jobs = list(
+      JSON.parse(
+        await ask(
+          "GET",
+          `${R}/actions/runs/${String(field(ran, "id"))}/jobs`,
+          200,
+        ),
+      ),
+      "jobs",
+    );
+    deepEqual(
+      Object.fromEntries(
+        jobs.map((j) => [String(field(j, "name")), field(j, "conclusion")]),
+      ),
+      {
+        "deploy (one)": "success",
+        "deploy (two)": "success",
+        "deploy (three)": "success",
+        "deploy (four)": "success",
+        alone: "success",
+        beside: "failure",
+      },
+    );
   });
 
   void it("fails a push's run, saying why, when the runner has no sandbox", async (t) => {
