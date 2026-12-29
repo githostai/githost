@@ -21,6 +21,7 @@ import {
   allows,
   allowsList,
   can,
+  type Answer as CanAnswer,
   canEither,
   canNow,
   withheldBy,
@@ -109,6 +110,21 @@ async function writerOrJob(
   action: Action,
 ): Promise<Issues.Acting> {
   return actingWithJob(access, await can(access, action));
+}
+
+/** Issues.Labeled for `issue`, once its labels were written: `pulls:label` takes `issues` alone, which reads no pull request. */
+function labelsAfter(
+  { withheld }: CanAnswer,
+  issue: Issues.Val,
+  named: readonly string[],
+): Issues.Labeled {
+  const { labels } = issue;
+  if (!issue.isPull || !withheld.includes("pulls")) return { labels, issue };
+  const names = new Set(named.map((n) => n.toLowerCase()));
+  return {
+    labels: labels.filter((l) => names.has(l.name.toLowerCase())),
+    issue: null,
+  };
 }
 
 /**
@@ -830,7 +846,7 @@ async function routeIssues(
       const lock = Parse.parseLock(await readBody(request));
       const acting = await writerOrJob(
         access,
-        issueAction("issues:triage", "pulls:triage"),
+        issueAction("issues:triage", "pulls:label"),
       );
       IssuesOps.lockIssue(access, acting, number(), lock, now);
       return noContent();
@@ -838,7 +854,7 @@ async function routeIssues(
     case "DELETE /issues/:number(\\d+)/lock": {
       const acting = await writerOrJob(
         access,
-        issueAction("issues:triage", "pulls:triage"),
+        issueAction("issues:triage", "pulls:label"),
       );
       IssuesOps.lockIssue(access, acting, number(), { locked: false }, now);
       return noContent();
@@ -846,10 +862,11 @@ async function routeIssues(
     case "POST /issues/:number(\\d+)/labels":
     case "PUT /issues/:number(\\d+)/labels": {
       const names = Parse.parseLabelNames(await readBody(request));
-      const acting = await writerOrJob(
+      const answer = await can(
         access,
-        issueAction("issues:triage", "pulls:triage"),
+        issueAction("issues:triage", "pulls:label"),
       );
+      const acting = actingWithJob(access, answer);
       await LeakedWords.refuseInWords(
         access,
         acting,
@@ -859,30 +876,43 @@ async function routeIssues(
       );
       if (route.method === "POST")
         return json(
-          IssuesOps.labelIssue(access, acting, number(), names, "add", now),
+          labelsAfter(
+            answer,
+            IssuesOps.labelIssue(access, acting, number(), names, "add", now),
+            names,
+          ),
         );
       return json(
-        IssuesOps.editIssue(
-          access,
-          acting,
-          { number: number(), patch: { labels: names }, mentions: [] },
-          now,
+        labelsAfter(
+          answer,
+          IssuesOps.editIssue(
+            access,
+            acting,
+            { number: number(), patch: { labels: names }, mentions: [] },
+            now,
+          ),
+          names,
         ),
       );
     }
     case "DELETE /issues/:number(\\d+)/labels/:name": {
-      const acting = await writerOrJob(
+      const answer = await can(
         access,
-        issueAction("issues:triage", "pulls:triage"),
+        issueAction("issues:triage", "pulls:label"),
       );
+      const acting = actingWithJob(access, answer);
       return json(
-        IssuesOps.labelIssue(
-          access,
-          acting,
-          number(),
-          [Parse.param(params, "name")],
-          "remove",
-          now,
+        labelsAfter(
+          answer,
+          IssuesOps.labelIssue(
+            access,
+            acting,
+            number(),
+            [Parse.param(params, "name")],
+            "remove",
+            now,
+          ),
+          [],
         ),
       );
     }
@@ -1192,7 +1222,7 @@ async function routeIssues(
       const sending = await SendsOps.sending(access, posting, body);
       const acting = await writerOrJob(
         access,
-        issueAction("issues:write", "pulls:write"),
+        issueAction("issues:write", "pulls:comment"),
       );
       const teamMentions = await NotifyTeams.expand(
         access.context,
@@ -1380,7 +1410,7 @@ async function routeIssues(
       );
       const acting = await writerOrJob(
         access,
-        commentAction("issues:write", "pulls:write"),
+        commentAction("issues:write", "pulls:comment"),
       );
       await LeakedWords.refuseInWords(
         access,
@@ -1407,7 +1437,7 @@ async function routeIssues(
     case "DELETE /issues/comments/:commentId(\\d+)": {
       const acting = await writerOrJob(
         access,
-        commentAction("issues:write", "pulls:write"),
+        commentAction("issues:write", "pulls:comment"),
       );
       IssuesOps.deleteComment(access, acting, commentId(), now);
       return noContent();
@@ -1465,8 +1495,8 @@ async function routeIssues(
       const acting = await writer(
         access,
         onIssue
-          ? issueAction("issues:write", "pulls:write")
-          : commentAction("issues:write", "pulls:write"),
+          ? issueAction("issues:write", "pulls:comment")
+          : commentAction("issues:write", "pulls:comment"),
       );
       const change: IssuesOps.ReactionChange = {
         subject: onIssue ? "issue" : "issue-comment",
@@ -1489,8 +1519,8 @@ async function routeIssues(
       const acting = await writer(
         access,
         onIssue
-          ? issueAction("issues:write", "pulls:write")
-          : commentAction("issues:write", "pulls:write"),
+          ? issueAction("issues:write", "pulls:comment")
+          : commentAction("issues:write", "pulls:comment"),
       );
       IssuesOps.unreact(
         access,
@@ -1507,19 +1537,19 @@ async function routeIssues(
     // What a restore can bring back, for who may restore it (triage), newest deleted first. One row
     // past the page says whether there are more.
     case "GET /issues/deleted/labels": {
-      await allows(access, "issues:triage");
+      await allows(access, "labels:triage");
       const limit = Parse.queryLimit(url, 20);
       countItems(limit + 1);
       return json(IssuesSql.selectDeletedLabels(sql, repoId, limit));
     }
     case "GET /issues/deleted/milestones": {
-      await allows(access, "issues:triage");
+      await allows(access, "labels:triage");
       const limit = Parse.queryLimit(url, 20);
       countItems(limit + 1);
       return json(IssuesSql.selectDeletedMilestones(sql, repoId, limit));
     }
     case "GET /labels": {
-      await allows(access, "issues:read");
+      await allows(access, "labels:read");
       const q = url.searchParams.get("q");
       const limit = Parse.queryLimit(url, DEFAULT_LIMIT);
       if (q !== null)
@@ -1544,7 +1574,7 @@ async function routeIssues(
       );
     }
     case "GET /labels/:name": {
-      await allows(access, "issues:read");
+      await allows(access, "labels:read");
       return json(
         IssuesSql.selectLabelByName(sql, repoId, Parse.param(params, "name")) ??
           IssuesOps.notFound("label not found"),
@@ -1555,7 +1585,7 @@ async function routeIssues(
         Parse.param(params, "name"),
         await readBody(request),
       );
-      const acting = await writerOrJob(access, "issues:triage");
+      const acting = await writerOrJob(access, "labels:triage");
       const label = IssuesSql.selectLabelByName(sql, repoId, save.name);
       await LeakedWords.refuseInWords(
         access,
@@ -1578,12 +1608,12 @@ async function routeIssues(
       return json(IssuesOps.saveLabel(access, acting, save, now));
     }
     case "DELETE /labels/:name": {
-      const acting = await writerOrJob(access, "issues:triage");
+      const acting = await writerOrJob(access, "labels:triage");
       IssuesOps.deleteLabel(access, acting, Parse.param(params, "name"), now);
       return noContent();
     }
     case "GET /milestones": {
-      await allows(access, "issues:read");
+      await allows(access, "labels:read");
       const q = url.searchParams.get("q");
       const state =
         Parse.queryOneOf(url, "state", ["open", "closed", "all"]) ?? "open";
@@ -1609,7 +1639,7 @@ async function routeIssues(
       );
     }
     case "GET /milestones/:number(\\d+)": {
-      await allows(access, "issues:read");
+      await allows(access, "labels:read");
       return json(
         IssuesSql.selectMilestone(sql, repoId, number()) ??
           IssuesOps.notFound("milestone not found"),
@@ -1621,7 +1651,7 @@ async function routeIssues(
         route.method === "POST" ? undefined : number(),
         await readBody(request),
       );
-      const acting = await writerOrJob(access, "issues:triage");
+      const acting = await writerOrJob(access, "labels:triage");
       const milestone =
         save.number === undefined
           ? undefined
@@ -1646,7 +1676,7 @@ async function routeIssues(
       );
     }
     case "DELETE /milestones/:number(\\d+)": {
-      const acting = await writerOrJob(access, "issues:triage");
+      const acting = await writerOrJob(access, "labels:triage");
       IssuesOps.deleteMilestone(access, acting, number(), now);
       return noContent();
     }

@@ -544,9 +544,22 @@ describe("can: which refusal it is", () => {
         claims: person(PERSON),
         params: push("topic"),
       }),
+      // Where either of two would do, it names both.
+      await acceptedOf({
+        action: "pulls:comment",
+        reach: writer,
+        claims: person(PERSON, { ...reader, scopes: { contents: "write" } }),
+      }),
+      await acceptedOf({
+        action: "labels:triage",
+        reach: writer,
+        claims: person(PERSON, { ...reader, scopes: { contents: "write" } }),
+      }),
     ]).toEqual([
       ["token_limit", "contents=write"],
       ["role_required", undefined],
+      ["token_limit", "pull_requests=write; issues=write"],
+      ["token_limit", "issues=write; pull_requests=write"],
     ]);
   });
 });
@@ -2675,6 +2688,10 @@ describe("an archived repository", () => {
       "issues:write",
       "issues:triage",
       "pulls:write",
+      "pulls:comment",
+      "pulls:label",
+      "pulls:triage",
+      "labels:triage",
       "pulls:judge",
       "pulls:review",
       "pulls:merge",
@@ -2689,6 +2706,7 @@ describe("an archived repository", () => {
     );
     expect(await as("contents:read")).toMatchObject({ ok: true });
     expect(await as("issues:read")).toMatchObject({ ok: true });
+    expect(await as("labels:read")).toMatchObject({ ok: true });
     // Unarchiving is a setting: an admin still may.
     expect(await as("settings:write")).toMatchObject({ ok: true });
   });

@@ -145,6 +145,14 @@ interface IssueDef extends IssueRef {
  */
 const NOBODY: Repo.AccountId = 0;
 
+/** What a write of an issue's or a pull request's labels answers. */
+interface Labeled {
+  /** Its labels after; for a caller who may label it and not read it, only those they named. */
+  readonly labels: readonly LabelVal[];
+  /** It, after; null for a caller who may not read it. */
+  readonly issue: IssueVal | null;
+}
+
 interface IssueVal extends IssueDef, Repo.Versioned {
   /** Absent while its description is as first written. */
   readonly edited?: LastEdit | undefined;
@@ -1505,6 +1513,7 @@ export type {
   IssueRef as Ref,
   IssueDef as Def,
   IssueVal as Val,
+  Labeled,
   IssueSubIssues as SubIssues,
   IssueDependencyCounts as DependencyCounts,
   IssueDependency as Dependency,
