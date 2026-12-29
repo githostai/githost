@@ -344,14 +344,17 @@ const isObject = (v: unknown): v is Readonly<Record<string, unknown>> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
 /**
- * What a text is called: the issue tools say `markdown`, the pull requests' `body`, as GitHub does; `send` says `text`,
- * and starting an agent `message`. Haiku 5.5 sent a `message` 8 times in 40 sessions, and was refused (githost#1041).
+ * Two names for one thing, either of them taken. What a text is called: the issue tools say `markdown`, the pull requests'
+ * `body`, as GitHub does; `send` says `text`, and starting an agent `message`. Haiku 5.5 sent a `message` 8 times in 40
+ * sessions, and was refused (githost#1041). And an agent is the `login` that `agents` lists it by: each of 14 leads asked
+ * `agent` for one by that name, was refused, and 5 of them never asked again (githost#1178).
  */
 const WORDS = [
   ["markdown", "body"],
   ["body", "markdown"],
   ["text", "message"],
   ["message", "text"],
+  ["agent", "login"],
 ] as const;
 
 /** How many single-letter edits turn `a` into `b`. */
@@ -445,8 +448,8 @@ function numbered(schema: unknown, v: unknown): unknown {
 }
 
 /**
- * The arguments as `schema` names them: a text is taken as `markdown` or `body`, whichever the tool
- * calls it, in the items of a list too, a whole number as its digits (numbered), and a list or an object as its JSON (parsed). The message when one is given both, saying different things,
+ * The arguments as `schema` names them: a text is taken as `markdown` or `body`, and an agent as `agent` or `login`,
+ * whichever the tool calls it, in the items of a list too, a whole number as its digits (numbered), and a list or an object as its JSON (parsed). The message when one is given both, saying different things,
  * or when one isn't in a schema that allows nothing else: a misnamed argument would otherwise be
  * dropped, and the call answer something other than what was asked.
  */
