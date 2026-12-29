@@ -50,7 +50,7 @@ moved still makes a picture, of whatever is at its old address, so look at each 
 
 **Two variables name a browser to connect to,** for a machine where the scripts can't start one. `$PROGRAM_BROWSER` is the
 DevTools address of a running Chrome, such as one started with `--remote-debugging-port`. `$PROGRAM_WEBKIT` is the address of
-a Playwright WebKit server.
+a Playwright WebKit server. `scripts/look.ts --webkit` draws a page or a walk there. Press with `locator.tap()`.
 
 ## Somebody new to it
 
