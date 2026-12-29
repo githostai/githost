@@ -313,7 +313,13 @@ export default async function walk({
         const href = at(download, "href");
         if (typeof href !== "string") continue;
         const got = await fetch(href, {
-          headers: headersOf(at(download, "header")),
+          headers: {
+            ...headersOf(at(download, "header")),
+            // Where storage can't be read directly it's githost's own address, which git-lfs signs in to as well.
+            ...(new URL(href).origin === new URL(base).origin
+              ? { authorization: `Basic ${btoa(`x:${secret}`)}` }
+              : {}),
+          },
         });
         const hash = createHash("sha256");
         hash.update(new Uint8Array(await got.arrayBuffer()));

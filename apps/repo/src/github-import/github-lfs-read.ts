@@ -22,8 +22,9 @@ const PAUSE_MS = 60_000;
 const MAX_WAIT_MS = 2 * 60 * 60_000;
 /** A signed address is about a kilobyte, and at most a hundred are asked for. */
 const MAX_ANSWER_BYTES = 1 << 20;
-/** The longest one file may take: 5 GB at 9 MB a second. */
-const MAX_FILE_MS = 10 * 60_000;
+/** The longest a file may take, since the repository's other queued work waits: a megabyte a second, and ten minutes at most. */
+const maxMs = (bytes: number): number =>
+  Math.min(10 * 60_000, WAIT_MS + bytes / 1000);
 
 /** What of `fetch` is used here, so that a test can stand in for GitHub. */
 type GithubLfsSend = (
@@ -193,15 +194,16 @@ async function readBatch(
   };
 }
 
-/** The file at `url`, which readBatch just gave; undefined where it didn't come. One call. */
+/** The file at `url`, which readBatch just gave, `bytes` long; undefined where it didn't come. One call. */
 async function readFile(
   send: GithubLfsSend,
   url: string,
+  bytes: number,
 ): Promise<ReadableStream | undefined> {
   const res = await send(url, {
     headers: { "user-agent": "githost-import" },
     redirect: "manual",
-    signal: AbortSignal.timeout(MAX_FILE_MS),
+    signal: AbortSignal.timeout(maxMs(bytes)),
   });
   if (res.status === 200 && res.body !== null) return res.body;
   await res.body?.cancel();
