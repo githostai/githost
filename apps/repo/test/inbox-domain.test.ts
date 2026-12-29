@@ -9,6 +9,7 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import * as Asks from "../src/inbox/slots/asks.ts";
+import * as PutAwayOps from "../src/inbox/blocked/put-away-ops.ts";
 import assignedRead from "../migrations/slots/0014-assigned-read.sql";
 import { env } from "cloudflare:workers";
 import type {
@@ -64,6 +65,7 @@ import {
 import { INBOX_FIXTURES } from "./fixtures/inbox.ts";
 import { acting, withCollab } from "./fixtures/collab-world.ts";
 import { addAccount } from "./directory.ts";
+import type { D1Like } from "@githost/directory/d1";
 import { answersFor, JOB_ID, MODS_ID, reads } from "@githost/directory/read";
 import { goalMessageId, isWakeQueueMessage } from "@githost/lib/inbound";
 import { noStanding } from "../src/tenant/reach/agent-standing.ts";
@@ -14567,7 +14569,7 @@ describe("somebody its owner blocks (githost/githost#1176)", () => {
   const titles = async (name: string, who: Account): Promise<string[]> =>
     (await threadsOf(name, who)).threads.map((t) => t.subject.title);
 
-  it("tells them nothing that one or an agent of theirs does, by either door, and everything else", async () => {
+  it("tells them nothing that one or an agent of theirs does, by any door, and everything else", async () => {
     const name = await fresh("person");
     await block("person", A.stranger);
     await deliver(name, delivery(1, { event: "b1" }));
@@ -14601,14 +14603,29 @@ describe("somebody its owner blocks (githost/githost#1176)", () => {
         delivery: d,
       })),
     });
+    // Passed on by the Inbox of a retired agent they stand in for.
+    await ok(name, "POST", "/forwarded/deliveries", repoSvc("forward"), {
+      deliveries: [
+        delivery(10, { event: "f10" }),
+        delivery(11, { event: "f11", actor: member }),
+        delivery(12, { event: "f12", actor: bot }),
+      ],
+    });
     await settle(name);
-    expect(await titles(name, "person")).toEqual(["Issue 7"]);
+    expect((await titles(name, "person")).toSorted()).toEqual([
+      "Issue 11",
+      "Issue 7",
+    ]);
     expect(await stored(name)).not.toContain(SECRET);
     // Unblocked, what they do from then on arrives.
     await db.prepare("DELETE FROM blocks").run();
     await deliver(name, delivery(9, { event: "b9" }));
     await settle(name);
-    expect(await titles(name, "person")).toEqual(["Issue 9", "Issue 7"]);
+    expect((await titles(name, "person")).toSorted()).toEqual([
+      "Issue 11",
+      "Issue 7",
+      "Issue 9",
+    ]);
   });
 
   it("still tells them what they may do where they are, whoever changed it", async () => {
@@ -14616,6 +14633,74 @@ describe("somebody its owner blocks (githost/githost#1176)", () => {
     await block("person", A.stranger);
     await deliver(name, delivery(1, { ...notice("y1"), yours: true }));
     expect(await titles(name, "person")).toEqual([SECRET]);
+  });
+
+  it("wakes an agent with a watch's answer, whoever did what it waited for, and leaves the answer in place", async () => {
+    const name = await fresh("agent");
+    await chainOf(name, { owner: A.person, chain: [A.person], version: 1 });
+    await block("person", A.stranger);
+    fake.wakes.length = 0;
+    const answer = delivery(1, { event: "done1", reason: "watch_done" });
+    await deliver(name, answer);
+    await deliver(name, delivery(2, { event: "other" }));
+    await settle(name);
+    expect(await titles(name, "agent")).toEqual(["Issue 1"]);
+    expect(said()).toMatchObject([
+      { kind: "wake", agentId: A.agent, reasons: ["watch_done"] },
+    ]);
+    // A person's own, from before the block.
+    const own = await fresh("person");
+    await db.prepare("DELETE FROM blocks").run();
+    await deliver(own, answer);
+    await settle(own);
+    await block("person", A.stranger);
+    await ok(own, "POST", "/blocked", repoSvc("deliver"));
+    await settle(own);
+    expect(await titles(own, "person")).toEqual(["Issue 1"]);
+  });
+
+  it("leaves a line that lists as many as it keeps, since somebody else may have written there too", async () => {
+    const crows = Array.from({ length: 4 }, (_, i) => THEIRS + 1 + i);
+    await db.batch(
+      crows.map((id) =>
+        db
+          .prepare(
+            "INSERT OR REPLACE INTO agents (id, owner_id, maker_id, name, name_lc) VALUES (?1, ?2, ?2, 'crow-' || ?1, 'crow-' || ?1)",
+          )
+          .bind(id, A.stranger),
+      ),
+    );
+    const stranger = { ...member, accountId: A.stranger };
+    const comments = async (
+      name: string,
+      n: number,
+      by: readonly Inbox.ActorRef[],
+    ): Promise<void> => {
+      for (const [i, actor] of by.entries())
+        await deliver(
+          name,
+          delivery(n, {
+            event: `full-${String(n)}-${String(i)}`,
+            actor,
+            reason: "subscribed",
+            state: {
+              v: 10 * (i + 1),
+              now: { comments: String(i + 1) },
+              was: { comments: String(i) },
+            },
+          }),
+        );
+    };
+    const agents = crows.map((accountId) => ({ ...bot, accountId }));
+    const name = await fresh("person");
+    // Theirs alone, and one where bee comes after five of theirs, and they write once more.
+    await comments(name, 1, [stranger, ...agents.slice(0, 3)]);
+    await comments(name, 2, [stranger, ...agents, member, stranger]);
+    await settle(name);
+    await block("person", A.stranger);
+    await ok(name, "POST", "/blocked", repoSvc("deliver"));
+    await settle(name);
+    expect(await titles(name, "person")).toEqual(["Issue 2"]);
   });
 
   it("goes by the organization's list for its agent, and asks of whoever made it, who may have left", async () => {
@@ -14766,7 +14851,8 @@ describe("somebody its owner blocks (githost/githost#1176)", () => {
       ).groups
         .flatMap((g) => g.asks.map((a) => a.subject.number ?? 0))
         .toSorted((a, b) => a - b);
-    expect(await ready()).toEqual(expect.arrayContaining([1, 2, 3, 4]));
+    // The three asked last, of the four.
+    expect(await ready()).toEqual([2, 3, 4]);
     expect((await titles(name, "person")).length).toBe(5);
     const before = await state();
     await block("person", A.stranger);
@@ -14778,6 +14864,29 @@ describe("somebody its owner blocks (githost/githost#1176)", () => {
       "Issue 4",
     ]);
     expect(await state()).toEqual(before);
+  });
+
+  it("asks the primary whom its person blocks, when it puts away what waits", async () => {
+    const name = await fresh("person");
+    await deliver(name, delivery(1, { event: "p1" }));
+    await settle(name);
+    await block("person", A.stranger);
+    // Its replicas haven't got the block yet.
+    const lagging: D1Like = {
+      withSession: (from) => {
+        if (from !== "first-primary") throw new Error("asked a replica");
+        return env.directory.withSession(from);
+      },
+    };
+    await runInDurableObject(stubOf(name), async (d: InboxDomain) => {
+      const context = d.initContext(reads(lagging));
+      if (context === undefined) throw new Error("not constructed");
+      await PutAwayOps.putAway(
+        { context: { ...context, directory: reads(lagging) } },
+        { type: "blocked/put-away", after: "" },
+      );
+    });
+    expect(await titles(name, "person")).toEqual([]);
   });
 
   it("keeps a message's id and time alone, and answers its sender as one nobody has read", async () => {

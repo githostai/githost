@@ -7,7 +7,10 @@ import type { AddressInfo } from "node:net";
 import { describe, it } from "node:test";
 
 /** 603 accounts, every fourth an agent; `u0001`'s object was never made, and `broken` answers 500. */
-async function round(broken?: string): Promise<{
+async function round(
+  broken?: string,
+  args: readonly string[] = [],
+): Promise<{
   code: number;
   out: unknown;
   asked: string[];
@@ -49,7 +52,7 @@ async function round(broken?: string): Promise<{
     return await new Promise((done) => {
       execFile(
         process.execPath,
-        ["scripts/ask-accounts-for-blocks.ts"],
+        ["scripts/ask-accounts-for-blocks.ts", ...args],
         {
           env: {
             ...process.env,
@@ -79,6 +82,7 @@ void describe("asking every account once", { concurrency: true }, () => {
     assert.deepEqual(out, {
       answered: 452,
       agents: 150,
+      others: 0,
       no_answer: { 404: [1] },
       over: true,
     });
@@ -91,8 +95,16 @@ void describe("asking every account once", { concurrency: true }, () => {
     assert.deepEqual(out, {
       answered: 451,
       agents: 150,
+      others: 0,
       no_answer: { 404: [1], 500: [600] },
       over: false,
     });
+  });
+
+  void it("asks one account alone, and says when there's no such login", async () => {
+    const one = await round(undefined, ["--only", "U0004"]);
+    assert.deepEqual([one.code, one.asked], [0, ["u0004"]]);
+    const none = await round(undefined, ["--only", "nobody"]);
+    assert.deepEqual([none.code, none.asked], [1, []]);
   });
 });

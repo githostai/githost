@@ -5,6 +5,8 @@
 //
 //   GITHOST_URL=https://githost.ai GITHOST_TOKEN=<the instance admin's token> node scripts/ask-accounts-for-blocks.ts
 //
+// `--only <login>` asks that one account, to look at what it did before the rest are asked.
+//
 // Asking an account twice is harmless, so a round that stopped is run again from the start. One at a time, so nothing it
 // asks grows with the instance.
 //
@@ -13,6 +15,7 @@
 // an account whose object was never made, which blocks nobody. Anything else has to answer before the round is over, and
 // the script exits 1.
 import { setTimeout as sleep } from "node:timers/promises";
+import { parseArgs } from "node:util";
 import { env } from "./env.ts";
 
 const PAGE = 500;
@@ -30,6 +33,8 @@ const need = (name: string): string => {
 };
 const base = need("GITHOST_URL").replace(/\/$/, "");
 const token = need("GITHOST_TOKEN");
+const { values } = parseArgs({ options: { only: { type: "string" } } });
+const only = values.only?.toLowerCase();
 
 /** A GET, tried again while githost is busy or failing, as long as it says to wait. */
 async function ask(path: string): Promise<Response> {
@@ -52,7 +57,7 @@ interface Listed {
   readonly type: string;
 }
 
-const seen = { answered: 0, agents: 0 };
+const seen = { answered: 0, agents: 0, others: 0 };
 const silent = new Map<string, number[]>();
 let over = false;
 
@@ -73,6 +78,10 @@ try {
         seen.agents++;
         continue;
       }
+      if (only !== undefined && name.toLowerCase() !== only) {
+        seen.others++;
+        continue;
+      }
       // One that hangs or can't be reached is named with the rest that didn't answer, and the round goes on.
       let said: string;
       try {
@@ -89,6 +98,9 @@ try {
     }
     if (page.length < PAGE) break;
   }
+  // A login nobody has asked nobody.
+  if (only !== undefined && seen.answered + silent.size === 0)
+    throw new Error("no such person or organization");
   over = [...silent.keys()].every((status) => status === "404");
 } catch (error) {
   console.error(error instanceof Error ? error.message : error);

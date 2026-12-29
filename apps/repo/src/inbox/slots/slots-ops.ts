@@ -2886,11 +2886,15 @@ function readSubjects(
 
 /**
  * Whose doing it is that a slot waits for its owner: whoever asked what's asked, and whoever did what hasn't been heard.
- * Where the slot doesn't say of a change whose it was, whoever changed it last.
+ * Where the slot doesn't say of a change whose it was, whoever changed it last. Nobody's, where that can't be said: a
+ * watch's answer is what its owner asked to hear, whoever it was that did it, and a slot that lists as many as it keeps
+ * may have been changed by others too.
  */
 function sayersOf(row: SlotsSql.SlotRow): readonly number[] {
+  const changedBy = stored(row.by, idsOf) ?? [];
+  if (isAnswer(row.reason) || changedBy.length >= CHANGED_BY) return [];
   const now = SlotsSql.heldOf(row.now);
-  const ids = new Set(stored(row.by, idsOf) ?? []);
+  const ids = new Set(changedBy);
   const last = stored(row.actor, actorOf)?.accountId;
   const say = (id: number | null | undefined): void => {
     const by = id ?? last;

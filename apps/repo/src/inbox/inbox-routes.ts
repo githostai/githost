@@ -99,7 +99,7 @@ const INBOX_ROUTES: readonly Route[] = [
     accepts: [service(["repo"], "deliver")],
     subrequests: 0,
     summary:
-      "This Inbox's person blocked somebody (their Tenant, once the directory has it): what already waits for them from that one, or an agent of theirs, is put away, a page at a time on the queue. Idempotent. 204.",
+      "This Inbox's person blocked somebody (their Tenant, once the directory has it): what already waits for them from that one, or an agent of theirs, is put away, a page at a time on the queue. Idempotent. 204, and 204 where no Inbox was ever made, since nothing waits there: a 404 says that the object's code doesn't have this route yet.",
     rows: { read: 10, written: 6 },
   },
   {

@@ -150,6 +150,50 @@ describe("whom an account blocks, told to the directory", () => {
     expect(await told(OWNER)).toEqual([]);
   });
 
+  it("tells the person's Inbox, again where its code didn't know what was asked", async () => {
+    await call("PUT", OWNER, CROW);
+    const asked: string[] = [];
+    let known = false;
+    // The Inbox's object, on the code before this route until `known`.
+    const inboxes = new Proxy(env.InboxDomain, {
+      get: (target, key): unknown =>
+        key !== "getByName"
+          ? Reflect.get(target, key)
+          : (name: string) =>
+              new Proxy(target.getByName(name), {
+                get: (stub, k): unknown =>
+                  k !== "fetch"
+                    ? Reflect.get(stub, k)
+                    : async (input: RequestInfo, init?: RequestInit) => {
+                        const request = new Request(input, init);
+                        asked.push(
+                          `${request.method} ${name}${new URL(request.url).pathname}`,
+                        );
+                        return known
+                          ? await stub.fetch(request)
+                          : Response.json(
+                              { type: "not-found", message: "Not Found" },
+                              { status: 404 },
+                            );
+                      },
+              }),
+    });
+    await at(OWNER, async (context) => {
+      const seen = {
+        ...context,
+        env: { ...context.env, InboxDomain: inboxes },
+      };
+      await expect(BlocksTell.receive({ context: seen })).rejects.toThrow();
+      expect(BlocksSql.anyUntold(context.sql)).toBe(true);
+      // OWNER has no Inbox: the real object says that nothing waits.
+      known = true;
+      await BlocksTell.receive({ context: seen });
+      expect(BlocksSql.anyUntold(context.sql)).toBe(false);
+    });
+    const one = "POST i" + String(OWNER) + "/blocked";
+    expect(asked).toEqual([one, one]);
+  });
+
   it("hears of those blocked before it kept a copy, once the object wakes", async () => {
     await call("PUT", OWNER, CROW);
     await settle(OWNER);
