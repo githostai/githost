@@ -11990,6 +11990,52 @@ describe("create_repository", () => {
       ],
     ]);
   });
+
+  it("copies a public project from GitHub into it, and makes nothing where GitHub shows none", async () => {
+    const asks = (found: boolean) => {
+      const w = fakeWorld({
+        repo: (s) =>
+          s.path === "/github-import"
+            ? { status: 202, body: {} }
+            : repoAnswer(s),
+        reads: (s) =>
+          s.path !== "/github-look"
+            ? answerFor(s)
+            : found
+              ? {
+                  status: 200,
+                  body: {
+                    repository: "octo/atlas",
+                    private: false,
+                    bytes: 1000,
+                    description: "",
+                  },
+                }
+              : {
+                  status: 422,
+                  body: { type: "github-not-found", message: "No such" },
+                },
+      });
+      const made = callTool(w, w.accounts.agent.token, "create_repository", {
+        name: "atlas",
+        from_github: "octo/atlas",
+      });
+      return { w, made };
+    };
+    const { w, made } = asks(true);
+    const out = at((await made).body, "result", "structuredContent");
+    expect(JSON.stringify(at(out, "first_steps"))).toContain(
+      "octo/atlas is being copied here",
+    );
+    expect(
+      w.sent
+        .filter((c) => c.method === "POST" && c.path === "/github-import")
+        .map((c) => c.body),
+    ).toEqual([{ repository: "octo/atlas" }]);
+    const none = asks(false);
+    expect(at((await none.made).body, "result", "isError")).toBe(true);
+    expect(none.w.sent.filter((c) => c.path === "/repos")).toEqual([]);
+  });
 });
 
 describe("promote, overlaps, session", () => {

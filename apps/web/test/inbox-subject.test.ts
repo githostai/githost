@@ -7,6 +7,7 @@ import {
   askOf,
   goalRef,
   goalTitled,
+  isCopyDone,
   isPeopleNews,
 } from "../src/lib/inbox/subject.ts";
 import { refKey, type RefNow } from "../src/lib/status-refs.ts";
@@ -85,4 +86,24 @@ void test("a message that a goal is done says the issue's title, where the goal 
   }
   assert.equal(goalRef("See harbor/host#30"), null);
   assert.equal(goalTitled("See harbor/host#30", links), "See harbor/host#30");
+});
+
+void test("a copy from GitHub that's done is news, and one that stopped a warning; both open its page", () => {
+  const at = {
+    type: "AccountNotice",
+    html_url: "https://githost.ai/repos/12/import",
+  };
+  const done = {
+    ...at,
+    title: "The copy of tides/meter from GitHub is done. See what came",
+  };
+  const stopped = {
+    ...at,
+    title: "The copy of tides/meter from GitHub stopped partway: too long",
+  };
+  assert.equal(isCopyDone(done), true);
+  assert.equal(isCopyDone(stopped), false);
+  assert.equal(isCopyDone({ ...done, html_url: "/harbor/host/pull/3" }), false);
+  assert.equal(askOf(done), "See the copy");
+  assert.equal(askOf(stopped), "See the copy");
 });

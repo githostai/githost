@@ -15,8 +15,10 @@
 
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
+
+use crate::fetch::Progress;
 
 /// At most this many ended jobs wait to be collected.
 const KEPT: usize = 256;
@@ -24,7 +26,8 @@ const KEPT: usize = 256;
 const KEPT_FOR: Duration = Duration::from_secs(2 * 3600);
 
 enum State {
-    Running,
+    /// Until it ends, with how far it is where it says (fetch.rs).
+    Running(Arc<Progress>),
     Ended { at: Instant, status: u16, answer: Value },
 }
 
@@ -40,7 +43,7 @@ pub(crate) fn valid_id(id: &str) -> bool {
 
 /// Whether a job of `repo` is running.
 pub(crate) fn running(repo: &str) -> bool {
-    jobs().lock().unwrap_or_else(|e| e.into_inner()).iter().any(|((r, _), s)| r == repo && matches!(s, State::Running))
+    jobs().lock().unwrap_or_else(|e| e.into_inner()).iter().any(|((r, _), s)| r == repo && matches!(s, State::Running(_)))
 }
 
 /// Forget ended jobs past KEPT_FOR, and the oldest past KEPT.
@@ -58,6 +61,11 @@ fn prune(map: &mut HashMap<(String, String), State>) {
 
 /// Start job `id` of `repo`: `run` on a thread of its own, its answer kept for `collect`. 202.
 pub(crate) fn start(repo: &str, id: &str, run: impl FnOnce() -> (u16, Value) + Send + 'static) -> (u16, Value) {
+    start_telling(repo, id, Arc::default(), run)
+}
+
+/// `start`, for a job that writes how far it is to `progress`, and looks there for being asked to stop.
+pub(crate) fn start_telling(repo: &str, id: &str, progress: Arc<Progress>, run: impl FnOnce() -> (u16, Value) + Send + 'static) -> (u16, Value) {
     if !valid_id(id) {
         return (400, json!({"error": "invalid job id"}));
     }
@@ -68,7 +76,7 @@ pub(crate) fn start(repo: &str, id: &str, run: impl FnOnce() -> (u16, Value) + S
         if map.contains_key(&key) {
             return (202, json!({"running": true}));
         }
-        map.insert(key.clone(), State::Running);
+        map.insert(key.clone(), State::Running(progress));
     }
     let spawned = std::thread::Builder::new().name("job".into()).spawn(move || {
         // A panic is the job's failure, not the process's: answered as a 500.
@@ -84,12 +92,14 @@ pub(crate) fn start(repo: &str, id: &str, run: impl FnOnce() -> (u16, Value) + S
     (202, json!({"running": true}))
 }
 
-/// `POST /repos/<repo>/job {"id"}`: 202 while it runs; its status and answer once ended, kept
+/// `POST /repos/<repo>/job {"id"}`: 202 while it runs, with `progress` from a job that tells it, and told to
+/// end by `"stop": true`, which only such a job heeds; its status and answer once ended, kept
 /// until pruned (KEPT, KEPT_FOR) so a repeated collect gets the same; 404 for an id this process
 /// doesn't know. At least once: a collect that removed it would turn the collector's crash between
 /// this answer and its own record into a finished job reported lost.
 pub(crate) fn collect(repo: &str, body: &[u8]) -> (u16, Value) {
-    let id = serde_json::from_slice::<Value>(body).ok().and_then(|v| v.get("id").and_then(Value::as_str).map(str::to_owned));
+    let asked = serde_json::from_slice::<Value>(body).unwrap_or_default();
+    let id = asked["id"].as_str().map(str::to_owned);
     let Some(id) = id.filter(|i| valid_id(i)) else {
         return (400, json!({"error": "invalid job id"}));
     };
@@ -98,7 +108,12 @@ pub(crate) fn collect(repo: &str, body: &[u8]) -> (u16, Value) {
     let key = (repo.to_owned(), id);
     match map.get(&key) {
         None => (404, json!({"error": "unknown job"})),
-        Some(State::Running) => (202, json!({"running": true})),
+        Some(State::Running(progress)) => {
+            if asked["stop"] == true {
+                progress.stop();
+            }
+            (202, progress.told().map_or_else(|| json!({"running": true}), |p| json!({"running": true, "progress": p})))
+        }
         Some(State::Ended { status, answer, .. }) => (200, json!({"status": status, "answer": answer})),
     }
 }
@@ -157,7 +172,7 @@ mod tests {
         for i in 0..KEPT + 10 {
             map.insert(key(i), State::Ended { at: now + Duration::from_millis(i as u64), status: 200, answer: json!({}) });
         }
-        map.insert(key(9999), State::Running);
+        map.insert(key(9999), State::Running(Arc::default()));
         prune(&mut map);
         assert_eq!(map.len(), KEPT + 1);
         assert!(!map.contains_key(&key(0)) && map.contains_key(&key(KEPT + 9)) && map.contains_key(&key(9999)));

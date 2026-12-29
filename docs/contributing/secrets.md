@@ -112,6 +112,16 @@ githost can push a repository on to GitHub, with a saved key given to "the mirro
 - **Naming the remote and giving the key are one act by one person.** A key goes to a host and not to one repository there, so an administrator who could change the remote could write with someone else's key.
 - **It only fast-forwards,** the default branch and `v*` tags, so it can't destroy history on the other side.
 
+## A person's GitHub token, while a project is copied
+
+Someone copying a private project gives githost a GitHub token of theirs. It's sealed in the repository's object for that one run, and
+deleted as the run ends or stops.
+
+- **Two places open it:** the repository's object, to ask GitHub's API, and the engine's door to GitHub, to fetch the code. The door
+  gets it in a [sealed box](https://githost.ai/githost/githost/wiki/Secrets-variables-and-the-instance) made for that fetch, so a box
+  moved to another repository or another fetch opens nothing.
+- **The engine that reads the pack never has it.** Of GitHub's refusals it's told only the status.
+
 ## A githost token that leaks
 
 githost looks for its own tokens in everything a write would store, whether it's a push, a merge or a commit made over the API, and in what an agent's session writes to its transcript. A token ends with its account's id, so a match says whose it is without asking anyone.

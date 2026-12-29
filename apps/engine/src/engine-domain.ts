@@ -58,6 +58,7 @@ import type {
   IndexResult,
   Job,
   JobAccepted,
+  JobLook,
   MirrorResult,
   PackJobReport,
   ReachChanged,
@@ -119,6 +120,8 @@ import {
 import { type Verified, verifyGranted } from "./grants.ts";
 import { zipOf } from "./logs.ts";
 import * as AgentKeys from "./agent-keys.ts";
+import { fetched } from "./engine-client.ts";
+import * as GithubDoor from "./github-door.ts";
 import {
   readyOrRefused,
   resumeContainer,
@@ -653,8 +656,42 @@ function jobOf(raw: unknown, v: Verified): Job {
         key: { ...one, shape: { ...one.shape }, hosts: [...one.hosts] },
       };
     }
+    case "fetch": {
+      const repoId = get("repoId");
+      const repository = get("repository");
+      const [maxBytes, seconds, coming] = ["maxBytes", "seconds", "coming"].map(
+        get,
+      );
+      if (
+        typeof repoId !== "number" ||
+        !Number.isSafeInteger(repoId) ||
+        repoId <= 0
+      )
+        return bad("A fetch names its repository by id");
+      if (
+        typeof repository !== "string" ||
+        !GithubDoor.REPOSITORY.test(repository)
+      )
+        return bad("A fetch names an owner/name on github.com");
+      if (!count(maxBytes) || !count(seconds) || !count(coming))
+        return bad("A fetch's limits are whole numbers");
+      const tokens = tokensRuleOf(get("tokens"));
+      if (tokens === undefined) return bad("A fetch carries a tokens rule");
+      return {
+        kind,
+        repoId,
+        repository,
+        key: newKey(),
+        maxBytes,
+        seconds,
+        coming,
+        tokens: { allow: tokens.allow, report: tokens.report },
+      };
+    }
     default:
-      return bad("kind must be repack, scan, rewrite, index, check or mirror");
+      return bad(
+        "kind must be repack, scan, rewrite, index, check, mirror or fetch",
+      );
   }
 }
 
@@ -747,6 +784,12 @@ function jobResult(kind: Job["kind"], value: unknown): PackJobReport["result"] {
     }
     case "mirror":
       return { ok: true, kind, value: value as MirrorResult };
+    case "fetch":
+      try {
+        return { ok: true, kind, value: fetched(value) };
+      } catch {
+        return { ok: false, error: "the engine's fetch answer isn't one" };
+      }
   }
 }
 
@@ -1172,7 +1215,9 @@ export class EngineDomain extends DurableObject<EngineEnv> {
           this.code(action, body, keys),
         );
       case "jobs":
-        return this.startJob(await req.json(), keys);
+        return action === "look"
+          ? this.lookAtJob(await req.json(), keys)
+          : this.startJob(await req.json(), keys);
       case "search":
         if (action !== "query")
           throw new HttpError({ status: 404, message: "Not found" });
@@ -1558,19 +1603,33 @@ export class EngineDomain extends DurableObject<EngineEnv> {
                       body: { packs: v.scope.keys, refs: job.refs },
                       mirror: job,
                     }
-                  : {
-                      body: {
-                        packs: v.scope.keys,
-                        pack: job.pack,
-                        key: job.key,
-                        extra: job.extra,
-                        kept: job.kept,
-                        extra_kept: job.extraKept,
-                        ...splitBody(job),
-                        wait: true,
-                      },
-                      roots: job.roots,
-                    };
+                  : job.kind === "fetch"
+                    ? {
+                        body: {
+                          packs: v.scope.keys,
+                          remote: this.githubRemote(job, jobId),
+                          key: job.key,
+                          maxBytes: job.maxBytes,
+                          seconds: job.seconds,
+                          coming: job.coming,
+                          tokens_allow: job.tokens.allow,
+                          tokens_report: job.tokens.report,
+                        },
+                        fetch: job,
+                      }
+                    : {
+                        body: {
+                          packs: v.scope.keys,
+                          pack: job.pack,
+                          key: job.key,
+                          extra: job.extra,
+                          kept: job.kept,
+                          extra_kept: job.extraKept,
+                          ...splitBody(job),
+                          wait: true,
+                        },
+                        roots: job.roots,
+                      };
     const kv = this.ctx.storage.kv;
     // A start repeated (repo's lost answer): the job runs once, and is answered the same.
     if (kv.get<JobRecord>(jobKey(jobId)) === undefined) {
@@ -1626,6 +1685,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
       rootsKey?: string | undefined;
       roots?: JobRoots | undefined;
       mirror?: Extract<Job, { kind: "mirror" }> | undefined;
+      fetch?: Extract<Job, { kind: "fetch" }> | undefined;
     },
   ): Promise<void> {
     const { kind } = record;
@@ -1636,6 +1696,8 @@ export class EngineDomain extends DurableObject<EngineEnv> {
       const roots: RootsFrom | undefined =
         native.roots ??
         (native.rootsKey === undefined ? undefined : { key: native.rootsKey });
+      if (native.fetch !== undefined)
+        await this.openGithub(record, native.fetch.repoId);
       const body =
         native.mirror !== undefined
           ? JSON.stringify({
@@ -1729,7 +1791,77 @@ export class EngineDomain extends DurableObject<EngineEnv> {
       : { privateRemote: address, standIn };
   }
 
-  /** A mirror's door closed: the host's calls refused from now on (an intercept can't be removed). */
+  /** What the engine asks for `job`'s project: github.com, which is intercepted, or the door itself where no Container runs. */
+  private githubRemote(
+    job: Extract<Job, { kind: "fetch" }>,
+    jobId: string,
+  ): string {
+    const door = this.env.GITHUB_DOOR ?? "";
+    return this.container() === undefined && door !== ""
+      ? `${door}/r${String(job.repoId)}/${jobId}/${job.repository}.git`
+      : `http://${GithubDoor.HOST}/${job.repository}.git`;
+  }
+
+  /**
+   * The way to github.com open for a fetch: the Container's plain HTTP there goes to GithubFetchDoor, which asks the
+   * repository about each call. Recorded on the job first, as a mirror's is.
+   */
+  private async openGithub(record: JobRecord, repoId: number): Promise<void> {
+    const c = this.container();
+    if (c === undefined) {
+      // A native engine has nothing between it and the internet, and speaks no HTTPS itself: only a githost served
+      // locally has a way to the same door for it (githubRemote).
+      if ((this.env.GITHUB_DOOR ?? "") === "")
+        throw new Error("a project is fetched only from a Container");
+      return;
+    }
+    this.ctx.storage.kv.put(jobKey(record.jobId), {
+      ...record,
+      door: { host: GithubDoor.HOST, repoId },
+    });
+    const props: GithubDoor.Props = { repoId, jobId: record.jobId };
+    await c.interceptOutboundHttp(
+      GithubDoor.HOST,
+      AgentKeys.doorOf(this.ctx.exports, "GithubFetchDoor", props),
+    );
+  }
+
+  /**
+   * POST /jobs/look (JobLookRequest): how far a job is, as its engine says, and with `stop`, have it end: its report
+   * then says it was stopped. A job grant for this repository only. Never starts a Container.
+   */
+  private async lookAtJob(body: unknown, keys: IssuerKeys): Promise<Response> {
+    const v = await this.verified(body, keys, "jobs");
+    const jobId: unknown = Reflect.get(Object(body), "job_id");
+    if (typeof jobId !== "string" || !JOB_ID.test(jobId))
+      throw new HttpError({ status: 400, message: "No job_id" });
+    const c = this.container();
+    const none: JobLook = { running: false, progress: null };
+    if (
+      this.ctx.storage.kv.get<JobRecord>(jobKey(jobId)) === undefined ||
+      (c !== undefined && !c.running)
+    )
+      return Response.json(none);
+    const res = await this.send(
+      `/repos/${v.claim.repo}/job`,
+      new Headers({
+        "x-githost-secret": await engineInbound(
+          engineSecrets(this.env.SERVICE_KEYS),
+        ),
+        "content-type": "application/json",
+      }),
+      JSON.stringify({
+        id: jobId,
+        ...(Reflect.get(Object(body), "stop") === true ? { stop: true } : {}),
+      }),
+    );
+    const said: unknown = await res.json();
+    if (res.status !== 202) return Response.json(none);
+    const progress: unknown = Reflect.get(Object(said), "progress") ?? null;
+    return Response.json({ running: true, progress });
+  }
+
+  /** A mirror's or a fetch's door closed: the host's calls refused from now on (an intercept can't be removed). */
   private async closeDoor(door: NonNullable<JobRecord["door"]>): Promise<void> {
     const c = this.container();
     if (c?.running !== true) return;
@@ -1744,7 +1876,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
       );
     } catch (e) {
       console.error(
-        failureLine(`mirror: the door to ${door.host} wasn't closed`, e),
+        failureLine(`jobs: the door to ${door.host} wasn't closed`, e),
       );
     }
   }

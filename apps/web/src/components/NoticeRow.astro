@@ -16,7 +16,7 @@ import Who from "./Who.astro";
 import * as Inbox from "../lib/inbox/read";
 import { quotedOf, type Asked, type Writer } from "../lib/inbox/writer";
 import { answerGoalPath, notificationsPath } from "../lib/format";
-import { askingIn, askOf, isPeopleNews } from "../lib/inbox/subject";
+import { askingIn, askOf, isCopyDone, isPeopleNews } from "../lib/inbox/subject";
 import { goalInMessage } from "@githost/lib/inbound";
 import { NOT_STARTED } from "@githost/repo/ci-rerun";
 import { actorWaits, forYou, READY_WORDS, readyAct, readyKindOf, standing, unaddressed } from "../lib/ready";
@@ -72,7 +72,7 @@ const ICON: Record<string, IconName | undefined> = {
   Incident: "alert",
 };
 // What the reader may do somewhere changed: news, and nothing that went wrong.
-const icon: IconName = t.reason === "access" || isPeopleNews(t.subject) ? "person" : (ICON[t.subject.type] ?? "bell");
+const icon: IconName = t.reason === "access" || isPeopleNews(t.subject) ? "person" : isCopyDone(t.subject) ? "check-circle" : (ICON[t.subject.type] ?? "bell");
 
 /**
  * What the line asks, or what happened, in a person's words. Ready-for-you lines say what's asked

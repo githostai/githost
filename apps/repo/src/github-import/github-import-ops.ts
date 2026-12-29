@@ -6,11 +6,12 @@
 // - **Numbers stay the same,** so it begins only where nothing has one. From then on whatever is opened
 //   here is numbered after GitHub's newest, and its pull requests' numbers are kept for them.
 // - **Quiet:** issues-copied.ts writes the rows, and records no event. The owner's lists and search are told
-//   as it ends or stops (ReplicationOps.retell), which nobody is notified of.
+//   as it ends or stops (ReplicationOps.retell), which nobody is notified of. Only whoever began it hears that it
+//   ended, in one line (tellEnded).
 // - **A page is written with the place it leads to, in one transaction,** and only from the place it was read
 //   at. So a step that dies, or runs twice, brings nothing twice and counts nothing twice.
-// - **It answers to someone:** each step asks whether whoever began it still administers the repository. If
-//   they don't, or it's another owner's now, it stops.
+// - **It answers to someone:** each step asks whether whoever began it may still (permissionToCopy). If
+//   they mayn't, or it's another owner's now, it stops.
 // - **A public repository needs no token.** GitHub is asked as githost's own app then, by auth (as-the-app.ts),
 //   and all copies share what it's allowed.
 // - **Their token** is sealed for this run, opened only to ask GitHub, and gone as the run ends or stops. To go
@@ -21,8 +22,6 @@
 // looked at as it's written.
 import * as AuditSql from "@githost/lib/audit-sql";
 import { HttpError } from "@githost/lib/http-error";
-import * as Queue from "@githost/lib/queue";
-import * as QueueSql from "@githost/lib/queue-sql";
 import { countItems } from "@githost/lib/row-meter-part";
 import * as ActsSql from "../acts/acts-sql.ts";
 import type * as Acts from "../acts/acts.ts";
@@ -30,23 +29,22 @@ import * as AuditActs from "../audit/audit-acts.ts";
 import * as IssuesCopied from "../issues/issues-copied.ts";
 import * as MergeOps from "../merge/merge-ops.ts";
 import * as MirrorSql from "../mirror/mirror-sql.ts";
+import * as AccountNotice from "../notify/account-notice.ts";
+import * as Notify from "../notify/notify.ts";
 import * as PullsCopied from "../pulls/pulls-copied.ts";
 import * as ReleasesCopied from "../releases/releases-copied.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
-import { canStill } from "../repo/can.ts";
+import { canStill, type Answer as CanAnswer } from "../repo/can.ts";
 import * as RepoSql from "../repo/repo-sql.ts";
 import type * as Repo from "../repo/repo.ts";
 import { openSecret, sealSecret } from "../webhooks/webhooks-seal.ts";
 import * as AsTheApp from "./as-the-app.ts";
+import * as GithubCode from "./github-code.ts";
+import * as GithubCodeOps from "./github-code-ops.ts";
 import type * as GithubImport from "./github-import.ts";
 import { LISTS, MAX_ELSEWHERE } from "./github-import.ts";
 import * as GithubImportSql from "./github-import-sql.ts";
 import * as GithubRead from "./github-read.ts";
-
-interface GithubImportStepMessage {
-  readonly type: "github-import/step";
-  readonly run: string;
-}
 
 const TOKEN_USE = "githost github import token v1";
 /** GitHub's own trouble, this many pages in a row, stops it: the waits come to about four hours. */
@@ -131,11 +129,28 @@ function add<K extends string>(
   return JSON.stringify(sum);
 }
 
+/** Our own JSON, read back as written. Why the code was refused may name a file nobody here has seen, so it's not for everybody. */
+function codeOf(
+  text: string | null,
+  whole: boolean,
+): GithubImport.Code | undefined {
+  if (text === null) return undefined;
+  const code = JSON.parse(text) as GithubImport.Code;
+  if (whole) return code;
+  const { refused: _, ...rest } = code;
+  return rest;
+}
+
 function standingOf(
   context: Repo.Context,
   row: GithubImportSql.Row,
   byAdmin = false,
+  /** For somebody who may know all of it: an administrator, or whoever began it. */
+  whole = byAdmin,
 ): GithubImport.Standing {
+  // What's only on GitHub may say what a private project there has to everybody who may read this one.
+  const mayTellThere =
+    whole || context.entity.visibility !== "public" || row.therePrivate === 0;
   return {
     repository: row.repository,
     state: row.state,
@@ -151,6 +166,13 @@ function standingOf(
     releases: row.releases === 1,
     reviewed: row.reviewed,
     site: siteOf(context, row, byAdmin),
+    private:
+      !whole || row.therePrivate === null ? undefined : row.therePrivate === 1,
+    code: codeOf(row.code, whole),
+    onlyThere:
+      row.onlyThere === null || !mayTellThere
+        ? undefined
+        : (JSON.parse(row.onlyThere) as GithubImport.OnlyThere),
   };
 }
 
@@ -163,23 +185,47 @@ function standing(
   return row === undefined ? null : standingOf(context, row, byAdmin);
 }
 
-function view(context: Repo.Context): GithubImport.View | null {
+/** How it stands, to `reader`: whoever began it is told all of it. Undefined: whoever asks may know all of it. */
+function view(
+  context: Repo.Context,
+  reader?: number | null,
+): GithubImport.View | null {
   const row = GithubImportSql.select(context.sql);
   return row === undefined
     ? null
     : {
-        ...standingOf(context, row),
+        ...standingOf(
+          context,
+          row,
+          false,
+          reader === undefined ||
+            (reader !== null &&
+              reader === ActsSql.select(context.sql, row.act).accountId),
+        ),
         elsewhere: elsewhereOf(row.elsewhere),
       };
 }
 
-function queueStep(context: Repo.Context, run: string, at: number): void {
-  QueueSql.enqueue<GithubImportStepMessage>(
-    context.sql,
-    { type: "github-import/step", run },
-    { priority: Queue.PRIORITY_BACKGROUND, scheduled: at },
-  );
-}
+/**
+ * What `accountId` needs to have a copy made here, and to have it go on: to administer the repository. An agent that
+ * made it for the purpose needs only to write there, since it may push the same code and open the same issues itself.
+ */
+const permissionToCopy = (
+  { madeBy }: Pick<Repo.Val, "madeBy">,
+  accountId: number | null,
+): "members:admin" | "contents:write" =>
+  madeBy !== null && madeBy === accountId ? "contents:write" : "members:admin";
+
+/**
+ * Whether nothing narrows what a caller may do here: a token with limits of its own, or a role held to some branches or
+ * folders. A copy writes every branch, workflow files, issues, pull requests and releases, so it takes all of them.
+ */
+const isUnlimited = ({
+  act,
+  refs,
+  paths,
+}: Pick<CanAnswer, "act" | "refs" | "paths">): boolean =>
+  act.credential.limited !== true && refs.length === 0 && !paths.limited;
 
 /** What stands in the way of a copy here, as a refusal; the row to go on from, if one stopped. */
 function mustBeFree(
@@ -225,13 +271,14 @@ function howLong(at: number, now: number): string {
   return minutes === 1 ? "a minute" : `about ${String(minutes)} minutes`;
 }
 
-/** Begin a copy, or have one that stopped go on. GitHub is asked once (as-the-app.ts: 2 calls at most). */
-async function start(
-  context: Repo.Context,
-  act: Acts.Def,
-  body: { readonly repository: unknown; readonly token: unknown },
-  send?: GithubRead.Send,
-): Promise<GithubImport.View> {
+/** The repository and the token somebody typed, or 422. */
+function requestOf(body: {
+  readonly repository: unknown;
+  readonly token: unknown;
+}): {
+  readonly repository: GithubRead.Repository;
+  readonly token: string | null;
+} {
   const repository =
     typeof body.repository === "string"
       ? GithubRead.repositoryOf(body.repository)
@@ -241,9 +288,19 @@ async function start(
   if (body.token !== undefined && typeof body.token !== "string")
     return invalid("token: a GitHub token, as text");
   const typed = body.token?.trim() ?? "";
-  const token = typed === "" ? null : typed;
   if (typed.length > MAX_TOKEN || !/^[\x21-\x7e]*$/.test(typed))
     return invalid("token: that isn't a GitHub token");
+  return { repository, token: typed === "" ? null : typed };
+}
+
+/** Begin a copy, or have one that stopped go on. GitHub is asked once (as-the-app.ts: 2 calls at most). */
+async function start(
+  context: Repo.Context,
+  act: Acts.Def,
+  body: { readonly repository: unknown; readonly token: unknown },
+  send?: GithubRead.Send,
+): Promise<GithubImport.View> {
+  const { repository, token } = requestOf(body);
   const full = `${repository.owner}/${repository.name}`;
   mustBeFree(context, full);
   const asked = Date.now();
@@ -264,7 +321,10 @@ async function start(
           : `This token has used up what GitHub answers in an hour. Try again in ${howLong(newest.at, asked)}.`
         : "githost can't ask GitHub just now. Try again in a minute.",
     });
-  if (newest.kind === "refused") return invalid(`${full}: ${WHY[newest.why]}`);
+  const isComing = GithubCodeOps.brings(context);
+  // A project whose issues are off on GitHub still has its code, its pull requests and its releases.
+  if (newest.kind === "refused" && !(isComing && newest.why === "gone"))
+    return invalid(`${full}: ${WHY[newest.why]}`);
   const run = crypto.randomUUID();
   const { entity, storage, sql } = context;
   const sealed =
@@ -279,7 +339,7 @@ async function start(
   return storage.transactionSync(() => {
     const now = Date.now();
     const before = mustBeFree(context, full);
-    const [top] = newest.items;
+    const [top] = newest.kind === "page" ? newest.items : [];
     if (before === undefined && top !== undefined)
       IssuesCopied.reserveThrough(sql, top.number, top.isPull, now);
     if (before?.state === "done")
@@ -297,7 +357,8 @@ async function start(
       FIRST,
       now,
     );
-    queueStep(context, run, now);
+    GithubCodeOps.begin(context, run, isComing, now);
+    GithubCode.queueStep(context.sql, run, now);
     AuditActs.byAct(sql, act, now, (repoId) => {
       AuditSql.entry(sql, {
         what: "github-import",
@@ -317,13 +378,98 @@ function end(
   context: Repo.Context,
   run: string,
   why: GithubImport.Stopped | null,
+  /** What the page says of the code, where it's what stopped the copy. */
+  how: Partial<GithubImport.Code> = {},
 ): void {
-  if (GithubImportSql.end(context.sql, run, why, Date.now()))
-    ReplicationOps.retell(context);
+  const now = Date.now();
+  const row = GithubImportSql.select(context.sql);
+  if (!GithubImportSql.end(context.sql, run, why, now)) return;
+  if (row !== undefined) GithubCodeOps.drop(context, row, how, now);
+  ReplicationOps.retell(context);
+  if (why !== "asked") tellEnded(context, why, now);
 }
 
-/** Someone stops it. What came stays, and it can go on later. */
-function stop(context: Repo.Context): GithubImport.View {
+/** Why it stopped, to end a notice's line; its page says it whole, and what to do. */
+const BRIEFLY: Readonly<
+  Record<Exclude<GithubImport.Stopped, "asked">, string>
+> = {
+  token: "GitHub stopped accepting the token",
+  forbidden: "GitHub refused to show it",
+  "not-found": "GitHub no longer shows it",
+  gone: "its issues were turned off on GitHub",
+  "too-large": "a page of it is larger than githost reads at once",
+  unreadable: "GitHub gave an answer that githost couldn't read",
+  trouble: "GitHub had trouble answering for several hours",
+  access: "you no longer administer the repository here",
+  full: "it takes all the room a copy may use",
+  "code-too-large": "its code is larger than githost can open",
+  "no-room": "there's no storage left for it",
+  "too-long": "its code took longer to arrive than githost waits",
+  "code-refused": "something in its code can't be taken here",
+  "too-many-refs": "it has more branches and tags than githost takes",
+};
+
+/**
+ * Whoever began it, or last had it go on, hears that it ended: they may have closed its page long ago. One line a
+ * copy, which its latest end replaces. It leads to the page that says what came and what didn't. In end's transaction.
+ */
+function tellEnded(
+  context: Repo.Context,
+  why: Exclude<GithubImport.Stopped, "asked"> | null,
+  now: number,
+): void {
+  const { sql, entity } = context;
+  const row = GithubImportSql.select(sql);
+  const by = row === undefined ? null : ActsSql.select(sql, row.act).accountId;
+  if (row === undefined || by === null) return;
+  const repoId = String(entity.repoId);
+  const delivery = AccountNotice.delivery(
+    {
+      event: `github-import-ended:r${repoId}.${row.run}`,
+      id: `github-import:r${repoId}`,
+      title:
+        why === null
+          ? `The copy of ${row.repository} from GitHub is done. See what came, and what's only on GitHub`
+          : `The copy of ${row.repository} from GitHub stopped partway: ${BRIEFLY[why]}`,
+      repo: {
+        repoId: entity.repoId,
+        tenantId: entity.tenantId,
+        visibility: entity.visibility,
+      },
+      url: `/repos/${repoId}/import`,
+    },
+    now,
+  );
+  ReplicationOps.inboxOutbox(context, entity, now).put(Notify.inboxDest(by), {
+    type: "inbox/delivery",
+    at: now,
+    delivery,
+  });
+}
+
+/** How it stands for `reader`, its code as far as the engine has it this moment. One call at most. */
+async function viewNow(
+  context: Repo.Context,
+  reader: number | null = null,
+): Promise<GithubImport.View | null> {
+  const far = await GithubCodeOps.live(context);
+  const made = view(context, reader);
+  // It may have moved on while the engine answered.
+  return far === undefined || made?.code?.state !== "coming"
+    ? made
+    : { ...made, code: { ...made.code, ...far } };
+}
+
+/** Someone stops it. What came stays, and it can go on later. One call at most: the engine told to stop. */
+async function stop(context: Repo.Context): Promise<GithubImport.View> {
+  const before = GithubImportSql.select(context.sql);
+  const left = stopped(context);
+  if (before?.state === "running")
+    await GithubCodeOps.tellEngine(context, before);
+  return left;
+}
+
+function stopped(context: Repo.Context): GithubImport.View {
   return context.storage.transactionSync(() => {
     const row = GithubImportSql.select(context.sql);
     if (row !== undefined) end(context, row.run, "asked");
@@ -567,6 +713,47 @@ function describe(
     context.entity = RepoSql.update(sql, entity, edit, now);
 }
 
+/**
+ * What the project has on GitHub that no copy brings, as far as the first page of `list` finds out: whether it has
+ * discussions and a wiki with labels, its protected branches with issues, and the wiki's pages with comments. One
+ * call at most, on lists that ask nothing else beside their first page.
+ */
+async function findOnlyThere(
+  list: GithubRead.List,
+  asking: {
+    readonly row: GithubImportSql.Row;
+    readonly repository: GithubRead.Repository;
+    readonly token: string | null;
+    readonly send: GithubRead.Send;
+    readonly probe: GithubRead.Send;
+    readonly about: GithubRead.About | undefined;
+  },
+): Promise<GithubImport.OnlyThere | undefined> {
+  const { row, repository, token, send, probe, about } = asking;
+  if (list === "labels")
+    return {
+      discussions: about?.hasDiscussions,
+      wiki: about?.hasWiki === true ? "unsure" : about?.hasWiki,
+    };
+  if (list === "issues")
+    return {
+      protectedBranches: await GithubRead.readProtected(
+        send,
+        repository,
+        token,
+        Date.now(),
+      ),
+    };
+  const known =
+    row.onlyThere === null
+      ? undefined
+      : (JSON.parse(row.onlyThere) as GithubImport.OnlyThere);
+  // A private one's would take the token to github.com: it stays unsure.
+  if (list !== "comments" || known?.wiki !== "unsure" || row.therePrivate !== 0)
+    return undefined;
+  return { wiki: await GithubRead.readWiki(probe, repository) };
+}
+
 /** One list's page, asked for and written with the place it leads to. */
 async function page<L extends GithubRead.List>(
   context: Repo.Context,
@@ -574,6 +761,7 @@ async function page<L extends GithubRead.List>(
   list: L,
   token: string | null,
   send: GithubRead.Send,
+  probe: GithubRead.Send,
 ): Promise<void> {
   const repository = GithubRead.repositoryOf(row.repository);
   if (repository === undefined) throw new Error("not a repository's name");
@@ -601,16 +789,26 @@ async function page<L extends GithubRead.List>(
     list === "releases" && read.kind === "page" && read.next === null
       ? await GithubRead.readLatest(send, repository, token, Date.now())
       : undefined;
-  const got = latest?.kind === "wait" ? latest : read;
+  const got =
+    latest?.kind === "wait"
+      ? latest
+      : read.kind === "refused" && read.why === "gone" && row.code !== null
+        ? // Its issues are off there, and its milestones with them: the rest still comes.
+          { kind: "page" as const, items: [], next: null, unread: 0 }
+        : read;
   const about =
     list === "labels" && row.next === null && read.kind === "page"
       ? await GithubRead.readAbout(send, repository, token, Date.now())
       : undefined;
   // With the next list's first page, so that no step asks GitHub more than twice.
-  const seesSite =
-    list === "milestones" && row.next === null && read.kind === "page";
+  const isFirst = row.next === null && read.kind === "page";
+  const seesSite = list === "milestones" && isFirst;
   const site = seesSite
     ? await GithubRead.readSite(send, repository, token, Date.now())
+    : undefined;
+  // What a copy never brings, found out the same way: a question beside a list's first page.
+  const onlyThere = isFirst
+    ? await findOnlyThere(list, { row, repository, token, send, probe, about })
     : undefined;
   storage.transactionSync(() => {
     const now = Date.now();
@@ -620,7 +818,7 @@ async function page<L extends GithubRead.List>(
       if (failed > MAX_FAILED) return end(context, row.run, "trouble");
       const until = got.limited ? got.at : now + 30_000 * 2 ** failed;
       if (GithubImportSql.wait(sql, row.run, until, failed))
-        queueStep(context, row.run, until);
+        GithubCode.queueStep(context.sql, row.run, until);
       return;
     }
     // Looked at again: it may have been stopped, or gone on, while GitHub answered.
@@ -646,6 +844,8 @@ async function page<L extends GithubRead.List>(
       GithubImportSql.setPrivate(sql, about.private);
     }
     if (seesSite) GithubImportSql.setSite(sql, site);
+    if (onlyThere !== undefined)
+      GithubImportSql.addOnlyThere(sql, row.run, onlyThere);
     if (latest?.kind === "latest" && latest.tag !== undefined)
       ReleasesCopied.markLatest(sql, latest.tag);
     // A pull request's reviews are read; the next one's follow.
@@ -669,7 +869,7 @@ async function page<L extends GithubRead.List>(
       ),
     });
     if (next === null && after === undefined) end(context, row.run, null);
-    else queueStep(context, row.run, now);
+    else GithubCode.queueStep(context.sql, row.run, now);
   });
 }
 
@@ -681,42 +881,94 @@ async function mayGoOn(
   const { entity, sql } = access.context;
   if (entity.state !== "live" || entity.ownerId !== row.ownerId) return false;
   try {
-    await canStill(access, ActsSql.select(sql, row.act), "members:admin");
-    return true;
+    const act = ActsSql.select(sql, row.act);
+    return isUnlimited(
+      await canStill(access, act, permissionToCopy(entity, act.accountId), {
+        arrives: true,
+      }),
+    );
   } catch (error) {
     if (!(error instanceof HttpError) || error.status >= 500) throw error;
     return false;
   }
 }
 
-/** github-import/step: the next page. Five calls at most: may they still, and GitHub, asked twice (page). */
+const tokenOf = (
+  context: Repo.Context,
+  row: GithubImportSql.Row,
+): Promise<string | null> =>
+  row.token === null
+    ? Promise.resolve(null)
+    : openSecret(
+        context.env.DATA_KEYS,
+        holder(context.entity.repoId, row.run),
+        row.token,
+        TOKEN_USE,
+      );
+
+/** POST /github-import/door: whether the engine's fetch `jobId` may ask GitHub now (GithubCodeOps.door). One call. */
+const door = (
+  access: Repo.ContextAccess,
+  jobId: string,
+): Promise<GithubImport.Door> =>
+  GithubCodeOps.door(access.context, jobId, {
+    mayGoOn: (row) => mayGoOn(access, row),
+    tokenOf: (row) => tokenOf(access.context, row),
+  });
+
+/**
+ * github-import/step: the code while it's coming (GithubCodeOps.step), then the next page: may they still, and GitHub,
+ * asked twice (page).
+ */
 async function step(
   access: Repo.ContextAccess,
-  message: GithubImportStepMessage,
+  message: GithubCode.StepMessage,
   send?: GithubRead.Send,
 ): Promise<void> {
   const { context } = access;
   const row = GithubImportSql.select(context.sql);
   if (row === undefined || row.run !== message.run || row.state !== "running")
     return;
-  const stopFor = (why: GithubImport.Stopped): void =>
+  const stopFor = (
+    why: GithubImport.Stopped,
+    how?: Partial<GithubImport.Code>,
+  ): void =>
     context.storage.transactionSync(() => {
-      end(context, row.run, why);
+      end(context, row.run, why, how);
     });
   if (context.sql.databaseSize > MAX_BYTES) return stopFor("full");
   if (!(await mayGoOn(access, row))) return stopFor("access");
-  const token =
-    row.token === null
-      ? null
-      : await openSecret(
-          context.env.DATA_KEYS,
-          holder(context.entity.repoId, row.run),
-          row.token,
-          TOKEN_USE,
-        );
+  const token = await tokenOf(context, row);
   if (row.token !== null && token === null) return stopFor("token");
-  await page(context, row, row.list, token, send ?? sendFor(context, token));
+  if (GithubCodeOps.isComing(row)) {
+    const over = await GithubCodeOps.step(access, row, {
+      token,
+      send: send ?? sendFor(context, token),
+      isUnlimited,
+    });
+    if (over !== undefined) stopFor(over.why, over.code);
+    return;
+  }
+  await page(
+    context,
+    row,
+    row.list,
+    token,
+    send ?? sendFor(context, token),
+    send ?? ((url, init) => fetch(url, init)),
+  );
 }
 
-export type { GithubImportStepMessage as StepMessage };
-export { standing, start, step, stop, view };
+export {
+  door,
+  isUnlimited,
+  permissionToCopy,
+  requestOf,
+  standing,
+  start,
+  step,
+  stop,
+  view,
+  viewNow,
+  WHY,
+};

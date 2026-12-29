@@ -90,6 +90,27 @@ describe("which repository", () => {
       expect(GithubRead.repositoryOf(text)).toEqual(KY);
   });
 
+  it("is found in the address of any page in it, as a phone gives it", () => {
+    for (const text of [
+      "https://github.com/sindresorhus/ky?tab=readme-ov-file",
+      "https://github.com/sindresorhus/ky/tree/main/source",
+      "github.com/sindresorhus/ky/issues?q=is%3Aopen#top",
+      "https://github.com/sindresorhus/ky.git",
+      "git@github.com:sindresorhus/ky.git",
+      "ssh://git@github.com/sindresorhus/ky.git",
+    ])
+      expect(GithubRead.repositoryOf(text)).toEqual(KY);
+    for (const text of [
+      "https://github.com/sindresorhus",
+      "https://github.com/../user",
+      "https://github.com.example.com/a/b",
+      "https://example.com/github.com/a/b",
+      "git@example.com:a/b.git",
+      "https://github.com@example.com/a/b",
+    ])
+      expect(GithubRead.repositoryOf(text)).toBeUndefined();
+  });
+
   it("takes nothing that could ask GitHub for another address", () => {
     for (const text of [
       "",

@@ -1,0 +1,101 @@
+// What a page says of the code of a project brought from GitHub (githost#1180).
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  codeMissed,
+  comingWords,
+  hereWords,
+  onlyThereWords,
+  quietSince,
+  shareOf,
+  submodulesLeft,
+} from "../src/lib/repo/code-words.ts";
+
+void test("a share only where GitHub said how much there is, and never all of it", () => {
+  const of = (arrived: number, all: number) =>
+    shareOf({ step: "fetching", objects: { arrived, of: all } });
+  assert.equal(of(0, 48_210), 0);
+  assert.equal(of(28_999, 48_210), 60);
+  assert.equal(of(48_210, 48_210), 99);
+  assert.equal(shareOf({ step: "fetching" }), undefined);
+  assert.equal(of(0, 0), undefined);
+  assert.equal(
+    shareOf({ step: "checking", objects: { arrived: 5, of: 5 } }),
+    99,
+  );
+});
+
+void test("one that waits its turn says so, and isn't taken for a stuck one", () => {
+  assert.equal(
+    comingWords({ step: "asking", bytes: 0, inLine: true }).now,
+    "Waiting for its turn",
+  );
+  assert.equal(
+    quietSince({ state: "coming", heardAt: 0, inLine: true }, 9_000_000),
+    undefined,
+  );
+});
+
+void test("without a total it says only that it's arriving", () => {
+  assert.equal(
+    comingWords({ step: "fetching", bytes: 0 }).now,
+    "The code is arriving",
+  );
+  assert.equal(
+    comingWords({ step: "fetching", bytes: 0 }).more,
+    "You can use it once all of it is here.",
+  );
+});
+
+void test("silence is said, while it's coming and not after", () => {
+  const now = 10 * 60_000;
+  assert.equal(
+    quietSince({ state: "coming", heardAt: now - 60_000 }, now),
+    undefined,
+  );
+  assert.equal(quietSince({ state: "coming", heardAt: 0 }, now), 0);
+  assert.equal(quietSince({ state: "here", heardAt: 0 }, now), undefined);
+});
+
+void test("branches and tags, and no tags where there are none", () => {
+  assert.equal(
+    hereWords({ branches: 14, tags: 32 }),
+    "14 branches and 32 tags",
+  );
+  assert.equal(hereWords({ branches: 1, tags: 0 }), "1 branch");
+});
+
+void test("none of something isn't the same as nobody having looked", () => {
+  const here = { listedAt: 0, branches: 1, tags: 0 };
+  assert.match(codeMissed(here)[0]?.what ?? "", /if it has any/);
+  assert.equal(codeMissed(here)[0]?.isUnsure, true);
+  assert.deepEqual(
+    codeMissed({ ...here, largeFiles: { count: 0, bytes: 0 }, submodules: 0 }),
+    [],
+  );
+  assert.deepEqual(
+    codeMissed({
+      ...here,
+      largeFiles: { count: 214, bytes: 1_200_000_000 },
+      submodules: 2,
+    }).map((m) => m.what),
+    ["214 large files, 1.2 GB"],
+  );
+  assert.deepEqual(
+    submodulesLeft({ submodules: 2 }).map((m) => m.what),
+    ["2 folders that are other repositories"],
+  );
+  assert.deepEqual(codeMissed(undefined), []);
+});
+
+void test("names what this project has only on GitHub, and nothing it hasn't", () => {
+  assert.deepEqual(onlyThereWords(undefined), []);
+  assert.deepEqual(
+    onlyThereWords({ wiki: false, discussions: false, protectedBranches: 0 }),
+    [],
+  );
+  assert.deepEqual(
+    onlyThereWords({ wiki: true, protectedBranches: 1 }).map((m) => m.what),
+    ["Its wiki", "The rules on 1 protected branch"],
+  );
+});

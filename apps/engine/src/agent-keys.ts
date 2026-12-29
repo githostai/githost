@@ -454,8 +454,12 @@ interface KeyDoorProps {
 }
 
 /** The KeyDoor entrypoint, from `exports` (a Durable Object's ctx.exports), with these props. */
-function keyDoor(exports: unknown, props: KeyDoorProps): Fetcher {
-  const door: unknown = Reflect.get(Object(exports), "KeyDoor");
+const keyDoor = (exports: unknown, props: KeyDoorProps): Fetcher =>
+  doorOf(exports, "KeyDoor", props);
+
+/** The entrypoint `name` of `exports`, with these props: what a Container's calls to a host go to. */
+function doorOf(exports: unknown, name: string, props: object): Fetcher {
+  const door: unknown = Reflect.get(Object(exports), name);
   const fetcher: unknown =
     typeof door === "function"
       ? Reflect.apply(door, undefined, [{ props }])
@@ -465,7 +469,7 @@ function keyDoor(exports: unknown, props: KeyDoorProps): Fetcher {
     fetcher === null ||
     typeof Reflect.get(fetcher, "fetch") !== "function"
   )
-    throw new Error("no KeyDoor in ctx.exports");
+    throw new Error(`no ${name} in ctx.exports`);
   return fetcher as Fetcher;
 }
 
@@ -525,6 +529,7 @@ export {
   TRUST_ENV,
   askUse,
   callerOf,
+  doorOf,
   heldOf,
   isKeyName,
   keysFor,
