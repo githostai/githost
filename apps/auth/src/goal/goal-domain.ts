@@ -2,6 +2,7 @@
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
 import { HttpError } from "@githost/lib/http-error";
+import * as AskerToldOps from "./asker-told-ops.ts";
 import * as GoalOps from "./goal-ops.ts";
 import * as GoalToldOps from "./goal-told-ops.ts";
 
@@ -109,6 +110,13 @@ async function postAnswered(
   return new Response(null, { status: 204 });
 }
 
+/** GET /goal/awaits. */
+function getAwaits(access: Account.ContextAccess, url: URL): Response {
+  return AccountOps.json(
+    AskerToldOps.awaits(access, AskerToldOps.parseOther(url)),
+  );
+}
+
 /** POST /goal/pull. */
 async function postPull(
   access: Account.ContextAccess,
@@ -120,6 +128,7 @@ async function postPull(
 }
 
 export {
+  getAwaits,
   getGoal,
   getHistory,
   getOpens,

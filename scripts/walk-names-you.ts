@@ -110,6 +110,15 @@ export default async function walk(w: Walk): Promise<void> {
     !/Nothing's waiting for you/.test(said) && /haven't read/.test(said),
     said.slice(0, 300),
   );
+  check(
+    "it says who, and on what, which is the way there",
+    /rake on Say when the garden opens/.test(said) &&
+      (await page
+        .locator(".mt")
+        .getByRole("link", { name: "Say when the garden opens" })
+        .count()) === 1,
+    said.slice(0, 500),
+  );
   for (const width of [1440, 390])
     for (const colorScheme of ["light", "dark"] as const) {
       await page.setViewportSize({ width, height: 844 });
@@ -121,8 +130,13 @@ export default async function walk(w: Walk): Promise<void> {
       );
       check(`Home fits ${String(width)}`, over <= 0, over);
     }
-  await page.goto(`${base}/notifications`);
-  const listed = flat(await page.locator("main").innerText());
+  // A comment is listed there once a few seconds have brought no more to it.
+  let listed = "";
+  for (let i = 0; i < 15 && !listed.includes("Merge it when"); i++) {
+    if (i > 0) await nap(2_000);
+    await page.goto(`${base}/notifications`);
+    listed = flat(await page.locator("main").innerText());
+  }
   check(
     "Notifications quotes the same",
     listed.includes("Merge it when you're happy"),

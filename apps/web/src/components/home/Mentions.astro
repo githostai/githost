@@ -2,7 +2,8 @@
 /**
  * What's unread for the reader, on Home, where nobody says they wait: a mention, or something written on an issue
  * assigned to them. How many places, and the newest few, in three lines at most, since one ended on a phone before it said
- * what was asked (githost#1160): each with who wrote and how their words begin, or who assigned them what, or wrote where. Only the reader can tell a question among them (githost#157).
+ * what was asked (githost#1160): each with who wrote, on what and when, and the words that name the reader, or who assigned them what. "This is ready"
+ * said nothing of what "this" was, and the title is what there is to press (githost#1197). Only the reader can tell a question among them (githost#157).
  *
  * @example <Mentions count={home.mentioned} news={home.news} also={false} />
  */
@@ -10,6 +11,7 @@ import type { News } from "../../lib/home/ready";
 import { askShown } from "../../lib/account/ask-words";
 import { statusWords } from "../../lib/status-html";
 import { agentShown, plural } from "../../lib/format";
+import Time from "../Time.astro";
 
 interface Props {
   count: number;
@@ -24,7 +26,12 @@ const nameOf = (login: string) => agentShown(login, login.split("/").at(0) ?? lo
   <p class="hint">You {also && "also "}have something unread in <a href="/notifications">{plural(count, "place")}</a>{news.length === 0 ? "." : news.length < count ? ". The newest:" : ":"}</p>
   {news.length > 0 && (
     <ul>
-      {news.map((n) => <li><a href={n.href} title={n.title}>{n.quote === null ? <><b>{nameOf(n.who)}</b> {n.assigned ? "assigned you" : "wrote on"} {n.title}</> : <><b>{nameOf(n.who)}:</b> {askShown(statusWords(n.quote))}<span class="sr-only">, on {n.title}</span></>}</a></li>)}
+      {news.map((n) => (
+        <li>
+          <p class="mt-who ink-links"><b>{nameOf(n.who)}</b> {n.assigned ? "assigned you" : n.quote === null ? "wrote on" : "on"} <a href={n.href}>{n.title}</a>{n.at !== null && <> · <Time at={n.at} format="words" /></>}</p>
+          {n.quote !== null && <p class="mt-said">{askShown(statusWords(n.quote))}</p>}
+        </li>
+      ))}
     </ul>
   )}
 </div>
@@ -32,8 +39,10 @@ const nameOf = (login: string) => agentShown(login, login.split("/").at(0) ?? lo
   .mt { display: flex; flex-direction: column; gap: var(--space-pair); }
   .mt p, .mt ul { margin: 0; }
   .mt ul { padding: 0; list-style: none; }
-  /* Positioned, so the words for a screen reader past the end of the line are cut with it, and don't widen the page. */
-  .mt li a { position: relative; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; font-size: var(--text-sm); line-height: 1.5; color: var(--fg-default); }
-  .mt li { padding-block: var(--space-pair); }
-  .mt li a:not(:hover, :focus-visible) { text-decoration-line: none; }
+  .mt li { position: relative; padding-block: var(--space-pair); }
+  .mt-who { font-size: var(--text-sm); line-height: 1.5; color: var(--fg-muted); overflow-wrap: anywhere; }
+  .mt-who b { color: var(--fg-default); }
+  /* The words are part of what there is to press, as large as a thumb needs. */
+  .mt-who a::after { content: ""; position: absolute; inset: 0; }
+  .mt-said { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; font-size: var(--text-body); line-height: 1.5; color: var(--fg-default); }
 </style>

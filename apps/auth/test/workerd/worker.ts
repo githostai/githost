@@ -787,6 +787,15 @@ class FakeTenantDomain extends FakeRepoDomainBase {
         ...(await this.ctx.storage.get<object>("writes")),
       });
     }
+    // What the agent acting last said it was on.
+    if (pathname === "/statuses/since") {
+      await super.fetch(request);
+      return Response.json({
+        own: (await this.ctx.storage.get<object>("said")) ?? null,
+        acted: [],
+        more: false,
+      });
+    }
     if (pathname !== "/reach/named") return super.fetch(request);
     const body: unknown = await request.clone().json();
     // Kept as sent, like every call.
