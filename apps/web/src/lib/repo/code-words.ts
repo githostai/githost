@@ -82,22 +82,34 @@ export const codeMissed = (
     ...(largeFiles === undefined
       ? [
           {
-            what: "Large files, if it has any",
-            short: "large files",
+            what: "Files kept in Git LFS, if it has any",
+            short: "files kept in Git LFS",
             isUnsure: true as const,
-            why: "githost couldn't look for files kept in Git LFS. If the project uses it, those files are only on GitHub.",
+            why: "githost couldn't look for them. If the project has any, often photos, video or data, they're only on GitHub.",
           },
         ]
       : largeFiles.count === 0
         ? []
         : [
             {
-              what: `${count(largeFiles.count, "large file")}, ${formatBytes(largeFiles.bytes)}`,
-              short: count(largeFiles.count, "large file"),
-              why: "They're kept in Git LFS, and only a small stand-in for each came. Anything that opens one here finds the stand-in. Bring them from a computer, with git lfs.",
+              what: `${count(largeFiles.count, "file")} kept in Git LFS, ${formatBytes(largeFiles.bytes)}`,
+              short: `${count(largeFiles.count, "file")} kept in Git LFS`,
+              why: "GitHub keeps them apart from the code, as it often does with photos, video and data. Only a small stand-in for each came, so none of them opens here. Bring them from a computer, with git lfs.",
             },
           ]),
   ];
+};
+
+/** How much of it is here, as its page's heading: never the whole of it while some of its files aren't. */
+export const hereTitle = (
+  here: Pick<GithubImport.CodeHere, "largeFiles">,
+  done: boolean,
+): string => {
+  const what = done ? "The project is here" : "The code is here";
+  const without = here.largeFiles?.count ?? 0;
+  return without === 0
+    ? what
+    : `${what}, without ${count(without, "of its files", "of its files")}`;
 };
 
 /** Folders of the project that were never in it: each is another repository, which a copy leaves where it is. */

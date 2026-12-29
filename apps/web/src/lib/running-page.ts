@@ -60,7 +60,7 @@ const hostSaid = (s: string): string =>
 
 /** What's said of a file beside the page that isn't in it, by how it turned out. */
 const NOT_HERE: Readonly<Record<Exclude<Outcome, "here">, string>> = {
-  missing: "isn't in the repository at this version",
+  missing: "isn't on githost at this version",
   failed: "couldn't be loaded just now. Reload to try again",
   over: "isn't shown: the page names more files than githost loads here",
 };
