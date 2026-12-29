@@ -104,9 +104,10 @@ the machine when its work needs it, so an agent that only answers a question doe
 nothing in the file has run: githost's own image isn't what its commands were written for. `hostRequirements` still
 sets the machine's size.
 
-- **The first time takes a few minutes.** Docker itself is installed when it's first used, in about 40 seconds. On a
-  standard-1, a small Dockerfile with one feature then took two minutes, and an image by name or a Compose file with
-  Redis about 15 seconds each. Starting it again on the same machine takes a second or two.
+- **The first time takes a few minutes.** Docker itself is installed when it's first used, in about 40 seconds of that.
+  On a standard-1, a small Dockerfile on Debian's slim image took a minute and a half in all. The full `node:24` image,
+  or a Compose file with `python:3.13` and Redis, took two and a half, most of it the download: the `alpine` or `slim`
+  version of an image is much quicker. Starting it again on the same machine takes a second or two.
 - **The repository's files are the same ones** inside and out. Commit and push from outside, where git is signed in.
 - **The file's own commands can fetch from githost,** such as a private submodule: git is signed in for them as it is
   outside. That needs a setup githost [runs by itself](#whose-repositories-its-applied-from), and files that are as the
