@@ -7564,6 +7564,17 @@ fn an_answer_lost_with_its_container_is_given_by_the_next_one() {
 /// are older. The person's own conversation, begun in the agent's folder, was never kept.
 #[test]
 fn an_agent_in_a_killed_codespace_goes_on_with_its_conversation_on_an_older_disk() {
+    goes_on_after_its_codespace_was_killed(false);
+}
+
+/// Restarted instead, as when a start asks for another model, it's told too: its conversation is the same, and says
+/// that it did what its files no longer have (githost#1189).
+#[test]
+fn an_agent_restarted_in_a_killed_codespace_is_told_that_its_files_are_older() {
+    goes_on_after_its_codespace_was_killed(true);
+}
+
+fn goes_on_after_its_codespace_was_killed(restarted: bool) {
     let fake = Fake::start();
     fake.agent("ivy", "x");
     fake.state.0.lock().unwrap().codespace = Some(
@@ -7637,7 +7648,11 @@ fn an_agent_in_a_killed_codespace_goes_on_with_its_conversation_on_an_older_disk
     )
     .unwrap();
     let _c = Contained::start_as(&fake, &person, &env);
-    fake.push_job(json!({ "id": "j2", "kind": "wake", "agent": agent, "session": "s-ivy", "cut": "its container stopped" }));
+    fake.push_job(if restarted {
+        json!({ "id": "j2", "kind": "fresh", "agent": agent, "session": "s-ivy-2", "ends": "s-ivy", "resumes": "s-ivy", "native_id": native, "message": "Go on, please." })
+    } else {
+        json!({ "id": "j2", "kind": "wake", "agent": agent, "session": "s-ivy", "cut": "its container stopped" })
+    });
     let a = ack_of(&fake, "j2", 60);
     assert_eq!(
         (&a["ok"], &a["native_id"]),
@@ -7654,7 +7669,11 @@ fn an_agent_in_a_killed_codespace_goes_on_with_its_conversation_on_an_older_disk
     loop {
         let after = std::fs::read_to_string(&talk).unwrap();
         assert!(after.starts_with(&before), "{after}");
-        if after[before.len()..].contains("isn't in your files unless you pushed it") {
+        if after[before.len()..].contains(if restarted {
+            "its disk came back as it was last saved"
+        } else {
+            "isn't in your files unless you pushed it"
+        }) {
             break;
         }
         assert!(Instant::now() < until, "not told: {after}");
@@ -7666,7 +7685,7 @@ fn an_agent_in_a_killed_codespace_goes_on_with_its_conversation_on_an_older_disk
         serde_json::from_slice(&std::fs::read(person.join(".githostd/state.json")).unwrap())
             .unwrap();
     assert_eq!(
-        record["sessions"]["s-ivy"]["went_back"],
+        record["sessions"][if restarted { "s-ivy-2" } else { "s-ivy" }]["went_back"],
         json!(false),
         "{record}"
     );
