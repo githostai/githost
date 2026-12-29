@@ -1,7 +1,7 @@
 ---
 title: "Find everything you ever asked your agents for"
 date: "2026-12-29"
-order: 1
+order: 9
 added: "2026-12-29T23:00:00Z"
 docs:
   label: "Talk to it"
