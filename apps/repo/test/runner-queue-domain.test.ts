@@ -3300,35 +3300,44 @@ describe("a computer's socket (docs/contributing/runners.md)", () => {
   });
 
   it("tells which githost-runner it has to an owner told before versions were said, though its report is the same as ever", async () => {
-    const f = await buildWorld();
-    const { ws } = await connect();
+    // An object of its own: one with anything still open from another test can't be put out of memory.
+    const f = await fresh("rrn9");
+    await register("rrn9", 4);
+    const queue = env.RunnerQueueDomain.getByName("rrn9");
+    const caller: Caller = { kind: "runner", runner: "rn9", owner: "person" };
+    const res = await call("rrn9", "GET", "/socket", caller, null, {
+      Upgrade: "websocket",
+    });
+    res.webSocket?.accept();
     const report = async (): Promise<void> => {
-      await ok(RN1, "POST", "/report", runnerSeal, {
+      await ok("rrn9", "POST", "/report", caller, {
         sessions: [],
         folders: [],
         budgets: true,
         conditions: [],
         versions: { running: "0.9.12", installed: "0.9.12" },
       });
-      await drain();
+      await runInDurableObject(queue, async (instance: RunnerQueueDomain) => {
+        await instance.alarm();
+      });
     };
     await report();
     const told = f.said.length;
     // As the githost before left it. Its socket is open, so the report after a deploy has nothing to write.
-    await inside((_instance, state) => {
+    await runInDurableObject(queue, (_instance, state) => {
       state.storage.sql.exec(
         "UPDATE runner SET said_told = '[null,[],4,null,0]'",
       );
     });
-    await evictDurableObject(env.RunnerQueueDomain.getByName(RN1));
-    await inside((instance) => {
+    await evictDurableObject(queue);
+    await runInDurableObject(queue, (instance: RunnerQueueDomain) => {
       instance.ports = f.ports;
     });
     await report();
     expect(f.said.slice(told)).toMatchObject([{ version: "0.9.12" }]);
     await report();
     expect(f.said).toHaveLength(told + 1);
-    ws.close(1000, "shutdown");
+    res.webSocket?.close(1000, "shutdown");
     await settle();
   });
 
