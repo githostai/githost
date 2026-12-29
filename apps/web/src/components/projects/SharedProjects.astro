@@ -52,8 +52,9 @@ const names = new Intl.ListFormat("en-US").format(unchecked.map((login) => `${lo
   .sp { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-parts); }
   .sp-h { font-size: var(--text-lg); margin: 0; }
   .sp-more { display: flex; gap: var(--space-parts); margin: 0; }
-  /* One line, however long a title somebody else wrote: the title is cut, and its labels stay beside it. */
+  /* One line each, however long a title or description somebody else wrote; a title's labels stay beside it. */
   .sp :global(.sp-row .lr-title) { flex-wrap: nowrap; min-width: 0; }
   .sp :global(.sp-row .lr-title > a) { display: block; line-height: 24px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sp :global(.sp-row .lr-title > :not(a)) { flex: none; }
+  .sp :global(.sp-row .lr-desc) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>
