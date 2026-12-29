@@ -459,7 +459,7 @@ function pageTree(
 /** The most revoked agents counted below one: past it, that many or more is all that's known. */
 const REVOKED_COUNTED = 100;
 
-/** How many below `under`, at most `depth` levels down, are revoked: at most REVOKED_COUNTED. */
+/** How many below `under`, at most `depth` levels down, are revoked: at most REVOKED_COUNTED. One deeper is read and not counted, as pageTree has it. */
 function countRevokedBelow(
   sql: SqlStorage,
   under: number | null,

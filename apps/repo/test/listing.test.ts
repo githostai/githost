@@ -1331,8 +1331,9 @@ describe("the owner's listing row", () => {
     for (const move of [measured.in, measured.out]) {
       expect(move.read).toBeLessThanOrEqual(10);
       // Into agent_listing_stopped (sort=stopped) is one of them: 5 without it, 6 with (githost#675).
+      // And into or out of agent_listing_stuck_made (githost#1178), as it can't go on or can again.
       // Into agent_listing_needs, what its person is told from, is another (githost#157).
-      expect(move.written).toBeLessThanOrEqual(7);
+      expect(move.written).toBeLessThanOrEqual(8);
     }
     expect(measured.spend.read).toBeLessThanOrEqual(20);
     expect(measured.spend.written).toBe(0);
@@ -5388,25 +5389,47 @@ describe("the owner's listing row", () => {
         "/feed/agents/now?ids=" + String(busy) + more,
         seal,
       )) as Feed.AgentsNowAnswer;
-    const asLead = await testSeal({
-      iss: "auth",
-      key: TEST_KEYS.authPrivate,
-      sub: {
-        kind: "agent",
-        id: lead,
-        login: "mona/n" + String(lead),
-        owner: A.person,
-        chain: [A.person],
-        token: null,
-        credential: { kind: "signed-in" },
-        session: null,
-        grantVersion: 0,
-      },
-    });
+    const sealOf = (token: Principal["token"]): Promise<string> =>
+      testSeal({
+        iss: "auth",
+        key: TEST_KEYS.authPrivate,
+        sub: {
+          kind: "agent",
+          id: lead,
+          login: "mona/n" + String(lead),
+          owner: A.person,
+          chain: [A.person],
+          token,
+          credential:
+            token === null
+              ? { kind: "signed-in" }
+              : { kind: "token", id: token.id, expiresAt: null },
+          session: null,
+          grantVersion: 0,
+        },
+      });
+    const asLead = await sealOf(null);
     const { agents, needing } = await asks("&needing=" + String(lead), asLead);
     expect(agents.map((a) => a.agentId)).toEqual([busy]);
     expect(needing?.agents.map((a) => a.agentId)).toEqual([done, stuck]);
     expect(needing?.more).toBe(false);
+    // Anywhere, too, the other lead's agent that asks it something isn't one it's told of.
+    expect(
+      (await asks("&needing=all", asLead)).needing?.agents.map(
+        (a) => a.agentId,
+      ),
+    ).toEqual([done, stuck]);
+    // A token that reads no words would learn from it who asked something.
+    const few = await sealOf({
+      id: "t-code",
+      scopes: { metadata: "read", contents: "read" },
+      repos: "all",
+      refs: null,
+      paths: null,
+      expiresAt: null,
+      agentsOrg: null,
+    });
+    expect(await asks("&needing=all", few)).not.toHaveProperty("needing");
     // Below another of its own, none of these is.
     expect(
       (await asks("&needing=" + String(idle), asLead)).needing?.agents,
@@ -5438,7 +5461,31 @@ describe("the owner's listing row", () => {
           chain: [lead, A.person],
         },
       ]);
+    // As many that another lead made can't go on: it reads none of theirs.
+    const reading = async (): Promise<number> =>
+      (
+        await routeRows(env.TenantDomain.getByName(T), async () => {
+          const { needing: n } = await asks("&needing=" + String(lead), asLead);
+          expect(n?.agents.map((a) => a.agentId)).toEqual([done, stuck]);
+        })
+      ).read;
+    const before = await reading();
     await within((sql) => {
+      sql.exec(
+        "UPDATE agent_listing SET creator_id = ?, needs = 'stuck', incident_cause = 'budget', incident_about = ?, incident_since = 5 WHERE account_id >= ?",
+        other,
+        "account:" + String(other),
+        many[0],
+      );
+    });
+    // But for the index's entry after its own, where it stops.
+    expect(await reading()).toBeLessThanOrEqual(before + 1);
+    await within((sql) => {
+      sql.exec(
+        "UPDATE agent_listing SET creator_id = ?, incident_cause = NULL, incident_about = NULL, incident_since = NULL WHERE account_id >= ?",
+        lead,
+        many[0],
+      );
       sql.exec(
         "UPDATE agent_listing SET needs = 'idle', needs_who = ?, goal_state = 'idle', goal_idle_since = 5, goal_sentence = 'Name it', goal_set_by = ?, goal_set_at = 1 WHERE account_id >= ?",
         lead,

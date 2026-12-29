@@ -1030,8 +1030,12 @@ const ACCOUNT_ROUTES: readonly Route[] = [
       "A page of the owner's agents, by name or as a tree (?tree=1), to the owner and an organization's members (whichMembers, 1). Each one's run, spend, stop and readiness, and whether its chain starts from someone who left the org, are its home Tenant's listing row (GET /agents/listing/rows, 1 for the page). ?state=active or revoked has only those, with how many of each. ?creator= narrows it to one creator's, and a creator may read its own (an agent its children, a member what they made).",
     // Each agent on the page is its row, and for the tree, its maker's when that isn't on the page too.
     // The fixed part is who the caller is to the owner. Measured in the API suite: 93 rows read for a
-    // page of 30.
-    rows: { read: 30, written: 0, each: { read: 2, written: 0, most: 100 } },
+    // page of 30. Of those that can work alone, the first page counts the revoked left out, 100 at most.
+    rows: {
+      read: 30 + 100,
+      written: 0,
+      each: { read: 2, written: 0, most: 100 },
+    },
   },
   // Adding a computer with a code (src/join/; docs/contributing/runners.md#joining-a-computer).
   {

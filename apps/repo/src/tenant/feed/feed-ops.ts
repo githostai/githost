@@ -684,7 +684,7 @@ const NEEDING_SHOWN = 20;
 /**
  * Those that need `reader`, below `under` (null: anywhere here), whichever page of the tree they're on (githost#1178): that
  * asked them or say to them that they're done, that stopped with a goal they set still open, or that they made and can't go
- * on. Read by the two indexes that hold only agents that need somebody. Whether one's move is the reader's in the end is
+ * on. Read by indexes that hold only agents that need somebody. Whether one's move is the reader's in the end is
  * for whoever shows it, by the rule its page's rows have.
  */
 function needing(
@@ -695,16 +695,9 @@ function needing(
   reads: (agentId: number) => boolean,
 ): NonNullable<Feed.AgentsNowAnswer["needing"]> {
   const { sql } = context;
-  // Those it made that are stuck have the head it has; a person's own have them as theirs.
-  const head = isAgentId(reader)
-    ? ListingSql.selectActed(sql, reader)?.row.headId
-    : reader;
   const most = NEEDING_LOOKED + 1;
   const asking = NeedsSql.selectAsking(sql, reader, most);
-  const made =
-    head === undefined || head === null
-      ? []
-      : NeedsSql.selectStuckMadeBy(sql, head, reader, most);
+  const made = NeedsSql.selectStuckMadeBy(sql, reader, most);
   const ids = [...new Set([...asking, ...made].map((r) => r.agentId))];
   const teamWorksOf = ListingOps.teamsLooked(sql);
   const agents: Feed.AgentsNowAnswer["agents"][number][] = [];
