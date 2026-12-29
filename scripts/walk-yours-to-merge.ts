@@ -9,6 +9,9 @@ import type { Walk } from "./look.ts";
 import { tool, turn } from "./play-agent.ts";
 import { playComputer } from "./play-computer.ts";
 
+/** Ten of them are the wait after an approval. */
+export const minutes = 25;
+
 const NAME = "bakery";
 const REPO = `mara/${NAME}`;
 const MINUTE = 60_000;
