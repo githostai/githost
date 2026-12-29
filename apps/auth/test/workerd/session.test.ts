@@ -6992,6 +6992,29 @@ describe("an agent something stopped, started again by hand (githost#821)", () =
     expect(again.body).toMatchObject({ id, again: false, wokenBy: 101 });
   });
 
+  it("ends as one session, on the new model, where the old one was up already as it was asked (githost#1185)", async () => {
+    const id = await stoppedOn("budget");
+    const again = await start({ ...AGAIN, model: "claude-haiku-5-5" });
+    expect(again.status, JSON.stringify(again.body)).toBe(202);
+    const next = text(again.body, "id");
+    // The computer had taken its wake, and what it says of that lands after the restart.
+    await move(moveOf(id, 3, "running"));
+    expect(await newest()).toMatchObject({ id: next, state: "starting" });
+    await move(moveOf(id, 4, "ended", { why: "renewed" }));
+    await move(moveOf(next, 1, "running"));
+    const list = await call(
+      AGENT,
+      await seal("person"),
+      "GET",
+      "/session/list",
+      null,
+    );
+    expect(field(list.body, "sessions")).toMatchObject([
+      { id: next, state: "running", model: "claude-haiku-5-5" },
+      { id, state: "ended" },
+    ]);
+  });
+
   it("says which model it's still on where that restart doesn't start (githost#1185)", async () => {
     await world();
     const id = await started({ model: "claude-opus-5-6" });
