@@ -496,7 +496,7 @@ Beside that, it follows the guide (`tests/runner/guide.ts`) the way somebody who
 
 The install scripts are read from `main`, not from the release, so a mend in one reaches people as soon as `main` is on GitHub. A githost-runner that's already installed changes only when its person runs the install command again.
 
-- **A download can be checked as ours.** A release has `SHA256SUMS` and GitHub's signed record that `main`'s `release.yml` built each archive (`gh attestation verify <file> -R githostai/githost --source-ref refs/heads/main`). The commit is in `BUILT-FROM`, which is in the same record. Only a release says a plain version, and any other build says `-dev`.
+- **A download can be checked as ours.** A release has `SHA256SUMS` and GitHub's signed record that `main`'s `release.yml` built each archive (`gh attestation verify <file> -R githostai/githost --source-ref refs/heads/main --signer-workflow githostai/githost/.github/workflows/release.yml`). The commit is in `BUILT-FROM`, which is in the same record. Only a release says a plain version, and any other build says `-dev`.
 - **Homebrew installs it from a tap of ours.** The formula holds the sums, and on Linux it brings what Claude Code's sandbox needs, bubblewrap and socat.
 - **githost's plugin is inside the program,** written to a folder named for a hash of its contents, so a running session keeps the plugin it began with.
 - **An upgrade mustn't break running sessions.** Their settings name the program by path and run its `alive` and `credential` commands. So it names itself by the path it was run as, not the version's folder that an upgrade deletes, and those commands' arguments have to mean the same in the next version.
