@@ -11,7 +11,8 @@ import { PRIORITY_BACKGROUND, PRIORITY_FOREGROUND } from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Inbound from "@githost/lib/inbound";
 import { goalMessageId } from "@githost/lib/inbound";
-import { isAgentId, messageEnds } from "@githost/directory/read";
+import { messageEnds } from "@githost/directory/blocks";
+import { isAgentId } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import {
   isInt,
@@ -534,12 +535,46 @@ const contract = (message: string): never => {
   throw new HttpError({ status: 400, type: "contract", message });
 };
 
-/** `POST /deliver`, in one transaction. */
-function deliver(context: Ctx.Context, delivery: Inbox.Delivery): void {
+/** `POST /deliver`, in one transaction. `blocked`: it's from somebody this Inbox's owner blocks (blocked-ops.ts). */
+function deliver(
+  context: Ctx.Context,
+  delivery: Inbox.Delivery,
+  blocked: boolean,
+): void {
   const t = context.ports.now();
   context.storage.transactionSync(() => {
-    deliverIn(context, delivery, t);
+    deliverIn(context, delivery, t, { blocked });
   });
+}
+
+/**
+ * A line from somebody this Inbox's owner blocks (githost/githost#1176): nobody is told of it. What it makes so of
+ * something this Inbox already holds is kept, so what it says of that later is right, and of what it was told before,
+ * words taken back or changed since go: the new ones aren't shown. An account notice is let go whole.
+ */
+function deliverBlocked(
+  context: Ctx.Context,
+  d: Inbox.Delivery,
+  t: number,
+): void {
+  if (d.subject.type === "AccountNotice") return;
+  if (d.rewrite === true) {
+    const { state } = d;
+    if (state === null) return;
+    const now = Object.fromEntries(Object.keys(state.now).map((k) => [k, ""]));
+    SlotsOps.rewrite(context, { ...d, state: { ...state, now } }, t);
+    return;
+  }
+  if (d.quiet === true) {
+    SlotsOps.quiet(context, d, t);
+    return;
+  }
+  // Search finds what they're both on, as the page itself does.
+  if (d.involved !== null && d.repo !== null) {
+    InvolvedSql.keep(context.sql, d.repo.repoId, d.involved);
+    RetentionOps.arm(context, t);
+  }
+  if (d.reason !== null) SlotsOps.follow(context, d);
 }
 
 /**
@@ -549,8 +584,15 @@ function deliverIn(
   context: Ctx.Context,
   delivery: Inbox.Delivery,
   t: number,
-  /** A retired agent's Inbox keeps it all the same: whoever stands in was refused it (HandoffOps.keep). */
-  kept = false,
+  {
+    kept = false,
+    blocked = false,
+  }: {
+    /** A retired agent's Inbox keeps it all the same: whoever stands in was refused it (HandoffOps.keep). */
+    readonly kept?: boolean | undefined;
+    /** It's from somebody this Inbox's owner blocks. */
+    readonly blocked?: boolean | undefined;
+  } = {},
 ): void {
   const sql = context.sql;
   // A retired agent's Inbox too: it still has what it was told before.
@@ -575,6 +617,11 @@ function deliverIn(
   )
     return;
   if (GoneOps.isLate(context, delivery)) return;
+  // Something over is still over, and what somebody may do is theirs to know whoever changed it.
+  if (blocked && delivery.settled !== true && delivery.yours !== true) {
+    deliverBlocked(context, delivery, t);
+    return;
+  }
   // Muted or not: what's held still follows the text. It isn't remembered as seen: one that comes again
   // changes nothing (its version says), most who get one hold nothing, and an heir's own copy mustn't
   // stop the one that follows a line passed on to it.
@@ -726,24 +773,35 @@ function messageOf(body: Readonly<Record<string, unknown>>): Inbox.MessageBody {
  * Where a message's recipient is homed (`home`, the directory's root: an agent's owner, a person
  * themself), which keeps the message in its timeline when it's an agent.
  */
-type Reachable = { readonly home: number };
+type Reachable = {
+  readonly home: number;
+  /** The recipient, or whoever it belongs to, blocks the sender (blocked-ops.ts). */
+  readonly blocked: boolean;
+};
 
 /**
  * Who may message whom: anyone, any account (a person or an agent) to any other, or to itself (an
  * agent's session to its own next one, as a handover). githost draws no line by owner, tree, role or
  * shared repository (githost#105, the owner's: on githost every agent can message every agent; a
  * line is something a person chooses, not a default). Only one that can't hear is refused (404), with why, which
- * the account's own page says to anyone: an organization, or a revoked agent. The directory says so (1).
+ * the account's own page says to anyone: an organization, or a revoked agent. The directory says so, and whether the sender is blocked (1).
  */
-async function requireMessageable(context: Ctx.Context): Promise<Reachable> {
-  const ends = await messageEnds(context.directory, context.entity.accountId);
+async function requireMessageable(
+  context: Ctx.Context,
+  senderId: number,
+): Promise<Reachable> {
+  const ends = await messageEnds(
+    context.directory,
+    context.entity.accountId,
+    senderId,
+  );
   if (ends === undefined)
     return noOne(
       isAgentId(context.entity.accountId)
         ? "That agent has been revoked, so nothing sent to it arrives. Restoring it lets it be written to again"
         : "An organization can't be sent messages. Write to one of its people",
     );
-  return { home: ends.root };
+  return { home: ends.root, blocked: ends.blocked };
 }
 
 /** Nobody would hear a message sent here, and why. */
@@ -786,6 +844,11 @@ const answersOf = (
       ? { covers: Math.min(m.shownAt, at) }
       : {};
 
+const newMessageId = (): string =>
+  [...crypto.getRandomValues(new Uint8Array(8))]
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+
 /**
  * A message from `sender` to this Inbox's owner: one slot of its own (subject Message, keyed by its
  * id), settled like a comment, its whole text in the line. Mutes apply.
@@ -802,11 +865,7 @@ function message(
   /** When it was written, when it's passed on later than that. */
   written?: number,
 ): Inbox.MessageAnswer {
-  const id =
-    given ??
-    [...crypto.getRandomValues(new Uint8Array(8))]
-      .map((b) => b.toString(16).padStart(2, "0"))
-      .join("");
+  const id = given ?? newMessageId();
   // Outside its tree, the sender is told only that it may wait, alike whatever the reason; inside,
   // why it won't be taken up now, if it won't (githost#200). Its own handover waits for its next session.
   const answer = (): Inbox.MessageAnswer =>
@@ -1062,6 +1121,7 @@ export {
   deliverIn,
   message,
   messageOf,
+  newMessageId,
   requireMessageable,
   readBodyOf,
   readKeys,

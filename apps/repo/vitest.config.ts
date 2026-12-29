@@ -37,7 +37,7 @@ export default defineConfig({
   test: {
     testTimeout: 60_000,
     setupFiles: [
-      "./test/facts-setup.ts",
+      "./test/databases-setup.ts",
       "../../packages/lib/test/workerd/queue-forget.ts",
       // GITHOST_ROW_METER=1: each use's rows, printed for tests/system/rows-from-units.ts.
       ...(METERED ? ["../../packages/lib/test/workerd/rows-collect.ts"] : []),
@@ -65,8 +65,8 @@ export default defineConfig({
           KeysDomain: { className: "KeysDomain", useSQLite: true },
           ProjectDomain: { className: "ProjectDomain", useSQLite: true },
         },
-        // The directory, which RepoService resolves names in (test/directory.ts applies its schema).
-        // and the fact store the Tenant writes search facts to (test/facts-setup.ts applies its schema).
+        // The directory, which RepoService resolves names in, and the fact store the Tenant writes search facts
+        // to (test/databases-setup.ts applies their schemas).
         d1Databases: ["directory", "facts"],
         // The engine's bucket, where release assets' bytes go (test/releases.test.ts).
         r2Buckets: ["packs"],

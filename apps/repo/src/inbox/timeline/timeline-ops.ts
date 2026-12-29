@@ -83,6 +83,15 @@ interface Kept {
  * (the connector's id is theirs), kept as theirs: it belongs in the agent's stream like any other.
  */
 function keep(context: Ctx.Context, k: Kept): void {
+  keepCopies(context, k, isAgentId(k.to.id));
+}
+
+/** The sender's own copy alone, of a message its recipient never sees (blocked-ops.ts). */
+function keepSent(context: Ctx.Context, k: Kept): void {
+  keepCopies(context, k, false);
+}
+
+function keepCopies(context: Ctx.Context, k: Kept, received: boolean): void {
   const sql = context.sql;
   const toAgent = isAgentId(k.to.id);
   const toKind: Timeline.AccountKind = toAgent ? "agent" : "user";
@@ -114,7 +123,7 @@ function keep(context: Ctx.Context, k: Kept): void {
     kept = true;
   }
   // A retired agent's Inbox keeps nothing (deliverIn): the heir's own Inbox keeps what it's passed.
-  if (toAgent && context.entity.retiredAt === null) {
+  if (received && context.entity.retiredAt === null) {
     TimelineSql.insertOut(sql, k.to.home, {
       kind: "message",
       recorded: {
@@ -191,4 +200,4 @@ async function send(access: Queue.ReceiveAccess<Ctx.Context>): Promise<void> {
 }
 
 export type { Kept, SendMessage };
-export { hear, keep, send, sendPolicy };
+export { hear, keep, keepSent, send, sendPolicy };

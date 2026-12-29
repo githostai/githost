@@ -4,7 +4,8 @@
 // nothing while the block lasts (ReachOps.role reads it for every link of a chain). Blocking withdraws their
 // pending invitations here in the same act, as GitHub cancels them, and takes away their roles on deleted
 // repositories, which no page lists, so restoring one brings nobody blocked back. Each block and unblock is audited, and the
-// repositories asking hear at once (ReachAskersOps.changed), so a cached role doesn't outlive it.
+// repositories asking hear at once (ReachAskersOps.changed), so a cached role doesn't outlive it,
+// and the directory's copy is told (blocks-tell.ts).
 import { HttpError } from "@githost/lib/http-error";
 import * as AuditSql from "@githost/lib/audit-sql";
 import * as AuditActs from "../audit-acts.ts";
@@ -18,6 +19,7 @@ import * as ViewsOps from "../views/views-ops.ts";
 import type * as Tenant from "../tenant.ts";
 import * as Blocks from "./blocks.ts";
 import * as BlocksSql from "./blocks-sql.ts";
+import * as BlocksTell from "./blocks-tell.ts";
 
 function refuse(status: number, type: string, message: string): never {
   throw new HttpError({ status, type, message });
@@ -107,6 +109,7 @@ function put(access: Tenant.ContextAccess, accountId: number): void {
       now,
     );
     ReachAskersOps.changed(context);
+    BlocksTell.queueUntold(context);
   });
 }
 
@@ -115,8 +118,9 @@ function remove(access: Tenant.ContextAccess, accountId: number): void {
   const { context } = access;
   TenantAuth.requireOwner(access, "write");
   AuditActs.byCaller(access, Date.now(), () => {
-    if (BlocksSql.remove(context.sql, accountId))
-      ReachAskersOps.changed(context);
+    if (!BlocksSql.remove(context.sql, accountId)) return;
+    ReachAskersOps.changed(context);
+    BlocksTell.queueUntold(context);
   });
 }
 

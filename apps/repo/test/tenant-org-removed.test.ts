@@ -45,7 +45,7 @@ async function settle(org: number): Promise<void> {
 const directory = async (org: number): Promise<number> => {
   const row = await env.directory
     .prepare(
-      "SELECT (SELECT count(*) FROM org_owners WHERE org_id = ?1) + (SELECT count(*) FROM org_owners_told WHERE org_id = ?1) + (SELECT count(*) FROM project_numbers WHERE owner_id = ?1) AS n",
+      "SELECT (SELECT count(*) FROM org_owners WHERE org_id = ?1) + (SELECT count(*) FROM org_owners_told WHERE org_id = ?1) + (SELECT count(*) FROM project_numbers WHERE owner_id = ?1) + (SELECT count(*) FROM blocks WHERE owner_id = ?1) AS n",
     )
     .bind(org)
     .first<{ n: number }>();
@@ -79,6 +79,9 @@ describe("an organization's Tenant, removed for good", () => {
         env.directory
           .prepare("INSERT INTO project_numbers (owner_id, last) VALUES (?, 3)")
           .bind(id),
+        env.directory
+          .prepare("INSERT INTO blocks (owner_id, blocked_id) VALUES (?, 6999)")
+          .bind(id),
       ]);
     await settle(org);
     await settle(other.org);
@@ -101,6 +104,6 @@ describe("an organization's Tenant, removed for good", () => {
     expect(await go(org)).toBe(404);
     // Another organization of the same person's is as it was.
     expect(await placeAt(other.org)).toBe(1);
-    expect(await directory(other.org)).toBeGreaterThanOrEqual(2);
+    expect(await directory(other.org)).toBeGreaterThanOrEqual(3);
   });
 });

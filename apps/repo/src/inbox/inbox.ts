@@ -357,6 +357,11 @@ interface Delivery {
    */
   readonly push?: string | undefined;
   /**
+   * An account notice that says what its reader, or an agent of theirs, may do now somewhere they already are, or what a
+   * site administrator did with something of theirs: they hear it whoever did it, somebody they've blocked too (blocked-ops.ts).
+   */
+  readonly yours?: boolean | undefined;
+  /**
    * What became of the subject, an issue: it's deleted, back, or deleted for good, as of `at`. Everything
    * here of it is set aside, put back, or let go (gone-ops.ts). It names no title, and tells nobody
    * anything.

@@ -5,6 +5,7 @@
 // timeline/send's is 1). A
 // retired agent's handoff (3) has no mark: each turn queues the next, and one too many finds nothing.
 // heir/untold (3) comes only of what that was refused.
+import * as PutAwayOps from "./blocked/put-away-ops.ts";
 import * as Queue from "@githost/lib/queue";
 import * as GoneOps from "./gone/gone-ops.ts";
 import * as HandoffOps from "./heir/handoff-ops.ts";
@@ -19,6 +20,7 @@ import * as TimelineOps from "./timeline/timeline-ops.ts";
 import * as WakeOps from "./wake/wake-ops.ts";
 
 type InboxMessage =
+  | PutAwayOps.Message
   | SlotsOps.SettleMessage
   | WakeOps.JudgeMessage
   | PushOps.DrainMessage
@@ -41,6 +43,8 @@ async function receiveInboxMessage(
   message: InboxMessage,
 ): Promise<void> {
   switch (message.type) {
+    case "blocked/put-away":
+      return PutAwayOps.putAway(access, message);
     case "slots/settle":
       return SlotsOps.settle(access);
     case "wake/judge":
@@ -79,6 +83,7 @@ async function receiveInboxMessage(
 }
 
 const inboxPolicies: Queue.Policies<InboxMessage> = {
+  "blocked/put-away": PutAwayOps.policy,
   "slots/settle": SlotsOps.settlePolicy,
   "wake/judge": WakeOps.judgePolicy,
   "push/drain": PushOps.drainPolicy,

@@ -848,6 +848,11 @@ void describe("removing a person nobody ever used", () => {
         "INSERT INTO owner_redirects (login_lc, account_id, at) VALUES ('old', ?, 1), ('other', ?, 1)",
       )
       .run(gone.id, kept.id);
+    d1.db
+      .prepare(
+        "INSERT INTO blocks (owner_id, blocked_id) VALUES (?, 9), (?, 9)",
+      )
+      .run(gone.id, kept.id);
     assert.equal(await removeUnusedPerson(w, gone.id), undefined);
     assert.equal(await removeUnusedPerson(w, gone.id), undefined);
     for (const [table, column] of [
@@ -855,6 +860,7 @@ void describe("removing a person nobody ever used", () => {
       ["tenants", "id"],
       ["account_tenants", "id"],
       ["owner_redirects", "account_id"],
+      ["blocks", "owner_id"],
     ] as const)
       for (const [id, left] of [
         [gone.id, 0],

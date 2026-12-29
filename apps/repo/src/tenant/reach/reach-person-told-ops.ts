@@ -415,6 +415,8 @@ function deliveriesOf(
     admin: false,
     reach: "list",
     ...(settled ? { settled } : {}),
+    // Somebody they've blocked can't put a role somewhere new in front of them, and can't change one they have unheard.
+    ...(c.from !== null || c.kind === "team" ? { yours: true } : {}),
     at: m.at,
   });
   return [

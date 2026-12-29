@@ -83,6 +83,14 @@ async function deliverToInbox(
   await callInbox(access, ref, "POST", "/deliver", delivery);
 }
 
+/** `POST /blocked` (repo `deliver`): its person blocked somebody, and the directory has it. Idempotent. */
+async function tellInboxBlocked(
+  access: Inbox.DomainAccess,
+  ref: Inbox.Ref,
+): Promise<void> {
+  await callInbox(access, ref, "POST", "/blocked", null);
+}
+
 /** `POST /replication/deliver` (repo `replication`): ≤ Stream.MAX_EVENTS from one stream. */
 async function replicateToInbox(
   access: Inbox.DomainAccess,
@@ -891,6 +899,7 @@ export {
   deleteInboxDevice as deleteDevice,
   deleteInboxMute as deleteMute,
   deliverToInbox as deliver,
+  tellInboxBlocked as blocked,
   getInbox as get,
   getInboxMute as getMute,
   getInboxThread as thread,

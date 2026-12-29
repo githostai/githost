@@ -1,11 +1,13 @@
-// The blocks aspect's table (migrations/blocks/), and the only code that reads or writes it.
+// The blocks aspect's tables (migrations/blocks/), and the only code that reads or writes them.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0001 from "../../../migrations/blocks/0001-blocks.sql";
+import migration0002 from "../../../migrations/blocks/0002-blocks-untold.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type * as Blocks from "./blocks.ts";
 
 const migrations: readonly Migration[] = [
   { aspect: "blocks", version: 1, name: "blocks", sql: migration0001 },
+  { aspect: "blocks", version: 2, name: "blocks-untold", sql: migration0002 },
 ];
 
 const COLUMNS =
@@ -86,4 +88,48 @@ function remove(sql: SqlStorage, accountId: number): boolean {
   );
 }
 
-export { migrations, selectAll, selectOne, anyBlocked, count, insert, remove };
+/** Someone whose block the directory hasn't been told of as it is now. */
+type Untold = {
+  readonly accountId: number;
+  readonly n: number;
+  /** 1 while they're blocked, 0 once they aren't. */
+  readonly blocked: 0 | 1;
+};
+
+function anyUntold(sql: SqlStorage): boolean {
+  return sql.exec("SELECT 1 FROM blocks_untold LIMIT 1").toArray().length > 0;
+}
+
+/** Those the directory hasn't been told of, and whether each is blocked now: at most `limit`. */
+function selectUntold(sql: SqlStorage, limit: number): Untold[] {
+  return sql
+    .exec<Untold>(
+      "SELECT u.blocked_id AS accountId, u.n, " +
+        "EXISTS (SELECT 1 FROM blocks b WHERE b.blocked_id = u.blocked_id) AS blocked " +
+        "FROM blocks_untold u ORDER BY u.blocked_id LIMIT ?",
+      limit,
+    )
+    .toArray();
+}
+
+/** The directory has this one as it was at `n`: a change since keeps its mark. */
+function setTold(sql: SqlStorage, mark: Untold): void {
+  sql.exec(
+    "DELETE FROM blocks_untold WHERE blocked_id = ? AND n = ?",
+    mark.accountId,
+    mark.n,
+  );
+}
+
+export {
+  migrations,
+  selectAll,
+  selectOne,
+  selectUntold,
+  anyBlocked,
+  anyUntold,
+  count,
+  insert,
+  remove,
+  setTold,
+};

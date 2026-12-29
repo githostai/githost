@@ -398,6 +398,8 @@ async function tell(
       state: null,
       look: false,
       admin: false,
+      // An administrator's act on what's theirs: blocking one doesn't hide it.
+      yours: true,
       at,
     };
     const token = await mintRepoSeal(env.SERVICE_KEYS, {

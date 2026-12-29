@@ -139,10 +139,17 @@ function parseBatch(body: unknown): ParsedBatch {
 }
 
 /** One event's effect, in the batch's transaction. */
-function apply(context: Ctx.Context, applied: Applied, now: number): void {
+function apply(
+  context: Ctx.Context,
+  applied: Applied,
+  now: number,
+  blocked: ReadonlySet<Inbox.Delivery>,
+): void {
   switch (applied.kind) {
     case "delivery":
-      ThreadsOps.deliverIn(context, applied.delivery, now);
+      ThreadsOps.deliverIn(context, applied.delivery, now, {
+        blocked: blocked.has(applied.delivery),
+      });
       return;
     case "watch-put":
       WatchesSql.put(context.sql, applied.watch, now);
@@ -159,7 +166,7 @@ function apply(context: Ctx.Context, applied: Applied, now: number): void {
   }
 }
 
-/** The batch's deliveries not acked yet: what a retired agent's Inbox passes on before it acks them. */
+/** The batch's deliveries not acked yet: what a retired agent's Inbox passes on before it acks them, and what may be from somebody blocked. */
 function unacked(
   context: Ctx.Context,
   batch: ParsedBatch,
@@ -180,7 +187,12 @@ function unacked(
  * none of a delivery or a watch's put or delete is refused and acked past, as the
  * Tenant does. A newer epoch starts over; an older one is 410 `stream-superseded`.
  */
-function deliver(context: Ctx.Context, batch: ParsedBatch): Stream.Answer {
+function deliver(
+  context: Ctx.Context,
+  batch: ParsedBatch,
+  /** Its deliveries from somebody this Inbox's owner blocks (blocked-ops.ts). */
+  blocked: ReadonlySet<Inbox.Delivery>,
+): Stream.Answer {
   countItems(batch.events.length);
   const now = context.ports.now();
   return context.storage.transactionSync((): Stream.Answer => {
@@ -214,7 +226,7 @@ function deliver(context: Ctx.Context, batch: ParsedBatch): Stream.Answer {
             String(seq),
         );
         refused.push(seq);
-      } else apply(context, applied, now);
+      } else apply(context, applied, now, blocked);
       last = seq;
     }
     if (last > acked) StreamSql.setAckedSeq(context.sql, batch.stream, last);

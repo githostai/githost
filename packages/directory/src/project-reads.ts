@@ -711,7 +711,9 @@ export const SHARED_SQL =
   " UNION ALL SELECT (SELECT owner_id FROM project_people WHERE account_id = ? AND made = 0 AND owner_id > o.owner_id" +
   " ORDER BY owner_id LIMIT 1), o.n + 1 FROM o WHERE o.owner_id IS NOT NULL AND o.n < ?)," +
   " gave AS (SELECT o.owner_id, (SELECT given_at FROM project_people WHERE account_id = ? AND made = 0" +
-  " AND owner_id = o.owner_id ORDER BY given_at DESC LIMIT 1) AS last_at FROM o WHERE o.owner_id IS NOT NULL AND o.owner_id != ?)," +
+  " AND owner_id = o.owner_id ORDER BY given_at DESC LIMIT 1) AS last_at FROM o WHERE o.owner_id IS NOT NULL AND o.owner_id != ?" +
+  // Nothing of theirs is put in front of whoever blocks them (githost/githost#1176).
+  " AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.owner_id = ? AND b.blocked_id = o.owner_id))," +
   " page AS (SELECT owner_id, last_at FROM gave WHERE ? IS NULL OR (last_at, owner_id) < (?, ?)" +
   " ORDER BY last_at DESC, owner_id DESC LIMIT ?)" +
   " SELECT " +
@@ -728,7 +730,7 @@ export const SHARED_SQL =
 
 /**
  * Who gave `accountId` a role by name on their Projects: SHARED_OWNERS of them, who last gave one first, each with the
- * SHARED_EACH given last. Not the Projects the account made itself. Whether any of it still counts is each owner's
+ * SHARED_EACH given last. Not the Projects the account made itself, nor anything of somebody it blocks. Whether any of it still counts is each owner's
  * Tenant's to say (GET /projects/standing's `named`), so nobody is shown these unasked. One subrequest.
  */
 export async function sharedProjects(
@@ -745,6 +747,7 @@ export async function sharedProjects(
       accountId,
       accountId,
       SHARED_LOOKED,
+      accountId,
       accountId,
       accountId,
       after?.at ?? null,
