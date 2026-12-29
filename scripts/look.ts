@@ -334,7 +334,11 @@ try {
     const page = await context.newPage();
     page.setDefaultTimeout(30_000);
     const errors: string[] = [];
-    page.on("pageerror", (e) => errors.push(e.message));
+    page.on("pageerror", (e) => {
+      // WebKit's word that a size changed while it was being laid out, as when a walk resizes the window: nothing failed.
+      if (!safari || !e.message.startsWith("ResizeObserver loop"))
+        errors.push(e.message);
+    });
     return { context, page, errors };
   };
 

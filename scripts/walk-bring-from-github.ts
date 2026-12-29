@@ -299,7 +299,8 @@ export default async function walk(w: Walk): Promise<void> {
       }
       check(`${name} has code`, put.ok, put.status);
       if (name !== "partway") continue;
-      // Its code never came from the made-up GitHub, so its issues weren't asked for. They're opened here, in GitHub's order.
+      // Its code never came from the made-up GitHub, so its issues weren't asked for. They're opened here,
+      // after the four numbers kept for GitHub's: #5 to #8.
       for (const { title, body } of issues)
         await fetch(`${base}/api/v3/repos${mine}/issues`, {
           method: "POST",
@@ -342,7 +343,7 @@ export default async function walk(w: Walk): Promise<void> {
     await push(page.getByRole("button", { name: "Create agent" }));
     await page.locator("#start-goal").waitFor();
     const goal = await page.locator("#start-goal").inputValue();
-    check("the start form has the issue", goal === `${owner}/partway#4`, goal);
+    check("the start form has the issue", goal === `${owner}/partway#8`, goal);
     await both("10-start");
   } finally {
     github.closeAllConnections();
