@@ -1184,6 +1184,8 @@ export function answerOf(i: {
   readonly answered?: readonly Replied[] | undefined;
   /** Whose merged work left them something to do lately, by name (led.ts LEFT_SAID_MS). */
   readonly left?: readonly string[] | undefined;
+  /** What nobody has moved for an hour, in words (./still.ts stillWords); "" for nothing. */
+  readonly still?: string | undefined;
 }): Answer {
   const { needs, spend, troubles, anyAgents } = i;
   const usual = spend === null ? null : usualOf(spend);
@@ -1254,6 +1256,7 @@ export function answerOf(i: {
     repliedWords(replied),
     written,
     left,
+    calm ? (i.still ?? "") : "",
     unheard,
     goesOn,
   ].filter((x) => x !== "");
