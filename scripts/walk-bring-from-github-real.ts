@@ -13,7 +13,9 @@
 // itself, as a check run's own may (.github/workflows/bring.yml). ENDS_AT=lists ends it once the code is here, while the
 // rest is read; otherwise it ends at once, before the code.
 // LIMIT names one more, begun with no token however the others were: GitHub answers an address 60 requests an hour then,
-// so a project with more pull requests than that meets the limit. The copy isn't waited for past it.
+// so a project with more pull requests than that meets the limit. The copy isn't waited for past it, unless
+// PAST_LIMIT=true: then the page is left open until it goes on by itself, up to an hour later, and ends. Name one that
+// needs fewer than 120 requests, or it waits twice.
 import { execFile } from "node:child_process";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -33,7 +35,10 @@ const AT_LISTS = process.env["ENDS_AT"] === "lists";
 const SEE = (process.env["SEE"] ?? "").split(",").filter((at) => at !== "");
 /** A copy that hasn't ended by then is looked at as it stands. */
 const WAIT_MS = 8 * 60_000;
-export const minutes = 25;
+/** An hour of GitHub's, with room for a copy to end after it. */
+const HOUR_MS = 72 * 60_000;
+const PAST_LIMIT = process.env["PAST_LIMIT"] === "true";
+export const minutes = PAST_LIMIT ? 90 : 25;
 
 /** Each branch and tag, with the commit or tag object it's at, one a line. */
 const lines = (refs: readonly { ref: string; at: string }[]): string =>
@@ -192,6 +197,16 @@ export default async function walk({
     await shot("token-ended", true);
   }
   if (LIMIT !== "") {
+    // A machine's address may be shared, and its hour used up by others. Asking what's left costs none of it.
+    const res = await fetch("https://api.github.com/rate_limit", {
+      headers: { "user-agent": "githost-walk" },
+    });
+    const { rate } = (await res.json()) as {
+      rate: { limit: number; remaining: number; reset: number };
+    };
+    console.log(`left to this address: ${JSON.stringify(rate)}`);
+    if (rate.remaining < 10)
+      throw new Error("this address has used up its hour: run it again");
     await bring(LIMIT, "");
     const waits = page.getByRole("heading", { name: "Waiting for GitHub" });
     await waits.waitFor({ timeout: WAIT_MS }).catch(() => undefined);
@@ -204,6 +219,28 @@ export default async function walk({
       said.slice(0, 1500),
     );
     await shot("limit", true);
+    if (PAST_LIMIT) {
+      const began = Date.now();
+      const after = (): string =>
+        `${String(Math.round((Date.now() - began) / 1000))} s`;
+      // The page is only looked at, never loaded again: it follows by itself, or this fails.
+      await waits
+        .waitFor({ state: "detached", timeout: HOUR_MS })
+        .catch(() => undefined);
+      console.log(`past the limit, after ${after()}`);
+      await shot("past-limit", true);
+      const done = page.getByRole("heading", { name: "Copied from GitHub" });
+      await done.waitFor({ timeout: WAIT_MS }).catch(() => undefined);
+      const now = (await page.locator("main").innerText()).replace(/\s+/g, " ");
+      check(
+        "it went on by itself once GitHub answered again, and ended",
+        await done.isVisible(),
+        `${after()}: ${now.slice(0, 1500)}`,
+      );
+      await shot("past-limit-done", true);
+    }
+  }
+  if (LIMIT !== "" && !PAST_LIMIT) {
     await page.goto(`${base}/mara/${LIMIT.split("/")[1] ?? LIMIT}`);
     await shot("limit-front");
     // The next project's form, with nothing left of the hour.
