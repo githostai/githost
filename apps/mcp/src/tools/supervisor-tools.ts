@@ -2466,7 +2466,7 @@ const transcript: Tool = {
   name: "transcript",
   title: "A report's transcript",
   description:
-    "Read what was said and done in a report's session, as its page shows it. Default: the newest rows of its newest session, oldest of them first, so its last row is what it's doing now. A row has its `place`, when, and its `kind`: `said` (the agent), `told` (whoever is at its terminal), `brief` (who started it, its goal, their words), `delivery` (messages and news githost brought it), `goal` and `githost` (githost's own words to it), `tool` (what it used, `with` what, the start of its `answer`; `ended` when it `failed`, was `refused` or left `unanswered`; `no_answer` when there's none yet), `note`. A page is short on purpose: `earlier` says how many more there are and the `before` that reads them; `later` has the `from` that reads on, which on a live session is where new rows will be. What's shortened ends in … and `cut` says how long it was: `open` its `place` to read it whole, with the rows beside it. To check something you were told, `find` a word: the rows that have it, newest first, each with the words around it, back to `searched_back_to`. `at` reads from a moment on. With `save: true`, nothing of it comes back here: you get a shell command that saves the whole log, byte for byte, to a file in your workspace (it waits while githost puts it together whole). The command signs in as you (`$GITHOST_TOKEN`, or else git's credential for githost), and githost checks you may read it as it's downloaded: there's no link that opens it to anyone else.",
+    "Read what was said and done in a report's session, as its page shows it. You get its newest session's newest rows: the last one is what it's doing now. Each has its `place`, when, and its `kind`: `said` (the agent), `told` (whoever is at its terminal), `brief` (who started it, its goal, their words), `delivery` (what githost brought it), `goal` and `githost` (githost's own words to it), `tool` (what it used, `with` what, the start of its `answer`; `ended` when it `failed`, was `refused` or left `unanswered`), `note`. Pages are short: `earlier` has how many rows come before and the `before` that reads them, `later` the `from` that reads on, where a live session's new rows will be. What ends in … was shortened, and `cut` says from how long: `open` its `place` to read it whole, with the rows beside it. To check something you were told, `find` a word: the rows with it, newest first, back to `searched_back_to`. With `save: true` you get, in place of the rows, a shell command that saves the whole log, byte for byte, to a file in your workspace. It signs in as you (`$GITHOST_TOKEN`, or else git's credential for githost).",
   inputSchema: object(
     {
       agent: AGENT,
@@ -2477,7 +2477,7 @@ const transcript: Tool = {
       find: {
         type: "string",
         description:
-          "Words to look for, in what was said, what tools were given and what they answered, whatever their case.",
+          "Words to look for, in what was said and what tools were given and answered.",
       },
       open: {
         type: "integer",
@@ -2488,7 +2488,7 @@ const transcript: Tool = {
         type: "integer",
         minimum: 0,
         description:
-          "The rows before this place, or, with `find`, a search on from there.",
+          "The rows before this place; with `find`, search on from there.",
       },
       from: {
         type: "integer",
@@ -2502,7 +2502,7 @@ const transcript: Tool = {
       subagent: {
         type: "string",
         description:
-          "What a subagent did, once it has finished: the `subagent` of the row that started it. All of the above then read its conversation.",
+          "What a subagent did, once finished: the `subagent` of the row that started it.",
       },
       limit: {
         type: "integer",
@@ -2513,8 +2513,7 @@ const transcript: Tool = {
       },
       save: {
         type: "boolean",
-        description:
-          "Save the whole log to a file instead: answers the command to run, never the log itself.",
+        description: "Answers a command that saves the whole log to a file.",
       },
     },
     ["agent"],

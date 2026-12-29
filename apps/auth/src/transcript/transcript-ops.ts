@@ -929,7 +929,7 @@ interface Span {
 }
 
 /**
- * The kept bytes from `from` up to `to`, however many pieces they're in: at most PAGE_PARTS of them, read side by
+ * The kept bytes from `from` up to `to`, however many pieces they're in: at most `most` of them, read side by
  * side. Past that, or at a piece that's gone, they stop short at the end that's furthest from where the reader
  * asked: `back`, they still reach `to`, else they still start at `from`. A piece gone from R2 at that very place is
  * passed over: nothing, from its one end to the other.
@@ -940,22 +940,11 @@ async function bytesIn(
   from: number,
   to: number,
   back: boolean,
+  most: number = Transcript.PAGE_PARTS,
 ): Promise<Span> {
   const parts = back
-    ? TranscriptSql.selectPartsBack(
-        context.sql,
-        ref,
-        from,
-        to,
-        Transcript.PAGE_PARTS,
-      )
-    : TranscriptSql.selectPartsIn(
-        context.sql,
-        ref,
-        from,
-        to,
-        Transcript.PAGE_PARTS,
-      );
+    ? TranscriptSql.selectPartsBack(context.sql, ref, from, to, most)
+    : TranscriptSql.selectPartsIn(context.sql, ref, from, to, most);
   const read = await Promise.all(
     parts.map(async (part): Promise<Piece> => {
       const start = Math.max(from, part.start);
@@ -1022,7 +1011,7 @@ async function bytesIn(
  * the first whole line in the last PAGE_BYTES to the end, so a reader reaches the newest words of a long one in one
  * read. `before=`: the same back from that byte, and up to it, so they read back from there a page at a time. In more
  * pieces than that, a page back starts later, and never ends sooner.
- * `at=`: from a line at or a little before that moment (transcript-moment.ts, READS more), to read on from there.
+ * `at=`: from a line at or a little before that moment (transcript-moment.ts, READS at most, which come out of the page's), to read on from there.
  */
 async function readTranscript(
   access: Account.ContextAccess,
@@ -1082,17 +1071,15 @@ async function readTranscript(
       ...said,
     };
   }
-  const from = Math.max(
-    params.has("at")
-      ? await TranscriptMoment.byteAt(
-          context.sql,
-          context.env.transcripts,
-          t,
-          offsetOf(params, "at", null),
-        )
-      : offsetOf(params, "from", 0),
-    t.keptFrom,
-  );
+  const moment = params.has("at")
+    ? await TranscriptMoment.byteAt(
+        context.sql,
+        context.env.transcripts,
+        t,
+        offsetOf(params, "at", null),
+      )
+    : { from: offsetOf(params, "from", 0), reads: 0 };
+  const from = Math.max(moment.from, t.keptFrom);
   const limit = Math.max(
     1,
     Math.min(
@@ -1106,6 +1093,8 @@ async function readTranscript(
     from,
     Math.min(from + limit, t.bytes),
     false,
+    // What's left of a page's reads: one at least (READS).
+    Transcript.PAGE_PARTS - moment.reads,
   );
   // A cut inside a piece ends before a character, never inside one.
   const kept = end < t.bytes ? charEnd(bytes) : bytes.length;

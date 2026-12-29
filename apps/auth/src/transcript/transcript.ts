@@ -75,8 +75,11 @@ const WHOLE_PART = 5 << 20;
  * MERGE_AT while it isn't due. A window that would need more waits for the merge.
  */
 const WHOLE_GETS = 2 * Math.ceil(WHOLE_PART / SMALL) + 1 + MERGE_AT;
-/** The same for a page read of one: past it, while a merge is behind, a page is shorter. */
-const PAGE_PARTS = 2 * Math.ceil(PAGE_BYTES / SMALL) + 1 + MERGE_AT;
+/**
+ * The pieces one page reads at most: a whole run of small ones, and what it follows. In more, or once a moment was
+ * looked for first, a page is shorter, and says there's more.
+ */
+const PAGE_PARTS = MERGE_AT;
 /** One assembly step's R2 calls: its range gets, the upload's create, the part's put, complete, and a look for the whole. */
 const WHOLE_COST = WHOLE_GETS + 4;
 /**
