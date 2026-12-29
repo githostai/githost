@@ -7,6 +7,7 @@
 import Blankslate from "../Blankslate.astro";
 import NewProject from "./NewProject.astro";
 import ProjectList from "./ProjectList.astro";
+import SharedProjects from "./SharedProjects.astro";
 import Flash from "../Flash.astro";
 import OrgFacts from "../OrgFacts.astro";
 import ProfileLayout from "../../layouts/ProfileLayout.astro";
@@ -39,20 +40,26 @@ const whose = `${owner.login}'s`;
 const own = owner.type !== "Organization" && Astro.locals.services.viewerId === owner.id;
 // Where the deleted ones are listed, for whoever may see that list: not whether there are any, which would cost a read.
 const deleted = own ? "/settings/repositories#deleted-projects-h" : owner.org?.viewerRole === "owner" ? `/orgs/${encodeURIComponent(owner.login)}/settings/repositories#deleted-projects-h` : undefined;
+// With none of their own, what was shared with them comes first: the page isn't empty.
+const sharedFirst = page.open + page.closed === 0 && q.words === "" && q.visibility === undefined && !q.template;
 // What a form that came back here did, such as a Project deleted from its settings.
 const note = list.refused === undefined ? flash(Astro.url) : null;
 ---
 <ProfileLayout login={owner.login} name={owner.org?.name ?? null} kind={owner.type} bio={owner.org?.description ?? null} title={`Projects · ${owner.login}`} tabs={tabs}>
   {owner.org !== undefined && <OrgFacts slot="facts" org={owner.org} />}
   <h2 class="sr-only">Projects</h2>
+  <div class="stack-lg">
+  {sharedFirst && list.shared !== undefined && <SharedProjects shared={list.shared} path={list.path} />}
   <ProjectList path={list.path} search={q} page={page} at={list.at} whose={whose}>
     {list.canCreate && <NewProject slot="actions" action={list.path} note={`Owned by ${owner.login}. Link it to a repository from the repository's Projects tab.`} templates={list.templates} refused={list.refused} />}
     {list.refused !== undefined && <Flash slot="notes" variant="danger" title="Not created.">{list.refused.text}</Flash>}
     {note && <Flash slot="notes" variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
-    <Blankslate slot="none" level={2} icon="table" title={own ? "You have no projects yet" : `${owner.login} has no projects yet`}>
+    <Blankslate slot="none" level={2} icon="table" title={own ? (list.shared === undefined ? "You have no projects yet" : "You have no projects of your own yet") : `${owner.login} has no projects yet`}>
       {list.canCreate ? "Plan and track work across repositories in a project. Start one with New project." : `Projects ${owner.login} makes and shares are listed here.`}
     </Blankslate>
   </ProjectList>
+  {!sharedFirst && list.shared !== undefined && <SharedProjects shared={list.shared} path={list.path} />}
+  </div>
   {deleted !== undefined && <p class="opj-deleted small muted">Somebody deleted one? <a href={deleted}>Deleted Projects</a> can be restored for 90 days.</p>}
 </ProfileLayout>
 

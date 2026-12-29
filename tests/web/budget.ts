@@ -319,7 +319,7 @@ export const CEILINGS: Record<string, number> = {
   // Projects, and an organization's templates for New project (1). New project makes it at the owner's Tenant (+1), names its first view for its layout (+1) and redirects. An owner of the other
   // kind redirects after one more lookup.
   "orgs/[org]/projects/index.astro": 9, // the one past those above: for whoever is in the organization, which of its private Projects a list shows them
-  "users/[user]/projects/index.astro": 6, // the one past those above: for whoever is signed in and isn't them, which of their private Projects a list shows
+  "users/[user]/projects/index.astro": 11, // on their own page, 5 and who shared Projects with them (1), and whether each of up to 5 still counts (SHARED_OWNERS); on anybody else's 6, the one past those above: for whoever is signed in and isn't them, which of their private Projects a list shows
   "orgs/[org]/projects/[n]/index.astro": 5, // +1 where there's none: a deleted one's id and the Project, in place of its views
   // A Project's status updates (lib/projects/status-updates.ts): the shell's 2, the Project (1), a page
   // of its updates (1). A post, an edit or a delete is the Project (2) and the write (1), then redirects.
