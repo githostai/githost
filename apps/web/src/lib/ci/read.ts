@@ -5,8 +5,8 @@
 //
 // Bounds, in subrequests: runsPage 3 (the workflows, a page of runs, the people they name), 4 with
 // an actor (its login looked up first);
-// runPage 4 (the run, a page of its jobs, its artifacts, the people); jobPage 3 (the job, its run,
-// the people); jobSummary 1 to 4 (a job's step summary, then its Markdown rendered, at most 3);
+// runPage 4 (the run, a page of its jobs, its artifacts, the people); jobPage 4 (the job, its run,
+// the people, and a page of its annotations when it has any); jobSummary 1 to 4 (a job's step summary, then its Markdown rendered, at most 3);
 // commitChecks 3 to 5 (a page of check runs and the combined status, then the people; +1 the slice
 // Load more opened, +1 the roll-up past one page); commitMarks 1 (a page of commits' states);
 // commitAnnotations 1 (a commit's annotations, its newest check run per name);
@@ -33,6 +33,7 @@ import type {
   CommitStatus,
 } from "../api";
 import { alreadyFound } from "../already-found";
+import { aboutFile } from "./annotations";
 import { ApiError } from "../api-error";
 import type { CiConclusion } from "../ci";
 import { checkPath, jobPath, settledSteps } from "../format";
@@ -476,32 +477,84 @@ export async function jobSummary(
   return { text, html };
 }
 
+/** How many of a job's annotations its page reads: one page of repo's, the most it gives. */
+const JOB_NOTES_PAGE = 100;
+
+/** What a job's page shows of its annotations. */
+export interface JobNotes {
+  /** Those about the job as a whole first (why it may have failed), then those at a file's lines, each as made. */
+  readonly shown: readonly CheckAnnotation[];
+  /** The commit whose files they're about. */
+  readonly headOid: string;
+  /** How many more it made. */
+  readonly more: number;
+}
+
+function jobNotesOf(
+  c: Ci.CheckVal,
+  page: Ci.CheckAnnotations,
+  url: string,
+): JobNotes {
+  const all = page.items.map((x) => annotationOf(x, c, url));
+  const shown = [
+    ...all.filter((a) => !aboutFile(a)),
+    ...all.filter((a) => aboutFile(a)),
+  ];
+  return {
+    shown,
+    headOid: page.headOid,
+    more: Math.max(0, page.total - shown.length) + page.dropped,
+  };
+}
+
 /**
  * A job, and the run it's part of: none for a check that isn't a job's, and "deleted" once somebody deleted the run,
  * which leaves what its jobs said at their commit (repo's ci-delete-ops.ts), and the links to them.
  */
 export async function jobPage(
   s: Services,
-  repoId: number,
+  repo: { readonly repoId: number; readonly full: string },
   jobId: number,
   signedIn: boolean,
-): Promise<{ job: CiJob; run: CiRun | "deleted" | null }> {
+): Promise<{
+  job: CiJob;
+  run: CiRun | "deleted" | null;
+  notes: JobNotes | undefined;
+}> {
+  const { repoId } = repo;
   const job = await onRepo(s, "repo ci job", (a) =>
     CiClient.getJob(a, repoId, jobId),
   );
   const runId = job.runId;
-  if (runId === null) return { job: jobOf(job), run: null };
+  if (runId === null) return { job: jobOf(job), run: null, notes: undefined };
   const run = await onRepo(s, "repo ci run", (a) =>
     CiClient.getRun(a, repoId, runId),
   ).catch((e: unknown) => {
     if (e instanceof HttpError && e.status === 404) return "deleted" as const;
     throw e;
   });
-  if (run === "deleted") return { job: jobOf(job), run };
+  if (run === "deleted") return { job: jobOf(job), run, notes: undefined };
+  const noted = job.output.annotations > 0 && job.annotationsExpiredAt === null;
   // The job is there: its run's people failing to read is an error to try again, never "Not found".
   return alreadyFound(signedIn, "This job's run", async () => {
-    const who = await people(s, runIds(run));
-    return { job: jobOf(job), run: runOf(run, who) };
+    const [who, found] = await Promise.all([
+      people(s, runIds(run)),
+      noted
+        ? onRepo(s, "repo ci job annotations", (a) =>
+            CiClient.listCheckAnnotations(a, repoId, jobId, {
+              limit: JOB_NOTES_PAGE,
+            }),
+          )
+        : undefined,
+    ]);
+    return {
+      job: jobOf(job),
+      run: runOf(run, who),
+      notes:
+        found === undefined
+          ? undefined
+          : jobNotesOf(job, found, jobPath(repo.full, jobId)),
+    };
   });
 }
 
@@ -523,6 +576,30 @@ export function checkRunOf(c: Ci.CheckVal, who: People): CheckRun {
     },
     creator: userOf(who, c.creator.accountId),
     workflow_run_id: c.kind === "job" ? c.runId : null,
+  };
+}
+
+/** repo's annotation as githost's pages draw it, with the check run it's from, at `url`. */
+function annotationOf(
+  x: Ci.AnnotationVal,
+  c: Ci.CheckVal,
+  url: string,
+): CheckAnnotation {
+  return {
+    path: x.path,
+    start_line: x.startLine,
+    end_line: x.endLine,
+    start_column: x.startColumn,
+    end_column: x.endColumn,
+    annotation_level: x.level,
+    title: x.title,
+    message: x.message,
+    check_run: {
+      id: c.checkId,
+      name: c.name,
+      conclusion: conclusionOf(c.conclusion),
+      html_url: url,
+    },
   };
 }
 
@@ -592,22 +669,9 @@ export async function checkPage(
     // Rendered together, so the one it didn't write comes back too, as nothing.
     summaryHtml: (c.output.summary ?? "") === "" ? undefined : summaryHtml,
     textHtml: (c.output.text ?? "") === "" ? undefined : textHtml,
-    annotations: (found?.items ?? []).map((x): CheckAnnotation => ({
-      path: x.path,
-      start_line: x.startLine,
-      end_line: x.endLine,
-      start_column: x.startColumn,
-      end_column: x.endColumn,
-      annotation_level: x.level,
-      title: x.title,
-      message: x.message,
-      check_run: {
-        id: c.checkId,
-        name: c.name,
-        conclusion: check.conclusion,
-        html_url: checkPath(repo.full, c.checkId),
-      },
-    })),
+    annotations: (found?.items ?? []).map((x) =>
+      annotationOf(x, c, checkPath(repo.full, c.checkId)),
+    ),
     next: found?.next ?? null,
     total: found?.total ?? c.output.annotations,
     dropped: found?.dropped ?? c.output.annotationsDropped,
