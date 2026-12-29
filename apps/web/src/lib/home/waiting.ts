@@ -7,6 +7,7 @@
 // by itself, then an agent that asked and works on, and last whether a
 // computer is theirs, which nothing waits on (githost#157, #716). In each, the longest waiting first. What the reader has answered isn't here, whether or not the agent has
 // read the answer.
+import { askToRebase } from "../rebase-ask.ts";
 import { goalInMessage } from "@githost/lib/inbound";
 import type { Needs } from "@githost/rest/home";
 import {
@@ -81,8 +82,10 @@ export interface Asked {
   readonly then: string;
   /** It asked nobody to look at it (githost#1113). */
   readonly unasked?: true | undefined;
-  /** It's approved, and only waits for the reader to merge it (githost#1197). */
-  readonly merge?: true | undefined;
+  /** It's approved, and waits for the reader to merge it, or to get what's in its way mended (githost#1197): what leads to it, and the button. */
+  readonly merge?:
+    | { readonly words: string; readonly label: string }
+    | undefined;
 }
 
 /** What an agent merged itself or pushed since it was asked, where it gave nothing that shows it's done: what there is to go by, and no claim that it was for this. */
@@ -96,6 +99,11 @@ export interface PushedSince {
   /** The reader is who asked. */
   readonly byYou: boolean;
 }
+
+/** A press on a pull request's own page, from Home: its form's fields (lib/collab-forms.ts). */
+export type Sends =
+  | { readonly action: "comment"; readonly body: string }
+  | { readonly action: "update-branch"; readonly head: string };
 
 /** One thing that waits for the reader. */
 export interface WaitingRow {
@@ -157,6 +165,10 @@ export interface WaitingRow {
   readonly repo: string | null;
   /** The way to do it; null where nothing here would. */
   readonly act: { readonly label: string; readonly href: string } | null;
+  /** What one press sends there instead of only leading there (githost#1197). */
+  readonly sends?: Sends | undefined;
+  /** When the reader wrote there, where nothing has come of it. */
+  readonly wroteAt?: number | undefined;
   /** The reader may close the question without answering: the issue it's on, the message (messageAsked), or null for one whose id isn't here. Undefined for anything else. */
   readonly closes: string | null | undefined;
   /** Nobody waits for an answer to it, so the reader may put it away: its notification (githost/githost#1173). */
@@ -285,7 +297,7 @@ function askedIn(
   const said = askWords(from.asked, agent.id, on, from.reader);
   const href = atWrote(page, said?.wrote ?? null);
   // The issue's title is in the Inbox's own line of the same question, where it was read.
-  const line = from.ready.find((l) => l.href.split("#")[0] === page);
+  const line = from.ready.find((l) => samePull(l.href, page));
   return {
     quote: said?.words ?? null,
     whole: said?.whole,
@@ -595,6 +607,11 @@ function onNeeds(a: Needs["agents"][number]): On | null {
 export const placesAsked = (needs: Needs): On[] =>
   needs.agents.flatMap((a) => onNeeds(a) ?? []);
 
+/** One pull request, though what an agent asked on says `/issues/4` of it: a repository numbers both together (githost#1197). */
+const samePull = (a: string, b: string): boolean =>
+  pullOf(a).replace("/issues/", "/pull/") ===
+  pullOf(b).replace("/issues/", "/pull/");
+
 /** An address without the part of the page it opens: a pull request's, whichever of its tabs a link leads to. */
 const pullOf = (href: string): string =>
   (href.split(/[?#]/)[0] ?? href).replace(/\/files$/, "");
@@ -665,8 +682,56 @@ function withReview(row: WaitingRow, asks: readonly Asked[]) {
 
 type Merges = NonNullable<WaitingFrom["toMerge"]>[number];
 
-export const TO_MERGE = "Ready for you to merge:";
-export const MERGE_THERE = "Look and merge";
+const TO_MERGE = "Ready for you to merge:";
+/** Said for whoever merged the other one, who may never have heard of a conflict. */
+const NO_LONGER_FITS =
+  "Approved, but another change went in first, and this one doesn't fit any more:";
+/** The same of one that they were asked to look at, and nobody approved. */
+const ASKED_NO_LONGER_FITS =
+  "Another change went in first, and this one doesn't fit any more:";
+/** And after the title of one that its agent also asked them something on. */
+const FITS_NO_MORE =
+  "which doesn't fit any more, since another change went in first";
+const TO_UPDATE =
+  "Approved, and has to be brought up to date before you can merge it:";
+
+/** Each of those in a line of its own, after who waits. */
+const MERGE_BRIEF: ReadonlyMap<string, string> = new Map([
+  [TO_MERGE, "has a change ready for you to merge"],
+  [NO_LONGER_FITS, "has a change that doesn't fit any more"],
+  [ASKED_NO_LONGER_FITS, "has a change that doesn't fit any more"],
+  [TO_UPDATE, "has a change to bring up to date"],
+]);
+
+/** What there is to do about an approved change, and what one press sends. */
+function mergeStep(p: Merges): {
+  readonly words: string;
+  readonly label: string;
+  readonly sends?: Sends | undefined;
+} {
+  const { mend } = p;
+  if (mend === undefined) return { words: TO_MERGE, label: "Look and merge" };
+  const { why, at } = mend;
+  if (why === "behind")
+    return at === undefined
+      ? { words: TO_UPDATE, label: "Look at it" }
+      : {
+          words: TO_UPDATE,
+          label: "Bring it up to date",
+          sends: { action: "update-branch", head: at.head },
+        };
+  const words = mend.asked === true ? ASKED_NO_LONGER_FITS : NO_LONGER_FITS;
+  return at === undefined
+    ? { words, label: "Look at it" }
+    : {
+        words,
+        label: `Ask ${agentShown(p.who, p.who.split("/")[0])} to fix it`,
+        sends: {
+          action: "comment",
+          body: askToRebase(p.who, at.head, at.base),
+        },
+      };
+}
 
 const listed = new Intl.ListFormat("en", { type: "conjunction" });
 
@@ -680,27 +745,36 @@ function mergeOf(p: Merges, reader: string): Asked {
     href: pullPath(p.repo, p.number),
     repo: p.repo,
     then: by.length === 0 ? "" : `approved by ${listed.format(by)}`,
-    merge: true,
+    // Beside something else that the agent has for them, it leads there and sends nothing.
+    merge: {
+      words: mergeStep(p).words,
+      label: p.mend === undefined ? "Look and merge" : "Look at it",
+    },
   };
 }
 
-/** Approved, and nobody but the reader is known to be about to merge it. */
-const mergeRow = (p: Merges, work: Asked): WaitingRow => ({
-  key: `merge ${work.href}`,
-  who: p.who,
-  startedBy: null,
-  since: p.since,
-  going: false,
-  stands: "asked",
-  quote: null,
-  words: TO_MERGE,
-  on: { title: work.title, href: work.href },
-  then: work.then,
-  repo: work.repo,
-  others: 0,
-  act: { label: MERGE_THERE, href: work.href },
-  closes: undefined,
-});
+/** Approved, and nobody but the reader is known to be about to merge it, or to know what's in its way. */
+function mergeRow(p: Merges, work: Asked): WaitingRow {
+  const { words, label, sends } = mergeStep(p);
+  return {
+    key: `merge ${work.href}`,
+    who: p.who,
+    startedBy: null,
+    since: p.since,
+    going: false,
+    stands: "asked",
+    quote: null,
+    words,
+    on: { title: work.title, href: work.href },
+    then: work.then,
+    repo: work.repo,
+    others: 0,
+    act: { label, href: work.href },
+    sends,
+    wroteAt: p.mend?.wroteAt,
+    closes: undefined,
+  };
+}
 
 /** Whether a row gives this pull request as what shows that its agent is done. */
 const showsIt = (r: WaitingRow, href: string): boolean =>
@@ -945,13 +1019,12 @@ export function briefOf(r: WaitingRow): Brief {
         "says it's done, and waits for you to check"
       : r.quote !== null
         ? `${r.together === undefined ? "asks" : `and ${plural(r.together.length, "other")} ask`}: “${askShown(statusWords(r.quote))}”`
-        : r.words === TO_MERGE
-          ? "has a change ready for you to merge"
-          : r.stands === "left"
+        : (MERGE_BRIEF.get(r.words) ??
+          (r.stands === "left"
             ? "proposes a change, and asked nobody to look"
             : r.who === null && title === undefined
               ? ""
-              : goingOn(r.words).replace(/ look at$/, "$& this"),
+              : goingOn(r.words).replace(/ look at$/, "$& this"))),
   };
 }
 
@@ -1014,7 +1087,26 @@ export function waitingOf(from: WaitingFrom): readonly WaitingRow[] {
     const asks = from.ready.flatMap((l) =>
       l.who === login ? (lookAt(l, from.reader) ?? []) : [],
     );
-    const whole = withReview(row, asks);
+    // Asked something on the pull request it wants looked at, they do both there: "3 things are waiting for you" stood over
+    // two changes (githost#1197).
+    const there = asks.find(
+      (a) => row.closes != null && samePull(a.href, row.closes),
+    );
+    const asking =
+      there === undefined
+        ? row
+        : {
+            ...row,
+            then: `which it asks you to look at${there.then === "" ? "" : " and merge"}`,
+          };
+    if (there !== undefined) {
+      agents.set(login, asking);
+      folded.add(`${login} ${there.href}`);
+    }
+    const whole = withReview(
+      asking,
+      asks.filter((a) => a !== there),
+    );
     if (whole === null) continue;
     agents.set(login, whole.row);
     folded.add(`${login} ${whole.asked.href}`);
@@ -1047,8 +1139,19 @@ export function waitingOf(from: WaitingFrom): readonly WaitingRow[] {
     const work = mergeOf(p, from.reader);
     const leads = (r: WaitingRow): boolean =>
       [r.on?.href, r.also?.href].some(
-        (h) => h !== undefined && pullOf(h) === work.href,
+        (h) => h !== undefined && samePull(h, work.href),
       );
+    const asking = agents.get(p.who);
+    if (
+      asking?.closes != null &&
+      samePull(asking.closes, work.href) &&
+      p.mend?.why === "conflicts"
+    )
+      agents.set(p.who, {
+        ...asking,
+        on: asking.on === null ? null : { ...asking.on, title: work.title },
+        then: FITS_NO_MORE,
+      });
     if ([...agents.values(), ...apart].some(leads)) return [];
     const done = [p.who, ...p.by]
       .flatMap((login) => agents.get(login) ?? [])
