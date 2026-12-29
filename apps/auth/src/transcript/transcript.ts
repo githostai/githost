@@ -75,6 +75,8 @@ const WHOLE_PART = 5 << 20;
  * MERGE_AT while it isn't due. A window that would need more waits for the merge.
  */
 const WHOLE_GETS = 2 * Math.ceil(WHOLE_PART / SMALL) + 1 + MERGE_AT;
+/** The same for a page read of one: past it, while a merge is behind, a page is shorter. */
+const PAGE_PARTS = 2 * Math.ceil(PAGE_BYTES / SMALL) + 1 + MERGE_AT;
 /** One assembly step's R2 calls: its range gets, the upload's create, the part's put, complete, and a look for the whole. */
 const WHOLE_COST = WHOLE_GETS + 4;
 /**
@@ -283,5 +285,6 @@ export {
   MAX_PIECE,
   OPEN_AFTER_END_MS,
   PAGE_BYTES,
+  PAGE_PARTS,
   SMALL,
 };
