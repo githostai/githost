@@ -133,6 +133,11 @@ const byRepo = containers && claude?.credential?.state === "kept" && claude.cred
 const waiting = ways !== null && waits;
 /** The issue it's about to start on, said in words above the box; after a refusal the open field says it instead. */
 const forIssue = values === null && !waiting ? issue : null;
+/** Whose words are in the box already, for them to change; undefined where it's empty or holds what was just sent. */
+const offered = values !== null ? undefined
+  : before !== null ? `What ${short} was asked last time, and never began on. Change it as you like.`
+  : ask !== null ? `What you asked ${ask.of} for. Change it as you like.${ask.briefLeft ? " Its brief is too long to go along: the page of that agent's goals has it." : ""}`
+  : undefined;
 // githost, once its key is set, is one of the ways above rather than somewhere to start now.
 const canStart = choices.length > 0 && ways === null;
 // One place, and it's the one: nothing to choose, so nothing is kept.
@@ -178,7 +183,6 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
       </div>
     )}
     {refused !== null && refused.at === "form" && <p class="sf-said" role="status" data-focus-on-load tabindex="-1">{refused.why}</p>}
-    <div role="status" data-sf-now></div>
     {byRepo !== null && waits && ways === null && (
       <div class="sf-out" role="status">
         <p>{short} starts as soon as it can use Claude: it has been asked already, but works in none of the repositories <code>{byRepo}</code> is for.</p>
@@ -192,9 +196,12 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
       </div>
     )}
     {!waiting && <div class="field">
-      <label for="start-message">{forIssue === null ? "What should it do?" : <>Anything the issue doesn't say? <span class="muted">(optional)</span></>}</label>
+      <label for="start-message">{forIssue !== null && <span data-sf-on-issue>Anything the issue doesn't say? <span class="muted">(optional)</span></span>}<span data-sf-off-issue hidden={forIssue !== null}>What should it do?</span></label>
       <textarea id="start-message" name="message" rows={ask === null ? 3 : 8} maxlength={START_MAX} aria-describedby="start-message-hint">{values?.what ?? before ?? ask?.words ?? ""}</textarea>
-      <span class="hint" id="start-message-hint">{before !== null && values === null ? `What ${short} was asked last time, and never began on. Change it as you like.` : ask !== null && values === null ? `What you asked ${ask.of} for. Change it as you like.${ask.briefLeft ? " Its brief is too long to go along: the page of that agent's goals has it." : ""}` : forIssue !== null ? "Leave this empty if the issue says it all." : setsGoal === null ? "It reads this as it starts, and keeps the goal it has." : first === null ? "It starts on this." : <>{first.opensPulls && "It opens a pull request when there's something to look at. "}Its page shows how it's going.</>}{owner.org && setsGoal !== null && forIssue === null && ` Everyone in ${owner.login} can read the first line.`}</span>
+      <span class="hint" id="start-message-hint">
+        {forIssue !== null && <span data-sf-on-issue>{offered ?? "Leave this empty if the issue says it all."}</span>}
+        <span data-sf-off-issue hidden={forIssue !== null}>{offered ?? (setsGoal === null ? "It reads this as it starts, and keeps the goal it has." : first === null ? "It starts on this." : <>{first.opensPulls && "It opens a pull request when there's something to look at. "}Its page shows how it's going.</>)}{owner.org && setsGoal !== null && ` Everyone in ${owner.login} can read the first line.`}</span>
+      </span>
       {/* What it was told here is what the press does, whatever has changed since: nobody's words are read more widely than this said. */}
       {setsGoal !== null && <input type="hidden" name="sets-goal" autocomplete="off" value={setsGoal} />}
     </div>}
@@ -221,6 +228,8 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
     {!waiting && <RoleField here={roles} role={role} had={had} why={at("role")} />}
     {keepsUnread && roles === null && !waiting && <p class="sf-plain">It keeps the role it has, from a repository you can't read.</p>}
 
+    {/* Where the ways were, once there's one: beside what its reader was looking at, and outside the part drawn again. */}
+    <div role="status" data-sf-now></div>
     {ways !== null && <WaysToRun ways={ways} org={owner.org ? owner.login : null} short={short} waits={waits} told={told} />}
     {ways !== null && notThere !== undefined && <p class="sf-plain">{notThere}</p>}
     {waiting && asked !== null && (asked.goal !== null || asked.message !== null) && (
@@ -338,11 +347,20 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
       add.hidden = add.disabled = !named.startsWith(`${add.dataset.sfAdd?.toLowerCase() ?? ""}#`);
       update();
     });
-    // Another issue typed in the field: the line that names the first one goes, and comes back with it.
-    form.querySelector<HTMLInputElement>("#start-goal")?.addEventListener("input", (e) => {
-      const named = form.querySelector<HTMLElement>("[data-sf-for]");
-      if (named !== null) named.hidden = (e.target as HTMLInputElement).value.trim() !== named.dataset.sfFor;
-    });
+    // With the field emptied, or another issue in it, the form says what it says to anyone who came without one: what's
+    // in the box is then what it should do, and everybody in its organization may read that (wordsStart).
+    const field = form.querySelector<HTMLInputElement>("#start-goal");
+    const works = form.querySelector<HTMLElement>("[data-sf-for]");
+    if (field !== null && works !== null) {
+      const say = () => {
+        const on = field.value.trim() === works.dataset.sfFor;
+        works.hidden = !on;
+        for (const el of form.querySelectorAll<HTMLElement>("[data-sf-on-issue]")) el.hidden = !on;
+        for (const el of form.querySelectorAll<HTMLElement>("[data-sf-off-issue]")) el.hidden = on;
+      };
+      field.addEventListener("input", say);
+      say();
+    }
     form.addEventListener("change", update);
     update();
   };
