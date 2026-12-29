@@ -245,7 +245,7 @@ const repos: Tool = {
   ),
   annotations: { title: "Repositories", ...READ },
   purpose: "reads",
-  otherPurposes: [ACCESS_PURPOSE],
+  otherPurposes: [ACCESS_PURPOSE, COLLAB_PURPOSE],
   // The merged read alone; with `repo`, whoCanGetIn's three.
   bound: 3,
   write: false,
