@@ -2331,7 +2331,7 @@ const ciIdle = {
   path: ".githost/workflows/deploy.yml",
   name: "Deploy",
   canStart: false,
-  unsupportedEvents: ["workflow_run"],
+  unsupportedEvents: ["check_run"],
 };
 const ciRun = (runId: number, over: Record<string, unknown>) => ({
   repoId: 7,

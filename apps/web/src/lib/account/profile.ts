@@ -2175,6 +2175,8 @@ export type AgentAct =
       readonly was?: number | null | undefined;
       /** Names this funding: sent again under it, nothing more is added (`already`). */
       readonly key?: string | undefined;
+      /** A start follows, so the money alone doesn't wake it (githost#1185). */
+      readonly starts?: true | undefined;
     }
   | {
       readonly kind: "start";
@@ -2533,6 +2535,7 @@ export async function agentAct(
             ? act.was
             : Math.round(act.was * 1_000_000),
           act.key,
+          act.starts,
         ),
       );
       if (r === null) return { ...none, onItsWay: true };

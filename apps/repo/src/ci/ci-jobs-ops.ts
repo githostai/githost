@@ -19,6 +19,7 @@ import * as CiChargeOps from "./ci-charge-ops.ts";
 import * as CiEnvironmentOps from "./ci-environment-ops.ts";
 import * as CiOps from "./ci-ops.ts";
 import type * as Plans from "./ci-plans.ts";
+import * as CiFollowOps from "./ci-follow-ops.ts";
 import * as CiPlansSql from "./ci-plans-sql.ts";
 import * as CiReviewsSql from "./ci-reviews-sql.ts";
 import * as CiReviewsTell from "./ci-reviews-tell.ts";
@@ -274,15 +275,22 @@ const notFound = (jobId: number): never => {
 
 /**
  * Run `run` is asked for, in its caller's transaction: GitHub's workflow_run `requested`, once an
- * attempt, as it's registered or held.
+ * attempt, as it's registered or held. Its seq.
  */
 function recordRequested(
   context: Repo.Context,
   run: Ci.RunVal,
   now: number,
   asks?: ApprovalAsk,
-): void {
-  recordRun(context, "runs.requested", run, run.triggeringActor, now, asks);
+): number {
+  return recordRun(
+    context,
+    "runs.requested",
+    run,
+    run.triggeringActor,
+    now,
+    asks,
+  );
 }
 
 /** Whom a run that waits for approval tells of it, or of its approval, and what it's asked on. */
@@ -292,7 +300,7 @@ interface ApprovalAsk {
   readonly pull: number | null;
 }
 
-/** An event of run `run` as it stands, by `actor`, in its caller's transaction. */
+/** An event of run `run` as it stands, by `actor`, in its caller's transaction: its seq. */
 function recordRun(
   context: Repo.Context,
   type: "runs.requested" | "runs.approved",
@@ -300,9 +308,9 @@ function recordRun(
   actor: Repo.Actor,
   now: number,
   asks?: ApprovalAsk,
-): void {
+): number {
   const by = CiRunsSql.selectBy(context.sql, context.entity.repoId, run.runId);
-  RecordEvent.event(
+  return RecordEvent.event(
     context,
     {
       type,
@@ -649,7 +657,7 @@ function settleRun(
         status: state.status,
         conclusion: state.conclusion,
       };
-      RecordEvent.event(
+      const seq = RecordEvent.event(
         context,
         {
           type: ("runs." + state.status) as "runs.in_progress",
@@ -662,6 +670,13 @@ function settleRun(
         },
         now,
         by,
+      );
+      CiFollowOps.moved(
+        context,
+        run,
+        state.status === "completed" ? "completed" : "in_progress",
+        seq,
+        now,
       );
       if (state.status === "completed" && state.conclusion !== "cancelled")
         DefaultChecksOps.runEnded(context, run, now);

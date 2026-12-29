@@ -25,6 +25,13 @@ void test("what's used up says when to try again", () => {
   assert.equal(refused("github-limit", true)?.tokenHelps, undefined);
 });
 
+void test("a githost with no GitHub app asks for a token, and neither blames itself nor says to wait (githost#1180)", () => {
+  const alone = refused("github-alone");
+  assert.equal(alone?.tokenHelps, true);
+  assert.match(alone.why, /GitHub app of its own/);
+  assert.doesNotMatch(alone.why, /minute|try again|as much as it may/i);
+});
+
 void test("what was typed wrong is said beside it, and anything else isn't swallowed", () => {
   assert.equal(
     refused("validation", false, "repository: owner/name on github.com")?.at,

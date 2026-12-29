@@ -22,6 +22,7 @@ import type { Answer as CanAnswer } from "../repo/can.ts";
 import { covers, matchesAny } from "../repo/patterns.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Ci from "./ci.ts";
+import * as CiDispatchSql from "./ci-dispatch-sql.ts";
 import * as CiJobsOps from "./ci-jobs-ops.ts";
 import type * as Plans from "./ci-plans.ts";
 import * as CiPlansSql from "./ci-plans-sql.ts";
@@ -63,20 +64,63 @@ const lets = (p: Deployments.RefPolicy, ref: string): boolean =>
     ? ref.startsWith(TAGS) && matchesAny(ref, [TAGS + p.name])
     : !ref.startsWith(TAGS) && matchesAny(ref, [p.name]);
 
-/** Why the run's `ref` may not deploy to `env`, or undefined. */
+/** A ref in words: a branch's or a tag's name, or which pull request. */
+const refWords = (ref: string): string => {
+  const pull = /^refs\/pull\/(\d+)\//.exec(ref)?.[1];
+  if (pull !== undefined) return "pull request #" + pull;
+  return ref === "" ? "none" : ref.replace(/^refs\/(heads|tags)\//, "");
+};
+
+/**
+ * Why `plan`'s run may not deploy to `env`, or undefined. Its own ref has to be one the environment takes, and for a
+ * run that another one started, so does that one's. Such a run is always at the default branch, and what it deploys is
+ * mostly what the first one built (githost#1192). GitHub looks at its own ref alone.
+ */
+function refused(
+  sql: Repo.Context["sql"],
+  env: Deployments.EnvironmentVal,
+  plan: Plans.Run,
+): string | undefined {
+  if (env.rules.refs === null) return undefined;
+  const ref = refOf(plan);
+  const from = CiDispatchSql.selectRegistering(sql, plan.runId, plan.attempt)
+    ?.body.after?.ref;
+  const why =
+    refRefused(sql, env, ref, "this run is for " + refWords(ref)) ??
+    (from === undefined
+      ? undefined
+      : refRefused(
+          sql,
+          env,
+          from,
+          "this run was started by a run for " + refWords(from),
+        ));
+  if (why === undefined) return undefined;
+  const { server_url: origin, repository } = plan.github;
+  return typeof origin !== "string" ||
+    origin === "" ||
+    typeof repository !== "string"
+    ? why
+    : why +
+        ". If that may deploy there, change the environment's rule: " +
+        origin +
+        "/" +
+        repository +
+        "/settings/environments/" +
+        encodeURIComponent(env.name);
+}
+
+/** Why `ref` may not deploy to `env`, or undefined. `whose` says whose ref it is, in a clause. */
 function refRefused(
   sql: Repo.Context["sql"],
   env: Deployments.EnvironmentVal,
   ref: string,
+  whose: string,
 ): string | undefined {
   const { refs } = env.rules;
   if (refs === null) return undefined;
   const only = (which: string): string =>
-    env.name +
-    " takes deployments only from " +
-    which +
-    ", and this run is for " +
-    (ref === "" ? "none" : ref.replace(/^refs\/(heads|tags)\//, ""));
+    env.name + " takes deployments only from " + which + ", and " + whose;
   if (refs === "protected")
     return ref.startsWith(HEADS) &&
       ProtectionSql.applied(sql).some((r) => covers(ref, r))
@@ -125,7 +169,7 @@ function gate(
     return { kind: "go", environment: env };
   };
   if (env === undefined) return go();
-  const why = refRefused(sql, env, refOf(plan));
+  const why = refused(sql, env, plan);
   if (why !== undefined) return { kind: "refused", why };
   const { reviewers, waitMinutes } = env.rules;
   if (reviewers.length === 0 && waitMinutes === 0) return go();
@@ -172,7 +216,7 @@ function gate(
   return now < until ? { kind: "wait", until } : go();
 }
 
-/** Whether what let `job` go would let it go now: the same environment, with the same rules, for its ref. */
+/** Whether what let `job` go would let it go now: the same environment, with the same rules, for its refs. */
 function stands(
   sql: Repo.Context["sql"],
   plan: Plans.Run,
@@ -184,7 +228,7 @@ function stands(
   return (
     env?.environmentId === id &&
     JSON.stringify(env.rules) === rules &&
-    refRefused(sql, env, refOf(plan)) === undefined
+    refused(sql, env, plan) === undefined
   );
 }
 

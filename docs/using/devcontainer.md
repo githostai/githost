@@ -80,6 +80,9 @@ A machine's setup runs in the background while the agent works, and its creation
 agent is told in its session which one it was, and its page says so under **Setup**, so either of you can put it
 right. The setup is tried again on its next new machine.
 
+The commands are the default branch's, and they run in the agent's clone as it is. So on a branch from before a script
+was added, a command that calls the script fails until the agent brings its branch up to date.
+
 Write the three commands so they can run twice: when they run again, the agent's own changes are already in the folder.
 
 To add to `PATH`, do it in a lifecycle command or a shell profile, such as a `postCreateCommand` that appends

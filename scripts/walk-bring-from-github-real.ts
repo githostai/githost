@@ -214,7 +214,7 @@ export default async function walk({
     check(
       "GitHub's own limit: the page says it waits, until when, and that it may again",
       (await waits.isVisible()) &&
-        said.includes("This goes on by itself") &&
+        said.includes("Left alone, it goes on by itself") &&
         said.includes("may have to wait again"),
       said.slice(0, 1500),
     );
