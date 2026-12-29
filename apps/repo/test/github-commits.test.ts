@@ -196,23 +196,26 @@ const githubOf =
     );
   };
 
-/** The copy's queued step taken and run; when it was due, or undefined when there was none. */
+/**
+ * The copy's queued steps taken and run, as the queue runs them: one from before it was stopped may be there too, and
+ * does nothing. When the last was due, or undefined when there was none.
+ */
 async function step(
   context: Repo.Context,
   world: World,
 ): Promise<number | undefined> {
-  const [row] = context.sql
+  const rows = context.sql
     .exec<{ payload: string; scheduled: number }>(
       "DELETE FROM actor_queue WHERE type = 'github-import/step' RETURNING payload, scheduled",
     )
     .toArray();
-  if (row === undefined) return undefined;
-  await GithubImportOps.step(
-    { context, claims: undefined, iss: undefined },
-    JSON.parse(row.payload) as GithubCode.StepMessage,
-    githubOf(world),
-  );
-  return row.scheduled;
+  for (const row of rows)
+    await GithubImportOps.step(
+      { context, claims: undefined, iss: undefined },
+      JSON.parse(row.payload) as GithubCode.StepMessage,
+      githubOf(world),
+    );
+  return rows.at(-1)?.scheduled;
 }
 
 async function finish(context: Repo.Context, world: World): Promise<void> {
