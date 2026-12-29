@@ -1,6 +1,7 @@
 // What a delivery says others wrote, as the agent's account is told it (githost#157): the shape a wake has.
 import { describe, expect, it } from "vitest";
 import type { Taken } from "@githost/repo/inbox";
+import { goalMessageId, overMessageId } from "@githost/lib/inbound";
 import { goalIn, wroteIn } from "../src/tools/asks-kit.ts";
 
 const SELF = 1_000_000_001;
@@ -89,6 +90,36 @@ describe("wroteIn", () => {
     expect(wroteIn([on(1, message)], SELF)).toEqual([
       { by: 3, at: 90, on: null, closed: true },
     ]);
+  });
+
+  it("says which agents wrote to it by name, and may be asking (githost#1198)", () => {
+    const agent = 2 ** 40 + 2;
+    const of = (more: Partial<Thread>) =>
+      wroteIn([on(12, more)], SELF).filter((w) => w.named === true).length;
+    const items = [wrote(agent, 10), wrote(3, 20)];
+    const change = { by: [agent], items, text: "" };
+    expect(of({ change })).toBe(1);
+    expect(of({ change, reason: "assign" })).toBe(1);
+    // On an issue it only follows, nobody asks it.
+    expect(of({ change, reason: "subscribed" })).toBe(0);
+    const from = { accountId: agent, kind: "Bot", ownerId: 3 } as const;
+    const message = (more: object, actor: Thread["actor"] = from) =>
+      of({
+        repo: null,
+        actor,
+        subject: { type: "Message", title: "", url: "/x", id: "m1", ...more },
+      });
+    expect(message({})).toBe(1);
+    expect(message({}, { accountId: 3, kind: "User", ownerId: null })).toBe(0);
+    // An answer, and githost's own word of another's goal or that it stopped, ask nothing.
+    for (const more of [
+      { answers: "m0" },
+      { covers: 5 },
+      { closed: true },
+      { id: goalMessageId(agent, 5) },
+      { id: overMessageId(agent, 5) },
+    ])
+      expect(message(more)).toBe(0);
   });
 
   it("has a message on no issue, and at most 20, the newest first", () => {

@@ -3,6 +3,7 @@
 // issue that's its goal (goal-issue-ops.ts).
 import type * as Queue from "@githost/lib/queue";
 import type * as Account from "../account/account.ts";
+import * as AskerToldOps from "./asker-told-ops.ts";
 import type * as Goal from "./goal.ts";
 import * as GoalIssueOps from "./goal-issue-ops.ts";
 import * as GoalOps from "./goal-ops.ts";
@@ -48,6 +49,21 @@ interface GoalLook {
   readonly at: number;
 }
 
+/** The agent may have stopped, and agents wrote to it by name: tell them if it has (asker-told-ops.ts, githost#1198). */
+interface GoalOver {
+  readonly type: "goal/over";
+}
+
+/** Tell `to`, an agent that wrote to this one at `asked`, that it stopped at `at`; `how`, in words that follow its login. */
+interface GoalOverTell {
+  readonly type: "goal/over-tell";
+  readonly to: number;
+  readonly asked: number;
+  readonly at: number;
+  readonly how: string;
+  readonly attempt?: number | undefined;
+}
+
 /** Tell its home the goals it was given before the act `before` and by `until` (null: all by now); `attempt`: failures before it. */
 interface GoalTellAgain {
   readonly type: "goal/tell-again";
@@ -61,6 +77,8 @@ type Message =
   | GoalIssueOps.Message
   | GoalMessage
   | GoalLook
+  | GoalOver
+  | GoalOverTell
   | GoalTellAgain;
 
 const goalPolicies: Queue.Policies<Message> = {
@@ -95,6 +113,21 @@ const goalPolicies: Queue.Policies<Message> = {
     // The message itself, or its successor queued: the word goes to its reader's Inbox.
     rows: { read: 5, written: 5 },
   },
+  "goal/over": {
+    kind: "must-not-be-lost",
+    ifStuck: "waiting",
+    why: "An agent that asked another and rests is woken by nothing when that one finishes without answering it, and only this look finds that it has: lost, the asker sleeps on. Scheduled a moment after each turn's end while anyone who asked is kept. It makes no call. Run again, it finds nobody left to tell.",
+    cost: 0,
+    // Its session, goal, budget and marks, and the askers taken out, each a message of its own.
+    rows: { read: 40, written: 35 },
+  },
+  "goal/over-tell": {
+    kind: "must-not-be-lost",
+    ifStuck: "waiting",
+    why: "Only this tells an agent that the one it asked has stopped: lost, the asker sleeps on with its goal open. One for each, so one that can't be reached holds up no other. The receiver never throws: a failed call queues its own successor. Its message's id makes a repeat land once.",
+    cost: 2,
+    rows: { read: 5, written: 5 },
+  },
   "goal/tell-again": {
     kind: "must-not-be-lost",
     ifStuck: "untold",
@@ -113,6 +146,10 @@ async function receiveGoalMessage(
     await GoalToldOps.tellAgain(access.context, message);
   else if (message.type === "goal/look")
     GoalOps.lookAgain(access.context, message);
+  else if (message.type === "goal/over")
+    AskerToldOps.over(access.context, Date.now());
+  else if (message.type === "goal/over-tell")
+    await AskerToldOps.tell(access.context, message);
   else if (message.type === "goal/issue")
     await GoalIssueOps.tell(access.context);
   else if (message.type === "goal/answered")
@@ -120,5 +157,13 @@ async function receiveGoalMessage(
   else await GoalOps.tellMessage(access.context, message);
 }
 
-export type { GoalAnswered, GoalLook, GoalMessage, GoalTellAgain, Message };
+export type {
+  GoalAnswered,
+  GoalLook,
+  GoalMessage,
+  GoalOver,
+  GoalOverTell,
+  GoalTellAgain,
+  Message,
+};
 export { goalPolicies as policies, receiveGoalMessage as receive };

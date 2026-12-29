@@ -159,6 +159,14 @@ export async function tellAnswered(
 /** Closing what the agent had asked, with nothing written, is no word to it (githost#1089). */
 const CLOSED = { closed: true } as const;
 
+/** Another agent wrote to it by name, so it may be asking, and hears when this one stops (githost#1198). */
+const NAMED = { named: true } as const;
+const NAMING: ReadonlySet<string> = new Set(["mention", "assign"]);
+
+/** Whether a message may ask something: it answers nothing, and isn't githost's own word of another's work. */
+const asksIt = (s: Taken["threads"][number]["subject"]): boolean =>
+  s.answers === undefined && s.covers === undefined && !Inbound.isOwnNews(s.id);
+
 /**
  * What each other account wrote last in each conversation of a delivery, or did by closing it, the newest first:
  * what a wake says of the lines that wait (repo's wake-ops.ts wroteOn).
@@ -178,18 +186,27 @@ export function wroteIn(
                 at: t.updatedAt,
                 on: null,
                 ...Inbound.answersIn(t.subject),
-                ...(t.subject.closed === true ? CLOSED : {}),
+                ...(t.subject.closed === true
+                  ? CLOSED
+                  : isAgentId(t.actor.accountId) && asksIt(t.subject)
+                    ? NAMED
+                    : {}),
               },
             ];
       const { number } = t.subject;
       if (t.repo === null || number === undefined) return [];
       const on = { repoId: t.repo.repoId, number };
       const last = new Map<number, number>();
+      const naming = NAMING.has(t.reason);
+      const named = new Set<number>();
       const says = (by: number, at: number): void => {
         if (at > (last.get(by) ?? 0)) last.set(by, at);
       };
       for (const c of t.change?.items ?? []) {
-        if (c.kind === "wrote") says(c.by, c.at);
+        if (c.kind === "wrote") {
+          says(c.by, c.at);
+          if (naming && isAgentId(c.by)) named.add(c.by);
+        }
         // The line names only its newest event's actor, so someone's closing it counts until another acts there.
         if (c.kind === "state" && c.to !== "open" && t.actor !== null)
           says(t.actor.accountId, t.updatedAt);
@@ -200,7 +217,11 @@ export function wroteIn(
         by,
         at,
         on,
-        ...(by === closer && at === t.updatedAt ? CLOSED : {}),
+        ...(by === closer && at === t.updatedAt
+          ? CLOSED
+          : named.has(by)
+            ? NAMED
+            : {}),
       }));
     })
     .filter((w) => w.by !== self)
