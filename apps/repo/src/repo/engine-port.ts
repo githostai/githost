@@ -13,6 +13,8 @@ import type {
   CodeGranted,
   Granted,
   JobAccepted,
+  JobLook,
+  JobLookRequest,
   JobRequest,
   ListPage,
   ReceiveAnswer,
@@ -97,6 +99,8 @@ interface EnginePort {
    * or no answer is a throw. One subrequest.
    */
   startJob(req: JobRequest): Promise<JobAccepted>;
+  /** How far a job is, and with `stop`, have it end (EngineDomain POST /jobs/look). One subrequest. */
+  lookAtJob(req: JobLookRequest): Promise<JobLook>;
   /**
    * What `req.head` reaches in another repository of the network and this one's `have` doesn't,
    * stored as one pack at `req.key`, under a push grant whose scope reads the source's packs
