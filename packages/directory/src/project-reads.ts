@@ -664,6 +664,111 @@ export async function listedProjects(
   };
 }
 
+/** Owners a page of sharedProjects holds: each one's Tenant is asked whether the roles still count, so few. */
+export const SHARED_OWNERS = 5;
+/** Projects it shows of each, those given last; the rest are in that owner's own list. */
+export const SHARED_EACH = 3;
+/** The most owners looked through to find who gave a role last. Past it, those with the highest ids aren't found. */
+const SHARED_LOOKED = 500;
+
+/** Where the page after goes on: the last owner of the one before, and when they last gave a role. */
+export interface SharedCursor {
+  readonly at: number;
+  readonly ownerId: number;
+}
+
+/** An owner who gave somebody a role by name, and the last few of their Projects that did, as the directory has it. */
+export interface SharedFrom {
+  readonly ownerId: number;
+  readonly login: string;
+  readonly type: DirectoryProject["ownerType"];
+  readonly projects: readonly {
+    readonly project: DirectoryProject;
+    /** When the role was given: one given before whoever holds it last left counts no more (NamedAt.since). */
+    readonly givenAt: number;
+  }[];
+}
+
+/**
+ * `o` goes from one owner to the next by a seek each, never through an owner's Projects, so nobody makes the page read
+ * more by giving more: a few rows for each owner, and SHARED_LOOKED of them at most.
+ */
+export const SHARED_SQL =
+  "WITH RECURSIVE o(owner_id, n) AS (" +
+  "SELECT (SELECT owner_id FROM project_people WHERE account_id = ? AND made = 0 ORDER BY owner_id LIMIT 1), 1" +
+  " UNION ALL SELECT (SELECT owner_id FROM project_people WHERE account_id = ? AND made = 0 AND owner_id > o.owner_id" +
+  " ORDER BY owner_id LIMIT 1), o.n + 1 FROM o WHERE o.owner_id IS NOT NULL AND o.n < ?)," +
+  " gave AS (SELECT o.owner_id, (SELECT given_at FROM project_people WHERE account_id = ? AND made = 0" +
+  " AND owner_id = o.owner_id ORDER BY given_at DESC LIMIT 1) AS last_at FROM o WHERE o.owner_id IS NOT NULL AND o.owner_id != ?)," +
+  " page AS (SELECT owner_id, last_at FROM gave WHERE ? IS NULL OR (last_at, owner_id) < (?, ?)" +
+  " ORDER BY last_at DESC, owner_id DESC LIMIT ?)" +
+  " SELECT " +
+  COLUMNS +
+  ", g.given_at, page.last_at FROM page JOIN projects p ON p.id IN (SELECT project_id FROM project_people" +
+  " WHERE account_id = ? AND made = 0 AND owner_id = page.owner_id ORDER BY given_at DESC, project_id DESC LIMIT ?)" +
+  " JOIN project_people g ON g.account_id = ? AND g.owner_id = page.owner_id AND g.project_id = p.id" +
+  " JOIN accounts a ON a.id = p.owner_id" +
+  " ORDER BY page.last_at DESC, page.owner_id DESC, g.given_at DESC, g.project_id DESC";
+
+/**
+ * Who gave `accountId` a role by name on their Projects: SHARED_OWNERS of them, who last gave one first, each with the
+ * SHARED_EACH given last. Not the Projects the account made itself. Whether any of it still counts is each owner's
+ * Tenant's to say (GET /projects/standing's `named`), so nobody is shown these unasked. One subrequest.
+ */
+export async function sharedProjects(
+  r: Reads,
+  accountId: number,
+  after: SharedCursor | undefined,
+): Promise<{
+  readonly owners: readonly SharedFrom[];
+  readonly next: SharedCursor | undefined;
+}> {
+  const rows = await query<
+    ProjectRow & { readonly given_at: number; readonly last_at: number }
+  >(r, {
+    sql: SHARED_SQL,
+    params: [
+      accountId,
+      accountId,
+      SHARED_LOOKED,
+      accountId,
+      accountId,
+      after?.at ?? null,
+      after?.at ?? null,
+      after?.ownerId ?? null,
+      SHARED_OWNERS + 1,
+      accountId,
+      SHARED_EACH,
+      accountId,
+    ],
+  });
+  const owners = [...Map.groupBy(rows, (row) => row.owner_id).values()];
+  const page = owners.slice(0, SHARED_OWNERS);
+  const last = page.at(-1)?.[0];
+  return {
+    owners: page.flatMap((of) => {
+      const [first] = of;
+      if (first === undefined) return [];
+      const { ownerId, ownerLogin, ownerType } = project(first);
+      return [
+        {
+          ownerId,
+          login: ownerLogin,
+          type: ownerType,
+          projects: of.map((row) => ({
+            project: project(row),
+            givenAt: row.given_at,
+          })),
+        },
+      ];
+    }),
+    next:
+      owners.length > SHARED_OWNERS && last !== undefined
+        ? { at: last.last_at, ownerId: last.owner_id }
+        : undefined,
+  };
+}
+
 /** The most templates New project offers. */
 export const MAX_TEMPLATES = 50;
 

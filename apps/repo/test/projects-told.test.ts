@@ -460,6 +460,60 @@ describe("whoever a Project gives a role by name is told (githost#1175)", () => 
     );
   });
 
+  it("nobody of somebody leaving by themselves, who keeps what they hold another way", async () => {
+    const p = await make(ORG);
+    const P = projectOf(p.id);
+    const leave = async (token: string) =>
+      call(P, token, "DELETE", "/collaborators/me");
+    const [owner, stranger, member] = await Promise.all(
+      [OWNER, STRANGER, MEMBER].map(sealOf),
+    );
+    if (owner === undefined || stranger === undefined || member === undefined)
+      throw new Error("no seals");
+    // Given nothing by name: there's nothing to leave, and somebody outside isn't told there's a Project.
+    expect((await leave(stranger)).status).toBe(404);
+    expect((await leave(member)).status).toBe(404);
+    await ok(P, owner, "PUT", "/base-role", { role: "read" });
+    await give(p, { [STRANGER]: "read", [MEMBER]: "write" });
+    await told(ORG);
+    // Not by a token that's narrower than they are.
+    const narrow = await testSeal({
+      iss: "auth",
+      key: TEST_KEYS.authPrivate,
+      sub: {
+        ...person(MEMBER),
+        token: {
+          id: "t1",
+          scopes: { organization_projects: "write" },
+          repos: "all",
+          refs: null,
+          paths: null,
+          expiresAt: null,
+          agentsOrg: null,
+        },
+      },
+    });
+    expect((await leave(narrow)).status).toBe(403);
+    expect(await leave(stranger)).toEqual({ status: 204, body: null });
+    expect((await leave(member)).status).toBe(204);
+    const opens = async (token: string) =>
+      (await call(P, token, "GET", "/")).status;
+    expect([await opens(stranger), await opens(member)]).toEqual([404, 200]);
+    expect(
+      (await call(P, member, "POST", "/drafts", { title: "x" })).status,
+    ).toBe(403);
+    expect(await said(ORG)).toEqual([]);
+    // The directory's lists have let them go too.
+    const { results } = await env.directory
+      .prepare(
+        "SELECT account_id AS id, made FROM project_people WHERE project_id = ?",
+      )
+      .bind(p.id)
+      .all();
+    // Whoever made it has it from that, which nobody shared with them.
+    expect(results).toEqual([{ id: OWNER, made: 1 }]);
+  });
+
   it("an agent, waking it only for somebody above it, and its person where somebody else did it", async () => {
     const p = await make(OWNER);
     const where = "p7801's Project #" + String(p.number);

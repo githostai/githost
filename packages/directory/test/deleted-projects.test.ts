@@ -59,7 +59,7 @@ const ROADMAP: ProjectListing = {
   targetDate: undefined,
   updatedAt: 500,
   teams: [{ teamId: 7, role: "write" }],
-  people: [{ accountId: 4, givenAt: 50 }],
+  people: [{ accountId: 4, givenAt: 50, made: false }],
 };
 
 /** An owner of acme, who sees all of its Projects. */

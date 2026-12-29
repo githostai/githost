@@ -244,6 +244,8 @@ interface ProjectPerson {
   readonly accountId: number;
   /** When the Project gave it, never when it's told here: a role given before they last left counts no more. */
   readonly givenAt: number;
+  /** They have it from making the Project: nobody shared it with them. */
+  readonly made: boolean;
 }
 
 /** The people the Project names, replaced; none for a Project the index has let go. */
@@ -259,8 +261,8 @@ const peopleStatements = (
     }),
     statement<{ account_id: number }[]>({
       sql:
-        "INSERT INTO project_people (account_id, owner_id, project_id, given_at)" +
-        " SELECT x.value ->> '$.accountId', ?, ?, x.value ->> '$.givenAt' FROM json_each(?) x" +
+        "INSERT INTO project_people (account_id, owner_id, project_id, given_at, made)" +
+        " SELECT x.value ->> '$.accountId', ?, ?, x.value ->> '$.givenAt', x.value ->> '$.made' FROM json_each(?) x" +
         " WHERE EXISTS (SELECT 1 FROM projects WHERE id = ?) RETURNING account_id",
       params: [ownerId, projectId, JSON.stringify(people), projectId],
     }),
