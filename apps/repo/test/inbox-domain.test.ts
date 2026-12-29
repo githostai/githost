@@ -7394,6 +7394,41 @@ describe("the agents' channel and the wake", () => {
     expect(said()).toHaveLength(1);
   });
 
+  it("wakes an agent that said it's done when its change comes to conflict, and not where that's over before it's told (githost#1197)", async () => {
+    const conflicts = (event: string, base: string, v: number) =>
+      delivery(7, {
+        event,
+        subject: {
+          type: "PullRequest",
+          number: 7,
+          title: "Tides",
+          url: "/repos/" + String(REPOS.personRepo) + "/pulls/7",
+        },
+        actor: null,
+        reason: base === "" ? null : "merge_conflict",
+        ...(base === "" ? { quiet: true, involved: null } : {}),
+        state: { v, now: { conflict: base }, was: { conflict: "" } },
+      });
+    const sleeps = async (): Promise<string> => {
+      const name = await fresh("agent");
+      await ok(name, "POST", "/asleep", auth("asleep"), {
+        sessionId: "s-1",
+        at: 0,
+      });
+      return name;
+    };
+    const told = await sleeps();
+    await deliver(told, conflicts("c1", "main", 5));
+    await settle(told, 2 * 60_000);
+    expect(said()).toMatchObject([{ kind: "wake", agentId: A.agent }]);
+    fake.wakes.length = 0;
+    const over = await sleeps();
+    await deliver(over, conflicts("c2", "main", 5));
+    await deliver(over, conflicts("c3", "", 6));
+    await settle(over, 2 * 60_000);
+    expect(said()).toEqual([]);
+  });
+
   it("wakes a session that sleeps again without listening on the backoff, never at once", async () => {
     const name = await fresh("agent");
     const first = await openChannel(name);
