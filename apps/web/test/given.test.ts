@@ -102,7 +102,7 @@ void test("an agent started on an issue is said as it stands, with why only to w
     idle(true),
     "It's on this, and stopped for now while agents it started work.",
   );
-  assert.equal(idle(false), "It's on this, and left off.");
+  assert.equal(idle(false), "It stopped, and hasn't called this done.");
   assert.equal(idle(), "It's on this.");
 });
 

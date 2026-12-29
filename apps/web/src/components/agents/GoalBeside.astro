@@ -7,7 +7,8 @@
  * only the issue its words already name, which says no more than they do. One that's only an issue they
  * don't name says the issue's title.
  *
- * When the agent says its goal is done, and that waits for the reader (goalWaitsOn), the question opens by itself,
+ * When the agent says its goal is done, and that waits for the reader (goalWaitsOn), or it stopped with one they set still
+ * open (openForYou), the question opens by itself,
  * since it's the one time the goal wants something from them, right under the words that say why. What can be done with it, the
  * answers and Change goal… or Set its next goal…, is ./GoalForms.astro's, shared with the agent's page.
  * The goal's brief is never shown here: it's its chain's, on the agent's page, so a change keeps it.
@@ -17,7 +18,7 @@
 import { answered } from "../../lib/ask-online";
 import Icon from "../Icon.astro";
 import Time from "../Time.astro";
-import { goalWaitsOn, type HeldGoal } from "../../lib/account/spoke-words";
+import { goalWaitsOn, openForYou, type HeldGoal } from "../../lib/account/spoke-words";
 import type { GoalActed } from "../../lib/account/goal-row";
 import GoalForms from "./GoalForms.astro";
 import StillHolds from "./StillHolds.astro";
@@ -60,13 +61,15 @@ const owner = login.slice(0, login.indexOf("/"));
 const issueOnly = onlyRef(g.sentence);
 const issueKey = issueOnly === null ? null : refKey(issueOnly);
 // A goal that's only the issue its words already name is said beside them: no line, unless it wants an answer.
-const quiet = issueKey !== null && said.has(issueKey) && g.state !== "says_done" && called === null;
+/** It stopped with the goal they set still open: theirs to call, though it said nothing of being done (githost#1199). */
+const stopped = openForYou(g, viewer);
+const quiet = issueKey !== null && said.has(issueKey) && g.state !== "says_done" && !stopped && called === null;
 const sentence = goalWords(g.sentence, links);
 const me = (who: string) => who.toLowerCase() === viewer;
 /** Someone by name, as the row names them: its owner's agents by their own names. */
 const nameOf = (who: string) => (who.includes("/") ? agentShown(who, owner) : who);
 const hrefOf = (who: string) => (who.includes("/") ? accountPath(who, "agent") : profilePath(who));
-const asks = goalWaitsOn(g, creator, viewer);
+const asks = goalWaitsOn(g, creator, viewer) || stopped;
 const mine = me(g.setBy);
 const call = g.lastCall;
 const onPull = call?.pull == null ? null : `${call.pull.repository}#${String(call.pull.number)}`;
@@ -96,7 +99,7 @@ const Who = (login: string) => (me(login) ? "You" : nameOf(login));
     {call?.verdict === "not_yet" && g.state !== "done" && <p class="gl-by" {...calledNow}>{Who(call.by)} {call.pull === null ? answered(call).did : <>asked for changes on <a href={pullPath(call.pull.repository, call.pull.number)}>{onPull}</a></>} <Time at={call.at} format="words" />{call.pull === null && call.reason !== "" ? <>: “{answered(call).words}”</> : "."}</p>}
     {toCheck && <p class="gl-check ink-links">To check it, see {work === null ? <a href={`${agentPath(login)}#goal`}>what {shown} did</a> : <a href={commitPath(work.repo, work.oid)}>what it changed in {work.repo}</a>}.</p>}
     {work !== null && <div class="gl-gone" data-live-keep={`gone-${work.oid}`}><WorkWords server:defer repo={work.repo} oid={work.oid}><WorkWordsComing slot="fallback" href={action} /></WorkWords></div>}
-    <GoalForms goal={{ ...g, body: undefined }} login={login} agentId={agentId} shown={shown} viewer={viewer} mayChange={mayChange} session={session} action={action} acted={acted} closing={closingOf(g, links, login)} />
+    <GoalForms goal={{ ...g, body: undefined }} login={login} agentId={agentId} shown={shown} viewer={viewer} mayChange={mayChange} session={session} action={action} acted={acted} stopped={stopped} closing={closingOf(g, links, login)} />
     {/* Here and not in GoalForms: a page with an island among its parts holds back its first words until every part is ready,
         and a commit's page, which has the forms too, says at once that a slow commit is coming. */}
     {/* A page that keeps up by itself leaves this as it was read. */}

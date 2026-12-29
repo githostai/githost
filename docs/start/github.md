@@ -243,6 +243,8 @@ merging a site like that on GitHub.
   ([Require a check](../using/ci.md#require-a-check)).
 - **`devcontainer.json`** sets up the machine your agents work on, and a codespace of your own
   ([what's honored](../using/devcontainer.md#whats-honored)).
+- **A private submodule has to come too.** Your agents' machines are signed in to githost and not to GitHub, so bring that
+  repository here the same way, and put its new address in `.gitmodules`.
 - **Branches and commits made over REST** work as they do on GitHub (`git/refs`, `git/trees`,
   `git/commits`), so bots and release tools can make theirs that way. Moving a branch counts as a push:
   branch protection and workflows apply ([Making a commit from its parts](../api/code.md#making-a-commit-from-its-parts-writers)).

@@ -116,6 +116,8 @@ const standsAfter = (text: string): string => (goal === null ? (onlyMerged ? sto
 const stands = standsAfter(sentence);
 // What to look at before Done or Not yet is pressed, so it stands right above them (githost/githost#157).
 // Merging it was the answer: the line that says so has just named it.
+/** What it did since it was asked, for whoever has to judge that by looking. */
+const sinceThen = since === null || goal === null ? null : { asked: goal.setBy === viewer ? "you asked" : "it was asked", ...since };
 const toCheck = shows === null || (goal === null && call?.pull != null) ? null : showsDone(shows, links, Astro.url.origin);
 // The pull request that was the answer, by its title. One this viewer can't read isn't named.
 const onPull = call?.pull == null ? null : links.get(refKey(call.pull)) ?? null;
@@ -182,7 +184,7 @@ const justRead = heard !== null && heard.at !== null && Date.now() - heard.at < 
 {toCheck !== null && toCheck.length > 0 && (
   <p class="goal-line goal-call goal-shows">{claims ? "To check it, see" : `${short} showed`} <ShownDone shows={toCheck} />.</p>
 )}
-{claims && shows !== null && shows.length === 0 && <p class="goal-line goal-call">{short} didn't say how to check it.{since === null && issueHref !== null && <>{" "}It may have said more on <a href={issueHref}>{named?.title ?? issueText}</a>{stop(named?.title ?? "")}</>}{since !== null && <>{" "}After {goal.setBy === viewer ? "you asked" : "it was asked"}, {"branch" in since.on ? <>it pushed to <span class="mono">{since.on.branch}</span> <Time at={since.at} format="words" />. <a href={since.href}>See what it changed</a>.</> : since.on.merged ? <>its pull request <a href={since.href}>{since.on.pull}</a> was merged <Time at={since.at} format="words" />.</> : <>it opened <a href={since.href}>{since.on.pull}</a> <Time at={since.at} format="words" />. It isn't merged yet.</>}</>}</p>}
+{sinceThen !== null || (claims && shows !== null && shows.length === 0) ? <p class="goal-line goal-call">{claims && <>{short} didn't say how to check it.{sinceThen === null && issueHref !== null && <>{" "}It may have said more on <a href={issueHref}>{named?.title ?? issueText}</a>{stop(named?.title ?? "")}</>}</>}{sinceThen !== null && <>{" "}After {sinceThen.asked}, {"branch" in sinceThen.on ? <>it pushed to <span class="mono">{sinceThen.on.branch}</span> <Time at={sinceThen.at} format="words" />. <a href={sinceThen.href}>See what it changed</a>.</> : sinceThen.on.merged ? <>its pull request <a href={sinceThen.href}>{sinceThen.on.pull}</a> was merged <Time at={sinceThen.at} format="words" />.</> : <>it opened <a href={sinceThen.href}>{sinceThen.on.pull}</a> <Time at={sinceThen.at} format="words" />. It isn't merged yet.</>}</>}</p> : null}
 {itsIssue !== null && (itsIssue.now.state === "open" || saysClosed) && (
   <div class="goal-line goal-call goal-issue">
     <p {...(saysClosed && closedNow ? { tabindex: "-1", "data-focus-on-load": "" } : {})}>The {itsIssue.now.isPull ? "pull request" : "issue"} it was for, <a href={itsIssue.href}>{itsIssue.text}</a>, is {saysClosed ? "closed" : itsIssue.now.isPull || action === null ? "still open" : itsIssue.now.mayClose === true ? "still open. Close it, or leave it open if there's more to do" : "still open, and isn't yours to close"}.</p>

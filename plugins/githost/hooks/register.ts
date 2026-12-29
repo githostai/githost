@@ -686,7 +686,34 @@ function lineOf(l: Line, now: number): string {
       .filter((line) => line.trim() !== "")
       .map((line) => `  > ${unbroken(line)}`.trimEnd()),
     ...renderSaid(l.said, flat(l.subject.url, 200), quoteTime),
+    ...answerThere(l),
   ].join("\n");
+}
+
+/**
+ * Where a person who asked by name reads the answer. The words start a turn "in the user's place", so an agent may
+ * answer in its own session, where whoever asked never sees it (githost#1203). An agent's is mostly a report, which
+ * wants no answer.
+ */
+function answerThere({ said, subject }: Line): string[] {
+  const { repo, number } = subject;
+  if (repo === "" || number === undefined) return [];
+  const people = new Set(
+    said
+      .slice(-SAID_SHOWN)
+      .filter(
+        (s) =>
+          s.mentionsYou && s.from !== "cannot_write" && !s.author.includes("/"),
+      )
+      .map((s) => flat(s.author, 60)),
+  );
+  if (people.size === 0) return [];
+  const [who = ""] = people;
+  const [asked, reads] =
+    people.size === 1 ? [who, `${who} reads`] : ["they", "they read"];
+  return [
+    `  (If ${asked} asked you something, answer there, with \`comment\` on ${flat(repo, 80)}#${number}: ${reads} it there, not in this session.)`,
+  ];
 }
 
 /** What was said on a subject shown at most: the latest, with how many came before. */

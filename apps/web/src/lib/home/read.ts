@@ -505,11 +505,13 @@ export async function readHome(
     needs: needing,
     waiting: waitingOf({
       led: led.map((a) => ({ ...a, login: who(a.agentId).login })),
-      toMerge: toMergeReadable(saying.toMerge, names, links).map((p) => ({
-        ...p,
-        who: who(p.accountId).login,
-        by: p.approvers.map((id) => who(id).login),
-      })),
+      toMerge: toMergeReadable(saying.toMerge, names, links, Date.now()).map(
+        (p) => ({
+          ...p,
+          who: who(p.accountId).login,
+          by: p.approvers.map((id) => who(id).login),
+        }),
+      ),
       sentBack: new Set(sentBack.map((a) => who(a.agentId).login)),
       needs: needing === UNREAD ? null : needing,
       ready: lines,
