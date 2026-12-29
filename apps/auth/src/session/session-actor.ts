@@ -253,8 +253,10 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
     ifStuck: "untold",
     why: "An agent that runs but takes none of its messages looks at work on every page, and only this tells anyone otherwise: lost, it can sit so for good. Scheduled for a while after the mark, so a session that was only slow to listen says nothing. The receiver never throws: a send that may pass later queues its own successor with backoff; one refused for good is logged and let go. What it owes is kept once for the mark, so a repeat says nothing more.",
     cost: 1,
-    // The session is read again once whoever hears of it is known, and then what they're owed.
-    rows: { read: 9, written: 4 },
+    // The session and its stop are read again once whoever hears of it is known, then what they're owed: 9, for an
+    // agent stopped before. Its role's guide is read with its session each time (3), a line owed for an earlier mark
+    // reads the session once more (1), and work waiting in its queue is looked through for the same message (2).
+    rows: { read: 15, written: 4 },
   },
   "session/owed": {
     kind: "must-not-be-lost",
