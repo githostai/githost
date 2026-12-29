@@ -53,6 +53,8 @@ function stopped(context: Account.Context): string | undefined {
   // Starting, or its last session ending: what comes next says so in its turn.
   if (retries || open?.state === "starting" || open?.state === "stopping")
     return undefined;
+  // Out of Claude usage till a time that's known: it's woken then, and goes on.
+  if (against !== null && against.until !== null) return undefined;
   if (against !== null && Ending.isCause(against.cause)) {
     const place = (open ?? SessionSql.selectNewest(sql, accountId))?.place;
     return (

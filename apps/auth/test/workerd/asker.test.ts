@@ -68,16 +68,16 @@ const post = async (
   expect(answer.ok, await answer.text()).toBe(true);
 };
 
-const start = async (id = HELPER): Promise<void> => {
-  await post(id, "/session", await principalSeal("person", "session"), {
+const start = async (): Promise<void> => {
+  await post(HELPER, "/session", await principalSeal("person", "session"), {
     runner: null,
     goal: null,
     message: null,
     fresh: false,
     resume: false,
   });
-  await runDurableObjectAlarm(accountOf(id));
-  if (id === HELPER) await move("running");
+  await runDurableObjectAlarm(accountOf(HELPER));
+  await move("running");
 };
 const move = (
   state: "running" | "asleep" | "ended",
@@ -288,8 +288,8 @@ describe("an agent another asked", () => {
     await move("running");
     await move("ended", { why: "lost: its container stopped" });
     const [told] = await over();
-    expect(told?.how).toMatch(
-      /^stopped, and can't go on by itself: lost contact with its /,
+    expect(told?.how).toBe(
+      "stopped, and can't go on by itself: its session ended on its computer",
     );
   });
 
@@ -377,7 +377,25 @@ describe("the one that asked", () => {
 
   it("hears it whatever else its last turn's end said it waits on", async () => {
     await makeAsker();
-    await start(ASKER);
+    await within(ASKER, (c) =>
+      SessionSql.insert(
+        c.sql,
+        {
+          accountId: ASKER,
+          id: "s1",
+          runner: "r1",
+          runnerOwnerId: ACCOUNTS.person,
+          startedBy: ACCOUNTS.person,
+          goal: null,
+          message: null,
+          renews: null,
+          resumes: null,
+          metered: false,
+          place: "computer",
+        },
+        Date.now(),
+      ),
+    );
     // It named two agents and asked its person: its rest has the person alone.
     await rests(
       {
