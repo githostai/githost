@@ -13,6 +13,10 @@ export interface PlayedComputer {
   readonly next: (known: ReadonlySet<string>) => Promise<string>;
   /** Its session is up again, as once its computer has woken it. */
   readonly wake: (name: string) => Promise<void>;
+  /** Its session falls asleep, as one does with nothing to do. */
+  readonly sleep: (name: string) => Promise<void>;
+  /** What the computer has been told to do with it, in order: "start", "wake". */
+  readonly told: (name: string) => readonly string[];
   /** Off the network, as with its lid closed; `connect` brings it back. */
   readonly drop: () => void;
   readonly connect: () => Promise<void>;
@@ -72,6 +76,8 @@ export async function playComputer(
   const got = await computer("/join/collect", joining);
   const credential = String(field(got, "token"));
   const sessions: Record<string, string> = {};
+  const asleep = new Set<string>();
+  const jobs: (readonly [agent: string, kind: string])[] = [];
   const team: Team = { base, runner: credential, sessions };
   const report = (): Promise<unknown> =>
     computer(
@@ -80,7 +86,7 @@ export async function playComputer(
         sessions: Object.entries(sessions).map(([agent, session]) => ({
           session,
           agent: `${me}/${agent}`,
-          state: "running",
+          state: asleep.has(agent) ? "asleep" : "running",
         })),
         folders: [],
         disk_free: 182_400_000_000,
@@ -98,9 +104,10 @@ export async function playComputer(
       /^.*\//,
       "",
     );
-    const starts = ["start", "resume", "fresh"].includes(
-      String(field(job, "kind")),
-    );
+    const kind = String(field(job, "kind"));
+    const starts = ["start", "resume", "fresh"].includes(kind);
+    jobs.push([agent, kind]);
+    if (starts || kind === "wake") asleep.delete(agent);
     await computer(
       `/jobs/${id}/ack`,
       starts
@@ -191,6 +198,15 @@ export async function playComputer(
         credential,
       );
     },
+    sleep: async (agent) => {
+      asleep.add(agent);
+      await computer(
+        `/sessions/${sessions[agent] ?? ""}/state`,
+        { state: "asleep" },
+        credential,
+      );
+    },
+    told: (agent) => jobs.flatMap(([a, kind]) => (a === agent ? [kind] : [])),
     drop,
     connect,
     remove,
