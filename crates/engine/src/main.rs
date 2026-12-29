@@ -789,6 +789,7 @@ fn handle(cfg: &Cfg, mut req: tiny_http::Request) {
             tokens_report,
             outside_keys,
             stored: header(&req, "x-githost-stored") == Some("1"),
+            shows: None,
             progress: None,
         };
         // x-githost-hooks: the repository's push-hook matchers (pushhooks.rs), sent only when it has a
@@ -4745,7 +4746,7 @@ fn import(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<serde_json::Value> {
     let protect = all.iter().filter(|(_, o, n)| !zero(o) && !zero(n)).take(protect::MAX_REFS).cloned().collect();
     let head_ref = head.as_ref().map(|(n, t)| (n.as_str(), *t));
     let grant = grant_spec.map(|spec| (spec, pathgrant::wants(&all, head_ref)));
-    let res = receive(cfg, repo, ReceiveReq { tokens_allow: r.tokens_allow, tokens_report: r.tokens_report, outside_keys: false, body_len: None, coming: r.size, builds_on, readable: r.readable, skip_parsed: 0, key: r.key, skip: 0, packs: r.packs, tips, protect, paths: Vec::new(), objects: 0, max_objects: None, hooks: None, grant, default_update: None, updates: Vec::new(), stored: false, progress: None }, &mut reader);
+    let res = receive(cfg, repo, ReceiveReq { tokens_allow: r.tokens_allow, tokens_report: r.tokens_report, outside_keys: false, body_len: None, coming: r.size, builds_on, readable: r.readable, skip_parsed: 0, key: r.key, skip: 0, packs: r.packs, tips, protect, paths: Vec::new(), objects: 0, max_objects: None, hooks: None, grant, default_update: None, updates: Vec::new(), stored: false, shows: None, progress: None }, &mut reader);
     // One that githost's own tokens refused answers which, beside the refs it asked for, so the Repo has them
     // revoked and says so for each ref, as for a push. Any other failure is the caller's to answer.
     let res = match res {

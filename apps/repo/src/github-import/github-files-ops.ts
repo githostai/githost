@@ -315,7 +315,11 @@ async function step(
   const there = new Map<string, string>();
   const elsewhere: { file: File; why: GithubImport.FilesLeft }[] = [];
   for (const file of files) {
-    const found = batch.files.get(file.oid) ?? { why: "gone" as const };
+    // Nothing brings back what an administrator removed here but somebody sending it (lfs-borrow.ts).
+    const found =
+      LfsSql.selectRemoved(sql, file.oid) === undefined
+        ? (batch.files.get(file.oid) ?? { why: "gone" as const })
+        : { why: "gone" as const };
     if ("at" in found) there.set(file.oid, found.at);
     else elsewhere.push({ file, why: found.why });
   }

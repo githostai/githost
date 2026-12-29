@@ -81,6 +81,20 @@ git's client here: the engine asks GitHub for every branch and tag, and takes th
   `{"githubCommits":"coming","repo":"r…","run":"…"}`, and one with `ended`. Stopping the copy on the newer release ends the fetch
   properly. Any other copy still running is worth stopping too: one that finishes on the older release never gets these commits.
 
+**The files a project keeps in Git LFS** come after its code and before its issues, with no engine
+(`apps/repo/src/github-import/github-files-ops.ts`, githost#1193). The repository's object asks GitHub's batch call where each is,
+and streams it from there to R2.
+
+- **Those the default branch shows come by themselves,** and the older ones once somebody asks. They can be many times as large, and
+  GitHub counts each download against the project's owner. The engine names today's first, so its limit of 10,000 cuts older ones.
+- **The person's token goes to the batch call on `github.com` and nowhere else** (`github-lfs-read.ts`). Its address is built from the
+  project's name, and a repository's `.lfsconfig` never decides it. The files are fetched from one host, over https, with no header
+  and no redirect. A file's address is a key to it for an hour, so it's never stored, logged or put in an error.
+- **Nothing GitHub says of a file is trusted but where it is.** The stream is held to the pointer's size, and R2 checks its SHA-256.
+- **A step is a few files, or one large one,** since the repository's other queued work waits for it. It has a message of its own
+  (`github-import/files`), for the calls it makes.
+- **A file that doesn't come is counted, with why, and stops nothing.** Going on with the copy asks again for those that could come.
+
 ## Serving a clone
 
 A full clone of at most 8 packs that don't overlap is streamed straight from R2, with no Container. That makes the number of packs what a clone costs, and it's why githost repacks.
@@ -106,7 +120,7 @@ A call that's cut waits before the next: with no wait, a push's three calls were
 
 ## Files kept in Git LFS
 
-Git holds a pointer, and git-lfs sends the contents apart from git, by their SHA-256 (`apps/repo/src/lfs/`, and `apps/git/src/lfs.ts` for its API). The bytes go straight between the client and R2, at addresses the repository's Worker signs, so a file of several GB passes through no Worker. A template's copy and a download from a page do stream through one.
+Git holds a pointer, and git-lfs sends the contents apart from git, by their SHA-256 (`apps/repo/src/lfs/`, and `apps/git/src/lfs.ts` for its API). The bytes go straight between the client and R2, at addresses the repository's Worker signs, so a file of several GB passes through no Worker. A template's copy, a copy from GitHub and a download from a page do stream through one.
 
 - **A signed address isn't a stored file.** A row is `expected` until R2 is seen to hold the file, at the size and SHA-256 its pointer names. Only one that's `here` is ever served or taken as sent.
 - **A key is never written twice.** Each batch of uploads has a folder of its own, and nobody is given an address that writes to a file that's here.

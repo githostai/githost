@@ -25,9 +25,12 @@ branch and tag, then its issues, pull requests and releases.
   excalidraw were here in under half a minute, and the 1.4 GB of kubernetes in a little over two. That's the largest we've tried.
   GitHub answers only so many requests an hour, and githost asks for each pull request's reviews separately, so a project with
   thousands of them can take hours. You can use the code meanwhile.
+- **Photos, video and other files kept in Git LFS come right after the code:** the ones your default branch uses today. Older
+  versions stay on GitHub until you ask for them on the copy's page, since GitHub counts each download against the project's owner
+  there. The files count toward your storage here. If one doesn't come, the rest still do, and the page says which and why.
 - **Three projects come to an account at a time.** Start as many as you like: the rest wait their turn.
 - **No workflow runs because the code came.** They run from the next push here.
-- **When it's done, the page says what came and what's only on GitHub,** such as the wiki, discussions and files kept in Git LFS.
+- **When it's done, the page says what came and what's only on GitHub,** such as the wiki, discussions and any file that didn't come.
   Read that before you delete anything there.
 - **From then on there are two projects.** What's pushed or written on GitHub afterward doesn't come here, so work in one of them.
   If it puts a website online, [read what happens to that](#if-it-puts-a-website-online).
@@ -38,7 +41,7 @@ What comes of the issues, pull requests and releases, and how, is [below](#its-i
 
 ### With git, from a computer
 
-Do it this way for a project that keeps files in Git LFS, or one that isn't on github.com. Make an empty repository on githost (**New repository**), then push your branches and tags to it from
+Do it this way for a project that isn't on github.com. Make an empty repository on githost (**New repository**), then push your branches and tags to it from
 a clone that has them all:
 
 ```sh
