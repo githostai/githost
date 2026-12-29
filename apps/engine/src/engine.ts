@@ -1977,8 +1977,10 @@ export interface FetchProgress {
 
 /** Why a fetch brought nothing (fetch.rs Why). */
 export type FetchWhy =
-  /** No such project, or a private one: the host says the same for both. */
+  /** No such project, or one it doesn't show to the token it was asked with. */
   | "not-found"
+  /** It doesn't take the token, which may have ended. Without one: no such project, or a private one. */
+  | "unauthorized"
   /** It has another name now. */
   | "moved"
   | "too-large"
