@@ -443,13 +443,16 @@ pub fn handed_over(home: &Path) -> bool {
         f.seek(SeekFrom::Start(from))?;
         f.read_to_end(&mut last)
     });
-    // A session's helper may have written after it, and a session's own `stopped` isn't this one's.
+    // A session's helper may have written after it, and a session's own words aren't this one's. Once the next has
+    // started, that handover is over, however that one ended.
     read.is_ok()
         && last
             .split(|b| *b == b'\n')
             .rev()
             .filter_map(|l| serde_json::from_slice::<serde_json::Value>(l).ok())
-            .find(|v| v["stopped"].is_string() && v["session"].is_null())
+            .find(|v| {
+                v["session"].is_null() && (v["stopped"].is_string() || v["started"].is_string())
+            })
             .is_some_and(|v| {
                 v["stopped"] == "upgraded"
                     && v["at"]
@@ -552,6 +555,32 @@ impl Drop for TestDir {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_handover_is_over_once_the_next_has_started() {
+        use super::{handed_over, now};
+        let home = std::env::temp_dir().join(format!("githostd-handed-{}", std::process::id()));
+        std::fs::create_dir_all(&home).unwrap();
+        let at = now();
+        let over = |lines: &[serde_json::Value]| {
+            let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
+            std::fs::write(home.join("records.jsonl"), text).unwrap();
+            handed_over(&home)
+        };
+        let handed = serde_json::json!({ "stopped": "upgraded", "at": at - 5 });
+        let session = serde_json::json!({ "session": "s1", "stopped": "restarted", "at": at });
+        let started = serde_json::json!({ "started": "https://githost.ai", "at": at });
+        let ended = serde_json::json!({ "stopped": "signal", "at": at });
+        let long_ago = serde_json::json!({ "stopped": "upgraded", "at": at - 3600 });
+        assert!(over(std::slice::from_ref(&handed)));
+        assert!(over(&[handed.clone(), session]));
+        assert!(!over(&[handed.clone(), started]));
+        assert!(!over(&[handed, ended]));
+        assert!(!over(&[long_ago]));
+        assert!(!over(&[]));
+        std::fs::remove_dir_all(&home).unwrap();
+        assert!(!handed_over(&home));
+    }
+
     #[test]
     fn times_are_read_with_their_offset() {
         use super::parse_time;

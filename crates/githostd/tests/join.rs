@@ -438,7 +438,8 @@ fn handed_a_join_by_the_version_before_it_goes_on_running() {
     goes_on(&harbor, &c.home(), mine);
     goes_on(&c.0, &c.home(), mine);
 
-    // The project's own, beside it.
+    // The project's own, beside it. The one that went on has ended by now, and its handover with it.
+    hands_over(&c.home(), 3600);
     let mut second = join(&harbor, CLIENTS);
     second.arg("--no-trust");
     let (ok, said) = given(second, b"y\n");
