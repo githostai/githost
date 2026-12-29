@@ -182,12 +182,12 @@ const MOMENTS: Readonly<
   "its goal not done": [
     account(session(), goal("idle", 300)),
     row(heldGoal("idle", 300)),
-    "Goal not done",
+    "Goal open",
   ],
   "its goal not done, while an agent under it works": [
     account(session(), { ...goal("idle", 300), teamWorks: true }),
     row({ ...heldGoal("idle", 300), teamWorks: true }),
-    "Goal not done",
+    "Goal open",
   ],
   "in a turn on something else, with its goal unread": [
     account(TURN, { unread: true }),

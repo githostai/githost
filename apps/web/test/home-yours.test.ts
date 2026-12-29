@@ -103,7 +103,7 @@ void test("a lead that stopped while agents it started work hasn't left off (git
     ["going", "Stopped for now, while agents it started work"],
   ]);
   for (const team of ["still", "unknown", null] as const)
-    assert.deepEqual(says(team), [["stopped", "Left off, and isn't done"]]);
+    assert.deepEqual(says(team), [["waits", "Stopped, and waits for you to check"]]);
 });
 
 void test("one whose question the reader has answered or closed doesn't say that it waits for them (githost#1160)", () => {
@@ -281,7 +281,7 @@ void test("one that hasn't started isn't counted as stopped (githost#1164)", () 
   assert.equal(counted(never), "1 hasn't started.");
   assert.equal(
     counted(left, never, never),
-    "1 has stopped and 2 haven't started.",
+    "1 waits for you and 2 haven't started.",
   );
 });
 
@@ -330,7 +330,7 @@ void test("each thing asked for is there once, what waits for the reader first",
         2,
         "Waiting for you to start mara-laptop: turn it on.",
       ],
-      ["Broken links", "stopped", "Left off, and isn't done", 1, null],
+      ["Broken links", "waits", "Stopped, and waits for you to check", 1, null],
       [
         "Late boats",
         "going",
@@ -352,7 +352,7 @@ void test("each thing asked for is there once, what waits for the reader first",
   );
   assert.equal(
     yoursWords([{ day: null, asked }]),
-    "3 wait for you, 1 has stopped, 1 is being worked on and 1 is done.",
+    "4 wait for you, 1 is being worked on and 1 is done.",
   );
   assert.equal(
     yoursWords([{ day: null, asked: asked.slice(0, 2) }]),

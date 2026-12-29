@@ -38,7 +38,7 @@ const says = (over: Partial<Standing.Row>, now = NOW) => {
 
 describe("how an agent stands, from its row", () => {
   it("is at work in a turn, whatever its goal still reads (githost#981)", () => {
-    expect(says({ held: IDLE })).toEqual(["Goal not done", "idle", 50]);
+    expect(says({ held: IDLE })).toEqual(["Goal open", "idle", 50]);
     const at = run({ resting: null, rests: undefined });
     expect(says({ held: IDLE, run: at }).slice(0, 2)).toEqual([
       "Working",
@@ -59,7 +59,7 @@ describe("how an agent stands, from its row", () => {
       says({ held: IDLE, run: run({ rests: { ...rests, ...over } }) });
     expect(on({ until: NOW + 60 })).toEqual(["Waiting", null, 50]);
     expect(on({ started })).toEqual(["Running a command", null, 45]);
-    expect(on({ on: ["message"] })).toEqual(["Goal not done", "idle", 50]);
+    expect(on({ on: ["message"] })).toEqual(["Goal open", "idle", 50]);
   });
 
   it("has what its account last told of a hold, and none once that says none", () => {

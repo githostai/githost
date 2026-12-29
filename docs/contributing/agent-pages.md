@@ -50,7 +50,10 @@ The first that holds is shown:
 5. **Says it's done**, which reads **Waiting for you** to whoever set its goal.
 6. **Not getting messages**: its session is up, and takes nothing that's sent to it.
 7. **Starting**, or **Working**: it's in a turn. A session nobody has heard a turn's end from reads Working too.
-8. **Goal not done**: its turn ended with its goal not done and nothing in its way, and nobody has written to it since.
+8. **Goal open**, which reads **Waiting for you** to whoever set the goal: its turn ended with nothing in its way, it hasn't
+   said that the goal is done, and nobody has written to it since. It may have done all of it and said so in its own words, which githost
+   can't judge, so nothing says "not done" or "left off", and nothing is red. Whoever set it has **Done…** and **Not yet…** there, as if it
+   had said so ([#1199](https://githost.ai/githost/githost/issues/1199)). While agents under it work, it reads Goal open to everyone.
    The page and the list say whose move it is, by who set the goal. They said "nothing is in its way", and two new readers of two
    couldn't tell whether it needed them ([#1155](https://githost.ai/githost/githost/issues/1155)). An agent that set the goal has always been told; a person who had just answered it hasn't.
    Where whoever it answers to wrote to it just before, and it read that and stopped ("I'll have the number tomorrow"), it
@@ -59,7 +62,7 @@ The first that holds is shown:
    ([#1067](https://githost.ai/githost/githost/issues/1067)).
    On Home, one whose goal's own issue was closed since, with nobody's word after that, isn't among what's gone wrong: its row
    says that the issue was closed and that it hasn't said that its goal is done (`led.ts` `overNow`,
-   [#1094](https://githost.ai/githost/githost/issues/1094)). Its own page and Agents still read Goal not done.
+   [#1094](https://githost.ai/githost/githost/issues/1094)). Its own page and Agents still say that it stopped with its goal open.
 9. **Running a command**, or **Waiting**, for what its turn's end said it waits for. Whether a command ever ends isn't known,
    since a server is one too, so the line says only that it's still running. For one account's review or answer it
    reads **Waiting for** that account, by name.

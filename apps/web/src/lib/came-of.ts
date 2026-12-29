@@ -19,7 +19,8 @@ export const CAME = {
   waits: { came: "waits", says: "Waits for you" },
   stopped: { came: "stopped", says: "Stopped" },
   budget: { came: "stopped", says: "Stopped: out of budget" },
-  leftOff: { came: "stopped", says: "Left off, and isn't done" },
+  /** Its goal is open, and it may have done all of it and said so in its own words: whoever asked can tell (githost#1199). */
+  leftOff: { came: "waits", says: "Stopped, and waits for you to check" },
   /** Its goal is still in hand, though its own turn is over: in red, "Left off" made somebody think it was abandoned (githost#1164). */
   teamWorks: {
     came: "going",

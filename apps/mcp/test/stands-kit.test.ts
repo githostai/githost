@@ -26,7 +26,7 @@ const view = (is: Told["is"], over?: Partial<Told>, isAgent = true) => {
 };
 
 const UNSURE =
-  "ended its turn with its goal not done. It may have agents at work: look with `agents` and `under` first, and `send` to it if none is";
+  "stopped with its goal still open. It may have agents at work: look with `agents` and `under` first, and `send` to it if none is";
 
 describe("how an agent stands, to a lead", () => {
   it("says whose move it is, and what the move is", () => {
@@ -41,7 +41,7 @@ describe("how an agent stands, to a lead", () => {
     ]);
     expect(view("asking")).toEqual(["is waiting for somebody", false]);
     expect(view("goal-not-done", { forYou: true, teamWorks: false })).toEqual([
-      "ended its turn with its goal not done, and goes on when you write to it: `send`",
+      "stopped with its goal still open. If you can see that it's done, `answer_goal`; or `send`, and it goes on",
       true,
     ]);
   });

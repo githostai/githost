@@ -6,6 +6,8 @@
  * - When the agent says it's done and the reader may answer: what each answer does, then "Done…" or "Not yet…", each with a few
  *   words the agent reads and the goal keeps (anything they'd tell it, what's missing). Where somebody else
  *   set it, it says they haven't answered, and the reader's buttons are the quiet ones.
+ * - When it stopped with the goal still open and the reader set it (`stopped`), the same two answers beside Change goal…: it may
+ *   have done all of it and said so in its own words, which nobody but the reader can judge (githost#1199).
  * - Otherwise, for whoever may change it: "Change goal…", or "Set its next goal…" after Done, whether
  *   or not a session is live, saying when the agent reads it (after the step it's on, woken to it, or
  *   when it's next started). A change keeps the brief and the issue the goal had. Given the brief
@@ -63,19 +65,23 @@ interface Props {
   /** It was called done by what the reader did elsewhere, as by merging the pull request that shows it (githost#1038):
    * Not yet alone is offered, to take that back. */
   takeBack?: boolean | undefined;
+  /** It stopped with this goal open, which the reader set, and no agent under it is known to be at work (githost#1199). */
+  stopped?: boolean | undefined;
   /** What the agent still asks to do and nobody has answered: Done names it, and closes it (githost#1075). Absent where that isn't read. */
   asks?: readonly StillAsked[] | undefined;
   /** Open from the start: "change", the change (or next goal) form, as a page's own ?goal=1 asks; "not_yet", the box for what's missing (?goal=not-yet). */
   open?: "change" | "not_yet" | undefined;
 }
-const { goal: g, login, agentId, shown, viewer, mayChange, session, action, acted, cancel, open, of = "goal", reads, closes = false, closing, takeBack = false, asks: stillAsks = [] } = Astro.props;
+const { goal: g, login, agentId, shown, viewer, mayChange, session, action, acted, cancel, open, of = "goal", reads, closes = false, closing, takeBack = false, stopped = false, asks: stillAsks = [] } = Astro.props;
 const called = acted?.called ?? null;
 const owner = login.slice(0, login.indexOf("/"));
 const nameOf = (who: string) => (who.includes("/") ? agentShown(who, owner) : who);
-const asks = (g.state === "says_done" || takeBack) && g.mayCall;
+const asks = (g.state === "says_done" || takeBack || (stopped && g.state === "idle")) && g.mayCall;
 const mine = g.setBy.toLowerCase() === viewer;
 // After Done, the next goal, its sentence alone; otherwise a change to this one.
 const next = g.state === "done";
+/** The change is offered where nothing is asked, and beside the answers where the agent said nothing of being done. */
+const mayChangeHere = mayChange && (!asks || g.state === "idle");
 const changing = open === "change" || called === "changed" || called === "no-sentence" || called === "too-long" || (called === "refused" && acted?.typed !== undefined);
 const brief = !next && typeof g.body === "string";
 const when = session === "working" ? `${shown} reads this after the step it's on.` : session === "waiting" ? `${shown} is waiting for a place to run in, and reads this once it starts.` : session === "asleep" ? `${shown} wakes to read this.` : `${shown} starts on this when it's next started.`;
@@ -107,7 +113,7 @@ const size = of === "program" ? "btn" : "btn btn-sm";
 const id = (part: string) => `goal-${part}-${String(agentId)}`;
 ---
 {called === "refused" && !changing && <p class="gf-note" role="status" tabindex="-1" data-focus-on-load>{words.refused}</p>}
-{asks ? (
+{asks && (
   <div class="gf-acts">
     {!mine && !takeBack && <p class="gf-other">{nameOf(g.setBy)} set it, and hasn't answered yet. You can answer for them.</p>}
     {/* What each answer does, said before it's opened: a reader choosing between two closed buttons can't see the forms' labels. */}
@@ -150,7 +156,8 @@ const id = (part: string) => `goal-${part}-${String(agentId)}`;
       );
     })}
   </div>
-) : mayChange && (
+)}
+{mayChangeHere && (
   <details class:list={["gf-open gf-set", { "gf-cancels": cancel !== undefined }]} open={changing}>
     <summary class="btn btn-sm">{next ? "Set its next goal…" : "Change goal…"}</summary>
     <form class="gf-form" method="post" action={action} data-awaits>

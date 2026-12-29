@@ -241,7 +241,7 @@ void test("a row says what came of it, as Home does", () => {
   });
   for (const [teamWorks, words] of [
     [true, "Stopped for now, while agents it started work"],
-    [false, "Left off, and isn't done"],
+    [false, "Stopped, and waits for you to check"],
   ] as const)
     assert.equal(
       says(

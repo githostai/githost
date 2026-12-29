@@ -411,12 +411,13 @@ const WORDS: Readonly<
     label: yours ? "Waiting for you" : "Says it's done",
     says: "says its goal is done",
   }),
-  "goal-not-done": ({ teamWorks }) => ({
-    label: "Goal not done",
+  // It may have done all of it and said so in its own words: only that nobody has called it done is known (githost#1199).
+  "goal-not-done": ({ teamWorks }, { yours }) => ({
+    label: yours && teamWorks === false ? "Waiting for you" : "Goal open",
     says:
       teamWorks === true
         ? "stopped for now, while agents it started work"
-        : "ended its turn with its goal not done",
+        : "stopped with its goal still open",
   }),
   waiting: ({ who, waits }, { yours, name }) => {
     if (waits === null) return { label: "Waiting", says: "is waiting" };

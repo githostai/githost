@@ -199,6 +199,10 @@ by assigning the issue, they read "An issue, named only to those above it".
 the pull request it opened or merged, after you asked. With neither, they lead to the issue that is its goal, where it may have said more. githost
 can't tell whether that work was for this goal, so it says when it was done and leaves the rest to you.
 
+**An agent may also stop without calling its goal done,** though it tells you in its own words that it is. Where you set the goal, its page and its
+row then read **Waiting for you**, with **Done…** and **Not yet…** under the goal. Read what it said last, look at what it made, and
+press the one that's true. Writing to it gets it going again too.
+
 On **Agents**, each goal is a grey line under what its agent last said; press it for the whole goal and
 who set it. When an agent says its goal is done, the question opens there by itself, with what to check. Above **Done…** and **Not yet…** stands what the work did to the words of
 your pages, if githost could compare them, such as a sentence that's gone. **Not yet…** asks what's missing. **Done…** needs no words, and

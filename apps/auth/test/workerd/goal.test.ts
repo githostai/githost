@@ -1730,8 +1730,9 @@ describe("an agent's goal", () => {
     const heard = async (): Promise<number> => {
       await runDurableObjectAlarm(stubOf("agent"));
       const sent = await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person));
-      return sent.filter((s) => /goal (is )?unmet/.test(JSON.stringify(s.body)))
-        .length;
+      return sent.filter((s) =>
+        /goal (is )?still open/.test(JSON.stringify(s.body)),
+      ).length;
     };
     expect((await rest({}, "person")).status).toBe(403);
     expect((await turn(null, "person")).status).toBe(403);
@@ -2142,7 +2143,7 @@ describe("an agent's goal", () => {
     const text = "Waiting for the depths.\nOnly ada has them.";
     const later = Date.now() + 60_000;
     expect(await hears("idle", { text, at: later })).toBe(
-      "mona/scout ended its turn with its goal unmet and nothing it's waiting on: Harbor 1 has a map\n\nIts last status, said just before:\n> Waiting for the depths.\n> Only ada has them.",
+      "mona/scout stopped with its goal still open, and nothing it's waiting on: Harbor 1 has a map\n\nIts last status, said just before:\n> Waiting for the depths.\n> Only ada has them.",
     );
     expect(await hears("stalled", { text, at: later })).toMatch(
       /Harbor 2 has a map\n\nIts last status/,
@@ -2228,7 +2229,7 @@ describe("an agent's goal", () => {
     );
     expect(news).toHaveLength(1);
     expect(news[0]).toContain(
-      "is asleep with its goal unmet. It was waiting only for something it had left running",
+      "is asleep with its goal still open. It was waiting only for something it had left running",
     );
   });
 
@@ -2253,7 +2254,7 @@ describe("an agent's goal", () => {
       { anew: true, hears: true },
     ],
   ])(
-    "stopped on an answer to its question, with its goal unmet: %s (githost#1067)",
+    "stopped on an answer to its question, with its goal open: %s (githost#1067)",
     async ([, { setBy, as = "idle", minutes = 0, anew, hears }]) => {
       await start(null);
       if (setBy === "lead")
@@ -2311,7 +2312,7 @@ describe("an agent's goal", () => {
       const told = await inAgent((c) =>
         c.sql
           .exec<{ payload: string }>(
-            "SELECT payload FROM actor_queue WHERE type = 'goal/message' AND payload LIKE '% ended its turn %'",
+            "SELECT payload FROM actor_queue WHERE type = 'goal/message' AND payload LIKE '% goal %still open%'",
           )
           .toArray(),
       );
