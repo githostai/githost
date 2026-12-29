@@ -9,7 +9,7 @@
 //! - `newer`, which is why an older version is never put in place;
 //! - `Checked::of`, the only way to a `Checked`: the bytes whose sum the release names. They stay in memory, so what's
 //!   unpacked is what was checked, with no file between that something else could change;
-//! - `put_in_place`, which writes over the program, only where `ours` says an install script put it.
+//! - `put_in_place`, which writes over the program: only an `Ours`, one that an install script put there.
 
 use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
@@ -197,26 +197,38 @@ fn whole(from: impl Read) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
-/// The file an install script put at `exe`, for the person whose home is `person`. None for any other copy, such as
-/// Homebrew's, whose own command updates it, or a build's.
-pub fn ours(exe: &Path, person: &Path) -> Option<PathBuf> {
-    let real = exe.real().ok()?;
-    let put = if cfg!(windows) {
+/// The program an install script put there, by its own path: the only thing an update writes over.
+#[derive(Debug)]
+pub struct Ours(PathBuf);
+
+/// Where the install scripts put the program for the person whose home is `person`.
+fn put_by_scripts(person: &Path) -> Option<PathBuf> {
+    Some(if cfg!(windows) {
         PathBuf::from(std::env::var_os("LOCALAPPDATA")?)
             .join("Programs/githost-runner")
             .join(PROGRAM)
     } else {
         person.join(".local/bin").join(PROGRAM)
-    };
+    })
+}
+
+/// `exe`, where it's what an install script put there. None for any other copy, such as Homebrew's, whose own command
+/// updates it, or a build's.
+pub fn ours(exe: &Path, person: &Path) -> Option<Ours> {
+    ours_at(exe, &put_by_scripts(person)?)
+}
+
+fn ours_at(exe: &Path, put: &Path) -> Option<Ours> {
+    let real = exe.real().ok()?;
     // A link there is somebody else's arrangement: what it leads to isn't written over.
-    let file = std::fs::symlink_metadata(&put).is_ok_and(|m| m.is_file());
-    (file && put.real().is_ok_and(|p| p == real)).then_some(real)
+    let file = std::fs::symlink_metadata(put).is_ok_and(|m| m.is_file());
+    (file && put.real().is_ok_and(|p| p == real)).then_some(Ours(real))
 }
 
 /// Write `program` beside `at`, and move it over `at` once `works` has run it. Whatever runs the old one keeps it, and
 /// nothing finds half a file. Where any step fails, the old one stays.
 fn put_in_place(
-    at: &Path,
+    Ours(at): &Ours,
     program: &[u8],
     works: impl Fn(&Path) -> Result<(), String>,
 ) -> Result<(), String> {
@@ -246,9 +258,9 @@ fn put_in_place(
         }
         // Windows writes over no running program, and lets it be renamed.
         let old = beside("old");
-        std::fs::rename(at, &old).map_err(cant)?;
-        std::fs::rename(&new, at).map_err(|e| {
-            let back = std::fs::rename(&old, at);
+        moved(at, &old).map_err(cant)?;
+        moved(&new, at).map_err(|e| {
+            let back = moved(&old, at);
             match back {
                 Ok(()) => cant(e),
                 Err(b) => format!(
@@ -266,17 +278,27 @@ fn put_in_place(
     done
 }
 
-/// Put the newest githost-runner at `exe`, and say which that is. `installed` is the version there now: where it's
+/// Rename, for ten seconds where Windows refuses: it can hold a program's file for a moment after the program ends.
+fn moved(from: &Path, to: &Path) -> std::io::Result<()> {
+    let until = std::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        match std::fs::rename(from, to) {
+            Err(_) if std::time::Instant::now() < until => {
+                std::thread::sleep(Duration::from_millis(250));
+            }
+            done => return done,
+        }
+    }
+}
+
+/// Put the newest githost-runner at `at`, and say which that is. `installed` is the version there now: where it's
 /// the newest already, nothing is fetched or written.
 pub fn update(
     from: &impl Source,
-    exe: &Path,
-    person: &Path,
+    at: &Ours,
     installed: &str,
     version_of: impl Fn(&Path) -> Option<String>,
 ) -> Result<String, String> {
-    let at = ours(exe, person)
-        .ok_or("This githost-runner wasn't installed by githost's own install command")?;
     let text = |url: &str| {
         String::from_utf8(from.get(url, TEXT_MOST)?).map_err(|_| format!("{url} isn't text"))
     };
@@ -296,17 +318,27 @@ pub fn update(
     let sums = text(&format!("{release}/SHA256SUMS"))?;
     let archive = from.get(&format!("{release}/{name}"), PROGRAM_MOST)?;
     let program = Checked::of(archive, &name, &sums)?.program()?;
-    put_in_place(&at, &program, |new| match version_of(new) {
-        Some(v) if v == version => Ok(()),
-        Some(v) => Err(format!("The download says it's {v}, not {version}")),
-        None => Err(format!(
-            "githost-runner {version} doesn't run on this computer"
-        )),
+    put_in_place(at, &program, |new| {
+        match version_of(new) {
+            Some(v) if v == version => {}
+            Some(v) => return Err(format!("The download says it's {v}, not {version}")),
+            None => {
+                return Err(format!(
+                    "githost-runner {version} doesn't run on this computer"
+                ));
+            }
+        }
+        // The person may have installed another while this one came down.
+        match version_of(&at.0) {
+            Some(now) if newer(version, &now) => Ok(()),
+            Some(now) => Err(format!("This computer got {now} meanwhile")),
+            None => Err("The githost-runner there was changed meanwhile".into()),
+        }
     })?;
     Ok(version.into())
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::cell::RefCell;
@@ -321,7 +353,11 @@ mod tests {
         }
     }
 
-    fn tarred(files: &[(&str, &str)]) -> Vec<u8> {
+    const PACKED: &str = if cfg!(windows) { "zip" } else { "tar.gz" };
+
+    /// As release.yml packs one for this system.
+    #[cfg(not(windows))]
+    fn packed(files: &[(&str, &str)]) -> Vec<u8> {
         let gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
         let mut t = tar::Builder::new(gz);
         for (name, text) in files {
@@ -333,29 +369,30 @@ mod tests {
         t.into_inner().unwrap().finish().unwrap()
     }
 
-    fn says(version: &str) -> String {
-        format!("#!/bin/sh\necho githost-runner {version}\n")
+    #[cfg(windows)]
+    fn packed(files: &[(&str, &str)]) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut zip = rawzip::ZipArchiveWriter::new(&mut out);
+        for (name, text) in files {
+            let (mut entry, config) = zip
+                .new_file(name)
+                .compression_method(rawzip::CompressionMethod::DEFLATE)
+                .start()
+                .unwrap();
+            let deflate =
+                flate2::write::DeflateEncoder::new(&mut entry, flate2::Compression::fast());
+            let mut writer = config.wrap(deflate);
+            writer.write_all(text.as_bytes()).unwrap();
+            let (deflate, done) = writer.finish().unwrap();
+            deflate.finish().unwrap();
+            entry.finish(done).unwrap();
+        }
+        zip.finish().unwrap();
+        out
     }
 
-    /// GitHub with `version` out, and a home with 0.9.12 where install.sh puts it.
-    fn world(version: &str) -> (Files, PathBuf, PathBuf) {
-        let archive = tarred(&[("githost-runner", &says(version)), ("LICENSE", "MIT")]);
-        let name = format!("githost-runner-{version}-{TARGET}.tar.gz");
-        let sums = format!("{}  {name}\n", crate::util::hex(&Sha256::digest(&archive)));
-        let at = format!("{RELEASES}/runner-v{version}");
-        let files = HashMap::from([
-            (
-                FORMULA.to_string(),
-                format!("class GithostRunner < Formula\n  version \"{version}\"\nend\n").into(),
-            ),
-            (format!("{at}/SHA256SUMS"), sums.into()),
-            (format!("{at}/{name}"), archive),
-        ]);
-        let person = std::env::temp_dir().join(format!("githostd-update-{}", crate::util::uuid()));
-        let exe = person.join(".local/bin/githost-runner");
-        std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
-        std::fs::write(&exe, says("0.9.12")).unwrap();
-        (Files(files, RefCell::default()), person, exe)
+    fn says(version: &str) -> String {
+        format!("#!/bin/sh\necho githost-runner {version}\n")
     }
 
     /// What a program written by `says` says, read and not run.
@@ -364,39 +401,83 @@ mod tests {
         Some(t.split_whitespace().last()?.to_string())
     }
 
-    fn update_to(files: &Files, person: &Path, exe: &Path) -> Result<String, String> {
-        update(files, exe, person, "0.9.12", read_version)
+    /// GitHub with a version out, and a folder with 0.9.12 as an install script leaves it.
+    struct World {
+        files: Files,
+        folder: PathBuf,
+        exe: PathBuf,
     }
 
-    /// The old one stands, with nothing left beside it.
-    fn untouched(person: &Path, exe: &Path) {
-        assert_eq!(read_version(exe).as_deref(), Some("0.9.12"));
-        assert_eq!(std::fs::read_dir(exe.parent().unwrap()).unwrap().count(), 1);
-        std::fs::remove_dir_all(person).unwrap();
+    impl World {
+        fn with(version: &str) -> World {
+            let archive = packed(&[(PROGRAM, &says(version)), ("LICENSE", "MIT")]);
+            let name = format!("githost-runner-{version}-{TARGET}.{PACKED}");
+            let sums = format!("{}  {name}\n", crate::util::hex(&Sha256::digest(&archive)));
+            let at = format!("{RELEASES}/runner-v{version}");
+            let formula = format!("class GithostRunner < Formula\n  version \"{version}\"\nend\n");
+            let files = HashMap::from([
+                (FORMULA.to_string(), formula.into()),
+                (format!("{at}/SHA256SUMS"), sums.into()),
+                (format!("{at}/{name}"), archive),
+            ]);
+            let folder =
+                std::env::temp_dir().join(format!("githostd-update-{}", crate::util::uuid()));
+            std::fs::create_dir_all(&folder).unwrap();
+            let exe = folder.join(PROGRAM);
+            std::fs::write(&exe, says("0.9.12")).unwrap();
+            World {
+                files: Files(files, RefCell::default()),
+                folder,
+                exe,
+            }
+        }
+
+        fn update(&self, version_of: impl Fn(&Path) -> Option<String>) -> Result<String, String> {
+            let at = ours_at(&self.exe, &self.exe).unwrap();
+            update(&self.files, &at, "0.9.12", version_of)
+        }
+
+        fn asked(&self) -> usize {
+            self.files.1.borrow().len()
+        }
+
+        /// `version` is there, with nothing left beside it.
+        fn has(self, version: &str) {
+            assert_eq!(read_version(&self.exe).as_deref(), Some(version));
+            let beside: Vec<String> = std::fs::read_dir(&self.folder)
+                .unwrap()
+                .map(|f| f.unwrap().file_name().to_string_lossy().into_owned())
+                // On Windows the one before stays, renamed, until install.ps1 runs again.
+                .filter(|n| n != PROGRAM && !(cfg!(windows) && n.contains(".old-")))
+                .collect();
+            assert!(beside.is_empty(), "{beside:?}");
+            std::fs::remove_dir_all(&self.folder).unwrap();
+        }
     }
 
     #[test]
     fn puts_the_newest_in_place() {
-        let (files, person, exe) = world("0.9.13");
-        assert_eq!(update_to(&files, &person, &exe).as_deref(), Ok("0.9.13"));
-        assert_eq!(read_version(&exe).as_deref(), Some("0.9.13"));
-        assert_eq!(std::fs::read_dir(exe.parent().unwrap()).unwrap().count(), 1);
-        use std::os::unix::fs::PermissionsExt;
-        let mode = std::fs::metadata(&exe).unwrap().permissions().mode();
-        assert_eq!(mode & 0o111, 0o111);
-        std::fs::remove_dir_all(&person).unwrap();
+        let w = World::with("0.9.13");
+        assert_eq!(w.update(read_version).as_deref(), Ok("0.9.13"));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&w.exe).unwrap().permissions().mode();
+            assert_eq!(mode & 0o111, 0o111);
+        }
+        w.has("0.9.13");
     }
 
     #[test]
     fn never_an_older_one_nor_the_same() {
-        let (files, person, exe) = world("0.9.9");
-        assert!(update_to(&files, &person, &exe).is_err());
-        assert_eq!(files.1.borrow().len(), 1, "only the formula was read");
-        untouched(&person, &exe);
-        let (files, person, exe) = world("0.9.12");
-        assert_eq!(update_to(&files, &person, &exe).as_deref(), Ok("0.9.12"));
-        assert_eq!(files.1.borrow().len(), 1);
-        untouched(&person, &exe);
+        let w = World::with("0.9.9");
+        assert!(w.update(read_version).is_err());
+        assert_eq!(w.asked(), 1, "only the formula was read");
+        w.has("0.9.12");
+        let w = World::with("0.9.12");
+        assert_eq!(w.update(read_version).as_deref(), Ok("0.9.12"));
+        assert_eq!(w.asked(), 1);
+        w.has("0.9.12");
         assert!(newer("0.10.0", "0.9.12") && newer("1.0.0", "0.99.99"));
         for (a, b) in [
             ("0.9.12", "0.9.12"),
@@ -413,56 +494,98 @@ mod tests {
     }
 
     #[test]
+    fn one_installed_while_it_came_down_stays() {
+        for meanwhile in ["0.9.13", "0.9.14"] {
+            let w = World::with("0.9.13");
+            let exe = w.exe.real().unwrap();
+            // The person's own install lands just after the download has said its version.
+            let said = w.update(|p| {
+                let v = read_version(p);
+                if p != exe {
+                    std::fs::write(&exe, says(meanwhile)).unwrap();
+                }
+                v
+            });
+            assert_eq!(
+                said,
+                Err(format!("This computer got {meanwhile} meanwhile"))
+            );
+            w.has(meanwhile);
+        }
+        // Taken away meanwhile, it isn't put back.
+        let w = World::with("0.9.13");
+        let exe = w.exe.real().unwrap();
+        let said = w.update(|p| {
+            let v = read_version(p);
+            if p != exe {
+                std::fs::remove_file(&exe).unwrap();
+            }
+            v
+        });
+        assert!(said.is_err() && !exe.exists());
+        std::fs::remove_dir_all(&w.folder).unwrap();
+    }
+
+    #[test]
     fn a_download_that_isnt_what_its_release_names_changes_nothing() {
+        let at = |file: &str| format!("{RELEASES}/runner-v0.9.13/{file}");
+        let archive = at(&format!("githost-runner-0.9.13-{TARGET}.{PACKED}"));
         let sums = |f: &mut Files, change: &dyn Fn(String) -> String| {
-            let at = format!("{RELEASES}/runner-v0.9.13/SHA256SUMS");
-            let was = String::from_utf8(f.0[&at].clone()).unwrap();
-            f.0.insert(at, change(was).into());
+            let was = String::from_utf8(f.0[&at("SHA256SUMS")].clone()).unwrap();
+            f.0.insert(at("SHA256SUMS"), change(was).into());
         };
-        // Another archive under the name, a sum for another file, two sums for one, and none.
-        let cases: [&dyn Fn(&mut Files); 4] = [
-            &|f| {
-                let name = format!("githost-runner-0.9.13-{TARGET}.tar.gz");
-                f.0.insert(
-                    format!("{RELEASES}/runner-v0.9.13/{name}"),
-                    tarred(&[("githost-runner", &says("0.9.13")), ("LICENSE", "")]),
-                );
-            },
-            &|f| sums(f, &|s| s.replace("githost-runner-", "other-")),
-            &|f| sums(f, &|s| format!("{s}{s}")),
-            &|f| sums(f, &|_| String::new()),
+        let cases: [(&str, &dyn Fn(&mut Files)); 5] = [
+            ("another archive under its name", &|f| {
+                let other = packed(&[(PROGRAM, &says("0.9.13")), ("LICENSE", "")]);
+                f.0.insert(archive.clone(), other);
+            }),
+            ("cut short", &|f| {
+                let all = f.0.get_mut(&archive).unwrap();
+                all.truncate(all.len() / 2);
+            }),
+            ("a sum for another file", &|f| {
+                sums(f, &|s| s.replace("githost-runner-", "other-"));
+            }),
+            ("two sums for one file", &|f| {
+                sums(f, &|s| format!("{s}{s}"))
+            }),
+            ("no sums", &|f| sums(f, &|_| String::new())),
         ];
-        for change in cases {
-            let (mut files, person, exe) = world("0.9.13");
-            change(&mut files);
-            let said = update_to(&files, &person, &exe).unwrap_err();
-            assert!(said.contains("doesn't match the sum"), "{said}");
-            untouched(&person, &exe);
+        for (what, change) in cases {
+            let mut w = World::with("0.9.13");
+            change(&mut w.files);
+            let said = w.update(read_version).unwrap_err();
+            assert!(said.contains("doesn't match the sum"), "{what}: {said}");
+            w.has("0.9.12");
         }
     }
 
     #[test]
     fn one_that_doesnt_run_or_says_its_another_changes_nothing() {
         for said in [None, Some("0.9.14".to_string())] {
-            let (files, person, exe) = world("0.9.13");
-            assert!(update(&files, &exe, &person, "0.9.12", |_| said.clone()).is_err());
-            untouched(&person, &exe);
+            let w = World::with("0.9.13");
+            assert!(w.update(|_| said.clone()).is_err());
+            w.has("0.9.12");
         }
     }
 
     #[test]
-    fn writes_over_nothing_an_install_script_didnt_put_there() {
-        let (files, person, exe) = world("0.9.13");
-        // Homebrew's, and a link in ~/.local/bin to a build.
-        let cellar = person.join("brew/Cellar/githost-runner/0.9.12/bin/githost-runner");
-        std::fs::create_dir_all(cellar.parent().unwrap()).unwrap();
-        std::fs::write(&cellar, says("0.9.12")).unwrap();
-        assert!(update_to(&files, &person, &cellar).is_err());
-        std::fs::remove_file(&exe).unwrap();
-        std::os::unix::fs::symlink(&cellar, &exe).unwrap();
-        assert!(update_to(&files, &person, &exe).is_err());
-        assert_eq!(read_version(&cellar).as_deref(), Some("0.9.12"));
-        assert!(files.1.borrow().is_empty(), "nothing was fetched");
-        std::fs::remove_dir_all(&person).unwrap();
+    fn only_what_an_install_script_put_there_is_written_over() {
+        let w = World::with("0.9.13");
+        let cellar = w.folder.join("Cellar/githost-runner/0.9.12/bin");
+        std::fs::create_dir_all(&cellar).unwrap();
+        let brewed = cellar.join(PROGRAM);
+        std::fs::write(&brewed, says("0.9.12")).unwrap();
+        assert!(ours_at(&w.exe, &w.exe).is_some());
+        assert!(ours_at(&brewed, &w.exe).is_none());
+        assert!(ours_at(&w.folder.join("none"), &w.exe).is_none());
+        // A link in the scripts' place to another copy.
+        #[cfg(unix)]
+        {
+            std::fs::remove_file(&w.exe).unwrap();
+            std::os::unix::fs::symlink(&brewed, &w.exe).unwrap();
+            assert!(ours_at(&w.exe, &w.exe).is_none());
+        }
+        std::fs::remove_dir_all(&w.folder).unwrap();
     }
 }

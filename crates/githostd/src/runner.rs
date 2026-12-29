@@ -7290,7 +7290,7 @@ impl Runner {
         let versions = Versions {
             installed: installed.clone(),
             claude,
-            updates: ours && crate::update::ours(&self.exe, &crate::util::person_home()).is_some(),
+            updates: ours && crate::update::ours(&self.exe, &person_home()).is_some(),
             ..Versions::running()
         };
         self.versions.lock().unwrap().0 = versions.clone();
@@ -7330,13 +7330,13 @@ impl Runner {
             return;
         }
         let from = program_version(&self.exe).unwrap_or_else(|| Versions::running().running);
-        let done = crate::update::update(
-            &crate::update::GitHub::new(),
-            &self.exe,
-            &crate::util::person_home(),
-            &from,
-            program_version,
-        );
+        // Others may read the computer's page, so why one failed never leaves here with the person's home in it.
+        let done = crate::update::ours(&self.exe, &person_home())
+            .ok_or("This githost-runner wasn't installed by githost's own install command".into())
+            .and_then(|at| {
+                crate::update::update(&crate::update::GitHub::new(), &at, &from, program_version)
+            })
+            .map_err(|e: String| homeless(&e));
         lock().end(done.is_err(), Instant::now());
         let last = LastUpdate {
             at: now() * 1000,

@@ -3285,7 +3285,7 @@ describe("a computer's socket (docs/contributing/runners.md)", () => {
     for (let i = 0; i < 2; i++)
       expect(await said({ versions, update: failed })).toMatchObject({
         updateAskedAt: null,
-        updates: [{ ...failed, at: expect.any(Number), saidAt: 5 }],
+        updates: [{ ...failed, at: expect.any(Number) as unknown, saidAt: 5 }],
       });
     expect(await update()).toEqual([409, "failed-lately"]);
     await inside((instance, state) => {

@@ -49,7 +49,7 @@ export function updateNotice(
   newest: Service.RunnerRelease | null,
   os: string | null,
   /** An install script put it there, as it says of itself; undefined where it doesn't say. */
-  byScript?: true | undefined,
+  byScript = false,
 ): UpdateNotice | null {
   const has = v.runnerInstalledVersion ?? v.runnerVersion;
   if (
@@ -77,7 +77,7 @@ export function updateNotice(
               : "On a Mac or Linux",
         command: INSTALL_SCRIPT,
       },
-      ...(byScript === true
+      ...(byScript
         ? []
         : [{ on: "If Homebrew installed it", command: UPGRADE_HOMEBREW }]),
       ...(os === null

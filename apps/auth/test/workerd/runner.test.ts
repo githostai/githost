@@ -975,6 +975,64 @@ describe("an account's runners", () => {
     );
     expect(removed.body).toMatchObject({ allowed: [] });
   });
+
+  it("at an organization: only whoever added a computer updates it, neither another member nor an owner (githost#1177)", async () => {
+    await world();
+    await runInDurableObject(
+      env.TenantDomain.getByName("t" + String(ACCOUNTS.org)),
+      async (_instance, state) => {
+        await state.storage.put("members", [ACCOUNTS.stranger]);
+      },
+    );
+    // person owns the organization, and stranger is a member: a computer of each.
+    const owners = await register("org", "person");
+    const members = "0123456789abcdef";
+    await inAccount("org", (context) => {
+      RunnerSql.insert(context.sql, {
+        accountId: ACCOUNTS.org,
+        id: members,
+        name: "rack",
+        kind: "local",
+        capacity: 4,
+        hash: "h-rack",
+        agentId: null,
+        createdBy: ACCOUNTS.stranger,
+        createdAt: Date.now(),
+      });
+    });
+    const update = async (as: "person" | "stranger", id: string) =>
+      (
+        await call(
+          "org",
+          await seal(as),
+          "POST",
+          "/runners/" + id + "/update",
+          null,
+        )
+      ).status;
+    const asked = async (id: string) =>
+      (await sentTo(env.RunnerQueueDomain, "r" + id)).filter(
+        (s) => s.path === "/update",
+      ).length;
+    const logged = async () =>
+      await inAccount(
+        "org",
+        (context) =>
+          context.sql
+            .exec(
+              "SELECT 1 FROM audit_log WHERE json_extract(entry, '$.what') = 'computer-update'",
+            )
+            .toArray().length,
+      );
+    expect(await update("stranger", owners.id)).toBe(403);
+    expect(await update("person", members)).toBe(403);
+    expect([await asked(owners.id), await asked(members)]).toEqual([0, 0]);
+    expect(await logged()).toBe(0);
+    expect(await update("stranger", members)).toBe(204);
+    expect(await update("person", owners.id)).toBe(204);
+    expect([await asked(owners.id), await asked(members)]).toEqual([1, 1]);
+    expect(await logged()).toBe(2);
+  });
 });
 
 describe("pick", () => {

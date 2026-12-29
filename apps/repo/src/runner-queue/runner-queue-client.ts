@@ -43,14 +43,24 @@ async function callRunnerQueue(
   return response;
 }
 
+/** A runner as a queue on the release before answers it: nothing of updates (githost#1177). */
+type Before = Older<RunnerQueue.Val, "canUpdate" | "updateAskedAt" | "updates">;
+
+const filled = (runner: Before): RunnerQueue.Val => ({
+  ...runner,
+  canUpdate: runner.canUpdate ?? false,
+  updateAskedAt: runner.updateAskedAt ?? null,
+  updates: runner.updates ?? [],
+});
+
 /** `POST /` (the owner). 409 `constructed` once it exists. */
 async function createRunnerQueue(
   access: RunnerQueue.DomainAccess,
   def: RunnerQueue.Def,
 ): Promise<RunnerQueue.Val> {
-  return (
-    await callRunnerQueue(access, def, "POST", "/", def)
-  ).json<RunnerQueue.Val>();
+  return filled(
+    await (await callRunnerQueue(access, def, "POST", "/", def)).json<Before>(),
+  );
 }
 
 /** `GET /` (the owner or the runner). */
@@ -58,27 +68,12 @@ async function viewRunnerQueue(
   access: RunnerQueue.DomainAccess,
   ref: RunnerQueue.Ref,
 ): Promise<RunnerQueue.ViewAnswer> {
-  // A queue on the release before says nothing of updates (githost#1177).
   const view = await (
     await callRunnerQueue(access, ref, "GET", "/")
   ).json<
-    Omit<RunnerQueue.ViewAnswer, "runner"> & {
-      readonly runner: Older<
-        RunnerQueue.Val,
-        "canUpdate" | "updateAskedAt" | "updates"
-      >;
-    }
+    Omit<RunnerQueue.ViewAnswer, "runner"> & { readonly runner: Before }
   >();
-  const { runner } = view;
-  return {
-    ...view,
-    runner: {
-      ...runner,
-      canUpdate: runner.canUpdate ?? false,
-      updateAskedAt: runner.updateAskedAt ?? null,
-      updates: runner.updates ?? [],
-    },
-  };
+  return { ...view, runner: filled(view.runner) };
 }
 
 /**
