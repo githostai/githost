@@ -34,8 +34,7 @@ pub fn run(args: &[String]) -> i32 {
     if asked {
         args.remove(1);
     }
-    let helps = args.get(1).is_some_and(|a| a == "--help" || a == "-h");
-    if !matches!(verb, "up" | "exec" | "run-user-commands") || helps {
+    if runs_nothing(&args) {
         return cli(&args, None);
     }
     let made = Made::kept();
@@ -72,6 +71,20 @@ pub fn run(args: &[String]) -> i32 {
     code
 }
 
+/// Whether this runs nothing in a container a folder has. The commands that don't are the ones named, so that a command
+/// that isn't known here, or one with options before it, counts as one that does.
+fn runs_nothing(args: &[String]) -> bool {
+    match args {
+        [] => true,
+        [one] if one == "--help" || one == "--version" => true,
+        [_, help] if help == "--help" => true,
+        [verb, ..] => matches!(
+            verb.as_str(),
+            "build" | "read-configuration" | "outdated" | "upgrade" | "features" | "templates"
+        ),
+    }
+}
+
 /// What the CLI is asked, where every option is one read here.
 #[derive(Debug, PartialEq)]
 struct Asked {
@@ -85,6 +98,9 @@ struct Asked {
 /// known is refused, since what it changes isn't. For `exec`, what comes after the first word that's no option is the
 /// command's own, whatever it looks like.
 fn read(args: &[String]) -> Result<Asked, String> {
+    if !matches!(args[0].as_str(), "up" | "exec" | "run-user-commands") {
+        return Err(format!("githost doesn't sign it in for {}", args[0]));
+    }
     let (mut folder, mut config, mut fresh) = (None, None, false);
     let mut rest = args.iter().skip(1);
     while let Some(a) = rest.next() {
@@ -407,7 +423,7 @@ type Git<'a> = &'a dyn Fn(&[&str]) -> Result<String, String>;
 /// Whether every commit checked out is on a branch githost has, or was made in this clone. A name or an address in a
 /// commit is its writer's to choose, and a pull request's writer may be anybody. What git did here isn't: a commit
 /// made here is in HEAD's own log as one, and a fetched, picked or rebased one never is. One that amends another is as
-/// good as that one was.
+/// good as that one was. A merge made here counts, since the commits it brings in are looked at by themselves.
 fn made_here(git: Git) -> Result<bool, String> {
     let list = |args: &[&str]| -> Result<Vec<String>, String> {
         Ok(git(args)?.lines().map(String::from).collect())
@@ -422,6 +438,8 @@ fn made_here(git: Git) -> Result<bool, String> {
     for (id, did) in log.iter().rev().filter_map(|l| l.split_once(' ')) {
         let made = ["commit: ", "commit (initial): ", "commit (merge): "];
         let good = made.iter().any(|m| did.starts_with(m))
+            // No branch's name has a space or a colon in it, so none can say this.
+            || did.contains(": Merge made by ")
             || did.starts_with("commit (amend): ")
                 && (here.contains(&before)
                     || !before.is_empty()
@@ -570,6 +588,15 @@ mod tests {
         let named = w.join(&dc.path);
         assert_eq!(why(&dc, named.to_str()), None);
 
+        // The default branch, moved on since and merged into the agent's work.
+        write(&up, "later.txt", "l\n");
+        git(&up, &["add", "-A"]);
+        git(&up, &["commit", "-qm", "later"]);
+        git(&w, &["fetch", "-q", "origin"]);
+        git(&w, &["merge", "-q", "--no-edit", "origin/main"]);
+        assert_eq!(why(&dc, None), None);
+        git(&w, &["reset", "-q", "--hard", "HEAD~1"]);
+
         // A pull request's commits from a fork, which touch none of those files.
         git(&up, &["switch", "-qc", "theirs"]);
         write(&up, "package.json", "{}");
@@ -587,6 +614,10 @@ mod tests {
         says("push them first");
         git(&w, &["switch", "-q", "work"]);
         git(&w, &["cherry-pick", "FETCH_HEAD"]);
+        says("push them first");
+        // Merged into the agent's work, they're still theirs.
+        git(&w, &["reset", "-q", "--hard", "HEAD~1"]);
+        git(&w, &["merge", "-q", "--no-edit", "FETCH_HEAD"]);
         says("push them first");
         // The agent's own, amended, is its own: its first, and then one made on a published commit.
         git(&w, &["reset", "-q", "--hard", "HEAD~1"]);
@@ -647,6 +678,28 @@ mod tests {
             "exec --workspace-folder",
         ] {
             assert!(read(&a(no)).is_err(), "{no}");
+        }
+        // What may run something in a container that's there, whatever the CLI calls it and wherever the word is.
+        for runs in [
+            "set-up --container-id c",
+            "--log-level trace up",
+            "--config --log-level up",
+            "up --help false",
+            "exec npm --help",
+            "one-we-have-not-heard-of",
+        ] {
+            assert!(!runs_nothing(&a(runs)), "{runs}");
+        }
+        for unread in ["set-up --config x", "--log-level trace up"] {
+            assert!(read(&a(unread)).is_err(), "{unread}");
+        }
+        for not in [
+            "--version",
+            "up --help",
+            "build --push true",
+            "features test .",
+        ] {
+            assert!(runs_nothing(&a(not)), "{not}");
         }
     }
 

@@ -94,10 +94,16 @@ for c in $theirs; do ! docker ps -aq --no-trunc | grep -q "$c" || fail "one of a
 devcontainer exec --githost-git --workspace-folder "$w" $see | grep -qF "$sent" || fail "exec in the new one had none"
 
 say "a command run there from a stranger's files takes it away again"
-kept false
-devcontainer exec --workspace-folder "$w" true
-kept true
-[ -z "$(devcontainer exec --githost-git --workspace-folder "$w" $see 2> /dev/null || true)" ] || fail "exec had it after a stranger's command"
+app() { docker ps -q --filter label=devcontainer.local_folder="$w" | head -1; }
+for how in "exec --workspace-folder $w true" "set-up --container-id it" "--log-level info up --workspace-folder $w"; do
+  kept true
+  start
+  devcontainer exec --githost-git --workspace-folder "$w" $see | grep -qF "$sent" || fail "none to take away, before: $how"
+  kept false
+  devcontainer $(printf %s "$how" | sed "s/--container-id .*/--container-id $(app)/") > /tmp/how.log 2>&1 || { cat /tmp/how.log; fail "$how"; }
+  kept true
+  [ -z "$(devcontainer exec --githost-git --workspace-folder "$w" $see 2> /dev/null || true)" ] || fail "exec had it after a stranger's: $how"
+done
 
 say "changed on a branch"
 kept true
