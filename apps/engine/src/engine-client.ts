@@ -346,7 +346,15 @@ const isLfsTold = (v: unknown): v is LfsTold =>
   isRecord(v) &&
   typeof v.files === "number" &&
   typeof v.bytes === "number" &&
-  listOf(isLfsNamed)(v.named);
+  listOf(isLfsNamed)(v.named) &&
+  (v.today === undefined || isLfsToday(v.today));
+
+const isLfsToday = (v: unknown): v is NonNullable<LfsTold["today"]> =>
+  isRecord(v) &&
+  typeof v.files === "number" &&
+  typeof v.bytes === "number" &&
+  Array.isArray(v.paths) &&
+  v.paths.every((p: unknown) => typeof p === "string");
 
 const isListedTwice = (v: unknown): v is ListedTwice =>
   isRecord(v) &&
@@ -743,6 +751,7 @@ export const engineDomain: Pick<
     return {
       running: v.running === true,
       progress: optional(v.progress, isFetchProgress) ?? null,
+      ended: v.ended === true,
     };
   },
 

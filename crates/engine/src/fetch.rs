@@ -332,15 +332,15 @@ fn fetch(cfg: &Cfg, repo: &str, mut r: FetchReq, progress: &Arc<Progress>) -> Re
     // The default branch's first: only the first tips are looked at for workflows.
     let head = list.refs.iter().find(|(name, _)| Some(name) == list.head.as_ref()).map(|(_, oid)| oid.clone());
     let others: BTreeSet<String> = list.refs.iter().map(|(_, oid)| oid.clone()).filter(|oid| Some(oid) != head.as_ref()).collect();
-    let tips: Vec<String> = head.into_iter().chain(others).collect();
+    let tips: Vec<String> = head.clone().into_iter().chain(others).collect();
     let pack = ask_for(&agent, &r.remote, &tips, &[], &limits)?.held_to(limits);
-    answer(take_in(cfg, repo, r, tips, pack)?)
+    answer(take_in(cfg, repo, r, tips, head, pack)?)
 }
 
 /// Take a pack in as a push is, or say what cut it short rather than what the indexer made of a pack cut short.
-fn take_in(cfg: &Cfg, repo: &str, r: FetchReq, tips: Vec<String>, mut pack: Pack<impl Read>) -> Res<ReceiveRes> {
+fn take_in(cfg: &Cfg, repo: &str, r: FetchReq, tips: Vec<String>, shows: Option<String>, mut pack: Pack<impl Read>) -> Res<ReceiveRes> {
     let (ended, progress) = (pack.ended.clone(), Some(pack.limits.progress.clone()));
-    let req = ReceiveReq { key: r.key, packs: r.packs, tips, coming: r.coming, tokens_allow: r.tokens_allow, tokens_report: r.tokens_report, progress, ..Default::default() };
+    let req = ReceiveReq { key: r.key, packs: r.packs, tips, shows, coming: r.coming, tokens_allow: r.tokens_allow, tokens_report: r.tokens_report, progress, ..Default::default() };
     super::receive(cfg, repo, req, &mut pack).map_err(|e| match ended.lock().unwrap_or_else(|e| e.into_inner()).take() {
         Some(why) => why.into(),
         None => refused(e),
@@ -411,7 +411,7 @@ fn fetch_pulls(cfg: &Cfg, repo: &str, r: FetchReq, pulls: &[Pull], listed_at: u6
         }
     };
     let res = match pack {
-        Some(pack) => take_in(cfg, repo, r, wants.iter().map(|&id| id.to_owned()).collect(), pack.held_to(limits))?,
+        Some(pack) => take_in(cfg, repo, r, wants.iter().map(|&id| id.to_owned()).collect(), None, pack.held_to(limits))?,
         None => ReceiveRes::default(),
     };
     let came: HashSet<&str> = res.tips.iter().filter(|t| t.kind == "commit").map(|t| &*t.oid).collect();
@@ -909,6 +909,44 @@ mod tests {
         assert_eq!(told["bytes"].as_u64().unwrap(), t.store["r/new.pack"].len() as u64);
         let ask = |a: &str| (a.to_owned(), false);
         assert_eq!(*asked.lock().unwrap(), [ask("GET /o/p.git/info/refs?service=git-upload-pack"), ask("POST /o/p.git/git-upload-pack"), ask("POST /o/p.git/git-upload-pack")]);
+    }
+
+    /// Each file kept in Git LFS once: those the default branch shows first, at the first place it has them, then what only
+    /// an older commit or another branch has.
+    #[test]
+    fn the_files_the_default_branch_keeps_in_lfs_are_named_first_and_where() {
+        let root = scratch("lfs");
+        let src = project(&root);
+        let keep = |path: &str, fill: char, size: u32| {
+            let at = src.join(path);
+            std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+            std::fs::write(at, format!("version https://git-lfs.github.com/spec/v1\noid sha256:{}\nsize {size}\n", fill.to_string().repeat(64))).unwrap();
+        };
+        let commit = |said: &str| {
+            git(&src, &["add", "-A"]);
+            git(&src, &["commit", "-qm", said]);
+        };
+        keep("photos/cover.jpg", '1', 100);
+        commit("the first cover");
+        keep("photos/cover.jpg", 'f', 7);
+        keep("again/cover.jpg", 'f', 7);
+        keep("video.mp4", 'e', 30);
+        std::fs::write(src.join("page.md"), format!("version https://git-lfs.github.com/spec/v1\noid sha256:{}\n", "c".repeat(64))).unwrap();
+        commit("another");
+        git(&src, &["checkout", "-q", "beside"]);
+        keep("only-beside.bin", '2', 5);
+        commit("beside");
+        git(&src, &["checkout", "-q", "trunk"]);
+        let (url, _) = hosts(src, |_, out| (200, out));
+        let t = try_fetch(&root, &url, json!({}), Arc::default());
+        let id = |fill: &str| fill.repeat(64);
+        let lfs = json!({
+            "files": 4, "bytes": 142,
+            "named": [[id("f"), 7], [id("e"), 30], [id("1"), 100], [id("2"), 5]],
+            "today": {"files": 2, "bytes": 37, "paths": ["again/cover.jpg", "video.mp4"]},
+        });
+        assert_eq!(t.answer["lfs"], lfs, "{}", t.answer);
+        std::fs::remove_dir_all(&root).ok();
     }
 
     #[test]

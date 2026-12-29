@@ -129,7 +129,11 @@ async function inCopy(
           },
           lookAtJob(req) {
             if (req.stop === true) world.stopped.push(req.job_id);
-            return Promise.resolve({ running: false, progress: null });
+            return Promise.resolve({
+              running: false,
+              ended: false,
+              progress: null,
+            });
           },
         },
       },

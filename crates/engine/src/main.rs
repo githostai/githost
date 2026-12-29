@@ -789,6 +789,7 @@ fn handle(cfg: &Cfg, mut req: tiny_http::Request) {
             tokens_report,
             outside_keys,
             stored: header(&req, "x-githost-stored") == Some("1"),
+            shows: None,
             progress: None,
         };
         // x-githost-hooks: the repository's push-hook matchers (pushhooks.rs), sent only when it has a
@@ -2446,6 +2447,8 @@ struct ReceiveReq {
     /// there, never uploaded, never deleted here (the Repo marks a pack no ref took as garbage), and
     /// the same answer however often it's asked, so a call cut short is retried from R2.
     stored: bool,
+    /// The commit whose files kept in Git LFS are named first, with their paths (lfs.rs shown): a fetch's default branch.
+    shows: Option<String>,
     /// Told how far it is, for a receive somebody watches (fetch.rs).
     progress: Option<Arc<fetch::Progress>>,
 }
@@ -3205,7 +3208,7 @@ fn receive(cfg: &Cfg, repo: &str, mut r: ReceiveReq, body: &mut dyn Read) -> Res
     let mut commits = Vec::new();
     let mut cut = None;
     let (mut sessions, mut sessions_truncated, mut sessions_ignored) = (Vec::new(), false, 0);
-    let mut lfs = None;
+    let (mut pointers, mut lfs) = (lfs::Seen::default(), None);
     let mut twice = None;
     let mut big_not_text = std::collections::HashSet::new();
     let mut protected = Vec::new();
@@ -3278,7 +3281,7 @@ fn receive(cfg: &Cfg, repo: &str, mut r: ReceiveReq, body: &mut dyn Read) -> Res
             }
             (sessions, sessions_truncated) = (found.sessions, found.sessions_truncated);
             sessions_ignored = found.sessions_ignored;
-            lfs = found.lfs.told();
+            pointers = std::mem::take(&mut found.lfs);
             twice = found.twice.take();
             big_not_text = std::mem::take(&mut found.not_text);
             // What was added from the listed packs relies on them still, for what it names.
@@ -3364,6 +3367,10 @@ fn receive(cfg: &Cfg, repo: &str, mut r: ReceiveReq, body: &mut dyn Read) -> Res
             let workflows = commit.filter(|_| tips.len() < WORKFLOW_TIPS).and_then(|c| has_workflows(db, &c).ok());
             tips.push(TipInfo { oid: tip.clone(), kind: kind.to_string(), peeled, workflows, subject });
         }
+        lfs = match (&r.shows, &new) {
+            (Some(tip), Some(n)) if !pointers.is_empty() => std::mem::take(&mut pointers).told_first(lfs::shown(n, &ObjectId::from_hex(tip.as_bytes())?)?),
+            _ => std::mem::take(&mut pointers).told(),
+        };
         // Which update carried each pack commit: a walk over the pack's own commits (carry.rs).
         if let Some(n) = new.as_ref().filter(|_| !r.updates.is_empty() && !commits.is_empty()) {
             let peeled: HashMap<&str, &str> = tips.iter().map(|t| (t.oid.as_str(), t.peeled.as_deref().unwrap_or(t.oid.as_str()))).collect();
@@ -4739,7 +4746,7 @@ fn import(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<serde_json::Value> {
     let protect = all.iter().filter(|(_, o, n)| !zero(o) && !zero(n)).take(protect::MAX_REFS).cloned().collect();
     let head_ref = head.as_ref().map(|(n, t)| (n.as_str(), *t));
     let grant = grant_spec.map(|spec| (spec, pathgrant::wants(&all, head_ref)));
-    let res = receive(cfg, repo, ReceiveReq { tokens_allow: r.tokens_allow, tokens_report: r.tokens_report, outside_keys: false, body_len: None, coming: r.size, builds_on, readable: r.readable, skip_parsed: 0, key: r.key, skip: 0, packs: r.packs, tips, protect, paths: Vec::new(), objects: 0, max_objects: None, hooks: None, grant, default_update: None, updates: Vec::new(), stored: false, progress: None }, &mut reader);
+    let res = receive(cfg, repo, ReceiveReq { tokens_allow: r.tokens_allow, tokens_report: r.tokens_report, outside_keys: false, body_len: None, coming: r.size, builds_on, readable: r.readable, skip_parsed: 0, key: r.key, skip: 0, packs: r.packs, tips, protect, paths: Vec::new(), objects: 0, max_objects: None, hooks: None, grant, default_update: None, updates: Vec::new(), stored: false, shows: None, progress: None }, &mut reader);
     // One that githost's own tokens refused answers which, beside the refs it asked for, so the Repo has them
     // revoked and says so for each ref, as for a push. Any other failure is the caller's to answer.
     let res = match res {

@@ -24,6 +24,10 @@ function field(body: unknown, name: string): string | undefined {
 const startOf = (body: unknown): GithubImport.Start => ({
   repository: field(body, "repository") ?? "",
   token: field(body, "token"),
+  older:
+    typeof body === "object" &&
+    body !== null &&
+    Reflect.get(body, "older") === true,
 });
 
 /**
