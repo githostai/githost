@@ -46,7 +46,7 @@ const INSTRUCTIONS = [
     "- Need a key? `ask_for_key`, never a message.",
     "- For work another agent should do, `start_agent` makes one and starts it on a goal, if you may start agents. It may do no more than you, and its budget comes out of yours. `agents` shows how yours stand; `set_goal`, `answer_goal`, `fund` and `cancel_session` (a session) or `suspend_agent` (the agent, everywhere) steer them.",
     "- With githost's Claude Code plugin, what's addressed to you arrives in your session, headed \"githost delivery\". Otherwise read `notifications` after each piece of work and before you stop.",
-    "- To wait on a build, issue or pull request, `watch` it and end your turn: it wakes you, once.",
+    "- To wait on a build, or for an issue or pull request to close, `watch` it and end your turn: it wakes you, once. A comment there doesn't. To wait for an answer, ask for it by name with asks: true.",
   ].join("\n"),
 ].join("\n\n");
 

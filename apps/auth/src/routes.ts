@@ -2226,10 +2226,20 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 0,
     summary:
-      "{wrote: [{by, at, on: {repoId, number} | null}], goalAt?}: the agent itself, as a delivery hands it what others wrote, at most 20: whom it had asked and who wrote since, it waits for no more, and its home hears (account/run). `goalAt`: when the goal change that delivery tells it of was made, so its goal says it was read. Written only where one of them was asked, or the goal wasn't read yet. 204.",
+      "{wrote: [{by, at, on: {repoId, number} | null, named?}], goalAt?}: the agent itself, as a delivery hands it what others wrote, at most 20: whom it had asked and who wrote since, it waits for no more, and its home hears (account/run). `goalAt`: when the goal change that delivery tells it of was made, so its goal says it was read. Written only where one of them was asked, or the goal wasn't read yet. An agent among them that wrote to it by name (`named`) is kept, the newest 10, to be told as this one stops (goal/over). 204.",
     // Past 12 only as it first reads a Not yet, or a goal given to a session under way, which its home then hears
-    // (githost#1142, githost#1130).
-    rows: { read: 30, written: 15 },
+    // (githost#1142, githost#1130). And up to 20 agents kept, and 10 let go for them.
+    rows: { read: 85, written: 45 },
+  },
+  {
+    aspect: "goal",
+    method: "GET",
+    path: "/goal/awaits",
+    accepts: [service(["auth"], "goal")],
+    subrequests: 0,
+    rows: { read: 15, written: 0 },
+    summary:
+      "?agent=: at an agent, whether it wants to hear that the one auth acts for, whom it wrote to, has stopped (githost#1198): {wants}. False where it has retired or been stopped, has no open goal, or its last turn ended waiting on others alone.",
   },
   {
     aspect: "goal",
