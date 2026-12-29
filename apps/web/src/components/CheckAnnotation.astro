@@ -5,15 +5,18 @@
  * its `code` set as code, and then as meta its rule (the title: a linter's rule id), where, and the
  * check run it came from.
  *
- * On the check run's own page, `file` links where it is, the file at those lines, and the check
- * run goes unsaid.
+ * On the check run's own page or its job's, `file` links where it is, the file at those lines, and the check
+ * run goes unsaid. One about the whole job, such as the secrets it had no value for, names no file, and its
+ * addresses of githost's own pages are links.
  *
  * @example <CheckAnnotation annotation={a} />
  * @example <CheckAnnotation annotation={a} file={blobPath(repo, oid, a.path) + "#L" + a.start_line} />
  */
 import type { CheckAnnotation } from "../lib/api";
+import { aboutFile } from "../lib/ci/annotations";
 import { inline } from "../lib/markdown";
 import Flash from "./Flash.astro";
+import OwnLinks from "./OwnLinks.astro";
 interface Props {
   annotation: CheckAnnotation;
   /** Where it is, linked; and the check run it came from goes unsaid. */
@@ -24,11 +27,12 @@ const variant = { failure: "danger", warning: "attention", notice: "default" } a
 const word = { failure: "Error", warning: "Warning", notice: "Notice" }[a.annotation_level];
 const lines = a.end_line > a.start_line ? `lines ${a.start_line}–${a.end_line}` : `line ${a.start_line}`;
 // Only inline code is drawn: a check's #12 or @name isn't this repository's reference or someone here.
+const where = aboutFile(a);
 const message = inline(a.message).map((p) => (p.k === "code" ? { code: true, text: p.text } : { code: false, text: p.text }));
 ---
 <Flash variant={variant[a.annotation_level]} title={`${word}:`} live={false} class="check-annotation">
-  <span class="prose">{message.map((p) => (p.code ? <code>{p.text}</code> : p.text))}</span>{" "}
-  <span class="small muted">{a.title && <><span class="nowrap">{a.title}</span> · </>}{file !== undefined ? <a href={file} class="check-file">{a.path}, {lines}</a> : <>{a.path}, {lines} · from <a href={a.check_run.html_url}>{a.check_run.name}</a></>}</span>
+  <span class="prose">{message.map((p) => (p.code ? <code>{p.text}</code> : <OwnLinks text={p.text} />))}</span>{" "}
+  {(a.title !== null || where || file === undefined) && <span class="small muted">{a.title !== null && <><span class="nowrap">{a.title}</span>{(where || file === undefined) && " · "}</>}{file === undefined ? <>{where && `${a.path}, ${lines} · `}from <a href={a.check_run.html_url}>{a.check_run.name}</a></> : where && <a href={file} class="check-file">{a.path}, {lines}</a>}</span>}
 </Flash>
 <style>
   /* A long path breaks rather than widen a phone's page. */

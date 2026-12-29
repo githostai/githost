@@ -350,6 +350,14 @@ function authorsMoveOf(json: string): {
   };
 }
 
+/** The head whose conflict its author was told of, as the stored waiting-on has it. */
+function toldConflictOf(json: string): Repo.Oid | undefined {
+  const parsed: unknown = JSON.parse(json);
+  if (typeof parsed !== "object" || parsed === null) return undefined;
+  const head: unknown = Reflect.get(parsed, "conflict");
+  return typeof head === "string" ? head : undefined;
+}
+
 function fromReviewRow(repoId: number, row: ReviewRow): Pulls.ReviewVal {
   return {
     repoId,
@@ -3767,6 +3775,7 @@ export {
   insertOutgoing,
   deleteOutgoing,
   authorsMoveOf,
+  toldConflictOf,
   fromReviewRow,
   waitingOnOf,
 };

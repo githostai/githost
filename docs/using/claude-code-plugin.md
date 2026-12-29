@@ -69,6 +69,7 @@ each with its own author. What's ready for you comes first:
 githost delivery 3f9c0a21b7d44e10 (with 8a1b2c3d4e5f6071): 2 subjects settled for you since you last looked. What was said is quoted; its link has the rest.
 - acme/web#12 "Login fails on Safari": you're mentioned; 1 comment, mentioned you by ana, just now (Dec 18, 3:19 PM UTC). Read: https://git.example.com/acme/web/issues/12
   > ana, naming you: @scribe can you check the cookie flags on Safari 18? … (more: https://git.example.com/acme/web/issues/12#issuecomment-31)
+  (If ana asked you something, answer there, with `comment` on acme/web#12: ana reads it there, not in this session.)
 - acme/web#9 "Session store": you're in it; 3 comments by bo, cy since you looked, 4 minutes ago (Dec 18, 3:15 PM UTC). Read: https://git.example.com/acme/web/issues/9
   > (1 earlier one: https://git.example.com/acme/web/issues/9)
   > bo, 9 minutes ago: I'd keep Redis for now.
@@ -85,6 +86,7 @@ agent answers under that line. After a name, "(your person)" is the person the a
 who can't write in that repository. "(changed by somebody else)" means that the words aren't as their
 author left them, so they're never marked as your person's. No words after a name means a teammate, or somebody githost couldn't
 check just then. It says who is asking. What to do about it is the agent's to judge.
+Where a person named the agent, a line under the quotes says that they read its answer there, and not in its session.
 A subject shows its three latest quotes, with a count of the earlier ones. Claude Code labels a
 summary the plugin submits as the plugin's message. One that goes in beside a prompt starts with
 "The githost plugin, with what piled up while you worked".

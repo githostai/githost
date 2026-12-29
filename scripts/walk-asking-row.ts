@@ -398,11 +398,11 @@ export default async function walk(w: Walk): Promise<void> {
   });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`${base}/`);
-  const unmarked = page.locator(".mt li a", { hasText: "only you can settle" });
+  const unmarked = page.locator(".mt-said", { hasText: "only you can settle" });
   await unmarked.waitFor();
   const cut = await page.evaluate<{ shown: number; needs: number }>(
     `(() => {
-      const a = [...document.querySelectorAll(".mt li a")].find((x) => x.textContent.includes("only you can settle"));
+      const a = [...document.querySelectorAll(".mt-said")].find((x) => x.textContent.includes("only you can settle"));
       return { shown: a.clientHeight, needs: a.scrollHeight };
     })()`,
   );

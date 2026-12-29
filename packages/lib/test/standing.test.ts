@@ -98,7 +98,7 @@ void test("one that stopped for now while agents it started work needs nobody, a
     "stopped for now, while agents it started work",
   ]);
   // Not known is said as that, and claims neither.
-  assert.deepEqual(at({}), [null, "ended its turn with its goal not done"]);
+  assert.deepEqual(at({}), [null, "stopped with its goal still open"]);
   // In a turn itself, what its team does changes nothing of it.
   assert.deepEqual(at({ teamWorks: true, turn: IN_TURN }), [
     null,
@@ -303,6 +303,10 @@ void test("only whoever it waits for reads that it waits for them", () => {
   assert.equal(standingWords(asks, null).label, "Waiting for somebody");
   assert.equal(standingWords(asks, 8, "ada").label, "Waiting for ada");
   const idle = standingWords(standsOf(facts({ goal: IDLE }), NOW), ADA);
-  assert.equal(idle.label, "Goal not done");
-  assert.equal(idle.says, "ended its turn with its goal not done");
+  assert.equal(idle.label, "Goal open");
+  assert.equal(idle.says, "stopped with its goal still open");
+  // Whoever set it can say whether that's done, once no agent under it is at work (githost#1199).
+  const alone = standsOf(facts({ goal: IDLE, teamWorks: false }), NOW);
+  assert.equal(standingWords(alone, ADA).label, "Waiting for you");
+  assert.equal(standingWords(alone, 8).label, "Goal open");
 });

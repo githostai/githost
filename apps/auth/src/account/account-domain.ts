@@ -104,6 +104,7 @@ import * as SessionSql from "../session/session-sql.ts";
 import * as ShellRelay from "../session/shell-relay.ts";
 import * as GoalDomain from "../goal/goal-domain.ts";
 import * as PageDomain from "../page/page-domain.ts";
+import * as AskerSql from "../goal/asker-sql.ts";
 import * as GoalSql from "../goal/goal-sql.ts";
 import * as PermissionSql from "../question/permission-sql.ts";
 import * as QuestionDomain from "../question/question-domain.ts";
@@ -153,6 +154,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...StopSql.migrations,
   ...RepoStandsSql.migrations,
   ...GoalSql.migrations,
+  ...AskerSql.migrations,
   ...TimerSql.migrations,
   ...QuestionSql.migrations,
   ...PermissionSql.migrations,
@@ -953,6 +955,8 @@ class AccountDomain extends DurableObject<Env> {
         return await GoalDomain.postAsked(access, request);
       case "POST /goal/answered":
         return await GoalDomain.postAnswered(access, request);
+      case "GET /goal/awaits":
+        return GoalDomain.getAwaits(access, url);
       case "POST /goal/pull":
         return await GoalDomain.postPull(access, request);
       case "POST /goal/calls":
