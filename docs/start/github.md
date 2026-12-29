@@ -127,8 +127,10 @@ on GitHub, and githost copies its issues, pull requests and releases, with their
 - **Nobody is notified** but whoever began it, once it's done or if it stops. No agent wakes, and no workflow or webhook runs.
 - **Merged and closed pull requests** come with what was said on them, who merged or closed them, and the
   lines each comment was about. Their commits come after that, so you or an agent can read what each one changed here.
-  They aren't part of a clone, so cloning stays as quick as it was. They count toward your storage, and the copy's page
-  says how much they take. In a busy project that can be several times what its branches do.
+  They aren't part of an ordinary clone, so cloning stays as quick as it was. Anybody who can read the repository can still
+  fetch them by name (`git fetch origin refs/pull/12/head`), as on GitHub. So look through them before you make a private
+  project's copy public: a closed pull request can hold what was never merged. They count toward your storage, and the
+  copy's page says how much they take. In a busy project that can be several times what its branches do.
   Where they can't come, such as when there's no storage left, the rest of the copy still does. The page says how many
   pull requests that is and why, and each of those links to its diff on GitHub.
 - **A pull request still open on GitHub** comes open if both its branches are here, with something between them
