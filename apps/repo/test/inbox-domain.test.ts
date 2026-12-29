@@ -14569,7 +14569,7 @@ describe("somebody its owner blocks (githost/githost#1176)", () => {
   const titles = async (name: string, who: Account): Promise<string[]> =>
     (await threadsOf(name, who)).threads.map((t) => t.subject.title);
 
-  it("tells them nothing that one or an agent of theirs does, by either door, and everything else", async () => {
+  it("tells them nothing that one or an agent of theirs does, by any door, and everything else", async () => {
     const name = await fresh("person");
     await block("person", A.stranger);
     await deliver(name, delivery(1, { event: "b1" }));
@@ -14603,14 +14603,29 @@ describe("somebody its owner blocks (githost/githost#1176)", () => {
         delivery: d,
       })),
     });
+    // Passed on by the Inbox of a retired agent they stand in for.
+    await ok(name, "POST", "/forwarded/deliveries", repoSvc("forward"), {
+      deliveries: [
+        delivery(10, { event: "f10" }),
+        delivery(11, { event: "f11", actor: member }),
+        delivery(12, { event: "f12", actor: bot }),
+      ],
+    });
     await settle(name);
-    expect(await titles(name, "person")).toEqual(["Issue 7"]);
+    expect((await titles(name, "person")).toSorted()).toEqual([
+      "Issue 11",
+      "Issue 7",
+    ]);
     expect(await stored(name)).not.toContain(SECRET);
     // Unblocked, what they do from then on arrives.
     await db.prepare("DELETE FROM blocks").run();
     await deliver(name, delivery(9, { event: "b9" }));
     await settle(name);
-    expect(await titles(name, "person")).toEqual(["Issue 9", "Issue 7"]);
+    expect((await titles(name, "person")).toSorted()).toEqual([
+      "Issue 11",
+      "Issue 7",
+      "Issue 9",
+    ]);
   });
 
   it("still tells them what they may do where they are, whoever changed it", async () => {
