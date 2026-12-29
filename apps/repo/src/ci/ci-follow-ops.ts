@@ -3,7 +3,7 @@
 // ci-dispatch-ops.ts), as an issue's is. Here is what the started run takes from the one before it, read in the
 // transaction that moved that one, since either may be run again or change afterward.
 //
-// A run started this way never gets more than the one that started it, however many runs on and however often it's run
+// A run started this way has no secrets where the one that started it had none, however many runs on and however often it's run
 // again. GitHub gives it the repository's secrets and a token that writes whatever started it, so a stranger's pull
 // request sets off a run that has them. Here it has them only where the first run did (docs/contributing/ci-runner.md,
 // "A run that another one starts").
@@ -62,6 +62,7 @@ function takenFrom(
     runId: run.runId,
     attempt: run.attempt,
     depth,
+    ref: after?.ref ?? went.ref,
     noSecrets:
       went.trusted && run.noSecrets === null ? null : sameWhy(run, d.body),
     cache: cacheRefs(d.body, entity.defaultBranch),

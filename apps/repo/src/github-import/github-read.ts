@@ -233,8 +233,16 @@ type GithubPage<T> =
       /** Where the list goes on; null at its end. */
       readonly next: string | null;
     }
-  /** GitHub's limit, or trouble there: ask again at `at`. `limited`: it's the limit. */
-  | { readonly kind: "wait"; readonly at: number; readonly limited: boolean }
+  /**
+   * GitHub's limit, or trouble there: ask again at `at`. `limited`: it's the limit; with `alone`, one shared with
+   * whoever else is at githost's address.
+   */
+  | {
+      readonly kind: "wait";
+      readonly at: number;
+      readonly limited: boolean;
+      readonly alone?: true | undefined;
+    }
   | { readonly kind: "refused"; readonly why: GithubRefusal };
 
 type GithubSend = (
@@ -247,7 +255,13 @@ type GithubSend = (
     readonly redirect: "manual";
     readonly signal: AbortSignal;
   },
-) => Promise<JsonBody & { readonly status: number }>;
+) => Promise<
+  JsonBody & {
+    readonly status: number;
+    /** GitHub was asked by address alone, on an allowance shared with whoever else is at it. */
+    readonly alone?: true | undefined;
+  }
+>;
 
 // ---- which page ----
 
@@ -730,6 +744,7 @@ async function ask(
           kind: "wait",
           at: Math.min(until, now + MAX_WAIT_MS),
           limited: true,
+          alone: res.alone,
         };
     }
     return res.status >= 500

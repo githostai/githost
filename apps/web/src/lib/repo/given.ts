@@ -28,7 +28,7 @@ export function givenWords(a: Row, now: number): string {
   if (is === "goal-not-done" && teamWorks === true)
     return "It's on this, and stopped for now while agents it started work.";
   if (is === "goal-not-done" && teamWorks === false)
-    return "It's on this, and left off.";
+    return "It stopped, and hasn't called this done.";
   return "It's on this.";
 }
 

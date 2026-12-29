@@ -103,6 +103,13 @@ export function lookRefused(
             why: `githost has asked GitHub for as much as it may just now. Try again in ${soon}, or go on now with a GitHub token of your own, below.`,
             tokenHelps: true,
           };
+    case "github-alone":
+      // Waiting may not help: whoever shares the address uses it up again.
+      return {
+        at: "project",
+        why: "GitHub answers this githost only a little without a token, because it isn't set up with a GitHub app of its own. Give one of yours below. It only needs to read.",
+        tokenHelps: true,
+      };
     case "github-down":
       return {
         at: "project",

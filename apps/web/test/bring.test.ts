@@ -39,6 +39,12 @@ void test("a name that a deleted repository holds says both ways on, and leads t
     heldName({ type: "validation" }, "ines", "ines", "fair"),
     undefined,
   );
+
+void test("a githost with no GitHub app asks for a token, and neither blames itself nor says to wait (githost#1180)", () => {
+  const alone = refused("github-alone");
+  assert.equal(alone?.tokenHelps, true);
+  assert.match(alone.why, /GitHub app of its own/);
+  assert.doesNotMatch(alone.why, /minute|try again|as much as it may/i);
 });
 
 void test("what was typed wrong is said beside it, and anything else isn't swallowed", () => {

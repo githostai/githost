@@ -2999,7 +2999,7 @@ void describe("server rendering", () => {
         header,
         /You wrote to it <time[^>]*>4\sminutes\sago<\/time>\./,
       );
-      assert.doesNotMatch(header, /Goal not done|goes on (?:when|once)/);
+      assert.doesNotMatch(header, /Goal open|goes on (?:when|once)/);
       // What it said last is told as before or after her words, never as before its rest alone.
       if (path === "")
         assert.match(
@@ -4427,7 +4427,7 @@ void describe("server rendering", () => {
     ).text();
     assert.match(idle, /Nothing starts this workflow\./);
     assert.doesNotMatch(idle, /billing#machines/);
-    assert.match(idle, /workflow_run<\/code> \(another workflow finishing\)/);
+    assert.match(idle, /check_run<\/code>\./);
     // Somebody who writes here turns CI off, sees who did, and turns it back on; each button says which way.
     const turn = (cookie: string, action: string) =>
       fetch(`${base}/acceptance/atlas/actions?workflow=1`, {
@@ -10673,12 +10673,12 @@ void describe("server rendering", () => {
     assert.ok(own.indexOf('data-agent="ada/builder-1"') < own.indexOf(lamp));
     assert.match(
       lamp.slice(0, lamp.indexOf("</li>")),
-      /Goal not done\.[\s\S]*?data-write-open="ada\/lamp-keeper"/,
+      /It stopped <time[\s\S]*? with its goal still open, and goes on when you write to it\.[\s\S]*?data-write-open="ada\/lamp-keeper"/,
     );
     const bell = own.slice(own.indexOf('data-agent="ada/bell-ringer"'));
     assert.match(
       bell.slice(0, bell.indexOf("</li>")),
-      /class="sr-chosen"[^>]*>Goal not done\. It stopped for now <time[^>]*>[^<]*<\/time>\.[\s\S]*? set the goal, and was told that it stopped\./,
+      /class="sr-chosen"[^>]*>It stopped <time[^>]*>[^<]*<\/time> with its goal still open\.[\s\S]*? set the goal, and was told that it stopped\./,
     );
     const admin = await getAs("/agents?everyone=1", SESSION);
     const everyone = admin.slice(admin.indexOf('id="people-h"'));
