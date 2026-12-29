@@ -381,7 +381,7 @@ Every ref update, newest first, as GitHub's repository activities: `[{"id", "bef
 made the update (for a merge, whoever merged; for the merge queue, whoever queued it or turned on
 auto-merge; for a CI job's token, `github-actions[bot]`), whatever the commits claim. `reason`,
 githost's own, says why the ref moved as the ref log records it: `push`, `merge`, `queue`, `review`,
-`release`, `fork`, `suggestion`, `restore`, or `bypass` for an update its branch protection would
+`release`, `fork`, `github` (brought with a project copied from GitHub), `suggestion`, `restore`, or `bypass` for an update its branch protection would
 have refused but for the actor's bypass.
 
 `ref` keeps one ref's, `actor` (a login, or an agent's `owner/name`) what one account did,

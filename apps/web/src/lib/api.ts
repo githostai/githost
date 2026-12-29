@@ -142,6 +142,7 @@ export interface LogEntry {
     | "review"
     | "release"
     | "fork"
+    | "github"
     | "suggestion"
     | "bypass"
     | "restore"
