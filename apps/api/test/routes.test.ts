@@ -5437,7 +5437,7 @@ const CASES: readonly Case[] = [
     name: "an agent's timeline: what it was told and did",
     exact: false,
     async run() {
-      const w = fakeWorld();
+      const w = fakeWorld({ account: agentAccount });
       const r = await call(w, "GET", path, {
         auth: "Bearer " + w.accounts.person.token,
       });
