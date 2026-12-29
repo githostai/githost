@@ -5446,7 +5446,17 @@ jobs:
         `://builder:${encodeURIComponent(builder.token)}@`,
       );
       await git(dir, "push", "-q", push, "main");
-      const home = await b.get(R);
+      /** The Overview once its files are there: past 300 ms it says they're coming, and a browser asks for them. */
+      const overview = async (who: typeof b): Promise<{ html: string }> => {
+        const { html } = await who.get(R);
+        const late = /fetch\("(\/_server-islands\/LateFront\?[^"]+)"/.exec(
+          html,
+        )?.[1];
+        if (late === undefined) return { html };
+        const files = (await who.get(late)).html;
+        return { html: html.replace("</main>", () => `${files}</main>`) };
+      };
+      const home = await overview(b);
       for (const said of [
         ">data<",
         ">tides.ts</a>",
@@ -5480,7 +5490,7 @@ jobs:
         name: AGENT_LOGIN("critic"),
         token: critic.token,
       });
-      const read = await rb.get(R);
+      const read = await overview(rb);
       expect(
         read.html.includes(">tides.ts</a>") &&
           read.html.includes("has no README yet.") &&
@@ -5501,7 +5511,7 @@ jobs:
           made.location?.includes("done=Committed") === true,
         `create: ${made.status} ${made.location}`,
       );
-      const after = (await b.get(R)).html;
+      const after = (await overview(b)).html;
       expect(
         after.includes('id="readme"') && !after.includes("No README yet."),
         "the README doesn't lead once it's there",
@@ -17854,13 +17864,22 @@ export function register(on) {
           public: String(now === "public"),
           verify: "ada/valley-birds",
         });
-        const says = (await b.get(minute)).html;
-        expect(
-          turned.status === 303 &&
-            says.includes(open) === (now === "public") &&
-            says.includes("for everyone who can read ada/valley-birds.") ===
-              (now === "private"),
-          `${minute}, ${now}: ${turned.status}, or it doesn't say who can read it`,
+        expect(turned.status === 303, `${birds}, ${now}: ${turned.status}`);
+        // The owner's directory, which this page reads it from, hears of it through the repository's own queue.
+        await until(
+          async () => {
+            const { html } = await b.get(minute);
+            return {
+              open: html.includes(open),
+              readers: html.includes(
+                "for everyone who can read ada/valley-birds.",
+              ),
+            };
+          },
+          (says) =>
+            says.open === (now === "public") &&
+            says.readers === (now === "private"),
+          `${minute}, ${now}, on who can read it`,
         );
       }
       await b.post("/agents/ada/birds-lead", {

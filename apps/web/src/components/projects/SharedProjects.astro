@@ -58,9 +58,10 @@ const names = new Intl.ListFormat("en-US").format(unchecked.map((login) => `${lo
   .sp-h { font-size: var(--text-lg); margin: 0; }
   .sp-agents { display: flex; align-items: baseline; gap: var(--space-inline); min-height: 24px; justify-self: start; align-self: start; cursor: pointer; }
   .sp-more { display: flex; gap: var(--space-parts); margin: 0; }
-  /* One line each, however long a title or description somebody else wrote; a title's labels stay beside it. */
+  /* However long a title somebody else wrote, two lines at most, so that two alike can be told apart on a phone; a
+     description, one. A title's labels stay beside it. */
   .sp :global(.sp-row .lr-title) { flex-wrap: nowrap; min-width: 0; }
-  .sp :global(.sp-row .lr-title > a) { display: block; line-height: 24px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sp :global(.sp-row .lr-title > a) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; line-height: 24px; min-width: 0; overflow: hidden; overflow-wrap: anywhere; }
   .sp :global(.sp-row .lr-title > :not(a)) { flex: none; }
   .sp :global(.sp-row .lr-desc) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>

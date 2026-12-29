@@ -306,6 +306,9 @@ try {
       if (dir !== "") writeFileSync(join(dir, file), webp);
     });
   };
+  /** WebKit's word that a size changed while it was being laid out, as when a walk resizes the window: nothing failed. */
+  const harmless = (e: Error): boolean =>
+    safari && e.message.startsWith("ResizeObserver loop");
   const open = async (
     width: number,
     theme: string,
@@ -330,9 +333,7 @@ try {
     page.setDefaultTimeout(30_000);
     const errors: string[] = [];
     page.on("pageerror", (e) => {
-      // WebKit's word that a size changed while it was being laid out, as when a walk resizes the window: nothing failed.
-      if (!safari || !e.message.startsWith("ResizeObserver loop"))
-        errors.push(e.message);
+      if (!harmless(e)) errors.push(e.message);
     });
     return { context, page, errors };
   };
@@ -403,7 +404,7 @@ try {
       opened = await open(phone ? 390 : 1440, "light", cookie, 1, phone);
       const { context, page } = opened;
       page.on("pageerror", (e) => {
-        says("no script error", false, e.message);
+        if (!harmless(e)) says("no script error", false, e.message);
       });
       await Promise.race([
         module.default({

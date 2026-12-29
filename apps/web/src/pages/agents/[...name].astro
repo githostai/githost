@@ -21,6 +21,8 @@ import WorkWhere from "../../components/agents/WorkWhere.astro";
 import WriteBox from "../../components/agents/WriteBox.astro";
 import { CAME, cameOf } from "../../lib/came-of";
 import { issueNamed, SETS_GOAL } from "../../lib/goal";
+import { readStatusLinks } from "../../lib/status-links";
+import { refKey } from "../../lib/status-refs";
 import { movesOf } from "../../lib/account/moved";
 import { wentOnOf } from "../../lib/account/went-on";
 import OnCard from "../../components/agents/OnCard.astro";
@@ -836,6 +838,11 @@ const runsOnOf = [sess?.chosen ?? { model: null, effort: null }, sessions[0], a?
 const runsOn = a?.role == null ? roleUnsaid(nextRunsOn(...runsOnOf)) : nextRunsOn(...runsOnOf);
 /** What the reader asked another agent for, to ask this new one, where the page that led here named it (3 calls, only then). */
 const startAsk = sessionForm === "start" && sessions.length === 0 ? await askedAgain(s, Astro.url.searchParams.get("again")) : null;
+/** The issue the link that led here gives it, and its title as this reader sees it (1 call, only then). */
+const startIssue = sessionForm === "start" ? issueNamed(Astro.url.searchParams.get("issue")) : null;
+const startIssueAt = parseGoal(startIssue ?? "");
+const startIssueRef = startIssueAt !== null && startIssueAt !== undefined && "repo" in startIssueAt ? { repo: startIssueAt.repo, number: startIssueAt.number } : null;
+const startIssueTitle = startIssueRef === null ? null : ((await readStatusLinks(s, [{ text: "", issue: startIssueRef }])).get(refKey(startIssueRef))?.title ?? null);
 const startShown = startRefused !== null && !startRefused.started ? startRefused : null;
 // The roles the form offers: those read for what was sent, else those of the repository sent, else those where its
 // last role came from, else the first of its repositories that has any (lib/account/roles.ts, at most 3).
@@ -1616,7 +1623,7 @@ const haltRunner = live === undefined ? null : (() => {
       )}
 
       {sessionForm === "start" && startOwner !== null && (
-        <StartForm short={short} unbegun={head?.state.unbegun === true} owner={startOwner} runners={runners} codespaces={codespaces} inCodespaces={inCodespaces} newCodespace={newCodespace} repo={onRepo} claude={startClaude} keys={a?.uses.keys ?? []} maySet={maySet} left={startLeft} budget={budget?.budget ?? null} place={place} on={Astro.url.searchParams.get("on")} runsOn={runsOn} rereads={live?.state === "asleep" && live.nativeId !== null} runsOnNoRole={nextWithoutRole(...runsOnOf)} roles={startRoles} had={hadRole?.role ?? null} keepsUnread={hadRole !== null && a?.role === null && a.may.start} first={first} values={startShown?.values ?? null} refused={startShown?.refused ?? null} action={first?.made === true ? `${sessionsPath(name)}&${madeQuery}` : sessionsPath(name)} again={sessionsPath(name, { start: "1" })} waits={(sess !== null && sess.waitsToStart !== null) || Astro.url.searchParams.get("waits") === "1"} asked={sess?.waitsOn ?? null} ask={startAsk} issue={issueNamed(Astro.url.searchParams.get("issue"))} before={askedLast} setsGoal={a === null ? null : a.goal === null ? SETS_GOAL : lastIsGoal ? String(a.goal.setAt) : null} told={sess?.ownersTold === true} page={here} cancel={first?.made === true ? here : sessionsPath(name)} />
+        <StartForm short={short} unbegun={head?.state.unbegun === true} owner={startOwner} runners={runners} codespaces={codespaces} inCodespaces={inCodespaces} newCodespace={newCodespace} repo={onRepo} claude={startClaude} keys={a?.uses.keys ?? []} maySet={maySet} left={startLeft} budget={budget?.budget ?? null} place={place} on={Astro.url.searchParams.get("on")} runsOn={runsOn} rereads={live?.state === "asleep" && live.nativeId !== null} runsOnNoRole={nextWithoutRole(...runsOnOf)} roles={startRoles} had={hadRole?.role ?? null} keepsUnread={hadRole !== null && a?.role === null && a.may.start} first={first} values={startShown?.values ?? null} refused={startShown?.refused ?? null} action={first?.made === true ? `${sessionsPath(name)}&${madeQuery}` : sessionsPath(name)} again={sessionsPath(name, { start: "1" })} waits={(sess !== null && sess.waitsToStart !== null) || Astro.url.searchParams.get("waits") === "1"} asked={sess?.waitsOn ?? null} ask={startAsk} issue={startIssue} issueTitle={startIssueTitle} before={askedLast} setsGoal={a === null ? null : a.goal === null ? SETS_GOAL : lastIsGoal ? String(a.goal.setAt) : null} told={sess?.ownersTold === true} page={here} cancel={first?.made === true ? here : sessionsPath(name)} />
       )}
       {place !== null && sessionForm === null && confirm === null && (
         <p class="pf-where">{place.next === "no-computer" ? noComputerWords(place) : place.holds === null ? `Nobody has chosen where it runs. Its next start is ${placeWords(place.next, runners, codespaces, whose)}.` : <>Runs {placeWords(place.holds, runners, codespaces, whose)}.</>}{" "}
