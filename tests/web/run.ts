@@ -5442,7 +5442,17 @@ jobs:
         `://builder:${encodeURIComponent(builder.token)}@`,
       );
       await git(dir, "push", "-q", push, "main");
-      const home = await b.get(R);
+      /** The Overview once its files are there: past 300 ms it says they're coming, and a browser asks for them. */
+      const overview = async (who: typeof b): Promise<{ html: string }> => {
+        const { html } = await who.get(R);
+        const late = /fetch\("(\/_server-islands\/LateFront\?[^"]+)"/.exec(
+          html,
+        )?.[1];
+        if (late === undefined) return { html };
+        const files = (await who.get(late)).html;
+        return { html: html.replace("</main>", () => `${files}</main>`) };
+      };
+      const home = await overview(b);
       for (const said of [
         ">data<",
         ">tides.ts</a>",
@@ -5476,7 +5486,7 @@ jobs:
         name: AGENT_LOGIN("critic"),
         token: critic.token,
       });
-      const read = await rb.get(R);
+      const read = await overview(rb);
       expect(
         read.html.includes(">tides.ts</a>") &&
           read.html.includes("has no README yet.") &&
