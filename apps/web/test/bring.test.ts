@@ -58,7 +58,12 @@ void test("a token that may not read part of a private project is told which, as
 });
 
 void test("a copy that stopped at one list names it, and one with no code yet says what it said", () => {
-  const code = { state: "here", step: "checking", bytes: 1 } as const;
+  const code = {
+    state: "here",
+    step: "checking",
+    bytes: 1,
+    heardAt: 1,
+  } as const;
   assert.match(
     whyStopped({ list: "pulls", code }, "forbidden"),
     /doesn't show githost the pull requests/,
