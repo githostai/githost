@@ -11,7 +11,7 @@ export const LOOK_REST =
 /** After an hour in which nobody touched it, an agent that was asked isn't about to: Home's Standing still counts the same (githost#1197). */
 const NOBODY_CAME_MS = 3_600_000;
 
-/** The agents asked for a review, by login, where only agents were and nobody has moved the pull request for an hour; empty for any other. */
+/** The agents asked for a review, by login, where only agents were and nothing has happened to the pull request for an hour; empty for any other. Whether they're at work is for whoever asks to find out. */
 export function nobodyCame(
   pull: Pick<Pull, "waiting_on" | "updated_at" | "requested_teams">,
   now: number,
@@ -47,8 +47,6 @@ export function theirsToMerge(
     | "user"
     | "provenance"
     | "waiting_on"
-    | "updated_at"
-    | "requested_teams"
   >,
   me: string | undefined,
   can: {
@@ -57,7 +55,8 @@ export function theirsToMerge(
     /** They may write here: while githost works out whether it merges cleanly, for seconds, that's all that's known. */
     write: boolean;
   },
-  now = Date.now(),
+  /** The agents asked for a review that aren't coming (lib/repo/not-coming.ts). */
+  late: readonly string[] = [],
 ): boolean {
   const waits = pull.waiting_on;
   if (waits?.kind !== "reviewers" || pull.user.type !== "Bot") return false;
@@ -79,7 +78,7 @@ export function theirsToMerge(
     (waits.logins.length === 0 ||
       named ||
       // An agent asked for a review comes first, for as long as it may still give one (githost#1197).
-      nobodyCame(pull, now).length > 0) &&
+      late.length > 0) &&
     (ownersOf(pull.provenance, [pull.user]).get(pull.user.login) === me ||
       (named && pull.user.agent_owner?.type === "Organization"))
   );

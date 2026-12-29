@@ -242,15 +242,37 @@ export default async function walk(w: Walk): Promise<void> {
   await page.setViewportSize({ width: 390, height: 844 });
   await row.getByRole("link", { name: /^Look at it/ }).click();
   await page.waitForURL(`**/pull/${String(place)}`);
-  // Told that nobody's coming, she finds there what she can do about it: look and merge it herself, or ask once more.
   const next = page.locator(".next");
+  // At work, fair-lead may be on this very review: the page doesn't call it late, as Home doesn't.
+  await turn(computer.team, token["fair-lead"] ?? "", "fair-lead", "working");
+  await nap(3_000);
+  await page.reload();
+  const meanwhile = flat(await next.innerText());
+  check(
+    "while fair-lead is at work, the page waits for it",
+    !/nothing has happened|Ask fair-lead again/.test(meanwhile) &&
+      /fair-lead/.test(meanwhile),
+    meanwhile,
+  );
+  await turn(computer.team, token["fair-lead"] ?? "", "fair-lead", "over");
+  await computer.sleep("fair-lead");
+  await nap(3_000);
+  await page.reload();
+  // Told that nobody's coming, she finds there what she can do about it: look and merge it herself, or ask once more.
   const told = flat(await next.innerText());
   check(
     "its page says that the review hasn't come, and that she can merge it",
-    /Look at what changed\. If it's right, merge it\. If it isn't, say what to change\. fair-lead was asked for a review, and nobody has moved this for 1 hour\./.test(
+    /Look at what changed\. If it's right, merge it\. If it isn't, say what to change\. fair-lead was asked for a review, and nothing has happened here for 1 hour\./.test(
       told.replaceAll("’", "'"),
     ),
     told,
+  );
+  await nap(4_000);
+  const all = flat(await page.locator("main").innerText());
+  check(
+    "and nothing on the page says that fair-lead is working",
+    !/fair-lead is working|It is working/.test(all),
+    /.{0,80}is working.{0,80}/.exec(all)?.[0],
   );
   for (const width of [1440, 390])
     for (const colorScheme of ["light", "dark"] as const) {
@@ -265,7 +287,6 @@ export default async function walk(w: Walk): Promise<void> {
       );
       check(`its page fits ${String(width)}`, over <= 0, over);
     }
-  await computer.sleep("fair-lead");
   await next.getByRole("button", { name: "Ask fair-lead again" }).click();
   await page.waitForLoadState("domcontentloaded");
   await page
