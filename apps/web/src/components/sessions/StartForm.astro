@@ -1,8 +1,9 @@
 ---
 /**
- * Start an agent (program design picture start-agent.html): what it should do, where it runs, and the
- * budget, in that order. Where: a computer of the owner's, one that's on first, or githost's
- * containers on its owner's Claude credential, or the one and then the other (lib/where.ts). What's
+ * Start an agent (program design picture start-agent.html): what it should do, what it needs to run, where it runs, and
+ * the budget, in that order: somebody who came for an issue reads that first (githost#1180). One that has been asked
+ * already shows what it needs first, which is all that's left to do. Where: a computer of the owner's, one that's on
+ * first, or githost's containers on its owner's Claude credential, or the one and then the other (lib/where.ts). What's
  * chosen is kept for the agent's next starts. With no credential kept, the form says where to set one, to whoever
  * may, in a tab of its own so what's typed here stays; one that isn't for this agent is named. Where a repository
  * of its has roles, it offers them (RoleField.astro). The spend is always asked
@@ -30,7 +31,7 @@ import type { InCodespaces } from "@githost/lib/held-words";
 import type { FirstStart } from "../../lib/first-start";
 import type { RolesHere } from "../../lib/roles";
 import { withRole, type NextRunsOn } from "../../lib/runs-on";
-import { goalHref, goalWords, type Goal, type Runner } from "../../lib/sessions";
+import { goalHref, goalWords, parseGoal, type Goal, type Runner } from "../../lib/sessions";
 import { amountWords, centsUp, dollars, type StartRefusal, type StartValues } from "../../lib/account/start";
 
 /** Beside the model, where the start goes on with a conversation. */
@@ -101,13 +102,15 @@ interface Props {
   ask: AskedAgain | null;
   /** The issue it was made to start on, `owner/repo#12`, in the form for them to send; null for none. */
   issue: string | null;
+  /** That issue's title, where the viewer may read it. */
+  issueTitle: string | null;
   /** Its organization's owners have heard that it waits. */
   told: boolean;
   /** The agent's own page. */
   page: string;
   cancel: string;
 }
-const { short, owner, runners, codespaces, inCodespaces, newCodespace, repo, claude, keys, maySet, left, budget, place, on, runsOn, rereads, runsOnNoRole, roles, had, keepsUnread, first, values, refused, action, again, unbegun, waits, asked, before, setsGoal, ask, issue, told, page, cancel } = Astro.props;
+const { short, owner, runners, codespaces, inCodespaces, newCodespace, repo, claude, keys, maySet, left, budget, place, on, runsOn, rereads, runsOnNoRole, roles, had, keepsUnread, first, values, refused, action, again, unbegun, waits, asked, before, setsGoal, ask, issue, issueTitle, told, page, cancel } = Astro.props;
 const containers = claude?.containers === true;
 const state = claude?.credential?.state ?? null;
 // githost is a choice when a start there would go, or when the viewer can make it go in another tab first: the start
@@ -128,6 +131,8 @@ const notThere = keysNotThere(short, keys, { runners, ways }, Date.now());
 const byRepo = containers && claude?.credential?.state === "kept" && claude.credential.byRepo === true ? (claude.credential.secret ?? "ANTHROPIC_API_KEY") : null;
 /** What it was asked waits for one of them, so there's nothing more to say or press here. */
 const waiting = ways !== null && waits;
+/** The issue it's about to start on, said in words above the box; after a refusal the open field says it instead. */
+const forIssue = values === null && !waiting ? issue : null;
 // githost, once its key is set, is one of the ways above rather than somewhere to start now.
 const canStart = choices.length > 0 && ways === null;
 // One place, and it's the one: nothing to choose, so nothing is kept.
@@ -180,27 +185,22 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
         <p>Give it an issue in one of them below, or {maySet ? <a href={orgSecretPath(owner.login, byRepo)} target="_blank" rel="noopener">choose more repositories</a> : <>ask an <a href={orgPeoplePath(owner.login)} target="_blank" rel="noopener">owner of {owner.login}</a> to choose more</>}.</p>
       </div>
     )}
-    {ways !== null && <WaysToRun ways={ways} org={owner.org ? owner.login : null} short={short} waits={waits} told={told} />}
-    {ways !== null && notThere !== undefined && <p class="sf-plain">{notThere}</p>}
-    {waiting && asked !== null && (asked.goal !== null || asked.message !== null) && (
-      <div class="sf-asked">
-        <h4>What {short} was asked</h4>
-        {asked.goal !== null && goalHref(asked.goal) !== null && <p><a href={goalHref(asked.goal)}>{goalWords(asked.goal)}</a></p>}
-        {/* Whole, never cut: it's here so they see all of it was kept. */}
-        {asked.goal?.text !== undefined && <p class="sf-words">{asked.goal.text}</p>}
-        {asked.message !== null && <p class="sf-words">{asked.message}</p>}
+    {forIssue !== null && (
+      <div class="sf-for" data-sf-for={forIssue}>
+        <p>It works from {issueTitle === null ? forIssue : <><a href={goalHref(parseGoal(forIssue) ?? { text: "" }) ?? undefined}>{forIssue}</a>: {issueTitle}</>}</p>
+        {owner.org && <p class="hint">Everyone in {owner.login} can read what it works from.</p>}
       </div>
     )}
     {!waiting && <div class="field">
-      <label for="start-message">What should it do?</label>
+      <label for="start-message">{forIssue === null ? "What should it do?" : <>Anything the issue doesn't say? <span class="muted">(optional)</span></>}</label>
       <textarea id="start-message" name="message" rows={ask === null ? 3 : 8} maxlength={START_MAX} aria-describedby="start-message-hint">{values?.what ?? before ?? ask?.words ?? ""}</textarea>
-      <span class="hint" id="start-message-hint">{before !== null && values === null ? `What ${short} was asked last time, and never began on. Change it as you like.` : ask !== null && values === null ? `What you asked ${ask.of} for. Change it as you like.${ask.briefLeft ? " Its brief is too long to go along: the page of that agent's goals has it." : ""}` : issue !== null && values === null ? `Leave this empty and it works from ${issue}. Write here only what the issue doesn't say.` : setsGoal === null ? "It reads this as it starts, and keeps the goal it has." : first === null ? "It starts on this." : <>{first.opensPulls && "It opens a pull request when there's something to look at. "}Its page shows how it's going.</>}{owner.org && setsGoal !== null && ` Everyone in ${owner.login} can read the first line.`}</span>
+      <span class="hint" id="start-message-hint">{before !== null && values === null ? `What ${short} was asked last time, and never began on. Change it as you like.` : ask !== null && values === null ? `What you asked ${ask.of} for. Change it as you like.${ask.briefLeft ? " Its brief is too long to go along: the page of that agent's goals has it." : ""}` : forIssue !== null ? "Leave this empty if the issue says it all." : setsGoal === null ? "It reads this as it starts, and keeps the goal it has." : first === null ? "It starts on this." : <>{first.opensPulls && "It opens a pull request when there's something to look at. "}Its page shows how it's going.</>}{owner.org && setsGoal !== null && forIssue === null && ` Everyone in ${owner.login} can read the first line.`}</span>
       {/* What it was told here is what the press does, whatever has changed since: nobody's words are read more widely than this said. */}
       {setsGoal !== null && <input type="hidden" name="sets-goal" autocomplete="off" value={setsGoal} />}
     </div>}
     {!waiting && (
-    <details class="form-more" open={roles !== null || (byRepo !== null && waits) || (values !== null ? values.goal !== "" : issue !== null)}>
-      <summary>It can also take its work from an issue</summary>
+    <details class="form-more" open={(roles !== null && forIssue === null) || (byRepo !== null && waits) || (values !== null && values.goal !== "")}>
+      <summary>{forIssue === null ? "It can also take its work from an issue" : "Give it another issue"}</summary>
       <div class="field">
         <label for="start-goal">Issue <span class="muted">(optional)</span></label>
         <input id="start-goal" name="goal" type="text" class="mono" value={values?.goal ?? issue ?? ""} autocomplete="off" spellcheck="false" placeholder={`${roles?.repo ?? "owner/repo"}#12`} aria-describedby={at("goal") === undefined ? "start-goal-hint" : addTo === undefined ? "start-goal-why start-goal-hint" : "start-goal-why"} aria-invalid={at("goal") !== undefined ? "true" : undefined} {...(at("goal") !== undefined ? { "data-focus-on-load": "" } : {})} />
@@ -221,6 +221,17 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
     {!waiting && <RoleField here={roles} role={role} had={had} why={at("role")} />}
     {keepsUnread && roles === null && !waiting && <p class="sf-plain">It keeps the role it has, from a repository you can't read.</p>}
 
+    {ways !== null && <WaysToRun ways={ways} org={owner.org ? owner.login : null} short={short} waits={waits} told={told} />}
+    {ways !== null && notThere !== undefined && <p class="sf-plain">{notThere}</p>}
+    {waiting && asked !== null && (asked.goal !== null || asked.message !== null) && (
+      <div class="sf-asked">
+        <h4>What {short} was asked</h4>
+        {asked.goal !== null && goalHref(asked.goal) !== null && <p><a href={goalHref(asked.goal)}>{goalWords(asked.goal)}</a></p>}
+        {/* Whole, never cut: it's here so they see all of it was kept. */}
+        {asked.goal?.text !== undefined && <p class="sf-words">{asked.goal.text}</p>}
+        {asked.message !== null && <p class="sf-words">{asked.message}</p>}
+      </div>
+    )}
     <div class="sf-where" data-sf-where data-can={can}>
     {ways !== null && <input type="hidden" name="anywhere" value="1" />}
     {asks ? (
@@ -327,6 +338,11 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
       add.hidden = add.disabled = !named.startsWith(`${add.dataset.sfAdd?.toLowerCase() ?? ""}#`);
       update();
     });
+    // Another issue typed in the field: the line that names the first one goes, and comes back with it.
+    form.querySelector<HTMLInputElement>("#start-goal")?.addEventListener("input", (e) => {
+      const named = form.querySelector<HTMLElement>("[data-sf-for]");
+      if (named !== null) named.hidden = (e.target as HTMLInputElement).value.trim() !== named.dataset.sfFor;
+    });
     form.addEventListener("change", update);
     update();
   };
@@ -378,6 +394,9 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
   .sf-made { display: grid; gap: var(--space-inline); overflow-wrap: anywhere; }
   /* Focused on load so a screen reader starts here. It isn't a control, so it draws no ring (flash.css). */
   .sf-made:focus { outline: none; box-shadow: none; }
+  .sf-for { display: grid; gap: var(--space-pair); overflow-wrap: anywhere; }
+  .sf-for[hidden] { display: none; }
+  .sf-for > p { margin: 0; }
   .sf-out { display: grid; gap: var(--space-inline); padding: var(--space-parts); border-radius: var(--radius-container); background: var(--bg-attention-subtle); }
   .sf-out > p { margin: 0; }
   .sf-not-named { margin: 0; padding-inline-start: var(--space-parts); display: grid; gap: var(--space-pair); }
