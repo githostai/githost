@@ -5507,7 +5507,7 @@ jobs:
           made.location?.includes("done=Committed") === true,
         `create: ${made.status} ${made.location}`,
       );
-      const after = (await b.get(R)).html;
+      const after = (await overview(b)).html;
       expect(
         after.includes('id="readme"') && !after.includes("No README yet."),
         "the README doesn't lead once it's there",
