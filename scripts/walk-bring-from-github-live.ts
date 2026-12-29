@@ -4,9 +4,10 @@
 //   GITHOST_WALK_TOKEN="$(cat <file>)" node scripts/live.ts --stand-in <login> scripts/walk-bring-from-github-live.ts
 //
 // FROM=<owner/name> is what it brings, sindresorhus/yocto-queue unless you say. The repository here is private, since what
-// comes is other people's conversations, and is deleted at the end, which ends its copy too. With CODE_ONLY=1 that's as
-// soon as the code is compared: a project with thousands of pull requests would use up an hour of what GitHub gives
-// githost. WAIT is how many minutes it may take, 20 unless you say. It prints githost's own words, and nobody else's.
+// comes is other people's conversations, and is deleted at the end, which ends its copy too. One whose code didn't come is
+// left, with its name printed. With CODE_ONLY=1 the end is as soon as the code is compared: a project with thousands of pull
+// requests would use up an hour of what GitHub gives githost. WAIT is how many minutes it may take, 20 unless you say. It
+// prints githost's own words, and nobody else's.
 import { execFile } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -57,6 +58,7 @@ export default async function walk({
   const name = "walk-bring-" + Date.now().toString(36);
   let repo: string | undefined;
   let key: string | undefined;
+  let keep = false;
   try {
     const refsAt = async (
       url: string,
@@ -253,6 +255,12 @@ export default async function walk({
     check("its code came", compared, last);
     if (!CODE_ONLY)
       check("it all came", heading === "Copied from GitHub", heading);
+    // What it says of a copy that failed is what there is to learn from it, so the repository stays then.
+    keep = !compared;
+    if (keep)
+      console.log(
+        `  its page: ${(await page.locator("main").innerText()).replace(/\s+/g, " ").slice(0, 1500)}`,
+      );
     await shot("4-how-it-went", true);
     const stands = await api("GET", `/repos/${repo}`);
     console.log(
@@ -264,7 +272,11 @@ export default async function walk({
     step("deletes what it made");
     await rm(dir, { recursive: true, force: true });
     if (key !== undefined) await api("DELETE", `/user/tokens/${key}`);
-    if (repo !== undefined) {
+    if (repo !== undefined && keep) {
+      console.log(
+        `  its code didn't come, so it's kept to be looked at. Delete it by hand: ${repo}`,
+      );
+    } else if (repo !== undefined) {
       const gone = await api("DELETE", `/repos/${repo}`);
       check("the repository is deleted", gone.status === 204, gone.status);
     }

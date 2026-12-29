@@ -118,7 +118,7 @@ Someone copying a private project gives githost a GitHub token of theirs. It's s
 deleted as the run ends or stops.
 
 - **Two places open it:** the repository's object, to ask GitHub's API, and the engine's door to GitHub, to fetch the code. The door
-  gets it in a [sealed box](https://githost.ai/githost/githost/wiki/Secrets-variables-and-the-instance) made for that fetch, so a box
+  gets it in a [sealed box](#how-a-value-is-stored) made for that fetch, so a box
   moved to another repository or another fetch opens nothing.
 - **The engine that reads the pack never has it.** Of GitHub's refusals it's told only the status.
 
