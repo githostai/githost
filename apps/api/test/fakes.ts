@@ -4028,6 +4028,7 @@ function fakeCi(s: Sent): Answer | undefined {
     cancelRequested: false,
     noSecrets: null,
     called: [],
+    after: null,
     canceled: null,
     approved: null,
     dispatch: null,

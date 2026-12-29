@@ -4346,7 +4346,12 @@ describe("the collab fixtures, replayed against the Domain", () => {
         const made = CiRunsSql.insertRun(
           sql,
           run.repoId,
-          { ...run, workflowId: wf.workflowId, act: Acts.NOBODY },
+          {
+            ...run,
+            workflowId: wf.workflowId,
+            act: Acts.NOBODY,
+            after: undefined,
+          },
           run.createdAt,
         );
         for (const j of jobs)

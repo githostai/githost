@@ -30,9 +30,9 @@ describe("CiTriggers", () => {
       called: false,
       unsupportedEvents,
     });
-    expect(unstarted("on: workflow_run")).toEqual(never("workflow_run"));
-    expect(unstarted("on: [workflow_run, pushh]")).toEqual(
-      never("workflow_run", "pushh"),
+    expect(unstarted("on: check_run")).toEqual(never("check_run"));
+    expect(unstarted("on: [check_run, pushh]")).toEqual(
+      never("check_run", "pushh"),
     );
     expect(unstarted("on: { merge_group: { types: [destroyed] } }")).toEqual(
       never("merge_group: destroyed"),

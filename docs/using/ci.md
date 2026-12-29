@@ -601,15 +601,20 @@ zip is sent to githost in parts of up to 64 MiB; an artifact is at most 4 GiB (n
 and 65,000 files. Unix file modes are kept.
 
 **actions/download-artifact** (any version) fetches artifacts of the same run, typically one a
-job listed in `needs` uploaded:
+job listed in `needs` uploaded, or of another run of this repository:
 
-| Input                                  | Notes                                                                                                        |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `name`                                 | One artifact, extracted into `path`. Fails if the run has none of that name (the error lists what it has).   |
-| `pattern`                              | Without `name`: every artifact whose name matches the glob.                                                  |
-| `path`                                 | Default the workspace. Without `name`, each artifact goes into `path/<name>/` unless `merge-multiple: true`. |
-| `merge-multiple`                       | Extract several artifacts into `path` itself.                                                                |
-| `run-id`, `github-token`, `repository` | Refused: only this run's artifacts can be downloaded.                                                        |
+| Input            | Notes                                                                                                        |
+| ---------------- | ------------------------------------------------------------------------------------------------------------ |
+| `name`           | One artifact, extracted into `path`. Fails if the run has none of that name (the error lists what it has).   |
+| `pattern`        | Without `name`: every artifact whose name matches the glob.                                                  |
+| `path`           | Default the workspace. Without `name`, each artifact goes into `path/<name>/` unless `merge-multiple: true`. |
+| `merge-multiple` | Extract several artifacts into `path` itself.                                                                |
+| `run-id`         | Another run of this repository to read from, by its id. The job needs `permissions: actions: read`.          |
+| `github-token`   | `${{ github.token }}`. It always reads with the job's own token, so any other is refused.                    |
+| `repository`     | This repository. Another is refused.                                                                         |
+
+**What a fork's run built is a stranger's work.** A job that has secrets shouldn't run it, whichever run's id it was given: the
+script in it could send them anywhere.
 
 Output: `download-path`. Each zip's sha256 digest is checked before it is extracted; entries
 with `..` or absolute paths are refused. A re-run attempt sees, per name, the newest artifact
@@ -959,7 +964,7 @@ computer offered that matches fails at once, saying what to offer.
 - `actions/checkout`, `actions/upload-artifact`, `actions/download-artifact` and `actions/cache` are
   built in; other actions come from github.com. A [reusable workflow](#reusable-workflows) is called
   from the same commit or from github.com, not yet from another repository here, and can't call another.
-- Artifacts download only within their run; the archive endpoint streams the zip instead of
+- A job downloads artifacts of this repository's runs only; the archive endpoint streams the zip instead of
   redirecting.
 - Pull request runs use the head commit, not a merge commit; `paths` for pull requests
   compare the base commit's tree with the head's directly (GitHub uses the merge base).
