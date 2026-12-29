@@ -14,14 +14,16 @@ async function tellGoal(
   ).json<Spend.GoalAnswer>();
 }
 
-/** `GET /spend`: the largest rows here, or one issue's; unfiltered, so filter before showing. */
+/** `GET /spend`: one issue's largest rows; unfiltered, so filter before showing. */
 async function listSpend(
   access: CollabAccess,
   repoId: number,
-  q: { readonly limit: number; readonly issue?: Spend.Issue | undefined },
+  q: { readonly limit: number; readonly issue: Spend.Issue },
 ): Promise<Spend.Rows> {
-  const params = new URLSearchParams({ limit: String(q.limit) });
-  if (q.issue !== undefined) params.set("number", String(q.issue.number));
+  const params = new URLSearchParams({
+    limit: String(q.limit),
+    number: String(q.issue.number),
+  });
   return (
     await callRepo(access, repoId, "GET", "/spend?" + params.toString())
   ).json<Spend.Rows>();

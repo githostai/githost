@@ -945,6 +945,69 @@ void describe("access taken away holds on the next request", () => {
     );
   });
 
+  // One agent's events across repositories (docs/api/events.md), for two readers of the same agent: cal
+  // reads the lobby since the test before, and never the den.
+  void it("what an agent did in a repository its reader can't read is in no answer about that agent", async () => {
+    const LOBBY = `${OWNER}/lobby`;
+    await did(ada, "PUT", scoutAt, { permission: "push" });
+    await did(
+      ada,
+      "PUT",
+      `/api/v3/repos/${LOBBY}/collaborators/${encodeURIComponent(AGENT)}`,
+      { permission: "push" },
+    );
+    // Each reader's own: a cursor is only for whoever was given it.
+    const newSince = async (credential: string): Promise<string> => {
+      const cursor = field(
+        await did(credential, "GET", `/api/events?actor=${AGENT}&limit=1`),
+        "cursor",
+      );
+      ok(typeof cursor === "string");
+      return `actor=${AGENT}&after=${encodeURIComponent(cursor)}`;
+    };
+    const [adas, cals] = [await newSince(ada), await newSince(cal)];
+    // The den's on both sides of the lobby's, so neither end of a page is all there is to leave out.
+    for (const [repo, title] of [
+      [DEN, "Under the den"],
+      [LOBBY, "Sweep the lobby"],
+      [DEN, "Over the den"],
+    ] as const)
+      await did(scout, "POST", `/api/v3/repos/${repo}/issues`, { title });
+    const asked = async (
+      credential: string,
+      q: string,
+    ): Promise<{ text: string; repos: unknown[] }> => {
+      const a = await did(credential, "GET", `/api/events?${q}`);
+      const events = field(a, "events");
+      return {
+        text: JSON.stringify(a),
+        repos: (Array.isArray(events) ? events : []).map((e: unknown) => {
+          strictEqual(field(e, "actor", "login"), AGENT);
+          return field(e, "repo", "name");
+        }),
+      };
+    };
+    // Its owner is told of all three, so they've reached the feed before the other reader asks.
+    let all = await asked(ada, adas);
+    for (let i = 0; i < 40 && all.repos.length < 3; i++) {
+      await new Promise((r) => setTimeout(r, 500));
+      all = await asked(ada, adas);
+    }
+    deepStrictEqual(all.repos, [DEN, LOBBY, DEN]);
+    for (const q of [cals, `actor=${AGENT}`, `actor=${AGENT}&limit=1`]) {
+      const { text, repos } = await asked(cal, q);
+      deepStrictEqual([...new Set(repos)], [LOBBY], q);
+      ok(!text.includes(DEN) && !text.includes("the den"), q + " " + text);
+    }
+    // Asked of the den itself, it's as if it weren't there.
+    const den = await call(
+      cal,
+      "GET",
+      `/api/events?actor=${AGENT}&repo=${DEN}`,
+    );
+    strictEqual(den.status, 404);
+  });
+
   void it("kept every Durable Object use within its rows ceiling", async () => {
     const over = await holdSuiteRows(base);
     ok(

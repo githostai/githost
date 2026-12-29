@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  updateNotice,
   versionNotices,
   versionRows,
 } from "../src/lib/account/runner-versions.ts";
@@ -88,5 +89,52 @@ void test("a Claude Code older than githost-runner needs says to update it, comp
       claudeCodeVersion: "2.0.9",
     }).map((n) => n.command),
     ["githost-runner", "claude update"],
+  );
+});
+
+void test("a computer with an older githost-runner than the newest is told, with what it's missing", () => {
+  const newest = {
+    version: "0.9.13",
+    mends: { version: "0.9.11", why: "What agents gain." },
+    needed: { version: "0.9.8", why: "Why nobody should wait." },
+  };
+  const said = (
+    runnerVersion: string | null,
+    runnerInstalledVersion: string | null = runnerVersion,
+    os: string | null = null,
+  ) => updateNotice({ runnerVersion, runnerInstalledVersion }, newest, os);
+  assert.equal(
+    said("0.9.12")?.title,
+    "githost-runner 0.9.13 is out. This computer has 0.9.12.",
+  );
+  assert.equal(said("0.9.12")?.why, null);
+  assert.equal(said("0.9.9")?.why, "What agents gain.");
+  assert.equal(said("0.9.7")?.why, "Why nobody should wait.");
+  assert.equal(said("0.9.9")?.needed, false);
+  assert.equal(said("0.9.7")?.needed, true);
+  assert.deepEqual(
+    said("0.9.12")?.commands.map((c) => c.command.split(" ")[0]),
+    ["curl", "brew", "irm"],
+  );
+  // One that says it's a Mac isn't shown the command for Windows.
+  assert.deepEqual(
+    said("0.9.12", "0.9.12", "macos")?.commands.map(
+      (c) => c.command.split(" ")[0],
+    ),
+    ["curl", "brew"],
+  );
+  // Installed and not running yet: the other notice's to say.
+  assert.equal(said("0.9.12", "0.9.13"), null);
+  // Installed isn't said by an older one: the running one is what's known.
+  assert.notEqual(said("0.9.12", null), null);
+  for (const v of ["0.9.13", "0.10.0", "0.1.0-dev", null])
+    assert.equal(said(v), null, String(v));
+  assert.equal(
+    updateNotice(
+      { runnerVersion: "0.1.0", runnerInstalledVersion: null },
+      null,
+      null,
+    ),
+    null,
   );
 });

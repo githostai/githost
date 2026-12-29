@@ -6,7 +6,7 @@
 import * as BillingStripe from "../billing/billing-stripe.ts";
 import * as Claude from "../claude/claude.ts";
 import * as PlanConfig from "@githost/lib/plan-config";
-import { Conflict, Refused, type Reads } from "@githost/directory/d1";
+import { Conflict, Refused, query, type Reads } from "@githost/directory/d1";
 import { isUpgrading } from "../error-response.ts";
 import { accountByLogin, type DirectoryAccount } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
@@ -21,6 +21,7 @@ import {
 } from "../route-guard.ts";
 import type * as Lineage from "../lineage/lineage.ts";
 import type * as Service from "../service/service.ts";
+import * as ReleaseOps from "../release/release-ops.ts";
 import { signService } from "../sign.ts";
 import { randomToken, sha256b64url } from "./seal.ts";
 import * as SignInActs from "./signin-acts.ts";
@@ -126,7 +127,10 @@ async function getSiteAdmin(access: SignInAccess): Promise<Response> {
 
 /** GET /service/signin/info: what the sign-in page shows, to anyone. */
 async function getInfo(access: SignInAccess): Promise<Response> {
-  const settings = await SignInOps.readSettings(access.signin);
+  // Both from the same rows, so the newest githost-runner costs this no read.
+  const rows = await query(access.signin, SignInD1.settingsQuery());
+  const settings = SignInOps.settingsFrom(rows);
+  const runner = ReleaseOps.newestRunner(rows);
   const info: Service.SignInInfo = {
     name: settings.name,
     join: settings.join,
@@ -135,6 +139,14 @@ async function getInfo(access: SignInAccess): Promise<Response> {
     plans: PlanConfig.publicPlans(access.env),
     billing: BillingStripe.stripeConfig(access.env) !== undefined,
     machines: Claude.containersOn(access.env.AGENT_CONTAINERS),
+    runner:
+      runner === undefined
+        ? null
+        : {
+            version: runner.version,
+            mends: runner.mends ?? null,
+            needed: runner.needed ?? null,
+          },
   };
   return AccountOps.json(info);
 }
