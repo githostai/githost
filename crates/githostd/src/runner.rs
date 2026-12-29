@@ -1762,7 +1762,8 @@ fn image_missing_note(workspace: &Path, path: &str, asked: &ImageAsked) -> Strin
          - devcontainer exec {which} <command> runs a command in it.\n\
          The first time on a machine takes a few minutes, since it installs Docker, gets or builds the image, and runs the \
          file's own commands: run it in the background.{also} The clone's files are the same ones inside and out. Commit \
-         and push from here, since git is signed in here and not inside. After a long sleep that machine is gone, with whatever its \
+         and push from here. Inside, git is signed in to githost for the commands in that file alone, where it's as the \
+         default branch has it; devcontainer exec --githost-git {which} <command> has it for one of yours. After a long sleep that machine is gone, with whatever its \
          database held: run devcontainer up again.\n\
          Those files can do anything on this machine as they're built and started. So start them from the repository's own \
          branches, and from somebody else's pull request only once you've read what it changes in them."
@@ -1812,6 +1813,25 @@ struct Codespace {
     /// The container start its features were installed in (`container_start`): a new container has none.
     #[serde(default)]
     boot: String,
+}
+
+/// The devcontainer.json an agent's machine was given for the clone at `workspace`, as githostd keeps it in `home`.
+pub fn devcontainer_kept(
+    home: &Path,
+    workspace: &Path,
+) -> Option<crate::devcontainer::Devcontainer> {
+    std::fs::read_dir(home.join("codespaces"))
+        .ok()?
+        .flatten()
+        .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
+        .filter_map(|e| serde_json::from_slice::<Codespace>(&std::fs::read(e.path()).ok()?).ok())
+        .find(|cs| same_folder(&cs.workspace, workspace))
+        .map(|cs| cs.config)
+}
+
+/// The same folder on disk, however each is written.
+pub(crate) fn same_folder(a: &Path, b: &Path) -> bool {
+    matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)
 }
 
 /// The repository folder a job's repository is cloned into: its `dir`, else its URL's last part.

@@ -18,6 +18,7 @@ import {
   withheld,
   type DevcontainerStart,
   type RunsUnasked,
+  type Stranger,
 } from "@githost/lib/devcontainer";
 import { HttpError } from "@githost/lib/http-error";
 import { codeGrant } from "../code/code-ops.ts";
@@ -136,6 +137,43 @@ async function devcontainer(
     : devcontainerStart(named, commit, file.text);
 }
 
+/** It, said to be one that runs with nobody asked. */
+const unasked = (start: DevcontainerStart): DevcontainerStart => ({
+  ...start,
+  devcontainer: { ...start.devcontainer, unasked: true },
+});
+
+/**
+ * Whose the repository's files are, where that's somebody `personId` hasn't accepted (StartsFrom.stranger, ≤ 5 calls).
+ * `makers` are the agents an agent-made repository's files run for all the same: whoever starts and those above it. In
+ * a person's codespace there are none, as the codespace's own setup refuses an agent's own (useHere).
+ */
+async function strangerTo(
+  { context }: Repo.ContextAccess,
+  personId: number,
+  makers: readonly number[],
+): Promise<Stranger | null> {
+  const { tenantId, repoId, madeBy } = context.entity;
+  return await StartsFrom.stranger(
+    {
+      tenantId,
+      above: ForksOps.above(context),
+      anotherAgents: async () => {
+        // Its maker is kept here, so one a person made asks nothing. Its owner's Tenant says whose it still is.
+        if (madeBy === null || makers.includes(madeBy)) return false;
+        return (
+          (await context.ports.tenant.madeBy(tenantId, repoId))?.own === true
+        );
+      },
+    },
+    personId,
+    {
+      directory: context.directory,
+      hasMember: (orgId, id) => context.ports.tenant.hasMember(orgId, id),
+    },
+  );
+}
+
 /**
  * The same for the agent that starts, as it may read the repository now, with its chain (contents:read, 1). Only its
  * read: the file goes into its machine alone, which clones the repository anyway, and who may start it was judged at
@@ -155,33 +193,18 @@ async function runsUnasked(
 ): Promise<RunsUnasked> {
   await canNow(access, agent, "contents:read", {}, chain);
   const start = await devcontainer(access, agent.accountId, asked);
-  const { context } = access;
-  const { tenantId, repoId, madeBy } = context.entity;
-  const why = await StartsFrom.stranger(
-    {
-      tenantId,
-      above: ForksOps.above(context),
-      anotherAgents: async () => {
-        // Its maker is kept here, so one a person made asks nothing. Its owner's Tenant says whose it still is.
-        // In its person's codespace that's no yes: the codespace's own setup refuses an agent's own (useHere).
-        if (
-          madeBy === null ||
-          (!inCodespace && [agent.accountId, ...chain].includes(madeBy))
-        )
-          return false;
-        return (
-          (await context.ports.tenant.madeBy(tenantId, repoId))?.own === true
-        );
-      },
-    },
+  const why = await strangerTo(
+    access,
     agent.ownerId ?? agent.accountId,
-    {
-      directory: context.directory,
-      hasMember: (orgId, id) => context.ports.tenant.hasMember(orgId, id),
-    },
+    inCodespace ? [] : [agent.accountId, ...chain],
   );
   return {
-    devcontainer: start === null || why === null ? start : withheld(start, why),
+    devcontainer:
+      start === null
+        ? null
+        : why === null
+          ? unasked(start)
+          : withheld(start, why),
     stranger: why,
   };
 }
@@ -189,7 +212,7 @@ async function runsUnasked(
 /**
  * GET /starts/setup?commit=&path=: the setup a person said to run in a codespace of their own, at the commit
  * they saw, for whoever may read the code. Nothing's withheld: they said to run it, whoever wrote it, and it
- * runs as them and not as an agent of theirs.
+ * runs as them and not as an agent of theirs. Where it would have run with nobody asked, it says so (`unasked`).
  */
 async function setup(
   access: Repo.ContextAccess,
@@ -203,7 +226,12 @@ async function setup(
       type: "validation",
       message: "commit: a commit's id",
     });
-  return await devcontainer(access, forId, asked, commit);
+  const start = await devcontainer(access, forId, asked, commit);
+  return start === null ||
+    forId === null ||
+    (await strangerTo(access, forId, [])) !== null
+    ? start
+    : unasked(start);
 }
 
 export { devcontainer, runsUnasked, setup };

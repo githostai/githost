@@ -108,6 +108,10 @@ sets the machine's size.
   standard-1, a small Dockerfile with one feature then took two minutes, and an image by name or a Compose file with
   Redis about 15 seconds each. Starting it again on the same machine takes a second or two.
 - **The repository's files are the same ones** inside and out. Commit and push from outside, where git is signed in.
+- **The file's own commands can fetch from githost,** such as a private submodule: git is signed in for them as it is
+  outside. That needs a setup githost [runs by itself](#whose-repositories-its-applied-from), and files that are as the
+  default branch has them. Otherwise `devcontainer up` says why git isn't signed in, and goes on. For a command of your
+  own, ask with `devcontainer exec --githost-git`. The image's build is never signed in, and git older than 2.31 can't be.
 - **With a Compose file,** `devcontainer exec` runs in the file's `service`, where the others are known by their names.
 - **After a sleep,** what Docker had is gone with the rest of the disk, a database's data included, and the agent runs
   `devcontainer up` again. Keep what fills the database in the repository, such as a script that adds test data. In a

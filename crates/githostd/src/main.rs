@@ -741,6 +741,8 @@ fn internal(cmd: &str, mut args: Vec<String>) {
             };
             std::process::exit(helper::token(&s, &n));
         }
+        #[cfg(unix)]
+        "devcontainer" => std::process::exit(githostd::devcontainer_up::run(&args)),
         // Docker on a machine of githost's, as root, until it ends (docker.sh). Its user is 1000 in
         // every image (Dockerfile).
         #[cfg(unix)]

@@ -24,6 +24,8 @@ pub mod clones;
 pub mod commit;
 pub mod config;
 pub mod devcontainer;
+#[cfg(unix)]
+pub mod devcontainer_up;
 pub mod disk;
 pub mod disk_save;
 pub mod door_bridge;
