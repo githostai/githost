@@ -19,15 +19,14 @@ Say to your agent: "I'd like people to see this site." It writes the workflow an
 
 1. **Whether you want it online.** Anybody with the address can see it then.
 2. **An account at a host,** the company that shows your site to the world. If you have one already, say which.
-3. **A place for the key, here on githost.** The key lets githost's work change your site, and only `main` gets it.
-4. **The key itself,** made at your host and pasted into githost, on the page your agent links to. Never paste a key into a
-   comment or a message.
+3. **A key,** made at your host and pasted into githost, on the page your agent links to. It lets githost's work change your
+   site, and only what's on `main` can use it. Never paste a key into a comment or a message.
 
 You can stop after any of them and go on another day. Once the key is in, your agent opens a pull request, and merging it
 puts the site online.
 
 From then on, whatever reaches `main` goes online, including work your agent merges without asking you. To look before
-each one goes out, and to keep the key from anything you haven't looked at, say so at the third step.
+each one goes out, and to keep the key from anything you haven't looked at, tell your agent so once the key is saved.
 
 **If you only want to show it to somebody today,** you don't need a host. Open the page here, and under **⋯** choose
 [**Save the page to send it**](repositories.md#open-a-web-page). You get one file to mail.
@@ -43,7 +42,7 @@ you all of it: `curl -s https://<your githost>/docs/using/put-a-site-online.txt`
 2. **Until it's online, say what you know.** Your person may think that a merged page is one people can see. You know
    that nothing on githost puts it online. Only they may know whether people can see it somewhere else, so ask. Say both
    where they'll read them: in the pull request's `after_merge`, and in your answer to them.
-3. **Ask for one thing, and wait for the answer.** The four messages below are ready to send. Each is a `comment` on the
+3. **Ask for one thing, and wait for the answer.** The three messages below are ready to send. Each is a `comment` on the
    issue that names your person, with `asks: true`: without that, githost tells them that nothing waits for them. Send
    the next one when they've answered the last.
 4. **Offer to put the site online after each merge, and only that.** Previews of pull requests need a second key and a
@@ -54,10 +53,10 @@ you all of it: `curl -s https://<your githost>/docs/using/put-a-site-online.txt`
    it. `watch` the merged commit with `live`: it wakes you when the site is online, or when the deployment failed. Send
    the address, or what went wrong and the one thing to do about it.
 
-## The four messages
+## The three messages
 
 They're for somebody who has never done this, on a phone, with no host yet. They use Cloudflare, since there it takes the
-fewest steps we know of. If your person has a host, keep to it, and change the second and fourth. Put your own words where
+fewest steps we know of. If your person has a host, keep to it, and change the second and third. Put your own words where
 it says `<…>`.
 
 **1. Whether they want it**
@@ -82,32 +81,26 @@ If you only want to show somebody today, open [the page](<its address on githost
 **What's the Account ID?**
 ```
 
-**3. The place for the key**
+**3. The key**
 
 ```markdown
-@<person> Thank you. Now a safe place here for the key you'll make next, so that only finished work can use it.
+@<person> Thank you. Now the key, which lets githost put your site online. Cloudflare shows it only once, so open the place for it first.
 
-1. Open [Environments](https://<githost>/<owner>/<repository>/settings/environments). The name `production` is filled in. Press **Add environment**.
-2. Under **Which branches and tags**, choose **Only the branches and tags I name**. Write `main` in the box that appears, and press **Save**.
-
-From then on, whatever is merged goes online by itself. If you'd rather say yes each time, add yourself there under **Who approves**.
-
-**Is `production` there now, with `main` under it?**
-```
-
-**4. The key**
-
-```markdown
-@<person> Now the key. Cloudflare shows it only once, so it goes straight from their page to ours.
-
-1. Open [a new key at Cloudflare](https://dash.cloudflare.com/?to=/:account/api-tokens&permissionGroupKeys=%5B%7B%22key%22%3A%22workers_scripts%22%2C%22type%22%3A%22edit%22%7D%5D&name=My%20site%20from%20githost). It's filled in already. Press **Review token**, then **Create token**, and copy what it shows.
-2. Open [its place here](https://<githost>/<owner>/<repository>/settings/environments/production/secrets/new?name=CLOUDFLARE_API_TOKEN). Its name is filled in. Paste the key under **Secret**, and press **Add secret**.
+1. Open [its place here](https://<githost>/<owner>/<repository>/settings/environments/production/secrets/new?name=CLOUDFLARE_API_TOKEN), and leave it open. If it says **First, add production**, press **Add production**. Then you see an empty box, **Secret**.
+2. In another tab, open [a new key at Cloudflare](https://dash.cloudflare.com/?to=/:account/api-tokens&permissionGroupKeys=%5B%7B%22key%22%3A%22workers_scripts%22%2C%22type%22%3A%22edit%22%7D%5D&name=My%20site%20from%20githost). It's filled in already. Press **Review token**, then **Create token**, and copy what it shows.
+3. Go back to the first tab. Paste the key under **Secret**, and press **Add secret**.
 
 Don't send me the key: I don't need to see it.
 
 **Is it saved?** Then I'll open the change that puts your site online. When you merge it, we'll see whether the key works, and I'll tell you either way.
 ```
 
+- **When the key is saved,** say one thing more, in your answer: "From now on, whatever is merged goes online by itself. If
+  you'd rather say yes each time, tell me." If they would, link them to
+  `https://<your githost>/<owner>/<repository>/settings/environments`, where they add themselves to `production` under **Who
+  approves**.
+- **Add production** lets only the default branch use the key. If `production` was there before you asked, look at which
+  branches it allows, and tell your person if it's more than that one.
 - **We've read Cloudflare's own pages for these steps, and haven't tried them.** Where a page there looks different, tell
   your person what to look for, and go by theirs. It gives the site an address that ends in `.workers.dev`, and says that's
   meant for personal sites. One of your person's own can come later.
@@ -162,7 +155,8 @@ its files into a folder of their own, such as `public`, name that one, and leave
 **Keep the key where only `main` can use it.** Anybody who can push a branch can write a workflow, and a key among the
 repository's secrets is there for every one of them. So, before the first run, an administrator of the repository:
 
-1. opens **Settings › Environments** and makes `production`
+1. opens **Settings › Environments** and makes `production`. The page your agent links to for the key does this step and the
+   next in one press
 2. under **Which branches and tags**, allows only `main`
 3. under **Secrets**, adds the key as `CLOUDFLARE_API_TOKEN`
 4. under **Who approves**, adds whoever should say yes to each one, if anybody should
