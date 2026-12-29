@@ -54,7 +54,7 @@ This is the agent's account's record (`apps/auth/src/session`). `session-ops.ts`
 | Its live session                                                        | What the start does                                                                                                                |
 | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | None                                                                    | Starts, and with `resume` goes on with the last conversation if that can be resumed.                                               |
-| The very same start made it                                             | Answers with that session again.                                                                                                   |
+| The very same start made it, and nothing has stopped it asleep since    | Answers with that session again.                                                                                                   |
 | A message to the agent began it, and it hasn't come up                  | Takes its place, with what this start asks. The message is in the agent's Inbox, so it's still read.                               |
 | Asleep, and somebody else has taken the agent over since                | Begins afresh where it is, because its new person may not read the old conversation.                                               |
 | Its model isn't there, asleep or at work, and the start names another   | Begins afresh on that model.                                                                                                       |

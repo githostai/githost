@@ -2544,7 +2544,8 @@ const tookItsMachine = (cause: string | null | undefined): boolean =>
  * (2 calls), and whether the starter may have a role's guide is asked of its program (2).
  *
  * The same start asked again by the same caller while its session is live answers that session
- * (200), so a client that lost the answer can ask again; another start is busy (409).
+ * (200), so a client that lost the answer can ask again, unless something has stopped it asleep since;
+ * another start is busy (409).
  *
  * A suspended agent isn't started (409 `suspended`, naming who suspended it and when): its
  * suspension is lifted first (DELETE /stop), as its own act. A suspension that comes while this
@@ -2572,7 +2573,13 @@ async function startSession(
       : undefined;
   const key = await startKey(by, body);
   const live = SessionSql.selectLive(context.sql, context.entity.accountId);
-  const again = startedAgain(access, key, live);
+  // Something has stopped that session since: whoever asks again wants it going, so it's a start as any (githost#1186).
+  // Woken for that already, as by a button pressed twice, it isn't woken and told the same words once more.
+  const stopped =
+    live !== undefined &&
+    Session.stoppedAsleep(live) &&
+    (live.wokenAt === null || live.wokenAt < live.since);
+  const again = stopped ? undefined : startedAgain(access, key, live);
   if (again !== undefined) return again;
   const budget = await BudgetSpendOps.standing(context, access.rid);
   // What a start by hand alone does. Anything else is decided in startAs, once it's known that it may start.
