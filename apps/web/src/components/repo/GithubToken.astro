@@ -22,7 +22,9 @@ const { open, why, sooner = false } = Astro.props;
     <p class="gt-p">{sooner ? "With a key of yours, GitHub counts what is asked as yours, so you don\'t wait for githost. GitHub calls it a token." : "githost needs a key from you to read a private project. GitHub calls it a token."}</p>
     <ol class="gt-steps">
       <li><a href={GITHUB_TOKEN_FORM} target="_blank" rel="noopener">Open GitHub's form</a>. What the token may do is filled in already: it can read, and change nothing.</li>
-      <li>Under <strong>Repository access</strong>, choose <strong>Only select repositories</strong> and this project.</li>
+      {sooner
+        ? <li>Under <strong>Repository access</strong>, leave <strong>Public repositories</strong> chosen. For a private project, choose <strong>Only select repositories</strong> and the project.</li>
+        : <li>Under <strong>Repository access</strong>, choose <strong>Only select repositories</strong> and this project.</li>}
       <li>Press <strong>Generate token</strong>, copy it, and paste it here.</li>
     </ol>
     <div class="field">
