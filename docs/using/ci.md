@@ -90,7 +90,7 @@ pull request. Someone the rule lets past goes through, and the push tells them w
 skipped, as GitHub's does; Activity shows the push as bypassing the branch's rule.
 
 A new rule also asks for a pull request with one approval, and nobody can approve their own. If you
-work alone, set **How a change gets in** to _A pull request, no approval needed_, or nothing will merge.
+work alone, set **A change lands by** to _A pull request, no approval needed_, or nothing will merge.
 
 ## Report your own check
 

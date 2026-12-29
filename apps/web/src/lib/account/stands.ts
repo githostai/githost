@@ -45,6 +45,9 @@ export interface AccountRead {
   readonly wakingSince: number | null;
   /** Somebody it answers to has written to it since its goal went idle; undefined where the page doesn't know. */
   readonly writtenSince: boolean | undefined;
+  /** Whether an agent below it is at work, and whether it has yet to read its goal; undefined where the page doesn't know. */
+  readonly teamWorks: boolean | undefined;
+  readonly unread: boolean | undefined;
   /** Whoever answers for it, by login: whose answer a question open in its session waits for. */
   readonly person: string | null;
   readonly viewer: string;
@@ -250,6 +253,8 @@ export function accountFacts(a: AccountRead): StandingFacts<string> {
       a.sessions === null ? undefined : (live?.unheardSince ?? null),
     writtenSince: a.writtenSince,
     waits: waitsOf(a),
+    teamWorks: a.teamWorks,
+    unread: a.unread,
   };
 }
 

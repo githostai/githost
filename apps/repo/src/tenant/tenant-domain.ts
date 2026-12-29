@@ -2858,6 +2858,7 @@ class TenantDomain extends DurableObject<Env> {
           reader === null || StatusOps.lacksForWords(access).length === 0;
         const agents: Feed.AgentsNowAnswer["agents"][number][] = [];
         const refused: number[] = [];
+        const teamWorksOf = ListingOps.teamsLooked(context.sql);
         for (const agentId of ids) {
           try {
             StatusOps.requireAgent(access, agentId);
@@ -2867,7 +2868,9 @@ class TenantDomain extends DurableObject<Env> {
             refused.push(agentId);
             continue;
           }
-          agents.push(FeedOps.agentNow(context, agentId, reader, words));
+          agents.push(
+            FeedOps.agentNow(context, agentId, reader, words, teamWorksOf),
+          );
         }
         return json({ agents, refused } satisfies Feed.AgentsNowAnswer);
       }

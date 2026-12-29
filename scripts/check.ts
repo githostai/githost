@@ -32,8 +32,9 @@
 // What it can't see: a test that reaches a changed route over HTTP and neither imports it nor quotes it, and the suites
 // that serve githost, though it names one that quotes a removed sentence, and at its end each one the change edits. Every suite runs on main (`gate.ts --all`), which finds those; a red there is fixed on main.
 // --list says what would run. --no-tests runs no test at all, guards included: whoever asks chose their own, and
-// main's run has the rest. For a migration it says which guards to run by hand. --types checks the types and
-// nothing else, .astro files aside: what a merge of main into a checked change can break. --quick is the steps that take seconds.
+// main's run has the rest. For a migration it says which guards to run by hand. --types checks the types,
+// .astro files aside, and runs the tests that only read source: what a merge of main into a checked change, or a last line
+// added after its check, can break (a page's :global( landed so, 2026-12-29). --quick is the steps that take seconds.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, globSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -572,7 +573,7 @@ if (
 // (2026-12-20). The whole check has it, and main's run of every suite.
 const soon = steps.filter((s) => s.name !== "types-pages");
 const wanted = args.includes("--types")
-  ? soon.filter((s) => /^(?:astro-)?types/.test(s.name))
+  ? soon.filter((s) => /^(?:(?:astro-)?types|reads)/.test(s.name))
   : args.includes("--quick")
     ? soon.filter((s) =>
         /^(?:scans|format|lint|astro-types|answers|reads|types)/.test(s.name),
@@ -640,7 +641,9 @@ for (const { name, cmd } of wanted) {
 }
 // A part that passed never reads as the whole check: --quick's line stands in a log while the tests are still to come.
 const passed = args.includes("--types")
-  ? "the types passed, and nothing else has run"
+  ? READS.length > 0
+    ? "the types and the tests that only read source passed, and nothing else has run"
+    : "the types passed, and nothing else has run"
   : args.includes("--quick")
     ? "the quick steps passed, and the rest of the tests are still to run"
     : noTests

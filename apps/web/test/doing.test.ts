@@ -57,6 +57,8 @@ const stands = (
       cause: null,
       until: null,
       waits: null,
+      teamWorks: null,
+      unread: false,
       ...more,
     },
     ADA.id,

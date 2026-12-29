@@ -2172,8 +2172,8 @@ const TENANT_ROUTES: readonly Route[] = [
     // the owners, about 5 rows), and for a reader who doesn't, its status's scope and their standing
     // on the repositories the page's words name (listing/words-ops.ts). 939 read for a member and 508
     // for an owner, on a page of 100 statuses each naming three repositories (listing-words.test.ts).
-    // With the caller's conversation, whether anybody below one that's idle is at work: at most TEAMS_LISTED of them, TEAM_LOOK + 2 rows each.
-    rows: { read: 1_740, written: 15 },
+    // With the caller's conversation, whether anybody below one that's idle is at work: a row each, and at most TEAMS_LISTED of those with a team, TEAM_LOOK + 2 rows each.
+    rows: { read: 1_840, written: 15 },
   },
   {
     aspect: "listing",
@@ -2371,8 +2371,9 @@ const TENANT_ROUTES: readonly Route[] = [
     summary:
       "Where each of ?ids= (at most 50) stands now, its newest session's run as kept, or null when none is known, whether it waits for a place among its owner's agents at once, what it last said, when it last did something and its goal, for whoever reads its statuses: itself, its chain, the Tenant's owners (StatusOps.requireAgent). One it may not read is in `refused`, never shown as no session.",
     // A page of 50: whose agent it is, its listing row, its newest run and its newest event, a row or two each.
-    // Measured 5 R an agent in all (listing.test.ts).
-    rows: { read: 10 + 50 * 8, written: 0 },
+    // Measured 5 R an agent in all (listing.test.ts). Then, of those that stopped with their goal not done, whether anybody is
+    // below, a row each, and whether any of those is at work, for the first TEAMS_LISTED that have a team: TEAM_LOOK + 2 each.
+    rows: { read: 10 + 50 * 8 + 50 + 20 * 32, written: 0 },
   },
   // reviews
   {
