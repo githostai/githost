@@ -35,10 +35,7 @@ with **Contents** and **Workflows** set to read and write. If it has only Conten
 whose workflow files it can't add, and says so. Push again with a token that has both, and the rest arrive
 ([Tokens](../using/access.md#personal-access-tokens-pats)).
 
-One push can be at most 100 MB. A push over that fails with `HTTP 413`, and git may then print
-`Everything up-to-date`, which is wrong: nothing arrived. Bring a larger history as an
-[import](../using/repositories.md#imports), which goes up in parts. githost opens a repository of
-[up to about 15 GB of history](../using/repositories.md#how-large-a-repository-can-be).
+githost opens a repository of [up to about 15 GB of history](../using/repositories.md#how-large-a-repository-can-be).
 
 The default branch is `main` if you pushed one, otherwise `master`, otherwise the first branch that
 arrived. If yours is another, choose it under **Settings**, in **General**. Or use the API, with a token that also has
@@ -48,6 +45,49 @@ arrived. If yours is another, choose it under **Settings**, in **General**. Or u
 curl -s -X PATCH -H "Authorization: Bearer $TOKEN" \
   https://git.example.com/api/v3/repos/<owner>/<name> -d '{"default_branch": "develop"}'
 ```
+
+### Clones that still point at GitHub
+
+git works here over HTTPS only. githost has no SSH, so an address such as `git@github.com:<owner>/<name>.git` has to change. In a
+clone you have already:
+
+```sh
+git remote set-url origin https://git.example.com/<owner>/<name>.git
+```
+
+Where many clones, submodules or scripts still name GitHub, two lines on a computer send them all here instead:
+
+```sh
+git config --global --add url."https://git.example.com/<owner>/".insteadOf "git@github.com:<old owner>/"
+git config --global --add url."https://git.example.com/<owner>/".insteadOf "ssh://git@github.com/<old owner>/"
+```
+
+They redirect every repository of that owner, including any you haven't brought here, which then aren't found. To undo them,
+run `git config --global --remove-section url."https://git.example.com/<owner>/"`.
+
+Where a server used a **deploy key** to read a repository, make a
+[token limited to that repository](../using/access.md#personal-access-tokens-pats), with **Contents** set to read-only.
+
+### A history over 100 MB
+
+One push can be at most 100 MB. A push over that fails with `HTTP 413`, and git may then print
+`Everything up-to-date`, which is wrong: nothing arrived.
+
+Push it in parts, older commits first, since each push sends only what isn't here yet. This sends 1,000 commits of `main`
+at a time, then the rest:
+
+```sh
+URL=https://git.example.com/<owner>/<name>.git
+git rev-list --reverse --first-parent main | awk 'NR % 1000 == 0' |
+  while read -r commit; do git push "$URL" "${commit}:refs/heads/main" </dev/null; done
+git push "$URL" "refs/heads/*:refs/heads/*" "refs/tags/*:refs/tags/*"
+```
+
+If one part is still too large, use a smaller number than 1000, and it goes on from what arrived. A commit that's over
+100 MB by itself needs an [import](../using/repositories.md#imports), which goes up in parts whatever is in it.
+
+Each push starts the workflows that run on a push to `main`, as they were at that commit. If you don't want that,
+[turn them off here](../using/ci.md#turn-a-workflow-off) after the first one.
 
 ### Its issues, pull requests and releases
 
@@ -121,7 +161,9 @@ What that means for each way a site goes online:
 
 - **A host that watches your repository on GitHub,** such as Vercel, Netlify or Cloudflare, goes on watching it there, and
   hears of each merge through the mirror. It doesn't hear of pull requests here, so it makes no previews of them.
-- **GitHub Pages** goes on serving what's on GitHub. githost has nothing like it yet.
+- **GitHub Pages** goes on serving what's on GitHub. githost has nothing like it yet. The workflow that publishes there came
+  here too, and the job in it that uses GitHub's Pages actions fails before it starts and says so.
+  [Turn the workflow off here](../using/ci.md#turn-a-workflow-off).
 - **A workflow that deploys** goes on running on GitHub, with its secrets there. It came here along with your files too, and
   its secrets didn't, so here it runs without them and usually fails. [Turn it off here](../using/ci.md#turn-a-workflow-off) while the
   mirror is on. Don't add its secrets here, or both would put the site online.
@@ -160,7 +202,12 @@ merging a site like that on GitHub.
 - **Actions.** Your workflow files stay where they are, and most run as they are: published actions,
   Docker, `container:` and `services:` among them. Jobs run on x86 Linux, on Ubuntu 24.04 with its
   own set of tools, so a job may install what it needs in a step
-  ([workflow files](../using/ci.md#workflow-files-the-supported-subset)).
+  ([workflow files](../using/ci.md#workflow-files-the-supported-subset)). Three things to expect on the first runs:
+  - **Every branch you push starts the workflows that run on a push to it,** old branches too. A push of more than three tags
+    starts none for its tags.
+  - **Secrets don't come.** Set them again under **Settings**. A job that fails names the ones with no value here.
+  - **A job that asks for the old name is skipped.** If its `if:` compares `github.repository` or
+    `github.repository_owner` with your name on GitHub, change it to the one here.
 - **A pull request's checks run on its own commit,** not on a merge with the base.
 - **Branches and commits made over REST** work as they do on GitHub (`git/refs`, `git/trees`,
   `git/commits`), so bots and release tools can make theirs that way. Moving a branch counts as a push:

@@ -340,6 +340,7 @@ const SIGN_IN: Service.SignInInfo = {
   providers: [],
   claimOpen: false,
   machines: true,
+  runner: null,
   // A host with plans, billing and machines, as githost's own is: Settings lists Billing.
   plans: [
     {
@@ -482,10 +483,11 @@ void describe("server rendering", () => {
     const html = await res.text();
     // identify, the unread count; what's ready for her (her Inbox, her computers' questions in it), when she was last caught up, whose
     // agents she answers for; each owner's words and totals, and the owners' names (lib/home/read.ts);
-    // the people named; the titles of what their goals name, in one (githost#157). Fixed, however many agents or pull
+    // the people named; the titles of what their goals name, in one (githost#157); her computers, since the newest
+    // githost-runner is one nobody should stay behind (githost#1177). Fixed, however many agents, computers or pull
     // requests: well inside web's budget.
     const used = Number(res.headers.get("x-githost-web-subrequests"));
-    assert.ok(used > 0 && used <= 18, `Home made ${String(used)} subrequests`);
+    assert.ok(used > 0 && used <= 19, `Home made ${String(used)} subrequests`);
     const section = (id: string) =>
       html.split(`id="${id}"`)[1]?.split("</section>")[0] ?? "";
     // No issue her agents are on is in a Project, so the goals of those she leads come after what

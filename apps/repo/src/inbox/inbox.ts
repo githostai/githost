@@ -1179,6 +1179,15 @@ interface ReadyAsk {
    * without it. Read or not, until they write there (asks.ts awaited).
    */
   readonly asks: boolean;
+  /** Others whose questions wait there too, and since when, the newest first (githost#1162): `by` asked last. Their words, where they're kept, are in `mentions`. Absent for none. */
+  readonly others?:
+    | readonly {
+        readonly by: number;
+        readonly at: number;
+        /** Which comment, review comment or review it's in, where the slot says. */
+        readonly wrote?: ReadyMention["wrote"] | undefined;
+      }[]
+    | undefined;
   /** A review they gave, asked for again because the pull request's author replied to it (slots-ops.ts answered). */
   readonly replied?: true | undefined;
   /** What an agent asks to be allowed, for a `permission`; null for any other kind. */

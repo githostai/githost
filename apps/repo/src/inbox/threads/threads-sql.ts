@@ -87,11 +87,13 @@ const WAITS =
 const ONLY_ASSIGNED = "(t.reason = 'assign' AND s.ask IS NULL)";
 
 /**
- * Whose question still waits on the owner's answer, by account id, where that's what's asked (its `answer` facet, as
+ * Whose question still waits on the owner's answer, by account id, where that's what's asked: whoever the thread says did
+ * something last, where theirs is among those behind (asks.ts BEHIND), or else the newest's (its `answer` facet, as
  * asks.ts reads it); null where nobody's does, or it was asked before slots kept who.
  */
 const AWAITED_BY =
-  "CASE WHEN s.ask = 'mention' AND json_extract(s.now_facets, '$.answer[0]') <> '' THEN json_extract(s.now_facets, '$.answer[3]') END";
+  "CASE WHEN s.ask = 'mention' AND json_extract(s.now_facets, '$.answer[0]') <> '' THEN " +
+  "COALESCE(json_extract(s.now_facets, '$.\"answer:' || json_extract(t.actor, '$.accountId') || '\"[3]'), json_extract(s.now_facets, '$.answer[3]')) END";
 
 /** A thread's columns, and its slot's, without the FROM. */
 const SELECTED =

@@ -44,6 +44,7 @@ import * as Me from "@githost/rest/me";
 import * as Plans from "@githost/rest/plans";
 import * as AgentsRest from "@githost/rest/agents";
 import * as HomeRest from "@githost/rest/home";
+import * as IssueSpendRest from "@githost/rest/issue-spend";
 import * as SpentRest from "@githost/rest/spent";
 import * as DeletedProjects from "../src/rest/deleted-projects-ops.ts";
 import * as DeletedRest from "@githost/rest/deleted";
@@ -339,7 +340,9 @@ const SHA_ = "e".repeat(40);
 
 /** A route of the deployments area: deployments, their statuses and environments. */
 const deploymentsRoute = (path: string): boolean =>
-  /\/repos\/:owner\/:repo\/(deployments|environments)/.test(path);
+  /\/(repos\/:owner\/:repo|repositories\/:id)\/(deployments|environments)/.test(
+    path,
+  );
 
 /** A route of the webhooks area. */
 const hooksRoute = (path: string): boolean =>
@@ -1123,6 +1126,66 @@ const DEPLOYMENT_CALLS: readonly (readonly [
     "DELETE",
     R_ + "/environments/:environment_name/secrets/:secret_name",
     PIN_ + "/environments/production/secrets/TOKEN",
+    undefined,
+  ],
+  [
+    "GET",
+    R_ + "/environments/:environment_name/variables",
+    PIN_ + "/environments/production/variables",
+    undefined,
+  ],
+  [
+    "POST",
+    R_ + "/environments/:environment_name/variables",
+    PIN_ + "/environments/production/variables",
+    { name: "REGION", value: "eu" },
+  ],
+  [
+    "GET",
+    R_ + "/environments/:environment_name/variables/:name",
+    PIN_ + "/environments/production/variables/REGION",
+    undefined,
+  ],
+  [
+    "PATCH",
+    R_ + "/environments/:environment_name/variables/:name",
+    PIN_ + "/environments/production/variables/REGION",
+    { value: "us" },
+  ],
+  [
+    "DELETE",
+    R_ + "/environments/:environment_name/variables/:name",
+    PIN_ + "/environments/production/variables/REGION",
+    undefined,
+  ],
+  [
+    "GET",
+    "/api/v3/repositories/:id/environments/:environment_name/variables",
+    "/api/v3/repositories/501/environments/production/variables",
+    undefined,
+  ],
+  [
+    "POST",
+    "/api/v3/repositories/:id/environments/:environment_name/variables",
+    "/api/v3/repositories/501/environments/production/variables",
+    { name: "REGION", value: "eu" },
+  ],
+  [
+    "GET",
+    "/api/v3/repositories/:id/environments/:environment_name/variables/:name",
+    "/api/v3/repositories/501/environments/production/variables/REGION",
+    undefined,
+  ],
+  [
+    "PATCH",
+    "/api/v3/repositories/:id/environments/:environment_name/variables/:name",
+    "/api/v3/repositories/501/environments/production/variables/REGION",
+    { value: "us" },
+  ],
+  [
+    "DELETE",
+    "/api/v3/repositories/:id/environments/:environment_name/variables/:name",
+    "/api/v3/repositories/501/environments/production/variables/REGION",
     undefined,
   ],
   [
@@ -2070,6 +2133,7 @@ const ISSUE_CALLS: readonly (readonly [string, string, string, unknown])[] = [
   ],
   ["DELETE", R_ + "/issues/:number/lock", PIN_ + "/issues/1/lock", undefined],
   ["GET", R_ + "/issues/:number/events", PIN_ + "/issues/1/events", undefined],
+  ["GET", R_ + "/issues/:number/spend", PIN_ + "/issues/1/spend", undefined],
   [
     "GET",
     R_ + "/issues/:number/timeline",
@@ -6556,7 +6620,7 @@ describe("each route's subrequest bound", () => {
     expect(
       Object.fromEntries(
         REST_ROUTES.filter((r) => deploymentsRoute(r.path)).map((r) => [
-          r.method + " " + r.path.slice(P.length),
+          r.method + " " + r.path.replace(P, ""),
           r.subrequests,
         ]),
       ),
@@ -6595,6 +6659,22 @@ describe("each route's subrequest bound", () => {
       "GET /environments/:environment_name/secrets/:secret_name": CALLER + 2,
       "PUT /environments/:environment_name/secrets/:secret_name": CALLER + 2,
       "DELETE /environments/:environment_name/secrets/:secret_name": CALLER + 2,
+      "GET /environments/:environment_name/variables": CALLER + 2,
+      "POST /environments/:environment_name/variables": CALLER + 2,
+      "GET /environments/:environment_name/variables/:name": CALLER + 2,
+      "PATCH /environments/:environment_name/variables/:name": CALLER + 2,
+      "DELETE /environments/:environment_name/variables/:name": CALLER + 2,
+      // The same five by the repository's id.
+      "GET /api/v3/repositories/:id/environments/:environment_name/variables":
+        CALLER + 2,
+      "POST /api/v3/repositories/:id/environments/:environment_name/variables":
+        CALLER + 2,
+      "GET /api/v3/repositories/:id/environments/:environment_name/variables/:name":
+        CALLER + 2,
+      "PATCH /api/v3/repositories/:id/environments/:environment_name/variables/:name":
+        CALLER + 2,
+      "DELETE /api/v3/repositories/:id/environments/:environment_name/variables/:name":
+        CALLER + 2,
     });
     expect(
       Object.fromEntries(
@@ -6803,6 +6883,8 @@ describe("each route's subrequest bound", () => {
         CALLER + Issues.BOUNDS.lockIssue,
       "GET /api/v3/repos/:owner/:repo/issues/:number/events":
         CALLER + Issues.BOUNDS.listEvents,
+      "GET /api/v3/repos/:owner/:repo/issues/:number/spend":
+        CALLER + IssueSpendRest.BOUNDS.issueSpend,
       "GET /api/v3/repos/:owner/:repo/issues/:number/timeline":
         CALLER + Issues.BOUNDS.listTimeline,
       "GET /api/v3/repos/:owner/:repo/labels":

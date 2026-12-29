@@ -355,6 +355,14 @@ const askLine = (kind: string, repo: string | null, a: ReadyItem): string =>
       ? ""
       : ", by " + a.by
     : "\n  " + (a.mention.author ?? "Someone") + ": " + a.mention.quote) +
+  a.also_asking
+    .map(
+      (o) =>
+        "\n  " +
+        (o.by ?? "Someone") +
+        (o.quote === null ? " asks something there too" : ": " + o.quote),
+    )
+    .join("") +
   "\n  " +
   a.subject.html_url;
 
@@ -455,6 +463,7 @@ const waitingForMe: Tool = {
         since: ask.ready_since,
         by: ask.by,
         mention: ask.mention,
+        also_asking: ask.also_asking,
       })),
     );
     const lines = [
