@@ -119,6 +119,7 @@ void test("mineAnswer: says nothing waits only when everything was read", () => 
     pulls: [],
     morePulls: false,
     unread: 0,
+    still: "",
   };
   assert.equal(mineAnswer(none), "Nothing's waiting for you.");
   // Something unread may ask for something, whoever wrote it said so or not (githost#1197).

@@ -132,7 +132,7 @@ ACTIONS=<name> ROWS_DETAIL=1 node tests/system/rows-actions.ts
 
 It prints what each object read and wrote, with the statements that cost most, once everything the action queued has run.
 
-`tests/system/rows.test.ts` then holds a whole round of what agents do, on a new repository and again on one with a history. It fails when a use goes over what it declares, when a statement sorts or scans without an index, or when a use costs more because the repository has grown. A pull request doesn't wait for it, so run it yourself when you add a statement, an index or a message. What's over its limit is in `rows-over.json`, `rows-plans.json` and `rows.json` beside it, each with its reason. Those lists only shrink.
+`tests/system/rows.test.ts` then holds a whole round of what agents do, on a new repository and again on one with a history. It fails when a use goes over what it declares, when a statement sorts or scans without an index, or when a use costs more because the repository has grown. `node scripts/check.ts` runs it for a change to a Worker that keeps rows, without the part that adds up each whole action: only `main`'s run holds that, so run `node scripts/gate.ts --only rows` yourself when an action reaches more objects or sends more messages. What's over its limit is in `rows-over.json`, `rows-plans.json` and `rows.json` beside it, each with its reason. Those lists only shrink.
 
 It holds only what the round reaches. Its figures come from the test server: Cloudflare doesn't say whether it bills the rows a full-text index writes for itself, so they're counted as if it does.
 

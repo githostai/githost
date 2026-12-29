@@ -556,6 +556,21 @@ export function holdCeilings(
     .map(formatFinding);
 }
 
+/**
+ * What a test says of the uses over their ceilings (holdCeilings' lines): them, and what to do. The one
+ * who meets it is usually sure of their change, and a bare "69 of 68" asks to be raised by one.
+ */
+export function overCeilings(over: readonly string[]): string {
+  return [
+    "rows over their ceilings:",
+    ...over,
+    "What to do: see whether your change made the use read or write more, and whether it has to. If it does, measure the use where it",
+    "costs most (every optional part present, as many items as it may be sent): one run here may not be its worst. Then raise its `rows`",
+    "in routes.ts, or in its message's policy, to that figure, with the reason beside it, if the extra rows are few and don't grow with what's",
+    'stored. If they grow, bound them. How to measure one: docs/contributing/storage.md, "Declaring and measuring them".',
+  ].join("\n");
+}
+
 /** Whether a use over its ceiling is within the figure `listed` (rows-over.json) gives it. */
 function withinListed(
   f: Finding,

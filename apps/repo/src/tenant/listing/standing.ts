@@ -275,4 +275,22 @@ function leavesTo(
 }
 
 export type { RowFacts as Row, Stands, WroteIn };
-export { factsOf, leavesTo, ofRow, restsOnThem, wroteTo };
+/**
+ * It's at work, or goes on by itself: in a turn, starting, or waiting for a time or for a command or agent of its own. One that
+ * waits for somebody's word isn't: two agents that each wait for the other move nothing (githost#1197).
+ */
+function atWork(r: RowFacts, now: number): boolean {
+  const s = ofRow(r, now);
+  switch (s.is) {
+    case "starting":
+    case "working":
+    case "goes-on":
+      return true;
+    case "waiting":
+      return s.until !== null || (s.waits !== null && s.waits.started !== null);
+    default:
+      return false;
+  }
+}
+
+export { atWork, factsOf, leavesTo, ofRow, restsOnThem, wroteTo };

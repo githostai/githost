@@ -118,13 +118,17 @@ export function mineAnswer(i: {
   readonly morePulls: boolean;
   /** On how many issues and pull requests something is unread for them: only they can tell whether it asks for something. */
   readonly unread: number;
+  /** What nobody has moved for an hour, in words (./still.ts stillWords); "" for nothing. */
+  readonly still: string;
 }): string | null {
   if (i.ready > 0 || i.pulls.some((p) => p.yours))
     return "Something's waiting for you.";
   if (i.readyUnread || i.morePulls) return null;
   // "Nothing's waiting" is what somebody puts their phone away on (githost#1197).
   return i.unread === 0
-    ? "Nothing's waiting for you."
+    ? i.still === ""
+      ? "Nothing's waiting for you."
+      : i.still
     : i.unread === 1
       ? "There's something you haven't read."
       : `There are ${String(i.unread)} things you haven't read.`;

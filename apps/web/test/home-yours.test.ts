@@ -128,7 +128,7 @@ void test("one whose question the reader has answered or closed doesn't say that
 });
 
 const leftOff: NonNullable<LedAgent["rests"]> = {
-  words: "Left off with its goal not done",
+  words: "Waits for you to check: it stopped",
   since: 7,
   happened: true,
   forReader: false,

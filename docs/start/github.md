@@ -20,8 +20,11 @@ branch and tag, then its issues, pull requests and releases.
 - **The code comes whole or not at all.** Until all of it has arrived and been checked, the repository has none of it, and takes no
   push. If the copy stops first, nothing half made is left behind, and you can have it try again.
 - **It can have up to 5,000 branches and tags.** One with more takes [git, from a computer](#with-git-from-a-computer). A project
-  larger than [githost can open](../using/repositories.md#how-large-a-repository-can-be) stops, and nothing of it is kept. We
-  haven't yet tried one of several gigabytes.
+  larger than [githost can open](../using/repositories.md#how-large-a-repository-can-be) stops, and nothing of it is kept.
+- **The code usually comes first and quickly; the rest depends on how many pull requests there are.** On githost.ai, the 115 MB of
+  excalidraw were here in under half a minute, and the 1.4 GB of kubernetes in a little over two. That's the largest we've tried.
+  GitHub answers only so many requests an hour, and githost asks for each pull request's reviews separately, so a project with
+  thousands of them can take hours. You can use the code meanwhile.
 - **Three projects come to an account at a time.** Start as many as you like: the rest wait their turn.
 - **No workflow runs because the code came.** They run from the next push here.
 - **When it's done, the page says what came and what's only on GitHub,** such as the wiki, discussions and files kept in Git LFS.

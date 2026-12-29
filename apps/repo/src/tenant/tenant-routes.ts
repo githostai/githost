@@ -2218,11 +2218,12 @@ const TENANT_ROUTES: readonly Route[] = [
     // The newest ASKED_SCAN on a goal the caller set, one row each by index, and at most MAX_LED of them listed as the led are (githost#1130).
     // To the person whose account it is, the 40 open pull requests whose wait began last, by index, whether each approved one is
     // queued, and for those approved within TO_MERGE_MS the row of each agent that opened or approved one, and their repositories, ranked (githost#1197).
+    // And as many whose wait began an hour ago or more, with the row of each agent they wait for.
     rows: {
       read:
         40 * 2 +
         40 +
-        40 * (4 + 4) +
+        2 * 40 * (4 + 4) +
         812 +
         40 +
         6 * 11 +
