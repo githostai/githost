@@ -27,13 +27,15 @@ function standsOf(
   row: Row,
   { id, kind }: ToolContext["principal"],
 ): StandsView | undefined {
-  // Its words withheld, what it waits for reads as nothing, which nobody said.
-  if (row.spendWithheld || row.statusWithheld) return undefined;
+  // Its words withheld, what it waits for reads as nothing, which nobody said. One on this issue has a goal, so none means
+  // that the caller's token doesn't read it.
+  if (row.spendWithheld || row.statusWithheld || row.held === null)
+    return undefined;
   const { who, ...stands } = Standing.ofRow(row, Date.now());
   return standsView(
     { ...stands, forYou: who === id, madeByYou: row.creatorId === id },
     kind === "agent",
-    row.held?.state === "says_done",
+    row.held.state === "says_done",
   );
 }
 
@@ -59,38 +61,43 @@ async function givenIn(
   }));
 }
 
+/** Those found, and whether a home couldn't be read, so that there may be more. */
+interface Given {
+  readonly agents: readonly GivenAgent[];
+  readonly unread: boolean;
+}
+
 /**
  * The agents given `issue` (`owner/name#12`), in the home of the repository's owner and in the caller's own, whose agents
- * may work on somebody else's. None from a home the caller is outside of; null where one couldn't be read, which isn't none.
+ * may work on somebody else's. None from a home the caller is outside of. One that can't be read doesn't hide the other's.
  */
 async function givenTo(
   ctx: ToolContext,
   ownerId: number,
   issue: string,
-): Promise<readonly GivenAgent[] | null> {
+): Promise<Given> {
   // An agent nobody owns any more has no home of its own to ask.
   const own =
     ctx.principal.kind === "agent" ? ctx.principal.owner : ctx.principal.id;
   const homes = [...new Set([ownerId, ...(own === null ? [] : [own])])];
-  try {
-    const found = await Promise.all(
-      homes.map((tenantId) =>
-        givenIn(ctx, tenantId, issue).catch((error: unknown) => {
-          if (
-            error instanceof HttpError &&
-            (error.status === 403 || error.status === 404)
-          )
-            return [];
-          throw error;
-        }),
-      ),
-    );
-    return found.flat();
-  } catch (error) {
-    console.error(failureLine("issue: the agents given it", error));
-    return null;
-  }
+  const found = await Promise.all(
+    homes.map((tenantId) =>
+      givenIn(ctx, tenantId, issue).catch((error: unknown) => {
+        if (
+          error instanceof HttpError &&
+          (error.status === 403 || error.status === 404)
+        )
+          return [];
+        console.error(failureLine("issue: the agents given it", error));
+        return null;
+      }),
+    ),
+  );
+  return {
+    agents: found.flatMap((agents) => agents ?? []),
+    unread: found.includes(null),
+  };
 }
 
 export { GIVEN_CALLS, givenTo };
-export type { GivenAgent };
+export type { Given };

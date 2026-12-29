@@ -4110,7 +4110,12 @@ describe("the issue tools", () => {
     expect(at(left.said, "agents", 0, "stands", "waits_for_you")).toBe(true);
     expect(at(left.said, "agents", 0, "stands", "says")).toMatch(/`send`$/);
     // Whoever may know it's on this and not what it says hears the first alone.
-    for (const less of [{ spendWithheld: true }, { statusWithheld: true }]) {
+    // A token that reads what anybody may of it, and not its goal, is told neither that it withholds anything.
+    for (const less of [
+      { spendWithheld: true },
+      { statusWithheld: true },
+      {},
+    ]) {
       const unsaid = await read(scout({ held: null, ...less }));
       expect(at(unsaid.said, "agents")).toEqual([{ agent: "mona/scout" }]);
       expect(at(unsaid.said, "issue", "not_at_work")).toEqual([
@@ -4123,6 +4128,24 @@ describe("the issue tools", () => {
     expect(at(outside.said, "agents_error")).toBeUndefined();
     const down = await read({ status: 503, body: { message: "down" } });
     expect(at(down.said, "agents_error")).toMatch(/couldn't be read just now/);
+    // One home that doesn't answer doesn't hide what the other said.
+    const half = fakeWorld({
+      repo: repoAnswer,
+      tenant: (s) =>
+        !s.path.startsWith("/agents/listing/given?")
+          ? tenantAnswer(s)
+          : s.name === "t101"
+            ? { status: 503, body: { message: "down" } }
+            : scout(),
+    });
+    const other = await callTool(half, half.accounts.person.token, "issue", {
+      // Another owner's, so the caller's own home is asked beside theirs.
+      repo: "hubot/kiosk",
+      number: 7,
+    });
+    const partly = at(other.body, "result", "structuredContent");
+    expect(at(partly, "agents", 0, "agent")).toBe("mona/scout");
+    expect(at(partly, "agents_error")).toMatch(/couldn't be read just now/);
     // A later part of it asks for none of this.
     expect((await read(scout(), { from: 1 })).asked).toEqual([]);
   });

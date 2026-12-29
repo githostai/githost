@@ -85,7 +85,7 @@ import {
   type Resolved,
   editedField,
 } from "./collab-kit.ts";
-import { GIVEN_CALLS, givenTo, type GivenAgent } from "./given-kit.ts";
+import { GIVEN_CALLS, givenTo, type Given } from "./given-kit.ts";
 import {
   READ,
   RUN,
@@ -847,19 +847,17 @@ async function saidOf(
 }
 
 /** Those given an issue, and how each stands, in the words `agents` has. */
-const givenView = (
-  given: readonly GivenAgent[] | null | undefined,
-): Record<string, unknown> =>
-  given === null
-    ? { agents_error: UNREAD }
-    : given === undefined || given.length === 0
-      ? {}
-      : {
-          agents: given.map(({ login, stands }) => ({
-            agent: login,
-            ...(stands === undefined ? {} : { stands }),
-          })),
-        };
+const givenView = (given: Given | undefined): Record<string, unknown> => ({
+  ...(given === undefined || given.agents.length === 0
+    ? {}
+    : {
+        agents: given.agents.map(({ login, stands }) => ({
+          agent: login,
+          ...(stands === undefined ? {} : { stands }),
+        })),
+      }),
+  ...(given?.unread === true ? { agents_error: UNREAD } : {}),
+});
 
 /** An issue's spend, each agent named: null where nothing the reader may see was spent on it. */
 async function spentOn(
@@ -901,7 +899,7 @@ const issue: Tool = {
   name: "issue",
   title: "Read an issue",
   description:
-    "An issue and its timeline: `agents`, whoever was given it and how each stands now, as `agents` says it; its state, assignees (`not_at_work`, as in `issues`) and labels, its parent and sub-issues and what it's blocked by and blocks (GitHub's; one in another repository by repository and number where you can read it, and counted as `not_shown` where you can't), its body, then its comments and events in order, with who wrote or did each. A comment that @-mentions agents says, as `mentioned`, when each heard it (`heard_at`, null until then; `stopped: true` where it won't until someone starts it again) and in which session: to its author all of them, to anyone else only their own agents. `session`, on the issue and on a comment, is the session an agent wrote it in, where you may open it. `pinned` is the comments somebody pinned to its top, oldest first: what was decided. Read them before you act, and where two disagree the later one holds; `from` is a comment's place in the timeline, and one cut short says `body_cut`. `statuses` is what each agent last said it was on here, in its own words, newest first: what one says it hasn't checked was a guess when it was written. `spent` is what agents spent on it, the largest first, in US dollars at list prices: only those whose budgets you may read, and `withheld` when others spent on it too (`total_usd` is null when only they did); left out when nothing was. `withheld` beside them names a permission your token lacks: a status that also names what it covers is left out. A long timeline answers its first and last 20 items and `total`; pass `from` (an offset) for the 50 from there. For what's new, pass `from_comment`, the number a delivery's link ends in: that comment and what came after it, without the issue's body. Reading it, whole or from an offset through its newest item, marks its notification read, if you have one.",
+    "An issue and its timeline: `agents`, whoever you may know was given it and how each stands now, as `agents` says it; its state, assignees (`not_at_work`, as in `issues`) and labels, its parent and sub-issues and what it's blocked by and blocks (GitHub's; one in another repository by repository and number where you can read it, and counted as `not_shown` where you can't), its body, then its comments and events in order, with who wrote or did each. A comment that @-mentions agents says, as `mentioned`, when each heard it (`heard_at`, null until then; `stopped: true` where it won't until someone starts it again) and in which session: to its author all of them, to anyone else only their own agents. `session`, on the issue and on a comment, is the session an agent wrote it in, where you may open it. `pinned` is the comments somebody pinned to its top, oldest first: what was decided. Read them before you act, and where two disagree the later one holds; `from` is a comment's place in the timeline, and one cut short says `body_cut`. `statuses` is what each agent last said it was on here, in its own words, newest first: what one says it hasn't checked was a guess when it was written. `spent` is what agents spent on it, the largest first, in US dollars at list prices: only those whose budgets you may read, and `withheld` when others spent on it too (`total_usd` is null when only they did); left out when nothing was. `withheld` beside them names a permission your token lacks: a status that also names what it covers is left out. A long timeline answers its first and last 20 items and `total`; pass `from` (an offset) for the 50 from there. For what's new, pass `from_comment`, the number a delivery's link ends in: that comment and what came after it, without the issue's body. Reading it, whole or from an offset through its newest item, marks its notification read, if you have one.",
   inputSchema: object(
     {
       repo: S.repo,
@@ -1088,7 +1086,7 @@ const issue: Tool = {
           pageOf(ctx, names, number, page.issue.isPull),
           page.quiet,
           new Set(
-            (given ?? []).flatMap((g) =>
+            (given?.agents ?? []).flatMap((g) =>
               g.stands === undefined ? [] : [g.agentId],
             ),
           ),
