@@ -200,10 +200,7 @@ interface CanAnswer {
    * can()'s check of `ref`, by the facts already read: the refusal thrown, or the pattern bypassed.
    * For a route that learns its ref after can() (asked without one), or asks about several.
    */
-  readonly on: (
-    ref: string,
-    how?: Pick<CanParams, "create">,
-  ) => string | null;
+  readonly on: (ref: string, how?: Pick<CanParams, "create">) => string | null;
   /**
    * The caller could push here: the write role, and contents:write on its token or job token (each it has).
    */
