@@ -42,11 +42,15 @@ import { stillWaiting } from "../lib/home/waiting";
 import { moveWords, onCard, orderShared, sharedWords, stillDays, type CardFacts, type OrderCard } from "../lib/home/order";
 import { accountPath, agentShown, bringPath, currentZone, issuePath, plural, projectsPath, pullsPath, relativeWords, repoPath, soonAt, searchPath, runnersPath } from "../lib/format";
 import { startProgramPath } from "../lib/start-program";
+import { notAhead } from "../lib/fetched-ahead";
 import { flash } from "../lib/page";
 import { STUCK_PAGE } from "../lib/stuck";
 import { STUCK_SAYS } from "@githost/lib/stuck-words";
 
 const { me, services } = Astro.locals;
+// Opening it begins a visit, so nobody's browser has it before they do. A stranger's begins none.
+const early = services.viewerId === null ? undefined : notAhead(Astro.request);
+if (early !== undefined) return early;
 const note = flash(Astro.url);
 
 // lib/home/read.ts: the open pull requests across every repository the viewer reads, held to
