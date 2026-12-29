@@ -16,6 +16,11 @@ on:
         required: false
         default: ""
         type: string
+      see:
+        description: Pages to look at once they're here, such as p-map/pull/48, with commas between.
+        required: false
+        default: ""
+        type: string
 permissions:
   contents: read
   issues: read
@@ -49,6 +54,7 @@ jobs:
         env:
           FROM: ${{ inputs.from }}
           ENDS: ${{ inputs.ends }}
+          SEE: ${{ inputs.see }}
           GITHUB_WALK_TOKEN: ${{ github.token }}
           SEED_TRIALS: "0"
           SEED_TAIL: "0"

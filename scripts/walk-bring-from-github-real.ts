@@ -24,6 +24,8 @@ const FROM = (
 ).split(",");
 const TOKEN = process.env["GITHUB_WALK_TOKEN"] ?? "";
 const ENDS = process.env["ENDS"] ?? "";
+/** Pages to see once they're here, such as `p-map/pull/48`, with commas between. */
+const SEE = (process.env["SEE"] ?? "").split(",").filter((at) => at !== "");
 /** A copy that hasn't ended by then is looked at as it stands. */
 const WAIT_MS = 8 * 60_000;
 export const minutes = 25;
@@ -141,6 +143,13 @@ export default async function walk({
       there !== "" && there === here,
       `${String(there.split("\n").length)} there, ${String(here.split("\n").length)} here`,
     );
+  }
+  for (const at of SEE) {
+    const res = await page.goto(`${base}/mara/${at}`);
+    check(`${at} opens`, res?.status() === 200, res?.status());
+    const said = (await page.locator("main").innerText()).replace(/\s+/g, " ");
+    console.log(`${at}: ${said.slice(0, 6000)}`);
+    await shot(at.replaceAll("/", "-"), true);
   }
   if (TOKEN !== "" && ENDS !== "") {
     await bring(ENDS);
