@@ -31,6 +31,7 @@ import {
 } from "../src/project-reads.ts";
 import { DIRECTORY_MIGRATIONS } from "../src/schema.ts";
 import {
+  setDeleted,
   setListing,
   setProject,
   type ProjectListing,
@@ -1036,12 +1037,35 @@ void describe("the Projects of others that name somebody (githost#1175)", () => 
     assert.equal(pages, 3);
   });
 
+  void it("goes on past owners whose Projects the directory hasn't, deleted ones among them", async () => {
+    const all = Array.from({ length: 12 }, (_, i) => 100 + i);
+    const d1 = given(all.map((id) => [id, 1000 + id, id] as const));
+    // One deleted as it is now, and a whole page's as 75 left them: their people still here.
+    await setDeleted(
+      { reads: primaryReads(d1), expected: DIRECTORY_MIGRATIONS },
+      1104,
+      { title: "t", deletedAt: 9, deletedBy: 104, makerId: undefined },
+    );
+    d1.db.exec("DELETE FROM projects WHERE id BETWEEN 1107 AND 1111");
+    const seen: number[] = [];
+    let after: Awaited<ReturnType<typeof sharedProjects>>["next"];
+    do {
+      const page = await sharedProjects(reads(d1), 9, after);
+      seen.push(...page.owners.map((o) => o.ownerId));
+      after = page.next;
+    } while (after !== undefined);
+    assert.deepEqual(seen, [106, 105, 103, 102, 101, 100]);
+  });
+
   void it("walks an index from owner to owner, never every Project one of them gave", () => {
     const d1 = given([[3, 1, 10]]);
     const plan = d1.db
       .prepare("EXPLAIN QUERY PLAN " + SHARED_SQL)
       .all(...Array.from({ length: SHARED_SQL.split("?").length - 1 }, () => 1))
       .map((row) => String(row["detail"]));
+    // No Project or account is looked for but by its id.
+    for (const d of plan)
+      assert.doesNotMatch(d, /^SCAN (p|a|projects|accounts)\b/);
     const people = plan.filter((d) => d.includes("project_people"));
     assert.ok(people.length >= 4, plan.join("\n"));
     for (const d of people) assert.match(d, /^SEARCH .*account_id=\?/);

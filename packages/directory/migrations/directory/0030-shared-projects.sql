@@ -14,5 +14,8 @@ UPDATE project_people SET made = 1 WHERE EXISTS (
     WHERE q.project_id = project_people.project_id AND q.given_at < project_people.given_at
 );
 
+-- A deleted Project names nobody here until it's restored, and tells whom it names again.
+DELETE FROM project_people WHERE project_id NOT IN (SELECT id FROM projects);
+
 -- From one owner to the next, and each owner's newest, in a row apiece however many Projects name the account.
 CREATE INDEX project_people_shared ON project_people (account_id, owner_id, given_at, project_id) WHERE made = 0;

@@ -689,9 +689,16 @@ export interface SharedFrom {
   }[];
 }
 
+type SharedRow = {
+  /** Whose Project it is, whether or not there's one here. */
+  readonly from_id: number;
+  readonly last_at: number;
+} & ((ProjectRow & { readonly given_at: number }) | { readonly id: null });
+
 /**
  * `o` goes from one owner to the next by a seek each, never through an owner's Projects, so nobody makes the page read
- * more by giving more: a few rows for each owner, and SHARED_LOOKED of them at most.
+ * more by giving more: a few rows for each owner, and SHARED_LOOKED of them at most. Each owner of the page has a row,
+ * with no Project in it where the directory has none of theirs any more, so the page after still follows.
  */
 export const SHARED_SQL =
   "WITH RECURSIVE o(owner_id, n) AS (" +
@@ -704,10 +711,10 @@ export const SHARED_SQL =
   " ORDER BY last_at DESC, owner_id DESC LIMIT ?)" +
   " SELECT " +
   COLUMNS +
-  ", g.given_at, page.last_at FROM page JOIN projects p ON p.id IN (SELECT project_id FROM project_people" +
+  ", g.given_at, page.last_at, page.owner_id AS from_id FROM page LEFT JOIN accounts a ON a.id = page.owner_id" +
+  " LEFT JOIN projects p ON a.id IS NOT NULL AND p.id IN (SELECT project_id FROM project_people" +
   " WHERE account_id = ? AND made = 0 AND owner_id = page.owner_id ORDER BY given_at DESC, project_id DESC LIMIT ?)" +
-  " JOIN project_people g ON g.account_id = ? AND g.owner_id = page.owner_id AND g.project_id = p.id" +
-  " JOIN accounts a ON a.id = p.owner_id" +
+  " LEFT JOIN project_people g ON g.account_id = ? AND g.owner_id = page.owner_id AND g.project_id = p.id" +
   " ORDER BY page.last_at DESC, page.owner_id DESC, g.given_at DESC, g.project_id DESC";
 
 /**
@@ -723,9 +730,7 @@ export async function sharedProjects(
   readonly owners: readonly SharedFrom[];
   readonly next: SharedCursor | undefined;
 }> {
-  const rows = await query<
-    ProjectRow & { readonly given_at: number; readonly last_at: number }
-  >(r, {
+  const rows = await query<SharedRow>(r, {
     sql: SHARED_SQL,
     params: [
       accountId,
@@ -742,11 +747,12 @@ export async function sharedProjects(
       accountId,
     ],
   });
-  const owners = [...Map.groupBy(rows, (row) => row.owner_id).values()];
+  const owners = [...Map.groupBy(rows, (row) => row.from_id).values()];
   const page = owners.slice(0, SHARED_OWNERS);
   const last = page.at(-1)?.[0];
   return {
-    owners: page.flatMap((of) => {
+    owners: page.flatMap((picked) => {
+      const of = picked.filter((row) => row.id !== null);
       const [first] = of;
       if (first === undefined) return [];
       const { ownerId, ownerLogin, ownerType } = project(first);
@@ -764,7 +770,7 @@ export async function sharedProjects(
     }),
     next:
       owners.length > SHARED_OWNERS && last !== undefined
-        ? { at: last.last_at, ownerId: last.owner_id }
+        ? { at: last.last_at, ownerId: last.from_id }
         : undefined,
   };
 }

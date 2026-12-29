@@ -31,7 +31,7 @@ void describe("the migrations", () => {
     new SqliteD1().migrate(dir("facts"));
   });
 
-  void it("0030 marks who made each Project, and nobody it was shared with moments later", () => {
+  void it("0030 marks who made each Project, nobody it was shared with moments later, and lets a deleted one's people go", () => {
     const { db } = new SqliteD1();
     const apply = (file: string): void =>
       db.exec(readFileSync(join(dir("directory"), file), "utf8"));
@@ -52,7 +52,17 @@ void describe("the migrations", () => {
     person.run(2, 7, 999_997);
     // Project 3: somebody given a role long after.
     person.run(3, 9, 1_600_000);
+    // Project 4, deleted.
+    person.run(4, 9, 1_000_000);
     apply(shared);
+    assert.equal(
+      db
+        .prepare(
+          "SELECT count(*) AS n FROM project_people WHERE project_id = 4",
+        )
+        .get()?.["n"],
+      0,
+    );
     assert.deepEqual(
       db
         .prepare(

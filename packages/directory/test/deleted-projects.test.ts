@@ -36,7 +36,8 @@ function world(): { readonly d1: SqliteD1; readonly w: Writer } {
       "(2, 3, 2, 'Launch', 'launch', 1, 0, 100, 600), " +
       "(5, 3, 3, 'Next', 'next', 0, 0, 100, 700);" +
       "INSERT INTO project_links (project_id, repo_id, at) VALUES (1, 10, 21), (1, 11, 22);" +
-      "INSERT INTO project_teams (owner_id, team_id, project_id, role) VALUES (3, 7, 1, 'write');",
+      "INSERT INTO project_teams (owner_id, team_id, project_id, role) VALUES (3, 7, 1, 'write');" +
+      "INSERT INTO project_people (account_id, owner_id, project_id, given_at) VALUES (4, 3, 1, 50);",
   );
   return {
     d1,
@@ -91,6 +92,11 @@ const rows = (d1: SqliteD1, id: number) => ({
   teams: d1.db
     .prepare("SELECT team_id, role FROM project_teams WHERE project_id = ?")
     .all(id),
+  people: d1.db
+    .prepare(
+      "SELECT account_id, given_at, made FROM project_people WHERE project_id = ?",
+    )
+    .all(id),
 });
 
 void describe("a deleted Project in the directory (githost/githost#885)", () => {
@@ -141,6 +147,8 @@ void describe("a deleted Project in the directory (githost/githost#885)", () => 
         deletedBy: 4,
         makerId: undefined,
       });
+    // Whom it names isn't kept meanwhile: the restore tells it again.
+    assert.deepEqual(rows(d1, 1).people, []);
     for (let i = 0; i < 2; i++) await setListing(w, 1, 3, ROADMAP);
     assert.deepEqual(rows(d1, 1), was);
     assert.deepEqual(counts(), counted);
@@ -214,7 +222,12 @@ void describe("a deleted Project in the directory (githost/githost#885)", () => 
       [["Plan", 2_000, 77]],
     );
     await releaseProject(w, 1);
-    assert.deepEqual(rows(d1, 1), { project: [], links: [], teams: [] });
+    assert.deepEqual(rows(d1, 1), {
+      project: [],
+      links: [],
+      teams: [],
+      people: [],
+    });
   });
 
   void it("lists the newest deletion first, a page at a time, an agent by its name", async () => {

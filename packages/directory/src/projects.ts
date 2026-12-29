@@ -165,8 +165,9 @@ export interface ProjectDeletion {
 
 /**
  * The Project is deleted, and kept for a restore: its row moves out of every list (deleted_projects). Its
- * links, its teams and its people stay, since whatever lists them joins `projects`. Told again it changes nothing, and
- * one the index has let go for good stays gone. One subrequest.
+ * links and its teams stay, since whatever lists them joins `projects`. Its people go: "Shared with you" finds owners by
+ * them alone, and a restore tells them again (setListing). Told again it changes nothing, and one the index has let go
+ * for good stays gone. One subrequest.
  */
 export async function setDeleted(
   w: Writer,
@@ -187,6 +188,10 @@ export async function setDeleted(
     }),
     statement<{ id: number }[]>({
       sql: "DELETE FROM projects WHERE id = ? RETURNING id",
+      params: [id],
+    }),
+    statement<{ account_id: number }[]>({
+      sql: "DELETE FROM project_people WHERE project_id = ? RETURNING account_id",
       params: [id],
     }),
   ] as const);
