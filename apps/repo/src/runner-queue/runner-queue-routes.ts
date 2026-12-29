@@ -57,6 +57,16 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
   {
     aspect: "runner-queue",
     method: "POST",
+    path: "/update",
+    accepts: [service(["auth"], "runner-update")],
+    subrequests: 0,
+    summary:
+      "Ask a connected computer to update its githost-runner, for the owner on this row, once auth has seen that whoever added it asks. It's told only that: which version is its own to decide. 409 where it can't by itself, isn't connected, is at it already, or failed a few minutes ago.",
+    rows: { read: 10, written: 4 },
+  },
+  {
+    aspect: "runner-queue",
+    method: "POST",
     path: "/revoke",
     accepts: [principal, runner, service(["auth"], "runner-removed")],
     subrequests: 1,

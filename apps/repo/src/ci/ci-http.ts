@@ -24,6 +24,7 @@ import * as CiDispatchSql from "./ci-dispatch-sql.ts";
 import * as CiJobRateOps from "./ci-job-rate-ops.ts";
 import * as CiEnvironmentSecretsOps from "./ci-environment-secrets-ops.ts";
 import * as CiEnvironmentVariablesOps from "./ci-environment-variables-ops.ts";
+import * as CiJobNames from "./ci-job-names.ts";
 import * as CiJobsOps from "./ci-jobs-ops.ts";
 import * as CiLogsOps from "./ci-logs-ops.ts";
 import * as CiOps from "./ci-ops.ts";
@@ -842,9 +843,10 @@ async function routeCi(
       );
     }
     case "PUT /ci/environments/:name/secrets/:secret": {
-      await can(access, "secrets:write");
+      const { role } = await can(access, "secrets:write");
       const { created } = await CiEnvironmentSecretsOps.put(
         access,
+        role,
         nameParam(params),
         nameParam(params, "secret"),
         CiSecretsOps.parseSecretPut(await readBody(request)),
@@ -853,9 +855,10 @@ async function routeCi(
       return created ? json({}, 201) : new Response(null, { status: 204 });
     }
     case "DELETE /ci/environments/:name/secrets/:secret": {
-      await can(access, "secrets:write");
+      const { role } = await can(access, "secrets:write");
       CiEnvironmentSecretsOps.remove(
         access,
+        role,
         nameParam(params),
         nameParam(params, "secret"),
         now,
@@ -879,13 +882,14 @@ async function routeCi(
       );
     }
     case "POST /ci/environments/:name/variables": {
-      await can(access, "variables:write");
+      const { role } = await can(access, "variables:write");
       const write = CiSecretsOps.parseVariableWrite(
         await readBody(request),
         true,
       );
       CiEnvironmentVariablesOps.put(
-        access.context,
+        access,
+        role,
         nameParam(params),
         undefined,
         write,
@@ -904,13 +908,14 @@ async function routeCi(
       );
     }
     case "PATCH /ci/environments/:name/variables/:variable": {
-      await can(access, "variables:write");
+      const { role } = await can(access, "variables:write");
       const write = CiSecretsOps.parseVariableWrite(
         await readBody(request),
         false,
       );
       CiEnvironmentVariablesOps.put(
-        access.context,
+        access,
+        role,
         nameParam(params),
         nameParam(params, "variable"),
         write,
@@ -919,11 +924,13 @@ async function routeCi(
       return new Response(null, { status: 204 });
     }
     case "DELETE /ci/environments/:name/variables/:variable": {
-      await can(access, "variables:write");
+      const { role } = await can(access, "variables:write");
       CiEnvironmentVariablesOps.remove(
-        access.context,
+        access,
+        role,
         nameParam(params),
         nameParam(params, "variable"),
+        now,
       );
       return new Response(null, { status: 204 });
     }
@@ -1275,6 +1282,11 @@ async function routeCi(
       return json(
         CiRunsSql.selectWorkflow(sql, repoId, id) ?? notFoundAs("workflow", id),
       );
+    }
+    case "GET /ci/workflows/jobs": {
+      await allows(access, "actions:read");
+      const names: Ci.JobNames = { names: await CiJobNames.jobNames(access) };
+      return json(names);
     }
     case "GET /ci/workflows/files/:file": {
       await allows(access, "actions:read");

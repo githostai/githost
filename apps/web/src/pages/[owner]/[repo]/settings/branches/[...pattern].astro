@@ -48,7 +48,7 @@ const withQ = (q: Record<string, string>) => `${here}?${new URLSearchParams(q)}`
 
 // This page edits the rule of this pattern alone. Every rule that covers a branch holds it, so the others that
 // cover its branches are named, and each is changed on its own page.
-const { found, beside, jobs } = await ruleView(services, page, pattern);
+const { found, beside, jobs, jobsUnread } = await ruleView(services, page, pattern);
 const own = found !== null;
 const rows = requiredRows(found);
 const rule = ruleOf(found);
@@ -171,6 +171,8 @@ if (Astro.request.method === "POST") {
       refusedIn = "check";
       if (!context) formError = "Name the check: a workflow job's name, or the context an agent reports.";
       else if (rows.some((r) => r.context === context)) formError = `${context} is already required.`;
+      // Never quietly a check anyone may answer: it could be a job's.
+      else if (jobsUnread && !jobs.includes(context)) formError = `githost couldn't read this repository's workflows just now, so it can't tell whether ${context} is one of their jobs. Try again in a minute.`;
       else {
         const source = defaultSource(context, jobs);
         await saveRule(services, page, pattern, found, checksAfter(rows, { kind: "add", row: { context, source } }), strict);

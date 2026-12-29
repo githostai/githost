@@ -223,6 +223,19 @@ const rename = {
   match: [],
 } satisfies Fixture<{ readonly name: string }, Runner.View>;
 
+const update = {
+  name: "a person has their computer update its githost-runner",
+  method: "POST",
+  route: "/runners/:id/update",
+  path: "/runners/r1/update",
+  account: "person",
+  caller: { kind: "seal", as: "person", token: "session" },
+  body: null,
+  status: 204,
+  answer: null,
+  match: [],
+} satisfies Fixture<null, null>;
+
 const remove = {
   name: "a person removes their runner",
   method: "DELETE",
@@ -543,6 +556,7 @@ const RUNNER_FIXTURES = {
   takes,
   disallow,
   rename,
+  update,
   remove,
   link,
   said,

@@ -1,10 +1,11 @@
 // One branch rule in the settings (pages/[owner]/[repo]/settings/branches/[...pattern].astro), on
 // the repository's Repo object with the viewer's seal: its protected patterns and their rules
 // (ProtectionClient), written back whole with only the part a form holds changed. The workflow job
-// names come from the checks at the default branch's tip (RefsClient, then CiClient): a check a job
+// names come from the checks at the default branch's tip (RefsClient, then CiClient) and from its workflow files,
+// which name a job that hasn't run yet or runs only on pull requests: a check a job
 // makes defaults to "githost runs it", so a new rule is safe without anyone knowing the field exists.
 //
-// Bounds, in subrequests: ruleView 3 (the rules, the default branch's tip, its checks); skipView 3 (the
+// Bounds, in subrequests: ruleView 4 (the rules, the default branch's tip, its checks, its workflows' jobs); skipView 3 (the
 // organization's teams, any of the rule's past the first page, everyone's names); a save 1, one more to read
 // its teams' names where it names any, and up to 2 more to find whoever is being added; removeRule 1.
 
@@ -68,8 +69,10 @@ export interface RuleView {
   readonly found: Protection.Val | null;
   /** The other rules in force on its branches: each holds them as well. */
   readonly beside: Beside;
-  /** The checks the default branch's workflow jobs made, by name, sorted. */
+  /** The checks the default branch's workflow jobs made, or would make on a pull request, by name, sorted. */
   readonly jobs: string[];
+  /** The workflow files couldn't be read just now, so a name `jobs` lacks may be a job's all the same. */
+  readonly jobsUnread: boolean;
 }
 
 type Access = Parameters<typeof ProtectionClient.listRules>[0];
@@ -115,9 +118,10 @@ export async function ruleView(
   return s.withSeal(async (on) => {
     const a = await access(s, on);
     s.budget.spend("repo protection rules");
-    const [rules, jobs] = await Promise.all([
+    const [rules, ran, filed] = await Promise.all([
       ProtectionClient.listRules(a, r.repoId),
       branch === null ? Promise.resolve([]) : jobNames(s, a, r.repoId, branch),
+      branch === null ? Promise.resolve([]) : filedNames(s, a, r.repoId),
     ]);
     const found = rules.find((x) => x.pattern === full(pattern)) ?? null;
     return {
@@ -127,7 +131,8 @@ export async function ruleView(
         found,
         rules.filter((x) => x !== found && !isOff(x.rule)),
       ),
-      jobs,
+      jobs: [...new Set([...ran, ...(filed ?? [])])].sort(),
+      jobsUnread: filed === undefined,
     };
   });
 }
@@ -167,6 +172,22 @@ async function jobNames(
     // it is, so a check never quietly defaults to "anyone with write can report it".
     if (e instanceof HttpError && e.status < 500) return [];
     throw e;
+  }
+}
+
+/** The jobs the default branch's workflow files name; undefined when they can't be read now, and none for who may not. */
+async function filedNames(
+  s: Services,
+  a: Access,
+  repoId: number,
+): Promise<readonly string[] | undefined> {
+  try {
+    s.budget.spend("repo workflow jobs");
+    return await CiClient.workflowJobNames(a, repoId);
+  } catch (e) {
+    if (!(e instanceof HttpError)) throw e;
+    // The rest of the rule can still be read and changed: only adding a check needs to know.
+    return e.status < 500 ? [] : undefined;
   }
 }
 

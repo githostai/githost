@@ -96,6 +96,7 @@ import * as SessionsOps from "./sessions/sessions-ops.ts";
 import * as WorkflowsSql from "./workflows/workflows-sql.ts";
 import * as SessionsSql from "./sessions/sessions-sql.ts";
 import * as NameActor from "./workflows/name-actor.ts";
+import * as UpdateOps from "./update/update-ops.ts";
 import * as WorkflowsOps from "./workflows/workflows-ops.ts";
 import { meterRows } from "@githost/lib/row-meter";
 import { isNamed, noteUnnamed } from "@githost/lib/object-name";
@@ -479,6 +480,11 @@ class RunnerQueueDomain extends DurableObject<Env> {
         });
         return noContent();
       }
+      case "POST /update":
+        // auth's seal, once it has seen that whoever added this computer asks.
+        if (!this.actsForOwner(opened, context.entity)) return notFound();
+        UpdateOps.ask(context, now);
+        return noContent();
       case "POST /org-removed":
         return json(await this.goWithOrg(context, await readObject(request)));
       case "PUT /codespace/keep": {

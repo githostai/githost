@@ -42,6 +42,9 @@ const runnerVal: RunnerQueue.Val = {
   workflowsRefused: null,
   claudeSignedIn: null,
   cannotStart: null,
+  canUpdate: false,
+  updateAskedAt: null,
+  updates: [],
   saidTold: null,
 };
 

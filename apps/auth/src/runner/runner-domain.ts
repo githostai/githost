@@ -36,6 +36,15 @@ async function patchRunner(
   );
 }
 
+/** POST /runners/:id/update: have a computer update its githost-runner. Nothing in the request says to what. */
+async function postUpdate(
+  access: Account.ContextAccess,
+  id: string,
+): Promise<Response> {
+  await RunnerOps.updateRunner(access, id, Date.now());
+  return new Response(null, { status: 204 });
+}
+
 /** DELETE /runners/:id: remove a runner. */
 async function deleteRunner(
   access: Account.ContextAccess,
@@ -253,4 +262,5 @@ export {
   postStartSecrets,
   postPick,
   postVerify,
+  postUpdate,
 };

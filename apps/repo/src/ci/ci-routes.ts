@@ -652,6 +652,17 @@ const CI_ROUTES: readonly Route[] = [
   {
     aspect: "ci",
     method: "GET",
+    path: "/ci/workflows/jobs",
+    accepts: read,
+    subrequests: 2,
+    summary:
+      "The checks the default branch's workflows would make on a pull request, by name (actions:read): {names}, read from their files whether or not any has run. The engine's read of the files, and the planner. 503 while the files can't be read.",
+    // The branch, the grant's live packs (kept few by repacking) and the workflows that are off.
+    rows: { read: 60, written: 0 },
+  },
+  {
+    aspect: "ci",
+    method: "GET",
     path: "/ci/workflows/:id(\\d+)/runs",
     accepts: read,
     subrequests: 1,
@@ -1066,8 +1077,9 @@ const CI_ROUTES: readonly Route[] = [
     accepts: write,
     subrequests: 1,
     summary:
-      "Keep a secret of an environment's (secrets:write), sent and answered as PUT /ci/secrets/:name: only a job that names the environment and has met its rules is given it.",
-    rows: { read: 14 + 100, written: 6 },
+      "Keep a secret of an environment's (secrets:write), sent and answered as PUT /ci/secrets/:name: only a job that names the environment and has met its rules is given it. Where the environment has rules, only an administrator's: 403 for anyone else.",
+    // Its audit entry with it, measured (GITHOST_ROW_METER=1).
+    rows: { read: 30 + 100, written: 25 },
   },
   {
     aspect: "ci",
@@ -1076,8 +1088,9 @@ const CI_ROUTES: readonly Route[] = [
     accepts: write,
     subrequests: 1,
     summary:
-      "Delete a secret of an environment's (secrets:write). 204; 404 when there's none.",
-    rows: { read: 12, written: 5 },
+      "Delete a secret of an environment's (secrets:write). 204; 404 when there's none. Where the environment has rules, only an administrator's: 403 for anyone else.",
+    // Its audit entry with it, measured (GITHOST_ROW_METER=1).
+    rows: { read: 30, written: 17 },
   },
   {
     aspect: "ci",
@@ -1107,8 +1120,9 @@ const CI_ROUTES: readonly Route[] = [
     accepts: write,
     subrequests: 1,
     summary:
-      "Create one (variables:write), as POST /ci/variables: only a job that names the environment, has met its rules and is given secrets gets it. 422 past 100 variables or 256 KB in all; 404 for no such environment.",
-    rows: { read: 12 + 2 * 100, written: 4 },
+      "Create one (variables:write), as POST /ci/variables: only a job that names the environment, has met its rules and is given secrets gets it. 422 past 100 variables or 256 KB in all; 404 for no such environment. Where the environment has rules, only an administrator's: 403 for anyone else.",
+    // Its audit entry with it, measured (GITHOST_ROW_METER=1).
+    rows: { read: 70 + 2 * 100, written: 22 },
   },
   {
     aspect: "ci",
@@ -1127,8 +1141,9 @@ const CI_ROUTES: readonly Route[] = [
     accepts: write,
     subrequests: 1,
     summary:
-      "Update or rename one (variables:write), as PATCH /ci/variables/:name.",
-    rows: { read: 12 + 100, written: 4 },
+      "Update or rename one (variables:write), as PATCH /ci/variables/:name. Where the environment has rules, only an administrator's: 403 for anyone else.",
+    // Its audit entry with it, measured (GITHOST_ROW_METER=1).
+    rows: { read: 30 + 100, written: 19 },
   },
   {
     aspect: "ci",
@@ -1136,8 +1151,10 @@ const CI_ROUTES: readonly Route[] = [
     path: "/ci/environments/:name/variables/:variable",
     accepts: write,
     subrequests: 1,
-    summary: "Delete one (variables:write). 204; 404 when there's none.",
-    rows: { read: 12, written: 4 },
+    summary:
+      "Delete one (variables:write). 204; 404 when there's none. Where the environment has rules, only an administrator's: 403 for anyone else.",
+    // Its audit entry with it, measured (GITHOST_ROW_METER=1).
+    rows: { read: 30, written: 15 },
   },
   {
     aspect: "ci",

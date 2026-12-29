@@ -5,6 +5,7 @@
 // runner routes, forwarding the runner's seal (take, ack, state, agent, report).
 
 import type { DeletedWhy } from "@githost/lib/codespace-deleted";
+import type { Older } from "@githost/lib/older";
 import { pathSegment as seg } from "../client-url.ts";
 import {
   fetchDomain,
@@ -42,14 +43,24 @@ async function callRunnerQueue(
   return response;
 }
 
+/** A runner as a queue on the release before answers it: nothing of updates (githost#1177). */
+type Before = Older<RunnerQueue.Val, "canUpdate" | "updateAskedAt" | "updates">;
+
+const filled = (runner: Before): RunnerQueue.Val => ({
+  ...runner,
+  canUpdate: runner.canUpdate ?? false,
+  updateAskedAt: runner.updateAskedAt ?? null,
+  updates: runner.updates ?? [],
+});
+
 /** `POST /` (the owner). 409 `constructed` once it exists. */
 async function createRunnerQueue(
   access: RunnerQueue.DomainAccess,
   def: RunnerQueue.Def,
 ): Promise<RunnerQueue.Val> {
-  return (
-    await callRunnerQueue(access, def, "POST", "/", def)
-  ).json<RunnerQueue.Val>();
+  return filled(
+    await (await callRunnerQueue(access, def, "POST", "/", def)).json<Before>(),
+  );
 }
 
 /** `GET /` (the owner or the runner). */
@@ -57,9 +68,12 @@ async function viewRunnerQueue(
   access: RunnerQueue.DomainAccess,
   ref: RunnerQueue.Ref,
 ): Promise<RunnerQueue.ViewAnswer> {
-  return (
+  const view = await (
     await callRunnerQueue(access, ref, "GET", "/")
-  ).json<RunnerQueue.ViewAnswer>();
+  ).json<
+    Omit<RunnerQueue.ViewAnswer, "runner"> & { readonly runner: Before }
+  >();
+  return { ...view, runner: filled(view.runner) };
 }
 
 /**
@@ -91,6 +105,14 @@ async function renameRunnerQueue(
   name: string,
 ): Promise<void> {
   await callRunnerQueue(access, ref, "PUT", "/name", { name });
+}
+
+/** `POST /update` (S(auth, runner-update), for the owner on the row): ask the computer to update itself. 409 where it can't now. */
+async function askUpdate(
+  access: RunnerQueue.DomainAccess,
+  ref: RunnerQueue.Ref,
+): Promise<void> {
+  await callRunnerQueue(access, ref, "POST", "/update");
 }
 
 /** `POST /org-removed` (S(auth, org-removed)): its organization goes for good, so it does, once its Tenant says so. */
@@ -507,6 +529,7 @@ export {
   runnerUnsaved as unsaved,
   reportRunner as report,
   renameRunnerQueue as rename,
+  askUpdate,
   revokeRunnerQueue as revoke,
   runnerSessionAgent as agent,
   runnerSessionState as sessionState,

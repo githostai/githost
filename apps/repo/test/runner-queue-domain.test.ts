@@ -3254,6 +3254,85 @@ describe("a computer's socket (docs/contributing/runners.md)", () => {
     await settle();
   });
 
+  it("is told to update itself and nothing more, once at a time, by auth alone (githost#1177)", async () => {
+    await buildWorld();
+    const forUpdate = (owner: "person" | "org"): Caller => ({
+      kind: "service",
+      iss: "auth",
+      purpose: "runner-update",
+      for: owner,
+    });
+    const update = async (
+      caller: Caller = forUpdate("person"),
+    ): Promise<unknown> => {
+      const res = await call(RN1, "POST", "/update", caller);
+      return res.status === 204
+        ? 204
+        : [res.status, Reflect.get(Object(await res.json()), "type")];
+    };
+    const said = async (more: Record<string, unknown>): Promise<unknown> => {
+      await ok(RN1, "POST", "/report", runnerSeal, {
+        sessions: [],
+        folders: [],
+        budgets: true,
+        ...more,
+      });
+      return Reflect.get(
+        Object(await ok(RN1, "GET", "/", runnerSeal)),
+        "runner",
+      );
+    };
+    const { ws, frames } = await connect();
+    // One from before this, or that Homebrew installed, never says it can.
+    await said({ versions: { running: "0.9.12" } });
+    expect(await update()).toEqual([409, "cant-update"]);
+    const versions = { running: "0.9.13", installed: "0.9.13", updates: true };
+    expect(await said({ versions })).toMatchObject({
+      canUpdate: true,
+      updateAskedAt: null,
+      updates: [],
+    });
+    // Nobody but auth asks it, and for this computer's owner: not the owner themselves here, nor the computer.
+    for (const caller of [
+      runnerSeal,
+      session("session"),
+      person,
+      forUpdate("org"),
+    ])
+      expect(await update(caller)).not.toBe(204);
+    const updates = () =>
+      frames.filter((f) => Reflect.get(Object(f), "kind") === "update");
+    expect(updates()).toEqual([]);
+    expect(await update()).toBe(204);
+    await settle();
+    expect(updates()).toEqual([{ kind: "update" }]);
+    expect(await update()).toEqual([409, "updating"]);
+    // It says how it went in every report from then on: kept once, by githost's own clock.
+    const failed = { at: 5, from: "0.9.13", failed: "couldn't download it" };
+    for (let i = 0; i < 2; i++)
+      expect(await said({ versions, update: failed })).toMatchObject({
+        updateAskedAt: null,
+        updates: [{ ...failed, at: expect.any(Number) as unknown, saidAt: 5 }],
+      });
+    expect(await update()).toEqual([409, "failed-lately"]);
+    await inside((instance, state) => {
+      state.storage.sql.exec(
+        "UPDATE runner SET updates = json_set(updates, '$[0].at', 1)",
+      );
+      instance.context = undefined;
+    });
+    expect(await update()).toBe(204);
+    expect(
+      await said({ versions, update: { at: 6, from: "0.9.13", to: "0.9.14" } }),
+    ).toMatchObject({
+      updateAskedAt: null,
+      updates: [{ to: "0.9.14" }, { failed: "couldn't download it" }],
+    });
+    ws.close(1000, "shutdown");
+    await settle();
+    expect(await update()).toEqual([409, "offline"]);
+  });
+
   it("hands a new socket what the runner holds, and closes the old one", async () => {
     await buildWorld();
     const first = await connect();

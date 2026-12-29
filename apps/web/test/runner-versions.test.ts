@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  failedUpdate,
+  madeUpdates,
   updateNotice,
   versionNotices,
   versionRows,
@@ -141,4 +143,19 @@ void test("a computer with an older githost-runner than the newest is told, with
     ),
     null,
   );
+});
+
+void test("the last update asked for says why it failed, until another goes through", () => {
+  const failed = { at: 2, from: "0.9.12", failed: "It couldn't be downloaded" };
+  const made = { at: 1, from: "0.9.11", to: "0.9.12" };
+  assert.deepEqual(failedUpdate([failed, made]), {
+    at: 2,
+    why: "It couldn't be downloaded.",
+  });
+  assert.equal(failedUpdate([made, failed]), null);
+  assert.equal(failedUpdate([]), null);
+  // One that found the newest there already changed nothing.
+  assert.deepEqual(madeUpdates([{ at: 3, from: "1", to: "1" }, failed, made]), [
+    made,
+  ]);
 });

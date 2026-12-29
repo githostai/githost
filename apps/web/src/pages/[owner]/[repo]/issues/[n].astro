@@ -60,7 +60,7 @@ import OnIt from "../../../../components/collab/OnIt.astro";
 import Assigned from "../../../../components/collab/Assigned.astro";
 import { assignedAgents } from "../../../../lib/repo/assigned";
 import { onIt } from "../../../../lib/repo/on-it";
-import { githubImportPath, historyPath, agentNamed, issuePath, newIssuePath, pageWhere, plural, pullPath, repoParam } from "../../../../lib/format";
+import { githubImportPath, historyPath, agentNamed, issuePath, newAgentPath, newIssuePath, pageWhere, plural, pullPath, repoParam } from "../../../../lib/format";
 import { editConflict } from "../../../../lib/edit-conflict";
 import TickForm from "../../../../components/collab/TickForm.astro";
 import { TICK_FORM } from "../../../../lib/merge-asks";
@@ -355,7 +355,7 @@ const asked = open && me !== null ? assignedAgents({ assignees: issue.assignees,
         {/* Locked to the viewer: the line above says why, and there's nothing to compose. */}
         {composes && <Composer answers={answers} asked={askedHere} tells={tells === undefined ? undefined : agentNamed(tells, undefined, naming.where, naming.me).shown} starts={tells === undefined ? undefined : `@${tells} `} noun="issue" state={issue.state} reason={issue.state_reason} can={can} here={{ kind: "issue", repo: name, number: issue.number, hears: hearsHere(data.page.viewer.hears, data.who, issue, [issue.user, ...comments.map((c) => c.user)], repo.permissions?.push === true) }} />}
       </div>
-      <Sidebar repo={name} issue={issue} labels={labels.items} milestones={milestones.items} asked={asked} away={away} family dependencies={dependencies} refusedDep={refusedDep} types={data.page.types.map((t) => ({ name: t.name, description: t.description }))} assignees={people.items} can={can.can_label} whySaid={composes && can.can_comment.why === can.can_label.why} menus={menusOf({ labels, milestones, assignees: people }, menuQ)}>
+      <Sidebar repo={name} issue={issue} labels={labels.items} milestones={milestones.items} asked={asked} away={away} family dependencies={dependencies} refusedDep={refusedDep} types={data.page.types.map((t) => ({ name: t.name, description: t.description }))} assignees={people.items} newAgent={issue.state === "open" && viewerCan(repo, "members:admin") ? newAgentPath(name, issue.number) : undefined} can={can.can_label} whySaid={composes && can.can_comment.why === can.can_label.why} menus={menusOf({ labels, milestones, assignees: people }, menuQ)}>
         {/* GitHub's order: the facts first (Assignees … Milestone, the Sidebar's own), then
             Development, what it cost, Notifications, and who's here last. */}
         {s.viewerId !== null && <SideProjects slot="end" server:defer repo={name} repoId={found.repoId} ownerId={found.view.repo.ownerId} number={issue.number} canAdd={can.can_label.ok} action={here} />}

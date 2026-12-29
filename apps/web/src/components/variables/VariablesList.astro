@@ -7,9 +7,11 @@ import Button from "../Button.astro";
 import Confirm from "../Confirm.astro";
 import Icon from "../Icon.astro";
 import Pagination from "../Pagination.astro";
+import Time from "../Time.astro";
 import type * as Ci from "@githost/repo/ci";
 import { VARIABLES_LISTED } from "../../lib/ci/settings";
 import { withPage } from "../../lib/paging";
+import type { SavedBy, Savers } from "../../lib/saved-by";
 
 interface Props {
   variables: Ci.Variables;
@@ -17,8 +19,11 @@ interface Props {
   /** The page's own address, its query aside. */
   here: string;
   environment: string | undefined;
+  /** Who changed each last, where the list says so: an environment's, whose rules don't change what's in it already. */
+  by?: Savers | undefined;
 }
-const { variables, page, here, environment } = Astro.props;
+const { variables, page, here, environment, by } = Astro.props;
+const whose = (c: SavedBy | undefined) => (c === undefined ? "" : ` by ${c.byViewer ? "you" : (c.login ?? "someone who's gone")}`);
 const q = Astro.url.searchParams;
 const withQ = (more: Record<string, string>) => `${here}?${new URLSearchParams({ ...(page > 1 ? { page: String(page) } : {}), ...more })}`;
 const back = page > 1 ? withQ({}) : here;
@@ -48,6 +53,7 @@ const none = environment === undefined
                   <div class="set-row-main">
                     <p class="set-row-h vl-key">{x.name}</p>
                     <p class="set-row-d vl-value">{x.value === "" ? "empty" : <span class="mono">{x.value.slice(0, 200)}</span>}</p>
+                    {by !== undefined && <p class="set-row-d">Changed <Time at={x.updatedAt} />{whose(by(x.updatedBy))}</p>}
                   </div>
                 </div>
                 {asked !== x.name && (

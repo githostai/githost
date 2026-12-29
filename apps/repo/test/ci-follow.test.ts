@@ -5,7 +5,7 @@ import { env } from "cloudflare:workers";
 import { AGENT_IDS } from "@githost/directory/read";
 import { reads } from "@githost/directory/d1";
 import { describe, expect, it } from "vitest";
-import starts from "../migrations/ci/0053-workflow-run-starts.sql";
+import starts from "../migrations/ci/0054-workflow-run-starts.sql";
 import * as AuditActs from "../src/audit/audit-acts.ts";
 import * as CiControlOps from "../src/ci/ci-control-ops.ts";
 import * as CiDefaultOps from "../src/ci/ci-default-ops.ts";
