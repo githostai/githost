@@ -1438,7 +1438,7 @@
       "sha256": "0663f58a298c6016",
       "commands": ["gh variable set"],
       "query": "query MapRepositoryNames { \n      repo_000: repository(owner: \"gwen\", name: \"more-{R}\") {\n        databaseId\n      }\n     }",
-      "variables": null
+      "variables": {}
     }
   ],
   "rest": [

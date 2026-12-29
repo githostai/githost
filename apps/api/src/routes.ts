@@ -2852,6 +2852,51 @@ const REST_ROUTES: readonly Route[] = [
   {
     aspect: "rest",
     method: "GET",
+    path: "/api/v3/repositories/:id/environments/:environment_name/variables",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "The same by the repository's id: the repository (1), the Repo (1).",
+  },
+  {
+    aspect: "rest",
+    method: "POST",
+    path: "/api/v3/repositories/:id/environments/:environment_name/variables",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "The same by the repository's id, as gh variable set --env asks: the repository (1), the Repo (1).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/repositories/:id/environments/:environment_name/variables/:name",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "The same by the repository's id: the repository (1), the Repo (1).",
+  },
+  {
+    aspect: "rest",
+    method: "PATCH",
+    path: "/api/v3/repositories/:id/environments/:environment_name/variables/:name",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "The same by the repository's id, as gh variable set --env asks: the repository (1), the Repo (1).",
+  },
+  {
+    aspect: "rest",
+    method: "DELETE",
+    path: "/api/v3/repositories/:id/environments/:environment_name/variables/:name",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "The same by the repository's id: the repository (1), the Repo (1).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
     path: "/api/v3/repos/:owner/:repo/actions/runs/:run_id/pending_deployments",
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 4,

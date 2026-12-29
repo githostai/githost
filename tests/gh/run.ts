@@ -226,7 +226,7 @@ function checkCatalog(calls: GhCall[], command: string) {
           sha256: h,
           commands: [command],
           query,
-          variables: JSON.parse(c.variables !== "" ? c.variables : "{}"),
+          variables: JSON.parse(c.variables !== "" ? c.variables : "{}") ?? {},
         };
         catalog.graphql.push(op);
         byHash.set(h, op);
