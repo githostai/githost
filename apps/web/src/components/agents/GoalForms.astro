@@ -113,8 +113,9 @@ const size = of === "program" ? "btn" : "btn btn-sm";
 const id = (part: string) => `goal-${part}-${String(agentId)}`;
 ---
 {called === "refused" && !changing && <p class="gf-note" role="status" tabindex="-1" data-focus-on-load>{words.refused}</p>}
-{asks && (
-  <div class="gf-acts">
+{(asks || mayChangeHere) && (
+  <div class:list={{ "gf-acts": asks }}>
+  {asks && (<>
     {!mine && !takeBack && <p class="gf-other">{nameOf(g.setBy)} set it, and hasn't answered yet. You can answer for them.</p>}
     {/* What each answer does, said before it's opened: a reader choosing between two closed buttons can't see the forms' labels. */}
     <p class="gf-other">{takeBack ? `Something still missing? Not yet sends ${shown} back to it, with what you say.` : words.each}</p>
@@ -155,9 +156,8 @@ const id = (part: string) => `goal-${part}-${String(agentId)}`;
         </details>
       );
     })}
-  </div>
-)}
-{mayChangeHere && (
+  </>)}
+  {mayChangeHere && (
   <details class:list={["gf-open gf-set", { "gf-cancels": cancel !== undefined }]} open={changing}>
     <summary class="btn btn-sm">{next ? "Set its next goal…" : "Change goal…"}</summary>
     <form class="gf-form" method="post" action={action} data-awaits>
@@ -204,7 +204,10 @@ const id = (part: string) => `goal-${part}-${String(agentId)}`;
       </div>
     </form>
   </details>
+  )}
+  </div>
 )}
+
 <style>
   .gf-now { display: flex; flex-direction: column; gap: var(--space-pair); padding: var(--space-inline); border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--bg-attention-subtle); }
   .gf-now-head { margin: 0; font-size: var(--text-sm); }
@@ -225,6 +228,7 @@ const id = (part: string) => `goal-${part}-${String(agentId)}`;
   .gf-open[open] { flex-basis: 100%; display: flex; flex-direction: column; gap: var(--space-inline); }
   .gf-open[open] > summary { width: fit-content; }
   .gf-set { margin-top: var(--space-pair); }
+  .gf-acts > .gf-set { margin-top: 0; }
   /* Open, with Cancel to close it, the button that opened it has done its work: out of sight, still
      there for the keyboard that pressed it. */
   .gf-cancels[open] > summary:not(:focus-visible) { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); }
