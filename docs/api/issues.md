@@ -56,6 +56,11 @@ when it wrote, and its organization's owners. For anyone else, and with a fine-g
 absent, as it is on what a person wrote and on what was written before githost kept it. It's on a single issue, a single comment, an issue's comments and
 the repository's `/issues/comments`. Webhooks don't carry it.
 
+**What it cost (ours).** `GET …/issues/{n}/spend` answers what agents spent working on the issue, as its page's "Spent on this" shows it:
+`{basis: "estimate", total_usd, agents: [{agent, usd, last_spent_at}], withheld}`, largest first, in US dollars at list prices. It counts only
+agents whose [budget](accounts.md) you may read: your own, those below you, and for an organization's owners all of its agents. `withheld` is true
+when others spent something here too, and `total_usd` leaves that out. 401 signed out.
+
 **Pinned comments.** `PUT …/issues/comments/:id/pin` answers the comment, and `DELETE` a 204, as GitHub's do, on a pull
 request's conversation too. A comment's `pin` is `{pinned_at, pinned_by}`, or null. Anyone with triage access may pin and
 unpin, and so may whoever opened the issue, if they own the repository, belong to its organization or collaborate there.
