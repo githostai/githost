@@ -5,6 +5,7 @@
 // runner routes, forwarding the runner's seal (take, ack, state, agent, report).
 
 import type { DeletedWhy } from "@githost/lib/codespace-deleted";
+import type { Older } from "@githost/lib/older";
 import { pathSegment as seg } from "../client-url.ts";
 import {
   fetchDomain,
@@ -57,9 +58,27 @@ async function viewRunnerQueue(
   access: RunnerQueue.DomainAccess,
   ref: RunnerQueue.Ref,
 ): Promise<RunnerQueue.ViewAnswer> {
-  return (
+  // A queue on the release before says nothing of updates (githost#1177).
+  const view = await (
     await callRunnerQueue(access, ref, "GET", "/")
-  ).json<RunnerQueue.ViewAnswer>();
+  ).json<
+    Omit<RunnerQueue.ViewAnswer, "runner"> & {
+      readonly runner: Older<
+        RunnerQueue.Val,
+        "canUpdate" | "updateAskedAt" | "updates"
+      >;
+    }
+  >();
+  const { runner } = view;
+  return {
+    ...view,
+    runner: {
+      ...runner,
+      canUpdate: runner.canUpdate ?? false,
+      updateAskedAt: runner.updateAskedAt ?? null,
+      updates: runner.updates ?? [],
+    },
+  };
 }
 
 /**
@@ -91,6 +110,14 @@ async function renameRunnerQueue(
   name: string,
 ): Promise<void> {
   await callRunnerQueue(access, ref, "PUT", "/name", { name });
+}
+
+/** `POST /update` (S(auth, runner-update), for the owner on the row): ask the computer to update itself. 409 where it can't now. */
+async function askUpdate(
+  access: RunnerQueue.DomainAccess,
+  ref: RunnerQueue.Ref,
+): Promise<void> {
+  await callRunnerQueue(access, ref, "POST", "/update");
 }
 
 /** `POST /org-removed` (S(auth, org-removed)): its organization goes for good, so it does, once its Tenant says so. */
@@ -507,6 +534,7 @@ export {
   runnerUnsaved as unsaved,
   reportRunner as report,
   renameRunnerQueue as rename,
+  askUpdate,
   revokeRunnerQueue as revoke,
   runnerSessionAgent as agent,
   runnerSessionState as sessionState,

@@ -15,7 +15,7 @@ import { remoteControlLinkOf } from "@githost/lib/remote-control";
 import { sessionAskingOf } from "@githost/lib/session-asking";
 import { sessionFailedTurnOf } from "@githost/lib/session-failed-turn";
 import { sessionSetupOf } from "@githost/lib/session-setup";
-import { versionsOf } from "@githost/lib/runner-versions";
+import { updateOf, versionsOf } from "@githost/lib/runner-versions";
 import { agentSizesSaid, isAgentSize } from "@githost/lib/agent-size";
 import {
   jobDevcontainerOf,
@@ -849,6 +849,7 @@ function parseReport(body: Json): Report {
     conditions: conditionsOf(body.conditions),
     // Never refused: a field that isn't a version is dropped.
     versions: versionsOf(body.versions),
+    update: updateOf(body.update),
     // Never refused either: what isn't one is not said.
     platform: platformOf(body.platform),
     workflows: reportWorkflowsOf(body.workflows),

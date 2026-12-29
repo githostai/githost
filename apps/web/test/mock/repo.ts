@@ -8353,6 +8353,13 @@ export class RunnerQueueDomain {
         runnerVersion: this.name === "rr1" ? "0.1.0" : null,
         runnerInstalledVersion: this.name === "rr1" ? "0.2.0" : null,
         claudeCodeVersion: this.name === "rr1" ? "2.1.300" : null,
+        // Updated once from its page.
+        canUpdate: this.name === "rr1",
+        updateAskedAt: null,
+        updates:
+          this.name === "rr1"
+            ? [{ at: now - 700 * H, from: "0.1.0", to: "0.2.0", saidAt: 1 }]
+            : [],
       },
       // The rack's socket is open; the laptop's isn't.
       online: this.name === "rr2",

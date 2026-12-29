@@ -5,6 +5,7 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import queued0001 from "../../migrations/runner-queue/runner-queued/0001-state.sql";
 import migration0008 from "../../migrations/runner-queue/runner/0008-tables.sql";
 import versions0001 from "../../migrations/runner-queue/runner-versions/0001-columns.sql";
+import update0001 from "../../migrations/runner-queue/runner-update/0001-columns.sql";
 import workflows0001 from "../../migrations/runner-queue/workflows/0001-tables.sql";
 import said0001 from "../../migrations/runner-queue/runner-said/0001-columns.sql";
 import said0002 from "../../migrations/runner-queue/runner-said/0002-cannot-start.sql";
@@ -15,8 +16,12 @@ import type { AgentImage } from "@githost/lib/agent-image";
 import type { AgentSize } from "@githost/lib/agent-size";
 import type { MachineState } from "@githost/lib/machine-state";
 import type { Migration } from "@githost/lib/migrate";
-import type { RunnerVersions } from "@githost/lib/runner-versions";
-import type * as RunnerQueue from "./runner-queue.ts";
+import {
+  updateOf,
+  type RunnerUpdate,
+  type RunnerVersions,
+} from "@githost/lib/runner-versions";
+import * as RunnerQueue from "./runner-queue.ts";
 
 const runnerMigrations: readonly Migration[] = [
   { aspect: "runner-queue", version: 8, name: "tables", sql: migration0008 },
@@ -25,6 +30,7 @@ const runnerMigrations: readonly Migration[] = [
   { aspect: "runner-queued", version: 1, name: "state", sql: queued0001 },
   // What a self-hosted runner runs, as it reports it: an aspect of its own for the same reason.
   { aspect: "runner-versions", version: 1, name: "columns", sql: versions0001 },
+  { aspect: "runner-update", version: 1, name: "columns", sql: update0001 },
   // What it does with workflow jobs (githost#463): its columns here, and its table, workflows-sql.ts's.
   { aspect: "workflows", version: 1, name: "tables", sql: workflows0001 },
   // The agents a computer's going stopped (link-actor.ts): an aspect of its own for the same reason.
@@ -62,6 +68,9 @@ type RunnerRow = {
   readonly runnerVersion: string | null;
   readonly runnerInstalledVersion: string | null;
   readonly claudeCodeVersion: string | null;
+  readonly canUpdate: number | null;
+  readonly updateAskedAt: number | null;
+  readonly updates: string | null;
   readonly os: RunnerQueue.WorkflowOs | null;
   readonly arch: RunnerQueue.WorkflowArch | null;
   readonly workflowsRefused: string | null;
@@ -76,6 +85,7 @@ const COLUMNS =
   "created_at AS createdAt, revoked_at AS revokedAt, seen_at AS seenAt, asked_at AS askedAt, disk_free AS diskFree, budgets, size, image, left_at AS leftAt, left_how AS leftHow, " +
   "machine_state AS machineState, machine_idle_minutes AS machineIdleMinutes, conditions, " +
   "runner_version AS runnerVersion, runner_installed_version AS runnerInstalledVersion, claude_code_version AS claudeCodeVersion, " +
+  "can_update AS canUpdate, update_asked_at AS updateAskedAt, updates, " +
   "os, arch, workflows_refused AS workflowsRefused, " +
   "claude_signed_in AS claudeSignedIn, cannot_start AS cannotStart, said_told AS saidTold";
 
@@ -86,6 +96,8 @@ const valOf = (row: RunnerRow | undefined): RunnerQueue.Val | undefined =>
         ...row,
         budgets: row.budgets === null ? null : row.budgets === 1,
         conditions: conditionsOf(row.conditions),
+        canUpdate: row.canUpdate === 1,
+        updates: updatesOf(row.updates),
         claudeSignedIn:
           row.claudeSignedIn === null ? null : row.claudeSignedIn === 1,
         cannotStart: cannotStartOf(row.cannotStart),
@@ -102,6 +114,65 @@ function conditionsOf(text: string | null): readonly string[] {
   } catch {
     return [];
   }
+}
+
+/** The stored updates; anything unreadable is none. */
+function updatesOf(text: string | null): readonly RunnerQueue.KeptUpdate[] {
+  if (text === null) return [];
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.flatMap((v: unknown) => {
+      const update = updateOf(v);
+      const saidAt: unknown =
+        typeof v === "object" && v !== null
+          ? Reflect.get(v, "saidAt")
+          : undefined;
+      return update === undefined || typeof saidAt !== "number"
+        ? []
+        : [{ ...update, saidAt }];
+    });
+  } catch {
+    return [];
+  }
+}
+
+/** Its person asked it to update itself, at `now`. */
+function setUpdateAsked(
+  sql: SqlStorage,
+  now: number,
+): RunnerQueue.Val | undefined {
+  return valOf(
+    sql
+      .exec<RunnerRow>(
+        "UPDATE runner SET update_asked_at = ? WHERE k = 1 RETURNING " +
+          COLUMNS,
+        now,
+      )
+      .toArray()[0],
+  );
+}
+
+/** An update went as `update` says, heard at `now`: what was asked is answered. */
+function addUpdate(
+  sql: SqlStorage,
+  update: RunnerUpdate,
+  before: readonly RunnerQueue.KeptUpdate[],
+  now: number,
+): RunnerQueue.Val | undefined {
+  const kept: readonly RunnerQueue.KeptUpdate[] = [
+    { ...update, at: now, saidAt: update.at },
+    ...before,
+  ].slice(0, RunnerQueue.UPDATES_KEPT);
+  return valOf(
+    sql
+      .exec<RunnerRow>(
+        "UPDATE runner SET update_asked_at = NULL, updates = ? WHERE k = 1 RETURNING " +
+          COLUMNS,
+        JSON.stringify(kept),
+      )
+      .toArray()[0],
+  );
 }
 
 function selectRunner(sql: SqlStorage): RunnerQueue.Val | undefined {
@@ -215,7 +286,7 @@ function seen(
   const rows = sql
     .exec<RunnerRow>(
       "UPDATE runner SET seen_at = ?, disk_free = ?, budgets = ?, conditions = ?, " +
-        "runner_version = ?, runner_installed_version = ?, claude_code_version = ?, claude_signed_in = ?, cannot_start = ?, " +
+        "runner_version = ?, runner_installed_version = ?, claude_code_version = ?, can_update = ?, claude_signed_in = ?, cannot_start = ?, " +
         "os = ?, arch = ?, workflows_refused = ? WHERE k = 1 RETURNING " +
         COLUMNS,
       now,
@@ -225,6 +296,7 @@ function seen(
       versions.running ?? null,
       versions.installed ?? null,
       versions.claude ?? null,
+      versions.updates === true ? 1 : 0,
       said.claudeSignedIn === null ? null : said.claudeSignedIn ? 1 : 0,
       said.cannotStart,
       platform?.os ?? null,
@@ -489,6 +561,8 @@ export {
   selectRunner as select,
   setCapacity,
   setName,
+  setUpdateAsked,
+  addUpdate,
   setSize,
   setImage,
   setMachine,

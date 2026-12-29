@@ -129,7 +129,9 @@ impl Checked {
             (Some(want), None) if want == crate::util::hex(&Sha256::digest(&archive)) => {
                 Ok(Checked(archive))
             }
-            _ => Err(format!("{name} doesn't match its sum in SHA256SUMS")),
+            _ => Err(format!(
+                "The download, {name}, doesn't match the sum its release gives for it, so it wasn't used"
+            )),
         }
     }
 
@@ -142,11 +144,11 @@ impl Checked {
         }?;
         found
             .filter(|p| !p.is_empty())
-            .ok_or_else(|| format!("the download has no {PROGRAM} in it"))
+            .ok_or_else(|| format!("The download has no {PROGRAM} in it"))
     }
 
     fn untarred(&self) -> Result<Option<Vec<u8>>, String> {
-        let unread = |e: std::io::Error| format!("the download can't be unpacked: {e}");
+        let unread = |e: std::io::Error| format!("The download can't be unpacked: {e}");
         let mut tar = tar::Archive::new(flate2::read::GzDecoder::new(self.0.as_slice()));
         for entry in tar.entries().map_err(unread)? {
             let entry = entry.map_err(unread)?;
@@ -161,7 +163,7 @@ impl Checked {
     }
 
     fn unzipped(&self) -> Result<Option<Vec<u8>>, String> {
-        let unread = |e: rawzip::Error| format!("the download can't be unpacked: {e}");
+        let unread = |e: rawzip::Error| format!("The download can't be unpacked: {e}");
         let zip = rawzip::ZipArchive::from_slice(&self.0).map_err(unread)?;
         let mut entries = zip.entries();
         while let Some(x) = entries.next_entry().map_err(unread)? {
@@ -175,7 +177,7 @@ impl Checked {
                 rawzip::CompressionMethod::DEFLATE => whole(
                     entry.verifying_reader(flate2::bufread::DeflateDecoder::new(entry.data())),
                 ),
-                _ => Err("the download is packed in a way githost-runner can't read".into()),
+                _ => Err("The download is packed in a way githost-runner can't read".into()),
             }
             .map(Some);
         }
@@ -188,9 +190,9 @@ fn whole(from: impl Read) -> Result<Vec<u8>, String> {
     let mut out = Vec::new();
     from.take(PROGRAM_MOST + 1)
         .read_to_end(&mut out)
-        .map_err(|e| format!("the download can't be unpacked: {e}"))?;
+        .map_err(|e| format!("The download can't be unpacked: {e}"))?;
     if out.len() as u64 > PROGRAM_MOST {
-        return Err("the program in the download is too large".into());
+        return Err("The program in the download is too large".into());
     }
     Ok(out)
 }
@@ -274,18 +276,18 @@ pub fn update(
     version_of: impl Fn(&Path) -> Option<String>,
 ) -> Result<String, String> {
     let at = ours(exe, person)
-        .ok_or("this githost-runner wasn't installed by githost's own install command")?;
+        .ok_or("This githost-runner wasn't installed by githost's own install command")?;
     let text = |url: &str| {
         String::from_utf8(from.get(url, TEXT_MOST)?).map_err(|_| format!("{url} isn't text"))
     };
     let formula = text(FORMULA)?;
-    let version = named(&formula).ok_or("couldn't tell which githost-runner is the newest")?;
+    let version = named(&formula).ok_or("The newest githost-runner couldn't be told")?;
     if version == installed {
         return Ok(version.into());
     }
     if !newer(version, installed) {
         return Err(format!(
-            "the newest is {version}, and this computer has {installed}"
+            "The newest is {version}, and this computer has {installed}"
         ));
     }
     let release = format!("{RELEASES}/runner-v{version}");
@@ -296,7 +298,7 @@ pub fn update(
     let program = Checked::of(archive, &name, &sums)?.program()?;
     put_in_place(&at, &program, |new| match version_of(new) {
         Some(v) if v == version => Ok(()),
-        Some(v) => Err(format!("the download says it's {v}, not {version}")),
+        Some(v) => Err(format!("The download says it's {v}, not {version}")),
         None => Err(format!(
             "githost-runner {version} doesn't run on this computer"
         )),
@@ -434,7 +436,7 @@ mod tests {
             let (mut files, person, exe) = world("0.9.13");
             change(&mut files);
             let said = update_to(&files, &person, &exe).unwrap_err();
-            assert!(said.contains("doesn't match its sum"), "{said}");
+            assert!(said.contains("doesn't match the sum"), "{said}");
             untouched(&person, &exe);
         }
     }

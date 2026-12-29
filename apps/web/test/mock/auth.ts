@@ -2010,6 +2010,8 @@ async function runnerRoutes(
     }
     if (method === "DELETE") return new Response(null, { status: 204 });
   }
+  if (method === "POST" && path === `/runners/${mine.id}/update`)
+    return new Response(null, { status: 204 });
   if (method === "PUT" && path === `/runners/${mine.id}/capacity`) {
     const b = record(await request.json());
     return json(JSON.stringify({ ...mine, capacity: b.capacity }));

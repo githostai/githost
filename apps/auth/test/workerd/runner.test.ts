@@ -343,6 +343,59 @@ describe("a runner's credential", () => {
     expect((await rename(id, "Gone")).status).toBe(404);
   });
 
+  it("updates its githost-runner when whoever added it says so, and nobody else (githost#1177)", async () => {
+    await world();
+    const { id } = await register("person", "person", "studio");
+    const update = async (token: string): Promise<number> =>
+      (await call("person", token, "POST", `/runners/${id}/update`, null))
+        .status;
+    const asked = async () =>
+      (await sentTo(env.RunnerQueueDomain, "r" + id)).filter(
+        (s) => s.path === "/update",
+      );
+    for (const token of [
+      await seal("stranger"),
+      await seal("agent"),
+      await principalSeal("person", "fine-grained"),
+    ])
+      expect(await update(token)).toBe(403);
+    expect(await asked()).toEqual([]);
+    // The computer can't now: its queue's word goes back as it is, and the log has nothing.
+    await runInDurableObject(
+      env.RunnerQueueDomain.getByName("r" + id),
+      async (_instance, state) => {
+        await state.storage.put("answers:POST /update", [
+          { status: 409, body: { type: "offline", message: "Not connected" } },
+        ]);
+      },
+    );
+    const logged = async () =>
+      await inAccount("person", (context) =>
+        context.sql
+          .exec<{ entry: string }>(
+            "SELECT entry FROM audit_log WHERE json_extract(entry, '$.what') = 'computer-update'",
+          )
+          .toArray()
+          .map((r): unknown => JSON.parse(r.entry)),
+      );
+    expect(await update(await seal("person"))).toBe(409);
+    expect(await logged()).toEqual([]);
+    expect(await update(await seal("person"))).toBe(204);
+    expect(await logged()).toMatchObject([
+      { on: { kind: "computer", id }, after: { name: "studio" } },
+    ]);
+    const told = await asked();
+    // It says to update, and not to what.
+    expect(told.at(-1)?.body ?? null).toBeNull();
+    expect(
+      await openAsRepo((told[0]?.authorization ?? "").replace("Bearer ", "")),
+    ).toMatchObject({
+      kind: "service",
+      purpose: "runner-update",
+      acting: { kind: "for", id: ACCOUNTS.person },
+    });
+  });
+
   it("is removed with its queue's revoke queued once, which auth sends on its runner-removed seal", async () => {
     await world();
     const { id } = await register("person", "person");

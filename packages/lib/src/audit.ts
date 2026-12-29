@@ -325,6 +325,8 @@ type AuditWhat =
   | "computer"
   /** What a computer's owner calls it on githost, `on` it: `{name}` before and after (githost#928). */
   | "computer-name"
+  /** Whoever added a computer had it update its githost-runner, `on` it, with its `name` (githost#1177). */
+  | "computer-update"
   | "rule"
   /** A rule skipped: a push or merge the branch's rule would refuse, let through because whoever made it may bypass the rule. */
   | "bypass"
