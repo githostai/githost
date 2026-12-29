@@ -270,6 +270,18 @@ async function listWorkflows(
   ).json<Ci.WorkflowsPage>();
 }
 
+/** `GET /ci/workflows/jobs`: the checks the default branch's workflows would make on a pull request, by name. */
+async function workflowJobNames(
+  access: CollabAccess,
+  repoId: number,
+): Promise<readonly string[]> {
+  return (
+    await (
+      await callRepo(access, repoId, "GET", "/ci/workflows/jobs")
+    ).json<Ci.JobNames>()
+  ).names;
+}
+
 /** `GET /ci/workflows/:id`, or `GET /ci/workflows/files/:file` by its file's name (`ci.yml`). */
 async function getWorkflow(
   access: CollabAccess,
@@ -1360,6 +1372,7 @@ export {
   listRuns,
   listStatuses,
   listWorkflows,
+  workflowJobNames,
   rollup,
   updateCheck,
 };
