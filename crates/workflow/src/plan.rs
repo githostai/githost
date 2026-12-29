@@ -779,6 +779,9 @@ fn turn(files: &Files, i: &StepIn, run_base: &Scope, jobs: &[JobNow], n: usize) 
     if let Some(u) = &job.unsupported {
         return wrong(u.clone());
     }
+    if let Some(why) = crate::pages::refusal(job, &scope, i.github["server_url"].as_str().unwrap_or_default()) {
+        return wrong(why);
+    }
     let (instance, computer) = match machine(job, &scope) {
         Ok(crate::runs_on::Machine::Container(size)) => (size.map(str::to_string), None),
         Ok(crate::runs_on::Machine::Computer(c)) => (None, Some(c)),
