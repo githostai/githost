@@ -141,8 +141,8 @@ export default async function walk(w: Walk): Promise<void> {
       repo: REPO,
       number,
       event: "APPROVE",
-      commit_id: Reflect.get(Object(read["head"]), "sha"),
-      base: Reflect.get(Object(read["base"]), "ref"),
+      commit_id: String(Reflect.get(Object(read["head"]), "sha")),
+      base: String(Reflect.get(Object(read["base"]), "ref")),
       body: "Looks right to me. I'm not merging it: that's yours.",
     });
   };
@@ -219,6 +219,10 @@ export default async function walk(w: Walk): Promise<void> {
       for (const colorScheme of ["light", "dark"] as const) {
         await page.setViewportSize({ width, height: 844 });
         await page.emulateMedia({ colorScheme });
+        // What waits is under what's gone wrong, past the first screen.
+        await page.evaluate(
+          "[...document.querySelectorAll('h2')].find((h) => h.textContent.includes('Waiting for you'))?.scrollIntoView()",
+        );
         await page.waitForTimeout(400);
         await shot(`${name}-${String(width)}-${colorScheme}`);
         const over = await page.evaluate<number>(
@@ -309,6 +313,12 @@ export default async function walk(w: Walk): Promise<void> {
     .click();
   await page.waitForURL(`**/pull/${String(closedDay)}`);
   await shot("pull-390");
+  const next = flat(await page.locator("main").innerText());
+  check(
+    "the page it opens says so too",
+    /You can merge it/.test(next) && !/for bun-lead to merge/.test(next),
+    next.slice(0, 600),
+  );
   const merge = page.getByRole("button", { name: /merge/i }).first();
   console.log(`The button there: ${flat(await merge.innerText())}`);
   await merge.click();
