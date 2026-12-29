@@ -142,7 +142,7 @@ const has = (found.view.openIssues ?? 0) > 0;
               </section>
             )}
             {!noCode && copied.state === "stopped" && copied.stopped !== null && (
-              <Flash variant="attention" title="It stopped before the end.">{STOPPED[copied.stopped]} {code === undefined ? "" : "The code is all here. "}What came is here{copied.stopped !== "too-large" && ", and going on starts from there"}.</Flash>
+              <Flash variant="attention" title="It stopped before the end.">{`${STOPPED[copied.stopped]} ${code === undefined ? "" : "The code is all here. "}What came is here${copied.stopped === "too-large" ? "" : ", and going on starts from there"}.`}</Flash>
             )}
             {site !== undefined && (
               <section aria-labelledby="gi-site">
