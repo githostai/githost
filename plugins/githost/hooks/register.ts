@@ -1055,6 +1055,12 @@ const quoteWords = (text: string): string => quotedLines(text).join("\n");
 const capitalized = (t: string): string =>
   t.charAt(0).toUpperCase() + t.slice(1);
 
+/** A goal sent back, as githost words it (auth's notYetWords): alone, or after the goal's brief. */
+const SENT_BACK = /(?:^|\n\n)Not yet: /;
+/** Said under it: an agent that had said it's done took that to stand, did what was asked, and stopped (githost#1161). */
+const AGAIN =
+  "So your goal is open again, and what you said of it before no longer counts. Once this is met too, say so with `goal_done` and what shows it.";
+
 /**
  * A goal set after the session started: said once, before anything waiting.
  * The person's words come quoted line by line, so none of them reads as the
@@ -1074,7 +1080,11 @@ export function renderGoal(s: Session): string {
             : `\nIn ${by}'s words:\n${quoteWords(g.text)}`);
   const from =
     s.message.trim() === "" ? [] : [`From ${by}:`, quoteWords(s.message)];
-  return [`${goalMark(s)}: ${goal}`, ...from].join("\n");
+  return [
+    `${goalMark(s)}: ${goal}`,
+    ...from,
+    ...(SENT_BACK.test(s.message) ? [AGAIN] : []),
+  ].join("\n");
 }
 
 /** A goal set after the session started; the one it started with came in its first prompt. */
@@ -2834,7 +2844,7 @@ export function renderNudge(
 
 /** Said at a rest whose whole wait is on such a word (unmarkedOf). */
 export const UNMARKED =
-  "githost: you stopped with your goal open, and all it waits on is your last word to a person. It didn't say that you wait for an answer, so it's off their list once they've read it. If you asked them something and their answer would change your work, ask it there again with `asks: true`, also if you can go on without it: a line is enough, since they have what you wrote. Then, if your goal is met, say so with `goal_done` and what shows it. Otherwise, keep going.";
+  "githost: you stopped with your goal open, and all it waits on is your last word to a person. It didn't say that you wait for an answer, so it's off their list once they've read it. If your goal is met, say so with `goal_done` and what shows it. If it isn't, and there's work left that you can do, keep going. Only if you put a question to them there, and their answer would change your work, ask it again with `asks: true`: a line is enough, since they have what you wrote. If you asked them nothing, there's nothing to ask them now.";
 
 /**
  * Said at a rest whose whole wait is on words that asked nothing, one of them to the agent that set its goal
@@ -3047,6 +3057,8 @@ export class GoalCheck {
   /** The version of the goal it last stopped with. */
   private goalSeen: number | undefined;
   private running = false;
+  /** Its goal, as just set or sent back, is on its way in as a prompt whose turn hasn't started. */
+  private coming = false;
   /** As its last turn left this computer: work of its own here still holds it. */
   private left: Machine = { background: false };
   private usedTool = false;
@@ -3254,7 +3266,7 @@ export class GoalCheck {
   async heard(
     submit: (text: string) => Promise<string | undefined>,
   ): Promise<void> {
-    if (!this.unasked || this.running || this.asking) return;
+    if (!this.unasked || this.running || this.coming || this.asking) return;
     this.asking = true;
     try {
       await this.look(submit);
@@ -3269,6 +3281,17 @@ export class GoalCheck {
   /** A turn of the main conversation starts, or is over. */
   turn(running: boolean): void {
     this.running = running;
+    // Over, too: a goal that came while it ran went into it, and starts none of its own.
+    this.coming = false;
+  }
+
+  /**
+   * Its goal goes in as a prompt: that prompt's turn asks at its end. Looked at before the turn starts, as when the line
+   * about that goal arrives just after a wake, it would be told it stopped short of a goal it hasn't begun, and where its
+   * work then stops it wouldn't be asked again (githost#1161).
+   */
+  comes(comes: boolean): void {
+    this.coming = comes;
   }
 
   /**
@@ -3282,7 +3305,10 @@ export class GoalCheck {
     const machine = countedAt(this.left, Date.now());
     // Work or a wake-up of its own brings its next turn, which asks at its end.
     const busy = () =>
-      this.running || machine.background || machine.wakeAt !== undefined;
+      this.running ||
+      this.coming ||
+      machine.background ||
+      machine.wakeAt !== undefined;
     if (busy()) return;
     const end = parseTurnEnd(await this.ask({}));
     if (end !== undefined) this.open = end.questions ?? [];
@@ -3768,6 +3794,8 @@ export class Courier {
   private goalRefused = false;
   /** Told once a goal set since the start has been said in the session (the status's Nudge). */
   goalSaid: (() => void) | undefined;
+  /** A goal or role goes in as a prompt, or (false) the session refused it (GoalCheck.comes). */
+  goalComes: ((comes: boolean) => void) | undefined;
   /** Goals and roles said here so far. */
   private goalsSaid = 0;
   /** githost asks the agent to look at the goal it has (GoalCheck.look). */
@@ -4085,7 +4113,7 @@ export class Courier {
     // Its goal only taken away is no prompt of its own: the line about it says so, with who and why.
     const said = s.goal !== undefined || s.message.trim() !== "";
     if (changed(s) && said && !(await this.port.holds(goalMark(s)))) {
-      this.goalRefused = (await this.submit(renderGoal(s))) !== undefined;
+      this.goalRefused = !(await this.prompts(renderGoal(s)));
       if (this.goalRefused) return false;
       this.goalsSaid++;
       this.goalSaid?.();
@@ -4094,9 +4122,22 @@ export class Courier {
     // A role set at the start came with it: the system prompt carries it, and nothing is said.
     if (g === undefined || g.setAt === s.startedAt) return true;
     if (await this.port.holds(roleMark(s, g))) return true;
-    this.goalRefused = (await this.submit(renderRole(s, g))) !== undefined;
+    this.goalRefused = !(await this.prompts(renderRole(s, g)));
     if (!this.goalRefused) this.goalsSaid++;
     return !this.goalRefused;
+  }
+
+  /** Whether the session took `text`, a goal or a role, as a prompt. */
+  private async prompts(text: string): Promise<boolean> {
+    // Said first: the prompt's turn can start before submit answers.
+    this.goalComes?.(true);
+    let took = false;
+    try {
+      took = (await this.submit(text)) === undefined;
+    } finally {
+      if (!took) this.goalComes?.(false);
+    }
+    return took;
   }
 
   /**
@@ -11127,6 +11168,7 @@ export function register(on: On): void {
       const check = goalCheck;
       check.onUnasked = sayUnasked;
       if (unasked) check.leftUnasked();
+      c.goalComes = (comes) => check.comes(comes);
       c.lookAgain = () =>
         check.look(async (text) => (await submitOwn($, text)).drop);
       c.onHeard = () => {

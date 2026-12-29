@@ -197,7 +197,7 @@ const ended = () =>
   headerOf(
     facts({
       sessions: {
-        sessions: [endedSession],
+        sessions: [{ ...endedSession, nativeId: "n1" }],
         compact: { state: "none", since: null, session: null },
         live: undefined,
         budget: null,
@@ -584,7 +584,10 @@ void test("a start queued on its person's own computer that's off waits for them
   assert.ok(mine !== null);
   assert.equal(mine.yours, true);
   assert.equal(mine.didnt, false);
-  assert.match(mine.words.line, /^Waiting for you to start laptop: turn it on/);
+  assert.match(
+    mine.words.line,
+    /^Waiting for you to start laptop: wake it or turn it on/,
+  );
   // To anyone else, it waits for the computer, not for them.
   assert.equal(heldOf(queued, queued, [laptop], "ben")?.yours, false);
   // Full: nobody's to answer.
@@ -661,7 +664,11 @@ void test("a start that wasn't wanted once its computer was back says why (githo
     { fundedAt: null, now: 3_000 },
     [],
   );
-  assert.equal(state.label, "Didn't start");
+  assert.equal(state.label, "Called off");
+  assert.equal(
+    notHeard(state, 2_000),
+    "Not read, and it won't be unless you start it or write to it.",
+  );
   assert.equal(
     state.why,
     "It wasn't started: its issue was closed while it waited",
@@ -847,7 +854,7 @@ void test("asleep on a computer that's off, its wake waits for as long as that t
   const head = of(null);
   assert.equal(
     head.held?.words.line,
-    "Waiting for you to start studio: turn it on and run githost-runner there. The agent carries on by itself then.",
+    "Waiting for you to start studio: wake it or turn it on. If it stays offline, open a terminal there and run githost-runner. The agent carries on by itself then.",
   );
   assert.equal(waitsFor(head), "scout reads this once studio is back.");
   // It went offline without a word: the page says that, and that it may move.

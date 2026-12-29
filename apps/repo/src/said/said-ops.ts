@@ -26,6 +26,9 @@ import { rank, type Action } from "../repo/actions.ts";
 import * as RepoSql from "../repo/repo-sql.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
+import * as MergeOps from "../merge/merge-ops.ts";
+import * as MergeReviewers from "../merge/merge-reviewers.ts";
+import type * as Merge from "../merge/merge.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
 import * as Status from "../tenant/status/status.ts";
 import * as SaidKinds from "./said-kinds.ts";
@@ -342,6 +345,30 @@ function landedOf(
 }
 
 /**
+ * Of `numbers`, how the first Said.MAX_MERGE_STATES approved pull requests stand against their base's rules. An archived
+ * repository merges nothing. A subrequest where a rule wants approvals, whose givers' roles are the Tenant's to say.
+ */
+async function mergeStates(
+  access: Repo.ContextAccess,
+  numbers: readonly number[],
+): Promise<ReadonlyMap<number, Merge.MergeableState>> {
+  const { sql, entity } = access.context;
+  const approved = numbers
+    .filter((n) => PullsSql.selectRow(sql, n)?.decision === "approved")
+    .slice(0, Said.MAX_MERGE_STATES);
+  if (approved.length === 0) return new Map();
+  if (entity.settings.archived)
+    return new Map(approved.map((n) => [n, "blocked" as const]));
+  const reviewers = await MergeReviewers.reviewersToShow(access, approved);
+  return new Map(
+    approved.map((n) => [
+      n,
+      MergeOps.standing(access, n, reviewers).mergeableState,
+    ]),
+  );
+}
+
+/**
  * `GET /statuses/issues`, without what's `withheld` from the caller, and which open issues they may close: with `since`, what landed for the first of them since then, and
  * with `left`, what the first pull requests merged since its `since` still leave for the caller, by what can() answered,
  * and when the caller asked for changes on the first open ones. With `closing`, `caller` is their exact role, and the
@@ -362,6 +389,7 @@ function issues(
       }
     | undefined,
   closing: boolean,
+  states: ReadonlyMap<number, Merge.MergeableState>,
 ): Said.IssueNow[] {
   const { sql, entity } = context;
   const { withheld, role, subject } = caller;
@@ -441,6 +469,9 @@ function issues(
       : {}),
     ...lefts.get(number),
     ...changes.get(number),
+    ...(open.has(number) && states.has(number)
+      ? { mergeState: states.get(number) }
+      : {}),
     ...(since === undefined || now.isPull || !first.has(number)
       ? {}
       : {
@@ -453,6 +484,7 @@ export {
   askingOf,
   get,
   issues,
+  mergeStates,
   keep,
   list,
   namesOf,

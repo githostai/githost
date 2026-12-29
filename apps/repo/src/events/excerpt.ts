@@ -5,6 +5,7 @@
 import {
   ASK_SHOWN,
   questionIn,
+  sentenceAt,
   withOtherQuestions,
 } from "@githost/lib/question";
 
@@ -46,26 +47,29 @@ const PASSAGES = 3;
  * Where the paragraph naming somebody asks nothing and another does, they're quoted that one, after their name and "…"
  * (githost#976), and with it any other question, where they fit (githost#1089): whether or not its author marked the
  * comment as asking, which `gh` has no way to (githost#1160). `asks`: it was, so where none reads as a question it's the
- * last one, as who reports and then asks does it at the end.
+ * last one, as who reports and then asks does it at the end. A paragraph too long to quote whole is quoted for each it names
+ * from the sentence that does: one that thanked a helper first was cut just before it asked a person to merge (githost#1197).
  */
 function passagesOf(body: string, asks: boolean): string[] {
   const paragraphs = paragraphsOf(body.trim());
   const question =
     questionIn(paragraphs) ?? (asks ? paragraphs.at(-1) : undefined);
-  return namingIn(body.trim()).map((p) => {
-    if (question === undefined) return cutOf(p);
-    if (p.trim() === question.trim() || questionIn([p]) !== undefined)
-      return cutOf(withOtherQuestions(paragraphs, p, ASK_SHOWN));
-    const names = `${namesIn(p).join(" ")} … `;
-    return cutOf(
-      names +
-        withOtherQuestions(
-          paragraphs,
-          question,
-          ASK_SHOWN - names.length,
-        ).trim(),
-    );
-  });
+  return namingIn(body.trim())
+    .flatMap((p) => {
+      if (question === undefined) return cutsOf(p);
+      if (p.trim() === question.trim() || questionIn([p]) !== undefined)
+        return cutOf(withOtherQuestions(paragraphs, p, ASK_SHOWN));
+      const names = `${namesIn(p).join(" ")} … `;
+      return cutOf(
+        names +
+          withOtherQuestions(
+            paragraphs,
+            question,
+            ASK_SHOWN - names.length,
+          ).trim(),
+      );
+    })
+    .slice(0, PASSAGES);
 }
 
 const paragraphsOf = (body: string): string[] => body.split(/\n\s*\n/);
@@ -79,11 +83,31 @@ const namingIn = (body: string): string[] =>
     .filter((p) => namesIn(p).length > 0)
     .slice(0, PASSAGES);
 
+/**
+ * A long paragraph, from the sentence that names each it names: the last first, since whoever looks for their name takes the
+ * first with it, and the paragraph's own first such sentence always.
+ */
+function cutsOf(paragraph: string): string[] {
+  if (!excerptOf(paragraph).truncated) return [paragraph];
+  const [first = 0, ...later] = new Set(
+    mentionsIn(paragraph).map((m) => sentenceAt(paragraph, m.at)),
+  );
+  return [...later.toReversed().slice(0, PASSAGES - 1), first].map((at) =>
+    cutOf(paragraph.slice(at)),
+  );
+}
+
+const mentionsIn = (
+  paragraph: string,
+): readonly { readonly name: string; readonly at: number }[] =>
+  [...paragraph.matchAll(/(?<=^|[^\w`])@[A-Za-z0-9][\w/-]*/g)].map((m) => ({
+    name: m[0],
+    at: m.index,
+  }));
+
 /** Everyone a paragraph @mentions, as written: `@mara`, `@mara/scout`. */
 const namesIn = (paragraph: string): string[] =>
-  [...paragraph.matchAll(/(?:^|[^\w`])(@[A-Za-z0-9][\w/-]*)/g)].flatMap(
-    (m) => m[1] ?? [],
-  );
+  mentionsIn(paragraph).map((m) => m.name);
 
 const cutOf = (paragraph: string): string => {
   const cut = excerptOf(paragraph);

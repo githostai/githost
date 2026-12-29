@@ -75,6 +75,16 @@ const STATES: Readonly<Record<string, State>> = {
     code: { state: "here", step: "checking", bytes: 102_000_000 },
     here: { branches: 14, tags: 32, submodules: 0, workflows: true },
   },
+  "commits-coming": {
+    row: {
+      state: "running",
+      list: "reviews",
+      came: { issues: 4, pulls: 640, comments: 1820, labels: 9, releases: 14 },
+      commits: { state: "coming", came: 0, left: 0, bytes: 0 },
+    },
+    code: { state: "here", step: "checking", bytes: 102_000_000 },
+    here: { branches: 14, tags: 32, submodules: 0, workflows: true },
+  },
   "rest-stopped": {
     row: {
       state: "stopped",
@@ -103,6 +113,7 @@ const STATES: Readonly<Record<string, State>> = {
       missed: { "open-pull-requests": 31, "release-files": 42, reactions: 77 },
       pulls: 1,
       releases: 1,
+      commits: { state: "here", came: 606, left: 3, bytes: 48_000_000 },
     },
     code: { state: "here", step: "checking", bytes: 102_000_000 },
     here: {

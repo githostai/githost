@@ -9,6 +9,7 @@ import type { MergeLeft } from "@githost/lib/merge-list";
 import { Listing, Standing } from "@githost/repo/tenant";
 import { waitsForPlace } from "@githost/lib/machine-state";
 import { conditionOf } from "../account/condition.ts";
+import { CAME } from "../came-of.ts";
 import type { AgentSaid } from "./agents.ts";
 import {
   heldAsk,
@@ -192,6 +193,8 @@ export interface NotAtWork {
   readonly forReader: boolean;
   /** It has ended a turn, whose last words are on its page: not one that hasn't begun, for want of a place. */
   readonly ended: boolean;
+  /** Its start was called off before it began: there's nothing it said, and nobody left anything undone (githost#1156). */
+  readonly calledOff?: true | undefined;
   /** `words` say that it wrote to the reader, in one of these; null where it didn't. */
   readonly wrote: Standing.WroteIn | null;
   /** What it wrote to them there, on one line and cut to fit, and when: null where it didn't, or the words aren't here (githost#1129). */
@@ -285,6 +288,18 @@ function notAtWork(
       wrote,
       itsWords: itsWordsOf(a, viewer),
       ...(Standing.restsOnThem(a, now) ? { untilThem: true as const } : {}),
+      word: null,
+    };
+  if (stands.is === "didnt-start" && stands.cause === "called-off")
+    return {
+      words: CAME.calledOff.says,
+      since: stands.since,
+      happened: true,
+      forReader: false,
+      ended: false,
+      calledOff: true,
+      wrote: null,
+      itsWords: null,
       word: null,
     };
   const happened = stands.is === "goal-not-done" || stands.is === "ended";
@@ -616,6 +631,30 @@ export function unaskedReadable(
   return now?.closedAt !== undefined || (now?.changesByYou ?? 0) > u.since
     ? null
     : { ...u, repo };
+}
+
+/** An agent's approved pull request, by the name its repository has now. */
+export type ToMerge = Listing.ToMerge & { readonly repo: string };
+
+/**
+ * Those that can be merged now, as their repositories say (githost#1197). Where one didn't answer, or is working out
+ * whether it merges cleanly, what the reader's account was last told stands: approved, and nothing in its way.
+ */
+export function toMergeReadable(
+  pulls: readonly Listing.ToMerge[],
+  names: ReadonlyMap<number, string>,
+  links: RefsNow,
+): readonly ToMerge[] {
+  return pulls.flatMap((p) => {
+    const repo = names.get(p.repoId);
+    if (repo === undefined) return [];
+    const now = links.get(refKey({ repo, number: p.number }));
+    if (now === null || (now !== undefined && now.state !== "open")) return [];
+    const { mergeState: state = "unknown" } = now ?? {};
+    return state === "clean" || state === "unstable" || state === "unknown"
+      ? [{ ...p, title: now?.title ?? p.title, repo }]
+      : [];
+  });
 }
 
 /** What it pushed, by the name its repository has now; null where the viewer doesn't read that one. */

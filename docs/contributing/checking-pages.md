@@ -147,6 +147,19 @@ everything between its browser and githost.ai by 700 ms each way, until `slow(0)
 **In Safari's engine,** add `--webkit`, as a stand-in only: what keeps a real person's unread things unread needs Chrome.
 Press with `locator.tap()`.
 
+**What has gone wrong in walks,** though the page was right:
+
+- **A mouse press that does nothing.** In Safari's engine here, `check()` and `click()` press nothing. Tap a box's label instead. Chrome's window has
+  no touch, so a walk for both taps, and clicks where that's refused.
+- **`has:` that finds nothing.** The locator it takes is looked for inside each item, so make it from `page` and not from the section around the item.
+- **A name used twice.** A retired agent keeps its name. Put something of the run's own in every name.
+- **Read too soon.** What was done on one page can take seconds to show on another. Ask again until it's there, with a limit, instead of waiting a
+  fixed time. A start that waits for an offline computer is on Home only after about five minutes.
+- **More than 80 changes a minute** from one account is refused. Make a large team in groups, with a pause between.
+- **Changed under it.** While `live-here.ts` or `look.ts` serves your clone, don't edit it or switch branches.
+
+Try a walk with `live-here.ts` before you take a turn on githost.ai. It needs a few minutes to start, and finds most of these.
+
 If it says `FAIL NOT signed out`, end that browser by hand, on Settings › Sign-in methods. Look there too after a walk on a
 person's own account that was killed just as it signed in, before the script knew what to end.
 

@@ -171,6 +171,22 @@ async function answeredOnGoal(
   });
 }
 
+/** `GET /goal/awaits` (auth `goal/over-tell`), at an agent: whether it wants to hear that `other`, whom it wrote to, has stopped. */
+async function awaitsOther(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  other: number,
+): Promise<Goal.Awaits> {
+  const response = await Client.callAccount(
+    access,
+    ref,
+    "GET",
+    "/goal/awaits" + query({ agent: String(other) }),
+    null,
+  );
+  return await response.json<Goal.Awaits>();
+}
+
 /** `POST /goal/pull`: somebody else merged a pull request the agent opened, or asked for changes there (auth `inbox/wake`). */
 async function pullOnGoal(
   access: Client.AccountAccess,
@@ -184,6 +200,7 @@ async function pullOnGoal(
 
 export {
   pullOnGoal,
+  awaitsOther as awaits,
   answeredOnGoal,
   askedOnGoal,
   callGoal,

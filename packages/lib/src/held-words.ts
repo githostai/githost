@@ -117,12 +117,12 @@ export function heldWords(h: Held): HeldWords {
     h.on === "computer" && h.asleep === true
       ? "The agent carries on by itself then."
       : h.on === "computer" && h.lasts === true
-        ? "The agent starts by itself then, even days from now."
+        ? "The agent starts by itself then, even days from now, and is told when it was asked."
         : `The agent starts by itself if ${n} connects within 15 minutes. After that, start it again.`;
   if (h.on === "computer" && h.waits === "offline" && h.mine === true)
     return {
       head: `Waiting for you to start ${n}`,
-      line: `Waiting for you to start ${n}: turn it on and run githost-runner there. ${then}`,
+      line: `Waiting for you to start ${n}: wake it or turn it on. If it stays offline, open a terminal there and run githost-runner. ${then}`,
     };
   if (h.on === "computer")
     return h.waits === "offline"

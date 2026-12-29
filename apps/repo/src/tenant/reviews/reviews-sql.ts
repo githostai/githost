@@ -8,6 +8,7 @@ import migration0015 from "../../../migrations/reviews/0015-author.sql";
 import migration0016 from "../../../migrations/reviews/0016-author-relation.sql";
 import migration0017 from "../../../migrations/reviews/0017-blocked.sql";
 import migration0018 from "../../../migrations/reviews/0018-words.sql";
+import { AGENT_IDS } from "@githost/directory/read";
 import type { Migration } from "@githost/lib/migrate";
 import type * as ReachSql from "../reach/reach-sql.ts";
 import * as Reviews from "./reviews.ts";
@@ -1807,6 +1808,43 @@ function newestUnasked(
     .toArray()[0];
 }
 
+/** A pull request that waits only to be merged, as SQL answers it: a row type, as exec wants one. */
+type ToMergeRow = UnaskedRow & {
+  /** Whoever approved it, by account id, as JSON. */
+  readonly approvers: string;
+};
+
+/**
+ * How many open pull requests are looked at for the ones that only wait to be merged: those whose wait began last. An
+ * account with more of them open that have waited less long for something else doesn't hear of one from before.
+ */
+const TO_MERGE_LOOK = 40;
+
+/**
+ * The agents' pull requests that are approved and wait for whoever merges them since `before` or earlier, the latest first
+ * (githost#1197): Pulls.waitingOn, which waits on the author instead for a draft, a conflict or a failing required
+ * check. Never one that only somebody without a role there approved, who isn't among its approvers, so a stranger's
+ * agents put nothing before anybody. Nor one in a merge queue: it's on its way in.
+ */
+function selectToMerge(sql: SqlStorage, before: number): readonly ToMergeRow[] {
+  return sql
+    .exec<ToMergeRow>(
+      "SELECT accountId, repoId, number, title, since, json_extract(waits, '$.accounts') AS approvers FROM (" +
+        "SELECT author_id AS accountId, repo_id AS repoId, number, title, waiting_since AS since, " +
+        "json_extract(pull, '$.waitingOn') AS waits FROM reviews INDEXED BY reviews_waiting " +
+        "WHERE kind = 'pull' AND state = 'open' AND waiting_since <= ? " +
+        "ORDER BY waiting_since DESC LIMIT ?) AS v " +
+        "WHERE accountId >= ? AND json_extract(waits, '$.kind') = 'merger' " +
+        "AND json_array_length(waits, '$.accounts') > 0 " +
+        "AND NOT EXISTS (SELECT 1 FROM review_queue AS q WHERE q.repo_id = v.repoId AND q.number = v.number) " +
+        "ORDER BY since DESC",
+      before,
+      TO_MERGE_LOOK,
+      AGENT_IDS,
+    )
+    .toArray();
+}
+
 /** Whether any closed or merged entry is held. */
 function anyClosed(sql: SqlStorage): boolean {
   return (
@@ -1837,6 +1875,7 @@ export {
   anyClosed,
   newestOpenedBy,
   newestUnasked,
+  selectToMerge,
   matchOf,
   pruneClosed,
   pullsOnly,
