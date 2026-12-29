@@ -6992,6 +6992,27 @@ describe("an agent something stopped, started again by hand (githost#821)", () =
     expect(again.body).toMatchObject({ id, again: false, wokenBy: 101 });
   });
 
+  it("says which model it's still on where that restart doesn't start (githost#1185)", async () => {
+    await world();
+    const id = await started({ model: "claude-opus-5-6" });
+    await move(moveOf(id, 1, "running"));
+    await move(
+      moveOf(id, 2, "asleep", { why: "failed: refused", cause: "budget" }),
+    );
+    const again = await start({ ...AGAIN, model: "claude-haiku-5-5" });
+    expect(again.status, JSON.stringify(again.body)).toBe(202);
+    await move(
+      moveOf(text(again.body, "id"), 1, "ended", {
+        why: "failed: no room here",
+      }),
+    );
+    await move(moveOf(id, 3, "asleep", { why: Inbound.NOT_RENEWED }));
+    expect((await makerHeard(true)).at(-1)).toBe(
+      "mona/scout didn't start: githost couldn't run it just now. It's still on Opus 5.6",
+    );
+    expect(await newest()).toMatchObject({ id, state: "asleep" });
+  });
+
   it("isn't restarted on another model where it is once another place is chosen for it", async () => {
     const id = await stoppedOn("budget");
     await chosenGithost();
