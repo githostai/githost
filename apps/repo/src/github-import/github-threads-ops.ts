@@ -114,7 +114,10 @@ async function step(
       (n, p) => n + Math.max(0, p.threads - GithubRead.MOST_THREADS),
       0,
     );
-    go({ list: "threads", next: String(last) }, { missed: unsure(past) });
+    go(
+      { list: "threads", next: String(last) },
+      { came: came(), missed: unsure(past) },
+    );
   });
 }
 

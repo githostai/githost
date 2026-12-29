@@ -53,7 +53,7 @@ export const resolvedWords = (
   (came["line-comments"] ?? 0) === 0
     ? undefined
     : came.threads === undefined
-      ? "GitHub says which conversations on lines were resolved only to a copy with a token, so none of them is marked."
+      ? "This copy didn't find out which conversations on lines were resolved on GitHub, so none of them is marked. GitHub tells only a copy that has a token."
       : came.threads === 0
         ? undefined
         : `${count(came.threads, "conversation")} on lines of code ${came.threads === 1 ? "was" : "were"} resolved on GitHub, and marked so here.`;

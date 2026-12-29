@@ -65,7 +65,7 @@ void test("says what closed pull requests' commits take, and which stayed on Git
 
 void test("says which conversations on lines were resolved, or why it isn't known", () => {
   assert.equal(resolvedWords({ pulls: 3 }), undefined);
-  assert.match(resolvedWords({ "line-comments": 4 }) ?? "", /with a token/);
+  assert.match(resolvedWords({ "line-comments": 4 }) ?? "", /didn't find out/);
   assert.equal(resolvedWords({ "line-comments": 4, threads: 0 }), undefined);
   assert.equal(
     resolvedWords({ "line-comments": 4, threads: 1 }),

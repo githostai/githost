@@ -1489,6 +1489,17 @@ describe("copying a GitHub repository's pull requests", () => {
       await finish(context, github);
       expect(viewOf(context)).toMatchObject({ state: "done", releases: true });
     };
+    const onto = async (
+      context: Repo.Context,
+      github: Github,
+    ): Promise<void> => {
+      branch(context, "main", oid(900));
+      await start(context, github, { token: TOKEN });
+      for (let n = 0; viewOf(context).list !== "threads"; n++) {
+        if (n > 50) throw new Error("never got to them");
+        await next(context, github);
+      }
+    };
     const resolvedOn = (
       context: Repo.Context,
       number: number,
@@ -1545,6 +1556,18 @@ describe("copying a GitHub repository's pull requests", () => {
       });
     });
 
+    it("counts those marked so far, in a copy stopped partway", async () => {
+      await inNew(async (context) => {
+        const github = githubOf(THERE);
+        await onto(context, github);
+        await next(context, github);
+        expect(viewOf(context)).toMatchObject({
+          list: "threads",
+          came: { threads: 2 },
+        });
+      });
+    });
+
     it("isn't asked about without a token, which GitHub wants for it", async () => {
       await inNew(async (context) => {
         const github = githubOf(THERE);
@@ -1560,17 +1583,6 @@ describe("copying a GitHub repository's pull requests", () => {
 
     it("waits for GitHub's limit, and never stops the copy where GitHub won't say", async () => {
       vi.spyOn(console, "warn").mockImplementation(() => undefined);
-      const onto = async (
-        context: Repo.Context,
-        github: Github,
-      ): Promise<void> => {
-        branch(context, "main", oid(900));
-        await start(context, github, { token: TOKEN });
-        for (let n = 0; viewOf(context).list !== "threads"; n++) {
-          if (n > 50) throw new Error("never got to them");
-          await next(context, github);
-        }
-      };
       await inNew(async (context) => {
         const github = githubOf(THERE);
         await onto(context, github);
