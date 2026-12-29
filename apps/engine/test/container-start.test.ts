@@ -5,6 +5,7 @@ import { HttpError } from "@githost/lib/http-error";
 import { toHttpErrorResponse } from "@githost/lib/http-error-response";
 import {
   NOT_STARTED_RETRY_S,
+  readyOrAnother,
   readyOrRefused,
   resumeContainer,
   StartOnce,
@@ -408,6 +409,56 @@ void describe("a Container's start (container-start.ts)", () => {
     );
     await starts.ready(c, plan(c));
     assert.equal(c.starts, 1); // slow, not dead: the second wait finds the same one up
+  });
+
+  void it("replaces one that never answers at once, where asked, unless it's gone or no longer wanted", async () => {
+    const tries = async (
+      answersOn: number,
+      { wanted = true, gone = false } = {},
+    ) => {
+      const c = new FakeContainer();
+      let began = 0;
+      let ends = 0;
+      const up = readyOrAnother(
+        new StartOnce(),
+        c,
+        {
+          ...plan(c),
+          healthy: () => {
+            if (gone) c.exit();
+            return Promise.resolve(began >= answersOn);
+          },
+          started: () => {
+            began++;
+          },
+          end: async () => {
+            ends++;
+            await tick();
+            c.exit();
+          },
+        },
+        () => wanted,
+      ).then(
+        () => true,
+        () => false,
+      );
+      return { up: await up, began, ends };
+    };
+    assert.deepEqual(await tries(1), { up: true, began: 1, ends: 0 });
+    assert.deepEqual(await tries(2), { up: true, began: 2, ends: 1 });
+    // Once: a second that doesn't answer either is left for the caller's next try to find.
+    assert.deepEqual(await tries(3), { up: false, began: 2, ends: 1 });
+    // Stopped meanwhile, or no machine to be had: nothing is started in its place.
+    assert.deepEqual(await tries(2, { wanted: false }), {
+      up: false,
+      began: 1,
+      ends: 0,
+    });
+    assert.deepEqual(await tries(2, { gone: true }), {
+      up: false,
+      began: 1,
+      ends: 0,
+    });
   });
 
   void it("ends one that never answered a second whole wait, and the next call starts another", async () => {

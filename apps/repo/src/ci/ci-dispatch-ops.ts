@@ -1131,6 +1131,10 @@ function registerRun(
     group === undefined || group.group.trim() === ""
       ? "running"
       : CiConcurrencyOps.acquireRun(access, d, runId, group, now);
+  if (typeof place === "object" && "full" in place) {
+    CiJobsOps.failRun(access, runId, place.full, now);
+    return true;
+  }
   CiPlansSql.putRun(sql, {
     runId,
     attempt,

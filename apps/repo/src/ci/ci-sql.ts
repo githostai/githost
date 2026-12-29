@@ -25,6 +25,7 @@ import migration0046 from "../../migrations/ci/0046-workflow-turned.sql";
 import migration0048 from "../../migrations/ci/0048-secrets-by.sql";
 import migration0050 from "../../migrations/ci/0050-environment-variables.sql";
 import migration0051 from "../../migrations/ci/0051-workflow-run.sql";
+import migration0052 from "../../migrations/ci/0052-concurrency-queue.sql";
 import * as AuditStart from "../audit/audit-start.ts";
 import * as SavedNamesMark from "../saved-names/saved-names-mark.ts";
 import type * as Merge from "../merge/merge.ts";
@@ -84,6 +85,12 @@ const ciMigrations: readonly Migration[] = [
     sql: migration0050,
   },
   { aspect: "ci", version: 51, name: "workflow-run", sql: migration0051 },
+  {
+    aspect: "ci",
+    version: 52,
+    name: "concurrency-queue",
+    sql: migration0052,
+  },
 ];
 
 /** The most failing contexts besides the required ones that one read reports (GitHub's checks box). */
