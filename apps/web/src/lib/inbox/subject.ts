@@ -49,6 +49,8 @@ export function askOf(subject: {
   // A mirror whose pushes don't go (apps/repo mirror-ops tellStopped).
   if (/^\/[^/]+\/[^/]+\/settings\/mirror$/.test(url.pathname))
     return "See the mirror";
+  // A project copied from GitHub that's done, or stopped (apps/repo github-import-ops tellEnded).
+  if (COPY.test(url.pathname)) return "See the copy";
   const number = /^\/[^/]+\/[^/]+\/(?:issues|pull)\/(\d+)$/.exec(
     url.pathname,
   )?.[1];
@@ -105,3 +107,16 @@ export const isPeopleNews = (subject: {
   /^\/orgs\/[^/]+\/people$/.test(
     new URL(subject.html_url, "https://githost.invalid").pathname,
   );
+
+/** The page of a repository's copy from GitHub, as a notice links to it. */
+const COPY = /^\/(?:repos\/\d+|[^/]+\/[^/]+)\/import$/;
+
+/** Whether an account's notice says that a copy from GitHub came to its end: news, and not a warning as one that stopped is. */
+export const isCopyDone = (subject: {
+  readonly type: string;
+  readonly title: string;
+  readonly html_url: string;
+}): boolean =>
+  subject.type === "AccountNotice" &&
+  COPY.test(new URL(subject.html_url, "https://githost.invalid").pathname) &&
+  / from GitHub is done\./.test(subject.title);

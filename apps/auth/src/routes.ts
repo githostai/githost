@@ -1154,6 +1154,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "runner",
+    method: "POST",
+    path: "/runners/:id/update",
+    accepts: [principal],
+    subrequests: 2,
+    summary:
+      "Have a computer update its githost-runner: only the person who added it, never an agent or a fine-grained token (whichMembers, 1). Its RunnerQueue is asked (1), which tells the computer to and nothing more. In its owner's audit log. 409 as the queue answers it.",
+    rows: { read: 230, written: 25 },
+  },
+  {
+    aspect: "runner",
     method: "DELETE",
     path: "/runners/:id",
     accepts: [principal],

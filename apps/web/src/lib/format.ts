@@ -32,7 +32,11 @@ export function refName(ref: string): string {
 
 /** A ref log reason as a label says it ("by pull request"). */
 export const reasonLabel = (reason: string) =>
-  reason === "pull_request" ? "pull request" : reason;
+  reason === "pull_request"
+    ? "pull request"
+    : reason === "github"
+      ? "from GitHub"
+      : reason;
 
 export const subject = (message: string) => message.split("\n", 1)[0] ?? "";
 export const bodyOf = (message: string) =>
@@ -406,6 +410,9 @@ export const teamPath = (org: string, slug?: string) =>
 export const newOrgPath = () => "/organizations/new";
 export const newRepoPath = (owner?: string) =>
   `/new${owner !== undefined && owner !== "" ? `?${new URLSearchParams({ owner })}` : ""}`;
+/** Bring a project from GitHub as a new repository, at GitHub's address for the same. */
+export const bringPath = (owner?: string) =>
+  `/new/import${owner !== undefined && owner !== "" ? `?${new URLSearchParams({ owner })}` : ""}`;
 /** Create a repository from the template `name` (owner/name), at GitHub's address. */
 export const fromTemplatePath = (name: string) => {
   const [template_owner = "", template_name = ""] = name.split("/");

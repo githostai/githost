@@ -285,6 +285,15 @@ pub fn folder_name(repository: &str) -> Option<&str> {
 
 const FILE: &str = "own-codespace.json";
 
+/// The setup a person's codespace has for the clone at `workspace`, as it's kept in `home`: theirs, and never one an
+/// agent asked for in its place.
+pub fn devcontainer_kept(home: &Path, workspace: &Path) -> Option<Devcontainer> {
+    let k: Kept = serde_json::from_slice(&std::fs::read(home.join(FILE)).ok()?).ok()?;
+    crate::runner::same_folder(k.workspace.as_deref()?, workspace)
+        .then(|| k.persons.or(k.devcontainer))
+        .flatten()
+}
+
 pub struct OwnCodespace {
     file: PathBuf,
     kept: Mutex<Option<Kept>>,

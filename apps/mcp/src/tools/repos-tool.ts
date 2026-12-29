@@ -6,8 +6,12 @@ import { getAccount } from "@githost/auth/account-client";
 import { accountByLogin, repoByName } from "@githost/directory/read";
 import { commitFiles } from "@githost/repo/commits-client";
 import { repos as readRepos } from "@githost/repo/reads";
+import * as GithubImportClient from "@githost/repo/github-import-client";
 import * as RepoClient from "@githost/repo/repo-client";
 import { createRepo } from "@githost/repo/repo-service-client";
+import { HttpError } from "@githost/lib/http-error";
+import { LARGEST_REPOSITORY } from "@githost/repo/too-large";
+import { formatBytes } from "@githost/lib/plan-config";
 import {
   FIRST_FILES_CALLS,
   addFirstFiles,
@@ -93,6 +97,19 @@ const NAME = /^[A-Za-z0-9._-]{1,100}$/;
 /** What auth's profile answers to: whose name a license says. */
 const PROFILE_PURPOSE = "profile";
 
+/** Why a copy didn't begin in a repository that's made already, in words; undefined where it did. */
+async function notBegun(
+  start: () => Promise<unknown>,
+): Promise<string | undefined> {
+  try {
+    await start();
+    return undefined;
+  } catch (e) {
+    if (!(e instanceof HttpError)) throw e;
+    return e.message.replace(/\.$/, "");
+  }
+}
+
 const createRepository: Tool = {
   name: "create_repository",
   title: "Create a repository",
@@ -131,6 +148,11 @@ const createRepository: Tool = {
         description:
           "Every branch of the template. Left out, its default branch alone.",
       },
+      from_github: {
+        type: "string",
+        description:
+          "`owner/name` of a public project on github.com to copy, issues and releases too; you hear when it ends. For a private one, its person goes to /new/import: never take their token.",
+      },
     },
     ["name"],
   ),
@@ -143,9 +165,9 @@ const createRepository: Tool = {
   },
   purpose: "create",
   otherPurposes: [COLLAB_PURPOSE, PROFILE_PURPOSE],
-  // The owner's directory read (only when named), then the template's, or the name a license says
-  // and the first commit; the create.
-  bound: 3 + FIRST_FILES_CALLS,
+  // The owner's directory read (only when named), then the template's, what GitHub says of a project there, or the name
+  // a license says and the first commit; the create, and a copy's start.
+  bound: 4 + FIRST_FILES_CALLS,
   write: true,
   async handler(a, ctx) {
     const name = str(a, "name");
@@ -182,6 +204,17 @@ const createRepository: Tool = {
       return badArguments(
         "template brings its own files: leave out readme, license and gitignore",
       );
+    const github = str(a, "from_github");
+    if (
+      github !== undefined &&
+      (from !== undefined ||
+        starters.readme ||
+        starters.license !== undefined ||
+        starters.gitignore !== undefined)
+    )
+      return badArguments(
+        "from_github brings its own files: leave out template, readme, license and gitignore",
+      );
     if (from === undefined && a.every_branch === true)
       return badArguments("every_branch is for a template");
     const [ofOwner = "", ofName = ""] = (from ?? "").split("/");
@@ -207,6 +240,20 @@ const createRepository: Tool = {
         return holder.name === "" ? holder.login : holder.name;
       },
     );
+    // Asked before anything is made, so a wrong name leaves nothing behind.
+    const look =
+      github === undefined
+        ? undefined
+        : await ctx.call("repo", (token) =>
+            GithubImportClient.look(
+              { RepoService: ctx.bindings.RepoService, token },
+              { repository: github, token: undefined },
+            ),
+          );
+    if (look?.bytes !== undefined && look.bytes > LARGEST_REPOSITORY)
+      return badArguments(
+        `${look.repository} is about ${formatBytes(look.bytes)}, and githost opens at most ${formatBytes(LARGEST_REPOSITORY)} of history`,
+      );
     const made = await ctx.call("repo", (token) =>
       createRepo(
         { RepoService: ctx.bindings.RepoService, token },
@@ -234,6 +281,20 @@ const createRepository: Tool = {
         COLLAB_PURPOSE,
       ),
     );
+    const failed =
+      look === undefined
+        ? undefined
+        : await notBegun(() =>
+            ctx.call(
+              "repo",
+              (token) =>
+                GithubImportClient.start(collab(ctx, token), made.repoId, {
+                  repository: look.repository,
+                  token: undefined,
+                }),
+              COLLAB_PURPOSE,
+            ),
+          );
     const full = owner.login + "/" + made.name;
     const page = ctx.links + "/" + full;
     const clone = page + ".git";
@@ -245,15 +306,26 @@ const createRepository: Tool = {
         clone_url: clone,
         page,
         first_steps: [
+          ...(look === undefined
+            ? []
+            : failed !== undefined
+              ? [
+                  `It's made and empty, and the copy of ${look.repository} didn't begin: ${failed}. Whoever administers it can begin one at ${page}/import, or delete_repository and make it again.`,
+                ]
+              : [
+                  `${look.repository} is being copied here, its code first. Until that's all here the repository is empty, so don't clone or push yet. ${page}/import says how far it is, then what came and what's only on GitHub. You hear when it's done or stops.`,
+                ]),
           (template !== undefined
             ? "Its files are on their way from " +
               template.owner +
               "/" +
               template.name +
               ": `repos` shows its last push once they're there. Then clone it"
-            : files.length > 0
-              ? "It has its first commit. Clone it"
-              : "It's empty: the first push makes its default branch. Clone it") +
+            : look !== undefined && failed === undefined
+              ? "Then clone it"
+              : files.length > 0
+                ? "It has its first commit. Clone it"
+                : "It's empty: the first push makes its default branch. Clone it") +
             " with `git clone " +
             clone +
             "`, commit as the identity whoami gives (a session githost's runner started does already; elsewhere `git -c user.name=… -c user.email=…`), then push.",

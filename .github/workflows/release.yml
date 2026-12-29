@@ -16,7 +16,8 @@
 # - BUILT-FROM, the version and the commit;
 # - GitHub's signed record that this workflow, as main has it, built each archive and wrote BUILT-FROM, which anyone
 #   can check:
-#     gh attestation verify <file> -R githostai/githost --source-ref refs/heads/main
+#     gh attestation verify <file> -R githostai/githost --source-ref refs/heads/main \
+#       --signer-workflow githostai/githost/.github/workflows/release.yml
 #
 # The record names the branch this file was read from, not the commit that was built. So a draft, the only thing that's
 # signed, is made only by main's copy of this file and only from a commit that's on main: then main in the record says
@@ -133,6 +134,15 @@ jobs:
             os: windows-11-arm
             targets: aarch64-pc-windows-msvc
             windows-trials: true
+    # Each archive's sum, as the machine that packed it says before anything from npm runs there. What's signed is held to
+    # these: any job of a run may leave an artifact, or write over another's, and the trials run packages from npm.
+    outputs:
+      aarch64-apple-darwin: ${{ steps.pack.outputs.aarch64-apple-darwin }}
+      x86_64-apple-darwin: ${{ steps.pack.outputs.x86_64-apple-darwin }}
+      x86_64-unknown-linux-musl: ${{ steps.pack.outputs.x86_64-unknown-linux-musl }}
+      aarch64-unknown-linux-musl: ${{ steps.pack.outputs.aarch64-unknown-linux-musl }}
+      x86_64-pc-windows-msvc: ${{ steps.pack.outputs.x86_64-pc-windows-msvc }}
+      aarch64-pc-windows-msvc: ${{ steps.pack.outputs.aarch64-pc-windows-msvc }}
     env:
       TARGETS: ${{ matrix.targets }}
     defaults:
@@ -156,6 +166,7 @@ jobs:
           rustup target add $TARGETS wasm32-unknown-unknown
           if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update -qq; sudo apt-get install -y -qq --no-install-recommends musl-tools; fi
       - name: Build and pack
+        id: pack
         run: |
           mkdir -p dist
           for target in $TARGETS; do
@@ -177,6 +188,11 @@ jobs:
             tar -C "$d" -czf "dist/$PROGRAM-$VERSION-$target.tar.gz" "$PROGRAM" LICENSE
           done
           ls -l dist
+          for target in $TARGETS; do
+            sum="$(openssl dgst -sha256 -r dist/"$PROGRAM-$VERSION-$target".* | cut -d' ' -f1)"
+            [[ "$sum" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::no sum for $target: $sum"; exit 1; }
+            echo "$target=$sum" | tee -a "$GITHUB_OUTPUT"
+          done
       - name: Each starts, unpacked
         run: |
           for target in $TARGETS; do
@@ -584,6 +600,17 @@ jobs:
           pattern: dist-*
           path: dist
           merge-multiple: true
+      - name: The six archives as they were packed, and nothing else
+        env:
+          SUMS: ${{ toJSON(needs.build.outputs) }}
+        run: |
+          jq -r --arg name "$PROGRAM-$VERSION" 'to_entries[]
+            | "\(.value)  \($name)-\(.key)\(if .key | endswith("-windows-msvc") then ".zip" else ".tar.gz" end)"' \
+            <<< "$SUMS" > "$RUNNER_TEMP/packed"
+          cat "$RUNNER_TEMP/packed"
+          [ "$(wc -l < "$RUNNER_TEMP/packed")" -eq 6 ] || { echo "::error::not six sums"; exit 1; }
+          [ "$(find dist -mindepth 1 | wc -l)" -eq 6 ] || { echo "::error::not six files: $(ls -A dist)"; exit 1; }
+          (cd dist && sha256sum --strict -c "$RUNNER_TEMP/packed")
       - name: Sums and formula
         run: |
           (cd dist && sha256sum *.tar.gz *.zip | tee SHA256SUMS)

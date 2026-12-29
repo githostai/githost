@@ -21,6 +21,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import type * as Playwright from "playwright-core";
 import { tmpdir } from "node:os";
@@ -480,6 +481,43 @@ async function audit(path: string, html: string) {
   );
 }
 
+/**
+ * A GitHub that has one public project, tides/meter, with no issues, and gives nobody its code: what a copy from GitHub
+ * asks for, in api.github.com's place and in github.com's.
+ */
+const github = createServer((req, res) => {
+  const { pathname } = new URL(req.url ?? "/", "http://github.invalid");
+  const project = pathname === "/repos/tides/meter";
+  const list = /^\/repos\/tides\/meter\/(?!releases\/latest)/.test(pathname);
+  res.writeHead(project || list ? 200 : 404, {
+    "content-type": "application/json",
+  });
+  res.end(
+    project
+      ? JSON.stringify({
+          full_name: "tides/meter",
+          private: false,
+          size: 12,
+          description: "Reads a tide gauge",
+          homepage: "",
+          topics: [],
+        })
+      : list
+        ? "[]"
+        : "{}",
+  );
+});
+const githubAt = new Promise<string>((up) => {
+  github.listen(0, "127.0.0.1", () => {
+    const at = github.address();
+    up(
+      `http://127.0.0.1:${String(typeof at === "object" && at !== null ? at.port : 0)}`,
+    );
+  });
+});
+// Nothing waits for it: the suite ends when its checks do.
+github.unref();
+
 async function serve() {
   const log = createWriteStream(join(tmp, "serve.log"));
   // CI's runner is played by the tests (the Actions pages) through a stand-in at RUNNER_URL.
@@ -497,6 +535,8 @@ async function serve() {
       GITHOST_PUSH_ORIGINS: pushService.svc.origin,
       // Notifications without settling: the pages are read right after acting.
       GITHOST_NOTIFY_SETTLE: "0",
+      GITHOST_GITHUB_API: await githubAt,
+      GITHOST_GITHUB: await githubAt,
     },
     stdio: ["ignore", "pipe", "pipe"],
     detached: true,
@@ -14136,6 +14176,56 @@ export function register(on) {
       expect(
         bad.status === 200 && bad.html.includes("letters, digits"),
         `bad name: ${bad.status}`,
+      );
+    },
+  );
+
+  await check(
+    "a project from GitHub: + menu → /new/import, refused beside the address, then made for an organization and followed on its own page; axe-clean",
+    async () => {
+      await guild();
+      const home = await b.get("/");
+      expect(
+        home.html.includes('href="/new/import"'),
+        "no Copy a project from GitHub in the + menu",
+      );
+      const form = await b.get("/new/import");
+      expect(
+        form.status === 200 && form.html.includes("Project on GitHub"),
+        `/new/import: ${form.status}`,
+      );
+      const sent = {
+        owner: "guild",
+        name: "",
+        visibility: "private",
+        token: "",
+      };
+      const none = await b.post("/new/import", {
+        ...sent,
+        project: "https://github.com/tides/nowhere",
+      });
+      expect(
+        none.status === 422 && none.html.includes("GitHub shows nobody"),
+        `a project that isn't there: ${none.status}`,
+      );
+      const v = [
+        ...(await audit("/new/import", form.html)),
+        ...(await audit("/new/import refused", none.html)),
+      ];
+      expect(v.length === 0, v.join("\n    "));
+      const made = await b.post("/new/import", {
+        ...sent,
+        project: "https://github.com/tides/meter?tab=readme-ov-file",
+      });
+      expect(
+        made.status === 303 && made.location === "/guild/meter/import",
+        `bring tides/meter: ${made.status} ${made.location}`,
+      );
+      const copy = await b.get("/guild/meter/import");
+      expect(
+        copy.status === 200 &&
+          copy.html.includes("https://github.com/tides/meter"),
+        `its page: ${copy.status}`,
       );
     },
   );

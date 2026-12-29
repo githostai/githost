@@ -297,12 +297,18 @@ there overrides yours. Its agents follow your [settings for agents](#limit-what-
 
 ## Update githost-runner
 
-When a newer `githost-runner` is out, the computer's page in **Settings › Computers** says so within about an hour, with
-the command that installs it. What githost has mended for agents on your computer reaches them only once you've run it.
+When a newer `githost-runner` is out, the computer's page in **Settings › Computers** says so within about an hour. What githost
+has mended for agents on your computer reaches them only once it's updated.
 
-Run `brew upgrade githost-runner`, or the `curl` or PowerShell command that installed it again. Within a few minutes, between jobs, the running `githost-runner` goes on as the
-new version, however you run it, and agents already running carry on. It never fetches an
-update itself: it uses what you installed where you ran it from, so a copy unpacked somewhere else is used only
+Press **Update now** there, and the computer fetches the newest version, checks it against the sum its release gives,
+puts it where the old one was and goes on as it. The page says how that went. githost tells the computer only to update:
+which version is the newest is for `githost-runner` to find out, and it never takes an older one. Only whoever added the
+computer has the button, and no agent does. It's there while the computer is connected, for a `githost-runner` that the
+`curl` or PowerShell command installed. For any other, the page has the command to run.
+
+You can also run `brew upgrade githost-runner`, or the `curl` or PowerShell command that installed it again. Within a few minutes, between jobs, the running `githost-runner` goes on as the
+new version, however you run it, and agents already running carry on. It fetches an update
+only when you ask it to. Otherwise it uses what you installed where you ran it from, so a copy unpacked somewhere else is used only
 once it replaces the old one. If the new version doesn't come into use, the computer's page in **Settings › Computers**
 says so; then stop `githost-runner` and run it again. The page also says when
 Claude Code on the computer is too old for agents to start there, and to run `claude update`. Sessions that were

@@ -77,7 +77,7 @@ void test("blockedWords: what wasn't loaded, by where it's from", () => {
   assert.equal(blockedWords(boat, HERE, "here"), undefined);
   assert.equal(
     blockedWords(boat, HERE, "missing"),
-    "This page asks for boat.png, which isn't in the repository at this version.",
+    "This page asks for boat.png, which isn't on githost at this version.",
   );
   assert.equal(
     blockedWords(boat, HERE, "failed"),

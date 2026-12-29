@@ -160,7 +160,7 @@ pub struct Found {
 }
 
 /// A write refused because it holds githost tokens: what was found (at most MAX_TOKENS), and whether more.
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TokensFound {
     pub found: Vec<Found>,
     pub more: bool,

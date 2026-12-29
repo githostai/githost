@@ -602,11 +602,21 @@ describe("a repository's devcontainer.json (GET /starts/unasked)", () => {
       push(plain, ZERO, A, T0);
       const access = holding(plain, files, []);
       const saw = "b".repeat(40);
+      const owner = plain.context.entity.tenantId;
       expect(
-        await StartsDevcontainer.setup(access, 1, saw, null),
+        await StartsDevcontainer.setup(access, owner, saw, null),
       ).toMatchObject({
-        devcontainer: { commit: saw, recovery: false, postCreateCommand: "b" },
+        devcontainer: {
+          commit: saw,
+          recovery: false,
+          postCreateCommand: "b",
+          unasked: true,
+        },
       });
+      // Somebody whose repository it isn't said to run it all the same: it runs, and isn't said to be theirs.
+      const others = await StartsDevcontainer.setup(access, 1, saw, null);
+      expect(others?.devcontainer.recovery).toBe(false);
+      expect(others?.devcontainer.unasked).toBeUndefined();
       for (const [commit, path] of [
         ["main", null],
         [saw, ".devcontainer/api/devcontainer.json"],
@@ -859,7 +869,11 @@ describe("a repository's devcontainer.json (GET /starts/unasked)", () => {
 
   it("is applied for an agent whose owner owns the repository", async () => {
     expect((await readFor(OWNER, "read")).got).toMatchObject({
-      devcontainer: { recovery: false, postCreateCommand: "make" },
+      devcontainer: {
+        recovery: false,
+        postCreateCommand: "make",
+        unasked: true,
+      },
       size: "standard-4",
     });
   });

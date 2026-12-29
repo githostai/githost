@@ -3,7 +3,11 @@
 // Claude Code is older than githost-runner needs, or when a newer githost-runner is out (githost#1177). Pure, so its words are tested without the page.
 
 import type * as Service from "@githost/auth/service";
-import { CLAUDE_CODE_OLDEST, olderThan } from "@githost/lib/runner-versions";
+import {
+  CLAUDE_CODE_OLDEST,
+  olderThan,
+  type RunnerUpdate,
+} from "@githost/lib/runner-versions";
 import { INSTALL_SCRIPT, INSTALL_WINDOWS, UPGRADE_HOMEBREW } from "./join.ts";
 
 /** What a computer runs, as its last report said: null where it didn't. */
@@ -44,6 +48,8 @@ export function updateNotice(
   v: Pick<RunnerVersions, "runnerVersion" | "runnerInstalledVersion">,
   newest: Service.RunnerRelease | null,
   os: string | null,
+  /** An install script put it there, as it says of itself; undefined where it doesn't say. */
+  byScript = false,
 ): UpdateNotice | null {
   const has = v.runnerInstalledVersion ?? v.runnerVersion;
   if (
@@ -71,12 +77,32 @@ export function updateNotice(
               : "On a Mac or Linux",
         command: INSTALL_SCRIPT,
       },
-      { on: "If Homebrew installed it", command: UPGRADE_HOMEBREW },
+      ...(byScript
+        ? []
+        : [{ on: "If Homebrew installed it", command: UPGRADE_HOMEBREW }]),
       ...(os === null
         ? [{ on: "On Windows, in PowerShell", command: INSTALL_WINDOWS }]
         : []),
     ],
   };
+}
+
+/** The last update asked for, where it failed: why, in githost-runner's own sentence. */
+export function failedUpdate(
+  updates: readonly RunnerUpdate[],
+): { readonly at: number; readonly why: string } | null {
+  const last = updates[0];
+  if (last?.failed === undefined) return null;
+  return { at: last.at, why: last.failed.replace(/\.?$/, ".") };
+}
+
+/** The updates that changed what the computer has. */
+export function madeUpdates(
+  updates: readonly RunnerUpdate[],
+): { readonly at: number; readonly from: string; readonly to: string }[] {
+  return updates.flatMap(({ at, from, to }) =>
+    to === undefined || to === from ? [] : [{ at, from, to }],
+  );
 }
 
 /** The summary's rows for what it runs, each only when it's known. */

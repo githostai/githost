@@ -82,7 +82,13 @@ const secretsOf = (v: LiveVersion): string[] =>
  * older engine had and this one doesn't is missing instead, and a call to it fails, which refuses it too.
  */
 export const DOORS: Partial<Record<Role, readonly string[]>> = {
-  engine: ["EngineEgress", "JobEgress", "ContainerEgress", "KeyDoor"],
+  engine: [
+    "EngineEgress",
+    "JobEgress",
+    "ContainerEgress",
+    "KeyDoor",
+    "GithubFetchDoor",
+  ],
 };
 
 /** The Durable Object classes a version declares, by name. */

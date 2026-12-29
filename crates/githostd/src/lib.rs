@@ -24,6 +24,8 @@ pub mod clones;
 pub mod commit;
 pub mod config;
 pub mod devcontainer;
+#[cfg(unix)]
+pub mod devcontainer_up;
 pub mod disk;
 pub mod disk_save;
 pub mod door_bridge;
@@ -85,6 +87,7 @@ pub mod tunnel_sshd;
 pub mod uninstall;
 pub mod unpushed;
 pub mod unsaved;
+pub mod update;
 pub mod util;
 pub mod watch;
 pub mod web_door;

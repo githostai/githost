@@ -84,6 +84,11 @@ interface JobDevcontainer {
   readonly hash: string;
   /** Nothing of it is applied, and a note says why: it didn't parse, broke the spec's shape, or is withheld. */
   readonly recovery: boolean;
+  /**
+   * githost would run it with nobody asked: its person accepted everyone it came from (repo's starts-from.ts). Not so
+   * for a stranger's that a person said to run. Its own machine gets git's sign-in only where this is said.
+   */
+  readonly unasked?: true | undefined;
   /** The base it asked for that githost has built, if it asked for one: githostd runs as its `vscode`. */
   readonly base?: DevcontainerBase | undefined;
   /**
@@ -685,6 +690,9 @@ function jobDevcontainerOf(v: unknown): JobDevcontainer | string {
   const { size } = v;
   if (size !== undefined && !isAgentSize(size))
     return "devcontainer.size must be one of " + AGENT_SIZES.join(", ");
+  const { unasked } = v;
+  if (unasked !== undefined && unasked !== true)
+    return "devcontainer.unasked must be true, or left out";
   const imageMissing = imageAskedOf(v.imageMissing);
   if (v.imageMissing !== undefined && imageMissing === undefined)
     return "devcontainer.imageMissing must be an image it asks for";
@@ -701,6 +709,7 @@ function jobDevcontainerOf(v: unknown): JobDevcontainer | string {
       commit,
       hash,
       recovery,
+      ...(unasked === undefined ? {} : { unasked }),
       ...(knownBase === undefined ? {} : { base: knownBase }),
       ...(imageMissing === undefined ? {} : { imageMissing }),
       containerEnv: containerEnvOf(v.containerEnv, unsaid),
