@@ -151,6 +151,7 @@ put(other);
 const left = await told(other, (r) => r.update !== undefined);
 assert.equal(left[0]?.versions.updates, undefined);
 const no = left.at(-1);
+assert.ok(no !== undefined);
 assert.match(
   no.update?.failed ?? "",
   /wasn't installed by githost's own install command/,
@@ -173,12 +174,13 @@ const all = await told(
   (r) => r.versions.running === newest || r.update?.failed !== undefined,
 );
 const [first, last] = [all[0], all.at(-1)];
-assert.equal(first?.versions.updates, true);
-assert.notEqual(first?.versions.running, newest);
-assert.equal(last?.versions.running, newest);
+assert.ok(first !== undefined && last !== undefined);
+assert.equal(first.versions.updates, true);
+assert.notEqual(first.versions.running, newest);
+assert.equal(last.versions.running, newest);
 // The one published may be from before it said how an update went: the old one has said so then.
 const went = all.find((r) => r.update !== undefined)?.update;
 if (went !== undefined)
-  assert.deepEqual([went.from, went.to], [first?.versions.running, newest]);
+  assert.deepEqual([went.from, went.to], [first.versions.running, newest]);
 console.log(`it went from ${first.versions.running} to ${newest}, and runs`);
 process.exit(0);
