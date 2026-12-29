@@ -1,0 +1,49 @@
+# Update now, as a person meets it (githost/githost#1177): this commit's githost-runner, built to say an older
+# version, runs where the install script puts it, is told to update, and has to go on as the newest published release,
+# on each system. Run it by hand before a change to how it updates goes out:
+#   gh workflow run update.yml -R githostai/githost --ref <branch> -f version=<the newest release>
+name: update now
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The newest release, which it has to become, such as 1.2.3.
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  update:
+    name: update (${{ matrix.os }})
+    if: github.server_url == 'https://github.com'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, ubuntu-latest, windows-latest, windows-11-arm]
+    env:
+      OLD: 0.9.0
+      NEWEST: ${{ inputs.version }}
+    defaults:
+      run:
+        # Git Bash on Windows.
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      # What an update changes and refuses, on made-up releases: on Windows this runs nowhere else.
+      - name: Its tests
+        run: "cargo test --locked -p githostd --lib -- update::"
+      - name: Build it, saying an older version
+        run: |
+          perl -0pi -e 's/^version = "[^"]*"/version = "$ENV{OLD}"/m' crates/githostd/Cargo.toml
+          perl -0pi -e 's/(name = "githostd"\r?\nversion = ")[^"]*/$1$ENV{OLD}/' Cargo.lock
+          GITHOSTD_RELEASE="$OLD" cargo build --release --locked -p githostd
+      - name: Update it
+        run: |
+          exe=target/release/githost-runner
+          [ "$RUNNER_OS" = Windows ] && exe="$exe.exe"
+          node scripts/release/try-update.ts "$exe" "$NEWEST"

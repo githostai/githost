@@ -645,6 +645,9 @@ export const pullFilesPath = (repo: string, id: string | number) =>
 /** Target: `/<owner>/<repo>/issues`, with filters. */
 export const repoIssuesPath = (repo: string, f: ListFilter = {}) =>
   `${repoPath(repo)}/issues${query({ ...f })}`;
+/** The form for a new agent of the reader's own that writes in `repo`, made to start on `issue` of it where one's given. */
+export const newAgentPath = (repo: string, issue?: number): string =>
+  `${settingsPath("agents")}?${String(new URLSearchParams({ new: "1", repo, ...(issue === undefined ? {} : { issue: `${repo}#${String(issue)}` }) }))}`;
 /** Target: `/<owner>/<repo>/issues/new`. */
 export const newIssuePath = (repo: string) => `${repoPath(repo)}/issues/new`;
 /** Target: `/<owner>/<repo>/issues/new/who`: who takes the default branch's failure. */

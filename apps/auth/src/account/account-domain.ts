@@ -667,6 +667,8 @@ class AccountDomain extends DurableObject<Env> {
           params["id"] ?? "",
           request,
         );
+      case "POST /runners/:id/update":
+        return await RunnerDomain.postUpdate(access, params["id"] ?? "");
       case "DELETE /runners/:id":
         return await RunnerDomain.deleteRunner(access, params["id"] ?? "");
       case "GET /runners/:id/allowed":

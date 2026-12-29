@@ -628,6 +628,45 @@ async function renameRunner(
   return Runner.viewOf(after, now);
 }
 
+/**
+ * POST /runners/:id/update: whoever added a computer has it update its githost-runner. As the person, in a browser or
+ * on a full credential, and never an agent of theirs: it's what runs on their computer. The queue is told first (1),
+ * so the log has only what was asked of the computer.
+ */
+async function updateRunner(
+  access: Account.ContextAccess,
+  id: string,
+  now: number,
+): Promise<void> {
+  AccountOps.requirePerson(access, "Updating a computer's githost-runner");
+  const by = await requireRunnerRole(access, "member");
+  const { context } = access;
+  requireLiveOwner(context);
+  const runner = requireLiveComputer(context, id);
+  if (by !== runner.createdBy)
+    throw forbidden("Only whoever added a computer can update it from here");
+  const token = await signService({
+    keys: context.env.SERVICE_KEYS,
+    purpose: "runner-update",
+    aud: ["repo"],
+    acting: { for: context.entity.accountId },
+    rid: crypto.randomUUID(),
+  });
+  await RunnerQueueClient.askUpdate(
+    { RunnerQueueDomain: context.env.RunnerQueueDomain, token },
+    { runnerId: id },
+  );
+  AuditActs.byCaller(access, now, () =>
+    AuditSql.entry(context.sql, {
+      what: "computer-update",
+      who: null,
+      on: { kind: "computer", id },
+      before: null,
+      after: { name: runner.name },
+    }),
+  );
+}
+
 /** Queue telling a renamed computer's queue, now or after `scheduled`. */
 function queueRenamed(
   context: Account.Context,
@@ -2562,6 +2601,7 @@ export {
   codespacesOf,
   removeRunner,
   renameRunner,
+  updateRunner,
   parseName,
   requireNameFree,
   tellName,

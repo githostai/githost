@@ -104,6 +104,21 @@ async function renameRunner(
   return filled(await response.json<Before>());
 }
 
+/** `POST /runners/:id/update`: whoever added a computer has it update its githost-runner. 409 where it can't now. */
+async function updateRunner(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  id: string,
+): Promise<void> {
+  await Client.callAccount(
+    access,
+    ref,
+    "POST",
+    "/runners/" + segment(id) + "/update",
+    null,
+  );
+}
+
 /** `DELETE /runners/:id`: remove a runner. */
 async function removeRunner(
   access: Client.AccountAccess,
@@ -267,6 +282,7 @@ export {
   getRunner,
   removeRunner,
   renameRunner,
+  updateRunner,
   linkRunner,
   runnerSaid,
   verifyRunner,

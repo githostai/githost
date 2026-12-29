@@ -19,6 +19,34 @@ interface RunnerVersions {
   readonly installed?: string | undefined;
   /** Claude Code's version on it. */
   readonly claude?: string | undefined;
+  /** It can update itself when its person asks on its page; absent, it can't, as one from before githost#1177. */
+  readonly updates?: boolean | undefined;
+}
+
+/** How an update asked for on a computer's page went: `to` a version, or `failed` with why. */
+interface RunnerUpdate {
+  /** When it ended, ms, by the clock of whoever says it. */
+  readonly at: number;
+  readonly from: string;
+  readonly to?: string | undefined;
+  readonly failed?: string | undefined;
+}
+
+const MAX_FAILED = 300;
+
+/** A report's `update`, or undefined for anything that isn't one. */
+function updateOf(value: unknown): RunnerUpdate | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  const said = new Map<string, unknown>(Object.entries(value));
+  const [at, from, to, failed] = ["at", "from", "to", "failed"].map((k) =>
+    said.get(k),
+  );
+  if (typeof at !== "number" || !Number.isSafeInteger(at) || !isVersion(from))
+    return undefined;
+  if (isVersion(to)) return { at, from, to };
+  return typeof failed === "string" && failed !== ""
+    ? { at, from, failed: failed.slice(0, MAX_FAILED) }
+    : undefined;
 }
 
 function isVersion(value: unknown): value is string {
@@ -38,6 +66,7 @@ function versionsOf(value: unknown): RunnerVersions | undefined {
     running: one("running"),
     installed: one("installed"),
     claude: one("claude"),
+    updates: said.get("updates") === true ? true : undefined,
   };
 }
 
@@ -68,5 +97,7 @@ export {
   isVersion,
   olderThan,
   versionsOf,
+  updateOf,
+  type RunnerUpdate,
   type RunnerVersions,
 };

@@ -163,3 +163,24 @@ void test("titles: one commit's subject and body, else the branch's last segment
     { title: "Add tests", body: "" },
   );
 });
+
+void test("a branch that a copy from GitHub brought isn't offered, until somebody pushes to it", () => {
+  const came = { ...push("old-idea", "rhea", A, 60_000), reason: "github" };
+  const here = refs({ "old-idea": A });
+  assert.deepEqual(recentPushes("rhea", [came], here, [], "main", now), {
+    shown: [],
+    more: 0,
+  });
+  const then = push("old-idea", "rhea", B, 30_000);
+  assert.deepEqual(
+    recentPushes(
+      "rhea",
+      [then, came],
+      refs({ "old-idea": B }),
+      [],
+      "main",
+      now,
+    ).shown.map((p) => p.branch),
+    ["old-idea"],
+  );
+});

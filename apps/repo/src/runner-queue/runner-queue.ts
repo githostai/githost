@@ -20,7 +20,10 @@ import type { SessionAsking } from "@githost/lib/session-asking";
 import type { SessionFailedTurn } from "@githost/lib/session-failed-turn";
 import type { SessionSetup } from "@githost/lib/session-setup";
 import type { RemoteControlLink } from "@githost/lib/remote-control";
-import type { RunnerVersions } from "@githost/lib/runner-versions";
+import type {
+  RunnerUpdate,
+  RunnerVersions,
+} from "@githost/lib/runner-versions";
 import type { AgentSize } from "@githost/lib/agent-size";
 import type { JobDevcontainer, Stranger } from "@githost/lib/devcontainer";
 import type { MachineState } from "@githost/lib/machine-state";
@@ -135,6 +138,12 @@ interface RunnerQueueVal extends RunnerQueueDef {
   readonly runnerInstalledVersion: string | null;
   /** Claude Code's version on it; null: not said. */
   readonly claudeCodeVersion: string | null;
+  /** It can update its githost-runner itself, when its person asks (update/update-ops.ts). */
+  readonly canUpdate: boolean;
+  /** When its person last asked, ms; null once it has said how that went. */
+  readonly updateAskedAt: number | null;
+  /** How the last updates went, newest first. */
+  readonly updates: readonly KeptUpdate[];
   /** Its system and processor, as githostd last reported them (`platform`); null: not said. */
   readonly os: WorkflowOs | null;
   readonly arch: WorkflowArch | null;
@@ -157,6 +166,22 @@ type WorkflowArch = (typeof WORKFLOW_ARCH)[number];
 
 /** Most repositories one computer takes workflow jobs for (githost#463). */
 const MAX_WORKFLOW_REPOS = 50;
+
+/** One of a computer's updates as kept: `at` is when githost heard of it, `saidAt` the computer's own time for it. */
+interface KeptUpdate extends RunnerUpdate {
+  readonly saidAt: number;
+}
+
+/** How many of a computer's updates are kept, for its page. */
+const UPDATES_KEPT = 5;
+/** How long an update asked for is waited on: a download on a slow line, and a report. Then it can be asked again. */
+const UPDATE_WITHIN_MS = 15 * 60_000;
+/** After one that failed, how long before another is asked: githost-runner's own UPDATE_AGAIN. */
+const UPDATE_AGAIN_MS = 5 * 60_000;
+
+/** Whether an update asked for at `askedAt` is still being waited on. */
+const isUpdating = (askedAt: number | null, now: number): boolean =>
+  askedAt !== null && now - askedAt < UPDATE_WITHIN_MS;
 
 /**
  * What a computer that hasn't said whether it takes workflow jobs is taken to say: one that has just joined,
@@ -794,6 +819,8 @@ interface Report {
    * githostd older than it does, none is known.
    */
   readonly versions?: RunnerVersions | undefined;
+  /** How the last update asked for on its page went, said in every report since. */
+  readonly update?: RunnerUpdate | undefined;
   /** Its system and processor (githost#463). Left out, as a githostd older than it does, neither is known. */
   readonly platform?: ReportPlatform | undefined;
   /**
@@ -950,12 +977,14 @@ interface ViewAnswer {
 /**
  * What the queue says down a socket. `ready`: api's take channel, which then takes over HTTP. `job`: a
  * self-hosted runner's own socket (`GET /socket`), the job itself, leased to it while it's connected.
- * `report`: the same socket, asking for a report now, whose answer says what to stop.
+ * `report`: the same socket, asking for a report now, whose answer says what to stop. `update`: that its person
+ * asked it to update itself, and no more than that (update/update-ops.ts).
  */
 type ChannelFrame =
   | { readonly kind: "ready"; readonly queued: number }
   | { readonly kind: "job"; readonly job: Job }
   | { readonly kind: "report" }
+  | { readonly kind: "update" }
   | { readonly kind: "door"; readonly id: string; readonly head: DoorAsked };
 
 /**
@@ -1059,6 +1088,10 @@ export type {
 export {
   JOB_KINDS,
   MAX_WORKFLOW_REPOS,
+  UPDATES_KEPT,
+  UPDATE_AGAIN_MS,
+  isUpdating,
+  type KeptUpdate,
   NO_AGENT,
   WORKFLOW_ARCH,
   WORKFLOW_OS,

@@ -2590,6 +2590,8 @@ function ciAnswer(url: URL): Response | undefined {
   const p = url.pathname;
   if (p === "/ci/workflows")
     return json({ items: [ciNow(), ciIdle], next: null });
+  // A job that runs only on pull requests, so no check on the default branch names it.
+  if (p === "/ci/workflows/jobs") return json({ names: ["docs", "test"] });
   // One past the list's first page: only asking for it finds it.
   if (p === "/ci/workflows/files/past-the-page.yml")
     return json({
@@ -8354,6 +8356,13 @@ export class RunnerQueueDomain {
         runnerVersion: this.name === "rr1" ? "0.1.0" : null,
         runnerInstalledVersion: this.name === "rr1" ? "0.2.0" : null,
         claudeCodeVersion: this.name === "rr1" ? "2.1.300" : null,
+        // Updated once from its page.
+        canUpdate: this.name === "rr1",
+        updateAskedAt: null,
+        updates:
+          this.name === "rr1"
+            ? [{ at: now - 700 * H, from: "0.1.0", to: "0.2.0", saidAt: 1 }]
+            : [],
       },
       // The rack's socket is open; the laptop's isn't.
       online: this.name === "rr2",

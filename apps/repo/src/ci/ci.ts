@@ -577,6 +577,11 @@ interface CiRunsPage extends Repo.Page<RunVal> {
 }
 
 /** A page of the repository's workflows, and how many it has. */
+/** GET /ci/workflows/jobs: the checks the default branch's workflows would make on a pull request, by name, sorted. */
+interface CiJobNames {
+  readonly names: readonly string[];
+}
+
 interface CiWorkflowsPage extends Repo.Page<WorkflowVal> {
   readonly total: number;
 }
@@ -835,6 +840,7 @@ export type {
   CiStatusCount as StatusCount,
   CiRollup as Rollup,
   CiSuiteChecks as SuiteChecks,
+  CiJobNames as JobNames,
   CiWorkflowsPage as WorkflowsPage,
   CiRerun as Rerun,
   CiStatus as Status,

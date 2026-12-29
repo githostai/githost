@@ -408,6 +408,20 @@ function noteHeard(
     SaidActor.queueSaid(context, now);
     storedDiskFree = diskFree;
   }
+  // Said in every report since, so it's new only where its own time for it is.
+  const update = report.update;
+  if (
+    update !== undefined &&
+    !context.entity.updates.some((u) => u.saidAt === update.at)
+  ) {
+    const entity = RunnerSql.addUpdate(
+      sql,
+      update,
+      context.entity.updates,
+      now,
+    );
+    if (entity !== undefined) context.entity = entity;
+  }
   // A person's computer, or their codespace, is sized by its own config file: what it says it runs at once
   // is its capacity (1 W, only when that changes), and its owner hears. An agent's own container is githost's.
   const capacity = report.capacity;
@@ -450,7 +464,8 @@ function sameVersions(said: RunnerVersions, stored: RunnerQueue.Val): boolean {
   return (
     (said.running ?? null) === stored.runnerVersion &&
     (said.installed ?? null) === stored.runnerInstalledVersion &&
-    (said.claude ?? null) === stored.claudeCodeVersion
+    (said.claude ?? null) === stored.claudeCodeVersion &&
+    (said.updates === true) === stored.canUpdate
   );
 }
 
