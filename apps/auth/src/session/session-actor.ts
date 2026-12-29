@@ -336,8 +336,8 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
     ifStuck: "waiting",
     why: "Queued with a session's move to asleep or to its end, or with the end of a stop that held it asleep: only this tells the agent's Inbox that the take its plugin held is dead, so the Inbox judges what waits and asks for a wake. Lost, a message handed to that take waits for good and nothing wakes the agent (githost#279). The receiver never throws: a send that may pass later queues its own successor with backoff; one refused for good is logged and let go. The Inbox takes a repeat as one.",
     cost: 1,
-    // The message itself, or its successor queued.
-    rows: { read: 5, written: 5 },
+    // The message itself, or its successor queued, and the look at who wrote to it (goal/over): 2 read, 2 written.
+    rows: { read: 8, written: 7 },
   },
   "session/left": {
     kind: "must-not-be-lost",

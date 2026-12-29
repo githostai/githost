@@ -143,8 +143,12 @@ export default async function walk(w: Walk): Promise<void> {
   await page.waitForTimeout(3_000);
   await rests();
   const wrote = `Write to ${LAST}`;
-  await until("its row says that she wrote to it", async () =>
-    flat(await page.locator("main").innerText()).includes(wrote),
+  // Agents it started are at work, so it's only stopped for now (githost#1164).
+  const forNow =
+    /\blead\b.{0,200}Stopped for now .{0,40}while agents it started work/;
+  await until(
+    "its row says that it's stopped while its agents work",
+    async () => forNow.test(flat(await page.locator("main").innerText())),
   );
   check(
     "a lead whose agents are at work isn't left with her",
@@ -169,10 +173,8 @@ export default async function walk(w: Walk): Promise<void> {
     flat(await page.locator("main").innerText()).includes("Buoy 21"),
   );
   check(
-    "and the one that rests on her word keeps its place",
-    flat(await page.locator("main").innerText()).includes(
-      `${LAST} left off with its goal not done`,
-    ),
+    "and the lead that stopped before them keeps its place",
+    forNow.test(flat(await page.locator("main").innerText())),
     flat(await page.locator("main").innerText()),
   );
   await four("many");

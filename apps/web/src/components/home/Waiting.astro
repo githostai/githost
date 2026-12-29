@@ -7,6 +7,8 @@
  */
 import { briefOf, endOf, TOGETHER_SHOWN, wholeRows, type WaitingRow } from "../../lib/home/waiting";
 import type { News } from "../../lib/home/ready";
+import { askShown } from "../../lib/account/ask-words";
+import { statusWords } from "../../lib/status-html";
 import { questionShown } from "../../lib/home/whole-question";
 import { shownLines } from "../../lib/account/shown-lines";
 import type { NamePart } from "../../lib/visible-name";
@@ -101,6 +103,10 @@ const written = (p: NamePart) => ("text" in p ? p.text : p.code);
               {r.why !== undefined && <p class="wt-on">{name ?? "It"} says it's for: <q>{r.why}</q></p>}
               {r.step !== undefined && <p class="wt-quote wt-step" dir="ltr"><code>{shownLines(r.step).flat().map((p) => ("together" in p ? <span class="wt-word">{p.together.map(written)}</span> : p.apart.map(written)))}</code></p>}
               {r.rest !== undefined && <p class="wt-on">{r.rest}</p>}
+              {r.stopped !== undefined && (r.stopped.said === null
+                ? <p class="wt-on">No new status since {r.byYou === true ? "you asked" : "it was asked"}.</p>
+                : <p class="wt-on">The last thing it said: <q>{askShown(statusWords(r.stopped.said))}</q></p>)}
+              {r.stopped?.hint !== undefined && <p class="wt-on">{r.stopped.hint}</p>}
               {r.shows !== undefined && r.shows.length > 0 && <p class="wt-words ink-links">To check it, see <ShownDone shows={r.shows} />.</p>}
               {r.pushed !== undefined && <p class="wt-words ink-links">It didn't say how to check it. After {r.pushed.byYou ? "you asked" : "it was asked"}, it {r.pushed.branch === null ? "merged" : "pushed"} <a href={r.pushed.href}>{r.pushed.title}</a>{r.pushed.branch === null ? " itself" : ` to ${r.pushed.branch}`} in <a href={repoPath(r.pushed.repo)}>{r.pushed.repo}</a> <Time at={r.pushed.at} format="words" />.</p>}
               {r.saidOn !== undefined && <p class="wt-words ink-links">It didn't say how to check it. It may have said more on <a href={r.saidOn.href}>the issue<span class="sr-only">, {r.saidOn.title}</span></a>.</p>}

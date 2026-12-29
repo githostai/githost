@@ -18,7 +18,7 @@
 
 import { failureLine } from "@githost/lib/failure-line";
 import * as ReadsClient from "@githost/repo/reads";
-import { lessOver } from "./answer";
+import { lessOver, toCheck } from "./answer";
 import { SubrequestBudgetExceeded } from "../budget";
 import { listRunners } from "../account/runners";
 import { behindOf, type Behind } from "./behind";
@@ -520,6 +520,9 @@ export async function readHome(
     needs: needing === UNREAD ? null : needing,
     ready: lines,
     asked,
+    said: new Map(
+      told.flatMap((a) => (a.said === null ? [] : [[a.agentId, a.said]])),
+    ),
     messages,
     answered,
     askedFor: new Map(
@@ -559,7 +562,7 @@ export async function readHome(
             0,
             needs.asks_count -
               needs.agents.filter((a) => a.need === "asks").length,
-          ),
+          ) + toCheck(needs).unnamed,
     waitingMore: ready !== UNREAD && ready.more,
     mentioned: ready === UNREAD ? 0 : ready.mentioned,
     news: ready === UNREAD ? [] : ready.news,

@@ -34,6 +34,7 @@ import {
   isQuestion,
   LATE_LINE,
   questionLine,
+  windowWords,
   type HeldAsk,
 } from "../account/spoke-words.ts";
 import { toAnswer } from "../answering.ts";
@@ -49,6 +50,7 @@ import {
 import { gist } from "../feedrows.ts";
 import { visibleTextParts } from "../visible-name.ts";
 import { justClosed, messageAsked } from "../account/closed-question.ts";
+import { toCheck } from "./answer.ts";
 import {
   goesOn,
   saysDoneWords,
@@ -159,6 +161,10 @@ export interface WaitingRow {
   readonly heardYou?: HeardYou | undefined;
   /** It has also said that it's done, though what it asks takes the row. */
   readonly done?: true | undefined;
+  /** It stopped with its goal open, for the reader to say whether it is: the last it said since it was asked, or null for nothing (githost#1199). */
+  readonly stopped?:
+    | { readonly said: string | null; readonly hint?: string | undefined }
+    | undefined;
   /** It asks about a computer, first used `since`, or about several, the newest `since`; undefined for anything else (githost#916). */
   readonly computer?: "one" | "several" | undefined;
   /** `owner/name`, where the reader's Inbox says whose thing it is. */
@@ -262,6 +268,10 @@ export interface WaitingFrom {
   readonly ready: readonly ReadyLine[];
   /** What the reader's Inbox holds where those agents asked. */
   readonly asked: readonly AskedThere[];
+  /** What each of the reader's agents last said, and when, by id. */
+  readonly said?:
+    | ReadonlyMap<number, { readonly text: string; readonly at: number }>
+    | undefined;
   /** The messages those agents asked in, by id, in their words. */
   readonly messages: ReadonlyMap<string, string>;
   /** When the reader answered those messages, by id: only those they have. */
@@ -583,6 +593,63 @@ function needsRow(
       ? heldRow(held, login)
       : (askedIn(from, { id, login }, on) ?? onIts(from, login, a.why))),
     ...(a.why === "session" ? { session: true as const } : {}),
+  };
+}
+
+/** What it was asked, then how it stands: its goal is open, whatever its own words say of it, since it may well have done it all (githost#1199). */
+const stoppedWords = (goal: AskedFor | undefined): string =>
+  goal === undefined || goal.sentence === ""
+    ? "It stopped with its goal still open"
+    : `${goal.byYou === true ? "You asked" : "It was asked"}: “${goal.sentence}” It stopped with that still open`;
+
+/**
+ * One that stopped with its goal open: its row stands where one's does that says it's done, since the reader is asked the
+ * same of it. Among what had gone wrong, whoever read only what waits for them missed it, and the first line counted it
+ * apart (githost#1199).
+ */
+function stoppedRow(
+  from: WaitingFrom,
+  a: Needs["agents"][number],
+): WaitingRow | null {
+  const { login, id } = a.agent;
+  if (login === null) return null;
+  const led = from.led.find((l) => l.login === login);
+  // They've answered, and what each person is told follows a moment later (githost#1098).
+  if (led?.goal != null && led.goal.state !== "open") return null;
+  const goal = led?.goal ?? from.askedFor.get(id);
+  const said = led?.said ?? from.said?.get(id);
+  const asked = led?.goal?.askedAt ?? goal?.setAt;
+  const window = a.window ?? null;
+  return {
+    key: login,
+    who: login,
+    startedBy: a.started_by?.login ?? null,
+    since: Date.parse(a.since),
+    going: false,
+    stands: "until-you",
+    quote: null,
+    stopped: {
+      // From before it was asked, it's about something else.
+      said:
+        said == null || (asked !== undefined && said.at < asked)
+          ? null
+          : said.text,
+      ...(window === null
+        ? {}
+        : {
+            hint: windowWords(
+              agentShown(login, login.split("/").at(0)),
+              window,
+            ),
+          }),
+    },
+    words: `${stoppedWords(goal)}${FOR_DONE}`,
+    on: null,
+    repo: null,
+    others: 0,
+    ...(led?.heardYou == null ? {} : { heardYou: led.heardYou }),
+    act: { label: "Answer", href: `${accountPath(login, "agent")}#goal` },
+    closes: undefined,
   };
 }
 
@@ -999,7 +1066,7 @@ export interface Brief {
 }
 
 export const saysDone = (r: WaitingRow): boolean =>
-  r.done === true || r.words.endsWith(FOR_DONE);
+  r.stopped === undefined && (r.done === true || r.words.endsWith(FOR_DONE));
 
 /** `words` as they go on from a name, with nothing that led on to a title. */
 const goingOn = (words: string): string =>
@@ -1017,14 +1084,16 @@ export function briefOf(r: WaitingRow): Brief {
     says: saysDone(r)
       ? // "Says it's done" alone was nearly reported as done (githost#1130).
         "says it's done, and waits for you to check"
-      : r.quote !== null
-        ? `${r.together === undefined ? "asks" : `and ${plural(r.together.length, "other")} ask`}: “${askShown(statusWords(r.quote))}”`
-        : (MERGE_BRIEF.get(r.words) ??
-          (r.stands === "left"
-            ? "proposes a change, and asked nobody to look"
-            : r.who === null && title === undefined
-              ? ""
-              : goingOn(r.words).replace(/ look at$/, "$& this"))),
+      : r.stopped !== undefined
+        ? "stopped, and waits for you to check"
+        : r.quote !== null
+          ? `${r.together === undefined ? "asks" : `and ${plural(r.together.length, "other")} ask`}: “${askShown(statusWords(r.quote))}”`
+          : (MERGE_BRIEF.get(r.words) ??
+            (r.stands === "left"
+              ? "proposes a change, and asked nobody to look"
+              : r.who === null && title === undefined
+                ? ""
+                : goingOn(r.words).replace(/ look at$/, "$& this"))),
   };
 }
 
@@ -1034,9 +1103,17 @@ export function waitingOf(from: WaitingFrom): readonly WaitingRow[] {
   for (const row of [
     ...from.led.map((a) => ledRow(from, a)),
     ...(from.needs?.agents ?? []).map((a) => needsRow(from, a)),
+    ...(from.needs === null ? [] : toCheck(from.needs).agents).map((a) =>
+      stoppedRow(from, a),
+    ),
   ])
     if (row !== null && !agents.has(row.key)) agents.set(row.key, row);
   const things: WaitingRow[] = [];
+  /** Nothing it asked has its row yet: a question comes before that it stopped, since it goes on from the answer. */
+  const unasked = (login: string): boolean => {
+    const row = agents.get(login);
+    return row === undefined || row.stopped !== undefined;
+  };
   for (const line of from.ready) {
     if (line.kind === "permission" && line.step !== null) {
       const row = stepRow(line, line.step);
@@ -1062,7 +1139,7 @@ export function waitingOf(from: WaitingFrom): readonly WaitingRow[] {
           others: said.others,
         });
       // Something else it asked says it already, and this comes back once that's answered.
-      else if (said === undefined) agents.set(row.key, row);
+      else if (unasked(row.key)) agents.set(row.key, row);
       continue;
     }
     if (line.also !== undefined) {
@@ -1072,8 +1149,7 @@ export function waitingOf(from: WaitingFrom): readonly WaitingRow[] {
     const row = readyRow(line, lookAt(line, from.reader));
     if (line.kind !== "mention" || row.who?.includes("/") !== true)
       things.push(row);
-    else if (!agents.has(row.who))
-      agents.set(row.who, { ...row, key: row.who });
+    else if (unasked(row.who)) agents.set(row.who, { ...row, key: row.who });
   }
   // However much it asked, its row shows one, and says how many more there are (githost#955).
   for (const a of from.needs?.agents ?? []) {
@@ -1179,7 +1255,7 @@ export function waitingOf(from: WaitingFrom): readonly WaitingRow[] {
           // that says it's done has nothing left to do meanwhile (githost#1124).
           STANDS.indexOf(r.stands) +
           (r.byYou === true ? 0 : 0.5) +
-          (saysDone(r) ? 0.25 : 0);
+          (saysDone(r) || r.stopped !== undefined ? 0.25 : 0);
   const goals = goalsOf(from);
   const rows = [...agents.values(), ...apart, ...merges]
     .map((r) => ({

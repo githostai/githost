@@ -29,6 +29,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { Principal } from "@githost/lib/claims";
 import * as BootActor from "../src/runner-queue/boot/boot-actor.ts";
 import * as BootSql from "../src/runner-queue/boot/boot-sql.ts";
+import * as RunnerSql from "../src/runner-queue/runner-queue-sql.ts";
 import { applyAspectMigrations } from "@githost/lib/migrate";
 import * as ForgetActor from "../src/runner-queue/boot/forget-actor.ts";
 import * as AnswerActor from "../src/runner-queue/jobs/answer-actor.ts";
@@ -8536,7 +8537,12 @@ describe("a container runner", () => {
     await ok(CN, "POST", "/jobs", session("session"), firstJob("c-1"));
     await later(0);
     expect(f.boots).toEqual([
-      { runnerId: "c0ffee", ownerId: A.person, agentId: 901 },
+      {
+        runnerId: "c0ffee",
+        ownerId: A.person,
+        agentId: 901,
+        image: "standard",
+      },
     ]);
     const view = await ok(CN, "GET", "/", seal);
     expect(view).toMatchObject({
@@ -8579,6 +8585,7 @@ describe("a container runner", () => {
         ownerId: A.person,
         agentId: 901,
         size: "standard-4",
+        image: "standard",
       },
     ]);
     await call(
@@ -8697,6 +8704,75 @@ describe("a container runner", () => {
     expect(await ok(CN, "GET", "/", seal)).toMatchObject({
       runner: { image: "web", size: "standard-4" },
     });
+  });
+
+  it("runs its repository's base while the file asks for it, then what a start chose, then the standard image", async () => {
+    const f = await fresh(CN);
+    const say = async (
+      sessionId: string,
+      container: {
+        image?: "web";
+        base?: "devcontainers/python" | "devcontainers/go" | null;
+      },
+    ): Promise<unknown> => {
+      const job = firstJob(sessionId);
+      await call(
+        CN,
+        "POST",
+        "/jobs",
+        session("session"),
+        job.container === undefined
+          ? job
+          : { ...job, container: { ...job.container, ...container } },
+      );
+      return Reflect.get(
+        Object(Reflect.get(Object(await ok(CN, "GET", "/", seal)), "runner")),
+        "image",
+      );
+    };
+    expect(await say("c-1", { base: "devcontainers/python" })).toBe(
+      "devcontainers/python",
+    );
+    // Nobody read the file.
+    expect(await say("c-2", {})).toBe("devcontainers/python");
+    // It names a Dockerfile now: said to the engine, which keeps the last image it heard.
+    expect(await say("c-3", { base: null })).toBeNull();
+    await later(0);
+    expect(f.boots.at(-1)).toMatchObject({ image: "standard" });
+    expect(await say("c-4", { image: "web" })).toBe("web");
+    expect(await say("c-5", { base: "devcontainers/go" })).toBe(
+      "devcontainers/go",
+    );
+    expect(await say("c-6", { base: null })).toBe("web");
+  });
+
+  it("takes an agent's base from the image kept before the two were apart, and leaves the rest", async () => {
+    await fresh(CN);
+    await ok(CN, "POST", "/jobs", session("session"), firstJob("c-1"));
+    await runInDurableObject(
+      env.RunnerQueueDomain.getByName(CN),
+      (_: RunnerQueueDomain, state: DurableObjectState) => {
+        const { sql } = state.storage;
+        const moved = (kind: string, image: string | null): unknown => {
+          sql.exec("ALTER TABLE runner DROP COLUMN base");
+          sql.exec("UPDATE runner SET kind = ?, image = ?", kind, image);
+          sql.exec("DELETE FROM _migrations WHERE aspect = 'runner-base'");
+          applyAspectMigrations(state.storage, RunnerSql.migrations);
+          return sql.exec("SELECT image, base FROM runner").one();
+        };
+        const python = "devcontainers/python";
+        expect(moved("codespace", python)).toEqual({
+          image: python,
+          base: null,
+        });
+        expect(moved("container", "web")).toEqual({ image: "web", base: null });
+        expect(moved("container", null)).toEqual({ image: null, base: null });
+        expect(moved("container", python)).toEqual({
+          image: null,
+          base: python,
+        });
+      },
+    );
   });
 
   it("boots with no size when no start chose one, so the engine keeps its own", async () => {

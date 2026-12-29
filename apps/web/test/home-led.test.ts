@@ -1353,16 +1353,16 @@ void test("the row of a lead whose helpers work doesn't say that it left off (gi
     held: { ...goal, idleSince: 60_000 },
     run: { ...lead.run, resting: 60_000 },
   };
-  const words = (...teams: { accountId: number; working: boolean }[]) =>
+  const words = (working?: boolean, setBy = 1) =>
     ledOf(
       [
         {
-          agents: [atRest],
+          agents: [{ ...atRest, held: { ...atRest.held, setBy } }],
           more: false,
           quiet: 0,
           quietIds: [],
           whole: true,
-          teams,
+          teams: working === undefined ? [] : [{ accountId: 1, working }],
           away: [],
           finished: [],
           opened: [],
@@ -1373,12 +1373,11 @@ void test("the row of a lead whose helpers work doesn't say that it left off (gi
       LED_SHOWN,
       10 * 60_000,
     ).agents[0]?.rests?.words;
-  assert.equal(words(), "Left off with its goal not done");
-  assert.equal(
-    words({ accountId: 1, working: false }),
-    "Left off with its goal not done",
-  );
-  assert.equal(words({ accountId: 1, working: true }), "Stopped for now");
+  assert.equal(words(), "Waits for you to check: it stopped");
+  assert.equal(words(false), "Waits for you to check: it stopped");
+  assert.equal(words(true), "Stopped for now");
+  // Somebody else's to say whether it's done (githost#1199).
+  assert.equal(words(false, 2), "Stopped with its goal open");
 });
 
 void test("the teams of leads left out for being still are looked at too, and one at work settles it (githost#157)", () => {
