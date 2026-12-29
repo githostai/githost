@@ -1607,7 +1607,7 @@ export class EngineDomain extends DurableObject<EngineEnv> {
                     ? {
                         body: {
                           packs: v.scope.keys,
-                          remote: `http://${GithubDoor.HOST}/${job.repository}.git`,
+                          remote: this.githubRemote(job, jobId),
                           key: job.key,
                           maxBytes: job.maxBytes,
                           seconds: job.seconds,
@@ -1791,15 +1791,30 @@ export class EngineDomain extends DurableObject<EngineEnv> {
       : { privateRemote: address, standIn };
   }
 
+  /** What the engine asks for `job`'s project: github.com, which is intercepted, or the door itself where no Container runs. */
+  private githubRemote(
+    job: Extract<Job, { kind: "fetch" }>,
+    jobId: string,
+  ): string {
+    const door = this.env.GITHUB_DOOR ?? "";
+    return this.container() === undefined && door !== ""
+      ? `${door}/r${String(job.repoId)}/${jobId}/${job.repository}.git`
+      : `http://${GithubDoor.HOST}/${job.repository}.git`;
+  }
+
   /**
    * The way to github.com open for a fetch: the Container's plain HTTP there goes to GithubFetchDoor, which asks the
    * repository about each call. Recorded on the job first, as a mirror's is.
    */
   private async openGithub(record: JobRecord, repoId: number): Promise<void> {
     const c = this.container();
-    // A native engine has nothing between it and the internet, and speaks no HTTPS itself.
-    if (c === undefined)
-      throw new Error("a project is fetched only from a Container");
+    if (c === undefined) {
+      // A native engine has nothing between it and the internet, and speaks no HTTPS itself: only a githost served
+      // locally has a way to the same door for it (githubRemote).
+      if ((this.env.GITHUB_DOOR ?? "") === "")
+        throw new Error("a project is fetched only from a Container");
+      return;
+    }
     this.ctx.storage.kv.put(jobKey(record.jobId), {
       ...record,
       door: { host: GithubDoor.HOST, repoId },

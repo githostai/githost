@@ -14,6 +14,7 @@
 // GITHOST_PREBUILT=<dir> (build nothing: start from what `node scripts/prebuild.ts <dir>` made),
 // GITHOST_TEST_RECEIVERS=1 (auth fetches a test's client documents, and repo delivers a test's webhooks, on loopback by a public name),
 // GITHOST_GITHUB_API=<origin> (a made-up GitHub there answers what's sent to api.github.com: walk-copy-from-github.ts),
+// GITHOST_GITHUB=<origin> (the same for github.com, where a project's code is fetched),
 // GITHOST_COUNT_SUBREQUESTS=1 (record each invocation's subrequests for tests/system/subrequests.ts),
 // ADMIN_CLAIM and AUTH_* (sign-in's providers), GITHOST_PLANS and GITHOST_STRIPE_* (plans and billing),
 // GITHOST_CLAUDE_API (Claude's API for repo and the engine; by default a stand-in on loopback,
@@ -55,6 +56,10 @@ import {
   stopBuilds,
 } from "./build.ts";
 import { env } from "./env.ts";
+import {
+  ENTRYPOINT as GITHUB_DOOR_ENTRYPOINT,
+  withGithubDoor,
+} from "./github-door-served.ts";
 import { RESOURCES } from "../config/all-resources.ts";
 import { LOCAL_APPS, LOCAL_ORIGIN } from "../config/resources.ts";
 import { type Role, workerSpec } from "../config/workers.ts";
@@ -233,6 +238,8 @@ const runnerSecret = ownRunner
   : (process.env.RUNNER_SECRET ?? "");
 const egressHeld = await holdPort();
 const egressPort = egressHeld.port;
+// Where the native engine asks GitHub for a project's code: the engine Worker's own door (scripts/github-door-served.ts).
+const githubHeld = await holdPort();
 // Agents' containers, opt-in (GITHOST_AGENT_CONTAINERS=1): githostd under Docker, standing in for the
 // Containers platform (scripts/agent-container-host.ts), reached by ContainerDomain at its host and
 // calling back in through the engine's AgentContainerDoor on a direct socket.
@@ -344,6 +351,7 @@ vars.engine = {
   ENGINE_URL: `http://127.0.0.1:${String(enginePort)}`,
   RUNNER_URL: runnerUrl,
   RUNNER_SECRET: runnerSecret,
+  GITHUB_DOOR: `http://127.0.0.1:${String(githubHeld.port)}`,
   ...(agentHostHeld === undefined
     ? {}
     : {
@@ -425,13 +433,19 @@ const projects = systemProjects({
 }).map((p) =>
   p.dir.endsWith("/apps/engine")
     ? {
-        ...p,
+        ...withGithubDoor(p),
+        outbound: testReceivers(),
         dev: {
           unsafeDirectSockets: [
             {
               host: "127.0.0.1",
               port: egressPort,
               entrypoint: "EngineEgress",
+            },
+            {
+              host: "127.0.0.1",
+              port: githubHeld.port,
+              entrypoint: GITHUB_DOOR_ENTRYPOINT,
             },
             ...(agentDoorHeld === undefined
               ? []
@@ -552,6 +566,7 @@ log(`engine on 127.0.0.1:${String(enginePort)} (${since()})`);
 
 try {
   await egressHeld.free();
+  await githubHeld.free();
   await agentDoorHeld?.free();
   miniflare = await startWorkers({
     // gh's local hosts last: the first Worker takes what no route does (tests/gh, tests/serve).
