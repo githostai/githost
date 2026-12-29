@@ -3,7 +3,7 @@
 import { HttpError } from "@githost/lib/http-error";
 import type { Routing } from "@githost/lib/routing";
 import type { Env } from "../cloudflare.ts";
-import { json, openedOf } from "../issues/issues-http.ts";
+import { actionFor, json, openedOf } from "../issues/issues-http.ts";
 import { can } from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
 import { matchRoute, requireAccepted } from "../route-guard.ts";
@@ -39,8 +39,14 @@ async function routeSpend(
     return new Response(null, { status: 204 });
   }
   if (route.method === "GET") {
-    await can(access, "issues:read");
     const q = SpendOps.parseList(url.searchParams);
+    // A number that isn't one says nothing of what's here: judged as an issue's first.
+    await can(
+      access,
+      q === null
+        ? "issues:read"
+        : actionFor(access, q.issue.number, "issues:read", "pulls:read"),
+    );
     if (q === null)
       throw new HttpError({ status: 400, message: "Not a spend query" });
     return json(SpendOps.listSpend(access, q));

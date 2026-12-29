@@ -3897,6 +3897,12 @@ describe("the issue tools", () => {
       agents: [{ agent: "mona/scout", usd: 1.25 }],
       withheld: true,
     });
+    // All of it is somebody else's: said, and never as free.
+    expect((await read(rows(row(998, 101, 3)))).spent).toEqual({
+      total_usd: null,
+      agents: [],
+      withheld: true,
+    });
     // The Repo's rows are for a front's claim alone, asked of this issue.
     expect(
       mine.w.sent

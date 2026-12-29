@@ -1,4 +1,4 @@
-// What agents spent on a repository's issues (program #389), read as GET …/issues/{n}/spend and MCP's `issue`
+// What agents spent on an issue (program #389), read as GET …/issues/{n}/spend and MCP's `issue`
 // read it (@githost/rest/issue-spend), which decides whose spend counts.
 //
 // Subrequests: the Repo's rows (1), then one ask per owner, at most MAX_OWNERS (2). None for a stranger, who
@@ -16,11 +16,11 @@ const NOTHING: IssueSpend.SpentHere = {
   withheld: false,
 };
 
-/** What the viewer may see spent on issues in repository `repoId`, or on one issue there. */
+/** What the viewer may see spent on an issue in repository `repoId`. */
 export async function spentHere(
   s: Services,
   repoId: number,
-  issue?: Spend.Issue,
+  issue: Spend.Issue,
 ): Promise<IssueSpend.SpentHere> {
   if (s.viewerId === null) return NOTHING;
   const env = await s.env();

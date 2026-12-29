@@ -5367,7 +5367,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 5,
     summary:
-      "What agents spent on the issue, as its page's “Spent on this”: each agent's own, largest first, `total_usd`, and `withheld` when some is left out, being an agent's whose budget the caller may not read: the repository from the directory (1), the Repo's GET /spend (1), auth's GET /budget/readers at each owner (≤2; the issue itself where nothing was spent, 1), the agents' names (1): rest issueSpend (≤5). 401 for anonymous.",
+      "What agents spent on the issue, as its page's “Spent on this”: each agent's own, largest first, `total_usd`, and `withheld` when some is left out, being an agent's whose budget the caller may not read: the repository from the directory (1), the Repo's GET /spend (1), auth's GET /budget/readers at each owner (≤2), the agents' names (1): rest issueSpend (≤5). 401 for anonymous.",
   },
   {
     aspect: "rest",

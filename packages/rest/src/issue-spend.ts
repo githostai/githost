@@ -9,13 +9,12 @@ import { repoByName } from "@githost/directory/read";
 import { iso } from "@githost/github-shapes/time";
 import { simpleUser } from "@githost/github-shapes/users";
 import { HttpError } from "@githost/lib/http-error";
-import * as IssuesClient from "@githost/repo/issues-client";
 import type * as Spend from "@githost/repo/spend";
 import type { Deps } from "./deps.ts";
 import { usd } from "./home.ts";
 import { namesOf, notFound, signedIn } from "./names.ts";
 
-/** The rows read: enough for a board's cards and what's off it, largest first. */
+/** The rows read, largest first: an agent has one for each budget it spent from. */
 const ROWS = 200;
 
 /** The most owners asked: a repository's own organization, and one more. */
@@ -151,7 +150,7 @@ export interface Reads {
     repoId: number,
     q: {
       readonly limit: number;
-      readonly issue?: Spend.Issue | undefined;
+      readonly issue: Spend.Issue;
     },
   ) => Promise<Spend.Rows>;
   /** Which of `ids` the reader may read the budget of, asked of their owner (1 call). */
@@ -162,14 +161,14 @@ export interface Reads {
 }
 
 /**
- * What the reader may see spent on issues in a repository, or on one issue there. Calls: the Repo's rows
+ * What the reader may see spent on one issue or pull request. Calls: the Repo's rows
  * (1), then one ask per owner, the owners with the most spent here first, at most MAX_OWNERS. An owner that
  * refuses vouches for nobody.
  */
 export async function spentHere(
   reads: Reads,
   repoId: number,
-  issue?: Spend.Issue,
+  issue: Spend.Issue,
 ): Promise<SpentHere> {
   const read = await reads.rows(repoId, { limit: ROWS, issue });
   const answers = await Promise.all(
@@ -198,8 +197,8 @@ export type IssueSpend = Awaited<ReturnType<typeof issueSpend>>;
 
 /**
  * `GET /repos/:owner/:repo/issues/:number/spend`: what each agent spent on it, largest first, of what the
- * caller may see. An estimate at list prices, as every amount of model use is. With nothing spent the issue
- * itself is read in place of the owners, so one that isn't there is 404 rather than free.
+ * caller may see. An estimate at list prices, as every amount of model use is. The Repo refuses one the
+ * caller may not read, and answers 404 for none and 410 for a deleted one.
  */
 export async function issueSpend(
   deps: Deps,
@@ -213,8 +212,6 @@ export async function issueSpend(
   if (repo === undefined) throw notFound();
   const spent = await spentHere(reads, repo.id, { number });
   const shares = spent.issues[0]?.shares ?? [];
-  if (shares.length === 0 && !spent.withheld)
-    await IssuesClient.get(deps.collab, repo.id, number);
   const { accounts } = await namesOf(
     deps,
     [],
@@ -222,7 +219,8 @@ export async function issueSpend(
   );
   return {
     basis: "estimate" as const,
-    total_usd: usd(spent.total),
+    // Null, not nothing, where all that was spent is what the caller may not see.
+    total_usd: shares.length === 0 && spent.withheld ? null : usd(spent.total),
     agents: shares.map((x) => {
       const who = accounts.get(x.agentId);
       return {
