@@ -138,12 +138,12 @@ const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
             <p>Updating it now. Agents at work there carry on. The download can take a few minutes.</p>
           ) : (
             <>
-              {failed !== null && <p><strong>The last update didn't work, and the computer has what it had before.</strong> {failed.why}{" "}<span class="rv-small">Tried <Time at={failed.at} />.</span></p>}
+              {failed !== null && <p><strong>The last update didn't work, and the computer has what it had before.</strong> {failed.why}{" "}Tried <Time at={failed.at} />.</p>}
               {r.canUpdate && (
                 <form method="post" action={here}>
                   <input type="hidden" name="id" value={r.id} />
                   <Button type="submit" name="action" value="update">{failed !== null ? "Try again" : "Update now"}</Button>
-                  <span class="rv-small">Agents at work there carry on.</span>
+                  <span>Agents at work there carry on.</span>
                 </form>
               )}
               {(!r.canUpdate || failed !== null) && (

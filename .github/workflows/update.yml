@@ -10,8 +10,6 @@ on:
         description: The newest release, which it has to become, such as 1.2.3.
         required: true
         type: string
-  push:
-    branches: [try/update-now]
 permissions:
   contents: read
 jobs:
@@ -26,7 +24,7 @@ jobs:
         os: [macos-15, ubuntu-latest, windows-latest, windows-11-arm]
     env:
       OLD: 0.9.0
-      NEWEST: ${{ inputs.version || '0.9.12' }}
+      NEWEST: ${{ inputs.version }}
     defaults:
       run:
         # Git Bash on Windows.
