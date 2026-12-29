@@ -124,6 +124,9 @@ async function routeSaid(
             since === null ? undefined : Parse.id(Number(since), "since"),
             left,
             closing,
+            left === undefined
+              ? new Map()
+              : await SaidOps.mergeStates(access, numbers),
           ),
         });
       }
