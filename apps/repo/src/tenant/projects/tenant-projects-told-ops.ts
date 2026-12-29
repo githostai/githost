@@ -163,8 +163,7 @@ function queueLines(
     if (!isInside(context, accountId) && !underOutsideLimit(sql, now)) continue;
     const project = { projectId: m.projectId, number: m.number };
     if (isAgentId(accountId))
-      ReachAgentToldOps.queue(context, {
-        repoId: null,
+      ReachAgentToldOps.queueOnProject(context, {
         project,
         accountId,
         from,

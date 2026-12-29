@@ -74,6 +74,7 @@ type ReachMessage =
   | ReachToldOps.ToldMessage
   | ReachAgentToldOps.AgentMemberMessage
   | ReachAgentToldOps.AgentRoleMessage
+  | ReachAgentToldOps.AgentProjectMessage
   | ReachAgentToldOps.BelowMessage
   | ReachAgentToldOps.BroughtLimitsMessage
   | ReachPersonToldOps.PersonMessage
@@ -263,6 +264,14 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
     // (which names to ask for, then the line), and the queue's own. Worked out from the code, not measured.
     rows: { read: 20, written: 2 },
   },
+  "told/agent-project": {
+    kind: "must-not-be-lost",
+    ifStuck: "untold",
+    why: "Queued as told/project is worked through: the only way an agent, and its person where somebody else changed it, hear of a role on a Project (githost#1175). A failed call throws, and the drain tries it again; the Inbox keeps one per event.",
+    // As told/agent-role, without a repository to read.
+    cost: 4,
+    rows: { read: 20, written: 2 },
+  },
   "told/agent-member": {
     kind: "must-not-be-lost",
     ifStuck: "untold",
@@ -377,6 +386,7 @@ async function receiveReachMessage(
       await ReachToldOps.tell(access.context, message);
       return;
     case "told/agent-role":
+    case "told/agent-project":
       await ReachAgentToldOps.tell(access.context, message);
       return;
     case "told/agent-member":
