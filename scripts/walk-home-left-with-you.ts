@@ -171,7 +171,7 @@ export default async function walk(w: Walk): Promise<void> {
   check(
     "and the one that rests on her word keeps its place",
     flat(await page.locator("main").innerText()).includes(
-      `${LAST} left off with its goal not done`,
+      `${LAST} stopped, and waits for you to check`,
     ),
     flat(await page.locator("main").innerText()),
   );

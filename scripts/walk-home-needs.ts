@@ -297,23 +297,19 @@ export default async function walk(w: Walk): Promise<void> {
       ...(on === undefined ? {} : { on: [on] }),
     });
   };
-  const says = /^tide-lead left off with its goal not done$/m;
+  const says = /^tide-lead stopped, and waits for you to check$/m;
   await goal("The tide tables are right for every harbor we list.");
   await rests("idle");
   const quiet = await until((h) => says.test(h));
-  check(
-    "a lead that stopped with its goal not done is said",
-    says.test(quiet),
-    {
-      quiet,
-      told: await told(),
-    },
-  );
+  check("a lead that stopped with its goal open is said", says.test(quiet), {
+    quiet,
+    told: await told(),
+  });
   await views("needs-lead-idle");
 
   // She writes to it from there, and has answered: it goes, and isn't said again until it has worked and stopped anew.
   await page.goto(`${base}/`);
-  const write = page.getByRole("link", { name: "Write to tide-lead" });
+  const write = page.getByRole("link", { name: "Check tide-lead" });
   if (!(await write.isVisible()))
     await page.locator("details.tr-more summary").click();
   await write.click();

@@ -181,22 +181,22 @@ void test("a spent budget is one thing, however many agents it stopped, with who
   assert.deepEqual(theirs!.act, { kind: "agents" });
 });
 
-void test("a lead that stopped with its goal not done is said to whoever set the goal, with a way to write to it", () => {
+void test("a lead that stopped with its goal open is said to whoever set the goal, and leads to where they say whether it's done (githost#1199)", () => {
   const idle = { need: "idle" as const };
   const quiet = needs(
     [group(null, 1, idle)],
     [agent("harbor/shop-lead", null, idle)],
   );
-  assert.equal(say(quiet), "shop-lead left off with its goal not done.|");
+  assert.equal(say(quiet), "shop-lead stopped, and waits for you to check.|");
   const [t] = troublesOf(quiet, "mara", when);
   assert.equal(
     t!.detail,
-    "githost sees nothing in the way. Write to shop-lead, or change the goal.",
+    "Its goal is still open. Look at what it said last, and say whether it's done.",
   );
-  assert.deepEqual(t!.act, { kind: "write", agent: "harbor/shop-lead" });
+  assert.deepEqual(t!.act, { kind: "check", agent: "harbor/shop-lead" });
   assert.equal(
     say(needs([group(null, 3, idle)])),
-    "3 agents left off with their goals not done.|",
+    "3 agents stopped, and wait for you to check.|",
   );
   // Several are one entry, which says who, after whatever is wrong with fewer.
   const many = Array.from({ length: 15 }, (_, i) =>
@@ -214,12 +214,12 @@ void test("a lead that stopped with its goal not done is said to whoever set the
     both.map((x) => x.title),
     [
       "scout can't go on: there's no Claude secret for it to use",
-      "15 agents left off with their goals not done",
+      "15 agents stopped, and wait for you to check",
     ],
   );
   assert.equal(
     both[1]!.detail,
-    "a0, a1, a2 and 12 more. githost sees nothing in their way. Write to each of them, or change their goals.",
+    "a0, a1, a2 and 12 more. Their goals are still open. Each one's page has what it said last, and is where you say whether it's done.",
   );
   // Its goal was set by a lead somebody stopped: that lead is the one to put right.
   const lead = bot("harbor/launch-lead");
@@ -1210,20 +1210,20 @@ void test("an agent in a window githost can't open is said to read its words onl
   const monas = { yours: false, owner: "mona", computer: null };
   assert.equal(
     detail(mine),
-    "githost can't hear from Claude Code on reef-laptop. Open it there: what you write to reef-0 waits until then.",
+    "Its goal is still open. githost can't hear from Claude Code on reef-laptop. Open it there: what you write to reef-0 waits until then.",
   );
   assert.equal(
     detail(monas),
-    "githost can't hear from Claude Code on mona's computer. What you write to reef-0 waits until it's open there.",
+    "Its goal is still open. githost can't hear from Claude Code on mona's computer. What you write to reef-0 waits until it's open there.",
   );
   assert.match(
     detail({ ...monas, owner: null }) ?? "",
     /on somebody else's computer\./,
   );
-  assert.match(detail(null) ?? "", /^githost sees nothing in the way\./);
+  assert.match(detail(null) ?? "", /^Its goal is still open\. Look at/);
   assert.match(
     detail(mine, monas) ?? "",
-    /on their computers\. What you write/,
+    /on their computers: what you write/,
   );
   assert.match(detail(mine, null) ?? "", /One is on a computer where/);
 });
@@ -1411,7 +1411,7 @@ void test("one whose goal was closed since isn't counted as gone wrong, and the 
   assert.equal(one.idle_count, 1);
   assert.equal(
     troublesOf(one, "ada", String)[0]?.title,
-    "scout left off with its goal not done",
+    "scout stopped, and waits for you to check",
   );
   const none = lessOver(both, new Set([a.agent.id, b.agent.id]));
   assert.deepEqual(none.groups, []);

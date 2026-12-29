@@ -70,7 +70,7 @@ export interface Trouble {
           | "start-fresh"
           | "give-way"
           | "wake"
-          | "write";
+          | "check";
         readonly agent: string;
       }
     /** Where the account's keys are saved: `org`, or null for the reader's own. */
@@ -431,6 +431,10 @@ function incidentOf(
 export const isWrong = (t: Trouble): boolean =>
   t.kind === "wrong" || t.kind === "idle";
 
+/** Of several entries: one that only stopped with its goal open has nothing wrong with it, and is there to be checked (githost#1199). */
+const toCheck = (of: readonly Trouble[]): boolean =>
+  of.some((t) => t.kind === "idle");
+
 /** The most agents an entry about several names. */
 const SOME = 3;
 /** Who several agents are, the longest first: "tide-lead, scout and 13 more. "; "" where the read names none. */
@@ -444,14 +448,14 @@ function someOf(named: Needs["agents"], n: number): string {
   return `${names.length === 0 ? "" : `${names.join(", ")} and `}${last ?? ""}. `;
 }
 
-/** What moves several whose turns ended: a word to each, which some of them read only once a window is open. */
+/** What moves several whose turns ended: Done or a word to each, which some of them read only once a window is open. */
 function closedOf(named: Needs["agents"], n: number): string {
   const closed = named.filter((a) => (a.window ?? null) !== null).length;
   if (closed === 0)
-    return "githost sees nothing in their way. Write to each of them, or change their goals.";
+    return "Their goals are still open. Each one's page has what it said last, and is where you say whether it's done.";
   return closed === n
-    ? "githost can't hear from Claude Code on their computers. What you write to them waits until it's open there."
-    : `Write to each of them, or change their goals. ${closed === 1 ? "One is" : `${String(closed)} are`} on a computer where githost can't hear from Claude Code: what you write there waits until it's open.`;
+    ? "Their goals are still open. githost can't hear from Claude Code on their computers: what you write to them waits until it's open there."
+    : `Their goals are still open: say on each one's page whether it's done. ${closed === 1 ? "One is" : `${String(closed)} are`} on a computer where githost can't hear from Claude Code: what you write there waits until it's open.`;
 }
 
 /**
@@ -623,15 +627,16 @@ export function troublesOf(
         {
           incident: incidentOf(g, n, agent, viewer),
           kind: "idle",
-          title: `${who} left off with ${n === 1 ? "its goal" : "their goals"} not done`,
+          // Its goal is open, and it may have done all of it and said so in its own words (githost#1199).
+          title: `${who} stopped, and ${n === 1 ? "waits" : "wait"} for you to check`,
           detail:
             agent === null
               ? `${someOf(named, n)}${closedOf(named, n)}`
               : window === null
-                ? `githost sees nothing in the way. Write to ${who}, or change the goal.`
-                : windowWords(who, window),
+                ? "Its goal is still open. Look at what it said last, and say whether it's done."
+                : `Its goal is still open. ${windowWords(who, window)}`,
           agent,
-          act: agent === null ? { kind: "agents" } : { kind: "write", agent },
+          act: agent === null ? { kind: "agents" } : { kind: "check", agent },
         },
       ];
     }
@@ -846,7 +851,8 @@ export function foldedOf(
 
 /** What the entries past the first few are, for the press that shows them: "Also: 5 agents not getting messages, 2 waiting for a limit". */
 export function moreWords(more: readonly Trouble[]): string {
-  const wrong = more.filter(isWrong).length;
+  const theirs = more.filter(isWrong);
+  const wrong = theirs.length;
   const parts = (
     [
       [more.filter((t) => t.kind === "unheard"), "not getting messages"],
@@ -866,7 +872,9 @@ export function moreWords(more: readonly Trouble[]): string {
   return `Also: ${[
     ...(wrong === 0
       ? []
-      : [`${String(wrong)} more ${wrong === 1 ? "thing" : "things"} wrong`]),
+      : [
+          `${String(wrong)} more ${wrong === 1 ? "thing" : "things"} ${toCheck(theirs) ? "to look at" : "wrong"}`,
+        ]),
     ...parts.map(
       ({ n, words }, k) =>
         `${String(n)} ${k > 0 ? "" : n === 1 ? "agent " : "agents "}${words}`,
@@ -1266,7 +1274,9 @@ export function answerOf(i: {
         ? `${branchesWords(failing)}.`
         : failing.length + stuck.length === 1
           ? `${only.title}.`
-          : `${String(failing.length + stuck.length)} things have gone wrong.`;
+          : toCheck(stuck)
+            ? `${String(failing.length + stuck.length)} things need you to look.`
+            : `${String(failing.length + stuck.length)} things have gone wrong.`;
     return {
       lead: spends === "" ? lead : `${lead} ${spends}`,
       // Those that wait for a limit, or aren't getting messages, have entries under this: said here too, it's a paragraph.
@@ -1277,7 +1287,7 @@ export function answerOf(i: {
       left,
       spends,
       wrong: lead,
-      bad: true,
+      bad: failing.length > 0 || stuck.some((t) => t.kind === "wrong"),
     };
   }
   // More than are counted, or not everything asked of the viewer was read: nobody can say it of the rest.
