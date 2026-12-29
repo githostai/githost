@@ -155,6 +155,9 @@ Press with `locator.tap()`.
 - **A name used twice.** A retired agent keeps its name. Put something of the run's own in every name.
 - **Read too soon.** What was done on one page can take seconds to show on another. Ask again until it's there, with a limit, instead of waiting a
   fixed time. A start that waits for an offline computer is on Home only after about five minutes.
+- **A page that answers nothing after a picture.** Now and then Chrome itself stops while a page is made tall for its
+  picture: not even its debugger answers. `live.ts` fails that picture after a minute and says so; run the walk again. A walk that
+  runs out of time has 90 seconds more to take away what it made, so do that in a `finally`.
 - **More than 80 changes a minute** from one account is refused. Make a large team in groups, with a pause between.
 - **Changed under it.** While `live-here.ts` or `look.ts` serves your clone, don't edit it or switch branches.
 
