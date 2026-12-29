@@ -28,6 +28,7 @@ import * as StoredSql from "../stored/stored-sql.ts";
 import * as ReleasesActor from "../releases/releases-actor.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Ci from "./ci.ts";
+import { type CacheRefs, cacheRefs } from "./ci-cache-refs.ts";
 import * as CiCachesSql from "./ci-caches-sql.ts";
 import * as CiDispatchSql from "./ci-dispatch-sql.ts";
 import { ownJob } from "./ci-logs-ops.ts";
@@ -94,7 +95,7 @@ const cacheKey = (repoId: number, id: number): string =>
 function scopes(
   context: Repo.Context,
   jobId: number,
-): { write: string; read: string[]; runId: number } {
+): CacheRefs & { readonly runId: number } {
   const job = ownJob(context, jobId);
   const run =
     job.runId === null
@@ -112,17 +113,8 @@ function scopes(
   const d =
     (ref === undefined ? undefined : CiDispatchSql.select(context.sql, ref)) ??
     fail(404, "no such dispatch", "not-found");
-  // pull_request_target runs at the default branch for anyone's pull: it writes a scope of its pull's
-  // own, never the default branch's, which every branch reads.
-  const write =
-    d.body.event === "pull_request_target" && d.body.pr !== undefined
-      ? "refs/pull/" + String(d.body.pr.number) + "/target"
-      : d.body.ref;
-  const read = [write];
-  if (d.body.pr?.baseRef !== undefined)
-    read.push("refs/heads/" + d.body.pr.baseRef);
-  read.push("refs/heads/" + context.entity.defaultBranch);
-  return { write, read: [...new Set(read)], runId: run.runId };
+  const { write, read } = cacheRefs(d.body, context.entity.defaultBranch);
+  return { write, read, runId: run.runId };
 }
 
 /** 409 for a job told to stop: a cancelled job, or one whose computer was taken off, saves no cache. */

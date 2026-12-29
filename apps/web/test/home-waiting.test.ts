@@ -1264,3 +1264,51 @@ void test("what the reader sent back doesn't wait for them, whatever their Inbox
   assert.deepEqual(keys(f), ["mara/ebb"]);
   assert.deepEqual(keys({ ...f, sentBack: new Set(["mara/ebb"]) }), []);
 });
+
+void test("several who wait at one page are one row, a person first, placed by the oldest (githost#1162)", () => {
+  const also = (who: string | null, hours: number, quote: string | null) => ({
+    who,
+    since: T0 + hours * HOUR,
+    quote,
+    href: "/mara/tides/issues/1#issuecomment-30",
+  });
+  const asked = line("mention", {
+    who: "mara/reef",
+    quote: "Feet or meters?",
+    whole: { text: "Feet or meters?", paragraphs: 1 },
+    since: T0 + 9 * HOUR,
+    href: "/mara/tides/issues/1#issuecomment-31",
+    also: [also("mara/kelp", 5, "Which chart?"), also("ines", 1, null)],
+  });
+  const other = line("mention", {
+    who: "otto",
+    quote: "And this?",
+    since: T0 + 3 * HOUR,
+    href: "/mara/tides/issues/2#issuecomment-40",
+  });
+  const rows = waitingOf(from({ ready: [other, asked] }));
+  assert.deepEqual(
+    rows.map((r) => [
+      r.who,
+      r.quote,
+      r.whole,
+      r.since,
+      r.together?.map((q) => q.who),
+    ]),
+    [
+      ["ines", null, undefined, T0 + HOUR, ["mara/reef", "mara/kelp"]],
+      ["otto", "And this?", undefined, T0 + 3 * HOUR, undefined],
+    ],
+  );
+  // An agent with a session waits for the same answer, so it has no second row; with another question, it keeps one.
+  const withNeeds = (count: number) =>
+    waitingOf(
+      from({
+        ready: [asked],
+        needs: needs(asks("mara/reef", { other_questions_count: count })),
+        asked: [there()],
+      }),
+    ).map((r) => r.who);
+  assert.deepEqual(withNeeds(0), ["ines"]);
+  assert.deepEqual(new Set(withNeeds(1)), new Set(["ines", "mara/reef"]));
+});

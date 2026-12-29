@@ -42,6 +42,13 @@ const MAX_FEATURE_BYTES: u64 = 64 * 1024 * 1024;
 /// The most features one config installs, its `dependsOn` included.
 const MAX_FEATURES: usize = 64;
 
+/// Features whose whole work is Docker, which every machine of githost's has (docker.sh). They start it from the
+/// container's entrypoint, which is githost's here, so theirs would never run.
+const GIVES_DOCKER: [&str; 2] = [
+    "ghcr.io/devcontainers/features/docker-in-docker",
+    "ghcr.io/devcontainers/features/docker-outside-of-docker",
+];
+
 /// A command as the spec has it: a shell string, an exec array, or named commands run in parallel.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(untagged)]
@@ -82,7 +89,8 @@ pub struct Devcontainer {
     /// The base it asked for that githost has built (`base`, `rust`, …): the codespace runs as `vscode`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base: Option<String>,
-    /// The image it asks for that githost doesn't have: the machine runs on githost's own.
+    /// The image it asks for that githost doesn't have: the machine runs on githost's own, and nothing else of the
+    /// file is here (lib's devcontainer.ts), since `devcontainer up` applies it in that image.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image_missing: Option<ImageAsked>,
     #[serde(default)]
@@ -134,6 +142,23 @@ pub struct Place {
     pub base_env: Vec<(String, String)>,
     /// What githostd passes its sessions by name (`pass_env`): never the config's to set.
     pub pass_env: Vec<String>,
+}
+
+/// What `devcontainer up` and `devcontainer exec` are told, to mean the file at `path` in `workspace`: the CLI finds
+/// the usual two by itself.
+pub fn up_args(workspace: &Path, path: &str) -> String {
+    let folder = format!(
+        "--workspace-folder {}",
+        sh_quote(&workspace.display().to_string())
+    );
+    if matches!(
+        path,
+        ".devcontainer/devcontainer.json" | ".devcontainer.json"
+    ) {
+        return folder;
+    }
+    let file = workspace.join(path).display().to_string();
+    format!("{folder} --config {}", sh_quote(&file))
 }
 
 /// Whether a repository's devcontainer.json may set (or unset) `name` for its commands and shells:
@@ -991,6 +1016,12 @@ pub fn gather(
         if !seen.insert(r.key()) {
             continue;
         }
+        if GIVES_DOCKER.contains(&r.key().as_str()) {
+            log.line(&format!(
+                "{id} isn't installed: Docker is here already. It starts when it's first used."
+            ));
+            continue;
+        }
         let dir = match &r {
             FeatureRef::Local(p) => {
                 let d = config_dir.join(p);
@@ -1080,6 +1111,14 @@ pub fn install(f: &Feature, place: &Place, env: &[(String, String)], log: &Log) 
     }
 }
 
+/// What `f`'s install.sh runs with, once `f`'s own containerEnv is added to that of the features before it: the spec
+/// sets it first, and some scripts read it there.
+fn env_with(dc: &Devcontainer, place: &Place, so_far: &mut Env, f: &Feature) -> Env {
+    let own = f.meta.container_env.iter();
+    so_far.extend(own.map(|(k, v)| (k.clone(), v.clone())));
+    env_of(dc, place, so_far)
+}
+
 /// Install its features, in order, and give back the environment they add (their containerEnv,
 /// as written): what a codespace's commands and shells run with beside the config's own.
 pub fn features(
@@ -1102,14 +1141,8 @@ pub fn features(
     let mut feature_env: Vec<(String, String)> = Vec::new();
     for i in order {
         let f = &features[i];
-        let env = env_of(dc, place, &feature_env);
+        let env = env_with(dc, place, &mut feature_env, f);
         install(f, place, &env, log)?;
-        feature_env.extend(
-            f.meta
-                .container_env
-                .iter()
-                .map(|(k, v)| (k.clone(), v.clone())),
-        );
     }
     Ok(feature_env)
 }
@@ -1534,6 +1567,51 @@ mod tests {
         assert_eq!(
             got.get("PATH").map(String::as_str),
             Some("/usr/local/cargo/bin:/usr/bin:/bin")
+        );
+    }
+
+    /// A feature's install.sh has its own containerEnv, as the spec sets it first, and one that would only bring
+    /// Docker is passed over.
+    #[cfg(unix)]
+    #[test]
+    fn a_feature_installs_with_its_own_environment() {
+        let d = std::env::temp_dir().join(format!("githostd-feature-env-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let f = d.join(".devcontainer/sdk");
+        std::fs::create_dir_all(&f).unwrap();
+        std::fs::write(
+            f.join("devcontainer-feature.json"),
+            r#"{"id":"sdk","version":"1.0.0","containerEnv":{"SDK_ROOT":"/usr/share/sdk"}}"#,
+        )
+        .unwrap();
+        let dc: Devcontainer = serde_json::from_value(serde_json::json!({
+            "path": ".devcontainer/devcontainer.json",
+            "features": { "./sdk": {}, "ghcr.io/devcontainers/features/docker-in-docker:2": {} }
+        }))
+        .unwrap();
+        let at = d.canonicalize().unwrap();
+        let log = Log::open(&[d.join("log")]);
+        let got = gather(&dc, &place(&at), &d.join("cache"), &Registry::new(), &log).unwrap();
+        assert_eq!(got.len(), 1);
+        let mut so_far = Env::new();
+        let env = env_with(&dc, &place(&at), &mut so_far, &got[0]);
+        assert!(env.contains(&("SDK_ROOT".into(), "/usr/share/sdk".into())));
+        assert_eq!(so_far.len(), 1);
+        let said = std::fs::read_to_string(d.join("log")).unwrap();
+        assert!(said.contains("docker-in-docker:2 isn't installed: Docker is here already"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn names_the_file_only_where_the_cli_would_not_find_it() {
+        let w = Path::new("/srv/work/a repo");
+        assert_eq!(
+            up_args(w, ".devcontainer/devcontainer.json"),
+            "--workspace-folder '/srv/work/a repo'"
+        );
+        assert_eq!(
+            up_args(w, ".devcontainer/api/devcontainer.json"),
+            "--workspace-folder '/srv/work/a repo' --config '/srv/work/a repo/.devcontainer/api/devcontainer.json'"
         );
     }
 

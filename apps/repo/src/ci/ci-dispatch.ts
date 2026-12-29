@@ -3,6 +3,7 @@
 import type * as Acts from "../acts/acts.ts";
 import type * as Plan from "@githost/engine/plan";
 import type * as Repo from "../repo/repo.ts";
+import type { CacheRefs } from "./ci-cache-refs.ts";
 
 /** A pull request's part of a dispatch, as the runner reads it (GitHub's `pull_request` context). */
 interface DispatchPull {
@@ -26,6 +27,27 @@ interface DispatchPull {
 interface DispatchRerun {
   readonly runId: number;
   readonly jobs?: readonly string[] | undefined;
+}
+
+/**
+ * What a run that another one started (`on: workflow_run`) takes from it, as that one stood when it moved
+ * (ci-follow-ops.ts). It stays on the dispatch, so running it again gives it nothing more.
+ */
+interface DispatchAfter {
+  readonly runId: number;
+  readonly attempt: number;
+  /** How many runs on from the first this one is: 1 for one started by a run that nothing else started. */
+  readonly depth: number;
+  /** Why it has no secrets, a read-only token and nothing of the organization's; null when the first had them. */
+  readonly noSecrets: string | null;
+  /** The first run's caches, which it saves to and reads. */
+  readonly cache: CacheRefs;
+  /** When whoever the run is for set the first one going: what an agent's stop since then ends. */
+  readonly setGoingAt: Repo.Millis;
+  /** A schedule began it, so it goes on after its agent retires. */
+  readonly scheduled: boolean;
+  /** The first ran somebody else's code. */
+  readonly foreign: boolean;
 }
 
 /** A dispatch as the runner reads it. */
@@ -56,6 +78,8 @@ interface DispatchWire {
   readonly workflows?: readonly string[] | undefined;
   /** That event's own part of `github.event`: GitHub's webhook body, or `{schedule}`. */
   readonly payload?: { readonly [key: string]: unknown } | undefined;
+  /** The run that started it, and what it takes from that one, for a workflow_run dispatch. */
+  readonly after?: DispatchAfter | undefined;
   readonly mergeGroup?:
     | { readonly baseRef: string; readonly baseSha: string }
     | undefined;
@@ -123,6 +147,7 @@ interface DispatchWorkflows {
 
 export type {
   DispatchWorkflows as Workflows,
+  DispatchAfter as After,
   DispatchPull as Pull,
   DispatchRerun as Rerun,
   DispatchWire as Wire,

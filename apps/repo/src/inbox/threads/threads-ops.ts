@@ -162,8 +162,8 @@ const closedPolicy: Queue.TypePolicy = {
 };
 
 /**
- * Done on `key`, in its write: what agents asked there is closed. The slot holds the newest question alone, which may
- * be a person's, so the Tenant says whose there are; one already answered has nothing to close.
+ * Done on `key`, in its write: what agents asked there is closed. The slot's questions may be
+ * people's, so the Tenant says which there are; where every one is answered there's nothing to close.
  */
 function closeAsked(context: Ctx.Context, key: string): void {
   const row = SlotsSql.select(context.sql, key);

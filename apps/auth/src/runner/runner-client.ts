@@ -7,6 +7,15 @@ import * as Client from "../client.ts";
 import { segment } from "../client.ts";
 import type * as Account from "../account/account.ts";
 import type * as Runner from "./runner.ts";
+import type { Older } from "@githost/lib/older";
+
+/** A runner as an account on the release before answers it: without the version it has (githost#1177). */
+type Before = Older<Runner.View, "version">;
+
+const filled = (runner: Before): Runner.View => ({
+  ...runner,
+  version: runner.version ?? null,
+});
 
 /** `GET /runners`: the account's runners. */
 async function listRunners(
@@ -20,7 +29,17 @@ async function listRunners(
     "/runners",
     null,
   );
-  return response.json<Runner.List>();
+  const list = await response.json<
+    Omit<Runner.List, "runners" | "removed"> & {
+      readonly runners: readonly Before[];
+      readonly removed: readonly Before[];
+    }
+  >();
+  return {
+    ...list,
+    runners: list.runners.map(filled),
+    removed: list.removed.map(filled),
+  };
 }
 
 /** `GET /runners/:id`: one runner. */
@@ -36,7 +55,8 @@ async function getRunner(
     "/runners/" + segment(id),
     null,
   );
-  return response.json<Runner.Detail>();
+  const runner = await response.json<Older<Runner.Detail, "version">>();
+  return { ...runner, version: runner.version ?? null };
 }
 
 /**
@@ -81,7 +101,7 @@ async function renameRunner(
     "/runners/" + segment(id),
     { json: { name } },
   );
-  return response.json<Runner.View>();
+  return filled(await response.json<Before>());
 }
 
 /** `DELETE /runners/:id`: remove a runner. */

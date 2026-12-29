@@ -33,6 +33,9 @@ import { withRole, type NextRunsOn } from "../../lib/runs-on";
 import { goalHref, goalWords, type Goal, type Runner } from "../../lib/sessions";
 import { amountWords, centsUp, dollars, type StartRefusal, type StartValues } from "../../lib/account/start";
 
+/** Beside the model, where the start goes on with a conversation. */
+const REREADS = "It goes on with its conversation. On another model it first reads all of that again, which costs more the longer it is.";
+
 interface Props {
   /** Its short name, for sentences. */
   short: string;
@@ -64,6 +67,8 @@ interface Props {
   on: string | null;
   /** The model and effort it starts on unless the form says otherwise. */
   runsOn: NextRunsOn;
+  /** It's asleep with a conversation that this start goes on with: another model reads all of that again (githost#1185). */
+  rereads: boolean;
   /** The same with no role, which the line goes by as one is picked. */
   runsOnNoRole: NextRunsOn;
   /** The roles it can be started in; null where no repository here has any, and the form says nothing of them. */
@@ -102,7 +107,7 @@ interface Props {
   page: string;
   cancel: string;
 }
-const { short, owner, runners, codespaces, inCodespaces, newCodespace, repo, claude, keys, maySet, left, budget, place, on, runsOn, runsOnNoRole, roles, had, keepsUnread, first, values, refused, action, again, unbegun, waits, asked, before, setsGoal, ask, issue, told, page, cancel } = Astro.props;
+const { short, owner, runners, codespaces, inCodespaces, newCodespace, repo, claude, keys, maySet, left, budget, place, on, runsOn, rereads, runsOnNoRole, roles, had, keepsUnread, first, values, refused, action, again, unbegun, waits, asked, before, setsGoal, ask, issue, told, page, cancel } = Astro.props;
 const containers = claude?.containers === true;
 const state = claude?.credential?.state ?? null;
 // githost is a choice when a start there would go, or when the viewer can make it go in another tab first: the start
@@ -248,7 +253,7 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
 
     </div>
 
-    {(canStart || ways !== null) && !waiting && <RunsOnFields id="start" next={next} base={runsOnNoRole} sent={values} />}
+    {(canStart || ways !== null) && !waiting && <RunsOnFields id="start" next={next} base={runsOnNoRole} sent={values} hint={rereads ? REREADS : undefined} />}
 
     {(canStart || (ways !== null && !waiting)) && (
       <div class="field">

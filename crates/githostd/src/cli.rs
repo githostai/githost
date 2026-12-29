@@ -17,6 +17,7 @@ pub const INTERNAL: &[&str] = &[
     "token",
     "alive",
     "before-command",
+    "docker",
     "first-shell",
     "held",
     "ssh-shell",
