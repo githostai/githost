@@ -23,8 +23,8 @@ export interface VersionNotice {
 /** A newer githost-runner than a computer has: what it brings, and how to get it there. */
 export interface UpdateNotice {
   readonly title: string;
-  /** What this computer is missing, in the release's own words; null where it doesn't say. */
-  readonly why: string | null;
+  /** What this computer is missing, in the releases' own words, the most pressing first; none where they don't say. */
+  readonly why: readonly string[];
   /** Whether it's one nobody should stay behind: only that is shown as a warning. */
   readonly needed: boolean;
   /** The commands, each for the computers it's for. */
@@ -54,13 +54,13 @@ export function updateNotice(
   )
     return null;
   // Why nobody should stay behind comes before what they'd notice.
-  const missing = [newest.needed, newest.mends].find(
+  const missing = [newest.needed, newest.mends].filter(
     (m) => m !== null && olderThan(has, m.version),
   );
   return {
     title: `githost-runner ${newest.version} is out. This computer has ${has}.`,
-    why: missing?.why ?? null,
-    needed: missing !== undefined && missing === newest.needed,
+    why: missing.flatMap((m) => (m === null ? [] : [m.why])),
+    needed: newest.needed !== null && missing.includes(newest.needed),
     commands: [
       {
         on:

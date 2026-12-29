@@ -299,6 +299,8 @@ there overrides yours. Its agents follow your [settings for agents](#limit-what-
 
 When a newer `githost-runner` is out, the computer's page in **Settings › Computers** says so within about an hour, with
 the command that installs it. What githost has mended for agents on your computer reaches them only once you've run it.
+The list there marks each computer that has an older one. Your Home says so only when an update shouldn't wait, such as one that
+keeps your agents to what you let them reach, and the line goes once the computer has it.
 
 Run `brew upgrade githost-runner`, or the `curl` or PowerShell command that installed it again. Within a few minutes, between jobs, the running `githost-runner` goes on as the
 new version, however you run it, and agents already running carry on. It never fetches an

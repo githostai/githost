@@ -25,6 +25,7 @@ const runnerView: Runner.View = {
   endsAt: null,
   claudeSignedIn: null,
   cannotStart: null,
+  version: null,
   conditions: [],
 };
 
@@ -446,6 +447,7 @@ const said = {
     conditions: ["Couldn't find a Claude Code sign-in on this computer"],
     capacity: 4,
     taken: 0,
+    version: "0.9.12",
     at: 1,
   },
   status: 204,

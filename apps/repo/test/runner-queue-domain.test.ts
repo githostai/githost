@@ -18,7 +18,7 @@ import { devcontainerStart } from "@githost/lib/devcontainer";
 import { HttpError } from "@githost/lib/http-error";
 import * as Inbound from "@githost/lib/inbound";
 import * as KeyPlace from "@githost/lib/key-place";
-import { runInDurableObject } from "cloudflare:test";
+import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import type {
   DurableObjectState,
@@ -2651,6 +2651,27 @@ describe("sessions", () => {
     });
   });
 
+  it("tells its owner's Account which githost-runner a computer has: the one installed, once each time that changes", async () => {
+    const f = await buildWorld();
+    const report = async (
+      versions: RunnerQueue.Report["versions"],
+    ): Promise<void> => {
+      await ok(RN1, "POST", "/report", runnerSeal, {
+        sessions: [],
+        folders: [],
+        budgets: true,
+        conditions: [],
+        versions,
+      });
+      await drain();
+    };
+    await report({ running: "0.9.11" });
+    await report({ running: "0.9.11", installed: "0.9.12" });
+    // The running one goes on as the one installed: nothing its owner hadn't heard.
+    await report({ running: "0.9.12", installed: "0.9.12" });
+    expect(f.said.map((s) => s.version)).toEqual(["0.9.11", "0.9.12"]);
+  });
+
   it("tells its owner's Account whether Claude Code is signed in on a computer and what stands on it, once each time either changes", async () => {
     const f = await buildWorld();
     const report = async (
@@ -3223,6 +3244,39 @@ describe("a computer's socket (docs/contributing/runners.md)", () => {
       online: true,
       runner: { askedAt: null, leftAt: null },
     });
+    ws.close(1000, "shutdown");
+    await settle();
+  });
+
+  it("tells which githost-runner it has to an owner told before versions were said, though its report is the same as ever", async () => {
+    const f = await buildWorld();
+    const { ws } = await connect();
+    const report = async (): Promise<void> => {
+      await ok(RN1, "POST", "/report", runnerSeal, {
+        sessions: [],
+        folders: [],
+        budgets: true,
+        conditions: [],
+        versions: { running: "0.9.12", installed: "0.9.12" },
+      });
+      await drain();
+    };
+    await report();
+    const told = f.said.length;
+    // As the githost before left it. Its socket is open, so the report after a deploy has nothing to write.
+    await inside((_instance, state) => {
+      state.storage.sql.exec(
+        "UPDATE runner SET said_told = '[null,[],4,null,0]'",
+      );
+    });
+    await evictDurableObject(env.RunnerQueueDomain.getByName(RN1));
+    await inside((instance) => {
+      instance.ports = f.ports;
+    });
+    await report();
+    expect(f.said.slice(told)).toMatchObject([{ version: "0.9.12" }]);
+    await report();
+    expect(f.said).toHaveLength(told + 1);
     ws.close(1000, "shutdown");
     await settle();
   });
