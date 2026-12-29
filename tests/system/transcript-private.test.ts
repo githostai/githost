@@ -528,6 +528,10 @@ void describe("an agent's transcript, read from outside its chain", () => {
         (id: string) =>
           `/api/v3/users/${AGENT_PATH}/sessions/${id}/transcript.jsonl`,
         (id: string) =>
+          `/api/v3/users/${AGENT_PATH}/sessions/${id}/conversation`,
+        (id: string) =>
+          `/api/v3/users/${AGENT_PATH}/sessions/${id}/conversation?find=told`,
+        (id: string) =>
           `/api/v3/users/${AGENT_PATH}/sessions/${id}/transcript/subagents/1`,
         (id: string) =>
           `/-/read/subagent?agent=${AGENT_PATH}&session=${id}&call=1`,
@@ -750,7 +754,7 @@ void describe("an agent's transcript, read from outside its chain", () => {
         const leaked = leaks(r.text);
         if (leaked !== null)
           found.push(`${who.name} ${path}:\n    …${leaked}…`);
-        if (path.includes("/transcript")) ok(r.status >= 400, path);
+        if (/\/(transcript|conversation)/.test(path)) ok(r.status >= 400, path);
       }
       for (const name of ["transcript", "sessions", "agent"]) {
         const r = await mcp(rex, "tools/call", {
