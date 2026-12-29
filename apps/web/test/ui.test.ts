@@ -15477,9 +15477,12 @@ void test("Home is no wider than a phone, however long the words it quotes from 
   ]);
   const page = await ctx.newPage();
   await page.goto(`${base}/`);
-  const quoted = page.getByRole("link", { name: /Shall I give the reviews/ });
+  const said = page.locator(".mt li", { hasText: "Shall I give the reviews" });
+  // What it's about is the way there (githost#1197).
   assert.match(
-    (await quoted.getAttribute("href")) ?? "",
+    (await said
+      .getByRole("link", { name: "Rate limits" })
+      .getAttribute("href")) ?? "",
     /\/issues\/3#issuecomment-42$/,
   );
   assert.equal(

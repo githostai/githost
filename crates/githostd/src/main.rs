@@ -777,7 +777,9 @@ fn internal(cmd: &str, mut args: Vec<String>) {
                 std::process::exit(2);
             }
             if let (Some(w), Ok(asked)) = (word, asked)
-                && let Some(said) = helper::left_word(&w, &asked)
+                && let Some(said) = [&w, &w.with_file_name(runner::CLONE_WORD)]
+                    .into_iter()
+                    .find_map(|w| helper::left_word(w, &asked))
             {
                 println!("{said}");
             }

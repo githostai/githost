@@ -407,6 +407,9 @@ function noteHeard(
     if (entity !== undefined) context.entity = entity;
     SaidActor.queueSaid(context, now);
     storedDiskFree = diskFree;
+  } else if (before === undefined) {
+    // The first word since this object started, which may be on newer code that tells its owner more than was told.
+    SaidActor.queueSaid(context, now);
   }
   // Said in every report since, so it's new only where its own time for it is.
   const update = report.update;

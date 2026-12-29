@@ -3,7 +3,8 @@
 // A computer's page asks this object, but the list of an owner's computers and the choice of one for a
 // start are the Account's, which can't ask every computer's queue. So what a report says that whoever
 // picks a computer needs is told when it changes, on githost-session-moved as `runner/said`: whether
-// Claude Code is signed in there, what stands on it, what stops agents from starting there, and how many it runs at once. A report that says the
+// Claude Code is signed in there, what stands on it, what stops agents from starting there, how many it runs at once and
+// which githost-runner it has. A report that says the
 // same tells nothing. So is how many of its places are taken, which this object counts itself: `note` runs
 // after every request and every alarm (runner-queue-domain.ts), so no start, sleep, Stop or lost computer
 // is missed.
@@ -30,6 +31,10 @@ interface SaidMessage {
 const MESSAGE: SaidMessage = { type: "said/tell" };
 const RETRY_MS = 30_000;
 
+/** The githost-runner it has: the one installed, which the running one goes on as by itself. */
+const versionOf = (runner: RunnerQueue.Val): string | undefined =>
+  runner.runnerInstalledVersion ?? runner.runnerVersion ?? undefined;
+
 const saidOf = (runner: RunnerQueue.Val, taken: number): string =>
   JSON.stringify([
     runner.claudeSignedIn,
@@ -37,6 +42,7 @@ const saidOf = (runner: RunnerQueue.Val, taken: number): string =>
     runner.capacity,
     runner.cannotStart,
     taken,
+    versionOf(runner) ?? null,
   ]);
 
 /** Something it says of itself may have changed: its owner's Account hears how it stands, if last told otherwise. */
@@ -89,6 +95,7 @@ async function receiveSaidMessage(
       cannotStart: entity.cannotStart,
       capacity: entity.capacity,
       taken,
+      version: versionOf(entity),
       at: now,
     });
   } catch (error) {

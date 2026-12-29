@@ -244,7 +244,7 @@ export async function run(t: Helpers): Promise<void> {
         assert.match(
           s.transcript[1] ?? "",
           new RegExp(
-            `: your goal is now ${repo}#${next.number} [\\s\\S]*\\nFrom ${maya.name}:\\n> Not yet: It leaves out the maps\\.$`,
+            `: your goal is now ${repo}#${next.number} [\\s\\S]*\\nFrom ${maya.name}:\\n> Not yet: It leaves out the maps\\.\\nSo your goal is open again, .*\`goal_done\` and what shows it\\.$`,
           ),
         );
 

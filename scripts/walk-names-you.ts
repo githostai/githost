@@ -110,6 +110,15 @@ export default async function walk(w: Walk): Promise<void> {
     !/Nothing's waiting for you/.test(said) && /haven't read/.test(said),
     said.slice(0, 300),
   );
+  check(
+    "it says who, and on what, which is the way there",
+    /rake on Say when the garden opens/.test(said) &&
+      (await page
+        .locator(".mt")
+        .getByRole("link", { name: "Say when the garden opens" })
+        .count()) === 1,
+    said.slice(0, 500),
+  );
   for (const width of [1440, 390])
     for (const colorScheme of ["light", "dark"] as const) {
       await page.setViewportSize({ width, height: 844 });

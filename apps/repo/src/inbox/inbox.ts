@@ -262,6 +262,8 @@ type Change =
       readonly kind: "reviewed";
       readonly verdict: "approved" | "changes_requested" | "commented";
     }
+  /** A change the agent handed over can't be merged any more: it conflicts with `base` (githost#1197). */
+  | { readonly kind: "conflict"; readonly base: string }
   /** A merge the agent had arranged here was put down when `by` stopped it. */
   | {
       readonly kind: "merge_off";
