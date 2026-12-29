@@ -171,6 +171,15 @@ export async function leaveProject(
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
     if (e.status !== 404) return { failed: e.message };
+    // They have no role any more, which is what they wanted; but only somebody leaving takes their agents off.
+    if (leaving.withAgents && leaving.agents !== "")
+      return {
+        failed:
+          `You'd already left ${leaving.owner}'s project #${leaving.number}, so ${leaving.agents} ` +
+          (leaving.several
+            ? `weren't taken off. ${leaving.owner} can take away their roles.`
+            : `wasn't taken off. ${leaving.owner} can take away its role.`),
+      };
   }
   return { done: leftWords(leaving) };
 }

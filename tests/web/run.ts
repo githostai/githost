@@ -21348,6 +21348,21 @@ export function register(on) {
             .status === 404,
         "a Project they left still shows to them",
       );
+      // Pressed again from the page before, now with the box: they've no role to leave, so nothing is taken off.
+      const again = await guestBrowser.post(guestList, {
+        ...leave,
+        agents: "1",
+      });
+      const afterAgain = await guestBrowser.get(
+        must(again.location ?? undefined, "where Leave went again"),
+      );
+      expect(
+        shows(
+          afterAgain.html,
+          `You'd already left pl-org's project #${plan}, so pl-ferry wasn't taken off. pl-org can take away its role.`,
+        ),
+        "it says an agent was taken off that wasn't",
+      );
       // Each kind's address for the other goes to its own; no such owner is a 404.
       const asUser = await b.get("/users/pl-org/projects?query=is%3Aclosed");
       expect(

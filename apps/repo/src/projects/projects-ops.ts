@@ -166,15 +166,15 @@ interface ProjectPorts {
     repoId: number,
     numbers: readonly number[],
   ) => Promise<Issues.Texts["texts"]>;
-  /**
-   * Which of these agents are retired or revoked, as the directory has them: one read. At most
-   * the Project's MAX_COLLABORATORS and as many again in the change, well within MAX_NAMED.
-   */
   /** Which of these agents are this person's own (1). */
   readonly agentsOf: (
     ownerId: number,
     ids: readonly number[],
   ) => Promise<ReadonlySet<number>>;
+  /**
+   * Which of these agents are retired or revoked, as the directory has them: one read. At most
+   * the Project's MAX_COLLABORATORS and as many again in the change, well within MAX_NAMED.
+   */
   readonly agentsGone: (
     ids: readonly number[],
   ) => Promise<ReadonlyMap<number, "retired" | "revoked">>;
