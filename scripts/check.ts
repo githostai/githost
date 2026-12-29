@@ -156,6 +156,10 @@ if (
   const left = leftOut(its);
   if (left !== "") console.log(`check: ${left}`);
   for (const line of imagesLeft(its, image)) console.log(`check: ${line}`);
+  if (rows)
+    console.log(
+      "check: rows: each use was held to its own ceiling. What a whole action comes to, across every object it reaches, wasn't: only main's run holds that, or node scripts/gate.ts --only rows (about 27 minutes).",
+    );
   for (const line of migrationsSaid(root, its)) console.log(`check: ${line}`);
   process.exit(code);
 }
