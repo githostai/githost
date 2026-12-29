@@ -176,7 +176,8 @@ interface WaitingFacts {
  * on a merger (its approvers); otherwise turn-taking: whoever spoke last waits on the other side.
  * The author speaks by pushing or commenting, others by commenting or reviewing; an author's reply
  * hands it back even after a change request, and so does asking for a review again, with no words.
- * A comment is a turn only for a person here, or an agent asked to review it or that has reviewed it (IssuesSql.TAKES_TURN).
+ * A comment is a turn only for a person here, or an agent asked to review it or that has reviewed it, and not where it's
+ * somebody's word to such an agent, by name (IssuesSql.TAKES_TURN).
  * A dismissed review asks nothing of the author any more: it's its giver's again.
  * Once somebody has reviewed, it's reviewers it goes back to, and not whoever else commented (githost#157).
  * An approval asks nothing of the author, so one that doesn't count (a reader's) hands nothing over,
