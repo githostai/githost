@@ -236,6 +236,7 @@ const WHAT: Readonly<Record<Audit.What | "export", string>> = {
   "key-use": "who may use a key",
   secret: "secret",
   "secret-use": "secret access",
+  variable: "environment's variable",
   mods: "mods",
   "computer-use": "who may start agents on a computer",
   codespaces: "who may use codespaces",
@@ -734,6 +735,7 @@ const NO_LIMIT = new Set(["all", "none", "no", "{}", "[]", "—"]);
 /** Kinds whose sentence says all of them. */
 const SAID = new Set([
   "secret-use",
+  "variable",
   "sign-in",
   "sign-in-method",
   "site-admin",
@@ -1064,6 +1066,15 @@ function sentenceOf(
       return made
         ? `${by} let ${whom} have ${secret}`
         : `${by} stopped ${whom} having ${secret}`;
+    }
+    case "variable": {
+      const of = (st: Audit.State | null) => String(st?.["name"]);
+      const where = `of ${String((after ?? before)?.["environment"])} in ${at}`;
+      if (made) return `${by} added the variable ${of(after)} ${where}`;
+      if (gone) return `${by} removed the variable ${of(before)} ${where}`;
+      return of(before) === of(after)
+        ? `${by} changed the variable ${of(after)} ${where}`
+        : `${by} changed the variable ${of(before)} ${where}, now ${of(after)}`;
     }
     case "mods": {
       const file = (after ?? before)?.["name"];

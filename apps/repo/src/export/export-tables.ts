@@ -151,7 +151,7 @@ const EXPORTED: Readonly<Record<string, Readonly<Record<string, IdKind>>>> = {
   // Actions variables: settings, in plain text, with no account ids.
   ci_variables: {},
   // An environment's, by its id, which the restored environment keeps.
-  ci_environment_variables: {},
+  ci_environment_variables: { updated_by: "account" },
   // The repository's cache cap (its usage policy): a setting.
   ci_cache_policy: {},
   // ? Runs still queued or in progress stay so forever on the target: restore should mark them

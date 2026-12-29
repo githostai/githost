@@ -84,6 +84,8 @@ performed_via_github_app`.
   `gh secret set --env` calls it. A value is sealed to the repository's key, which `…/secrets/public-key` answers.
 - `…/environments/{environment_name}/variables` takes what [`…/actions/variables`](ci.md#variables) does, as
   `gh variable set --env` calls it: at most 100, and 256 KiB in all. 404 for an environment that isn't there.
+- Changing either takes write access, and an administrator's once the environment has reviewers, a wait or a
+  `deployment_branch_policy`: 403 for anyone else. A fine-grained token needs `secrets: write` or `variables: write`, and no more.
 
 An environment's fields are GitHub's: `id, node_id, name, url, html_url, created_at, updated_at,
 protection_rules` and `deployment_branch_policy`. A team you can't see is a reviewer with only its `id`.

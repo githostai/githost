@@ -2,7 +2,8 @@
 // issues-copied.ts writes issues: quietly, in the caller's transaction, and nothing the second time.
 //
 // - One merged or closed there comes with its conversation and none of its commits, which mostly aren't here:
-//   it's let go of (let_go_at) from the start, so nothing asks for a commit githost doesn't have.
+//   it's let go of (let_go_at) from the start, so nothing asks for a commit githost doesn't have. They may come later,
+//   in a hidden pack (commitsCame): kept from then on, and no clone is given them.
 // - One still open there comes open where both its branches are here, at the tips they have here. Where they
 //   aren't it doesn't come: its number stays kept, and it's never said to be closed.
 //   Its code owners count as asked at that commit: a copy asks nobody, and the next push asks them.
@@ -115,6 +116,28 @@ function putPull(
   );
   if (tips !== undefined) MergeSql.markOwnersAsked(sql, issue.number, at.head);
   return at.head === head.oid ? "came" : "moved";
+}
+
+/**
+ * The commits of these copied pull requests are here now, in a pack listed hidden in the same transaction: each one's
+ * head, the commit it was compared with and its merge, with all they reach, since reclaim walks from every one of them.
+ * Kept from now on, and given to no clone (packs/readable-ops.ts visibleQueries). One that somebody removed the commits
+ * of here stays without, and so does one whose head isn't the one asked for any more. → how many there were.
+ */
+function commitsCame(
+  sql: SqlStorage,
+  pulls: readonly { readonly number: number; readonly head: Repo.Oid }[],
+): number {
+  return sql
+    .exec(
+      "UPDATE pulls SET let_go_at = NULL, let_go_why = NULL, commits_apart = 1, " +
+        // A fork that was never here lends nothing: what's stored is all there is, as when a fork is deleted.
+        "head_kept_at = CASE WHEN head_repo_id = ? THEN head_gone_at END " +
+        "WHERE (number, head_oid) IN (SELECT value ->> 'number', value ->> 'head' FROM json_each(?)) AND let_go_why = 'copied' RETURNING number",
+      Pulls.NEVER_HERE,
+      JSON.stringify(pulls),
+    )
+    .toArray().length;
 }
 
 /** Who closed or merged a copied one: the list of pull requests doesn't say, and the list of issues does. */
@@ -308,4 +331,12 @@ const nextAfter = (sql: SqlStorage, number: number): number | undefined =>
     .toArray()[0]?.number;
 
 export type { Put };
-export { here, nextAfter, putLineComment, putPull, putReview, setCloser };
+export {
+  commitsCame,
+  here,
+  nextAfter,
+  putLineComment,
+  putPull,
+  putReview,
+  setCloser,
+};
