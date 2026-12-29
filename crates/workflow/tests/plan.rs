@@ -682,7 +682,7 @@ fn a_job_skipped_only_for_the_repositorys_name_says_so() {
         out.end[0].error.clone()
     };
     let why = said("github.repository == 'old/App.js' && github.event_name == 'push'").unwrap();
-    assert!(why.contains("the repository is old/App.js, and here it's acme/app.") && why.contains("`if:` in .github/workflows/w.yml"), "{why}");
+    assert!(why.contains("the repository is old/App.js, and here it's acme/app.") && why.contains("\"if:\" in .github/workflows/w.yml"), "{why}");
     assert!(said("${{ !cancelled() && github.repository_owner == 'old' }}").unwrap().contains("the owner is old, and here it's acme."));
     // Something else is against it too, or the name isn't what it asks about.
     assert_eq!(said("github.repository == 'old/app' && github.event_name == 'release'"), None);

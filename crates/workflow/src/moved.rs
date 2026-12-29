@@ -20,7 +20,7 @@ pub fn why(job: &Job, scope: &Scope, path: &str) -> Option<String> {
         differs && plain(its_owner) && plain(its_name) && holds_as(cond, scope, its_owner, its_name)
     })?;
     let (what, now) = if asked.contains('/') { ("repository", here.as_str()) } else { ("owner", owner) };
-    Some(format!("This job runs only where the {what} is {asked}, and here it's {now}. If this is the project's home now, put {now} in its `if:` in {path}."))
+    Some(format!("This job runs only where the {what} is {asked}, and here it's {now}. If this is the project's home now, put {now} in the job's \"if:\" in {path}."))
 }
 
 fn holds_as(cond: &str, scope: &Scope, owner: &str, name: &str) -> bool {
