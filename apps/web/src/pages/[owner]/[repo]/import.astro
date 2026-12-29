@@ -15,6 +15,7 @@ import Flash from "../../../components/Flash.astro";
 import Follow from "../../../components/Follow.astro";
 import PageHeader from "../../../components/PageHeader.astro";
 import Time from "../../../components/Time.astro";
+import GithubToken from "../../../components/repo/GithubToken.astro";
 import KeyWhy from "../../../components/keys/KeyWhy.astro";
 import Who from "../../../components/Who.astro";
 import Layout from "../../../layouts/Layout.astro";
@@ -22,11 +23,11 @@ import { viewerCan } from "../../../lib/can";
 import { kindOf } from "../../../lib/collab";
 import { formText } from "../../../lib/form";
 import { flash } from "../../../lib/page";
-import { codeMissed, hereWords, onlyThereWords } from "../../../lib/repo/code-words";
+import { codeMissed, hereWords, onlyThereWords, submodulesLeft } from "../../../lib/repo/code-words";
 import { issuesToGive } from "../../../lib/repo/issues-to-give";
 import { githubImportPath, repoIssuesPath, repoSettingsPath, settingsPath, repoPullsPath, releasesPath, repoParam, repoPath } from "../../../lib/format";
 import { startImport, stillOpenThere, stopImport } from "../../../lib/repo/github-import";
-import { cameWords, count, GITHUB_TOKEN_FORM, mirrorTo, missedWords, moreElsewhere, readingWords, siteThere, STOPPED, unreadYet } from "../../../lib/repo/github-import-words";
+import { cameWords, count, mirrorTo, missedWords, moreElsewhere, readingWords, siteThere, STOPPED, unreadYet } from "../../../lib/repo/github-import-words";
 import { people } from "../../../lib/repo/collab";
 import { repoPage } from "../../../lib/repo/page";
 
@@ -57,8 +58,9 @@ if (Astro.request.method === "POST" && admin) {
 const nothing = copied === undefined && !admin;
 if (nothing) Astro.response.status = 404;
 const by = copied === undefined || copied.by === null ? undefined : (await people(s, [copied.by]))(copied.by);
+const code = copied?.code;
 const came = copied === undefined ? [] : cameWords(copied.came);
-const missed = copied === undefined ? [] : [...(copied.state === "stopped" ? [unreadYet(copied)] : []), ...missedWords(copied.missed)];
+const missed = copied === undefined ? [] : [...(copied.state === "stopped" ? [unreadYet(copied)] : []), ...submodulesLeft(code?.here), ...missedWords(copied.missed)];
 const there = copied === undefined ? "" : `https://github.com/${copied.repository}`;
 // A copy made before pull requests or releases came can go on for them.
 // For whoever can set a mirror up.
@@ -68,7 +70,6 @@ const lacks = lacksPulls || (copied?.state === "done" && copied.releases !== tru
 const elsewhere = (copied?.missed["open-pull-requests"] ?? 0) > 0 ? await stillOpenThere(s, found) : [];
 const takes = admin && copied?.state !== "running" && (copied?.state !== "done" || lacks);
 const more = copied === undefined ? 0 : moreElsewhere({ missed: copied.missed, elsewhere });
-const code = copied?.code;
 // Its code isn't here until all of it is: what hangs on it comes after.
 const noCode = code !== undefined && code.state !== "here";
 const only = copied === undefined ? [] : [...codeMissed(code?.here), ...onlyThereWords(copied.onlyThere)];
@@ -78,10 +79,12 @@ const newAgent = (issue?: number) => `${settingsPath("agents")}?${new URLSearchP
 const note = copied === undefined ? flash(Astro.url) : null;
 // The code comes too, into a repository that has none.
 const bringsCode = copied === undefined ? found.view.empty : code !== undefined;
-const title = copied === undefined ? "Copy from GitHub" : copied.state === "done" ? "Copied from GitHub" : "Copying from GitHub";
+// What GitHub shows nobody by itself, or refused with the token it had.
+const wantsToken = why !== undefined || ["token", "forbidden", "not-found"].includes(copied?.stopped ?? "");
+const title = copied?.state === "stopped" ? "The copy from GitHub stopped" : copied === undefined ? "Copy from GitHub" : copied.state === "done" ? "Copied from GitHub" : "Copying from GitHub";
 const has = (found.view.openIssues ?? 0) > 0;
 ---
-<Layout title={`${title} · ${name}`} repo={{ name, tab: "issues", detail: repo, openPulls: found.openPulls }}>
+<Layout title={`${title} · ${name}`} repo={{ name, tab: code === undefined ? "issues" : "overview", detail: repo, openPulls: found.openPulls }}>
   {nothing ? (
     <ErrorState status={404} title="Nothing copied from GitHub" icon="repo">
       <p>Everything in {name} was opened here.</p>
@@ -196,7 +199,7 @@ const has = (found.view.openIssues ?? 0) > 0;
           <section aria-labelledby="gi-two">
             <h2 id="gi-two">From now on there are two</h2>
             <div class="set-sheet"><div class="set-body">
-              <p class="gi-p">What's pushed or written on GitHub after <Time at={code?.here?.listedAt ?? copied.startedAt} /> doesn't come here{site?.mirrored === true ? ". Each change here is passed on to GitHub, so work here," : ", and nothing here changes GitHub. So work in one of them,"} and tell whoever works on it with you.</p>
+              <p class="gi-p">What's pushed or written on GitHub after <Time at={code?.here?.listedAt ?? copied.startedAt} format="moment" /> doesn't come here{site?.mirrored === true ? ". Each change here is passed on to GitHub, so work here," : ", and nothing here changes GitHub. So work in one of them,"} and tell whoever works on it with you.</p>
               {code !== undefined && <p class="gi-p">No copy brings a project's secrets, branch rules, wiki, discussions, Projects, packages or past workflow runs. Look for what you need of those before you delete anything on GitHub.</p>}
             </div></div>
           </section>
@@ -214,13 +217,9 @@ const has = (found.view.openIssues ?? 0) > 0;
                   <span class="hint" id="gi-repo-hint">{repo.visibility === "public" ? `${name} is public, so everyone will be able to read what's copied and see where it came from.` : `Whoever can read ${name} will be able to read what's copied.`}</span>
                 </div>
               )}
-              <KeyWhy id="gi-why" why={why} />
-              <div class="field">
-                <label for="gi-token">GitHub token, for a private repository</label>
-                <input id="gi-token" name="token" type="password" class="mono" autocomplete="off" spellcheck="false" aria-describedby="gi-token-hint" />
-                <span class="hint" id="gi-token-hint">A public repository needs none. With one, a long history comes faster, on your own allowance at GitHub in place of a share of githost's. A private repository needs one: <a href={GITHUB_TOKEN_FORM}>make a token on GitHub</a>, where what it needs is already set to read-only, and choose that repository. githost keeps it sealed while it copies, and deletes it when it's done or stops. If GitHub refuses it, this page says why.</span>
-              </div>
-              <p class="gi-p"><code>#12</code> means the same here as there. Merged and closed pull requests come with what was said on them, and without their commits. {bringsCode ? "One still open comes too, unless its branch is in somebody's fork; those are listed for you afterward." : "One still open comes if you've pushed both its branches here first; the others are listed for you afterward."} Releases come with their notes, and link to their files on GitHub. The people who wrote on GitHub are named as they are there, not matched to accounts here.</p>
+              {copied === undefined && <KeyWhy id="gi-why" why={why} />}
+              <GithubToken open={wantsToken} why={copied === undefined ? undefined : why} />
+              {copied === undefined && <p class="gi-p"><code>#12</code> means the same here as there. Merged and closed pull requests come with what was said on them, and without their commits. {bringsCode ? "One still open comes too, unless its branch is in somebody's fork; those are listed for you afterward." : "One still open comes if you've pushed both its branches here first; the others are listed for you afterward."} Releases come with their notes, and link to their files on GitHub. The people who wrote on GitHub are named as they are there, not matched to accounts here.</p>}
             </div>
             <div class="set-foot"><Button type="submit" variant="primary" name="action" value="start">{copied === undefined ? "Copy" : lacksPulls ? "Bring pull requests" : lacks ? "Bring releases" : noCode ? "Try again" : "Go on"}</Button></div>
           </form>
@@ -238,7 +237,7 @@ const has = (found.view.openIssues ?? 0) > 0;
   .gi-list { margin: 0; }
   .gi-lead { margin: 0 0 var(--space-inline); }
   .gi-open { padding: 0; list-style: none; }
-  .gi-list > :is(div, li) { padding: var(--space-inline) var(--pad-sheet); }
+  .gi-list > :is(div, li) { padding: var(--pad-row); }
   .gi-list > :is(div + div, li + li) { border-top: 1px solid var(--border-muted); }
   .gi-give { display: flex; align-items: center; justify-content: space-between; gap: var(--space-parts); }
   .gi-give > a { min-width: 0; overflow-wrap: anywhere; }

@@ -33,26 +33,26 @@ const quiet = code === undefined ? undefined : quietSince(code, Date.now());
           <h2 id="cc-h">{words.now}</h2>
           {code.step !== "asking" && <progress class="cc-bar" aria-labelledby="cc-h" max="100" value={code.step === "checking" ? undefined : share}></progress>}
           <p class="cc-p">{words.more}</p>
-          {quiet !== undefined && <p class="cc-p cc-quiet">Nothing has been heard from it since <Time at={quiet} />. If that goes on, stop it and try again.</p>}
+          {quiet !== undefined && <p class="cc-p cc-quiet">Nothing new <Time at={quiet} format="lasting" />. If that goes on, stop it and try again.</p>}
           <p class="cc-p">Next come the issues, pull requests and releases of <a href={`https://github.com/${repository}`}>{repository}</a>. You can close this page: githost tells you when it's done, or if it stops.</p>
         </>
       ) : (
         <>
           <h2 id="cc-h">The code didn't come</h2>
           <p class="cc-p">{stopped === null ? "It stopped." : STOPPED[stopped]}{code.refused !== undefined && ` ${code.refused}`}</p>
-          <p class="cc-p">None of it is here, and nothing changed on GitHub. {admin ? "Trying again starts the code over." : "Someone who administers this repository can try again."}</p>
+          <p class="cc-p">None of it is here{share !== undefined && `, though ${String(share)}% had arrived`}, and nothing changed on GitHub. {admin ? "Trying again starts the code over." : "Someone who administers this repository can try again."}</p>
         </>
       )}
       <slot />
     </div>
-    {href !== undefined ? <div class="set-foot"><Button size="sm" variant={state === "stopped" && admin ? "primary" : undefined} href={href}>{state === "stopped" && admin ? "Try again" : "See how far"}</Button></div> : <slot name="foot" />}
+    {href !== undefined ? <div class="set-foot"><Button size="sm" variant={state === "stopped" && admin ? "primary" : undefined} href={href}>{state === "stopped" && admin ? "Try again" : "About this copy"}</Button></div> : <slot name="foot" />}
   </section>
 )}
 <style>
   .cc h2 { margin: 0; font-size: var(--text-lg); font-variant-numeric: tabular-nums; }
   .cc-p { margin: 0; max-width: 42rem; font-size: var(--text-sm); color: var(--fg-muted); font-variant-numeric: tabular-nums; text-wrap: pretty; }
   .cc-quiet { color: var(--fg-attention); }
-  .cc-bar { appearance: none; display: block; width: 100%; max-width: 42rem; height: 8px; border: 0; border-radius: 4px; overflow: hidden; background: var(--bg-neutral); } /* spacing: a drawn mark's corner, smaller than any control's */
+  .cc-bar { appearance: none; display: block; width: 100%; height: 8px; border: 0; border-radius: 4px; overflow: hidden; background: var(--bg-neutral); } /* spacing: a drawn mark's corner, smaller than any control's */
   .cc-bar::-webkit-progress-bar { background: var(--bg-neutral); }
   .cc-bar::-webkit-progress-value { background: var(--bg-accent-emphasis); }
   .cc-bar::-moz-progress-bar { background: var(--bg-accent-emphasis); }

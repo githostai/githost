@@ -8,6 +8,7 @@ import {
   onlyThereWords,
   quietSince,
   shareOf,
+  submodulesLeft,
 } from "../src/lib/repo/code-words.ts";
 
 void test("a share only where GitHub said how much there is, and never all of it", () => {
@@ -66,7 +67,11 @@ void test("none of something isn't the same as nobody having looked", () => {
       largeFiles: { count: 214, bytes: 1_200_000_000 },
       submodules: 2,
     }).map((m) => m.what),
-    ["214 large files, 1.2 GB", "2 folders that are other repositories"],
+    ["214 large files, 1.2 GB"],
+  );
+  assert.deepEqual(
+    submodulesLeft({ submodules: 2 }).map((m) => m.what),
+    ["2 folders that are other repositories"],
   );
   assert.deepEqual(codeMissed(undefined), []);
 });
