@@ -1,0 +1,284 @@
+// A walk of githost.ai for githost/githost#1180: a test account brings a public project from GitHub at /new/import, on a
+// phone's screen, with no GitHub token. It says what the page said and when, and compares each branch and tag with GitHub's.
+//
+//   GITHOST_WALK_TOKEN="$(cat <file>)" node scripts/live.ts --stand-in <login> scripts/walk-bring-from-github-live.ts
+//
+// FROM=<owner/name> is what it brings, sindresorhus/yocto-queue unless you say. The repository here is private, since what
+// comes is other people's conversations, and is deleted at the end, which ends its copy too. One whose code didn't come is
+// left, with its name printed. With CODE_ONLY=1 the end is as soon as the code is compared: a project with thousands of pull
+// requests would use up an hour of what GitHub gives githost. WAIT is how many minutes it may take, 20 unless you say. It
+// prints githost's own words, and nobody else's.
+import { execFile } from "node:child_process";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { promisify } from "node:util";
+import type { LiveWalk } from "./live.ts";
+
+const run = promisify(execFile);
+const FROM = process.env["FROM"] ?? "sindresorhus/yocto-queue";
+const CODE_ONLY = process.env["CODE_ONLY"] === "1";
+const WAIT = Number(process.env["WAIT"] ?? "20");
+/** Free room this asks for before it begins, in bytes: excalidraw's code is about 115 MB. */
+const ROOM = 250_000_000;
+export const minutes = WAIT + 10;
+
+/** `key` of an answer, if it has it. */
+const at = (body: unknown, key: string): unknown =>
+  typeof body === "object" && body !== null
+    ? Reflect.get(body, key)
+    : undefined;
+
+function field(body: unknown, key: string): string {
+  const v = at(body, key);
+  if (typeof v === "string" || typeof v === "number") return String(v);
+  throw new Error("no " + key);
+}
+
+/** Each branch and tag `git ls-remote` listed, with what it's at. */
+const refsIn = (listed: string): Map<string, string> =>
+  new Map(
+    listed.split("\n").flatMap((line): [string, string][] => {
+      const [oid = "", ref = ""] = line.split("\t");
+      return /^refs\/(heads|tags)\//.test(ref) && !ref.endsWith("^{}")
+        ? [[ref, oid]]
+        : [];
+    }),
+  );
+
+export default async function walk({
+  page,
+  base,
+  step,
+  check,
+  shot,
+  api,
+}: LiveWalk): Promise<void> {
+  const dir = await mkdtemp(join(tmpdir(), "bring-walk-"));
+  const name = "walk-bring-" + Date.now().toString(36);
+  let repo: string | undefined;
+  let key: string | undefined;
+  let keep = false;
+  try {
+    const refsAt = async (
+      url: string,
+      env: NodeJS.ProcessEnv,
+    ): Promise<Map<string, string>> => {
+      try {
+        const { stdout } = await run("git", ["ls-remote", url], {
+          maxBuffer: 1 << 28,
+          env: {
+            ...process.env,
+            GIT_CONFIG_NOSYSTEM: "1",
+            GIT_CONFIG_GLOBAL: "/dev/null",
+            GIT_TERMINAL_PROMPT: "0",
+            ...env,
+          },
+        });
+        return refsIn(stdout);
+      } catch {
+        // Its words may hold the request.
+        throw new Error("git ls-remote failed");
+      }
+    };
+    const github = `https://github.com/${FROM}.git`;
+    const before = await refsAt(github, {});
+
+    step("looks for room");
+    const plan = await api("GET", "/user/plan");
+    check(
+      "its plan is told, or githost has none",
+      plan.status === 200 || plan.status === 404,
+      plan.status,
+    );
+    const storage = at(plan.body, "storage");
+    const until = at(storage, "refused_at_bytes");
+    // A plan may have no limit, and a githost served without plans has none.
+    const left =
+      plan.status === 404 || until === null
+        ? Infinity
+        : Number(until) - Number(field(storage, "used_bytes"));
+    console.log(`  room left: ${String(Math.floor(left / 1e6))} MB`);
+    if (!(left >= ROOM)) {
+      check("the account has room for it", false, left);
+      return;
+    }
+
+    step("fills in the form, and presses");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`${base}/new/import`);
+    await page.getByLabel("Project on GitHub", { exact: true }).fill(github);
+    await page.getByText("Change its name here, or who can see it").click();
+    await page.getByLabel(/^Name/).fill(name);
+    await shot("1-form", true);
+    const pressed = Date.now();
+    const after = (): string =>
+      `${String(Math.round((Date.now() - pressed) / 1000))} s`;
+    repo = `${field((await api("GET", "/user")).body, "login")}/${name}`;
+    // Said at once: if this is killed, nothing here deletes it.
+    console.log(`  delete it by hand if this is cut off: ${repo}`);
+    await page.getByRole("button", { name: "Copy it here" }).click();
+    await page.waitForURL(`${base}/${repo}/import`, { timeout: 90_000 });
+    const made = await api("GET", `/repos/${repo}`);
+    check("it's private", at(made.body, "private") === true);
+    console.log(
+      `  ${after()} the copy's page opened; repository ${field(made.body, "id")}`,
+    );
+
+    step("follows the page, never loading it again");
+    /** What it says of the code while that comes, and of the rest after it. */
+    const now = page
+      .locator("section.set-sheet")
+      .filter({ has: page.locator("#cc-h, #gi-now") });
+    const code = page.locator("#gi-code");
+    const title = page.locator("h1").last();
+    const compare = async (): Promise<void> => {
+      const token = await api("POST", "/user/tokens", {
+        name: "bring walk",
+        permissions: {
+          contents: "read",
+          issues: "read",
+          pull_requests: "read",
+        },
+        repositories: [repo],
+        expires_at: new Date(Date.now() + 3_600_000).toISOString(),
+      });
+      key = field(token.body, "id");
+      // git asks the helper for the password, so the token is in no argument and no file.
+      const config = join(dir, "gitconfig");
+      await writeFile(
+        config,
+        '[credential]\n\thelper = "!f() { echo username=x; echo \\"password=$BRING_WALK_TOKEN\\"; }; f"\n',
+      );
+      const secret = field(token.body, "token");
+      // githost's own times, since the page is also as slow as this machine's way to it.
+      const told = await fetch(
+        `${base}/api/repos/${repo ?? ""}/github-import`,
+        {
+          headers: { authorization: `Bearer ${secret}` },
+        },
+      );
+      check("how it stands is told", told.ok, told.status);
+      if (told.ok) {
+        const stands: unknown = await told.json();
+        const began = Number(at(stands, "startedAt"));
+        const came = at(stands, "code");
+        const since = (ms: unknown): string =>
+          typeof ms === "number"
+            ? `${String(Math.round((ms - began) / 1000))} s`
+            : "not yet";
+        console.log(
+          `  by githost's clock: listed ${since(at(at(came, "here"), "listedAt"))}, last heard of the code ${since(at(came, "heardAt"))}, ended ${since(at(stands, "endedAt"))}; ${String(at(came, "bytes"))} bytes, ${JSON.stringify(at(came, "objects"))}`,
+        );
+      }
+      const [here, there] = await Promise.all([
+        refsAt(`${base}/${repo ?? ""}.git`, {
+          GIT_CONFIG_GLOBAL: config,
+          BRING_WALK_TOKEN: secret,
+        }),
+        refsAt(github, {}),
+      ]);
+      // A busy project moves meanwhile: one is right where GitHub had it before the press or has it now.
+      const wrong = [...new Set([...there.keys(), ...here.keys()])].filter(
+        (ref) => {
+          const oid = here.get(ref);
+          return oid !== before.get(ref) && oid !== there.get(ref);
+        },
+      );
+      check(
+        "every branch and tag is where GitHub has it",
+        here.size > 0 && wrong.length === 0,
+        `${String(here.size)} here, ${String(there.size)} there, ${String(wrong.length)} wrong`,
+      );
+      console.log(`  ${String(here.size)} branches and tags compared`);
+      // What a ref names may still lack something behind it: git reads the whole of a clone.
+      const cloned = Date.now();
+      try {
+        const git = {
+          maxBuffer: 1 << 28,
+          env: {
+            ...process.env,
+            GIT_CONFIG_NOSYSTEM: "1",
+            GIT_CONFIG_GLOBAL: config,
+            GIT_TERMINAL_PROMPT: "0",
+            BRING_WALK_TOKEN: secret,
+          },
+        };
+        const into = join(dir, "clone");
+        const url = `${base}/${repo ?? ""}.git`;
+        await run("git", ["clone", "-q", "--mirror", url, into], git);
+        const took = Math.round((Date.now() - cloned) / 1000);
+        await run("git", ["-C", into, "fsck", "--connectivity-only"], git);
+        const { stdout } = await run(
+          "git",
+          ["-C", into, "count-objects", "-v"],
+          git,
+        );
+        check("a whole clone of it is complete", true);
+        console.log(
+          `  cloned in ${String(took)} s: ${stdout.trim().replaceAll("\n", ", ")}`,
+        );
+      } catch {
+        // Its words may hold the request.
+        check("a whole clone of it is complete", false);
+      }
+    };
+    let last = "";
+    let compared = false;
+    let pictured = 0;
+    let heading = "";
+    while (Date.now() - pressed < WAIT * 60_000) {
+      heading = await title.innerText();
+      const said = (await now.allInnerTexts()).join(" ").replace(/\s+/g, " ");
+      const bar = page.locator("progress.cc-bar");
+      const share =
+        (await bar.count()) === 1 ? await bar.getAttribute("value") : null;
+      const line = `${heading}: ${said}${share === null ? "" : ` [bar ${share}]`}`;
+      if (line !== last) {
+        console.log(`  ${after()} ${line}`);
+        last = line;
+        if (Date.now() - pictured > 15_000) {
+          pictured = Date.now();
+          await shot(`2-at-${after().replace(" ", "")}`, true);
+        }
+      }
+      if (!compared && (await code.isVisible())) {
+        compared = true;
+        console.log(`  ${after()} ${await code.innerText()}`);
+        await shot("3-code-here", true);
+        await compare();
+        if (CODE_ONLY) break;
+      }
+      if (heading !== "Copying from GitHub") break;
+      await page.waitForTimeout(1000);
+    }
+    check("its code came", compared, last);
+    if (!CODE_ONLY)
+      check("it all came", heading === "Copied from GitHub", heading);
+    // What it says of a copy that failed is what there is to learn from it, so the repository stays then.
+    keep = !compared;
+    if (keep)
+      console.log(
+        `  its page: ${(await page.locator("main").innerText()).replace(/\s+/g, " ").slice(0, 1500)}`,
+      );
+    await shot("4-how-it-went", true);
+    const stands = await api("GET", `/repos/${repo}`);
+    console.log(
+      `  ${after()} ended; its size here: ${String(at(stands.body, "size"))} KB`,
+    );
+    await page.goto(`${base}/${repo}`);
+    await shot("5-front", true);
+  } finally {
+    step("deletes what it made");
+    await rm(dir, { recursive: true, force: true });
+    if (key !== undefined) await api("DELETE", `/user/tokens/${key}`);
+    if (repo !== undefined && keep) {
+      console.log(
+        `  its code didn't come, so it's kept to be looked at. Delete it by hand: ${repo}`,
+      );
+    } else if (repo !== undefined) {
+      const gone = await api("DELETE", `/repos/${repo}`);
+      check("the repository is deleted", gone.status === 204, gone.status);
+    }
+  }
+}

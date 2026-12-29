@@ -3515,6 +3515,28 @@ function selectLastCommentAt(
   );
 }
 
+/** How many of a conversation's newest comments are looked at for one of an account's own. */
+const COMMENTED_LOOK = 50;
+
+/** When `author` last commented on `number`, among its COMMENTED_LOOK newest comments; undefined where none is theirs. */
+function selectCommentedAt(
+  sql: SqlStorage,
+  number: number,
+  author: number,
+): number | undefined {
+  return (
+    sql
+      .exec<{ at: number | null }>(
+        "SELECT MAX(created_at) AS at FROM (SELECT created_at, author_id FROM issue_comments " +
+          "WHERE number = ? AND deleted_at IS NULL ORDER BY created_at DESC, comment_id DESC LIMIT ?) WHERE author_id = ?",
+        number,
+        COMMENTED_LOOK,
+        author,
+      )
+      .one().at ?? undefined
+  );
+}
+
 /**
  * Whose comments on a pull request are a turn in its conversation (PullsOps.waitingOn): a person's here, and those of
  * the agents in `asked`. Not a mod's (its id is below 0, as every built-in bot's), nor a remark of an agent that nobody
@@ -5834,6 +5856,7 @@ export {
   selectPinned,
   purgeComments,
   purgeReactions,
+  selectCommentedAt,
   selectLastCommentAt,
   selectLastTurnAt,
   selectAuthorHistory,

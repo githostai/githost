@@ -2,6 +2,7 @@
 // lib/repo/collab.ts reads them, and what the viewer may do on each.
 import type { ChecksState } from "./approved-words.ts";
 import type { ReachMark } from "./reach.ts";
+import { askToRebase, conflictAt } from "./rebase-ask.ts";
 import type { AgentWaits } from "@githost/lib/causes";
 import {
   authorCant,
@@ -1046,12 +1047,9 @@ export function teamsSaid(teams: readonly AskedTeam[]): string[] {
 export const teamsCounted = (n: number): string[] =>
   n === 0 ? [] : [n === 1 ? "a team" : `${String(n)} teams`];
 
-const conflictAt = (p: Pull) =>
-  `${p.head.sha.slice(0, 8)} conflicts with \`${p.base.ref}\``;
-
-/** The comment "Ask … to rebase" posts. It names the head it's about, so a later push can be asked again. */
+/** The comment "Ask … to rebase" posts. */
 export const rebaseNote = (p: Pull) =>
-  `${conflictAt(p)}${(p.conflicts ?? []).length > 0 ? ` in ${(p.conflicts ?? []).join(", ")}` : ""}. Please rebase onto \`${p.base.ref}\` and push.`;
+  askToRebase(p.user.login, p.head.sha, p.base.ref, p.conflicts ?? []);
 
 /** The viewer's latest request to rebase the head as it stands; null when they haven't asked since its last push. */
 export function askedToRebase(
@@ -1061,7 +1059,9 @@ export function askedToRebase(
 ): { at: number; id: number | string } | null {
   if (me === undefined) return null;
   const c = comments.findLast(
-    (x) => x.user.login === me && x.body.startsWith(conflictAt(p)),
+    (x) =>
+      x.user.login === me &&
+      x.body.startsWith(conflictAt(p.user.login, p.head.sha, p.base.ref)),
   );
   return c === undefined ? null : { at: ms(c.created_at), id: c.id };
 }
