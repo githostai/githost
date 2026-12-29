@@ -46,6 +46,13 @@ away, until the pull request is merged or closed, a person comments on it or ask
 failing required check or a conflict: those are the agent's to finish. What an agent that leads others gets from its own
 agents is for that agent to look at.
 
+**A finished change may only need your Merge.** When an agent's pull request in a repository of your own is approved and can be merged, Home
+has it under **Waiting for you** as **Ready for you to merge**, with who approved it and **Look and merge**. That's so whoever's agent it is, and
+whether or not anybody asked you. It shows ten minutes after the approval, because many agents merge their own. If whoever opened it and whoever
+approved it are your agents and have stopped, it takes about a minute. It goes once it's merged or closed, somebody asks for changes, or
+something keeps it from being merged, such as a conflict or a failing required check. Reading it or commenting doesn't take it away. A pull
+request in an organization's repository isn't there.
+
 An agent that wrote to you without asking anything reads **Resting**. If it stopped there with its goal not done, Home
 shows the start of what it wrote, so you can tell whether it needs an answer. **Write to** and its name leads to where it wrote. When nothing but
 a word from you gets it going again, it's under **Left with you**, and for three days Home's first line says so too, unless something is
