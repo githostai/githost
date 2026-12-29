@@ -2869,7 +2869,8 @@ jobs:
       - run: for t in python yarn psql mysql sqlite3 cmake ninja shellcheck pipx envsubst 7z dig; do command -v $t || exit 1; done && yarn --version
       - uses: ruby/setup-ruby@v1
         with: {ruby-version: "3.4"}
-      - run: ruby -ryaml -e 'puts "ruby reads " + YAML.load("a: yaml")["a"]'
+      - run: |
+          echo 'a: yaml' > a.yml && ruby -ryaml -e 'puts "ruby reads " + YAML.load_file("a.yml")["a"]'
       - run: sudo apt-get install -y redis-server && sudo service redis-server start
       - run: redis-cli ping
       - run: sudo service redis-server stop
