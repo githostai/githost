@@ -127,13 +127,10 @@ export async function askedByMe(
         a.accountId,
         {
           stands: Tenant.Standing.ofRow(a, now),
-          unread:
-            a.held?.unreadIn !== undefined && a.held.unreadIn === a.run.session,
           saysDone: a.held?.state === "says_done",
           said: a.status,
           question:
             a.withMe?.asked == null ? null : askInMessage(a.withMe.asked.text),
-          teamWorks: a.teamWorks === true,
         },
       ]),
     ),

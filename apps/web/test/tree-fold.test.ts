@@ -12,6 +12,8 @@ const standing = (is: TeamAgent["stands"]["is"]): TeamAgent["stands"] => ({
   cause: null,
   until: null,
   waits: null,
+  teamWorks: null,
+  unread: false,
 });
 const AGENT: TeamAgent = {
   id: 1,

@@ -78,6 +78,8 @@ const account = (
   held: null,
   wakingSince: null,
   writtenSince: undefined,
+  teamWorks: undefined,
+  unread: undefined,
   person: "ada",
   viewer: "ada",
   ...over,
@@ -181,6 +183,25 @@ const MOMENTS: Readonly<
     account(session(), goal("idle", 300)),
     row(heldGoal("idle", 300)),
     "Goal not done",
+  ],
+  "its goal not done, while an agent under it works": [
+    account(session(), { ...goal("idle", 300), teamWorks: true }),
+    row({ ...heldGoal("idle", 300), teamWorks: true }),
+    "Goal not done",
+  ],
+  "in a turn on something else, with its goal unread": [
+    account(TURN, { unread: true }),
+    row({
+      run: { ...TURN_RUN, session: "s1" },
+      held: {
+        state: "working",
+        setBy: ID.ada,
+        idleSince: null,
+        claim: null,
+        unreadIn: "s1",
+      },
+    }),
+    "Working",
   ],
   "its goal not done, and ada wrote to it": [
     account(session(), { ...goal("idle", 300), writtenSince: true }),
@@ -476,6 +497,11 @@ for (const [moment, [page, listed, label]] of Object.entries(MOMENTS))
         ],
       ] as const;
       assert.deepEqual(both[0], both[1], `${reader}: page, then list`);
+      assert.deepEqual(
+        [here.teamWorks, here.unread],
+        [there.teamWorks, there.unread],
+        `${reader}: its team, and what it has read`,
+      );
       // A row isn't told when a turn began, and says no time of it rather than when the session came up.
       if (here.is === "working") assert.equal(there.since, null);
       else assert.equal(here.since, there.since, `${reader}: since when`);

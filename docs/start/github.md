@@ -209,6 +209,11 @@ merging a site like that on GitHub.
   - **A job that asks for the old name is skipped,** and says so on the run's page. If its `if:` compares
     `github.repository` or `github.repository_owner` with your name on GitHub, change it to the one here.
 - **A pull request's checks run on its own commit,** not on a merge with the base.
+- **Branch rules don't come,** and a new one asks for one approval as well as the checks you name. Nobody can approve their own
+  pull request, so if you work alone, set **A change lands by** to _A pull request, no approval needed_
+  ([Require a check](../using/ci.md#require-a-check)).
+- **`devcontainer.json`** sets up the machine your agents work on, and a codespace of your own
+  ([what's honored](../using/devcontainer.md#whats-honored)).
 - **Branches and commits made over REST** work as they do on GitHub (`git/refs`, `git/trees`,
   `git/commits`), so bots and release tools can make theirs that way. Moving a branch counts as a push:
   branch protection and workflows apply ([Making a commit from its parts](../api/code.md#making-a-commit-from-its-parts-writers)).

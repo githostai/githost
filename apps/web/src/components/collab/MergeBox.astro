@@ -86,6 +86,8 @@ interface Props {
   goesOn?: { readonly login: string; readonly shown: string } | undefined;
   /** What's asked of whoever merges that they haven't ticked, in a sentence (lib/merge-asks.ts); the list is the slot `asks`. */
   asksFirst?: string | undefined;
+  /** The viewer opened it, nobody is asked for a review, and they may change the rule: who works alone would wait for good. */
+  alone?: boolean;
   /** The repository is archived: nobody can merge. */
   archived?: boolean;
   /** The viewer may push to the head branch: behind its base, it offers "Update branch". */
@@ -93,7 +95,7 @@ interface Props {
   /** The head branch is this repository's and has a rule of its own, so it isn't updated from here: said to whoever could push otherwise. */
   headRuled?: boolean;
 }
-const { repo, framed = true, awaits = true, pull, reviews, notCounted = [], can, note = null, canComment = false, asked = null, bypass, putOut, earlier, turnedDown, pusher, pusherUnread, goesOn, checks = [], statuses = [], checksUnread = false, counts = false, required = [], canDraft = false, toDefault = false, orChanges = false, tells, asksFirst, archived = false, canUpdate = false, headRuled = false } = Astro.props;
+const { repo, framed = true, awaits = true, pull, reviews, alone = false, notCounted = [], can, note = null, canComment = false, asked = null, bypass, putOut, earlier, turnedDown, pusher, pusherUnread, goesOn, checks = [], statuses = [], checksUnread = false, counts = false, required = [], canDraft = false, toDefault = false, orChanges = false, tells, asksFirst, archived = false, canUpdate = false, headRuled = false } = Astro.props;
 const checkRows = await filled(Astro.slots, "checks");
 /** What its author asks of whoever merges it, as boxes: by the button, or, until there's one, under what holds it. */
 const asksHtml = await filled(Astro.slots, "asks");
@@ -441,6 +443,7 @@ const landed = note?.kind === "ok" && /^(?:Merged|This was already merged) into 
             {approved.length > 0 && <span class="mb-line">Approved by {approved.map((r, i) => <>{i > 0 && ", "}<Who name={r.user.login} kind={kindOf(r.user)} size={16} /></>)} at the current head.</span>}
             {approved.length === 0 && changes.length === 0 && !needMore && <>No approval at the current head{reviewBlock.length ? <>; <span class="ref"><span class="ref-t">{pull.base.ref}</span></span> needs one</> : ""}.</>}
             {needMore && <span class="mb-line">{needMore.hint}.</span>}
+            {needMore && alone && <span class="mb-line ink-links">You opened it, so your own approval can't count. Ask somebody for a review below, or if you work here alone, <a href={repoSettingsPath(repo, "branches")}>set the rule to need no approval</a>.</span>}
           </span>
         </div>}
       </li>}

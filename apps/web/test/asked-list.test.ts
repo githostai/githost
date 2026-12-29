@@ -229,14 +229,14 @@ void test("a row says what came of it, as Home does", () => {
     cause: null,
     until: null,
     waits: null,
+    teamWorks: null,
+    unread: false,
   };
   const on = (over: Partial<StillOn>): StillOn => ({
     stands: { ...nothing, is: "working", who: null },
-    unread: false,
     saysDone: false,
     said: null,
     question: null,
-    teamWorks: false,
     ...over,
   });
   for (const [teamWorks, words] of [
@@ -246,7 +246,7 @@ void test("a row says what came of it, as Home does", () => {
     assert.equal(
       says(
         { ended: null },
-        on({ stands: { ...nothing, is: "goal-not-done", who: 5 }, teamWorks }),
+        on({ stands: { ...nothing, is: "goal-not-done", who: 5, teamWorks } }),
       )?.says,
       words,
     );
@@ -274,15 +274,21 @@ void test("a row says what came of it, as Home does", () => {
   assert.equal(says({ ended: null }, now)?.words, "Nine of 14 boats.");
   // Said before it was asked, it's of another job.
   assert.equal(says({ ended: null, setAt: 1_600 }, now)?.words, null);
+  const unread = {
+    ...nothing,
+    is: "working",
+    who: null,
+    unread: true,
+  } as const;
   assert.equal(
     says(
       { ended: null },
-      on({ unread: true, said: { text: "Other work.", at: 1_500 } }),
+      on({ stands: unread, said: { text: "Other work.", at: 1_500 } }),
     )?.words,
     null,
   );
   assert.equal(
-    says({ ended: null }, on({ unread: true }))?.says,
+    says({ ended: null }, on({ stands: unread }))?.says,
     "Hasn't begun on it",
   );
   assert.equal(says({ ended: null })?.says, "Not done yet");
