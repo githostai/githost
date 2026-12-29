@@ -172,29 +172,24 @@ async function tellEngine(
   }
 }
 
-/** How the code stands this moment, from the engine while it's fetching: as it was kept, when it can't say. One call at most. */
+/** How far the fetch is this moment, as the engine says: undefined when none is running, or it can't say. One call at most. */
 async function live(
   context: Repo.Context,
-): Promise<GithubImport.Code | undefined> {
+): Promise<ReturnType<typeof GithubCode.progressOf> | undefined> {
   const { sql } = context;
   const row = GithubImportSql.select(sql);
-  if (row === undefined) return undefined;
-  const code = GithubCode.codeOf(row);
-  const fetch = GithubCode.fetchOf(row);
+  const fetch = row === undefined ? undefined : GithubCode.fetchOf(row);
   if (
-    code?.state !== "coming" ||
     fetch === undefined ||
     PacksSql.selectJob(sql, fetch.jobId)?.state !== "running"
   )
-    return code;
+    return undefined;
   try {
     const { progress } = await context.ports.engine.lookAtJob({
       ...(await grantFor(context, "job", null, PacksSql.select(sql))),
       job_id: fetch.jobId,
     });
-    return progress === null
-      ? code
-      : { ...code, ...GithubCode.progressOf(progress) };
+    return progress === null ? undefined : GithubCode.progressOf(progress);
   } catch (error) {
     console.warn(
       failureLine(
@@ -202,7 +197,7 @@ async function live(
         error,
       ),
     );
-    return code;
+    return undefined;
   }
 }
 
@@ -257,6 +252,8 @@ async function step(
   asking: {
     readonly token: string | null;
     readonly send: GithubRead.Send;
+    /** GithubImportOps.isUnlimited: what a copy asks of whoever began it. */
+    readonly isUnlimited: (answer: CanAnswer) => boolean;
   },
 ): Promise<GithubCodeStop | undefined> {
   const { context } = access;
@@ -270,15 +267,19 @@ async function step(
     await tellEngine(context, row);
     return tryAgain(context, row, null);
   }
-  if (result.tokens.length > 0)
-    await Leaked.send(
+  if (
+    result.tokens.length > 0 &&
+    !(await Leaked.send(
       access,
       result.tokens,
       "a project brought from GitHub",
       result.why !== undefined,
-    );
+    ))
+  )
+    // The message is tried again: a token that works never sits in code here with nothing left to end it.
+    throw new Error("github-import: githost tokens not sent to be ended");
   return result.why === undefined
-    ? await landing(access, row, fetch, result)
+    ? await landing(access, row, fetch, result, asking.isUnlimited)
     : failed(context, row, fetch, result);
 }
 
@@ -357,6 +358,8 @@ async function fetchBegins(
     again(context, row, got.at, row.failed);
     return undefined;
   }
+  // Said now, so a fetch that fails can ask for the token a private project needs.
+  if (isStill(context, row)) GithubImportSql.setPrivate(sql, got.look.private);
   const said = got.look.bytes ?? 0;
   if (said > LARGEST_REPOSITORY)
     return { why: "code-too-large", code: { bytes: 0 } };
@@ -514,11 +517,12 @@ async function landing(
   row: GithubImportSql.Row,
   fetch: GithubCode.Fetch,
   brought: Brought,
+  isUnlimited: (answer: CanAnswer) => boolean,
 ): Promise<GithubCodeStop | undefined> {
   const { context } = access;
   const { sql, entity } = context;
   const act = ActsSql.select(sql, row.act);
-  const answer = await mayWrite(access, act, brought.refs);
+  const answer = await mayWrite(access, act, brought.refs, isUnlimited);
   if (answer === undefined) return { why: "access" };
   const more = brought.bytes - fetch.held;
   const rest =
@@ -570,15 +574,6 @@ async function landing(
   }
 }
 
-/**
- * Whether nothing narrows whoever answered so: no limit of their token's, and none on branches or files. A project's code
- * has any branch and any file, workflows and githost's own settings too, and leaving one out would make other commits.
- */
-const isWhole = (answer: CanAnswer): boolean =>
-  answer.act.credential.limited !== true &&
-  answer.refs.length === 0 &&
-  !answer.paths.limited;
-
 /** `access` to the repository as it is once `branch` is its default, whose mods then count. */
 const asDefault = (
   access: Repo.ContextAccess,
@@ -596,6 +591,7 @@ async function mayWrite(
   access: Repo.ContextAccess,
   act: Acts.Def,
   refs: Brought["refs"],
+  isUnlimited: (answer: CanAnswer) => boolean,
 ): Promise<CanAnswer | undefined> {
   try {
     const answer = await canStill(access, act, "contents:write", {
@@ -603,7 +599,13 @@ async function mayWrite(
       create: true,
       arrives: true,
     });
-    if (!isWhole(answer)) return undefined;
+    const { madeBy } = access.context.entity;
+    // As permissionToCopy has it: an administrator, or the agent that made the repository.
+    if (
+      !isUnlimited(answer) ||
+      (answer.role !== "admin" && (madeBy === null || madeBy !== act.accountId))
+    )
+      return undefined;
     for (const { ref } of refs) answer.on(ref, { create: true });
     return answer;
   } catch (error) {

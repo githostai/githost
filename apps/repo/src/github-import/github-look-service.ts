@@ -3,7 +3,7 @@
 // form, and leaves nothing behind.
 //
 // GitHub is asked as a copy asks it: the address is built from the owner and name that repositoryOf has checked, no
-// redirect is followed, and without a token githost's own app asks, on the caller's share. A token is used for this one
+// redirect is followed, and without a token githost's own app asks, on the caller's share, an agent's being its owner's. A token is used for this one
 // question and kept nowhere.
 //
 // Bound: 2 subrequests (GitHub, through auth, then by itself where githost has no app there).
@@ -92,7 +92,7 @@ async function routeGithubLook(routing: Routing<Env>): Promise<Response> {
   const asked = { repository: at("repository"), token: at("token") };
   const send: GithubRead.Send =
     requestOf(asked).token === null
-      ? AsTheApp.sender(env, acting.claims.id)
+      ? AsTheApp.sender(env, acting.claims.owner ?? acting.claims.id)
       : (url, init) => fetch(url, init);
   return Response.json(await look(asked, send, Date.now()));
 }

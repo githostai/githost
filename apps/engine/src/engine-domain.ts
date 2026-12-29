@@ -1617,19 +1617,19 @@ export class EngineDomain extends DurableObject<EngineEnv> {
                         },
                         fetch: job,
                       }
-                  : {
-                      body: {
-                        packs: v.scope.keys,
-                        pack: job.pack,
-                        key: job.key,
-                        extra: job.extra,
-                        kept: job.kept,
-                        extra_kept: job.extraKept,
-                        ...splitBody(job),
-                        wait: true,
-                      },
-                      roots: job.roots,
-                    };
+                    : {
+                        body: {
+                          packs: v.scope.keys,
+                          pack: job.pack,
+                          key: job.key,
+                          extra: job.extra,
+                          kept: job.kept,
+                          extra_kept: job.extraKept,
+                          ...splitBody(job),
+                          wait: true,
+                        },
+                        roots: job.roots,
+                      };
     const kv = this.ctx.storage.kv;
     // A start repeated (repo's lost answer): the job runs once, and is answered the same.
     if (kv.get<JobRecord>(jobKey(jobId)) === undefined) {

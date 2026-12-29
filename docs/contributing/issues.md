@@ -131,6 +131,12 @@ numbers of its own yet (`apps/repo/src/github-import`, githost#605).
   not with GitHub, asks by address.
 - **The token** is sealed for that repository and that run, and removed as the copy ends or stops.
 - **What didn't come is counted,** by kind, on the import's row, and shown with why.
+- **The code comes first, into a repository made for it** (`/new/import`, githost#1180). It's a step of the same copy, so there's one
+  record, one page, one token and one Stop. The page never says that all of it came: it says what came, then what's only on GitHub, since
+  people may delete the original on the strength of it. So a fact GitHub didn't give is left out, or said as not known (`OnlyThere`).
+- **What's only on GitHub is found out beside a list's first page** (`findOnlyThere`), one question a list, so no step asks more than twice.
+  Whether a wiki has pages is something only github.com says, so it's asked without the token, and for a public project alone.
+- **Whoever began it hears once when it ends** (`tellEnded`), unless somebody stopped it. A later end takes the earlier line's place.
 
 ## Links across repositories
 

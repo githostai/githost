@@ -22,12 +22,11 @@ import type * as GithubRead from "../src/github-import/github-read.ts";
 import * as JobsOps from "../src/packs/jobs-ops.ts";
 import * as PacksSql from "../src/packs/packs-sql.ts";
 import * as RefsSql from "../src/refs/refs-sql.ts";
-import { can } from "../src/repo/can.ts";
+import { canStill } from "../src/repo/can.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import { actOf } from "./fixtures/acts.ts";
-import { acting } from "./fixtures/collab-world.ts";
-import { noEngine } from "./fixtures/engine-fake.ts";
+import { engineHooks } from "./fixtures/engine-fake.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
 
@@ -107,7 +106,11 @@ async function inNew(
             reserve: (_tenant, body) => {
               if (body.fetching === true && world.busy)
                 return Promise.reject(
-                  new HttpError({ status: 409, type: "fetching" }),
+                  new HttpError({
+                    status: 409,
+                    type: "fetching",
+                    message: "Three are",
+                  }),
                 );
               world.reserved.push({ bytes: body.bytes, along: body.along });
               const { left } = world;
@@ -125,7 +128,8 @@ async function inNew(
             },
           },
           engine: {
-            ...noEngine,
+            // Its answer to `push-hooks` where nothing in what's brought is judged, and to nothing else.
+            ...engineHooks([]),
             startJob(req) {
               world.started.push(req);
               return world.down
@@ -199,15 +203,15 @@ async function step(
       "DELETE FROM actor_queue WHERE type = 'github-import/step' RETURNING payload, scheduled",
     )
     .toArray();
-  expect(rows.length).toBeLessThan(2);
-  const [row] = rows;
-  if (row === undefined) return undefined;
-  await GithubImportOps.step(
-    bare(context),
-    JSON.parse(row.payload) as GithubCode.StepMessage,
-    githubOf(world, closed),
-  );
-  return row.scheduled;
+  // One a stopped copy left behind does nothing, and the copy itself has one at a time.
+  const runs = rows.map((r) => ({
+    message: JSON.parse(r.payload) as GithubCode.StepMessage,
+    scheduled: r.scheduled,
+  }));
+  expect(new Set(runs.map((r) => r.message.run)).size).toBe(runs.length);
+  for (const { message } of runs)
+    await GithubImportOps.step(bare(context), message, githubOf(world, closed));
+  return runs.at(-1)?.scheduled;
 }
 
 function jobOf(world: World): {
@@ -497,6 +501,10 @@ describe("a project's code from GitHub", () => {
     await inNew(async (context, world) => {
       await start(context, world);
       await step(context, world);
+      // Whether it's private is kept from the first look, for a copy that ends before any of its lists.
+      expect(
+        context.sql.exec("SELECT there_private FROM github_import").one(),
+      ).toEqual({ there_private: 0 });
       const keys: string[] = [];
       for (const trouble of [
         refusedWith("host"),
@@ -631,14 +639,15 @@ describe("a project's code from GitHub", () => {
 
   it("is the only code written until it's here, and leaves alone what a repository has", async () => {
     await inNew(async (context, world) => {
-      const owner = { ...bare(context), ...acting(OWNER) };
+      const may = (action: "contents:read" | "contents:write") =>
+        canStill(bare(context), actOf(OWNER), action);
       await start(context, world);
-      await expect(can(owner, "contents:write")).rejects.toThrow(
+      await expect(may("contents:write")).rejects.toThrow(
         /still on its way from GitHub/,
       );
-      await can(owner, "contents:read");
+      await may("contents:read");
       await GithubImportOps.stop(context);
-      await can(owner, "contents:write");
+      await may("contents:write");
       // Pushed since: going on brings the rest, and none of the code.
       context.sql.exec(
         "INSERT INTO refs (name, oid, peeled) VALUES ('refs/heads/main', ?, NULL)",

@@ -34,7 +34,7 @@ import * as Notify from "../notify/notify.ts";
 import * as PullsCopied from "../pulls/pulls-copied.ts";
 import * as ReleasesCopied from "../releases/releases-copied.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
-import { canStill } from "../repo/can.ts";
+import { canStill, type Answer as CanAnswer } from "../repo/can.ts";
 import * as RepoSql from "../repo/repo-sql.ts";
 import type * as Repo from "../repo/repo.ts";
 import { openSecret, sealSecret } from "../webhooks/webhooks-seal.ts";
@@ -129,11 +129,28 @@ function add<K extends string>(
   return JSON.stringify(sum);
 }
 
+/** Our own JSON, read back as written. Why the code was refused may name a file nobody here has seen, so it's not for everybody. */
+function codeOf(
+  text: string | null,
+  whole: boolean,
+): GithubImport.Code | undefined {
+  if (text === null) return undefined;
+  const code = JSON.parse(text) as GithubImport.Code;
+  if (whole) return code;
+  const { refused: _, ...rest } = code;
+  return rest;
+}
+
 function standingOf(
   context: Repo.Context,
   row: GithubImportSql.Row,
   byAdmin = false,
+  /** For somebody who may know all of it: an administrator, or whoever began it. */
+  whole = byAdmin,
 ): GithubImport.Standing {
+  // What's only on GitHub may say what a private project there has to everybody who may read this one.
+  const mayTellThere =
+    whole || context.entity.visibility !== "public" || row.therePrivate === 0;
   return {
     repository: row.repository,
     state: row.state,
@@ -149,10 +166,9 @@ function standingOf(
     releases: row.releases === 1,
     reviewed: row.reviewed,
     site: siteOf(context, row, byAdmin),
-    // Our own JSON, read back as written.
-    code: GithubCode.codeOf(row),
+    code: codeOf(row.code, whole),
     onlyThere:
-      row.onlyThere === null
+      row.onlyThere === null || !mayTellThere
         ? undefined
         : (JSON.parse(row.onlyThere) as GithubImport.OnlyThere),
   };
@@ -167,12 +183,23 @@ function standing(
   return row === undefined ? null : standingOf(context, row, byAdmin);
 }
 
-function view(context: Repo.Context): GithubImport.View | null {
+/** How it stands, to `reader`: whoever began it is told all of it. Undefined: whoever asks may know all of it. */
+function view(
+  context: Repo.Context,
+  reader?: number | null,
+): GithubImport.View | null {
   const row = GithubImportSql.select(context.sql);
   return row === undefined
     ? null
     : {
-        ...standingOf(context, row),
+        ...standingOf(
+          context,
+          row,
+          false,
+          reader === undefined ||
+            (reader !== null &&
+              reader === ActsSql.select(context.sql, row.act).accountId),
+        ),
         elsewhere: elsewhereOf(row.elsewhere),
       };
 }
@@ -186,6 +213,17 @@ const permissionToCopy = (
   accountId: number | null,
 ): "members:admin" | "contents:write" =>
   madeBy !== null && madeBy === accountId ? "contents:write" : "members:admin";
+
+/**
+ * Whether nothing narrows what a caller may do here: a token with limits of its own, or a role held to some branches or
+ * folders. A copy writes every branch, workflow files, issues, pull requests and releases, so it takes all of them.
+ */
+const isUnlimited = ({
+  act,
+  refs,
+  paths,
+}: Pick<CanAnswer, "act" | "refs" | "paths">): boolean =>
+  act.credential.limited !== true && refs.length === 0 && !paths.limited;
 
 /** What stands in the way of a copy here, as a refusal; the row to go on from, if one stopped. */
 function mustBeFree(
@@ -407,14 +445,17 @@ function tellEnded(
   });
 }
 
-/** How it stands, its code as far as the engine has it this moment. One call at most. */
+/** How it stands for `reader`, its code as far as the engine has it this moment. One call at most. */
 async function viewNow(
   context: Repo.Context,
+  reader: number | null = null,
 ): Promise<GithubImport.View | null> {
-  const code = await GithubCodeOps.live(context);
-  const made = view(context);
+  const far = await GithubCodeOps.live(context);
+  const made = view(context, reader);
   // It may have moved on while the engine answered.
-  return made?.code?.state === "coming" ? { ...made, code } : made;
+  return far === undefined || made?.code?.state !== "coming"
+    ? made
+    : { ...made, code: { ...made.code, ...far } };
 }
 
 /** Someone stops it. What came stays, and it can go on later. One call at most: the engine told to stop. */
@@ -839,10 +880,11 @@ async function mayGoOn(
   if (entity.state !== "live" || entity.ownerId !== row.ownerId) return false;
   try {
     const act = ActsSql.select(sql, row.act);
-    await canStill(access, act, permissionToCopy(entity, act.accountId), {
-      arrives: true,
-    });
-    return true;
+    return isUnlimited(
+      await canStill(access, act, permissionToCopy(entity, act.accountId), {
+        arrives: true,
+      }),
+    );
   } catch (error) {
     if (!(error instanceof HttpError) || error.status >= 500) throw error;
     return false;
@@ -900,6 +942,7 @@ async function step(
     const over = await GithubCodeOps.step(access, row, {
       token,
       send: send ?? sendFor(context, token),
+      isUnlimited,
     });
     if (over !== undefined) stopFor(over.why, over.code);
     return;
@@ -916,6 +959,7 @@ async function step(
 
 export {
   door,
+  isUnlimited,
   permissionToCopy,
   requestOf,
   standing,

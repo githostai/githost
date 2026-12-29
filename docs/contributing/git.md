@@ -48,6 +48,26 @@ A repository made from a template gets its files and none of its history (`apps/
 - **The copy is the new repository's own.** It doesn't share the template's packs as a fork does, so deleting either changes nothing in the other, and it counts against the new repository's owner.
 - **A push wins.** The step that writes the branches looks for others in the same transaction, and lets its own pack go if it finds one.
 
+## Fetching a project from GitHub
+
+A copy from GitHub brings the code before anything that hangs on it (`apps/repo/src/github-import/github-code-ops.ts`). githost is
+git's client here: the engine asks GitHub for every branch and tag, and takes the pack in as it would a push
+(`crates/engine/src/fetch.rs`).
+
+- **It's a pack job,** so it goes on with nobody watching, is ended at its deadline, and reports as any other does. Its key belongs to
+  the job until the copy's next step lands it: in one transaction the branches and tags are written and the pack is listed, only
+  while the repository has neither. Every other end makes the key garbage and lets the held room go, so a try leaves nothing for the
+  next one to trip over.
+- **The Container reaches two addresses,** the project's `info/refs` and `git-upload-pack`, through a door
+  (`apps/engine/src/github-door.ts`). The door builds the address from what the repository answers, never from what the Container
+  asked for, and it asks the repository again before each call, so a stop or a lost role ends the next one. It follows no redirect.
+  The person's token is sealed to the door for that one fetch, and the Container never has it.
+- **Its size is counted as it arrives.** GitHub's word for a project's size is only near, so it decides what machine is asked for and
+  what room is held. The limit is what a repository here can be, or what its payer has left where that's less.
+- **Nobody else pushes meanwhile** (`arrives` in `can.ts`), so a landing never meets somebody's branch.
+- **The branches here are compared with GitHub's list in the transaction that writes them,** because somebody may delete the
+  original on the strength of the page saying they came.
+
 ## Serving a clone
 
 A full clone of at most 8 packs that don't overlap is streamed straight from R2, with no Container. That makes the number of packs what a clone costs, and it's why githost repacks.

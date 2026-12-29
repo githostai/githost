@@ -20,6 +20,7 @@ import type {
   ConcatRequest,
   DeleteRequest,
   ImportRequest,
+  JobLookRequest,
   JobRequest,
   ListRequest,
   PutRequest,
@@ -111,6 +112,10 @@ export default {
         case "startJob":
           return Response.json(
             await engineDomain.startJob(domain, head as JobRequest),
+          );
+        case "lookAtJob":
+          return Response.json(
+            await engineDomain.lookAtJob(domain, head as JobLookRequest),
           );
         case "searchCode":
           return Response.json(
