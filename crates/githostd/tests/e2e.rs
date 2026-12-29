@@ -4453,7 +4453,7 @@ fn a_wake_finds_a_small_clone_there_and_waits_for_a_late_one_only_so_long() {
     let asleep = |fake: &Fake| {
         fake.calls("/api/runner/sessions/s-wren/state")
             .iter()
-            .filter(|c| c["state"] == "asleep")
+            .filter(|c| c.2["state"] == "asleep")
             .count()
     };
     let sleeps_again = |before: usize| {
