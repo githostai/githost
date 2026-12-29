@@ -150,7 +150,8 @@ interface Word {
  * in repositories it reads now: it may have been taken off one since, and then that one's reviews and
  * checks aren't its to hear of. A word to an agent that has retired waits on nobody (githost#878). Nor does one that asks
  * nothing of an agent it leads: "no action needed" kept a lead that had finished from being asked about its goal
- * (githost#1161), and that agent's work counts by its own goal (selectWorkingFor).
+ * (githost#1161), and that agent's work counts by its own goal (selectWorkingFor). One it leads that never had a goal is
+ * followed by nothing, so a word to it counts as to any other agent (githost#1198).
  */
 function waiting(access: Tenant.ContextAccess, now: number): Waiting.Waiting {
   const { sql, entity } = access.context;
