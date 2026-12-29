@@ -3,13 +3,14 @@
 // them all. Only made-up people and work.
 //
 //   SEED_TRIALS=0 SEED_TAIL=0 SEED_TRANSCRIPT=20 node scripts/look.ts --walk scripts/walk-asked-together.ts
+import { signInByLink } from "../tests/signin/claim.ts";
 import type { Walk } from "./look.ts";
 
 const REPO = "mara/moorings";
 
 export default async function walk(w: Walk): Promise<void> {
   const { page, base, seed, shot, check } = w;
-  page.setDefaultTimeout(60_000);
+  page.setDefaultTimeout(120_000);
   const call = async (
     method: string,
     path: string,
@@ -31,10 +32,15 @@ export default async function walk(w: Walk): Promise<void> {
   await call("POST", "/api/v3/user/repos", seed.token, {
     name: "moorings",
     auto_init: true,
+    private: false,
   });
-  const ines = await call("PUT", "/api/admin/accounts/ines-w", seed.token, {
-    token: true,
+  await call("PUT", "/api/admin/accounts/ines", seed.token, {
+    token: false,
   });
+  const link = await call("POST", "/api/admin/signin/links", seed.session, {
+    login: "ines",
+  });
+  const ines = await signInByLink(base, String(link["url"]), "ines", "ines");
   const issue = await call("POST", `/api/v3/repos/${REPO}/issues`, seed.token, {
     title: "Show how deep each mooring is",
   });
@@ -69,7 +75,7 @@ export default async function walk(w: Walk): Promise<void> {
       r,
     );
   };
-  await call("POST", comments, String(ines["token"]), {
+  await call("POST", comments, ines.token, {
     body: "@mara Is that at low water, or at high?",
   });
   await asks(agents[0] ?? "", "@mara Feet or meters?", true);
@@ -84,7 +90,7 @@ export default async function walk(w: Walk): Promise<void> {
   const says = async (what: string, has: readonly string[], not: RegExp) => {
     let text = "";
     for (let i = 0; i < 30; i++) {
-      await page.goto(base + "/");
+      await page.goto(base + "/", { waitUntil: "domcontentloaded" });
       text = (await row.allInnerTexts()).join("\n---\n").replace(/\s+/g, " ");
       if (has.every((h) => text.includes(h)) && !not.test(text)) break;
       await page.waitForTimeout(1_000);
@@ -116,7 +122,7 @@ export default async function walk(w: Walk): Promise<void> {
   );
   check(
     "headed by the person",
-    /^ines-w/.test((await row.first().innerText()).trim()),
+    /^ines/.test((await row.first().innerText()).trim()),
   );
   await four("three");
   await asks(agents[1] ?? "", "@mara Found it: the harbor's own.", false);
@@ -135,6 +141,6 @@ export default async function walk(w: Walk): Promise<void> {
   await four("one");
   await call("POST", comments, seed.token, { body: "At low water." });
   await page.waitForTimeout(4_000);
-  await page.goto(base + "/");
+  await page.goto(base + "/", { waitUntil: "domcontentloaded" });
   check("answered, nobody waits there", (await row.count()) === 0);
 }

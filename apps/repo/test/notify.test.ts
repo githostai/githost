@@ -3,6 +3,7 @@
 // edges in the pure recipients function.
 import { MODS_ID } from "@githost/directory/read";
 import { describe, expect, it } from "vitest";
+import { AGENT_IDS } from "@githost/directory/read";
 import * as ActsSql from "../src/acts/acts-sql.ts";
 import * as EventsSql from "../src/events/events-sql.ts";
 import type * as Queue from "@githost/lib/queue";
@@ -830,6 +831,46 @@ describe("notify at ingest: the recorder", () => {
     const where: unknown = expect.stringMatching(/^wrote:comment:\d+$/);
     // Asked by a person; only mentioned by an agent; asked by one; and answered as they write there.
     expect(answers(PERSON)).toEqual([where, undefined, where, ""]);
+  });
+
+  it("tells a person that an agent took its question back while another's waits, and an agent only once none does (githost#1162)", async () => {
+    const [first, second] = [
+      acting(AGENT_IDS + 1, "write", OWNER),
+      acting(AGENT_IDS + 2, "write", OWNER),
+    ];
+    const told = async (whom: number): Promise<(string | undefined)[]> => {
+      const out = await withCollab((access) => {
+        const n = IssuesOps.openIssue(
+          access,
+          owner,
+          { create: { title: "Parser" }, mentions: [] },
+          T0,
+        ).number;
+        const says = (who: typeof owner, at: number, asks: boolean): void => {
+          IssuesOps.commentOn(
+            access,
+            who,
+            { number: n, body: "Which one?", mentions: [whom], asks },
+            T0 + at,
+          );
+        };
+        says(first, 1, true);
+        says(second, 2, true);
+        const after = EventsSql.lastSeq(access.context.sql);
+        says(second, 3, false);
+        return recordAll(access, after);
+      });
+      return out
+        .filter((e) => e.type === "issues.comment_created")
+        .map((e) => {
+          const put = e.puts.find((p) => p.dest === "inbox:" + String(whom));
+          return put?.item.type === "inbox/delivery"
+            ? put.item.delivery.state?.now["answer"]
+            : "not told";
+        });
+    };
+    expect(await told(PERSON)).toEqual(["-"]);
+    expect(await told(AGENT_IDS + 3)).toEqual([undefined]);
   });
 
   it("quotes the paragraph that asks, where the one naming a person doesn't (githost#976, githost#1160)", async () => {
