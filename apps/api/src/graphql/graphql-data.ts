@@ -1947,6 +1947,8 @@ class GraphqlData {
     const v = await failing(
       IssuesClient.label(this.deps.collab, r.dir.id, number, labels, "add"),
     );
+    // Its node was read to get here, so only a permission taken away since leaves it out.
+    if (!("number" in v)) throw new GqlFail("NOT_FOUND", "Not Found");
     return await this.namedAfter(v, [], issueIds(v));
   }
 

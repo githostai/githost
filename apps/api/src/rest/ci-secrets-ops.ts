@@ -22,7 +22,7 @@ import {
 } from "@githost/repo/ci-client";
 import type * as Ci from "@githost/repo/ci";
 import type { Deps } from "@githost/rest/deps";
-import { repoByName } from "@githost/directory/read";
+import { repoByName, reposByIds } from "@githost/directory/read";
 import { json } from "./rest-http.ts";
 import {
   READ_METER,
@@ -43,6 +43,18 @@ async function repoIdOf(
   name: string,
 ): Promise<number> {
   const repo = await repoByName(deps.directory, owner, name);
+  return repo?.id ?? notFound();
+}
+
+/** A repository as its path names it: `/repos/{owner}/{repo}/…`, or `/repositories/{id}/…`. */
+type RepoOf =
+  | { readonly owner: string; readonly name: string }
+  | { readonly id: number };
+
+/** The id of the repository `of` names, or 404. One call either way. */
+async function idOf(deps: Deps, of: RepoOf): Promise<number> {
+  if (!("id" in of)) return await repoIdOf(deps, of.owner, of.name);
+  const repo = (await reposByIds(deps.directory, [of.id])).get(of.id);
   return repo?.id ?? notFound();
 }
 
@@ -207,18 +219,23 @@ async function deleteOneSecret(
   return new Response(null, { status: 204 });
 }
 
-/** @route GET /api/v3/repos/:owner/:repo/actions/variables */
+/**
+ * @route GET /api/v3/repos/:owner/:repo/actions/variables
+ * @route GET /api/v3/repos/:owner/:repo/environments/:environment_name/variables
+ * @route GET /api/v3/repositories/:id/environments/:environment_name/variables
+ */
 async function getVariables(
   call: RestCall,
-  owner: string,
-  name: string,
+  of: RepoOf,
+  environment: string | undefined,
 ): Promise<Response> {
   const deps = await askerOf(call, READ_METER);
   const p = pageOf(call);
-  const id = await repoIdOf(deps, owner, name);
+  const id = await idOf(deps, of);
   const r = await listVariables(
     deps.collab,
     id,
+    environment,
     p.perPage,
     (p.page - 1) * p.perPage,
   );
@@ -228,76 +245,97 @@ async function getVariables(
   });
 }
 
-/** @route POST /api/v3/repos/:owner/:repo/actions/variables */
+/**
+ * @route POST /api/v3/repos/:owner/:repo/actions/variables
+ * @route POST /api/v3/repos/:owner/:repo/environments/:environment_name/variables
+ * @route POST /api/v3/repositories/:id/environments/:environment_name/variables
+ */
 async function postVariable(
   call: RestCall,
-  owner: string,
-  name: string,
+  of: RepoOf,
+  environment: string | undefined,
 ): Promise<Response> {
   const deps = await askerOf(call);
   const body = await bodyOf(call.request);
   await writeVariable(
     deps.collab,
-    await repoIdOf(deps, owner, name),
+    await idOf(deps, of),
+    environment,
     undefined,
     body,
   );
   return json({}, 201);
 }
 
-/** @route GET /api/v3/repos/:owner/:repo/actions/variables/:name */
+/**
+ * @route GET /api/v3/repos/:owner/:repo/actions/variables/:name
+ * @route GET /api/v3/repos/:owner/:repo/environments/:environment_name/variables/:name
+ * @route GET /api/v3/repositories/:id/environments/:environment_name/variables/:name
+ */
 async function getOneVariable(
   call: RestCall,
-  owner: string,
-  name: string,
+  of: RepoOf,
   variable: string,
+  environment: string | undefined,
 ): Promise<Response> {
   const deps = await askerOf(call, READ_METER);
   return json(
     variableShape(
       await getVariable(
         deps.collab,
-        await repoIdOf(deps, owner, name),
+        await idOf(deps, of),
+        environment,
         variable,
       ),
     ),
   );
 }
 
-/** @route PATCH /api/v3/repos/:owner/:repo/actions/variables/:name */
+/**
+ * @route PATCH /api/v3/repos/:owner/:repo/actions/variables/:name
+ * @route PATCH /api/v3/repos/:owner/:repo/environments/:environment_name/variables/:name
+ * @route PATCH /api/v3/repositories/:id/environments/:environment_name/variables/:name
+ */
 async function patchVariable(
   call: RestCall,
-  owner: string,
-  name: string,
+  of: RepoOf,
   variable: string,
+  environment: string | undefined,
 ): Promise<Response> {
   const deps = await askerOf(call);
   const body = await bodyOf(call.request);
   await writeVariable(
     deps.collab,
-    await repoIdOf(deps, owner, name),
+    await idOf(deps, of),
+    environment,
     variable,
     body,
   );
   return new Response(null, { status: 204 });
 }
 
-/** @route DELETE /api/v3/repos/:owner/:repo/actions/variables/:name */
+/**
+ * @route DELETE /api/v3/repos/:owner/:repo/actions/variables/:name
+ * @route DELETE /api/v3/repos/:owner/:repo/environments/:environment_name/variables/:name
+ * @route DELETE /api/v3/repositories/:id/environments/:environment_name/variables/:name
+ */
 async function deleteOneVariable(
   call: RestCall,
-  owner: string,
-  name: string,
+  of: RepoOf,
   variable: string,
+  environment: string | undefined,
 ): Promise<Response> {
   const deps = await askerOf(call);
   await deleteVariable(
     deps.collab,
-    await repoIdOf(deps, owner, name),
+    await idOf(deps, of),
+    environment,
     variable,
   );
   return new Response(null, { status: 204 });
 }
 
+export type { RepoOf };
 export {
   deleteOneSecret,
   deleteOneVariable,

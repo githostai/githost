@@ -355,7 +355,7 @@ async function labelIssue(
   number: number,
   labels: readonly string[],
   mode: "add" | "replace",
-): Promise<Issues.Val> {
+): Promise<Issues.Labeled> {
   return (
     await callRepo(
       access,
@@ -364,7 +364,7 @@ async function labelIssue(
       issuePath(number) + "/labels",
       { labels },
     )
-  ).json<Issues.Val>();
+  ).json<Issues.Labeled>();
 }
 
 /** `DELETE /issues/:n/labels/:name`. */
@@ -373,7 +373,7 @@ async function unlabelIssue(
   repoId: number,
   number: number,
   name: string,
-): Promise<Issues.Val> {
+): Promise<Issues.Labeled> {
   return (
     await callRepo(
       access,
@@ -381,7 +381,7 @@ async function unlabelIssue(
       "DELETE",
       issuePath(number) + "/labels/" + seg(name),
     )
-  ).json<Issues.Val>();
+  ).json<Issues.Labeled>();
 }
 
 /** `POST /issues/:n/assignees` (add) or `DELETE` (remove). */
