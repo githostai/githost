@@ -202,6 +202,8 @@ An environment can ask for something before a job deploys there. The repository'
 - **Wait.** Up to 30 days from when the job was ready.
 - **Secrets.** Only a job that deploys there gets them, once the rest lets it go. One with the same name as the
   repository's takes its place.
+- **Variables.** Settings that aren't secret, such as the address to deploy to. They go to the same jobs, and win
+  over the repository's in the same way ([Variables](#variables)).
 
 Whoever can approve it is told: a notification, and a line under **Waiting for you** on Home, that goes once somebody
 answers. The run's page shows what waits, and what would go out: the commits that aren't there yet, since what's
@@ -680,7 +682,7 @@ as the backstop for an abort R2 refused ([Deploying](../selfhost/deploy.md)).
   path order, so the same tree hashes the same everywhere (GitHub takes its file system's
   order). At most 100,000 files are looked at.
 - Contexts: `github`, `env`, `matrix`, `strategy`, `secrets`, `needs`, `steps`, `job`,
-  `runner`, `inputs`, `vars` (the repository's [variables](#variables), and its organization's). Unlike GitHub, every context is available
+  `runner`, `inputs`, `vars` (the [variables](#variables) of the repository, its organization and the job's environment). Unlike GitHub, every context is available
   wherever expressions are evaluated (GitHub restricts some by key); `secrets` is not
   available to job names.
 
@@ -822,6 +824,12 @@ for, and a repository's own value wins over its organization's. Only the organiz
 but anyone who can change a workflow in one of those repositories can print them. A pull request from a fork
 doesn't get them, approved or not, and reads `''`. A run reads at most 256 KiB of variables in all: past
 that, the organization's are left out from there on, by name.
+
+An environment's variables (**Settings › Environments**, or `gh variable set --env production`) are in `vars` for a job
+that names the environment, and win over the repository's and the organization's. As with its secrets, the job gets them
+once the environment's rules let it go, and a run that gets no secrets gets none of them. They're there in the job's
+steps, `env` and `outputs`. As on GitHub, they aren't there in what's worked out before a machine has the job, such as
+`if`, `runs-on`, `concurrency` and the environment's own name: those read the repository's.
 
 ### Secrets and logs
 

@@ -1082,6 +1082,66 @@ const CI_ROUTES: readonly Route[] = [
   {
     aspect: "ci",
     method: "GET",
+    path: "/ci/environments",
+    accepts: write,
+    subrequests: 1,
+    summary:
+      "What each environment holds, by name: Ci.EnvironmentsHeld, its secrets' and its variables' names and never a value (secrets:write and variables:read, and a role here). Those that hold nothing are left out.",
+    // At most MAX_NAMES (1000) of each, and one more to say there are.
+    rows: { read: 10 + 2 * 1001, written: 0 },
+  },
+  {
+    aspect: "ci",
+    method: "GET",
+    path: "/ci/environments/:name/variables",
+    accepts: write,
+    subrequests: 1,
+    summary:
+      "An environment's variables (variables:read, and a role here), as /ci/variables. 404 when there's no such environment.",
+    rows: { read: 12 + 2 * 100, written: 0 },
+  },
+  {
+    aspect: "ci",
+    method: "POST",
+    path: "/ci/environments/:name/variables",
+    accepts: write,
+    subrequests: 1,
+    summary:
+      "Create one (variables:write), as POST /ci/variables: only a job that names the environment, has met its rules and is given secrets gets it. 422 past 100 variables or 256 KB in all; 404 for no such environment.",
+    rows: { read: 12 + 2 * 100, written: 4 },
+  },
+  {
+    aspect: "ci",
+    method: "GET",
+    path: "/ci/environments/:name/variables/:variable",
+    accepts: write,
+    subrequests: 1,
+    summary:
+      "One of them (variables:read, and a role here): Ci.VariableVal; 404 when there's none.",
+    rows: { read: 12, written: 0 },
+  },
+  {
+    aspect: "ci",
+    method: "PATCH",
+    path: "/ci/environments/:name/variables/:variable",
+    accepts: write,
+    subrequests: 1,
+    summary:
+      "Update or rename one (variables:write), as PATCH /ci/variables/:name.",
+    rows: { read: 12 + 100, written: 4 },
+  },
+  {
+    aspect: "ci",
+    method: "DELETE",
+    path: "/ci/environments/:name/variables/:variable",
+    accepts: write,
+    subrequests: 1,
+    summary: "Delete one (variables:write). 204; 404 when there's none.",
+    rows: { read: 12, written: 4 },
+  },
+  {
+    aspect: "ci",
+    method: "GET",
     path: "/ci/variables",
     accepts: write,
     subrequests: 1,

@@ -23,6 +23,7 @@ import type { Answer as CanAnswer } from "../repo/can.ts";
 import * as CiDispatchSql from "./ci-dispatch-sql.ts";
 import * as CiJobRateOps from "./ci-job-rate-ops.ts";
 import * as CiEnvironmentSecretsOps from "./ci-environment-secrets-ops.ts";
+import * as CiEnvironmentVariablesOps from "./ci-environment-variables-ops.ts";
 import * as CiJobsOps from "./ci-jobs-ops.ts";
 import * as CiLogsOps from "./ci-logs-ops.ts";
 import * as CiOps from "./ci-ops.ts";
@@ -363,7 +364,7 @@ function runningJob(
 /** The `:name` parameter, as the route matched it. */
 function nameParam(
   params: Readonly<Record<string, string>>,
-  key: "name" | "secret" = "name",
+  key: "name" | "secret" | "variable" = "name",
 ): string {
   const name = params[key];
   if (name === undefined)
@@ -858,6 +859,71 @@ async function routeCi(
         nameParam(params),
         nameParam(params, "secret"),
         now,
+      );
+      return new Response(null, { status: 204 });
+    }
+    case "GET /ci/environments": {
+      await can(access, "secrets:write");
+      await readsVariables(access);
+      return json(CiEnvironmentVariablesOps.held(access.context));
+    }
+    case "GET /ci/environments/:name/variables": {
+      await readsVariables(access);
+      return json(
+        CiEnvironmentVariablesOps.list(
+          access.context,
+          nameParam(params),
+          Parse.queryLimit(url, MAX_PAGE),
+          Parse.queryInt(url, "offset") ?? 0,
+        ),
+      );
+    }
+    case "POST /ci/environments/:name/variables": {
+      await can(access, "variables:write");
+      const write = CiSecretsOps.parseVariableWrite(
+        await readBody(request),
+        true,
+      );
+      CiEnvironmentVariablesOps.put(
+        access.context,
+        nameParam(params),
+        undefined,
+        write,
+        now,
+      );
+      return json({}, 201);
+    }
+    case "GET /ci/environments/:name/variables/:variable": {
+      await readsVariables(access);
+      return json(
+        CiEnvironmentVariablesOps.get(
+          access.context,
+          nameParam(params),
+          nameParam(params, "variable"),
+        ),
+      );
+    }
+    case "PATCH /ci/environments/:name/variables/:variable": {
+      await can(access, "variables:write");
+      const write = CiSecretsOps.parseVariableWrite(
+        await readBody(request),
+        false,
+      );
+      CiEnvironmentVariablesOps.put(
+        access.context,
+        nameParam(params),
+        nameParam(params, "variable"),
+        write,
+        now,
+      );
+      return new Response(null, { status: 204 });
+    }
+    case "DELETE /ci/environments/:name/variables/:variable": {
+      await can(access, "variables:write");
+      CiEnvironmentVariablesOps.remove(
+        access.context,
+        nameParam(params),
+        nameParam(params, "variable"),
       );
       return new Response(null, { status: 204 });
     }

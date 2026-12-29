@@ -1,0 +1,80 @@
+---
+/**
+ * Variables with their values, a repository's or one of its environments', each with Update and Delete.
+ * Delete confirms in place (Confirm, no JavaScript); the page owns the POST (lib/ci/variables-form.ts).
+ */
+import Button from "../Button.astro";
+import Confirm from "../Confirm.astro";
+import Icon from "../Icon.astro";
+import Pagination from "../Pagination.astro";
+import type * as Ci from "@githost/repo/ci";
+import { VARIABLES_LISTED } from "../../lib/ci/settings";
+import { withPage } from "../../lib/paging";
+
+interface Props {
+  variables: Ci.Variables;
+  page: number;
+  /** The page's own address, its query aside. */
+  here: string;
+  environment: string | undefined;
+}
+const { variables, page, here, environment } = Astro.props;
+const q = Astro.url.searchParams;
+const withQ = (more: Record<string, string>) => `${here}?${new URLSearchParams({ ...(page > 1 ? { page: String(page) } : {}), ...more })}`;
+const back = page > 1 ? withQ({}) : here;
+const last = Math.max(1, Math.ceil(variables.totalCount / VARIABLES_LISTED));
+const asked = q.get("confirm") === "variable" ? q.get("name") : null;
+const none = environment === undefined
+  ? "No variables. Add settings that aren't secret, such as a region or a URL."
+  : `No variables. Add settings that aren't secret and differ in ${environment}, such as a URL.`;
+---
+<section class="set-sec" aria-labelledby="variables-h">
+  <div class="set-head">
+    <h2 id="variables-h">Variables</h2>
+    <p class="set-count">{variables.totalCount === 0 ? "None" : variables.totalCount === 1 ? "1 variable" : `${variables.totalCount} variables`}</p>
+    <Button size="sm" class="vl-new" href={`${withQ({ set: "variable" })}#set`}>New variable</Button>
+  </div>
+  <Pagination label="Variable pages" page={page} last={last} href={(n) => withPage(new URL(here, Astro.url), "page", n, "variables-h")}>
+    <div class="set-sheet">
+      {variables.variables.length === 0 ? (
+        <p class="set-empty"><Icon name="gear" /> {variables.totalCount > 0 ? "No variables on this page." : none}</p>
+      ) : (
+        <ul class="set-rows" aria-labelledby="variables-h">
+          {variables.variables.map((x) => (
+            <li>
+              <div class="set-row">
+                <div class="set-who">
+                  <span class="set-icon" aria-hidden="true"><Icon name="gear" /></span>
+                  <div class="set-row-main">
+                    <p class="set-row-h vl-key">{x.name}</p>
+                    <p class="set-row-d vl-value">{x.value === "" ? "empty" : <span class="mono">{x.value.slice(0, 200)}</span>}</p>
+                  </div>
+                </div>
+                {asked !== x.name && (
+                  <div class="set-row-side">
+                    <Button size="sm" href={`${withQ({ set: "variable", name: x.name })}#set`} aria-label={`Update ${x.name}`}>Update…</Button>
+                    <Button size="sm" href={`${withQ({ confirm: "variable", name: x.name })}#delete`} aria-label={`Delete ${x.name}`}>Delete…</Button>
+                  </div>
+                )}
+              </div>
+              {asked === x.name && (
+                <Confirm id="delete" title={`Delete ${x.name}?`} action={back} value="delete" confirm={`Delete ${x.name}`} cancel={back}>
+                  {environment === undefined ? "Workflows that read it get an empty value from their next run." : `Jobs that deploy to ${environment} get the repository's ${x.name} from then on, or an empty value where it has none.`}
+                  <Fragment slot="fields"><input type="hidden" name="name" value={x.name} /></Fragment>
+                </Confirm>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  </Pagination>
+</section>
+<style>
+  .set-head :global(.vl-new) { margin-inline-start: auto; } /* global: a class this gives a component, whose root carries no scope */
+  .vl-key { font-family: var(--font-mono); font-size: var(--text-body); font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+  .set-who { flex: 1 1 auto; min-width: 0; }
+  .set-row-main { min-width: 0; }
+  /* A value's first line; its form has the whole. */
+  .vl-value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+</style>
