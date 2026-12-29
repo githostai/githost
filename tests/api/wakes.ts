@@ -414,7 +414,8 @@ export async function run(t: Helpers): Promise<void> {
         const id = await on.wakes(90);
         const s = await session(t.BASE, a.token);
         try {
-          await new Courier(port(s.host)).begin();
+          // Its goal where that's new, then what woke it.
+          await new Courier(port(s.host)).tick();
         } finally {
           await s.client.close();
         }
