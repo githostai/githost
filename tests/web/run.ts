@@ -41,6 +41,7 @@ import {
   claimIdp,
   signInByLink,
 } from "../signin/claim.ts";
+import { pageWrites, unlisted } from "./writes.ts";
 import { turnId } from "../../packages/lib/test/turn-id.ts";
 
 /** The environment variable `k`, or `fallback` where it's unset or empty. */
@@ -535,6 +536,8 @@ async function serve() {
       GITHOST_PUSH_ORIGINS: pushService.svc.origin,
       // Notifications without settling: the pages are read right after acting.
       GITHOST_NOTIFY_SETTLE: "0",
+      // Each object says what a request wrote (writes.ts).
+      GITHOST_COUNT_SUBREQUESTS: "1",
       GITHOST_GITHUB_API: await githubAt,
       GITHOST_GITHUB: await githubAt,
     },
@@ -22844,6 +22847,18 @@ export function register(on) {
     const after = await b.get("/repos");
     expect(after.status === 303, `still signed in: ${after.status}`);
   });
+
+  // After every page the run opens. A host that was already up may not count.
+  if (process.argv.includes("--serve"))
+    await check("opening a page writes only what's listed", async () => {
+      const writes = await pageWrites(BASE);
+      expect(
+        writes.length > 0,
+        "the trace has no write at all, and a credential's use is one",
+      );
+      const problems = unlisted(writes);
+      expect(problems.length === 0, problems.join("\n    "));
+    });
 } catch (e) {
   failures++;
   console.log(`FAIL setup: ${(e as Error).message}`);
