@@ -297,7 +297,7 @@ function askedIn(
   const said = askWords(from.asked, agent.id, on, from.reader);
   const href = atWrote(page, said?.wrote ?? null);
   // The issue's title is in the Inbox's own line of the same question, where it was read.
-  const line = from.ready.find((l) => pullOf(l.href) === page);
+  const line = from.ready.find((l) => samePull(l.href, page));
   return {
     quote: said?.words ?? null,
     whole: said?.whole,
@@ -606,6 +606,11 @@ function onNeeds(a: Needs["agents"][number]): On | null {
 /** Everywhere they did, for Home to ask what the reader's Inbox holds there, and which of the repositories they read. */
 export const placesAsked = (needs: Needs): On[] =>
   needs.agents.flatMap((a) => onNeeds(a) ?? []);
+
+/** One pull request, though what an agent asked on says `/issues/4` of it: a repository numbers both together (githost#1197). */
+const samePull = (a: string, b: string): boolean =>
+  pullOf(a).replace("/issues/", "/pull/") ===
+  pullOf(b).replace("/issues/", "/pull/");
 
 /** An address without the part of the page it opens: a pull request's, whichever of its tabs a link leads to. */
 const pullOf = (href: string): string =>
@@ -1084,7 +1089,9 @@ export function waitingOf(from: WaitingFrom): readonly WaitingRow[] {
     );
     // Asked something on the pull request it wants looked at, they do both there: "3 things are waiting for you" stood over
     // two changes (githost#1197).
-    const there = asks.find((a) => a.href === row.closes);
+    const there = asks.find(
+      (a) => row.closes != null && samePull(a.href, row.closes),
+    );
     const asking =
       there === undefined
         ? row
@@ -1132,11 +1139,19 @@ export function waitingOf(from: WaitingFrom): readonly WaitingRow[] {
     const work = mergeOf(p, from.reader);
     const leads = (r: WaitingRow): boolean =>
       [r.on?.href, r.also?.href].some(
-        (h) => h !== undefined && pullOf(h) === work.href,
+        (h) => h !== undefined && samePull(h, work.href),
       );
     const asking = agents.get(p.who);
-    if (asking?.closes === work.href && p.mend?.why === "conflicts")
-      agents.set(p.who, { ...asking, then: FITS_NO_MORE });
+    if (
+      asking?.closes != null &&
+      samePull(asking.closes, work.href) &&
+      p.mend?.why === "conflicts"
+    )
+      agents.set(p.who, {
+        ...asking,
+        on: asking.on === null ? null : { ...asking.on, title: work.title },
+        then: FITS_NO_MORE,
+      });
     if ([...agents.values(), ...apart].some(leads)) return [];
     const done = [p.who, ...p.by]
       .flatMap((login) => agents.get(login) ?? [])

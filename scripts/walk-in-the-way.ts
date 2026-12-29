@@ -1,18 +1,19 @@
 // Changes that agents handed over and that something came in the way of (githost#1197), walked on a served githost: another
-// change goes in first, and mara's Home still has them, says what's wrong and sees to it in one press. A change that its
+// change goes in first, and ines's Home still has them, says what's wrong and sees to it in one press. A change that its
 // agent both asks about and wants looked at is one row. Her own agents, so nothing waits ten minutes. Only made-up
 // people and work, and no model.
 //
 //   SEED_TRIALS=0 SEED_TAIL=0 SEED_TRANSCRIPT=20 node scripts/look.ts --walk scripts/walk-in-the-way.ts
+import { signInByLink } from "../tests/signin/claim.ts";
 import type { Walk } from "./look.ts";
 import { tool, turn } from "./play-agent.ts";
 import { playComputer } from "./play-computer.ts";
 
 export const minutes = 25;
 
-const REPO = "mara/fair";
+const REPO = "ines/fair";
 /** Its rules want a branch up to date before it's merged. */
-const STRICT = "mara/cellar";
+const STRICT = "ines/cellar";
 const MINUTE = 60_000;
 
 const flat = (text: string): string => text.replace(/\s+/g, " ").trim();
@@ -55,9 +56,22 @@ export default async function walk(w: Walk): Promise<void> {
       );
     return { ...(r.body as object) };
   };
-  const mara = seed.token;
+  await must(seed.token, "PUT", "/api/admin/accounts/ines", { token: false });
+  const link = await must(seed.session, "POST", "/api/admin/signin/links", {
+    login: "ines",
+  });
+  // A new account, so nothing else waits for her and each row shows whole.
+  const { token: ines, session } = await signInByLink(
+    base,
+    String(link["url"]),
+    "ines",
+    "ines",
+  );
+  await w.context.addCookies([
+    { name: "githost_session", value: session, url: base },
+  ]);
   for (const repo of [REPO, STRICT])
-    await must(mara, "POST", "/api/v3/user/repos", {
+    await must(ines, "POST", "/api/v3/user/repos", {
       name: repo.split("/")[1],
       auto_init: true,
       private: true,
@@ -68,12 +82,12 @@ export default async function walk(w: Walk): Promise<void> {
     text: string,
   ): Promise<void> => {
     const was = await ask(
-      mara,
+      ines,
       "GET",
       `/api/v3/repos/${repo}/contents/${path}`,
     );
     const sha: unknown = Reflect.get(Object(was.body), "sha");
-    await must(mara, "PUT", `/api/v3/repos/${repo}/contents/${path}`, {
+    await must(ines, "PUT", `/api/v3/repos/${repo}/contents/${path}`, {
       message: `Write ${path}`,
       content: Buffer.from(text).toString("base64"),
       ...(was.status === 200 ? { sha } : {}),
@@ -85,15 +99,15 @@ export default async function walk(w: Walk): Promise<void> {
     {
       base,
       check,
-      api: (method, path, body) => ask(mara, method, `/api/v3${path}`, body),
+      api: (method, path, body) => ask(ines, method, `/api/v3${path}`, body),
     },
-    "mara",
+    "ines",
     "fair-desk",
     4,
   );
   const token: Record<string, string> = {};
   for (const name of ["fair-hours", "fair-place", "fair-cook", "fair-lead"]) {
-    await must(mara, "POST", "/api/v3/user/agents", {
+    await must(ines, "POST", "/api/v3/user/agents", {
       name,
       repositories: [REPO, STRICT],
       role: "write",
@@ -129,7 +143,7 @@ export default async function walk(w: Walk): Promise<void> {
     return Number(made["number"]);
   };
   const pull = (repo: string, number: number) =>
-    must(mara, "GET", `/api/v3/repos/${repo}/pulls/${String(number)}`);
+    must(ines, "GET", `/api/v3/repos/${repo}/pulls/${String(number)}`);
   const headOf = async (repo: string, number: number): Promise<string> =>
     String(Reflect.get(Object((await pull(repo, number))["head"]), "sha"));
   const approves = async (repo: string, number: number): Promise<void> => {
@@ -146,7 +160,7 @@ export default async function walk(w: Walk): Promise<void> {
     as(name, "update_pull_request", {
       repo: REPO,
       number,
-      reviewers: ["mara"],
+      reviewers: ["ines"],
     });
 
   const HOURS = "Open the fair from 9 to 6";
@@ -161,19 +175,19 @@ export default async function walk(w: Walk): Promise<void> {
   await as("fair-cook", "comment", {
     repo: REPO,
     number: food,
-    body: "@mara shall the stalls face the gate or the river? I've drawn them facing the gate.",
+    body: "@ines shall the stalls face the gate or the river? I've drawn them facing the gate.",
     asks: true,
   });
   await asksReview("fair-cook", food);
   const wine = await opens("fair-hours", STRICT, "WINE.md", WINE);
-  await must(mara, "PUT", `/api/v3/repos/${STRICT}/branches/main/protection`, {
+  await must(ines, "PUT", `/api/v3/repos/${STRICT}/branches/main/protection`, {
     required_status_checks: { strict: true, contexts: ["ci"] },
     enforce_admins: false,
     required_pull_request_reviews: null,
     restrictions: null,
   });
   await must(
-    mara,
+    ines,
     "POST",
     `/api/v3/repos/${STRICT}/statuses/${await headOf(STRICT, wine)}`,
     { state: "success", context: "ci" },
@@ -223,28 +237,6 @@ export default async function walk(w: Walk): Promise<void> {
       }
   };
 
-  await until("one she's asked to look at is there", PLACE, true);
-  await until("one she's asked about is there", FOOD, true);
-  check("and in one row", (await row(FOOD).count()) === 1);
-  const cook = flat(await row(FOOD).first().innerText());
-  check(
-    "which has the question, and that she's asked to look",
-    /face the gate or the river/.test(cook) &&
-      /which it asks you to look at and merge/.test(cook),
-    cook,
-  );
-  await until("one approved is there", HOURS, true, 4 * MINUTE);
-
-  // Something else goes in first.
-  const inFirst = Date.now();
-  await Promise.all([
-    writes(STRICT, "CELLAR.md", "Keep the door shut.\n"),
-    (async () => {
-      await writes(REPO, "HOURS.md", "From 8 to 4.\n");
-      await writes(REPO, "PLACE.md", "On the market square.\n");
-      await writes(REPO, "FOOD.md", "By the bandstand.\n");
-    })(),
-  ]);
   const says = async (
     what: string,
     title: string,
@@ -264,6 +256,27 @@ export default async function walk(w: Walk): Promise<void> {
     }
     check(what, words.test(said), said);
   };
+  await until("one she's asked to look at is there", PLACE, true);
+  await until("one she's asked about is there", FOOD, true);
+  check("and in one row", (await row(FOOD).count()) === 1);
+  await says(
+    "which has the question, and that she's asked to look",
+    FOOD,
+    /face the gate or the river.*which it asks you to look at and merge/,
+    MINUTE,
+  );
+  await until("one approved is there", HOURS, true, 4 * MINUTE);
+
+  // Something else goes in first.
+  const inFirst = Date.now();
+  await Promise.all([
+    writes(STRICT, "CELLAR.md", "Keep the door shut.\n"),
+    (async () => {
+      await writes(REPO, "HOURS.md", "From 8 to 4.\n");
+      await writes(REPO, "PLACE.md", "On the market square.\n");
+      await writes(REPO, "FOOD.md", "By the bandstand.\n");
+    })(),
+  ]);
   const GONE =
     /Another change went in first, and this one doesn't fit any more/i;
   await says(
@@ -320,7 +333,7 @@ export default async function walk(w: Walk): Promise<void> {
     asked.slice(0, 1500),
   );
   const comments = await ask(
-    mara,
+    ines,
     "GET",
     `/api/v3/repos/${REPO}/issues/${String(place)}/comments`,
   );

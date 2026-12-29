@@ -1258,7 +1258,8 @@ void test("an approved change that something is in the way of stays, with one pr
 void test("one change is one row, asked about in a comment and for a review, and says there that it fits no more (githost#1197)", () => {
   const page = "/mara/tides/pull/2";
   const title = "Move the fair to the meadow";
-  const on = { repository_id: 5, type: "PullRequest" as const, number: 2 };
+  // Its account calls a pull request an issue there.
+  const on = { repository_id: 5, type: "Issue" as const, number: 2 };
   const seen = (over: Partial<WaitingFrom>) =>
     waitingOf(
       from({
@@ -1288,8 +1289,9 @@ void test("one change is one row, asked about in a comment and for a review, and
   };
   const [now, ...others] = seen({ toMerge: [change] });
   assert.deepEqual(others, []);
+  assert.equal(now?.on?.title, title);
   assert.equal(
-    now?.then,
+    now.then,
     "which doesn't fit any more, since another change went in first",
   );
 });

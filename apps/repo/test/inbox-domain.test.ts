@@ -11845,6 +11845,14 @@ describe("what's ready (GET /ready)", () => {
     await deliver(name, answers(11));
     const first = { at: T0 + 11_000, answered: true };
     expect(await over(), "at 1").toEqual(first);
+    // Named as an issue, as what an agent waits on has it, it's the same one, and answers by that name.
+    const { asked } = (await ok(
+      name,
+      "GET",
+      `/asked?on=${String(REPOS.personRepo)}.Issue.1`,
+      as("person"),
+    )) as Inbox.AskedAnswer;
+    expect(asked).toMatchObject([{ type: "Issue", number: 1, over: first }]);
     // The second agent's waits, asked since; the first's was answered all the same.
     await deliver(name, asks(12, A.orgAgent));
     expect(await over(), "at 2").toEqual(first);

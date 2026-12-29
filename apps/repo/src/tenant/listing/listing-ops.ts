@@ -1041,13 +1041,23 @@ function toMergeOf(
 ): readonly Listing.ToMerge[] {
   const { sql } = access.context;
   const known = new Map<number, boolean>([[owner, true]]);
+  const rows = new Map<number, ReturnType<typeof ListingSql.select>>();
+  const rowOf = (id: number): ReturnType<typeof ListingSql.select> => {
+    if (!rows.has(id)) rows.set(id, ListingSql.select(sql, id));
+    return rows.get(id);
+  };
   const stopped = (id: number): boolean => {
     const before = known.get(id);
     if (before !== undefined) return before;
-    const row = ListingSql.select(sql, id);
+    const row = rowOf(id);
     const is = row !== undefined && Standing.leavesTo(row, owner, now);
     known.set(id, is);
     return is;
+  };
+  // One that waits for a review isn't about to mend it either.
+  const leavesConflict = (id: number): boolean => {
+    const row = rowOf(id);
+    return row !== undefined && Standing.leavesTo(row, owner, now, true);
   };
   // Those approved too lately to be theirs yet are left out before the most are counted, so they hide none that are.
   const theirs = ReviewsSql.selectToMerge(
@@ -1068,8 +1078,9 @@ function toMergeOf(
     .filter(
       (p) =>
         p.since <= now - Listing.TO_MERGE_MS ||
-        ((p.conflicts === undefined || p.since <= now - Listing.TO_MEND_MS) &&
-          [p.accountId, ...p.approvers].every(stopped)),
+        (p.conflicts === undefined
+          ? [p.accountId, ...p.approvers].every(stopped)
+          : p.since <= now - Listing.TO_MEND_MS && leavesConflict(p.accountId)),
     );
   return readableOf(access, theirs).slice(0, Listing.MAX_TO_MERGE);
 }
