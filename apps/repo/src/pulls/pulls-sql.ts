@@ -25,6 +25,7 @@ import migration0025 from "../../migrations/pulls/0025-comments-changed.sql";
 import migration0026 from "../../migrations/pulls/0026-base-told.sql";
 import migration0027 from "../../migrations/pulls/0027-outside.sql";
 import migration0028 from "../../migrations/pulls/0028-apart.sql";
+import migration0029 from "../../migrations/pulls/0029-resolved-outside.sql";
 import type * as Forks from "../forks/forks.ts";
 import * as ForksSql from "../forks/forks-sql.ts";
 import * as CommentOrder from "../issues/comment-order.ts";
@@ -32,7 +33,7 @@ import * as IssuesReach from "../issues/issues-reach.ts";
 import * as Issues from "../issues/issues.ts";
 import * as IssuesListSql from "../issues/issues-list-sql.ts";
 import * as IssuesSql from "../issues/issues-sql.ts";
-import { outsiderOf } from "../issues/outside.ts";
+import { outsiderOf, storedOutside } from "../issues/outside.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Reach from "../tenant/reach/reach.ts";
 import * as Pulls from "./pulls.ts";
@@ -63,6 +64,12 @@ const pullsMigrations: readonly Migration[] = [
   { aspect: "pulls", version: 26, name: "base-told", sql: migration0026 },
   { aspect: "pulls", version: 27, name: "outside", sql: migration0027 },
   { aspect: "pulls", version: 28, name: "apart", sql: migration0028 },
+  {
+    aspect: "pulls",
+    version: 29,
+    name: "resolved-outside",
+    sql: migration0029,
+  },
 ];
 
 /** The aspect's versions table (@githost/lib/versions). */
@@ -211,7 +218,7 @@ const COMMENT_COLUMNS =
   "original_commit_oid AS originalCommitOid, original_line AS originalLine, " +
   "original_start_line AS originalStartLine, diff_hunk AS diffHunk, in_reply_to AS inReplyTo, " +
   "created_at AS createdAt, updated_at AS updatedAt, deleted_at AS deletedAt, version, reach, act, applied_oid AS appliedOid, " +
-  "(SELECT t.resolved_at IS NOT NULL FROM review_threads t " +
+  "(SELECT t.resolved_at IS NOT NULL OR t.resolved_outside IS NOT NULL FROM review_threads t " +
   "WHERE t.root_id = COALESCE(review_comments.root_id, review_comments.comment_id)) AS threadResolved";
 
 type PendingReviewRow = {
@@ -341,6 +348,14 @@ function authorsMoveOf(json: string): {
     move: move === "changes" || move === "approved" ? move : null,
     by: typeof by === "number" ? by : null,
   };
+}
+
+/** The head whose conflict its author was told of, as the stored waiting-on has it. */
+function toldConflictOf(json: string): Repo.Oid | undefined {
+  const parsed: unknown = JSON.parse(json);
+  if (typeof parsed !== "object" || parsed === null) return undefined;
+  const head: unknown = Reflect.get(parsed, "conflict");
+  return typeof head === "string" ? head : undefined;
 }
 
 function fromReviewRow(repoId: number, row: ReviewRow): Pulls.ReviewVal {
@@ -2055,7 +2070,7 @@ function countUnresolvedThreads(sql: SqlStorage, number: number): number {
   return sql
     .exec<{ n: number }>(
       "SELECT COUNT(*) AS n FROM review_threads t JOIN review_comments c ON c.comment_id = t.root_id " +
-        "WHERE t.number = ? AND t.resolved_at IS NULL AND c.deleted_at IS NULL AND c.author_outside IS NULL",
+        "WHERE t.number = ? AND t.resolved_at IS NULL AND t.resolved_outside IS NULL AND c.deleted_at IS NULL AND c.author_outside IS NULL",
       number,
     )
     .one().n;
@@ -2766,8 +2781,21 @@ type ThreadRow = {
   readonly resolvedAt: number | null;
   readonly resolvedById: number | null;
   readonly resolvedByOwnerId: number | null;
+  /** Whoever resolved it on GitHub, before it was copied here (issues/outside.ts), which says nothing of when. */
+  readonly resolvedOutside: string | null;
   readonly liveCount: number;
 };
+
+/** Who resolved a thread and when, where somebody has, here or on GitHub before it came. */
+function resolvedOf(t: ThreadRow): Pulls.ThreadResolved | null {
+  if (t.resolvedAt !== null && t.resolvedById !== null)
+    return {
+      at: t.resolvedAt,
+      by: actorOf(t.resolvedById, t.resolvedByOwnerId),
+    };
+  const by = outsiderOf(t.resolvedOutside);
+  return by === null ? null : { at: null, by };
+}
 
 function selectThreadRow(
   sql: SqlStorage,
@@ -2776,7 +2804,7 @@ function selectThreadRow(
   return sql
     .exec<ThreadRow>(
       "SELECT root_id AS rootId, number, resolved_at AS resolvedAt, resolved_by_id AS resolvedById, " +
-        "resolved_by_owner_id AS resolvedByOwnerId, live_count AS liveCount FROM review_threads WHERE root_id = ?",
+        "resolved_by_owner_id AS resolvedByOwnerId, resolved_outside AS resolvedOutside, live_count AS liveCount FROM review_threads WHERE root_id = ?",
       rootId,
     )
     .toArray()[0];
@@ -2785,14 +2813,16 @@ function selectThreadRow(
 function updateThread(
   sql: SqlStorage,
   rootId: number,
-  resolved: { readonly at: Repo.Millis; readonly by: Repo.Actor } | null,
+  resolved: Pulls.ThreadResolved | null,
 ): void {
+  const by = resolved?.by.outside === undefined ? resolved?.by : undefined;
   sql
     .exec(
-      "UPDATE review_threads SET resolved_at = ?, resolved_by_id = ?, resolved_by_owner_id = ? WHERE root_id = ? RETURNING root_id",
+      "UPDATE review_threads SET resolved_at = ?, resolved_by_id = ?, resolved_by_owner_id = ?, resolved_outside = ? WHERE root_id = ? RETURNING root_id",
       resolved?.at ?? null,
-      resolved?.by.accountId ?? null,
-      resolved?.by.ownerId ?? null,
+      by?.accountId ?? null,
+      by?.ownerId ?? null,
+      storedOutside(resolved?.by ?? null),
       rootId,
     )
     .toArray();
@@ -2817,7 +2847,7 @@ function selectThreads(
   const threads = sql
     .exec<ThreadRow>(
       "SELECT root_id AS rootId, number, resolved_at AS resolvedAt, resolved_by_id AS resolvedById, " +
-        "resolved_by_owner_id AS resolvedByOwnerId, live_count AS liveCount FROM review_threads WHERE number = ? AND root_id " +
+        "resolved_by_owner_id AS resolvedByOwnerId, resolved_outside AS resolvedOutside, live_count AS liveCount FROM review_threads WHERE number = ? AND root_id " +
         ORDERED[order].past +
         " ? ORDER BY root_id " +
         ORDERED[order].by +
@@ -2858,13 +2888,7 @@ function selectThreads(
       threadId: t.rootId,
       pull: t.number,
       path: root.path,
-      resolved:
-        t.resolvedAt === null || t.resolvedById === null
-          ? null
-          : {
-              at: t.resolvedAt,
-              by: actorOf(t.resolvedById, t.resolvedByOwnerId),
-            },
+      resolved: resolvedOf(t),
       outdated: root.line === null,
       comments: comments.map((row) => fromCommentRow(sql, repoId, row)),
       more: rows.length > perThread,
@@ -3607,6 +3631,7 @@ function selectOpenAt(
 }
 
 export {
+  resolvedOf,
   selectMergedHeads,
   selectOpenAt,
   keepVerdictsFrom,
@@ -3750,6 +3775,7 @@ export {
   insertOutgoing,
   deleteOutgoing,
   authorsMoveOf,
+  toldConflictOf,
   fromReviewRow,
   waitingOnOf,
 };

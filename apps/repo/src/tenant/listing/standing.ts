@@ -20,7 +20,10 @@ interface RowFacts {
   readonly run: Pick<
     Listing.Run,
     "state" | "since" | "resting" | "rests" | "last" | "unbegun"
-  > & { readonly session?: string | null | undefined };
+  > & {
+    readonly session?: string | null | undefined;
+    readonly cause?: Listing.Run["cause"] | undefined;
+  };
   readonly asks: Pick<Listing.Asks, "account" | "at" | "on" | "thing"> | null;
   readonly held: {
     readonly state: Listing.GoalState;
@@ -158,6 +161,7 @@ function factsOf(r: RowFacts): StandingFacts<number> {
             ? "unbegun"
             : SESSION[run.state],
       since: run.since,
+      calledOff: run.cause === "stopped" || run.cause === "called-off",
     },
     // A rest is told once it has lasted most of a minute, so a turn just over still reads as one here. An unheard
     // session's turns aren't told at all.
@@ -239,7 +243,13 @@ const LEAVES_IT: readonly string[] = ["watch", "message", "mention"];
  * check, review, time, agent or command of its own. What it opened and asked nobody to look at is then theirs to judge,
  * and nothing else says so (githost#1113). One that something holds, or that somebody stopped, isn't one: that comes first.
  */
-function leavesTo(r: RowFacts, who: number, now: number): boolean {
+function leavesTo(
+  r: RowFacts,
+  who: number,
+  now: number,
+  /** Waiting for a review leaves it too: no reviewer mends a conflict (githost#1197). */
+  reviewed = false,
+): boolean {
   const s = ofRow(r, now);
   switch (s.is) {
     case "goal-not-done":
@@ -255,7 +265,9 @@ function leavesTo(r: RowFacts, who: number, now: number): boolean {
         s.until === null &&
         s.waits.started === null &&
         (s.who === null || s.who === who) &&
-        s.waits.on.every((on) => LEAVES_IT.includes(on))
+        s.waits.on.every(
+          (on) => LEAVES_IT.includes(on) || (reviewed && on === "review"),
+        )
       );
     default:
       return false;

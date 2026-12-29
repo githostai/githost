@@ -19,13 +19,16 @@ export const CAME = {
   waits: { came: "waits", says: "Waits for you" },
   stopped: { came: "stopped", says: "Stopped" },
   budget: { came: "stopped", says: "Stopped: out of budget" },
-  leftOff: { came: "stopped", says: "Left off, and isn't done" },
+  /** Its goal is open, and it may have done all of it and said so in its own words: whoever asked can tell (githost#1199). */
+  leftOff: { came: "waits", says: "Stopped, and waits for you to check" },
   /** Its goal is still in hand, though its own turn is over: in red, "Left off" made somebody think it was abandoned (githost#1164). */
   teamWorks: {
     came: "going",
     says: "Stopped for now, while agents it started work",
   },
   unstarted: { came: "stopped", says: "Hasn't started yet" },
+  /** Somebody chose it, so it's no news of something gone wrong: in red, "yet" made the one who pressed doubt it (githost#1156). */
+  calledOff: { came: "aside", says: "Called off before it began" },
   noSign: { came: "stopped", says: "No sign of work now" },
   /**
    * At rest since before it was asked: "Resting" right under a new request reads as "it stopped working on this". Or at work
@@ -62,8 +65,9 @@ export function cameOf<W extends Who>(
     case "goal-not-done":
     case "ended":
       return stands.teamWorks === true ? CAME.teamWorks : CAME.leftOff;
-    case "not-started":
     case "didnt-start":
+      return stands.cause === "called-off" ? CAME.calledOff : CAME.unstarted;
+    case "not-started":
       return CAME.unstarted;
     case "stopped":
       return CAME.stopped;

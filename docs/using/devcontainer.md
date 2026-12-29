@@ -80,6 +80,9 @@ A machine's setup runs in the background while the agent works, and its creation
 agent is told in its session which one it was, and its page says so under **Setup**, so either of you can put it
 right. The setup is tried again on its next new machine.
 
+The commands are the default branch's, and they run in the agent's clone as it is. So on a branch from before a script
+was added, a command that calls the script fails until the agent brings its branch up to date.
+
 Write the three commands so they can run twice: when they run again, the agent's own changes are already in the folder.
 
 To add to `PATH`, do it in a lifecycle command or a shell profile, such as a `postCreateCommand` that appends
@@ -104,9 +107,10 @@ the machine when its work needs it, so an agent that only answers a question doe
 nothing in the file has run: githost's own image isn't what its commands were written for. `hostRequirements` still
 sets the machine's size.
 
-- **The first time takes a few minutes.** Docker itself is installed when it's first used, in about 40 seconds. On a
-  standard-1, a small Dockerfile with one feature then took two minutes, and an image by name or a Compose file with
-  Redis about 15 seconds each. Starting it again on the same machine takes a second or two.
+- **The first time takes a few minutes.** Docker itself is installed when it's first used, in about 40 seconds of that.
+  On a standard-1, a small Dockerfile on Debian's slim image took a minute and a half in all. The full `node:24` image,
+  or a Compose file with `python:3.13` and Redis, took two and a half, most of it the download: the `alpine` or `slim`
+  version of an image is much quicker. Starting it again on the same machine takes a second or two.
 - **The repository's files are the same ones** inside and out. Commit and push from outside, where git is signed in.
 - **The file's own commands can fetch from githost,** such as a private submodule: git is signed in for them as it is
   outside. That needs a setup githost [runs by itself](#whose-repositories-its-applied-from), and files that are as the
@@ -122,6 +126,9 @@ sets the machine's size.
   doesn't fit.
 
 A Compose file with no `devcontainer.json` runs the same way: `docker compose up -d`.
+
+On a machine made from one of the common bases, githost has already applied the file, so it has `docker` and not
+`devcontainer`.
 
 A Dockerfile or a Compose file runs with full access to the machine it's started on. The agent is told to start those on
 the repository's own branches, and somebody else's pull request's once it has read what that changes in them.

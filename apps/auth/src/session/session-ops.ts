@@ -70,6 +70,7 @@ import { DIRECTORY_MIGRATIONS } from "@githost/directory/schema";
 import { meetEffort, meetModels } from "@githost/lib/start-limits";
 import * as Goal from "../goal/goal.ts";
 import type { GoalMessage } from "../goal/goal-actor.ts";
+import * as AskerOps from "../goal/asker-ops.ts";
 import * as GoalSql from "../goal/goal-sql.ts";
 import * as GoalToldOps from "../goal/goal-told-ops.ts";
 import { gitIdentity } from "@githost/lib/git-identity";
@@ -3204,6 +3205,7 @@ async function startAs(
     );
     const named = body.repos ?? kept;
     if (named !== undefined) SessionSql.setRepos(sql, ref, named);
+    AskerOps.note(context, [{ by: by.id, at: now, named: true }]);
     // Set as its caller's words after the start's own, so githost's plugin says them as the session begins.
     if (words.line !== undefined)
       SessionSql.setGoal(sql, ref, { goal, ...words.line, now });
@@ -11629,7 +11631,7 @@ function noteSetup(
       failed +
       ". What came after it didn't run, so a tool you expect may be missing. What it printed is in " +
       SETUP_LOG +
-      ". Put right what your work needs and carry on. If the repository's devcontainer.json is wrong, fix it there or tell whoever can, since each new machine runs it again.",
+      ". It's the default branch's devcontainer.json that runs, in your clone as it is: on an older branch, a file it needs may not be there. Put right what your work needs and carry on. If that devcontainer.json is wrong, fix it there or tell whoever can, since each new machine runs it again.",
   };
   QueueSql.enqueue(context.sql, told, { priority: Queue.PRIORITY_BACKGROUND });
 }
@@ -11859,6 +11861,9 @@ async function tellAsleep(
     id: message.session,
   })?.runner;
   const goal = GoalSql.select(context.sql, agent.accountId);
+  // Whatever stopped it, a crash or its budget too, no turn's end may have said so.
+  if (attempt === 0 && message.again !== true)
+    AskerOps.mayBeOver(context, Date.now());
   let done: boolean;
   try {
     const token = await signService({
@@ -12143,6 +12148,7 @@ export type {
   SessionRoleAsk as RoleAsk,
 };
 export {
+  againstOf,
   answeredOf,
   beforeItsPerson,
   beganUnderAnother,

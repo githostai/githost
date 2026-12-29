@@ -246,6 +246,8 @@ export interface MentionNews {
   readonly assigned: boolean;
   /** The page the words are on, opened at them. */
   readonly html_url: string;
+  /** When they wrote it, or assigned it; null where that isn't known. */
+  readonly at: string | null;
 }
 
 /** The repositories the caller reads now, by id; and which couldn't be asked. */
@@ -461,6 +463,10 @@ export async function readyThrough(
                       quote: shown.quote,
                       assigned: ask.kind === "assigned" && wrote === undefined,
                       html_url: shown.html_url,
+                      at:
+                        ask.at === undefined
+                          ? null
+                          : new Date(ask.at).toISOString(),
                     },
                   ];
             },

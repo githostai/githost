@@ -20,6 +20,7 @@ import Icon from "../Icon.astro";
 import HeardYou from "./HeardYou.astro";
 import Mentions from "./Mentions.astro";
 import PutAway from "./PutAway.astro";
+import SendThere from "./SendThere.astro";
 import IdentityMark from "../IdentityMark.astro";
 import StatusText from "../StatusText.astro";
 import Time from "../Time.astro";
@@ -47,8 +48,8 @@ const rest = rows.slice(shown.length);
 const LINES = 15;
 const lines = [rest.length > LINES + 2 ? rest.slice(0, LINES) : rest, rest.length > LINES + 2 ? rest.slice(LINES) : []] as const;
 /** What leads to the other thing it has for them: what it asks them to look at, or left open without asking (githost#1113). */
-const alsoWords = ({ done, shows }: WaitingRow, { unasked }: NonNullable<WaitingRow["also"]>) =>
-  done === true && shows === undefined
+const alsoWords = ({ done, shows }: WaitingRow, { unasked, merge }: NonNullable<WaitingRow["also"]>) =>
+  merge !== undefined ? merge.words : done === true && shows === undefined
     ? `It says it's done, and ${unasked ? "proposes" : "asks you to look at"}`
     : `It also ${unasked ? "proposes" : "asks you to look at"}`;
 const written = (p: NamePart) => ("text" in p ? p.text : p.code);
@@ -104,12 +105,14 @@ const written = (p: NamePart) => ("text" in p ? p.text : p.code);
               {r.pushed !== undefined && <p class="wt-words ink-links">It didn't say how to check it. After {r.pushed.byYou ? "you asked" : "it was asked"}, it {r.pushed.branch === null ? "merged" : "pushed"} <a href={r.pushed.href}>{r.pushed.title}</a>{r.pushed.branch === null ? " itself" : ` to ${r.pushed.branch}`} in <a href={repoPath(r.pushed.repo)}>{r.pushed.repo}</a> <Time at={r.pushed.at} format="words" />.</p>}
               {r.saidOn !== undefined && <p class="wt-words ink-links">It didn't say how to check it. It may have said more on <a href={r.saidOn.href}>the issue<span class="sr-only">, {r.saidOn.title}</span></a>.</p>}
               {r.heardYou !== undefined && r.who !== null && name !== null && <p class="wt-words ink-links"><HeardYou heard={r.heardYou} login={r.who} shown={name} /></p>}
+              {r.wroteAt !== undefined && <p class="wt-on">You wrote there <Time at={r.wroteAt} format="words" />, and nothing has come of it yet.</p>}
               {r.act !== null && (
                 <div class="wt-act">
                   <span class="wt-over">Not waiting for you anymore</span>
                   {r.look !== undefined && <a class="btn btn-sm" data-live-key="look" href={r.look.href}>Look at it<span class="sr-only">, {r.look.title}</span></a>}
                   {r.closes !== undefined && r.who !== null && name !== null
                     ? <QuestionActs login={r.who} shown={name} on={r.closes} since={r.since}><a class="btn btn-sm" data-live-key="act" href={r.act.href}>{r.act.label}<span class="sr-only"> {name}{about}</span></a></QuestionActs>
+                    : r.sends !== undefined ? <SendThere to={r.act.href} sends={r.sends}>{r.act.label}<span class="sr-only">{about}</span></SendThere>
                     : <a class="btn btn-sm" data-live-key="act" href={r.act.href}>{r.act.label}<span class="sr-only">{name !== null && ` ${name}`}{about}</span></a>}
                   {r.callsOff === true && r.who !== null && name !== null && <CallItOff login={r.who} shown={name} />}
                   {r.away !== undefined && <PutAway thread={r.away} title={r.on?.title ?? "this"} />}
@@ -118,7 +121,7 @@ const written = (p: NamePart) => ("text" in p ? p.text : p.code);
               {r.also !== undefined && (
                 <div class="wt-more" data-live-key="more">
                   <p class="wt-words ink-links">{alsoWords(r, r.also)} <a href={r.also.href}>{r.also.title}</a>{r.also.then !== "" ? `, ${r.also.then}.` : endOf(r.also.title)}</p>
-                  <div class="wt-act"><a class="btn btn-sm" href={r.also.href}>Look at it<span class="sr-only">, {r.also.title}</span></a></div>
+                  <div class="wt-act"><a class="btn btn-sm" href={r.also.href}>{r.also.merge?.label ?? "Look at it"}<span class="sr-only">, {r.also.title}</span></a></div>
                 </div>
               )}
             </div>

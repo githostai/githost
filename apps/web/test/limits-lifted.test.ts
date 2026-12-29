@@ -2,12 +2,8 @@
 // (the Tenant's `narrowing`): which source that is, for the pages to name.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-  alsoThrough,
-  everyMembers,
-  liftedBy,
-  nobodyAdded,
-} from "../src/lib/access.ts";
+import { liftedBy } from "@githost/lib/lifted-by";
+import { alsoThrough, everyMembers, nobodyAdded } from "../src/lib/access.ts";
 
 void test("a team or the base permission that gives Write lifts a direct grant's limits", () => {
   const direct = { kind: "direct", role: "write" } as const;

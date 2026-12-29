@@ -42,3 +42,16 @@ void test("a check still running changes nothing where the pull request waits on
     "Review requested from you",
   );
 });
+
+void test("an approved pull request in the reader's own repository is theirs to merge, whoever approved it (githost#1197)", () => {
+  const theirs: WaitInput = {
+    ...approved,
+    waitingOn: { kind: "merger", logins: ["harbor/lead"] },
+    checks: "passing",
+  };
+  assert.equal(waitOf({ ...theirs, repoOwner: "Mara" })?.text, "You can merge");
+  assert.equal(
+    waitOf({ ...theirs, repoOwner: "harbor" })?.text,
+    "Ready for lead to merge",
+  );
+});

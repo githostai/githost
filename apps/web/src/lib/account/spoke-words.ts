@@ -1,7 +1,7 @@
 // What /agents says of an agent beside its own words: why it isn't working, and which other agent
 // has said something about that. Pure, over a page's rows (./spoke.ts reads them).
 import { statusWords } from "../status-html.ts";
-import { whoDid } from "../format.ts";
+import { computerNamedPath, whoDid } from "../format.ts";
 import { CANNOT_START } from "@githost/lib/cannot-start";
 import { asksNobody, heldOnWords } from "@githost/lib/held-words";
 
@@ -142,23 +142,32 @@ export const justAnswered = (
 /**
  * A goal as it stands once `viewer`'s own Done or Not yet, sent at `at` from this page, is counted: the list hears of the
  * answer a moment after it's sent, and until then the row would ask them again (githost#1142). Their reason isn't known
- * here, so it's empty. A goal the agent said is done again since then waits for them anew.
+ * here, so it's empty. A goal the agent said is done, or stopped with, again since then waits for them anew.
  */
 export const goalAnsweredNow = (
   goal: HeldGoal,
   verdict: "done" | "not_yet",
   viewer: string,
   at: number,
-): HeldGoal =>
-  goal.state !== "says_done" || goal.claimedAt === null || goal.claimedAt > at
+): HeldGoal => {
+  const since =
+    goal.state === "says_done"
+      ? goal.claimedAt
+      : goal.state === "idle"
+        ? goal.idleSince
+        : null;
+  return since === null || since > at
     ? goal
     : {
         ...goal,
         state: verdict === "done" ? "done" : "working",
         claimedAt: null,
+        idleSince: null,
+        teamWorks: null,
         shows: [],
         lastCall: { verdict, by: viewer, at, reason: "", pull: null },
       };
+};
 
 /**
  * Whether a goal said to be met waits for `viewer`'s Done or Not yet: they set it, or its agent answers to them
@@ -339,7 +348,7 @@ export function heldAsk(
               href:
                 asks.on === "codespace"
                   ? `/codespaces/${encodeURIComponent(asks.machine.name)}`
-                  : "/settings/runners",
+                  : computerNamedPath(asks.machine.displayName),
               label: `Open ${asks.machine.displayName}`,
             }
         : null,
@@ -395,6 +404,24 @@ export const idleForYou = (a: Spoke, viewer: string | null): number | null =>
   a.goal?.setBy.toLowerCase() === viewer.toLowerCase()
     ? idleSince(a)
     : null;
+
+/**
+ * Whether it stopped with a goal open that `viewer` set and may answer, and no agent under it is known to be at work: it may
+ * have done all of it and said so in its own words, so Done and Not yet are theirs to press (githost#1199).
+ */
+export const openForYou = (
+  goal: Pick<
+    HeldGoal,
+    "state" | "mayCall" | "setBy" | "idleSince" | "teamWorks"
+  >,
+  viewer: string | null,
+): boolean =>
+  viewer !== null &&
+  goal.state === "idle" &&
+  goal.idleSince !== null &&
+  goal.teamWorks !== true &&
+  goal.mayCall &&
+  goal.setBy.toLowerCase() === viewer.toLowerCase();
 
 /** How long the viewer's words stay under a line once the agent has said something since. */
 const STAYS_MS = 24 * 3_600_000;

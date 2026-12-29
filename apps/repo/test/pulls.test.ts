@@ -788,6 +788,101 @@ describe("pulls: reviews", () => {
     expect(await told(true)).toEqual({ asked: [], approved: [], again: [] });
   });
 
+  it("tells an agent once that its change conflicts, once somebody is asked for a review or approves it, and a person nothing (githost#1197)", async () => {
+    const told = async (
+      byAgent: boolean,
+      by: "approval" | "request",
+    ): Promise<unknown> =>
+      withCollab((access) => {
+        const { sql } = access.context;
+        const n = open(access).number;
+        sql.exec(
+          "UPDATE issues SET author_id = ?, author_relation = 'collaborator' WHERE number = ?",
+          byAgent ? AGENT_IDS + 8 : PERSON,
+          n,
+        );
+        const sent = (act: () => void): unknown[] => {
+          const from = ReplicationOps.pending(access.context).length;
+          act();
+          return ReplicationOps.pending(access.context)
+            .slice(from)
+            .flatMap((r) => {
+              const sends: unknown = JSON.parse(r.event);
+              return [sends].flat().flatMap((e) => {
+                const at = (v: unknown, k: string): unknown =>
+                  Reflect.get(Object(v), k);
+                const d = at(at(e, "item") ?? e, "delivery");
+                const base = at(at(at(d, "state"), "now"), "conflict");
+                return base === undefined
+                  ? []
+                  : [[at(r, "dest"), base, at(d, "reason"), at(d, "quiet")]];
+              });
+            });
+        };
+        const facts = (mergeable: Pulls.Mergeable) => () => {
+          PullsOps.recordFacts(
+            access,
+            n,
+            {
+              head: PullsSql.selectRow(sql, n)?.headOid ?? "",
+              mergeable,
+              rebaseable: null,
+              commits: 1,
+              additions: 1,
+              deletions: 0,
+              changedFiles: 1,
+            },
+            T0 + 1,
+          );
+        };
+        const ask = () => {
+          PullsOps.requestReviewers(
+            access,
+            agent,
+            { number: n, accounts: [OWNER], teams: [], mode: "add" },
+            T0 + 2,
+          );
+        };
+        const approve = (at: number) => () => {
+          PullsOps.submitReview(
+            access,
+            owner,
+            n,
+            { event: "APPROVE", body: "" },
+            at,
+          );
+        };
+        return {
+          atWork: sent(facts("conflicting")),
+          handedOver: sent(by === "request" ? ask : approve(T0 + 2)),
+          // More merges leave it as it was, and just after each nobody knows.
+          again: sent(() => {
+            facts("unknown")();
+            facts("conflicting")();
+          }),
+          mended: sent(facts("clean")),
+          merged: sent(facts("conflicting")),
+        };
+      });
+    const to = "inbox:" + String(AGENT_IDS + 8);
+    const news = [[to, "main", "merge_conflict", false]];
+    for (const by of ["approval", "request"] as const)
+      expect(await told(true, by), by).toEqual({
+        atWork: [],
+        handedOver: news,
+        again: [],
+        mended: [[to, "", null, true]],
+        merged: news,
+      });
+    expect(await told(false, "approval")).toEqual({
+      atWork: [],
+      handedOver: [],
+      again: [],
+      mended: [],
+      merged: [],
+    });
+  });
+
   it("tells whoever is asked for a review whose move it is, and takes asking again as the author's answer", async () => {
     const out = await withCollab((access) => {
       const { sql } = access.context;
@@ -2811,7 +2906,7 @@ describe("pulls: threads and merging", () => {
     expect(out.timeline).toBe(1);
     expect(out.refused).toBe(403);
     expect(out.thread?.comments.length).toBe(2);
-    expect(out.thread?.resolved?.by.accountId).toBe(AGENT);
+    expect(out.thread?.resolved?.by).toMatchObject({ accountId: AGENT });
     expect(out.thread?.comments.map((c) => c.originalLine)).toEqual([1, 1]);
     expect(out.merged?.merged?.method).toBe("squash");
     expect(out.merged?.issue.state).toBe("closed");

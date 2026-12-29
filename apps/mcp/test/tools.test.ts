@@ -1691,6 +1691,8 @@ function tenantAnswer(s: Sent): Answer {
         refused: [],
       } satisfies Tenant.Feed.AgentsNowAnswer,
     };
+  if (s.path.startsWith("/agents/listing/given?"))
+    return { status: 200, body: { agents: [] } };
   if (s.path.startsWith("/agents/listing?"))
     return {
       status: 200,
@@ -2259,7 +2261,9 @@ describe("the tool table", () => {
               early && !(x.path === "/" && x.method === "GET")
                 ? { status: 422, body: { message: "Validation Failed" } }
                 : gone,
-            tenant: tenantAnswer,
+            // Who can get into a repository is its owner's Tenant's to say, which answers for one the caller can't read.
+            tenant: (x) =>
+              x.path.startsWith("/reach/people/") ? gone : tenantAnswer(x),
             // A Project adds an issue its Repo answers the caller for, and no other.
             project: (x) =>
               x.path === "/items" && x.method === "POST"
@@ -2507,6 +2511,206 @@ describe("each tool", () => {
     });
     expect(at(bad.body, "result", "isError")).toBe(true);
     expect(w.repoCalls()).toHaveLength(1);
+  });
+
+  it("repos with a repository says who can get in, how, and who can't use their role now", async () => {
+    const LOOKOUT = SCOUT + 1;
+    const RANGER = SCOUT + 2;
+    const person = (
+      accountId: number,
+      role: Tenant.Reach.Role | null,
+      over: Partial<Tenant.Reach.Person> = {},
+    ): Tenant.Reach.Person => ({
+      accountId,
+      role,
+      sources: [{ kind: "direct", role: role ?? "write" }],
+      refs: null,
+      paths: null,
+      limitedBy: null,
+      ...over,
+    });
+    const answer = (trimmed: boolean): Tenant.Reach.PeopleByRoleAnswer => ({
+      groups: [
+        {
+          role: "admin",
+          people: [
+            person(PERSON.id, "admin", {
+              sources: [{ kind: "owner", role: "admin" }],
+            }),
+            person(LOOKOUT, "admin", {
+              sources: [{ kind: "all", role: "admin" }],
+            }),
+          ],
+          next: null,
+          total: 2,
+        },
+        {
+          role: "write",
+          people: [
+            person(102, "write", {
+              // A limit on what they were given does nothing while a team lets them write.
+              sources: [
+                { kind: "team", team: "crew", role: "write" },
+                { kind: "direct", role: "write" },
+              ],
+              refs: ["refs/heads/docs"],
+              paths: ["docs/**"],
+            }),
+            // Retired, and still saving its work: it can push until that's done.
+            person(RANGER, "write", { refs: ["refs/heads/log"], saving: true }),
+          ],
+          next: "0.102.hubot",
+          total: 32,
+        },
+        {
+          role: "read",
+          // Retired and done.
+          people: [person(RANGER, "read")],
+          next: null,
+          total: 1,
+        },
+        {
+          role: null,
+          people: [
+            person(SCOUT, null, { limitedBy: { accountId: 102, role: null } }),
+          ],
+          next: null,
+          total: 1,
+        },
+      ],
+      everywhere: 1,
+      shutOut: [],
+      trimmed,
+    });
+    const w = fakeWorld({
+      reads: answerFor,
+      tenant: () => ({ status: 200, body: answer(false) }),
+    });
+    const r = await callTool(w, w.accounts.person.token, "repos", {
+      repo: "mona/kiosk",
+    });
+    expect(
+      w.repoCalls().flatMap((c) => (c.to === "directory" ? [] : [c.path])),
+    ).toEqual(["/reach/people/by-role?repoId=501&limit=100"]);
+    expect(w.repoCalls()).toHaveLength(3);
+    const said = at(r.body, "result", "structuredContent");
+    expect(said).toMatchObject({
+      full_name: "mona/kiosk",
+      access: [
+        {
+          login: "mona",
+          access: "admin",
+          how: [{ by: "owns it", access: "admin" }],
+        },
+        {
+          login: "mona/lookout",
+          access: "admin",
+          how: [
+            { by: "a role on all of mona's repositories", access: "admin" },
+          ],
+          off: "stopped",
+        },
+        {
+          login: "hubot",
+          access: "write",
+          how: [
+            { by: "through the team crew", access: "write" },
+            { by: "given by name", access: "write" },
+          ],
+        },
+        {
+          login: "mona/ranger",
+          access: "write",
+          only_refs: ["refs/heads/log"],
+          until: "retired, and keeps this role until its work is saved",
+        },
+        {
+          login: "mona/scout",
+          access: "none",
+          limited_by: { login: "hubot", access: "none" },
+        },
+      ],
+      next: { write: "0.102.hubot" },
+    });
+    expect(at(said, "withheld")).toBeUndefined();
+    const hubot = at(said, "access", 2);
+    expect(at(hubot, "only_refs")).toBeUndefined();
+    expect(at(hubot, "only_paths")).toBeUndefined();
+    expect(at(said, "access", 3, "off")).toBeUndefined();
+    // Its owner's Tenant takes the claim it's asked with, from a person's own connection as well.
+    await callTool(w, w.accounts.connector.token, "repos", {
+      repo: "mona/kiosk",
+    });
+    expect((await refusedOf("repos", w.repoCalls())).refused).toEqual([]);
+    expect(JSON.stringify(r.body)).toContain(
+      "Who can get into mona/kiosk, by role: admin: mona, 1 that can't use it now; write: hubot, mona/ranger, 30 not on this page; held to nothing: mona/scout.",
+    );
+
+    // More of one role, and a reader who isn't shown everybody is told so.
+    const t = fakeWorld({
+      reads: answerFor,
+      tenant: () => ({ status: 200, body: answer(true) }),
+    });
+    const more = await callTool(t, t.accounts.person.token, "repos", {
+      repo: "mona/kiosk",
+      role: "write",
+      after: "0.102.hubot",
+      limit: 10,
+    });
+    expect(
+      t.repoCalls().flatMap((c) => (c.to === "directory" ? [] : [c.path])),
+    ).toEqual([
+      "/reach/people/by-role?repoId=501&role=write&after=0.102.hubot&limit=10",
+    ]);
+    expect(
+      String(at(more.body, "result", "structuredContent", "withheld")),
+    ).toContain("not who has one through mona");
+  });
+
+  it("repos leaves who may ask to the repository's owner, and asks nothing for a call it can't take", async () => {
+    const w = fakeWorld({
+      reads: answerFor,
+      repo: repoAnswer,
+      tenant: (x) =>
+        x.path.startsWith("/reach/people/")
+          ? {
+              status: 403,
+              body: {
+                type: "forbidden",
+                message:
+                  "Must have push access to view repository collaborators.",
+              },
+            }
+          : {
+              // Whether they read it, asked before they're told why.
+              status: 200,
+              body: {
+                standing: "member",
+                cap: null,
+                membersOnly: null,
+                unasked: [],
+                teams: [],
+                readable: [501],
+              },
+            },
+    });
+    const { token } = w.accounts.person;
+    const r = await callTool(w, token, "repos", { repo: "mona/kiosk" });
+    expect(at(r.body, "result", "isError")).toBe(true);
+    expect(JSON.stringify(r.body)).toContain("Must have push access");
+    const before = w.repoCalls().length;
+    for (const args of [
+      { role: "write" },
+      { repo: "mona/kiosk", role: "boss" },
+      { repo: "mona/kiosk", after: "0.102.hubot" },
+      { repo: "kiosk" },
+    ]) {
+      const bad = await callTool(w, token, "repos", args);
+      expect(at(bad.body, "result", "isError"), JSON.stringify(args)).toBe(
+        true,
+      );
+    }
+    expect(w.repoCalls()).toHaveLength(before);
   });
 
   it("status says it at the agent's home, indexed by the first issue its words name, as the agent reads it", async () => {
@@ -3323,10 +3527,12 @@ describe("the issue tools", () => {
       ["repo", "r501", "GET"],
       ["repo", "r501", "GET"],
       ["repo", "r501", "GET"],
+      // Who was given it, from its owner's home, which is the caller's own.
+      ["tenant", "t101", "GET"],
       ["directory", "", "BATCH"],
       ["inbox", "i101", "POST"],
     ]);
-    expect(w.repoCalls()[6]?.body).toEqual({
+    expect(w.repoCalls()[7]?.body).toEqual({
       subjects: [{ repoId: 501, type: "Issue", number: 7 }],
       // When the page was read: what comes after it stays unread.
       asOf: expect.any(Number) as unknown,
@@ -4027,6 +4233,127 @@ describe("the issue tools", () => {
     expect(at(said, "similar_error")).toMatch(/couldn't be read just now/);
   });
 
+  it("an open issue says who was given it and how each stands, in the words agents has (#1178)", async () => {
+    const NOW = Date.UTC(2026, 11, 29, 8);
+    const scout = (more: object = {}) => ({
+      status: 200,
+      body: {
+        agents: [
+          {
+            accountId: SCOUT,
+            login: "mona/scout",
+            creatorId: 101,
+            retiredAt: null,
+            revokedAt: null,
+            run: {
+              state: "asleep",
+              since: NOW,
+              session: "s1",
+              resting: null,
+              rests: { on: [], until: null, started: null },
+              cause: null,
+              last: null,
+            },
+            asks: null,
+            held: { state: "idle", setBy: 101, idleSince: NOW, claim: null },
+            stop: null,
+            status: null,
+            incident: null,
+            offline: null,
+            machine: null,
+            unavailable: false,
+            creatorLeft: false,
+            spendWithheld: false,
+            statusWithheld: false,
+            ...more,
+          },
+        ],
+      },
+    });
+    const read = async (
+      given: { readonly status: number; readonly body: unknown },
+      args: Readonly<Record<string, unknown>> = {},
+    ) => {
+      const w = fakeWorld({
+        repo: repoAnswer,
+        tenant: (s) =>
+          s.path.startsWith("/agents/listing/given?") ? given : tenantAnswer(s),
+      });
+      const r = await callTool(w, w.accounts.person.token, "issue", {
+        repo: "mona/kiosk",
+        number: 7,
+        ...args,
+      });
+      expect(at(r.body, "result", "isError")).toBeUndefined();
+      const asked = w
+        .repoCalls()
+        .flatMap((c) => (c.to === "directory" ? [] : [c.path]))
+        .filter((p) => p.includes("/listing/given"));
+      return { said: at(r.body, "result", "structuredContent"), asked };
+    };
+    const works = await read(scout({ teamWorks: true }));
+    expect(at(works.said, "agents")).toEqual([
+      {
+        agent: "mona/scout",
+        stands: {
+          says: "stopped for now, while agents it started work",
+          since: new Date(NOW).toISOString(),
+          waits_for_you: false,
+        },
+      },
+    ]);
+    // Said once: how it stands says more than that it's been quiet.
+    expect(at(works.said, "issue", "not_at_work")).toBeUndefined();
+    expect(works.asked).toEqual([
+      "/agents/listing/given?issue=mona%2Fkiosk%237",
+    ]);
+    // With none of its own at work, whoever set its goal is told what to do.
+    const left = await read(scout({ teamWorks: false }));
+    expect(at(left.said, "agents", 0, "stands", "waits_for_you")).toBe(true);
+    expect(at(left.said, "agents", 0, "stands", "says")).toMatch(
+      /`answer_goal`; or `send`, and it goes on$/,
+    );
+    // Whoever may know it's on this and not what it says hears the first alone.
+    // A token that reads what anybody may of it, and not its goal, is told neither that it withholds anything.
+    for (const less of [
+      { spendWithheld: true },
+      { statusWithheld: true },
+      {},
+    ]) {
+      const unsaid = await read(scout({ held: null, ...less }));
+      expect(at(unsaid.said, "agents")).toEqual([{ agent: "mona/scout" }]);
+      expect(at(unsaid.said, "issue", "not_at_work")).toEqual([
+        { agent: "mona/scout", quiet_days: 4 },
+      ]);
+    }
+    // Outside that home there's nobody to tell of; one that doesn't answer isn't nobody.
+    const outside = await read({ status: 403, body: { message: "Forbidden" } });
+    expect(at(outside.said, "agents")).toBeUndefined();
+    expect(at(outside.said, "agents_error")).toBeUndefined();
+    const down = await read({ status: 503, body: { message: "down" } });
+    expect(at(down.said, "agents_error")).toMatch(/couldn't be read just now/);
+    // One home that doesn't answer doesn't hide what the other said.
+    const half = fakeWorld({
+      repo: repoAnswer,
+      tenant: (s) =>
+        !s.path.startsWith("/agents/listing/given?")
+          ? tenantAnswer(s)
+          : s.name === "t101"
+            ? { status: 503, body: { message: "down" } }
+            : scout(),
+    });
+    const other = await callTool(half, half.accounts.person.token, "issue", {
+      // Another owner's, so the caller's own home is asked beside theirs.
+      repo: "hubot/kiosk",
+      number: 7,
+    });
+    const partly = at(other.body, "result", "structuredContent");
+    expect(at(partly, "agents", 0, "agent")).toBe("mona/scout");
+    expect(at(partly, "agents_error")).toMatch(/couldn't be read just now/);
+    // A later part of it asks for none of this.
+    expect((await read(scout(), { from: 1 })).asked).toEqual([]);
+  });
+
   it("an open issue names its agents that have been quiet for days, and issues lists just those (#907)", async () => {
     const w = fakeWorld({ repo: repoAnswer });
     const quiet = [{ agent: "mona/scout", quiet_days: 4 }];
@@ -4441,83 +4768,51 @@ describe("the issue tools", () => {
       asks: undefined,
     });
     expect(JSON.stringify(at(unmarked.body, "result", "content"))).toContain(
-      "If you can't, ask it again with asks: true",
+      "ask it again with asks: true",
     );
   });
 
-  it("comment and send tell an agent whose goal is done how to ask, whatever its words end in, and one still at work nothing (githost#1129)", async () => {
-    const NEEDS = "@mona, what I need from you:\n\n1. Pick a host.";
-    const open = goalAnswer({ path: "/goal" } as Sent);
-    const { goal } = open;
-    if (goal === null) throw new Error("no goal");
-    const says_done = { ...open, goal: { ...goal, state: "says_done" } };
-    const done = {
-      ...open,
-      goal: null,
-      met: { sentence: goal.sentence, issue: null },
-    };
+  it("an agent's unmarked words to a person: comment and send say how to ask, whatever they end in and however its goal stands (githost#1118)", async () => {
     const says = async (
-      answer: object | undefined,
       tool: "comment" | "send",
-      more: Record<string, unknown> = {},
+      words: string,
+      asks?: boolean,
       who: "agent" | "person" = "agent",
+      to = "mona",
     ) => {
       const w = fakeWorld({
         repo: repoAnswer,
         inbox: answerFor,
-        account: (s) =>
-          s.path !== "/goal"
-            ? accountAnswer(s)
-            : answer === undefined
-              ? { status: 503, body: { type: "unavailable", message: "no" } }
-              : { status: 200, body: answer },
+        account: accountAnswer,
       });
       const r = await callTool(w, w.accounts[who].token, tool, {
         ...(tool === "comment"
-          ? { repo: "mona/kiosk", number: 7, markdown: NEEDS }
-          : { to: "mona", text: NEEDS }),
-        ...more,
+          ? { repo: "mona/kiosk", number: 7, markdown: words }
+          : { to, text: words }),
+        ...(asks === undefined ? {} : { asks }),
       });
       expect(at(r.body, "result", "isError")).toBeUndefined();
-      return {
-        says: String(at(r.body, "result", "structuredContent", "says")),
-        read: w.repoCalls().filter((c) => c.path === "/goal").length,
-      };
+      // Its goal isn't read for it.
+      expect(w.repoCalls().filter((c) => c.path === "/goal")).toEqual([]);
+      return String(at(r.body, "result", "structuredContent", "says"));
     };
-    const told = {
-      says: expect.stringContaining(
-        ". If you only told them something, there's nothing to do. If you need them to do or decide something, ask for that again with asks: true",
-      ) as unknown,
-      read: 1,
-    };
+    const needs = "@mona, here's how it stands. Tell me where you want it.";
     for (const tool of ["comment", "send"] as const) {
-      const plain = tool === "comment" ? "commented" : "sent to mona";
-      expect(await says(says_done, tool)).toEqual(told);
-      expect(await says(done, tool)).toEqual(told);
-      // At work, or never given a goal, it hears nothing; nor when its goal can't be read, and its words are there.
-      expect(await says(open, tool)).toEqual({ says: plain, read: 1 });
-      expect(await says({ ...open, goal: null }, tool)).toEqual({
-        says: plain,
-        read: 1,
-      });
-      expect((await says(undefined, tool)).says).toBe(plain);
-      // Its goal isn't read for a person's words, for a question it marked, or for one it's told of anyway.
-      expect((await says(says_done, tool, {}, "person")).read).toBe(0);
-      expect((await says(says_done, tool, { asks: true })).read).toBe(0);
-      const asked = { markdown: "@mona, which host?", text: "Which host?" };
-      const { [tool === "comment" ? "markdown" : "text"]: words } = asked;
-      const question = await says(says_done, tool, {
-        [tool === "comment" ? "markdown" : "text"]: words,
-      });
-      expect(question.read).toBe(0);
-      expect(question.says).toContain("If you can go on without their answer");
+      const told = await says(tool, needs);
+      expect(told).toMatch(/\. If you only told them .*nothing to do\. /);
+      expect(told).toContain("ask for that again with asks: true");
+      const question = await says(tool, "@mona, which host?");
+      expect(question).toContain("If their answer would change your work");
+      expect(question).not.toContain("nothing to do");
+      // One it marked, or a person's words.
+      expect(await says(tool, needs, true)).not.toContain("If you only told");
+      expect(await says(tool, needs, undefined, "person")).not.toContain(
+        "asks: true",
+      );
     }
     // Nobody named, or only an agent: nobody's list is in question.
-    for (const more of [{ markdown: "Done." }, { markdown: "@mona/scout, go" }])
-      expect(await says(says_done, "comment", more)).toEqual({
-        says: "commented",
-        read: 0,
-      });
+    for (const words of ["Done.", "@mona/scout, go"])
+      expect(await says("comment", words)).toBe("commented");
   });
 
   it("an agent that asks for a key in words is told where it goes, and a person isn't (githost#1111)", async () => {
@@ -9079,12 +9374,14 @@ describe("send", () => {
       return String(at(sent.body, "result", "structuredContent", "says"));
     };
     expect(await saysOf("mona", "Feet or meters?")).toContain(
-      "If you can go on without their answer, there's nothing to do",
+      "If their answer would change your work, ask it again",
     );
     expect(await saysOf("mona/scout", "Feet or meters?")).toBe(
       "sent to mona/scout",
     );
-    expect(await saysOf("mona", "I used meters.")).toBe("sent to mona");
+    expect(await saysOf("mona", "I used meters.")).toMatch(
+      /^sent to mona\. If you only told them /,
+    );
     // Taken back, the answer says so too (githost#886).
     const gone = fakeWorld({ inbox: answerFor });
     const back = await callTool(gone, gone.accounts.agent.token, "send", {
@@ -9193,7 +9490,9 @@ describe("send", () => {
     silent = false;
     const again = await send({ sent_id: sentId });
     expect(at(again.body, "result", "structuredContent")).toMatchObject({
-      says: "sent to hubot, mona/scout. mona/scout had it from the first time, so nothing was sent there now",
+      says: expect.stringContaining(
+        "sent to hubot, mona/scout. mona/scout had it from the first time, so nothing was sent there now",
+      ) as unknown,
       refused: [],
     });
     expect(
@@ -9220,8 +9519,8 @@ describe("send", () => {
       to: "mona",
       text: "stuck: I can't push",
     });
-    expect(at(r.body, "result", "structuredContent", "says")).toBe(
-      "sent to mona. On your fine-grained token you may message only your person and the agents above you; each message says so",
+    expect(at(r.body, "result", "structuredContent", "says")).toMatch(
+      "On your fine-grained token you may message only your person and the agents above you; each message says so",
     );
   });
 

@@ -3,13 +3,14 @@
 // repository's view (GET /) and its refs (GET /refs); RepoService answers the code reads
 // (POST /code/:action) in the engine's shapes. A caller with no seal is refused the view as repo
 // refuses a private repository (404). Its types are stripped before Miniflare loads it, so it
-// imports nothing but the runtime and types.
+// imports nothing but the runtime, types and the page beside it (repo-worker.ts).
 import type * as Audit from "@githost/lib/audit";
+import { breakoutPage } from "./breakout-page.ts";
 import type * as Inbox from "@githost/repo/inbox";
 import type { Listing, Usage } from "@githost/repo/tenant";
 
 const H = 3600_000;
-/** An agent's id, as the directory tells one (its isAgentId): nothing can be imported here but types. */
+/** An agent's id, as the directory tells one (its isAgentId): nothing of githost's can be imported here but types. */
 const isAgentId = (id: number): boolean => id >= 2 ** 30;
 const NO_REACTIONS = {
   "+1": 0,
@@ -970,7 +971,14 @@ const LFS_REMOVED = "0badf11e".repeat(8);
 const LFS_HERE = "5e0c91b3".repeat(8);
 
 function blob(p: Record<string, unknown>): Response {
-  const site = SITE_FILES[typeof p.path === "string" ? p.path : ""];
+  const path = typeof p.path === "string" ? p.path : "";
+  // A page that tries to break out, by the port it calls and the tries it leaves out (page-wall.ts).
+  const [, calls, without = ""] =
+    /^breakout-(\d+)((?:-[a-z]+)*)\.html$/.exec(path) ?? [];
+  const site =
+    calls === undefined
+      ? SITE_FILES[path]
+      : breakoutPage(Number(calls), without.split("-").slice(1));
   if (site !== undefined)
     return new Response(site, {
       headers: {
@@ -2511,6 +2519,13 @@ const ciJobs = [
     needs: ["build"],
     conclusion: "failure",
     steps: [step(1, "Check out", "success"), step(2, "Run tests", "failure")],
+    output: {
+      title: null,
+      summary: null,
+      text: null,
+      annotations: 9,
+      annotationsDropped: 0,
+    },
   }),
 ];
 
@@ -2810,6 +2825,38 @@ function ciAnswer(url: URL): Response | undefined {
       dropped: 0,
     });
   }
+  // The failed job's: seven warnings at a file's lines, then what the runner says of the whole job, which had more than
+  // a page's worth (total).
+  if (p === "/ci/checks/22/annotations")
+    return json({
+      items: [
+        ...Array.from({ length: 7 }, (_, i) => ({
+          ...ciLintNote,
+          checkId: 22,
+          annotationId: i + 1,
+          startLine: i + 1,
+          endLine: i + 1,
+          title: null,
+          message: `unused import ${String(i + 1)}`,
+        })),
+        {
+          ...ciLintNote,
+          checkId: 22,
+          annotationId: 8,
+          path: ".github",
+          startLine: 1,
+          endLine: 1,
+          title: null,
+          message:
+            "This job reads secrets that have no value here: DEPLOY_KEY. Set them again: " +
+            `${ciBilling === "" ? "" : new URL(ciBilling).origin}/acceptance/atlas/settings/secrets/actions`,
+        },
+      ],
+      next: null,
+      headOid: CI_HEAD,
+      total: 9,
+      dropped: 0,
+    });
   const job = /^\/ci\/(jobs|checks)\/(\d+)$/.exec(p);
   if (job !== null) {
     const id = Number(job[2]);

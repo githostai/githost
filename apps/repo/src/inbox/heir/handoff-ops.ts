@@ -8,6 +8,7 @@
 // sender may message the heir, or it stays. What stays behind: what only concerned the agent
 // (inbox-addressed.ts), what it had muted, and what its heir did themselves.
 import { failureLine } from "@githost/lib/failure-line";
+import { isOverMessage } from "@githost/lib/inbound";
 import type * as Queue from "@githost/lib/queue";
 import { PRIORITY_BACKGROUND } from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -127,6 +128,8 @@ function deliveriesOf(
     subject === undefined ||
     // githost's word that the person closed the retired agent's own question: whoever stands in never asked it.
     subject.closed === true ||
+    // Nor asked the agent this says has stopped.
+    isOverMessage(subject.id) ||
     // The heir's own doing, all of it: they know.
     (by.length > 0 && by.every((id) => id === heirId)) ||
     MutesSql.isMuted(context.sql, row.key, row.repoId, t)

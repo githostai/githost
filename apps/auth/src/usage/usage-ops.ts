@@ -21,6 +21,7 @@ import * as Budget from "../budget/budget.ts";
 import * as Ledger from "../budget/ledger.ts";
 import * as LedgerSql from "../budget/ledger-sql.ts";
 import * as RunnerOps from "../runner/runner-ops.ts";
+import * as AskerOps from "../goal/asker-ops.ts";
 import * as Session from "../session/session.ts";
 import * as SessionOps from "../session/session-ops.ts";
 import { readingOf } from "../session/reading.ts";
@@ -355,6 +356,8 @@ function noteTurn(
       SessionOps.activityMoved(context, ref, turn.state, now);
     else if (written === "again" && turn.state === "idle")
       SessionOps.restsMoved(context, ref);
+    if (written !== "not" && turn.state === "idle")
+      AskerOps.mayBeOver(context, now);
     if (turn.answered) {
       SessionOps.turnRan(context, ref, turn.at);
       TimerOps.answered(context);
@@ -712,6 +715,7 @@ export {
   getDays,
   getGoals,
   modelOf,
+  noteTurn,
   parseClaudeUsed,
   parseUsageBody,
   reportUsage,

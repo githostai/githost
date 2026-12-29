@@ -6008,6 +6008,35 @@ describe("what agents said, over HTTP", () => {
       undefined,
     ]);
     expect((await changesOf(WRITER, ""))(5)).toBeUndefined();
+    // Of an approved one, whether it can be merged now, where that was asked (githost#1197).
+    await runInDurableObject(stub, (_i: unknown, state: DurableObjectState) => {
+      state.storage.sql.exec(
+        "UPDATE pulls SET decision = 'approved', merged_at = NULL WHERE number = 7",
+      );
+    });
+    const states = await issuesOf(WRITER);
+    expect([states(5)?.mergeState, states(7)?.mergeState]).toEqual([
+      undefined,
+      "unknown",
+    ]);
+    expect((await issuesOf(WRITER, ""))(7)?.mergeState).toBeUndefined();
+    // And where it is, with when the caller last wrote there and nobody else.
+    expect(states(5)?.mergeOf).toBeUndefined();
+    expect(states(7)?.mergeOf).toMatchObject({ base: "main" });
+    expect(states(7)?.mergeOf?.wroteByYou).toBeUndefined();
+    await runInDurableObject(stub, (_i: unknown, state: DurableObjectState) => {
+      for (const [id, who, at] of [
+        [990_001, WRITER, 4000],
+        [990_002, OWNER, 5000],
+      ] as const)
+        state.storage.sql.exec(
+          "INSERT INTO issue_comments (comment_id, number, author_id, author_relation, body, created_at) VALUES (?, 7, ?, 'MEMBER', 'Thank you!', ?)",
+          id,
+          who,
+          at,
+        );
+    });
+    expect((await issuesOf(WRITER))(7)?.mergeOf?.wroteByYou).toBe(4000);
     const most = declared(SAID_ROUTES, "GET", "/statuses/issues");
     const plain = await ownRowsOf(stub, () => ask(WRITER, ""));
     console.log("LEFT ROWS", JSON.stringify({ used, plain, most }));

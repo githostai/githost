@@ -127,6 +127,8 @@ interface InboundWakeWrote {
   readonly covers?: number | undefined;
   /** They closed what the agent had asked them, and wrote nothing: its wait is over, and nobody wrote back (githost#1089). */
   readonly closed?: true | undefined;
+  /** To the agent itself: a message, or a comment that names it or came with its assignment. It may be asking (githost#1198). */
+  readonly named?: true | undefined;
 }
 
 /** What a message says it answers, where it says. */
@@ -940,6 +942,7 @@ const isWakeWrote = (v: unknown): v is readonly InboundWakeWrote[] =>
       (w["answers"] === undefined || typeof w["answers"] === "string") &&
       (w["covers"] === undefined || w["covers"] === 0 || isTime(w["covers"])) &&
       (w["closed"] === undefined || w["closed"] === true) &&
+      (w["named"] === undefined || w["named"] === true) &&
       (w["on"] === null ||
         (isRecord(w["on"]) &&
           isId(w["on"]["repoId"]) &&
@@ -1761,6 +1764,20 @@ export type {
  */
 export const goalMessageId = (agent: number, at: number): string =>
   `goal-${String(agent)}-${String(at).padStart(15, "0")}`;
+
+const OVER = "over-";
+
+/** The id of what githost tells an agent of another it wrote to, which stopped at `at` (githost#1198). */
+export const overMessageId = (agent: number, at: number): string =>
+  `${OVER}${String(agent)}-${String(at).padStart(15, "0")}`;
+
+/** Whether a message is such a one: githost's own word to that agent alone, so it's no question, and nobody's who stands in for it. */
+export const isOverMessage = (id: string | undefined): boolean =>
+  id?.startsWith(OVER) === true;
+
+/** Whether githost itself wrote a message to an agent of another's work: its goal, or that it stopped. */
+export const isOwnNews = (id: string | undefined): boolean =>
+  isOverMessage(id) || id?.startsWith("goal-") === true;
 
 const SAYS_DONE = " says its goal is done: ";
 

@@ -43,6 +43,8 @@ export interface WaitInput {
   checks?: ChecksState | null | undefined;
   /** The viewer's name, signed in. */
   me: string | undefined;
+  /** Whose repository it's in, by login, as the address may spell it: approved, it's as much theirs to merge as its approvers', as Home says (githost#1197). */
+  repoOwner?: string | undefined;
   /** The viewer may review in its repository. */
   canReview: boolean;
   /** Whose it is where its author is gone (cant-act.ts). */
@@ -170,7 +172,11 @@ export function waitOf(p: WaitInput): Wait | null {
       mine: false,
       check: null,
     };
-  if (w.kind === "merger" && me !== undefined && w.logins.includes(me))
+  if (
+    w.kind === "merger" &&
+    me !== undefined &&
+    (w.logins.includes(me) || me.toLowerCase() === p.repoOwner?.toLowerCase())
+  )
     return {
       text: "You can merge",
       tone: "merger",

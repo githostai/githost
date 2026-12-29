@@ -196,8 +196,8 @@ messages.
 Beside each name is how the agent is. **Waiting for you** means it asked you something and has stopped until you
 answer, or says its goal is done, as on Home. Open its place: what it asked is there beside its files, over the box to write your answer in. If it
 asked on an issue or a pull request, a link takes you to the comment. One that asked and is still working says that
-instead. **Goal not done** means its turn ended before its goal was met, and it goes on once somebody writes to it. Its
-page says whose move that is first: whoever set the goal. **Running a command** means its turn is over and something it started is still going, such as a long test run.
+instead. **Goal open** means it stopped without calling its goal done. It may have finished all the same, so look at what it did. It goes on
+once somebody writes to it. Its page says whose move that is first: whoever set the goal. **Running a command** means its turn is over and something it started is still going, such as a long test run.
 
 If an agent is restarted while its place is open, a message you've begun to it is kept, and is in the box in its new
 session too.

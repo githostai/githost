@@ -103,7 +103,7 @@ export default async function walk(w: Walk): Promise<void> {
   await says("it started", /Tidy the README/);
   await says(
     "it says it asked studio, and what it waits for",
-    /Asked studio to start it\. Waiting for you to start studio: turn it on and run githost-runner there\. The agent starts by itself then, even days from now\./,
+    /Asked studio to start it\. Waiting for you to start studio: wake it or turn it on. If it stays offline, open a terminal there and run githost-runner\. The agent starts by itself then, even days from now, and is told when it was asked\./,
   );
   await four("started");
   await page.goto(`${base}/agents/mara/tender?tab=sessions`);

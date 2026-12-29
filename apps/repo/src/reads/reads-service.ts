@@ -1226,6 +1226,12 @@ async function named(
                       ...(x.changesByYou === undefined
                         ? {}
                         : { changesByYou: x.changesByYou }),
+                      ...(x.mergeState === undefined
+                        ? {}
+                        : { mergeState: x.mergeState }),
+                      ...(x.mergeOf === undefined
+                        ? {}
+                        : { mergeOf: x.mergeOf }),
                       ...(x.left === undefined ? {} : { left: x.left }),
                     },
                   ];

@@ -336,6 +336,8 @@ interface NamedAnswer {
     readonly landed?: NamedLanded | undefined;
     readonly mergedByYou?: boolean | undefined;
     readonly changesByYou?: number | undefined;
+    readonly mergeState?: Said.IssueNow["mergeState"];
+    readonly mergeOf?: Said.IssueNow["mergeOf"];
     readonly left?: Said.IssueNow["left"];
   }[];
   /** In a repository the reader reads, and not looked up: past MAX_NAMED_REPOS, or it didn't answer. */

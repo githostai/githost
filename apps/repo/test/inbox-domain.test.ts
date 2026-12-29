@@ -67,7 +67,11 @@ import { acting, withCollab } from "./fixtures/collab-world.ts";
 import { addAccount } from "./directory.ts";
 import type { D1Like } from "@githost/directory/d1";
 import { answersFor, JOB_ID, MODS_ID, reads } from "@githost/directory/read";
-import { goalMessageId, isWakeQueueMessage } from "@githost/lib/inbound";
+import {
+  goalMessageId,
+  isWakeQueueMessage,
+  overMessageId,
+} from "@githost/lib/inbound";
 import { noStanding } from "../src/tenant/reach/agent-standing.ts";
 import * as HeldOps from "../src/inbox/held/held-ops.ts";
 import { TEST_KEYS } from "./keys.ts";
@@ -7394,6 +7398,41 @@ describe("the agents' channel and the wake", () => {
     expect(said()).toHaveLength(1);
   });
 
+  it("wakes an agent that said it's done when its change comes to conflict, and not where that's over before it's told (githost#1197)", async () => {
+    const conflicts = (event: string, base: string, v: number) =>
+      delivery(7, {
+        event,
+        subject: {
+          type: "PullRequest",
+          number: 7,
+          title: "Tides",
+          url: "/repos/" + String(REPOS.personRepo) + "/pulls/7",
+        },
+        actor: null,
+        reason: base === "" ? null : "merge_conflict",
+        ...(base === "" ? { quiet: true, involved: null } : {}),
+        state: { v, now: { conflict: base }, was: { conflict: "" } },
+      });
+    const sleeps = async (): Promise<string> => {
+      const name = await fresh("agent");
+      await ok(name, "POST", "/asleep", auth("asleep"), {
+        sessionId: "s-1",
+        at: 0,
+      });
+      return name;
+    };
+    const told = await sleeps();
+    await deliver(told, conflicts("c1", "main", 5));
+    await settle(told, 2 * 60_000);
+    expect(said()).toMatchObject([{ kind: "wake", agentId: A.agent }]);
+    fake.wakes.length = 0;
+    const over = await sleeps();
+    await deliver(over, conflicts("c2", "main", 5));
+    await deliver(over, conflicts("c3", "", 6));
+    await settle(over, 2 * 60_000);
+    expect(said()).toEqual([]);
+  });
+
   it("wakes a session that sleeps again without listening on the backoff, never at once", async () => {
     const name = await fresh("agent");
     const first = await openChannel(name);
@@ -9123,9 +9162,12 @@ describe("a retired agent", () => {
       });
     // As tenant/waiting names it: not a message's id, which the heir's Inbox refused (400) on 73.
     await deliver(agent, said("closed-m-" + String(A.agent) + "-7-q1", true));
+    // Nor that an agent it had asked has stopped, before it retired or since (githost#1198).
+    await deliver(agent, said(overMessageId(other, 1), false));
     await deliver(agent, said("b1", false));
     await retire(agent);
     await runQueue(agent);
+    await deliver(agent, said(overMessageId(other, 2), false));
     await settle(agent);
     await settle(heir);
     const got = (await threadsOf(heir, "person")).threads;
@@ -11845,6 +11887,14 @@ describe("what's ready (GET /ready)", () => {
     await deliver(name, answers(11));
     const first = { at: T0 + 11_000, answered: true };
     expect(await over(), "at 1").toEqual(first);
+    // Named as an issue, as what an agent waits on has it, it's the same one, and answers by that name.
+    const { asked } = (await ok(
+      name,
+      "GET",
+      `/asked?on=${String(REPOS.personRepo)}.Issue.1`,
+      as("person"),
+    )) as Inbox.AskedAnswer;
+    expect(asked).toMatchObject([{ type: "Issue", number: 1, over: first }]);
     // The second agent's waits, asked since; the first's was answered all the same.
     await deliver(name, asks(12, A.orgAgent));
     expect(await over(), "at 2").toEqual(first);

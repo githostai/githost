@@ -122,6 +122,7 @@ function stands(a: LedAgent, askedAt: number): CameOf {
   // Inbox knows (led.ts ledAsLeft), so it isn't among those that wait for them (githost#1160).
   if (a.rests !== null && a.wroteBack?.answered !== undefined)
     return a.wroteBack.answered ? CAME.answered : CAME.closed;
+  if (a.rests?.calledOff === true) return CAME.calledOff;
   if (a.rests !== null)
     return a.rests.happened
       ? a.team === "working"

@@ -15,10 +15,12 @@ import {
   heldAsk,
   idleForYou,
   idleSince,
+  openForYou,
   waitsOnYou,
   byDay,
   mentionOf,
   spokeAt,
+  type HeldGoal,
   type Spoke,
   unheardYet,
   whenRead,
@@ -469,8 +471,8 @@ void test("heldAsk: a start held on the viewer's codespace or computer, in heldW
   assert.equal(heldAsk(held("codespace", "sandbox"), 7)?.at, null);
   assert.deepEqual(heldAsk(held("computer", "offline"), 7), {
     head: "Waiting for you to start garden",
-    line: "Waiting for you to start garden: turn it on and run githost-runner there. The agent starts by itself if garden connects within 15 minutes. After that, start it again.",
-    at: { href: "/settings/runners", label: "Open garden" },
+    line: "Waiting for you to start garden: wake it or turn it on. If it stays offline, open a terminal there and run githost-runner. The agent starts by itself if garden connects within 15 minutes. After that, start it again.",
+    at: { href: "/settings/runners?named=garden", label: "Open garden" },
     lasts: false,
   });
   // Asked for by its person, it waits however long that takes, and can be called off (githost/githost#1156).
@@ -484,14 +486,14 @@ void test("heldAsk: a start held on the viewer's codespace or computer, in heldW
     lasts: true,
   } as const;
   assert.partialDeepStrictEqual(heldAsk({ asks: lasting, asleep: false }, 7), {
-    line: "Waiting for you to start garden: turn it on and run githost-runner there. The agent starts by itself then, even days from now.",
+    line: "Waiting for you to start garden: wake it or turn it on. If it stays offline, open a terminal there and run githost-runner. The agent starts by itself then, even days from now, and is told when it was asked.",
     lasts: true,
   });
   // Asleep there, its wake is what waits, and no wake gives up after 15 minutes (githost#932).
   assert.deepEqual(heldAsk(held("computer", "offline", true), 7), {
     head: "Waiting for you to start garden",
-    line: "Waiting for you to start garden: turn it on and run githost-runner there. The agent carries on by itself then.",
-    at: { href: "/settings/runners", label: "Open garden" },
+    line: "Waiting for you to start garden: wake it or turn it on. If it stays offline, open a terminal there and run githost-runner. The agent carries on by itself then.",
+    at: { href: "/settings/runners?named=garden", label: "Open garden" },
     lasts: false,
   });
   // Words it said aren't a held start.
@@ -671,6 +673,15 @@ void test("idleForYou: stopped with a goal the viewer set not done, for as long 
   assert.equal(idleForYou(a, "ada"), null);
   assert.equal(idleForYou(a, null), null);
   assert.equal(idleSince(a), 8);
+  // Done and Not yet are for whoever set it, where they may answer it (githost#1199).
+  const open = (viewer: string | null, over: Partial<HeldGoal> = {}) =>
+    a.goal !== null && openForYou({ ...a.goal, ...over }, viewer);
+  assert.equal(open("mara"), true);
+  assert.equal(open("ada"), false);
+  assert.equal(open(null), false);
+  assert.equal(open("mara", { teamWorks: true }), false);
+  assert.equal(open("mara", { mayCall: false }), false);
+  assert.equal(open("mara", { state: "working", idleSince: null }), false);
   // Agents under it are at work: it may only be waiting for them, and asks nothing of whoever set its goal (githost#1130).
   const leads: Spoke = {
     ...a,

@@ -1656,6 +1656,8 @@ function changeFor(
       return { kind: "reviewed", verdict: "changes_requested" };
     case "reviewed":
       return { kind: "reviewed", verdict: "commented" };
+    case "conflict":
+      return { kind: "conflict", base: to };
     case "merge_off:auto_merge":
       return { kind: "merge_off", what: "auto_merge", by: to };
     case "merge_off:queue":
@@ -1785,6 +1787,12 @@ function say(c: Inbox.Change): string {
       return "now merges into " + c.to;
     case "reviewed":
       return VERDICT[c.verdict];
+    case "conflict":
+      return (
+        "it can't be merged: it conflicts with " +
+        c.base +
+        ". Nobody else mends that: bring your branch up to date with it"
+      );
     case "merge_off":
       return c.what === "auto_merge"
         ? "auto-merge turned off when " + c.by + " stopped you"

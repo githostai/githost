@@ -240,6 +240,9 @@ type GithubPage<T> =
 type GithubSend = (
   url: string,
   init: {
+    /** Absent: GET. */
+    readonly method?: "POST";
+    readonly body?: string;
     readonly headers: Readonly<Record<string, string>>;
     readonly redirect: "manual";
     readonly signal: AbortSignal;
@@ -694,6 +697,8 @@ async function ask(
   url: string,
   token: string | null,
   now: number,
+  /** What to POST; without it, a GET. */
+  post?: string,
 ): Promise<
   | { readonly kind: "answer"; readonly res: GithubAnswer }
   | Exclude<GithubPage<never>, { readonly kind: "page" }>
@@ -701,6 +706,7 @@ async function ask(
   let res: GithubAnswer;
   try {
     res = await send(url, {
+      ...(post === undefined ? {} : { method: "POST", body: post }),
       headers: {
         accept: "application/vnd.github+json",
         "x-github-api-version": "2022-11-28",
@@ -765,6 +771,94 @@ async function readPage<L extends GithubList>(
   const all: readonly unknown[] = page;
   const items = all.map(READERS[list]).filter(present);
   return { kind: "page", items, unread: all.length - items.length, next };
+}
+
+/** The conversation of a pull request that was resolved: its first comment there, and who did, null for an account that's gone. */
+interface GithubResolved {
+  readonly comment: number;
+  readonly by: GithubPerson | null;
+}
+
+/** The most conversations of one pull request GitHub gives at once. */
+const MOST_THREADS = 100;
+/** Asked for beyond those here: one whose first comments were deleted there may still count. */
+const SPARE_THREADS = 5;
+
+/** GitHub's ids of comments are past what a GraphQL Int holds, so they come as text. */
+const bigIdOf = (v: unknown): number | null =>
+  typeof v === "string" && /^\d{1,16}$/.test(v) ? idOf(Number(v)) : idOf(v);
+
+/** A thread of a GraphQL answer, where it was resolved. */
+function resolvedOf(v: unknown): GithubResolved | null {
+  if (at(v, "isResolved") !== true) return null;
+  const [first] = listOf(at(at(v, "comments"), "nodes"));
+  const comment = bigIdOf(at(first, "fullDatabaseId"));
+  const by = at(v, "resolvedBy");
+  return comment === null
+    ? null
+    : {
+        comment,
+        by: personOf({ id: at(by, "databaseId"), login: at(by, "login") }),
+      };
+}
+
+/** Which conversations of `pulls` were resolved, in one GraphQL question, which GitHub answers only to a token. One call. */
+async function readThreads(
+  send: GithubSend,
+  { owner, name }: GithubRepository,
+  token: string,
+  pulls: readonly { readonly number: number; readonly threads: number }[],
+  now: number,
+): Promise<
+  | { readonly kind: "threads"; readonly resolved: readonly GithubResolved[] }
+  | Exclude<GithubPage<never>, { readonly kind: "page" }>
+> {
+  const asked = pulls.map(
+    ({ number, threads }) =>
+      `p${String(number)}: pullRequest(number: ${String(number)}) { reviewThreads(first: ${String(Math.min(MOST_THREADS, threads + SPARE_THREADS))}) { nodes { isResolved resolvedBy { login databaseId } comments(first: 1) { nodes { fullDatabaseId } } } } }`,
+  );
+  const got = await ask(
+    send,
+    `${API}/graphql`,
+    token,
+    now,
+    JSON.stringify({
+      query: `query ($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { ${asked.join(" ")} } }`,
+      variables: { owner, name },
+    }),
+  );
+  if (got.kind !== "answer") return got;
+  let said: unknown;
+  try {
+    const text = await textWithin(got.res, MAX_PAGE_BYTES, {
+      status: 413,
+      type: "too-large",
+      message: "GitHub's page is too large",
+    });
+    said = text === null ? null : JSON.parse(text);
+  } catch (e) {
+    return e instanceof HttpError || e instanceof SyntaxError
+      ? { kind: "refused", why: "unreadable" }
+      : { kind: "wait", at: now + PAUSE_MS, limited: false };
+  }
+  // GraphQL says it's past its limit in a 200.
+  const errors = listOf(at(said, "errors"));
+  if (errors.some((e) => at(e, "type") === "RATE_LIMITED")) {
+    const until = limitedUntil(got.res, now) ?? now + PAUSE_MS;
+    return {
+      kind: "wait",
+      at: Math.min(until, now + MAX_WAIT_MS),
+      limited: true,
+    };
+  }
+  const there = at(at(said, "data"), "repository");
+  if (typeof there !== "object" || there === null)
+    return { kind: "refused", why: "unreadable" };
+  // One deleted there since is null, and says nothing.
+  const threads = pulls.flatMap(({ number }) =>
+    listOf(at(at(at(there, `p${String(number)}`), "reviewThreads"), "nodes")),
+  );
+  return { kind: "threads", resolved: threads.map(resolvedOf).filter(present) };
 }
 
 /**
@@ -1031,6 +1125,8 @@ export {
   nextOf,
   readAbout,
   readLatest,
+  readThreads,
+  MOST_THREADS,
   readLook,
   readPage,
   readProtected,

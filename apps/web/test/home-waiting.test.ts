@@ -1,5 +1,6 @@
 // Home's Waiting for you (lib/home/waiting.ts, githost/githost#388): one list of what stands still until the reader does
 // something, whoever waits, those who have stopped for it first; and what they've answered already isn't in it.
+import type { Mend } from "../src/lib/home/led.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { goalSaidDone } from "@githost/lib/inbound";
@@ -1109,6 +1110,18 @@ void test("a start that waits for the reader's computer can be called off, and i
   );
   assert.deepEqual(stillWaiting(rows, page, closedAt + 1000), []);
   assert.deepEqual(stillWaiting(rows, page, closedAt + HOUR), rows);
+  // Its own row hears first that it's called off, and the list of what waits for them a moment later: it isn't said to wait.
+  const later = (now: Pick<Led, "ask" | "asksYou">) =>
+    waitingOf(
+      from({
+        led: [led("mara/night-build", now)],
+        needs: needs(
+          asks("mara/night-build", { why: "computer", asked_on: null }),
+        ),
+      }),
+    ).length;
+  assert.equal(later({ ask: null, asksYou: null }), 0);
+  assert.equal(later({ ask: ask(true), asksYou: T0 }), 1);
 });
 
 void test("a title that ends a sentence itself gets no second period (githost#388)", () => {
@@ -1116,6 +1129,171 @@ void test("a title that ends a sentence itself gets no second period (githost#38
   assert.equal(endOf("acceptance/atlas#4"), ".");
   assert.equal(endOf("A page where neighbors reserve seats."), "");
   assert.equal(endOf("Which format should the export use?"), "");
+});
+
+void test("an approved change that only waits for the reader's Merge says so, whoever's agent made it (githost#1197)", () => {
+  const change = {
+    accountId: 9,
+    approvers: [8],
+    repoId: 5,
+    repo: "mara/tides",
+    number: 2,
+    title: "The café is closed on Monday",
+    since: T0,
+    who: "oss/helper",
+    by: ["oss/lead"],
+  };
+  const [row, ...more] = waitingOf(from({ toMerge: [change] }));
+  assert.deepEqual(more, []);
+  assert.equal(row?.who, "oss/helper");
+  assert.equal(row.words, "Ready for you to merge:");
+  assert.deepEqual(row.on, {
+    title: "The café is closed on Monday",
+    href: "/mara/tides/pull/2",
+  });
+  assert.equal(row.then, "approved by oss/lead");
+  assert.deepEqual(row.act, {
+    label: "Look and merge",
+    href: "/mara/tides/pull/2",
+  });
+  assert.equal(row.closes, undefined);
+  assert.equal(briefOf(row).says, "has a change ready for you to merge");
+  // Their own agents go by their own names, and they by "you".
+  const [own] = waitingOf(
+    from({ toMerge: [{ ...change, by: ["mara", "mara/lead"] }] }),
+  );
+  assert.equal(own?.then, "approved by you and lead");
+  // Asked for their review of it too, it's one row.
+  assert.deepEqual(
+    keys({
+      toMerge: [change],
+      ready: [
+        line("review", { who: "mara/ebb", href: "/mara/tides/pull/2/files" }),
+      ],
+    }),
+    ["review /mara/tides/pull/2/files"],
+  );
+  // Given as what shows that its lead is done, it's in the lead's row, with both ways on.
+  const done = waitingOf(
+    from({
+      toMerge: [{ ...change, who: "mara/hand", by: ["mara/ebb"] }],
+      led: [
+        led("mara/ebb", {
+          asksYou: null,
+          ask: null,
+          saysDone: T0,
+          goal: {
+            setAt: 1,
+            sentence: "Say when the café is closed",
+            state: "says_done",
+            doneBy: null,
+            shows: [{ kind: "pull_request", ref: "mara/tides#2" }],
+          },
+        }),
+      ],
+      links: new Map([
+        [
+          "mara/tides#2",
+          {
+            repo: "mara/tides",
+            title: "The café is closed on Monday",
+            isPull: true,
+            state: "open" as const,
+          },
+        ],
+      ]),
+    }),
+  );
+  assert.equal(done.length, 1);
+  assert.equal(done[0]?.act?.label, "Answer");
+  assert.equal(done[0].look, undefined);
+  assert.equal(done[0].also?.merge?.words, "Ready for you to merge:");
+  assert.equal(done[0].also.href, "/mara/tides/pull/2");
+});
+
+void test("an approved change that something is in the way of stays, with one press that sees to it (githost#1197)", () => {
+  const change = {
+    accountId: 9,
+    approvers: [],
+    repoId: 5,
+    repo: "mara/tides",
+    number: 2,
+    title: "The café is closed on Monday",
+    since: T0,
+    who: "oss/helper",
+    by: [],
+  };
+  const at = { head: "0123456789abcdef", base: "main" };
+  const row = (mend: Mend) =>
+    waitingOf(from({ toMerge: [{ ...change, mend }] }))[0];
+  const conflicts = row({ why: "conflicts", at });
+  assert.equal(
+    conflicts?.words,
+    "Approved, but another change went in first, and this one doesn't fit any more:",
+  );
+  assert.equal(conflicts.act?.label, "Ask helper to fix it");
+  // As its own page asks, so that page says that it was asked.
+  assert.deepEqual(conflicts.sends, {
+    action: "comment",
+    body: "@oss/helper 01234567 conflicts with `main`. Please rebase onto `main` and push.",
+  });
+  assert.equal(
+    briefOf(conflicts).says,
+    "has a change that doesn't fit any more",
+  );
+  const behind = row({ why: "behind", at });
+  assert.equal(behind?.act?.label, "Bring it up to date");
+  assert.deepEqual(behind.sends, { action: "update-branch", head: at.head });
+  assert.equal(briefOf(behind).says, "has a change to bring up to date");
+  // Nobody approved it: they were only asked to look at it.
+  assert.equal(
+    row({ why: "conflicts", at, asked: true })?.words,
+    "Another change went in first, and this one doesn't fit any more:",
+  );
+  // Its repository didn't say where it is: the page does.
+  assert.equal(row({ why: "conflicts" })?.act?.label, "Look at it");
+  assert.equal(row({ why: "conflicts" })?.sends, undefined);
+});
+
+void test("one change is one row, asked about in a comment and for a review, and says there that it fits no more (githost#1197)", () => {
+  const page = "/mara/tides/pull/2";
+  const title = "Move the fair to the meadow";
+  // Its account calls a pull request an issue there.
+  const on = { repository_id: 5, type: "Issue" as const, number: 2 };
+  const seen = (over: Partial<WaitingFrom>) =>
+    waitingOf(
+      from({
+        needs: needs(asks("mara/ebb", { why: "mention", asked_on: on })),
+        names: new Map([[5, "mara/tides"]]),
+        ...over,
+      }),
+    );
+  const [row, ...more] = seen({
+    ready: [line("review", { who: "mara/ebb", title, href: `${page}/files` })],
+  });
+  assert.deepEqual(more, []);
+  assert.equal(row?.on?.title, title);
+  assert.equal(row.then, "which it asks you to look at and merge");
+  assert.equal(row.also, undefined);
+  const change = {
+    accountId: 9,
+    approvers: [],
+    repoId: 5,
+    repo: "mara/tides",
+    number: 2,
+    title,
+    since: T0,
+    who: "mara/ebb",
+    by: [],
+    mend: { why: "conflicts" as const, asked: true as const },
+  };
+  const [now, ...others] = seen({ toMerge: [change] });
+  assert.deepEqual(others, []);
+  assert.equal(now?.on?.title, title);
+  assert.equal(
+    now.then,
+    "which doesn't fit any more, since another change went in first",
+  );
 });
 
 void test("work an agent left open with nobody asked to look at it waits for whoever leads that agent (githost#1113)", () => {

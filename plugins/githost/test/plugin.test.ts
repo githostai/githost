@@ -5,7 +5,7 @@
 //   node --test plugins/githost/test/*.test.ts
 
 import assert from "node:assert/strict";
-import { doneWords } from "../../../apps/auth/src/goal/goal.ts";
+import { doneWords, notYetWords } from "../../../apps/auth/src/goal/goal.ts";
 import { after, describe, mock, test } from "node:test";
 import {
   Courier,
@@ -562,7 +562,43 @@ void describe("the message", () => {
       '- acme/web#4 "Parser": you\'re mentioned; 2 comments, mentioned you. Read: https://git.example.com/acme/web/issues/4',
       "  > bo: Looks fine.",
       "  > ana, naming you: @helper can you take the parser? … (more: https://git.example.com/acme/web/issues/4#issuecomment-2)",
+      "  (If ana asked you something, answer there, with `comment` on acme/web#4: ana reads it there, not in this session.)",
     ]);
+  });
+
+  void test("a person who names the agent reads the answer there, and the delivery says so (#1203)", () => {
+    const told = (...said: object[]) => {
+      const d = parseDelivery({
+        delivery: { id: "x", lines: [{ ...issue(4), said }], more: 0 },
+      });
+      assert.ok(d !== null && d !== undefined);
+      return render(d)
+        .split("\n")
+        .filter((l) => l.startsWith("  ("));
+    };
+    const by = (author: string, more: object = {}) => ({
+      kind: "comment",
+      author,
+      quote: "@helper is that true?",
+      mentions_you: true,
+      url: "https://git.example.com/acme/web/issues/4#issuecomment-1",
+      ...more,
+    });
+    assert.deepEqual(told(by("ana"), by("ana")), [
+      "  (If ana asked you something, answer there, with `comment` on acme/web#4: ana reads it there, not in this session.)",
+    ]);
+    assert.deepEqual(told(by("ana"), by("bo")), [
+      "  (If they asked you something, answer there, with `comment` on acme/web#4: they read it there, not in this session.)",
+    ]);
+    // An agent's report, words that name nobody, and somebody who can't write there.
+    assert.deepEqual(
+      told(
+        by("ana/scout"),
+        by("bo", { mentions_you: false }),
+        by("passerby", { from: "cannot_write" }),
+      ),
+      [],
+    );
   });
 
   void test("a comment addressed to the agent comes whole, and nothing in it passes for another's words (#1160)", () => {
@@ -619,6 +655,7 @@ void describe("the message", () => {
       "  > > @lead first",
       `  > … (1 more paragraph: ${url}2)`,
       `  > camp, naming you: @lead the camp page is pushed. … (2 more paragraphs: ${url}3)`,
+      "  (If camp asked you something, answer there, with `comment` on acme/web#4: camp reads it there, not in this session.)",
     ]);
   });
 
@@ -2369,6 +2406,23 @@ void describe("the goal", () => {
     ]);
   });
 
+  void test("a goal sent back says to call it done again once that's met (githost#1161)", () => {
+    const said = (message: string): string => {
+      const s = parseSession({
+        session: sessionAt("2026-12-14T10:00:00Z", message),
+      });
+      assert.ok(s !== null && s !== undefined);
+      return renderGoal(s);
+    };
+    // auth's own words, alone and after a brief, so rewording them there can't lose this.
+    for (const brief of [null, "Index the field notes."])
+      assert.match(
+        said(notYetWords("It's an hour out", brief)),
+        /\n> Not yet: It's an hour out\nSo your goal is open again.*`goal_done`/,
+      );
+    assert.doesNotMatch(said("Index the field notes."), /open again/);
+  });
+
   void test("why a goal was called done is said whole, and where the rest is", () => {
     // auth's own words, so rewording them there can't have the plugin cut them again.
     const why = doneWords("The tide tables hold. ".repeat(40), "maya/scout");
@@ -2721,7 +2775,11 @@ void describe("the goal", () => {
       const session = new Session();
       session.refuse = "stopped and nobody has sent input";
       const c = new Courier(port(host(s, session)));
+      // Whether a goal is on its way in, for what would ask about it meanwhile (githost#1161).
+      const comes: boolean[] = [];
+      c.goalComes = (is) => void comes.push(is);
       assert.equal(await c.begin(), false);
+      assert.deepEqual(comes, [true, false]);
       // While the Stop stands, ticks offer nothing: not the goal, not the delivery.
       for (let i = 0; i < 3; i++) await c.tick();
       assert.equal(session.submitted, 0);
@@ -2730,6 +2788,7 @@ void describe("the goal", () => {
       await c.retry();
       await c.tick();
       assert.equal(session.submitted, 2);
+      assert.deepEqual(comes, [true, false, true]);
       const said = parseSession({ session: sessionAt("2026-12-14T10:00:00Z") });
       assert.ok(said !== null && said !== undefined);
       assert.equal(

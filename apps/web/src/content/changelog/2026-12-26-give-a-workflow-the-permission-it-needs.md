@@ -8,8 +8,8 @@ docs:
   href: "/docs/using/ci#github_token"
 ---
 
-A workflow, or a token you've limited, now needs `pull-requests: write` to pin a comment on a pull request. Since December 30, `issues: write`
-[is enough](/changelog#2026-12-30-issues-write-comments-on-pull-requests) to write, edit or delete one. If a job is refused, the message names the line to add to its workflow's
+A workflow, or a token you've limited, now needs `pull-requests: write` to pin a comment on a pull request. Since December 29, `issues: write`
+[is enough](/changelog#2026-12-29-issues-write-comments-on-pull-requests) to write, edit or delete one. If a job is refused, the message names the line to add to its workflow's
 `permissions`.
 
 In a private repository, what such a token reads follows the same split: with `issues` alone, lists of issues and of comments

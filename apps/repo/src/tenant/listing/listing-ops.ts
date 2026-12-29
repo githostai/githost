@@ -521,6 +521,8 @@ async function listedOf(
   access: Tenant.ContextAccess,
   rows: readonly Listing.Row[],
   withMe: boolean,
+  /** Whether an agent below each idle one is at work, too: a few rows more for each (teamsLooked). */
+  withTeams = withMe,
 ): Promise<Listing.Listed[]> {
   const { sql, entity } = access.context;
   const heads =
@@ -554,7 +556,7 @@ async function listedOf(
   const full = reader !== null && TenantAuth.principalOf(access).token === null;
   const teamWorksOf = teamsLooked(sql);
   const teams = new Map(
-    (withMe ? rows : [])
+    (withTeams ? rows : [])
       .filter(
         (r) => words.has(r.accountId) && typeof r.held?.idleSince === "number",
       )
@@ -940,6 +942,9 @@ async function said(
   );
   return {
     said: page,
+    ...(entity.kind === "User" && caller === entity.tenantId
+      ? { toMerge: toMergeOf(access, caller, now) }
+      : {}),
     led: {
       agents: listed
         .filter((a) => isShown.has(a.accountId))
@@ -1023,6 +1028,61 @@ async function said(
       ),
     },
   };
+}
+
+/**
+ * What waits for `owner` to merge it, in their own repositories: approved, with nobody else about to (githost#1197). A
+ * lead that approves and works on for hours says nothing of whether it will, so it's theirs after a while all the same.
+ */
+function toMergeOf(
+  access: Tenant.ContextAccess,
+  owner: number,
+  now: number,
+): readonly Listing.ToMerge[] {
+  const { sql } = access.context;
+  const known = new Map<number, boolean>([[owner, true]]);
+  const rows = new Map<number, ReturnType<typeof ListingSql.select>>();
+  const rowOf = (id: number): ReturnType<typeof ListingSql.select> => {
+    if (!rows.has(id)) rows.set(id, ListingSql.select(sql, id));
+    return rows.get(id);
+  };
+  const stopped = (id: number): boolean => {
+    const before = known.get(id);
+    if (before !== undefined) return before;
+    const row = rowOf(id);
+    const is = row !== undefined && Standing.leavesTo(row, owner, now);
+    known.set(id, is);
+    return is;
+  };
+  // One that waits for a review isn't about to mend it either.
+  const leavesConflict = (id: number): boolean => {
+    const row = rowOf(id);
+    return row !== undefined && Standing.leavesTo(row, owner, now, true);
+  };
+  // Those approved too lately to be theirs yet are left out before the most are counted, so they hide none that are.
+  const theirs = ReviewsSql.selectToMerge(
+    sql,
+    owner,
+    now - Listing.TO_MERGE_AT_REST_MS,
+  )
+    .map(({ conflicts, ...p }) => ({
+      ...p,
+      approvers: JSON.parse(p.approvers) as number[],
+      ...(conflicts === 0
+        ? {}
+        : {
+            conflicts:
+              conflicts === 1 ? ("approved" as const) : ("asked" as const),
+          }),
+    }))
+    .filter(
+      (p) =>
+        p.since <= now - Listing.TO_MERGE_MS ||
+        (p.conflicts === undefined
+          ? [p.accountId, ...p.approvers].every(stopped)
+          : p.since <= now - Listing.TO_MEND_MS && leavesConflict(p.accountId)),
+    );
+  return readableOf(access, theirs).slice(0, Listing.MAX_TO_MERGE);
 }
 
 /** `caller` said "not yet" to this goal, and it hasn't said since that it's done (githost#1142). */
@@ -1224,6 +1284,7 @@ async function given(
       return row === undefined ? [] : [row];
     }),
     false,
+    true,
   );
   return { agents: listed.filter((a) => a.goal !== null) };
 }

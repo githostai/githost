@@ -9,6 +9,7 @@ import type { MergeLeft } from "@githost/lib/merge-list";
 import { Listing, Standing } from "@githost/repo/tenant";
 import { waitsForPlace } from "@githost/lib/machine-state";
 import { conditionOf } from "../account/condition.ts";
+import { CAME } from "../came-of.ts";
 import type { AgentSaid } from "./agents.ts";
 import {
   heldAsk,
@@ -192,6 +193,8 @@ export interface NotAtWork {
   readonly forReader: boolean;
   /** It has ended a turn, whose last words are on its page: not one that hasn't begun, for want of a place. */
   readonly ended: boolean;
+  /** Its start was called off before it began: there's nothing it said, and nobody left anything undone (githost#1156). */
+  readonly calledOff?: true | undefined;
   /** `words` say that it wrote to the reader, in one of these; null where it didn't. */
   readonly wrote: Standing.WroteIn | null;
   /** What it wrote to them there, on one line and cut to fit, and when: null where it didn't, or the words aren't here (githost#1129). */
@@ -285,6 +288,18 @@ function notAtWork(
       wrote,
       itsWords: itsWordsOf(a, viewer),
       ...(Standing.restsOnThem(a, now) ? { untilThem: true as const } : {}),
+      word: null,
+    };
+  if (stands.is === "didnt-start" && stands.cause === "called-off")
+    return {
+      words: CAME.calledOff.says,
+      since: stands.since,
+      happened: true,
+      forReader: false,
+      ended: false,
+      calledOff: true,
+      wrote: null,
+      itsWords: null,
       word: null,
     };
   const happened = stands.is === "goal-not-done" || stands.is === "ended";
@@ -616,6 +631,91 @@ export function unaskedReadable(
   return now?.closedAt !== undefined || (now?.changesByYou ?? 0) > u.since
     ? null
     : { ...u, repo };
+}
+
+/** What a pull request that was handed over needs before it can be merged. */
+export interface Mend {
+  /** It conflicts with what was merged since, which its author mends; or it's only behind, which a press does. */
+  readonly why: "conflicts" | "behind";
+  /** Nobody approved it: the reader was asked to review it. */
+  readonly asked?: true | undefined;
+  /** Where it is and what it goes into; undefined where its repository didn't answer. */
+  readonly at?: { readonly head: string; readonly base: string } | undefined;
+  /** When the reader wrote there, if that changed nothing in an hour. */
+  readonly wroteAt?: number | undefined;
+}
+
+/** An agent's approved pull request, by the name its repository has now. */
+export type ToMerge = Listing.ToMerge & {
+  readonly repo: string;
+  readonly mend?: Mend | undefined;
+};
+
+/** How long an author has to mend a conflict that the reader wrote to it about, before that waits for them again. */
+const MENDS_MS = 60 * 60_000;
+
+/** What's in the way of one that conflicts, or null where the reader has just written there and it's its author's again. */
+function conflicting(
+  since: number,
+  of: RefNow["mergeOf"],
+  now: number,
+): Mend | null {
+  const wrote = of?.wroteByYou ?? 0;
+  if (wrote > since && now - wrote < MENDS_MS) return null;
+  return {
+    why: "conflicts",
+    at: of,
+    ...(wrote > since ? { wroteAt: wrote } : {}),
+  };
+}
+
+/**
+ * Those that can be merged now, as their repositories say, or that something small is in the way of (githost#1197): what
+ * was merged first, most often by the reader. Where one didn't answer, or is working out whether it merges cleanly, what
+ * the reader's account was last told stands.
+ */
+export function toMergeReadable(
+  pulls: readonly Listing.ToMerge[],
+  names: ReadonlyMap<number, string>,
+  links: RefsNow,
+  at: number,
+): readonly ToMerge[] {
+  return pulls.flatMap((p) => {
+    const repo = names.get(p.repoId);
+    if (repo === undefined) return [];
+    const now = links.get(refKey({ repo, number: p.number }));
+    if (now === null || (now !== undefined && now.state !== "open")) return [];
+    const change = { ...p, title: now?.title ?? p.title, repo };
+    const state = now?.mergeState;
+    // Mended, or not yet known to be in its way: its account hears of either in a moment.
+    if (
+      p.conflicts !== undefined
+        ? state !== undefined && state !== "dirty"
+        : state === "dirty"
+    )
+      return [];
+    if (p.conflicts !== undefined) {
+      const mend = conflicting(p.since, now?.mergeOf, at);
+      return mend === null
+        ? []
+        : [
+            {
+              ...change,
+              mend: p.conflicts === "asked" ? { ...mend, asked: true } : mend,
+            },
+          ];
+    }
+    if (state === "behind")
+      return [
+        { ...change, mend: { why: "behind" as const, at: now?.mergeOf } },
+      ];
+    return state === undefined ||
+      state === "clean" ||
+      state === "unstable" ||
+      state === "unknown"
+      ? [change]
+      : [];
+  });
 }
 
 /** What it pushed, by the name its repository has now; null where the viewer doesn't read that one. */

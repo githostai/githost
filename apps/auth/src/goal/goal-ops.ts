@@ -30,6 +30,7 @@ import * as SessionOps from "../session/session-ops.ts";
 import * as TellingOps from "../session/telling-ops.ts";
 import * as StopOps from "../stop/stop-ops.ts";
 import { signService } from "../sign.ts";
+import * as AskerOps from "./asker-ops.ts";
 import type * as GoalActor from "./goal-actor.ts";
 import * as Goal from "./goal.ts";
 import * as GoalIssueOps from "./goal-issue-ops.ts";
@@ -766,7 +767,8 @@ function claim(
             body.evidence
               .map((e) => "- " + e.kind.replace("_", " ") + ": " + e.ref)
               .join("\n")) +
-        "\n\nYou set the goal, so it's yours to call done or not yet, with a reason" +
+        // Whoever takes over from the one who set it reads this too, and may answer it (githost#1174).
+        "\n\nIt's yours to call done or not yet, with a reason" +
         (isAgentId(goal.setBy) ? ": `answer_goal`." : "."),
     );
   });
@@ -1226,6 +1228,7 @@ function answered(
   const { context } = access;
   const { accountId } = context.entity;
   SessionOps.takeAnswers(context, body.wrote);
+  context.storage.transactionSync(() => AskerOps.note(context, body.wrote));
   if (body.goalAt === null) return;
   const { goalAt } = body;
   context.storage.transactionSync(() => {
@@ -1316,10 +1319,10 @@ function rest(
       now,
       agent.login +
         (as === "idle"
-          ? " ended its turn with its goal unmet and nothing it's waiting on: "
-          : " ended its turn again when asked to go on, and got nothing done. Its goal is unmet: ") +
+          ? " stopped with its goal still open, and nothing it's waiting on: "
+          : " ended its turn again when asked to go on, and got nothing done. Its goal is still open: ") +
         goal.sentence,
-      saidWords(goal, body.said, now),
+      saidWords(goal.setAt, body.said, now),
     );
   });
 }
@@ -1329,15 +1332,11 @@ const SAID_SHOWN = 1_000;
 
 /**
  * What it last said it was on, for whoever is told that it stopped: mostly what keeps it, which they'd have to look up
- * otherwise (githost#1157). Nothing said before the goal was set, which is of something else. Whether they may read
+ * otherwise (githost#1157). Nothing said before `since`, as the goal was set or they wrote to it, which is of something else. Whether they may read
  * it is asked as the message goes (readsWhatItSays).
  */
-function saidWords(
-  goal: Goal.Val,
-  said: Goal.Said | null,
-  now: number,
-): string {
-  if (said === null || said.at < goal.setAt) return "";
+function saidWords(since: number, said: Goal.Said | null, now: number): string {
+  if (said === null || said.at < since) return "";
   const minutes = Math.floor((now - said.at) / 60_000);
   const before =
     minutes < 1
@@ -1435,7 +1434,7 @@ function lookAgain(
         goal,
         now,
         entity.login +
-          " is asleep with its goal unmet. It was waiting only for something it had left running: " +
+          " is asleep with its goal still open. It was waiting only for something it had left running: " +
           goal.sentence,
       );
       return;
@@ -1676,7 +1675,10 @@ function tryAgain(
 
 export {
   retired,
+  chainOf,
   enqueueMessage,
+  isOwnWork,
+  saidWords,
   lookAgain,
   call,
   claim,
