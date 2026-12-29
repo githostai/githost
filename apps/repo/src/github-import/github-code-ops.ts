@@ -41,6 +41,7 @@ import { ZERO_OID } from "../refs/refs.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
 import { canStill, type Answer as CanAnswer } from "../repo/can.ts";
 import * as Leaked from "../repo/leaked.ts";
+import * as RepoSql from "../repo/repo-sql.ts";
 import type * as Repo from "../repo/repo.ts";
 import { LARGEST_REPOSITORY } from "../repo/too-large.ts";
 import * as TemplatesSql from "../templates/templates-sql.ts";
@@ -593,6 +594,8 @@ async function landing(
       return landed;
     } catch (error) {
       // Nothing of it was written, and the same bytes would fail the same way: from nothing again, and an end to that.
+      // The row went back with the rest, and what's in memory didn't: a default branch that was never stored.
+      context.entity = RepoSql.select(sql) ?? context.entity;
       console.error(
         failureLine(
           `github-import: r${String(entity.repoId)}'s code not landed`,
