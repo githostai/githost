@@ -3,13 +3,15 @@
 // hooks-lead's page for it. One step and no further: whom that one waits for is on its own page. Pure.
 import { isAgentId } from "@githost/directory/read";
 import { askInMessage, askShown } from "@githost/lib/question";
-import { ranOut, type Stands } from "@githost/lib/standing";
+import { ranOut, type Stands, type StandingWaits } from "@githost/lib/standing";
 import type { RestRead } from "./rest-words.ts";
 
 /** How one stands, as its home says it to a reader of its statuses. */
 export type AwaitedStands = Pick<Stands, "is" | "since" | "cause"> & {
   /** It waits for the reader. */
   readonly forYou: boolean;
+  /** What it waits for between turns, as far as this says it; absent from a home that doesn't tell it. */
+  readonly waits?: Pick<StandingWaits, "started"> | null | undefined;
 };
 
 /** What follows its name: words, then for how long where that's said, then the rest. */
@@ -144,9 +146,17 @@ function standsWords(s: AwaitedStands): AwaitedWords | null {
       return plain("is at work");
     case "starting":
       return plain("is starting");
+    case "waiting":
+      // Its turn is over and its work isn't: "waiting too" said that nothing moved (githost#1178).
+      if (s.waits?.started?.kind === "command")
+        return plain(
+          s.waits.started.count === 1
+            ? "is running a command"
+            : "is running commands",
+        );
+      return lasting("has been waiting too", s.since);
     case "asking":
     case "says-done":
-    case "waiting":
       return lasting("has been waiting too", s.since);
     case "resting":
     case "goal-not-done":
