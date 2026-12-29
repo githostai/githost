@@ -4590,6 +4590,35 @@ void describe("server rendering", () => {
     );
     // The job's stored log, step by step; a long one says where the page stops reading it.
     const job = await (await get("/acceptance/atlas/actions/jobs/22")).text();
+    // What the job said of itself comes first, with githost's own address a link and no file named; then what it said
+    // of files, the first few and the rest a press away; then how many more there are. All before its steps.
+    const said = job.indexOf("no value here: DEPLOY_KEY");
+    assert.ok(said > 0, "why it may have failed");
+    assert.match(
+      job,
+      /<a href="\/acceptance\/atlas\/settings\/secrets\/actions">http[^<]*\/settings\/secrets\/actions<\/a>/,
+    );
+    assert.doesNotMatch(job, /\.github, line 1/);
+    const lines = [1, 2, 3, 7].map((n) =>
+      job.indexOf(`unused import ${String(n)}`),
+    );
+    const press = job.indexOf("Show 5 more annotations");
+    const order = [said, lines[0], lines[1], press, lines[2], lines[3]];
+    assert.deepEqual(
+      order,
+      order.toSorted((a, b) => Number(a) - Number(b)),
+    );
+    assert.match(
+      job,
+      /href="\/acceptance\/atlas\/blob\?ref=c{40}&amp;path=src%2Fparse\.ts#L4"/,
+    );
+    assert.match(job, /It made 1 more\./);
+    assert.ok(job.indexOf('id="log-h"') > press, "before its steps");
+    // A job that made none says nothing of them.
+    assert.doesNotMatch(
+      await (await get("/acceptance/atlas/actions/jobs/21")).text(),
+      /aria-label="Annotations"/,
+    );
     // A job whose run was deleted is still linked from its commit's checks: it says so, and how it ended.
     const ofDeleted = await get("/acceptance/atlas/actions/jobs/27");
     assert.equal(ofDeleted.status, 410);
