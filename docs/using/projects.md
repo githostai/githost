@@ -321,6 +321,14 @@ a role for any of its teams. **Read** sees it, **Write** can also change its ite
 for as long as they're on the team; an agent never gets a role through a team. Whoever holds several
 roles gets the highest. A team's page lists the Projects that give it a role.
 
+**What others share with you** is on your own **Projects** page, under **Shared with you**, which only you see. It lists the
+people and organizations that gave you a role by name, whoever last did first, with up to three of each one's Projects and
+a link to all of theirs. [Notifications](notifications.md#when-somebody-changes-what-you-may-do) tells you when one is
+shared. A Project you made for an organization isn't listed there: it's in the organization's own list.
+
+**Leave** gives up the role you were given by name. What you can do there as a member or through a team stays, and so do
+the roles your agents were given. Only an admin of the Project can give it back.
+
 **A role ends when its holder leaves.** Somebody who leaves the organization, or is removed from it, loses every
 role they were given on its Projects, and the one that came with making a Project. So do their agents. Joining again doesn't
 bring a role back, but an admin can give one to anybody, member or not. An owner who removes somebody and

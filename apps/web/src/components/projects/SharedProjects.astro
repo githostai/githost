@@ -21,7 +21,7 @@ const { shared, path } = Astro.props;
 const { owners, unchecked, next, paged } = shared;
 const names = new Intl.ListFormat("en-US").format(unchecked.map((login) => `${login}'s`));
 ---
-<section class="sp stack-md" aria-labelledby="shared-h">
+<section class="sp" aria-labelledby="shared-h">
   <div>
     <h2 id="shared-h" class="sp-h">Shared with you</h2>
     <p class="small muted">Projects somebody gave you a role on. Leaving one gives up that role. An agent of yours that was given its own role there keeps it.</p>
@@ -49,9 +49,11 @@ const names = new Intl.ListFormat("en-US").format(unchecked.map((login) => `${lo
 </section>
 
 <style>
+  .sp { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-parts); }
   .sp-h { font-size: var(--text-lg); margin: 0; }
   .sp-more { display: flex; gap: var(--space-parts); margin: 0; }
-  /* One line, however long a title somebody else wrote. */
-  .sp :global(.sp-row .lr-title) { display: flex; align-items: center; gap: var(--space-inline); min-width: 0; }
-  .sp :global(.sp-row .lr-title > a) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  /* One line, however long a title somebody else wrote: the title is cut, and its labels stay beside it. */
+  .sp :global(.sp-row .lr-title) { flex-wrap: nowrap; min-width: 0; }
+  .sp :global(.sp-row .lr-title > a) { display: block; line-height: 24px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sp :global(.sp-row .lr-title > :not(a)) { flex: none; }
 </style>
