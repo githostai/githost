@@ -4,13 +4,13 @@
 // workflow could take its `environment:` out and still have the key it deploys with.
 import { HttpError } from "@githost/lib/http-error";
 import * as AuditActs from "../audit/audit-acts.ts";
-import * as DeploymentsSql from "../deployments/deployments-sql.ts";
-import type * as Deployments from "../deployments/deployments.ts";
 import { MAX_SECRETS } from "../deployments/deployments-routes.ts";
+import type { Role } from "../repo/actions.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Ci from "./ci.ts";
 import type * as Plans from "./ci-plans.ts";
 import * as SavedNamesMark from "../saved-names/saved-names-mark.ts";
+import { changeable, environmentOf } from "./ci-environment-values.ts";
 import * as CiReviewsSql from "./ci-reviews-sql.ts";
 import * as CiSecretsOps from "./ci-secrets-ops.ts";
 
@@ -21,13 +21,6 @@ const notFound = (what: string): never => {
     message: what + " not found",
   });
 };
-
-const environmentOf = (
-  context: Repo.Context,
-  name: string,
-): Deployments.EnvironmentVal =>
-  DeploymentsSql.selectEnvironment(context.sql, name) ??
-  notFound("environment");
 
 function list(
   context: Repo.Context,
@@ -57,9 +50,10 @@ function get(
   );
 }
 
-/** PUT: kept sealed. `created` when it's new. 422 past MAX_SECRETS or a secret's bytes. */
+/** PUT, by someone whose role here is `role`: kept sealed. `created` when it's new. 422 past MAX_SECRETS or a secret's bytes. */
 async function put(
   access: Repo.ContextAccess,
+  role: Role,
   environment: string,
   rawName: string,
   body: Ci.SecretPut,
@@ -67,11 +61,11 @@ async function put(
 ): Promise<{ readonly created: boolean }> {
   const { context } = access;
   const { sql } = context;
-  environmentOf(context, environment);
+  changeable(context, environment, role);
   const { name, sealed } = await CiSecretsOps.sealedPut(context, rawName, body);
   return AuditActs.byCaller(access, { now }, () => {
-    // Read again after that: it may have been deleted, and made anew, meanwhile.
-    const env = environmentOf(context, environment);
+    // Read again after that: it may have been given rules, or deleted and made anew, meanwhile.
+    const env = changeable(context, environment, role);
     const had =
       CiReviewsSql.selectSecret(sql, env.environmentId, name) !== undefined;
     if (
@@ -94,14 +88,15 @@ async function put(
 
 function remove(
   access: Repo.ContextAccess,
+  role: Role,
   environment: string,
   rawName: string,
   now: number,
 ): void {
   const { context } = access;
   const name = CiSecretsOps.nameOf(rawName, "secret");
-  const { environmentId } = environmentOf(context, environment);
   const gone = AuditActs.byCaller(access, { now }, () => {
+    const { environmentId } = changeable(context, environment, role);
     const had = CiReviewsSql.deleteSecret(context.sql, environmentId, name);
     if (had) SavedNamesMark.changed(context.sql);
     return had;

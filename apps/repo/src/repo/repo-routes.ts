@@ -244,7 +244,7 @@ const REPO_ROUTES: readonly Route[] = [
       "Transfer to a new owner: a person who administers it, to an account they may create repositories in (judged here, with the new payer's reserve), or auth's retire hand-back. Reserves at the new payer when it changes, then moves the directory row: 409 when the new owner has a repository by this name or isn't a live account, or while workflow runs are unfinished. " +
       "A retire hand-back that collides is renamed `<name>-<agent>` (then -2 to -10) first: 4 more directory calls. A move from an owner it no longer has is a no-op.",
     // Measured in the package's own tests (GITHOST_ROW_METER=1, tests/system/rows-from-units.ts).
-    rows: { read: 90, written: 50 },
+    rows: { read: 130, written: 92 },
   },
   {
     aspect: "repo",
