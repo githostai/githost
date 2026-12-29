@@ -45,6 +45,7 @@ const info = {
     providers,
     claimOpen: false,
     machines: true,
+    runner: null,
     plans: [
       {
         id: "free",

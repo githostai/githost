@@ -742,8 +742,11 @@ A step that fails after sending its file there says so in the job's log and on t
   live there), `actions`, `deployments` and `metadata`. GitHub's other scopes (`packages`, `id-token`
   and the rest) grant nothing here; no job token can reach secrets, webhooks or
   administration.
-- `issues` covers issues and their comments, and `pull-requests` covers pull requests and theirs. A job that comments on
-  both needs both.
+- `issues` covers issues, and `pull-requests` covers pull requests. **Either one lets a job comment on a pull request,
+  react to one, label it and lock it,** and list or change the repository's labels and milestones. Everything else about a
+  pull request takes `pull-requests`: opening, editing, assigning or closing it. In a private repository so does reading it:
+  with `issues` alone, lists of issues and comments leave pull requests out, so a job that looks for its earlier comment
+  there needs `pull-requests: write`.
 - It can't create or change a file in `.github/workflows/`, whatever `permissions:` gives it, as on
   GitHub, nor anything in `.githost/mods/`, the mods that judge pushes and act on events, nor `.githost/config`, the
   repository's own settings (as on GitHub, changing them takes `administration`): not with a push, a commit through the API, or a merge. Merging a branch whose workflow

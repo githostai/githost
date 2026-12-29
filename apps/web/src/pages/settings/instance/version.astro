@@ -91,7 +91,7 @@ const note = flash(Astro.url);
             <input type="checkbox" name="look" checked={v.reading} aria-describedby="look-hint" />
             <span class="vr-look-label">Look for newer versions</span>
           </label>
-          <p class="vr-hint" id="look-hint">Once a day, githost reads its public list of releases from GitHub. GitHub sees which site is asking. The people who make githost don't. Without it, this page can't tell you about a security fix.</p>
+          <p class="vr-hint" id="look-hint">Once a day, githost reads its public list of releases from GitHub, and once an hour, which githost-runner is the newest, so a computer's page can say when its own is older. GitHub sees which site is asking. The people who make githost don't. Without it, this page can't tell you about a security fix.</p>
         </div>
         <div class="set-foot"><Button type="submit">Save</Button></div>
       </form>

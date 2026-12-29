@@ -471,6 +471,36 @@ describe("what a job's token writes", () => {
     expect(kept).toEqual([[of], [of]]);
   });
 
+  it("comments on and labels a pull request with `issues: write` alone, as on GitHub (githost#1105)", async () => {
+    const w = await world();
+    const pull = {
+      title: "Bump",
+      head: { ref: "bump", oid: "b".repeat(40), repoId: w.repoId },
+      base: { ref: "main", oid: HEAD, repoId: w.repoId },
+    };
+    expect(
+      (await ask(w, await token(w, WRITES), "POST", "/pulls", pull)).status,
+    ).toBe(201);
+    const seal = await token(w, { issues: "write" });
+    const made = await ask(w, seal, "POST", "/issues/1/comments", {
+      body: "Size: 12 kB",
+    });
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    const at = "/issues/comments/" + String(made.body.commentId);
+    expect(
+      (await ask(w, seal, "PATCH", at, { body: "Size: 13 kB" })).status,
+    ).toBe(200);
+    expect(
+      (await ask(w, seal, "POST", "/issues/1/labels", { labels: ["size"] }))
+        .status,
+    ).toBe(200);
+    expect((await ask(w, seal, "DELETE", at)).status).toBeLessThan(300);
+    // The pull request itself stays with `pull-requests`.
+    expect(
+      (await ask(w, seal, "PATCH", "/issues/1", { state: "closed" })).status,
+    ).toBe(403);
+  });
+
   it("is told the line its workflow's permissions lack, as a workflow spells it", async () => {
     const w = await world();
     const seal = await token(w, { issues: "write" });
