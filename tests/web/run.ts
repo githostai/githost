@@ -644,6 +644,7 @@ const idp = await claimIdp(BASE, [
   "second-key",
   "at-the-door",
   "on-the-pier",
+  "pl-guest",
   "over-the-water",
   "by-the-gate",
   "harbor-master",
