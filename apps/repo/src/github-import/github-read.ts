@@ -935,7 +935,7 @@ async function readLook(
   token: string | null,
   now: number,
 ): Promise<
-  | { readonly kind: "look"; readonly look: GithubLook }
+  | { readonly kind: "look"; readonly look: Omit<GithubLook, "withheld"> }
   | Exclude<GithubPage<never>, { readonly kind: "page" }>
 > {
   const got = await ask(send, aboutAddress(repository), token, now);
@@ -970,6 +970,41 @@ async function readLook(
           : undefined,
     },
   };
+}
+
+/** What a token for a private project has to be let read, each with the shortest question that takes it. */
+const PARTS = {
+  contents: "branches?",
+  issues: "issues?state=all&",
+  pulls: "pulls?state=all&",
+} as const;
+type GithubPart = keyof typeof PARTS;
+const PART_NAMES: readonly GithubPart[] = ["contents", "issues", "pulls"];
+
+/**
+ * The parts of `repository` that GitHub refuses `token`. It shows a project to any token that may read some of it, so one
+ * made without a permission is only refused here. Only a 403 that isn't a limit counts: a 404 or 410 can be a part that's
+ * turned off, and somebody would make a new token for nothing. A copy that stops there says so. Three calls at once.
+ */
+async function readWithheld(
+  send: GithubSend,
+  repository: GithubRepository,
+  token: string,
+  now: number,
+): Promise<readonly GithubPart[]> {
+  const refused = await Promise.all(
+    PART_NAMES.map(async (part) => {
+      const got = await ask(
+        send,
+        address(repository, PARTS[part], 1),
+        token,
+        now,
+      );
+      if (got.kind === "answer") await got.res.body?.cancel();
+      return got.kind === "refused" && got.why === "forbidden";
+    }),
+  );
+  return PART_NAMES.filter((_, i) => refused[i] === true);
 }
 
 /** Which host a deployment is one of; undefined for any other's. */
@@ -1071,6 +1106,7 @@ export type {
   GithubList as List,
   GithubMilestone as Milestone,
   GithubPage as Page,
+  GithubPart as Part,
   GithubPerson as Person,
   GithubPull as Pull,
   GithubRefusal as Refusal,
@@ -1096,6 +1132,7 @@ export {
   readProtected,
   readSite,
   readWiki,
+  readWithheld,
   repositoryOf,
   reviewedAt,
   reviewsPage,

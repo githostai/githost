@@ -70,6 +70,7 @@ const led = (login: string, over: Partial<Led> = {}): Led => ({
   saysDone: null,
   asleep: false,
   unstarted: false,
+  noWay: false,
   ask: {
     id: 1,
     since: T0,

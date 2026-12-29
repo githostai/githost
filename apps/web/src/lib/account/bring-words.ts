@@ -1,5 +1,6 @@
 // What the form for bringing a project from GitHub (/new/import, githost#1180) was sent, and why GitHub showed nothing.
 import type { HttpError } from "@githost/lib/http-error";
+import type * as GithubLook from "@githost/repo/github-look";
 import { formText } from "../form.ts";
 
 /** The form as it was sent. The token is never written back to a page. */
@@ -28,6 +29,20 @@ export const typedIn = (form: FormData): Typed => ({
   visibility: formText(form, "visibility") === "public" ? "public" : "private",
 });
 
+/** Each part of a project, and what GitHub's form for a token calls the permission to read it. */
+const PARTS: Readonly<Record<GithubLook.Part, readonly [string, string]>> = {
+  contents: ["code", "Contents"],
+  issues: ["issues", "Issues"],
+  pulls: ["pull requests", "Pull requests"],
+};
+
+/** What GitHub refuses a token that it does show the project to, and what to change on it. */
+export function withheldWords(withheld: readonly GithubLook.Part[]): string {
+  const all = (n: 0 | 1): string =>
+    new Intl.ListFormat("en-US").format(withheld.map((part) => PARTS[part][n]));
+  return `GitHub shows that token the project, and refuses it the ${all(0)}. Give the token ${all(1)}, to read, on GitHub, or make another with the link above, which has them all. Then paste it again. Nothing was made here.`;
+}
+
 /** Why GitHub showed nothing, for whoever is at the form. */
 export function lookRefused(
   e: Pick<HttpError, "type" | "message" | "retryAfter">,
@@ -55,7 +70,7 @@ export function lookRefused(
       return {
         at: "token",
         why: hasToken
-          ? "That token may not read this project. Make one that can, with the link below."
+          ? "That token may not read this project. Make one that can, with the link above."
           : "GitHub won't show this project to githost by itself. It takes a token of yours.",
       };
     case "github-unreadable":

@@ -50,6 +50,8 @@ const actOf = (t: Trouble) =>
   : t.act.kind === "restart" ? { text: `Start ${nameOf(t.act.agent)} again`, verb: "Start", href: sessionsPath(t.act.agent, { start: "1" }) }
   // Running, with nothing taking its messages: Restart is on its page (githost#888).
   : t.act.kind === "renew" ? { text: `Restart ${nameOf(t.act.agent)}`, verb: "Restart", href: agentPath(t.act.agent) }
+  // It starts by itself once it has a way to use Claude, and its start form gives it one (githost#1194).
+  : t.act.kind === "give-way" ? { text: `Set up Claude for ${nameOf(t.act.agent)}`, verb: "Set up", href: sessionsPath(t.act.agent, { start: "1" }) }
   // Nothing wakes its session as it is: a fresh one goes on (githost#468).
   : t.act.kind === "start-fresh" ? { text: `Renew ${nameOf(t.act.agent)}`, verb: "Renew", href: `${sessionsPath(t.act.agent, { confirm: "renew" })}#renew` }
   // Its last turn refused, up or asleep: Wake is on its page (githost#915).

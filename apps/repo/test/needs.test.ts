@@ -775,6 +775,36 @@ describe("how a person's agents stand", () => {
     expect(await group(ADA)).toEqual([]);
   });
 
+  it("says why one that was started can't start yet, and since when (githost#1194)", async () => {
+    await made(ORG, LEAD, ADA);
+    await say(
+      ORG,
+      LEAD,
+      run({
+        state: "none",
+        since: null,
+        session: null,
+        waits: false,
+        trying: { cause: "no-way-to-run", since: 70, until: null },
+      }),
+    );
+    const { standings } = await told(ADA);
+    expect(standings[0]?.groups).toMatchObject([
+      {
+        need: "stuck",
+        cause: "no-way-to-run",
+        count: 1,
+        since: 70,
+        lead: null,
+      },
+    ]);
+    expect(standings[0]?.agents).toMatchObject([
+      { agentId: LEAD, why: "no-way-to-run", since: 70 },
+    ]);
+    await say(ORG, LEAD, run({ state: "running" }));
+    expect((await told(ADA)).standings.flatMap((s) => s.groups)).toEqual([]);
+  });
+
   it("groups those that wait by their lead, and never has more groups than a telling may", () => {
     const of = (n: number, over: Partial<Needs.Group>): Needs.Group[] =>
       Array.from({ length: n }, (_, i) => ({
