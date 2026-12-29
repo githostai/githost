@@ -17,6 +17,8 @@ export type BesideOf = "project" | "token" | "name" | "told";
 export interface NotBrought {
   readonly at: BesideOf;
   readonly why: string;
+  /** githost's own share of what GitHub answers is used up, and a token brings its own. */
+  readonly tokenHelps?: true;
 }
 
 export const typedIn = (form: FormData): Typed => ({
@@ -69,7 +71,8 @@ export function lookRefused(
           }
         : {
             at: "project",
-            why: `githost has asked GitHub for as much as it may just now. Try again in ${soon}.`,
+            why: `githost has asked GitHub for as much as it may just now. Try again in ${soon}, or go on now with a GitHub token of your own, below.`,
+            tokenHelps: true,
           };
     case "github-down":
       return {

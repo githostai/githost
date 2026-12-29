@@ -44,7 +44,7 @@ const told = not?.at === "told" ? not.why.split(" ")[0] : undefined;
 const wrong = (at: NotBrought["at"], id: string, hint: string) =>
   why(at) === undefined ? { "aria-describedby": hint } : { "aria-describedby": `${id}-why ${hint}`, "aria-invalid": "true" as const, "data-focus-on-load": "" };
 // A token is asked for again: it's never written back.
-const askToken = gaveToken || why("token") !== undefined;
+const askToken = gaveToken || why("token") !== undefined || not?.tokenHelps === true;
 const changed = typed.name !== "" || typed.visibility === "public" || typed.owner !== me.name || why("name") !== undefined || told !== undefined;
 ---
 <Layout title="Copy a project from GitHub">
@@ -61,7 +61,7 @@ const changed = typed.name !== "" || typed.visibility === "public" || typed.owne
           <KeyWhy id="br-project-why" why={why("project")} />
           <span class="hint" id="br-project-hint">Paste its address from your browser or the GitHub app.</span>
         </div>
-        <GithubToken open={askToken} why={why("token")} />
+        <GithubToken open={askToken} why={why("token")} sooner={not?.tokenHelps} />
         <details class="form-more" open={changed}>
           <summary>Change its name here, or who can see it</summary>
           <div class="br-in">

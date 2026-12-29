@@ -2,7 +2,7 @@
 // and each way its page can stand afterwards. The states of the code are written into the copies' rows with githost
 // stopped, one repository to a state, so that each can be looked at without a project that takes an hour.
 //
-//   GITHOST_GITHUB_API=http://127.0.0.1:7801 SEED_TRIALS=0 SEED_TAIL=0 SEED_TRANSCRIPT=20 LOOK_OUT=<folder> \
+//   GITHOST_GITHUB_API=http://127.0.0.1:7801 GITHOST_GITHUB=http://127.0.0.1:7801 SEED_TRIALS=0 SEED_TAIL=0 SEED_TRANSCRIPT=20 LOOK_OUT=<folder> \
 //     node scripts/look.ts --walk scripts/walk-bring-from-github.ts
 import { createServer, type ServerResponse } from "node:http";
 import { readdirSync } from "node:fs";
@@ -161,8 +161,11 @@ function write(state: string): string[] {
 export default async function walk(w: Walk): Promise<void> {
   const { page, base, shot, check, seed } = w;
   const at = process.env["GITHOST_GITHUB_API"];
-  if (at === undefined)
-    throw new Error("GITHOST_GITHUB_API says where the made-up GitHub is");
+  // It has no code to give: each fetch ends at once, and the code is put there below.
+  if (at === undefined || process.env["GITHOST_GITHUB"] !== at)
+    throw new Error(
+      "GITHOST_GITHUB_API and GITHOST_GITHUB both say where the made-up GitHub is",
+    );
   const github = createServer((req, res: ServerResponse) => {
     const url = new URL(req.url ?? "/", at);
     const send = (status: number, body: unknown): void => {
@@ -172,6 +175,15 @@ export default async function walk(w: Walk): Promise<void> {
     const [, name = "", list] =
       /^\/repos\/tides\/([^/]+)(?:\/(.+))?$/.exec(url.pathname) ?? [];
     if (name === "" || name === "nowhere") return send(404, {});
+    // An hour's requests are used up, for whoever sends no token.
+    if (name === "busy") {
+      res.setHeader("x-ratelimit-remaining", "0");
+      res.setHeader(
+        "x-ratelimit-reset",
+        String(Math.ceil(Date.now() / 1000) + 17 * 60),
+      );
+      return send(403, {});
+    }
     // GitHub shows a private project only to somebody it knows.
     if (name === "secret" && req.headers.authorization === undefined)
       return send(404, {});
@@ -217,6 +229,11 @@ export default async function walk(w: Walk): Promise<void> {
     await press.click();
     await page.getByText(/GitHub shows nobody a project/).waitFor();
     await both("2-nowhere");
+    await project.fill("tides/busy");
+    await press.click();
+    await page.getByText(/as much as it may just now/).waitFor();
+    await both("2-no-requests-left", true);
+    await page.goto(form);
     await project.fill("tides/huge");
     await press.click();
     await page.getByText(/githost opens at most/).waitFor();
@@ -247,9 +264,9 @@ export default async function walk(w: Walk): Promise<void> {
       await page.waitForURL(new RegExp(`/${name}/import$`));
       const mine = new URL(page.url()).pathname.replace(/\/import$/, "");
       if (s.here === undefined) continue;
-      const put = await fetch(
-        `${base}/api/v3/repos${mine}/contents/README.md`,
-        {
+      // Refused while its code is coming.
+      const commit = (): Promise<Response> =>
+        fetch(`${base}/api/v3/repos${mine}/contents/README.md`, {
           method: "PUT",
           headers: {
             authorization: `Bearer ${seed.token}`,
@@ -259,8 +276,12 @@ export default async function walk(w: Walk): Promise<void> {
             message: "Add README.md",
             content: Buffer.from("# Tides\n").toString("base64"),
           }),
-        },
-      );
+        });
+      let put = await commit();
+      for (let i = 0; !put.ok && i < 60; i++) {
+        await page.waitForTimeout(1000);
+        put = await commit();
+      }
       check(`${name} has code`, put.ok, put.status);
     }
     const owner = new URL(page.url()).pathname.split("/")[1] ?? "";

@@ -15,6 +15,9 @@ void test("a project nobody is shown may be private, which the form says how to 
 void test("what's used up says when to try again", () => {
   assert.match(refused("github-limit")?.why ?? "", /about 9 minutes/);
   assert.equal(refused("github-limit", true)?.at, "token");
+  // Whoever gave no token needn't wait for githost's share; one that's used up is no help.
+  assert.equal(refused("github-limit")?.tokenHelps, true);
+  assert.equal(refused("github-limit", true)?.tokenHelps, undefined);
 });
 
 void test("what was typed wrong is said beside it, and anything else isn't swallowed", () => {

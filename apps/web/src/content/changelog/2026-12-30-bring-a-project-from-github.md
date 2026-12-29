@@ -1,8 +1,8 @@
 ---
 title: "Bring a project from GitHub with its address alone"
-date: "2026-12-29"
+date: "2026-12-30"
 order: 10
-added: "2026-12-29T20:00:00Z"
+added: "2026-12-30T20:00:00Z"
 docs:
   label: "Bring a project"
   href: "/docs/start/github#bring-a-project"
