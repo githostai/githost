@@ -29,18 +29,30 @@ export const typedIn = (form: FormData): Typed => ({
   visibility: formText(form, "visibility") === "public" ? "public" : "private",
 });
 
-/** Each part of a project, and what GitHub's form for a token calls the permission to read it. */
-const PARTS: Readonly<Record<GithubLook.Part, readonly [string, string]>> = {
-  contents: ["code", "Contents"],
-  issues: ["issues", "Issues"],
-  pulls: ["pull requests", "Pull requests"],
+const PARTS: Readonly<Record<GithubLook.Part, string>> = {
+  contents: "code",
+  issues: "issues",
+  pulls: "pull requests",
 };
 
-/** What GitHub refuses a token that it does show the project to, and what to change on it. */
+/**
+ * What a token can't read of a project that GitHub does show it. One way on, since the link above the field makes a
+ * token that can read all of it.
+ */
 export function withheldWords(withheld: readonly GithubLook.Part[]): string {
-  const all = (n: 0 | 1): string =>
-    new Intl.ListFormat("en-US").format(withheld.map((part) => PARTS[part][n]));
-  return `GitHub shows that token the project, and refuses it the ${all(0)}. Give the token ${all(1)}, to read, on GitHub, or make another with the link above, which has them all. Then paste it again. Nothing was made here.`;
+  const any = (parts: readonly GithubLook.Part[]): string =>
+    new Intl.ListFormat("en-US", { type: "disjunction" }).format(
+      parts.map((part) => PARTS[part]),
+    );
+  const reads = (["contents", "issues", "pulls"] as const).filter(
+    (part) => !withheld.includes(part),
+  );
+  const can = new Intl.ListFormat("en-US").format(reads.map((p) => PARTS[p]));
+  const said =
+    reads.length === 0
+      ? `This token can't read the project's ${any(withheld)}.`
+      : `This token can read the ${can}, but not the ${any(withheld)}.`;
+  return `${said} Make another with the link above, which can read them all, and paste it here. Nothing has been copied yet.`;
 }
 
 /** Why GitHub showed nothing, for whoever is at the form. */

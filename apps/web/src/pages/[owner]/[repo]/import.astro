@@ -180,7 +180,7 @@ const title = copied?.state === "stopped" ? "The copy from GitHub stopped" : cop
             {copied.state !== "running" && !noCode && (
               <section aria-labelledby="gi-came">
                 <h2 id="gi-came">What came</h2>
-                <div class="set-sheet"><div class="set-body"><p class="gi-p gi-n">{came.length === 0 ? "Nothing." : `${came.join(", ")}.`} <span class="gi-to"><a href={repoIssuesPath(name)}>Issues</a>{(copied.came.pulls ?? 0) > 0 && <> · <a href={repoPullsPath(name)}>Pull requests</a></>}{(copied.came.releases ?? 0) > 0 && <> · <a href={releasesPath(name)}>Releases</a></>}</span></p>
+                <div class="set-sheet"><div class="set-body"><p class="gi-p gi-n">{came.length === 0 ? (code === undefined ? "Nothing." : copied.state === "stopped" ? "The code. None of the issues or pull requests yet." : "The code.") : `${came.join(", ")}.`}{came.length > 0 && <>{" "}<span class="gi-to"><a href={repoIssuesPath(name)}>Issues</a>{(copied.came.pulls ?? 0) > 0 && <> · <a href={repoPullsPath(name)}>Pull requests</a></>}{(copied.came.releases ?? 0) > 0 && <> · <a href={releasesPath(name)}>Releases</a></>}</span></>}</p>
                   {(copied.came["line-comments"] ?? 0) > 0 && <p class="gi-p">The copy doesn't know which comments on lines were resolved, so none of them is marked either way.</p>}</div></div>
               </section>
             )}

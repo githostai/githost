@@ -16,6 +16,12 @@ on:
         required: false
         default: ""
         type: string
+      ends_at:
+        description: When that token ends, before the code or while the lists are read.
+        required: false
+        default: code
+        type: choice
+        options: [code, lists]
       see:
         description: Pages to look at once they're here, such as p-map/pull/48, with commas between.
         required: false
@@ -54,6 +60,7 @@ jobs:
         env:
           FROM: ${{ inputs.from }}
           ENDS: ${{ inputs.ends }}
+          ENDS_AT: ${{ inputs.ends_at }}
           SEE: ${{ inputs.see }}
           GITHUB_WALK_TOKEN: ${{ github.token }}
           SEED_TRIALS: "0"
