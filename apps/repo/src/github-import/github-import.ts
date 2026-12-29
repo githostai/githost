@@ -154,6 +154,8 @@ interface GithubImportView {
   /** The code; missing for a copy into a repository that had its own. */
   readonly code?: GithubImportCode | undefined;
   readonly onlyThere?: GithubImportOnlyThere | undefined;
+  /** Whether it's private on GitHub, for administrators and whoever began it; missing where that isn't known. */
+  readonly private?: boolean | undefined;
   /** Those still open on GitHub that didn't come: the first MAX_ELSEWHERE. */
   readonly elsewhere?: readonly GithubImportElsewhere[] | undefined;
 }

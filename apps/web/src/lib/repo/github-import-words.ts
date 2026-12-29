@@ -114,10 +114,16 @@ export const moreElsewhere = ({
 }: Pick<GithubImport.View, "missed" | "elsewhere">): number =>
   Math.max(0, (missed["open-pull-requests"] ?? 0) - elsewhere.length);
 
+const LIST = new Intl.ListFormat("en-US", { type: "conjunction" });
+
 /** Something that didn't come: how much of it, and why. */
 export interface Missed {
   readonly what: string;
   readonly why: string;
+  /** The same within a sentence, where somebody could lose it by deleting the project on GitHub. */
+  readonly short?: string | undefined;
+  /** githost couldn't see whether there is any. */
+  readonly isUnsure?: true | undefined;
 }
 
 const MISSED: Readonly<
@@ -218,12 +224,23 @@ export const missedWords = (
 
 /** Of what didn't come, what somebody could lose by deleting the project on GitHub. */
 const LEFT_THERE = ["open-pull-requests", "release-files"] as const;
+const LEFT_SHORT: Readonly<
+  Record<(typeof LEFT_THERE)[number], readonly [string, string]>
+> = {
+  "open-pull-requests": ["open pull request", "open pull requests"],
+  "release-files": ["release file", "release files"],
+};
 
 /** missedWords in two: what's left on GitHub to finish or fetch, and the rest. */
 export const missedInTwo = (
   missed: GithubImport.View["missed"],
 ): { readonly there: readonly Missed[]; readonly rest: readonly Missed[] } => ({
-  there: wordsOf(missed, LEFT_THERE),
+  there: LEFT_THERE.flatMap((kind) =>
+    wordsOf(missed, [kind]).map((m) => ({
+      ...m,
+      short: count(missed[kind] ?? 0, ...LEFT_SHORT[kind]),
+    })),
+  ),
   rest: wordsOf(
     missed,
     MISSED_ORDER.filter((kind) => !LEFT_THERE.some((k) => k === kind)),
@@ -237,6 +254,19 @@ export const missingLine = (
   const [first, ...rest] = missedWords(missed);
   if (first === undefined) return undefined;
   return `${first.what}${rest.length > 0 ? " and more" : ""} didn't come.`;
+};
+
+/** That some of a project is only on GitHub, for the top of its page: the first three such things. Undefined for none. */
+export const leftInShort = (only: readonly Missed[]): string | undefined => {
+  const named = only.filter((m) => m.short !== undefined);
+  const sure = named.filter((m) => m.isUnsure !== true);
+  const [things, is] =
+    sure.length > 0 ? [sure, "is"] : ([named, "may be"] as const);
+  if (things.length === 0) return undefined;
+  const shorts = things.map((m) => m.short ?? "");
+  return `Some of it ${is} only on GitHub: ${LIST.format(
+    shorts.length > 3 ? [...shorts.slice(0, 3), "more"] : shorts,
+  )}.`;
 };
 
 /** The order it reads them in (GithubImport.LISTS). */

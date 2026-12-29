@@ -171,6 +171,8 @@ function standingOf(
     releases: row.releases === 1,
     reviewed: row.reviewed,
     site: siteOf(context, row, byAdmin),
+    private:
+      !whole || row.therePrivate === null ? undefined : row.therePrivate === 1,
     code: codeOf(row.code, whole),
     onlyThere:
       row.onlyThere === null || !mayTellThere

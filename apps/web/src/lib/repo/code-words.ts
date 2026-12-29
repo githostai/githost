@@ -69,6 +69,8 @@ export const codeMissed = (
       ? [
           {
             what: "Large files, if it has any",
+            short: "large files",
+            isUnsure: true as const,
             why: "githost couldn't look for files kept in Git LFS. If the project uses it, those files are only on GitHub.",
           },
         ]
@@ -77,6 +79,7 @@ export const codeMissed = (
         : [
             {
               what: `${count(largeFiles.count, "large file")}, ${formatBytes(largeFiles.bytes)}`,
+              short: count(largeFiles.count, "large file"),
               why: "They're kept in Git LFS, and only a small stand-in for each came. Anything that opens one here finds the stand-in. Bring them from a computer, with git lfs.",
             },
           ]),
@@ -109,17 +112,31 @@ export const onlyThereWords = (
   there: GithubImport.OnlyThere | undefined,
 ): readonly Missed[] => [
   ...(there?.wiki === true
-    ? [{ what: "Its wiki", why: "It has pages, and they're only on GitHub." }]
+    ? [
+        {
+          what: "Its wiki",
+          short: "its wiki",
+          why: "It has pages, and they're only on GitHub.",
+        },
+      ]
     : there?.wiki === "unsure"
       ? [
           {
             what: "Its wiki, if it has pages",
+            short: "its wiki",
+            isUnsure: true as const,
             why: "It's turned on, and githost couldn't see whether anything is in it. Any pages are only on GitHub.",
           },
         ]
       : []),
   ...(there?.discussions === true
-    ? [{ what: "Its discussions", why: "They're only on GitHub." }]
+    ? [
+        {
+          what: "Its discussions",
+          short: "its discussions",
+          why: "They're only on GitHub.",
+        },
+      ]
     : []),
   ...((there?.protectedBranches ?? 0) > 0
     ? [

@@ -220,7 +220,7 @@ export default async function walk(w: Walk): Promise<void> {
 
     // Private there and public here: said, and nothing made.
     await project.fill("https://github.com/tides/secret");
-    await page.getByText("It's private on GitHub", { exact: true }).click();
+    await page.getByText("Is it private on GitHub?", { exact: true }).click();
     await page.getByLabel("GitHub token", { exact: true }).fill("github_pat_x");
     const more = page.getByText(/^Change its name here/);
     if (!(await page.getByText(/Public: anyone/).isVisible()))

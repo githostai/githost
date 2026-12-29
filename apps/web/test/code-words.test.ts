@@ -57,6 +57,7 @@ void test("branches and tags, and no tags where there are none", () => {
 void test("none of something isn't the same as nobody having looked", () => {
   const here = { listedAt: 0, branches: 1, tags: 0 };
   assert.match(codeMissed(here)[0]?.what ?? "", /if it has any/);
+  assert.equal(codeMissed(here)[0]?.isUnsure, true);
   assert.deepEqual(
     codeMissed({ ...here, largeFiles: { count: 0, bytes: 0 }, submodules: 0 }),
     [],

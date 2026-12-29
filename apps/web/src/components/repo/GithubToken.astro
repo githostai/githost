@@ -15,9 +15,9 @@ interface Props {
 const { open, why } = Astro.props;
 ---
 <details class="form-more" open={open}>
-  <summary>It's private on GitHub</summary>
+  <summary>Is it private on GitHub?</summary>
   <div class="gt">
-    <p class="gt-p">githost needs a key from you to read it. GitHub calls it a token.</p>
+    <p class="gt-p">githost needs a key from you to read a private project. GitHub calls it a token.</p>
     <ol class="gt-steps">
       <li><a href={GITHUB_TOKEN_FORM} target="_blank" rel="noopener">Open GitHub's form</a>. What the token may do is filled in already: it can read, and change nothing.</li>
       <li>Under <strong>Repository access</strong>, choose <strong>Only select repositories</strong> and this project.</li>

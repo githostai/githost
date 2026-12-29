@@ -42,7 +42,7 @@ export function lookRefused(
           }
         : {
             at: "project",
-            why: "GitHub shows nobody a project at that address. Check how it's spelled. If it's private, open “It's private on GitHub” below.",
+            why: "GitHub shows nobody a project at that address. Check how it's spelled. If it's private, open “Is it private on GitHub?” below.",
           };
     case "github-token":
       return {

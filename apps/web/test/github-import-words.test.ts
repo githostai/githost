@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  leftInShort,
   missedInTwo,
   missedWords,
   missingLine,
@@ -45,6 +46,29 @@ void test("sets apart what somebody could lose by deleting the project on GitHub
       ],
       ["3 reactions"],
     ],
+  );
+});
+
+void test("the top of the page names what's only on GitHub, and doesn't claim what it couldn't see", () => {
+  const thing = (short: string, isUnsure?: true) => ({
+    what: "",
+    why: "",
+    short,
+    isUnsure,
+  });
+  assert.equal(leftInShort([]), undefined);
+  assert.equal(leftInShort([{ what: "Rules", why: "" }]), undefined);
+  assert.equal(
+    leftInShort([thing("214 large files"), thing("its wiki", true)]),
+    "Some of it is only on GitHub: 214 large files.",
+  );
+  assert.equal(
+    leftInShort([thing("large files", true)]),
+    "Some of it may be only on GitHub: large files.",
+  );
+  assert.equal(
+    leftInShort(["a", "b", "c", "d"].map((short) => thing(short))),
+    "Some of it is only on GitHub: a, b, c, and more.",
   );
 });
 
