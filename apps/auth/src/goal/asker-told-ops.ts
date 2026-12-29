@@ -161,7 +161,7 @@ async function tell(
   message: GoalActor.GoalOverTell,
 ): Promise<void> {
   const agent = context.entity;
-  if (agent.type !== "Bot" || agent.ownerId === null) return;
+  if (agent.type !== "Bot") return;
   const { to, asked, at, how } = message;
   try {
     const { wants, ownerId } = await GoalClient.awaits(
