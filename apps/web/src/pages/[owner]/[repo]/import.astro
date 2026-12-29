@@ -24,7 +24,7 @@ import { viewerCan } from "../../../lib/can";
 import { kindOf } from "../../../lib/collab";
 import { formText } from "../../../lib/form";
 import { flash } from "../../../lib/page";
-import { codeMissed, hereWords, onlyThereWords, submodulesLeft } from "../../../lib/repo/code-words";
+import { codeMissed, hereTitle, hereWords, onlyThereWords, submodulesLeft } from "../../../lib/repo/code-words";
 import { issuesToGive } from "../../../lib/repo/issues-to-give";
 import { githubImportPath, newIssuePath, repoIssuesPath, repoSettingsPath, settingsPath, repoPullsPath, releasesPath, repoParam, repoPath } from "../../../lib/format";
 import { startImport, stillOpenThere, stopImport } from "../../../lib/repo/github-import";
@@ -122,7 +122,7 @@ const title = copied?.state === "stopped" ? "The copy from GitHub stopped" : cop
             {!noCode && code?.here !== undefined && (
               <section class="set-sheet" aria-labelledby="gi-code">
                 <div class="set-body">
-                  <h2 id="gi-code">{copied.state === "done" ? "The project is here" : "The code is here"}</h2>
+                  <h2 id="gi-code">{hereTitle(code.here, copied.state === "done")}</h2>
                   <p class="gi-p gi-n">{hereWords(code.here)}, each at the commit it had on GitHub <Time at={code.here.listedAt} />.{code.here.workflows === true && " Its workflows came too, and none runs until something changes here."}</p>
                   {copied.state === "done" && leftShort !== undefined && <p class="gi-p gi-n gi-left">{leftShort} <a href="#gi-only">What that is</a></p>}
                   {copied.state === "done" && <p class="gi-p">What changes on GitHub from now on doesn't come here. <a href="#gi-two">Why</a></p>}

@@ -14880,7 +14880,7 @@ void describe("in a browser", () => {
       const says = await page.locator("[data-says]").textContent();
       assert.match(
         says ?? "",
-        /^This page (?:has a script in a file of its own, menu\.js|asks for gone\.png, which isn't in the repository at this version|asks for a picture in another file, secret\.png)/,
+        /^This page (?:has a script in a file of its own, menu\.js|asks for gone\.png, which isn't on githost at this version|asks for a picture in another file, secret\.png)/,
       );
       // Its copy for the printer has the picture too, in itself.
       await shown.locator("#print").click();
