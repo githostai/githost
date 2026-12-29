@@ -12,6 +12,7 @@
 // message is put to the same question as one sent to it directly.
 import { failureLine } from "@githost/lib/failure-line";
 import { HttpError } from "@githost/lib/http-error";
+import { isOverMessage } from "@githost/lib/inbound";
 import { isInt, isObject } from "../../tenant/tenant-parse.ts";
 import * as ChainSql from "../chain/chain-sql.ts";
 import type * as Ctx from "../inbox-context.ts";
@@ -64,9 +65,11 @@ async function passUp(
  */
 async function forward(
   context: Ctx.Context,
-  deliveries: readonly Inbox.Delivery[],
+  sent: readonly Inbox.Delivery[],
 ): Promise<void> {
   const { accountId } = context.entity;
+  // That an agent it had asked stopped is for it alone: whoever stands in never asked (githost#1198).
+  const deliveries = sent.filter((d) => !isOverMessage(d.subject.id));
   const left = new Set(
     await passUp(
       context,

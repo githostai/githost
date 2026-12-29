@@ -2355,12 +2355,13 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "listing",
     method: "GET",
     path: "/agents/listing/given",
-    accepts: [principal],
+    // mcp's `issue`, for who was given it.
+    accepts: [principal, service(["mcp"], "status")],
     subrequests: 2, // As /agents/listing.
     summary:
       "The agents given an issue (githost#1194): ?issue=<owner/name#number>, at most 10, each a row as /agents/listing/rows has it. Those whose session is on it, however they stand, and those started on it that wait for a way to run; none whose goal is done. To whoever reads the Tenant's people, and only an agent whose goal they may know, as on /agents/listing: one left out is left out with nothing said. The issue goes by its name, so one renamed or moved since finds nobody until each agent's account next tells its home.",
-    // Ten rows by the index, each then as /agents/listing/rows has it.
-    rows: { read: 260, written: 0 },
+    // Ten rows by the index, each then as /agents/listing/rows has it, and the team of each idle one: TEAM_LOOK + 2 rows.
+    rows: { read: 260 + 10 * 32, written: 0 },
   },
   {
     aspect: "feed",
@@ -2717,7 +2718,8 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "status",
     method: "GET",
     path: "/statuses/since",
-    accepts: [service(["mcp"], "status")],
+    // auth, for what an agent that stopped last said (goal/over-tell).
+    accepts: [service(["mcp", "auth"], "status")],
     subrequests: 0,
     summary:
       "The agent acting: the newest thing it said, or null, and what it did since wherever it acted, newest first (at most 20, and whether there's more). For githost's plugin, which asks whether the status still holds. 404 for anyone but an agent homed here.",

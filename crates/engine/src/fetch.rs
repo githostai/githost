@@ -787,7 +787,12 @@ mod tests {
         String::from_utf8(o.stdout).unwrap().trim().to_owned()
     }
 
+    /// What git answers `asked`: nothing where no project is, and git isn't started there, since it could end before
+    /// it's asked, and the write would fail.
     fn upload_pack(at: &Path, more: &[&str], asked: &[u8]) -> Vec<u8> {
+        if !at.exists() {
+            return Vec::new();
+        }
         let mut c = Command::new("git").env("GIT_PROTOCOL", "version=2").args(["upload-pack", "--stateless-rpc"]).args(more).arg(at)
             .stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
         c.stdin.take().unwrap().write_all(asked).unwrap();

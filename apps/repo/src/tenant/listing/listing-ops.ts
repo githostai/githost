@@ -521,6 +521,8 @@ async function listedOf(
   access: Tenant.ContextAccess,
   rows: readonly Listing.Row[],
   withMe: boolean,
+  /** Whether an agent below each idle one is at work, too: a few rows more for each (teamsLooked). */
+  withTeams = withMe,
 ): Promise<Listing.Listed[]> {
   const { sql, entity } = access.context;
   const heads =
@@ -554,7 +556,7 @@ async function listedOf(
   const full = reader !== null && TenantAuth.principalOf(access).token === null;
   const teamWorksOf = teamsLooked(sql);
   const teams = new Map(
-    (withMe ? rows : [])
+    (withTeams ? rows : [])
       .filter(
         (r) => words.has(r.accountId) && typeof r.held?.idleSince === "number",
       )
@@ -1260,6 +1262,7 @@ async function given(
       return row === undefined ? [] : [row];
     }),
     false,
+    true,
   );
   return { agents: listed.filter((a) => a.goal !== null) };
 }

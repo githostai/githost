@@ -11,6 +11,14 @@ const ENDS_ASKING = /\?["”')*_]*\s*$/;
 const REQUESTS =
   /\bplease\b[^.!?\n]{0,40}\b(?:confirm|check|double-check|verify|tell|choose|pick|decide|answer|let me know)\b|\b(?:tell me|let me know)\s+(?:which|whether|what|when|where|who|how|if (?!you\b|there\b|any))/i;
 
+/** Where the sentence that holds `at` begins in `text`: after a sentence's end, or a line's. */
+export function sentenceAt(text: string, at: number): number {
+  let begins = 0;
+  for (const m of text.slice(0, at).matchAll(/[.!?:…]["”')*_]*\s+|\n+/g))
+    begins = m.index + m[0].length;
+  return begins;
+}
+
 /**
  * The last of `paragraphs` that ends in a question, else the last with one in it, else the last that asks without a
  * question mark; undefined where none does. A mark inside an address (`?page=2`) isn't one.
