@@ -75,8 +75,9 @@ export interface LiveWalk extends Pick<
   /** What the walk is doing now, which is how a failure is told. */
   step: (what: string) => void;
   /**
-   * githost's REST API as the account being walked. Answers whatever the status; `body` is undefined if it isn't JSON,
-   * and the text of a page of JSON lines (a transcript's), with `next` the path of the page after it.
+   * githost's REST API as the account being walked, and its GraphQL at `/graphql`. Answers whatever the
+   * status; `body` is undefined if it isn't JSON, and the text of a page of JSON lines (a transcript's), with `next`
+   * the path of the page after it.
    */
   api: (method: string, path: string, body?: unknown) => Promise<Answer>;
   /** Everything between the browser and githost takes `each` ms longer each way, and up to `uneven` more. Needs --slow. */
@@ -201,7 +202,9 @@ async function main(): Promise<void> {
       path: string,
       body?: unknown,
     ): Promise<Answer> => {
-      const r = await fetch(`${origin}/api/v3${path}`, {
+      // GraphQL has an address of its own, beside REST's.
+      const at = path === "/graphql" ? "/api/graphql" : `/api/v3${path}`;
+      const r = await fetch(`${origin}${at}`, {
         method,
         headers: {
           authorization: `Bearer ${token}`,
