@@ -327,6 +327,12 @@ how things stand there, and Home reads one place (`GET /views/needs`, `GET /user
   approval, or after one where the account sees that whoever opened and approved it have stopped. The account hears of failing required
   checks, but not of ones still running or of a rule that wants more approvals, so its repository says whether it can be merged now
   (`mergeState`, in the read Home makes of the titles). Reading it or answering doesn't take it away: "Looks lovely, thank you!" isn't a Merge.
+- **One that conflicts stays there too, once it was handed over:** approved, or with the person asked to review it. Two agents changed one sentence, their
+  person merged one, and nobody heard of the other again. githost wakes its agent to mend it, so it's the agent's for five minutes (`TO_MEND_MS`), and then
+  Home says that another change went in first, with one press that posts what the pull request's own page would
+  (`apps/web/src/lib/rebase-ask.ts`). That comment names the agent, since one that names nobody leaves it asleep
+  ([#1200](https://githost.ai/githost/githost/issues/1200)). Asked there, it's the agent's again for an hour (`mergeOf.wroteByYou`). One that's only behind
+  has a press that brings it up to date. A question asked on a change that's also up for review is one row with it: one change is one thing to do.
 - **One that says it's done and gave nothing that shows it leads to what it last merged or pushed** ([#1114](https://githost.ai/githost/githost/issues/1114)):
   `GET /agents/said` has it as `led.pushed`, for whoever may press Done: the pull request it last merged itself, or else the newest of its 4 newest pushes since it was last asked that went to
   a branch here, wasn't a merge, and hasn't been taken back (`lastPushed` in `listing-ops.ts`). Nothing knows what either was for, so Home says only
