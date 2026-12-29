@@ -69,7 +69,7 @@ export const filesComing = (
     now:
       came === 0
         ? `Its ${count(all, "large file is", "large files are")} on ${all === 1 ? "its" : "their"} way`
-        : `${count(came, "of its large files", "of its large files")} ${came === 1 ? "is" : "are"} here, of ${count(all, "", "").trim()}`,
+        : `${String(came)} of its ${count(all, "large file")} ${came === 1 ? "is" : "are"} here`,
     more: `${formatBytes(cameBytes)} of ${formatBytes(bytes)}. GitHub keeps them apart from the code, as it often does with photos, video and data. Until one is here, it doesn't open.`,
     // By size: one video can be most of it.
     share: Math.min(

@@ -30,10 +30,7 @@ const whole: Files = {
 
 void test("while today's come, how many are here, and a share by size", () => {
   const coming: Files = { ...whole, state: "coming", today: of(214, 12) };
-  assert.equal(
-    filesComing(coming)?.now,
-    "12 of its large files are here, of 214",
-  );
+  assert.equal(filesComing(coming)?.now, "12 of its 214 large files are here");
   assert.equal(filesComing(coming)?.share, 5);
   assert.equal(
     filesComing({ ...coming, today: of(214, 0) })?.now,

@@ -4,7 +4,10 @@
 //
 //   GITHOST_GITHUB_API=http://127.0.0.1:7801 GITHOST_GITHUB=http://127.0.0.1:7801 SEED_TRIALS=0 SEED_TAIL=0 SEED_TRANSCRIPT=20 \
 //     LOOK_OUT=<folder> node scripts/look.ts --walk scripts/walk-files-from-github.ts
+import { readdirSync } from "node:fs";
 import { createServer } from "node:http";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import type { Locator } from "playwright-core";
 import type { Walk } from "./look.ts";
 import { write, type State } from "./walk-bring-from-github.ts";
@@ -83,6 +86,35 @@ const STATES: Readonly<Record<string, State>> = {
   },
 };
 
+/** Three older files for `project` to bring, so that a press for them has something under way. */
+function putOlder(state: string, project: string): void {
+  for (const name of readdirSync(state, {
+    recursive: true,
+    encoding: "utf8",
+  })) {
+    if (!name.endsWith(".sqlite")) continue;
+    const db = new DatabaseSync(join(state, name));
+    try {
+      const has = db
+        .prepare("SELECT 1 FROM sqlite_master WHERE name = 'github_files'")
+        .get();
+      if (
+        has === undefined ||
+        db
+          .prepare("SELECT 1 FROM github_import WHERE repository = ?")
+          .get(project) === undefined
+      )
+        continue;
+      for (const n of [1, 2, 3])
+        db.prepare(
+          "INSERT INTO github_files (n, oid, bytes, today) VALUES (?, ?, ?, 0)",
+        ).run(n, String(n).repeat(64), 3 * MB);
+    } finally {
+      db.close();
+    }
+  }
+}
+
 export default async function walk(w: Walk): Promise<void> {
   const { page, base, shot, check, seed } = w;
   const at = process.env["GITHOST_GITHUB_API"];
@@ -93,6 +125,8 @@ export default async function walk(w: Walk): Promise<void> {
   // It has no code to give: each fetch ends at once.
   const github = createServer((req, res) => {
     const url = new URL(req.url ?? "/", at);
+    // Asked for files, it thinks for as long as the walk looks.
+    if (url.pathname.includes("/info/lfs")) return;
     const [, name = "", list] =
       /^\/repos\/tides\/([^/]+)(?:\/(.+))?$/.exec(url.pathname) ?? [];
     const isThere = name !== "" && list !== "releases/latest";
@@ -157,6 +191,7 @@ export default async function walk(w: Walk): Promise<void> {
     let wrote: string[] = [];
     await w.whileDown((state) => {
       wrote = write(state, STATES);
+      putOlder(state, "tides/photos-older");
     });
     check(
       "each copy has its state",
@@ -189,7 +224,7 @@ export default async function walk(w: Walk): Promise<void> {
     check(
       "while they come: the code is here, and how many of its files",
       coming.includes("The code is here") &&
-        coming.includes("61 of its large files are here, of 214") &&
+        coming.includes("61 of its 214 large files are here") &&
         !/older/.test(coming),
       coming,
     );
