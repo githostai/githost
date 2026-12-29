@@ -77,7 +77,7 @@ const unsaved = r.unsaved.map((u) => `${u.agent} in ${u.repository}`);
 const versions = versionRows(r);
 const outdated = versionNotices(r);
 /** A newer githost-runner than this computer has. A codespace's and a container's come with githost. */
-const update = r.kind === "local" ? updateNotice(r, r.newestRunner) : null;
+const update = r.kind === "local" ? updateNotice(r, r.newestRunner, r.workflows.os) : null;
 /** Workflow jobs (githost#463): why it takes none, or which repositories it takes them for. */
 const wf = r.workflows;
 const OS: Record<string, string> = { linux: "Linux", macos: "macOS" };
@@ -126,9 +126,9 @@ const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
     </div>
   )}
   {update !== null && (
-    <div class="flash flash-attention stack small rv-update">
+    <div class:list={["flash", "small", "rv-update", update.needed && "flash-attention"]}>
       <p><strong>{update.title}</strong>{update.why !== null && <>{" "}{update.why}</>}</p>
-      <p>To update it, run this on the computer. Agents at work there carry on.</p>
+      <p>To update it, run the command for how it was installed. Agents at work there carry on.</p>
       <dl>{update.commands.map((c) => <div><dt>{c.on}</dt><dd><code>{c.command}</code></dd></div>)}</dl>
     </div>
   )}
@@ -402,6 +402,7 @@ const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
   .rv-key p + p { margin-top: var(--space-inline); }
   /* What it says can hold a path, longer than a phone is wide. */
   .rv-says { overflow-wrap: anywhere; }
+  .rv-update { display: flex; flex-direction: column; gap: var(--space-inline); }
   .rv-update p, .rv-update dl { margin: 0; }
   .rv-update dl { display: grid; gap: var(--space-inline); }
   .rv-update dt { color: var(--fg-muted); }

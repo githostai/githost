@@ -25,6 +25,8 @@ export interface UpdateNotice {
   readonly title: string;
   /** What this computer is missing, in the release's own words; null where it doesn't say. */
   readonly why: string | null;
+  /** Whether it's one nobody should stay behind: only that is shown as a warning. */
+  readonly needed: boolean;
   /** The commands, each for the computers it's for. */
   readonly commands: readonly {
     readonly on: string;
@@ -35,11 +37,13 @@ export interface UpdateNotice {
 /**
  * Whether a newer githost-runner is out than the one on a computer. Judged by the version installed where that's
  * known, since the running one goes on as that by itself. Null where it isn't behind, or can't be told: a build of
- * somebody's own (`-dev`) is no release, so it's behind none.
+ * somebody's own (`-dev`) is no release, so it's behind none. `os` is what the computer says it is; null where it
+ * doesn't, as on Windows, so every command is given.
  */
 export function updateNotice(
   v: Pick<RunnerVersions, "runnerVersion" | "runnerInstalledVersion">,
   newest: Service.RunnerRelease | null,
+  os: string | null,
 ): UpdateNotice | null {
   const has = v.runnerInstalledVersion ?? v.runnerVersion;
   if (
@@ -56,10 +60,21 @@ export function updateNotice(
   return {
     title: `githost-runner ${newest.version} is out. This computer has ${has}.`,
     why: missing?.why ?? null,
+    needed: missing !== undefined && missing === newest.needed,
     commands: [
-      { on: "On a Mac or Linux", command: INSTALL_SCRIPT },
+      {
+        on:
+          os === "macos"
+            ? "In a terminal on the Mac"
+            : os === "linux"
+              ? "In a terminal there"
+              : "On a Mac or Linux",
+        command: INSTALL_SCRIPT,
+      },
       { on: "If Homebrew installed it", command: UPGRADE_HOMEBREW },
-      { on: "On Windows, in PowerShell", command: INSTALL_WINDOWS },
+      ...(os === null
+        ? [{ on: "On Windows, in PowerShell", command: INSTALL_WINDOWS }]
+        : []),
     ],
   };
 }

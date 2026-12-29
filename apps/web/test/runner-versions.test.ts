@@ -101,7 +101,8 @@ void test("a computer with an older githost-runner than the newest is told, with
   const said = (
     runnerVersion: string | null,
     runnerInstalledVersion: string | null = runnerVersion,
-  ) => updateNotice({ runnerVersion, runnerInstalledVersion }, newest);
+    os: string | null = null,
+  ) => updateNotice({ runnerVersion, runnerInstalledVersion }, newest, os);
   assert.equal(
     said("0.9.12")?.title,
     "githost-runner 0.9.13 is out. This computer has 0.9.12.",
@@ -109,9 +110,18 @@ void test("a computer with an older githost-runner than the newest is told, with
   assert.equal(said("0.9.12")?.why, null);
   assert.equal(said("0.9.9")?.why, "What agents gain.");
   assert.equal(said("0.9.7")?.why, "Why nobody should wait.");
+  assert.equal(said("0.9.9")?.needed, false);
+  assert.equal(said("0.9.7")?.needed, true);
   assert.deepEqual(
     said("0.9.12")?.commands.map((c) => c.command.split(" ")[0]),
     ["curl", "brew", "irm"],
+  );
+  // One that says it's a Mac isn't shown the command for Windows.
+  assert.deepEqual(
+    said("0.9.12", "0.9.12", "macos")?.commands.map(
+      (c) => c.command.split(" ")[0],
+    ),
+    ["curl", "brew"],
   );
   // Installed and not running yet: the other notice's to say.
   assert.equal(said("0.9.12", "0.9.13"), null);
@@ -122,6 +132,7 @@ void test("a computer with an older githost-runner than the newest is told, with
   assert.equal(
     updateNotice(
       { runnerVersion: "0.1.0", runnerInstalledVersion: null },
+      null,
       null,
     ),
     null,
