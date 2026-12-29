@@ -376,6 +376,8 @@ export const whyStopped = (
   stopped: NonNullable<GithubImport.View["stopped"]>,
 ): string =>
   (stopped === "forbidden" || stopped === "not-found") &&
+  // GitHub refusing that never stops a copy.
+  list !== "threads" &&
   (code === undefined || code.state === "here")
     ? `GitHub doesn't show githost the ${CAME[list][1]}. Going on takes a token for this project that may read its contents, issues and pull requests.`
     : STOPPED[stopped];
