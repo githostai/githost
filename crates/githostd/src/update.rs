@@ -318,7 +318,7 @@ pub fn update(
     let sums = text(&format!("{release}/SHA256SUMS"))?;
     let archive = from.get(&format!("{release}/{name}"), PROGRAM_MOST)?;
     let program = Checked::of(archive, &name, &sums)?.program()?;
-    put_in_place(at, &program, |new| {
+    let done = put_in_place(at, &program, |new| {
         match version_of(new) {
             Some(v) if v == version => {}
             Some(v) => return Err(format!("The download says it's {v}, not {version}")),
@@ -334,7 +334,12 @@ pub fn update(
             Some(now) => Err(format!("This computer got {now} meanwhile")),
             None => Err("The githost-runner there was changed meanwhile".into()),
         }
-    })?;
+    });
+    // Somebody installed the same one while this came down: the computer has it, so it went fine.
+    if done.is_err() && version_of(&at.0).as_deref() == Some(version) {
+        return Ok(version.into());
+    }
+    done?;
     Ok(version.into())
 }
 
@@ -495,7 +500,13 @@ mod tests {
 
     #[test]
     fn one_installed_while_it_came_down_stays() {
-        for meanwhile in ["0.9.13", "0.9.14"] {
+        for (meanwhile, went) in [
+            ("0.9.13", Ok("0.9.13".to_string())),
+            (
+                "0.9.14",
+                Err("This computer got 0.9.14 meanwhile".to_string()),
+            ),
+        ] {
             let w = World::with("0.9.13");
             let exe = w.exe.real().unwrap();
             // The person's own install lands just after the download has said its version.
@@ -506,10 +517,7 @@ mod tests {
                 }
                 v
             });
-            assert_eq!(
-                said,
-                Err(format!("This computer got {meanwhile} meanwhile"))
-            );
+            assert_eq!(said, went);
             w.has(meanwhile);
         }
         // Taken away meanwhile, it isn't put back.
