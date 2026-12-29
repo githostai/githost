@@ -11491,8 +11491,8 @@ void describe("server rendering", () => {
     // Who opened it and works alone is told what to change; on every other box, nothing of it.
     assert.equal(
       samples.split("so your own approval can").length - 1,
-      1,
-      "only to its author",
+      2,
+      "in one box, drawn in light and in dark",
     );
     assert.match(samples, /set the rule to need no approval/);
     // Turning on a rule somebody deleted meanwhile protects nothing, and says so.
