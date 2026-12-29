@@ -282,7 +282,9 @@ void describe("rows read and written per use", () => {
     );
   });
 
-  void it("no action costs more, whole, than it may", async () => {
+  // Twenty-two of the suite's twenty-seven minutes, so a check of a change leaves it to main's run (gate.ts's rows-quick).
+  const whole = { skip: process.env.ROWS_QUICK === "1" };
+  void it("no action costs more, whole, than it may", whole, async () => {
     const w = world;
     ok(w !== undefined && fresh.length > 0, "nothing was measured");
     const costs: ActionCost[] = [];

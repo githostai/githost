@@ -480,6 +480,27 @@ const SUITES: Suite[] = [
   },
 ];
 
+/**
+ * What a check of a change to a Domain runs beside it, on a second machine (check.ts): `rows` without its longest test, and
+ * the system tests that hold what they reach to its row ceilings. Only when named, since `rows` and `system` run all of it.
+ * A query with no index, and a request one row over its ceiling, passed a whole check and failed main while a release
+ * waited (2026-12-29, githost/githost#288).
+ */
+const rowsQuick: Suite = {
+  name: "rows-quick",
+  cmd: [
+    node,
+    "--test",
+    "--test-concurrency=1",
+    "tests/system/rows.test.ts",
+    ...filesOf("tests/system/*.test.ts").filter((f) =>
+      readFileSync(join(root, f), "utf8").includes("within its rows ceiling"),
+    ),
+  ],
+  prebuilt: true,
+  env: () => ({ ROWS_QUICK: "1" }),
+};
+
 /** What the change is measured against. A CI job has no origin/main: its workflow passes the base as GATE_BASE. */
 const gateBase = env("GATE_BASE") ?? "origin/main";
 
@@ -540,7 +561,7 @@ if (only !== undefined) {
     .map((s) => s.trim())
     .filter(Boolean);
   const is = (s: Suite, n: string): boolean => s.name === n || s.group === n;
-  const named = [...SUITES, ...unitParts, change];
+  const named = [...SUITES, ...unitParts, rowsQuick, change];
   const unknown = names.filter((n) => !named.some((s) => is(s, n)));
   if (unknown.length > 0) {
     console.error(
@@ -548,7 +569,7 @@ if (only !== undefined) {
     );
     process.exit(2);
   }
-  const reachable = [...available, ...unitParts, change];
+  const reachable = [...available, ...unitParts, rowsQuick, change];
   const absent = names.filter((n) => !reachable.some((s) => is(s, n)));
   if (absent.length > 0) {
     console.error(`error: ${absent.join(", ")} is not in this checkout`);
