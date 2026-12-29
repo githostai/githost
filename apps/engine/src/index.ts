@@ -38,6 +38,7 @@ import { planRoute } from "./plan-route.ts";
 import { MAKER } from "./machine-tools.ts";
 import { mintReportClaims } from "./report-claims.ts";
 import { type EgressJob, jobEgress } from "./runner-egress.ts";
+import * as GithubDoor from "./github-door.ts";
 import { egressSend, keyEgress } from "./key-egress.ts";
 import { logPutRoute, packsRoute, putRoute } from "./service.ts";
 import workflowWasm from "../build/workflow.wasm";
@@ -252,6 +253,30 @@ export class KeyDoor extends WorkerEntrypoint<
         ),
       send: egressSend,
       sized: (bytes) => new FixedLengthStream(bytes),
+    });
+  }
+}
+
+/** An engine's Container's calls to github.com while it fetches a project's code (github-door.ts); no fetch, and none goes. */
+export class GithubFetchDoor extends WorkerEntrypoint<
+  EngineEnv,
+  Partial<GithubDoor.Props>
+> {
+  override async fetch(req: Request): Promise<Response> {
+    const { repoId, jobId } = this.ctx.props;
+    if (repoId === undefined || jobId === undefined) {
+      await req.body?.cancel();
+      return new Response("githost: nothing is being fetched here", {
+        status: 403,
+      });
+    }
+    const githost = githostOf(this.env);
+    return await GithubDoor.githubDoor(req, {
+      repoId,
+      jobId,
+      ask: () => GithubDoor.ask(githost, { repoId, jobId }),
+      opens: this.env.KEYS_PRIVATE_KEYS,
+      send: egressSend,
     });
   }
 }

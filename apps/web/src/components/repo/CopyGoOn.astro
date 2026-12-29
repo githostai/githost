@@ -1,0 +1,25 @@
+---
+/**
+ * The way on for a copy from GitHub that stopped, or that was made before pull requests or releases came (githost#605):
+ * a token where one is needed, and the press. Its page puts it right under why it stopped.
+ *
+ * @example <CopyGoOn action={here} open={wantsToken} why={why} another={copied.stopped === "token"}>Go on</CopyGoOn>
+ */
+import Button from "../Button.astro";
+import GithubToken from "./GithubToken.astro";
+interface Props {
+  /** The copy's own page. */
+  action: string;
+  /** Whether the token's field is open. */
+  open: boolean;
+  /** Why the press just made was refused. */
+  why?: string | undefined;
+  /** The token it had isn't accepted anymore. */
+  another: boolean;
+}
+const { action, open, why, another } = Astro.props;
+---
+<form method="post" action={action} class="set-sheet" aria-label="Go on">
+  <div class="set-body"><GithubToken open={open} why={why} another={another} /></div>
+  <div class="set-foot"><Button type="submit" variant="primary" name="action" value="start"><slot /></Button></div>
+</form>

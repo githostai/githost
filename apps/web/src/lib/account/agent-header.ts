@@ -110,7 +110,7 @@ export interface HeaderFacts extends Pick<
   readonly offline: AwayComputer | null;
   readonly sessions: Pick<
     ProfileSessions,
-    "sessions" | "compact" | "live" | "budget" | "yourLogin"
+    "sessions" | "compact" | "live" | "budget" | "yourLogin" | "waitsToStart"
   > | null;
 }
 
@@ -314,6 +314,10 @@ export function headerOf(
     readonly unread?:
       | readonly { readonly from: string; readonly at: number }[]
       | undefined;
+    /** Whether an agent below it is at work; absent where the page didn't read them. */
+    readonly teamWorks?: boolean | undefined;
+    /** It hasn't read the goal it has now; absent where the page doesn't know. */
+    readonly goalUnread?: boolean | undefined;
   },
   /** Its owner's runners, as the page already read them (none where it didn't): whether its computer is off,
    * or full, and whose it is. */
@@ -438,7 +442,10 @@ export function headerOf(
                   since: goal.stateAt,
                 },
           resting,
-          sessions: sessions === null ? null : { live, newest, budget },
+          sessions:
+            sessions === null
+              ? null
+              : { live, newest, budget, waitsToStart: sessions.waitsToStart },
           neverRan: a.neverRan || a.unbegun,
           lost: a.lost,
           held,
@@ -452,6 +459,8 @@ export function headerOf(
               : null),
           // As its row has it: only from whoever set the goal, or heads its chain.
           writtenSince: written || a.written !== null ? true : undefined,
+          teamWorks: at.teamWorks,
+          unread: at.goalUnread,
           person,
           viewer: viewer.login,
         },

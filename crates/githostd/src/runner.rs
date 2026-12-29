@@ -457,6 +457,10 @@ pub struct EndedFolder {
     /// The clone its last session began in (`Session::begins_in`), where a resume goes on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub begins_in: Option<PathBuf>,
+    /// Its codespace's disk went back since its last session was told so (`Session::went_back`): that one ended with
+    /// nobody waking it, so a session that goes on with its conversation is told instead (githost#1189).
+    #[serde(default)]
+    pub went_back: bool,
 }
 
 impl EndedFolder {
@@ -1195,6 +1199,9 @@ const UNSAVED: &str = "saving the agent's memory failed";
 /// its agent (`helper::left_word`): the agent can do something about it only while its machine is up.
 const UNSAVED_WORD: &str = "unsaved-word";
 
+/// The same for a clone that came back once its agent was at work (`leave_clone_word`).
+pub const CLONE_WORD: &str = "clone-word";
+
 /// The file in a session's folder where its plugin notes what githost hasn't counted (`settle_uncounted`).
 const UNCOUNTED: &str = "uncounted.json";
 
@@ -1316,6 +1323,45 @@ const MAX_JOBS: usize = 16;
 
 /// The version last switched to (`read_versions`), in the runner's home.
 const UPGRADED_TO: &str = "upgraded-to";
+/// The last update its person asked for on its page (`Runner::update`), in the runner's home: the version that
+/// goes on after it says how it went.
+const LAST_UPDATE: &str = "last-update.json";
+/// How long after an update that failed another is tried, however often it's asked for.
+const UPDATE_AGAIN: Duration = Duration::from_secs(5 * 60);
+
+/// The last update asked for on a computer's page: from which version, and to which or why not.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+struct LastUpdate {
+    /// When it ended, in milliseconds.
+    at: i64,
+    from: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    to: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    failed: Option<String>,
+}
+
+/// Whether an update asked for now is tried: one at a time, and not soon after one that failed.
+#[derive(Default)]
+struct Updating {
+    now: bool,
+    not_before: Option<Instant>,
+}
+
+impl Updating {
+    fn begin(&mut self, at: Instant) -> bool {
+        if self.now || self.not_before.is_some_and(|t| at < t) {
+            return false;
+        }
+        self.now = true;
+        true
+    }
+
+    fn end(&mut self, failed: bool, at: Instant) {
+        self.now = false;
+        self.not_before = failed.then(|| at + UPDATE_AGAIN);
+    }
+}
 /// How long a stop gives workflow jobs, cancelled, to end and say so: within the seconds launchd
 /// and systemd give githostd before they kill it.
 const WORKFLOWS_STOP: Duration = Duration::from_secs(8);
@@ -1330,6 +1376,9 @@ pub struct Versions {
     pub installed: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub claude: Option<String>,
+    /// It can update itself when its person asks (update.rs): an install script put it here.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub updates: bool,
 }
 
 impl Versions {
@@ -1338,6 +1387,7 @@ impl Versions {
             running: crate::util::version().to_string(),
             installed: None,
             claude: None,
+            updates: false,
         }
     }
 }
@@ -1393,6 +1443,10 @@ struct Way {
     asked: std::sync::OnceLock<Instant>,
     /// When a session was launched here, first.
     launched: std::sync::OnceLock<Instant>,
+    /// The clones small enough to make no way, and for a first turn to wait for.
+    quick: std::sync::OnceLock<Vec<PathBuf>>,
+    /// Those an agent was told are still coming. It's told when each is there.
+    told: Mutex<Vec<PathBuf>>,
 }
 
 impl Way {
@@ -1410,6 +1464,11 @@ const MAKES_WAY: Duration = Duration::from_secs(30);
 /// The longest it does with no such job, from when the machine first asked for one: it can be up for something else.
 const MAKES_WAY_FOR_A_JOB: Duration = Duration::from_secs(2);
 const MAKES_WAY_LAUNCHED: Duration = Duration::from_secs(10);
+/// Clones of this many bytes together are quick: an agent looks for its clone as soon as it wakes, and one that found
+/// none worked around it (githost#1201).
+const QUICK: u64 = 64 << 20;
+/// The longest a first turn waits for them, since how long they take isn't known.
+const QUICK_WITHIN: Duration = Duration::from_secs(10);
 
 pub struct Runner {
     /// Clones the memory's restore left for [`Runner::restore_behind`] that aren't back yet.
@@ -1462,6 +1521,7 @@ pub struct Runner {
     /// Another version is installed where this program was run from: the loop ends as soon as no job
     /// is in flight, and `main` runs that one in its place (`switch_to`).
     switching: Mutex<Option<PathBuf>>,
+    updating: Mutex<Updating>,
     git_http: ureq::Agent,
     last_report: Mutex<i64>,
     /// Held while answers are given, so the loop never asks for a job past one on its way.
@@ -1741,37 +1801,32 @@ const LARGE_COMING: &str = "keeps large files in Git LFS. githost-runner is brin
      one is here, what's at its path is a pointer: a few lines of text that name it, and no broken file. \
      .git/githost-large-files is gone once they're all here, and otherwise says which aren't and what to do.";
 
-/// What an agent is told of the image its repository's file at `path` asks for, where githost doesn't have it: what
-/// isn't here, and how to have it.
-fn image_missing_note(path: &str, asked: &ImageAsked) -> String {
-    const INSTALL: &str = "sudo works here without a password: run sudo apt-get update, then sudo apt-get install -y with what you need";
-    let (asks, here) = match asked {
-        ImageAsked::Image { image } => (
-            format!("the image {image}, which githost doesn't have"),
-            format!(
-                "a tool that image has may be missing. If your work needs one, install it. {INSTALL}."
-            ),
-        ),
-        ImageAsked::Build => (
-            "an image built from a Dockerfile, which githost doesn't build".into(),
-            format!(
-                "what the Dockerfile installs and sets isn't here. Read it, and add what your work needs. {INSTALL}."
-            ),
-        ),
+/// What an agent is told where its repository's file at `path` asks for an image githost doesn't have: that machine
+/// is here to be started, in Docker, and how. Nothing of the file runs on githost's own image, which it wasn't written
+/// for, so the agent starts it when its work needs it, and pays for it in no other wake.
+fn image_missing_note(workspace: &Path, path: &str, asked: &ImageAsked) -> String {
+    let (asks, also) = match asked {
+        ImageAsked::Image { image } => (format!("runs on the image {image}"), ""),
+        ImageAsked::Build => ("is built from a Dockerfile".into(), ""),
         ImageAsked::Compose => (
-            "containers from a Compose file, which githost doesn't start".into(),
-            format!(
-                "its services, such as a database, aren't running, and the variables it sets are unset. Read it, and \
-                 have what your work needs: often it's enough to install a service and run it here. {INSTALL}. Or run \
-                 the file itself with Docker, which works here: install docker.io and docker-compose, start sudo \
-                 dockerd in the background, and use sudo docker-compose. A service's name is then known only inside \
-                 the file's containers."
-            ),
+            "is made of containers from a Compose file".into(),
+            " Its other services, such as a database, are started with it, and are known by their names inside.",
         ),
     };
+    let which = crate::devcontainer::up_args(workspace, path);
     format!(
-        "\n\nThis repository's {path} asks for {asks}. This machine runs on githost's own image, so {here} What you \
-         install outside your folder is gone after a long sleep."
+        "\n\nThis repository describes the machine it's worked on in {path}: one that {asks}. Nothing starts it \
+         for you, and nothing in that file has been run: this machine is githost's own image. Once the repository is cloned, start \
+         it here, in Docker, when your work needs it, such as to build or test:\n\
+         - devcontainer up {which}\n\
+         - devcontainer exec {which} <command> runs a command in it.\n\
+         The first time on a machine takes a few minutes, since it installs Docker, gets or builds the image, and runs the \
+         file's own commands: run it in the background.{also} The clone's files are the same ones inside and out. Commit \
+         and push from here. Inside, git is signed in to githost for the commands in that file alone, where it's as the \
+         default branch has it; devcontainer exec --githost-git {which} <command> has it for one of yours. After a long sleep that machine is gone, with whatever its \
+         database held: run devcontainer up again.\n\
+         Those files can do anything on this machine as they're built and started. So start them from the repository's own \
+         branches, and from somebody else's pull request only once you've read what it changes in them."
     )
 }
 
@@ -1818,6 +1873,25 @@ struct Codespace {
     /// The container start its features were installed in (`container_start`): a new container has none.
     #[serde(default)]
     boot: String,
+}
+
+/// The devcontainer.json an agent's machine was given for the clone at `workspace`, as githostd keeps it in `home`.
+pub fn devcontainer_kept(
+    home: &Path,
+    workspace: &Path,
+) -> Option<crate::devcontainer::Devcontainer> {
+    std::fs::read_dir(home.join("codespaces"))
+        .ok()?
+        .flatten()
+        .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
+        .filter_map(|e| serde_json::from_slice::<Codespace>(&std::fs::read(e.path()).ok()?).ok())
+        .find(|cs| same_folder(&cs.workspace, workspace))
+        .map(|cs| cs.config)
+}
+
+/// The same folder on disk, however each is written.
+pub(crate) fn same_folder(a: &Path, b: &Path) -> bool {
+    matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)
 }
 
 /// The repository folder a job's repository is cloned into: its `dir`, else its URL's last part.
@@ -2516,6 +2590,7 @@ fn not_saved(person: &Path, home: &Path) -> Vec<PathBuf> {
         home.join("githostd.sock"),
         // It says what this machine has.
         home.join(UNSAVED_WORD),
+        home.join(CLONE_WORD),
         // A person's own sign-in to Claude, where someone signed in here: theirs, and never
         // githost's to keep. It ends with the container. Under Remote Control it can still be here at the
         // last save, while its last refresh waits to be put back.
@@ -2890,7 +2965,8 @@ const SIGNED_IN: &str = "Claude stopped taking the sign-in on this computer in t
      things stand before you repeat anything, then carry on. If you had finished, end your turn.";
 
 /// What a session is told, once, that was between turns when its codespace's machine died: nothing of it was cut
-/// off, but the disk it wakes on may be older than what it did last.
+/// off, but the disk it wakes on may be older than what it did last. One that's restarted on it is told the same
+/// (`resume`), cut off or not: it has words of its own to go on with.
 const WENT_BACK: &str = "The codespace you work in stopped without warning since your last turn, and its disk came \
      back as it was last saved, which can be up to half an hour before that. If you changed files or made \
      commits shortly before it stopped and didn't push them, check that they're still there.";
@@ -3358,6 +3434,7 @@ impl Runner {
             removed: AtomicBool::new(false),
             versions: Mutex::new((Versions::running(), 0)),
             switching: Mutex::new(None),
+            updating: Mutex::default(),
             git_http,
             last_report: Mutex::new(0),
             answering: Mutex::new(()),
@@ -6904,6 +6981,9 @@ impl Runner {
         if self.cfg.container.is_some() && Path::new("/usr/local/bin/gh").exists() {
             p += GH_LINE;
         }
+        if self.cfg.container.is_some() && Path::new("/usr/local/bin/docker").exists() {
+            p += DOCKER_LINE;
+        }
         // Nobody may be there to answer, so what Claude Code won't allow unasked is refused. The
         // person can allow it only if they hear which one.
         p += "\nIf a tool you need is refused, say in your githost status which one and what it was \
@@ -7245,6 +7325,7 @@ impl Runner {
         let versions = Versions {
             installed: installed.clone(),
             claude,
+            updates: ours && crate::update::ours(&self.exe, &person_home()).is_some(),
             ..Versions::running()
         };
         self.versions.lock().unwrap().0 = versions.clone();
@@ -7274,6 +7355,48 @@ impl Runner {
             json!({ "upgraded": { "running": versions.running, "installed": to, "at": self.exe } }),
         );
         *s = Some(self.exe.clone());
+    }
+
+    /// Its person pressed Update now on its page: put the newest version where this one was run from, which is then
+    /// switched to as any installed there is (`read_versions`), and say how it went.
+    fn update(&self) {
+        let lock = || self.updating.lock().unwrap_or_else(PoisonError::into_inner);
+        if self.cfg.container.is_some() || !lock().begin(Instant::now()) {
+            return;
+        }
+        let from = program_version(&self.exe).unwrap_or_else(|| Versions::running().running);
+        // Others may read the computer's page, so why one failed never leaves here with the person's home in it.
+        let done = crate::update::ours(&self.exe, &person_home())
+            .ok_or("This githost-runner wasn't installed by githost's own install command".into())
+            .and_then(|at| {
+                crate::update::update(&crate::update::GitHub::new(), &at, &from, program_version)
+            })
+            .map_err(|e: String| homeless(&e));
+        lock().end(done.is_err(), Instant::now());
+        let last = LastUpdate {
+            at: now() * 1000,
+            from,
+            to: done.as_ref().ok().cloned(),
+            failed: done.err(),
+        };
+        record(&self.home, json!({ "update": last }));
+        if let Err(e) = crate::util::write_private(
+            &self.home.join(LAST_UPDATE),
+            json!(last).to_string().as_bytes(),
+        ) {
+            record(
+                &self.home,
+                json!({ "warning": format!("{LAST_UPDATE}: {e}") }),
+            );
+        }
+        self.versions.lock().unwrap().1 = 0;
+        self.read_versions();
+        let _ = self.report();
+    }
+
+    fn last_update(&self) -> Option<LastUpdate> {
+        let said = std::fs::read(self.home.join(LAST_UPDATE)).ok()?;
+        serde_json::from_slice(&said).ok()
     }
 
     /// Whether the session, quiet for `quiet` seconds, stays up for an app its agent left listening, so that
@@ -8036,6 +8159,7 @@ impl Runner {
                             retired: false,
                             begins_in: None,
                             newest: None,
+                            went_back: false,
                         }),
                     );
                 });
@@ -8156,6 +8280,7 @@ impl Runner {
     /// which is taken away first. Clones the memory brought back without their objects are put back
     /// after too; one of those that never finished is taken away, and said.
     fn plan_behind(&self, s: &Session, repos: &[crate::api::Repo]) -> Res<(Behind, String)> {
+        self.quick_clones_back(s);
         let mut note = String::new();
         let mut clones = Vec::new();
         let mut restoring = Vec::new();
@@ -8171,10 +8296,16 @@ impl Runner {
         if !coming.is_empty() {
             note += "\n\nThese are coming back from your saved folder now, in the background, so you \
                      can begin meanwhile:";
+            self.way
+                .told
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .extend(coming.iter().cloned());
             for p in &coming {
                 note += &format!("\n- {}", p.display());
             }
-            note += "\nEach folder appears only when it's complete (it's put back elsewhere and moved \
+            note += "\nIf your work needs one, wait for it rather than work around it: `until [ -e <folder> ] || \
+                     [ -e <folder>.clone-failed ]; do sleep 1; done`. You're told when it's there. Each folder appears only when it's complete (it's put back elsewhere and moved \
                      into place), so one that's there has everything you left in it. The older history of a large one \
                      comes after it: until then its .git/githost-names-to-come or .git/githost-history is \
                      there, git log stops short, and fetching, merging, rebasing and reverting should wait. \
@@ -8274,20 +8405,21 @@ impl Runner {
             if let Some(cs) = self.codespace(&s.agent.login)
                 && let Some(asked) = &cs.config.image_missing
             {
-                note += &image_missing_note(&cs.config.path, asked);
-            }
-            note += &format!(
-                "\n\nThis codespace's devcontainer.json is applied once its repository is cloned: \
+                note += &image_missing_note(&cs.workspace, &cs.config.path, asked);
+            } else {
+                note += &format!(
+                    "\n\nThis codespace's devcontainer.json is applied once its repository is cloned: \
                  its features installed and its lifecycle commands run, in the background. What it \
                  says is in {}. Its environment, PATH included, is in {}: source it in a shell that \
                  needs what its features installed.",
-                crate::devcontainer::CREATION_LOG,
-                std::env::var_os("HOME")
-                    .map(PathBuf::from)
-                    .unwrap_or_default()
-                    .join(".githost/devcontainer.sh")
-                    .display()
-            );
+                    crate::devcontainer::CREATION_LOG,
+                    std::env::var_os("HOME")
+                        .map(PathBuf::from)
+                        .unwrap_or_default()
+                        .join(".githost/devcontainer.sh")
+                        .display()
+                );
+            }
         }
         if !clones.is_empty() {
             note += "\n\ngithost-runner is cloning these for you now, in the background, so you can begin \
@@ -8401,6 +8533,13 @@ impl Runner {
         let Some(behind) = self.memory_within(None).and_then(|m| m.behind()) else {
             return;
         };
+        if let Some(coming) = &self.coming {
+            let at = |rel: &String| coming.root().join(crate::memory::path_of(rel));
+            let _ = self
+                .way
+                .quick
+                .set(behind.quick(QUICK).iter().map(at).collect());
+        }
         /// However the thread ends, nobody goes on waiting for it.
         struct Over(Arc<Runner>);
         impl Drop for Over {
@@ -8442,6 +8581,7 @@ impl Runner {
                         Ok(at) => {
                             let _ = std::fs::remove_file(failed_note(&at));
                             r.drop_unfinished(&at);
+                            r.leave_clone_word(&at, "is back, with everything you left in it");
                             back += 1;
                             short.push(at.clone());
                             record(
@@ -8481,6 +8621,10 @@ impl Runner {
                             "githost-runner couldn't put this clone back from your saved folder: {e}\n\
                              It's still saved, as you left it, and comes back at your next wake.\n"
                         ),
+                    );
+                    r.leave_clone_word(
+                        &home,
+                        "couldn't be put back this time. It's still saved, and <folder>.clone-failed beside it says why",
                     );
                 }
             }
@@ -8530,11 +8674,41 @@ impl Runner {
         }
     }
 
-    /// Whether something waits for the clone saved at `rel`, inside it or around it.
+    /// Whether something waits for the clone saved at `rel`, inside it or around it, or it's too small to be in the way.
     fn clone_wanted(&self, rel: &str) -> bool {
-        self.coming
-            .as_ref()
-            .is_some_and(|c| self.way.wants(&c.root().join(crate::memory::path_of(rel))))
+        self.coming.as_ref().is_some_and(|c| {
+            let at = c.root().join(crate::memory::path_of(rel));
+            self.way.wants(&at) || self.quick().contains(&at)
+        })
+    }
+
+    fn quick(&self) -> &[PathBuf] {
+        self.way.quick.get().map_or(&[], Vec::as_slice)
+    }
+
+    /// Wait for a session's quick clones, for no longer than QUICK_WITHIN: its agent looks for them first of all.
+    fn quick_clones_back(&self, s: &Session) {
+        let began = Instant::now();
+        let live = || !self.stopping.load(Ordering::Relaxed) && began.elapsed() < QUICK_WITHIN;
+        for clone in self.quick().iter().filter(|c| c.starts_with(&s.workdir)) {
+            self.clones_settled(clone, live);
+        }
+    }
+
+    /// Say to an agent at work what became of a clone it was told is coming, left where its next tool call takes it.
+    fn leave_clone_word(&self, clone: &Path, what: &str) {
+        use std::io::Write;
+        let mut told = self.way.told.lock().unwrap_or_else(PoisonError::into_inner);
+        let before = told.len();
+        told.retain(|c| c != clone);
+        if told.len() == before {
+            return;
+        }
+        let _ = std::fs::File::options()
+            .create(true)
+            .append(true)
+            .open(self.home.join(CLONE_WORD))
+            .and_then(|mut f| writeln!(f, "Your clone in {} {what}.", clone.display()));
     }
 
     /// Put back the history of a clone that `restore_behind` put back without it (githost#973): githost has all of it,
@@ -9972,7 +10146,7 @@ impl Runner {
         }
         self.at_capacity()?;
         self.check_disk()?;
-        let (files_of, ran_on, began_in, had) = self
+        let (files_of, ran_on, began_in, had, went_back) = self
             .state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -9984,6 +10158,7 @@ impl Runner {
                     (e.model.clone(), e.effort.clone()),
                     e.begins_in.clone(),
                     e.newest.clone(),
+                    e.went_back,
                 )
             })
             .unwrap_or_default();
@@ -10088,7 +10263,11 @@ impl Runner {
             };
             let begins = begins + &self.catch_up(&mut s, job, true);
             let (mut behind, note) = self.plan_behind(&s, &job.repos)?;
-            let note = begins + &note;
+            let mut note = begins + &note;
+            if went_back {
+                note += "\n\n";
+                note += WENT_BACK;
+            }
             let (wiki, beside) = self.wiki_beside(&s, job, false);
             behind.clones.extend(wiki);
             let mut l = self.launch(
@@ -11603,6 +11782,7 @@ impl Runner {
                     retired: false,
                     begins_in: s.begins_in.clone(),
                     newest: s.newest.clone(),
+                    went_back: s.went_back,
                 },
             );
         });
@@ -12635,6 +12815,9 @@ impl Runner {
         if self.tells_sign_in() {
             said["claude_signed_in"] = json!(signed_in);
         }
+        if let Some(last) = self.last_update() {
+            said["update"] = json!(last);
+        }
         if let Some(setup) = self.own.as_ref().and_then(|o| o.setup()) {
             said["setup"] = json!(setup);
             // Its record says which image its repository asked for; only this machine knows it wasn't there.
@@ -12707,7 +12890,7 @@ impl Runner {
         self.say_disk(&mut body);
         // Not in `said`: a job starting or ending is no reason of its own to report.
         body["workflows"]["running"] = json!(self.workflows.here());
-        for k in ["claude_signed_in", "setup"] {
+        for k in ["claude_signed_in", "setup", "update"] {
             if let Some(v) = said.get(k) {
                 body[k] = v.clone();
             }
@@ -14156,6 +14339,11 @@ impl Runner {
                     }));
                 }
             }
+            if channel.as_ref().is_some_and(|ch| ch.update_asked()) {
+                let me = self.clone();
+                // Not one of the jobs: a stop doesn't wait for a download, and until its last step nothing has changed.
+                std::thread::spawn(move || me.update());
+            }
             jobs.retain(|j| !j.is_finished());
             // Upgraded where it was run from: it goes between jobs, its sessions running on, and the
             // new version adopts them as any restart does. A workflow job has no such way to go on,
@@ -14810,6 +14998,11 @@ fn left_there(from: &crate::api::MovedFrom, login: &str) -> String {
 /// the file.
 const PLAYWRIGHT: &str = "/opt/githost/browsers/node_modules/playwright-core/index.mjs";
 
+/// Said because `docker` is a script there until it's used (docker.sh), so nothing else shows that it works.
+const DOCKER_LINE: &str = "\nDocker works on this machine, `docker compose` too, such as for a database a project's \
+     tests need. The first `docker` command installs it, which takes about a minute. What it holds is gone after a long \
+     sleep.";
+
 /// An agent with a script to write looked for a token in its environment before it tried `gh` (githost#914).
 const GH_LINE: &str = "\n`gh` is signed in to githost as you, so a script can call githost's API with `gh api` and \
                        needs no token.";
@@ -14969,6 +15162,18 @@ fn file_of(path: &Path) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_update_is_tried_one_at_a_time_and_not_again_soon_after_one_that_failed() {
+        let (mut u, at) = (Updating::default(), Instant::now());
+        assert!(u.begin(at));
+        assert!(!u.begin(at));
+        u.end(true, at);
+        assert!(!u.begin(at + UPDATE_AGAIN - Duration::from_secs(1)));
+        assert!(u.begin(at + UPDATE_AGAIN));
+        u.end(false, at + UPDATE_AGAIN);
+        assert!(u.begin(at + UPDATE_AGAIN));
+    }
 
     #[test]
     fn what_was_said_of_a_waiting_clone_stands_until_a_try_looks_at_it() {
@@ -16120,6 +16325,28 @@ mod tests {
                 Some(json!({ "image": asked }))
             );
         }
+    }
+
+    #[test]
+    fn an_agent_is_told_how_to_start_its_repositorys_own_machine() {
+        let w = Path::new("/srv/work/shop");
+        let note = image_missing_note(
+            w,
+            ".devcontainer/api/devcontainer.json",
+            &ImageAsked::Compose,
+        );
+        for has in [
+            "containers from a Compose file",
+            "devcontainer up --workspace-folder '/srv/work/shop' --config '/srv/work/shop/.devcontainer/api/devcontainer.json'\n",
+            "known by their names inside",
+        ] {
+            assert!(note.contains(has), "{note}");
+        }
+        let note = image_missing_note(w, ".devcontainer.json", &ImageAsked::Build);
+        assert!(
+            !note.contains("--config") && note.contains("from a Dockerfile"),
+            "{note}"
+        );
     }
 
     /// The same file at the same commit, which may be applied now: its person has joined the organization since.

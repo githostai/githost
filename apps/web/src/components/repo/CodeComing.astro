@@ -1,0 +1,59 @@
+---
+/**
+ * The code of a project being brought from GitHub (githost#1180), on the repository's front page and on the copy's own: how
+ * much of it has arrived, or that it stopped and none of it is here. Drawn only until the code is here. The way to stop it or
+ * try again is the copy's page's, which `href` leads to from anywhere else.
+ *
+ * @example <CodeComing copied={found.view.copied} href={githubImportPath(name)} />
+ */
+import type * as GithubImport from "@githost/repo/github-import";
+import Button from "../Button.astro";
+import Time from "../Time.astro";
+import { comingWords, quietSince, shareOf } from "../../lib/repo/code-words";
+import { count, whyStopped } from "../../lib/repo/github-import-words";
+interface Props {
+  copied: GithubImport.Standing;
+  /** The copy's own page; undefined on that page. */
+  href?: string | undefined;
+  /** Whether the viewer may have it go on. */
+  admin: boolean;
+}
+const { copied, href, admin } = Astro.props;
+const { code, repository, state, stopped } = copied;
+const words = code === undefined ? undefined : comingWords(code);
+const share = code === undefined ? undefined : shareOf(code);
+const quiet = code === undefined ? undefined : quietSince(code, Date.now());
+
+---
+{code !== undefined && words !== undefined && code.state !== "here" && (
+  <section class="set-sheet cc" aria-labelledby="cc-h">
+    <div class="set-body">
+      {state === "running" ? (
+        <>
+          <h2 id="cc-h">{words.now}</h2>
+          {code.step !== "asking" && code.inLine !== true && <progress class="cc-bar" aria-labelledby="cc-h" max="100" value={share}></progress>}
+          <p class="cc-p">{words.more}</p>
+          {quiet !== undefined && <p class="cc-p cc-quiet">Nothing new <Time at={quiet} format="lasting" />. githost goes on trying by itself, and stops if it has to give up.</p>}
+          <p class="cc-p">Next come the issues, pull requests and releases of <a href={`https://github.com/${repository}`}>{repository}</a>. You can close this page: githost tells you when it's done, or if it stops, with why.</p>
+        </>
+      ) : (
+        <>
+          <h2 id="cc-h">The code didn't come</h2>
+          <p class="cc-p">{stopped === null ? "It stopped." : whyStopped(copied, stopped)}{code.refused !== undefined && ` ${code.refused}`}{code.refs !== undefined && ` It has ${count(code.refs, "of them", "of them")}. Delete those nobody needs on GitHub, and try again.`}</p>
+          <p class="cc-p">None of it is here{code.step === "fetching" && share !== undefined && `, though ${String(share)}% had arrived`}, and nothing changed on GitHub. {admin ? "Trying again starts the code over." : "Someone who administers this repository can try again."}</p>
+        </>
+      )}
+      <slot />
+    </div>
+    {href !== undefined ? <div class="set-foot"><Button size="sm" variant={state === "stopped" && admin ? "primary" : "default"} href={href}>{state === "stopped" && admin ? "Try again" : "About this copy"}</Button></div> : <slot name="foot" />}
+  </section>
+)}
+<style>
+  .cc h2 { margin: 0; font-size: var(--text-lg); font-variant-numeric: tabular-nums; }
+  .cc-p { margin: 0; max-width: 42rem; font-size: var(--text-sm); color: var(--fg-muted); font-variant-numeric: tabular-nums; text-wrap: pretty; }
+  .cc-quiet { color: var(--fg-attention); }
+  .cc-bar { appearance: none; display: block; width: 100%; height: 8px; border: 0; border-radius: 4px; overflow: hidden; background: var(--bg-neutral); } /* spacing: a drawn mark's corner, smaller than any control's */
+  .cc-bar::-webkit-progress-bar { background: var(--bg-neutral); }
+  .cc-bar::-webkit-progress-value { background: var(--bg-accent-emphasis); }
+  .cc-bar::-moz-progress-bar { background: var(--bg-accent-emphasis); }
+</style>

@@ -71,6 +71,7 @@ mod ranged;
 mod config;
 mod mirror;
 mod push;
+mod fetch;
 mod reclaim;
 mod rehead;
 mod reaches;
@@ -788,6 +789,7 @@ fn handle(cfg: &Cfg, mut req: tiny_http::Request) {
             tokens_report,
             outside_keys,
             stored: header(&req, "x-githost-stored") == Some("1"),
+            progress: None,
         };
         // x-githost-hooks: the repository's push-hook matchers (pushhooks.rs), sent only when it has a
         // registration. A bad header is the gateway's bug: refused, never ignored.
@@ -937,10 +939,11 @@ fn handle(cfg: &Cfg, mut req: tiny_http::Request) {
     let cfg = &body_grants(cfg, &body);
     // A job (scan, rewrite, repack, check) collected by id (jobs.rs): started on its own thread and
     // answered 202 at once; `job` collects it.
+    let progress = Arc::default();
     if let Some(id) = header(&req, "x-githost-job").map(str::to_owned)
-        && let Some(run) = job_of(cfg, &repo, &action, body.clone())
+        && let Some(run) = job_of(cfg, &repo, &action, body.clone(), &progress)
     {
-        let (status, v) = jobs::start(&repo, &id, run);
+        let (status, v) = jobs::start_telling(&repo, &id, progress, run);
         return respond_json(req, status, &v);
     }
     match action.as_str() {
@@ -1086,14 +1089,15 @@ fn refuse_upload(req: tiny_http::Request, msg: &str) {
 }
 
 /// A job route's work, for jobs::start: its status and answer as its call would have had them.
-fn job_of(cfg: &Cfg, repo: &str, action: &str, body: Vec<u8>) -> Option<impl FnOnce() -> (u16, serde_json::Value) + Send + 'static> {
+fn job_of(cfg: &Cfg, repo: &str, action: &str, body: Vec<u8>, progress: &Arc<fetch::Progress>) -> Option<impl FnOnce() -> (u16, serde_json::Value) + Send + 'static> {
     let err = |e: Box<dyn std::error::Error + Send + Sync>| (500, serde_json::json!({"error": e.to_string()}));
     let kind = match action {
-        "scan" | "rewrite" | "repack" | "check" | "reaches" | "mirror" | "cover" => action.to_owned(),
+        "scan" | "rewrite" | "repack" | "check" | "reaches" | "mirror" | "cover" | "fetch" => action.to_owned(),
         _ => return None,
     };
-    let (cfg, repo) = (cfg.clone(), repo.to_owned());
+    let (cfg, repo, progress) = (cfg.clone(), repo.to_owned(), progress.clone());
     Some(move || match kind.as_str() {
+        "fetch" => fetch::job(&cfg, &repo, &body, &progress).map(|v| (200, v)).unwrap_or_else(err),
         "scan" => reclaim::scan(&cfg, &repo, &body).map(|v| (200, serde_json::json!(v))).unwrap_or_else(err),
         "check" => reclaim::check(&cfg, &repo, &body).map(|v| (200, v)).unwrap_or_else(err),
         "reaches" => reaches::reaches(&cfg, &repo, &body).map(|v| (200, v)).unwrap_or_else(err),
@@ -1342,17 +1346,21 @@ fn marker(cfg: &Cfg, repo: &str, key: &str) -> PathBuf {
 
 /// Index a pack read from `reader` into the repository's cache directory.
 fn index_into(cfg: &Cfg, repo: &str, reader: &mut dyn std::io::BufRead) -> Res<gix_pack::bundle::write::Outcome> {
-    index_in(&objects_dir(cfg, repo).join("pack"), reader)
+    index_in(&objects_dir(cfg, repo).join("pack"), reader, None)
 }
 
-/// Index a pack into `pack_dir` (written as `pack-<checksum>.{pack,idx}`).
-fn index_in(pack_dir: &Path, reader: &mut dyn std::io::BufRead) -> Res<gix_pack::bundle::write::Outcome> {
+/// Index a pack into `pack_dir` (written as `pack-<checksum>.{pack,idx}`), telling `progress` how far it is.
+fn index_in(pack_dir: &Path, reader: &mut dyn std::io::BufRead, progress: Option<&Arc<fetch::Progress>>) -> Res<gix_pack::bundle::write::Outcome> {
     let pack_dir = pack_dir.to_path_buf();
     std::fs::create_dir_all(&pack_dir)?;
+    let (mut told, mut untold) = (progress.map(|p| fetch::Indexing::new(p.clone())), gix::progress::Discard);
     let outcome = gix_pack::Bundle::write_to_directory(
         reader,
         Some(&pack_dir),
-        &mut gix::progress::Discard,
+        match &mut told {
+            Some(told) => told as &mut dyn gix::DynNestedProgress,
+            None => &mut untold,
+        },
         &AtomicBool::new(false),
         None::<gix::objs::find::Never>,
         gix::hash::Kind::Sha1,
@@ -2438,7 +2446,19 @@ struct ReceiveReq {
     /// there, never uploaded, never deleted here (the Repo marks a pack no ref took as garbage), and
     /// the same answer however often it's asked, so a call cut short is retried from R2.
     stored: bool,
+    /// Told how far it is, for a receive somebody watches (fetch.rs).
+    progress: Option<Arc<fetch::Progress>>,
 }
+
+/// An object the pack refers to, or a tip, that neither the pack nor the repository has.
+#[derive(Debug)]
+struct Missing(ObjectId);
+impl std::fmt::Display for Missing {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "missing object {}", self.0)
+    }
+}
+impl std::error::Error for Missing {}
 
 impl ReceiveRes {
     /// The answer for what githost's own tokens refused, a push or an import: which they are, and nothing stored.
@@ -2753,7 +2773,7 @@ fn look_made(
     }
     std::fs::remove_dir_all(scratch).ok();
     let _gone = Gone(scratch);
-    let mut out = index_in(&scratch.join("pack"), &mut std::io::BufReader::new(std::fs::File::open(pack)?))?;
+    let mut out = index_in(&scratch.join("pack"), &mut std::io::BufReader::new(std::fs::File::open(pack)?), None)?;
     let (Some(idx_path), Some(data_path)) = (out.index_path.clone(), out.data_path.clone()) else {
         clean()?;
         return Ok((out, None));
@@ -3129,14 +3149,14 @@ fn receive(cfg: &Cfg, repo: &str, mut r: ReceiveReq, body: &mut dyn Read) -> Res
                     Ok(len)
                 });
                 let mut tee = Tee { inner: std::io::Cursor::new(header).chain(&mut body), tx: Some(tx) };
-                let o = index_in(&stage.join("objects/pack"), &mut BufReader::with_capacity(1 << 20, &mut tee));
+                let o = index_in(&stage.join("objects/pack"), &mut BufReader::with_capacity(1 << 20, &mut tee), r.progress.as_ref());
                 drop(tee);
                 (o, Some(put))
             }
             None => {
                 let (dir, mut pack) = (stage.join("objects/pack"), BufReader::with_capacity(1 << 20, std::io::Cursor::new(header).chain(&mut body)));
                 let o = if r.builds_on.is_empty() {
-                    index_in(&dir, &mut pack)
+                    index_in(&dir, &mut pack, r.progress.as_ref())
                 } else {
                     thin::index(&dir, &mut pack, &mut |ids, add| listed_objects(cfg, repo, &r.packs, &r.readable, ids, add)).map(|(o, added)| {
                         eprintln!("receive {repo} {}: {} objects its pack leans on added to it", r.key, added.len());
@@ -3273,7 +3293,7 @@ fn receive(cfg: &Cfg, repo: &str, mut r: ReceiveReq, body: &mut dyn Read) -> Res
                 if idx.lookup(id).is_none() && !in_listed(id) {
                     // Said with what there was to find it in: the pusher sees only the id.
                     eprintln!("receive {repo}: missing object {id}: not among the pack's {} objects, nor in {} of {} listed packs", idx.num_objects(), live_idx.len(), r.packs.len());
-                    return Err(format!("missing object {id}").into());
+                    return Err(Missing(*id).into());
                 }
             }
             // Counted against the live store, so a byte-identical repeat push counts fully.
@@ -3315,9 +3335,9 @@ fn receive(cfg: &Cfg, repo: &str, mut r: ReceiveReq, body: &mut dyn Read) -> Res
             let id = ObjectId::from_hex(tip.as_bytes())?;
             let find = |id: &gix::oid, buf: &mut Vec<u8>| -> Res<(Kind, Option<ObjectId>)> {
                 if !stored(id) {
-                    return Err(format!("missing object {id}").into());
+                    return Err(Missing(id.to_owned()).into());
                 }
-                let o = db.try_find(id, buf)?.ok_or_else(|| format!("missing object {id}"))?;
+                let o = db.try_find(id, buf)?.ok_or_else(|| Missing(id.to_owned()))?;
                 let target = if o.kind == Kind::Tag { Some(o.decode()?.into_tag().ok_or("bad tag")?.target()) } else { None };
                 Ok((o.kind, target))
             };
@@ -4719,7 +4739,7 @@ fn import(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<serde_json::Value> {
     let protect = all.iter().filter(|(_, o, n)| !zero(o) && !zero(n)).take(protect::MAX_REFS).cloned().collect();
     let head_ref = head.as_ref().map(|(n, t)| (n.as_str(), *t));
     let grant = grant_spec.map(|spec| (spec, pathgrant::wants(&all, head_ref)));
-    let res = receive(cfg, repo, ReceiveReq { tokens_allow: r.tokens_allow, tokens_report: r.tokens_report, outside_keys: false, body_len: None, coming: r.size, builds_on, readable: r.readable, skip_parsed: 0, key: r.key, skip: 0, packs: r.packs, tips, protect, paths: Vec::new(), objects: 0, max_objects: None, hooks: None, grant, default_update: None, updates: Vec::new(), stored: false }, &mut reader);
+    let res = receive(cfg, repo, ReceiveReq { tokens_allow: r.tokens_allow, tokens_report: r.tokens_report, outside_keys: false, body_len: None, coming: r.size, builds_on, readable: r.readable, skip_parsed: 0, key: r.key, skip: 0, packs: r.packs, tips, protect, paths: Vec::new(), objects: 0, max_objects: None, hooks: None, grant, default_update: None, updates: Vec::new(), stored: false, progress: None }, &mut reader);
     // One that githost's own tokens refused answers which, beside the refs it asked for, so the Repo has them
     // revoked and says so for each ref, as for a push. Any other failure is the caller's to answer.
     let res = match res {

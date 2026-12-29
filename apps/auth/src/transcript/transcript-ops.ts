@@ -915,12 +915,103 @@ async function readSubagent(
   return { subagent, body: object.body };
 }
 
+interface Piece extends Omit<Span, "afterGone"> {
+  readonly gone: boolean;
+}
+
+/** Bytes of a transcript, and where they really lie: a page's, or none where they're gone. */
+interface Span {
+  readonly start: number;
+  readonly end: number;
+  readonly bytes: Uint8Array;
+  /** What came just before is gone from R2, so no page before this one has its first line. */
+  readonly afterGone: boolean;
+}
+
 /**
- * GET /transcripts/:session?from=: a page, the part holding `from` read from there (1). Before
- * what's still kept, from the first kept byte; at the end, empty. `latest=1` in its place: from the
- * first whole line in the last PAGE_BYTES, so a reader reaches the newest words of a long one in one read.
- * `before=`: the same back from that byte, and no further than it, so they read back from there a page at a time.
- * `at=`: from a line at or a little before that moment (transcript-moment.ts, READS more), to read on from there.
+ * The kept bytes from `from` up to `to`, however many pieces they're in: at most `most` of them, read side by
+ * side. Past that, or at a piece that's gone, they stop short at the end that's furthest from where the reader
+ * asked: `back`, they still reach `to`, else they still start at `from`. A piece gone from R2 at that very place is
+ * passed over: nothing, from its one end to the other.
+ */
+async function bytesIn(
+  context: Account.Context,
+  ref: Transcript.Ref,
+  from: number,
+  to: number,
+  back: boolean,
+  most: number = Transcript.PAGE_PARTS,
+): Promise<Span> {
+  const parts = back
+    ? TranscriptSql.selectPartsBack(context.sql, ref, from, to, most)
+    : TranscriptSql.selectPartsIn(context.sql, ref, from, to, most);
+  const read = await Promise.all(
+    parts.map(async (part): Promise<Piece> => {
+      const start = Math.max(from, part.start);
+      const end = Math.min(to, part.start + part.length);
+      const object = await context.env.transcripts.get(part.objectKey, {
+        range: { offset: start - part.start, length: end - start },
+      });
+      // Gone from R2 under a read (its grace passed): skipped, as if dropped, and said.
+      if (object === null)
+        console.error(
+          "transcript/read: " +
+            part.objectKey +
+            " is missing from R2; bytes " +
+            String(start) +
+            " to " +
+            String(end) +
+            " are skipped",
+        );
+      const bytes =
+        object === null
+          ? new Uint8Array()
+          : new Uint8Array(await object.arrayBuffer());
+      return { start, end, bytes, gone: object === null };
+    }),
+  );
+  const [first] = read;
+  if (first === undefined) {
+    const none = back ? to : from;
+    return {
+      start: none,
+      end: none,
+      bytes: new Uint8Array(),
+      afterGone: false,
+    };
+  }
+  if (first.gone) return { ...first, afterGone: false };
+  const held: Piece[] = [];
+  for (const r of read) {
+    const last = held.at(-1);
+    if (
+      r.gone ||
+      (last !== undefined &&
+        (back ? r.end !== last.start : r.start !== last.end))
+    )
+      break;
+    held.push(r);
+  }
+  if (back) held.reverse();
+  const start = held[0]?.start ?? first.start;
+  const end = held.at(-1)?.end ?? first.end;
+  const bytes = new Uint8Array(end - start);
+  for (const h of held) bytes.set(h.bytes, h.start - start);
+  return {
+    start,
+    end,
+    bytes,
+    afterGone: back && read[held.length]?.gone === true,
+  };
+}
+
+/**
+ * GET /transcripts/:session?from=: a page, what's kept from there on, at most PAGE_BYTES of it, whatever pieces it's
+ * in (PAGE_PARTS). Before what's still kept, from the first kept byte; at the end, empty. `latest=1` in its place: from
+ * the first whole line in the last PAGE_BYTES to the end, so a reader reaches the newest words of a long one in one
+ * read. `before=`: the same back from that byte, and up to it, so they read back from there a page at a time. In more
+ * pieces than that, a page back starts later, and never ends sooner.
+ * `at=`: from a line at or a little before that moment (transcript-moment.ts, READS at most, which come out of the page's), to read on from there.
  */
 async function readTranscript(
   access: Account.ContextAccess,
@@ -932,6 +1023,10 @@ async function readTranscript(
   const ref = { accountId: context.entity.accountId, session };
   const t = transcriptOf(context, session);
   if (t.deletedAt !== null) throw deleted();
+  const said = {
+    final: t.finalAt !== null,
+    pluginOld: MachineSql.selectPluginOld(context.sql, ref.accountId, session),
+  };
   // Read back from here, not on from `from`.
   const back =
     params.get("latest") === "1"
@@ -939,84 +1034,77 @@ async function readTranscript(
       : params.has("before")
         ? Math.min(offsetOf(params, "before", null), t.bytes)
         : null;
-  const from = Math.max(
-    back !== null
-      ? back - Transcript.PAGE_BYTES
-      : params.has("at")
-        ? await TranscriptMoment.byteAt(
-            context.sql,
-            context.env.transcripts,
-            t,
-            offsetOf(params, "at", null),
-          )
-        : offsetOf(params, "from", 0),
-    t.keptFrom,
-  );
-  const final = t.finalAt !== null;
-  const pluginOld = MachineSql.selectPluginOld(
-    context.sql,
-    ref.accountId,
-    session,
-  );
-  // Asked for what came before the first kept byte, there's nothing: it goes on from that byte.
-  const none = back !== null && back <= from;
-  const part = none
-    ? undefined
-    : TranscriptSql.selectPartAt(context.sql, ref, from);
-  if (part === undefined)
-    return {
-      from,
-      text: "",
-      next: none && from < t.bytes ? from : null,
-      before: from > t.keptFrom ? from : null,
-      final,
-      pluginOld,
-    };
-  const at = Math.max(from, part.start);
-  // At most `limit` bytes (default and most: PAGE_BYTES), never the whole of a large part.
-  const limit = Math.min(
-    offsetOf(params, "limit", Transcript.PAGE_BYTES),
-    Transcript.PAGE_BYTES,
-    back === null ? Infinity : back - at,
-  );
-  const partEnd = part.start + part.length;
-  const asked = Math.min(partEnd, at + Math.max(1, limit));
-  const object = await context.env.transcripts.get(part.objectKey, {
-    range: { offset: at - part.start, length: asked - at },
-  });
-  // Gone from R2 under a read (its grace passed): skipped, as if dropped, and said.
-  if (object === null)
-    console.error(
-      "transcript/read: " +
-        part.objectKey +
-        " is missing from R2; bytes " +
-        String(at) +
-        " to " +
-        String(asked) +
-        " are skipped",
+  if (back !== null) {
+    // Asked for what came before the first kept byte, there's nothing: it goes on from that byte.
+    if (back <= t.keptFrom)
+      return {
+        from: t.keptFrom,
+        text: "",
+        next: t.keptFrom < t.bytes ? t.keptFrom : null,
+        before: null,
+        ...said,
+      };
+    const { start, end, bytes, afterGone } = await bytesIn(
+      context,
+      ref,
+      Math.max(back - Transcript.PAGE_BYTES, t.keptFrom),
+      back,
+      true,
     );
-  const bytes =
-    object === null
-      ? new Uint8Array()
-      : new Uint8Array(await object.arrayBuffer());
-  // A cut inside the part ends before a character, never inside one.
-  const kept = asked < partEnd ? charEnd(bytes) : bytes.length;
-  const end = object === null ? asked : at + kept;
-  // The PAGE_BYTES before `back` start anywhere in a line: what's left of it is dropped, all of this read when
-  // the line runs past it. What's kept starts at a line's start already.
-  const broken = back !== null && at > t.keptFrom;
-  const newline = broken ? bytes.subarray(0, kept).indexOf(NEWLINE) : -1;
-  const skip = !broken ? 0 : newline === -1 ? kept : newline + 1;
-  const text = new TextDecoder().decode(bytes.subarray(skip, kept));
-  // All of it one line's end: before it is where this read began, or it would be asked for again.
-  const before = text === "" ? at : at + skip;
+    // It starts anywhere in a line: what's left of that one is dropped, all of this read when the line runs past it.
+    // The first kept byte starts one already, and after a piece that's gone, no page before this has the rest of it.
+    const newline = bytes.indexOf(NEWLINE);
+    const skip =
+      start === t.keptFrom || afterGone
+        ? 0
+        : newline === -1
+          ? bytes.length
+          : newline + 1;
+    const text = new TextDecoder().decode(bytes.subarray(skip));
+    // All of it one line's end, or gone: before it is where this read began, or it would be asked for again.
+    const before = text === "" ? start : start + skip;
+    return {
+      from: text === "" ? end : start + skip,
+      text,
+      next: end < t.bytes ? end : null,
+      before: before > t.keptFrom ? before : null,
+      ...said,
+    };
+  }
+  const moment = params.has("at")
+    ? await TranscriptMoment.byteAt(
+        context.sql,
+        context.env.transcripts,
+        t,
+        offsetOf(params, "at", null),
+      )
+    : { from: offsetOf(params, "from", 0), reads: 0 };
+  const from = Math.max(moment.from, t.keptFrom);
+  const limit = Math.max(
+    1,
+    Math.min(
+      offsetOf(params, "limit", Transcript.PAGE_BYTES),
+      Transcript.PAGE_BYTES,
+    ),
+  );
+  const { start, end, bytes } = await bytesIn(
+    context,
+    ref,
+    from,
+    Math.min(from + limit, t.bytes),
+    false,
+    // What's left of a page's reads: one at least (READS).
+    Transcript.PAGE_PARTS - moment.reads,
+  );
+  // A cut inside a piece ends before a character, never inside one.
+  const kept = end < t.bytes ? charEnd(bytes) : bytes.length;
+  const next = bytes.length === 0 ? end : start + kept;
   return {
-    from: at + skip,
-    text,
-    next: end < t.bytes ? end : null,
-    before: before > t.keptFrom ? before : null,
-    final,
-    pluginOld,
+    from: start,
+    text: new TextDecoder().decode(bytes.subarray(0, kept)),
+    next: next < t.bytes ? next : null,
+    before: start > t.keptFrom ? start : null,
+    ...said,
   };
 }
 

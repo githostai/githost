@@ -10,6 +10,7 @@ import { describe, expect, it, vi } from "vitest";
 import * as ActsSql from "../src/acts/acts-sql.ts";
 import * as EventsSql from "../src/events/events-sql.ts";
 import * as GithubImportActor from "../src/github-import/github-import-actor.ts";
+import type * as GithubCode from "../src/github-import/github-code.ts";
 import * as GithubImportOps from "../src/github-import/github-import-ops.ts";
 import * as MirrorSql from "../src/mirror/mirror-sql.ts";
 import type * as GithubImport from "../src/github-import/github-import.ts";
@@ -18,6 +19,11 @@ import * as IssuesOps from "../src/issues/issues-ops.ts";
 import * as IssuesSql from "../src/issues/issues-sql.ts";
 import * as MergeOps from "../src/merge/merge-ops.ts";
 import * as MergeSql from "../src/merge/merge-sql.ts";
+import * as GitSql from "../src/git/git-sql.ts";
+import * as PacksSql from "../src/packs/packs-sql.ts";
+import * as ReadableOps from "../src/packs/readable-ops.ts";
+import * as ReclaimOps from "../src/packs/reclaim-ops.ts";
+import * as PullsCopied from "../src/pulls/pulls-copied.ts";
 import * as PullsSql from "../src/pulls/pulls-sql.ts";
 import { MIGRATIONS, type RepoDomain } from "../src/repo/repo-domain.ts";
 import * as ReleasesSql from "../src/releases/releases-sql.ts";
@@ -69,7 +75,27 @@ async function inNew<T>(
   return runInDurableObject(stub, async (instance: RepoDomain) => {
     const context = instance.initContext(reads(env.directory));
     if (context === undefined) throw new Error("not constructed");
-    return fn(context);
+    // It has code of its own, so a copy brings none (github-code.test.ts has one that does).
+    context.sql.exec(
+      "INSERT INTO refs (name, oid, peeled) VALUES ('refs/heads/its-own', ?, NULL)",
+      "f".repeat(40),
+    );
+    // Closed pull requests' commits find no room, and stay on GitHub (github-commits.test.ts has them come).
+    return fn({
+      ...context,
+      ports: {
+        ...context.ports,
+        tenant: {
+          ...context.ports.tenant,
+          reserve: () =>
+            Promise.resolve({
+              ok: false,
+              reason: "over-limit",
+              message: "No room",
+            }),
+        },
+      },
+    });
   });
 }
 
@@ -115,6 +141,8 @@ interface World {
   readonly lines: readonly object[];
   /** Each pull request's reviews, by its number. */
   readonly reviews: Readonly<Record<number, readonly object[]>>;
+  /** Each pull request's conversations, by its number, as GitHub's GraphQL says them. */
+  readonly threads?: Readonly<Record<number, readonly object[]>>;
   /** Newest first, as GitHub gives them. */
   readonly releases?: readonly object[];
   /** The tag of the one GitHub calls the latest. */
@@ -123,6 +151,10 @@ interface World {
   readonly about?: object;
   /** Its newest deployments; without them GitHub refuses, as it does a token that may not read them. */
   readonly deployments?: readonly object[];
+  /** Its protected branches. */
+  readonly guarded?: readonly object[];
+  /** Whether git finds a wiki. */
+  readonly wiki?: boolean;
 }
 
 const oid = (n: number): string => n.toString(16).padStart(40, "0");
@@ -290,8 +322,12 @@ function listOf(world: World, path: string): readonly object[] {
 
 interface Github {
   readonly send: GithubRead.Send;
-  /** Each address asked for, with the authorization it carried. */
-  readonly asked: { readonly url: string; readonly auth: string | undefined }[];
+  /** Each address asked for, with the authorization it carried, and what was sent there. */
+  readonly asked: {
+    readonly url: string;
+    readonly auth: string | undefined;
+    readonly body?: string | undefined;
+  }[];
   /** Answers given in place of a page, first to last. */
   readonly instead: Response[];
 }
@@ -304,10 +340,33 @@ function githubOf(world: World, size = 2): Github {
     asked,
     instead,
     send: (address, init) => {
-      asked.push({ url: address, auth: init.headers["authorization"] });
+      asked.push({
+        url: address,
+        auth: init.headers["authorization"],
+        ...(init.body === undefined ? {} : { body: init.body }),
+      });
       const other = instead.shift();
       if (other !== undefined) return Promise.resolve(other);
       const url = new URL(address);
+      if (url.pathname === "/graphql")
+        return Promise.resolve(
+          Response.json({
+            data: {
+              repository: Object.fromEntries(
+                [...(init.body ?? "").matchAll(/p(\d+): pullRequest/g)].map(
+                  ([, n]) => [
+                    "p" + String(n),
+                    {
+                      reviewThreads: {
+                        nodes: world.threads?.[Number(n)] ?? [],
+                      },
+                    },
+                  ],
+                ),
+              ),
+            },
+          }),
+        );
       if (url.pathname.endsWith("/releases/latest"))
         return Promise.resolve(
           world.latest === undefined
@@ -325,6 +384,12 @@ function githubOf(world: World, size = 2): Github {
           world.deployments === undefined
             ? new Response(null, { status: 403 })
             : Response.json(world.deployments),
+        );
+      if (url.pathname.endsWith("/branches"))
+        return Promise.resolve(Response.json(world.guarded ?? []));
+      if (url.hostname === "github.com")
+        return Promise.resolve(
+          new Response(null, { status: world.wiki === true ? 200 : 401 }),
         );
       const list = listOf(world, url.pathname);
       if (url.searchParams.get("direction") === "desc")
@@ -362,7 +427,7 @@ const start = (
 function takeStep(
   context: Repo.Context,
 ):
-  | { readonly message: GithubImportOps.StepMessage; readonly due: number }
+  | { readonly message: GithubCode.StepMessage; readonly due: number }
   | undefined {
   const rows = context.sql
     .exec<{ payload: string; scheduled: number }>(
@@ -374,14 +439,14 @@ function takeStep(
   return row === undefined
     ? undefined
     : {
-        message: JSON.parse(row.payload) as GithubImportOps.StepMessage,
+        message: JSON.parse(row.payload) as GithubCode.StepMessage,
         due: row.scheduled,
       };
 }
 
 const step = (
   context: Repo.Context,
-  message: GithubImportOps.StepMessage,
+  message: GithubCode.StepMessage,
   github: Github,
 ): Promise<void> =>
   GithubImportOps.step(
@@ -418,7 +483,7 @@ const get = (context: Repo.Context, number: number) =>
   IssuesSql.select(context.sql, context.entity.repoId, number);
 
 const outsider = ({ id, login }: { id: number; login: string }) => ({
-  outside: { host: "github.com", id, login },
+  outside: { host: "github.com" as const, id, login },
 });
 
 /** Everything the copy wrote, to compare two of them. */
@@ -617,7 +682,81 @@ describe("copying a GitHub repository's issues", () => {
     });
   });
 
-  it("tells nobody: no event, mention, subscription, webhook or run", async () => {
+  it("finds out what's only on GitHub, and never takes a token to its wiki", async () => {
+    const onlyThere = (over: Partial<World>, token?: string) =>
+      inNew(async (context) => {
+        const github = githubOf({ ...HELLO, ...over });
+        await start(context, github, { token });
+        await finish(context, github);
+        const wiki = github.asked.filter((a) =>
+          a.url.startsWith("https://github.com/"),
+        );
+        return { found: viewOf(context).onlyThere, wiki };
+      });
+    const about = { private: false, has_wiki: true, has_discussions: true };
+    const guarded = [{ name: "main" }];
+    expect(await onlyThere({ about, guarded, wiki: true }, TOKEN)).toEqual({
+      found: { wiki: true, discussions: true, protectedBranches: 1 },
+      wiki: [
+        {
+          url: "https://github.com/mona/hello.wiki.git/info/refs?service=git-upload-pack",
+          auth: undefined,
+        },
+      ],
+    });
+    // Turned on with nothing in it, as GitHub leaves it.
+    expect(await onlyThere({ about, wiki: false })).toMatchObject({
+      found: { wiki: false, protectedBranches: 0 },
+    });
+    expect(
+      await onlyThere(
+        { about: { ...about, private: true }, wiki: true },
+        TOKEN,
+      ),
+    ).toMatchObject({ found: { wiki: "unsure" }, wiki: [] });
+    expect(
+      await onlyThere({ about: { ...about, has_wiki: false } }),
+    ).toMatchObject({ found: { wiki: false }, wiki: [] });
+  });
+
+  it("tells whoever began it once it's done or stopped, and not when somebody stops it", async () => {
+    const told = (context: Repo.Context): readonly string[] =>
+      context.sql
+        .exec<{ payload: string }>(
+          "SELECT sends AS payload FROM repo_events WHERE sends LIKE '%github-import-ended%'",
+        )
+        .toArray()
+        .map((r) => r.payload);
+    await inNew(async (context) => {
+      const github = githubOf(HELLO);
+      await start(context, github);
+      expect(told(context)).toEqual([]);
+      await finish(context, github);
+      expect(told(context)).toHaveLength(1);
+      expect(told(context)[0]).toContain(
+        "The copy of mona/hello from GitHub is done",
+      );
+      expect(told(context)[0]).toContain(
+        `/repos/${String(context.entity.repoId)}/import`,
+      );
+    });
+    await inNew(async (context) => {
+      const github = githubOf(HELLO);
+      await start(context, github);
+      github.instead.push(new Response(null, { status: 404 }));
+      await finish(context, github);
+      expect(told(context)[0]).toContain(
+        "stopped partway: GitHub no longer shows it",
+      );
+    });
+    await inNew(async (context) => {
+      await start(context, githubOf(HELLO));
+      await GithubImportOps.stop(context);
+      expect(told(context)).toEqual([]);
+    });
+  });
+
+  it("tells nobody else: no event, mention, subscription, webhook or run", async () => {
     await inNew(async (context) => {
       const before = events(context);
       const github = githubOf(HELLO);
@@ -743,7 +882,7 @@ describe("copying a GitHub repository's issues", () => {
       // Labels, milestones, pull requests and the first page of issues.
       for (let i = 0; i < 4; i += 1) await next(context, github);
       const late = takeStep(context);
-      expect(GithubImportOps.stop(context)).toMatchObject({
+      expect(await GithubImportOps.stop(context)).toMatchObject({
         state: "stopped",
         stopped: "asked",
         came: { issues: 1 },
@@ -779,8 +918,8 @@ describe("copying a GitHub repository's issues", () => {
       if (queued === undefined) throw new Error("no step was queued");
       await step(context, queued.message, {
         ...github,
-        send: (url, init) => {
-          GithubImportOps.stop(context);
+        send: async (url, init) => {
+          await GithubImportOps.stop(context);
           return github.send(url, init);
         },
       });
@@ -1028,7 +1167,8 @@ describe("copying a GitHub repository's pull requests", () => {
     await inNew(async (context) => {
       const github = githubOf(world, 100);
       await start(context, github);
-      while (viewOf(context).list !== "reviews") await next(context, github);
+      while (viewOf(context).commits?.state !== "missing")
+        await next(context, github);
       let items = 0;
       const cost = await rowsIn(
         context.sql,
@@ -1164,6 +1304,93 @@ describe("copying a GitHub repository's pull requests", () => {
     });
   });
 
+  it("keeps the commits of closed ones that come later, and shows them to no clone", async () => {
+    await inNew(async (context) => {
+      await copied(context);
+      const { sql, entity } = context;
+      const rootsOf = (queries: readonly string[], of: readonly string[]) =>
+        [...PacksSql.selectRootsAmong(sql, queries, of)].sort();
+      const one = pullAt(context, 1);
+      const two = pullAt(context, 2);
+      if (one?.merged == null || two === undefined) throw new Error("not here");
+      // What each stands on. The second's head is a fork's, that was never here.
+      const stands = [
+        one.head.oid,
+        one.base.oid,
+        one.merged.oid,
+        two.head.oid,
+        two.base.oid,
+      ];
+      const heads = [one.head.oid, two.head.oid].sort();
+      const kept = () => rootsOf(ReclaimOps.ROOT_QUERIES, stands);
+      const shown = () => rootsOf(ReadableOps.visibleQueries(entity), stands);
+      const before = { kept: kept(), shown: shown() };
+      expect(heads.filter((h) => before.kept.includes(h))).toEqual([]);
+
+      const came = (...numbers: number[]): number =>
+        PullsCopied.commitsCame(sql, numbers, { after: 0, through: 3 });
+      // Not asked for in that fetch.
+      expect(
+        PullsCopied.commitsCame(sql, [1, 2], { after: 2, through: 9 }),
+      ).toBe(0);
+      expect(PullsCopied.selectWithout(sql, 0, 9)).toEqual([
+        {
+          number: 1,
+          head: one.head.oid,
+          base: one.base.oid,
+          merged: one.merged.oid,
+        },
+        {
+          number: 2,
+          head: two.head.oid,
+          base: two.base.oid,
+          merged: undefined,
+        },
+      ]);
+      // The third is open, and holds its commits already.
+      expect(came(1, 2, 3)).toBe(2);
+      expect(came(1, 2, 3)).toBe(0);
+      expect(kept()).toEqual([...new Set(stands)].sort());
+      expect(shown()).toEqual(before.shown);
+      for (const n of [1, 2]) {
+        expect(PullsSql.letGoWhy(sql, n)).toBeUndefined();
+        expect(pullAt(context, n)).not.toHaveProperty("commitsGone");
+        // Nobody is told that a fork has to come back for them.
+        expect(PullsSql.headGoneWhy(sql, entity.repoId, n)).toBeNull();
+      }
+
+      // Asked for by name, each is there, as on GitHub.
+      expect(
+        GitSql.selectAdvertised(
+          sql,
+          entity.repoId,
+          ["refs/pull/1/", "refs/pull/2/"],
+          false,
+        ).map((r) => [r.name, r.oid]),
+      ).toEqual([
+        ["refs/pull/1/head", one.head.oid],
+        ["refs/pull/2/head", two.head.oid],
+      ]);
+
+      // Reclaim's own list has the same two sides.
+      while (!(await ReclaimOps.copyRoots(context)).done);
+      expect(
+        sql
+          .exec<{ oid: string }>(
+            "SELECT oid FROM pack_roots WHERE live = 1 AND visible = 0 AND oid IN (SELECT value FROM json_each(?)) ORDER BY oid",
+            JSON.stringify(heads),
+          )
+          .toArray()
+          .map((r) => r.oid),
+      ).toEqual(heads);
+
+      // Removed for good here, it says so, and not that they never came.
+      PullsSql.letGo(sql, 1, Date.now());
+      expect(PullsSql.letGoWhy(sql, 1)).toBe("removed");
+      expect(came(1)).toBe(0);
+    });
+  });
+
   it("opens one still open there at its branches' tips here", async () => {
     await inNew(async (context) => {
       await copied(context);
@@ -1229,6 +1456,201 @@ describe("copying a GitHub repository's pull requests", () => {
       moved(context, "main", oid(900), Date.now() + 1000);
       nothingLeft();
       expect(pullAt(context, 3)?.issue.state).toBe("closed");
+    });
+  });
+
+  describe("a conversation on its lines", () => {
+    const thread = (
+      comment: number,
+      by: typeof MONA | null | undefined,
+    ): object => ({
+      isResolved: by !== undefined,
+      resolvedBy:
+        by === undefined || by === null
+          ? null
+          : { login: by.login, databaseId: by.id },
+      comments: { nodes: [{ fullDatabaseId: String(comment) }] },
+    });
+    const THERE: World = {
+      ...PULLS,
+      // Its first comment was deleted there, and what's left of it is a reply here.
+      threads: {
+        1: [thread(302, MONA), thread(303, undefined)],
+        2: [thread(304, null)],
+      },
+    };
+    const run = async (
+      context: Repo.Context,
+      github: Github,
+      token: string | undefined = TOKEN,
+    ): Promise<void> => {
+      branch(context, "main", oid(900));
+      await start(context, github, { token });
+      await finish(context, github);
+      expect(viewOf(context)).toMatchObject({ state: "done", releases: true });
+    };
+    const onto = async (
+      context: Repo.Context,
+      github: Github,
+    ): Promise<void> => {
+      branch(context, "main", oid(900));
+      await start(context, github, { token: TOKEN });
+      for (let n = 0; viewOf(context).list !== "threads"; n++) {
+        if (n > 50) throw new Error("never got to them");
+        await next(context, github);
+      }
+    };
+    const resolvedOn = (
+      context: Repo.Context,
+      number: number,
+    ): readonly unknown[] =>
+      PullsSql.selectThreads(
+        context.sql,
+        context.entity.repoId,
+        number,
+        0,
+        10,
+        10,
+        1 << 20,
+      ).items.map((t) => t.resolved);
+
+    it("is marked resolved as it was there, by whom, and can be reopened here", async () => {
+      await inNew(async (context) => {
+        const github = githubOf(THERE);
+        await run(context, github);
+        expect(viewOf(context).came.threads).toBe(2);
+        expect(viewOf(context).missed.threads).toBeUndefined();
+        const byMona = { at: null, by: outsider(MONA) };
+        expect(resolvedOn(context, 1)).toEqual([byMona, null]);
+        expect(resolvedOn(context, 2)).toMatchObject([
+          { at: null, by: { outside: { login: "ghost" } } },
+        ]);
+        // One question for all of them, to GitHub's API with the token.
+        expect(github.asked.filter((a) => a.body !== undefined)).toMatchObject([
+          {
+            url: "https://api.github.com/graphql",
+            auth: "Bearer " + TOKEN,
+          },
+        ]);
+        const [first] = PullsSql.selectThreads(
+          context.sql,
+          context.entity.repoId,
+          1,
+          0,
+          10,
+          10,
+          1 << 20,
+        ).items;
+        if (first === undefined) throw new Error("no thread");
+        expect(first.comments.map((c) => c.threadResolved)).toEqual([
+          true,
+          true,
+        ]);
+        PullsSql.updateThread(context.sql, first.threadId, null);
+        expect(resolvedOn(context, 1)).toEqual([null, null]);
+        PullsSql.updateThread(context.sql, first.threadId, {
+          at: null,
+          by: outsider(MONA),
+        });
+        expect(resolvedOn(context, 1)).toEqual([byMona, null]);
+      });
+    });
+
+    it("counts those marked so far, in a copy stopped partway", async () => {
+      await inNew(async (context) => {
+        const github = githubOf(THERE);
+        await onto(context, github);
+        await next(context, github);
+        expect(viewOf(context)).toMatchObject({
+          list: "threads",
+          came: { threads: 2 },
+        });
+      });
+    });
+
+    it("is asked about again with another token, once one has ended", async () => {
+      await inNew(async (context) => {
+        const github = githubOf(THERE);
+        await onto(context, github);
+        github.instead.push(new Response(null, { status: 401 }));
+        await finish(context, github);
+        expect(viewOf(context)).toMatchObject({
+          state: "stopped",
+          stopped: "token",
+          list: "threads",
+        });
+        await start(context, github, { token: TOKEN });
+        await finish(context, github);
+        expect(viewOf(context)).toMatchObject({
+          state: "done",
+          came: { threads: 2 },
+        });
+      });
+    });
+
+    it("isn't asked about without a token, which GitHub wants for it", async () => {
+      await inNew(async (context) => {
+        const github = githubOf(THERE);
+        branch(context, "main", oid(900));
+        await start(context, github);
+        await finish(context, github);
+        expect(viewOf(context).state).toBe("done");
+        expect(viewOf(context).came.threads).toBeUndefined();
+        expect(github.asked.some((a) => a.body !== undefined)).toBe(false);
+        expect(resolvedOn(context, 1)).toEqual([null, null]);
+      });
+    });
+
+    it("waits for GitHub's limit, and never stops the copy where GitHub won't say", async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      await inNew(async (context) => {
+        const github = githubOf(THERE);
+        await onto(context, github);
+        const until = Math.ceil(Date.now() / 1000) + 600;
+        github.instead.push(
+          Response.json(
+            { errors: [{ type: "RATE_LIMITED" }] },
+            {
+              headers: {
+                "x-ratelimit-remaining": "0",
+                "x-ratelimit-reset": String(until),
+              },
+            },
+          ),
+        );
+        await next(context, github);
+        expect(viewOf(context)).toMatchObject({
+          list: "threads",
+          waitUntil: until * 1000 + 1000,
+        });
+        await finish(context, github);
+        expect(viewOf(context)).toMatchObject({
+          state: "done",
+          came: { threads: 2 },
+        });
+      });
+      const refused = (): Response => new Response(null, { status: 403 });
+      const said = (): Response =>
+        Response.json({ errors: [{ type: "FORBIDDEN" }] });
+      const down = (): Response => new Response(null, { status: 502 });
+      for (const [answers, why] of [
+        [[refused], "it may not say"],
+        [[said], "it says so"],
+        [[down, down, down, down, down], "it goes on having trouble"],
+      ] as const)
+        await inNew(async (context) => {
+          const github = githubOf(THERE);
+          await onto(context, github);
+          github.instead.push(...answers.map((answer) => answer()));
+          await finish(context, github);
+          expect(viewOf(context), why).toMatchObject({
+            state: "done",
+            stopped: null,
+            releases: true,
+            came: { threads: 0 },
+            missed: { threads: 3 },
+          });
+        });
     });
   });
 
@@ -1596,6 +2018,151 @@ describe("who may see how a copy went", () => {
     const text = await own.text();
     expect(text).toContain('"open-pull-requests":1');
     expect(text).not.toContain("Issue 2");
+  });
+});
+
+describe("who may begin a copy, and have it go on", () => {
+  const AGENT = 77;
+  /** `context` as a repository AGENT made, whose role there is write, held to branches of `patterns` where there are any. */
+  const madeByAgent = (
+    context: Repo.Context,
+    patterns: readonly string[],
+  ): Repo.Context => ({
+    ...context,
+    entity: { ...context.entity, madeBy: AGENT },
+    ports: {
+      ...context.ports,
+      tenant: {
+        ...context.ports.tenant,
+        role: () =>
+          Promise.resolve({
+            role: "write",
+            inside: true,
+            epoch: 1,
+            refs:
+              patterns.length === 0
+                ? []
+                : [{ accountId: AGENT, login: "scout", patterns }],
+            paths: [],
+            countsAs: null,
+            named: false,
+            blocked: false,
+            cappedBy: null,
+            version: 1,
+            ended: false,
+            stopped: null,
+            teams: [],
+            shutOut: false,
+            org: false,
+          }),
+      },
+    },
+  });
+  const agentAct = { ...actOf(AGENT), ownerId: OWNER, chain: [OWNER] };
+
+  it("goes on for the agent that made the repository, until its role is held to some branches", async () => {
+    const stateAfter = (patterns: readonly string[], madeIt = true) =>
+      inNew(async (context) => {
+        const github = githubOf(HELLO);
+        await GithubImportOps.start(
+          context,
+          agentAct,
+          { repository: "mona/hello", token: undefined },
+          github.send,
+        );
+        const made = madeByAgent(context, patterns);
+        await next(
+          madeIt
+            ? made
+            : { ...made, entity: { ...made.entity, madeBy: AGENT + 1 } },
+          github,
+        );
+        return viewOf(context);
+      });
+    expect(await stateAfter([])).toMatchObject({ state: "running" });
+    expect(await stateAfter(["feature/*"])).toMatchObject({
+      state: "stopped",
+      stopped: "access",
+    });
+    // Another agent that writes here administers nothing.
+    expect(await stateAfter([], false)).toMatchObject({ stopped: "access" });
+  });
+
+  it("takes a credential with no limits, an administrator's too", async () => {
+    let repoId = 0;
+    await inNew((context) => {
+      repoId = context.entity.repoId;
+    });
+    const res = await env.RepoDomain.getByName("r" + String(repoId)).fetch(
+      "https://repo/github-import",
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization:
+            "Bearer " +
+            (await testSeal({
+              iss: "auth",
+              key: TEST_KEYS.authPrivate,
+              sub: {
+                kind: "user",
+                id: OWNER,
+                login: "owner",
+                owner: null,
+                chain: [],
+                token: {
+                  id: "t1",
+                  scopes: { administration: "write", contents: "write" },
+                  repos: "all",
+                  refs: null,
+                  paths: null,
+                  expiresAt: null,
+                  agentsOrg: null,
+                },
+                grantVersion: null,
+                credential: { kind: "signed-in" },
+                session: null,
+              },
+            })),
+        },
+        body: JSON.stringify({ repository: "mona/hello" }),
+      },
+    );
+    expect(res.status).toBe(403);
+    expect(await res.text()).toContain("a token with limits");
+  });
+
+  it("tells everybody how it went, and only its beginner and administrators why code was refused", async () => {
+    await inNew(async (context) => {
+      await start(context, githubOf(HELLO));
+      context.sql.exec(
+        "UPDATE github_import SET there_private = 1, only_there = ?, code = ? WHERE id = 1",
+        JSON.stringify({ protectedBranches: 2 }),
+        JSON.stringify({
+          state: "missing",
+          step: "checking",
+          bytes: 1,
+          heardAt: 1,
+          refused: "secrets/key.pem",
+        }),
+      );
+      const everybody = GithubImportOps.view(context, 5);
+      expect(everybody?.code?.state).toBe("missing");
+      expect(JSON.stringify(everybody)).not.toContain("key.pem");
+      expect(everybody?.onlyThere).toBeUndefined();
+      for (const told of [
+        GithubImportOps.view(context, OWNER),
+        GithubImportOps.standing(context, true),
+      ])
+        expect(told).toMatchObject({
+          code: { refused: "secrets/key.pem" },
+          onlyThere: { protectedBranches: 2 },
+        });
+      context.sql.exec("UPDATE github_import SET there_private = 0");
+      expect(GithubImportOps.view(context, null)?.onlyThere).toEqual({
+        protectedBranches: 2,
+      });
+    });
   });
 });
 

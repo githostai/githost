@@ -265,6 +265,16 @@ const DOMAIN_ROUTES: readonly Route[] = [
       "202, then in waitUntil: the job forwarded (FORWARD) and its report sent to githost-pack-jobs (1).",
     rows: { read: 20, written: 6 },
   },
+  {
+    aspect: "jobs",
+    method: "POST",
+    path: "/jobs/look",
+    accepts: [packs],
+    subrequests: 1,
+    summary:
+      "How far a job under way is, and with `stop`, have it end: {job_id, stop?} → {running, progress} (JobLook). The Container asked (1), and never started for it.",
+    rows: { read: 20, written: 2 },
+  },
 ];
 
 /**
@@ -277,9 +287,9 @@ const JOB_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/job",
     accepts: [service(["repo"], "runner.job")],
-    subrequests: SEND + 1,
+    subrequests: 2 * SEND + 1,
     summary:
-      "A job from repo, 202: after the answer, its own Container started and the job handed to its runner (SEND). 409 once it's over, 422 when its runner refused it for good. Should the Container end while its runner has the job, the job's end is reported to githost, with why (1).",
+      "A job from repo, 202: after the answer, its own Container started, once more on another machine where the first never answers, and the job handed to its runner (2 SEND). 409 once it's over, 422 when its runner refused it for good. Should the Container end while its runner has the job, the job's end is reported to githost, with why (1).",
     // Its own two keys (its name and its state) and its alarm, whatever the job: no SQL.
     rows: { read: 20, written: 5 },
   },

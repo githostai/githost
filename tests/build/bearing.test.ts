@@ -9,6 +9,7 @@ import {
   callersOf,
   importersOf,
   SHARED,
+  imageSuites,
   unrun,
 } from "../../scripts/bearing.ts";
 
@@ -221,5 +222,42 @@ void test("a suite's file that a change edits is named as not run; a test that r
       "scripts/check.ts",
     ]),
     ["tests/web/run.ts", "tests/api/goal.ts", "tests/system/merge.test.ts"],
+  );
+});
+
+void test("a change to an image is told of the tests that run inside it", () => {
+  assert.deepEqual(imageSuites(["crates/runner/Dockerfile"]), ["job-image"]);
+  assert.deepEqual(imageSuites(["crates/runner/src/job/actions.rs"]), [
+    "job-image",
+  ]);
+  assert.deepEqual(imageSuites(["crates/runner/tests/image/node.yml"]), [
+    "job-image",
+  ]);
+  assert.deepEqual(
+    imageSuites(["crates/githostd/Dockerfile", "crates/githostd/gh.sh"]),
+    ["codespace"],
+  );
+  assert.deepEqual(
+    imageSuites([
+      "crates/githostd/src/kit.rs",
+      "crates/githostd/browsers/browsers.test.ts",
+      "docs/using/ci.md",
+    ]),
+    [],
+  );
+});
+
+// Both read folders and named them in a way bearing doesn't see: a screenshot in scripts/ reached main (2026-12-29), and
+// a new page didn't bring the test that keeps its name from being a login.
+void test("the web's tests that read whole folders run for a file in one", () => {
+  const repo = join(import.meta.dirname, "../..");
+  const run = (f: string) => bearing(repo, [f]).run;
+  assert.ok(
+    run("scripts/look.ts").includes("apps/web/test/no-capture.test.ts"),
+  );
+  assert.ok(
+    run("apps/web/src/pages/a-new-page.astro").includes(
+      "apps/web/test/routes.test.ts",
+    ),
   );
 });

@@ -148,6 +148,20 @@ function idsOf(params: URLSearchParams): number[] {
   return ids;
 }
 
+/** GET /agents/listing/given's issue, as an agent's goal names it: `owner/name#12`. */
+function issueOf(params: URLSearchParams): string {
+  const issue = params.get("issue") ?? "";
+  if (
+    issue.length > MAX_ISSUE ||
+    !/^[^/"\s]+\/[^#:\s]+#[1-9]\d{0,8}$/.test(issue)
+  )
+    throw invalid("issue: owner/name#number");
+  return issue;
+}
+
+/** The longest name of an issue: a repository's full name and a number. */
+const MAX_ISSUE = 250;
+
 /** GET /agents/listing/rows's `with_me=1`: each row with the reader's own conversation with it. */
 function withMeAsked(params: URLSearchParams): boolean {
   const text = params.get("with_me");
@@ -479,6 +493,26 @@ const readsWords = (access: Tenant.ContextAccess): boolean =>
   StatusOps.lacksForWords(access).length === 0;
 
 /**
+ * For one answer's agents, whether any below each is at work: null where that can't be told, and false where nobody is
+ * under it. The first TEAMS_LISTED that have a team are looked at, and undefined says that one wasn't. An agent with
+ * nobody under it takes no place among them, or a lead listed after twenty of those would read as needing somebody while
+ * its team works (githost#1178). A row for each asked, and TEAM_LOOK + 2 more for each looked at.
+ */
+function teamsLooked(
+  sql: SqlStorage,
+): (
+  lead: Pick<Listing.Row, "accountId" | "path">,
+) => boolean | null | undefined {
+  let left = Listing.TEAMS_LISTED;
+  return (lead) => {
+    if (!ListingSql.hasTeam(sql, lead)) return false;
+    if (left === 0) return undefined;
+    left--;
+    return ListingSql.teamOf(sql, lead)?.working ?? null;
+  };
+}
+
+/**
  * A page's rows as their reader sees them: what each is on (goalReader), each status
  * where they may read it (words-ops.ts), what it spends and the goal it was given only where they read the agent's, and for an organization, whether the person each chain starts from left it (one members
  * read per distinct person on the page, never per row).
@@ -487,6 +521,8 @@ async function listedOf(
   access: Tenant.ContextAccess,
   rows: readonly Listing.Row[],
   withMe: boolean,
+  /** Whether an agent below each idle one is at work, too: a few rows more for each (teamsLooked). */
+  withTeams = withMe,
 ): Promise<Listing.Listed[]> {
   const { sql, entity } = access.context;
   const heads =
@@ -518,16 +554,15 @@ async function listedOf(
   const organization = entity.kind === "Organization" ? entity.tenantId : null;
   // A fine-grained token has no message of anyone's, its own person's neither (withMeOf, and auth's readsBrief).
   const full = reader !== null && TenantAuth.principalOf(access).token === null;
+  const teamWorksOf = teamsLooked(sql);
   const teams = new Map(
-    (withMe ? rows : [])
+    (withTeams ? rows : [])
       .filter(
         (r) => words.has(r.accountId) && typeof r.held?.idleSince === "number",
       )
-      .slice(0, Listing.TEAMS_LISTED)
-      .map((r) => {
-        const team = ListingSql.teamOf(sql, r);
-        // Nobody is under it, so nobody there is at work.
-        return [r.accountId, team === undefined ? false : team.working];
+      .flatMap((r) => {
+        const works = teamWorksOf(r);
+        return works === undefined ? [] : [[r.accountId, works] as const];
       }),
   );
   return rows.map((row) => {
@@ -907,6 +942,9 @@ async function said(
   );
   return {
     said: page,
+    ...(entity.kind === "User" && caller === entity.tenantId
+      ? { toMerge: toMergeOf(access, caller, now) }
+      : {}),
     led: {
       agents: listed
         .filter((a) => isShown.has(a.accountId))
@@ -990,6 +1028,39 @@ async function said(
       ),
     },
   };
+}
+
+/**
+ * What waits for `owner` to merge it, in their own repositories: approved, with nobody else about to (githost#1197). A
+ * lead that approves and works on for hours says nothing of whether it will, so it's theirs after a while all the same.
+ */
+function toMergeOf(
+  access: Tenant.ContextAccess,
+  owner: number,
+  now: number,
+): readonly Listing.ToMerge[] {
+  const { sql } = access.context;
+  const known = new Map<number, boolean>([[owner, true]]);
+  const stopped = (id: number): boolean => {
+    const before = known.get(id);
+    if (before !== undefined) return before;
+    const row = ListingSql.select(sql, id);
+    const is = row !== undefined && Standing.leavesTo(row, owner, now);
+    known.set(id, is);
+    return is;
+  };
+  // Those approved too lately to be theirs yet are left out before the most are counted, so they hide none that are.
+  const theirs = ReviewsSql.selectToMerge(
+    sql,
+    now - Listing.TO_MERGE_AT_REST_MS,
+  )
+    .map((p) => ({ ...p, approvers: JSON.parse(p.approvers) as number[] }))
+    .filter(
+      (p) =>
+        p.since <= now - Listing.TO_MERGE_MS ||
+        [p.accountId, ...p.approvers].every(stopped),
+    );
+  return readableOf(access, theirs).slice(0, Listing.MAX_TO_MERGE);
 }
 
 /** `caller` said "not yet" to this goal, and it hasn't said since that it's done (githost#1142). */
@@ -1174,13 +1245,38 @@ async function rows(
   };
 }
 
+/**
+ * GET /agents/listing/given: the agents given an issue (selectGiven), for whoever is inside, each as the Agents list has it.
+ * One whose goal the reader may not know (goalReader) is left out, with nothing to say that it was.
+ */
+async function given(
+  access: Tenant.ContextAccess,
+  issue: string,
+): Promise<Listing.Rows> {
+  TenantAuth.requireInside(access);
+  const { sql } = access.context;
+  const listed = await listedOf(
+    access,
+    ListingSql.selectGiven(sql, issue, Listing.MAX_GIVEN).flatMap((id) => {
+      const row = ListingSql.select(sql, id);
+      return row === undefined ? [] : [row];
+    }),
+    false,
+    true,
+  );
+  return { agents: listed.filter((a) => a.goal !== null) };
+}
+
 export {
+  given,
+  issueOf,
   idsOf,
   incidents,
   incidentsOf,
   list,
   queryOf,
   mayCallOf,
+  teamsLooked,
   readsStatus,
   rows,
   said,

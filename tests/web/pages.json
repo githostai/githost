@@ -241,8 +241,8 @@
     "a commit its agent put on main says what its goal was, in the words it was set in, to whoever may read its goals: signed out or passing by, there's not a word of them",
     "an agent's goal that's an issue in a private repository is named on its commit's page only to whoever can read that one: its organization's other owner reads neither the name nor the brief",
     "compare highlights a diff as escaped text: markup in a blob stays text",
-    "page /acceptance/atlas/commit/f340e054d30dbbfee85c8cb5226fa82d65f7946b renders CI and is axe-clean",
-    "page /acceptance/atlas/commit/f340e054d30dbbfee85c8cb5226fa82d65f7946b renders real data and is axe-clean",
+    "page /acceptance/atlas/commit/85366060c767d34d07e5ad5c34ec8f752463e281 renders CI and is axe-clean",
+    "page /acceptance/atlas/commit/85366060c767d34d07e5ad5c34ec8f752463e281 renders real data and is axe-clean",
     "search: Repositories, Commits and Issues tabs show results, axe-clean",
     "signed out: a public repository's pages read, with nothing about the viewer or its people; private reads as missing; writes and people sign in; page views are limited per client",
     "work an agent put on main by itself leads to the page it changed: a commit at its top, and a pull request it merged itself by each page's name"
@@ -320,6 +320,7 @@
     "Images in comments: pasted into a comment, shown to whoever may read the repository, to nobody else, and deleted by their uploader"
   ],
   "[owner]/[repo]/import.astro": [
+    "a project from GitHub: + menu → /new/import, refused beside the address, then made for an organization and followed on its own page; axe-clean",
     "page /acceptance/atlas/import renders real data and is axe-clean"
   ],
   "[owner]/[repo]/index.astro": [
@@ -566,6 +567,7 @@
     "repository settings: General, Collaborators, Branches on a side nav, read-only, axe-clean"
   ],
   "[owner]/[repo]/settings/actions.astro": [
+    "Actions: an environment's variable is added, changed and deleted on its own page, and the repository's page says which environment holds it; axe-clean",
     "page /acceptance/atlas/settings/actions renders real data and is axe-clean",
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
@@ -586,8 +588,10 @@
   "[owner]/[repo]/settings/environments/[...path].astro": [
     "Actions: a job that deploys waits for its environment's reviewer, who approves it on the run's page; axe-clean",
     "Actions: a link to a new secret's form, for an environment that isn't there, takes no value until one press makes it, for the default branch alone; axe-clean",
+    "Actions: an environment's variable is added, changed and deleted on its own page, and the repository's page says which environment holds it; axe-clean",
     "page /acceptance/atlas/settings/environments/preview%2Fparser renders real data and is axe-clean",
     "page /acceptance/atlas/settings/environments/production/secrets renders real data and is axe-clean",
+    "page /acceptance/atlas/settings/environments/production/variables renders real data and is axe-clean",
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
   "[owner]/[repo]/settings/environments/index.astro": [
@@ -853,6 +857,7 @@
     "Convert to draft and Ready for review, for whoever may edit it; a reader sees neither",
     "Home counts 'since' by itself, with nothing to press: no 'I'm caught up', on any device",
     "Home leaves a conflicting review to its author: it isn't offered to merge or review",
+    "a project from GitHub: + menu → /new/import, refused beside the address, then made for an organization and followed on its own page; axe-clean",
     "a review whose author owes an answer is 'waiting on the author', not 'awaiting a verdict', until the author pushes again",
     "a review whose required check fails waits on its author, with the check named, and isn't offered for approval",
     "accounts: a bot's profile shows its owner; /<login> serves orgs and users, and sends agents to their page",
@@ -889,6 +894,9 @@
     "new repository from a template: chosen before the form or typed in it; its files arrive, and its page asks for them, tries again and starts empty; axe-clean",
     "new repository: + menu → /new, create ada/e2e-new, land on it; a taken name is refused on the form; axe-clean",
     "signed out: a public repository's pages read, with nothing about the viewer or its people; private reads as missing; writes and people sign in; page views are limited per client"
+  ],
+  "new/import.astro": [
+    "a project from GitHub: + menu → /new/import, refused beside the address, then made for an organization and followed on its own page; axe-clean"
   ],
   "new/program.astro": [
     "runners and sessions: register a runner (credential once), start an agent on it, its Sessions tab and session page (transcript, acts), stop it, the runner's page, remove it; an org's runners; axe-clean"

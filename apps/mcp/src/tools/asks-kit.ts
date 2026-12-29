@@ -17,52 +17,32 @@ export const ASKS_PURPOSE = "session";
  * What the answer to a comment or message says of its `asks`, to an agent that wrote to `ids` (githost#886). A question to
  * a person stands until they answer on githost, which doesn't hear what they type in the agent's own window. And an
  * `asks: false` passed by habit would end a question unnoticed. Without `asks`, a `text` that ends in a question to a person
- * is off their list once they've read it, and only the agent knows whether it's stuck (githost#157): it's told
- * while it can still say so, beginning with what's fine, so that a report ending in a question isn't marked too.
- * One that ends otherwise is told only once its goal is done (githost#1129): the reminder as it stops is for an open
- * goal, so nothing else would say that "What I need from you" reached nobody's list. That takes 1 call, where one with
- * `asks` tells its account instead.
+ * is off their list once they've read it, and only the agent knows what it needs (githost#157): it's told while it can
+ * still say so. Told that there's nothing to do if it could go on without the answer, none of three asked again
+ * (githost#1118), so it goes by whether the answer would change its work, as the reminder where it stops does.
+ *
+ * One that ends otherwise is told too, whatever its goal: "Tell me where you want it" is no question by its form, and
+ * that reminder keeps quiet while the agent waits for anything else, as a lead does for its helpers. It begins with
+ * what's fine, so that a report isn't marked.
  */
-export async function standsWords(
+export function standsWords(
   ctx: ToolContext,
   asks: boolean | undefined,
   ids: readonly number[],
   text: string | undefined,
-): Promise<string> {
+): string {
   if (ids.length === 0) return "";
   if (asks === undefined) {
     if (ctx.principal.kind !== "agent" || ids.every(isAgentId)) return "";
-    if (endsAsking(text ?? ""))
-      return ". If you can go on without their answer, there's nothing to do. If you can't, ask it again with asks: true: this one is off their list once they've read it";
-    return (await goalIsDone(ctx))
-      ? ". If you only told them something, there's nothing to do. If you need them to do or decide something, ask for that again with asks: true, in a line: this one is off their list once they've read it"
-      : "";
+    return endsAsking(text ?? "")
+      ? ". If their answer would change your work, ask it again with asks: true, in a line, also if you can go on without it: this one is off their list once they've read it"
+      : ". If you only told them something, or asked them for a review with `reviewers`, there's nothing to do. If you need them to do, decide or confirm something else, ask for that again with asks: true, in a line, also if you can go on without it: this one is off their list once they've read it";
   }
   if (!asks)
     return ". Anything you had asked them here is taken back; if you still need the answer, ask again with asks: true";
   return ctx.principal.kind === "agent" && !ids.every(isAgentId)
     ? ". Your question stands until they answer on githost. If they answer in your own session instead, or you find the answer, take it back: write to them here with asks: false"
     : "";
-}
-
-/** Whether the agent has said its goal is done, or been told that it is, and has no other since: 1 call. */
-async function goalIsDone(ctx: ToolContext): Promise<boolean> {
-  try {
-    const { goal, met } = await ctx.call(
-      "auth",
-      (token) =>
-        GoalClient.getGoal(
-          { AccountDomain: ctx.bindings.AccountDomain, token },
-          { accountId: ctx.principal.id },
-        ),
-      ASKS_PURPOSE,
-    );
-    return goal === null ? met !== null : goal.state === "says_done";
-  } catch (error) {
-    // What it wrote is there all the same.
-    console.error(failureLine("asks: whether its goal is done", error));
-    return false;
-  }
 }
 
 /** Whether issue `number` of `repo` ("owner/name") is the agent's own goal's: 1 call. */
@@ -159,6 +139,14 @@ export async function tellAnswered(
 /** Closing what the agent had asked, with nothing written, is no word to it (githost#1089). */
 const CLOSED = { closed: true } as const;
 
+/** Another agent wrote to it by name, so it may be asking, and hears when this one stops (githost#1198). */
+const NAMED = { named: true } as const;
+const NAMING: ReadonlySet<string> = new Set(["mention", "assign"]);
+
+/** Whether a message may ask something: it answers nothing, and isn't githost's own word of another's work. */
+const asksIt = (s: Taken["threads"][number]["subject"]): boolean =>
+  s.answers === undefined && s.covers === undefined && !Inbound.isOwnNews(s.id);
+
 /**
  * What each other account wrote last in each conversation of a delivery, or did by closing it, the newest first:
  * what a wake says of the lines that wait (repo's wake-ops.ts wroteOn).
@@ -178,18 +166,27 @@ export function wroteIn(
                 at: t.updatedAt,
                 on: null,
                 ...Inbound.answersIn(t.subject),
-                ...(t.subject.closed === true ? CLOSED : {}),
+                ...(t.subject.closed === true
+                  ? CLOSED
+                  : isAgentId(t.actor.accountId) && asksIt(t.subject)
+                    ? NAMED
+                    : {}),
               },
             ];
       const { number } = t.subject;
       if (t.repo === null || number === undefined) return [];
       const on = { repoId: t.repo.repoId, number };
       const last = new Map<number, number>();
+      const naming = NAMING.has(t.reason);
+      const named = new Set<number>();
       const says = (by: number, at: number): void => {
         if (at > (last.get(by) ?? 0)) last.set(by, at);
       };
       for (const c of t.change?.items ?? []) {
-        if (c.kind === "wrote") says(c.by, c.at);
+        if (c.kind === "wrote") {
+          says(c.by, c.at);
+          if (naming && isAgentId(c.by)) named.add(c.by);
+        }
         // The line names only its newest event's actor, so someone's closing it counts until another acts there.
         if (c.kind === "state" && c.to !== "open" && t.actor !== null)
           says(t.actor.accountId, t.updatedAt);
@@ -200,7 +197,11 @@ export function wroteIn(
         by,
         at,
         on,
-        ...(by === closer && at === t.updatedAt ? CLOSED : {}),
+        ...(by === closer && at === t.updatedAt
+          ? CLOSED
+          : named.has(by)
+            ? NAMED
+            : {}),
       }));
     })
     .filter((w) => w.by !== self)

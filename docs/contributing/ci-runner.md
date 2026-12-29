@@ -127,6 +127,36 @@ end: `needs.<call>.result` is their worst, and its outputs are worked out from t
   and so that a re-run of some of its jobs reads the same file.
 - **A call that can't be made fails its own job,** saying why, and the rest of the run goes on.
 
+## A run that another one starts
+
+A workflow with `on: workflow_run` runs when another one's run is `requested`, `in_progress` or `completed`
+(`ci-follow-ops.ts`). The run that moved queues `ci/trigger`, in the transaction that moved it, only if a workflow of the default
+branch waits for that. From there it goes the way of an issue's event.
+
+**It never gets more than the run that started it.** GitHub gives it the repository's secrets and a token that writes,
+whoever set the first one going. Its own advice is to be careful, and people have lost secrets that way: a stranger's pull request makes
+a file, and the second workflow trusts it. Here the second run is given what the first one had, however many runs on and
+however often it's run again.
+
+- **What it takes is written down as it's started** (`takenFrom`): why the first has no secrets, the cache it writes, when and
+  by whom it was set going, whether a schedule began it. It goes on the dispatch, and the next run in the row
+  takes it from there. Read later, the first run could have been run again by somebody else.
+- **A run that never went starts nothing.** One that's held, refused or unreadable has no plan for its attempt, and nothing
+  has said yet what it may have.
+- **Its cache scope is the first run's** (`cacheRefs`). It's at the default branch, whose cache every branch reads, so
+  a pull request could otherwise leave something there through it.
+- **An agent's stop reaches it as it reaches the first.** `cutOffAgent` asks whether the agent was stopped since the first run
+  was set going, not since this one was. A re-run is its re-runner's from then on.
+- **Three in a row at most** (`MAX_DEPTH`), as on GitHub, so two workflows that wait for each other end.
+- **An issue's title isn't passed on,** nor anything else a payload has that the first run's own row doesn't.
+- **Another run's artifacts** are the job's to download when its token may read Actions (`requireReadable`), which is what the token
+  could fetch through REST anyway.
+
+**Nothing calls `moved` yet.** The release before this one would run such a dispatch as the default branch's own, with every
+secret, so the release that starts these runs has to come after one that knows what they may have.
+
+What was weighed and with whom is on [#414](https://githost.ai/githost/githost/issues/414).
+
 ## Where a job deploys
 
 A job's `environment:` is worked out by the planner as its turn comes, as its concurrency group is, and `ci/step`
@@ -164,6 +194,10 @@ job that waits for someone holds nobody else up and has no machine. It stays `wa
 - **`protected`, with no protected branch, lets nothing deploy.** GitHub lets everything.
 - **An environment's secrets go by the job's own names** (`Deploys.secrets` in the plan), so a reusable workflow's
   caller can't be given one by a name it passes on.
+- **Who may change its secrets and variables goes by its rules** (`changeable` in `ci-environment-values.ts`): write
+  access where it has none, an administrator's where it has any, whatever the token is for. What a deployment is
+  given decides where it goes, so it's kept by whoever keeps the rules. It's asked in the write's own transaction,
+  since the rules can change while a secret is sealed. Each change is in the audit log, without the value.
 - **The run is `waiting`** while none of its jobs runs and one waits here, as on GitHub, and no event says so.
 
 ## A fork's pull request

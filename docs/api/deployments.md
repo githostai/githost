@@ -75,17 +75,20 @@ performed_via_github_app`.
     an account with no role here.
   - `deployment_branch_policy` is null for any ref, or `{"protected_branches", "custom_branch_policies"}` with
     exactly one true. With `protected_branches` and no protected branch, nothing deploys. GitHub lets everything.
-- `DELETE …/environments/{environment_name}` → 204. Its rules and secrets go, and jobs waiting there fail. Its
-  deployments stay; a new deployment to it makes it again, with no rules or secrets.
+- `DELETE …/environments/{environment_name}` → 204. Its rules, secrets and variables go, and jobs waiting there
+  fail. Its deployments stay; a new deployment to it makes it again, with none of them.
 - `GET …/environments/{environment_name}/deployment-branch-policies` → `{total_count, branch_policies}`, each
   `{id, node_id, name, type}`. `POST` `{name, type?}` adds one (`type` is `branch`, or `tag`); 409 for one that's
   there. `GET`, `PUT` `{name}` and `DELETE` `…/{branch_policy_id}` work on one.
 - `…/environments/{environment_name}/secrets` takes what [`…/actions/secrets`](ci.md) does, as
   `gh secret set --env` calls it. A value is sealed to the repository's key, which `…/secrets/public-key` answers.
+- `…/environments/{environment_name}/variables` takes what [`…/actions/variables`](ci.md#variables) does, as
+  `gh variable set --env` calls it: at most 100, and 256 KiB in all. 404 for an environment that isn't there.
+- Changing either takes write access, and an administrator's once the environment has reviewers, a wait or a
+  `deployment_branch_policy`: 403 for anyone else. A fine-grained token needs `secrets: write` or `variables: write`, and no more.
 
 An environment's fields are GitHub's: `id, node_id, name, url, html_url, created_at, updated_at,
-protection_rules` and `deployment_branch_policy`. A team you can't see is a reviewer with only its `id`. Variables of
-an environment aren't here yet.
+protection_rules` and `deployment_branch_policy`. A team you can't see is a reviewer with only its `id`.
 
 ## Approvals
 

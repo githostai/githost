@@ -749,6 +749,8 @@ const CALLS = {
       arg(f, 0),
       f.body.name,
     ),
+  "POST /runners/:id/update": (f: AnyFixture, sent: Sent[]) =>
+    RunnerClient.updateRunner(account(f, sent), refOf(f), arg(f, 0)),
   "DELETE /runners/:id": (f: AnyFixture, sent: Sent[]) => {
     const access = account(f, sent);
     const ref = refOf(f);
@@ -1028,6 +1030,8 @@ const CALLS = {
     f: Fixture<Goal.AnsweredBody, unknown>,
     sent: Sent[],
   ) => GoalClient.answeredOnGoal(account(f, sent), refOf(f), f.body),
+  "GET /goal/awaits": (f: AnyFixture, sent: Sent[]) =>
+    GoalClient.awaits(account(f, sent), refOf(f), 2 ** 40 + 9),
   "POST /goal/pull": (f: Fixture<Goal.PullBody, unknown>, sent: Sent[]) =>
     GoalClient.pullOnGoal(account(f, sent), refOf(f), f.body),
   "GET /questions": (f: AnyFixture, sent: Sent[]) =>

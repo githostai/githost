@@ -1,6 +1,7 @@
 // The ci aspect's typed client (backend-client): one function per route in ci-routes.ts, each one
 // call to the repository's object `r<repoId>`. The caller passes the seal it acts with (a person's,
 // an agent's or a job's, or a front's on one), or none for an anonymous read.
+import type { Older } from "@githost/lib/older";
 import type { Meter, State as RateState } from "@githost/lib/ratelimit";
 import {
   pageQuery,
@@ -269,6 +270,18 @@ async function listWorkflows(
   ).json<Ci.WorkflowsPage>();
 }
 
+/** `GET /ci/workflows/jobs`: the checks the default branch's workflows would make on a pull request, by name. */
+async function workflowJobNames(
+  access: CollabAccess,
+  repoId: number,
+): Promise<readonly string[]> {
+  return (
+    await (
+      await callRepo(access, repoId, "GET", "/ci/workflows/jobs")
+    ).json<Ci.JobNames>()
+  ).names;
+}
+
 /** `GET /ci/workflows/:id`, or `GET /ci/workflows/files/:file` by its file's name (`ci.yml`). */
 async function getWorkflow(
   access: CollabAccess,
@@ -286,6 +299,13 @@ async function getWorkflow(
     )
   ).json<Ci.WorkflowVal>();
 }
+
+/** A run as a repository answers it: one that still runs the version before says nothing of a run that started it. */
+type RunAnswer = Older<Ci.RunVal, "after">;
+const runOf = (run: RunAnswer): Ci.RunVal => ({
+  ...run,
+  after: run.after ?? null,
+});
 
 /**
  * `GET /ci/runs`, or `GET /ci/workflows/:id/runs` when `workflowId` is given: runs newest first.
@@ -313,9 +333,10 @@ async function listRuns(
     q.workflowId === undefined
       ? "/ci/runs"
       : "/ci/workflows/" + seg(q.workflowId) + "/runs";
-  return (
+  const page = await (
     await callRepo(access, repoId, "GET", path + params)
-  ).json<Ci.RunsPage>();
+  ).json<Omit<Ci.RunsPage, "items"> & { readonly items: RunAnswer[] }>();
+  return { ...page, items: page.items.map(runOf) };
 }
 
 /** `GET /ci/runs/:id`. */
@@ -324,9 +345,13 @@ async function getRun(
   repoId: number,
   runId: number,
 ): Promise<Ci.RunVal> {
-  return (
-    await callRepo(access, repoId, "GET", "/ci/runs/" + seg(runId))
-  ).json<Ci.RunVal>();
+  const answer = await callRepo(
+    access,
+    repoId,
+    "GET",
+    "/ci/runs/" + seg(runId),
+  );
+  return runOf(await answer.json<RunAnswer>());
 }
 
 /** `GET /ci/runs/:id/jobs`, or one attempt's (`/attempts/:n/jobs`). */
@@ -412,15 +437,14 @@ async function cancelRun(
   repoId: number,
   runId: number,
 ): Promise<Ci.RunVal> {
-  return (
-    await callRepo(
-      access,
-      repoId,
-      "POST",
-      "/ci/runs/" + seg(runId) + "/cancel",
-      {},
-    )
-  ).json<Ci.RunVal>();
+  const answer = await callRepo(
+    access,
+    repoId,
+    "POST",
+    "/ci/runs/" + seg(runId) + "/cancel",
+    {},
+  );
+  return runOf(await answer.json<RunAnswer>());
 }
 
 /** `DELETE /ci/runs/:id`: a finished run and what it stored. */
@@ -898,10 +922,27 @@ async function deleteSecret(
   );
 }
 
+const variablesPath = (environment: string | undefined): string =>
+  environment === undefined
+    ? "/ci/variables"
+    : "/ci/environments/" + nameSeg(environment) + "/variables";
+
+/** `GET /ci/environments`: what each environment holds, by name. */
+async function environmentsHeld(
+  access: CollabAccess,
+  repoId: number,
+): Promise<Ci.EnvironmentsHeld> {
+  return (
+    await callRepo(access, repoId, "GET", "/ci/environments")
+  ).json<Ci.EnvironmentsHeld>();
+}
+
 /** `GET /ci/variables`: a page by `limit` and `offset`. */
 async function listVariables(
   access: CollabAccess,
   repoId: number,
+  /** An environment's; undefined for the repository's own. */
+  environment: string | undefined,
   limit: number,
   offset: number,
 ): Promise<Ci.Variables> {
@@ -910,7 +951,11 @@ async function listVariables(
       access,
       repoId,
       "GET",
-      "/ci/variables?limit=" + String(limit) + "&offset=" + String(offset),
+      variablesPath(environment) +
+        "?limit=" +
+        String(limit) +
+        "&offset=" +
+        String(offset),
     )
   ).json<Ci.Variables>();
 }
@@ -919,10 +964,17 @@ async function listVariables(
 async function getVariable(
   access: CollabAccess,
   repoId: number,
+  /** An environment's; undefined for the repository's own. */
+  environment: string | undefined,
   name: string,
 ): Promise<Ci.VariableVal> {
   return (
-    await callRepo(access, repoId, "GET", "/ci/variables/" + nameSeg(name))
+    await callRepo(
+      access,
+      repoId,
+      "GET",
+      variablesPath(environment) + "/" + nameSeg(name),
+    )
   ).json<Ci.VariableVal>();
 }
 
@@ -930,14 +982,17 @@ async function getVariable(
 async function writeVariable(
   access: CollabAccess,
   repoId: number,
+  /** An environment's; undefined for the repository's own. */
+  environment: string | undefined,
   name: string | undefined,
   body: unknown,
 ): Promise<void> {
+  const path = variablesPath(environment);
   await callRepo(
     access,
     repoId,
     name === undefined ? "POST" : "PATCH",
-    name === undefined ? "/ci/variables" : "/ci/variables/" + nameSeg(name),
+    name === undefined ? path : path + "/" + nameSeg(name),
     body,
   );
 }
@@ -946,9 +1001,16 @@ async function writeVariable(
 async function deleteVariable(
   access: CollabAccess,
   repoId: number,
+  /** An environment's; undefined for the repository's own. */
+  environment: string | undefined,
   name: string,
 ): Promise<void> {
-  await callRepo(access, repoId, "DELETE", "/ci/variables/" + nameSeg(name));
+  await callRepo(
+    access,
+    repoId,
+    "DELETE",
+    variablesPath(environment) + "/" + nameSeg(name),
+  );
 }
 
 /** A run's jobs: one attempt's, or the latest's when `attempt` is absent. */
@@ -1252,6 +1314,7 @@ export {
   getVariable,
   listOrgSecrets,
   listSecrets,
+  environmentsHeld,
   listVariables,
   putSecret,
   secretsKey,
@@ -1309,6 +1372,7 @@ export {
   listRuns,
   listStatuses,
   listWorkflows,
+  workflowJobNames,
   rollup,
   updateCheck,
 };

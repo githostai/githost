@@ -1,0 +1,116 @@
+---
+/**
+ * Bring a project from GitHub (githost#1180), at GitHub's address for the same: its address, one press, and the repository's
+ * own page says how far it is. Made for a phone: one field to fill, since the name, the owner and who can see it have
+ * answers already, and a private project's key is behind a line that says when it's needed.
+ *
+ * Subrequests: the owners (2); a press, at most 4 more (lib/account/bring.ts).
+ */
+import Button from "../../components/Button.astro";
+import Flash from "../../components/Flash.astro";
+import Icon from "../../components/Icon.astro";
+import PageHeader from "../../components/PageHeader.astro";
+import GithubToken from "../../components/repo/GithubToken.astro";
+import KeyWhy from "../../components/keys/KeyWhy.astro";
+import Layout from "../../layouts/Layout.astro";
+import { bring } from "../../lib/account/bring";
+import { typedIn, type NotBrought, type Typed } from "../../lib/account/bring-words";
+import { owners as ownersOf } from "../../lib/account/new-repo";
+import { formText } from "../../lib/form";
+import { bringPath, newRepoPath } from "../../lib/format";
+
+const { services, me } = Astro.locals;
+if (!me) return Astro.redirect(`/signin?${new URLSearchParams({ next: Astro.url.pathname + Astro.url.search })}`, 303);
+if (me.kind === "admin") return Astro.rewrite("/404");
+const owners = await ownersOf(services, me.name);
+
+const q = Astro.url.searchParams;
+let typed: Typed = { project: q.get("project") ?? "", owner: q.get("owner") ?? me.name, name: "", visibility: "private" };
+let not: NotBrought | undefined;
+let gaveToken = false;
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  typed = typedIn(form);
+  const token = formText(form, "token").trim();
+  gaveToken = token !== "";
+  const done = await bring(services, me.name, owners, typed, { token, told: formText(form, "told") });
+  if ("redirect" in done) return Astro.redirect(done.redirect, 303);
+  not = done;
+  Astro.response.status = 422;
+}
+if (!owners.includes(typed.owner)) typed = { ...typed, owner: me.name };
+const why = (at: NotBrought["at"]) => (not?.at === at ? not.why : undefined);
+const told = not?.at === "told" ? not.why.split(" ")[0] : undefined;
+const wrong = (at: NotBrought["at"], id: string, hint: string) =>
+  why(at) === undefined ? { "aria-describedby": hint } : { "aria-describedby": `${id}-why ${hint}`, "aria-invalid": "true" as const, "data-focus-on-load": "" };
+// A token is asked for again: it's never written back.
+const askToken = gaveToken || why("token") !== undefined || not?.tokenHelps === true;
+const changed = typed.name !== "" || typed.visibility === "public" || typed.owner !== me.name || why("name") !== undefined || told !== undefined;
+---
+<Layout title="Copy a project from GitHub">
+  <PageHeader title="Copy a project from GitHub">
+    <Fragment slot="description">Its code with all its history, its issues, pull requests and releases. The project on GitHub stays as it is.</Fragment>
+  </PageHeader>
+  <div class="br">
+    <form method="post" action={bringPath()} class="set-sheet" data-awaits>
+      <div class="set-body">
+        {told !== undefined && <><Flash variant="attention" title="Not copied yet." focus>{not?.why}</Flash><input type="hidden" name="told" value={told} /></>}
+        <div class="field">
+          <label for="br-project">Project on GitHub</label>
+          <input id="br-project" name="project" type="text" inputmode="url" required maxlength="400" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="github.com/owner/name" value={typed.project} {...wrong("project", "br-project", "br-project-hint")} />
+          <KeyWhy id="br-project-why" why={why("project")} />
+          <span class="hint" id="br-project-hint">Paste its address from your browser or the GitHub app.</span>
+        </div>
+        <GithubToken open={askToken} why={why("token")} sooner={not?.tokenHelps} />
+        <details class="form-more" open={changed}>
+          <summary>Change its name here, or who can see it</summary>
+          <div class="br-in">
+            {owners.length > 1 && (
+              <div class="field">
+                <label for="br-owner">Owner</label>
+                <select id="br-owner" name="owner">{owners.map((o) => <option value={o} selected={o === typed.owner}>{o}</option>)}</select>
+              </div>
+            )}
+            <div class="field">
+              <label for="br-name">Name <span class="hint">(optional)</span></label>
+              <input id="br-name" name="name" type="text" class="mono" maxlength="100" autocomplete="off" autocapitalize="none" spellcheck="false" value={typed.name} {...wrong("name", "br-name", "br-name-hint")} />
+              <KeyWhy id="br-name-why" why={why("name")} />
+              <span class="hint" id="br-name-hint">Leave it empty for the name it has on GitHub.</span>
+            </div>
+            <fieldset class="br-vis">
+              <legend>Who can see it here</legend>
+              <label><input type="radio" name="visibility" value="private" checked={typed.visibility === "private"} /> <Icon name="lock" /> <span>Private: only those you add</span></label>
+              <label><input type="radio" name="visibility" value="public" checked={typed.visibility === "public"} /> <Icon name="globe" /> <span>Public: anyone can read it</span></label>
+            </fieldset>
+          </div>
+        </details>
+        {owners.length === 1 && <input type="hidden" name="owner" value={typed.owner} />}
+      </div>
+      <div class="set-foot"><Button type="submit" variant="primary">Copy it here</Button></div>
+    </form>
+    <aside class="br-know ink-links" aria-labelledby="br-know-h">
+      <h2 id="br-know-h">Good to know</h2>
+      <ul>
+        <li>It's private here unless you choose otherwise.</li>
+        <li>A small project takes a minute or two, and a large one longer. You can leave: githost tells you when it's done, or if it stops.</li>
+        <li>Files that GitHub keeps in Git LFS, often photos, video or data, stay on GitHub. If the project has any, you're told how many.</li>
+        <li>Its workflows come along, and none of them runs until something changes here.</li>
+        <li>Nobody else hears of it, on GitHub or here.</li>
+        <li>A website that goes online from GitHub stays there as it is. What you change here reaches it only once githost passes it on, and <a href="/docs/start/github#if-it-puts-a-website-online">you can set that up</a>.</li>
+      </ul>
+      <p class="br-p">Nothing to bring? <a href={newRepoPath()}>Start a new repository</a></p>
+    </aside>
+  </div>
+</Layout>
+<style>
+  /* The form takes the column beside its notes (ui.md, "Widths"), as /new does. */
+  .br { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 20rem); gap: var(--gap-section); align-items: start; }
+  .br-in { display: flex; flex-direction: column; gap: var(--gap-rows); }
+  .br-p { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); text-wrap: pretty; }
+  .br-vis { border: 0; margin: 0; padding: 0; display: grid; gap: var(--space-inline); font-size: var(--text-sm); }
+  .br-vis legend { padding: 0; margin-bottom: var(--space-inline); font-weight: var(--fw-medium); }
+  .br-vis label { display: flex; align-items: center; gap: var(--space-inline); min-height: 1.75rem; }
+  .br-know h2 { margin: 0 0 var(--space-inline); font-size: var(--text-md); }
+  .br-know ul { margin: 0 0 var(--space-parts); padding-left: 1.25rem; display: grid; gap: var(--space-pair); font-size: var(--text-sm); color: var(--fg-muted); } /* spacing: room for a list's own marks */
+  @media (max-width: 63.24rem) { .br { grid-template-columns: minmax(0, 1fr); } }
+</style>

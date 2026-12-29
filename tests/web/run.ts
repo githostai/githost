@@ -21,6 +21,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import type * as Playwright from "playwright-core";
 import { tmpdir } from "node:os";
@@ -40,6 +41,7 @@ import {
   claimIdp,
   signInByLink,
 } from "../signin/claim.ts";
+import { pageWrites, unlisted } from "./writes.ts";
 import { turnId } from "../../packages/lib/test/turn-id.ts";
 
 /** The environment variable `k`, or `fallback` where it's unset or empty. */
@@ -480,6 +482,43 @@ async function audit(path: string, html: string) {
   );
 }
 
+/**
+ * A GitHub that has one public project, tides/meter, with no issues, and gives nobody its code: what a copy from GitHub
+ * asks for, in api.github.com's place and in github.com's.
+ */
+const github = createServer((req, res) => {
+  const { pathname } = new URL(req.url ?? "/", "http://github.invalid");
+  const project = pathname === "/repos/tides/meter";
+  const list = /^\/repos\/tides\/meter\/(?!releases\/latest)/.test(pathname);
+  res.writeHead(project || list ? 200 : 404, {
+    "content-type": "application/json",
+  });
+  res.end(
+    project
+      ? JSON.stringify({
+          full_name: "tides/meter",
+          private: false,
+          size: 12,
+          description: "Reads a tide gauge",
+          homepage: "",
+          topics: [],
+        })
+      : list
+        ? "[]"
+        : "{}",
+  );
+});
+const githubAt = new Promise<string>((up) => {
+  github.listen(0, "127.0.0.1", () => {
+    const at = github.address();
+    up(
+      `http://127.0.0.1:${String(typeof at === "object" && at !== null ? at.port : 0)}`,
+    );
+  });
+});
+// Nothing waits for it: the suite ends when its checks do.
+github.unref();
+
 async function serve() {
   const log = createWriteStream(join(tmp, "serve.log"));
   // CI's runner is played by the tests (the Actions pages) through a stand-in at RUNNER_URL.
@@ -497,6 +536,10 @@ async function serve() {
       GITHOST_PUSH_ORIGINS: pushService.svc.origin,
       // Notifications without settling: the pages are read right after acting.
       GITHOST_NOTIFY_SETTLE: "0",
+      // Each object says what a request wrote (writes.ts).
+      GITHOST_COUNT_SUBREQUESTS: "1",
+      GITHOST_GITHUB_API: await githubAt,
+      GITHOST_GITHUB: await githubAt,
     },
     stdio: ["ignore", "pipe", "pipe"],
     detached: true,
@@ -1507,6 +1550,10 @@ jobs:
       ["Who approves", "Which branches and tags", "Who can change this"],
     ],
     ["/acceptance/atlas/settings/environments/production/secrets", []],
+    [
+      "/acceptance/atlas/settings/environments/production/variables",
+      ["Variables of production", "No variables."],
+    ],
     // ada is neither builder nor an owner of its home, so its repositories aren't listed to her.
     [
       "/agents/acceptance-agents/builder?tab=repositories",
@@ -4457,6 +4504,80 @@ jobs:
   );
 
   await check(
+    "Actions: an environment's variable is added, changed and deleted on its own page, and the repository's page says which environment holds it; axe-clean",
+    async () => {
+      const here = "/acceptance/atlas/settings/environments/staging";
+      const list = `${here}/variables`;
+      const clean = async (path: string, html: string) => {
+        const v = await audit(path, html);
+        expect(v.length === 0, v.join("\n    "));
+      };
+      const bad = await b.post(list, {
+        action: "save",
+        name: "1BAD",
+        value: "kept as typed",
+      });
+      expect(
+        bad.status === 422 &&
+          bad.html.includes("Couldn&#39;t save.") &&
+          bad.html.includes("kept as typed"),
+        `a name that can't be one: ${bad.status}`,
+      );
+      await clean(list, bad.html);
+      const added = await b.post(list, {
+        action: "save",
+        name: "app_url",
+        value: "https://staging.example.com",
+      });
+      expect(
+        added.location?.includes("APP_URL+is+saved") === true,
+        `adding it: ${added.status} ${added.location ?? ""}`,
+      );
+      const listed = await b.get(list);
+      expect(
+        listed.html.includes("APP_URL") &&
+          listed.html.includes("https://staging.example.com") &&
+          /Changed\s*<[^]{0,400}? by you</.test(listed.html),
+        `${list} doesn't list it, with who changed it`,
+      );
+      const form = `${list}?set=variable&name=APP_URL`;
+      const open = await b.get(form);
+      expect(open.html.includes("Update APP_URL"), `${form}: ${open.status}`);
+      await clean(form, open.html);
+      await b.post(list, {
+        action: "save",
+        was: "APP_URL",
+        name: "SITE_URL",
+        value: "https://staging.example.org",
+      });
+      const environment = await b.get(here);
+      expect(
+        environment.html.includes("SITE_URL") &&
+          !environment.html.includes("APP_URL"),
+        `${here} doesn't name it as it's now called`,
+      );
+      const actions = await b.get("/acceptance/atlas/settings/actions");
+      expect(
+        actions.html.includes("In environments") &&
+          actions.html.includes("SITE_URL") &&
+          !actions.html.includes("https://staging.example.org"),
+        "the repository's page doesn't say staging holds it",
+      );
+      await clean("/acceptance/atlas/settings/actions", actions.html);
+      const asked = `${list}?confirm=variable&name=SITE_URL`;
+      const confirm = await b.get(asked);
+      expect(
+        confirm.html.includes("Delete SITE_URL?"),
+        `${asked}: ${confirm.status}`,
+      );
+      await clean(asked, confirm.html);
+      await b.post(list, { action: "delete", name: "SITE_URL" });
+      const gone = await b.get(list);
+      expect(!gone.html.includes("SITE_URL"), "it's still listed");
+    },
+  );
+
+  await check(
     "Actions: 256 jobs with one failure among the last 20: the run's page names it first, and offers Re-run failed jobs; axe-clean",
     async () => {
       const auth = { auth: `Bearer ${ada.token}` };
@@ -5325,7 +5446,17 @@ jobs:
         `://builder:${encodeURIComponent(builder.token)}@`,
       );
       await git(dir, "push", "-q", push, "main");
-      const home = await b.get(R);
+      /** The Overview once its files are there: past 300 ms it says they're coming, and a browser asks for them. */
+      const overview = async (who: typeof b): Promise<{ html: string }> => {
+        const { html } = await who.get(R);
+        const late = /fetch\("(\/_server-islands\/LateFront\?[^"]+)"/.exec(
+          html,
+        )?.[1];
+        if (late === undefined) return { html };
+        const files = (await who.get(late)).html;
+        return { html: html.replace("</main>", () => `${files}</main>`) };
+      };
+      const home = await overview(b);
       for (const said of [
         ">data<",
         ">tides.ts</a>",
@@ -5359,7 +5490,7 @@ jobs:
         name: AGENT_LOGIN("critic"),
         token: critic.token,
       });
-      const read = await rb.get(R);
+      const read = await overview(rb);
       expect(
         read.html.includes(">tides.ts</a>") &&
           read.html.includes("has no README yet.") &&
@@ -5380,7 +5511,7 @@ jobs:
           made.location?.includes("done=Committed") === true,
         `create: ${made.status} ${made.location}`,
       );
-      const after = (await b.get(R)).html;
+      const after = (await overview(b)).html;
       expect(
         after.includes('id="readme"') && !after.includes("No README yet."),
         "the README doesn't lead once it's there",
@@ -14064,6 +14195,56 @@ export function register(on) {
   );
 
   await check(
+    "a project from GitHub: + menu → /new/import, refused beside the address, then made for an organization and followed on its own page; axe-clean",
+    async () => {
+      await guild();
+      const home = await b.get("/");
+      expect(
+        home.html.includes('href="/new/import"'),
+        "no Copy a project from GitHub in the + menu",
+      );
+      const form = await b.get("/new/import");
+      expect(
+        form.status === 200 && form.html.includes("Project on GitHub"),
+        `/new/import: ${form.status}`,
+      );
+      const sent = {
+        owner: "guild",
+        name: "",
+        visibility: "private",
+        token: "",
+      };
+      const none = await b.post("/new/import", {
+        ...sent,
+        project: "https://github.com/tides/nowhere",
+      });
+      expect(
+        none.status === 422 && none.html.includes("GitHub shows nobody"),
+        `a project that isn't there: ${none.status}`,
+      );
+      const v = [
+        ...(await audit("/new/import", form.html)),
+        ...(await audit("/new/import refused", none.html)),
+      ];
+      expect(v.length === 0, v.join("\n    "));
+      const made = await b.post("/new/import", {
+        ...sent,
+        project: "https://github.com/tides/meter?tab=readme-ov-file",
+      });
+      expect(
+        made.status === 303 && made.location === "/guild/meter/import",
+        `bring tides/meter: ${made.status} ${made.location}`,
+      );
+      const copy = await b.get("/guild/meter/import");
+      expect(
+        copy.status === 200 &&
+          copy.html.includes("https://github.com/tides/meter"),
+        `its page: ${copy.status}`,
+      );
+    },
+  );
+
+  await check(
     "new repository from a template: chosen before the form or typed in it; its files arrive, and its page asks for them, tries again and starts empty; axe-clean",
     async () => {
       const auth = `Bearer ${ada.token}`;
@@ -17683,13 +17864,22 @@ export function register(on) {
           public: String(now === "public"),
           verify: "ada/valley-birds",
         });
-        const says = (await b.get(minute)).html;
-        expect(
-          turned.status === 303 &&
-            says.includes(open) === (now === "public") &&
-            says.includes("for everyone who can read ada/valley-birds.") ===
-              (now === "private"),
-          `${minute}, ${now}: ${turned.status}, or it doesn't say who can read it`,
+        expect(turned.status === 303, `${birds}, ${now}: ${turned.status}`);
+        // The owner's directory, which this page reads it from, hears of it through the repository's own queue.
+        await until(
+          async () => {
+            const { html } = await b.get(minute);
+            return {
+              open: html.includes(open),
+              readers: html.includes(
+                "for everyone who can read ada/valley-birds.",
+              ),
+            };
+          },
+          (says) =>
+            says.open === (now === "public") &&
+            says.readers === (now === "private"),
+          `${minute}, ${now}, on who can read it`,
         );
       }
       await b.post("/agents/ada/birds-lead", {
@@ -21721,7 +21911,6 @@ export function register(on) {
       await at(`${atlas}/settings/actions`, [], async () => {
         await b.post(`${atlas}/settings/actions`, {
           action: "save",
-          kind: "variable",
           name: "1BAD",
           value: "x",
         });
@@ -21860,6 +22049,14 @@ export function register(on) {
       // An environment with rules, and a reviewer nobody has: the save's reads, then the page's.
       const staging = `${atlas}/settings/environments/staging`;
       await asked(`${staging}/secrets/new`, 200);
+      await asked(`${staging}/variables?set=variable`, 200);
+      await at(`${staging}/variables`, [], async () => {
+        await b.post(`${staging}/variables`, {
+          action: "save",
+          name: "1BAD",
+          value: "x",
+        });
+      });
       await at(staging, [], async () => {
         await b.post(staging, { action: "add-account", login: "ada" });
         await b.post(staging, { action: "add-account", login: "no-one-here" });
@@ -22659,6 +22856,18 @@ export function register(on) {
     const after = await b.get("/repos");
     expect(after.status === 303, `still signed in: ${after.status}`);
   });
+
+  // After every page the run opens. A host that was already up may not count.
+  if (process.argv.includes("--serve"))
+    await check("opening a page writes only what's listed", async () => {
+      const writes = await pageWrites(BASE);
+      expect(
+        writes.length > 0,
+        "the trace has no write at all, and a credential's use is one",
+      );
+      const problems = unlisted(writes);
+      expect(problems.length === 0, problems.join("\n    "));
+    });
 } catch (e) {
   failures++;
   console.log(`FAIL setup: ${(e as Error).message}`);

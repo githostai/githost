@@ -45,6 +45,12 @@ interface ReserveBody {
    */
   readonly guess?: boolean | undefined;
   /**
+   * With `guess`, for something nobody chose to bring (closed pull requests' commits, githost#1025): it may take the
+   * payer up to where warnings start and no further, counting what others hold, so a push of theirs still goes through
+   * after it. Refused where they're there already. Nothing changes for a payer without a limit.
+   */
+  readonly spare?: boolean | undefined;
+  /**
    * What the same push already holds (its start's guess), when its commit asks for the rest: a
    * refusal then names the push's whole size and what's stored without it.
    */
@@ -54,6 +60,11 @@ interface ReserveBody {
    * nothing to settle: room is held only when this takes the payer past 80% of its storage.
    */
   readonly counted?: boolean | undefined;
+  /**
+   * For a project being fetched from GitHub: a row is held whatever its size, and past MAX_FETCHING of them the answer is
+   * 409 `fetching`, so one account's hundred projects come a few at a time.
+   */
+  readonly fetching?: boolean | undefined;
   /**
    * With `repo`, a site administrator makes it, as a restore does: how many the account may have
    * doesn't refuse it, since that can have been set below what it had. Storage is judged as ever.
@@ -218,4 +229,7 @@ export type {
   UsageAnswer,
 };
 
-export { USES };
+/** The most projects that come to one account from GitHub at once: each has a machine to itself. */
+const MAX_FETCHING = 3;
+
+export { MAX_FETCHING, USES };

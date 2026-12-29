@@ -17,12 +17,14 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { mattering } from "./formula.ts";
 
 const REPO = "githostai/githost";
 const TAP = "githostai/homebrew-tap";
-const FORMULA = "Formula/githost-runner.rb";
-/** Six archives, their sums, the formula and the two install scripts. */
-const FILES = 10;
+/** The formula people have now. */
+const TAPPED = `repos/${TAP}/contents/Formula/githost-runner.rb`;
+/** Six archives, their sums, the commit they're built from, the formula and the two install scripts. */
+const FILES = 11;
 /** GitHub's caches of the tap's formula, which the install scripts read, keep it five minutes, each its own. */
 const CACHED_MS = 330_000;
 
@@ -36,6 +38,7 @@ interface Run {
   databaseId: number;
   status: string;
   conclusion: string;
+  displayTitle: string;
 }
 interface Release {
   id: number;
@@ -61,7 +64,6 @@ function run(
 }
 const gh = (...args: string[]): string => run("gh", args);
 const git = (...args: string[]): string => run("git", args);
-const branch = (version: string): string => `try/runner-${version}`;
 
 function releaseOf(version: string): Release | undefined {
   const all = JSON.parse(
@@ -70,49 +72,17 @@ function releaseOf(version: string): Release | undefined {
   return all.find((r) => r.tag_name === `runner-v${version}`);
 }
 
-function runsOf(commit: string): Run[] {
-  return JSON.parse(
+/** The runs that drafted this version from this commit, newest first: GitHub lists each under main's tip instead. */
+function runsOf(version: string, commit: string): Run[] {
+  const all = JSON.parse(
     gh(
-      ...["run", "list", "-R", REPO, "-w", "release.yml", "--commit", commit],
-      ...["--json", "databaseId,status,conclusion"],
+      ...["run", "list", "-R", REPO, "-w", "release.yml", "-L", "50"],
+      ...["--json", "databaseId,status,conclusion,displayTitle"],
     ),
   ) as Run[];
-}
-
-/** `commit` with this version in githost-runner's two files, made without touching the checkout. */
-function atVersion(commit: string, version: string): string {
-  const toml = "crates/githostd/Cargo.toml";
-  const files = [
-    { path: toml, line: /^version = "([0-9.]+)"/m },
-    { path: "Cargo.lock", line: /name = "githostd"\nversion = "([0-9.]+)"/ },
-  ];
-  if (
-    files[0]?.line.exec(`${git("show", `${commit}:${toml}`)}\n`)?.[1] ===
-    version
-  )
-    return commit;
-  const folder = mkdtempSync(join(tmpdir(), "cut-"));
-  const env = { GIT_INDEX_FILE: join(folder, "index") };
-  try {
-    run("git", ["read-tree", commit], { env });
-    for (const { path, line } of files) {
-      const text = `${git("show", `${commit}:${path}`)}\n`;
-      const had = line.exec(text);
-      if (had?.[1] === undefined) throw new Error(`${path} has no version`);
-      const now = text.replace(line, had[0].replace(had[1], version));
-      const blob = run("git", ["hash-object", "-w", "--stdin"], { input: now });
-      run("git", ["update-index", "--cacheinfo", `100644,${blob},${path}`], {
-        env,
-      });
-    }
-    const tree = run("git", ["write-tree"], { env });
-    return git(
-      ...["commit-tree", tree, "-p", commit],
-      ...["-m", `githost-runner is ${version}`],
-    );
-  } finally {
-    rmSync(folder, { recursive: true, force: true });
-  }
+  // release.yml's `run-name`.
+  const title = `release ${version} from ${commit}, a draft`;
+  return all.filter((r) => r.displayTitle === title);
 }
 
 async function draft(version: string, from: string): Promise<void> {
@@ -123,28 +93,24 @@ async function draft(version: string, from: string): Promise<void> {
         ? `${version} has a draft already (release ${String(there.id)}): delete it first, so that nobody takes one for the other`
         : `${version} is out`,
     );
-  const commit = atVersion(git("rev-parse", `${from}^{commit}`), version);
-  const helper = ["-c", "credential.helper="].concat(
-    "-c",
-    "credential.helper=!gh auth git-credential",
+  const commit = git("rev-parse", `${from}^{commit}`);
+  // The workflow refuses it too, some minutes later.
+  const where = gh(
+    ...["api", `repos/${REPO}/compare/${commit}...main`, "-q", ".status"],
   );
-  git(
-    ...helper,
-    "push",
-    "-qf",
-    `https://github.com/${REPO}`,
-    `${commit}:refs/heads/${branch(version)}`,
-  );
-  const before = new Set(runsOf(commit).map((r) => r.databaseId));
-  // A branch just pushed isn't always there for the next call.
-  await sleep(15_000);
+  if (where !== "ahead" && where !== "identical")
+    throw new Error(`${commit} isn't on GitHub's main`);
+  const before = new Set(runsOf(version, commit).map((r) => r.databaseId));
   gh(
-    ...["workflow", "run", "release.yml", "-R", REPO, "--ref", branch(version)],
-    ...["-f", `version=${version}`, "-f", "draft=true"],
+    ...["workflow", "run", "release.yml", "-R", REPO, "--ref", "main"],
+    ...["-f", `version=${version}`, "-f", `commit=${commit}`],
+    ...["-f", "draft=true"],
   );
   for (let i = 0; i < 20; i++) {
     await sleep(5_000);
-    const started = runsOf(commit).find((r) => !before.has(r.databaseId));
+    const started = runsOf(version, commit).find(
+      (r) => !before.has(r.databaseId),
+    );
     if (started === undefined) continue;
     console.log(`${version} is built from ${commit}`);
     console.log(`run ${String(started.databaseId)}`);
@@ -194,7 +160,7 @@ function tried(
   version: string,
   again: string,
 ): string | undefined {
-  const last = runsOf(release.target_commitish)[0];
+  const last = runsOf(version, release.target_commitish)[0];
   if (last?.conclusion === "success") return undefined;
   if (last?.status !== "completed" || again === "")
     throw new Error(
@@ -212,18 +178,21 @@ function tried(
   return gh("run", "view", again, "-R", REPO, "--log");
 }
 
-/** The draft, its notes and its formula, once everything publishing rests on has held. */
+/** The draft, and its notes and formula as they go out, once everything publishing rests on has held. */
 function check(
   version: string,
   notes: string,
   again: string,
-): { release: Release; body: string; formula: Buffer } {
+): { release: Release; body: string; formula: string; sha: string } {
   const release = releaseOf(version);
   if (release === undefined) throw new Error(`${version} has no draft`);
   if (!release.draft) throw new Error(`${version} is out already`);
   const log = tried(release, version, again);
-  const body = readFileSync(notes, "utf8");
-  if (!body.includes(`**New in ${version}:**`) || body.includes("TO WRITE"))
+  const written = readFileSync(notes, "utf8");
+  if (
+    !written.includes(`**New in ${version}:**`) ||
+    written.includes("TO WRITE")
+  )
     throw new Error(`${notes} isn't finished, or is another version's`);
   const folder = mkdtempSync(join(tmpdir(), "cut-"));
   try {
@@ -231,10 +200,16 @@ function check(
     const names = readdirSync(folder);
     if (names.length !== FILES)
       throw new Error(`${String(names.length)} files, not ${String(FILES)}`);
-    const formula = readFileSync(join(folder, "githost-runner.rb"));
+    const formula = readFileSync(join(folder, "githost-runner.rb"), "utf8");
     const sums = readFileSync(join(folder, "SHA256SUMS"), "utf8")
       .trim()
       .split("\n");
+    const from = readFileSync(join(folder, "BUILT-FROM"), "utf8").trim();
+    if (
+      from !==
+      `githost-runner ${version} was built from ${release.target_commitish}`
+    )
+      throw new Error(`BUILT-FROM says "${from}"`);
     if (sums.length !== 6) throw new Error("SHA256SUMS hasn't six archives");
     for (const line of sums) {
       const [want = "", name = ""] = line.split(/\s+\*?/);
@@ -247,7 +222,16 @@ function check(
       if (log !== undefined && !log.includes(want))
         throw new Error(`run ${again} doesn't say it had this ${name}`);
     }
-    return { release, body, formula };
+    const now = JSON.parse(gh("api", TAPPED)) as {
+      sha: string;
+      content: string;
+    };
+    const last = Buffer.from(now.content, "base64").toString();
+    return {
+      release,
+      ...mattering(formula, written, version, last),
+      sha: now.sha,
+    };
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
@@ -258,7 +242,7 @@ async function publish(
   notes: string,
   again: string,
 ): Promise<boolean> {
-  const { release, body, formula } = check(version, notes, again);
+  const { release, body, formula, sha } = check(version, notes, again);
   const api = (method: string, path: string, body: object): string =>
     run("gh", ["api", "-X", method, path, "--input", "-"], {
       input: JSON.stringify(body),
@@ -268,18 +252,14 @@ async function publish(
     draft: false,
     make_latest: "true",
   });
-  const at = `repos/${TAP}/contents/${FORMULA}`;
-  api("PUT", at, {
+  api("PUT", TAPPED, {
     message: `githost-runner ${version}`,
-    content: formula.toString("base64"),
-    sha: gh("api", at, "-q", ".sha"),
+    content: Buffer.from(formula).toString("base64"),
+    // The one read above: a formula somebody changed meanwhile isn't written over.
+    sha,
   });
   console.log(
     `out: https://github.com/${REPO}/releases/tag/${release.tag_name}`,
-  );
-  gh(
-    ...["api", "-X", "DELETE"],
-    `repos/${REPO}/git/refs/heads/${branch(version)}`,
   );
   console.log("waiting until no cache gives the last version's formula");
   await sleep(CACHED_MS);
@@ -306,8 +286,12 @@ try {
   else if (step === "watch" && a !== "")
     process.exitCode = (await watch(a)) ? 0 : 1;
   else if (step === "check" && b !== "") {
-    const { release } = check(a, b, c);
+    const { release, formula } = check(a, b, c);
     console.log(`${a} can be published: ${release.target_commitish}`);
+    // What githost will tell people who have an older one.
+    console.log(
+      formula.match(/^ {2}(version|# (mends|needed)) .*$/gm)?.join("\n"),
+    );
   } else if (step === "publish" && b !== "")
     process.exitCode = (await publish(a, b, c)) ? 0 : 1;
   else {

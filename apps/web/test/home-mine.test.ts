@@ -113,8 +113,23 @@ void test("pullsOf: theirs to move first, then the newest change", () => {
 });
 
 void test("mineAnswer: says nothing waits only when everything was read", () => {
-  const none = { ready: 0, readyUnread: false, pulls: [], morePulls: false };
+  const none = {
+    ready: 0,
+    readyUnread: false,
+    pulls: [],
+    morePulls: false,
+    unread: 0,
+  };
   assert.equal(mineAnswer(none), "Nothing's waiting for you.");
+  // Something unread may ask for something, whoever wrote it said so or not (githost#1197).
+  assert.equal(
+    mineAnswer({ ...none, unread: 1 }),
+    "There's something you haven't read.",
+  );
+  assert.equal(
+    mineAnswer({ ...none, unread: 3 }),
+    "There are 3 things you haven't read.",
+  );
   assert.equal(mineAnswer({ ...none, readyUnread: true }), null);
   assert.equal(mineAnswer({ ...none, morePulls: true }), null);
   for (const some of [{ ready: 1 }, { pulls: [{ yours: true }] }])

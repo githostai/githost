@@ -3,11 +3,18 @@
 // gateway's (apps/gateway/src/mcp/tools.ts); `after` carries the reads' opaque cursor, which the
 // previous answer's `next_after` hands back, and a limit over the reads' page of 100 reads 100.
 import { getAccount } from "@githost/auth/account-client";
-import { accountByLogin, repoByName } from "@githost/directory/read";
+import { accountByLogin, isAgentId, repoByName } from "@githost/directory/read";
 import { commitFiles } from "@githost/repo/commits-client";
 import { repos as readRepos } from "@githost/repo/reads";
+import * as GithubImportClient from "@githost/repo/github-import-client";
 import * as RepoClient from "@githost/repo/repo-client";
 import { createRepo } from "@githost/repo/repo-service-client";
+import * as TenantClient from "@githost/repo/tenant";
+import { HttpError } from "@githost/lib/http-error";
+import { liftedBy } from "@githost/lib/lifted-by";
+import { LARGEST_REPOSITORY } from "@githost/repo/too-large";
+import { formatBytes } from "@githost/lib/plan-config";
+import { namesOf } from "@githost/rest/names";
 import {
   FIRST_FILES_CALLS,
   addFirstFiles,
@@ -29,18 +36,206 @@ import {
   str,
   toolResult,
   type Tool,
+  type ToolArgs,
+  type ToolContext,
+  type ToolResult,
 } from "./tool.ts";
 
 /** The reads' page: at most this many repositories in one answer (reads.ts ReposQuery). */
 const READS_PAGE = 100;
 
+/** What reads a repository's people at its owner's Tenant is asked for. */
+const ACCESS_PURPOSE = "access";
+/** People one page of a role names. */
+const ACCESS_PAGE = 100;
+/** Names of one role the sentence says. */
+const SAID = 5;
+
+/** `none`: an agent held to nothing here by whoever it acts for. */
+const ACCESS_ROLES = [
+  "admin",
+  "maintain",
+  "write",
+  "triage",
+  "read",
+  "none",
+] as const;
+
+/** How somebody came by a role, in words. */
+function cameBy(s: TenantClient.Reach.Source, owner: string): string {
+  switch (s.kind) {
+    case "owner":
+      return "owns it";
+    case "org":
+      return s.owns === true
+        ? "an owner of " + owner
+        : "every member of " + owner + " has it";
+    case "team":
+      return "through the team " + (s.team ?? "");
+    case "all":
+      return "a role on all of " + owner + "'s repositories";
+    case "direct":
+      return "given by name";
+  }
+}
+
+/**
+ * `repos` with `repo`: who can get into it and how (githost#1196), as its settings page has them and under the same
+ * rule: the owner's Tenant says who may ask, and whom they're shown. Calls: the directory's read of the name, the
+ * Tenant's, and the names (3).
+ */
+async function whoCanGetIn(a: ToolArgs, ctx: ToolContext): Promise<ToolResult> {
+  const r = repoName(a);
+  if (typeof r === "string") return badArguments(r);
+  const asked = str(a, "role");
+  const role = ACCESS_ROLES.find((x) => x === asked);
+  if (asked !== undefined && role === undefined)
+    return badArguments("role is one of " + ACCESS_ROLES.join(", "));
+  const after = str(a, "after") ?? null;
+  if (after !== null && role === undefined)
+    return badArguments("after goes with the role it continues");
+  const limit = int(a, "limit", 1, 500);
+  if (typeof limit === "string") return badArguments(limit);
+  const found = await resolve(ctx, r.owner, r.name, []);
+  if (isResult(found)) return found;
+  const { id, ownerId } = found.repo;
+  if (isAgentId(ownerId))
+    return badArguments("an agent's own repository has only that agent");
+  const people = await ctx.call(
+    "repo",
+    (token) =>
+      TenantClient.peopleByRole(
+        { TenantDomain: ctx.bindings.TenantDomain, token },
+        { tenantId: ownerId },
+        {
+          repoId: id,
+          role: role === "none" ? null : role,
+          after,
+          limit: Math.min(limit ?? ACCESS_PAGE, ACCESS_PAGE),
+        },
+      ),
+    ACCESS_PURPOSE,
+  );
+  const names = await namesOf(
+    { directory: ctx.directory },
+    [],
+    people.groups.flatMap((g) =>
+      g.people.flatMap((p) => [
+        p.accountId,
+        ...(p.limitedBy === null ? [] : [p.limitedBy.accountId]),
+      ]),
+    ),
+  );
+  const full = r.owner + "/" + r.name;
+  const groups = people.groups.map((g) => ({
+    role: g.role ?? "none",
+    total: g.total,
+    next: g.next,
+    rows: g.people.flatMap((p) => {
+      const who = names.accounts.get(p.accountId);
+      const saving = p.saving === true;
+      // Deleted since, or retired: it reaches nothing again. One still saving its work can push until that's done.
+      if (who === undefined || (names.retired.has(p.accountId) && !saving))
+        return [];
+      const { limitedBy } = p;
+      const limited = liftedBy(p.sources) === undefined;
+      return [
+        {
+          login: who.login,
+          access: g.role ?? "none",
+          how: p.sources.map((s) => ({
+            by: cameBy(s, r.owner),
+            access: s.role,
+          })),
+          ...(p.refs === null || !limited ? {} : { only_refs: p.refs }),
+          ...(p.paths === null || !limited ? {} : { only_paths: p.paths }),
+          ...(limitedBy === null
+            ? {}
+            : {
+                limited_by: {
+                  login:
+                    names.accounts.get(limitedBy.accountId)?.login ?? "ghost",
+                  access: limitedBy.role ?? "none",
+                },
+              }),
+          ...(saving
+            ? { until: "retired, and keeps this role until its work is saved" }
+            : {}),
+          // Its role is there, and it can't use it now.
+          ...(saving || who.waits === undefined ? {} : { off: who.waits.why }),
+        },
+      ];
+    }),
+  }));
+  const says = groups.flatMap((g) => {
+    const on = g.rows.filter((x) => x.off === undefined);
+    const off = g.rows.length - on.length;
+    // The page's rows are fewer than the group where it goes on, and where one of them is gone.
+    const more =
+      g.next === null || g.total === null
+        ? 0
+        : g.total -
+          people.groups.flatMap((x) =>
+            (x.role ?? "none") === g.role ? x.people : [],
+          ).length;
+    const rest = on.length - Math.min(on.length, SAID);
+    const said = [
+      ...on.slice(0, SAID).map((x) => x.login),
+      ...(rest > 0 ? [String(rest) + " others"] : []),
+      ...(off > 0 ? [String(off) + " that can't use it now"] : []),
+      ...(more > 0 ? [String(more) + " not on this page"] : []),
+    ];
+    return said.length === 0
+      ? []
+      : [
+          (g.role === "none" ? "held to nothing" : g.role) +
+            ": " +
+            said.join(", "),
+        ];
+  });
+  return toolResult(
+    false,
+    {
+      full_name: full,
+      access: groups.flatMap((g) => g.rows),
+      // A role's `next`: ask again with that `role`, and it as `after`.
+      next: Object.fromEntries(
+        groups.flatMap((g) => (g.next === null ? [] : [[g.role, g.next]])),
+      ),
+      ...(people.trimmed
+        ? {
+            withheld:
+              "You're shown who was given a role by name, not who has one through " +
+              r.owner +
+              " or its teams. One of those can also lift the limits shown here.",
+          }
+        : {}),
+    },
+    "Who can get into " +
+      full +
+      (says.length === 0
+        ? ": nobody listed"
+        : ", by role: " + says.join("; ")) +
+      ".",
+  );
+}
+
 const repos: Tool = {
   name: "repos",
   title: "Repositories",
   description:
-    "The repositories you hold a role on (reader, writer or admin), with their default branch and last push. Pass full_name (owner/name) as other tools' repo.",
+    "The repositories you hold a role on, or with `repo`, who can get into that one and how. The list has each one's default branch and last push; pass full_name (owner/name) as other tools' repo. With `repo`, each person and agent with their `access`, highest first: 20 a role, and `next` has the `after` to give with `role` for more of one. `off`: it can't use its role now. Teams are under `how`; invitations nobody has accepted aren't there.",
   inputSchema: object(
     {
+      repo: {
+        type: "string",
+        description: 'Who can get into this one, "owner/name".',
+      },
+      role: {
+        type: "string",
+        enum: [...ACCESS_ROLES],
+        description: "With `repo`: only who has this.",
+      },
       limit: {
         type: "integer",
         minimum: 1,
@@ -50,16 +245,20 @@ const repos: Tool = {
       after: {
         type: "string",
         description:
-          "Continue after this repository name: the previous answer's `next_after`, which is null on the last page.",
+          "Continue after this repository name: the previous answer's `next_after`, which is null on the last page. With `repo`, a role's `next`.",
       },
     },
     [],
   ),
   annotations: { title: "Repositories", ...READ },
   purpose: "reads",
-  bound: 1,
+  otherPurposes: [ACCESS_PURPOSE, COLLAB_PURPOSE],
+  // The merged read alone; with `repo`, whoCanGetIn's three.
+  bound: 3,
   write: false,
   async handler(a, ctx) {
+    if (a.repo !== undefined) return await whoCanGetIn(a, ctx);
+    if (a.role !== undefined) return badArguments("role goes with repo");
     const limit = int(a, "limit", 1, 500);
     if (typeof limit === "string") return badArguments(limit);
     const answer = await ctx.call("repo", (token) =>
@@ -92,6 +291,19 @@ const NAME = /^[A-Za-z0-9._-]{1,100}$/;
 // commit of a README, a license and a .gitignore (rest's starters.ts).
 /** What auth's profile answers to: whose name a license says. */
 const PROFILE_PURPOSE = "profile";
+
+/** Why a copy didn't begin in a repository that's made already, in words; undefined where it did. */
+async function notBegun(
+  start: () => Promise<unknown>,
+): Promise<string | undefined> {
+  try {
+    await start();
+    return undefined;
+  } catch (e) {
+    if (!(e instanceof HttpError)) throw e;
+    return e.message.replace(/\.$/, "");
+  }
+}
 
 const createRepository: Tool = {
   name: "create_repository",
@@ -131,6 +343,11 @@ const createRepository: Tool = {
         description:
           "Every branch of the template. Left out, its default branch alone.",
       },
+      from_github: {
+        type: "string",
+        description:
+          "`owner/name` of a public project on github.com to copy, issues and releases too; you hear when it ends. For a private one, its person goes to /new/import: never take their token.",
+      },
     },
     ["name"],
   ),
@@ -143,9 +360,9 @@ const createRepository: Tool = {
   },
   purpose: "create",
   otherPurposes: [COLLAB_PURPOSE, PROFILE_PURPOSE],
-  // The owner's directory read (only when named), then the template's, or the name a license says
-  // and the first commit; the create.
-  bound: 3 + FIRST_FILES_CALLS,
+  // The owner's directory read (only when named), then the template's, what GitHub says of a project there, or the name
+  // a license says and the first commit; the create, and a copy's start.
+  bound: 4 + FIRST_FILES_CALLS,
   write: true,
   async handler(a, ctx) {
     const name = str(a, "name");
@@ -182,6 +399,17 @@ const createRepository: Tool = {
       return badArguments(
         "template brings its own files: leave out readme, license and gitignore",
       );
+    const github = str(a, "from_github");
+    if (
+      github !== undefined &&
+      (from !== undefined ||
+        starters.readme ||
+        starters.license !== undefined ||
+        starters.gitignore !== undefined)
+    )
+      return badArguments(
+        "from_github brings its own files: leave out template, readme, license and gitignore",
+      );
     if (from === undefined && a.every_branch === true)
       return badArguments("every_branch is for a template");
     const [ofOwner = "", ofName = ""] = (from ?? "").split("/");
@@ -207,6 +435,20 @@ const createRepository: Tool = {
         return holder.name === "" ? holder.login : holder.name;
       },
     );
+    // Asked before anything is made, so a wrong name leaves nothing behind.
+    const look =
+      github === undefined
+        ? undefined
+        : await ctx.call("repo", (token) =>
+            GithubImportClient.look(
+              { RepoService: ctx.bindings.RepoService, token },
+              { repository: github, token: undefined },
+            ),
+          );
+    if (look?.bytes !== undefined && look.bytes > LARGEST_REPOSITORY)
+      return badArguments(
+        `${look.repository} is about ${formatBytes(look.bytes)}, and githost opens at most ${formatBytes(LARGEST_REPOSITORY)} of history`,
+      );
     const made = await ctx.call("repo", (token) =>
       createRepo(
         { RepoService: ctx.bindings.RepoService, token },
@@ -234,6 +476,20 @@ const createRepository: Tool = {
         COLLAB_PURPOSE,
       ),
     );
+    const failed =
+      look === undefined
+        ? undefined
+        : await notBegun(() =>
+            ctx.call(
+              "repo",
+              (token) =>
+                GithubImportClient.start(collab(ctx, token), made.repoId, {
+                  repository: look.repository,
+                  token: undefined,
+                }),
+              COLLAB_PURPOSE,
+            ),
+          );
     const full = owner.login + "/" + made.name;
     const page = ctx.links + "/" + full;
     const clone = page + ".git";
@@ -245,15 +501,26 @@ const createRepository: Tool = {
         clone_url: clone,
         page,
         first_steps: [
+          ...(look === undefined
+            ? []
+            : failed !== undefined
+              ? [
+                  `It's made and empty, and the copy of ${look.repository} didn't begin: ${failed}. Whoever administers it can begin one at ${page}/import, or delete_repository and make it again.`,
+                ]
+              : [
+                  `${look.repository} is being copied here, its code first. Until that's all here the repository is empty, so don't clone or push yet. ${page}/import says how far it is, then what came and what's only on GitHub. You hear when it's done or stops.`,
+                ]),
           (template !== undefined
             ? "Its files are on their way from " +
               template.owner +
               "/" +
               template.name +
               ": `repos` shows its last push once they're there. Then clone it"
-            : files.length > 0
-              ? "It has its first commit. Clone it"
-              : "It's empty: the first push makes its default branch. Clone it") +
+            : look !== undefined && failed === undefined
+              ? "Then clone it"
+              : files.length > 0
+                ? "It has its first commit. Clone it"
+                : "It's empty: the first push makes its default branch. Clone it") +
             " with `git clone " +
             clone +
             "`, commit as the identity whoami gives (a session githost's runner started does already; elsewhere `git -c user.name=… -c user.email=…`), then push.",

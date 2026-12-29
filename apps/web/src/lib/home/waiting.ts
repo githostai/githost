@@ -38,10 +38,12 @@ import {
 import { toAnswer } from "../answering.ts";
 import {
   accountPath,
+  agentShown,
   answerGoalPath,
   commitPath,
   issuePath,
   pullPath,
+  plural,
 } from "../format.ts";
 import { gist } from "../feedrows.ts";
 import { visibleTextParts } from "../visible-name.ts";
@@ -54,8 +56,9 @@ import {
   type LedAgent,
   type LedGoal,
   type Pushed,
+  type ToMerge,
 } from "./led.ts";
-import type { ReadyLine } from "./ready.ts";
+import type { AlsoAsked, ReadyLine } from "./ready.ts";
 
 /** So many each have a whole row. */
 const WAITING_WHOLE = 6;
@@ -78,6 +81,8 @@ export interface Asked {
   readonly then: string;
   /** It asked nobody to look at it (githost#1113). */
   readonly unasked?: true | undefined;
+  /** It's approved, and only waits for the reader to merge it (githost#1197). */
+  readonly merge?: true | undefined;
 }
 
 /** What an agent merged itself or pushed since it was asked, where it gave nothing that shows it's done: what there is to go by, and no claim that it was for this. */
@@ -136,6 +141,8 @@ export interface WaitingRow {
   /** How many more questions the agent has asked the reader, which wait too (githost#955). */
   readonly others: number;
   readonly on: { readonly title: string; readonly href: string } | null;
+  /** Everybody else who waits for an answer on the same page, in the order the row says them: one answer there is to them all (githost#1162). */
+  readonly together?: readonly AlsoAsked[] | undefined;
   /** What it asks of `on` besides, after its name. */
   readonly then?: string | undefined;
   /** The one review the same agent asks for too, or what it left open with nobody asked: one job, so not a row of its own (githost#1038). */
@@ -231,6 +238,13 @@ export interface WaitingFrom {
   /** The agents the reader leads directly, by login. */
   readonly led: readonly (LedAgent & { readonly login: string })[];
   readonly needs: Needs | null;
+  /** The agents' pull requests that only wait for the reader to merge them, whoever's agents those are: who opened each, and who approved it, by login (githost#1197). */
+  readonly toMerge?:
+    | readonly (ToMerge & {
+        readonly who: string;
+        readonly by: readonly string[];
+      })[]
+    | undefined;
   /** The agents led by others whose work the reader sent back, by login: what their Inbox says of it comes a moment after. */
   readonly sentBack?: ReadonlySet<string> | undefined;
   readonly ready: readonly ReadyLine[];
@@ -531,6 +545,13 @@ function needsRow(
       (led?.goal != null && led.goal.state !== "says_done"))
   )
     return null;
+  // And that a start they called off doesn't wait: said to wait still, "Its page says what to do" stood under "Done" (githost#1156).
+  if (
+    (a.why === "computer" || a.why === "codespace") &&
+    led !== undefined &&
+    led.ask === null
+  )
+    return null;
   const ask = led?.ask ?? null;
   const held =
     led === undefined || ask === null || ask.machine === null
@@ -642,6 +663,49 @@ function withReview(row: WaitingRow, asks: readonly Asked[]) {
   return { asked: one, row: doneWith(row, one, `, and ${LOOK}`, one.then) };
 }
 
+type Merges = NonNullable<WaitingFrom["toMerge"]>[number];
+
+export const TO_MERGE = "Ready for you to merge:";
+export const MERGE_THERE = "Look and merge";
+
+const listed = new Intl.ListFormat("en", { type: "conjunction" });
+
+/** An approved pull request, as what there is to merge, with whoever approved it. */
+function mergeOf(p: Merges, reader: string): Asked {
+  const by = p.by.map((login) =>
+    login === reader ? "you" : agentShown(login, reader),
+  );
+  return {
+    title: p.title,
+    href: pullPath(p.repo, p.number),
+    repo: p.repo,
+    then: by.length === 0 ? "" : `approved by ${listed.format(by)}`,
+    merge: true,
+  };
+}
+
+/** Approved, and nobody but the reader is known to be about to merge it. */
+const mergeRow = (p: Merges, work: Asked): WaitingRow => ({
+  key: `merge ${work.href}`,
+  who: p.who,
+  startedBy: null,
+  since: p.since,
+  going: false,
+  stands: "asked",
+  quote: null,
+  words: TO_MERGE,
+  on: { title: work.title, href: work.href },
+  then: work.then,
+  repo: work.repo,
+  others: 0,
+  act: { label: MERGE_THERE, href: work.href },
+  closes: undefined,
+});
+
+/** Whether a row gives this pull request as what shows that its agent is done. */
+const showsIt = (r: WaitingRow, href: string): boolean =>
+  (r.shows ?? []).some((s) => s.href !== null && pullOf(s.href) === href);
+
 /** What the reader's Inbox holds: a review, an invitation, a question of a person's or of an agent with no session. */
 function readyRow(l: ReadyLine, look: Asked | null = null): WaitingRow {
   const quoted = l.quote !== null;
@@ -690,6 +754,45 @@ function readyRow(l: ReadyLine, look: Asked | null = null): WaitingRow {
     ...(l.thread === undefined ? {} : { away: l.thread }),
   };
 }
+
+/**
+ * One row for the questions several people and agents wait on at one page: writing there answers them all, so whoever
+ * does sees them all first (githost#1162). A person's comes first, then the newest.
+ */
+function togetherRow(l: ReadyLine, also: readonly AlsoAsked[]): WaitingRow {
+  const all = [
+    {
+      who: l.who,
+      since: l.since,
+      quote: l.quote,
+      href: l.href,
+      whole: l.whole,
+    },
+    ...also,
+  ].toSorted(
+    (a, b) =>
+      Number(a.who?.includes("/") === true) -
+      Number(b.who?.includes("/") === true),
+  );
+  const [first, ...rest] = all;
+  return {
+    ...readyRow({
+      ...l,
+      whole: undefined,
+      ...first,
+      words: first?.who == null ? "Somebody asked you on" : l.words,
+    }),
+    key: `${l.kind} ${pullOf(l.href)}`,
+    together: rest,
+  };
+}
+
+/** Since when a row has waited, for its place: several questions wait since the oldest. */
+const waitedSince = (r: WaitingRow): number =>
+  Math.min(r.since ?? LAST, ...(r.together ?? []).map((q) => q.since ?? LAST));
+
+/** Of the questions beside a row's first, so many are said; the rest are counted. */
+export const TOGETHER_SHOWN = 1;
 
 /** What ends a sentence whose last words are a title: nothing where the title ends one itself. */
 export const endOf = (title: string): string =>
@@ -841,12 +944,14 @@ export function briefOf(r: WaitingRow): Brief {
       ? // "Says it's done" alone was nearly reported as done (githost#1130).
         "says it's done, and waits for you to check"
       : r.quote !== null
-        ? `asks: “${askShown(statusWords(r.quote))}”`
-        : r.stands === "left"
-          ? "proposes a change, and asked nobody to look"
-          : r.who === null && title === undefined
-            ? ""
-            : goingOn(r.words).replace(/ look at$/, "$& this"),
+        ? `${r.together === undefined ? "asks" : `and ${plural(r.together.length, "other")} ask`}: “${askShown(statusWords(r.quote))}”`
+        : r.words === TO_MERGE
+          ? "has a change ready for you to merge"
+          : r.stands === "left"
+            ? "proposes a change, and asked nobody to look"
+            : r.who === null && title === undefined
+              ? ""
+              : goingOn(r.words).replace(/ look at$/, "$& this"),
   };
 }
 
@@ -887,6 +992,10 @@ export function waitingOf(from: WaitingFrom): readonly WaitingRow[] {
       else if (said === undefined) agents.set(row.key, row);
       continue;
     }
+    if (line.also !== undefined) {
+      things.push(togetherRow(line, line.also));
+      continue;
+    }
     const row = readyRow(line, lookAt(line, from.reader));
     if (line.kind !== "mention" || row.who?.includes("/") !== true)
       things.push(row);
@@ -910,9 +1019,51 @@ export function waitingOf(from: WaitingFrom): readonly WaitingRow[] {
     agents.set(login, whole.row);
     folded.add(`${login} ${whole.asked.href}`);
   }
-  const apart = things.filter(
-    (t) => !folded.has(`${t.who ?? ""} ${pullOf(t.on?.href ?? "")}`),
-  );
+  const apart = things
+    .filter((t) => !folded.has(`${t.who ?? ""} ${pullOf(t.on?.href ?? "")}`))
+    .map((t) => {
+      if (t.together === undefined) return t;
+      const page = pullOf(t.on?.href ?? t.act?.href ?? "");
+      let startedBy: string | null = null;
+      for (const who of [t.who, ...t.together.map((q) => q.who)]) {
+        const own = who === null ? undefined : agents.get(who);
+        // An agent that waits for that alone needs no row of its own: with more to say, it keeps one.
+        if (
+          own === undefined ||
+          own.closes !== page ||
+          own.others > 0 ||
+          own.also !== undefined ||
+          own.done === true
+        )
+          continue;
+        if (who === t.who) startedBy = own.startedBy;
+        agents.delete(own.key);
+      }
+      return { ...t, startedBy };
+    });
+  // Approved and only theirs to merge. One that a row asks them to look at already has its row, and one that an agent gives
+  // as showing it's done is said there: one job is one row (githost#1038).
+  const merges = (from.toMerge ?? []).flatMap((p) => {
+    const work = mergeOf(p, from.reader);
+    const leads = (r: WaitingRow): boolean =>
+      [r.on?.href, r.also?.href].some(
+        (h) => h !== undefined && pullOf(h) === work.href,
+      );
+    if ([...agents.values(), ...apart].some(leads)) return [];
+    const done = [p.who, ...p.by]
+      .flatMap((login) => agents.get(login) ?? [])
+      .find((r) => r.also === undefined && showsIt(r, work.href));
+    if (done === undefined) return mergeRow(p, work);
+    const { look, ...row } = done;
+    agents.set(done.key, {
+      ...row,
+      ...(look !== undefined && pullOf(look.href) !== work.href
+        ? { look }
+        : {}),
+      also: work,
+    });
+    return [];
+  });
   // Nothing waits on whether a computer is theirs, so whoever asked comes first, one that works on meanwhile too. What
   // nobody knows the age of comes after what has waited longest.
   const place = (r: WaitingRow): number =>
@@ -927,7 +1078,7 @@ export function waitingOf(from: WaitingFrom): readonly WaitingRow[] {
           (r.byYou === true ? 0 : 0.5) +
           (saysDone(r) ? 0.25 : 0);
   const goals = goalsOf(from);
-  const rows = [...agents.values(), ...apart]
+  const rows = [...agents.values(), ...apart, ...merges]
     .map((r) => ({
       ...r,
       // A pull request of an agent that has a row of its own goes by its title: by the goal, one job stood there twice (githost#1130).
@@ -946,7 +1097,7 @@ export function waitingOf(from: WaitingFrom): readonly WaitingRow[] {
     }))
     .sort((a, b) =>
       place(a) === place(b)
-        ? (a.since ?? LAST) - (b.since ?? LAST)
+        ? waitedSince(a) - waitedSince(b)
         : place(a) - place(b),
     );
   // One they don't recognize can matter more than any question: it keeps a row, however many ask.

@@ -40,6 +40,7 @@ import * as Acts from "../acts/acts.ts";
 import * as ActsSql from "../acts/acts-sql.ts";
 import * as CiRunsSql from "../ci/ci-runs-sql.ts";
 import type * as Issues from "../issues/issues.ts";
+import * as GithubImportSql from "../github-import/github-import-sql.ts";
 import * as ProtectionSql from "../protection/protection-sql.ts";
 import * as PushHooksStop from "../pushhooks/pushhooks-stop.ts";
 import * as PushHooksCallsSql from "../pushhooks/pushhooks-calls-sql.ts";
@@ -123,6 +124,8 @@ interface CanParams {
    * with the ref.
    */
   readonly maintainers?: boolean | undefined;
+  /** The write is the code's own arrival from GitHub, which every other waits for. */
+  readonly arrives?: true | undefined;
 }
 
 type CanSubjectKind =
@@ -197,7 +200,7 @@ interface CanAnswer {
    * can()'s check of `ref`, by the facts already read: the refusal thrown, or the pattern bypassed.
    * For a route that learns its ref after can() (asked without one), or asks about several.
    */
-  readonly on: (ref: string) => string | null;
+  readonly on: (ref: string, how?: Pick<CanParams, "create">) => string | null;
   /**
    * The caller could push here: the write role, and contents:write on its token or job token (each it has).
    */
@@ -325,7 +328,10 @@ const READ_ONLY_WHEN_ARCHIVED: ReadonlySet<Action> = new Set<Action>([
   "issues:write",
   "issues:triage",
   "pulls:write",
+  "pulls:comment",
+  "pulls:label",
   "pulls:triage",
+  "labels:triage",
   "pulls:judge",
   "pulls:review",
   "pulls:merge",
@@ -570,7 +576,7 @@ async function requireSetGoing(
  * then finishes too, such as the release its last merge started; nothing it does while it saves its
  * work sets going a run that writes. A schedule on the default branch is finished work too, and the
  * repository's: its runs go on after the agent retires, with what they had before, the repository's own
- * token and secrets and nothing of the agent's. That's `schedule` alone. One suspended or revoked
+ * token and secrets and nothing of the agent's. That's `schedule` alone, and the runs its own start. One suspended or revoked
  * before it retired, or revoked since, has no `retiredAt`, so its schedules stop. A person's run isn't
  * asked about; an agent's home is (1), and this throws when it can't say.
  */
@@ -586,7 +592,7 @@ async function cutOffAgent(
   const now =
     retiredAt === null
       ? cutOff(held)
-      : live.event !== "schedule" && live.setGoingAt >= retiredAt;
+      : !live.scheduled && live.setGoingAt >= retiredAt;
   if (!now && !isBefore(live.setGoingAt, resumedAt)) return undefined;
   if (stopped !== null)
     return stopped.by + " stopped the agent that started this run";
@@ -825,12 +831,15 @@ function checkGrantVersion(f: CanFacts): void {
 
 /** The first permission the action needs that `have` lacks, as `perm:level`, or null. */
 function missingPermission(rule: ActionRule, have: CanPerms): string | null {
-  for (const [perm, level] of rule.token) {
+  const lacks = ([perm, level]: ActionRule["token"][number]): boolean => {
     const h = have[perm];
-    if (h === undefined || h === "none" || (level === "write" && h !== "write"))
-      return `${perm}:${level}`;
-  }
-  return null;
+    return (
+      h === undefined || h === "none" || (level === "write" && h !== "write")
+    );
+  };
+  if (rule.or !== undefined && !rule.or.some(lacks)) return null;
+  const missing = rule.token.find(lacks);
+  return missing === undefined ? null : missing.join(":");
 }
 
 /** A refusal by what the caller's credential leaves out, and which credential it is. */
@@ -1990,6 +1999,18 @@ async function canAs(
   // so unarchiving (settings:write) lifts it. One place every write passes through, not route by route.
   if (repo.settings.archived && READ_ONLY_WHEN_ARCHIVED.has(action))
     refuse(403, "forbidden", ARCHIVED_MESSAGE);
+  // Its code is on its way from GitHub, and lands all at once where there's none (githost#1180).
+  if (
+    action === "contents:write" &&
+    params.arrives !== true &&
+    GithubImportSql.codeComing(access.context.sql)
+  )
+    refuse(
+      403,
+      "forbidden",
+      "This repository's code is still on its way from GitHub",
+      "push once it's here, or have an admin stop the copy",
+    );
   // Blocked by whoever owns it (githost#363): the caller, or anyone its chain runs through. It reads what it could
   // anyway, and changes nothing here.
   if (f.reach?.blocked === true && !action.endsWith(":read"))
@@ -2011,7 +2032,9 @@ async function canAs(
       lacks.message,
       lacks.hint,
       lacks.code,
-      acceptedPermissions([rule.token]),
+      acceptedPermissions(
+        rule.or === undefined ? [rule.token] : [rule.token, rule.or],
+      ),
     );
   if (f.stopped !== null) checkStopped(f, f.stopped, action, params);
   const through =
@@ -2089,7 +2112,7 @@ async function canAs(
         ? act
         : { ...act, credential: { ...act.credential, through } },
     teams: f.reach?.teams ?? [],
-    on: (ref) => on(ref),
+    on: (ref, how) => on(ref, how),
     refs: refScopes(f, false),
     paths: pathGate(pathScopes(f)),
   };

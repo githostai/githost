@@ -25,6 +25,7 @@ const runnerView: Runner.View = {
   endsAt: null,
   claudeSignedIn: null,
   cannotStart: null,
+  version: null,
   conditions: [],
 };
 
@@ -221,6 +222,19 @@ const rename = {
   answer: { ...runnerView, name: "Studio", callsItself: "laptop" },
   match: [],
 } satisfies Fixture<{ readonly name: string }, Runner.View>;
+
+const update = {
+  name: "a person has their computer update its githost-runner",
+  method: "POST",
+  route: "/runners/:id/update",
+  path: "/runners/r1/update",
+  account: "person",
+  caller: { kind: "seal", as: "person", token: "session" },
+  body: null,
+  status: 204,
+  answer: null,
+  match: [],
+} satisfies Fixture<null, null>;
 
 const remove = {
   name: "a person removes their runner",
@@ -446,6 +460,7 @@ const said = {
     conditions: ["Couldn't find a Claude Code sign-in on this computer"],
     capacity: 4,
     taken: 0,
+    version: "0.9.12",
     at: 1,
   },
   status: 204,
@@ -541,6 +556,7 @@ const RUNNER_FIXTURES = {
   takes,
   disallow,
   rename,
+  update,
   remove,
   link,
   said,

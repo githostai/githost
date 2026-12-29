@@ -26,6 +26,7 @@ import Assigned from "./Assigned.astro";
 import ChoicesFind from "./ChoicesFind.astro";
 import type { AskedOf } from "../../lib/repo/assigned";
 import type { Away } from "../../lib/repo/away";
+import type { Given } from "../../lib/repo/given";
 import SideDependencies from "./SideDependencies.astro";
 import type { Tally } from "../../lib/paging";
 import type { RefusedRelationship } from "../../lib/collab-forms";
@@ -46,6 +47,11 @@ interface Props {
   /** The owner's issue types that can be set (an organization's; none for a person's repository). */
   types?: { name: string; description: string | null }[];
   assignees: User[];
+  /** The form that makes a new agent and starts it on this, for whoever may make one that writes here. Outright
+   *  for somebody with no agent to assign (githost#1180), and at the end of the list for whoever finds none there that fits. */
+  newAgent?: string | undefined;
+  /** The agents somebody started on this without assigning it to them, each with how it is (lib/repo/given.ts). */
+  given?: readonly Given[];
   /** Come to assign somebody: that menu is open. */
   assigning?: boolean;
   /** The agents assigned it that haven't said they're on it: each says beside its name whether it has read it. */
@@ -61,7 +67,7 @@ interface Props {
    *  page gets a MenuFilter that searches the server, and opens when a filter is set. */
   menus?: Partial<Record<"labels" | "milestones" | "assignees", { total: Tally; q: string }>>;
 }
-const { repo, issue, labels, milestones, types = [], family = false, dependencies, refusedDep = null, assignees, can, whySaid = false, pull = false, place = "side", menus = {}, asked = [], away = [], assigning = false } = Astro.props;
+const { repo, issue, labels, milestones, types = [], family = false, dependencies, refusedDep = null, assignees, newAgent, can, whySaid = false, pull = false, place = "side", menus = {}, asked = [], away = [], given = [], assigning = false } = Astro.props;
 const top = place === "top";
 const id = (s: string) => (top ? `top-${s}` : s);
 // A menu filters on the server once it has more than one page, or while a filter is in force.
@@ -85,6 +91,8 @@ const type = "type" in issue ? issue.type : undefined;
 const has = new Set(issue.labels.map((l) => l.name));
 const assigned = new Set(issue.assignees.map((a) => a.login));
 const allLabels = [...labels, ...issue.labels.filter((l) => !labels.some((x) => x.name === l.name))];
+const hasAgents = fa !== null || assignees.some((a) => a.login.includes("/"));
+const offersNew = newAgent !== undefined && !top && !issue.assignees.some((a) => a.login.includes("/"));
 const people = [...assignees, ...issue.assignees.filter((a) => !assignees.some((x) => x.login === a.login))];
 ---
 <Tag class:list={["side", top ? "side-top" : "stack"]} aria-label={top ? undefined : "Details"}>
@@ -94,6 +102,7 @@ const people = [...assignees, ...issue.assignees.filter((a) => !assignees.some((
     {issue.assignees.length === 0 ? <p class="muted small">No one assigned</p> : (
       <ul class="side-list">{issue.assignees.map((a) => <li><Who name={a.login} kind={kindOf(a)} showKind />{asked.some((x) => x.login === a.login) || a.waits !== undefined ? <Assigned agent={a.login} at={asked.find((x) => x.login === a.login)?.event?.at} repo={repo} number={issue.number} pull={pull} cant={a.waits?.why} /> : null}{a.waits === undefined && away.filter((x) => x.user.login === a.login).map((x) => <span class="asg" data-quiet={a.login}>It was {x.words}.</span>)}</li>)}</ul>
     )}
+    {given.length > 0 && <ul class="side-list">{given.map((g) => <li><Who name={g.login} kind="Bot" showKind /><span class="asg">{g.words}</span></li>)}</ul>}
     {can.ok && (people.length > 0 || fa) && (
       <details class="side-edit" open={fa?.q || (assigning && !top) ? true : undefined}>
         <summary>Edit<span class="sr-only"> assignees</span></summary>
@@ -107,8 +116,10 @@ const people = [...assignees, ...issue.assignees.filter((a) => !assignees.some((
           </fieldset>
           <button type="submit" class="btn btn-sm">Apply assignees</button>
         </form>
+        {offersNew && hasAgents && <p class="small"><a href={newAgent}>Start a new agent on it</a></p>}
       </details>
     )}
+    {offersNew && !hasAgents && <p class="small"><a href={newAgent}>Start a new agent on it</a></p>}
   </Sec>
   <Sec class="side-sec facts-sec" aria-labelledby={top ? undefined : id("side-labels")} data-live-part={top ? undefined : "side-labels"}>
     <h2 id={id("side-labels")} class="side-h">Labels</h2>

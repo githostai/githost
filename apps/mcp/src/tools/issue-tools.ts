@@ -7,6 +7,7 @@
 // account ids, and decides who may be named, assigned or mentioned.
 //
 // The answers are compact, for a model: logins for ids, ISO times, the page's URL.
+import * as BudgetClient from "@githost/auth/budget-client";
 import { failureLine } from "@githost/lib/failure-line";
 import { ASKS_PURPOSE, standsWords, tellAsked } from "./asks-kit.ts";
 import { keyWords, mendComment } from "./key-asked.ts";
@@ -38,6 +39,9 @@ import {
   readable,
   reviews as readReviews,
 } from "@githost/repo/reads";
+import * as SpendClient from "@githost/repo/spend-client";
+import { usd } from "@githost/rest/home";
+import * as IssueSpend from "@githost/rest/issue-spend";
 import { mentionsAmong } from "@githost/rest/names";
 import { loginsIn, narrowOf } from "@githost/rest/search";
 import { issueQuery, leftOut, readOrder } from "@githost/rest/search-query";
@@ -81,6 +85,7 @@ import {
   type Resolved,
   editedField,
 } from "./collab-kit.ts";
+import { GIVEN_CALLS, givenTo, type Given } from "./given-kit.ts";
 import {
   READ,
   RUN,
@@ -113,11 +118,13 @@ function awayView(
   issue: Issues.Val,
   named: Named,
   quiet: readonly Acted.Quiet[],
+  /** Those the answer says how they stand of already. */
+  told: ReadonlySet<number>,
 ): Record<string, unknown>[] {
   if (issue.state !== "open") return [];
   return issue.assignees.flatMap((id): Record<string, unknown>[] => {
     const agent = named.agents.get(id);
-    if (agent === undefined) return [];
+    if (agent === undefined || told.has(id)) return [];
     const why = waitsOf(agent)?.why;
     const days = quiet.find((q) => q.agentId === id)?.days;
     if (why === undefined && days === undefined) return [];
@@ -136,8 +143,9 @@ function issueView(
   named: Named,
   page: string,
   quiet: readonly Acted.Quiet[],
+  told: ReadonlySet<number> = new Set(),
 ): Record<string, unknown> {
-  const away = awayView(issue, named, quiet);
+  const away = awayView(issue, named, quiet, told);
   return {
     number: issue.number,
     title: issue.title,
@@ -520,6 +528,7 @@ function sourceRefs(
 
 /** The purpose of the reads that name what's in other repositories. */
 const READS_PURPOSE = "reads";
+const BUDGET_PURPOSE = "budget";
 
 /** Open issues and pull requests titled like `title`, but `except`, best match first (at most 5): possible duplicates. */
 async function similarTo(
@@ -837,11 +846,60 @@ async function saidOf(
   return { statuses, withheld: page.withheld };
 }
 
+/** Those given an issue, and how each stands, in the words `agents` has. */
+const givenView = (given: Given | undefined): Record<string, unknown> => ({
+  ...(given === undefined || given.agents.length === 0
+    ? {}
+    : {
+        agents: given.agents.map(({ login, stands }) => ({
+          agent: login,
+          ...(stands === undefined ? {} : { stands }),
+        })),
+      }),
+  ...(given?.unread === true ? { agents_error: UNREAD } : {}),
+});
+
+/** An issue's spend, each agent named: null where nothing the reader may see was spent on it. */
+async function spentOn(
+  ctx: ToolContext,
+  repoId: number,
+  number: number,
+): Promise<IssueSpend.SpentHere | null> {
+  try {
+    return await IssueSpend.spentHere(
+      {
+        rows: (id, q) =>
+          ctx.call("repo", (token) =>
+            SpendClient.listSpend(collab(ctx, token), id, q),
+          ),
+        readers: (ownerId, ids) =>
+          ctx.call(
+            "auth",
+            (token) =>
+              BudgetClient.getReaders(
+                { AccountDomain: ctx.bindings.AccountDomain, token },
+                { accountId: ownerId },
+                ids,
+              ),
+            BUDGET_PURPOSE,
+          ),
+      },
+      repoId,
+      { number },
+    );
+  } catch (error) {
+    console.error(
+      failureLine("issue: what was spent in r" + String(repoId), error),
+    );
+    return null;
+  }
+}
+
 const issue: Tool = {
   name: "issue",
   title: "Read an issue",
   description:
-    "An issue and its timeline: its state, assignees (`not_at_work`, as in `issues`) and labels, its parent and sub-issues and what it's blocked by and blocks (GitHub's; one in another repository by repository and number where you can read it, and counted as `not_shown` where you can't), its body, then its comments and events in order, with who wrote or did each. A comment that @-mentions agents says, as `mentioned`, when each heard it (`heard_at`, null until then; `stopped: true` where it won't until someone starts it again) and in which session: to its author all of them, to anyone else only their own agents. `session`, on the issue and on a comment, is the session an agent wrote it in, where you may open it. `pinned` is the comments somebody pinned to its top, oldest first: what was decided. Read them before you act, and where two disagree the later one holds; `from` is a comment's place in the timeline, and one cut short says `body_cut`. `statuses` is what each agent last said it was on here, in its own words, newest first: what one says it hasn't checked was a guess when it was written. `withheld` names a permission your token lacks: a status that also names what it covers is left out. A long timeline answers its first and last 20 items and `total`; pass `from` (an offset) for the 50 from there. For what's new, pass `from_comment`, the number a delivery's link ends in: that comment and what came after it, without the issue's body. Reading it, whole or from an offset through its newest item, marks its notification read, if you have one.",
+    "An issue and its timeline: `agents`, whoever you may know was given it and how each stands now, as `agents` says it; its state, assignees (`not_at_work`, as in `issues`) and labels, its parent and sub-issues and what it's blocked by and blocks (GitHub's; one in another repository by repository and number where you can read it, and counted as `not_shown` where you can't), its body, then its comments and events in order, with who wrote or did each. A comment that @-mentions agents says, as `mentioned`, when each heard it (`heard_at`, null until then; `stopped: true` where it won't until someone starts it again) and in which session: to its author all of them, to anyone else only their own agents. `session`, on the issue and on a comment, is the session an agent wrote it in, where you may open it. `pinned` is the comments somebody pinned to its top, oldest first: what was decided. Read them before you act, and where two disagree the later one holds; `from` is a comment's place in the timeline, and one cut short says `body_cut`. `statuses` is what each agent last said it was on here, in its own words, newest first: what one says it hasn't checked was a guess when it was written. `spent` is what agents spent on it, the largest first, in US dollars at list prices: only those whose budgets you may read, and `withheld` when others spent on it too (`total_usd` is null when only they did); left out when nothing was. `withheld` beside them names a permission your token lacks: a status that also names what it covers is left out. A long timeline answers its first and last 20 items and `total`; pass `from` (an offset) for the 50 from there. For what's new, pass `from_comment`, the number a delivery's link ends in: that comment and what came after it, without the issue's body. Reading it, whole or from an offset through its newest item, marks its notification read, if you have one.",
   inputSchema: object(
     {
       repo: S.repo,
@@ -863,11 +921,11 @@ const issue: Tool = {
   ),
   annotations: { title: "Read an issue", ...READ },
   purpose: COLLAB_PURPOSE,
-  otherPurposes: [INBOX_PURPOSE, READS_PURPOSE],
-  // The directory batch, the page, its parent and sub-issues (an issue's, here or elsewhere), and on a first read
-  // what agents said and the Inbox's mark; the names; which other repositories its
+  otherPurposes: [INBOX_PURPOSE, READS_PURPOSE, BUDGET_PURPOSE, "status"],
+  // Whose it is and how they stand (GIVEN_CALLS), the directory batch, the page, its parent and sub-issues (an issue's, here or elsewhere), and on a first read
+  // what agents said, what they spent (the rows, and each of at most 2 owners) and the Inbox's mark; the names; which other repositories its
   // cross-references come from the caller reads (only when there are any).
-  bound: 7,
+  bound: 10 + GIVEN_CALLS,
   write: false,
   async handler(a, ctx) {
     const r = repoName(a);
@@ -906,10 +964,22 @@ const issue: Tool = {
           : sliceFrom(t, from);
     /** Where a later part starts: its reader has the issue's body, and what was said on it. */
     const start = at ?? from;
-    const heard =
+    const [heard, spent, given] =
       start === undefined
-        ? await saidOf(ctx, repoId, page.issue)
-        : { statuses: [] };
+        ? await Promise.all([
+            saidOf(ctx, repoId, page.issue),
+            spentOn(ctx, repoId, number),
+            // By the name it has now: a goal names its issue so.
+            page.issue.state === "open" && !page.issue.isPull
+              ? givenTo(
+                  ctx,
+                  names.repo.ownerId,
+                  `${names.repo.owner}/${names.repo.name}#${String(number)}`,
+                )
+              : undefined,
+          ])
+        : [{ statuses: [] }, undefined, undefined];
+    const shares = spent?.issues[0]?.shares ?? [];
     const said = heard === null ? null : heard.statuses;
     const named = await namedByIds(ctx.directory, [
       ...issueIds(page.issue),
@@ -919,6 +989,7 @@ const issue: Tool = {
         ...(c.pin === undefined ? [] : [c.pin.by]),
       ]),
       ...(said ?? []).map((s) => s.agentId),
+      ...shares.map((x) => x.agentId),
     ]);
     // The other repositories its links across name: which the caller reads, in the one batch.
     const away = page.dependencies.away ?? { blockedBy: [], blocking: [] };
@@ -1014,6 +1085,11 @@ const issue: Tool = {
           named,
           pageOf(ctx, names, number, page.issue.isPull),
           page.quiet,
+          new Set(
+            (given?.agents ?? []).flatMap((g) =>
+              g.stands === undefined ? [] : [g.agentId],
+            ),
+          ),
         ),
         ...(family === null
           ? {}
@@ -1049,6 +1125,7 @@ const issue: Tool = {
           ? {}
           : { body: page.issue.body }),
       },
+      ...givenView(given),
       ...(said === null ? { statuses_error: UNREAD } : {}),
       ...(heard?.withheld === undefined ? {} : { withheld: heard.withheld }),
       ...(said === null || said.length === 0
@@ -1059,6 +1136,21 @@ const issue: Tool = {
               at: iso(s.at),
               text: s.text,
             })),
+          }),
+      ...(spent === null ? { spent_error: UNREAD } : {}),
+      ...(spent === undefined ||
+      spent === null ||
+      (shares.length === 0 && !spent.withheld)
+        ? {}
+        : {
+            spent: {
+              total_usd: shares.length === 0 ? null : usd(spent.total),
+              agents: shares.map((x) => ({
+                agent: loginOf(named, x.agentId),
+                usd: usd(x.microUsd),
+              })),
+              withheld: spent.withheld,
+            },
           }),
       ...pinnedView(page.pinned, items, named, start === undefined),
       timeline: {
@@ -1835,7 +1927,7 @@ const comment: Tool = {
   purpose: COLLAB_PURPOSE,
   otherPurposes: [ASKS_PURPOSE],
   // The directory batch, the comment (twice where it isn't answered), the thread settled or, of what it asks,
-  // the agent's account told or its goal read (asks-kit.ts), and one upload an image.
+  // the agent's account told (asks-kit.ts), and one upload an image.
   bound: 4 + MAX_IMAGES,
   write: true,
   tells: true,
@@ -1944,7 +2036,7 @@ const comment: Tool = {
         gone.words +
         waiting.words +
         assigned.words +
-        (await standsWords(ctx, asks, mentioned.mentions ?? [], said)) +
+        standsWords(ctx, asks, mentioned.mentions ?? [], said) +
         keyWords(ctx, said, mendComment(full, made.commentId), full),
     );
   },

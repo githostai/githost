@@ -2855,7 +2855,7 @@ describe("references over HTTP", () => {
       expect(await read(narrow, path), path).toContain(title);
   });
 
-  it("lets a token write to a comment, by its id, only as it may to what the comment is on", async () => {
+  it("lets a token write to a comment, by its id, as it may to what the comment is on, and `issues` to a pull request's too", async () => {
     const { stub, repoId } = await repo("private", fakes(new Map()));
     const id = async (path: string, body: unknown): Promise<number> => {
       const { status, body: made } = await call(
@@ -2920,14 +2920,195 @@ describe("references over HTTP", () => {
           ["POST", "/issues/versions/delete", { thingId: thing, version: 1 }],
           ["DELETE", at],
         ] as const;
+        // `issues` writes to a pull request's conversation too, as on GitHub (githost#1105), but for what
+        // answers somebody else's words there.
+        const either = (path: string) =>
+          number === 2 && !path.endsWith("/pin") && !path.includes("/versions");
         for (const [method, path, body] of writes) {
           const status = await as(scopes, method, path, body);
-          if (status < 300 !== may)
+          if (status < 300 !== (may || either(path)))
             out.push(
               `${Object.keys(scopes)[0] ?? ""} on #${String(number)}: ${method} ${path} ${String(status)}`,
             );
         }
       }
+    expect(out).toEqual([]);
+  });
+
+  it("lets `issues` alone comment on, label and lock a pull request, and tells it nothing of one it can't read", async () => {
+    const { stub, repoId } = await repo("private", fakes(new Map()));
+    const ask = async (
+      scopes: Readonly<Record<string, "read" | "write">>,
+      method: string,
+      path: string,
+      body?: unknown,
+    ) => {
+      const res = await stub.fetch("https://repo" + path, {
+        method,
+        headers: {
+          Authorization: "Bearer " + (await narrowed(scopes)),
+          "Content-Type": "application/json",
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+      const text = await res.text();
+      return { status: res.status, text };
+    };
+    for (const [path, body] of [
+      ["/issues", { title: "It breaks" }],
+      [
+        "/pulls",
+        {
+          title: "Quiet mend",
+          body: "Quiet words",
+          head: { ref: "wrap", oid: B, repoId },
+          base: { ref: "main", oid: A, repoId },
+        },
+      ],
+      ["/issues/2/labels", { labels: ["quiet"] }],
+      ["/issues/2/comments", { body: "Quiet doubts" }],
+    ] as const)
+      expect(
+        (await call(stub, OWNER, "POST", path, body)).status,
+        path,
+      ).toBeLessThan(300);
+    const issues = { issues: "write" } as const;
+    const pulls = { pull_requests: "write" } as const;
+    const LABELS = "/issues/2/labels";
+
+    const labeled = [
+      await ask(issues, "POST", LABELS, { labels: ["Ready"] }),
+      await ask(issues, "DELETE", LABELS + "/ready"),
+    ];
+    expect(labeled.map((r) => r.status)).toEqual([200, 200]);
+    // Only the label it named, and none of the pull request.
+    expect(labeled.map((r): unknown => JSON.parse(r.text))).toMatchObject([
+      { labels: [{ name: "Ready" }] },
+      { labels: [] },
+    ]);
+    const said = await ask(issues, "POST", "/issues/2/comments", {
+      body: "Checked",
+    });
+    expect(said.status).toBe(201);
+    // Somebody else's comment, which it may change and never read.
+    const edited = await ask(issues, "PATCH", "/issues/comments/1", {
+      body: "Withdrawn",
+    });
+    expect(edited.status, edited.text).toBe(200);
+    expect((await ask(issues, "PUT", "/issues/2/lock", {})).status).toBe(204);
+    expect((await ask(issues, "DELETE", "/issues/2/lock")).status).toBe(204);
+    for (const { text } of [...labeled, said, edited])
+      expect(text.toLowerCase()).not.toContain("quiet");
+    // Whoever reads it is answered with it.
+    expect(
+      JSON.parse(
+        (await ask(pulls, "POST", LABELS, { labels: ["Ready"] })).text,
+      ),
+    ).toMatchObject({
+      labels: [{ name: "quiet" }, { name: "Ready" }],
+      number: 2,
+      title: "Quiet mend",
+    });
+
+    // What answers with the pull request, or is the pull request, takes `pull_requests`.
+    for (const [method, path, body] of [
+      ["GET", "/issues/2"],
+      ["GET", "/issues/2/timeline"],
+      ["PATCH", "/issues/2", { title: "Mine" }],
+      ["PATCH", "/issues/2", { state: "closed" }],
+      ["POST", "/issues/2/assignees", { assignees: [OWNER] }],
+    ] as const) {
+      const r = await ask(issues, method, path, body);
+      expect([method, path, r.status]).toEqual([method, path, 403]);
+      expect(r.text.toLowerCase()).not.toContain("quiet");
+    }
+    // `pull_requests` alone does nothing to an issue, and reading writes nothing.
+    for (const [scopes, path, body] of [
+      [pulls, "/issues/1/comments", { body: "x" }],
+      [pulls, "/issues/1/labels", { labels: ["x"] }],
+      [{ issues: "read" }, "/issues/2/comments", { body: "x" }],
+      [{ issues: "read" }, LABELS, { labels: ["x"] }],
+      [{ contents: "write" }, "/issues/2/comments", { body: "x" }],
+    ] as const)
+      expect([
+        Object.keys(scopes),
+        path,
+        (await ask(scopes, "POST", path, body)).status,
+      ]).toEqual([Object.keys(scopes), path, 403]);
+  });
+
+  it("gives the repository's labels and milestones to a token for issues or for pull requests (githost#1102)", async () => {
+    const { stub } = await repo("private", fakes(new Map()));
+    const status = async (
+      scopes: Readonly<Record<string, "read" | "write">>,
+      method: string,
+      path: string,
+      body?: unknown,
+    ): Promise<number> => {
+      const res = await stub.fetch("https://repo" + path, {
+        method,
+        headers: {
+          Authorization: "Bearer " + (await narrowed(scopes)),
+          "Content-Type": "application/json",
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+      await res.arrayBuffer();
+      return res.status;
+    };
+    for (const [path, body] of [
+      ["/labels/kept", { color: "ff0000" }],
+      ["/milestones", { title: "Kept" }],
+    ] as const)
+      expect(
+        (
+          await call(
+            stub,
+            OWNER,
+            path === "/milestones" ? "POST" : "PUT",
+            path,
+            body,
+          )
+        ).status,
+        path,
+      ).toBeLessThan(300);
+    const reads = [
+      "/labels",
+      "/labels?q=k",
+      "/labels/kept",
+      "/milestones",
+      "/milestones/1",
+    ];
+    const writes = [
+      ["PUT", "/labels/made", { color: "00ff00" }],
+      ["DELETE", "/labels/made"],
+      ["POST", "/milestones", { title: "Made" }],
+      ["PATCH", "/milestones/2", { title: "Made again" }],
+      ["DELETE", "/milestones/2"],
+    ] as const;
+    // One repository for them all, so a later round's milestone has a later number.
+    let milestone = 2;
+    const out: string[] = [];
+    for (const [scopes, mayRead, mayWrite] of [
+      [{ issues: "write" }, true, true],
+      [{ pull_requests: "write" }, true, true],
+      [{ issues: "read" }, true, false],
+      [{ pull_requests: "read" }, true, false],
+      [{ contents: "write" }, false, false],
+    ] as const) {
+      for (const path of reads) {
+        const s = await status(scopes, "GET", path);
+        if (s !== (mayRead ? 200 : 403))
+          out.push(`${JSON.stringify(scopes)} GET ${path} ${String(s)}`);
+      }
+      for (const [method, at, body] of writes) {
+        const path = at.replace("/2", "/" + String(milestone));
+        const s = await status(scopes, method, path, body);
+        if (mayWrite ? s >= 300 : s !== 403)
+          out.push(`${JSON.stringify(scopes)} ${method} ${path} ${String(s)}`);
+      }
+      if (mayWrite) milestone++;
+    }
     expect(out).toEqual([]);
   });
 
@@ -3053,7 +3234,7 @@ describe("references over HTTP", () => {
     /** What a parameter of a path names, when it's no issue, pull request or comment on one. */
     const OTHERS: ReadonlySet<string> = new Set(
       (
-        "id accountId homeId statusId reviewId threadId name oid file tag placeholder pattern secret attempt " +
+        "id accountId homeId statusId reviewId threadId name oid file tag placeholder pattern secret variable attempt " +
         "releaseId assetId deploymentId watchId webhook_id delivery_id"
       ).split(" "),
     );
@@ -4165,7 +4346,12 @@ describe("the collab fixtures, replayed against the Domain", () => {
         const made = CiRunsSql.insertRun(
           sql,
           run.repoId,
-          { ...run, workflowId: wf.workflowId, act: Acts.NOBODY },
+          {
+            ...run,
+            workflowId: wf.workflowId,
+            act: Acts.NOBODY,
+            after: undefined,
+          },
           run.createdAt,
         );
         for (const j of jobs)
@@ -5822,6 +6008,18 @@ describe("what agents said, over HTTP", () => {
       undefined,
     ]);
     expect((await changesOf(WRITER, ""))(5)).toBeUndefined();
+    // Of an approved one, whether it can be merged now, where that was asked (githost#1197).
+    await runInDurableObject(stub, (_i: unknown, state: DurableObjectState) => {
+      state.storage.sql.exec(
+        "UPDATE pulls SET decision = 'approved', merged_at = NULL WHERE number = 7",
+      );
+    });
+    const states = await issuesOf(WRITER);
+    expect([states(5)?.mergeState, states(7)?.mergeState]).toEqual([
+      undefined,
+      "unknown",
+    ]);
+    expect((await issuesOf(WRITER, ""))(7)?.mergeState).toBeUndefined();
     const most = declared(SAID_ROUTES, "GET", "/statuses/issues");
     const plain = await ownRowsOf(stub, () => ask(WRITER, ""));
     console.log("LEFT ROWS", JSON.stringify({ used, plain, most }));

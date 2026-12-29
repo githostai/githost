@@ -391,7 +391,7 @@ fn through_proxy(proxy: &str, a: &str) -> Result<std::net::TcpStream, String> {
 }
 
 /// Standard base64, with padding.
-fn base64(b: &[u8]) -> String {
+pub(crate) fn base64(b: &[u8]) -> String {
     const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(b.len().div_ceil(3) * 4);
     for c in b.chunks(3) {

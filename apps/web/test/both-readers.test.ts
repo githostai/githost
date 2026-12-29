@@ -72,12 +72,14 @@ const account = (
   personLeft: false,
   goal: { state: "working", setBy: "ada", since: 50 },
   resting: null,
-  sessions: { live, newest: live, budget: null },
+  sessions: { live, newest: live, budget: null, waitsToStart: null },
   neverRan: false,
   lost: null,
   held: null,
   wakingSince: null,
   writtenSince: undefined,
+  teamWorks: undefined,
+  unread: undefined,
   person: "ada",
   viewer: "ada",
   ...over,
@@ -181,6 +183,25 @@ const MOMENTS: Readonly<
     account(session(), goal("idle", 300)),
     row(heldGoal("idle", 300)),
     "Goal not done",
+  ],
+  "its goal not done, while an agent under it works": [
+    account(session(), { ...goal("idle", 300), teamWorks: true }),
+    row({ ...heldGoal("idle", 300), teamWorks: true }),
+    "Goal not done",
+  ],
+  "in a turn on something else, with its goal unread": [
+    account(TURN, { unread: true }),
+    row({
+      run: { ...TURN_RUN, session: "s1" },
+      held: {
+        state: "working",
+        setBy: ID.ada,
+        idleSince: null,
+        claim: null,
+        unreadIn: "s1",
+      },
+    }),
+    "Working",
   ],
   "its goal not done, and ada wrote to it": [
     account(session(), { ...goal("idle", 300), writtenSince: true }),
@@ -322,6 +343,7 @@ const MOMENTS: Readonly<
         live: session(),
         newest: session(),
         budget: { exhausted: true, exhaustedAt: 350 } as Budget,
+        waitsToStart: null,
       },
     }),
     row({ incident: { cause: "budget", since: 350, until: null } }),
@@ -435,6 +457,27 @@ const MOMENTS: Readonly<
     }),
     "Not started",
   ],
+  "started with no way to run": [
+    account(undefined, {
+      neverRan: true,
+      sessions: {
+        live: undefined,
+        newest: undefined,
+        budget: null,
+        waitsToStart: 400,
+      },
+    }),
+    row({
+      run: rest({
+        state: "none",
+        since: null,
+        resting: null,
+        rests: undefined,
+      }),
+      trying: { cause: "no-way-to-run", since: 400, until: null },
+    }),
+    "Can't start yet",
+  ],
   retired: [
     account(undefined, { retired: { at: 600 } }),
     row({ retiredAt: 600 }),
@@ -476,6 +519,11 @@ for (const [moment, [page, listed, label]] of Object.entries(MOMENTS))
         ],
       ] as const;
       assert.deepEqual(both[0], both[1], `${reader}: page, then list`);
+      assert.deepEqual(
+        [here.teamWorks, here.unread],
+        [there.teamWorks, there.unread],
+        `${reader}: its team, and what it has read`,
+      );
       // A row isn't told when a turn began, and says no time of it rather than when the session came up.
       if (here.is === "working") assert.equal(there.since, null);
       else assert.equal(here.since, there.since, `${reader}: since when`);

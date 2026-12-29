@@ -625,6 +625,37 @@ void test("a secret and who gets it are sentences that name it, with no version 
   deepStrictEqual(use.changes, []);
 });
 
+void test("an environment's variable says who set, changed or removed it, and where", () => {
+  const host = { name: "HOST", environment: "production", updatedAt: 1 };
+  const said = (before: Audit.State | null, after: Audit.State | null) => {
+    const r = rowOf(
+      "geo",
+      listed(
+        { ...ORBIT, what: "variable", before, after },
+        { repository: "orbit" },
+      ),
+    );
+    deepStrictEqual(r.changes, []);
+    return r.sentence;
+  };
+  strictEqual(
+    said(null, host),
+    "mona added the variable HOST of production in geo/orbit",
+  );
+  strictEqual(
+    said(host, { ...host, updatedAt: 2 }),
+    "mona changed the variable HOST of production in geo/orbit",
+  );
+  strictEqual(
+    said(host, { ...host, name: "PLACE" }),
+    "mona changed the variable HOST of production in geo/orbit, now PLACE",
+  );
+  strictEqual(
+    said(host, null),
+    "mona removed the variable HOST of production in geo/orbit",
+  );
+});
+
 void test("a repository's mods say who landed them, by which commit, and what they may do", () => {
   const r = rowOf(
     "geo",

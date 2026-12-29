@@ -2793,7 +2793,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "{encrypted_value, key_id} as gh secret set --env sends it (secrets:write). 201 new, 204 replaced; 404 for no such environment: the repository (1), the Repo (1).",
+      "{encrypted_value, key_id} as gh secret set --env sends it (secrets:write). 201 new, 204 replaced; 404 for no such environment, 403 for one with rules unless an administrator asks: the repository (1), the Repo (1).",
   },
   {
     aspect: "rest",
@@ -2802,7 +2802,97 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "Delete an environment's secret (secrets:write). 204: the repository (1), the Repo (1).",
+      "Delete an environment's secret (secrets:write). 204; 403 where it has rules, unless an administrator asks: the repository (1), the Repo (1).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/repos/:owner/:repo/environments/:environment_name/variables",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "GitHub's {total_count, variables} of an environment, which only a job that deploys there gets, with their values (variables:read, and a role here): the repository (1), the Repo (1).",
+  },
+  {
+    aspect: "rest",
+    method: "POST",
+    path: "/api/v3/repos/:owner/:repo/environments/:environment_name/variables",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "{name, value}: create one, as gh variable set --env does (variables:write). 201; 409 when it exists; 404 for no such environment, 403 for one with rules unless an administrator asks; 422 past 48 KB, 100 variables or 256 KB in all: the repository (1), the Repo (1).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/repos/:owner/:repo/environments/:environment_name/variables/:name",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "One of an environment's variables (variables:read, and a role here): the repository (1), the Repo (1).",
+  },
+  {
+    aspect: "rest",
+    method: "PATCH",
+    path: "/api/v3/repos/:owner/:repo/environments/:environment_name/variables/:name",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "{name?, value?}: update or rename an environment's variable (variables:write). 204; 403 where it has rules, unless an administrator asks; 404, 409 onto another, 422 as a create's: the repository (1), the Repo (1).",
+  },
+  {
+    aspect: "rest",
+    method: "DELETE",
+    path: "/api/v3/repos/:owner/:repo/environments/:environment_name/variables/:name",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "Delete an environment's variable (variables:write). 204; 403 where it has rules, unless an administrator asks: the repository (1), the Repo (1).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/repositories/:id/environments/:environment_name/variables",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "The same by the repository's id: the repository (1), the Repo (1).",
+  },
+  {
+    aspect: "rest",
+    method: "POST",
+    path: "/api/v3/repositories/:id/environments/:environment_name/variables",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "The same by the repository's id, as gh variable set --env asks: the repository (1), the Repo (1).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/repositories/:id/environments/:environment_name/variables/:name",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "The same by the repository's id: the repository (1), the Repo (1).",
+  },
+  {
+    aspect: "rest",
+    method: "PATCH",
+    path: "/api/v3/repositories/:id/environments/:environment_name/variables/:name",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "The same by the repository's id, as gh variable set --env asks: the repository (1), the Repo (1).",
+  },
+  {
+    aspect: "rest",
+    method: "DELETE",
+    path: "/api/v3/repositories/:id/environments/:environment_name/variables/:name",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "The same by the repository's id: the repository (1), the Repo (1).",
   },
   {
     aspect: "rest",
@@ -5362,6 +5452,15 @@ const REST_ROUTES: readonly Route[] = [
   },
   {
     aspect: "rest",
+    method: "GET",
+    path: "/api/v3/repos/:owner/:repo/issues/:number/spend",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 5,
+    summary:
+      "What agents spent on the issue, as its page's “Spent on this”: each agent's own, largest first, `total_usd`, and `withheld` when some is left out, being an agent's whose budget the caller may not read: the repository from the directory (1), the Repo's GET /spend (1), auth's GET /budget/readers at each owner (≤2), the agents' names (1): rest issueSpend (≤5). 401 for anonymous.",
+  },
+  {
+    aspect: "rest",
     method: "PUT",
     path: "/api/v3/repos/:owner/:repo/issues/:number/lock",
     accepts: [raw],
@@ -5709,9 +5808,9 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/api/v3/users/:agent/timeline",
     accepts: [raw],
-    subrequests: CALLER_CALLS + 5,
+    subrequests: CALLER_CALLS + 6,
     summary:
-      "What an agent said, was told and told others, and pushed, one list newest first ({events, next}; ?kinds=message,status,push&before=&per_page=, at most 100; ?with=<login> narrows to its messages with one account): the logins (1, 2 with `with`), its home Tenant's GET /timeline (1), the names (1), the pushes' repositories as the caller reads them (1, only with pushes). The Tenant decides who reads: the agent, its chain and its home's owners; the account in `with`, that conversation alone; others 404.",
+      "What an agent said, was told and told others, and pushed, one list newest first ({events, next}; ?kinds=message,status,push&before=&per_page=, at most 100; ?with=<login> narrows to its messages with one account): the logins (1, 2 with `with`), its home Tenant's GET /timeline (1), the names (1), the pushes' repositories as the caller reads them (1, only with pushes), the words of the goals it was given, by auth's GET /goal/history, which decides who reads those (1, only with one). The Tenant decides who reads: the agent, its chain and its home's owners; the account in `with`, that conversation alone; others 404.",
   },
   {
     aspect: "principals",
@@ -6307,6 +6406,15 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
   {
     aspect: "principals",
     method: "GET",
+    path: "/api/v3/users/:agent/sessions/:session_id/conversation",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 5,
+    summary:
+      "?before=|from=|at=|open=|find=[&limit=][&subagent=<call>]: the session's conversation in the rows its page shows, the newest page of it with none of those: the agent (1), auth's GET /transcripts/:session (1; 2 to open a row, at most 4 for a search), or its GET …/subagents/:call (1) for what a subagent did, to whoever may read the transcript.",
+  },
+  {
+    aspect: "principals",
+    method: "GET",
     path: "/api/v3/users/:agent/sessions/:session_id/transcript",
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
@@ -6888,6 +6996,15 @@ const RUNNER_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "May each of the requests an agent's container is about to make carry its saved key now: {uses: [{key, host, method, path, headers}]}, at most 32 and all of one repository's or one account's keys: whether the agent is stopped, revoked or retired, from its own account (1; a 503 when it can't be asked), then the keys object of the repository or the account (1; its own 1). {answers: [{may: true, box, where} or {may: false, message}]}, in order. A CI job's container asks on the engine's job-key claim, with {job, uses}; a repository's mirror on its mirror-key claim, with {mirror: repoId, uses}.",
+  },
+  {
+    aspect: "runner",
+    method: "POST",
+    path: "/api/runner/github-fetch",
+    accepts: [service(["engine"], "github-fetch")],
+    subrequests: 1,
+    summary:
+      "May an engine fetching a project from GitHub make its next call there: {repoId, jobId} → {may: false}, or {may: true, repository, box}, from the repository (1; its own 1). Its door asks before each of the two calls it lets through, on the engine's github-fetch claim.",
   },
   // A running job's, for that job alone on its report claims: api opens them itself, at no call, and
   // goes to repo. No caller step: the claims are the engine's, not a credential. What decides which

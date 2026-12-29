@@ -20,7 +20,7 @@ import { alreadyFound } from "./already-found";
 import { readmeOrLate, type Late } from "./repo/front";
 import { ApiError } from "./api-error";
 import type { ListPage, Pull } from "./collab";
-import { liftedBy } from "./access";
+import { liftedBy } from "@githost/lib/lifted-by";
 import { refName } from "./format";
 import { load } from "./page";
 import { onRepo, people, pullIds, pullOf, type People } from "./repo/collab";

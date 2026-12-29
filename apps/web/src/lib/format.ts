@@ -1,3 +1,4 @@
+import { bytesSaid } from "@githost/lib/bytes";
 import { zoneDays } from "@githost/lib/zone-days";
 
 export const short = (oid: string | null | undefined, n = 8) =>
@@ -31,7 +32,11 @@ export function refName(ref: string): string {
 
 /** A ref log reason as a label says it ("by pull request"). */
 export const reasonLabel = (reason: string) =>
-  reason === "pull_request" ? "pull request" : reason;
+  reason === "pull_request"
+    ? "pull request"
+    : reason === "github"
+      ? "from GitHub"
+      : reason;
 
 export const subject = (message: string) => message.split("\n", 1)[0] ?? "";
 export const bodyOf = (message: string) =>
@@ -260,11 +265,7 @@ export function relativeWords(ms: number, now = Date.now()): string {
 
 /** A size for people, in thousands, as pushes, plans and what storage counts say it: 4,200,000 bytes are 4.2 MB. */
 export function bytes(n: number | null | undefined): string {
-  if (n === null || n === undefined) return "";
-  if (n < 1e3) return `${n} B`;
-  if (n < 999_950) return `${Number((n / 1e3).toFixed(1))} kB`;
-  if (n < 999_950_000) return `${Number((n / 1e6).toFixed(1))} MB`;
-  return `${Number((n / 1e9).toFixed(1))} GB`;
+  return n === null || n === undefined ? "" : bytesSaid(n);
 }
 
 export function hue(name: string): number {
@@ -389,6 +390,9 @@ export const momentQuery = (at: number, of: MomentOf): string =>
 /** Computers in your settings (`/settings/runners`), or an organization's Runners (`/orgs/<org>/settings/runners`); one runner with `id`. */
 export const runnersPath = (org?: string | null, id?: string | null) =>
   `${org !== undefined && org !== null && org !== "" ? `/orgs/${seg(org)}/settings/runners` : "/settings/runners"}${id !== undefined && id !== null && id !== "" ? `/${seg(id)}` : ""}`;
+/** One of your computers by the name you know it by, for what waits on it and has no id of it: the list, which goes on to it. */
+export const computerNamedPath = (name: string): string =>
+  `${runnersPath()}?${new URLSearchParams({ named: name })}`;
 /** The agents `login`, a person, made, and those those made: a site administrator's list. */
 export const agentsMadeByPath = (login: string): string =>
   `/agents?${new URLSearchParams({ everyone: "1", by: login })}`;
@@ -409,6 +413,9 @@ export const teamPath = (org: string, slug?: string) =>
 export const newOrgPath = () => "/organizations/new";
 export const newRepoPath = (owner?: string) =>
   `/new${owner !== undefined && owner !== "" ? `?${new URLSearchParams({ owner })}` : ""}`;
+/** Bring a project from GitHub as a new repository, at GitHub's address for the same. */
+export const bringPath = (owner?: string) =>
+  `/new/import${owner !== undefined && owner !== "" ? `?${new URLSearchParams({ owner })}` : ""}`;
 /** Create a repository from the template `name` (owner/name), at GitHub's address. */
 export const fromTemplatePath = (name: string) => {
   const [template_owner = "", template_name = ""] = name.split("/");
@@ -641,6 +648,9 @@ export const pullFilesPath = (repo: string, id: string | number) =>
 /** Target: `/<owner>/<repo>/issues`, with filters. */
 export const repoIssuesPath = (repo: string, f: ListFilter = {}) =>
   `${repoPath(repo)}/issues${query({ ...f })}`;
+/** The form for a new agent of the reader's own that writes in `repo`, made to start on `issue` of it where one's given. */
+export const newAgentPath = (repo: string, issue?: number): string =>
+  `${settingsPath("agents")}?${String(new URLSearchParams({ new: "1", repo, ...(issue === undefined ? {} : { issue: `${repo}#${String(issue)}` }) }))}`;
 /** Target: `/<owner>/<repo>/issues/new`. */
 export const newIssuePath = (repo: string) => `${repoPath(repo)}/issues/new`;
 /** Target: `/<owner>/<repo>/issues/new/who`: who takes the default branch's failure. */

@@ -2046,14 +2046,16 @@ describe("the owner's listing row", () => {
       resting: number | null,
       on: string | null,
       machine: string | null = null,
+      rests: Listing.Rests | null = null,
     ) => {
       await within((sql) => {
         sql.exec(
-          "UPDATE agent_listing SET run_state = ?, run_resting = ?, run_asks_on = ?, machine_state = ? WHERE account_id = ?",
+          "UPDATE agent_listing SET run_state = ?, run_resting = ?, run_asks_on = ?, machine_state = ?, run_rests = ? WHERE account_id = ?",
           state,
           resting,
           on,
           machine,
+          rests === null ? null : JSON.stringify(rests),
           id(7),
         );
       });
@@ -2064,6 +2066,33 @@ describe("the owner's listing row", () => {
     expect(await team("running", null, null)).toEqual(works(true));
     expect(await team("running", null, "session")).toEqual(works(false));
     expect(await team("running", 5, null)).toEqual(works(false));
+    // Between turns, a command or a helper it started still works for it (githost#1130), and a watch only waits.
+    const left = (
+      kind: "command" | "helper" | "watch" | null,
+      on: string | null = null,
+      over = 60_000,
+    ) =>
+      team("running", Date.now() - over, on, null, {
+        on: [],
+        until: null,
+        started: { count: 1, kind, since: null },
+      });
+    expect(await left("command")).toEqual(works(true));
+    expect(await left("helper")).toEqual(works(true));
+    expect(await left(null)).toEqual(works(true));
+    expect(await left("watch")).toEqual(works(false));
+    expect(await left("command", "session")).toEqual(works(false));
+    // One left up for longer may be a web server, and its lead mustn't read as busy all night.
+    const over = Listing.LEFT_RUNNING_MS;
+    expect(await left("command", null, over - 60_000)).toEqual(works(true));
+    expect(await left("command", null, over + 60_000)).toEqual(works(false));
+    expect(
+      await team("running", 5, null, null, {
+        on: ["review"],
+        until: null,
+        started: null,
+      }),
+    ).toEqual(works(false));
     expect(await team("starting", null, null)).toEqual(works(true));
     // Nor one whose start is held on a machine, or waits for a place.
     expect(await team("starting", null, "codespace")).toEqual(works(false));
@@ -2093,6 +2122,24 @@ describe("the owner's listing row", () => {
     expect(await idles("&with_me=1")).toEqual([[id(0), false]]);
     await team("running", null, null);
     expect(await idles("&with_me=1")).toEqual([[id(0), true]]);
+    // Whoever asks how it stands, a lead by a tool too, hears the same: it needs nobody meanwhile (githost#1178).
+    const stands = async () => {
+      const res = await call(
+        "GET",
+        "/feed/agents/now?ids=" + String(id(0)),
+        await personSeal(),
+      );
+      return (await res.json<Feed.AgentsNowAnswer>()).agents[0]?.stands;
+    };
+    expect(await stands()).toMatchObject({
+      is: "goal-not-done",
+      need: null,
+      teamWorks: true,
+      forYou: true,
+    });
+    await team("none", null, null);
+    expect(await stands()).toMatchObject({ need: "idle", teamWorks: false });
+    await team("running", null, null);
     expect(await idles("")).toEqual([]);
     // Of one with nobody under it, nobody there works.
     await within((sql) => {
@@ -2724,6 +2771,134 @@ describe("the owner's listing row", () => {
     expect(both.whole).toBe(false);
     const used = await routeRows(env.TenantDomain.getByName(T), ask);
     console.log("SAID ROWS, LEFT OPEN", JSON.stringify(used));
+    expect(used.read).toBeLessThanOrEqual(
+      declared(TENANT_ROUTES, "GET", "/agents/said").read,
+    );
+  });
+
+  it("says which agents' pull requests in a person's own repositories only wait for their Merge, whoever's agents those are (githost#1197)", async () => {
+    const now = Date.now();
+    const REPO = 71_197;
+    const own = [AGENT + 1, AGENT + 2] as const;
+    // Somebody else's: this account knows nothing of them.
+    const theirs = [AGENT + 901, AGENT + 902] as const;
+    for (const accountId of own)
+      await deliver(accountId, [
+        {
+          type: "account/created",
+          seq: 1,
+          at: now,
+          accountId,
+          login: "mona/merges-" + String(accountId),
+          kind: "Bot",
+          ownerId: A.person,
+          name: "",
+        },
+        {
+          type: "account/chain",
+          seq: 2,
+          at: 2,
+          accountId,
+          chain: [A.person],
+        },
+      ]);
+    await within((sql) => {
+      sql.exec(
+        "INSERT INTO repos (repo_id, name, owner_id, visibility, created_at, updated_at, pushed_at) VALUES (?, 'merges', ?, 'private', 1, 1, 1)",
+        REPO,
+        A.person,
+      );
+    });
+    const opens = (
+      number: number,
+      author: number,
+      waitingOn: object,
+      since: number,
+      repo = REPO,
+    ) =>
+      within((sql) => {
+        sql.exec(
+          "INSERT INTO reviews (repo_id, number, kind, state, title, author_id, involved, updated_at, created_at, pull, waiting_since) VALUES (?, ?, 'pull', 'open', ?, ?, '[]', 1, 1, ?, ?)",
+          repo,
+          number,
+          "Work " + String(number),
+          author,
+          JSON.stringify({ waitingOn }),
+          since,
+        );
+      });
+    const ask = async (seal?: string): Promise<Listing.Said> => {
+      const res = await call(
+        "GET",
+        "/agents/said?limit=3",
+        seal ?? (await personSeal()),
+      );
+      expect(res.status).toBe(200);
+      return await res.json<Listing.Said>();
+    };
+    const waiting = async () =>
+      ((await ask()).toMerge ?? []).map((p) => p.number);
+    const merger = (...accounts: number[]) => ({ kind: "merger", accounts });
+    const long = now - Listing.TO_MERGE_MS - 60_000;
+    const lately = now - Listing.TO_MERGE_AT_REST_MS - 60_000;
+    await opens(1, theirs[0], merger(theirs[1]), long);
+    expect((await ask()).toMerge).toEqual([
+      {
+        accountId: theirs[0],
+        approvers: [theirs[1]],
+        repoId: REPO,
+        number: 1,
+        title: "Work 1",
+        since: long,
+      },
+    ]);
+    // Approved by nobody with a role there, a stranger's stays off their Home. Approved a moment ago, it may be merged by
+    // whoever approved it; a person's own isn't an agent's; it waits on
+    // somebody else, or in a queue; or the reader can't open where it is.
+    await opens(9, theirs[0], merger(), long);
+    await opens(2, theirs[0], merger(theirs[1]), lately);
+    await opens(3, A.stranger, merger(theirs[1]), long);
+    await opens(4, theirs[0], { kind: "author", accounts: [] }, long);
+    await opens(5, theirs[0], { kind: "reviewers", accounts: [] }, long);
+    await opens(6, theirs[0], merger(theirs[1]), long);
+    await within((sql) => {
+      sql.exec(
+        "INSERT INTO review_queue (repo_id, number, base, seq, state, enqueued_at) VALUES (?, 6, 'main', 1, 'queued', 1)",
+        REPO,
+      );
+    });
+    await opens(7, theirs[0], merger(theirs[1]), long, REPO + 1);
+    expect(await waiting()).toEqual([1]);
+    // Their own agents: as soon as both have stopped, and after the same while where one works on.
+    const stands = (id: number, state: string) =>
+      within((sql) => {
+        sql.exec(
+          "UPDATE agent_listing SET changed_at = 5, run_state = ?, run_since = 5, run_last = 's1' WHERE account_id = ?",
+          state,
+          id,
+        );
+      });
+    await opens(8, own[0], merger(own[1]), lately);
+    await stands(own[0], "ended");
+    await stands(own[1], "running");
+    expect(await waiting()).toEqual([1]);
+    await stands(own[1], "ended");
+    expect(await waiting()).toEqual([8, 1]);
+    await stands(own[1], "running");
+    await within((sql) => {
+      sql.exec(
+        "UPDATE reviews SET waiting_since = ? WHERE repo_id = ? AND number = 8",
+        long + 1,
+        REPO,
+      );
+    });
+    expect(await waiting()).toEqual([8, 1]);
+    // As many as can be, among as many as are looked at.
+    for (let n = 20; n < 70; n++)
+      await opens(n, theirs[0], merger(...own), long + n);
+    expect(await waiting()).toHaveLength(Listing.MAX_TO_MERGE);
+    const used = await routeRows(env.TenantDomain.getByName(T), ask);
+    console.log("SAID ROWS, TO MERGE", JSON.stringify(used));
     expect(used.read).toBeLessThanOrEqual(
       declared(TENANT_ROUTES, "GET", "/agents/said").read,
     );
@@ -4090,7 +4265,7 @@ describe("the owner's listing row", () => {
   it("keeps the computer it waits for while it sleeps, and none from an Account that doesn't say (githost#944)", async () => {
     const run = (
       seq: number,
-      state: "running" | "asleep",
+      state: "running" | "asleep" | "none",
       offline: Ingest.AgentOffline | null,
       trying?: Listing.Trying,
     ): Ingest.StreamEvent => ({
@@ -4100,7 +4275,7 @@ describe("the owner's listing row", () => {
       accountId: AGENT,
       state,
       since: 20,
-      session: "s1",
+      session: state === "none" ? null : "s1",
       resting: null,
       cause: null,
       last: null,
@@ -4172,6 +4347,146 @@ describe("the owner's listing row", () => {
     expect(await row()).not.toHaveProperty("trying");
     await deliver(AGENT, [run(8, "asleep", null)]);
     expect(await row()).not.toHaveProperty("trying");
+    // Started with nothing to run on, it has no session, and somebody has to give it a way (githost#1194).
+    const noWay = { cause: "no-way-to-run", since: 95, until: null } as const;
+    await deliver(AGENT, [run(9, "none", null, noWay)]);
+    expect(await row()).toMatchObject({ trying: noWay, incident: null });
+    const needs = () =>
+      within((sql) => sql.exec("SELECT needs FROM agent_listing").toArray());
+    expect(await needs()).toEqual([{ needs: "stuck" }]);
+    // It has begun, or was called off: nothing says it waits any more.
+    await deliver(AGENT, [run(10, "none", null)]);
+    expect(await row()).not.toHaveProperty("trying");
+    expect(await needs()).toEqual([{ needs: null }]);
+  });
+
+  it("finds the agents given an issue: those on it however they stand, and one started on it that waits (githost#1194)", async () => {
+    // In a repository another home keeps, so it goes to whoever reads the agents' words: their person.
+    const ISSUE = "elsewhere/site#7";
+    const rows: [number, Record<string, string | number>][] = [];
+    const row = (id: number, sets: Record<string, string | number>): void => {
+      rows.push([id, { goal: ISSUE, goal_state: "working", ...sets }]);
+    };
+    row(CHILD + 1, { run_state: "running" });
+    row(CHILD + 2, { run_state: "asleep", needs: "stuck", exhausted_at: 5 });
+    row(CHILD + 3, { run_state: "asleep", stopped_at: 5 });
+    // What it did before is done, and it waits to begin on this.
+    row(CHILD + 4, {
+      run_state: "none",
+      goal_state: "done",
+      run_trying: '{"cause":"no-way-to-run","since":5,"until":null}',
+    });
+    row(CHILD + 5, { run_state: "asleep", goal_state: "done" });
+    row(CHILD + 6, { run_state: "running", goal: "elsewhere/site#70" });
+    row(CHILD + 7, { run_state: "running", revoked_at: 5 });
+    for (const [accountId] of rows)
+      await deliver(accountId, [
+        {
+          type: "account/created",
+          seq: 1,
+          at: 1,
+          accountId,
+          login: "mona/a" + String(accountId - CHILD),
+          kind: "Bot",
+          ownerId: A.person,
+          name: "",
+        },
+      ]);
+    await within((sql) => {
+      for (const [id, sets] of rows)
+        sql.exec(
+          `UPDATE agent_listing SET ${Object.keys(sets).join(" = ?, ")} = ? WHERE account_id = ?`,
+          ...Object.values(sets),
+          id,
+        );
+    });
+    const { agents } = (await ok(
+      "GET",
+      "/agents/listing/given?issue=" + encodeURIComponent(ISSUE),
+      await personSeal(),
+    )) as Listing.Rows;
+    expect(agents.map((a) => a.accountId - CHILD)).toEqual([1, 2, 3, 4]);
+    expect(agents[3]?.trying?.cause).toBe("no-way-to-run");
+    // One that stopped with its goal not done says whether any agent below it is at work (githost#1178).
+    expect(agents.some((a) => "teamWorks" in a)).toBe(false);
+    await within((sql) => {
+      sql.exec(
+        "UPDATE agent_listing SET needs = 'idle', goal_state = 'idle', goal_sentence = 'Name it', goal_set_by = ?, goal_set_at = 1, goal_idle_since = 5 WHERE account_id = ?",
+        A.person,
+        CHILD + 1,
+      );
+    });
+    const again = (await ok(
+      "GET",
+      "/agents/listing/given?issue=" + encodeURIComponent(ISSUE),
+      await personSeal(),
+    )) as Listing.Rows;
+    expect(again.agents.find((a) => a.accountId === CHILD + 1)?.teamWorks).toBe(
+      false,
+    );
+    // Ten of them, each with more agents between turns under it than are looked at, stay within the rows it declares.
+    const seal = await personSeal();
+    const leads = Array.from(
+      { length: Listing.MAX_GIVEN },
+      (_, i) => CHILD + 20 + i,
+    );
+    for (const accountId of leads)
+      await deliver(accountId, [
+        {
+          type: "account/created",
+          seq: 1,
+          at: 1,
+          accountId,
+          login: "mona/lead" + String(accountId - CHILD),
+          kind: "Bot",
+          ownerId: A.person,
+          name: "",
+        },
+      ]);
+    await within((sql) => {
+      for (const lead of leads) {
+        sql.exec(
+          "UPDATE agent_listing SET goal = 'elsewhere/site#8', run_state = 'asleep', needs = 'idle', goal_state = 'idle', goal_sentence = 'Name it', goal_set_by = ?, goal_set_at = 1, goal_idle_since = 5 WHERE account_id = ?",
+          A.person,
+          lead,
+        );
+        sql.exec(
+          "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?) " +
+            "INSERT INTO agent_listing (account_id, login, name, created_at, path, creator_id, head_id, created, changed_at, run_state, run_resting) " +
+            "SELECT account_id * 1000 + i, login || '-' || i, name, created_at, path || (account_id * 1000 + i) || '/', account_id, head_id, created, changed_at, 'running', 5 " +
+            "FROM agent_listing, n WHERE account_id = ?",
+          Listing.TEAM_LOOK + 1,
+          lead,
+        );
+      }
+    });
+    let teams: unknown[] = [];
+    const used = await routeRows(env.TenantDomain.getByName(T), async () => {
+      const busy = (await ok(
+        "GET",
+        "/agents/listing/given?issue=elsewhere%2Fsite%238",
+        seal,
+      )) as Listing.Rows;
+      teams = busy.agents.map((a) => a.teamWorks);
+    });
+    expect(teams).toEqual(
+      Array.from({ length: Listing.MAX_GIVEN }, () => null),
+    );
+    const most = declared(TENANT_ROUTES, "GET", "/agents/listing/given");
+    console.log("GIVEN ROWS", JSON.stringify(used));
+    expect(used.read).toBeLessThanOrEqual(most.read);
+    expect(used.written).toBe(0);
+    for (const issue of ["", "mona/site", "mona/site#0", '"mona/site#7"'])
+      expect(
+        (
+          await call(
+            "GET",
+            "/agents/listing/given?issue=" + encodeURIComponent(issue),
+            await personSeal(),
+          )
+        ).status,
+        issue,
+      ).toBe(422);
   });
 
   it("names an offline computer to whose own it is, and an organization's to everyone (githost#994)", () => {
@@ -4843,6 +5158,86 @@ describe("the owner's listing row", () => {
     });
     // An agent that waits for this one says how it stands, and that it's the reader who can move it (githost#1148).
     expect((await now())?.stands).toMatchObject({ forYou: true });
+  });
+
+  it("says that a lead's agents are at work after any number that stopped with nobody under them (githost#1178)", async () => {
+    // One more than the teams an answer looks at, then the lead, then the agent it made.
+    const alone = Array.from({ length: 21 }, (_, i) => AGENT + 3_000 + i);
+    const lead = AGENT + 3_100;
+    const made = AGENT + 3_101;
+    for (const id of [...alone, lead, made])
+      await deliver(id, [
+        {
+          type: "account/created",
+          seq: 1,
+          at: 10,
+          accountId: id,
+          login: "mona/b" + String(id),
+          kind: "Bot",
+          ownerId: A.person,
+          name: "",
+        },
+        {
+          type: "account/chain",
+          seq: 2,
+          at: 10,
+          accountId: id,
+          chain: id === made ? [lead, A.person] : [A.person],
+        },
+      ]);
+    await within((sql) => {
+      for (const id of [...alone, lead])
+        sql.exec(
+          "UPDATE agent_listing SET needs = 'idle', goal_state = 'idle', goal_sentence = 'Name it', goal_set_by = ?, goal_set_at = 1, goal_idle_since = 5 WHERE account_id = ?",
+          A.person,
+          id,
+        );
+      sql.exec(
+        "UPDATE agent_listing SET run_state = 'running', run_resting = NULL WHERE account_id = ?",
+        made,
+      );
+    });
+    const seal = await personSeal();
+    const { agents } = (await ok(
+      "GET",
+      "/feed/agents/now?ids=" + [...alone, lead].join(","),
+      seal,
+    )) as Feed.AgentsNowAnswer;
+    const works = agents.map((a) => a.stands?.teamWorks);
+    expect(works).toEqual([...alone.map(() => false), true]);
+    expect(agents.at(-1)?.stands?.need).toBeNull();
+    // A token that reads no words is told as much as the list tells it.
+    const limited = (await ok(
+      "GET",
+      "/feed/agents/now?ids=" + String(lead),
+      await personSeal({
+        id: "t-code",
+        scopes: { metadata: "read", contents: "read" },
+        repos: "all",
+        refs: null,
+        paths: null,
+        expiresAt: null,
+        agentsOrg: null,
+      }),
+    )) as Feed.AgentsNowAnswer;
+    expect(limited.agents[0]).toMatchObject({
+      goal: null,
+      stands: {
+        is: "not-started",
+        need: null,
+        teamWorks: null,
+        unread: false,
+        forYou: false,
+      },
+    });
+    // Home's and the Agents page's list, the same.
+    const page = (await ok(
+      "GET",
+      "/agents/listing?sort=tree&with_me=1",
+      seal,
+    )) as Listing.Page;
+    const listed = new Map(page.agents.map((a) => [a.accountId, a.teamWorks]));
+    expect([...alone, lead].map((id) => listed.get(id))).toEqual(works);
   });
 
   it("answers where a page of agents stands, with their words, in a few rows each and one call (githost#910)", async () => {
@@ -5879,6 +6274,29 @@ describe("the owner's listing row", () => {
         goal === "octo-org/gone#1" ? [null, true] : [goal, false],
       );
     }
+    // By the issue, the same readers (githost#1194): its page tells nobody what the Agents list doesn't.
+    const givenOn = async (issue: string, id: number): Promise<number[]> => {
+      await seen(issue, id);
+      const { agents } = (await send(
+        "GET",
+        // However it's written: a name finds its repository whatever its case.
+        "/agents/listing/given?issue=" +
+          encodeURIComponent(issue.toUpperCase()),
+        await person(id),
+      )) as Listing.Rows;
+      return agents.map((a) => a.accountId);
+    };
+    expect(await givenOn("octo-org/open#4", A.member)).toEqual([AGENT]);
+    expect(await givenOn("octo-org/open#4", A.person)).toEqual([AGENT]);
+    expect(await givenOn("octo-org/secret#12", A.member)).toEqual([]);
+    expect(await givenOn("octo-org/secret#12", A.person)).toEqual([AGENT]);
+    expect(await givenOn("elsewhere/thing#3", A.member)).toEqual([]);
+    const outside = await org.fetch(
+      "https://tenant.local/agents/listing/given?issue=octo-org%2Fopen%234",
+      { headers: { Authorization: "Bearer " + (await person(A.stranger)) } },
+    );
+    await outside.text();
+    expect(outside.status).toBeGreaterThanOrEqual(403);
     // What holds it: the owner reads which, and a member only that it isn't available, the same
     // whatever it is.
     const row = async (id: number): Promise<Listing.Listed> => {
@@ -5963,6 +6381,18 @@ describe("the owner's listing row", () => {
     expect(stopped).toEqual(spent);
     expect(faulted).toEqual(spent);
     expect({ ...left, headId: spent.headId }).toEqual(spent);
+    // Started with nothing to run on: a member's row is the same as before anybody
+    // started it, but for the issue it was started on, for whoever may read that (githost#1194).
+    const before = await held(
+      "run_state = 'none', run_since = NULL, run_session = NULL, run_offline = NULL, run_offline_since = NULL, run_offline_of = NULL, run_window = NULL, spent = 0, needs = NULL",
+    );
+    const noWay = { cause: "no-way-to-run", since: 9, until: null };
+    const started = await held(
+      "needs = 'stuck', run_trying = '" + JSON.stringify(noWay) + "'",
+    );
+    expect(await row(A.person)).toMatchObject({ trying: noWay });
+    expect(before).toMatchObject({ unavailable: false });
+    expect(started).toEqual(before);
     // Nor which agents one cause stopped, which would say it another way.
     for (const path of [
       "/agents/incidents",

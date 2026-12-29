@@ -22,7 +22,8 @@ import { type Cause, causeRow } from "./causes.ts";
  * - `unheard`: its session is up and takes nothing that's sent to it. It may still be at work.
  * - `resting`: between turns, with nothing left to do.
  * - `ended`: its last session ended and none has begun since.
- * - `didnt-start`: its last session went with its codespace before it began there (githost#983).
+ * - `didnt-start`: its last session went with its codespace before it began there (githost#983), or somebody called its
+ *   start off, which `cause` says: `called-off` (githost#1156).
  * - `not-started`: it has never had a session.
  * - `stopped`: somebody pressed Stop. The word is that button's alone.
  * - `unavailable`: something keeps it from running, and the reader isn't told what.
@@ -136,6 +137,8 @@ interface StandingFacts<W extends Who = Who> {
       | "unbegun"
       | "never";
     readonly since: number | null;
+    /** Of an `unbegun` one: somebody ended it before it began, or what it was asked for was over by then. */
+    readonly calledOff?: boolean | undefined;
   };
   /** Whether a running session is in a turn, and since when it's been so: null where only that it is is known. */
   readonly turn:
@@ -147,6 +150,10 @@ interface StandingFacts<W extends Who = Who> {
   readonly writtenSince: boolean | undefined;
   /** What it waits for between turns; null for nothing. */
   readonly waits: StandingWaits<W> | null | undefined;
+  /** Whether any agent below it is at work, and needs nobody meanwhile. */
+  readonly teamWorks: boolean | undefined;
+  /** It was given its goal while at something else, and hasn't read it. */
+  readonly unread: boolean | undefined;
 }
 
 interface Stands<W extends Who = Who> {
@@ -161,7 +168,18 @@ interface Stands<W extends Who = Who> {
   readonly until: number | null;
   /** What a `waiting` one waits for; null for any other, and where only that it waits is known. */
   readonly waits: StandingWaits<W> | null;
+  /**
+   * Of one whose own turn is over with its goal open (`goal-not-done`, `ended`): whether agents below it are at work. Its
+   * goal is in hand then, and it needs nobody: said to have left off, it was taken for abandoned (githost#1164). Null for any
+   * other, and where that isn't known.
+   */
+  readonly teamWorks: boolean | null;
+  /** It's at work on something else, and hasn't read the goal it was given since (githost#1130). */
+  readonly unread: boolean;
 }
+
+/** How it stands by itself, before what its team does and what it has read are added. */
+type Alone<W extends Who = Who> = Omit<Stands<W>, "teamWorks" | "unread">;
 
 const NOTHING = {
   need: null,
@@ -184,7 +202,7 @@ const LATE_MS = 5 * 60_000;
 function heldBy(
   { cause, since, until, passes }: StandingHold,
   now: number,
-): Stands<never> {
+): Alone<never> {
   const row = cause === null ? null : causeRow(cause);
   // A usage limit that doesn't say when it lifts goes on by itself as far as anybody knows: not at all.
   const byItself =
@@ -227,6 +245,18 @@ const goesOnFrom = (state: StandingFacts["session"]["state"]): boolean =>
 
 /** How an agent is at `now`, and what it needs. */
 function standsOf<W extends Who>(f: StandingFacts<W>, now: number): Stands<W> {
+  const s = aloneOf(f, now);
+  const teamWorks =
+    s.is === "goal-not-done" || s.is === "ended" ? (f.teamWorks ?? null) : null;
+  return {
+    ...s,
+    need: s.need === "idle" && teamWorks === true ? null : s.need,
+    teamWorks,
+    unread: s.is === "working" && f.unread === true,
+  };
+}
+
+function aloneOf<W extends Who>(f: StandingFacts<W>, now: number): Alone<W> {
   const { session, turn } = f;
   const ask = f.ask ?? null;
   const goal = f.goal ?? null;
@@ -304,7 +334,12 @@ function standsOf<W extends Who>(f: StandingFacts<W>, now: number): Stands<W> {
   if (session.state === "never")
     return { ...NOTHING, is: "not-started", since: null };
   if (session.state === "unbegun")
-    return { ...NOTHING, is: "didnt-start", since: session.since };
+    return {
+      ...NOTHING,
+      is: "didnt-start",
+      since: session.since,
+      cause: session.calledOff === true ? "called-off" : null,
+    };
   if (session.state === "none")
     return { ...NOTHING, is: "ended", since: session.since };
   const rested =
@@ -358,6 +393,11 @@ const SPENT: Partial<Readonly<Record<Cause, StandingWords>>> = {
     says: "is at its machine limit",
   },
 };
+/** Somebody started it, and nothing has failed: it has yet to be given a way to run. */
+const NO_WAY: StandingWords = {
+  label: "Can't start yet",
+  says: "can't start yet",
+};
 const ranOut = (cause: Cause | null): boolean =>
   cause !== null && SPENT[cause] !== undefined;
 
@@ -365,7 +405,10 @@ const ranOut = (cause: Cause | null): boolean =>
 const WORDS: Readonly<
   Record<Standing, (s: Stands, who: Awaited) => StandingWords>
 > = {
-  working: both("Working", "is working"),
+  working: ({ unread }) => ({
+    label: "Working",
+    says: unread ? "is working, and hasn't read its goal yet" : "is working",
+  }),
   starting: both("Starting", "is starting"),
   // It may be an answer that's missing, or a sign-in or a computer of theirs: who is what's always true.
   asking: (_, { yours, name }) => {
@@ -376,10 +419,13 @@ const WORDS: Readonly<
     label: yours ? "Waiting for you" : "Says it's done",
     says: "says its goal is done",
   }),
-  "goal-not-done": both(
-    "Goal not done",
-    "ended its turn with its goal not done",
-  ),
+  "goal-not-done": ({ teamWorks }) => ({
+    label: "Goal not done",
+    says:
+      teamWorks === true
+        ? "stopped for now, while agents it started work"
+        : "ended its turn with its goal not done",
+  }),
   waiting: ({ who, waits }, { yours, name }) => {
     if (waits === null) return { label: "Waiting", says: "is waiting" };
     const { started, on, until } = waits;
@@ -407,14 +453,19 @@ const WORDS: Readonly<
       ? { label: "Out of Claude usage", says: "is out of Claude usage for now" }
       : { label: "Waiting", says: "is waiting, and goes on by itself" },
   stuck: ({ cause }) =>
-    (cause === null ? undefined : SPENT[cause]) ?? {
-      label: "Can't go on",
-      says: "can't go on",
-    },
+    cause === "no-way-to-run"
+      ? NO_WAY
+      : ((cause === null ? undefined : SPENT[cause]) ?? {
+          label: "Can't go on",
+          says: "can't go on",
+        }),
   unheard: both("Not getting messages", "isn't getting messages"),
   resting: both("Resting", "is resting"),
   ended: both("Session ended", "has no session now"),
-  "didnt-start": both("Didn't start", "didn't start"),
+  "didnt-start": ({ cause }) =>
+    cause === "called-off"
+      ? { label: "Called off", says: "was called off before it began" }
+      : { label: "Didn't start", says: "didn't start" },
   "not-started": both("Not started", "hasn't started yet"),
   stopped: both("Stopped", "is stopped"),
   revoked: both("Revoked", "is revoked"),

@@ -285,6 +285,15 @@ pub fn folder_name(repository: &str) -> Option<&str> {
 
 const FILE: &str = "own-codespace.json";
 
+/// The setup a person's codespace has for the clone at `workspace`, as it's kept in `home`: theirs, and never one an
+/// agent asked for in its place.
+pub fn devcontainer_kept(home: &Path, workspace: &Path) -> Option<Devcontainer> {
+    let k: Kept = serde_json::from_slice(&std::fs::read(home.join(FILE)).ok()?).ok()?;
+    crate::runner::same_folder(k.workspace.as_deref()?, workspace)
+        .then(|| k.persons.or(k.devcontainer))
+        .flatten()
+}
+
 pub struct OwnCodespace {
     file: PathBuf,
     kept: Mutex<Option<Kept>>,
@@ -409,6 +418,15 @@ impl OwnCodespace {
         }
         if let Some(image) = missing {
             out += &format!("{}\n", not_its_image(image));
+        }
+        if let (Some(dc), Some(w)) = (&k.devcontainer, &k.workspace)
+            && dc.image_missing.is_some()
+        {
+            out += &format!(
+                "Its repository describes a machine of its own in {}. To start it here, in Docker: devcontainer up {}\n",
+                dc.path,
+                devcontainer::up_args(w, &dc.path)
+            );
         }
         out += &match &k.setup {
             Setup::Cloning if k.workspace.is_some() => format!("{HISTORY_COMING}\n"),

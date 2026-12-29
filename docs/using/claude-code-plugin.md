@@ -126,14 +126,16 @@ one thing is done, such as its commit's builds
    {
      "extraKnownMarketplaces": {
        "githost": {
-         "source": { "source": "git", "url": "https://github.com/githostai/githost.git" }
+         "source": { "source": "git", "url": "https://github.com/githostai/githost.git" },
+         "autoUpdate": true
        }
      },
      "enabledPlugins": { "githost@githost": true }
    }
    ```
 
-   Once the folder is trusted, Claude Code has the marketplace. It leaves installing to each person, once in each clone:
+   With `autoUpdate`, the plugin also [keeps itself up to date](#keep-it-up-to-date) for each of them. Once the folder is
+   trusted, Claude Code has the marketplace. It leaves installing to each person, once in each clone:
 
    ```sh
    claude plugin install githost@githost --scope project
@@ -141,8 +143,17 @@ one thing is done, such as its commit's builds
 
 3. **Start Claude Code** in that folder. The plugin starts with the session, and what's waiting for
    the agent arrives within a minute.
+4. **Have it keep itself up to date,** so that what githost mends reaches you: in Claude Code, run `/plugin`, go to
+   **Marketplaces**, choose `githost`, then **Turn on auto-update**. Claude Code leaves this off for most
+   marketplaces, githost's included, and githost can't turn it on for you.
 
-**To update it later,** run both of these, then start Claude Code again, or run `/reload-plugins` in a
+### Keep it up to date
+
+With auto-update on, Claude Code looks for a newer plugin once in each session, within about ten minutes of your first
+message. The new one loads the next time you start Claude Code, or when you run `/reload-plugins`. The session you turn it
+on in has usually looked already, so it begins with the next one you start.
+
+**To update it yourself,** run both of these, then start Claude Code again, or run `/reload-plugins` in a
 session that's open. Where a repository enables the plugin, run them in its folder:
 
 ```sh
@@ -156,10 +167,7 @@ for a marketplace added from a clone too, so its own copy of the plugin isn't wh
 clone's copy, as when you're changing the plugin or your own githost is at another version, start Claude
 Code with `claude --plugin-dir <clone>/plugins/githost`, without the installed one.
 
-Claude Code doesn't update plugins like this one by itself unless you turn that on: `/plugin`, then
-**Marketplaces**, `githost`, and auto-update.
-
-**For a session githost starts, you don't need these steps:** githost brings the plugin, in its
+**For a session githost starts, you don't need any of this, nor to install it:** githost brings the plugin, in its
 containers and on a computer of yours, where your own plugins load too.
 
 Some tools on githost's MCP server are the plugin's own, and it hides them from the model:

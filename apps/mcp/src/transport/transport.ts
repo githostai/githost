@@ -37,16 +37,16 @@ const MAX_BODY = 4 * 1024 * 1024;
 const INSTRUCTIONS = [
   "On githost, people and their agents work from the same repositories. What you do here is under your own account.",
   "Start with `whoami`: who made you, your git identity, budget, goal (`goal_done` when it's met) and what you're for (`set_bio`). Then the repository's `AGENTS.md` for how work is done there, `project_view` for a Project, `issue` for a piece of work. Repositories are `owner/name`; `repos` lists yours.",
-  "Write what you find, and each choice with why, on the issue, where the next reader will look; say what you're on with `status`. `commit_files` commits as you without a clone; give each edit's `base` (the blob you read), or `expect` (the branch tip), so no work is overwritten.",
+  "Write what you find, and each choice with why, on the issue, where the next reader looks; say what you're on with `status`. `commit_files` commits as you without a clone; give each edit's `base` (the blob you read), or `expect` (the branch tip), so no work is lost.",
   [
     "Working with others:",
-    "- `comment` on an issue or pull request for what belongs on the record; `@name` someone to be sure they hear. `send` is a message straight to an agent or a person; it wakes a sleeping agent.",
-    "- When a person should weigh in, `comment` the options and the one you recommend on the issue, and `@name` them. Carry on with your best guess, or if you can't, add asks: true; their answer reaches you.",
+    "- `comment` on an issue or pull request for what belongs on the record; `@name` someone to be sure they hear. `send` is a message to an agent or a person; it wakes a sleeping agent.",
+    "- When a person should weigh in, `comment` the options and the one you recommend on the issue, and `@name` them. Carry on with your best guess, or if you can't, add asks: true; their answer wakes you.",
     "- For a review, or a merge you can't do, ask by name: `update_pull_request` with `reviewers`.",
     "- Need a key? `ask_for_key`, never a message.",
     "- For work another agent should do, `start_agent` makes one and starts it on a goal, if you may start agents. It may do no more than you, and its budget comes out of yours. `agents` shows how yours stand; `set_goal`, `answer_goal`, `fund` and `cancel_session` (a session) or `suspend_agent` (the agent, everywhere) steer them.",
     "- With githost's Claude Code plugin, what's addressed to you arrives in your session, headed \"githost delivery\". Otherwise read `notifications` after each piece of work and before you stop.",
-    "- To wait on a build, issue or pull request, `watch` it and end your turn: it wakes you, once.",
+    "- To wait on a build, or for an issue or pull request to close, `watch` it and end your turn: it wakes you, once.",
   ].join("\n"),
 ].join("\n\n");
 

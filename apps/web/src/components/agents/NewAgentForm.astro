@@ -17,6 +17,7 @@ import type { AskedAgain } from "../../lib/account/asked-again";
 import { ADD_ROLES } from "../../lib/account/may-do";
 import { gist } from "../../lib/feedrows";
 import { orgAgentsSettingsPath } from "../../lib/format";
+import { goalHref, parseGoal } from "../../lib/sessions";
 import { MOST_NAMED } from "../../lib/new-agent";
 import { NEW_RUNS_ON } from "../../lib/runs-on";
 import type { SecretChoices } from "../../lib/secrets/secrets";
@@ -41,10 +42,12 @@ interface Props {
   on: string | null;
   /** What the person asked another agent for, to ask this one: the start form after this one has it to change. */
   ask: AskedAgain | null;
+  /** The issue it's made to start on, `owner/repo#12`; null for none. */
+  issue?: string | null | undefined;
   /** The organizations the person owns, by login, where an agent could be the organization's instead. */
   owned?: readonly string[] | undefined;
 }
-const { here, org, refused, secrets, repo, on, ask, owned = [] } = Astro.props;
+const { here, org, refused, secrets, repo, on, ask, issue = null, owned = [] } = Astro.props;
 const sent = refused?.sent ?? null;
 const named = sent !== null ? sent.repos : repo !== null ? [{ typed: repo, why: null }] : [];
 const [usual] = ADD_ROLES;
@@ -59,8 +62,10 @@ const boxes = named.length > 0 ? named : [{ typed: "", why: null }];
   <form method="post" action={here} class="set-sheet" data-awaits>
     {on !== null && <input type="hidden" name="on" value={on} />}
     {ask !== null && <input type="hidden" name="again" value={ask.ref} />}
+    {issue !== null && <input type="hidden" name="issue" value={issue} />}
     <div class="set-body">
       {refused !== null && <Flash variant="danger" title={refused.title} focus>{refused.formError}</Flash>}
+      {issue !== null && <p class="na-ask">It's for <a href={goalHref(parseGoal(issue) ?? { text: "" }) ?? undefined}>{issue}</a>. Name it here, and the next step starts it on that.</p>}
       {ask !== null && <p class="na-ask">You'll ask it: “{gist(ask.sentence, 200)}”, as you asked {ask.of}. The next step has all of it, for you to change and send.</p>}
       <div class="field">
         <label for="agent-login">Login</label>
@@ -129,7 +134,7 @@ const boxes = named.length > 0 ? named : [{ typed: "", why: null }];
       )}
     </div>
     <div class="set-foot">
-      <p class="set-foot-note">{on !== null ? "Next, you say what it should do on the computer you added." : "Next, you say what it should do."}</p>
+      <p class="set-foot-note">{issue !== null ? "Next, you see how it runs, and start it." : on !== null ? "Next, you say what it should do on the computer you added." : "Next, you say what it should do."}</p>
       <Button href={here}>Cancel</Button>
       <Button type="submit" variant="primary" name="action" value="create">Create agent</Button>
     </div>

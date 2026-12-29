@@ -26,6 +26,7 @@ import SubNav from "../components/SubNav.astro";
 import ToTry from "../components/home/ToTry.astro";
 import Troubles from "../components/home/Troubles.astro";
 import Waiting from "../components/home/Waiting.astro";
+import { behindNames } from "../lib/home/behind";
 import Yours from "../components/home/Yours.astro";
 import { yoursOf } from "../lib/home/yours";
 import { answerOf, troublesOf, SEE_TEAM, SEE_TEAMS } from "../lib/home/answer";
@@ -39,13 +40,17 @@ import { orUnread, readHome, UNREAD } from "../lib/home/read";
 import type { AgentSaid } from "../lib/home/agents";
 import { stillWaiting } from "../lib/home/waiting";
 import { moveWords, onCard, orderShared, sharedWords, stillDays, type CardFacts, type OrderCard } from "../lib/home/order";
-import { accountPath, agentShown, currentZone, issuePath, plural, projectsPath, pullsPath, relativeWords, repoPath, soonAt, searchPath } from "../lib/format";
+import { accountPath, agentShown, bringPath, currentZone, issuePath, plural, projectsPath, pullsPath, relativeWords, repoPath, soonAt, searchPath, runnersPath } from "../lib/format";
 import { startProgramPath } from "../lib/start-program";
+import { notAhead } from "../lib/fetched-ahead";
 import { flash } from "../lib/page";
 import { STUCK_PAGE } from "../lib/stuck";
 import { STUCK_SAYS } from "@githost/lib/stuck-words";
 
 const { me, services } = Astro.locals;
+// Opening it begins a visit, so nobody's browser has it before they do. A stranger's begins none.
+const early = services.viewerId === null ? undefined : notAhead(Astro.request);
+if (early !== undefined) return early;
 const note = flash(Astro.url);
 
 // lib/home/read.ts: the open pull requests across every repository the viewer reads, held to
@@ -189,7 +194,7 @@ const moving = counted === undefined ? undefined : { ...counted, last: counted.l
 /** New agent, with their one repository already in the form: there's nowhere else it could work. */
 const only = mine !== null && mine !== UNREAD && mine.repos.length === 1 && !mine.moreRepos ? mine.repos[0]?.name : undefined;
 const newAgent = `/settings/agents?${new URLSearchParams({ new: "1", ...(only !== undefined && me !== null && ownerOfLogin(only) === me.name ? { repo: only } : {}) })}`;
-const mineSays = mine === null || mine === UNREAD ? null : mineAnswer({ ready: waiting.length, readyUnread: home.waitingUnread, pulls: mine.pulls, morePulls: mine.morePulls });
+const mineSays = mine === null || mine === UNREAD ? null : mineAnswer({ ready: waiting.length, readyUnread: home.waitingUnread, pulls: mine.pulls, morePulls: mine.morePulls, unread: home.mentioned });
 const answer = mine !== null && troubles.length + failing.length === 0 && needs !== null && needs.groups.length === 0
   ? mineSays === null ? null : { lead: mineSays, rest: "", waits: "", tries: "", written: "", left: "", spends: "", wrong: "" }
   : home.needs === null ? null : answerOf({ needs, spend: totals?.spend ?? null, troubles, failing, anyAgents, unstarted, tries: home.toTry.filter((t) => !t.yours).length, written: rested, answered: [...replied.values()], left: withYou.filter((a) => a.left !== null && a.left.at > Date.now() - LEFT_SAID_MS).map(nameOf), moving: asking.length < waiting.length ? undefined : moving, waiting: {
@@ -255,6 +260,8 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
   {home.fix !== null && <Flash variant="danger" title={`githost ${home.fix} fixes a security fault in the version you run.`} live={false}><a href="/settings/instance/version">See how to update</a></Flash>}
   {/* Nor this one: it goes once nothing is stuck (githost#854). */}
   {home.stuck !== null && <Flash variant="attention" title={STUCK_SAYS[home.stuck]} live={false}>githost keeps trying. <a href={STUCK_PAGE}>See what's stuck</a></Flash>}
+  {/* Nor this one: it goes once the computer has the newer githost-runner (githost#1177). */}
+  {home.behind !== null && <Flash variant="attention" title={`Update githost-runner on ${behindNames(home.behind)}.`} live={false}>{home.behind.why}{" "}<a href={home.behind.computers.length === 1 ? runnersPath(null, home.behind.computers[0]!.id) : runnersPath()}>See how to update</a></Flash>}
   {firstRun ? (
     <section aria-labelledby="start-h" class="sheet hm-start">
       <h2 id="start-h">Get started</h2>
@@ -265,7 +272,7 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
       <p class="hm-start-lede">Or make each part yourself, in three steps.</p>
       <Steps>
         <Step n={1} title="Create a repository">
-          <p>Where the work goes: its code, its issues and its pull requests.</p>
+          <p>Where the work goes: its code, its issues and its pull requests. Is it on GitHub already? <a href={bringPath()}>Copy it from there</a></p>
           <Button slot="action" href="/new" icon="repo">New repository</Button>
         </Step>
         <Step n={2} title="Make an agent, and say where it works">

@@ -1,4 +1,4 @@
-// `node scripts/look.ts [--as <who>] [--walk <file.ts>] [--widths 1440,390] [--themes light,dark] <path>...`:
+// `node scripts/look.ts [--as <who>] [--walk <file.ts>] [--widths 1440,390] [--themes light,dark] [--webkit] <path>...`:
 // pictures of a running githost's pages with a real team in it, on a machine with nothing set up. It starts
 // scripts/demo-team.ts (githost, seeded with mara's team), signs in, opens each path at both widths in both
 // themes, and prints a line per view: its status, whether it fits its width, any script error. The pictures come
@@ -18,6 +18,8 @@
 //   someone other than --as. `export const minutes = 30` gives one that waits on a real deadline longer than WALK_MS.
 // - LOOK_OUT=<folder> writes the pictures there, each as it's taken, instead of printing them.
 // - LOOK_ZONE=<IANA zone> is the browser's time zone (America/Chicago unless set), so times read as a reader's.
+// - --webkit draws in Safari's engine. Press with `locator.tap()` there: where $PROGRAM_WEBKIT says it starts, a mouse
+//   press can land off the page, so every window there takes touch.
 // - LOOK_PHONE=1 gives a walk a phone's window: 390 by 844, worked by touch (page.touchscreen.tap).
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import {
@@ -38,6 +40,7 @@ import {
   type BrowserContext,
   chromium,
   type Page,
+  webkit,
 } from "playwright-core";
 import {
   fileOf,
@@ -108,11 +111,13 @@ const opts: Record<string, string> = {
 };
 const paths: string[] = [];
 const walks: string[] = [];
+let safari = false;
 const args = process.argv.slice(2);
 for (let i = 0; i < args.length; i++) {
   const a = args[i] ?? "";
   const name = a.slice(2);
   if (!a.startsWith("--")) paths.push(a);
+  else if (name === "webkit") safari = true;
   else if (name === "walk") walks.push(args[++i] ?? "");
   else if (name in opts) opts[name] = args[++i] ?? "";
   else throw new Error(`look: no such option: ${a}`);
@@ -265,6 +270,13 @@ try {
       ? await connect(process.env.PROGRAM_BROWSER)
       : await chromium.launch({ channel: "chrome" });
   const blank = await browser.newPage();
+  const at = process.env.PROGRAM_WEBKIT ?? "";
+  /** What draws the pages. Chrome still makes each picture a WebP, which WebKit can't. */
+  const drawing = !safari
+    ? browser
+    : at === ""
+      ? await webkit.launch()
+      : await webkit.connect(at, { timeout: 180_000 });
   /**
    * Keep a picture, as WebP through Chrome's canvas: a fifth of a PNG's size, and no image library. A long
    * page is cut into pieces of at most PIECE, <name>.1.webp and on, since an agent can't read a taller one.
@@ -294,6 +306,9 @@ try {
       if (dir !== "") writeFileSync(join(dir, file), webp);
     });
   };
+  /** WebKit's word that a size changed while it was being laid out, as when a walk resizes the window: nothing failed. */
+  const harmless = (e: Error): boolean =>
+    safari && e.message.startsWith("ResizeObserver loop");
   const open = async (
     width: number,
     theme: string,
@@ -301,11 +316,11 @@ try {
     scale = 1,
     touch = false,
   ): Promise<{ context: BrowserContext; page: Page; errors: string[] }> => {
-    const context = await browser.newContext({
+    const context = await drawing.newContext({
       viewport: { width, height: width < 600 ? 844 : 900 },
       colorScheme: theme === "dark" ? "dark" : "light",
       deviceScaleFactor: scale,
-      hasTouch: touch,
+      hasTouch: touch || safari,
       isMobile: touch,
       // A reader's own zone, not the machine's UTC, so a picture shows that times follow the reader.
       timezoneId: process.env.LOOK_ZONE ?? "America/Chicago",
@@ -317,7 +332,9 @@ try {
     const page = await context.newPage();
     page.setDefaultTimeout(30_000);
     const errors: string[] = [];
-    page.on("pageerror", (e) => errors.push(e.message));
+    page.on("pageerror", (e) => {
+      if (!harmless(e)) errors.push(e.message);
+    });
     return { context, page, errors };
   };
 
@@ -387,7 +404,7 @@ try {
       opened = await open(phone ? 390 : 1440, "light", cookie, 1, phone);
       const { context, page } = opened;
       page.on("pageerror", (e) => {
-        says("no script error", false, e.message);
+        if (!harmless(e)) says("no script error", false, e.message);
       });
       await Promise.race([
         module.default({
@@ -464,6 +481,7 @@ try {
       `look: ${walk} took ${((performance.now() - started) / 1000).toFixed(0)} s`,
     );
   }
+  if (safari) await drawing.close();
   await browser.close();
 } finally {
   await down();

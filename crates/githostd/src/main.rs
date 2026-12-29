@@ -704,6 +704,11 @@ fn switch(exe: &std::path::Path, to: Option<String>) -> ! {
 /// The commands a session's settings or the container's image name (`cli::INTERNAL`). An argument they
 /// don't know is passed over: whoever wrote it may be of another version.
 fn internal(cmd: &str, mut args: Vec<String>) {
+    // Before any option is read: they're the dev container CLI's, and those of whatever it's asked to run.
+    #[cfg(unix)]
+    if cmd == "devcontainer" {
+        std::process::exit(githostd::devcontainer_up::run(args.get(1..).unwrap_or(&[])));
+    }
     let mut opt = |name: &str| -> Option<String> {
         let i = args.iter().position(|a| a == name)?;
         let v = args.get(i + 1).cloned();
@@ -741,6 +746,14 @@ fn internal(cmd: &str, mut args: Vec<String>) {
             };
             std::process::exit(helper::token(&s, &n));
         }
+        // Docker on a machine of githost's, as root, until it ends (docker.sh). Its user is 1000 in
+        // every image (Dockerfile).
+        #[cfg(unix)]
+        "docker" => {
+            if let Err(e) = githost_job_runner::dockerd::serve(1000) {
+                die(format!("docker: {e}"))
+            }
+        }
         "alive" => {
             let Some(s) = socket else {
                 die("alive needs --socket")
@@ -764,7 +777,9 @@ fn internal(cmd: &str, mut args: Vec<String>) {
                 std::process::exit(2);
             }
             if let (Some(w), Ok(asked)) = (word, asked)
-                && let Some(said) = helper::left_word(&w, &asked)
+                && let Some(said) = [&w, &w.with_file_name(runner::CLONE_WORD)]
+                    .into_iter()
+                    .find_map(|w| helper::left_word(w, &asked))
             {
                 println!("{said}");
             }

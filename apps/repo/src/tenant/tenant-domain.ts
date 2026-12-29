@@ -653,6 +653,8 @@ function reserveOf(body: Json): Usage.ReserveBody {
     return contract("deletes must be a boolean");
   if (body.counted !== undefined && typeof body.counted !== "boolean")
     return contract("counted must be a boolean");
+  if (body.fetching !== undefined && typeof body.fetching !== "boolean")
+    return contract("fetching must be a boolean");
   if (body.creator !== undefined && !isInt(body.creator))
     return contract("creator must be an id");
   if (body.restored !== undefined && typeof body.restored !== "boolean")
@@ -661,6 +663,8 @@ function reserveOf(body: Json): Usage.ReserveBody {
     return contract("judge must be a boolean");
   if (body.guess !== undefined && typeof body.guess !== "boolean")
     return contract("guess must be a boolean");
+  if (body.spare !== undefined && typeof body.spare !== "boolean")
+    return contract("spare must be a boolean");
   if (body.along !== undefined && !isInt(body.along))
     return contract("along must be a whole number of bytes");
   return {
@@ -670,9 +674,11 @@ function reserveOf(body: Json): Usage.ReserveBody {
     repo: body.repo,
     deletes: body.deletes,
     counted: body.counted,
+    fetching: body.fetching,
     restored: body.restored,
     judge: body.judge,
     guess: body.guess,
+    spare: body.spare,
     along: body.along,
     creator: body.creator,
     agent: body.agent === undefined ? undefined : makingAgentOf(body.agent),
@@ -1319,6 +1325,13 @@ class TenantDomain extends DurableObject<Env> {
             StartableOps.startable(
               access,
               StartableOps.bodyOf(await readObject(request)),
+            ),
+          );
+        if (key === "GET /agents/listing/given")
+          return json(
+            await ListingOps.given(
+              access,
+              ListingOps.issueOf(url.searchParams),
             ),
           );
         return key === "GET /agents/listing/rows"
@@ -2855,6 +2868,7 @@ class TenantDomain extends DurableObject<Env> {
           reader === null || StatusOps.lacksForWords(access).length === 0;
         const agents: Feed.AgentsNowAnswer["agents"][number][] = [];
         const refused: number[] = [];
+        const teamWorksOf = ListingOps.teamsLooked(context.sql);
         for (const agentId of ids) {
           try {
             StatusOps.requireAgent(access, agentId);
@@ -2864,7 +2878,9 @@ class TenantDomain extends DurableObject<Env> {
             refused.push(agentId);
             continue;
           }
-          agents.push(FeedOps.agentNow(context, agentId, reader, words));
+          agents.push(
+            FeedOps.agentNow(context, agentId, reader, words, teamWorksOf),
+          );
         }
         return json({ agents, refused } satisfies Feed.AgentsNowAnswer);
       }

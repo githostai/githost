@@ -289,6 +289,11 @@ type AuditWhat =
    * private puts that here. Never its value.
    */
   | "secret"
+  /**
+   * A variable of an environment's, `on` its repository: its `name`, its `environment` and its `updatedAt`. It isn't
+   * secret, but its value is never here: what a deployment is given decides where it goes, so who changed it is.
+   */
+  | "variable"
   /** A repository, or a person's agent, a secret is selected for (`name`, `for`), given or taken away. */
   | "secret-use"
   /**
@@ -325,6 +330,8 @@ type AuditWhat =
   | "computer"
   /** What a computer's owner calls it on githost, `on` it: `{name}` before and after (githost#928). */
   | "computer-name"
+  /** Whoever added a computer had it update its githost-runner, `on` it, with its `name` (githost#1177). */
+  | "computer-update"
   | "rule"
   /** A rule skipped: a push or merge the branch's rule would refuse, let through because whoever made it may bypass the rule. */
   | "bypass"

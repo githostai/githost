@@ -126,6 +126,14 @@ interface RunRef extends Repo.Ref {
   readonly runId: number;
 }
 
+/** The run that started another, named as it was then. */
+interface CiStartedBy {
+  readonly runId: number;
+  /** Its workflow's name, and its number among that one's. */
+  readonly workflow: string;
+  readonly number: number;
+}
+
 interface RunVal extends RunRef, Repo.Versioned {
   readonly workflowId: number;
   readonly workflowPath: string;
@@ -153,6 +161,8 @@ interface RunVal extends RunRef, Repo.Versioned {
   readonly noSecrets: string | null;
   /** The reusable workflows its latest attempt calls in repositories on github.com, and the commits they were read at. */
   readonly called: readonly CiCalledFrom[];
+  /** The run that started it (`on: workflow_run`); null for any other. */
+  readonly after: CiStartedBy | null;
   readonly dispatch: CiDispatchState | null;
   /** The pulls whose head this run is for (numbers). */
   readonly pulls: readonly number[];
@@ -567,6 +577,11 @@ interface CiRunsPage extends Repo.Page<RunVal> {
 }
 
 /** A page of the repository's workflows, and how many it has. */
+/** GET /ci/workflows/jobs: the checks the default branch's workflows would make on a pull request, by name, sorted. */
+interface CiJobNames {
+  readonly names: readonly string[];
+}
+
 interface CiWorkflowsPage extends Repo.Page<WorkflowVal> {
   readonly total: number;
 }
@@ -806,6 +821,7 @@ interface CiWorkflowDispatched {
 }
 
 export type {
+  CiStartedBy as StartedBy,
   CiCancelWhy as CancelWhy,
   CiCalledFrom as CalledFrom,
   CiWait as Wait,
@@ -824,6 +840,7 @@ export type {
   CiStatusCount as StatusCount,
   CiRollup as Rollup,
   CiSuiteChecks as SuiteChecks,
+  CiJobNames as JobNames,
   CiWorkflowsPage as WorkflowsPage,
   CiRerun as Rerun,
   CiStatus as Status,
@@ -928,11 +945,24 @@ export interface VariableVal {
   readonly value: string;
   readonly createdAt: Repo.Millis;
   readonly updatedAt: Repo.Millis;
+  /** Who last changed it: kept for an environment's alone. Absent where that isn't known. */
+  readonly updatedBy?: number | undefined;
 }
 
 export interface Variables {
   readonly totalCount: number;
   readonly variables: readonly VariableVal[];
+}
+
+/** What each environment holds that holds anything, by name: names, never a value. */
+export interface EnvironmentsHeld {
+  readonly environments: readonly {
+    readonly name: string;
+    readonly secrets: readonly string[];
+    readonly variables: readonly string[];
+  }[];
+  /** There are more names than these. */
+  readonly more: boolean;
 }
 
 /** A variable's create ({name, value}) or update (either, a `name` renaming it). */

@@ -828,7 +828,12 @@ describe("gh's recorded GraphQL texts", () => {
       expect(p.errors.map((e) => e.message)).toEqual([]);
       expect(p.subrequests).toBeLessThanOrEqual(GRAPHQL_SUBREQUESTS);
       const w = world();
-      const r = await gql(w, g.query, onPin(g.query, g.variables));
+      // gh writes a repository's name into the text that looks up its id.
+      const query = g.query.replace(
+        /owner: "gwen", name: "more-\{R\}"/g,
+        `owner: "${PIN.owner}", name: "${PIN.name}"`,
+      );
+      const r = await gql(w, query, onPin(query, g.variables));
       expect(r.status).toBe(200);
       bounded(r);
       // Answered on acceptance/pin's data, with nothing refused; gh asks a login as a user and as

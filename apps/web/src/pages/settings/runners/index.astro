@@ -36,6 +36,10 @@ if (!ownersOnly && Astro.request.method === "POST") {
   else made = r.made;
 }
 const read = ownersOnly ? null : await Promise.all([runnersAndRemoved(services, owner), claudeHere(services, owner.id), listMachines(services), myOrgs(services)]);
+// What waits on a computer knows it by name (lib/format.ts computerNamedPath). Two by one name: they choose here.
+const wanted = Astro.request.method === "GET" ? Astro.url.searchParams.get("named") : null;
+const known = wanted === null || read === null ? [] : read[0].runners.filter((r) => r.name === wanted);
+if (known.length === 1) return Astro.redirect(runnersPath(null, known[0]!.id), 303);
 // Somebody looking for a computer they don't know shouldn't have to know there are other lists.
 const owned = read === null ? [] : read[3].filter((o) => o.role === "owner").map((o) => o.org);
 const named = read === null ? null : await withAdders(services, read[0], read[2].flatMap((m) => m.used.slice(0, 1).map((u) => u.agentId)));

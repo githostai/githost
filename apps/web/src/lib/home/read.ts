@@ -7,7 +7,7 @@
 // Each section's read stands alone: one that fails leaves its section saying so (githost#135), and
 // the rest of Home still shows. Only a spent subrequest budget fails the page, since that's a bug.
 //
-// Bounds, in subrequests, 22 (and 1 for a site administrator: whether a security fix is waiting) and the shell's 2: 5 first (what's ready, 3, the visit, and whose agents
+// Bounds, in subrequests, 23 (the viewer's own computers, 1, ./behind.ts, are beside the rest; and 1 for a site administrator: whether a security fix is waiting) and the shell's 2: 5 first (what's ready, 3, the visit, and whose agents
 // they answer for); then for the same owners, at most HOME_OWNERS, their
 // agents' newest words and their totals (3 and 3), beside the owners' names (1) and which of the viewer's need somebody (2); then which Projects
 // the named issues are on (at most ORDER_REPOS) and the orders shown (at most ORDERS_SHOWN), 4
@@ -20,6 +20,8 @@ import { failureLine } from "@githost/lib/failure-line";
 import * as ReadsClient from "@githost/repo/reads";
 import { lessOver } from "./answer";
 import { SubrequestBudgetExceeded } from "../budget";
+import { listRunners } from "../account/runners";
+import { behindOf, type Behind } from "./behind";
 import { agentsSaid, readsOf, type AgentSaid } from "./agents";
 import {
   goalAnswered,
@@ -33,6 +35,7 @@ import {
   leftOf,
   openedReadable,
   pushedReadable,
+  toMergeReadable,
   unaskedReadable,
   type Led,
 } from "./led";
@@ -151,6 +154,8 @@ export interface Home {
   readonly fix: string | null;
   /** The worst that a step stuck in this githost may mean to people, for a site administrator; null as `fix` is. */
   readonly stuck: StuckTold | null;
+  /** Their computers with a githost-runner nobody should stay on; null for none, or unread, or an agent. */
+  readonly behind: Behind | null;
   /** Names the agents' ids (and the rest Home read). */
   readonly who: People;
 }
@@ -182,6 +187,21 @@ function totalsOf(
   });
 }
 
+/** The viewer's computers that shouldn't stay as they are. The newest githost-runner comes with what the header reads. */
+async function readBehind(
+  s: Services,
+  viewer: string | null,
+): Promise<Behind | null> {
+  if (s.viewerId === null) return null;
+  const { runner } = await s.signInInfo();
+  if (runner === null || runner.needed === null) return null;
+  return behindOf(
+    await listRunners(s, { id: s.viewerId, login: viewer ?? "" }),
+    runner,
+    Date.now(),
+  );
+}
+
 /** Home's reads: see the bounds above. */
 export async function readHome(
   s: Services,
@@ -206,26 +226,31 @@ export async function readHome(
         Date.now(),
       ) ?? 0,
   );
-  const [ready, seen, saying, totals, needs, version] = await Promise.all([
-    orUnread(readReady(s, viewer)),
-    visit,
-    // Whose agents (1), then their words, HOME_OWNERS at most; its own failures are its `unread`.
-    teams.then((t) => agentsSaid(s, t, viewer)),
-    // And beside the words, once the visit says where "since" is, one call to each owner and their
-    // names: what they spent, and what a merge got done since.
-    Promise.all([teams, from]).then(([t, since]) =>
-      t.owners === null
-        ? t.unread
-          ? UNREAD
-          : null
-        : orUnread(totalsOf(s, t.owners, since)),
-    ),
-    teams.then((t) =>
-      t.owners === null ? (t.unread ? UNREAD : null) : orUnread(needsOf(s)),
-    ),
-    // An administrator's alone (1): whether a security fix is waiting, and whether anything is stuck.
-    admin ? orUnread(readVersion(s)) : null,
-  ]);
+  const [ready, seen, saying, totals, needs, version, behind] =
+    await Promise.all([
+      orUnread(readReady(s, viewer)),
+      visit,
+      // Whose agents (1), then their words, HOME_OWNERS at most; its own failures are its `unread`.
+      teams.then((t) => agentsSaid(s, t, viewer)),
+      // And beside the words, once the visit says where "since" is, one call to each owner and their
+      // names: what they spent, and what a merge got done since.
+      Promise.all([teams, from]).then(([t, since]) =>
+        t.owners === null
+          ? t.unread
+            ? UNREAD
+            : null
+          : orUnread(totalsOf(s, t.owners, since)),
+      ),
+      teams.then((t) =>
+        t.owners === null ? (t.unread ? UNREAD : null) : orUnread(needsOf(s)),
+      ),
+      // An administrator's alone (1): whether a security fix is waiting, and whether anything is stuck.
+      admin ? orUnread(readVersion(s)) : null,
+      // A person's alone (1): an agent has no computers.
+      teams.then((t) =>
+        t.owners === null ? null : orUnread(readBehind(s, viewer)),
+      ),
+    ]);
   const told = saying.agents;
   const named = orderRepos(told);
   const answering = (await teams).owners;
@@ -280,6 +305,7 @@ export async function readHome(
         ...saying.led.finished.map((a) => a.agentId),
         ...saying.led.sentBack.map((a) => a.agentId),
         ...saying.led.asked.map((a) => a.agentId),
+        ...saying.toMerge.flatMap((p) => [p.accountId, ...p.approvers]),
         ...saying.led.away.flatMap((c) => [
           ...c.agents,
           ...(c.name === null && c.of !== null ? [c.of] : []),
@@ -295,6 +321,8 @@ export async function readHome(
             ...(totals === null || totals === UNREAD
               ? []
               : totals.failing.repository_ids),
+            // What waits for them to merge it.
+            ...saying.toMerge.map((p) => p.repoId),
             ...told.flatMap((a) => a.said?.issue?.repoId ?? []),
             // What one that has said nothing opened: its row says so in place of words.
             ...[...saying.led.agents, ...saying.led.asked].flatMap(
@@ -345,6 +373,8 @@ export async function readHome(
         {
           leftSince: Date.now() - LEFT_SHOWN_MS,
           ids: [
+            // Whether it can be merged now is its repository's to say.
+            ...saying.toMerge.map(({ repoId, number }) => ({ repoId, number })),
             ...offers.flatMap((o) => {
               const number = mergeOf(o);
               return number === null
@@ -475,6 +505,11 @@ export async function readHome(
     needs: needing,
     waiting: waitingOf({
       led: led.map((a) => ({ ...a, login: who(a.agentId).login })),
+      toMerge: toMergeReadable(saying.toMerge, names, links).map((p) => ({
+        ...p,
+        who: who(p.accountId).login,
+        by: p.approvers.map((id) => who(id).login),
+      })),
       sentBack: new Set(sentBack.map((a) => who(a.agentId).login)),
       needs: needing === UNREAD ? null : needing,
       ready: lines,
@@ -551,6 +586,7 @@ export async function readHome(
         ? null
         : (version.newer.find((r) => r.urgent)?.version ?? null),
     stuck: version === null || version === UNREAD ? null : version.stuck,
+    behind: behind === UNREAD ? null : behind,
     who,
   };
 }

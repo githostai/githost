@@ -265,6 +265,7 @@ type RunRow = {
   readonly approvedAt: number | null;
   readonly noSecrets: string | null;
   readonly called: string;
+  readonly after: string | null;
   readonly pulls: string;
   readonly version: number;
   readonly createdAt: number;
@@ -285,7 +286,7 @@ const RUN_COLUMNS =
   "r.canceled_why AS canceledWhy, r.canceled_by_id AS canceledById, " +
   "r.canceled_by_owner_id AS canceledByOwnerId, r.canceled_for_run AS canceledForRun, " +
   "r.approved_by_id AS approvedById, r.approved_by_owner_id AS approvedByOwnerId, " +
-  "r.approved_at AS approvedAt, r.no_secrets AS noSecrets, r.called AS called, r.pulls AS pulls, r.version AS version, r.created_at AS createdAt, " +
+  "r.approved_at AS approvedAt, r.no_secrets AS noSecrets, r.called AS called, r.after AS after, r.pulls AS pulls, r.version AS version, r.created_at AS createdAt, " +
   "r.updated_at AS updatedAt, r.started_at AS startedAt";
 
 const RUN_FROM =
@@ -357,6 +358,7 @@ function fromRunRow(repoId: number, r: RunRow): Ci.RunVal {
         readonly here?: boolean;
       })[]
     ).map((c) => ({ ...c, here: c.here === true })),
+    after: r.after === null ? null : (JSON.parse(r.after) as Ci.StartedBy),
     // A single run's read fills it (selectRun).
     dispatch: null,
     pulls: numbers(r.pulls),
@@ -382,6 +384,30 @@ interface RunInsert {
   /** Its dispatch's. */
   readonly act: Acts.Id;
   readonly noSecrets: Ci.RunVal["noSecrets"];
+  /** The run that started it (workflow_run), and whether that one ran somebody else's code. */
+  readonly after?: AfterRun | undefined;
+}
+
+/** What's kept of the run that started another (0051-workflow-run). */
+interface AfterRun extends Ci.StartedBy {
+  readonly foreign: boolean;
+}
+
+/** Run `runId` as one it starts names it; undefined for a run not here. */
+function selectNamed(
+  sql: SqlStorage,
+  runId: number,
+  foreign: boolean,
+): AfterRun | undefined {
+  const row = sql
+    .exec<{ workflow: string; number: number }>(
+      "SELECT w.name AS workflow, r.run_number AS number" +
+        RUN_FROM +
+        " WHERE r.run_id = ?",
+      runId,
+    )
+    .toArray()[0];
+  return row === undefined ? undefined : { runId, ...row, foreign };
 }
 
 /** The act that set run `runId`'s latest attempt going; nobody's for a run not here. */
@@ -395,13 +421,14 @@ function selectAct(sql: SqlStorage, runId: number): Acts.Id {
 
 /**
  * Whose act what run `runId` does is, for the mods: whoever set it going's, and a
- * stranger's for a run of a fork's code, whoever started it.
+ * stranger's for a run of a fork's code, whoever started it, and for any that one started.
  */
 function selectBy(sql: SqlStorage, repoId: number, runId: number): Events.By {
   const row = sql
     .exec<{ act: number; fork: number }>(
       "SELECT act, event = 'pull_request' AND EXISTS (SELECT 1 FROM pulls p " +
-        "WHERE p.number = json_extract(r.pulls, '$[0]') AND p.head_repo_id <> ?) AS fork " +
+        "WHERE p.number = json_extract(r.pulls, '$[0]') AND p.head_repo_id <> ?) " +
+        "OR COALESCE(json_extract(r.after, '$.foreign'), 0) = 1 AS fork " +
         "FROM ci_runs r WHERE run_id = ?",
       repoId,
       runId,
@@ -413,6 +440,18 @@ function selectBy(sql: SqlStorage, repoId: number, runId: number): Events.By {
     (a) => Acts.standingOf(a) === "stranger",
   );
   return { act: row.act, foreign: row.fork === 1 || stranger };
+}
+
+/** Whether an issue, or a comment on one, started run `runId`: its title is the issue's. */
+function isOfIssue(sql: SqlStorage, runId: number): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM ci_runs WHERE run_id = ? AND issue IS NOT NULL",
+        runId,
+      )
+      .toArray().length > 0
+  );
 }
 
 /** Whether an issue started run `runId` and is deleted: its event isn't given to anything new. */
@@ -462,9 +501,9 @@ function insertRun(
     .exec<{ runId: number }>(
       "INSERT INTO ci_runs (workflow_id, run_number, title, event, head_oid, head_branch, actor_id, " +
         "actor_owner_id, triggering_actor_id, triggering_actor_owner_id, status, suite_id, pulls, created_at, " +
-        "updated_at, started_at, act, no_secrets, issue) VALUES (?1, (SELECT MAX(w.deleted_number, " +
+        "updated_at, started_at, act, no_secrets, issue, after) VALUES (?1, (SELECT MAX(w.deleted_number, " +
         "COALESCE((SELECT MAX(run_number) FROM ci_runs WHERE workflow_id = ?1), 0)) + 1 " +
-        "FROM ci_workflows w WHERE w.workflow_id = ?1), ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13, ?13, ?14, ?15, ?16) " +
+        "FROM ci_workflows w WHERE w.workflow_id = ?1), ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13, ?13, ?14, ?15, ?16, ?17) " +
         "RETURNING run_id AS runId",
       run.workflowId,
       run.title,
@@ -482,6 +521,7 @@ function insertRun(
       run.act,
       run.noSecrets,
       run.issue ?? null,
+      run.after === undefined ? null : JSON.stringify(run.after),
     )
     .one();
   sql.exec(
@@ -849,11 +889,12 @@ function selectJob(
 
 /**
  * Whose a running job's attempt is, and when they set it going: who it acts for (can()). That's when
- * the dispatch was made, which may have waited long before its run was.
+ * the dispatch was made, which may have waited long before its run was. A run that another one started (workflow_run)
+ * was set going when that one was, by whoever set that one going, until somebody runs it again themselves.
  */
 interface LiveJob {
-  /** What started its run, in GitHub's names: `schedule` goes on after its agent retires. */
-  readonly event: string;
+  /** A schedule started its run, or the first of the runs that led to it: it goes on after its agent retires. */
+  readonly scheduled: boolean;
   readonly triggeringActor: Repo.Actor;
   readonly setGoingAt: number;
 }
@@ -872,15 +913,17 @@ function jobLive(
 ): LiveJob | undefined {
   const row = sql
     .exec<{
-      event: string;
+      scheduled: number;
       id: number;
       ownerId: number | null;
       setGoingAt: number;
     }>(
-      "SELECT r.event AS event, r.triggering_actor_id AS id, r.triggering_actor_owner_id AS ownerId, " +
-        "COALESCE((SELECT d.created_at FROM ci_registrations g JOIN ci_dispatches d " +
-        "ON d.dispatch_id = g.dispatch_id WHERE g.run_id = r.run_id AND g.attempt = r.attempt), " +
+      "SELECT r.event = 'schedule' OR COALESCE(json_extract(d.body, '$.after.scheduled'), 0) = 1 AS scheduled, " +
+        "r.triggering_actor_id AS id, r.triggering_actor_owner_id AS ownerId, " +
+        "COALESCE(CASE WHEN d.rerun_of IS NULL THEN json_extract(d.body, '$.after.setGoingAt') END, d.created_at, " +
         "r.started_at) AS setGoingAt FROM ci_checks c JOIN ci_runs r ON r.run_id = c.run_id " +
+        "LEFT JOIN ci_dispatches d ON d.dispatch_id = (SELECT g.dispatch_id FROM ci_registrations g " +
+        "WHERE g.run_id = r.run_id AND g.attempt = r.attempt ORDER BY g.created_at LIMIT 1) " +
         "WHERE c.check_id = ? AND c.kind = 'job' AND c.run_id = ? AND c.attempt = ? " +
         "AND r.attempt = ? AND c.status != 'completed' AND r.status != 'completed'",
       job,
@@ -892,7 +935,7 @@ function jobLive(
   return row === undefined
     ? undefined
     : {
-        event: row.event,
+        scheduled: row.scheduled !== 0,
         triggeringActor: { accountId: row.id, ownerId: row.ownerId },
         setGoingAt: row.setGoingAt,
       };
@@ -1303,6 +1346,8 @@ function setApproved(
 }
 
 export {
+  isOfIssue,
+  selectNamed,
   asksAt,
   forgetIssue,
   isIssueDeleted,

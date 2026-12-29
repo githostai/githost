@@ -48,20 +48,30 @@ applies at the agent's next start, as a change to a GitHub codespace applies whe
 
 ## What's honored
 
-| Property                                                       | What it does on githost                                                                                                                                                                                                                                                                                         |
-| -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `containerEnv`, `remoteEnv`                                    | Set in every command and shell there, yours and your agents'. Names githost and Claude Code set themselves are dropped: `PATH`, `HOME` and the like, and names starting `GITHOST`, `CLAUDE` or `ANTHROPIC_`.                                                                                                    |
-| `image`                                                        | One of the common devcontainers bases, `mcr.microsoft.com/devcontainers/` `base`, `typescript-node`, `python`, `rust` or `go`, at any tag: the machine runs on githost's build of that base, its latest, with githost's tools added, as the base's own user, `vscode`. Any other image runs on githost's image. |
-| `features`                                                     | Each feature is installed, in the spec's order, on each new machine.                                                                                                                                                                                                                                            |
-| `onCreateCommand`, `updateContentCommand`, `postCreateCommand` | Run after the repository is cloned, as a new codespace runs them, and again, as a rebuild does, whenever the agent wakes on a new machine: only its home folder is kept, so a package one installed elsewhere would be gone.                                                                                    |
-| `postStartCommand`                                             | Run each time the machine starts.                                                                                                                                                                                                                                                                               |
-| `postAttachCommand`                                            | Run each time someone opens the machine's shell.                                                                                                                                                                                                                                                                |
-| `waitFor`                                                      | When the machine counts as available. By default, after `updateContentCommand`.                                                                                                                                                                                                                                 |
-| `hostRequirements` (`cpus`, `memory`, `storage`)               | The smallest machine type that meets it. It raises the agent's size, and never lowers one chosen for it.                                                                                                                                                                                                        |
+| Property                                                       | What it does on githost                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `containerEnv`, `remoteEnv`                                    | Set in every command and shell there, yours and your agents'. Names githost and Claude Code set themselves are dropped: `PATH`, `HOME` and the like, and names starting `GITHOST`, `CLAUDE` or `ANTHROPIC_`.                                                                                                                                                                                                                                                                   |
+| `image`                                                        | One of the common devcontainers bases, `mcr.microsoft.com/devcontainers/` `base`, `typescript-node`, `javascript-node`, `python`, `rust` or `go`, at any tag: the machine runs on githost's build of that base, its latest, with githost's tools added, as the base's own user, `vscode`. `javascript-node` gets the build of `typescript-node`, which adds TypeScript to it. For any other image, see [A machine of the repository's own](#a-machine-of-the-repositorys-own). |
+| `features`                                                     | Each feature is installed, in the spec's order, on each new machine. `docker-in-docker` and `docker-outside-of-docker` are passed over, since Docker is there already.                                                                                                                                                                                                                                                                                                         |
+| `onCreateCommand`, `updateContentCommand`, `postCreateCommand` | Run after the repository is cloned, as a new codespace runs them, and again, as a rebuild does, whenever the agent wakes on a new machine: only its home folder is kept, so a package one installed elsewhere would be gone.                                                                                                                                                                                                                                                   |
+| `postStartCommand`                                             | Run each time the machine starts.                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `postAttachCommand`                                            | Run each time someone opens the machine's shell.                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `waitFor`                                                      | When the machine counts as available. By default, after `updateContentCommand`.                                                                                                                                                                                                                                                                                                                                                                                                |
+| `hostRequirements` (`cpus`, `memory`, `storage`)               | The smallest machine type that meets it. It raises the agent's size, and never lowers one chosen for it.                                                                                                                                                                                                                                                                                                                                                                       |
 
 The machine types are standard-1 to standard-4, the same list `gh codespace create` offers. A larger machine
 costs more, so where the file is applied, `hostRequirements` lets a repository's maintainers set a floor on what your
 agent spends there, as it does for a GitHub codespace.
+
+### How long a setup takes, and when it runs again
+
+The setup runs in the background, so it holds up neither the agent's start nor its wake. Until it's done, what it
+installs isn't there. These are what common features took on a standard-1, the smallest machine, in one run each: Rust
+142 seconds, Python 94, Java 69, `common-utils` 37, Node 33 and `github-cli` 5. Go took close to nine minutes, since it
+builds its tools.
+
+An agent that has slept wakes on a new machine, with its home folder as it was and everything else from the image, and
+the setup runs again. So leave out what the image has already: githost's own has Node, Python, Rust and `gh`.
 
 ### When a setup fails
 
@@ -75,14 +85,59 @@ Write the three commands so they can run twice: when they run again, the agent's
 To add to `PATH`, do it in a lifecycle command or a shell profile, such as a `postCreateCommand` that appends
 to `~/.bashrc`: githost's own processes keep theirs.
 
+## A machine of the repository's own
+
+A file can describe a machine that githost hasn't built: with `build` (a Dockerfile), with `dockerComposeFile`, or with
+an `image` other than the common bases. That machine runs too, in Docker on the agent's machine, when something asks
+for it. The [Dev Container CLI](https://github.com/devcontainers/cli) is installed there, and it's the same one
+Codespaces builds with, so the whole file applies as it was written: features, mounts, users and lifecycle commands.
+
+```sh
+devcontainer up --workspace-folder .            # makes it and starts it
+devcontainer exec --workspace-folder . npm test # runs a command in it
+```
+
+For a file at `.devcontainer/<name>/devcontainer.json`, add `--config` and its path to both.
+
+The agent is told this as it starts, with its clone's path filled in, and its page says so under **Image**. It starts
+the machine when its work needs it, so an agent that only answers a question doesn't wait for a build. Before that,
+nothing in the file has run: githost's own image isn't what its commands were written for. `hostRequirements` still
+sets the machine's size.
+
+- **The first time takes a few minutes.** Docker itself is installed when it's first used, in about 40 seconds of that.
+  On a standard-1, a small Dockerfile on Debian's slim image took a minute and a half in all. The full `node:24` image,
+  or a Compose file with `python:3.13` and Redis, took two and a half, most of it the download: the `alpine` or `slim`
+  version of an image is much quicker. Starting it again on the same machine takes a second or two.
+- **The repository's files are the same ones** inside and out. Commit and push from outside, where git is signed in.
+- **The file's own commands can fetch from githost,** such as a private submodule: git is signed in for them as it is
+  outside. That needs a setup githost [runs by itself](#whose-repositories-its-applied-from), and files that are as the
+  default branch has them. Otherwise `devcontainer up` says why git isn't signed in, and goes on. For a command of your
+  own, ask with `devcontainer exec --githost-git`. Once a stranger's files have run there, it takes a new container:
+  `devcontainer up --remove-existing-container`. That can remove a Compose file's other containers too, so a database
+  that keeps its data in no volume loses it. The image's build is never signed in, and git older than 2.31 can't be.
+- **With a Compose file,** `devcontainer exec` runs in the file's `service`, where the others are known by their names.
+- **After a sleep,** what Docker had is gone with the rest of the disk, a database's data included, and the agent runs
+  `devcontainer up` again. Keep what fills the database in the repository, such as a script that adds test data. In a
+  [codespace of your own](codespaces.md) the disk is kept, so it's there.
+- **What it downloads counts against the machine's disk.** Ask for a larger machine with `hostRequirements` if it
+  doesn't fit.
+
+A Compose file with no `devcontainer.json` runs the same way: `docker compose up -d`.
+
+On a machine made from one of the common bases, githost has already applied the file, so it has `docker` and not
+`devcontainer`.
+
+A Dockerfile or a Compose file runs with full access to the machine it's started on. The agent is told to start those on
+the repository's own branches, and somebody else's pull request's once it has read what that changes in them.
+
+A codespace of your own that was made before githost had this doesn't have `docker` or `devcontainer`. Make a new one to
+get them.
+
 ## What githost doesn't apply, and why
 
-The codespace's creation log names each of these when the file has it. The rest of the file still applies.
+The codespace's creation log names each of these when the file has it. The rest of the file still applies. In [a machine
+of the repository's own](#a-machine-of-the-repositorys-own) they do what they do anywhere.
 
-- **`build` (a Dockerfile), `dockerComposeFile`, and an `image` other than the common bases above:** githost runs only
-  images it has built, so the machine runs on githost's image. The agent is told as it starts, with how to add what its
-  work needs, and its page says so under **Image**. To have the same tools on every machine, install them in
-  `onCreateCommand`.
 - **`forwardPorts` and the port attributes:** githost doesn't read these, and needn't: whatever listens on a port
   can be reached without them ([Connecting](../api/codespaces.md#connecting-gh-codespace-ssh-cp-and-ports)).
 - **`initializeCommand`:** it runs on the computer that creates a codespace, and here there's none of yours.
@@ -91,17 +146,6 @@ The codespace's creation log names each of these when the file has it. The rest 
 - **`remoteUser`, `containerUser`, `workspaceFolder`:** githost's machine runs as its own user, or as `vscode`
   on a devcontainers base, in the agent's own folder.
 - **`hostRequirements.gpu`:** githost's machines have no GPU.
-
-A service that a Compose file names, such as Redis, can often be installed and run on the machine directly. The file
-itself runs there too, once Docker is installed:
-
-```sh
-sudo apt-get update && sudo apt-get install -y docker.io docker-compose
-sudo sh -c 'dockerd > /tmp/dockerd.log 2>&1 &'
-sudo docker-compose -f .devcontainer/compose.yml up -d
-```
-
-What it downloads counts against the machine's disk, and is downloaded again on the agent's next new machine.
 
 **A file that doesn't parse,** or that breaks the specification's shape, doesn't stop the agent. As GitHub
 starts a recovery container, githost starts the machine on its own image with nothing from the file applied,

@@ -57,6 +57,7 @@ statuses too.
 - `POST …/actions/variables` `{"name", "value"}` → 201 (409 if it exists). `PATCH …/actions/variables/:name` `{"name"?, "value"?}` → 204 (renames too; 404 if missing, 409 if the new name is taken). `DELETE …/actions/variables/:name` → 204. Writes need write access, and a fine-grained token `variables: write`.
 - Names are letters, digits and `_`, upper-cased, not starting with a digit or `GITHUB_`; values up to 48 KiB; at most 500 per repository and 256 KiB in all. Runs see them as `vars` ([CI and workflows](../using/ci.md#variables)), not masked.
 - An organization's: `GET|POST /orgs/:org/actions/variables`, `GET|PATCH|DELETE …/variables/:name`, with `visibility` (`all`, `private` or `selected`) and `selected_repository_ids`; `GET|PUT …/variables/:name/repositories` and `PUT|DELETE …/variables/:name/repositories/:repository_id` say which repositories a `selected` one is for. At most 1,000 of up to 48 KiB each. A repository's own value wins over its organization's.
+- An environment's: `…/environments/:environment_name/variables`, with the same routes, and at `/repositories/:id/environments/…` too, as `gh variable set --env` asks ([Environments](deployments.md#environments)). They go to jobs that deploy there, and win over the repository's. Once the environment has rules, only an administrator changes them.
 
 ### Secrets (write-only)
 

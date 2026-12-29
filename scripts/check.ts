@@ -32,14 +32,16 @@
 // What it can't see: a test that reaches a changed route over HTTP and neither imports it nor quotes it, and the suites
 // that serve githost, though it names one that quotes a removed sentence, and at its end each one the change edits. Every suite runs on main (`gate.ts --all`), which finds those; a red there is fixed on main.
 // --list says what would run. --no-tests runs no test at all, guards included: whoever asks chose their own, and
-// main's run has the rest. For a migration it says which guards to run by hand. --types checks the types and
-// nothing else, .astro files aside: what a merge of main into a checked change can break. --quick is the steps that take seconds.
+// main's run has the rest. For a migration it says which guards to run by hand. --types checks the types,
+// .astro files aside, and runs the tests that only read source: what a merge of main into a checked change, or a last line
+// added after its check, can break (a page's :global( landed so, 2026-12-29). --quick is the steps that take seconds.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, globSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   bearing,
   callersOf,
+  imageSuites,
   importersOf,
   pagesReached,
   unrun,
@@ -66,6 +68,17 @@ const leftOut = (files: readonly string[]): string => {
     ? ""
     : `not run: ${not.join(", ")}, which this change edits. Run ${not.length === 1 ? "it" : "them"} before you land: docs/contributing/checks.md, "What it can't see"`;
 };
+/**
+ * An image's own tests that this check doesn't run, and how to. The runner's take 6 to 8 minutes, so a check on GitHub's
+ * machines runs them on a second one beside the rest; the agents' image takes about 20 (2026-12-28, #288).
+ */
+const imagesLeft = (files: readonly string[], ran: boolean): string[] =>
+  imageSuites(files)
+    .filter((s) => !(ran && s === "job-image"))
+    .map((s) => {
+      const run = `node scripts/gate.ts --only ${s}`;
+      return `not run: the tests in ${s === "codespace" ? "the agents'" : "the runner's"} image, which this change reaches. They run only on GitHub's machines, so before you land: ${existsSync(away) ? `node ${away} -- "${run}"` : run}`;
+    });
 const cargoHome = process.env.CARGO_HOME ?? "";
 const away = join(cargoHome, "..", "away.ts");
 // The types alone stay here: a landing looks at them again each time main moves, and a machine there takes minutes to start.
@@ -108,7 +121,15 @@ if (
   // That machine is told which files changed and has no base to read the change itself against.
   const quoted = quoting(root, base);
   const there = `GATE_QUOTED='${quoted.join(",")}' node scripts/check.ts${args.includes("--no-tests") ? " --no-tests" : ""}`;
-  const run = spawn(process.execPath, [away, "--", there], {
+  const its = changedFiles(root, base) ?? [];
+  const image =
+    !args.includes("--no-tests") && imageSuites(its).includes("job-image");
+  if (image)
+    console.log(
+      "check: this reaches the runner's image, so its own tests run too, on a second machine: 6 to 8 minutes.",
+    );
+  const beside = image ? ["node scripts/gate.ts --only job-image"] : [];
+  const run = spawn(process.execPath, [away, "--", there, ...beside], {
     cwd: root,
     stdio: "inherit",
   });
@@ -123,9 +144,9 @@ if (
     run.on("close", (c) => done(c ?? 1));
   });
   // That machine said it too, in a log nobody opens after "all 1 passed".
-  const its = changedFiles(root, base) ?? [];
   const left = leftOut(its);
   if (left !== "") console.log(`check: ${left}`);
+  for (const line of imagesLeft(its, image)) console.log(`check: ${line}`);
   for (const line of migrationsSaid(root, its)) console.log(`check: ${line}`);
   process.exit(code);
 }
@@ -425,6 +446,8 @@ const inWorkerd = (dir: string, file: string): boolean => {
 const READS = [
   "apps/web/test/custom-properties.test.ts",
   "apps/web/test/global-reach.test.ts",
+  "apps/web/test/no-capture.test.ts",
+  "apps/web/test/routes.test.ts",
   "apps/web/test/spacing.test.ts",
   "tests/build/pages-asked.test.ts",
 ].filter((t) => chosen.has(t));
@@ -552,7 +575,7 @@ if (
 // (2026-12-20). The whole check has it, and main's run of every suite.
 const soon = steps.filter((s) => s.name !== "types-pages");
 const wanted = args.includes("--types")
-  ? soon.filter((s) => /^(?:astro-)?types/.test(s.name))
+  ? soon.filter((s) => /^(?:(?:astro-)?types|reads)/.test(s.name))
   : args.includes("--quick")
     ? soon.filter((s) =>
         /^(?:scans|format|lint|astro-types|answers|reads|types)/.test(s.name),
@@ -585,8 +608,14 @@ if (args.includes("--list")) {
   process.exit(0);
 }
 
-// One at a time, each saying how long it took; a failure doesn't hide the next one's.
+// One at a time, each saying how long it took; a failure doesn't hide the next one's, though the tests wait for the steps before them (SOON).
 const failed: string[] = [];
+/**
+ * The steps before the tests. One of them failed is a change to check again whatever the tests say, so the tests don't start:
+ * four checks in a day held a page's type error, found in seconds, for the 11 to 20 minutes the rest took (2026-12-29, #288).
+ */
+const SOON = /^(?:scans|format|lint|astro-types|answers|mod-types|reads|types)/;
+let stoppedAt: string | undefined;
 let current: ReturnType<typeof spawn> | undefined;
 for (const [signal, code] of [
   ["SIGINT", 130],
@@ -599,6 +628,10 @@ for (const [signal, code] of [
   });
 const began = performance.now();
 for (const { name, cmd } of wanted) {
+  if (failed.length > 0 && !SOON.test(name)) {
+    stoppedAt = name;
+    break;
+  }
   const t = performance.now();
   console.log(`\n== ${name}`);
   const ok = await new Promise<boolean>((done) => {
@@ -620,7 +653,9 @@ for (const { name, cmd } of wanted) {
 }
 // A part that passed never reads as the whole check: --quick's line stands in a log while the tests are still to come.
 const passed = args.includes("--types")
-  ? "the types passed, and nothing else has run"
+  ? READS.length > 0
+    ? "the types and the tests that only read source passed, and nothing else has run"
+    : "the types passed, and nothing else has run"
   : args.includes("--quick")
     ? "the quick steps passed, and the rest of the tests are still to run"
     : noTests
@@ -631,8 +666,13 @@ const left =
     ? ""
     : leftOut(files);
 console.log(
-  `\ncheck: ${failed.length === 0 ? passed : `FAILED: ${failed.join(", ")}`} in ${((performance.now() - began) / 1000).toFixed(0)} s${left === "" ? "" : `; ${left}`}`,
+  `\ncheck: ${failed.length === 0 ? passed : `FAILED: ${failed.join(", ")}`} in ${((performance.now() - began) / 1000).toFixed(0)} s${stoppedAt === undefined ? "" : `; stopped before "${stoppedAt}", so the tests haven't run`}${left === "" ? "" : `; ${left}`}`,
 );
-if (!args.includes("--quick"))
+if (!args.includes("--quick")) {
   for (const line of migrations) console.log(`check: ${line}`);
+  // On GitHub's machine, whoever asked for it says this where its author reads.
+  if (!args.includes("--types") && process.env.GITHUB_ACTIONS !== "true")
+    for (const line of imagesLeft(changed, false))
+      console.log(`check: ${line}`);
+}
 process.exit(failed.length === 0 ? 0 : 1);

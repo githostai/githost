@@ -43,7 +43,10 @@ import { CODESPACES_CLAUDE_ROUTES } from "./codespaces/codespaces-claude-routes.
 import { ORG_VARIABLES_ROUTES } from "./org-variables/org-variables-routes.ts";
 import * as Keys from "./keys/keys.ts";
 import { KEYS_ROUTES, REPO_KEYS_ROUTES } from "./keys/keys-routes.ts";
-import { GITHUB_IMPORT_ROUTES } from "./github-import/github-import-routes.ts";
+import {
+  GITHUB_IMPORT_ROUTES,
+  GITHUB_LOOK_ROUTES,
+} from "./github-import/github-import-routes.ts";
 import { MIRROR_ROUTES } from "./mirror/mirror-routes.ts";
 import { SEARCH_ROUTES } from "./search/search-routes.ts";
 import { NETWORK_ROUTES } from "./network/network-routes.ts";
@@ -148,6 +151,7 @@ const SERVICE_ROUTES: readonly Route[] = [
   ...CODE_SERVICE_ROUTES,
   ...CI_SERVICE_ROUTES,
   ...FORKS_SERVICE_ROUTES,
+  ...GITHUB_LOOK_ROUTES,
 ];
 
 /**

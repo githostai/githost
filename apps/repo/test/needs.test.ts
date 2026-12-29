@@ -775,6 +775,36 @@ describe("how a person's agents stand", () => {
     expect(await group(ADA)).toEqual([]);
   });
 
+  it("says why one that was started can't start yet, and since when (githost#1194)", async () => {
+    await made(ORG, LEAD, ADA);
+    await say(
+      ORG,
+      LEAD,
+      run({
+        state: "none",
+        since: null,
+        session: null,
+        waits: false,
+        trying: { cause: "no-way-to-run", since: 70, until: null },
+      }),
+    );
+    const { standings } = await told(ADA);
+    expect(standings[0]?.groups).toMatchObject([
+      {
+        need: "stuck",
+        cause: "no-way-to-run",
+        count: 1,
+        since: 70,
+        lead: null,
+      },
+    ]);
+    expect(standings[0]?.agents).toMatchObject([
+      { agentId: LEAD, why: "no-way-to-run", since: 70 },
+    ]);
+    await say(ORG, LEAD, run({ state: "running" }));
+    expect((await told(ADA)).standings.flatMap((s) => s.groups)).toEqual([]);
+  });
+
   it("groups those that wait by their lead, and never has more groups than a telling may", () => {
     const of = (n: number, over: Partial<Needs.Group>): Needs.Group[] =>
       Array.from({ length: n }, (_, i) => ({
@@ -1576,6 +1606,30 @@ describe("the agents at work on a goal an agent set", () => {
           what: { account: WORKER, repoId: null, thing: null },
         },
       ],
+    });
+    // Whatever it has reported since, to a person too, that work is still what it waits for (githost#1161).
+    const wrote = (asks: 0 | 1) =>
+      within(ORG, ({ storage }) => {
+        storage.sql.exec(
+          "INSERT INTO timeline_message (message_id, account_id, direction, other_id, at, from_id, from_kind, to_id, to_kind, text, asks) " +
+            "VALUES (?, ?, 'sent', ?, ?, ?, 'agent', ?, 'user', 'All three have started.', ?)",
+          "m" + String(asks),
+          LEAD,
+          ADA,
+          now,
+          LEAD,
+          ADA,
+          asks,
+        );
+      });
+    await wrote(0);
+    expect(await waiting()).toMatchObject({
+      waiting: [{ on: "message" }, { on: "agent" }],
+    });
+    // A question is a wait of its own.
+    await wrote(1);
+    expect(await waiting()).toMatchObject({
+      waiting: [{ on: "message", asks: true }],
     });
   });
 

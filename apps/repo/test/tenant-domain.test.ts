@@ -15011,17 +15011,22 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect(asks(await answer())).toEqual([]);
 
     // A word that asks nothing of an agent it leads is no wait: its thanks to a person is left, or nothing (githost#1161).
-    // A question to that agent is one.
-    const led = (by: number | null): Promise<unknown> =>
+    // A question to that agent is one, and so is any word to one that never had a goal: nothing else follows its work
+    // (githost#1198).
+    const led = (
+      by: number | null,
+      goal: "done" | null = null,
+    ): Promise<unknown> =>
       runInDurableObject(
         env.TenantDomain.getByName(home),
         (_d: TenantDomain, state: DurableObjectState) =>
           state.storage.sql
             .exec(
-              "INSERT INTO agent_listing (account_id, login, name, path, creator_id, changed_at) VALUES (?, 'x/helper', '', '/1/', ?, 1) " +
-                "ON CONFLICT (account_id) DO UPDATE SET creator_id = excluded.creator_id",
+              "INSERT INTO agent_listing (account_id, login, name, path, creator_id, goal_state, changed_at) VALUES (?, 'x/helper', '', '/1/', ?, ?, 1) " +
+                "ON CONFLICT (account_id) DO UPDATE SET creator_id = excluded.creator_id, goal_state = excluded.goal_state",
               A.orgAgent,
               by,
+              goal,
             )
             .toArray(),
       );
@@ -15029,6 +15034,8 @@ describe("the feed and reviews, as a reader sees them", () => {
     await tell(wrote("agent", 19, [A.person], hours(0.0501)));
     expect(asks(await answer())).toHaveLength(2);
     await led(A.agent);
+    expect(asks(await answer())).toHaveLength(2);
+    await led(A.agent, "done");
     expect(asks(await answer())).toEqual([[A.person, false]]);
     await say("led2", hours(0.05005), true, "orgAgent", true);
     expect(asks(await answer())).toHaveLength(2);
@@ -20650,7 +20657,13 @@ describe("the feed and reviews, as a reader sees them", () => {
             is: "not-started",
             since: null,
             cause: null,
+            need: null,
+            until: null,
+            waits: null,
+            teamWorks: null,
+            unread: false,
             forYou: false,
+            madeByYou: false,
           },
           asks: null,
           said: null,
@@ -20688,7 +20701,13 @@ describe("the feed and reviews, as a reader sees them", () => {
             is: "goes-on",
             since: 1,
             cause: "no-place",
+            need: "waits",
+            until: null,
+            waits: null,
+            teamWorks: null,
+            unread: false,
             forYou: false,
+            madeByYou: false,
           },
           asks: null,
           said: null,

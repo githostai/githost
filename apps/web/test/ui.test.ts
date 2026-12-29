@@ -34,6 +34,7 @@ import {
   mockAuth,
 } from "./mock/auth-worker.ts";
 import { mockRepo, seedDirectory } from "./mock/repo-worker.ts";
+import { CONNECTED, gotOut, OPEN_IN_WEBKIT, unheld } from "./page-wall.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const app = join(here, "..");
@@ -340,6 +341,7 @@ const SIGN_IN: Service.SignInInfo = {
   providers: [],
   claimOpen: false,
   machines: true,
+  runner: null,
   // A host with plans, billing and machines, as githost's own is: Settings lists Billing.
   plans: [
     {
@@ -482,10 +484,11 @@ void describe("server rendering", () => {
     const html = await res.text();
     // identify, the unread count; what's ready for her (her Inbox, her computers' questions in it), when she was last caught up, whose
     // agents she answers for; each owner's words and totals, and the owners' names (lib/home/read.ts);
-    // the people named; the titles of what their goals name, in one (githost#157). Fixed, however many agents or pull
+    // the people named; the titles of what their goals name, in one (githost#157); her computers, since the newest
+    // githost-runner is one nobody should stay behind (githost#1177). Fixed, however many agents, computers or pull
     // requests: well inside web's budget.
     const used = Number(res.headers.get("x-githost-web-subrequests"));
-    assert.ok(used > 0 && used <= 18, `Home made ${String(used)} subrequests`);
+    assert.ok(used > 0 && used <= 19, `Home made ${String(used)} subrequests`);
     const section = (id: string) =>
       html.split(`id="${id}"`)[1]?.split("</section>")[0] ?? "";
     // No issue her agents are on is in a Project, so the goals of those she leads come after what
@@ -4037,6 +4040,37 @@ void describe("server rendering", () => {
     assert.equal(gone.status, 404);
   });
 
+  void test("a page a browser fetches before it's opened marks nothing read and begins no visit (#1190)", async () => {
+    const ask = (path: string, purpose?: string, cookie = SESSION) =>
+      fetch(base + path, {
+        headers: {
+          ...(cookie === "" ? {} : { cookie: `githost_session=${cookie}` }),
+          ...(purpose === undefined ? {} : { "sec-purpose": purpose }),
+          "sec-fetch-dest": "document",
+        },
+        redirect: "manual",
+      });
+    for (const purpose of ["prefetch", "prefetch;prerender"])
+      for (const path of ["/", "/notifications/42", "/notifications/41"]) {
+        const early = await ask(path, purpose);
+        // An error is what makes the browser throw it away; nothing of theirs is in it, and nothing was asked for.
+        assert.equal(early.status, 403, `${path} ${purpose}`);
+        assert.equal(await early.text(), "Not before it's opened.");
+        assert.equal(early.headers.get("location"), null);
+        assert.match(early.headers.get("cache-control") ?? "", /no-store/);
+        assert.ok(
+          Number(early.headers.get("x-githost-web-subrequests")) <= 2,
+          `${path} asked ${String(early.headers.get("x-githost-web-subrequests"))}`,
+        );
+      }
+    assert.equal((await ask("/")).status, 200);
+    assert.equal((await ask("/notifications/42")).status, 200);
+    assert.equal((await ask("/notifications/41")).status, 303);
+    // A stranger's front page begins no visit, and a page that only reads is anybody's to have ready.
+    assert.equal((await ask("/", "prefetch", "")).status, 200);
+    assert.equal((await ask("/notifications", "prefetch")).status, 200);
+  });
+
   void test("a message from an agent shows what you've sent it since, from its timeline (program#185)", async () => {
     const res = await fetch(`${base}/notifications/45`, {
       headers: { cookie: `githost_session=${SESSION}` },
@@ -4450,6 +4484,10 @@ void describe("server rendering", () => {
     assert.match(beyond, /Past the page/);
     assert.match(beyond, /href="\/acceptance\/atlas\/actions\/runs\/11"/);
     const run = await (await get("/acceptance/atlas/actions/runs/11")).text();
+    assert.match(
+      run,
+      /Started by<\/dt><dd[^>]*><a href="\/acceptance\/atlas\/actions\/runs\/12"[^>]*>Tests run 5<\/a>/,
+    );
     assert.match(run, /href="\/acceptance\/atlas\/actions\/jobs\/22"/);
     assert.match(run, /failed at Run tests/);
     // Its artifacts: a kept one downloads, an expired one is only named.
@@ -4979,10 +5017,21 @@ void describe("server rendering", () => {
     const ran = await asked(ours);
     assert.equal(ran.status, 200);
     assert.equal(ran.headers.get("content-type"), "text/html; charset=utf-8");
-    assert.match(
-      ran.headers.get("content-security-policy") ?? "",
-      /^sandbox allow-scripts allow-forms; default-src 'none';.*frame-ancestors 'self'$/,
+    // Word for word, both of them: a word more is a way out, and a change here is one to try test/page-wall.ts on.
+    assert.equal(
+      ran.headers.get("content-security-policy"),
+      "sandbox allow-scripts allow-forms; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; " +
+        "img-src data: blob:; font-src data: blob:; media-src data: blob:; form-action 'none'; frame-src 'none'; " +
+        "base-uri 'none'; frame-ancestors 'self'",
     );
+    const copy = await asked(ours, frame + "&copy=1");
+    assert.equal(
+      copy.headers.get("content-security-policy"),
+      "sandbox allow-same-origin allow-modals; default-src 'none'; style-src 'unsafe-inline'; img-src data:; " +
+        "font-src data:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'",
+    );
+    for (const answer of [ran, copy])
+      assert.equal(answer.headers.get("connection-allowlist"), "()");
     assert.equal(ran.headers.get("x-frame-options"), null);
     const text = await ran.text();
     assert.ok(text.startsWith("<!doctype html><script>"));
@@ -7767,6 +7816,16 @@ void describe("server rendering", () => {
         redirect: "manual",
       });
     const runnersPage = await get("/settings/runners");
+    // What waits on a computer leads to it by its name, and one nobody has leads to the list.
+    const byName = async (name: string) =>
+      await fetch(`${base}/settings/runners?named=${name}`, {
+        headers: { cookie },
+        redirect: "manual",
+      });
+    const studioNow = await byName("studio");
+    assert.equal(studioNow.status, 303);
+    assert.equal(studioNow.headers.get("location"), "/settings/runners/r3");
+    assert.equal((await byName("nobodys")).status, 200);
     assert.match(runnersPage, /laptop/);
     // Somebody with a Claude plan learns where it works (githost#388).
     assert.match(
@@ -7880,6 +7939,11 @@ void describe("server rendering", () => {
       /Claude Code 2\.1\.300 on this computer is older than githost-runner needs \(2\.1\.348 or later\), so agents may stop starting there\. Run <code[^>]*>claude update<\/code> on it\./,
     );
     const unsaid = await get("/orgs/acceptance/settings/runners/r2");
+    // The laptop is offline: how to start it, which Home's row for an agent that waits for it leads to. The rack is on.
+    const start =
+      /To bring it back online,<\/strong> wake it or turn it on\. If it still shows as offline after a minute, open a terminal there and run <code[^>]*>githost-runner<\/code>, in the project(?:'|&#39;)s folder/;
+    assert.match(one, start);
+    assert.doesNotMatch(unsaid, start);
     assert.doesNotMatch(
       unsaid,
       />githost-runner<\/dt>|>Claude Code<\/dt>|is still running\. It goes on/,
@@ -11373,6 +11437,29 @@ void describe("server rendering", () => {
       ),
       /done=release\/\* is protected\./,
     );
+    // A job of a workflow file's that has made no check here is githost's to run all the same.
+    assert.match(fresh, /<option value="docs"/);
+    assert.match(
+      where(
+        await post("/acceptance/atlas/settings/branches/release/*", [
+          ["strict_was", "off"],
+          ["action", "add"],
+          ["context", "docs"],
+        ]),
+      ),
+      /done=docs is required, and githost runs it/,
+    );
+    // Made by naming a check, it says what else it asks for, which nobody chose.
+    assert.match(
+      where(
+        await post("/acceptance/atlas/settings/branches/release/*", [
+          ["strict_was", "off"],
+          ["action", "add"],
+          ["context", "build"],
+        ]),
+      ),
+      /done=build is required.*This new rule also asks for a pull request with 1 approval, .*choose no approval needed below\./,
+    );
     // New branches under the rule: refused only when its box is ticked, and the page says what leaving it off costs.
     assert.match(fresh, /name="blockCreations"(?![^>]*\bchecked\b)[^>]*>/);
     assert.match(fresh, /commits nobody has reviewed/);
@@ -11471,6 +11558,13 @@ void describe("server rendering", () => {
     );
     assert.doesNotMatch(samples, /refused by a push hook/);
     assert.match(samples, /There(?:'|&#39;)s no way to merge it here:/);
+    // Who opened it and works alone is told what to change; on every other box, nothing of it.
+    assert.equal(
+      samples.split("so your own approval can").length - 1,
+      2,
+      "in one box, drawn in light and in dark",
+    );
+    assert.match(samples, /set the rule to need no approval/);
     // Turning on a rule somebody deleted meanwhile protects nothing, and says so.
     assert.match(
       where(
@@ -14518,9 +14612,14 @@ void describe("docs", () => {
     const whole = await fetch(`${base}/docs/using/put-a-site-online.txt`);
     assert.equal(whole.status, 200);
     assert.match(whole.headers.get("content-type") ?? "", /^text\/plain/);
-    const words = await whole.text();
-    assert.match(words, /^# Put your site online\n/);
-    assert.equal(words.split("```markdown\n").length, 5);
+    const guide = readFileSync(
+      new URL("../../../docs/using/put-a-site-online.md", import.meta.url),
+      "utf8",
+    );
+    assert.equal(
+      await whole.text(),
+      guide.replace(/^---\n[\s\S]*?\n---\n/, "").trimStart(),
+    );
     const hits = (await (
       await fetch(`${base}/docs/search.json?q=merge+queue`)
     ).json()) as { hits: { href: string }[] };
@@ -14856,7 +14955,7 @@ void describe("in a browser", () => {
       const says = await page.locator("[data-says]").textContent();
       assert.match(
         says ?? "",
-        /^This page (?:has a script in a file of its own, menu\.js|asks for gone\.png, which isn't in the repository at this version|asks for a picture in another file, secret\.png)/,
+        /^This page (?:has a script in a file of its own, menu\.js|asks for gone\.png, which isn't on githost at this version|asks for a picture in another file, secret\.png)/,
       );
       // Its copy for the printer has the picture too, in itself.
       await shown.locator("#print").click();
@@ -15097,6 +15196,60 @@ void describe("in a browser", () => {
       await ctx.close();
     });
 
+  // Safari's engine too where the platform lends one ($PROGRAM_WEBKIT): GitHub's machines have none.
+  for (const engine of ["Chrome", "WebKit"] as const)
+    void test(`a page written to break out of its frame gets nothing out (githost#773, ${engine})`, async (t) => {
+      const lent = process.env.PROGRAM_WEBKIT ?? "";
+      if (browser === undefined) return t.skip(browserError);
+      if (engine === "WebKit" && lent === "")
+        return t.skip("no WebKit here (PROGRAM_WEBKIT)");
+      const at =
+        engine === "Chrome" ? browser : await playwright().webkit.connect(lent);
+      try {
+        // The same page in a frame with no wall reaches the outside, so silence means something.
+        const open = engine === "WebKit" ? OPEN_IN_WEBKIT : [];
+        const [loose, beside, filling] = await Promise.all([
+          unheld(at),
+          gotOut(at, base, SESSION, "blob", open),
+          gotOut(at, base, SESSION, "open", open),
+        ]);
+        for (const way of [
+          "/fetch",
+          "/xhr",
+          "/picture",
+          "/frame",
+          "/script",
+          CONNECTED,
+          "a call",
+        ])
+          assert.ok(loose.includes(way), `${way} of ${loose.join(" ")}`);
+        for (const out of [beside, filling]) {
+          const { tried, ...rest } = {
+            ...out,
+            called: out.called.filter(
+              (c) => engine === "Chrome" || c !== CONNECTED,
+            ),
+          };
+          assert.ok(tried.length === 2 && tried.every((n) => n > 30));
+          assert.deepEqual(rest, {
+            got: [],
+            called: [],
+            walls: [
+              "allow-scripts allow-forms",
+              "clipboard-write *; web-share *",
+              "allow-same-origin allow-modals",
+              null,
+            ],
+            opened: [],
+            broke: null,
+            went: [],
+          });
+        }
+      } finally {
+        if (engine === "WebKit") await at.close();
+      }
+    });
+
   // A desktop and a phone: target size and reflow faults often show at one width only.
   for (const scheme of ["light", "dark"] as const)
     for (const width of [1280, 390]) {
@@ -15324,9 +15477,12 @@ void test("Home is no wider than a phone, however long the words it quotes from 
   ]);
   const page = await ctx.newPage();
   await page.goto(`${base}/`);
-  const quoted = page.getByRole("link", { name: /Shall I give the reviews/ });
+  const said = page.locator(".mt li", { hasText: "Shall I give the reviews" });
+  // What it's about is the way there (githost#1197).
   assert.match(
-    (await quoted.getAttribute("href")) ?? "",
+    (await said
+      .getByRole("link", { name: "Rate limits" })
+      .getAttribute("href")) ?? "",
     /\/issues\/3#issuecomment-42$/,
   );
   assert.equal(

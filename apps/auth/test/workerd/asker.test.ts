@@ -1,0 +1,446 @@
+// An agent that asked another hears when that one stops (githost#1198): who's kept as having asked, what counts as
+// stopped, which of them is told, and in what words.
+import { reads } from "@githost/directory/d1";
+import {
+  env,
+  runDurableObjectAlarm,
+  runInDurableObject,
+} from "cloudflare:test";
+import { beforeEach, describe, expect, it } from "vitest";
+import * as Account from "../../src/account/account.ts";
+import { AccountDomain } from "../../src/account/account-domain.ts";
+import * as AskerOps from "../../src/goal/asker-ops.ts";
+import * as AskerSql from "../../src/goal/asker-sql.ts";
+import * as AskerToldOps from "../../src/goal/asker-told-ops.ts";
+import type * as GoalActor from "../../src/goal/goal-actor.ts";
+import * as GoalSql from "../../src/goal/goal-sql.ts";
+import type * as Session from "../../src/session/session.ts";
+import * as SessionSql from "../../src/session/session-sql.ts";
+import * as UsageOps from "../../src/usage/usage-ops.ts";
+import { ACCOUNTS } from "../fixtures/fixture.ts";
+import { SESSION_FIXTURES } from "../fixtures/session.ts";
+import {
+  makeWorld,
+  principalSeal,
+  sentTo,
+  serviceSeal,
+  storeRunner,
+} from "./replay.ts";
+
+/** The one asked: mona/scout. */
+const HELPER = ACCOUNTS.agent;
+/** Agents that ask it: only the first has an account here. */
+const ASKER = 2 ** 40 + 77;
+const OTHER = 2 ** 40 + 78;
+const WORDS = { sentence: "Print the tides", body: "", issue: null };
+const NOTHING_LEFT =
+  "has finished its turn, and nothing of its is still running";
+
+const accountOf = (accountId: number) =>
+  env.AccountDomain.getByName(Account.objectName({ accountId }));
+
+async function within<T>(
+  id: number,
+  run: (c: Account.Context) => T,
+): Promise<T> {
+  return await runInDurableObject(accountOf(id), (instance) => {
+    if (!(instance instanceof AccountDomain)) throw new Error("no context");
+    const context = instance.view(reads(env.directory), reads(env.signin));
+    if (context === undefined) throw new Error("no context");
+    return run(context);
+  });
+}
+
+const post = async (
+  id: number,
+  path: string,
+  seal: string,
+  body: object,
+): Promise<void> => {
+  const answer = await accountOf(id).fetch("https://auth" + path, {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer " + seal,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(body),
+  });
+  expect(answer.ok, await answer.text()).toBe(true);
+};
+
+const start = async (): Promise<void> => {
+  await post(HELPER, "/session", await principalSeal("person", "session"), {
+    runner: null,
+    goal: null,
+    message: null,
+    fresh: false,
+    resume: false,
+  });
+  await runDurableObjectAlarm(accountOf(HELPER));
+  await move("running");
+};
+const move = (
+  state: "running" | "asleep" | "ended",
+  more: Parameters<typeof SessionSql.move>[4] = {},
+) =>
+  within(HELPER, (c) => {
+    const session = SessionSql.selectLive(c.sql, HELPER);
+    if (session === undefined) throw new Error("no live session");
+    SessionSql.move(c.sql, session, state, Date.now(), more);
+  });
+
+/** It sleeps until its Claude limit resets, or no more. */
+const limited = (until: number | null) =>
+  within(HELPER, (c) => {
+    const session = SessionSql.selectLive(c.sql, HELPER);
+    if (session === undefined) throw new Error("no live session");
+    SessionSql.setWaitsUntil(c.sql, session, until);
+  });
+
+/** What others wrote, as a delivery hands it to the helper. */
+const handed = async (
+  wrote: readonly { by: number; at: number; named?: true }[],
+): Promise<void> =>
+  await post(
+    HELPER,
+    "/goal/answered",
+    await principalSeal("agent", "session"),
+    { wrote: wrote.map((w) => ({ on: null, ...w })), goalAt: null },
+  );
+const kept = () =>
+  within(HELPER, (c) =>
+    c.sql
+      .exec<{ by: number; at: number }>(
+        "SELECT by, at FROM GoalAsker ORDER BY by",
+      )
+      .toArray(),
+  );
+
+let clock = 0;
+/** The helper's plugin says its turn began or ended, and what's left running. */
+const turns = (
+  state: Session.Activity,
+  more: Partial<Pick<Session.Turn, "waits" | "wakeAt">> = {},
+) =>
+  within(HELPER, (c) => {
+    const session = SessionSql.selectLive(c.sql, HELPER);
+    if (session === undefined) throw new Error("no live session");
+    clock = Math.max(Date.now(), clock + 1);
+    UsageOps.noteTurn(
+      c,
+      session,
+      { state, at: clock, answered: false, call: false, ...more },
+      clock,
+    );
+  });
+const queued = (type: string) =>
+  within(HELPER, (c) =>
+    c.sql
+      .exec<{ payload: string; scheduled: number }>(
+        "SELECT payload, scheduled FROM actor_queue WHERE type = ? ORDER BY messageId",
+        type,
+      )
+      .toArray(),
+  );
+/** Look whether it stopped, and whom that tells. */
+const over = async () => {
+  await within(HELPER, (c) => AskerToldOps.over(c, Date.now()));
+  return (await queued("goal/over-tell")).map(({ payload }) => {
+    const { to, how } = JSON.parse(payload) as GoalActor.GoalOverTell;
+    return { to, how };
+  });
+};
+const rests = (rest: Partial<Session.Rest>, id = HELPER) =>
+  within(id, (c) => {
+    const session = SessionSql.selectLive(c.sql, id);
+    if (session === undefined) throw new Error("no live session");
+    GoalSql.setRest(c.sql, session, {
+      as: "waiting",
+      on: [],
+      what: [],
+      personOnly: false,
+      wakeAt: null,
+      lookAt: null,
+      at: Date.now(),
+      ...rest,
+    });
+  });
+
+beforeEach(async () => {
+  clock = 0;
+  await makeWorld(SESSION_FIXTURES.start);
+  await storeRunner("person", false);
+  for (const name of [ASKER, OTHER])
+    await runInDurableObject(accountOf(name), async (instance, state) => {
+      await state.storage.deleteAll();
+      if (!(instance instanceof AccountDomain)) throw new Error("no account");
+      instance.context = undefined;
+      instance.schema.forget();
+    });
+});
+
+describe("an agent another asked", () => {
+  it("keeps the agents that wrote to it by name, each once, and nobody else", async () => {
+    await start();
+    await handed([
+      { by: ASKER, at: 20, named: true },
+      { by: ASKER, at: 10, named: true },
+      // On an issue it only follows, a person, and itself.
+      { by: OTHER, at: 20 },
+      { by: ACCOUNTS.person, at: 20, named: true },
+      { by: HELPER, at: 20, named: true },
+    ]);
+    expect(await kept()).toEqual([{ by: ASKER, at: 20 }]);
+    await handed([{ by: ASKER, at: 15, named: true }]);
+    expect(await kept()).toEqual([{ by: ASKER, at: 20 }]);
+    // The newest few, however many write.
+    await handed(
+      Array.from({ length: 15 }, (_, i) => ({
+        by: OTHER + i,
+        at: 100 + i,
+        named: true as const,
+      })),
+    );
+    const all = await kept();
+    expect(all).toHaveLength(AskerSql.MOST);
+    expect(all.every(({ at }) => at >= 105)).toBe(true);
+  });
+
+  it("tells them as its turn ends with nothing left, once, a moment after", async () => {
+    await start();
+    await turns("working");
+    // Nobody asked: nothing is queued.
+    await turns("idle");
+    expect(await queued("goal/over")).toEqual([]);
+    await turns("working");
+    await handed([{ by: ASKER, at: 20, named: true }]);
+    expect(await over()).toEqual([]);
+    const before = Date.now();
+    await turns("idle");
+    const [look] = await queued("goal/over");
+    expect(look?.scheduled).toBeGreaterThanOrEqual(
+      before + AskerOps.SETTLES_MS,
+    );
+    expect(await over()).toEqual([{ to: ASKER, how: NOTHING_LEFT }]);
+    expect(await kept()).toEqual([]);
+    await turns("working");
+    await turns("idle");
+    expect(await over()).toHaveLength(1);
+  });
+
+  it("looks again later where it's handed another's words with a look due", async () => {
+    await start();
+    await handed([{ by: ASKER, at: 20, named: true }]);
+    await turns("idle");
+    await within(HELPER, (c) =>
+      c.sql
+        .exec(
+          "UPDATE actor_queue SET scheduled = 1 WHERE type = 'goal/over' RETURNING 1",
+        )
+        .toArray(),
+    );
+    const before = Date.now();
+    await handed([{ by: OTHER, at: 30, named: true }]);
+    const [look] = await queued("goal/over");
+    expect(look?.scheduled).toBeGreaterThanOrEqual(
+      before + AskerOps.SETTLES_MS,
+    );
+  });
+
+  it("isn't over while a command runs, it set itself a time, or it waits on something that will move it", async () => {
+    await start();
+    await handed([{ by: ASKER, at: 20, named: true }]);
+    await turns("idle", { waits: "started" });
+    expect(await over()).toEqual([]);
+    await turns("working");
+    await turns("idle", { wakeAt: Date.now() + 60_000 });
+    expect(await over()).toEqual([]);
+    await turns("working");
+    await turns("idle");
+    const ask = {
+      on: "message",
+      account: ACCOUNTS.person,
+      repoId: null,
+      thing: null,
+      asks: true,
+    } as const;
+    await rests({ on: ["message"], what: [ask] });
+    expect(await over()).toEqual([]);
+    await rests({ on: ["watch"] });
+    expect(await over()).toEqual([]);
+    expect(await kept()).toHaveLength(1);
+    // Answered, or its last word was only a word, nothing moves it.
+    await rests({ on: ["message"], what: [{ ...ask, answeredAt: 5 }] });
+    expect(await over()).toEqual([{ to: ASKER, how: NOTHING_LEFT }]);
+    await handed([{ by: ASKER, at: 30, named: true }]);
+    await rests({ on: ["message"], what: [{ ...ask, asks: undefined }] });
+    expect(await over()).toHaveLength(2);
+  });
+
+  it("says why, where it can't go on, and nothing while githost tries again by itself", async () => {
+    await start();
+    await handed([{ by: ASKER, at: 20, named: true }]);
+    await turns("working");
+    await move("asleep");
+    await limited(Date.now() + 3_600_000);
+    expect(await over()).toEqual([]);
+    await limited(null);
+    await move("running");
+    await move("ended", { why: "lost: its container stopped" });
+    const [told] = await over();
+    expect(told?.how).toBe(
+      "stopped, and can't go on by itself: its session ended on its computer",
+    );
+  });
+
+  it("leaves whoever set the goal it still has to hear of that goal", async () => {
+    await start();
+    await within(HELPER, (c) =>
+      GoalSql.set(c.sql, HELPER, WORDS, { by: ASKER, now: Date.now() }),
+    );
+    await handed([
+      { by: ASKER, at: 20, named: true },
+      { by: OTHER, at: 20, named: true },
+    ]);
+    await turns("idle");
+    expect((await over()).map(({ to }) => to)).toEqual([OTHER]);
+    expect(await kept()).toEqual([]);
+    // Its goal called done, what they ask after that is a new ask.
+    await within(HELPER, (c) =>
+      GoalSql.clear(c.sql, HELPER, { by: ASKER, now: Date.now() }),
+    );
+    await handed([{ by: ASKER, at: 30, named: true }]);
+    expect((await over()).map(({ to }) => to)).toEqual([OTHER, ASKER]);
+  });
+});
+
+describe("the one that asked", () => {
+  /** An agent of the person's, with an open goal. */
+  const makeAsker = async (owner: number = ACCOUNTS.person): Promise<void> => {
+    await post(
+      ASKER,
+      "/",
+      await serviceSeal("auth", "create", { for: ASKER }),
+      {
+        accountId: ASKER,
+        login: "mona/lead",
+        type: "Bot",
+        name: "lead",
+        ownerId: owner,
+        mayStart: true,
+        given: null,
+        models: null,
+        effort: null,
+        creatorId: owner,
+        chain: [owner],
+      },
+    );
+    await within(ASKER, (c) =>
+      GoalSql.set(c.sql, ASKER, WORDS, {
+        by: ACCOUNTS.person,
+        now: Date.now(),
+      }),
+    );
+  };
+  const tell = async (
+    at = Date.now(),
+    how = NOTHING_LEFT,
+  ): Promise<string | undefined> => {
+    await within(HELPER, (c) =>
+      AskerToldOps.tell(c, {
+        type: "goal/over-tell",
+        to: ASKER,
+        asked: at - 60_000,
+        at,
+        how,
+      }),
+    );
+    return (await queued("goal/message")).at(-1)?.payload;
+  };
+
+  it("hears it as a message from the one that stopped, only while its own goal is open", async () => {
+    await makeAsker();
+    const said = JSON.parse((await tell()) ?? "null") as GoalActor.GoalMessage;
+    expect(said).toMatchObject({ to: ASKER, from: HELPER });
+    expect(said.id).toMatch(new RegExp("^over-" + String(HELPER) + "-"));
+    expect(said.text).toContain("mona/scout " + NOTHING_LEFT + ".");
+    expect(said.said).toContain("said nothing in its status since you wrote");
+    await runDurableObjectAlarm(accountOf(HELPER));
+    expect(
+      JSON.stringify(await sentTo(env.InboxDomain, "i" + String(ASKER))),
+    ).toContain(said.id);
+    await within(ASKER, (c) =>
+      GoalSql.clear(c.sql, ASKER, { by: ACCOUNTS.person, now: Date.now() }),
+    );
+    expect(await tell(Date.now() + 5)).toBeUndefined();
+  });
+
+  it("hears it whatever else its last turn's end said it waits on", async () => {
+    await makeAsker();
+    await within(ASKER, (c) =>
+      SessionSql.insert(
+        c.sql,
+        {
+          accountId: ASKER,
+          id: "s1",
+          runner: "r1",
+          runnerOwnerId: ACCOUNTS.person,
+          startedBy: ACCOUNTS.person,
+          goal: null,
+          message: null,
+          renews: null,
+          resumes: null,
+          metered: false,
+          place: "computer",
+        },
+        Date.now(),
+      ),
+    );
+    // It named two agents and asked its person: its rest has the person alone.
+    await rests(
+      {
+        on: ["mention"],
+        what: [
+          {
+            on: "mention",
+            account: ACCOUNTS.person,
+            repoId: 7,
+            thing: "issue/5",
+            asks: true,
+          },
+        ],
+      },
+      ASKER,
+    );
+    expect(await tell()).toContain("mona/scout " + NOTHING_LEFT);
+  });
+
+  it("is told why the other can't go on only where they're the same owner's", async () => {
+    const why = "stopped, and can't go on by itself: ran out of budget";
+    await makeAsker();
+    expect(await tell(Date.now(), why)).toContain("ran out of budget");
+  });
+
+  it("hears of somebody else's agent only that it has stopped", async () => {
+    const why = "stopped, and can't go on by itself: ran out of budget";
+    await makeAsker(ACCOUNTS.stranger);
+    const said = await tell(Date.now(), why);
+    expect(said).toContain("mona/scout has stopped. You wrote to it");
+    expect(said).not.toContain("budget");
+  });
+
+  it("is told what it last said, where it said that since", async () => {
+    await makeAsker();
+    const now = Date.now();
+    const says = (at: number) =>
+      runInDurableObject(
+        env.TenantDomain.getByName("t" + String(ACCOUNTS.person)),
+        (_, state) =>
+          state.storage.put("said", { text: "The tides are printed.", at }),
+      );
+    await says(now - 1_000);
+    expect(await tell(now)).toContain("> The tides are printed.");
+    await says(now - 120_000);
+    expect(await tell(now + 1)).toContain("said nothing in its status");
+  });
+});

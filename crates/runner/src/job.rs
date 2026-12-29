@@ -57,6 +57,8 @@ pub struct RunEnv {
     pub token: Option<String>,
     /// Whether `secrets` is everything the run may have, not only what the job's part of the file names.
     pub all_secrets: bool,
+    /// Secrets the job names that nothing here gives it: the log says so, and its check too if it fails.
+    pub unset: Vec<String>,
     pub sha: gix::ObjectId,
     /// The branch checkout puts HEAD on (push to a branch), else detached.
     pub branch: Option<String>,
@@ -71,6 +73,18 @@ pub struct RunEnv {
     pub shadowed: Vec<String>,
     /// Whether it was given every saved key, its workflow not saying which (repo's).
     pub every_key: bool,
+}
+
+/// Names as a sentence lists them, the first few of many: "A", "A and B", "A, B and C".
+fn listed(names: &[String]) -> String {
+    const SHOWN: usize = 10;
+    let (last, rest) = match names {
+        [] => return String::new(),
+        [one] => return one.clone(),
+        many if many.len() > SHOWN => (format!("{} more", many.len() - SHOWN), &many[..SHOWN]),
+        [rest @ .., last] => (last.clone(), rest),
+    };
+    format!("{} and {last}", rest.join(", "))
 }
 
 /// One job to run: a workflow job, or one matrix combination of it.
@@ -334,6 +348,23 @@ struct Runner<'a> {
     matchers: matchers::Matchers,
     /// Whether the step now running printed GitHub's own address for this repository's release files.
     named_github: bool,
+    /// The command a shell of the step now running last said it couldn't find.
+    not_found: Option<String>,
+}
+
+/// The command a shell's line says it couldn't find: `step.sh: line 1: yarn: command not found` from bash and sudo,
+/// `sh: 1: yarn: not found` from sh.
+fn not_found(line: &str) -> Option<&str> {
+    let said = line.trim_end();
+    let said = said
+        .strip_suffix(": command not found")
+        .or_else(|| said.strip_suffix(": not found"))?;
+    let name = said.rsplit(": ").next()?;
+    (!name.is_empty()
+        && !name.starts_with('.')
+        && name.len() <= 64
+        && name.chars().all(|c| c.is_ascii_graphic() && c != '`'))
+    .then_some(name)
 }
 
 /// What's said under a step that failed after it sent a release's file to GitHub. `uploadReleaseAsset`
@@ -482,6 +513,7 @@ pub fn run(env: &RunEnv, plan: &Plan, job_id: u64, needs: Value, cancel: Arc<Ato
         annotations_dropped: 0,
         matchers: matchers::Matchers::default(),
         named_github: false,
+        not_found: None,
     };
     r.run(needs);
     r.cleanup();
@@ -803,6 +835,17 @@ impl Runner<'_> {
         for name in &self.env.shadowed {
             self.line(&format!("Secrets: {name} came from the workflow's secrets; a saved key by that name is there too, and is used once that secret is removed."));
         }
+        if !self.env.unset.is_empty() {
+            self.line(&format!(
+                "Secrets: nothing here is saved as {}, so what reads {} gets an empty value.",
+                listed(&self.env.unset),
+                if self.env.unset.len() == 1 {
+                    "it"
+                } else {
+                    "them"
+                }
+            ));
+        }
         self.line("##[endgroup]");
 
         let fail = |r: &mut Self, msg: &str| {
@@ -909,6 +952,7 @@ impl Runner<'_> {
             self.report("in_progress", None, None);
             self.step_outputs = Map::new();
             self.named_github = false;
+            self.not_found = None;
 
             let step_timeout = match &step.timeout_minutes {
                 Some(v) => expr::eval_deep(v, &scope).ok().and_then(|v| {
@@ -933,6 +977,18 @@ impl Runner<'_> {
                     self.line(&format!(
                         "##[error]Process completed with exit code {code}."
                     ));
+                    // 127 is a shell's own word for it: a command missed earlier, and gone on without, isn't why.
+                    if code == 127
+                        && let Some(name) = self.not_found.take()
+                    {
+                        let why = format!(
+                            "`{name}` isn't installed where this job runs. GitHub's machines come with more than githost's, so add a step before this one that installs it: {}/docs/using/ci#whats-installed",
+                            self.env.github["server_url"].as_str().unwrap_or_default()
+                        );
+                        self.line(&format!("##[warning]{why}"));
+                        // On the check run too, as below.
+                        self.annotations.push(Annotation::warning(&why));
+                    }
                     "failure"
                 }
                 Ok(Proc::TimedOut) => {
@@ -1071,6 +1127,16 @@ impl Runner<'_> {
                     "skipped".into()
                 });
             }
+        }
+        if conclusion == "failure" && !self.env.unset.is_empty() {
+            let at = |k: &str| self.env.github[k].as_str().unwrap_or_default();
+            let why = format!(
+                "This job reads secrets that have no value here: {}. That may be why it failed. Secrets don't come along with a repository, so set them again: {}/{}/settings/secrets/actions",
+                listed(&self.env.unset),
+                at("server_url"),
+                at("repository"),
+            );
+            self.annotations.push(Annotation::warning(&why));
         }
         self.kill_all();
         self.caches = None;
@@ -1638,6 +1704,9 @@ impl Runner<'_> {
         let raw = raw.strip_suffix(b"\r").unwrap_or(raw);
         let text = String::from_utf8_lossy(raw).to_string();
         self.named_github |= names_github_uploads(&text, &self.env.repo);
+        if let Some(name) = not_found(&text) {
+            self.not_found = Some(name.into());
+        }
         if let Some(tok) = &self.stop_token {
             if text.trim() == format!("::{tok}::") {
                 self.stop_token = None;
@@ -2350,7 +2419,7 @@ impl Runner<'_> {
         Ok(())
     }
 
-    /// `actions/download-artifact`: artifacts of this run, by name, pattern, or all.
+    /// `actions/download-artifact`: artifacts of this run or the one `run-id` names, by name, pattern, or all.
     fn download_artifact(&mut self, action: &str, with: &Value) -> Result<(), String> {
         self.line(&format!("##[group]Run {action} (githost builtin)"));
         let r = self.download_inner(with);
@@ -2359,12 +2428,29 @@ impl Runner<'_> {
     }
 
     fn download_inner(&mut self, with: &Value) -> Result<(), String> {
-        for k in ["run-id", "github-token", "repository"] {
-            if Self::with_str(with, k).is_some() {
-                return Err(format!(
-                    "with.{k}: githost's builtin download-artifact reads artifacts of this run only"
-                ));
-            }
+        let own = self.run_id()?;
+        let run = match Self::with_str(with, "run-id") {
+            None => own,
+            Some(r) => r
+                .trim()
+                .parse::<u64>()
+                .map_err(|_| format!("with.run-id: {r:?} isn't a run's id"))?,
+        };
+        if let Some(r) = Self::with_str(with, "repository")
+            && !r.eq_ignore_ascii_case(&self.env.repo)
+        {
+            return Err(format!(
+                "with.repository: {r}: githost's builtin download-artifact reads this repository's artifacts only"
+            ));
+        }
+        // It reads with the job's own token, whichever run's they are, so another is said rather than ignored.
+        if Self::with_str(with, "github-token")
+            .is_some_and(|t| self.env.token.as_deref() != Some(t.as_str()))
+        {
+            return Err(
+                "with.github-token: githost's builtin download-artifact reads with the job's own token: give ${{ github.token }}, and `permissions: actions: read` for another run's"
+                    .into(),
+            );
         }
         let name = Self::with_str(with, "name");
         let pattern = Self::with_str(with, "pattern");
@@ -2374,18 +2460,19 @@ impl Runner<'_> {
         if !dest.starts_with(&self.root) {
             return Err(format!("path {rel:?} is outside the job's directory"));
         }
-        let all = self
-            .env
-            .gw
-            .artifacts(self.run_id()?)
-            .map_err(|e| e.to_string())?;
+        let all = self.env.gw.artifacts(run).map_err(|e| e.to_string())?;
         let chosen: Vec<ArtifactInfo> = match &name {
             Some(n) => match all.iter().find(|a| &a.name == n) {
                 Some(a) => vec![a.clone()],
                 None => {
                     let have: Vec<&str> = all.iter().map(|a| a.name.as_str()).collect();
                     return Err(format!(
-                        "Unable to download artifact(s): Artifact not found for name: {n}. This run has: {}",
+                        "Unable to download artifact(s): Artifact not found for name: {n}. {} has: {}",
+                        if run == own {
+                            "This run".to_owned()
+                        } else {
+                            format!("Run {run}")
+                        },
                         if have.is_empty() {
                             "no artifacts".into()
                         } else {
@@ -2752,11 +2839,39 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_command_a_shell_cant_find_is_known_by_name() {
+        for (line, name) in [
+            (
+                "/tmp/step-3.sh: line 1: yarn: command not found",
+                Some("yarn"),
+            ),
+            (
+                "sudo: /etc/init.d/mysql: command not found",
+                Some("/etc/init.d/mysql"),
+            ),
+            ("sh: 1: gradle: not found", Some("gradle")),
+            (
+                "curl: (22) The requested URL returned error: 404 Not Found",
+                None,
+            ),
+            ("no such package: left pad: not found", None),
+            ("sh: 1: ./build.sh: not found", None),
+            (": not found", None),
+        ] {
+            assert_eq!(not_found(line), name, "{line}");
+        }
+    }
+
+    #[test]
     fn githubs_address_for_release_files_is_known_for_this_repository_alone() {
         let named = |line: &str| names_github_uploads(line, "octo/hello");
         // As actions/github-script v7 prints an upload that failed.
-        assert!(named("    url: 'https://uploads.github.com/repos/octo/hello/releases/1/assets?name=built.txt&',"));
-        assert!(named("https://uploads.github.com/repos/Octo/Hello/releases/1/assets"));
+        assert!(named(
+            "    url: 'https://uploads.github.com/repos/octo/hello/releases/1/assets?name=built.txt&',"
+        ));
+        assert!(named(
+            "https://uploads.github.com/repos/Octo/Hello/releases/1/assets"
+        ));
         for other in [
             "https://uploads.github.com/repos/octo/hello-world/releases/1/assets",
             "https://uploads.github.com/repos/octo/hell",

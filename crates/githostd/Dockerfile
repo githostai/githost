@@ -68,6 +68,15 @@ RUN sh /tmp/git-lfs.sh ${GIT_LFS} && rm /tmp/git-lfs.sh
 # ...gh signed in to githost as the session's agent, with git's own credential for it, asked at each call
 # (gh.sh): ahead of /usr/bin/gh on PATH.
 COPY --chmod=0755 crates/githostd/gh.sh /usr/local/bin/gh
+# ...docker, installed and started when it's first used (docker.sh), and the dev container CLI, which makes the
+# machine a repository's devcontainer.json builds from a Dockerfile, a Compose file or an image of its own
+# (docs/using/devcontainer.md): 2 MB.
+COPY --chmod=0755 crates/githostd/docker.sh /usr/local/bin/docker
+# `devcontainer` is githost-runner's, which signs git in to githost there and runs the CLI (devcontainer_up.rs).
+RUN npm install --prefix /opt/githost/devcontainers --no-audit --no-fund @devcontainers/cli@0.93.0 && npm cache clean --force \
+ && /opt/githost/devcontainers/node_modules/.bin/devcontainer --version \
+ && printf '#!/bin/sh\nexec /usr/local/bin/githost-runner devcontainer "$@"\n' > /usr/local/bin/devcontainer \
+ && chmod 0755 /usr/local/bin/devcontainer
 # Headless Chrome for web work, from Playwright at the workspace catalog's version, with the
 # libraries it needs; browsers.ts serves it on loopback, a browser per connection (githostd starts
 # it). Playwright's protocol changes between minor versions, so a session is told this one. WebKit is
@@ -203,6 +212,7 @@ RUN sed -i '1i . /etc/profile.d/githost-ssh-env.sh' /etc/bash.bashrc
 COPY crates/githostd/arrive.sh /tmp/arrive.sh
 RUN cat /tmp/arrive.sh >> /home/agent/.bashrc && rm /tmp/arrive.sh # paths-ok: the image's own user
 COPY --chmod=0755 crates/githostd/gh.sh /usr/local/bin/gh
+COPY --chmod=0755 crates/githostd/docker.sh /usr/local/bin/docker
 COPY --from=claude /usr/local/lib/node_modules/@anthropic-ai/claude-code /opt/githost/claude-code
 RUN ln -sf /opt/githost/claude-code/bin/claude.exe /usr/local/bin/claude && claude --version
 COPY --from=build /src/target/release/githost-runner /usr/local/bin/githost-runner

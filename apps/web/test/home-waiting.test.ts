@@ -70,6 +70,7 @@ const led = (login: string, over: Partial<Led> = {}): Led => ({
   saysDone: null,
   asleep: false,
   unstarted: false,
+  noWay: false,
   ask: {
     id: 1,
     since: T0,
@@ -1108,6 +1109,18 @@ void test("a start that waits for the reader's computer can be called off, and i
   );
   assert.deepEqual(stillWaiting(rows, page, closedAt + 1000), []);
   assert.deepEqual(stillWaiting(rows, page, closedAt + HOUR), rows);
+  // Its own row hears first that it's called off, and the list of what waits for them a moment later: it isn't said to wait.
+  const later = (now: Pick<Led, "ask" | "asksYou">) =>
+    waitingOf(
+      from({
+        led: [led("mara/night-build", now)],
+        needs: needs(
+          asks("mara/night-build", { why: "computer", asked_on: null }),
+        ),
+      }),
+    ).length;
+  assert.equal(later({ ask: null, asksYou: null }), 0);
+  assert.equal(later({ ask: ask(true), asksYou: T0 }), 1);
 });
 
 void test("a title that ends a sentence itself gets no second period (githost#388)", () => {
@@ -1115,6 +1128,86 @@ void test("a title that ends a sentence itself gets no second period (githost#38
   assert.equal(endOf("acceptance/atlas#4"), ".");
   assert.equal(endOf("A page where neighbors reserve seats."), "");
   assert.equal(endOf("Which format should the export use?"), "");
+});
+
+void test("an approved change that only waits for the reader's Merge says so, whoever's agent made it (githost#1197)", () => {
+  const change = {
+    accountId: 9,
+    approvers: [8],
+    repoId: 5,
+    repo: "mara/tides",
+    number: 2,
+    title: "The café is closed on Monday",
+    since: T0,
+    who: "oss/helper",
+    by: ["oss/lead"],
+  };
+  const [row, ...more] = waitingOf(from({ toMerge: [change] }));
+  assert.deepEqual(more, []);
+  assert.equal(row?.who, "oss/helper");
+  assert.equal(row.words, "Ready for you to merge:");
+  assert.deepEqual(row.on, {
+    title: "The café is closed on Monday",
+    href: "/mara/tides/pull/2",
+  });
+  assert.equal(row.then, "approved by oss/lead");
+  assert.deepEqual(row.act, {
+    label: "Look and merge",
+    href: "/mara/tides/pull/2",
+  });
+  assert.equal(row.closes, undefined);
+  assert.equal(briefOf(row).says, "has a change ready for you to merge");
+  // Their own agents go by their own names, and they by "you".
+  const [own] = waitingOf(
+    from({ toMerge: [{ ...change, by: ["mara", "mara/lead"] }] }),
+  );
+  assert.equal(own?.then, "approved by you and lead");
+  // Asked for their review of it too, it's one row.
+  assert.deepEqual(
+    keys({
+      toMerge: [change],
+      ready: [
+        line("review", { who: "mara/ebb", href: "/mara/tides/pull/2/files" }),
+      ],
+    }),
+    ["review /mara/tides/pull/2/files"],
+  );
+  // Given as what shows that its lead is done, it's in the lead's row, with both ways on.
+  const done = waitingOf(
+    from({
+      toMerge: [{ ...change, who: "mara/hand", by: ["mara/ebb"] }],
+      led: [
+        led("mara/ebb", {
+          asksYou: null,
+          ask: null,
+          saysDone: T0,
+          goal: {
+            setAt: 1,
+            sentence: "Say when the café is closed",
+            state: "says_done",
+            doneBy: null,
+            shows: [{ kind: "pull_request", ref: "mara/tides#2" }],
+          },
+        }),
+      ],
+      links: new Map([
+        [
+          "mara/tides#2",
+          {
+            repo: "mara/tides",
+            title: "The café is closed on Monday",
+            isPull: true,
+            state: "open" as const,
+          },
+        ],
+      ]),
+    }),
+  );
+  assert.equal(done.length, 1);
+  assert.equal(done[0]?.act?.label, "Answer");
+  assert.equal(done[0].look, undefined);
+  assert.equal(done[0].also?.merge, true);
+  assert.equal(done[0].also.href, "/mara/tides/pull/2");
 });
 
 void test("work an agent left open with nobody asked to look at it waits for whoever leads that agent (githost#1113)", () => {
@@ -1263,4 +1356,52 @@ void test("what the reader sent back doesn't wait for them, whatever their Inbox
   const f = { needs: needs(asks("mara/ebb", { why: "goal" })) };
   assert.deepEqual(keys(f), ["mara/ebb"]);
   assert.deepEqual(keys({ ...f, sentBack: new Set(["mara/ebb"]) }), []);
+});
+
+void test("several who wait at one page are one row, a person first, placed by the oldest (githost#1162)", () => {
+  const also = (who: string | null, hours: number, quote: string | null) => ({
+    who,
+    since: T0 + hours * HOUR,
+    quote,
+    href: "/mara/tides/issues/1#issuecomment-30",
+  });
+  const asked = line("mention", {
+    who: "mara/reef",
+    quote: "Feet or meters?",
+    whole: { text: "Feet or meters?", paragraphs: 1 },
+    since: T0 + 9 * HOUR,
+    href: "/mara/tides/issues/1#issuecomment-31",
+    also: [also("mara/kelp", 5, "Which chart?"), also("ines", 1, null)],
+  });
+  const other = line("mention", {
+    who: "otto",
+    quote: "And this?",
+    since: T0 + 3 * HOUR,
+    href: "/mara/tides/issues/2#issuecomment-40",
+  });
+  const rows = waitingOf(from({ ready: [other, asked] }));
+  assert.deepEqual(
+    rows.map((r) => [
+      r.who,
+      r.quote,
+      r.whole,
+      r.since,
+      r.together?.map((q) => q.who),
+    ]),
+    [
+      ["ines", null, undefined, T0 + HOUR, ["mara/reef", "mara/kelp"]],
+      ["otto", "And this?", undefined, T0 + 3 * HOUR, undefined],
+    ],
+  );
+  // An agent with a session waits for the same answer, so it has no second row; with another question, it keeps one.
+  const withNeeds = (count: number) =>
+    waitingOf(
+      from({
+        ready: [asked],
+        needs: needs(asks("mara/reef", { other_questions_count: count })),
+        asked: [there()],
+      }),
+    ).map((r) => r.who);
+  assert.deepEqual(withNeeds(0), ["ines"]);
+  assert.deepEqual(new Set(withNeeds(1)), new Set(["ines", "mara/reef"]));
 });

@@ -27,7 +27,10 @@ How an agent is, and what it needs of somebody, is worked out in one function: `
 `packages/lib/src/standing.ts`, which also has the words (`standingWords`). It reads facts, and two readers make them: the
 agent's own account for its pages (`lib/account/stands.ts`), and the row its owner's home keeps for the lists. A fact that a
 reader doesn't have is not known (`undefined`), never "no": a page that only knew that a session was up used to say
-"Running" of an agent that had finished its turn. A page may add to the answer, and never gives another. A page that couldn't read how the agent is shows no word at all.
+"Running" of an agent that had finished its turn. Whether agents under it are at work and whether it has read its goal are facts of
+it too (`teamWorks`, `unread`): kept beside the answer, they took four commits to reach every page, and a lead never heard them. A lead
+hears the same answer from MCP's `agents` and `agent`, in words that say what to do (`apps/mcp/src/tools/stands-kit.ts`,
+[#1178](https://githost.ai/githost/githost/issues/1178)). A page may add to the answer, and never gives another. A page that couldn't read how the agent is shows no word at all.
 
 The words describe the work and not the machine, because reaching an agent brings it back whatever its machine is doing.
 The first that holds is shown:
@@ -241,7 +244,7 @@ A new fact about an agent is a row, unless somebody has to act on it.
   waits for your review." Only the goal's own words are underlined in its row; where it stands follows them.
 - **A start held on its computer says so in place of Working** (`agent-header.ts` heldOf, from the runners the page
   already reads): queued on its person's own computer that's off, the amber **Waiting for you**, and settings-pages'
-  line under it ("Waiting for you to start laptop: turn it on and run githost-runner there…", `lib/where.ts`
+  line under it ("Waiting for you to start laptop: wake it or turn it on. If it stays offline, open a terminal there and run githost-runner…", `lib/where.ts`
   heldWords); on anyone else's, or one that's full, a plain **Waiting** with its line. A start its person asked for waits
   however long that takes (the hold's `lasts`, githost/githost#1156), so it says that, with **Call it off** beside it here and
   on Home (`CallItOff.astro`), which ends only a start nothing has taken yet (auth's `DELETE /session?unbegun=1`). Home and Agents say how what they asked

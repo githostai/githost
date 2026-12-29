@@ -24,6 +24,7 @@ import type * as Tenant from "../tenant.ts";
 import type * as UsageActor from "./usage-actor.ts";
 import * as UsageSql from "./usage-sql.ts";
 import type * as Usage from "./usage.ts";
+import { MAX_FETCHING } from "./usage.ts";
 
 /**
  * A reservation not settled in this time holds nothing (a dead push's room comes back). Its row is
@@ -371,8 +372,15 @@ function metersOf(sql: SqlStorage, now: number): Meters {
   };
 }
 
+/** The share of a limit where its warnings start. */
+const WARNS_FROM = 0.8;
+
 const levelOf = (used: number, limit: number): 0 | 80 | 100 =>
-  used >= limit ? 100 : used >= limit * 0.8 ? 80 : 0;
+  used >= limit ? 100 : used >= limit * WARNS_FROM ? 80 : 0;
+
+/** The most of `limit` that warns of nothing: what only fills spare room stops there (Usage.ReserveBody.spare). */
+const quietUpTo = (limit: number): number =>
+  Math.max(0, Math.ceil(limit * WARNS_FROM) - 1);
 
 /** The payer's warnings: each limit it's past 80% or 100% of. None when unlimited. */
 function warningsOf(limits: Usage.Limits, m: Meters): Usage.Warning[] {
@@ -452,6 +460,12 @@ function reserve(
   checkReserve(body);
   const limits = limitsOf(sql);
   const before = metersOf(sql, now);
+  if (body.fetching === true && UsageSql.countFetching(sql) >= MAX_FETCHING)
+    throw new HttpError({
+      status: 409,
+      type: "fetching",
+      message: `${String(MAX_FETCHING)} projects are on their way to this account already`,
+    });
   let bytes = body.bytes;
   // The instance's own cap holds whatever the plan says, plans off included.
   const making = body.repo === true && body.restored !== true;
@@ -493,7 +507,10 @@ function reserve(
     // is refused once storage is past where refusing starts, or when its bytes would take it past.
     if (body.deletes !== true && (body.repo !== true || body.bytes > 0)) {
       const used = before.storageBytes + before.reservedBytes;
-      const at = refusedAt(limits.storageBytes, limits.grace);
+      const isSpare = body.spare === true;
+      const at = isSpare
+        ? quietUpTo(limits.storageBytes)
+        : refusedAt(limits.storageBytes, limits.grace);
       const numbers = {
         code: "storage_limit",
         used,
@@ -502,9 +519,18 @@ function reserve(
       } as const;
       // Past the limit is judged by what's stored and what other pushes hold, never by this push's
       // own hold (`along`), which its size answers for below. A guess is judged by what's stored
-      // alone: room only held by other guesses isn't storage, and their commits settle it.
+      // alone: room only held by other guesses isn't storage, and their commits settle it. What only fills spare
+      // room leaves them theirs.
       const past =
-        body.guess === true ? before.storageBytes : used - (body.along ?? 0);
+        body.guess === true && !isSpare
+          ? before.storageBytes
+          : used - (body.along ?? 0);
+      if (isSpare && past >= at)
+        throw overLimit(
+          limits,
+          `${limits.account}'s storage is ${formatBytes(used)} of the ${formatBytes(limits.storageBytes)} the ${limits.label} plan includes, so there's no spare room for this.`,
+          numbers,
+        );
       if (past >= at)
         throw overLimit(
           limits,
@@ -555,6 +581,7 @@ function reserve(
   const notice = storageNotice(limits, before.storageBytes);
   if (
     body.counted === true &&
+    body.fetching !== true &&
     (limits.unlimited ||
       levelOf(
         before.storageBytes + before.reservedBytes + bytes,
@@ -574,6 +601,7 @@ function reserve(
     bytes,
     repo: body.repo === true,
     use: body.use,
+    fetching: body.fetching === true,
     createdAt: now,
     expiresAt: now + RESERVATION_TTL_MS,
   });

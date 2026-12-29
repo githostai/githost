@@ -79,7 +79,7 @@ as the workflow's file on the default branch lists them. It takes write access. 
 ## Require a check
 
 On the branch's rule under **Settings › Branches**, add a required check by its name. A workflow
-job's name starts as **githost runs it**: only githost's own run of that job counts, and a check run
+job's name, offered as you type even if it hasn't run yet, starts as **githost runs it**: only githost's own run of that job counts, and a check run
 or status anyone posts with the same name doesn't. That's what lets a person trust a green check
 without asking who said so. Any other name is a **reported** check: shown with who reported it,
 and satisfied by whoever posts it.
@@ -90,7 +90,7 @@ pull request. Someone the rule lets past goes through, and the push tells them w
 skipped, as GitHub's does; Activity shows the push as bypassing the branch's rule.
 
 A new rule also asks for a pull request with one approval, and nobody can approve their own. If you
-work alone, set **How a change gets in** to _A pull request, no approval needed_, or nothing will merge.
+work alone, set **A change lands by** to _A pull request, no approval needed_, or nothing will merge.
 
 ## Report your own check
 
@@ -202,6 +202,12 @@ An environment can ask for something before a job deploys there. The repository'
 - **Wait.** Up to 30 days from when the job was ready.
 - **Secrets.** Only a job that deploys there gets them, once the rest lets it go. One with the same name as the
   repository's takes its place.
+- **Variables.** Settings that aren't secret, such as the address to deploy to. They go to the same jobs, and win
+  over the repository's in the same way ([Variables](#variables)).
+
+**Once an environment has rules, only an administrator changes its secrets and variables.** Rules are who approves, a
+wait, or which branches and tags. Without any, whoever can write in the repository changes them. What's in an environment
+stays when you give it rules, so look through it then: its pages say who saved each secret and variable last.
 
 Whoever can approve it is told: a notification, and a line under **Waiting for you** on Home, that goes once somebody
 answers. The run's page shows what waits, and what would go out: the commits that aren't there yet, since what's
@@ -213,9 +219,10 @@ in 30 days fails.
   rules asks again too, until the job has started: one that's approved and queued behind another goes back to wait.
 - **An agent approves only as itself,** when it's named. Naming its person, or a team that person is on, doesn't
   name it, and it never approves a run that it or an agent above or below it started.
-- **Keep what the deployment needs in the environment's secrets.** Anyone who can change a workflow can take
-  `environment:` out of it. The job then doesn't wait, and doesn't get those secrets either. A key kept
-  among the repository's secrets is there for every job.
+- **Keep everything the deployment depends on in the environment,** its address as much as its key. A variable or
+  secret that the environment doesn't have comes from the repository, where whoever can write changes it and every
+  job gets it. Someone who changes a workflow can take `environment:` out of it, but then the job gets nothing from
+  the environment.
 - **A pull request's run is for neither a branch nor a tag,** so an environment kept to some takes none.
 
 GitHub's API sets the same rules, reads what waits and approves it: [Environments](../api/deployments.md#environments).
@@ -226,6 +233,9 @@ Set a repository's secrets under **Settings › Secrets and variables › Action
 with `PUT …/actions/secrets/<NAME>` `{"encrypted_value", "key_id"}`, sealed to the repository's public key as
 GitHub's API has it. Nobody can read a value back, and logs mask it. Settings that aren't secret are variables,
 under **Settings › Actions**.
+
+**A job that reads a secret nobody set gets an empty value,** as on GitHub. Its log names each one, and if the job fails, so
+does its page.
 
 An organization's owners set secrets for several repositories at once, in the organization's settings or with
 `gh secret set --org`: for all of them, its private ones, or the ones they select. Where a repository has a
@@ -293,7 +303,11 @@ says what the repository does.
 
 ## Workflow files: the supported subset
 
-A file that doesn't parse, or uses a key githost doesn't know, still produces a run: one job
+**A key githost doesn't know inside a job costs that job, and not the file.** The job fails without starting, its page
+names the key and its line, and the file's other jobs run. The key is never passed over in silence: it may be there to
+hold something back.
+
+A file that doesn't parse, or has a key githost doesn't know outside its jobs, still produces a run: one job
 named **Not started**, failed. The top of its page, and its check's summary, say **Invalid workflow file** and list every
 error as `<path>:<line>: <message>`. It has no log, and nothing else in that file runs.
 
@@ -488,7 +502,7 @@ of them and reads the call's outputs as `needs.test.outputs`. The calling job ma
 ### Concurrency
 
 `concurrency:` at the top level holds the whole run in a group; in a job, just that job. It is a
-group name or `{group, cancel-in-progress}`, and both may use `${{ }}`:
+group name or `{group, cancel-in-progress, queue}`, and each may use `${{ }}`:
 
 ```yaml
 concurrency:
@@ -503,6 +517,10 @@ GitHub's rules, so agents that push fast don't pile up superseded runs:
 - A newcomer to a held group waits (the run shows `queued`). A **newer pending one replaces an
   older pending one**, which ends `cancelled`: "Canceling since a higher priority waiting request
   for '<group>' exists".
+- With `queue: max` nobody is replaced: **up to 100 wait in line**, and each goes in the order it started
+  waiting. One that comes when 100 wait ends `cancelled`, saying so. Where a group has both kinds, a newcomer
+  without it replaces only those without it. `queue: single` is the usual rule. `queue: max` can't go with
+  `cancel-in-progress: true`: the file is an error, as on GitHub.
 - With `cancel-in-progress: true` (the newcomer's), the running one is **cancelled** as by the
   cancel API, and the newcomer runs once it has stopped.
 - A job whose group its own run holds would wait forever: it is cancelled at once ("deadlock").
@@ -563,10 +581,13 @@ action always comes from github.com, never from a githost repository of the same
   added, and the log says why. A problem in a file that isn't in the repository goes on the job's own
   annotation, as on GitHub.
 
-**What's installed.** githost's runner is Ubuntu 24.04, as `ubuntu-latest` is, with git, git-lfs, gh,
-Node 24 and npm, Python 3.12, gcc and make, curl, wget, jq, zip and zstd. It has far less than
-GitHub's image, so install the rest in a step: `sudo apt-get install`, or a setup action. `rustup` is
-there without a toolchain, and Docker starts when a job first uses it.
+### What's installed
+
+githost's runner is Ubuntu 24.04, as `ubuntu-latest` is, with git, git-lfs, gh,
+Node 24, npm and Yarn, Python 3.12, gcc, make, CMake and Ninja, curl, wget, jq, zip and zstd, shellcheck, and `psql`,
+`mysql` and `sqlite3` to talk to a database. It has far less than GitHub's image. It has no Android SDK, Java, Go, PHP,
+Ruby or .NET, and no database server. Install what's missing in a step, with a setup action or `sudo apt-get install`, and
+start a database [as a service](#jobs). `rustup` is there without a toolchain, and Docker starts when a job first uses it.
 
 **There's no browser,** only the system libraries one needs. Playwright and Puppeteer download their own. For tests
 that open an installed Chrome, such as Karma's `ChromeHeadless` or Playwright's `chrome` channel, add a step:
@@ -596,15 +617,20 @@ zip is sent to githost in parts of up to 64 MiB; an artifact is at most 4 GiB (n
 and 65,000 files. Unix file modes are kept.
 
 **actions/download-artifact** (any version) fetches artifacts of the same run, typically one a
-job listed in `needs` uploaded:
+job listed in `needs` uploaded, or of another run of this repository:
 
-| Input                                  | Notes                                                                                                        |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `name`                                 | One artifact, extracted into `path`. Fails if the run has none of that name (the error lists what it has).   |
-| `pattern`                              | Without `name`: every artifact whose name matches the glob.                                                  |
-| `path`                                 | Default the workspace. Without `name`, each artifact goes into `path/<name>/` unless `merge-multiple: true`. |
-| `merge-multiple`                       | Extract several artifacts into `path` itself.                                                                |
-| `run-id`, `github-token`, `repository` | Refused: only this run's artifacts can be downloaded.                                                        |
+| Input            | Notes                                                                                                        |
+| ---------------- | ------------------------------------------------------------------------------------------------------------ |
+| `name`           | One artifact, extracted into `path`. Fails if the run has none of that name (the error lists what it has).   |
+| `pattern`        | Without `name`: every artifact whose name matches the glob.                                                  |
+| `path`           | Default the workspace. Without `name`, each artifact goes into `path/<name>/` unless `merge-multiple: true`. |
+| `merge-multiple` | Extract several artifacts into `path` itself.                                                                |
+| `run-id`         | Another run of this repository to read from, by its id. The job needs `permissions: actions: read`.          |
+| `github-token`   | `${{ github.token }}`. It always reads with the job's own token, so any other is refused.                    |
+| `repository`     | This repository. Another is refused.                                                                         |
+
+**What a fork's run built is a stranger's work.** A job that has secrets shouldn't run it, whichever run's id it was given: the
+script in it could send them anywhere.
 
 Output: `download-path`. Each zip's sha256 digest is checked before it is extracted; entries
 with `..` or absolute paths are refused. A re-run attempt sees, per name, the newest artifact
@@ -680,7 +706,7 @@ as the backstop for an abort R2 refused ([Deploying](../selfhost/deploy.md)).
   path order, so the same tree hashes the same everywhere (GitHub takes its file system's
   order). At most 100,000 files are looked at.
 - Contexts: `github`, `env`, `matrix`, `strategy`, `secrets`, `needs`, `steps`, `job`,
-  `runner`, `inputs`, `vars` (the repository's [variables](#variables), and its organization's). Unlike GitHub, every context is available
+  `runner`, `inputs`, `vars` (the [variables](#variables) of the repository, its organization and the job's environment). Unlike GitHub, every context is available
   wherever expressions are evaluated (GitHub restricts some by key); `secrets` is not
   available to job names.
 
@@ -742,8 +768,11 @@ A step that fails after sending its file there says so in the job's log and on t
   live there), `actions`, `deployments` and `metadata`. GitHub's other scopes (`packages`, `id-token`
   and the rest) grant nothing here; no job token can reach secrets, webhooks or
   administration.
-- `issues` covers issues and their comments, and `pull-requests` covers pull requests and theirs. A job that comments on
-  both needs both.
+- `issues` covers issues, and `pull-requests` covers pull requests. **Either one lets a job comment on a pull request,
+  react to one, label it and lock it,** and list or change the repository's labels and milestones. Everything else about a
+  pull request takes `pull-requests`: opening, editing, assigning or closing it. In a private repository so does reading it:
+  with `issues` alone, lists of issues and comments leave pull requests out, so a job that looks for its earlier comment
+  there needs `pull-requests: write`.
 - It can't create or change a file in `.github/workflows/`, whatever `permissions:` gives it, as on
   GitHub, nor anything in `.githost/mods/`, the mods that judge pushes and act on events, nor `.githost/config`, the
   repository's own settings (as on GitHub, changing them takes `administration`): not with a push, a commit through the API, or a merge. Merging a branch whose workflow
@@ -819,6 +848,12 @@ for, and a repository's own value wins over its organization's. Only the organiz
 but anyone who can change a workflow in one of those repositories can print them. A pull request from a fork
 doesn't get them, approved or not, and reads `''`. A run reads at most 256 KiB of variables in all: past
 that, the organization's are left out from there on, by name.
+
+An environment's variables (**Settings › Environments**, or `gh variable set --env production`) are in `vars` for a job
+that names the environment, and win over the repository's and the organization's. As with its secrets, the job gets them
+once the environment's rules let it go, and a run that gets no secrets gets none of them. They're there in the job's
+steps, `env` and `outputs`. As on GitHub, they aren't there in what's worked out before a machine has the job, such as
+`if`, `runs-on`, `concurrency` and the environment's own name: those read the repository's.
 
 ### Secrets and logs
 
@@ -945,7 +980,7 @@ computer offered that matches fails at once, saying what to offer.
 - `actions/checkout`, `actions/upload-artifact`, `actions/download-artifact` and `actions/cache` are
   built in; other actions come from github.com. A [reusable workflow](#reusable-workflows) is called
   from the same commit or from github.com, not yet from another repository here, and can't call another.
-- Artifacts download only within their run; the archive endpoint streams the zip instead of
+- A job downloads artifacts of this repository's runs only; the archive endpoint streams the zip instead of
   redirecting.
 - Pull request runs use the head commit, not a merge commit; `paths` for pull requests
   compare the base commit's tree with the head's directly (GitHub uses the merge base).
@@ -953,6 +988,8 @@ computer offered that matches fails at once, saying what to offer.
   count, and drops entries unused for 7 days); a pull request's scope is `refs/pull/<n>/head`, not `…/merge`.
 - Expressions see every context everywhere.
 - A waiting `concurrency:` run shows `queued`, not `pending`.
+- Steps run one after another. A job with `parallel`, `background`, `wait`, `wait-all` or `cancel` steps fails before it
+  starts, saying so ([githost#1188](https://githost.ai/githost/githost/issues/1188)).
 - Runs from forks: approval is required whenever the author can't write (GitHub's
   "first-time contributors" default is narrower), and org or team writers wait too.
 - `pull_request_target` is allowed for the whole repository, not by workflow file, and has no

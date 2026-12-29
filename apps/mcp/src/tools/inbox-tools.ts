@@ -519,7 +519,7 @@ const send: Tool = {
   purpose: INBOX_PURPOSE,
   otherPurposes: [ASKS_PURPOSE],
   // The directory batch, then each recipient's Inbox, and the first that doesn't answer once more. Then,
-  // the agent's account: whom it asked, or whether its goal is done (asks-kit.ts).
+  // the agent's account: whom it asked (asks-kit.ts).
   bound: 1 + MAX_TO + 1 + 1,
   write: true,
   async handler(a, ctx) {
@@ -673,7 +673,7 @@ const send: Tool = {
         ? said
         : said + ". " + late.join(", ") + " may not read this right away") +
       [...had, ...waiting].map((w) => ". " + w).join("") +
-      (await standsWords(ctx, asks, reached, text)) +
+      standsWords(ctx, asks, reached, text) +
       (sent.length === 0 ? "" : keyWords(ctx, text, "Send them another now"));
     const held = sent.find((s) => s.held !== undefined)?.held;
     return toolResult(

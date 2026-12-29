@@ -21,7 +21,7 @@ import { computerCalled, nextOf, nextWords } from "../../lib/account/after-answe
 import type { AwayComputer } from "../../lib/account/away-computer.ts";
 import type { AgentKeys } from "../../lib/account/agent-keys";
 import { wentUnbegunWords, wentWords } from "../../lib/account/left-work";
-import { atRest, beganFresh, NOT_STARTED, UNAVAILABLE, questionWords, restartWords, soonBackWords, type AgentState } from "../../lib/account/agent-state";
+import { atRest, beganFresh, NOT_STARTED, UNAVAILABLE, questionWords, restartWords, sessionOver, soonBackWords, type AgentState } from "../../lib/account/agent-state";
 import type { Stands } from "@githost/lib/standing";
 import { standsLabel } from "../../lib/account/stands";
 import type { AgentHead, HeldShown, TimerShown } from "../../lib/account/agent-header";
@@ -162,12 +162,10 @@ interface Props {
   /** What it used besides model calls (time-used.ts): said under its spend, which doesn't count it. */
   /** Its next start begins a new conversation: somebody took it over since its last (agent-header.ts). */
   afresh?: boolean | undefined;
-  /** Whether agents under it are at work: with its goal not done, it hasn't left off then (githost#1164). Null: the page doesn't know, and claims neither. */
-  teamWorks?: boolean | null | undefined;
   /** Its computer, where that's offline. */
   offline?: AwayComputer | null | undefined;
 }
-const { login, short, name = null, state, stands, limit, leadBelow = false, askedBelow = false, viewer, newest, uses = null, nextOnYourLogin, person, org, budget, live, liveOn = null, labels = [], canAct, canFund, halted, finishing, machineOn = false, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRetire = false, mayRestore = false, goalAt = null, goalHere = false, startHere = false, newKeyAt = null, resting = null, asksNow = null, timer = null, wroteBack = null, word = null, reviewed = null, wrote = null, answerAt = null, goalWaits = null, reviews = [], held = null, personRevoked = false, level = 1, outran = null, afresh = false, canMove = true, startsAgain = false, startedNothing = null, whyNotStarted = null, firstUnread = false, startsOnceFunded = false, spentAbove = null, startsByWriting, teamWorks = null, offline = null } = Astro.props;
+const { login, short, name = null, state, stands, limit, leadBelow = false, askedBelow = false, viewer, newest, uses = null, nextOnYourLogin, person, org, budget, live, liveOn = null, labels = [], canAct, canFund, halted, finishing, machineOn = false, revoked, retired, stateKnown = true, tokens, mayRevoke, mayRetire = false, mayRestore = false, goalAt = null, goalHere = false, startHere = false, newKeyAt = null, resting = null, asksNow = null, timer = null, wroteBack = null, word = null, reviewed = null, wrote = null, answerAt = null, goalWaits = null, reviews = [], held = null, personRevoked = false, level = 1, outran = null, afresh = false, canMove = true, startsAgain = false, startedNothing = null, whyNotStarted = null, firstUnread = false, startsOnceFunded = false, spentAbove = null, startsByWriting, offline = null } = Astro.props;
 /** What comes of what somebody wrote back to it, as Home and the lists say it (githost#1089). */
 const afterThat = (back: { readonly at: number; readonly unread: boolean }): string => {
   const next = nextOf(back.at, offline !== null, Date.now());
@@ -251,7 +249,7 @@ const claudeApp = state.question?.mine === true && !state.question.asleep && !st
 // Ended by somebody (End session), or with nothing wrong: writing to it starts it again either way.
 /** Its own budget is spent, so nothing starts it until it's funded, and that's said before anybody writes (githost#902). */
 const spentOut = limited && budget.exhausted;
-const endedOnly = steer && !halted && answerAt !== null && heldHere === null && !reviewWaits && state.went === undefined && state.label === "Session ended" && (state.next === "restart" || state.by !== null);
+const endedOnly = steer && !halted && answerAt !== null && heldHere === null && !reviewWaits && state.went === undefined && sessionOver(state) && (state.next === "restart" || state.by !== null);
 // What it's doing while something waits for the viewer: a wake they just pressed shows here, since the badge can't say it.
 const meanwhile = state.state === "running" ? " It's still working meanwhile." : state.label === "Waking" ? " It's waking." : "";
 // Resting, its machine may be shut down. Looking at its page leaves it so: a start spends, and adds a turn to
@@ -384,9 +382,9 @@ const hasActs = (closes !== undefined && !closedNow) || steer || (answerAt !== n
       {/* Why it can't go on, that its computer is off, or what it left running, and what has it go on: read with the word above (githost/githost#981). */}
       {whyLine && !timerSays && !(stands?.cause === "limit" && state.until == null) && <p class="ah-need">{stands?.cause !== "limit" && <>{state.why}{state.whyAt !== undefined && <> <Time at={state.whyAt} /></>}.</>}{state.until != null && <> It goes on by itself where it left off, <Time at={state.until} />.</>}{canAct && state.refused !== undefined && (state.refused === "model" ? " Start it again on another model." : state.refused === "restart" ? " Restart it, and it goes on with the same conversation." : " Wake it, or write to it, and it tries again.")}{noKey && <> It goes on by itself once {newKeyAt !== null ? <a href={newKeyAt}>a new one is saved</a> : "a new one is saved"}.</>}</p>}
       {state.first !== undefined && steer && !halted && stateKnown && <p class="ah-need">{state.first}</p>}
-      {stands?.is === "goal-not-done" && !whyLine && waits?.kind !== "stalled" && <p class="ah-need">{teamWorks === true
+      {stands?.is === "goal-not-done" && !whyLine && waits?.kind !== "stalled" && <p class="ah-need">{stands.teamWorks === true
         ? <>Agents it started are at work. It goes on when one of them writes to it, or when {stands.who === viewer ? "you do" : "somebody else does"}.{stands.who === viewer && mayWrite && goalAt !== null && <> You can also <a href={goalAt}>change the goal</a>.</>}</>
-        : <>{teamWorks === null ? "It has stopped for now" : "It left off"}{stands.who === viewer
+        : <>{stands.teamWorks === null ? "It has stopped for now" : "It left off"}{stands.who === viewer
         ? <>, and it goes on when you write to it.{mayWrite && goalAt !== null && <> You can also <a href={goalAt}>change the goal</a>.</>}</>
         : <>.{stands.who !== null && <> It's <a href={whoHref(stands.who)}>{agentShown(stands.who, ownerOf(login))}</a>'s move: {agentShown(stands.who, ownerOf(login))} set its goal{stands.who.includes("/") && ", and was told that it stopped"}.</>} It goes on once somebody writes to it.</>}</>}</p>}
       {waits !== null && waits.kind !== "idle" && <Resting rest={waits} viewer={viewer} short={short} stateAt={stands?.since ?? null} />}

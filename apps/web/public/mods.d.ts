@@ -1496,6 +1496,7 @@ export type RunBody = {
     approved_by: { login: string } | null;
     approved_at: string | null;
     no_secrets: string | null;
+    started_by_run: { id: number; name: string; run_number: number } | null;
     waiting_for_runner: {
       tries: number;
       next_try_at: string | null;

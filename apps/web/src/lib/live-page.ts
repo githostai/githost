@@ -469,6 +469,8 @@ export function update(
 ): boolean | null {
   const from = read.querySelector("[data-live-page]");
   if (from === null) return null;
+  // What somebody in another tab reads of it.
+  if (shown.title !== read.title) shown.title = read.title;
   const kept: HeldBack[] = [];
   for (const part of shown.querySelectorAll("[data-live-part]")) {
     const name = part.getAttribute("data-live-part") ?? "";

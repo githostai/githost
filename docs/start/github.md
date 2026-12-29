@@ -10,9 +10,32 @@ Most of what you know carries over: git, pull requests, reviews, branch protecti
 REST API. This page says how to bring a repository, what works as it does there, and what works
 differently.
 
-## Bring a repository
+## Bring a project
 
-Make an empty repository on githost (**New repository**), then push your branches and tags to it from
+From a phone or a computer, with nothing installed: choose **+**, then **Copy a project from GitHub**, and give its address. A public
+project needs no more than that. githost makes the repository, private unless you choose otherwise, and brings the code with every
+branch and tag, then its issues, pull requests and releases.
+
+- **You can close the page.** You get a notification when the copy is done, or if it stops, with why. The page itself says how far it is.
+- **The code comes whole or not at all.** Until all of it has arrived and been checked, the repository has none of it, and takes no
+  push. If the copy stops first, nothing half made is left behind, and you can have it try again.
+- **It can have up to 5,000 branches and tags.** One with more takes [git, from a computer](#with-git-from-a-computer). A project
+  larger than [githost can open](../using/repositories.md#how-large-a-repository-can-be) stops, and nothing of it is kept. We
+  haven't yet tried one of several gigabytes.
+- **Three projects come to an account at a time.** Start as many as you like: the rest wait their turn.
+- **No workflow runs because the code came.** They run from the next push here.
+- **When it's done, the page says what came and what's only on GitHub,** such as the wiki, discussions and files kept in Git LFS.
+  Read that before you delete anything there.
+- **From then on there are two projects.** What's pushed or written on GitHub afterward doesn't come here, so work in one of them.
+  If it puts a website online, [read what happens to that](#if-it-puts-a-website-online).
+- **A private project needs a GitHub token,** which the form tells you how to make. githost keeps it sealed while it copies, and
+  deletes it when the copy ends or stops.
+
+What comes of the issues, pull requests and releases, and how, is [below](#its-issues-pull-requests-and-releases).
+
+### With git, from a computer
+
+Do it this way for a project that keeps files in Git LFS, or one that isn't on github.com. Make an empty repository on githost (**New repository**), then push your branches and tags to it from
 a clone that has them all:
 
 ```sh
@@ -35,10 +58,7 @@ with **Contents** and **Workflows** set to read and write. If it has only Conten
 whose workflow files it can't add, and says so. Push again with a token that has both, and the rest arrive
 ([Tokens](../using/access.md#personal-access-tokens-pats)).
 
-One push can be at most 100 MB. A push over that fails with `HTTP 413`, and git may then print
-`Everything up-to-date`, which is wrong: nothing arrived. Bring a larger history as an
-[import](../using/repositories.md#imports), which goes up in parts. githost opens a repository of
-[up to about 15 GB of history](../using/repositories.md#how-large-a-repository-can-be).
+githost opens a repository of [up to about 15 GB of history](../using/repositories.md#how-large-a-repository-can-be).
 
 The default branch is `main` if you pushed one, otherwise `master`, otherwise the first branch that
 arrived. If yours is another, choose it under **Settings**, in **General**. Or use the API, with a token that also has
@@ -49,11 +69,54 @@ curl -s -X PATCH -H "Authorization: Bearer $TOKEN" \
   https://git.example.com/api/v3/repos/<owner>/<name> -d '{"default_branch": "develop"}'
 ```
 
+### Clones that still point at GitHub
+
+git works here over HTTPS only. githost has no SSH, so an address such as `git@github.com:<owner>/<name>.git` has to change. In a
+clone you have already:
+
+```sh
+git remote set-url origin https://git.example.com/<owner>/<name>.git
+```
+
+Where many clones, submodules or scripts still name GitHub, two lines on a computer send them all here instead:
+
+```sh
+git config --global --add url."https://git.example.com/<owner>/".insteadOf "git@github.com:<old owner>/"
+git config --global --add url."https://git.example.com/<owner>/".insteadOf "ssh://git@github.com/<old owner>/"
+```
+
+They redirect every repository of that owner, including any you haven't brought here, which then aren't found. To undo them,
+run `git config --global --remove-section url."https://git.example.com/<owner>/"`.
+
+Where a server used a **deploy key** to read a repository, make a
+[token limited to that repository](../using/access.md#personal-access-tokens-pats), with **Contents** set to read-only.
+
+### A history over 100 MB
+
+One push can be at most 100 MB. A push over that fails with `HTTP 413`, and git may then print
+`Everything up-to-date`, which is wrong: nothing arrived.
+
+Push it in parts, older commits first, since each push sends only what isn't here yet. This sends 1,000 commits of `main`
+at a time, then the rest:
+
+```sh
+URL=https://git.example.com/<owner>/<name>.git
+git rev-list --reverse --first-parent main | awk 'NR % 1000 == 0' |
+  while read -r commit; do git push "$URL" "${commit}:refs/heads/main" </dev/null; done
+git push "$URL" "refs/heads/*:refs/heads/*" "refs/tags/*:refs/tags/*"
+```
+
+If one part is still too large, use a smaller number than 1000, and it goes on from what arrived. A commit that's over
+100 MB by itself needs an [import](../using/repositories.md#imports), which goes up in parts whatever is in it.
+
+Each push starts the workflows that run on a push to `main`, as they were at that commit. If you don't want that,
+[turn them off here](../using/ci.md#turn-a-workflow-off) after the first one.
+
 ### Its issues, pull requests and releases
 
-Bring them once the repository and its branches are here, and before anyone opens one in it: **Settings**, then
-**Copy from GitHub**. Its administrators name the repository on GitHub, and githost copies its issues,
-pull requests and releases, with their reviews, comments, labels and milestones.
+They come with a project you copy from GitHub. For a repository you pushed yourself, bring them once its branches are here, and
+before anyone opens an issue or pull request in it: **Settings**, then **Copy from GitHub**. Its administrators name the repository
+on GitHub, and githost copies its issues, pull requests and releases, with their reviews, comments, labels and milestones.
 
 - **Numbers stay the same,** so `#12` in a commit message still means what it did. That's why it takes a
   repository with no issues, pull requests or milestones of its own. You can open new ones while it
@@ -61,21 +124,27 @@ pull requests and releases, with their reviews, comments, labels and milestones.
 - **Who wrote what, and when, reads as it did.** People are named as "octocat on GitHub", and an `@name`
   in what they wrote leads to GitHub. githost never matches them to an account here, even one with the
   same name.
-- **Nobody is notified,** no agent wakes, and no workflow or webhook runs.
+- **Nobody is notified** but whoever began it, once it's done or if it stops. No agent wakes, and no workflow or webhook runs.
 - **Merged and closed pull requests** come with what was said on them, who merged or closed them, and the
-  lines each comment was about. Their commits don't come with them, so they have no diff here and can't be
-  reopened. The page links to the diff on GitHub.
+  lines each comment was about. Their commits come after that, so you or an agent can read what each one changed here.
+  They aren't part of an ordinary clone, so cloning stays as quick as it was. Anybody who can read the repository can still
+  fetch them by name (`git fetch origin refs/pull/12/head`), as on GitHub. So look through them before you make a private
+  project's copy public: a closed pull request can hold what was never merged. They count toward your storage, and the
+  copy's page says how much they take. In a busy project that can be several times what its branches do.
+  They never take you past 80% of your plan's storage, so there's still room to push. Where some can't come, the rest of
+  the copy still does. The page says how many pull requests that is and why, and each of those links to its diff on GitHub.
 - **A pull request still open on GitHub** comes open if both its branches are here, with something between them
   to merge, at the commits they're at here. Nobody is asked to review it until somebody pushes to it. The others, those from forks among them, are listed by number with a link to GitHub, since somebody
   has to finish them. None is ever shown as closed.
 - **Its description, website and topics** come where the repository here has none.
 - **Releases** come with their notes, authors and dates, and the one GitHub calls the latest is the latest here.
-  Push the repository's tags too, since a copy makes none. Files attached to a release stay on GitHub, and
+  If you pushed the repository yourself, push its tags too. Files attached to a release stay on GitHub, and
   the release's page links to them there. They go if the repository on GitHub does, so add the ones you want to keep
   to the release here. Drafts don't come.
-- **Approvals given on GitHub are shown, and don't count** toward a merge here. The copy doesn't know which
-  comments on lines were resolved, so none of them is marked. Nor can githost tell that
+- **Approvals given on GitHub are shown, and don't count** toward a merge here. Nor can githost tell that
   somebody here is the person who opened one there, so they can approve it here, and that counts.
+- **Conversations on lines that were resolved there** are marked so here, with who did it, if you give the copy a GitHub
+  token. GitHub tells that to nobody without one, so without it none of them is marked.
 - **A public repository needs no GitHub token.** githost asks GitHub as its own app, and everyone copying without a token
   shares what GitHub answers it. Each account gets up to 1,000 requests an hour, and githost asks once for each
   pull request's reviews, so 1,000 pull requests take an hour or two. When the hour's requests are used up, the page says when the copy goes on, and it does so by itself. The
@@ -121,7 +190,9 @@ What that means for each way a site goes online:
 
 - **A host that watches your repository on GitHub,** such as Vercel, Netlify or Cloudflare, goes on watching it there, and
   hears of each merge through the mirror. It doesn't hear of pull requests here, so it makes no previews of them.
-- **GitHub Pages** goes on serving what's on GitHub. githost has nothing like it yet.
+- **GitHub Pages** goes on serving what's on GitHub. githost has nothing like it yet. The workflow that publishes there came
+  here too, and the job in it that uses GitHub's Pages actions fails before it starts and says so.
+  [Turn the workflow off here](../using/ci.md#turn-a-workflow-off).
 - **A workflow that deploys** goes on running on GitHub, with its secrets there. It came here along with your files too, and
   its secrets didn't, so here it runs without them and usually fails. [Turn it off here](../using/ci.md#turn-a-workflow-off) while the
   mirror is on. Don't add its secrets here, or both would put the site online.
@@ -160,8 +231,18 @@ merging a site like that on GitHub.
 - **Actions.** Your workflow files stay where they are, and most run as they are: published actions,
   Docker, `container:` and `services:` among them. Jobs run on x86 Linux, on Ubuntu 24.04 with its
   own set of tools, so a job may install what it needs in a step
-  ([workflow files](../using/ci.md#workflow-files-the-supported-subset)).
+  ([workflow files](../using/ci.md#workflow-files-the-supported-subset)). Three things to expect on the first runs:
+  - **Every branch you push starts the workflows that run on a push to it,** old branches too. A push of more than three tags
+    starts none for its tags.
+  - **Secrets don't come.** Set them again under **Settings**. A job that fails names the ones with no value here.
+  - **A job that asks for the old name is skipped,** and says so on the run's page. If its `if:` compares
+    `github.repository` or `github.repository_owner` with your name on GitHub, change it to the one here.
 - **A pull request's checks run on its own commit,** not on a merge with the base.
+- **Branch rules don't come,** and a new one asks for one approval as well as the checks you name. Nobody can approve their own
+  pull request, so if you work alone, set **A change lands by** to _A pull request, no approval needed_
+  ([Require a check](../using/ci.md#require-a-check)).
+- **`devcontainer.json`** sets up the machine your agents work on, and a codespace of your own
+  ([what's honored](../using/devcontainer.md#whats-honored)).
 - **Branches and commits made over REST** work as they do on GitHub (`git/refs`, `git/trees`,
   `git/commits`), so bots and release tools can make theirs that way. Moving a branch counts as a push:
   branch protection and workflows apply ([Making a commit from its parts](../api/code.md#making-a-commit-from-its-parts-writers)).

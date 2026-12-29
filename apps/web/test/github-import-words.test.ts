@@ -3,13 +3,19 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  commitsLeft,
+  commitsTake,
+  leftInShort,
+  missedInTwo,
   missedWords,
   missingLine,
   moreElsewhere,
   readingWords,
+  resolvedWords,
   siteLeftThere,
   siteThere,
   unreadYet,
+  waitAgainWords,
 } from "../src/lib/repo/github-import-words.ts";
 
 void test("names the most telling thing that didn't come, and that there's more", () => {
@@ -29,6 +35,94 @@ void test("lists what didn't come, whole things first", () => {
   );
 });
 
+void test("says what closed pull requests' commits take, and which stayed on GitHub, once the copy is past them", () => {
+  const commits = { state: "here", came: 606, left: 0, bytes: 48e6 } as const;
+  assert.equal(commitsTake(undefined), undefined);
+  assert.equal(commitsTake({ ...commits, bytes: 0 }), undefined);
+  assert.equal(commitsTake(commits), "Closed pull requests' commits: 48 MB.");
+  assert.deepEqual(commitsLeft(undefined), []);
+  assert.deepEqual(commitsLeft(commits), []);
+  assert.deepEqual(commitsLeft({ ...commits, state: "coming", left: 2 }), []);
+  const left = commitsLeft({
+    ...commits,
+    state: "missing",
+    left: 1,
+    why: "no-room",
+  });
+  assert.deepEqual(
+    left.map((one) => one.what),
+    ["Commits of 1 closed pull request"],
+  );
+  assert.match(
+    left.map((one) => one.why).join(),
+    /past 80% of its plan's storage/,
+  );
+  // In the line at the top, for whoever would delete the project on GitHub.
+  assert.equal(
+    leftInShort(left),
+    "Some of it is only on GitHub: commits of 1 closed pull request.",
+  );
+});
+
+void test("says which conversations on lines were resolved, or why it isn't known", () => {
+  assert.equal(resolvedWords({ pulls: 3 }), undefined);
+  assert.match(resolvedWords({ "line-comments": 4 }) ?? "", /didn't find out/);
+  assert.equal(resolvedWords({ "line-comments": 4, threads: 0 }), undefined);
+  assert.equal(
+    resolvedWords({ "line-comments": 4, threads: 1 }),
+    "1 conversation on lines of code was resolved on GitHub, and marked so here.",
+  );
+  assert.equal(
+    readingWords({ list: "threads", came: {} }),
+    "Finding out which comments on lines were resolved",
+  );
+  assert.equal(
+    unreadYet({ list: "threads", came: {}, stopped: "asked" }).what,
+    "Releases and reviews",
+  );
+});
+
+void test("sets apart what somebody could lose by deleting the project on GitHub", () => {
+  const { there, rest } = missedInTwo({
+    reactions: 3,
+    "release-files": 42,
+    "open-pull-requests": 31,
+  });
+  assert.deepEqual(
+    [there, rest].map((words) => words.map((m) => m.what)),
+    [
+      [
+        "31 pull requests still open on GitHub",
+        "42 files attached to releases",
+      ],
+      ["3 reactions"],
+    ],
+  );
+});
+
+void test("the top of the page names what's only on GitHub, and doesn't claim what it couldn't see", () => {
+  const thing = (short: string, isUnsure?: true) => ({
+    what: "",
+    why: "",
+    short,
+    isUnsure,
+  });
+  assert.equal(leftInShort([]), undefined);
+  assert.equal(leftInShort([{ what: "Rules", why: "" }]), undefined);
+  assert.equal(
+    leftInShort([thing("214 large files"), thing("its wiki", true)]),
+    "Some of it is only on GitHub: 214 large files.",
+  );
+  assert.equal(
+    leftInShort([thing("large files", true)]),
+    "Some of it may be only on GitHub: large files.",
+  );
+  assert.equal(
+    leftInShort(["a", "b", "c", "d"].map((short) => thing(short))),
+    "Some of it is only on GitHub: a, b, c, and more.",
+  );
+});
+
 void test("says how far through the reviews it is", () => {
   assert.equal(
     readingWords({ list: "reviews", reviewed: 1200, came: { pulls: 1319 } }),
@@ -37,6 +131,21 @@ void test("says how far through the reviews it is", () => {
   assert.equal(
     readingWords({ list: "comments", reviewed: 0, came: {} }),
     "Reading comments",
+  );
+});
+
+void test("a copy that waits for GitHub's limit says it may wait again, and for how much", () => {
+  assert.equal(
+    waitAgainWords({ list: "reviews", reviewed: 36, came: { pulls: 336 } }),
+    ", and may have to wait again: the reviews of 300 of 336 pull requests are still to come",
+  );
+  assert.equal(
+    waitAgainWords({ list: "reviews", reviewed: 6, came: { pulls: 6 } }),
+    "",
+  );
+  assert.equal(
+    waitAgainWords({ list: "comments", came: {} }),
+    ", and may have to wait again",
   );
 });
 
@@ -91,6 +200,12 @@ void test("what puts the website online there, and when it may refuse what's mad
   assert.equal(
     siteThere({ site: { host: "vercel", at: Date.UTC(2025, 10, 1) } }, now),
     undefined,
+  );
+  // A small site may stay as it is for years, and still be up.
+  assert.equal(
+    siteThere({ site: { host: "github-pages", at: Date.UTC(2022, 1, 1) } }, now)
+      ?.host,
+    "GitHub Pages",
   );
   assert.equal(siteThere({}, now), undefined);
 });

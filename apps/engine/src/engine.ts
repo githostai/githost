@@ -1929,7 +1929,130 @@ export type Job =
       privateRemote?: MirrorRemote;
       refs: [string, string][];
       key: MirrorKey;
+    }
+  /**
+   * A project's branches and tags, fetched from github.com and taken in as a push is (crates/engine fetch.rs), stored
+   * at `key`. The Container reaches that one project alone, through a door that asks the repository on each call
+   * (github-door.ts), and never holds a token.
+   */
+  | {
+      kind: "fetch";
+      repoId: number;
+      /** `owner/name` on github.com. */
+      repository: string;
+      key: string;
+      /** Most bytes of pack it takes, counted as they arrive. */
+      maxBytes: number;
+      /** Longest the pack may take to arrive. */
+      seconds: number;
+      /** Bytes expected, as GitHub states them: what the disk needs room for. */
+      coming: number;
+      tokens: Pick<TokensRule, "allow" | "report">;
+      /** The pull requests whose commits to bring, in place of the branches and tags: at most MAX_FETCHED_PULLS. */
+      pulls?: readonly FetchedPull[] | undefined;
     };
+
+/** Most pull requests one fetch brings (fetch.rs MAX_PULLS). */
+export const MAX_FETCHED_PULLS = 5000;
+
+/** A pull request's commits, as GitHub's API gave them. */
+export interface FetchedPull {
+  number: number;
+  head: string;
+  /** The commit it was compared with. */
+  base: string;
+  /** The commit its merge made, where it was merged. */
+  merged?: string | undefined;
+}
+
+/** A branch or tag fetched, as the other host listed it. */
+export interface FetchedRef {
+  ref: string;
+  oid: string;
+  kind: string;
+  /** A tag's commit. */
+  peeled: string | null;
+  /** Whether its commit has workflow files; absent where nobody looked. */
+  workflows?: boolean | undefined;
+}
+
+/** How far a fetch is, as the engine counts it (fetch.rs Progress). */
+export interface FetchProgress {
+  /** Waiting for the host, taking what it sends, or checking and storing all of it. */
+  step: "asking" | "fetching" | "checking";
+  /** Git's own count of objects; 0 until the host has said. */
+  of: number;
+  arrived: number;
+  /** While checking: those put together from their deltas. */
+  resolved: number;
+  bytes: number;
+  /** When the host last said anything. */
+  heard_at: number;
+}
+
+/** Why a fetch brought nothing (fetch.rs Why). */
+export type FetchWhy =
+  /** No such project, or one it doesn't show to the token it was asked with. */
+  | "not-found"
+  /** It doesn't take the token, which may have ended. Without one: no such project, or a private one. */
+  | "unauthorized"
+  /** It has another name now. */
+  | "moved"
+  | "too-large"
+  | "too-many-refs"
+  | "too-long"
+  /** The repository asked it to end. */
+  | "stopped"
+  /** The host's trouble, or the way there. */
+  | "host"
+  /** A push of the same would be refused. */
+  | "refused";
+
+/** A fetch's end. Nothing is stored unless all of it came and was checked. */
+export type FetchResult =
+  | {
+      why?: undefined;
+      stored: boolean;
+      objects: number;
+      bytes: number;
+      duplicates: number;
+      cut: { bottom: string[]; heads: string[] } | null;
+      lfs: LfsTold | null;
+      refs: FetchedRef[];
+      /** The branch the host's HEAD names. */
+      head: string | null;
+      /** When the host gave its list of refs. */
+      listed_at: number;
+      /** githost's own tokens in it that push protection let through: to be revoked. */
+      tokens: TokensFound[];
+      /**
+       * For a fetch of pull requests: the numbers of those whose commits are all here now, in this pack or one listed
+       * before it. Some can be even when nothing was `stored`.
+       */
+      whole?: number[] | undefined;
+    }
+  | {
+      why: FetchWhy;
+      /** In a sentence. */
+      error: string;
+      /** How many branches and tags it has, for `too-many-refs`. */
+      refs_count?: number | undefined;
+      progress: FetchProgress | null;
+      /** githost's own tokens, where they refused it: to be revoked. */
+      tokens: TokensFound[];
+      tokens_more: boolean;
+    };
+
+/** POST /jobs/look: how far a job is, and with `stop`, have it end (a fetch alone does either). */
+export interface JobLookRequest extends Granted {
+  job_id: string;
+  stop?: true | undefined;
+}
+export interface JobLook {
+  /** The engine has it and it hasn't ended. False says nothing of how it ended: its report does. */
+  running: boolean;
+  progress: FetchProgress | null;
+}
 
 /** Where a mirror pushes: `https://<host>/<path>.git`. */
 export interface MirrorRemote {
@@ -2551,6 +2674,7 @@ export interface PackJobReport {
     | { ok: true; kind: "reaches"; value: ReachesResult }
     | { ok: true; kind: "cover"; value: CoverResult }
     | { ok: true; kind: "mirror"; value: MirrorResult }
+    | { ok: true; kind: "fetch"; value: FetchResult }
     | { ok: false; error: string };
 }
 
@@ -2706,6 +2830,8 @@ export interface EngineDomainClient {
   ): Promise<SearchCodeResult>;
   /** POST /jobs: 202 once accepted; the result comes as a PackJobReport. */
   startJob(access: DomainAccess, req: JobRequest): Promise<JobAccepted>;
+  /** POST /jobs/look: never starts a Container. */
+  lookAtJob(access: DomainAccess, req: JobLookRequest): Promise<JobLook>;
   /** POST /adopt. */
   adopt(access: DomainAccess, req: AdoptRequest): Promise<AdoptResult>;
   /** POST /import. */

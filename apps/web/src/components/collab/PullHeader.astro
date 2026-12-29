@@ -47,7 +47,7 @@ interface Props {
   unread?: string | undefined;
   /** The viewer may review: a pull ready for review with no one named wants their view too. */
   canWeighIn?: boolean;
-  /** The viewer can merge it: approved, it's their own pull request's next step as much as its approvers'. */
+  /** The viewer can merge it: approved, it's the next step of their own pull request, or of one in their own repository, as much as its approvers'. */
   canMerge?: boolean;
   /** Merging it is the viewer's answer (lib/theirs-to-merge.ts), on the pages that read what holds it. */
   mergesIt?: boolean;
@@ -85,8 +85,9 @@ const readies = readyMerges(pull);
 const conflict = open && !draft && pull.mergeable === false;
 const failing = open && !draft && !conflict && checksFailing(pull);
 const waits = conflict || failing ? { kind: "author" as const, logins: [pull.user.login] } : pull.waiting_on;
-// Approved, it waits on its approvers to merge, and as much on its author where they can merge it themself.
-const w = waits?.kind === "merger" && canMerge && me === pull.user.login && !waits.logins.includes(me) ? { ...waits, logins: [me, ...waits.logins] } : waits;
+// Approved, it waits on its approvers to merge, and as much on its author where they can merge it themself, and on whoever's
+// repository it is: Home tells them it's ready for them to merge (githost#1197).
+const w = waits?.kind === "merger" && canMerge && me !== undefined && (me === pull.user.login || me.toLowerCase() === repo.split("/")[0]?.toLowerCase()) && !waits.logins.includes(me) ? { ...waits, logins: [me, ...waits.logins] } : waits;
 // An agent in a sentence goes by its own name: "runner-cloud", never "githost/runner-cloud".
 const bare = (login: string): string => login.slice(login.indexOf("/") + 1);
 // Its author can't act (retired, revoked or stopped): what's theirs to do is somebody else's.

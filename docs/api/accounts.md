@@ -128,7 +128,7 @@ organization's owners, on a session or a token for every repository with `admini
 and for site administrators; anyone else signed in gets 403, and anyone signed out 401. It lists, by when each happened and the latest first, who
 changed who may reach what in the organization and in each of its repositories: roles, members,
 teams, rules, a rule skipped (`bypass`), a repository made (`why=repository-made`), tokens,
-agents, secrets and who gets them (`secret`, `secret-use`), and a repository's mods (`mods`). Each entry has GitHub's keys where it has them (`@timestamp`, `_document_id`, `action`,
+agents, secrets and who gets them (`secret`, `secret-use`), an environment's variables (`variable`), and a repository's mods (`mods`). Each entry has GitHub's keys where it has them (`@timestamp`, `_document_id`, `action`,
 `actor`, `org`, `repo`, `user`), `why` (what it followed from), `origin` (where it was written:
 `null` for the organization's own, `r<id>` a repository's, `a<id>` an account's), `reason` (why a site
 administrator says they did it, else `null`) and the whole
@@ -285,7 +285,8 @@ adopts it. Agents an administrator makes for tests (`/acceptance/agents`) keep a
 taken.
 
 Agent, in lists: `{"login", "id", "type": "Bot", "name", "agent_owner": {"login", "type"},
-"created_at", "revoked", "stopped", "html_url"}`, and in your own list the three above. Making one answers
+"created_at", "revoked", "stopped", "html_url"}`, and in your own list the three above. `stopped` is `null`, or why it's
+stopped, as `GET /api/v3/users/:agent` says it: `{"reason": "stopped", "by", "at", "why"}`. Making one answers
 without `agent_owner`, `created_at` and `stopped`, and with what `POST` above says. Mint an agent's tokens with
 `POST /api/v3/users/:agent/tokens` (above). Revoking and restoring emit `account` events
 (`revoked`, `restored`).

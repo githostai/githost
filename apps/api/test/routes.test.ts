@@ -44,6 +44,7 @@ import * as Me from "@githost/rest/me";
 import * as Plans from "@githost/rest/plans";
 import * as AgentsRest from "@githost/rest/agents";
 import * as HomeRest from "@githost/rest/home";
+import * as IssueSpendRest from "@githost/rest/issue-spend";
 import * as SpentRest from "@githost/rest/spent";
 import * as DeletedProjects from "../src/rest/deleted-projects-ops.ts";
 import * as DeletedRest from "@githost/rest/deleted";
@@ -77,6 +78,7 @@ import {
   SCOUT_ID,
   reportSeal,
   fakeWorld,
+  githubFetchSeal,
   keyUseSeal,
   update,
   type Answer,
@@ -339,7 +341,9 @@ const SHA_ = "e".repeat(40);
 
 /** A route of the deployments area: deployments, their statuses and environments. */
 const deploymentsRoute = (path: string): boolean =>
-  /\/repos\/:owner\/:repo\/(deployments|environments)/.test(path);
+  /\/(repos\/:owner\/:repo|repositories\/:id)\/(deployments|environments)/.test(
+    path,
+  );
 
 /** A route of the webhooks area. */
 const hooksRoute = (path: string): boolean =>
@@ -1123,6 +1127,66 @@ const DEPLOYMENT_CALLS: readonly (readonly [
     "DELETE",
     R_ + "/environments/:environment_name/secrets/:secret_name",
     PIN_ + "/environments/production/secrets/TOKEN",
+    undefined,
+  ],
+  [
+    "GET",
+    R_ + "/environments/:environment_name/variables",
+    PIN_ + "/environments/production/variables",
+    undefined,
+  ],
+  [
+    "POST",
+    R_ + "/environments/:environment_name/variables",
+    PIN_ + "/environments/production/variables",
+    { name: "REGION", value: "eu" },
+  ],
+  [
+    "GET",
+    R_ + "/environments/:environment_name/variables/:name",
+    PIN_ + "/environments/production/variables/REGION",
+    undefined,
+  ],
+  [
+    "PATCH",
+    R_ + "/environments/:environment_name/variables/:name",
+    PIN_ + "/environments/production/variables/REGION",
+    { value: "us" },
+  ],
+  [
+    "DELETE",
+    R_ + "/environments/:environment_name/variables/:name",
+    PIN_ + "/environments/production/variables/REGION",
+    undefined,
+  ],
+  [
+    "GET",
+    "/api/v3/repositories/:id/environments/:environment_name/variables",
+    "/api/v3/repositories/501/environments/production/variables",
+    undefined,
+  ],
+  [
+    "POST",
+    "/api/v3/repositories/:id/environments/:environment_name/variables",
+    "/api/v3/repositories/501/environments/production/variables",
+    { name: "REGION", value: "eu" },
+  ],
+  [
+    "GET",
+    "/api/v3/repositories/:id/environments/:environment_name/variables/:name",
+    "/api/v3/repositories/501/environments/production/variables/REGION",
+    undefined,
+  ],
+  [
+    "PATCH",
+    "/api/v3/repositories/:id/environments/:environment_name/variables/:name",
+    "/api/v3/repositories/501/environments/production/variables/REGION",
+    { value: "us" },
+  ],
+  [
+    "DELETE",
+    "/api/v3/repositories/:id/environments/:environment_name/variables/:name",
+    "/api/v3/repositories/501/environments/production/variables/REGION",
     undefined,
   ],
   [
@@ -2070,6 +2134,7 @@ const ISSUE_CALLS: readonly (readonly [string, string, string, unknown])[] = [
   ],
   ["DELETE", R_ + "/issues/:number/lock", PIN_ + "/issues/1/lock", undefined],
   ["GET", R_ + "/issues/:number/events", PIN_ + "/issues/1/events", undefined],
+  ["GET", R_ + "/issues/:number/spend", PIN_ + "/issues/1/spend", undefined],
   [
     "GET",
     R_ + "/issues/:number/timeline",
@@ -4239,6 +4304,26 @@ const CASES: readonly Case[] = [
   })),
   {
     method: "POST",
+    route: "/api/runner/github-fetch",
+    name: "the engine's question before a call to GitHub",
+    exact: true,
+    async run() {
+      const w = fakeWorld({
+        repo: (s) =>
+          s.path === "/github-import/door"
+            ? { status: 200, body: { may: false } }
+            : undefined,
+      });
+      const r = await call(w, "POST", "/api/runner/github-fetch", {
+        auth: "Bearer " + (await githubFetchSeal()),
+        body: { repoId: 501, jobId: "j-1" },
+      });
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      return w;
+    },
+  },
+  {
+    method: "POST",
     route: "/api/runner/keys/use",
     name: "the engine's question about a saved key",
     exact: true,
@@ -5238,6 +5323,13 @@ const CASES: readonly Case[] = [
       ["GET", "/:session_id", "/" + SESSION, undefined, "person"],
       [
         "GET",
+        "/:session_id/conversation",
+        "/" + SESSION + "/conversation?find=tide",
+        undefined,
+        "person",
+      ],
+      [
+        "GET",
         "/:session_id/transcript",
         "/" + SESSION + "/transcript",
         undefined,
@@ -5428,7 +5520,7 @@ const CASES: readonly Case[] = [
     name: "an agent's timeline: what it was told and did",
     exact: false,
     async run() {
-      const w = fakeWorld();
+      const w = fakeWorld({ account: agentAccount });
       const r = await call(w, "GET", path, {
         auth: "Bearer " + w.accounts.person.token,
       });
@@ -5481,6 +5573,31 @@ const CASES: readonly Case[] = [
             why: null,
             before: null,
             after: { at: Date.UTC(2026, 11, 3) - 1, by: 1, rank: 0 },
+          },
+          {
+            id: "a2",
+            at: "2026-12-02T00:00:00.000Z",
+            agent: "mona/scout",
+            kind: "act",
+            act: "act-0",
+            what: "goal",
+            by: { login: "acceptance", type: "User" },
+            admin: false,
+            session: null,
+            why: null,
+            before: null,
+            after: { version: 1, state: "working" },
+            // One agent's has the words; several agents' together, the act alone.
+            ...(path.includes("agents")
+              ? {}
+              : {
+                  goal: {
+                    id: 2,
+                    sentence: "The carriers are moved",
+                    body: "Start with the pin.",
+                    issue: { repository: "acceptance/pin", number: 3 },
+                  },
+                }),
           },
           {
             id: "n4",
@@ -6556,7 +6673,7 @@ describe("each route's subrequest bound", () => {
     expect(
       Object.fromEntries(
         REST_ROUTES.filter((r) => deploymentsRoute(r.path)).map((r) => [
-          r.method + " " + r.path.slice(P.length),
+          r.method + " " + r.path.replace(P, ""),
           r.subrequests,
         ]),
       ),
@@ -6595,6 +6712,22 @@ describe("each route's subrequest bound", () => {
       "GET /environments/:environment_name/secrets/:secret_name": CALLER + 2,
       "PUT /environments/:environment_name/secrets/:secret_name": CALLER + 2,
       "DELETE /environments/:environment_name/secrets/:secret_name": CALLER + 2,
+      "GET /environments/:environment_name/variables": CALLER + 2,
+      "POST /environments/:environment_name/variables": CALLER + 2,
+      "GET /environments/:environment_name/variables/:name": CALLER + 2,
+      "PATCH /environments/:environment_name/variables/:name": CALLER + 2,
+      "DELETE /environments/:environment_name/variables/:name": CALLER + 2,
+      // The same five by the repository's id.
+      "GET /api/v3/repositories/:id/environments/:environment_name/variables":
+        CALLER + 2,
+      "POST /api/v3/repositories/:id/environments/:environment_name/variables":
+        CALLER + 2,
+      "GET /api/v3/repositories/:id/environments/:environment_name/variables/:name":
+        CALLER + 2,
+      "PATCH /api/v3/repositories/:id/environments/:environment_name/variables/:name":
+        CALLER + 2,
+      "DELETE /api/v3/repositories/:id/environments/:environment_name/variables/:name":
+        CALLER + 2,
     });
     expect(
       Object.fromEntries(
@@ -6803,6 +6936,8 @@ describe("each route's subrequest bound", () => {
         CALLER + Issues.BOUNDS.lockIssue,
       "GET /api/v3/repos/:owner/:repo/issues/:number/events":
         CALLER + Issues.BOUNDS.listEvents,
+      "GET /api/v3/repos/:owner/:repo/issues/:number/spend":
+        CALLER + IssueSpendRest.BOUNDS.issueSpend,
       "GET /api/v3/repos/:owner/:repo/issues/:number/timeline":
         CALLER + Issues.BOUNDS.listTimeline,
       "GET /api/v3/repos/:owner/:repo/labels":
@@ -6956,6 +7091,7 @@ describe("each route's subrequest bound", () => {
       "POST /api/runner/claude": 14,
       "POST /api/runner/claude/used": 2,
       "POST /api/runner/claude-login": 3,
+      "POST /api/runner/github-fetch": 1,
       "POST /api/runner/secrets": 52,
       "POST /api/runner/secrets/key": 6,
       "POST /api/runner/secrets/use": 22,

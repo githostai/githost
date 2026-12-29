@@ -97,6 +97,7 @@ import {
 } from "./rest/rate-http.ts";
 import { noteNoRoute } from "./rest/unserved.ts";
 import { answerStranger } from "./rest/strangers.ts";
+import * as GithubFetchOps from "./runner/github-fetch-ops.ts";
 import * as KeyOps from "./runner/key-ops.ts";
 import * as RunnerOps from "./runner/runner-ops.ts";
 import { runnerProtocol } from "./runner/runner-protocol.ts";
@@ -1362,6 +1363,22 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
       s.slice(2),
     );
     if (answer !== undefined) return answer;
+    // gh variable set --env asks by the repository's id.
+    const [, , area, environment, kind, one] = s;
+    if (
+      (s.length === 5 || s.length === 6) &&
+      area === "environments" &&
+      environment !== undefined &&
+      kind === "variables" &&
+      PATH_ID.test(b)
+    )
+      return await variablesRoute(
+        call,
+        routing.request.method,
+        { id: Number(b) },
+        environment,
+        one,
+      );
   }
   if (s.length === 3 && a === "repos" && b !== undefined && c !== undefined) {
     const method = routing.request.method;
@@ -2028,20 +2045,7 @@ async function routeSecrets(
   if (area === "secrets") {
     return await secretsRoute(call, method, owner, name, undefined, one);
   }
-  if (one === undefined) {
-    if (method === "GET")
-      return await SecretsOps.getVariables(call, owner, name);
-    if (method === "POST")
-      return await SecretsOps.postVariable(call, owner, name);
-    return notAllowed();
-  }
-  if (method === "GET")
-    return await SecretsOps.getOneVariable(call, owner, name, one);
-  if (method === "PATCH")
-    return await SecretsOps.patchVariable(call, owner, name, one);
-  if (method === "DELETE")
-    return await SecretsOps.deleteOneVariable(call, owner, name, one);
-  return notAllowed();
+  return await variablesRoute(call, method, { owner, name }, undefined, one);
 }
 
 /**
@@ -2374,6 +2378,28 @@ async function secretsRoute(
   return notAllowed();
 }
 
+/** The repository's Actions variables, or `environment`'s: the list, a new one, or one. */
+async function variablesRoute(
+  call: RestOps.RestCall,
+  method: string,
+  of: SecretsOps.RepoOf,
+  environment: string | undefined,
+  one: string | undefined,
+): Promise<Response> {
+  if (one === undefined) {
+    if (method === "GET")
+      return await SecretsOps.getVariables(call, of, environment);
+    if (method === "POST")
+      return await SecretsOps.postVariable(call, of, environment);
+    return notAllowed();
+  }
+  const at = [call, of, one, environment] as const;
+  if (method === "GET") return await SecretsOps.getOneVariable(...at);
+  if (method === "PATCH") return await SecretsOps.patchVariable(...at);
+  if (method === "DELETE") return await SecretsOps.deleteOneVariable(...at);
+  return notAllowed();
+}
+
 /** …/environments/:name/deployment-branch-policies[/:branch_policy_id] */
 async function routeRefPolicies(
   call: RestOps.RestCall,
@@ -2413,6 +2439,8 @@ async function routeDeployments(
     if (b === undefined || s.length > 4) return notFound();
     if (c === "secrets")
       return await secretsRoute(call, method, owner, name, b, d);
+    if (c === "variables")
+      return await variablesRoute(call, method, { owner, name }, b, d);
     if (c === "deployment-branch-policies")
       return await routeRefPolicies(call, method, owner, name, b, d);
     if (s.length !== 2) return notFound();
@@ -2686,6 +2714,8 @@ async function routeIssues(
         IssuesOps.removeBlockedBy(call, owner, name, b, by),
       );
   }
+  if (s.length === 3 && c === "spend")
+    return await only("GET", () => IssuesOps.getSpend(call, owner, name, b));
   if (s.length === 3 && c === "parent")
     return await only("GET", () => IssuesOps.getParent(call, owner, name, b));
   if (s.length === 3 && c === "lock")
@@ -2763,6 +2793,11 @@ async function routeRunner(routing: ApiRouting): Promise<Response> {
   if (s.length === 2 && ci === "keys" && whose === "use")
     return routing.request.method === "POST"
       ? await KeyOps.postKeyUse(routing)
+      : notAllowed();
+  // The question of the engine's door to GitHub (github-fetch-ops.ts).
+  if (s.length === 1 && ci === "github-fetch")
+    return routing.request.method === "POST"
+      ? await GithubFetchOps.postGithubFetch(routing)
       : notAllowed();
   // The runner protocol: a registered runner's own calls, on its credential (runner-protocol.ts). A
   // computer's take of a workflow job is one of them (ci-take.ts).

@@ -5,18 +5,20 @@
 // lib/sessions.ts's Runner.
 //
 // Bounds, in subrequests: listRunners 1 (the Account's list); withAdders 1 (the directory's names);
-// loadRunner 5 (the Account's runner, who may start agents on it, its RunnerQueue's view and what it does
+// loadRunner 6 (the sign-in info, once a request, for the newest githost-runner; the Account's runner, who may start agents on it, its RunnerQueue's view and what it does
 // with workflow jobs together, then the directory's names); runnersPost 2 (allow: the directory's id for a login, then the
-// Account's list; disallow: the list alone, or with those they started stopped, that and the RunnerQueue's stop; a code: the Account's make, 1; a name: the Account's rename, 1; the others: the Account's remove, then the same on the runner's
+// Account's list; disallow: the list alone, or with those they started stopped, that and the RunnerQueue's stop; a code: the Account's make, 1; a name: the Account's rename, 1; an update: the Account's, which asks the queue, 1; the others: the Account's remove, then the same on the runner's
 // RunnerQueue: constructed or revoked, so the queue takes no more than
 // the owner allows and a removed runner takes nothing); workflowsPost (githost#463) 5 at most: an offer
 // reads what the queue says of the computer, who added it, and the repository's id by name, then writes the
 // repository's list and the queue's, in that order; a withdrawal the queue's then the repository's.
 
+import type * as Service from "@githost/auth/service";
 import type { AgentFolders } from "@githost/lib/agent-folders";
 
 import * as RunnerClient from "@githost/auth/runner-client";
 import type * as AuthRunner from "@githost/auth/runner";
+import type { RunnerUpdate } from "@githost/lib/runner-versions";
 import {
   accountByLogin,
   agentsByLogins,
@@ -61,6 +63,16 @@ export interface RunnerPage extends Runner {
   readonly on: readonly TakingOff.On[];
   /** Only whoever registered it adds someone, or offers it for workflows, whatever anyone's role: it's their machine. */
   readonly mayAllow: boolean;
+  /** The newest githost-runner githost has heard of; null where it knows of none. */
+  readonly newestRunner: Service.RunnerRelease | null;
+  /** Its githost-runner can be updated from here now: it can by itself, it's connected, and the viewer added it. */
+  readonly canUpdate: boolean;
+  /** An install script put its githost-runner there, so it can update itself while it's connected. */
+  readonly byScript: boolean;
+  /** It was asked to, and hasn't said how that went. */
+  readonly updating: boolean;
+  /** How the last updates asked for here went, newest first. */
+  readonly updates: readonly RunnerUpdate[];
   /** Where its key was last found leaked; it still works. Null: never, or the viewer isn't an owner, who can end it. */
   readonly keyFound: AuthRunner.KeyFound | null;
   /** Work a session's end couldn't push, so it's only on this computer: the newest jobs' word. */
@@ -151,7 +163,8 @@ function runnerOf(
     claudeSignedIn: v.claudeSignedIn,
     cannotStart: v.cannotStart,
     runnerVersion: null,
-    runnerInstalledVersion: null,
+    // As its Account keeps it: the installed one, or the running one where that's all it could say.
+    runnerInstalledVersion: v.version,
     claudeCodeVersion: null,
     sessions: [],
     folders: [],
@@ -306,6 +319,9 @@ export async function loadRunner(
   id: string,
 ): Promise<RunnerPage> {
   const e = await s.env();
+  const info = s.signInInfo();
+  // Awaited last, after calls that may fail first.
+  info.catch(() => undefined);
   const [row, list, view, workflows] = await s.withSeal(async (on) => {
     s.budget.spend("auth runner");
     s.budget.spend("auth runner allowed");
@@ -369,6 +385,11 @@ export async function loadRunner(
     })),
     on: list.on,
     mayAllow: list.createdBy === s.viewerId,
+    // The page is of use without it.
+    newestRunner: await info.then(
+      (i) => i.runner,
+      () => null,
+    ),
     keyFound: row.keyFound,
     workflows: {
       ...workflows,
@@ -385,6 +406,16 @@ export async function loadRunner(
       })),
     ),
     online: RunnerQueueClient.isOnline(view, row),
+    canUpdate:
+      view.runner.canUpdate &&
+      RunnerQueueClient.isOnline(view, row) &&
+      list.createdBy === s.viewerId,
+    byScript: view.runner.canUpdate,
+    updating: RunnerQueueClient.isUpdating(
+      view.runner.updateAskedAt,
+      Date.now(),
+    ),
+    updates: view.runner.updates,
     seenAt: view.runner.seenAt,
     diskFree: view.runner.diskFree,
     conditions: [...view.runner.conditions],
@@ -680,6 +711,14 @@ export async function runnersPost(
         done: `This computer is called “${name}” on githost.`,
       });
     }
+    if (action === "update") {
+      await s.withSeal(async (on) => {
+        s.budget.spend("auth update runner");
+        return RunnerClient.updateRunner(await accountAccess(s, on), ref, id);
+      });
+      // The page says how it goes, so there's no flash to say it as well.
+      return { redirect: `${list}/${encodeURIComponent(id)}#update` };
+    }
     if (action === "stop-sessions") {
       // Said as what was asked, not how it stands: the page below follows the sessions, and this line stays as it is.
       // Removing a computer asks this first (githost#245): each session stops as its agent's own stop
@@ -725,7 +764,7 @@ export async function runnersPost(
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
     if (action === "join") return { formError: e.message };
-    if (action === "rename")
+    if (action === "rename" || action === "update")
       return back(`${list}/${encodeURIComponent(field(form, "id"))}`, {
         failed: e.message,
       });

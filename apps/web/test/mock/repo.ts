@@ -3,13 +3,14 @@
 // repository's view (GET /) and its refs (GET /refs); RepoService answers the code reads
 // (POST /code/:action) in the engine's shapes. A caller with no seal is refused the view as repo
 // refuses a private repository (404). Its types are stripped before Miniflare loads it, so it
-// imports nothing but the runtime and types.
+// imports nothing but the runtime, types and the page beside it (repo-worker.ts).
 import type * as Audit from "@githost/lib/audit";
+import { breakoutPage } from "./breakout-page.ts";
 import type * as Inbox from "@githost/repo/inbox";
 import type { Listing, Usage } from "@githost/repo/tenant";
 
 const H = 3600_000;
-/** An agent's id, as the directory tells one (its isAgentId): nothing can be imported here but types. */
+/** An agent's id, as the directory tells one (its isAgentId): nothing of githost's can be imported here but types. */
 const isAgentId = (id: number): boolean => id >= 2 ** 30;
 const NO_REACTIONS = {
   "+1": 0,
@@ -970,7 +971,14 @@ const LFS_REMOVED = "0badf11e".repeat(8);
 const LFS_HERE = "5e0c91b3".repeat(8);
 
 function blob(p: Record<string, unknown>): Response {
-  const site = SITE_FILES[typeof p.path === "string" ? p.path : ""];
+  const path = typeof p.path === "string" ? p.path : "";
+  // A page that tries to break out, by the port it calls and the tries it leaves out (page-wall.ts).
+  const [, calls, without = ""] =
+    /^breakout-(\d+)((?:-[a-z]+)*)\.html$/.exec(path) ?? [];
+  const site =
+    calls === undefined
+      ? SITE_FILES[path]
+      : breakoutPage(Number(calls), without.split("-").slice(1));
   if (site !== undefined)
     return new Response(site, {
       headers: {
@@ -2349,6 +2357,7 @@ const ciRun = (runId: number, over: Record<string, unknown>) => ({
   approved: null,
   noSecrets: null,
   called: [],
+  after: null,
   dispatch: null,
   pulls: [],
   createdAt: now - 4 * H,
@@ -2368,7 +2377,7 @@ const ciRuns = [
     updatedAt: now - H,
     startedAt: now - H,
   }),
-  ciRun(11, {}),
+  ciRun(11, { after: { runId: 12, workflow: "Tests", number: 5 } }),
   // A fork's pull request by someone who can't write here: held for a writer's approval.
   ciRun(13, {
     title: "Fix the docs link",
@@ -2589,6 +2598,8 @@ function ciAnswer(url: URL): Response | undefined {
   const p = url.pathname;
   if (p === "/ci/workflows")
     return json({ items: [ciNow(), ciIdle], next: null });
+  // A job that runs only on pull requests, so no check on the default branch names it.
+  if (p === "/ci/workflows/jobs") return json({ names: ["docs", "test"] });
   // One past the list's first page: only asking for it finds it.
   if (p === "/ci/workflows/files/past-the-page.yml")
     return json({
@@ -6477,6 +6488,8 @@ const TENANTS: Record<
     // The agents with a session in her codespace, by id (/codespaces/<name>), and a program's lead: builder-1, at work, which says its goal is met.
     if (method === "GET" && url.pathname === "/agents/asked-for")
       return Response.json({ agents: [], more: false, whole: {} });
+    if (method === "GET" && url.pathname === "/agents/listing/given")
+      return json({ agents: [] } satisfies Listing.Rows);
     if (method === "GET" && url.pathname === "/agents/listing/rows") {
       const ids = new Set((url.searchParams.get("ids") ?? "").split(","));
       return json({
@@ -8353,6 +8366,13 @@ export class RunnerQueueDomain {
         runnerVersion: this.name === "rr1" ? "0.1.0" : null,
         runnerInstalledVersion: this.name === "rr1" ? "0.2.0" : null,
         claudeCodeVersion: this.name === "rr1" ? "2.1.300" : null,
+        // Updated once from its page.
+        canUpdate: this.name === "rr1",
+        updateAskedAt: null,
+        updates:
+          this.name === "rr1"
+            ? [{ at: now - 700 * H, from: "0.1.0", to: "0.2.0", saidAt: 1 }]
+            : [],
       },
       // The rack's socket is open; the laptop's isn't.
       online: this.name === "rr2",

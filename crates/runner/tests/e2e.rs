@@ -819,6 +819,7 @@ fn run_jobs(
                 "workflow": {"path": run.path, "source": source}, "job": j["id"], "key": j["key"], "name": j["name"],
                 "matrix": j["matrix"], "strategy": j["strategy"], "needs": r.needs, "github": github, "inputs": run.inputs,
                 "vars": vars, "secrets": secrets, "allSecrets": r.all_secrets,
+                "unset": r.secrets.iter().filter(|s| !s.starts_with("ACTIONS_") && !secrets.contains_key(*s)).collect::<Vec<_>>(),
             }))
             .unwrap();
             let (sh, ended, key) = (sh.clone(), ended.clone(), r.key.clone());
@@ -1393,6 +1394,46 @@ fn artifacts_and_summaries() {
     let summary = String::from_utf8_lossy(&s.summaries[&build_id]).to_string();
     assert_eq!(summary, "## Build summary\nkey: ***\nsecond summary line\n");
     drop(s);
+    // Every run is the fake's run 1, so the first one's become another's.
+    let first = 7;
+    for a in &mut fake.state.lock().unwrap().artifacts {
+        a.run = first;
+    }
+
+    // Another run reads the first one's by its id (githost#414), with its own token and no other.
+    let wf = r###"
+on: push
+jobs:
+  after:
+    runs-on: ubuntu-latest
+    permissions: {actions: read}
+    steps:
+      - uses: actions/download-artifact@v4
+        with: {name: dist, path: got, run-id: FIRST, github-token: "${{ github.token }}"}
+      - run: echo "content=$(cat got/a.txt)"
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with: {name: nope, run-id: FIRST}
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with: {name: dist, run-id: FIRST, github-token: someone-elses}
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with: {name: dist, run-id: FIRST, repository: acme/other}
+"###
+    .replace("FIRST", &first.to_string());
+    let sha = commit(
+        &repos,
+        "acme/art",
+        &[(".github/workflows/a.yml", wf.as_str())],
+    );
+    push(&fake, &sh, "acme/art", &sha, json!({}));
+    let a = fake.log("after");
+    assert_eq!(fake.conclusion("after"), "success", "{a}");
+    assert!(a.contains("content=hello"), "{a}");
+    assert!(a.contains(&format!("Run {first} has: ")), "{a}");
+    assert!(a.contains("reads with the job's own token"), "{a}");
+    assert!(a.contains("this repository's artifacts only"), "{a}");
     std::fs::remove_dir_all(&root).ok();
 }
 
@@ -1555,6 +1596,71 @@ fn cache_restore_and_post_save() {
         "nothing saved by a failed job"
     );
     std::fs::remove_dir_all(&root).ok();
+}
+
+/// A secret the workflow names and nothing here gives it: said in the log, and on the check once the job fails.
+#[test]
+fn what_a_job_lacks_here_is_named() {
+    let root = tmp("unset-secrets");
+    let repos = root.join("repos");
+    let fake = Fake::start(&repos);
+    let wf = r#"
+on: push
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - run: test -n "$KEY"
+        env: {KEY: "${{ secrets.SSH_KEY }}", HOST: "${{ secrets.SSH_HOST }}", T: "${{ secrets.TOKEN }}"}
+  fine:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "${{ secrets.CODECOV_TOKEN }}"
+      - run: no-such-tool || true
+  tool:
+    runs-on: ubuntu-latest
+    steps:
+      - run: no-such-tool --version
+"#;
+    let sha = commit(&repos, "acme/unset", &[(".github/workflows/a.yml", wf)]);
+    let sh = shared(&fake, &root.join("data"));
+    fake.state
+        .lock()
+        .unwrap()
+        .secrets
+        .insert("TOKEN".into(), "s3cr3t-value".into());
+    push(&fake, &sh, "acme/unset", &sha, json!({}));
+    let said: Vec<String> = {
+        let s = fake.state.lock().unwrap();
+        s.statuses
+            .iter()
+            .flat_map(|(_, st)| st.annotations.iter().map(|a| a.message.clone()))
+            .filter(|m| m.contains("no value here"))
+            .collect()
+    };
+    assert_eq!(fake.conclusion("deploy"), "failure");
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(
+        said[0].contains("SSH_HOST and SSH_KEY. ")
+            && said[0].ends_with("/acme/unset/settings/secrets/actions"),
+        "{said:?}"
+    );
+    assert!(
+        fake.log("deploy")
+            .contains("Secrets: nothing here is saved as SSH_HOST and SSH_KEY")
+    );
+    // A tool the machine lacks is named, and only where that's what failed.
+    let named = |job: &str| {
+        fake.log(job)
+            .contains("`no-such-tool` isn't installed where this job runs")
+    };
+    assert!(named("tool") && !named("fine"), "{}", fake.log("tool"));
+    // One that passed says it in its log alone.
+    assert_eq!(fake.conclusion("fine"), "success");
+    assert!(
+        fake.log("fine")
+            .contains("Secrets: nothing here is saved as CODECOV_TOKEN")
+    );
 }
 
 /// The job's GITHUB_TOKEN is what secrets.GITHUB_TOKEN and github.token say, and is masked in every log byte.
@@ -2195,6 +2301,12 @@ fn actions_from_github_and_the_workspace() {
                 "console.log('post for ' + process.env.STATE_who + ' ' + process.env.STATE_old + ' ' + process.env.INPUT_WHO_TO_GREET);",
             ),
             ("wrap/action.yaml", COMPOSITE),
+            // Its code is shared, beside its folder, as gradle/actions and github/codeql-action have theirs.
+            (
+                "shared/action.yml",
+                "runs: {using: node24, main: ../lib/shared.js}\n",
+            ),
+            ("lib/shared.js", "console.log('shared ran');"),
             ("wrap/data.txt", "from-the-action\n"),
         ],
     );
@@ -2222,6 +2334,7 @@ jobs:
         env: {STEP_ENV: given}
       - uses: ./.github/local
         with: {n: 3}
+      - uses: acme/tools/shared@v1
       - run: echo "said=${{ steps.w.outputs.said }} env=${{ steps.w.outputs.env }} later=$FROM_WRAP outer=${{ steps.outer.outputs.x }}"
       - run: print("from python")
         shell: python
@@ -2260,6 +2373,7 @@ jobs:
         "bad=failure/success inner=".into(),
         "from-the-action".into(),
         "local n=3 in workspace".into(),
+        "shared ran".into(),
         "said=hi-wrapped env=yes-given later=yes outer=1".into(),
         "from python".into(),
         "post for wrapped way wrapped".into(),
@@ -2803,6 +2917,11 @@ jobs:
           [ "$(readlink -f ~runner)" = "$HOME" ] && echo "home=same"
           pwd
       - run: sudo apt-get install -y sl && test -x /usr/games/sl && echo installed
+      - run: for t in python yarn psql mysql sqlite3 cmake ninja shellcheck pipx envsubst 7z dig; do command -v $t || exit 1; done && yarn --version
+      - uses: ruby/setup-ruby@v1
+        with: {ruby-version: "3.4"}
+      - run: |
+          echo 'a: yaml' > a.yml && ruby -ryaml -e 'puts "ruby reads " + YAML.load_file("a.yml")["a"]'
       - run: sudo apt-get install -y redis-server && sudo service redis-server start
       - run: redis-cli ping
       - run: sudo service redis-server stop
@@ -2827,6 +2946,7 @@ jobs:
         "me=runner 1001 user=runner shell=/bin/bash text=UTF-8 root=0",
         "home=same",
         "installed",
+        "ruby reads yaml",
         "PONG",
         "Z root-made",
         "/opt/hostedtoolcache/node/22",

@@ -891,7 +891,7 @@ fn opened(cfg: &Cfg, repo: &str, keys: &[String], leave_forgotten: bool) -> Res<
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use gix::ObjectId;
     use gix::objs::{Find, FindHeader};
@@ -1071,7 +1071,7 @@ mod tests {
 
     /// The gateway's pack routes over `stored`, recording each request as "METHOD key range".
     #[allow(clippy::type_complexity)]
-    fn gateway(stored: HashMap<String, Vec<u8>>) -> (String, Arc<Mutex<Vec<String>>>, Arc<Mutex<HashMap<String, Vec<u8>>>>) {
+    pub(crate) fn gateway(stored: HashMap<String, Vec<u8>>) -> (String, Arc<Mutex<Vec<String>>>, Arc<Mutex<HashMap<String, Vec<u8>>>>) {
         gateway_refusing(stored, |_| None)
     }
 

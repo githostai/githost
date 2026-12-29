@@ -2495,6 +2495,22 @@ async function tenantListingRows(
   ).json<Listing.Rows>();
 }
 
+/** `GET /agents/listing/given`: the rows of the agents given `issue` (`owner/name#12`), of those the caller may know it of. */
+async function tenantGiven(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  issue: string,
+): Promise<Listing.Rows> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/agents/listing/given?issue=" + encodeURIComponent(issue),
+    )
+  ).json<Listing.Rows>();
+}
+
 /** `GET /agents/asked-for`: the agents whose goal, of those the caller may read, has the words typed; ≤100. */
 async function tenantAskedFor(
   access: Tenant.DomainAccess,
@@ -2573,12 +2589,18 @@ async function tenantTellGoals(
   await callTenant(access, ref, "PUT", "/agents/goals", body);
 }
 
+/** How one stands, also from a home that says only this much of it (75's, githost#1178). */
+type StandsRead = Older<
+  Feed.StandsSaid,
+  "need" | "until" | "waits" | "teamWorks" | "unread" | "madeByYou"
+>;
+
 /** Its answer, also from a home that doesn't say yet how each stands (githost#1148). */
 interface AgentsNowRead extends Omit<Feed.AgentsNowAnswer, "agents"> {
-  readonly agents: readonly Older<
+  readonly agents: readonly (Omit<
     Feed.AgentsNowAnswer["agents"][number],
     "stands"
-  >[];
+  > & { readonly stands?: StandsRead | null | undefined })[];
 }
 
 /** Where each of `ids` stands now, for the agents the caller reads statuses of; the rest refused. */
@@ -3370,6 +3392,7 @@ export {
   tenantListing as listing,
   tenantSpend as spend,
   tenantSpent as spent,
+  tenantGiven as given,
   tenantListingRows as listingRows,
   tenantAskedFor as askedFor,
   tenantAskedByMe as askedByMe,
