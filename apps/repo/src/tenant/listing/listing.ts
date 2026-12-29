@@ -114,6 +114,19 @@ const MAX_INCIDENTS = 20;
 /** Most agents one answer names as the caller's own to lead: the rest are on the Agents page. */
 const MAX_LED = 6;
 
+/** How many approved pull requests that only wait to be merged Home is told of. */
+const MAX_TO_MERGE = 10;
+/**
+ * How long after its approval an agent's pull request waits for the person whose repository it's in: many agents merge
+ * their own as soon as it's approved, and whether somebody else's agent means to can't be seen from here (githost#1197).
+ */
+const TO_MERGE_MS = 10 * 60_000;
+/**
+ * And where that account can see that whoever approved it and whoever opened it have stopped, and wait for nothing of
+ * their own: only as long as it takes for one that sleeps to hear of the approval.
+ */
+const TO_MERGE_AT_REST_MS = 60_000;
+
 /**
  * How many of those on a goal the caller set Home's read looks at for MAX_LED it hasn't shown: past MAX_LED and what
  * waits to be looked at, and with room for the ones that wait for the caller or stopped long ago, which have no row there.
@@ -257,6 +270,17 @@ interface ListingHome {
 interface ListingSaid {
   readonly said: Status.LatestPage;
   readonly led: ListingLed;
+  /**
+   * Only to the person whose account this is: the agents' pull requests in their repositories, whoever's agents those are,
+   * that are approved and wait for nothing but a Merge, the latest approved first, at most MAX_TO_MERGE (githost#1197).
+   * Absent from an answer by a release before it.
+   */
+  readonly toMerge?: readonly ListingToMerge[] | undefined;
+}
+
+/** An agent's pull request that's approved and waits to be merged; `accountId` opened it. */
+interface ListingToMerge extends ListingUnasked {
+  readonly approvers: readonly number[];
 }
 
 /** The agents that answer to the caller directly, whoever spoke last first. */
@@ -1039,6 +1063,9 @@ export {
   ENDED_WITHIN_MS,
   MAX_INCIDENTS,
   MAX_LED,
+  MAX_TO_MERGE,
+  TO_MERGE_MS,
+  TO_MERGE_AT_REST_MS,
   MAX_GIVEN,
   MAX_PAGE,
   MAX_SAID,
@@ -1080,6 +1107,7 @@ export type {
   ListingOpened as Opened,
   ListingAskedFor as AskedFor,
   ListingPushed as Pushed,
+  ListingToMerge as ToMerge,
   ListingUnasked as Unasked,
   ListingTeam as Team,
   ListingBudgets as Budgets,

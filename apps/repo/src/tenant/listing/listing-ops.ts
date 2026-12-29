@@ -940,6 +940,9 @@ async function said(
   );
   return {
     said: page,
+    ...(entity.kind === "User" && caller === entity.tenantId
+      ? { toMerge: toMergeOf(access, caller, now) }
+      : {}),
     led: {
       agents: listed
         .filter((a) => isShown.has(a.accountId))
@@ -1023,6 +1026,35 @@ async function said(
       ),
     },
   };
+}
+
+/**
+ * What waits for `owner` to merge it, in their own repositories: approved, with nobody else about to (githost#1197). A
+ * lead that approves and works on for hours says nothing of whether it will, so it's theirs after a while all the same.
+ */
+function toMergeOf(
+  access: Tenant.ContextAccess,
+  owner: number,
+  now: number,
+): readonly Listing.ToMerge[] {
+  const { sql } = access.context;
+  const stopped = (id: number): boolean => {
+    if (id === owner) return true;
+    const row = ListingSql.select(sql, id);
+    return row !== undefined && Standing.leavesTo(row, owner, now);
+  };
+  return readableOf(
+    access,
+    ReviewsSql.selectToMerge(
+      sql,
+      now - Listing.TO_MERGE_AT_REST_MS,
+      Listing.MAX_TO_MERGE,
+    ).map((p) => ({ ...p, approvers: JSON.parse(p.approvers) as number[] })),
+  ).filter(
+    (p) =>
+      p.since <= now - Listing.TO_MERGE_MS ||
+      (p.approvers.length > 0 && [p.accountId, ...p.approvers].every(stopped)),
+  );
 }
 
 /** `caller` said "not yet" to this goal, and it hasn't said since that it's done (githost#1142). */
