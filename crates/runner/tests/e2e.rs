@@ -819,6 +819,7 @@ fn run_jobs(
                 "workflow": {"path": run.path, "source": source}, "job": j["id"], "key": j["key"], "name": j["name"],
                 "matrix": j["matrix"], "strategy": j["strategy"], "needs": r.needs, "github": github, "inputs": run.inputs,
                 "vars": vars, "secrets": secrets, "allSecrets": r.all_secrets,
+                "unset": r.secrets.iter().filter(|s| !s.starts_with("ACTIONS_") && !secrets.contains_key(*s)).collect::<Vec<_>>(),
             }))
             .unwrap();
             let (sh, ended, key) = (sh.clone(), ended.clone(), r.key.clone());
@@ -1555,6 +1556,60 @@ fn cache_restore_and_post_save() {
         "nothing saved by a failed job"
     );
     std::fs::remove_dir_all(&root).ok();
+}
+
+/// A secret the workflow names and nothing here gives it: said in the log, and on the check once the job fails.
+#[test]
+fn a_secret_with_no_value_here_is_named() {
+    let root = tmp("unset-secrets");
+    let repos = root.join("repos");
+    let fake = Fake::start(&repos);
+    let wf = r#"
+on: push
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - run: test -n "$KEY"
+        env: {KEY: "${{ secrets.SSH_KEY }}", HOST: "${{ secrets.SSH_HOST }}", T: "${{ secrets.TOKEN }}"}
+  fine:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "${{ secrets.CODECOV_TOKEN }}"
+"#;
+    let sha = commit(&repos, "acme/unset", &[(".github/workflows/a.yml", wf)]);
+    let sh = shared(&fake, &root.join("data"));
+    fake.state
+        .lock()
+        .unwrap()
+        .secrets
+        .insert("TOKEN".into(), "s3cr3t-value".into());
+    push(&fake, &sh, "acme/unset", &sha, json!({}));
+    let said: Vec<String> = {
+        let s = fake.state.lock().unwrap();
+        s.statuses
+            .iter()
+            .flat_map(|(_, st)| st.annotations.iter().map(|a| a.message.clone()))
+            .filter(|m| m.contains("no value here"))
+            .collect()
+    };
+    assert_eq!(fake.conclusion("deploy"), "failure");
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(
+        said[0].contains("SSH_HOST and SSH_KEY. ")
+            && said[0].ends_with("/acme/unset/settings/secrets/actions"),
+        "{said:?}"
+    );
+    assert!(
+        fake.log("deploy")
+            .contains("Secrets: nothing here is saved as SSH_HOST and SSH_KEY")
+    );
+    // One that passed says it in its log alone.
+    assert_eq!(fake.conclusion("fine"), "success");
+    assert!(
+        fake.log("fine")
+            .contains("Secrets: nothing here is saved as CODECOV_TOKEN")
+    );
 }
 
 /// The job's GITHUB_TOKEN is what secrets.GITHUB_TOKEN and github.token say, and is masked in every log byte.

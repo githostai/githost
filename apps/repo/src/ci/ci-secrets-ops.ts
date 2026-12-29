@@ -403,10 +403,67 @@ function parseVariableWrite(body: unknown, create: boolean): Ci.VariableWrite {
   };
 }
 
+/** Where variables are kept, the repository's or an environment's, and how many it takes. */
+interface VariableStore {
+  readonly select: (name: string) => Ci.VariableVal | undefined;
+  readonly count: () => number;
+  /** The bytes of every value but `name`'s. */
+  readonly bytesBesides: (name: string) => number;
+  readonly insert: (name: string, value: string) => void;
+  /** `name` is `to` now, with `value`. */
+  readonly update: (name: string, to: string, value: string) => void;
+  readonly whose: "repository" | "environment";
+  readonly most: number;
+  readonly mostBytes: number;
+}
+
 /**
- * POST actions/variables (`create`: 409 when it exists) or PATCH actions/variables/:name (404 when
- * it doesn't; a `name` renames it, 409 onto another). 422 past MAX_VARIABLES or MAX_VARIABLES_TOTAL.
+ * Create a variable (`rawName` undefined: 409 when it exists), or change the one named so (404 when there's
+ * none; a `name` renames it, 409 onto another). 422 past what the store takes. In its caller's transaction.
  */
+function writeVariable(
+  store: VariableStore,
+  rawName: string | undefined,
+  write: Ci.VariableWrite,
+): void {
+  const name =
+    rawName === undefined
+      ? nameOf(write.name, "variable")
+      : nameOf(rawName, "variable");
+  const had = store.select(name);
+  const create = rawName === undefined;
+  if (create && had !== undefined)
+    throw new HttpError({
+      status: 409,
+      type: "conflict",
+      message: "Already exists - Variable already exists",
+    });
+  if (!create && had === undefined) notFound("variable");
+  const to =
+    create || write.name === undefined ? name : nameOf(write.name, "variable");
+  if (to !== name && store.select(to) !== undefined)
+    throw new HttpError({
+      status: 409,
+      type: "conflict",
+      message: "Already exists - Variable " + to + " already exists",
+    });
+  const value = write.value ?? had?.value ?? "";
+  if (store.bytesBesides(name) + bytesOf(value) > store.mostBytes)
+    invalid(
+      (store.whose === "repository" ? "a" : "an") +
+        " " +
+        store.whose +
+        "'s variables are at most " +
+        String(store.mostBytes) +
+        " bytes in all",
+    );
+  if (had === undefined && store.count() >= store.most)
+    invalid("at most " + String(store.most) + " variables per " + store.whose);
+  if (had === undefined) store.insert(to, value);
+  else store.update(name, to, value);
+}
+
+/** POST actions/variables (`rawName` undefined) or PATCH actions/variables/:name: the repository's own. */
 function putVariable(
   context: Repo.Context,
   rawName: string | undefined,
@@ -414,44 +471,23 @@ function putVariable(
   now: number,
 ): void {
   const { sql } = context;
-  const name =
-    rawName === undefined
-      ? nameOf(write.name, "variable")
-      : nameOf(rawName, "variable");
   context.storage.transactionSync(() => {
-    const had = CiSecretsSql.selectVariable(sql, name);
-    const create = rawName === undefined;
-    if (create && had !== undefined)
-      throw new HttpError({
-        status: 409,
-        type: "conflict",
-        message: "Already exists - Variable already exists",
-      });
-    if (!create && had === undefined) notFound("variable");
-    const to =
-      create || write.name === undefined
-        ? name
-        : nameOf(write.name, "variable");
-    if (to !== name && CiSecretsSql.selectVariable(sql, to) !== undefined)
-      throw new HttpError({
-        status: 409,
-        type: "conflict",
-        message: "Already exists - Variable " + to + " already exists",
-      });
-    const value = write.value ?? had?.value ?? "";
-    if (
-      CiSecretsSql.variableBytesBesides(sql, name) + bytesOf(value) >
-      MAX_VARIABLES_TOTAL
-    )
-      invalid(
-        "a repository's variables are at most " +
-          String(MAX_VARIABLES_TOTAL) +
-          " bytes in all",
-      );
-    if (had === undefined && CiSecretsSql.countVariables(sql) >= MAX_VARIABLES)
-      invalid("at most " + String(MAX_VARIABLES) + " variables per repository");
-    if (had === undefined) CiSecretsSql.insertVariable(sql, to, value, now);
-    else CiSecretsSql.updateVariable(sql, name, to, value, now);
+    writeVariable(
+      {
+        select: (name) => CiSecretsSql.selectVariable(sql, name),
+        count: () => CiSecretsSql.countVariables(sql),
+        bytesBesides: (name) => CiSecretsSql.variableBytesBesides(sql, name),
+        insert: (name, value) =>
+          CiSecretsSql.insertVariable(sql, name, value, now),
+        update: (name, to, value) =>
+          CiSecretsSql.updateVariable(sql, name, to, value, now),
+        whose: "repository",
+        most: MAX_VARIABLES,
+        mostBytes: MAX_VARIABLES_TOTAL,
+      },
+      rawName,
+      write,
+    );
   });
 }
 
@@ -518,6 +554,7 @@ async function orgVarsFor(
   return vars;
 }
 
+export type { VariableStore };
 export {
   MAX_SECRET_BYTES,
   MAX_SECRETS,
@@ -549,4 +586,5 @@ export {
   unb64,
   valueOf as openSecretPut,
   varsOf,
+  writeVariable,
 };

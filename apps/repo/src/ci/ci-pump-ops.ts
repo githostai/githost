@@ -40,6 +40,7 @@ import * as CiCancelOps from "./ci-cancel-ops.ts";
 import * as CiComputersOps from "./ci-computers-ops.ts";
 import * as CiComputersSql from "./ci-computers-sql.ts";
 import * as CiEnvironmentSecretsOps from "./ci-environment-secrets-ops.ts";
+import * as CiEnvironmentVariablesOps from "./ci-environment-variables-ops.ts";
 import * as CiJobsOps from "./ci-jobs-ops.ts";
 import type * as Plans from "./ci-plans.ts";
 import * as CiPlansSql from "./ci-plans-sql.ts";
@@ -442,6 +443,12 @@ async function start(
   }
 }
 
+/** Asked for by every job, though its workflow names neither (crates/workflow plan.rs). */
+const DEBUG_SECRETS: readonly string[] = [
+  "ACTIONS_STEP_DEBUG",
+  "ACTIONS_RUNNER_DEBUG",
+];
+
 /**
  * What a job calls its run's secret `name`: that, or, in a called workflow that isn't given them by
  * their own names, each name the call passes it on by.
@@ -502,6 +509,11 @@ async function jobFor(
       ? plan.source
       : CiPlansSql.selectCall(sql, job.runId, call.path);
   if (source === undefined) return undefined;
+  const given = new Set([
+    ...Object.keys(secrets).flatMap((name) => calledNames(call, name)),
+    ...Object.keys(deploys),
+    ...keys.keys.flatMap((k) => calledNames(call, k.name)),
+  ]);
   return {
     repoId: String(entity.repoId),
     jobId: job.jobId,
@@ -517,7 +529,13 @@ async function jobFor(
     needs: job.needs,
     github: plan.github,
     inputs: call?.inputs ?? plan.inputs,
-    vars: CiSecretsOps.varsOf(context, plan.orgVars),
+    // Its environment's over the repository's, over the organization's, to the jobs its secrets go to.
+    vars: {
+      ...CiSecretsOps.varsOf(context, plan.orgVars),
+      ...(plan.trusted && job.environment !== undefined
+        ? CiEnvironmentVariablesOps.varsFor(context, job.environment)
+        : {}),
+    },
     secrets: {
       ...Object.fromEntries(
         Object.entries(secrets).flatMap(([name, value]) =>
@@ -527,6 +545,13 @@ async function jobFor(
       ...deploys,
     },
     allSecrets: job.secrets === "all",
+    unset:
+      !plan.trusted || job.secrets === "all"
+        ? []
+        : job.secrets
+            .filter((name) => !DEBUG_SECRETS.includes(name))
+            .flatMap((name) => calledNames(call, name))
+            .filter((name) => !given.has(name)),
     instance: job.instance,
     keys: keys.keys.flatMap((k) =>
       calledNames(call, k.name)

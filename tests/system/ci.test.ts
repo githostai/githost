@@ -279,6 +279,32 @@ void describe("CI on serve:system, the real runner", () => {
     rmSync(tmp, { recursive: true, force: true });
   });
 
+  /** The first server's admin, claimed once, and the REST API as them. */
+  let claimed: Promise<string> | undefined;
+  const signedIn = async (served: Served) => {
+    claimed ??= claimFirstAdmin(served.base, CODE, OWNER);
+    const token = await claimed;
+    const ask = async (
+      method: string,
+      path: string,
+      want: number,
+      body?: unknown,
+    ): Promise<string> => {
+      const res = await fetch(served.base + path, {
+        method,
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+      const text = await res.text();
+      strictEqual(res.status, want, `${method} ${path}: ${text}`);
+      return text;
+    };
+    return { token, ask };
+  };
+
   void it("ends every workflow of a push in a run, and one that can't run says why", async () => {
     const served = await started(true);
     const runs = await pushed(
@@ -329,25 +355,7 @@ void describe("CI on serve:system, the real runner", () => {
 
   void it("runs a fork pull's workflow on its own commit, checked out shallow, whole and by its token", async () => {
     const served = serving[0] ?? (await started(true));
-    const token = await claimFirstAdmin(served.base, CODE, OWNER);
-    const ask = async (
-      method: string,
-      path: string,
-      want: number,
-      body?: unknown,
-    ): Promise<string> => {
-      const res = await fetch(served.base + path, {
-        method,
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json",
-        },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      });
-      const text = await res.text();
-      strictEqual(res.status, want, `${method} ${path}: ${text}`);
-      return text;
-    };
+    const { token, ask } = await signedIn(served);
     const git = async (cwd: string, ...args: string[]): Promise<string> =>
       (await run("git", args, { cwd, env: GIT_ENV, timeout: WAIT_MS })).stdout;
     const withToken = (full: string) =>
@@ -435,6 +443,65 @@ void describe("CI on serve:system, the real runner", () => {
       git(whole, "fetch", "-q", withToken(base), forkOnly),
       /not our ref/,
     );
+  });
+
+  void it("gives a job its environment's variables over the repository's, and a job beside it the repository's", async () => {
+    const served = serving[0] ?? (await started(true));
+    const { ask } = await signedIn(served);
+    const R = `/api/v3/repos/${OWNER}/ci-places`;
+    await ask("POST", "/api/v3/user/repos", 201, {
+      name: "ci-places",
+      private: true,
+      auto_init: true,
+    });
+    await ask("PUT", `${R}/environments/staging`, 200, {});
+    for (const [at, name, value] of [
+      ["actions", "PLACE", "everywhere"],
+      ["actions", "REGION", "us-east"],
+      ["environments/staging", "PLACE", "staging"],
+    ] as const)
+      await ask("POST", `${R}/${at}/variables`, 201, { name, value });
+    const says = 'echo "got=${{ vars.PLACE }},${{ vars.REGION }}"';
+    const job = (id: string, more: string) =>
+      `  ${id}:\n    runs-on: ubuntu-latest\n${more}    steps:\n      - run: ${says}\n`;
+    await ask("PUT", `${R}/contents/.github/workflows/places.yml`, 201, {
+      message: "Say where each job is",
+      content: Buffer.from(
+        `name: Places\non: push\njobs:\n${job("there", "    environment: staging\n")}${job("beside", "")}`,
+      ).toString("base64"),
+    });
+    const deadline = Date.now() + WAIT_MS;
+    let ran: unknown;
+    while (field(ran, "status") !== "completed") {
+      ok(Date.now() < deadline, `no completed run: ${JSON.stringify(ran)}`);
+      await new Promise((r) => setTimeout(r, 500));
+      ran = list(
+        JSON.parse(await ask("GET", `${R}/actions/runs`, 200)),
+        "workflow_runs",
+      )[0];
+    }
+    const jobs = list(
+      JSON.parse(
+        await ask(
+          "GET",
+          `${R}/actions/runs/${String(field(ran, "id"))}/jobs`,
+          200,
+        ),
+      ),
+      "jobs",
+    );
+    for (const [name, want] of [
+      ["there", "staging,us-east"],
+      ["beside", "everywhere,us-east"],
+    ] as const) {
+      const one = jobs.find((j) => field(j, "name") === name);
+      const log = await ask(
+        "GET",
+        `${R}/actions/jobs/${String(field(one, "id"))}/logs`,
+        200,
+      );
+      match(log, new RegExp(`^.*got=${want}$`, "m"));
+    }
   });
 
   void it("fails a push's run, saying why, when the runner has no sandbox", async (t) => {

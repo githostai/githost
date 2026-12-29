@@ -18,6 +18,10 @@ Worker's requests carry your site's domain, which Cloudflare adds, so GitHub can
 githost can't. The first read is a day after you claim the instance, and the same page turns it off. Then the page can't
 tell you about a security fix, so watch the [changelog](../../CHANGELOG.md) yourself.
 
+The same setting covers `githost-runner`, the program that runs agents on people's own computers. Once an hour, githost
+reads its newest version from [its Homebrew formula](https://github.com/githostai/homebrew-tap/blob/HEAD/Formula/githost-runner.rb)
+on GitHub, so that a computer's page can say when there's a newer one. Turned off, those pages don't say so.
+
 ## Upgrade an instance
 
 Rerunning [`pnpm selfhost`](deploy.md) from a newer checkout deploys it over your instance, and each
