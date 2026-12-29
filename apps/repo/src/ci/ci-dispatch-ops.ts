@@ -33,6 +33,7 @@ import * as CiDefaultSql from "./ci-default-sql.ts";
 import * as CiSecretsOps from "./ci-secrets-ops.ts";
 import * as CiTargetOps from "./ci-target-ops.ts";
 import * as CiDispatchSql from "./ci-dispatch-sql.ts";
+import * as CiFollowOps from "./ci-follow-ops.ts";
 import * as CiJobsOps from "./ci-jobs-ops.ts";
 import type * as Plans from "./ci-plans.ts";
 import * as CiPlansSql from "./ci-plans-sql.ts";
@@ -1114,7 +1115,7 @@ function registerRun(
     holdRun(access, run, d.body, approval.approvers, now);
     return true;
   }
-  CiJobsOps.recordRequested(context, run, now);
+  const requested = CiJobsOps.recordRequested(context, run, now);
   const group = planned.concurrency;
   const error =
     planned.error ??
@@ -1155,6 +1156,7 @@ function registerRun(
   });
   countItems(calls.length);
   CiPlansSql.putCalls(sql, runId, calls);
+  let first = last === undefined;
   if (last === undefined)
     for (const job of planned.jobs)
       insertJob(
@@ -1174,9 +1176,11 @@ function registerRun(
       0,
       2,
     );
-    if (awaitsApproval(last, standIn))
+    if (awaitsApproval(last, standIn)) {
+      first = true;
       for (const check of standIn)
         CiSql.withdrawLatest(sql, check, APPROVAL_JOB);
+    }
     insertRerunJobs(
       context,
       run,
@@ -1187,6 +1191,8 @@ function registerRun(
       now,
     );
   }
+  // As GitHub's, `requested` starts nothing when a run is run again. One just approved goes for the first time.
+  if (first) CiFollowOps.moved(context, run, "requested", requested, now);
   if (typeof place === "object" && group !== undefined) {
     CiConcurrencyOps.giveWay(access, runId, group, place, now);
   } else CiPlansSql.armStep(sql, runId, now);
