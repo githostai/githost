@@ -258,8 +258,12 @@ function waiting(access: Tenant.ContextAccess, now: number): Waiting.Waiting {
     )
       lapsed = w;
   }
-  // One thing pending is enough to rest, so this is read only when there's nothing else.
-  if (atHome && facts.length === 0) {
+  // One thing pending is enough to rest, so this is read only when there's nothing else, or only words that asked nothing:
+  // a lead that has reported since it gave out work waits for that work, not for whoever it reported to (githost#1161).
+  const askedNothing = facts.every(
+    ({ on, asks }) => (on === "message" || on === "mention") && asks !== true,
+  );
+  if (atHome && askedNothing) {
     const working = ListingSql.selectWorkingFor(sql, id, now - AGENT_WORKS_MS);
     if (working !== undefined)
       facts.push({

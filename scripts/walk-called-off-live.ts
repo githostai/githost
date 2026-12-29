@@ -17,7 +17,7 @@ const PRICES = `moth-prices-${RUN}`;
 const SITE = `moth-site-${RUN}`;
 /** What each of these said to somebody who had just called it off, or whose issue was closed. */
 const WRONG =
-  /Session ended|See what it said last|Hasn't started yet|once it's started|isn't ready for it|hasn't said that its goal|Left off/;
+  /Session ended|See what it said last|Hasn't started yet|once it's started|isn't ready for it|hasn't said that its goal|Left off|was over/;
 const field = (v: unknown, name: string): unknown =>
   typeof v === "object" && v !== null ? Reflect.get(v, name) : undefined;
 const flat = (t: string): string => t.replace(/\s+/g, " ").trim();
@@ -136,6 +136,16 @@ export default async function walk(w: LiveWalk): Promise<void> {
         "run githost-runner, in the project's folder if it's for one project. The 2 agents that wait for it start by themselves then.",
       ),
       laptop.slice(0, 700),
+    );
+    check(
+      "and its sessions wait for it too",
+      laptop.includes("2 waiting") &&
+        laptop.includes("Waiting for this computer") &&
+        !laptop.includes("Starting"),
+      laptop.slice(
+        laptop.indexOf("Sessions"),
+        laptop.indexOf("Sessions") + 300,
+      ),
     );
     await four("laptop");
     await page.goto(`${base}/`);
