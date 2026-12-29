@@ -4463,6 +4463,75 @@ describe("the owner's listing row", () => {
     )) as Listing.Rows;
     expect(agents.map((a) => a.accountId - CHILD)).toEqual([1, 2, 3, 4]);
     expect(agents[3]?.trying?.cause).toBe("no-way-to-run");
+    // One that stopped with its goal not done says whether any agent below it is at work (githost#1178).
+    expect(agents.some((a) => "teamWorks" in a)).toBe(false);
+    await within((sql) => {
+      sql.exec(
+        "UPDATE agent_listing SET needs = 'idle', goal_state = 'idle', goal_sentence = 'Name it', goal_set_by = ?, goal_set_at = 1, goal_idle_since = 5 WHERE account_id = ?",
+        A.person,
+        CHILD + 1,
+      );
+    });
+    const again = (await ok(
+      "GET",
+      "/agents/listing/given?issue=" + encodeURIComponent(ISSUE),
+      await personSeal(),
+    )) as Listing.Rows;
+    expect(again.agents.find((a) => a.accountId === CHILD + 1)?.teamWorks).toBe(
+      false,
+    );
+    // Ten of them, each with more agents between turns under it than are looked at, stay within the rows it declares.
+    const seal = await personSeal();
+    const leads = Array.from(
+      { length: Listing.MAX_GIVEN },
+      (_, i) => CHILD + 20 + i,
+    );
+    for (const accountId of leads)
+      await deliver(accountId, [
+        {
+          type: "account/created",
+          seq: 1,
+          at: 1,
+          accountId,
+          login: "mona/lead" + String(accountId - CHILD),
+          kind: "Bot",
+          ownerId: A.person,
+          name: "",
+        },
+      ]);
+    await within((sql) => {
+      for (const lead of leads) {
+        sql.exec(
+          "UPDATE agent_listing SET goal = 'elsewhere/site#8', run_state = 'asleep', needs = 'idle', goal_state = 'idle', goal_sentence = 'Name it', goal_set_by = ?, goal_set_at = 1, goal_idle_since = 5 WHERE account_id = ?",
+          A.person,
+          lead,
+        );
+        sql.exec(
+          "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?) " +
+            "INSERT INTO agent_listing (account_id, login, name, created_at, path, creator_id, head_id, created, changed_at, run_state, run_resting) " +
+            "SELECT account_id * 1000 + i, login || '-' || i, name, created_at, path || (account_id * 1000 + i) || '/', account_id, head_id, created, changed_at, 'running', 5 " +
+            "FROM agent_listing, n WHERE account_id = ?",
+          Listing.TEAM_LOOK + 1,
+          lead,
+        );
+      }
+    });
+    let teams: unknown[] = [];
+    const used = await routeRows(env.TenantDomain.getByName(T), async () => {
+      const busy = (await ok(
+        "GET",
+        "/agents/listing/given?issue=elsewhere%2Fsite%238",
+        seal,
+      )) as Listing.Rows;
+      teams = busy.agents.map((a) => a.teamWorks);
+    });
+    expect(teams).toEqual(
+      Array.from({ length: Listing.MAX_GIVEN }, () => null),
+    );
+    const most = declared(TENANT_ROUTES, "GET", "/agents/listing/given");
+    console.log("GIVEN ROWS", JSON.stringify(used));
+    expect(used.read).toBeLessThanOrEqual(most.read);
+    expect(used.written).toBe(0);
     for (const issue of ["", "mona/site", "mona/site#0", '"mona/site#7"'])
       expect(
         (

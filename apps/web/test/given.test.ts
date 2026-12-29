@@ -82,6 +82,28 @@ void test("an agent started on an issue is said as it stands, with why only to w
     says({ stop: { at: 5, by: "ines", why: undefined, top: undefined } }),
     "It's on this, and is stopped.",
   );
+  // Its turn over and its goal not done: whether agents under it carry on, where that's known (githost#1178).
+  const idle = (teamWorks?: boolean) =>
+    says({
+      run: { ...none, state: "asleep", since: 5, session: "s1" },
+      held: {
+        state: "idle",
+        sentence: "Name it",
+        setBy: 1,
+        setAt: 1,
+        claim: null,
+        lastCall: null,
+        version: 1,
+        idleSince: 5,
+      },
+      teamWorks,
+    });
+  assert.equal(
+    idle(true),
+    "It's on this, and stopped for now while agents it started work.",
+  );
+  assert.equal(idle(false), "It's on this, and left off.");
+  assert.equal(idle(), "It's on this.");
 });
 
 void test("it's said beside an open issue's assignees, and not of one of them, nor of a closed one", () => {

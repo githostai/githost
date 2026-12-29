@@ -141,6 +141,39 @@ void describe("continue or rest", () => {
     assert.equal(await other.stopping({ background: false }, true), undefined);
   });
 
+  void test("a goal on its way in isn't looked at before its turn has started, and that turn's end asks (githost#1161)", async () => {
+    const { check, asked } = setUp();
+    const prompts: string[] = [];
+    const submit = async (text: string) => void prompts.push(text);
+    // Woken by a goal sent back: said as a prompt, and then the line about it arrives.
+    check.comes(true);
+    await check.look(submit);
+    check.leftUnasked();
+    await check.heard(submit);
+    assert.deepEqual(prompts, []);
+    assert.deepEqual(asked, []);
+    check.turn(true);
+    check.tool();
+    assert.notEqual(
+      await check.stopping({ background: false }, false),
+      undefined,
+    );
+    check.turn(false);
+    // One that came while a turn ran went into that turn: what it rested on ends, and it's looked at.
+    const during = setUp().check;
+    during.turn(true);
+    during.comes(true);
+    during.turn(false);
+    await during.look(submit);
+    assert.equal(prompts.length, 1);
+    // One the session refused starts no turn, so there's none to wait for.
+    const other = setUp().check;
+    other.comes(true);
+    other.comes(false);
+    await other.look(submit);
+    assert.equal(prompts.length, 2);
+  });
+
   void test("nudged once, with the goal quoted; stopping again, it rests idle and says whether a tool ran", async () => {
     const { check, asked, rested } = setUp();
     check.tool();
@@ -203,7 +236,7 @@ void describe("continue or rest", () => {
     };
     assert.match(
       (await stops([word])) ?? "",
-      /^githost: you stopped with your goal open.*`asks: true`.*`goal_done`/,
+      /^githost: you stopped with your goal open.*`goal_done`.*`asks: true`/,
     );
     assert.equal(rested.at(-1)?.["as"], "waiting");
     // Told of this one, it isn't again; of a newer one, it is.

@@ -310,13 +310,13 @@ const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
   <Follow on={on && (reporting || live.some((s) => s.state === "stopping"))} now={live.length === 0 ? "No sessions are live" : allStopping ? `${plural(live.length, "session")} stopping` : `${plural(live.length, "session")} live`}><div class="stack-lg" data-live-part="stopping">
   {live.length > 0 && (
   <section class="set-sec" aria-labelledby="rv-sess-h">
-    <div class="set-head"><h2 id="rv-sess-h">Sessions</h2><p class="set-count">{live.length} live</p></div>
+    <div class="set-head"><h2 id="rv-sess-h">Sessions</h2><p class="set-count">{[live.length > wait && `${String(live.length - wait)} live`, wait > 0 && `${String(wait)} waiting`].filter((x) => x !== false).join(", ")}</p></div>
     <div class="set-sheet">
         <ul class="set-rows" aria-labelledby="rv-sess-h">
           {live.map((s) => (
             <li data-live-key={s.id} data-standing={s.state}><div class="rv-row">
               <Who name={s.agent} kind="agent" link />
-              <StateLabel kind="session" state={s.state} size="sm" />
+              {!on && s.state === "starting" ? <StateLabel kind="session" state="waiting" label="Waiting for this computer" size="sm" /> : <StateLabel kind="session" state={s.state} size="sm" />}
               {s.since !== null && <span class="rv-small">since <Time at={s.since} /></span>}
               <a class="rv-small rv-open" href={sessionPath(s.agent, s.id)}>Open session</a>
             </div></li>
