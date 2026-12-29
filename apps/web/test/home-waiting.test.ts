@@ -1130,6 +1130,86 @@ void test("a title that ends a sentence itself gets no second period (githost#38
   assert.equal(endOf("Which format should the export use?"), "");
 });
 
+void test("an approved change that only waits for the reader's Merge says so, whoever's agent made it (githost#1197)", () => {
+  const change = {
+    accountId: 9,
+    approvers: [8],
+    repoId: 5,
+    repo: "mara/tides",
+    number: 2,
+    title: "The café is closed on Monday",
+    since: T0,
+    who: "oss/helper",
+    by: ["oss/lead"],
+  };
+  const [row, ...more] = waitingOf(from({ toMerge: [change] }));
+  assert.deepEqual(more, []);
+  assert.equal(row?.who, "oss/helper");
+  assert.equal(row.words, "Ready for you to merge:");
+  assert.deepEqual(row.on, {
+    title: "The café is closed on Monday",
+    href: "/mara/tides/pull/2",
+  });
+  assert.equal(row.then, "approved by oss/lead");
+  assert.deepEqual(row.act, {
+    label: "Look and merge",
+    href: "/mara/tides/pull/2",
+  });
+  assert.equal(row.closes, undefined);
+  assert.equal(briefOf(row).says, "has a change ready for you to merge");
+  // Their own agents go by their own names, and they by "you".
+  const [own] = waitingOf(
+    from({ toMerge: [{ ...change, by: ["mara", "mara/lead"] }] }),
+  );
+  assert.equal(own?.then, "approved by you and lead");
+  // Asked for their review of it too, it's one row.
+  assert.deepEqual(
+    keys({
+      toMerge: [change],
+      ready: [
+        line("review", { who: "mara/ebb", href: "/mara/tides/pull/2/files" }),
+      ],
+    }),
+    ["review /mara/tides/pull/2/files"],
+  );
+  // Given as what shows that its lead is done, it's in the lead's row, with both ways on.
+  const done = waitingOf(
+    from({
+      toMerge: [{ ...change, who: "mara/hand", by: ["mara/ebb"] }],
+      led: [
+        led("mara/ebb", {
+          asksYou: null,
+          ask: null,
+          saysDone: T0,
+          goal: {
+            setAt: 1,
+            sentence: "Say when the café is closed",
+            state: "says_done",
+            doneBy: null,
+            shows: [{ kind: "pull_request", ref: "mara/tides#2" }],
+          },
+        }),
+      ],
+      links: new Map([
+        [
+          "mara/tides#2",
+          {
+            repo: "mara/tides",
+            title: "The café is closed on Monday",
+            isPull: true,
+            state: "open" as const,
+          },
+        ],
+      ]),
+    }),
+  );
+  assert.equal(done.length, 1);
+  assert.equal(done[0]?.act?.label, "Answer");
+  assert.equal(done[0].look, undefined);
+  assert.equal(done[0].also?.merge, true);
+  assert.equal(done[0].also.href, "/mara/tides/pull/2");
+});
+
 void test("work an agent left open with nobody asked to look at it waits for whoever leads that agent (githost#1113)", () => {
   const unasked = {
     repoId: 5,

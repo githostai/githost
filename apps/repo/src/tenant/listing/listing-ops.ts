@@ -942,6 +942,9 @@ async function said(
   );
   return {
     said: page,
+    ...(entity.kind === "User" && caller === entity.tenantId
+      ? { toMerge: toMergeOf(access, caller, now) }
+      : {}),
     led: {
       agents: listed
         .filter((a) => isShown.has(a.accountId))
@@ -1025,6 +1028,39 @@ async function said(
       ),
     },
   };
+}
+
+/**
+ * What waits for `owner` to merge it, in their own repositories: approved, with nobody else about to (githost#1197). A
+ * lead that approves and works on for hours says nothing of whether it will, so it's theirs after a while all the same.
+ */
+function toMergeOf(
+  access: Tenant.ContextAccess,
+  owner: number,
+  now: number,
+): readonly Listing.ToMerge[] {
+  const { sql } = access.context;
+  const known = new Map<number, boolean>([[owner, true]]);
+  const stopped = (id: number): boolean => {
+    const before = known.get(id);
+    if (before !== undefined) return before;
+    const row = ListingSql.select(sql, id);
+    const is = row !== undefined && Standing.leavesTo(row, owner, now);
+    known.set(id, is);
+    return is;
+  };
+  // Those approved too lately to be theirs yet are left out before the most are counted, so they hide none that are.
+  const theirs = ReviewsSql.selectToMerge(
+    sql,
+    now - Listing.TO_MERGE_AT_REST_MS,
+  )
+    .map((p) => ({ ...p, approvers: JSON.parse(p.approvers) as number[] }))
+    .filter(
+      (p) =>
+        p.since <= now - Listing.TO_MERGE_MS ||
+        [p.accountId, ...p.approvers].every(stopped),
+    );
+  return readableOf(access, theirs).slice(0, Listing.MAX_TO_MERGE);
 }
 
 /** `caller` said "not yet" to this goal, and it hasn't said since that it's done (githost#1142). */

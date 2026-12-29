@@ -44,6 +44,8 @@ export interface RefNow {
   readonly mergedByYou?: boolean | undefined;
   /** When the reader asked for changes on this open pull request, where the page asked and that's their review of it. */
   readonly changesByYou?: number | undefined;
+  /** Whether this open and approved pull request can be merged now, where the page asked. */
+  readonly mergeState?: Said.IssueNow["mergeState"];
   /** What a merged pull request still leaves the reader to do, where the page asked. */
   readonly left?: Said.IssueNow["left"];
 }
