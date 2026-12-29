@@ -428,6 +428,35 @@ pub fn here() -> PathBuf {
     here.real().unwrap_or(here)
 }
 
+/// How long after a version handed over the next may begin: it's started at once.
+const HANDED_OVER_SECS: u64 = 60;
+
+/// Whether the githost-runner of `home` has just ended to go on as the version installed now (`main`'s `switch`),
+/// which is this one, then. Its record says so as it ends, and nothing else in the next one's reach does: every
+/// version up to 0.9.13 starts the next with its own arguments, `join` and a used code among them.
+pub fn handed_over(home: &Path) -> bool {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut last = Vec::new();
+    let read = std::fs::File::open(home.join("records.jsonl")).and_then(|mut f| {
+        let from = f.metadata()?.len().saturating_sub(64 * 1024);
+        f.seek(SeekFrom::Start(from))?;
+        f.read_to_end(&mut last)
+    });
+    // A session's helper may have written after it. Of the two that say how it went, the later one counts.
+    read.is_ok()
+        && last
+            .split(|b| *b == b'\n')
+            .rev()
+            .filter_map(|l| serde_json::from_slice::<serde_json::Value>(l).ok())
+            .find(|v| v["stopped"].is_string())
+            .is_some_and(|v| {
+                v["stopped"] == "upgraded"
+                    && v["at"]
+                        .as_i64()
+                        .is_some_and(|at| now().abs_diff(at) <= HANDED_OVER_SECS)
+            })
+}
+
 /// The lock one githostd holds on its home while it works there (`run`, `leave`): `<home>/githostd.lock`.
 /// The system lets go of it when the process ends, however it ends, so a crash leaves nothing held.
 pub struct HomeLock(#[allow(dead_code)] std::fs::File);

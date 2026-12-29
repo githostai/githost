@@ -669,7 +669,7 @@ fn run(home: PathBuf, in_container: bool) {
     }
 }
 
-/// Run the version now installed at `exe` in this one's place, with the same arguments, as the same
+/// Run the version now installed at `exe` in this one's place, with the same arguments but for `join`, as the same
 /// process: whatever runs it (a terminal, tmux, a service of the person's own) goes on with that one,
 /// and it adopts the sessions this one left running. If it can't be run, this ends as having failed,
 /// saying why.
@@ -685,7 +685,8 @@ fn switch(exe: &std::path::Path, to: Option<String>) -> ! {
         to.as_deref().unwrap_or("the version installed now"),
     );
     let mut c = githostd::sys::command(exe);
-    c.args(std::env::args_os().skip(1));
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    c.args(cli::onward(&args));
     // The terminal's, not this one's longer one: the next version tells the person what to type there too.
     c.env("PATH", githostd::claude_code::terminals_path());
     #[cfg(unix)]
@@ -991,6 +992,14 @@ fn main() {
     githostd::util::echo_records(false);
     let here = githostd::util::here();
     let joining = matches!(typed.asked, Asked::Join { .. });
+    // Up to 0.9.13, the one before this handed on the `join` it was started with (githost/githost#1202). It ran here,
+    // so this one does. Which home was its is asked as a plain run asks it: a second `join` would begin a project's.
+    if joining {
+        let home = whole(config::chosen(typed.home.clone(), &here, false));
+        if githostd::util::handed_over(&home) {
+            return run(home, false);
+        }
+    }
     let home = whole(config::chosen(typed.home, &here, joining));
     match typed.asked {
         Asked::Help(text) => say!("{text}"),

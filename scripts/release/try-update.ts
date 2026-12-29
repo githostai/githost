@@ -3,6 +3,10 @@
 // stand-in: the release, its sums and the program are the published ones. A copy that no install script put there is
 // told too, and has to be left as it is.
 //
+// It's started by `join`, in a project's folder, as somebody who has just added their computer leaves it running: the
+// version that comes next mustn't join again (githost#1202). So the newest release, started the same way, then has the
+// one built here installed over it, and has to go on as that.
+//
 //   node scripts/release/try-update.ts <a githost-runner that says an older version> <the version it must become>
 //
 // It writes where this account's own githost-runner lives, so it runs only on GitHub's machines (update.yml).
@@ -15,6 +19,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  renameSync,
   writeFileSync,
 } from "node:fs";
 import { createServer, type IncomingMessage } from "node:http";
@@ -47,6 +52,13 @@ interface Said {
   };
 }
 
+/** Where it's all started: a folder of some project's, as an editor's terminal is. */
+const project = join(work, "a-project");
+mkdirSync(project);
+/** Where a joined computer's settings are. Moved away, this account's githost-runner has never joined. */
+const OWN = join(homedir(), ".githost-runner");
+assert.ok(!existsSync(OWN), "this account's githost-runner has joined already");
+
 /** A text frame, unmasked as a server's is; all of these are short. */
 const frame = (text: string): Buffer => {
   const body = Buffer.from(text);
@@ -54,10 +66,21 @@ const frame = (text: string): Buffer => {
   return Buffer.concat([Buffer.from([0x81, body.length]), body]);
 };
 
-/** Run `exe` against a stand-in githost, tell it to update, and give its reports until one is what `done` waits for. */
+/** What a stand-in githost answers a computer that joins: its page has said yes. */
+const JOINS: Readonly<Record<string, string>> = {
+  "/api/runner/join":
+    '{"join":"j1","account":"ada","account_type":"User","words":["amber","otter","field"],"expires_in":60}',
+  "/api/runner/join/answer": "{}",
+  "/api/runner/join/collect":
+    '{"state":"joined","id":"rn1","token":"a-stand-ins"}',
+};
+
+/** Run `exe` against a stand-in githost, by `join` unless it has a `home` that has joined. Once it has reported, do
+ *  `then`, or else tell it to update, and give its reports until one is what `done` waits for. */
 async function told(
   exe: string,
   done: (said: Said) => boolean,
+  { home, then }: { home?: string; then?: () => void } = {},
 ): Promise<Said[]> {
   const reports: Said[] = [];
   let asked = false;
@@ -65,6 +88,7 @@ async function told(
   const tell = (): void => {
     if (asked || reports.length === 0 || sockets.size === 0) return;
     asked = true;
+    if (then !== undefined) return then();
     console.log("telling it to update");
     for (const s of sockets) s.write(frame('{"kind":"update"}'));
   };
@@ -82,6 +106,9 @@ async function told(
         );
         res.end('{"stop":[],"unknown":[]}');
         tell();
+      } else if (JOINS[req.url ?? ""] !== undefined) {
+        console.log(req.url);
+        res.end(JOINS[req.url ?? ""]);
       } else res.end('{"id":"rn1","sessions":[]}');
     });
   });
@@ -104,13 +131,19 @@ async function told(
   await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
   const at = server.address();
   assert.ok(typeof at === "object" && at !== null);
-  const home = mkdtempSync(join(work, "home-"));
-  writeFileSync(
-    join(home, "config.json"),
-    JSON.stringify({ host: `http://127.0.0.1:${String(at.port)}` }),
+  const host = `http://127.0.0.1:${String(at.port)}`;
+  if (home !== undefined) {
+    writeFileSync(join(home, "config.json"), JSON.stringify({ host }));
+    writeFileSync(join(home, "runner-token"), "a-stand-ins\n", { mode: 0o600 });
+  }
+  const proc = spawn(
+    exe,
+    home === undefined
+      ? ["join", "7QK2-M4XD-9TWH", "--host", host]
+      : ["--home", home],
+    { cwd: project, stdio: ["pipe", "inherit", "inherit"] },
   );
-  writeFileSync(join(home, "runner-token"), "a-stand-ins\n", { mode: 0o600 });
-  const proc = spawn(exe, ["--home", home], { stdio: "inherit" });
+  proc.stdin.end("y\n");
   const ended = new Promise<never>((_, no) =>
     proc.on("exit", (code) => no(new Error(`it ended, ${String(code)}`))),
   );
@@ -139,16 +172,22 @@ async function told(
   return reports;
 }
 
+/** As the install scripts do: written beside it, then moved over it. Windows lets a running one only be renamed. */
 function put(exe: string): void {
   mkdirSync(dirname(exe), { recursive: true });
-  copyFileSync(built ?? "", exe);
-  chmodSync(exe, 0o755);
+  const next = `${exe}.next`;
+  copyFileSync(built ?? "", next);
+  chmodSync(next, 0o755);
+  if (windows && existsSync(exe)) renameSync(exe, `${exe}.was`);
+  renameSync(next, exe);
 }
 
 // One of Homebrew's, or anybody's own: it doesn't say it can, and told all the same, it changes nothing.
 const other = join(work, "Cellar", "githost-runner", "bin", program);
 put(other);
-const left = await told(other, (r) => r.update !== undefined);
+const left = await told(other, (r) => r.update !== undefined, {
+  home: mkdtempSync(join(work, "home-")),
+});
 assert.equal(left[0]?.versions.updates, undefined);
 const no = left.at(-1);
 assert.ok(no !== undefined);
@@ -183,4 +222,21 @@ const went = all.find((r) => r.update !== undefined)?.update;
 if (went !== undefined)
   assert.deepEqual([went.from, went.to], [first.versions.running, newest]);
 console.log(`it went from ${first.versions.running} to ${newest}, and runs`);
+
+// The published one, as it was just installed, and the one built here installed over it.
+renameSync(OWN, join(work, "joined-before"));
+const over = await told(
+  exe,
+  (r) => r.versions.running === first.versions.running,
+  {
+    then: () => {
+      console.log("installing over it");
+      put(exe);
+    },
+  },
+);
+assert.equal(over[0]?.versions.running, newest);
+console.log(
+  `installed over ${newest}, ${first.versions.running} runs where it ran`,
+);
 process.exit(0);
