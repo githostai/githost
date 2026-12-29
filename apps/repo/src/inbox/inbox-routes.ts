@@ -413,9 +413,9 @@ const INBOX_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "inbox")],
     subrequests: 0,
     summary:
-      "What was written on the issues and pull requests in ?on= (`<repoId>.<Issue|PullRequest>.<number>`, commas between, at most 50) that @mentions someone, newest first, whether or not the owner has read it: what a list of agents waiting for them quotes (githost#666). And the messages in ?messages= (ids, at most 50) that the owner was sent, in their words, and when they answered each (`answeredAt`: they've written to its sender since, and had seen it by then; else null). Within a narrowed token's repositories, and then no messages.",
-    // Measured: 150 for 50 messages.
-    rows: { read: 200, written: 0 },
+      "What was written on the issues and pull requests in ?on= (`<repoId>.<Issue|PullRequest>.<number>`, commas between, at most 50; either kind finds the one of that number) that @mentions someone, newest first, whether or not the owner has read it: what a list of agents waiting for them quotes (githost#666). And the messages in ?messages= (ids, at most 50) that the owner was sent, in their words, and when they answered each (`answeredAt`: they've written to its sender since, and had seen it by then; else null). Within a narrowed token's repositories, and then no messages.",
+    // Measured: 150 for 50 messages; and 50 of the issues at most twice each.
+    rows: { read: 250, written: 0 },
   },
   {
     aspect: "slots",
