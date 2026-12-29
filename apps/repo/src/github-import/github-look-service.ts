@@ -3,10 +3,11 @@
 // form, and leaves nothing behind.
 //
 // GitHub is asked as a copy asks it: the address is built from the owner and name that repositoryOf has checked, no
-// redirect is followed, and without a token githost's own app asks, on the caller's share, an agent's being its owner's. A token is used for this one
-// question and kept nowhere.
+// redirect is followed, and without a token githost's own app asks, on the caller's share, an agent's being its owner's. A
+// token is used for these questions and kept nowhere.
 //
-// Bound: 2 subrequests (GitHub, through auth, then by itself where githost has no app there).
+// Bound: 4 subrequests: without a token, 2 (GitHub, through auth, then by itself where githost has no app there); with one,
+// 1, and 3 more for a private project, to ask whether the token may read each part of it.
 import {
   getAuthClaims,
   importIssuerKeys,
@@ -49,7 +50,13 @@ async function look(
       message: "GitHub can't be asked just now",
       retryAfter: Math.max(1, Math.ceil((got.at - now) / 1000)),
     });
-  return got.look;
+  return {
+    ...got.look,
+    withheld:
+      got.look.private && token !== null
+        ? await GithubRead.readWithheld(send, repository, token, now)
+        : [],
+  };
 }
 
 async function routeGithubLook(routing: Routing<Env>): Promise<Response> {

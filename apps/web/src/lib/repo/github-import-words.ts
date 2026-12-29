@@ -301,8 +301,21 @@ export const unreadYet = (
   };
 };
 
-/** Why it stopped, and what going on takes. */
-export const STOPPED: Readonly<
+/**
+ * Why a copy stopped, and what going on takes. Where GitHub refused one list with others already here, that list is
+ * named: the token may read the project, and lacks what's needed for it.
+ */
+export const whyStopped = (
+  { list, code }: Pick<GithubImport.View, "list" | "code">,
+  stopped: NonNullable<GithubImport.View["stopped"]>,
+): string =>
+  (stopped === "forbidden" || stopped === "not-found") &&
+  (code === undefined || code.state === "here")
+    ? `GitHub doesn't show githost the ${CAME[list][1]}. Going on takes a token for this project that may read its contents, issues and pull requests.`
+    : STOPPED[stopped];
+
+/** Each reason by itself. */
+const STOPPED: Readonly<
   Record<NonNullable<GithubImport.View["stopped"]>, string>
 > = {
   token:

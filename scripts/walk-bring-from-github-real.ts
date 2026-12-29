@@ -7,7 +7,13 @@
 //
 // FROM names them, `owner/name` and commas: small public ones, since GitHub answers whoever sends no token 60 requests
 // an hour, and a copy asks about 15 and one more for each pull request.
+//
+// With GITHUB_WALK_TOKEN, a token that only reads, the form is given it for each, and it's looked for afterwards in all
+// that githost keeps. ENDS names one more project, whose token is ended as its copy goes on: only a token that may end
+// itself, as a check run's own may (.github/workflows/bring.yml).
 import { execFile } from "node:child_process";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
 import { promisify } from "node:util";
 import type { Walk } from "./look.ts";
 
@@ -16,6 +22,10 @@ const FROM = (
   process.env["FROM"] ??
   "sindresorhus/yocto-queue,jimthoburn/github-lfs-example"
 ).split(",");
+const TOKEN = process.env["GITHUB_WALK_TOKEN"] ?? "";
+const ENDS = process.env["ENDS"] ?? "";
+/** Pages to see once they're here, such as `p-map/pull/48`, with commas between. */
+const SEE = (process.env["SEE"] ?? "").split(",").filter((at) => at !== "");
 /** A copy that hasn't ended by then is looked at as it stands. */
 const WAIT_MS = 8 * 60_000;
 export const minutes = 25;
@@ -70,17 +80,28 @@ export default async function walk({
   shot,
   check,
   seed,
+  whileDown,
 }: Walk): Promise<void> {
   await page.setViewportSize({ width: 390, height: 844 });
-  for (const from of FROM) {
-    const name = from.split("/")[1] ?? from;
+  /** The form filled in for `from`, and pressed: its copy's page. */
+  const bring = async (from: string): Promise<void> => {
     await page.goto(`${base}/new/import`);
     await page
       .getByLabel("Project on GitHub", { exact: true })
       .fill(`https://github.com/${from}`);
+    if (TOKEN !== "") {
+      await page.getByText("Is it private on GitHub?", { exact: true }).click();
+      await page.getByLabel("GitHub token", { exact: true }).fill(TOKEN);
+    }
     await page.getByRole("button", { name: "Copy it here" }).click();
     // GitHub is asked and the repository made first. The form's own address ends in /import too.
-    await page.waitForURL(`${base}/mara/${name}/import`, { timeout: 90_000 });
+    await page.waitForURL(`${base}/mara/${from.split("/")[1] ?? from}/import`, {
+      timeout: 90_000,
+    });
+  };
+  for (const from of FROM) {
+    const name = from.split("/")[1] ?? from;
+    await bring(from);
     const began = Date.now();
     let seen = "";
     let title = "";
@@ -109,6 +130,10 @@ export default async function walk({
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`${base}/mara/${name}`);
     await shot(`${name}-front`, true);
+    // What its page says of a review's conversations, for whoever asks for a project that has some.
+    await page.goto(`${base}/mara/${name}/import`);
+    const said = (await page.locator("main").innerText()).replace(/\s+/g, " ");
+    console.log(`${name}'s page: ${said.slice(0, 1500)}`);
     const [there, here] = await Promise.all([
       refsThere(from),
       refsHere(base, seed.token, name),
@@ -119,6 +144,59 @@ export default async function walk({
       `${String(there.split("\n").length)} there, ${String(here.split("\n").length)} here`,
     );
   }
+  for (const at of SEE) {
+    const res = await page.goto(`${base}/mara/${at}`);
+    check(`${at} opens`, res?.status() === 200, res?.status());
+    const said = (await page.locator("main").innerText()).replace(/\s+/g, " ");
+    console.log(`${at}: ${said.slice(0, 6000)}`);
+    await shot(at.replaceAll("/", "-"), true);
+  }
+  if (TOKEN !== "" && ENDS !== "") {
+    await bring(ENDS);
+    const res = await fetch("https://api.github.com/installation/token", {
+      method: "DELETE",
+      headers: {
+        authorization: `Bearer ${TOKEN}`,
+        accept: "application/vnd.github+json",
+        "user-agent": "githost-walk",
+      },
+    });
+    check("GitHub ended the token", res.status === 204, res.status);
+    await page
+      .getByRole("heading", { name: "The copy from GitHub stopped" })
+      .waitFor({ timeout: WAIT_MS })
+      .catch(() => undefined);
+    const text = (await page.locator("main").innerText()).replace(/\s+/g, " ");
+    check(
+      "a token that ends partway: the page says so, and takes another",
+      text.includes("GitHub stopped accepting the token") &&
+        (await page.getByLabel("GitHub token", { exact: true }).isVisible()),
+      text.slice(0, 900),
+    );
+    await shot("token-ended", true);
+  }
   await page.goto(`${base}/notifications`);
   await shot("notices");
+  if (TOKEN === "") return;
+  // As it is, and as git sends it. Only the names of files are ever said.
+  const forms = [
+    TOKEN,
+    Buffer.from(`x-access-token:${TOKEN}`).toString("base64"),
+  ];
+  let found: string[] = [];
+  await whileDown((state) => {
+    found = readdirSync(state, { recursive: true, encoding: "utf8" }).filter(
+      (f) => {
+        const file = join(state, f);
+        if (!statSync(file).isFile()) return false;
+        const bytes = readFileSync(file);
+        return forms.some((form) => bytes.includes(form));
+      },
+    );
+  });
+  check(
+    "the token is nowhere in what githost keeps",
+    found.length === 0,
+    found,
+  );
 }
