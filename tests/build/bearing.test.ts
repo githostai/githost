@@ -10,6 +10,7 @@ import {
   importersOf,
   SHARED,
   imageSuites,
+  rowsReached,
   unrun,
 } from "../../scripts/bearing.ts";
 
@@ -259,5 +260,21 @@ void test("the web's tests that read whole folders run for a file in one", () =>
     run("apps/web/src/pages/a-new-page.astro").includes(
       "apps/web/test/routes.test.ts",
     ),
+  );
+});
+
+void test("a change to a Worker that keeps rows brings the row ceilings, and its tests alone don't", () => {
+  assert.equal(rowsReached(["apps/auth/src/goal/asker-sql.ts"]), true);
+  assert.equal(
+    rowsReached(["apps/repo/migrations/images/0004-payers.sql"]),
+    true,
+  );
+  assert.equal(
+    rowsReached([
+      "apps/auth/test/workerd/asker.test.ts",
+      "apps/web/src/lib/nav.ts",
+      "docs/using/ci.md",
+    ]),
+    false,
   );
 });

@@ -44,6 +44,7 @@ import {
   imageSuites,
   importersOf,
   pagesReached,
+  rowsReached,
   unrun,
 } from "./bearing.ts";
 import { changedFiles } from "./changed.ts";
@@ -128,7 +129,15 @@ if (
     console.log(
       "check: this reaches the runner's image, so its own tests run too, on a second machine: 6 to 8 minutes.",
     );
-  const beside = image ? ["node scripts/gate.ts --only job-image"] : [];
+  const rows = !args.includes("--no-tests") && rowsReached(its);
+  if (rows)
+    console.log(
+      "check: this reaches a Worker that keeps rows, so what its requests read and write is held to its ceilings too, on another machine: about 8 minutes.",
+    );
+  const beside = [
+    ...(image ? ["node scripts/gate.ts --only job-image"] : []),
+    ...(rows ? ["node scripts/gate.ts --only rows-quick"] : []),
+  ];
   const run = spawn(process.execPath, [away, "--", there, ...beside], {
     cwd: root,
     stdio: "inherit",
@@ -671,8 +680,13 @@ console.log(
 if (!args.includes("--quick")) {
   for (const line of migrations) console.log(`check: ${line}`);
   // On GitHub's machine, whoever asked for it says this where its author reads.
-  if (!args.includes("--types") && process.env.GITHUB_ACTIONS !== "true")
+  if (!args.includes("--types") && process.env.GITHUB_ACTIONS !== "true") {
     for (const line of imagesLeft(changed, false))
       console.log(`check: ${line}`);
+    if (rowsReached(changed))
+      console.log(
+        "check: not run: what this reads and writes against its row ceilings: node scripts/gate.ts --only rows-quick",
+      );
+  }
 }
 process.exit(failed.length === 0 ? 0 : 1);

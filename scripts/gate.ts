@@ -491,7 +491,8 @@ const rowsQuick: Suite = {
   cmd: [
     node,
     "--test",
-    "--test-concurrency=1",
+    // rows by itself takes as long as all the others one after another, each on a serve of its own.
+    "--test-concurrency=2",
     "tests/system/rows.test.ts",
     ...filesOf("tests/system/*.test.ts").filter((f) =>
       readFileSync(join(root, f), "utf8").includes("within its rows ceiling"),

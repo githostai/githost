@@ -335,6 +335,18 @@ export function imageSuites(
   return suites;
 }
 
+/**
+ * Whether a change can move the rows a use reads or writes: the code and migrations of the Workers whose Domains keep
+ * them. Their own tests don't count rows, so `gate.ts --only rows-quick` runs beside the check for these.
+ */
+export function rowsReached(files: readonly string[]): boolean {
+  return files.some((f) =>
+    /^apps\/(?:auth|engine|mcp|repo)\/(?:src|migrations)\/.*\.(?:ts|sql)$/.test(
+      f,
+    ),
+  );
+}
+
 /** A typed client of one Worker's object, which other Workers call it through. */
 const CLIENT = /^(apps\/[^/]+)\/src\/.*-client\.ts$/;
 
