@@ -77,12 +77,12 @@ const left = reporting || r.unsaved.length > 0 ? undefined : workLeftBy(r.looked
 const unsaved = r.unsaved.map((u) => `${u.agent} in ${u.repository}`);
 /** What it runs, and what to do when that's out of date. */
 const versions = versionRows(r);
-const outdated = versionNotices(r);
+const outdated = versionNotices(r, on);
 /** A newer githost-runner than this computer has. A codespace's and a container's come with githost. */
 const update = r.kind === "local" ? updateNotice(r, r.newestRunner, r.workflows.os, r.byScript) : null;
 /** The last update asked for here, where it failed and this computer is still behind. */
 const failed = update !== null && !r.updating ? failedUpdate(r.updates) : null;
-const made = madeUpdates(r.updates);
+const made = madeUpdates(r.updates, r.runnerVersion);
 /** Workflow jobs (githost#463): why it takes none, or which repositories it takes them for. */
 const wf = r.workflows;
 const OS: Record<string, string> = { linux: "Linux", macos: "macOS" };
