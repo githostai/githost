@@ -193,7 +193,7 @@ export default async function walk(w: Walk): Promise<void> {
   );
   try {
     page.setDefaultTimeout(60_000);
-    const both = async (name: string): Promise<void> => {
+    const both = async (name: string, dark = false): Promise<void> => {
       await shot(name, true);
       await page.setViewportSize({ width: 390, height: 844 });
       const over = await page.evaluate<number>(
@@ -202,13 +202,17 @@ export default async function walk(w: Walk): Promise<void> {
       check(`${name} fits a phone`, over <= 0, over);
       await shot(name + "-390", true);
       await page.setViewportSize({ width: 1440, height: 900 });
+      if (!dark) return;
+      await page.emulateMedia({ colorScheme: "dark" });
+      await both(`${name}-dark`);
+      await page.emulateMedia({ colorScheme: "light" });
     };
     const form = `${base}/new/import`;
     const project = page.getByLabel("Project on GitHub", { exact: true });
     const press = page.getByRole("button", { name: "Copy it here" });
 
     await page.goto(form);
-    await both("1-form");
+    await both("1-form", true);
     await project.fill("https://github.com/tides/nowhere");
     await press.click();
     await page.getByText(/GitHub shows nobody a project/).waitFor();
@@ -228,7 +232,7 @@ export default async function walk(w: Walk): Promise<void> {
     await page.getByText(/Public: anyone/).click();
     await press.click();
     await page.getByText("Not copied yet.").waitFor();
-    await both("4-private-to-public");
+    await both("4-private-to-public", true);
     check(
       "the token isn't written back",
       (await page.getByLabel("GitHub token", { exact: true }).inputValue()) ===
@@ -279,17 +283,11 @@ export default async function walk(w: Walk): Promise<void> {
     );
     for (const name of Object.keys(STATES)) {
       await page.goto(`${base}/${owner}/${name}/import`);
-      await both(`6-${name}`);
+      await both(`6-${name}`, true);
       await page.goto(`${base}/${owner}/${name}`);
       await both(`7-front-${name}`);
     }
-    await page.emulateMedia({ colorScheme: "dark" });
-    await page.goto(`${base}/${owner}/arriving/import`);
-    await both("8-arriving-dark");
     await page.goto(`${base}/${owner}/partway/import`);
-    await both("8-partway-dark");
-    await page.emulateMedia({ colorScheme: "light" });
-
     await page
       .getByRole("link", { name: /^Give #\d+ to an agent/ })
       .first()
