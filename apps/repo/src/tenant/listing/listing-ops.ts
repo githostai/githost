@@ -148,6 +148,20 @@ function idsOf(params: URLSearchParams): number[] {
   return ids;
 }
 
+/** GET /agents/listing/given's issue, as an agent's goal names it: `owner/name#12`. */
+function issueOf(params: URLSearchParams): string {
+  const issue = params.get("issue") ?? "";
+  if (
+    issue.length > MAX_ISSUE ||
+    !/^[^/"\s]+\/[^#:\s]+#[1-9]\d{0,8}$/.test(issue)
+  )
+    throw invalid("issue: owner/name#number");
+  return issue;
+}
+
+/** The longest name of an issue: a repository's full name and a number. */
+const MAX_ISSUE = 250;
+
 /** GET /agents/listing/rows's `with_me=1`: each row with the reader's own conversation with it. */
 function withMeAsked(params: URLSearchParams): boolean {
   const text = params.get("with_me");
@@ -1193,7 +1207,30 @@ async function rows(
   };
 }
 
+/**
+ * GET /agents/listing/given: the agents given an issue (selectGiven), for whoever is inside, each as the Agents list has it.
+ * One whose goal the reader may not know (goalReader) is left out, with nothing to say that it was.
+ */
+async function given(
+  access: Tenant.ContextAccess,
+  issue: string,
+): Promise<Listing.Rows> {
+  TenantAuth.requireInside(access);
+  const { sql } = access.context;
+  const listed = await listedOf(
+    access,
+    ListingSql.selectGiven(sql, issue, Listing.MAX_GIVEN).flatMap((id) => {
+      const row = ListingSql.select(sql, id);
+      return row === undefined ? [] : [row];
+    }),
+    false,
+  );
+  return { agents: listed.filter((a) => a.goal !== null) };
+}
+
 export {
+  given,
+  issueOf,
   idsOf,
   incidents,
   incidentsOf,
