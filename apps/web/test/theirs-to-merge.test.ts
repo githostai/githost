@@ -6,7 +6,8 @@ import {
   theirsToMerge,
 } from "../src/lib/theirs-to-merge.ts";
 
-type Asked = Parameters<typeof theirsToMerge>[0];
+type Asked = Parameters<typeof theirsToMerge>[0] &
+  Parameters<typeof nobodyCame>[0];
 const CAN = { merge: true, write: true };
 const READS = { merge: false, write: false };
 const asked: Asked = {
@@ -31,17 +32,22 @@ void test("an agent asked for a review comes first, until nobody has moved it fo
     ...asked,
     waiting_on: { kind: "reviewers", logins: ["sam/lead"] },
   };
-  assert.equal(theirsToMerge(lead, "sam", CAN, at(59)), false);
-  assert.equal(theirsToMerge(lead, "sam", CAN, at(60)), true);
-  assert.equal(theirsToMerge(lead, "mara", CAN, at(60)), false);
-  assert.deepEqual(nobodyCame(lead, at(60)), ["sam/lead"]);
+  const late = ["sam/lead"];
+  assert.equal(theirsToMerge(lead, "sam", CAN), false);
+  assert.equal(theirsToMerge(lead, "sam", CAN, late), true);
+  assert.equal(theirsToMerge(lead, "mara", CAN, late), false);
+  assert.deepEqual(nobodyCame(lead, at(59)), []);
+  assert.deepEqual(nobodyCame(lead, at(60)), late);
   // A person who was asked may take a day over it.
   const both: Asked = {
     ...asked,
     waiting_on: { kind: "reviewers", logins: ["sam/lead", "mara"] },
   };
   assert.deepEqual(nobodyCame(both, at(600)), []);
-  assert.equal(theirsToMerge(both, "sam", CAN, at(600)), false);
+  assert.equal(
+    theirsToMerge(both, "sam", CAN, nobodyCame(both, at(600))),
+    false,
+  );
   assert.match(askAgain(["sam/lead", "sam/crew"]), /^@sam\/lead @sam\/crew /);
 });
 
