@@ -96,6 +96,12 @@ export default async function walk(w: Walk): Promise<void> {
     "Budget",
   );
   check("the ordinary words aren't shown too", !(await said()).includes(LINE));
+  check(
+    "a command in the words about a computer is in code letters",
+    !(await said()).includes("`") &&
+      (await form.locator("code", { hasText: "claude auth login" }).count()) >
+        0,
+  );
   await four("organization");
   await push(form.getByText("Give it another issue"));
   const field = page.locator("#start-goal");
