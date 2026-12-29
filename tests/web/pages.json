@@ -566,6 +566,7 @@
     "repository settings: General, Collaborators, Branches on a side nav, read-only, axe-clean"
   ],
   "[owner]/[repo]/settings/actions.astro": [
+    "Actions: an environment's variable is added, changed and deleted on its own page, and the repository's page says which environment holds it; axe-clean",
     "page /acceptance/atlas/settings/actions renders real data and is axe-clean",
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
@@ -586,8 +587,10 @@
   "[owner]/[repo]/settings/environments/[...path].astro": [
     "Actions: a job that deploys waits for its environment's reviewer, who approves it on the run's page; axe-clean",
     "Actions: a link to a new secret's form, for an environment that isn't there, takes no value until one press makes it, for the default branch alone; axe-clean",
+    "Actions: an environment's variable is added, changed and deleted on its own page, and the repository's page says which environment holds it; axe-clean",
     "page /acceptance/atlas/settings/environments/preview%2Fparser renders real data and is axe-clean",
     "page /acceptance/atlas/settings/environments/production/secrets renders real data and is axe-clean",
+    "page /acceptance/atlas/settings/environments/production/variables renders real data and is axe-clean",
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
   "[owner]/[repo]/settings/environments/index.astro": [
