@@ -283,10 +283,19 @@ export default async function walk(w: Walk): Promise<void> {
         put = await commit();
       }
       check(`${name} has code`, put.ok, put.status);
+      if (name !== "partway") continue;
+      // Its code never came from the made-up GitHub, so its issues weren't asked for. They're opened here, in GitHub's order.
+      for (const { title, body } of issues)
+        await fetch(`${base}/api/v3/repos${mine}/issues`, {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${seed.token}`,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({ title, body }),
+        });
     }
     const owner = new URL(page.url()).pathname.split("/")[1] ?? "";
-    // The issues of the last to begin are read a step at a time.
-    await page.waitForTimeout(8_000);
     await page.goto(form);
     await project.fill("tides/arriving");
     await press.click();
