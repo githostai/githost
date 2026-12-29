@@ -2573,12 +2573,18 @@ async function tenantTellGoals(
   await callTenant(access, ref, "PUT", "/agents/goals", body);
 }
 
+/** How one stands, also from a home that says only this much of it (75's, githost#1178). */
+type StandsRead = Older<
+  Feed.StandsSaid,
+  "need" | "until" | "waits" | "teamWorks" | "unread" | "madeByYou"
+>;
+
 /** Its answer, also from a home that doesn't say yet how each stands (githost#1148). */
 interface AgentsNowRead extends Omit<Feed.AgentsNowAnswer, "agents"> {
-  readonly agents: readonly Older<
+  readonly agents: readonly (Omit<
     Feed.AgentsNowAnswer["agents"][number],
     "stands"
-  >[];
+  > & { readonly stands?: StandsRead | null | undefined })[];
 }
 
 /** Where each of `ids` stands now, for the agents the caller reads statuses of; the rest refused. */

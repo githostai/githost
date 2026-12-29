@@ -130,20 +130,41 @@ fn let_docker_limit() -> io::Result<()> {
 /// Listen where Docker does, and hand the socket to `dockerd` at its first connection (systemd's
 /// socket activation). The connection that woke it waits in the socket until it's ready.
 pub fn on_demand() -> io::Result<()> {
-    // Before a job begins, so that a Docker it starts itself has this too.
-    if let Err(e) = let_docker_limit() {
-        eprintln!("runner: docker can't limit a container's memory or CPU here: {e}");
-    }
-    std::fs::remove_file(SOCKET).ok();
-    let listener = UnixListener::bind(SOCKET)?;
     // The job may be root here, so there's nobody to keep from Docker.
-    std::fs::set_permissions(SOCKET, std::fs::Permissions::from_mode(0o666))?;
+    let listener = listen(None)?;
     std::thread::spawn(move || {
         if let Err(e) = wake(listener) {
             eprintln!("runner: docker: {e}");
         }
     });
     Ok(())
+}
+
+/// The same, for as long as Docker runs: a process of its own, as `githost-runner docker` is on an agent's
+/// machine, for the user it's `owner`'s alone: whoever reaches the socket can be root, which that user may be anyway
+/// and a service with a user of its own may not. The socket goes with Docker, so that whoever looks for one knows to
+/// start another.
+pub fn serve(owner: u32) -> io::Result<()> {
+    let ended = wake(listen(Some(owner))?);
+    std::fs::remove_file(SOCKET).ok();
+    ended
+}
+
+fn listen(owner: Option<u32>) -> io::Result<UnixListener> {
+    // Before a job begins, so that a Docker it starts itself has this too.
+    if let Err(e) = let_docker_limit() {
+        eprintln!("runner: docker can't limit a container's memory or CPU here: {e}");
+    }
+    std::fs::remove_file(SOCKET).ok();
+    // It's there under its own name only once it's whole: a client waits for that, and then connects.
+    let made = format!("{SOCKET}.new");
+    std::fs::remove_file(&made).ok();
+    let listener = UnixListener::bind(&made)?;
+    let mode = if owner.is_some() { 0o600 } else { 0o666 };
+    std::fs::set_permissions(&made, std::fs::Permissions::from_mode(mode))?;
+    std::os::unix::fs::chown(&made, owner, None)?;
+    std::fs::rename(&made, SOCKET)?;
+    Ok(listener)
 }
 
 fn wake(listener: UnixListener) -> io::Result<()> {

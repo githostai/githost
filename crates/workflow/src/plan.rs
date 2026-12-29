@@ -148,6 +148,8 @@ pub struct Run {
 pub struct Group {
     pub group: String,
     pub cancel_in_progress: bool,
+    /// `queue: max`: whoever waits in it goes on waiting when this one comes, as it does itself.
+    pub queue_max: bool,
 }
 
 /// A job of a run: one of the file's, or one combination of its matrix.
@@ -437,7 +439,7 @@ fn base_scope(github: &Value, inputs: &Value, vars: &Map<String, Value>) -> Scop
 }
 
 fn group(c: &Option<crate::Concurrency>, scope: &Scope) -> Result<Option<Group>, String> {
-    Ok(c.as_ref().map(|c| c.eval(scope)).transpose()?.flatten().map(|(group, cancel_in_progress)| Group { group, cancel_in_progress }))
+    Ok(c.as_ref().map(|c| c.eval(scope)).transpose()?.flatten())
 }
 
 /// Whether the job's matrix is made from an earlier job's outputs.
@@ -751,7 +753,7 @@ fn turn(files: &Files, i: &StepIn, run_base: &Scope, jobs: &[JobNow], n: usize) 
         // Its `if` first, as on GitHub: a job that's skipped never needs its matrix.
         match holds(job, &scope) {
             Err(e) => return wrong(e),
-            Ok(false) => return Turn::End("skipped", None),
+            Ok(false) => return Turn::End("skipped", crate::moved::why(job, &scope, &wf.path)),
             Ok(true) => {}
         }
         let made = match (&job.call, &now.call) {
@@ -773,7 +775,7 @@ fn turn(files: &Files, i: &StepIn, run_base: &Scope, jobs: &[JobNow], n: usize) 
     scope.set("strategy", now.strategy.clone());
     match holds(job, &scope) {
         Err(e) => return wrong(e),
-        Ok(false) => return Turn::End("skipped", None),
+        Ok(false) => return Turn::End("skipped", crate::moved::why(job, &scope, &wf.path)),
         Ok(true) => {}
     }
     if let Some(u) = &job.unsupported {

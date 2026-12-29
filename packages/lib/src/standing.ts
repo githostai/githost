@@ -147,6 +147,10 @@ interface StandingFacts<W extends Who = Who> {
   readonly writtenSince: boolean | undefined;
   /** What it waits for between turns; null for nothing. */
   readonly waits: StandingWaits<W> | null | undefined;
+  /** Whether any agent below it is at work, and needs nobody meanwhile. */
+  readonly teamWorks: boolean | undefined;
+  /** It was given its goal while at something else, and hasn't read it. */
+  readonly unread: boolean | undefined;
 }
 
 interface Stands<W extends Who = Who> {
@@ -161,7 +165,18 @@ interface Stands<W extends Who = Who> {
   readonly until: number | null;
   /** What a `waiting` one waits for; null for any other, and where only that it waits is known. */
   readonly waits: StandingWaits<W> | null;
+  /**
+   * Of one whose own turn is over with its goal open (`goal-not-done`, `ended`): whether agents below it are at work. Its
+   * goal is in hand then, and it needs nobody: said to have left off, it was taken for abandoned (githost#1164). Null for any
+   * other, and where that isn't known.
+   */
+  readonly teamWorks: boolean | null;
+  /** It's at work on something else, and hasn't read the goal it was given since (githost#1130). */
+  readonly unread: boolean;
 }
+
+/** How it stands by itself, before what its team does and what it has read are added. */
+type Alone<W extends Who = Who> = Omit<Stands<W>, "teamWorks" | "unread">;
 
 const NOTHING = {
   need: null,
@@ -184,7 +199,7 @@ const LATE_MS = 5 * 60_000;
 function heldBy(
   { cause, since, until, passes }: StandingHold,
   now: number,
-): Stands<never> {
+): Alone<never> {
   const row = cause === null ? null : causeRow(cause);
   // A usage limit that doesn't say when it lifts goes on by itself as far as anybody knows: not at all.
   const byItself =
@@ -227,6 +242,18 @@ const goesOnFrom = (state: StandingFacts["session"]["state"]): boolean =>
 
 /** How an agent is at `now`, and what it needs. */
 function standsOf<W extends Who>(f: StandingFacts<W>, now: number): Stands<W> {
+  const s = aloneOf(f, now);
+  const teamWorks =
+    s.is === "goal-not-done" || s.is === "ended" ? (f.teamWorks ?? null) : null;
+  return {
+    ...s,
+    need: s.need === "idle" && teamWorks === true ? null : s.need,
+    teamWorks,
+    unread: s.is === "working" && f.unread === true,
+  };
+}
+
+function aloneOf<W extends Who>(f: StandingFacts<W>, now: number): Alone<W> {
   const { session, turn } = f;
   const ask = f.ask ?? null;
   const goal = f.goal ?? null;
@@ -365,7 +392,10 @@ const ranOut = (cause: Cause | null): boolean =>
 const WORDS: Readonly<
   Record<Standing, (s: Stands, who: Awaited) => StandingWords>
 > = {
-  working: both("Working", "is working"),
+  working: ({ unread }) => ({
+    label: "Working",
+    says: unread ? "is working, and hasn't read its goal yet" : "is working",
+  }),
   starting: both("Starting", "is starting"),
   // It may be an answer that's missing, or a sign-in or a computer of theirs: who is what's always true.
   asking: (_, { yours, name }) => {
@@ -376,10 +406,13 @@ const WORDS: Readonly<
     label: yours ? "Waiting for you" : "Says it's done",
     says: "says its goal is done",
   }),
-  "goal-not-done": both(
-    "Goal not done",
-    "ended its turn with its goal not done",
-  ),
+  "goal-not-done": ({ teamWorks }) => ({
+    label: "Goal not done",
+    says:
+      teamWorks === true
+        ? "stopped for now, while agents it started work"
+        : "ended its turn with its goal not done",
+  }),
   waiting: ({ who, waits }, { yours, name }) => {
     if (waits === null) return { label: "Waiting", says: "is waiting" };
     const { started, on, until } = waits;

@@ -1394,6 +1394,46 @@ fn artifacts_and_summaries() {
     let summary = String::from_utf8_lossy(&s.summaries[&build_id]).to_string();
     assert_eq!(summary, "## Build summary\nkey: ***\nsecond summary line\n");
     drop(s);
+    // Every run is the fake's run 1, so the first one's become another's.
+    let first = 7;
+    for a in &mut fake.state.lock().unwrap().artifacts {
+        a.run = first;
+    }
+
+    // Another run reads the first one's by its id (githost#414), with its own token and no other.
+    let wf = r###"
+on: push
+jobs:
+  after:
+    runs-on: ubuntu-latest
+    permissions: {actions: read}
+    steps:
+      - uses: actions/download-artifact@v4
+        with: {name: dist, path: got, run-id: FIRST, github-token: "${{ github.token }}"}
+      - run: echo "content=$(cat got/a.txt)"
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with: {name: nope, run-id: FIRST}
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with: {name: dist, run-id: FIRST, github-token: someone-elses}
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with: {name: dist, run-id: FIRST, repository: acme/other}
+"###
+    .replace("FIRST", &first.to_string());
+    let sha = commit(
+        &repos,
+        "acme/art",
+        &[(".github/workflows/a.yml", wf.as_str())],
+    );
+    push(&fake, &sh, "acme/art", &sha, json!({}));
+    let a = fake.log("after");
+    assert_eq!(fake.conclusion("after"), "success", "{a}");
+    assert!(a.contains("content=hello"), "{a}");
+    assert!(a.contains(&format!("Run {first} has: ")), "{a}");
+    assert!(a.contains("reads with the job's own token"), "{a}");
+    assert!(a.contains("this repository's artifacts only"), "{a}");
     std::fs::remove_dir_all(&root).ok();
 }
 

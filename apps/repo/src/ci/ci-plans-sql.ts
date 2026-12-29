@@ -135,6 +135,22 @@ function selectRun(sql: SqlStorage, runId: number): Plans.Run | undefined {
       };
 }
 
+/** Whether attempt `attempt` of the run was planned, and with the repository's secrets; undefined for one that never was. */
+function selectTrust(
+  sql: SqlStorage,
+  runId: number,
+  attempt: number,
+): { readonly trusted: boolean } | undefined {
+  const row = sql
+    .exec<{ trusted: number }>(
+      "SELECT trusted FROM ci_plans WHERE run_id = ? AND attempt = ?",
+      runId,
+      attempt,
+    )
+    .toArray()[0];
+  return row === undefined ? undefined : { trusted: row.trusted !== 0 };
+}
+
 /** The reusable workflows the run calls, in place of its last attempt's. */
 function putCalls(
   sql: SqlStorage,
@@ -751,6 +767,7 @@ export {
   countTry,
   disarmPump,
   dropRun,
+  selectTrust,
   ensureStep,
   heard,
   leaveGroup,

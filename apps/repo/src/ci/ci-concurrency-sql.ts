@@ -20,6 +20,8 @@ interface ConcurrencyDef extends ConcurrencyRef {
   /** The group as the workflow wrote it, trimmed. */
   readonly label: string;
   readonly state: ConcurrencyState;
+  /** It asked for `queue: max`: a newer one waits behind it, and doesn't replace it. */
+  readonly stays: boolean;
 }
 
 /** A row as SQL reads it (a type, so it meets SqlStorage's record constraint). */
@@ -30,9 +32,15 @@ type ConcurrencyRow = {
   readonly grp: string;
   readonly label: string;
   readonly state: ConcurrencyState;
+  readonly stays: number;
 };
 
-const COLUMNS = "kind, id, run_id AS runId, grp, label, state";
+const valOf = (r: ConcurrencyRow): ConcurrencyDef => ({
+  ...r,
+  stays: r.stays !== 0,
+});
+
+const COLUMNS = "kind, id, run_id AS runId, grp, label, state, stays";
 
 function selectPlace(
   sql: SqlStorage,
@@ -45,17 +53,46 @@ function selectPlace(
       ref.id,
     )
     .toArray()[0];
-  return row;
+  return row === undefined ? undefined : valOf(row);
 }
 
-/** A group's places: at most a running and a pending live one, and the finished ones not yet dropped. */
-function selectGroup(sql: SqlStorage, grp: string): ConcurrencyDef[] {
-  return sql
+/** Who holds a group. */
+function selectHolder(
+  sql: SqlStorage,
+  grp: string,
+): ConcurrencyDef | undefined {
+  const row = sql
     .exec<ConcurrencyRow>(
-      "SELECT " + COLUMNS + " FROM ci_concurrency WHERE grp = ?",
+      "SELECT " +
+        COLUMNS +
+        " FROM ci_concurrency WHERE grp = ? AND state = 'running' LIMIT 1",
       grp,
     )
-    .toArray();
+    .toArray()[0];
+  return row === undefined ? undefined : valOf(row);
+}
+
+/** Who waits for a group, the one that started waiting first at the front: a place is a new row each time it's taken. */
+function selectLine(sql: SqlStorage, grp: string): ConcurrencyDef[] {
+  return sql
+    .exec<ConcurrencyRow>(
+      "SELECT " +
+        COLUMNS +
+        " FROM ci_concurrency WHERE grp = ? AND state = 'pending' ORDER BY rowid",
+      grp,
+    )
+    .toArray()
+    .map(valOf);
+}
+
+/** How many wait for a group, by its index alone. */
+function countLine(sql: SqlStorage, grp: string): number {
+  return sql
+    .exec<{ n: number }>(
+      "SELECT COUNT(*) AS n FROM ci_concurrency WHERE grp = ? AND state = 'pending'",
+      grp,
+    )
+    .one().n;
 }
 
 function insertPlace(
@@ -64,13 +101,14 @@ function insertPlace(
   now: number,
 ): void {
   sql.exec(
-    "INSERT INTO ci_concurrency (kind, id, run_id, grp, label, state, at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO ci_concurrency (kind, id, run_id, grp, label, state, stays, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     place.kind,
     place.id,
     place.runId,
     place.grp,
     place.label,
     place.state,
+    place.stays ? 1 : 0,
     now,
   );
 }
@@ -92,15 +130,15 @@ function markRunning(sql: SqlStorage, ref: ConcurrencyRef, now: number): void {
   );
 }
 
-/** The groups run `runId` or a job of it has a place in, by the run's own index. */
-function selectGroupsOf(sql: SqlStorage, runId: number): string[] {
+/** Run `runId`'s place and its jobs', by the run's own index. */
+function selectPlacesOf(sql: SqlStorage, runId: number): ConcurrencyDef[] {
   return sql
-    .exec<{ grp: string }>(
-      "SELECT DISTINCT grp FROM ci_concurrency WHERE run_id = ?",
+    .exec<ConcurrencyRow>(
+      "SELECT " + COLUMNS + " FROM ci_concurrency WHERE run_id = ?",
       runId,
     )
     .toArray()
-    .map((r) => r.grp);
+    .map(valOf);
 }
 
 export type {
@@ -112,9 +150,11 @@ export type {
 };
 export {
   selectPlace as select,
-  selectGroup,
+  selectHolder,
+  selectLine,
+  countLine,
   insertPlace as insert,
   deletePlace as delete,
   markRunning,
-  selectGroupsOf,
+  selectPlacesOf,
 };

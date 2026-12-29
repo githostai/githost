@@ -5,7 +5,7 @@
 
 import type * as Directory from "../directory/directory.ts";
 import type * as Ingest from "../ingest/ingest.ts";
-import type { Stands } from "@githost/lib/standing";
+import type { StandingWaits, Stands } from "@githost/lib/standing";
 import type * as Listing from "../listing/listing.ts";
 import type * as Reach from "../reach/reach.ts";
 import type * as Reviews from "../reviews/reviews.ts";
@@ -192,6 +192,15 @@ const SAID_SHOWN = 300;
 /** The most of an agent's repositories /feed/agents counts: an agent with more reads as this many. */
 const REPOS_COUNTED = 30;
 
+/** How an agent stands, to one reader. Whom it waits for isn't said, only whether that's the reader. */
+interface StandsSaid extends Omit<Stands, "who" | "waits"> {
+  readonly forYou: boolean;
+  /** The reader made it: what stops it is theirs to put right, where an agent's maker can. */
+  readonly madeByYou: boolean;
+  /** What a `waiting` one waits for: what it started that still runs, and the kinds of thing it didn't start. Null for any other. */
+  readonly waits: Pick<StandingWaits, "started" | "on"> | null;
+}
+
 interface AgentsAnswer {
   readonly agents: readonly AgentStats[];
 }
@@ -215,14 +224,10 @@ interface AgentsNowAnswer {
      */
     readonly asks: Listing.Asks | null;
     /**
-     * How it stands, as the lists say it (standing.ts), for whoever waits for it: null where it has no listing row.
-     * Whom it waits for itself isn't said, only whether that's the reader.
+     * How it stands, as the lists say it (standing.ts), for whoever waits for it or answers for it: null where it has no
+     * listing row.
      */
-    readonly stands:
-      | (Pick<Stands, "is" | "since" | "cause"> & {
-          readonly forYou: boolean;
-        })
-      | null;
+    readonly stands: StandsSaid | null;
     /** What it last said it was on, to SAID_SHOWN; null when it has said nothing. */
     readonly said: {
       readonly text: string;
@@ -254,6 +259,7 @@ export type {
   EventsQuery,
   EventsAnswer,
   AgentStats,
+  StandsSaid,
 };
 /**
  * The most events one merged page of the feed reads (pull's `events`, the reads' merge): deeper

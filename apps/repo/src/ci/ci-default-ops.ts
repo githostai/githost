@@ -1,5 +1,5 @@
 // The events that run the default branch's workflows at its last commit, whatever they're about:
-// `schedule`, `issues` and `issue_comment`, as GitHub's. What fires is decided here, and only here.
+// `schedule`, `issues`, `issue_comment` and `workflow_run`, as GitHub's. What fires is decided here, and only here.
 //
 // The default branch's workflow files are read once each time it moves (ci/learn), and what they
 // listen for is kept in SQL: an issue nobody listens for costs one lookup, and a schedule's next run
@@ -69,6 +69,8 @@ interface TriggerMessage {
   readonly seq: number;
   /** Whose act it was (events/record.ts): its runs'. */
   readonly act: Acts.Id;
+  /** For a run that moved (ci-follow-ops.ts): what the runs it starts take from it. */
+  readonly after?: Dispatch.After | undefined;
   readonly tried?: Tried | undefined;
 }
 
@@ -158,7 +160,8 @@ function recorded(
   }
   if (person === null) return;
   const on = defaultEventOf(event);
-  if (on === undefined) return;
+  // A run's is asked for where it moves, with what goes with it (ci-follow-ops.ts).
+  if (on === undefined || on.event === "workflow_run") return;
   // Not all read yet: whether anyone listens is found out when the message runs.
   if (
     CiDefaultSql.unread(sql, refOf(repo)) !== undefined ||
@@ -355,7 +358,12 @@ async function learn(
       );
       asks.set(path, on.asks);
       for (const e of on.events)
-        listeners.push({ event: e.event, path, types: e.types });
+        listeners.push({
+          event: e.event,
+          path,
+          types: e.types,
+          filter: e.filter,
+        });
       const wanted = new Map(on.schedules.map((s) => [keyOf(s), s]));
       const added = [...wanted].flatMap(([key, s]) =>
         gone.delete(path + "\n" + key) ? [] : [s],
@@ -379,7 +387,11 @@ async function learn(
         on.problem ??
         (added.length > 0 && by === null && was === "active" ? NOBODYS : null);
       if (problem !== null && commit !== null)
-        refuse(context, path, name, commit, next, problem);
+        refuse(context, { path, name }, commit, next, {
+          event: "schedule",
+          title: "Not scheduled",
+          why: `on.schedule: ${problem}. None of its schedules run until this is fixed.`,
+        });
     }
     CiRunsSql.putAsks(sql, asks);
     CiDefaultSql.putListeners(sql, listeners);
@@ -415,32 +427,35 @@ const NOBODYS =
   "a job pushed it, or githost couldn't read the push that did, so it isn't known who it runs for. Change its cron line yourself";
 
 /**
- * A schedule that won't run shows as a failed run saying why: nothing would say so otherwise. The run
- * is its pusher's, or the repository's owner's where nobody is known; it starts nothing.
+ * A schedule that won't run, or a wait for no workflow that can be told, shows as a failed run saying why: nothing
+ * would say so otherwise. The run is its pusher's, or the repository's owner's where nobody is known; it starts nothing.
  */
 function refuse(
   context: Repo.Context,
-  path: string,
-  name: string,
+  workflow: { readonly path: string; readonly name: string },
   tip: string,
   { act, by }: Pick<CiDefaultSql.Unread, "act" | "by">,
-  problem: string,
+  problem: {
+    readonly event: "schedule" | "workflow_run";
+    readonly title: string;
+    readonly why: string;
+  },
 ): void {
   const now = Date.now();
   const run = CiDispatchOps.insertQueued(
     context,
     {
       body: {
-        event: "schedule",
+        event: problem.event,
         sha: tip,
         ref: refOf(context.entity),
-        headTitle: name,
+        headTitle: workflow.name,
       },
       actorId: by?.accountId ?? context.entity.ownerId,
       actorOwnerId: by?.ownerId ?? null,
       act,
     },
-    { path, name },
+    workflow,
     now,
   );
   if (run !== undefined)
@@ -448,17 +463,34 @@ function refuse(
       { context, claims: undefined, iss: undefined },
       run.runId,
       {
-        title: "Not scheduled",
-        why: `${path}: on.schedule: ${problem}. None of its schedules run until this is fixed.`,
+        title: problem.title,
+        why: `${workflow.path}: ${problem.why}`,
       },
       now,
     );
 }
 
 /**
- * ci/trigger: an issue's or a comment's event starts the default branch's workflows that listen for
- * it. At most 2 subrequests: the workflow files, when a push isn't read yet, and the names in the
- * event's body. With more pushes to read, it waits its turn behind them.
+ * The workflows `event`, which is GitHub's `on`, starts: those that listen for it, and for a run that moved, those that
+ * wait for one of its workflow's on its branch. None for a run that's gone.
+ */
+function startedBy(
+  { sql, entity }: Repo.Context,
+  event: Events.Def,
+  on: { readonly event: string; readonly action: string | null },
+): string[] {
+  if (on.event !== "workflow_run")
+    return CiDefaultSql.listening(sql, on.event, on.action);
+  const run = CiRunsSql.selectRun(sql, entity.repoId, Number(event.subject.id));
+  return run === undefined
+    ? []
+    : CiDefaultSql.following(sql, on.action, run.workflowName, run.headBranch);
+}
+
+/**
+ * ci/trigger: an issue's or a comment's event, or a run that moved, starts the default branch's workflows that listen
+ * for it. At most 3 subrequests: the workflow files, when a push isn't read yet, the names in the
+ * event's body and, for a run, its commit. With more pushes to read, it waits its turn behind them.
  */
 async function receiveTrigger(
   context: Repo.Context,
@@ -479,16 +511,22 @@ async function receiveTrigger(
   if (event === null || event.actor === null || sha === null) return;
   const on = defaultEventOf(event);
   if (on === undefined) return;
-  const workflows = CiDefaultSql.listening(sql, on.event, on.action);
+  // A run's says what those it starts may have. Without that, none does.
+  if (on.event === "workflow_run" && message.after === undefined) return;
+  const workflows = startedBy(context, event, on);
   countItems(workflows.length);
   if (workflows.length === 0) return;
   let payload: Record<string, unknown>;
   try {
-    payload = await eventBody(
-      { context, claims: undefined, iss: undefined },
+    payload = withoutIssue(
+      context,
       event,
-      WebhooksEvents.eventFacts(event),
-      on,
+      await eventBody(
+        { context, claims: undefined, iss: undefined },
+        event,
+        WebhooksEvents.eventFacts(event),
+        on,
+      ),
     );
   } catch (error) {
     const why = "the event's body: " + CiDispatchOps.messageOf(error);
@@ -506,6 +544,7 @@ async function receiveTrigger(
       workflows,
       payload,
       headTitle: titleOf(payload),
+      ...(message.after === undefined ? {} : { after: message.after }),
     },
     event.actor,
     message.act,
@@ -530,7 +569,7 @@ function triggerFailed(
   if (event === null || actor === null) return;
   const on = defaultEventOf(event);
   if (on === undefined) return;
-  const paths = CiDefaultSql.listening(sql, on.event, on.action);
+  const paths = startedBy(context, event, on);
   const [only] = paths;
   const { learned } = CiDefaultSql.state(sql);
   const tip = tipOf(sql, entity);
@@ -540,11 +579,13 @@ function triggerFailed(
   if (only === undefined && CiRunsSql.hasDefaultRunAt(sql, sha, path)) return;
   const body: Dispatch.Body = { event: on.event, sha, ref: refOf(entity) };
   const what =
-    (on.event === "issue_comment" ? "comment on #" : "change to #") +
-    event.subject.id;
+    on.event === "workflow_run"
+      ? "finished or started run (" + event.subject.id + ")"
+      : (on.event === "issue_comment" ? "comment on #" : "change to #") +
+        event.subject.id;
   const why =
     only === undefined
-      ? `githost couldn't read the workflow files at this commit in 6 hours, so it can't say whether this ${what}, or anything on an issue since, should have started one. Push to ${entity.defaultBranch} to have them read again.`
+      ? `githost couldn't read the workflow files at this commit in 6 hours, so it can't say whether this ${what}, or anything on an issue or any run since, should have started one. Push to ${entity.defaultBranch} to have them read again.`
       : `The workflows this ${what} starts didn't start. githost tried for 6 hours. ${CiDispatchOps.againWords(body)}`;
   context.storage.transactionSync(() =>
     CiDispatchOps.notStarted(
@@ -562,11 +603,35 @@ function triggerFailed(
   );
 }
 
-/** The issue's title, which its runs take. */
+/**
+ * A run's body, for a run that an issue started: named as its workflow is, and not after the issue. An issue deleted
+ * for good takes its words from what it started (CiDispatchSql.forgetIssue), and nothing finds them further on.
+ */
+function withoutIssue(
+  { sql }: Repo.Context,
+  event: Events.Def,
+  payload: Record<string, unknown>,
+): Record<string, unknown> {
+  const { workflow_run: run } = payload;
+  if (
+    typeof run !== "object" ||
+    run === null ||
+    !CiRunsSql.isOfIssue(sql, Number(event.subject.id))
+  )
+    return payload;
+  const name: unknown = Reflect.get(run, "name");
+  return { ...payload, workflow_run: { ...run, display_title: name } };
+}
+
+/** The issue's title, which its runs take, or that of the run that started them. */
 function titleOf(payload: Record<string, unknown>): string | undefined {
-  const { issue } = payload;
-  if (typeof issue !== "object" || issue === null) return undefined;
-  const title: unknown = Reflect.get(issue, "title");
+  const { issue, workflow_run: run } = payload;
+  const of = run ?? issue;
+  if (typeof of !== "object" || of === null) return undefined;
+  const title: unknown = Reflect.get(
+    of,
+    run === undefined ? "title" : "display_title",
+  );
   return typeof title === "string"
     ? title.slice(0, CiDispatchOps.MAX_TITLE)
     : undefined;

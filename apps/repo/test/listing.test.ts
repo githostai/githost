@@ -2093,6 +2093,24 @@ describe("the owner's listing row", () => {
     expect(await idles("&with_me=1")).toEqual([[id(0), false]]);
     await team("running", null, null);
     expect(await idles("&with_me=1")).toEqual([[id(0), true]]);
+    // Whoever asks how it stands, a lead by a tool too, hears the same: it needs nobody meanwhile (githost#1178).
+    const stands = async () => {
+      const res = await call(
+        "GET",
+        "/feed/agents/now?ids=" + String(id(0)),
+        await personSeal(),
+      );
+      return (await res.json<Feed.AgentsNowAnswer>()).agents[0]?.stands;
+    };
+    expect(await stands()).toMatchObject({
+      is: "goal-not-done",
+      need: null,
+      teamWorks: true,
+      forYou: true,
+    });
+    await team("none", null, null);
+    expect(await stands()).toMatchObject({ need: "idle", teamWorks: false });
+    await team("running", null, null);
     expect(await idles("")).toEqual([]);
     // Of one with nobody under it, nobody there works.
     await within((sql) => {
@@ -4843,6 +4861,86 @@ describe("the owner's listing row", () => {
     });
     // An agent that waits for this one says how it stands, and that it's the reader who can move it (githost#1148).
     expect((await now())?.stands).toMatchObject({ forYou: true });
+  });
+
+  it("says that a lead's agents are at work after any number that stopped with nobody under them (githost#1178)", async () => {
+    // One more than the teams an answer looks at, then the lead, then the agent it made.
+    const alone = Array.from({ length: 21 }, (_, i) => AGENT + 3_000 + i);
+    const lead = AGENT + 3_100;
+    const made = AGENT + 3_101;
+    for (const id of [...alone, lead, made])
+      await deliver(id, [
+        {
+          type: "account/created",
+          seq: 1,
+          at: 10,
+          accountId: id,
+          login: "mona/b" + String(id),
+          kind: "Bot",
+          ownerId: A.person,
+          name: "",
+        },
+        {
+          type: "account/chain",
+          seq: 2,
+          at: 10,
+          accountId: id,
+          chain: id === made ? [lead, A.person] : [A.person],
+        },
+      ]);
+    await within((sql) => {
+      for (const id of [...alone, lead])
+        sql.exec(
+          "UPDATE agent_listing SET needs = 'idle', goal_state = 'idle', goal_sentence = 'Name it', goal_set_by = ?, goal_set_at = 1, goal_idle_since = 5 WHERE account_id = ?",
+          A.person,
+          id,
+        );
+      sql.exec(
+        "UPDATE agent_listing SET run_state = 'running', run_resting = NULL WHERE account_id = ?",
+        made,
+      );
+    });
+    const seal = await personSeal();
+    const { agents } = (await ok(
+      "GET",
+      "/feed/agents/now?ids=" + [...alone, lead].join(","),
+      seal,
+    )) as Feed.AgentsNowAnswer;
+    const works = agents.map((a) => a.stands?.teamWorks);
+    expect(works).toEqual([...alone.map(() => false), true]);
+    expect(agents.at(-1)?.stands?.need).toBeNull();
+    // A token that reads no words is told as much as the list tells it.
+    const limited = (await ok(
+      "GET",
+      "/feed/agents/now?ids=" + String(lead),
+      await personSeal({
+        id: "t-code",
+        scopes: { metadata: "read", contents: "read" },
+        repos: "all",
+        refs: null,
+        paths: null,
+        expiresAt: null,
+        agentsOrg: null,
+      }),
+    )) as Feed.AgentsNowAnswer;
+    expect(limited.agents[0]).toMatchObject({
+      goal: null,
+      stands: {
+        is: "not-started",
+        need: null,
+        teamWorks: null,
+        unread: false,
+        forYou: false,
+      },
+    });
+    // Home's and the Agents page's list, the same.
+    const page = (await ok(
+      "GET",
+      "/agents/listing?sort=tree&with_me=1",
+      seal,
+    )) as Listing.Page;
+    const listed = new Map(page.agents.map((a) => [a.accountId, a.teamWorks]));
+    expect([...alone, lead].map((id) => listed.get(id))).toEqual(works);
   });
 
   it("answers where a page of agents stands, with their words, in a few rows each and one call (githost#910)", async () => {

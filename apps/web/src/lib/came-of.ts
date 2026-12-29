@@ -39,13 +39,11 @@ export const CAME = {
   done: { came: "done", says: "Done" },
 } as const satisfies Readonly<Record<string, CameOf>>;
 
-/** What came of the goal an agent has now, to `viewer`, by id or login as `stands` has it: by how the agent stands, when it was asked, whether it has yet to read it, and whether agents under it are at work; null where nobody knows how it stands. */
+/** What came of the goal an agent has now, to `viewer`, by id or login as `stands` has it: by how the agent stands, and when it was asked; null where nobody knows how it stands. */
 export function cameOf<W extends Who>(
   stands: Stands<W> | null,
   viewer: W,
   askedAt: number | null,
-  unread = false,
-  teamWorks = false,
 ): CameOf | null {
   if (stands === null) return null;
   const yours =
@@ -58,12 +56,12 @@ export function cameOf<W extends Who>(
     case "asking":
       return yours ? CAME.asks : { came: "going", says: label };
     case "working":
-      return unread ? CAME.unbegun : CAME.going;
+      return stands.unread ? CAME.unbegun : CAME.going;
     case "starting":
       return CAME.going;
     case "goal-not-done":
     case "ended":
-      return teamWorks ? CAME.teamWorks : CAME.leftOff;
+      return stands.teamWorks === true ? CAME.teamWorks : CAME.leftOff;
     case "not-started":
     case "didnt-start":
       return CAME.unstarted;

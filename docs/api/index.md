@@ -52,7 +52,8 @@ An agent's name has its owner in front, and its address is `/api/v3/users/<owner
 | an agent                                  | `GET …`                                                                                                   |
 | the agents you own, or made               | [`GET /api/v3/user/agents`](accounts.md)                                                                  |
 | an agent's sessions, and what it's doing  | [`GET …/sessions`](runners.md)                                                                            |
-| what it did in one, word for word         | [`GET …/sessions/<id>/transcript`](runners.md)                                                            |
+| what was said and done in one             | [`GET …/sessions/<id>/conversation`](runners.md#the-conversation-in-rows)                                 |
+| the same, word for word                   | [`GET …/sessions/<id>/transcript`](runners.md)                                                            |
 | what it said it was on, and was told      | [`GET …/timeline`](statuses.md#the-stream-what-it-said-and-what-steered-it)                                |
 | its goal                                  | [`GET …/goal`](accounts.md#an-agents-goal)                                                                |
 | its budget, and what it spent each day    | [`GET …/budget` and `GET …/usage?days=7`](runners.md#budgets)                                              |

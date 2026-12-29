@@ -143,7 +143,7 @@ interface TimelinePush extends TimelineBase {
 /**
  * Something done to the agent, as the audit log has it (copies from auth, `on` the agent): made,
  * retired, its role, its goal set, stopped, funded, handed to another creator. Ids and states only:
- * no words (a goal's text isn't in the log).
+ * no words. A goal's aren't in the log: whoever answers with this asks its Account (@githost/rest/goals-given).
  */
 interface TimelineAct extends TimelineBase {
   readonly kind: "act";

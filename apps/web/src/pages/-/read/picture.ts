@@ -13,7 +13,7 @@ import { HttpError } from "@githost/lib/http-error";
 import type { APIRoute } from "astro";
 import { transcriptPicture } from "../../../lib/account/sessions";
 import { bodyOf, RAW_CSP } from "../../../lib/code/shape";
-import { PICTURE_ID } from "../../../lib/transcript";
+import { PICTURE_ID } from "@githost/lib/transcript";
 
 const none = (status: number): Response =>
   new Response(null, { status, headers: { "cache-control": "no-store" } });

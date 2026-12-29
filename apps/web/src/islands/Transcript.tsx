@@ -31,20 +31,23 @@ import type { SubagentSaid } from "../pages/-/read/subagent";
 import type { TranscriptRows } from "../lib/account/transcript-view";
 import { critter } from "../lib/critters";
 import {
-  type Act,
   type Answer,
   type DeliveryPart,
   type Ended,
   type Picture,
-  HOLD_BYTES,
-  holds,
-  placeActs,
   sentOut,
   toolBase,
   type Row,
   endedAs,
+  SUBAGENT_TOOLS,
+} from "@githost/lib/transcript";
+import {
+  type Act,
+  HOLD_BYTES,
+  holds,
+  placeActs,
   endedWords,
-} from "../lib/transcript";
+} from "../lib/transcript-page";
 import { folds, heardPieces, heardRuns, isLong, isPerson } from "../lib/heard";
 import { sessionActs } from "../lib/acts";
 import {
@@ -497,9 +500,6 @@ function breakable(text: string): React.ReactNode {
 }
 
 // ---- what it did between its words ----
-
-/** What starts a subagent: Claude Code's name for it, and its earlier one. */
-const SUBAGENT_TOOLS = ["Agent", "Task"];
 
 /** "Ran 4 commands, read 3 files, sent a message, used issue": a run of steps in a line. One refused did none of it. */
 function stepsWords(all: readonly Step[]): string {

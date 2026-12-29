@@ -160,6 +160,8 @@ export const merges = (): {
   can: Can;
   /** Its own branch has a rule that takes no update from here. */
   headRuled?: boolean;
+  /** Its author is looking, and may change the rule. */
+  alone?: boolean;
 }[] => [
   {
     title: "Review required",
@@ -176,6 +178,23 @@ export const merges = (): {
     }),
     reviews: [],
     can: no("main needs 1 approving review of this head."),
+  },
+  {
+    title: "Review required, to its author",
+    note: "nobody is asked for a review, and they may change the rule: how to go on for somebody who works alone",
+    pull: pull({
+      merge_blockers: [
+        {
+          rule: "required_pull_request_reviews",
+          reason: "approval required",
+          hint: "main needs 1 approving review of this head",
+          scope: "pull",
+        },
+      ],
+    }),
+    reviews: [],
+    can: no("main needs 1 approving review of this head."),
+    alone: true,
   },
   {
     title: "Nothing blocks merging",
