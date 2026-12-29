@@ -108,11 +108,12 @@ export async function bring(
     repository: look.repository,
     token,
   });
-  // Made, and not begun: its own page has the same form, and says why.
+  // Made, and not begun: its own page has the same form, and says why. `done` beside `failed` says that part of it was
+  // saved (lib/kept-words.ts): without it, whoever sent this is told nothing was, on a page that leads nowhere near it.
   return {
     redirect:
       failed === undefined
         ? githubImportPath(made.full)
-        : `${githubImportPath(made.full)}?${new URLSearchParams({ failed, from: look.repository })}`,
+        : `${githubImportPath(made.full)}?${new URLSearchParams({ failed, done: "made", from: look.repository })}`,
   };
 }
