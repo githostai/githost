@@ -94,13 +94,15 @@ export default async function walk(w: Walk): Promise<void> {
   await page.waitForURL(/\/agents\/ines\/tide-reader/);
 
   await homeSays(
-    "Home says the agent hasn't started, and leads to what it should do",
-    /^tide-reader hasn't started yet\. .*It hasn't started, and may need something from you\. Say what it should do/,
+    "Home says the agent hasn't started, and leads to its page",
+    /^tide-reader hasn't started yet\. .*It hasn't started, and may need something from you\. See what it needs/,
   );
   await shots("first-agent");
   await page
-    .getByRole("link", { name: /^Say what it should do\s*: tide-reader/ })
+    .getByRole("link", { name: /^See what it needs\s*: tide-reader/ })
     .click();
+  await page.waitForURL(/\/agents\/ines\/tide-reader/);
+  await page.getByRole("link", { name: "What should it do?" }).click();
   await page.waitForURL(/start=1/);
   check(
     "the press opens the box that asks",
