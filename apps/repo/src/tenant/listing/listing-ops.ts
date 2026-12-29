@@ -478,6 +478,15 @@ const readsWords = (access: Tenant.ContextAccess): boolean =>
   TenantAuth.actsAsPrincipal(access) &&
   StatusOps.lacksForWords(access).length === 0;
 
+/** Whether any agent below `lead` is at work: null where that can't be told, and false where nobody is under it. */
+function teamWorksOf(
+  sql: SqlStorage,
+  lead: Pick<Listing.Row, "accountId" | "path">,
+): boolean | null {
+  const team = ListingSql.teamOf(sql, lead);
+  return team === undefined ? false : team.working;
+}
+
 /**
  * A page's rows as their reader sees them: what each is on (goalReader), each status
  * where they may read it (words-ops.ts), what it spends and the goal it was given only where they read the agent's, and for an organization, whether the person each chain starts from left it (one members
@@ -524,11 +533,7 @@ async function listedOf(
         (r) => words.has(r.accountId) && typeof r.held?.idleSince === "number",
       )
       .slice(0, Listing.TEAMS_LISTED)
-      .map((r) => {
-        const team = ListingSql.teamOf(sql, r);
-        // Nobody is under it, so nobody there is at work.
-        return [r.accountId, team === undefined ? false : team.working];
-      }),
+      .map((r) => [r.accountId, teamWorksOf(sql, r)]),
   );
   return rows.map((row) => {
     const reads = answers.has(row.accountId);
@@ -1181,6 +1186,7 @@ export {
   list,
   queryOf,
   mayCallOf,
+  teamWorksOf,
   readsStatus,
   rows,
   said,

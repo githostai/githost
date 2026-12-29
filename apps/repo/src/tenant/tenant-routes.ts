@@ -2371,8 +2371,9 @@ const TENANT_ROUTES: readonly Route[] = [
     summary:
       "Where each of ?ids= (at most 50) stands now, its newest session's run as kept, or null when none is known, whether it waits for a place among its owner's agents at once, what it last said, when it last did something and its goal, for whoever reads its statuses: itself, its chain, the Tenant's owners (StatusOps.requireAgent). One it may not read is in `refused`, never shown as no session.",
     // A page of 50: whose agent it is, its listing row, its newest run and its newest event, a row or two each.
-    // Measured 5 R an agent in all (listing.test.ts).
-    rows: { read: 10 + 50 * 8, written: 0 },
+    // Measured 5 R an agent in all (listing.test.ts). Then, of the first TEAMS_LISTED that stopped with their goal not done,
+    // whether anybody below is at work: TEAM_LOOK + 2 rows each.
+    rows: { read: 10 + 50 * 8 + 20 * 32, written: 0 },
   },
   // reviews
   {
