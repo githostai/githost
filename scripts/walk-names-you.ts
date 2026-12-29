@@ -121,8 +121,13 @@ export default async function walk(w: Walk): Promise<void> {
       );
       check(`Home fits ${String(width)}`, over <= 0, over);
     }
-  await page.goto(`${base}/notifications`);
-  const listed = flat(await page.locator("main").innerText());
+  // A comment is listed there once a few seconds have brought no more to it.
+  let listed = "";
+  for (let i = 0; i < 15 && !listed.includes("Merge it when"); i++) {
+    if (i > 0) await nap(2_000);
+    await page.goto(`${base}/notifications`);
+    listed = flat(await page.locator("main").innerText());
+  }
   check(
     "Notifications quotes the same",
     listed.includes("Merge it when you're happy"),
