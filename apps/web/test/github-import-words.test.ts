@@ -3,12 +3,15 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  commitsLeft,
+  commitsTake,
   leftInShort,
   missedInTwo,
   missedWords,
   missingLine,
   moreElsewhere,
   readingWords,
+  resolvedWords,
   siteLeftThere,
   siteThere,
   unreadYet,
@@ -29,6 +32,53 @@ void test("lists what didn't come, whole things first", () => {
   assert.deepEqual(
     missedWords({ assignees: 1, "pull-requests": 7 }).map((m) => m.what),
     ["7 pull requests", "1 assignment"],
+  );
+});
+
+void test("says what closed pull requests' commits take, and which stayed on GitHub, once the copy is past them", () => {
+  const commits = { state: "here", came: 606, left: 0, bytes: 48e6 } as const;
+  assert.equal(commitsTake(undefined), undefined);
+  assert.equal(commitsTake({ ...commits, bytes: 0 }), undefined);
+  assert.equal(commitsTake(commits), "Closed pull requests' commits: 48 MB.");
+  assert.deepEqual(commitsLeft(undefined), []);
+  assert.deepEqual(commitsLeft(commits), []);
+  assert.deepEqual(commitsLeft({ ...commits, state: "coming", left: 2 }), []);
+  const left = commitsLeft({
+    ...commits,
+    state: "missing",
+    left: 1,
+    why: "no-room",
+  });
+  assert.deepEqual(
+    left.map((one) => one.what),
+    ["Commits of 1 closed pull request"],
+  );
+  assert.match(
+    left.map((one) => one.why).join(),
+    /past 80% of its plan's storage/,
+  );
+  // In the line at the top, for whoever would delete the project on GitHub.
+  assert.equal(
+    leftInShort(left),
+    "Some of it is only on GitHub: commits of 1 closed pull request.",
+  );
+});
+
+void test("says which conversations on lines were resolved, or why it isn't known", () => {
+  assert.equal(resolvedWords({ pulls: 3 }), undefined);
+  assert.match(resolvedWords({ "line-comments": 4 }) ?? "", /didn't find out/);
+  assert.equal(resolvedWords({ "line-comments": 4, threads: 0 }), undefined);
+  assert.equal(
+    resolvedWords({ "line-comments": 4, threads: 1 }),
+    "1 conversation on lines of code was resolved on GitHub, and marked so here.",
+  );
+  assert.equal(
+    readingWords({ list: "threads", came: {} }),
+    "Finding out which comments on lines were resolved",
+  );
+  assert.equal(
+    unreadYet({ list: "threads", came: {}, stopped: "asked" }).what,
+    "Releases and reviews",
   );
 });
 

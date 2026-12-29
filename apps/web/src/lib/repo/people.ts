@@ -19,7 +19,7 @@ import {
   type Person,
   type PersonSource,
 } from "../people";
-import { liftedBy } from "../access";
+import { liftedBy } from "@githost/lib/lifted-by";
 import type { Services } from "../services/request";
 import type { FoundRepo } from "./page";
 

@@ -194,7 +194,7 @@ const moving = counted === undefined ? undefined : { ...counted, last: counted.l
 /** New agent, with their one repository already in the form: there's nowhere else it could work. */
 const only = mine !== null && mine !== UNREAD && mine.repos.length === 1 && !mine.moreRepos ? mine.repos[0]?.name : undefined;
 const newAgent = `/settings/agents?${new URLSearchParams({ new: "1", ...(only !== undefined && me !== null && ownerOfLogin(only) === me.name ? { repo: only } : {}) })}`;
-const mineSays = mine === null || mine === UNREAD ? null : mineAnswer({ ready: waiting.length, readyUnread: home.waitingUnread, pulls: mine.pulls, morePulls: mine.morePulls });
+const mineSays = mine === null || mine === UNREAD ? null : mineAnswer({ ready: waiting.length, readyUnread: home.waitingUnread, pulls: mine.pulls, morePulls: mine.morePulls, unread: home.mentioned });
 const answer = mine !== null && troubles.length + failing.length === 0 && needs !== null && needs.groups.length === 0
   ? mineSays === null ? null : { lead: mineSays, rest: "", waits: "", tries: "", written: "", left: "", spends: "", wrong: "" }
   : home.needs === null ? null : answerOf({ needs, spend: totals?.spend ?? null, troubles, failing, anyAgents, unstarted, tries: home.toTry.filter((t) => !t.yours).length, written: rested, answered: [...replied.values()], left: withYou.filter((a) => a.left !== null && a.left.at > Date.now() - LEFT_SAID_MS).map(nameOf), moving: asking.length < waiting.length ? undefined : moving, waiting: {

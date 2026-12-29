@@ -15,7 +15,7 @@ import {
 import { SubrequestBudgetExceeded } from "../budget.ts";
 import { agentShown } from "../format.ts";
 import { localOf } from "../inbox/subject.ts";
-import { wholeTo, withoutMention } from "../account/ask-words.ts";
+import { fromMention, wholeTo, withoutMention } from "../account/ask-words.ts";
 import type { Whole } from "./whole-question.ts";
 import type { Services } from "../services/request";
 
@@ -423,7 +423,10 @@ export function readyOf(answer: ReadyShape, viewer: string | null): Ready {
     mentioned: answer.mentioned ?? 0,
     news: (answer.news ?? []).map((n) => ({
       who: n.author,
-      quote: n.quote === null ? null : withoutMention(n.quote, viewer ?? ""),
+      quote:
+        n.quote === null || viewer === null
+          ? n.quote
+          : withoutMention(fromMention(n.quote, viewer), viewer),
       assigned: n.assigned,
       title: n.title,
       href: localOf(n.html_url),

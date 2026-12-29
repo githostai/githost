@@ -20,7 +20,10 @@ interface RowFacts {
   readonly run: Pick<
     Listing.Run,
     "state" | "since" | "resting" | "rests" | "last" | "unbegun"
-  > & { readonly session?: string | null | undefined };
+  > & {
+    readonly session?: string | null | undefined;
+    readonly cause?: Listing.Run["cause"] | undefined;
+  };
   readonly asks: Pick<Listing.Asks, "account" | "at" | "on" | "thing"> | null;
   readonly held: {
     readonly state: Listing.GoalState;
@@ -158,6 +161,7 @@ function factsOf(r: RowFacts): StandingFacts<number> {
             ? "unbegun"
             : SESSION[run.state],
       since: run.since,
+      calledOff: run.cause === "stopped" || run.cause === "called-off",
     },
     // A rest is told once it has lasted most of a minute, so a turn just over still reads as one here. An unheard
     // session's turns aren't told at all.

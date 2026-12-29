@@ -2,6 +2,7 @@
 // A copy of the status each keeps at its home (tenant/status), here so that whoever reads the issues
 // reads it with no call to anyone's home.
 import type { MergeLeft } from "@githost/lib/merge-list";
+import type * as Merge from "../merge/merge.ts";
 import type * as Repo from "../repo/repo.ts";
 import type { Issue, Removed } from "../tenant/status/status.ts";
 
@@ -127,6 +128,9 @@ const MAX_GOAL_OF = 3;
 /** Of the pull requests a `GET /statuses/issues?leftSince=` names, how many say what's left to do, or that the caller asked for changes: the first of each. */
 const MAX_LEFT = 30;
 
+/** And how many approved ones say whether they can be merged now. */
+const MAX_MERGE_STATES = 10;
+
 /** An issue or pull request a status named, as it stands now. */
 interface SaidIssueNow {
   readonly issue: SaidIssue;
@@ -148,6 +152,8 @@ interface SaidIssueNow {
   readonly mergedByYou?: boolean | undefined;
   /** Only where that was asked for, of an open pull request: when the caller asked for changes there, while that's their review of it. */
   readonly changesByYou?: number | undefined;
+  /** Only where that was asked for, of an open pull request that's approved: whether its base's rules let it be merged now, and why not. */
+  readonly mergeState?: Merge.MergeableState | undefined;
   /**
    * Of one merged since then: what its description still leaves for whoever
    * merged it, as it reads now, where the caller is one the merged card shows it to (githost#1084).
@@ -176,6 +182,7 @@ export {
   MAX_ISSUES,
   MAX_LANDED,
   MAX_LEFT,
+  MAX_MERGE_STATES,
   MAX_PAGE,
   NOW_AGENTS,
 };

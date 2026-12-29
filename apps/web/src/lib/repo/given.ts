@@ -18,13 +18,17 @@ type Row = Tenant.Listing.Listed;
 /** How an agent given the issue stands, as far as its row says it to this reader. */
 export function givenWords(a: Row, now: number): string {
   if (a.unavailable) return "It's on this, and isn't available now.";
-  const { is } = Standing.ofRow(a, now);
+  const { is, teamWorks } = Standing.ofRow(a, now);
   if (is === "stopped") return "It's on this, and is stopped.";
   if (a.trying?.cause === "no-way-to-run")
     return "Started on this. It can't begin yet: it has no way to use Claude.";
   if (a.run.state === "none") return "Started on this. It hasn't begun yet.";
   if (is === "stuck") return "It's on this, and can't go on.";
   if (is === "says-done") return "It says this is done.";
+  if (is === "goal-not-done" && teamWorks === true)
+    return "It's on this, and stopped for now while agents it started work.";
+  if (is === "goal-not-done" && teamWorks === false)
+    return "It's on this, and left off.";
   return "It's on this.";
 }
 
