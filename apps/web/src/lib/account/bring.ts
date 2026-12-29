@@ -16,6 +16,7 @@ import {
   type NotBrought,
   type Typed,
 } from "./bring-words";
+import { heldName } from "./held-name";
 import { createRepository } from "./new-repo";
 
 const NAME = /^[A-Za-z0-9._-]+$/;
@@ -98,6 +99,8 @@ export async function bring(
     });
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
+    const held = heldName(e, me, typed.owner, name);
+    if (held !== undefined) return { at: "name", ...held };
     const why = e.errors?.[0]?.message ?? e.message;
     return {
       at: "name",

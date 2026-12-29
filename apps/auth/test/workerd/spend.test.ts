@@ -3060,6 +3060,36 @@ describe("budget", () => {
     expect(new Set(said).size).toBe(said.length);
   });
 
+  it("isn't told of the money while it sleeps where its funder starts it next, and is while it's up (githost#1185)", async () => {
+    await world();
+    const stands = (state: "asleep" | "running"): Promise<void> =>
+      inAgent(ACCOUNTS.agent, (context) => {
+        standsAs(context, { state, since: 1, session: "s1" });
+      });
+    const fund = async (body: object): Promise<unknown> =>
+      (
+        await call(
+          ACCOUNTS.agent,
+          await seal("person"),
+          "POST",
+          "/budget/fund",
+          body,
+        )
+      ).body;
+    await stands("asleep");
+    await funded(100);
+    await report([turn("t1", 1, 10)]); // 200
+    const before = (await deliveries(ACCOUNTS.agent)).length;
+    expect(await fund({ amount: 1000, starts: true })).toMatchObject({
+      resumed: true,
+      state: { budget: 1100, spent: 200, exhaustedAt: null },
+    });
+    expect(await deliveries(ACCOUNTS.agent)).toHaveLength(before);
+    await stands("running");
+    await fund({ amount: 1000, starts: true });
+    expect((await deliveries(ACCOUNTS.agent)).length).toBe(before + 1);
+  });
+
   it("is funded from above it: never by itself or a stranger; by an administrator", async () => {
     await world();
     const by = async (as: FixtureAccount): Promise<number> =>

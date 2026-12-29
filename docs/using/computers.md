@@ -318,7 +318,7 @@ which version is the newest is for `githost-runner` to find out, and it never ta
 computer has the button, and no agent does.
 
 You can also run `brew upgrade githost-runner`, or the `curl` or PowerShell command that installed it again. Within a few minutes, between
-jobs, the running `githost-runner` goes on as the new version, however you run it, and agents already running carry on. It
+jobs, the running `githost-runner` goes on as the new version, and agents already running carry on. It
 fetches an update only when you ask it to. Otherwise it uses what you installed where you ran it from, so a copy unpacked somewhere else is used only
 once it replaces the old one. If the new version doesn't come into use, the computer's page in **Settings › Computers**
 says so; then stop `githost-runner` and run it again. The page also says when
@@ -326,6 +326,11 @@ Claude Code on the computer is too old for agents to start there, and to run `cl
 already running keep the old version's limits until they next start, so stop those too if an update is about what an
 agent can reach. [What's changed](https://github.com/githostai/githost/blob/main/CHANGELOG.md) says when one is, and anything
 else to do.
+
+**If the computer shows as offline after an update,** run `githost-runner` on it, in the project's folder if it's for one
+project. For now that's needed when the one that was running is still the one `githost-runner join` started: with a
+newer version installed, by the button or by a command, it ends instead of going on. Your agents there don't hear from
+githost until you run it.
 
 ## Take a computer off githost
 

@@ -2,6 +2,7 @@
 import type { HttpError } from "@githost/lib/http-error";
 import type * as GithubLook from "@githost/repo/github-look";
 import { formText } from "../form.ts";
+import type { HeldName } from "./held-name.ts";
 
 /** The form as it was sent. The token is never written back to a page. */
 export interface Typed {
@@ -18,6 +19,7 @@ export type BesideOf = "project" | "token" | "name" | "told";
 export interface NotBrought {
   readonly at: BesideOf;
   readonly why: string;
+  readonly link?: HeldName["link"] | undefined;
   /** githost's own share of what GitHub answers is used up, and a token brings its own. */
   readonly tokenHelps?: true;
 }
@@ -101,6 +103,13 @@ export function lookRefused(
             why: `githost has asked GitHub for as much as it may just now. Try again in ${soon}, or go on now with a GitHub token of your own, below.`,
             tokenHelps: true,
           };
+    case "github-alone":
+      // Waiting may not help: whoever shares the address uses it up again.
+      return {
+        at: "project",
+        why: "GitHub answers this githost only a little without a token, because it isn't set up with a GitHub app of its own. Give one of yours below. It only needs to read.",
+        tokenHelps: true,
+      };
     case "github-down":
       return {
         at: "project",

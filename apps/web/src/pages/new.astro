@@ -18,6 +18,7 @@ import { HttpError } from "@githost/lib/http-error";
 import { GITIGNORE_NAMES, LICENSES } from "@githost/rest/starters";
 import { createRepository, placesOf, templateNamed, templatesOf, type Start, type Template } from "../lib/account/new-repo";
 import { bringPath, newRepoPath, repoPath } from "../lib/format";
+import { heldName, type HeldName } from "../lib/account/held-name";
 
 const { services, me } = Astro.locals;
 if (!me || me.kind === "admin") return Astro.rewrite("/404");
@@ -29,6 +30,8 @@ let name = "";
 let description = "";
 let visibility: "private" | "public" = "private";
 let formError: string | null = null;
+/** A deleted repository has the name: where that one is. */
+let held: HeldName | undefined;
 /** Paused, not refused: a private template's files are about to be public. */
 let paused = false;
 let readme = false;
@@ -85,7 +88,8 @@ if (Astro.request.method === "POST") {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
       // GitHub's 422 says "Repository creation failed." and puts why in its field error.
       const why = e.errors?.[0]?.message ?? e.message;
-      formError = e.status === 422 || e.status === 409 ? `${owner}/${name} can't be created: ${why}.` : `That wasn't allowed: ${why}.`;
+      held = heldName(e, me.name, owner, name);
+      formError = held !== undefined ? held.why : e.status === 422 || e.status === 409 ? `${owner}/${name} can't be created: ${why}.` : `That wasn't allowed: ${why}.`;
     }
   }
 }
@@ -102,7 +106,7 @@ const others = LICENSES.filter((l) => !l.featured);
   </PageHeader>
   <div class="nr">
     <form method="post" action={newRepoPath()} class="nr-sheet">
-      {formError && <Flash variant={paused ? "attention" : "danger"} title={paused ? "Not created yet." : Astro.request.method === "POST" ? "Couldn't create it." : "No such template."} focus>{formError}</Flash>}
+      {formError && <Flash variant={paused ? "attention" : "danger"} title={paused ? "Not created yet." : Astro.request.method === "POST" ? "Couldn't create it." : "No such template."} focus>{formError}{held && <> <a href={held.link.href}>{held.link.text}</a></>}</Flash>}
       {template !== null && (
         <>
           <p class="nr-from">From the template <a href={repoPath(template.name)}>{template.name}</a> · <a href={newRepoPath(owner === me.name ? undefined : owner)}>Start empty instead</a></p>
