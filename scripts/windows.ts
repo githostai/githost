@@ -28,11 +28,11 @@ function run(cmd: string, ...args: string[]): void {
 }
 
 /**
- * A download, which can stall for good: stopped after three minutes, and tried three times. Under sudo the limit is too,
- * since nobody but root can stop what root runs.
+ * A download, which can stall for good: stopped after a minute, and tried three times, with `elsewhere` run before each
+ * try after the first. Under sudo the limit is too, since nobody but root can stop what root runs.
  */
-function fetches(...line: string[]): void {
-  const limit = ["timeout", "--kill-after=10s", "3m"];
+function fetches(line: string[], elsewhere?: () => void): void {
+  const limit = ["timeout", "--kill-after=10s", "1m"];
   const [cmd = "", ...args] =
     line[0] === "sudo"
       ? ["sudo", ...limit, ...line.slice(1)]
@@ -43,8 +43,21 @@ function fetches(...line: string[]): void {
     console.log(
       `windows: "${line.join(" ")}" ended with ${String(r.status)}; tries left: ${String(left)}`,
     );
+    if (left > 0) elsewhere?.();
   }
   process.exit(1);
+}
+
+/**
+ * Has apt ask Ubuntu's own servers. GitHub's machines ask a copy near them first, which takes 3 seconds and once stalled
+ * through three tries, nine minutes, failing a change that had nothing wrong (2026-12-29, githost/githost#288).
+ */
+function ubuntusOwn(): void {
+  spawnSync("sudo", ["tee", "/etc/apt/apt-mirrors.txt"], {
+    input:
+      "http://archive.ubuntu.com/ubuntu/\tpriority:1\nhttp://security.ubuntu.com/ubuntu/\tpriority:2\n",
+    stdio: ["pipe", "ignore", "inherit"],
+  });
 }
 
 if (process.env.GITHUB_ACTIONS !== "true" || process.platform !== "linux") {
@@ -53,17 +66,15 @@ if (process.env.GITHUB_ACTIONS !== "true" || process.platform !== "linux") {
   );
   process.exit(0);
 }
-fetches("rustup", "target", "add", TARGET);
-fetches("sudo", "apt-get", "update", "-qq");
+fetches(["rustup", "target", "add", TARGET]);
+fetches(["sudo", "apt-get", "update", "-qq"], ubuntusOwn);
+const PACKAGES = ["gcc-mingw-w64-x86-64", "nasm"];
+// Downloaded first, so that no limit stops it halfway through unpacking.
 fetches(
-  "sudo",
-  "apt-get",
-  "install",
-  "-y",
-  "-qq",
-  "gcc-mingw-w64-x86-64",
-  "nasm",
+  ["sudo", "apt-get", "install", "-y", "-qq", "--download-only", ...PACKAGES],
+  ubuntusOwn,
 );
+run("sudo", "apt-get", "install", "-y", "-qq", ...PACKAGES);
 run(
   "cargo",
   "clippy",
