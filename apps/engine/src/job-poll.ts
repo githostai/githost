@@ -26,7 +26,7 @@ export interface JobRecord {
   readonly due: number;
   /** A reclaim job's roots as given to the engine: its report says so (PackJobReport's `roots`). */
   readonly roots?: RootsRead | undefined;
-  /** A host the job's key door answers for (a mirror's), closed when it ends. */
+  /** A host whose calls go out by a door while the job runs (a mirror's, a fetch's), closed when it ends. */
   readonly door?: { readonly host: string; readonly repoId: number };
 }
 

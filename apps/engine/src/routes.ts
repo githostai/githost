@@ -265,6 +265,16 @@ const DOMAIN_ROUTES: readonly Route[] = [
       "202, then in waitUntil: the job forwarded (FORWARD) and its report sent to githost-pack-jobs (1).",
     rows: { read: 20, written: 6 },
   },
+  {
+    aspect: "jobs",
+    method: "POST",
+    path: "/jobs/look",
+    accepts: [packs],
+    subrequests: 1,
+    summary:
+      "How far a job under way is, and with `stop`, have it end: {job_id, stop?} → {running, progress} (JobLook). The Container asked (1), and never started for it.",
+    rows: { read: 20, written: 2 },
+  },
 ];
 
 /**
