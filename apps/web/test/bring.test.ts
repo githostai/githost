@@ -6,6 +6,7 @@ import {
   typedIn,
   withheldWords,
 } from "../src/lib/account/bring-words.ts";
+import { heldName } from "../src/lib/account/held-name.ts";
 import { whyStopped } from "../src/lib/repo/github-import-words.ts";
 
 const refused = (type: string, hasToken = false, message = "") =>
@@ -23,6 +24,21 @@ void test("what's used up says when to try again", () => {
   // Whoever gave no token needn't wait for githost's share; one that's used up is no help.
   assert.equal(refused("github-limit")?.tokenHelps, true);
   assert.equal(refused("github-limit", true)?.tokenHelps, undefined);
+});
+
+void test("a name that a deleted repository holds says both ways on, and leads to where it is (githost#1180)", () => {
+  const held = heldName({ type: "restorable" }, "ines", "ines", "fair");
+  assert.match(held?.why ?? "", /^ines\/fair was deleted/);
+  assert.match(held?.why ?? "", /another name, or delete the old one for good/);
+  assert.equal(held?.link.href, "/settings/repositories");
+  assert.equal(
+    heldName({ type: "restorable" }, "ines", "harbor", "fair")?.link.href,
+    "/orgs/harbor/settings/repositories",
+  );
+  assert.equal(
+    heldName({ type: "validation" }, "ines", "ines", "fair"),
+    undefined,
+  );
 });
 
 void test("what was typed wrong is said beside it, and anything else isn't swallowed", () => {

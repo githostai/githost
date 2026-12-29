@@ -9713,7 +9713,7 @@ void describe("server rendering", () => {
     ).text();
     assert.match(
       held,
-      /ada\/old can(&#39;|')t be created: a deleted repository holds this name/,
+      /ada\/old was deleted, and its name is kept for 90 days[^<]*<a href="\/settings\/repositories">See deleted repositories<\/a>/,
     );
     // An owner she can't create for is refused before any call.
     const other = await (

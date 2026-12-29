@@ -74,7 +74,7 @@ const changed = typed.name !== "" || typed.visibility === "public" || typed.owne
             <div class="field">
               <label for="br-name">Name <span class="hint">(optional)</span></label>
               <input id="br-name" name="name" type="text" class="mono" maxlength="100" autocomplete="off" autocapitalize="none" spellcheck="false" value={typed.name} {...wrong("name", "br-name", "br-name-hint")} />
-              <KeyWhy id="br-name-why" why={why("name")} />
+              <KeyWhy id="br-name-why" why={why("name")} link={not?.link} />
               <span class="hint" id="br-name-hint">Leave it empty for the name it has on GitHub.</span>
             </div>
             <fieldset class="br-vis">
