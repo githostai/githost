@@ -1190,7 +1190,7 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "reach",
     method: "GET",
     path: "/reach/people/by-role",
-    accepts: [principal],
+    accepts: [principal, service(["mcp"], "access")],
     subrequests: 1,
     // 29,027 for a page of ROLE_WINDOW agents past the people, each with a limit of its own, asked who can write to a
     // ref while somebody is blocked; 26,525 without the ref (reach-rows.test.ts).
