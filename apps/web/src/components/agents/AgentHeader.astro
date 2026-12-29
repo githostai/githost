@@ -21,7 +21,7 @@ import { computerCalled, nextOf, nextWords } from "../../lib/account/after-answe
 import type { AwayComputer } from "../../lib/account/away-computer.ts";
 import type { AgentKeys } from "../../lib/account/agent-keys";
 import { wentUnbegunWords, wentWords } from "../../lib/account/left-work";
-import { atRest, beganFresh, NOT_STARTED, UNAVAILABLE, questionWords, restartWords, soonBackWords, type AgentState } from "../../lib/account/agent-state";
+import { atRest, beganFresh, NOT_STARTED, UNAVAILABLE, questionWords, restartWords, sessionOver, soonBackWords, type AgentState } from "../../lib/account/agent-state";
 import type { Stands } from "@githost/lib/standing";
 import { standsLabel } from "../../lib/account/stands";
 import type { AgentHead, HeldShown, TimerShown } from "../../lib/account/agent-header";
@@ -249,7 +249,7 @@ const claudeApp = state.question?.mine === true && !state.question.asleep && !st
 // Ended by somebody (End session), or with nothing wrong: writing to it starts it again either way.
 /** Its own budget is spent, so nothing starts it until it's funded, and that's said before anybody writes (githost#902). */
 const spentOut = limited && budget.exhausted;
-const endedOnly = steer && !halted && answerAt !== null && heldHere === null && !reviewWaits && state.went === undefined && state.label === "Session ended" && (state.next === "restart" || state.by !== null);
+const endedOnly = steer && !halted && answerAt !== null && heldHere === null && !reviewWaits && state.went === undefined && sessionOver(state) && (state.next === "restart" || state.by !== null);
 // What it's doing while something waits for the viewer: a wake they just pressed shows here, since the badge can't say it.
 const meanwhile = state.state === "running" ? " It's still working meanwhile." : state.label === "Waking" ? " It's waking." : "";
 // Resting, its machine may be shut down. Looking at its page leaves it so: a start spends, and adds a turn to

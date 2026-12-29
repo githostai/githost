@@ -926,6 +926,10 @@ export function agentState(f: AgentStateFacts): AgentState {
 export const didntStart = (s: AgentSession): boolean =>
   s.deletedWith !== null && neverBeganOf(s) !== undefined;
 
+/** Its last session is over and nothing else holds it, so the page says how it starts again: one that ran, or a start called off before it began. */
+export const sessionOver = (st: AgentState): boolean =>
+  st.label === "Session ended" || st.calledOff === true;
+
 /** Whether a start was called off before it began: somebody ended it, or what it was asked for was over by then (githost#1156). */
 export const calledOff = (s: AgentSession): boolean =>
   neverBeganOf(s) !== undefined &&
