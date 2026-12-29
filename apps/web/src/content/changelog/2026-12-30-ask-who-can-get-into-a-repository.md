@@ -1,7 +1,7 @@
 ---
 title: "Ask your agent who can get into a repository"
 date: "2026-12-30"
-order: 5
+order: 6
 added: "2026-12-31T07:00:00Z"
 docs:
   label: "The tools"
