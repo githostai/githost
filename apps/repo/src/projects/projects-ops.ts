@@ -170,6 +170,11 @@ interface ProjectPorts {
    * Which of these agents are retired or revoked, as the directory has them: one read. At most
    * the Project's MAX_COLLABORATORS and as many again in the change, well within MAX_NAMED.
    */
+  /** Which of these agents are this person's own (1). */
+  readonly agentsOf: (
+    ownerId: number,
+    ids: readonly number[],
+  ) => Promise<ReadonlySet<number>>;
   readonly agentsGone: (
     ids: readonly number[],
   ) => Promise<ReadonlyMap<number, "retired" | "revoked">>;
@@ -4764,34 +4769,62 @@ async function updateCollaborators(
   };
 }
 
+/** The person's own agents that this Project gives a role by name: the directory's to say (1), none when it names no agent. */
+async function agentsHere(
+  ctx: ProjectContext,
+  personId: number,
+): Promise<Projects.ProjectPerson[]> {
+  const agents = ProjectsSql.selectCollaborators(ctx.sql)
+    .map((c) => c.person)
+    .filter((p) => p.type === "Bot");
+  if (agents.length === 0) return [];
+  const theirs = await ctx.ports.agentsOf(
+    personId,
+    agents.map((p) => p.id),
+  );
+  return agents.filter((p) => theirs.has(p.id));
+}
+
 /**
  * DELETE /collaborators/me: a person gives up the role they were given by name, whatever it is. What they hold as a member
- * or through a team stays, and so do the roles of their agents. 404 for somebody who has none, who may not know there's a Project. Themselves, never a
- * limited token (lib's actsAsPerson), since only an admin can give it back. The Tenant and other owners
- * (allowed's 4), then the directory's lists (1).
+ * or through a team stays, and so do the roles of their agents, unless `withAgents` gives those up too. 404 for
+ * somebody who has none, who may not know there's a Project. Themselves, never a limited token (lib's actsAsPerson),
+ * since only an admin can give it back. The Tenant and other owners (allowed's 4), then the directory's lists (1);
+ * with agents, the directory for whose they are (1) and the Tenant, which tells each (1).
  */
-async function leave(ctx: ProjectContext): Promise<void> {
+async function leave(ctx: ProjectContext, withAgents: boolean): Promise<void> {
   const { project } = await allowed(ctx, "read");
+  const { caller } = ctx;
   const mine = ProjectsSql.selectCollaborators(ctx.sql).find(
-    (c) => c.person.id === ctx.caller?.id,
+    (c) => c.person.id === caller?.id,
   );
-  if (mine === undefined) return notFound();
+  if (caller === undefined || mine === undefined) return notFound();
   if (!ctx.asPerson)
     throw new HttpError({
       status: 403,
       type: "forbidden",
       message: "Leaving a Project is for a person signed in as themselves",
     });
+  const agents = withAgents ? await agentsHere(ctx, caller.id) : [];
+  const sets = [mine.person, ...agents].map((person) => ({
+    person,
+    role: "none" as const,
+  }));
   await alarmFirst(ctx);
+  // Each agent hears that its role went, as from any other change; its person did it, and is told nothing.
+  if (agents.length > 0)
+    await sayChanging(
+      ctx,
+      project,
+      sets,
+      ProjectsSql.selectCollaborators(ctx.sql),
+      new Map(),
+    );
   ProjectsAudit.act(
     ctx.storage,
     { actor: ctx.actor, ownerId: project.ownerId, now: ctx.now },
     () => {
-      ProjectsSql.setCollaborators(
-        ctx.sql,
-        [{ person: mine.person, role: "none" }],
-        ctx.now,
-      );
+      ProjectsSql.setCollaborators(ctx.sql, sets, ctx.now);
     },
   );
   await tellAll(ctx.sql, ctx.ports);

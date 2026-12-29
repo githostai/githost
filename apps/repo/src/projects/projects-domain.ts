@@ -449,6 +449,14 @@ function portsOf(
         number,
         projectId,
       ),
+    agentsOf: async (ownerId, ids) => {
+      const named = await namedByIds(directory, ids);
+      return new Set(
+        [...named.agents].flatMap(([id, a]) =>
+          a.ownerId === ownerId ? [id] : [],
+        ),
+      );
+    },
     agentsGone: async (ids) => {
       const named = await namedByIds(directory, ids);
       const gone = new Map<number, "retired" | "revoked">();
@@ -1219,7 +1227,7 @@ class ProjectDomain extends DurableObject<Env> {
           ),
         );
       case "DELETE /collaborators/me":
-        await ProjectsOps.leave(ctx);
+        await ProjectsOps.leave(ctx, ProjectsParse.parseLeave(url));
         return new Response(null, { status: 204 });
       case "PUT /collaborators/teams":
         return json(

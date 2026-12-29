@@ -261,6 +261,10 @@ function parseFieldPatch(b: Json): Projects.FieldPatch {
   };
 }
 
+/** DELETE /collaborators/me's `agents=1`: their agents' roles too. */
+const parseLeave = (url: URL): boolean =>
+  url.searchParams.get("agents") === "1";
+
 function parseItemsQuery(url: URL): Projects.ItemsQuery {
   const a = url.searchParams.get("archived") ?? "no";
   if (a !== "no" && a !== "yes" && a !== "all")
@@ -1378,6 +1382,7 @@ export {
   parseItemsAdd,
   parseItemPatch,
   parseItemsQuery,
+  parseLeave,
   parseTextItems,
   parseContains,
   parsePatch,

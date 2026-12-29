@@ -959,11 +959,15 @@ const ROUTES: readonly Route[] = [
     method: "DELETE",
     path: "/collaborators/me",
     accepts: WRITE,
-    subrequests: 5,
-    // Every collaborator and team, read once and again for the directory; their row and its index.
-    rows: { read: 100 + 3 * MAX_COLLABORATORS + 3 * MAX_TEAMS, written: 20 },
+    subrequests: 7,
+    // Every collaborator and team, read for the caller's, their agents' and what each holds, and again for the
+    // directory; a row and its index for each role given up.
+    rows: {
+      read: 100 + 8 * MAX_COLLABORATORS + 3 * MAX_TEAMS,
+      written: 20 + 8 * MAX_COLLABORATORS,
+    },
     summary:
-      "A person gives up the role this Project gives them by name, whatever it is. 204, with nothing of who else has one. What they hold as a member or through a team stays. 404 for somebody given none; 403 for a limited token or an agent, since only an admin can give it back. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2), then the directory's lists (1).",
+      "A person gives up the role this Project gives them by name, whatever it is. 204, with nothing of who else has one. What they hold as a member or through a team stays. 404 for somebody given none; 403 for a limited token or an agent, since only an admin can give it back. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2), then the directory's lists (1). `?agents=1`: the roles it gives their own agents by name go too, and each agent is told: the directory for whose they are (1) and the Tenant (1).",
   },
   {
     aspect: "projects",

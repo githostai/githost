@@ -126,7 +126,8 @@ can give anybody a role, so neither what it shows nor what it reads may grow wit
 `sharedProjects` seeks from one owner to the next in an index (`project_people_shared`) and takes each one's newest three.
 `made` marks a role somebody has from making the Project, which nobody shared with them. Leaving
 (`DELETE /collaborators/me`) is a route of its own because `PUT /collaborators` is an admin's, and answers with
-everybody who has a role.
+everybody who has a role. `?agents=1` gives up the roles of the person's own agents there too: the Project asks the
+directory whose they are, and never takes the caller's word.
 
 **Items from other owners.** Only an owner's own Tenant can say who reads its repositories. A page asks the Project's
 owner and the two others with the most repositories in it (`MAX_OWNERS_ASKED`). The rest show as "Not checked yet", and

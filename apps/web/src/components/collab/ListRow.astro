@@ -3,7 +3,7 @@
  * One row of a pull request or issue list: its state as an icon in a tinted disc (the word for
  * screen readers), the title in ink at reading size with its labels, an optional line saying what
  * it is (`desc`: a Project's short description), a meta line (number, who, when,
- * where), an optional "why" sentence (whose move it is, or what stands in the way), and a side
+ * where), whatever the list puts `under` it, an optional "why" sentence (whose move it is, or what stands in the way), and a side
  * (people, comments). The pull request and issue lists share it, so both read alike.
  *
  * @example <ListRow kind="pull" state={p.state} merged={p.merged} href={…} title={p.title} class="pull-row"><Fragment slot="meta">…</Fragment></ListRow>
@@ -60,6 +60,7 @@ const s: { icon: IconName; tone: string; word: string } =
     <p class="lr-title"><a href={href}><TitleText text={title} /></a><slot name="labels" /></p>
     {desc !== "" && <p class="lr-desc" set:html={desc} />}
     <p class="lr-meta meta-line facts-line"><slot name="meta" /></p>
+    <slot name="under" />
   </div>
   <p class:list={["lr-why", "ink-links", whyTone && `lr-why-${whyTone}`, whyMine && "lr-why-mine"]}>{why !== "" && <>{whyIcon && <Icon name={whyIcon} size={16} />}<span set:html={why} /></>}</p>
   <div class="lr-side"><slot name="side" /></div>

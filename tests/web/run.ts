@@ -21254,6 +21254,12 @@ export function register(on) {
         name: guest.name,
         token: guest.token,
       });
+      // An agent of theirs, given a role on it too.
+      const ferry = await principal(adaClaimed.session, {
+        kind: "agent",
+        name: "pl-ferry",
+        ownerToken: guest.token,
+      });
       const plan = await make(organization.id, "Shared plan", "");
       const { organization: held2, user } = await gql<{
         organization: { projectV2: { id: string } };
@@ -21278,7 +21284,24 @@ export function register(on) {
         `what's shared with them: ${shared.status}`,
       );
       inBudget(guestList, shared);
-      v = await audit(guestList, shared.html);
+      expect(
+        !shared.html.includes('name="agents"'),
+        "a box for agents it doesn't name",
+      );
+      const { node_id: ferryId } = await api<{ node_id: string }>(
+        "GET",
+        `/api/v3/users/${encodeURIComponent(ferry.name)}`,
+      );
+      await gql(
+        `mutation{updateProjectV2Collaborators(input:{projectId:${JSON.stringify(held2.projectV2.id)},collaborators:[{userId:${JSON.stringify(ferryId)},role:READER}]}){clientMutationId}}`,
+      );
+      const withAgent = await guestBrowser.get(guestList);
+      expect(
+        shows(withAgent.html, "Take my agent off too: pl-ferry") &&
+          !/name="agents"[^>]*checked/.test(withAgent.html),
+        "no unticked box for their agent",
+      );
+      v = await audit(guestList, withAgent.html);
       expect(v.length === 0, v.join("\n    "));
       // ada may read the Project, and still isn't told whom it's shared with here; nor is anybody signed out.
       for (const [who, as] of [

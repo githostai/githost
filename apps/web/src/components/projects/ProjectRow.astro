@@ -1,7 +1,7 @@
 ---
 /**
  * A Project in a list of them (ProjectList, SharedProjects): its state, title, what it's for and where it stands. The
- * `side` slot is what the viewer may do with it there.
+ * `side` slot is what the viewer may do with it there, and `under` what goes with that.
  *
  * @example <ProjectRow project={p} owner />
  */
@@ -35,5 +35,6 @@ const { project: p, owner = false, created = false, class: cls } = Astro.props;
     {p.makerLogin !== undefined && <span>made by <Who name={p.makerLogin} kind="agent" size={16} /></span>}
     {created ? <span>created <Time at={p.createdAt} /></span> : <span>updated <Time at={p.updatedAt} /></span>}
   </Fragment>
+  <slot name="under" slot="under" />
   <slot name="side" slot="side" />
 </ListRow>

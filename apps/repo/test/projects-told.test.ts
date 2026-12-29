@@ -516,6 +516,51 @@ describe("whoever a Project gives a role by name is told (githost#1175)", () => 
     expect(results).toEqual([{ id: OWNER, made: 1 }]);
   });
 
+  it("an agent whose person leaves and takes it off too, and no agent of anybody else's", async () => {
+    const p = await make(ORG);
+    const P = projectOf(p.id);
+    const [owner, stranger, member] = await Promise.all(
+      [OWNER, STRANGER, MEMBER].map(sealOf),
+    );
+    if (owner === undefined || stranger === undefined || member === undefined)
+      throw new Error("no seals");
+    const held = async () => {
+      const { results } = await env.directory
+        .prepare(
+          "SELECT account_id AS id FROM project_people WHERE project_id = ? AND account_id != ? ORDER BY account_id",
+        )
+        .bind(p.id, OWNER)
+        .all<{ id: number }>();
+      return results.map((r) => r.id);
+    };
+    await give(p, { [STRANGER]: "read", [MEMBER]: "read", [AGENT]: "write" });
+    await told(ORG);
+    // It's STRANGER's: a member who says the same takes off only themselves.
+    expect(
+      (await call(P, member, "DELETE", "/collaborators/me?agents=1")).status,
+    ).toBe(204);
+    expect(await held()).toEqual([STRANGER, AGENT]);
+    // Left without saying so, it keeps its role.
+    expect(
+      (await call(P, stranger, "DELETE", "/collaborators/me")).status,
+    ).toBe(204);
+    expect(await held()).toEqual([AGENT]);
+    expect(await said(ORG)).toEqual([]);
+    await give(p, { [STRANGER]: "read" });
+    await told(ORG);
+    expect(
+      (await call(P, stranger, "DELETE", "/collaborators/me?agents=1")).status,
+    ).toBe(204);
+    expect(await held()).toEqual([]);
+    expect(await said(ORG)).toEqual([
+      [
+        AGENT,
+        `p${String(STRANGER)} removed your role on toldorg's Project #${String(p.number)}.`,
+        `/orgs/toldorg/projects/${String(p.number)}`,
+      ],
+    ]);
+  });
+
   it("an agent, waking it only for somebody above it, and its person where somebody else did it", async () => {
     const p = await make(OWNER);
     const where = "p7801's Project #" + String(p.number);

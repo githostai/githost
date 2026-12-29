@@ -26,7 +26,13 @@ export interface SharedOwner {
   readonly type: DirectoryProject["ownerType"];
   /** All of that owner's Projects the viewer may see. */
   readonly href: string;
-  readonly projects: readonly DirectoryProject[];
+  readonly projects: readonly SharedProject[];
+}
+
+/** One of their Projects, and the viewer's own agents that it gives a role too. */
+export interface SharedProject {
+  readonly project: DirectoryProject;
+  readonly agents: readonly string[];
 }
 
 export interface Shared {
@@ -51,7 +57,7 @@ export function sharedAt(url: URL): SharedCursor | undefined {
 async function counted(
   s: Services,
   owner: SharedFrom,
-): Promise<readonly DirectoryProject[] | typeof LATE> {
+): Promise<readonly SharedProject[] | typeof LATE> {
   const e = await s.env();
   const word = await orLate(
     s.withSeal((on) => {
@@ -68,9 +74,7 @@ async function counted(
   const { named } = word;
   return named === null
     ? []
-    : owner.projects
-        .filter((p) => p.givenAt > named.since)
-        .map((p) => p.project);
+    : owner.projects.filter((p) => p.givenAt > named.since);
 }
 
 /** 1 subrequest, and 1 for each owner on the page: SHARED_OWNERS + 1 at most. */
@@ -118,20 +122,25 @@ export async function readShared(
 }
 
 /**
- * Leave a Project: the role it gives the viewer by name given up (1). What it says once done: the same where they have
+ * Leave a Project: the role it gives the viewer by name given up, and their agents' with it if they said so (1). What it says once done: the same where they have
  * none any more, which is what they wanted.
  */
 export async function leaveProject(
   s: Services,
   projectId: number,
+  withAgents: boolean,
 ): Promise<{ readonly done: string } | { readonly failed: string }> {
   try {
     await onProject(s, "project leave", (a) =>
-      ProjectsClient.leave(a, projectId),
+      ProjectsClient.leave(a, projectId, withAgents),
     );
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
     if (e.status !== 404) return { failed: e.message };
   }
-  return { done: "You left the project." };
+  return {
+    done: withAgents
+      ? "You left the project, and took your agents off it."
+      : "You left the project.",
+  };
 }
