@@ -2513,6 +2513,7 @@ describe("each tool", () => {
 
   it("repos with a repository says who can get in, how, and who can't use their role now", async () => {
     const LOOKOUT = SCOUT + 1;
+    const RANGER = SCOUT + 2;
     const person = (
       accountId: number,
       role: Tenant.Reach.Role | null,
@@ -2545,12 +2546,26 @@ describe("each tool", () => {
           role: "write",
           people: [
             person(102, "write", {
-              sources: [{ kind: "team", team: "crew", role: "write" }],
+              // A limit on what they were given does nothing while a team lets them write.
+              sources: [
+                { kind: "team", team: "crew", role: "write" },
+                { kind: "direct", role: "write" },
+              ],
               refs: ["refs/heads/docs"],
+              paths: ["docs/**"],
             }),
+            // Retired, and still saving its work: it can push until that's done.
+            person(RANGER, "write", { refs: ["refs/heads/log"], saving: true }),
           ],
           next: "0.102.hubot",
-          total: 31,
+          total: 32,
+        },
+        {
+          role: "read",
+          // Retired and done.
+          people: [person(RANGER, "read")],
+          next: null,
+          total: 1,
         },
         {
           role: null,
@@ -2596,8 +2611,16 @@ describe("each tool", () => {
         {
           login: "hubot",
           access: "write",
-          how: [{ by: "through the team crew", access: "write" }],
-          only_refs: ["refs/heads/docs"],
+          how: [
+            { by: "through the team crew", access: "write" },
+            { by: "given by name", access: "write" },
+          ],
+        },
+        {
+          login: "mona/ranger",
+          access: "write",
+          only_refs: ["refs/heads/log"],
+          until: "retired, and keeps this role until its work is saved",
         },
         {
           login: "mona/scout",
@@ -2608,13 +2631,17 @@ describe("each tool", () => {
       next: { write: "0.102.hubot" },
     });
     expect(at(said, "withheld")).toBeUndefined();
+    const hubot = at(said, "access", 2);
+    expect(at(hubot, "only_refs")).toBeUndefined();
+    expect(at(hubot, "only_paths")).toBeUndefined();
+    expect(at(said, "access", 3, "off")).toBeUndefined();
     // Its owner's Tenant takes the claim it's asked with, from a person's own connection as well.
     await callTool(w, w.accounts.connector.token, "repos", {
       repo: "mona/kiosk",
     });
     expect((await refusedOf("repos", w.repoCalls())).refused).toEqual([]);
     expect(JSON.stringify(r.body)).toContain(
-      "Who can get into mona/kiosk, by role: admin: mona, 1 that can't use it now; write: hubot, 30 not on this page; held to nothing: mona/scout.",
+      "Who can get into mona/kiosk, by role: admin: mona, 1 that can't use it now; write: hubot, mona/ranger, 30 not on this page; held to nothing: mona/scout.",
     );
 
     // More of one role, and a reader who isn't shown everybody is told so.

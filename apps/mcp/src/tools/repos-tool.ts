@@ -11,6 +11,7 @@ import * as RepoClient from "@githost/repo/repo-client";
 import { createRepo } from "@githost/repo/repo-service-client";
 import * as TenantClient from "@githost/repo/tenant";
 import { HttpError } from "@githost/lib/http-error";
+import { liftedBy } from "@githost/lib/lifted-by";
 import { LARGEST_REPOSITORY } from "@githost/repo/too-large";
 import { formatBytes } from "@githost/lib/plan-config";
 import { namesOf } from "@githost/rest/names";
@@ -132,9 +133,12 @@ async function whoCanGetIn(a: ToolArgs, ctx: ToolContext): Promise<ToolResult> {
     next: g.next,
     rows: g.people.flatMap((p) => {
       const who = names.accounts.get(p.accountId);
-      // Deleted since, or retired: it reaches nothing again.
-      if (who === undefined || names.retired.has(p.accountId)) return [];
+      const saving = p.saving === true;
+      // Deleted since, or retired: it reaches nothing again. One still saving its work can push until that's done.
+      if (who === undefined || (names.retired.has(p.accountId) && !saving))
+        return [];
       const { limitedBy } = p;
+      const limited = liftedBy(p.sources) === undefined;
       return [
         {
           login: who.login,
@@ -143,8 +147,8 @@ async function whoCanGetIn(a: ToolArgs, ctx: ToolContext): Promise<ToolResult> {
             by: cameBy(s, r.owner),
             access: s.role,
           })),
-          ...(p.refs === null ? {} : { only_refs: p.refs }),
-          ...(p.paths === null ? {} : { only_paths: p.paths }),
+          ...(p.refs === null || !limited ? {} : { only_refs: p.refs }),
+          ...(p.paths === null || !limited ? {} : { only_paths: p.paths }),
           ...(limitedBy === null
             ? {}
             : {
@@ -154,8 +158,11 @@ async function whoCanGetIn(a: ToolArgs, ctx: ToolContext): Promise<ToolResult> {
                   access: limitedBy.role ?? "none",
                 },
               }),
+          ...(saving
+            ? { until: "retired, and keeps this role until its work is saved" }
+            : {}),
           // Its role is there, and it can't use it now.
-          ...(who.waits === undefined ? {} : { off: who.waits.why }),
+          ...(saving || who.waits === undefined ? {} : { off: who.waits.why }),
         },
       ];
     }),
@@ -200,7 +207,7 @@ async function whoCanGetIn(a: ToolArgs, ctx: ToolContext): Promise<ToolResult> {
             withheld:
               "You're shown who was given a role by name, not who has one through " +
               r.owner +
-              " or its teams.",
+              " or its teams. One of those can also lift the limits shown here.",
           }
         : {}),
     },
