@@ -865,6 +865,8 @@ class InboxDomain extends DurableObject<Env> {
     if (key === "POST /") return this.construct(request);
     if (key === "DELETE /") return this.remove();
     const here = this.kept();
+    // Nothing waits where no Inbox was made. A 404 is only what code without this route answers, which its Tenant tries again.
+    if (here === undefined && key === "POST /blocked") return noContent();
     if (here === undefined) return notFound();
     // A delivery sealed for one recipient (repo's key asks) is theirs alone: another Inbox refuses it.
     if (

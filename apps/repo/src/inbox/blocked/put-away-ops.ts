@@ -2,7 +2,7 @@
 // agents', that are unread, still settling, or ask something of them. Each is put away as Done puts one away: it's off
 // their list and off what waits for them, and stays where they can look back. Nobody is told that it was, as a question
 // closed by hand would tell whoever asked. A line that also holds somebody else's news stays.
-import { blockedAmong } from "@githost/directory/blocks";
+import { blockedAmongLatest } from "@githost/directory/blocks";
 import type * as Queue from "@githost/lib/queue";
 import { PRIORITY_FOREGROUND } from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -58,7 +58,8 @@ async function putAway(
   const by = new Map(
     page.waiting.map((slot) => [slot.key, SlotsOps.sayers(slot)]),
   );
-  const blocked = await blockedAmong(directory, entity.accountId, [
+  // On the primary: this follows the block by moments, and no later turn would look at these again.
+  const blocked = await blockedAmongLatest(directory, entity.accountId, [
     ...new Set([...by.values()].flat()),
   ]);
   const now = context.ports.now();

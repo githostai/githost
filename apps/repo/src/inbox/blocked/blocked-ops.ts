@@ -4,7 +4,8 @@
 // the line is taken in, and no sender has to know of the block or to ask.
 //
 // Whom they block is the directory's copy (packages/directory/src/blocks.ts). A read that fails takes nothing in: every
-// sender tries again, so a line may come late, and never gets past a block. The one read is spared for a line from this
+// sender tries again, so a line may come late, and never gets past a block for that. Any replica may answer it, so one
+// sent within moments of a block can still arrive, as one sent just before it does. The one read is spared for a line from this
 // Inbox's own account, its owner, or another agent known to have the same owner. It isn't spared for everybody in an
 // agent's chain: an organization's agent has whoever made it there, who may have left since and been blocked.
 //

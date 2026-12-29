@@ -1,6 +1,13 @@
 // Whom each account or organization blocks (migrations/directory/, `blocks`): a copy of its Tenant's list, written by
 // the Tenant as it changes (blocks-tell.ts there), for whoever has to know without asking that Tenant.
-import { query, write, type Query, type Reads, type Writer } from "./d1.ts";
+import {
+  primary,
+  query,
+  write,
+  type Query,
+  type Reads,
+  type Writer,
+} from "./d1.ts";
 import { isAgentId } from "./read.ts";
 
 /** Some of an owner's blocks, as its Tenant has them now. */
@@ -70,6 +77,20 @@ export async function blockedAmong(
 ): Promise<ReadonlySet<number>> {
   if (actors.length === 0) return new Set();
   const rows = await query(r, blockedAmongQuery(accountId, actors));
+  return new Set(rows.map((x) => x.actor));
+}
+
+/**
+ * blockedAmong as the primary has it: for what's decided once, just after a block. A replica may not have the block yet,
+ * and nothing would ask again. One subrequest; none for none.
+ */
+export async function blockedAmongLatest(
+  r: Reads,
+  accountId: number,
+  actors: readonly number[],
+): Promise<ReadonlySet<number>> {
+  if (actors.length === 0) return new Set();
+  const [rows] = await primary(r, [blockedAmongQuery(accountId, actors)]);
   return new Set(rows.map((x) => x.actor));
 }
 

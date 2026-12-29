@@ -9,6 +9,7 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import * as Asks from "../src/inbox/slots/asks.ts";
+import * as PutAwayOps from "../src/inbox/blocked/put-away-ops.ts";
 import assignedRead from "../migrations/slots/0014-assigned-read.sql";
 import { env } from "cloudflare:workers";
 import type {
@@ -64,6 +65,7 @@ import {
 import { INBOX_FIXTURES } from "./fixtures/inbox.ts";
 import { acting, withCollab } from "./fixtures/collab-world.ts";
 import { addAccount } from "./directory.ts";
+import type { D1Like } from "@githost/directory/d1";
 import { answersFor, JOB_ID, MODS_ID, reads } from "@githost/directory/read";
 import { goalMessageId, isWakeQueueMessage } from "@githost/lib/inbound";
 import { noStanding } from "../src/tenant/reach/agent-standing.ts";
@@ -14766,7 +14768,8 @@ describe("somebody its owner blocks (githost/githost#1176)", () => {
       ).groups
         .flatMap((g) => g.asks.map((a) => a.subject.number ?? 0))
         .toSorted((a, b) => a - b);
-    expect(await ready()).toEqual(expect.arrayContaining([1, 2, 3, 4]));
+    // The three asked last, of the four.
+    expect(await ready()).toEqual([2, 3, 4]);
     expect((await titles(name, "person")).length).toBe(5);
     const before = await state();
     await block("person", A.stranger);
@@ -14778,6 +14781,29 @@ describe("somebody its owner blocks (githost/githost#1176)", () => {
       "Issue 4",
     ]);
     expect(await state()).toEqual(before);
+  });
+
+  it("asks the primary whom its person blocks, when it puts away what waits", async () => {
+    const name = await fresh("person");
+    await deliver(name, delivery(1, { event: "p1" }));
+    await settle(name);
+    await block("person", A.stranger);
+    // Its replicas haven't got the block yet.
+    const lagging: D1Like = {
+      withSession: (from) => {
+        if (from !== "first-primary") throw new Error("asked a replica");
+        return env.directory.withSession(from);
+      },
+    };
+    await runInDurableObject(stubOf(name), async (d: InboxDomain) => {
+      const context = d.initContext(reads(lagging));
+      if (context === undefined) throw new Error("not constructed");
+      await PutAwayOps.putAway(
+        { context: { ...context, directory: reads(lagging) } },
+        { type: "blocked/put-away", after: "" },
+      );
+    });
+    expect(await titles(name, "person")).toEqual([]);
   });
 
   it("keeps a message's id and time alone, and answers its sender as one nobody has read", async () => {

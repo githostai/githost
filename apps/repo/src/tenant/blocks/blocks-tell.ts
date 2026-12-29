@@ -5,7 +5,6 @@
 // just blocked.
 import { setBlocks } from "@githost/directory/blocks";
 import { DIRECTORY_MIGRATIONS } from "@githost/directory/schema";
-import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import { countItems } from "@githost/lib/row-meter-part";
@@ -68,22 +67,21 @@ async function receiveBlocksTellMessage({
   });
 }
 
-/** The person's Inbox: one never made has nothing waiting. */
+/**
+ * The person's Inbox. It throws for any refusal, a 404 with the rest, and the marks stay to be told again: while a release
+ * goes up, an Inbox on the code before it answers 404. One never made answers as one with nothing waiting.
+ */
 async function tellInbox({ env, entity }: Tenant.Context): Promise<void> {
   const token = await mintRepoSeal(env.SERVICE_KEYS, {
     sub: { kind: "service", purpose: "deliver", anonymous: true },
     rid: crypto.randomUUID(),
   });
-  try {
-    await within(
-      InboxClient.blocked(
-        { InboxDomain: env.InboxDomain, token },
-        { accountId: entity.tenantId },
-      ),
-    );
-  } catch (error) {
-    if (!(error instanceof HttpError) || error.status !== 404) throw error;
-  }
+  await within(
+    InboxClient.blocked(
+      { InboxDomain: env.InboxDomain, token },
+      { accountId: entity.tenantId },
+    ),
+  );
 }
 
 export type { BlocksTellMessage as Message };
