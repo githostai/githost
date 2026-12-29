@@ -1,4 +1,6 @@
 // Review comments grouped into threads (a first comment and its replies), as GitHub shows them.
+import type * as Pulls from "@githost/repo/pulls";
+import type * as Repo from "@githost/repo/repo";
 import type { ReviewComment, User } from "./collab";
 import { parsePatch } from "./diff.ts";
 import { hasSuggestion } from "./markdown.ts";
@@ -17,18 +19,18 @@ export interface Thread {
   suggestion: boolean;
   /** Replies past the ones the read that brought it holds (repo's per-thread cap); absent when none. */
   later?: number | undefined;
-  /** Marked resolved: when, and by whom. Absent while it's open. */
-  resolved?: { at: number; by: User } | undefined;
+  /** Marked resolved: by whom, and when unless it was on GitHub, which doesn't say. Absent while it's open. */
+  resolved?: { at: number | null; by: User } | undefined;
 }
 
-/** The threads a read says are resolved, marked with when and by whom (`who` names the account). */
+/** The threads a read says are resolved, marked with when and by whom (`who` names them). */
 export function withResolved(
   ts: Thread[],
   items: readonly {
     threadId: number;
-    resolved: { at: number; by: { accountId: number } } | null;
+    resolved: Pulls.ThreadResolved | null;
   }[],
-  who: (id: number) => User,
+  who: (by: Repo.Author) => User,
 ): Thread[] {
   const by = new Map(
     items.flatMap((t) =>
@@ -37,7 +39,7 @@ export function withResolved(
         : [
             [
               t.threadId,
-              { at: t.resolved.at, by: who(t.resolved.by.accountId) },
+              { at: t.resolved.at, by: who(t.resolved.by) },
             ] as const,
           ],
     ),

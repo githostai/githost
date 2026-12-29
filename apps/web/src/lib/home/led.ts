@@ -633,6 +633,30 @@ export function unaskedReadable(
     : { ...u, repo };
 }
 
+/** An agent's approved pull request, by the name its repository has now. */
+export type ToMerge = Listing.ToMerge & { readonly repo: string };
+
+/**
+ * Those that can be merged now, as their repositories say (githost#1197). Where one didn't answer, or is working out
+ * whether it merges cleanly, what the reader's account was last told stands: approved, and nothing in its way.
+ */
+export function toMergeReadable(
+  pulls: readonly Listing.ToMerge[],
+  names: ReadonlyMap<number, string>,
+  links: RefsNow,
+): readonly ToMerge[] {
+  return pulls.flatMap((p) => {
+    const repo = names.get(p.repoId);
+    if (repo === undefined) return [];
+    const now = links.get(refKey({ repo, number: p.number }));
+    if (now === null || (now !== undefined && now.state !== "open")) return [];
+    const { mergeState: state = "unknown" } = now ?? {};
+    return state === "clean" || state === "unstable" || state === "unknown"
+      ? [{ ...p, title: now?.title ?? p.title, repo }]
+      : [];
+  });
+}
+
 /** What it pushed, by the name its repository has now; null where the viewer doesn't read that one. */
 export function pushedReadable(
   p: Pushed | null,

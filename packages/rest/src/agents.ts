@@ -59,6 +59,29 @@ interface Owner {
   readonly type: "User" | "Organization";
 }
 
+/**
+ * Why an agent in a list is stopped, as its own user says it (tree.ts): its creator left the organization, or who
+ * stopped it, when and why. For a reader who doesn't read its statuses, only that it isn't available, whatever holds
+ * it. Null: it isn't stopped.
+ */
+function stoppedIn(
+  owner: Owner,
+  a: Pick<Agents.Listed, "unavailable" | "creatorLeft" | "stop">,
+) {
+  if (a.unavailable) return { reason: "unavailable" as const };
+  if (a.creatorLeft)
+    return { reason: "creator_left" as const, org: owner.login };
+  if (a.stop === null) return null;
+  return {
+    reason: "stopped" as const,
+    by: a.stop.by,
+    at: iso(a.stop.at),
+    why: a.stop.why ?? null,
+    // They said why, and this token doesn't read it.
+    ...(a.stop.whyWithheld === true ? { why_withheld: true } : {}),
+  };
+}
+
 /** An agent as main's lists answered it: GitHub's simple user, type Bot, and ours beside it. */
 export function agentShape(
   origin: string,
@@ -76,13 +99,7 @@ export function agentShape(
     agent_owner: { login: owner.login, type: owner.type },
     created_at: iso(a.createdAt),
     revoked: a.key.revoked,
-    // An organization's agent whose creator left it (as its user says, agentTree).
-    // For a reader who doesn't read its statuses, only that it isn't available, whatever holds it.
-    stopped: a.unavailable
-      ? { reason: "unavailable" as const }
-      : a.creatorLeft
-        ? { reason: "creator_left" as const, org: owner.login }
-        : null,
+    stopped: stoppedIn(owner, a),
     // githost's: what it reaches and when it last pushed or acted, in the owner's own list.
     ...(stats === undefined
       ? {}
@@ -754,13 +771,7 @@ export function listedShape(
     revoked: a.revokedAt !== null,
     // For good: it's here for what it last said (status order). Null for a live one.
     retired_at: iso(a.retiredAt),
-    // An organization's agent whose creator left it (as its user says, agentTree).
-    // For a reader who doesn't read its statuses, only that it isn't available, whatever holds it.
-    stopped: a.unavailable
-      ? { reason: "unavailable" as const }
-      : a.creatorLeft
-        ? { reason: "creator_left" as const, org: owner.login }
-        : null,
+    stopped: stoppedIn(owner, a),
     ...(stats === undefined
       ? {}
       : {

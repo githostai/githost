@@ -134,6 +134,18 @@ numbers of its own yet (`apps/repo/src/github-import`, githost#605).
 - **The code comes first, into a repository made for it** (`/new/import`, githost#1180). It's a step of the same copy, so there's one
   record, one page, one token and one Stop. The page never says that all of it came: it says what came, then what's only on GitHub, since
   people may delete the original on the strength of it. So a fact GitHub didn't give is left out, or said as not known (`OnlyThere`).
+- **Closed pull requests' commits are a part of their own** (`github-commits-ops.ts`, githost#1025), after the releases and before the
+  reviews, which can wait hours for GitHub's limit while a fetch doesn't count toward it. Whatever goes wrong there ends that part and not
+  the copy. Each pull request's head, base and merge have to be here before it holds any of them, since the clean-up walks from each
+  (`PullsCopied.commitsCame`). Their pack is listed hidden, and `pulls.commits_apart` keeps their heads out of what a clone
+  may reach, so clones stay the size they were. The engine takes a fetch whole or not at all, so a refused one is asked for again in
+  halves, down to the pull request that caused it. They take whoever pays up to 80% of their plan's storage and no further
+  (`spare` in `usage.ts`), so what nobody chose to bring never stops somebody's next push. Once somebody has had a commit removed from the repository for good, the rest stay
+  on GitHub, since one of them could bring it back.
+- **Which conversations on lines were resolved** is asked in GraphQL, the only place GitHub says it, and only with a token
+  (`github-threads-ops.ts`, githost#1025). It's asked only of the conversations that came, a few pull requests at a time, since GitHub
+  counts a question by what it could answer. GitHub names who resolved one and not when, so `review_threads.resolved_outside`
+  holds the person and `resolved_at` stays empty. Where GitHub won't say, the copy goes on and counts them as not known.
 - **What's only on GitHub is found out beside a list's first page** (`findOnlyThere`), one question a list, so no step asks more than twice.
   Whether a wiki has pages is something only github.com says, so it's asked without the token, and for a public project alone.
 - **Whoever began it hears once when it ends** (`tellEnded`), unless somebody stopped it. A later end takes the earlier line's place.
