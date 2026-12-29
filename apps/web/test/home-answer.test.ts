@@ -254,6 +254,16 @@ void test("the cause leads, spend far past usual joins it, and several causes ar
     ),
     "4 things have gone wrong.|",
   );
+  // One that stopped with its goal open has nothing wrong with it, and is said apart (githost#1199).
+  const idle = (n: number) => group(null, n, { need: "idle" });
+  assert.equal(
+    say(needs([group("budget", 5), group("disk-full", 2), idle(1)])),
+    "2 things have gone wrong, and an agent waits for you to check.|",
+  );
+  assert.equal(
+    say(needs([group("turn-refused", 3), idle(2)])),
+    "3 agents can't go on: Claude refused their last turns, and 2 agents wait for you to check.|",
+  );
   // A cause this version doesn't know is said without one, never left out.
   assert.equal(say(needs([group(null, 2)])), "2 agents can't go on.|");
 });
@@ -1221,10 +1231,7 @@ void test("an agent in a window githost can't open is said to read its words onl
     /on somebody else's computer\./,
   );
   assert.match(detail(null) ?? "", /^Its goal is still open\. Look at/);
-  assert.match(
-    detail(mine, monas) ?? "",
-    /on their computers: what you write/,
-  );
+  assert.match(detail(mine, monas) ?? "", /on their computers: what you write/);
   assert.match(detail(mine, null) ?? "", /One is on a computer where/);
 });
 

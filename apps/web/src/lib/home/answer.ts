@@ -1268,15 +1268,29 @@ export function answerOf(i: {
   if (stuck.length > 0 || failing.length > 0) {
     // One thing is said whole. Several are counted, and each has its entry right under the line, a failing branch's
     // first: named up here too, they'd be the same words twice, and most of a phone's screen (githost#157).
-    const [only] = stuck;
-    const lead =
+    // One that only stopped with its goal open isn't among them, and is said after them (githost#1199).
+    const wrong = stuck.filter((t) => t.kind === "wrong");
+    const n = failing.length + wrong.length;
+    const [only] = wrong;
+    const gone =
       only === undefined
-        ? `${branchesWords(failing)}.`
-        : failing.length + stuck.length === 1
-          ? `${only.title}.`
-          : toCheck(stuck)
-            ? `${String(failing.length + stuck.length)} things need you to look.`
-            : `${String(failing.length + stuck.length)} things have gone wrong.`;
+        ? branchesWords(failing)
+        : n === 1
+          ? only.title
+          : `${String(n)} things have gone wrong`;
+    const [check, ...others] = stuck.filter((t) => t.kind === "idle");
+    const k = [check, ...others].reduce(
+      (sum, t) => sum + (t?.incident.agents_count ?? 0),
+      0,
+    );
+    const lead =
+      check === undefined
+        ? `${gone}.`
+        : n > 0
+          ? `${gone}, and ${k === 1 ? "an agent waits" : `${String(k)} agents wait`} for you to check.`
+          : others.length === 0
+            ? `${check.title}.`
+            : `${String(k)} agents stopped, and wait for you to check.`;
     return {
       lead: spends === "" ? lead : `${lead} ${spends}`,
       // Those that wait for a limit, or aren't getting messages, have entries under this: said here too, it's a paragraph.
@@ -1287,7 +1301,7 @@ export function answerOf(i: {
       left,
       spends,
       wrong: lead,
-      bad: failing.length > 0 || stuck.some((t) => t.kind === "wrong"),
+      bad: n > 0,
     };
   }
   // More than are counted, or not everything asked of the viewer was read: nobody can say it of the rest.
