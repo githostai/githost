@@ -26,7 +26,6 @@ import {
   yourOrgsPath,
   githubImportPath,
   newOrgPath,
-  bringPath,
   newRepoPath,
   profilePath,
   repoActionsPath,
@@ -88,12 +87,6 @@ export function createMenu(me: Me): MenuLink[] {
       href: newRepoPath(),
       icon: "repo",
       enabled: true,
-    },
-    {
-      label: "Copy a project from GitHub",
-      href: bringPath(),
-      icon: "arrow-down",
-      enabled: me.kind !== "admin",
     },
     {
       label: "New agent",

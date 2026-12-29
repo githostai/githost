@@ -14195,13 +14195,13 @@ export function register(on) {
   );
 
   await check(
-    "a project from GitHub: + menu → /new/import, refused beside the address, then made for an organization and followed on its own page; axe-clean",
+    "a project from GitHub: /new/import, refused beside the address, then made for an organization and followed on its own page; axe-clean",
     async () => {
       await guild();
       const home = await b.get("/");
       expect(
-        home.html.includes('href="/new/import"'),
-        "no Copy a project from GitHub in the + menu",
+        !home.html.includes('href="/new/import"'),
+        "a way to the form, which 76 keeps without one",
       );
       const form = await b.get("/new/import");
       expect(

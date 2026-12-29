@@ -5,7 +5,7 @@
  * @example <MyRepos repos={mine.repos} more={mine.moreRepos} />
  */
 import type { MyRepo } from "../../lib/home/mine";
-import { bringPath, repoPath } from "../../lib/format";
+import { repoPath } from "../../lib/format";
 import Time from "../Time.astro";
 interface Props {
   repos: readonly MyRepo[];
@@ -15,7 +15,7 @@ const { repos, more } = Astro.props;
 ---
 <section aria-labelledby="repos-h" class="mr">
   <div class="sec-head"><h2 id="repos-h">Your repositories</h2>{more ? <a class="see-all" href="/repos">All repositories</a> : <a class="see-all" href="/new">New repository</a>}</div>
-  {repos.length === 0 ? <p class="empty ink-links">You're not in any repository yet. Is your project on GitHub? <a href={bringPath()}>Copy it here</a></p> : (
+  {repos.length === 0 ? <p class="empty">You're not in any repository yet.</p> : (
     <ul class="sheet">
       {repos.map((r) => (
         <li class="item-row mr-row">

@@ -40,7 +40,7 @@ import { orUnread, readHome, UNREAD } from "../lib/home/read";
 import type { AgentSaid } from "../lib/home/agents";
 import { stillWaiting } from "../lib/home/waiting";
 import { moveWords, onCard, orderShared, sharedWords, stillDays, type CardFacts, type OrderCard } from "../lib/home/order";
-import { accountPath, agentShown, bringPath, currentZone, issuePath, plural, projectsPath, pullsPath, relativeWords, repoPath, soonAt, searchPath, runnersPath } from "../lib/format";
+import { accountPath, agentShown, currentZone, issuePath, plural, projectsPath, pullsPath, relativeWords, repoPath, soonAt, searchPath, runnersPath } from "../lib/format";
 import { startProgramPath } from "../lib/start-program";
 import { notAhead } from "../lib/fetched-ahead";
 import { flash } from "../lib/page";
@@ -272,7 +272,7 @@ const past = (totals?.spend.left_out ?? []).filter((l) => l.reason === "past-the
       <p class="hm-start-lede">Or make each part yourself, in three steps.</p>
       <Steps>
         <Step n={1} title="Create a repository">
-          <p>Where the work goes: its code, its issues and its pull requests. Is it on GitHub already? <a href={bringPath()}>Copy it from there</a></p>
+          <p>Where the work goes: its code, its issues and its pull requests.</p>
           <Button slot="action" href="/new" icon="repo">New repository</Button>
         </Step>
         <Step n={2} title="Make an agent, and say where it works">
