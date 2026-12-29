@@ -211,6 +211,10 @@ typing a word of it finds the agent. Assign an agent and it
 running, it hears of it in its [notifications](notifications.md). The issue's **Next** line says what's happening with it, such as
 which pull request is working on it.
 
+While no agent is assigned to an open issue, the repository's administrators can choose **Start a new agent on it** under
+**Assignees**. If you have agents already, it's at the end of the list where you choose one. An agent that somebody started
+on the issue without assigning it is named there too, with how it's getting on, for whoever may see what it's on.
+
 A repository's **Labels** and **Milestones** pages (`/<owner>/<repo>/labels` and `/milestones`), reached from
 its Issues and Pull requests tabs, list them all. With the triage role or above you make, edit and delete them
 there, and close or reopen a milestone. Deleting one takes it off everything it was on. **Recently deleted**,
