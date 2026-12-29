@@ -140,6 +140,8 @@ its owners see:
   loses that role there at once. Before somebody is taken off a team, the question
   says which repositories the team gives them, naming up to five. Once they're off it, the page links an owner to those, to see
   whether something else still lets them in.
+  Teams don't nest: no team gets access from another. To give several teams the same repository, give each its own role on it.
+  The repository's access page shows them all.
 - **Settings › Member privileges › Base permissions:** what every member gets on every repository.
   Teams and direct access add to it, and never take it away. Lowering it asks first. When it goes to
   **No access**, the question names the members who have nothing else, who lose every repository that isn't public, and says which

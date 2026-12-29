@@ -950,6 +950,7 @@ const SIGN_IN_INFO = {
   providers: [{ id: "github", name: "GitHub" }],
   claimOpen: false,
   machines: false,
+  runner: null,
   plans: null,
   billing: false,
 } satisfies Service.SignInInfo;

@@ -14,5 +14,6 @@ requests, whether a person or an agent writes them.
 
 If it's only a made-up key in an example, choose **It isn't a real key, send it**. A githost token can't be let through that way, and githost ends one that you wrote.
 
-githost knows keys by their form, and not every service's. Netlify's and Vercel's aren't among them, and it doesn't look in release
-notes, Projects or messages to an agent.
+githost knows keys by their form, and not every service's. Netlify's and Vercel's aren't among them, and it doesn't look in messages to an agent.
+
+Since December 29, it [looks in more places](/changelog#2026-12-29-a-key-is-stopped-in-more-places), such as a release's notes and a Project's text.
