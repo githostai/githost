@@ -1316,6 +1316,45 @@ const MAX_JOBS: usize = 16;
 
 /// The version last switched to (`read_versions`), in the runner's home.
 const UPGRADED_TO: &str = "upgraded-to";
+/// The last update its person asked for on its page (`Runner::update`), in the runner's home: the version that
+/// goes on after it says how it went.
+const LAST_UPDATE: &str = "last-update.json";
+/// How long after an update that failed another is tried, however often it's asked for.
+const UPDATE_AGAIN: Duration = Duration::from_secs(5 * 60);
+
+/// The last update asked for on a computer's page: from which version, and to which or why not.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+struct LastUpdate {
+    /// When it ended, in milliseconds.
+    at: i64,
+    from: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    to: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    failed: Option<String>,
+}
+
+/// Whether an update asked for now is tried: one at a time, and not soon after one that failed.
+#[derive(Default)]
+struct Updating {
+    now: bool,
+    not_before: Option<Instant>,
+}
+
+impl Updating {
+    fn begin(&mut self, at: Instant) -> bool {
+        if self.now || self.not_before.is_some_and(|t| at < t) {
+            return false;
+        }
+        self.now = true;
+        true
+    }
+
+    fn end(&mut self, failed: bool, at: Instant) {
+        self.now = false;
+        self.not_before = failed.then(|| at + UPDATE_AGAIN);
+    }
+}
 /// How long a stop gives workflow jobs, cancelled, to end and say so: within the seconds launchd
 /// and systemd give githostd before they kill it.
 const WORKFLOWS_STOP: Duration = Duration::from_secs(8);
@@ -1330,6 +1369,9 @@ pub struct Versions {
     pub installed: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub claude: Option<String>,
+    /// It can update itself when its person asks (update.rs): an install script put it here.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub updates: bool,
 }
 
 impl Versions {
@@ -1338,6 +1380,7 @@ impl Versions {
             running: crate::util::version().to_string(),
             installed: None,
             claude: None,
+            updates: false,
         }
     }
 }
@@ -1462,6 +1505,7 @@ pub struct Runner {
     /// Another version is installed where this program was run from: the loop ends as soon as no job
     /// is in flight, and `main` runs that one in its place (`switch_to`).
     switching: Mutex<Option<PathBuf>>,
+    updating: Mutex<Updating>,
     git_http: ureq::Agent,
     last_report: Mutex<i64>,
     /// Held while answers are given, so the loop never asks for a job past one on its way.
@@ -3358,6 +3402,7 @@ impl Runner {
             removed: AtomicBool::new(false),
             versions: Mutex::new((Versions::running(), 0)),
             switching: Mutex::new(None),
+            updating: Mutex::default(),
             git_http,
             last_report: Mutex::new(0),
             answering: Mutex::new(()),
@@ -7245,6 +7290,7 @@ impl Runner {
         let versions = Versions {
             installed: installed.clone(),
             claude,
+            updates: ours && crate::update::ours(&self.exe, &crate::util::person_home()).is_some(),
             ..Versions::running()
         };
         self.versions.lock().unwrap().0 = versions.clone();
@@ -7274,6 +7320,48 @@ impl Runner {
             json!({ "upgraded": { "running": versions.running, "installed": to, "at": self.exe } }),
         );
         *s = Some(self.exe.clone());
+    }
+
+    /// Its person pressed Update now on its page: put the newest version where this one was run from, which is then
+    /// switched to as any installed there is (`read_versions`), and say how it went.
+    fn update(&self) {
+        let lock = || self.updating.lock().unwrap_or_else(PoisonError::into_inner);
+        if self.cfg.container.is_some() || !lock().begin(Instant::now()) {
+            return;
+        }
+        let from = program_version(&self.exe).unwrap_or_else(|| Versions::running().running);
+        let done = crate::update::update(
+            &crate::update::GitHub::new(),
+            &self.exe,
+            &crate::util::person_home(),
+            &from,
+            program_version,
+        );
+        lock().end(done.is_err(), Instant::now());
+        let last = LastUpdate {
+            at: now() * 1000,
+            from,
+            to: done.as_ref().ok().cloned(),
+            failed: done.err(),
+        };
+        record(&self.home, json!({ "update": last }));
+        if let Err(e) = crate::util::write_private(
+            &self.home.join(LAST_UPDATE),
+            json!(last).to_string().as_bytes(),
+        ) {
+            record(
+                &self.home,
+                json!({ "warning": format!("{LAST_UPDATE}: {e}") }),
+            );
+        }
+        self.versions.lock().unwrap().1 = 0;
+        self.read_versions();
+        let _ = self.report();
+    }
+
+    fn last_update(&self) -> Option<LastUpdate> {
+        let said = std::fs::read(self.home.join(LAST_UPDATE)).ok()?;
+        serde_json::from_slice(&said).ok()
     }
 
     /// Whether the session, quiet for `quiet` seconds, stays up for an app its agent left listening, so that
@@ -12635,6 +12723,9 @@ impl Runner {
         if self.tells_sign_in() {
             said["claude_signed_in"] = json!(signed_in);
         }
+        if let Some(last) = self.last_update() {
+            said["update"] = json!(last);
+        }
         if let Some(setup) = self.own.as_ref().and_then(|o| o.setup()) {
             said["setup"] = json!(setup);
             // Its record says which image its repository asked for; only this machine knows it wasn't there.
@@ -12707,7 +12798,7 @@ impl Runner {
         self.say_disk(&mut body);
         // Not in `said`: a job starting or ending is no reason of its own to report.
         body["workflows"]["running"] = json!(self.workflows.here());
-        for k in ["claude_signed_in", "setup"] {
+        for k in ["claude_signed_in", "setup", "update"] {
             if let Some(v) = said.get(k) {
                 body[k] = v.clone();
             }
@@ -14156,6 +14247,11 @@ impl Runner {
                     }));
                 }
             }
+            if channel.as_ref().is_some_and(|ch| ch.update_asked()) {
+                let me = self.clone();
+                // Not one of the jobs: a stop doesn't wait for a download, and until its last step nothing has changed.
+                std::thread::spawn(move || me.update());
+            }
             jobs.retain(|j| !j.is_finished());
             // Upgraded where it was run from: it goes between jobs, its sessions running on, and the
             // new version adopts them as any restart does. A workflow job has no such way to go on,
@@ -14969,6 +15065,18 @@ fn file_of(path: &Path) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_update_is_tried_one_at_a_time_and_not_again_soon_after_one_that_failed() {
+        let (mut u, at) = (Updating::default(), Instant::now());
+        assert!(u.begin(at));
+        assert!(!u.begin(at));
+        u.end(true, at);
+        assert!(!u.begin(at + UPDATE_AGAIN - Duration::from_secs(1)));
+        assert!(u.begin(at + UPDATE_AGAIN));
+        u.end(false, at + UPDATE_AGAIN);
+        assert!(u.begin(at + UPDATE_AGAIN));
+    }
 
     #[test]
     fn what_was_said_of_a_waiting_clone_stands_until_a_try_looks_at_it() {

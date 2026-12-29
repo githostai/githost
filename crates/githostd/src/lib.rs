@@ -85,6 +85,7 @@ pub mod tunnel_sshd;
 pub mod uninstall;
 pub mod unpushed;
 pub mod unsaved;
+pub mod update;
 pub mod util;
 pub mod watch;
 pub mod web_door;
