@@ -10,9 +10,26 @@ Most of what you know carries over: git, pull requests, reviews, branch protecti
 REST API. This page says how to bring a repository, what works as it does there, and what works
 differently.
 
-## Bring a repository
+## Bring a project
 
-Make an empty repository on githost (**New repository**), then push your branches and tags to it from
+From a phone or a computer, with nothing installed: choose **+**, then **Copy a project from GitHub**, and give its address. A public
+project needs no more than that. githost makes the repository, private unless you choose otherwise, and brings the code with every
+branch and tag, then its issues, pull requests and releases.
+
+- **You can close the page.** You get a notification when the copy is done, or if it stops, with why. The page itself says how far it is.
+- **The code comes whole or not at all.** Until all of it has arrived and been checked, the repository has none of it.
+- **When it's done, the page says what came and what's only on GitHub,** such as the wiki, discussions and files kept in Git LFS.
+  Read that before you delete anything there.
+- **From then on there are two projects.** What's pushed or written on GitHub afterward doesn't come here, so work in one of them.
+  If it puts a website online, [read what happens to that](#if-it-puts-a-website-online).
+- **A private project needs a GitHub token,** which the form tells you how to make. githost keeps it sealed while it copies, and
+  deletes it when the copy ends or stops.
+
+What comes of the issues, pull requests and releases, and how, is [below](#its-issues-pull-requests-and-releases).
+
+### With git, from a computer
+
+Do it this way for a project that keeps files in Git LFS, or one that isn't on github.com. Make an empty repository on githost (**New repository**), then push your branches and tags to it from
 a clone that has them all:
 
 ```sh
@@ -51,9 +68,9 @@ curl -s -X PATCH -H "Authorization: Bearer $TOKEN" \
 
 ### Its issues, pull requests and releases
 
-Bring them once the repository and its branches are here, and before anyone opens one in it: **Settings**, then
-**Copy from GitHub**. Its administrators name the repository on GitHub, and githost copies its issues,
-pull requests and releases, with their reviews, comments, labels and milestones.
+They come with a project you copy from GitHub. For a repository you pushed yourself, bring them once its branches are here, and
+before anyone opens an issue or pull request in it: **Settings**, then **Copy from GitHub**. Its administrators name the repository
+on GitHub, and githost copies its issues, pull requests and releases, with their reviews, comments, labels and milestones.
 
 - **Numbers stay the same,** so `#12` in a commit message still means what it did. That's why it takes a
   repository with no issues, pull requests or milestones of its own. You can open new ones while it
@@ -61,7 +78,7 @@ pull requests and releases, with their reviews, comments, labels and milestones.
 - **Who wrote what, and when, reads as it did.** People are named as "octocat on GitHub", and an `@name`
   in what they wrote leads to GitHub. githost never matches them to an account here, even one with the
   same name.
-- **Nobody is notified,** no agent wakes, and no workflow or webhook runs.
+- **Nobody is notified** but whoever began it, once it's done or if it stops. No agent wakes, and no workflow or webhook runs.
 - **Merged and closed pull requests** come with what was said on them, who merged or closed them, and the
   lines each comment was about. Their commits don't come with them, so they have no diff here and can't be
   reopened. The page links to the diff on GitHub.
@@ -70,7 +87,7 @@ pull requests and releases, with their reviews, comments, labels and milestones.
   has to finish them. None is ever shown as closed.
 - **Its description, website and topics** come where the repository here has none.
 - **Releases** come with their notes, authors and dates, and the one GitHub calls the latest is the latest here.
-  Push the repository's tags too, since a copy makes none. Files attached to a release stay on GitHub, and
+  If you pushed the repository yourself, push its tags too. Files attached to a release stay on GitHub, and
   the release's page links to them there. They go if the repository on GitHub does, so add the ones you want to keep
   to the release here. Drafts don't come.
 - **Approvals given on GitHub are shown, and don't count** toward a merge here. The copy doesn't know which

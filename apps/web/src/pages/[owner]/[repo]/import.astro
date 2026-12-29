@@ -122,7 +122,7 @@ const has = (found.view.openIssues ?? 0) > 0;
               <section aria-labelledby="gi-give">
                 <h2 id="gi-give">Put an agent on an issue</h2>
                 <ul class="set-sheet gi-list gi-open">
-                  {give.map((i) => <li class="gi-give"><a href={`${repoIssuesPath(name)}/${String(i.number)}`}>{i.title} <span class="muted">#{i.number}</span></a><Button size="sm" href={newAgent(i.number)} aria-label={`Give #${String(i.number)} to an agent`}>Give to an agent</Button></li>)}
+                  {give.map((i) => <li class="gi-give"><a href={`${repoIssuesPath(name)}/${String(i.number)}`}>{i.title} <span class="muted">#{i.number}</span></a><span class="gi-act"><Button size="sm" href={newAgent(i.number)} aria-label={`Give #${String(i.number)} to an agent`}>Give to an agent</Button></span></li>)}
                   <li><a href={repoIssuesPath(name)}>All its issues</a></li>
                 </ul>
               </section>
@@ -196,7 +196,7 @@ const has = (found.view.openIssues ?? 0) > 0;
           <section aria-labelledby="gi-two">
             <h2 id="gi-two">From now on there are two</h2>
             <div class="set-sheet"><div class="set-body">
-              <p class="gi-p">What's pushed or written on GitHub after <Time at={code?.here?.listedAt ?? copied.startedAt} /> doesn't come here, and nothing here changes GitHub. So work in one of them, and tell whoever works on it with you.</p>
+              <p class="gi-p">What's pushed or written on GitHub after <Time at={code?.here?.listedAt ?? copied.startedAt} /> doesn't come here{site?.mirrored === true ? ". Each change here is passed on to GitHub, so work here," : ", and nothing here changes GitHub. So work in one of them,"} and tell whoever works on it with you.</p>
               {code !== undefined && <p class="gi-p">No copy brings a project's secrets, branch rules, wiki, discussions, Projects, packages or past workflow runs. Look for what you need of those before you delete anything on GitHub.</p>}
             </div></div>
           </section>
@@ -242,7 +242,7 @@ const has = (found.view.openIssues ?? 0) > 0;
   .gi-list > :is(div + div, li + li) { border-top: 1px solid var(--border-muted); }
   .gi-give { display: flex; align-items: center; justify-content: space-between; gap: var(--space-parts); }
   .gi-give > a { min-width: 0; overflow-wrap: anywhere; }
-  .gi-give > :global(.btn) { flex: none; } /* global: Button's root, which this page places in a row */
+  .gi-act { flex: none; }
   .gi-list dt { font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
   .gi-list dd { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
 </style>

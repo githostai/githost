@@ -6,7 +6,8 @@
 // - **Numbers stay the same,** so it begins only where nothing has one. From then on whatever is opened
 //   here is numbered after GitHub's newest, and its pull requests' numbers are kept for them.
 // - **Quiet:** issues-copied.ts writes the rows, and records no event. The owner's lists and search are told
-//   as it ends or stops (ReplicationOps.retell), which nobody is notified of.
+//   as it ends or stops (ReplicationOps.retell), which nobody is notified of. Only whoever began it hears that it
+//   ended, in one line (tellEnded).
 // - **A page is written with the place it leads to, in one transaction,** and only from the place it was read
 //   at. So a step that dies, or runs twice, brings nothing twice and counts nothing twice.
 // - **It answers to someone:** each step asks whether whoever began it still administers the repository. If
@@ -30,6 +31,8 @@ import * as AuditActs from "../audit/audit-acts.ts";
 import * as IssuesCopied from "../issues/issues-copied.ts";
 import * as MergeOps from "../merge/merge-ops.ts";
 import * as MirrorSql from "../mirror/mirror-sql.ts";
+import * as AccountNotice from "../notify/account-notice.ts";
+import * as Notify from "../notify/notify.ts";
 import * as PullsCopied from "../pulls/pulls-copied.ts";
 import * as ReleasesCopied from "../releases/releases-copied.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
@@ -338,8 +341,67 @@ function end(
   run: string,
   why: GithubImport.Stopped | null,
 ): void {
-  if (GithubImportSql.end(context.sql, run, why, Date.now()))
-    ReplicationOps.retell(context);
+  const now = Date.now();
+  if (!GithubImportSql.end(context.sql, run, why, now)) return;
+  ReplicationOps.retell(context);
+  if (why !== "asked") tellEnded(context, why, now);
+}
+
+/** Why it stopped, to end a notice's line; its page says it whole, and what to do. */
+const BRIEFLY: Readonly<
+  Record<Exclude<GithubImport.Stopped, "asked">, string>
+> = {
+  token: "GitHub stopped accepting the token",
+  forbidden: "GitHub refused to show it",
+  "not-found": "GitHub no longer shows it",
+  gone: "its issues were turned off on GitHub",
+  "too-large": "a page of it is larger than githost reads at once",
+  unreadable: "GitHub gave an answer that githost couldn't read",
+  trouble: "GitHub had trouble answering for several hours",
+  access: "you no longer administer the repository here",
+  full: "it takes all the room a copy may use",
+  "code-too-large": "its code is larger than githost can open",
+  "no-room": "there's no storage left for it",
+  "too-long": "its code took longer to arrive than githost waits",
+  "code-refused": "something in its code can't be taken here",
+};
+
+/**
+ * Whoever began it, or last had it go on, hears that it ended: they may have closed its page long ago. One line a
+ * copy, which its latest end replaces. It leads to the page that says what came and what didn't. In end's transaction.
+ */
+function tellEnded(
+  context: Repo.Context,
+  why: Exclude<GithubImport.Stopped, "asked"> | null,
+  now: number,
+): void {
+  const { sql, entity } = context;
+  const row = GithubImportSql.select(sql);
+  const by = row === undefined ? null : ActsSql.select(sql, row.act).accountId;
+  if (row === undefined || by === null) return;
+  const repoId = String(entity.repoId);
+  const delivery = AccountNotice.delivery(
+    {
+      event: `github-import-ended:r${repoId}.${row.run}`,
+      id: `github-import:r${repoId}`,
+      title:
+        why === null
+          ? `The copy of ${row.repository} from GitHub is done. See what came, and what's only on GitHub`
+          : `The copy of ${row.repository} from GitHub stopped partway: ${BRIEFLY[why]}`,
+      repo: {
+        repoId: entity.repoId,
+        tenantId: entity.tenantId,
+        visibility: entity.visibility,
+      },
+      url: `/repos/${repoId}/import`,
+    },
+    now,
+  );
+  ReplicationOps.inboxOutbox(context, entity, now).put(Notify.inboxDest(by), {
+    type: "inbox/delivery",
+    at: now,
+    delivery,
+  });
 }
 
 /** Someone stops it. What came stays, and it can go on later. */
@@ -587,6 +649,47 @@ function describe(
     context.entity = RepoSql.update(sql, entity, edit, now);
 }
 
+/**
+ * What the project has on GitHub that no copy brings, as far as the first page of `list` finds out: whether it has
+ * discussions and a wiki with labels, its protected branches with issues, and the wiki's pages with comments. One
+ * call at most, on lists that ask nothing else beside their first page.
+ */
+async function findOnlyThere(
+  list: GithubRead.List,
+  asking: {
+    readonly row: GithubImportSql.Row;
+    readonly repository: GithubRead.Repository;
+    readonly token: string | null;
+    readonly send: GithubRead.Send;
+    readonly probe: GithubRead.Send;
+    readonly about: GithubRead.About | undefined;
+  },
+): Promise<GithubImport.OnlyThere | undefined> {
+  const { row, repository, token, send, probe, about } = asking;
+  if (list === "labels")
+    return {
+      discussions: about?.hasDiscussions,
+      wiki: about?.hasWiki === true ? "unsure" : about?.hasWiki,
+    };
+  if (list === "issues")
+    return {
+      protectedBranches: await GithubRead.readProtected(
+        send,
+        repository,
+        token,
+        Date.now(),
+      ),
+    };
+  const known =
+    row.onlyThere === null
+      ? undefined
+      : (JSON.parse(row.onlyThere) as GithubImport.OnlyThere);
+  // A private one's would take the token to github.com: it stays unsure.
+  if (list !== "comments" || known?.wiki !== "unsure" || row.therePrivate !== 0)
+    return undefined;
+  return { wiki: await GithubRead.readWiki(probe, repository) };
+}
+
 /** One list's page, asked for and written with the place it leads to. */
 async function page<L extends GithubRead.List>(
   context: Repo.Context,
@@ -594,6 +697,7 @@ async function page<L extends GithubRead.List>(
   list: L,
   token: string | null,
   send: GithubRead.Send,
+  probe: GithubRead.Send,
 ): Promise<void> {
   const repository = GithubRead.repositoryOf(row.repository);
   if (repository === undefined) throw new Error("not a repository's name");
@@ -627,10 +731,14 @@ async function page<L extends GithubRead.List>(
       ? await GithubRead.readAbout(send, repository, token, Date.now())
       : undefined;
   // With the next list's first page, so that no step asks GitHub more than twice.
-  const seesSite =
-    list === "milestones" && row.next === null && read.kind === "page";
+  const isFirst = row.next === null && read.kind === "page";
+  const seesSite = list === "milestones" && isFirst;
   const site = seesSite
     ? await GithubRead.readSite(send, repository, token, Date.now())
+    : undefined;
+  // What a copy never brings, found out the same way: a question beside a list's first page.
+  const onlyThere = isFirst
+    ? await findOnlyThere(list, { row, repository, token, send, probe, about })
     : undefined;
   storage.transactionSync(() => {
     const now = Date.now();
@@ -666,6 +774,8 @@ async function page<L extends GithubRead.List>(
       GithubImportSql.setPrivate(sql, about.private);
     }
     if (seesSite) GithubImportSql.setSite(sql, site);
+    if (onlyThere !== undefined)
+      GithubImportSql.addOnlyThere(sql, row.run, onlyThere);
     if (latest?.kind === "latest" && latest.tag !== undefined)
       ReleasesCopied.markLatest(sql, latest.tag);
     // A pull request's reviews are read; the next one's follow.
@@ -735,7 +845,14 @@ async function step(
           TOKEN_USE,
         );
   if (row.token !== null && token === null) return stopFor("token");
-  await page(context, row, row.list, token, send ?? sendFor(context, token));
+  await page(
+    context,
+    row,
+    row.list,
+    token,
+    send ?? sendFor(context, token),
+    send ?? ((url, init) => fetch(url, init)),
+  );
 }
 
 export type { GithubImportStepMessage as StepMessage };
