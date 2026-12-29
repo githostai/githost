@@ -58,6 +58,10 @@ git's client here: the engine asks GitHub for every branch and tag, and takes th
   the job until the copy's next step lands it: in one transaction the branches and tags are written and the pack is listed, only
   while the repository has neither. Every other end makes the key garbage and lets the held room go, so a try leaves nothing for the
   next one to trip over.
+- **How far it is, only the machine knows.** What the repository keeps goes on saying "asking" until the code is
+  here. `GET /github-import` asks the machine, and the copy's page and the repository's front page ask that while the
+  code comes (`codeNow` in `apps/web/src/lib/repo/github-import.ts`). With no answer they say only that the code is on its way:
+  "Nothing new" is the machine's to say ([#1180](https://githost.ai/githost/githost/issues/1180)). `scripts/walk-code-share.ts` watches it with a real fetch.
 - **The Container reaches two addresses,** the project's `info/refs` and `git-upload-pack`, through a door
   (`apps/engine/src/github-door.ts`). The door builds the address from what the repository answers, never from what the Container
   asked for, and it asks the repository again before each call, so a stop or a lost role ends the next one. It follows no redirect.
