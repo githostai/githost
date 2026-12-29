@@ -45,6 +45,17 @@ void test("says whose move it is", () => {
   );
 });
 
+void test("a start somebody called off is put aside, and one that failed isn't (githost#1156)", () => {
+  assert.equal(
+    cameOf(stands({ is: "didnt-start", cause: "called-off" }), "mara", null),
+    CAME.calledOff,
+  );
+  assert.equal(
+    cameOf(stands({ is: "didnt-start" }), "mara", null),
+    CAME.unstarted,
+  );
+});
+
 void test("at rest since before it was asked, it hasn't begun", () => {
   const resting = stands({ is: "resting", since: 5 });
   assert.equal(cameOf(resting, "mara", 9), CAME.unbegun);
