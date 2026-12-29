@@ -3,7 +3,10 @@
 // contract does (201, then 409 `constructed`) and keeps every request it was sent, in order, for
 // the test to read (sentTo). It decides nothing else: what repo does with a request is repo's suite.
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
+import type { Route } from "@githost/lib/route-table";
+import { OBJECT_ROUTES, SERVICE_ROUTES } from "../../../repo/src/routes.ts";
 import type { Env } from "../../src/cloudflare.ts";
+import { refusalOf } from "./judged.ts";
 
 export { AccountDomain } from "../../src/account/account-domain.ts";
 export { LimitDomain } from "../../src/limit/limit-domain.ts";
@@ -906,13 +909,40 @@ class FakeRepoService extends WorkerEntrypoint<Env> {
   }
 }
 
+/** `Fake`, behind the guard of repo's object that it stands in for. */
+function guarded(
+  Fake: new (ctx: DurableObjectState, env: Env) => FakeRepoDomainBase,
+  domain: string,
+): new (ctx: DurableObjectState, env: Env) => FakeRepoDomainBase {
+  const own = OBJECT_ROUTES[domain];
+  if (own === undefined) throw new Error("repo has no routes for " + domain);
+  return class extends Fake {
+    override async fetch(request: Request): Promise<Response> {
+      // RepoService's calls are kept by the RepoDomain named "service".
+      const routes: readonly Route[] =
+        this.ctx.id.name === "service" ? SERVICE_ROUTES : own;
+      return (
+        (await refusalOf(request, routes, this.env)) ??
+        (await super.fetch(request))
+      );
+    }
+  };
+}
+
+const GuardedInbox = guarded(FakeInboxDomain, "InboxDomain");
+const GuardedKeys = guarded(FakeKeysDomain, "KeysDomain");
+const GuardedProject = guarded(FakeProjectDomain, "ProjectDomain");
+const GuardedRepo = guarded(FakeRepoDomain, "RepoDomain");
+const GuardedRunnerQueue = guarded(FakeRunnerQueueDomain, "RunnerQueueDomain");
+const GuardedTenant = guarded(FakeTenantDomain, "TenantDomain");
+
 export type { Answer, Sent };
 export {
   FakeRepoService,
-  FakeInboxDomain,
-  FakeKeysDomain,
-  FakeProjectDomain,
-  FakeRepoDomain,
-  FakeRunnerQueueDomain,
-  FakeTenantDomain,
+  GuardedInbox as FakeInboxDomain,
+  GuardedKeys as FakeKeysDomain,
+  GuardedProject as FakeProjectDomain,
+  GuardedRepo as FakeRepoDomain,
+  GuardedRunnerQueue as FakeRunnerQueueDomain,
+  GuardedTenant as FakeTenantDomain,
 };
