@@ -7206,6 +7206,106 @@ describe("the supervisor tools", () => {
       ).toBe(true);
   });
 
+  it("timeline gives one agent's goals in words, a long brief's start, and reads it whole by its place (githost#581)", async () => {
+    const at0 = Date.UTC(2026, 11, 5);
+    const body = "Read the tide tables first. ".repeat(100);
+    const page: Tenant.Timeline.Page = {
+      events: [
+        {
+          id: "a9",
+          at: at0,
+          agentId: SCOUT,
+          kind: "act",
+          act: "x1",
+          what: "goal",
+          by: { kind: "user", id: PERSON.id, owner: null, chain: [] },
+          admin: false,
+          session: null,
+          why: null,
+          before: { version: 1, state: "done" },
+          after: { version: 2, state: "working" },
+        },
+      ],
+      next: null,
+      retainedSince: 0,
+      unheard: 0,
+      latest: null,
+      made: [],
+    };
+    const world = (status = 200) =>
+      fakeWorld({
+        account: (s) =>
+          s.path.startsWith("/goal/history")
+            ? status === 200
+              ? {
+                  status,
+                  body: {
+                    acts: [
+                      {
+                        seq: 4,
+                        kind: "set",
+                        at: at0,
+                        by: PERSON.id,
+                        version: 2,
+                        goal: {
+                          sentence: "The tide tables load",
+                          body,
+                          issue: { repository: "mona/kiosk", number: 7 },
+                        },
+                      },
+                    ],
+                    newest: true,
+                    next: null,
+                  } satisfies Goal.History,
+                }
+              : { status, body: { error: { type: "x", message: "x" } } }
+            : accountAnswer(s),
+        reads: answerFor,
+        tenant: (s) =>
+          s.path.startsWith("/timeline?")
+            ? { status: 200, body: page }
+            : tenantAnswer(s),
+      });
+    const ask = async (
+      w: ReturnType<typeof world>,
+      args: Record<string, unknown>,
+    ) =>
+      at(
+        (await callTool(w, w.accounts.person.token, "timeline", args)).body,
+        "result",
+        "structuredContent",
+      );
+    const w = world();
+    const one = await ask(w, { agent: "scout" });
+    expect(at(one, "events", 0, "goal")).toEqual({
+      place: 4,
+      sentence: "The tide tables load",
+      issue: "mona/kiosk#7",
+      brief: body.slice(0, 1_500) + "…",
+      brief_cut: body.length,
+    });
+    expect(await ask(w, { agent: "scout", open: 4 })).toMatchObject({
+      by: "mona",
+      goal: { place: 4, brief: body },
+    });
+    expect(w.repoCalls().map((c) => c.path)).toContain(
+      "/goal/history?before=5&limit=1",
+    );
+    // Not the reader's: the act as it is, and nothing said of it. Unread: said.
+    const refused = await ask(world(404), { agent: "scout" });
+    expect(at(refused, "events", 0)).toMatchObject({ what: "goal" });
+    expect(JSON.stringify(refused)).not.toMatch(/"goal":|goals_unread/);
+    expect(await ask(world(503), { agent: "scout" })).toHaveProperty(
+      "goals_unread",
+    );
+    // Many agents' together asks none of them: a call for each would grow with the team.
+    const tree = world();
+    await ask(tree, {});
+    expect(
+      tree.repoCalls().some((c) => c.path.startsWith("/goal/history")),
+    ).toBe(false);
+  });
+
   it("agent answers how it's getting on in one call: what it last said, and its pull requests with whose move each is (githost#583)", async () => {
     const w = fakeWorld({
       account: accountAnswer,

@@ -1152,8 +1152,9 @@ When you come back to an agent, its timeline is one list, newest first, of what 
 every message it sent or received, what it pushed, each session started, waiting on a limit, failed
 or ended, and what was done to it: when it was made, given
 a goal, stopped, funded, handed to someone else or retired, and by whom. A lead's agents, or
-all of your organization's, read as one list. Whoever answers for the agent reads it. The other end
-of a conversation reads only that conversation. Over the API: `GET /api/v3/users/<agent>/timeline`
+all of your organization's, read as one list. Whoever answers for the agent reads its timeline. The other end
+of a conversation reads only that conversation. One agent's timeline also has the words of each goal it was given,
+and its brief, for whoever may read the agent's goal. Over the API: `GET /api/v3/users/<agent>/timeline`
 and `GET /api/v3/users/<login>/timeline/agents` ([Statuses](../api/statuses.md#get-apiv3usersagenttimeline)).
 
 ## Revoke, restore, retire

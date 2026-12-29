@@ -5492,6 +5492,31 @@ const CASES: readonly Case[] = [
             after: { at: Date.UTC(2026, 11, 3) - 1, by: 1, rank: 0 },
           },
           {
+            id: "a2",
+            at: "2026-12-02T00:00:00.000Z",
+            agent: "mona/scout",
+            kind: "act",
+            act: "act-0",
+            what: "goal",
+            by: { login: "acceptance", type: "User" },
+            admin: false,
+            session: null,
+            why: null,
+            before: null,
+            after: { version: 1, state: "working" },
+            // One agent's has the words; several agents' together, the act alone.
+            ...(path.includes("agents")
+              ? {}
+              : {
+                  goal: {
+                    id: 2,
+                    sentence: "The carriers are moved",
+                    body: "Start with the pin.",
+                    issue: { repository: "acceptance/pin", number: 3 },
+                  },
+                }),
+          },
+          {
             id: "n4",
             at: "2026-12-02T23:59:59.998Z",
             agent: "mona/scout",
