@@ -7,13 +7,14 @@
 //
 // `--only <login>` asks that one account, to look at what it did before the rest are asked.
 //
-// Asking an account twice is harmless, so a round that stopped is run again from the start. One at a time, so nothing it
-// asks grows with the instance.
+// One at a time, and it stops at the first account that hangs or that githost fails to answer for, without asking again:
+// that may be a sign of something wrong, which the next ones would add to. Once somebody has looked, it's run again from
+// the start, since asking an account twice changes nothing. A deleted organization isn't listed, so none is started: its
+// own object tells the directory if it's restored.
 //
 // It prints counts and ids, never a login. `answered`: its object started, and tells the directory within moments, on
-// its own queue, which tries again until the directory has it. `no_answer`: any other answer, by status and id. A 404 is
-// an account whose object was never made, which blocks nobody. Anything else has to answer before the round is over, and
-// the script exits 1.
+// its own queue, which tries again until the directory has it. `never_made`: a 404, an account with no object, which
+// blocks nobody. Stopped, it exits 1, with the account it was asking (`stopped_at`) and the last one that answered.
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { env } from "./env.ts";
@@ -36,16 +37,14 @@ const token = need("GITHOST_TOKEN");
 const { values } = parseArgs({ options: { only: { type: "string" } } });
 const only = values.only?.toLowerCase();
 
-/** A GET, tried again while githost is busy or failing, as long as it says to wait. */
+/** A GET, tried again only where githost says to wait. */
 async function ask(path: string): Promise<Response> {
   for (let tries = 1; ; tries++) {
     const r = await fetch(base + path, {
       headers: { authorization: `Bearer ${token}`, accept: "application/json" },
       signal: AbortSignal.timeout(HANGS_MS),
     });
-    const again =
-      r.status === 429 ? tries < TRIES : r.status >= 500 && tries < 3;
-    if (!again) return r;
+    if (r.status !== 429 || tries === TRIES) return r;
     await r.body?.cancel();
     await sleep(1000 * Number(r.headers.get("retry-after") ?? 2 ** tries));
   }
@@ -58,7 +57,10 @@ interface Listed {
 }
 
 const seen = { answered: 0, agents: 0, others: 0 };
-const silent = new Map<string, number[]>();
+const neverMade: number[] = [];
+/** The account being asked, and the last that answered. */
+let asking: number | undefined;
+let last: number | undefined;
 let over = false;
 
 try {
@@ -82,32 +84,29 @@ try {
         seen.others++;
         continue;
       }
-      // One that hangs or can't be reached is named with the rest that didn't answer, and the round goes on.
-      let said: string;
-      try {
-        const answer = await ask(
-          `/api/admin/accounts/${encodeURIComponent(name)}/refused?limit=1`,
-        );
-        await answer.body?.cancel();
-        said = String(answer.status);
-      } catch {
-        said = "none";
-      }
-      if (said === "200") seen.answered++;
-      else silent.set(said, [...(silent.get(said) ?? []), id]);
+      asking = id;
+      const answer = await ask(
+        `/api/admin/accounts/${encodeURIComponent(name)}/refused?limit=1`,
+      );
+      await answer.body?.cancel();
+      if (answer.status === 200) seen.answered++;
+      else if (answer.status === 404) neverMade.push(id);
+      else throw new Error(`githost answered ${String(answer.status)}`);
+      last = id;
+      asking = undefined;
     }
     if (page.length < PAGE) break;
   }
   // A login nobody has asked nobody.
-  if (only !== undefined && seen.answered + silent.size === 0)
+  if (only !== undefined && last === undefined)
     throw new Error("no such person or organization");
-  over = [...silent.keys()].every((status) => status === "404");
+  over = true;
 } catch (error) {
   console.error(error instanceof Error ? error.message : error);
 }
 console.log(
   JSON.stringify(
-    { ...seen, no_answer: Object.fromEntries(silent), over },
+    { ...seen, never_made: neverMade, stopped_at: asking, last, over },
     null,
     2,
   ),
