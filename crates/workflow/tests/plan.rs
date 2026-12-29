@@ -650,3 +650,26 @@ fn a_commit_that_says_so_starts_nothing() {
     // A file that can't be read isn't said to have failed.
     assert!(start_with(&files, push(), json!({"commit": {"message": "[skip ci]"}})).runs.is_empty());
 }
+
+#[test]
+fn a_job_for_github_pages_ends_before_it_starts_and_says_what_to_do() {
+    let mut r = Run::new(
+        "  build: {runs-on: ubuntu-latest, steps: [{run: x}, {uses: actions/upload-pages-artifact@v3}]}\n  deploy: {needs: build, runs-on: ubuntu-latest, steps: [{uses: Actions/deploy-pages@v4}]}\n",
+    );
+    r.github["server_url"] = json!("https://githost.test");
+    // What builds the site runs as ever.
+    assert_eq!(ready(&r.step()), ["build"]);
+    let out = r.done("build", "success", json!({}));
+    assert_eq!(ended(&out), [("deploy", "failure")]);
+    let why = out.end[0].error.clone().unwrap();
+    assert!(why.contains("githost doesn't serve websites"), "{why}");
+    assert!(why.contains("https://githost.test/docs/start/github#if-it-puts-a-website-online"), "{why}");
+
+    let one = |step: &str| ended(&Run::new(&format!("  j: {{runs-on: ubuntu-latest, steps: [{{run: x}}, {step}]}}\n")).step()).len();
+    assert_eq!(one("{uses: actions/configure-pages@v5}"), 1);
+    assert_eq!(one("{uses: actions/configure-pages@v5, if: \"github.ref == 'refs/heads/main'\"}"), 1);
+    // A step that won't run, or that only the running job can say, doesn't stop the rest of the job.
+    assert_eq!(one("{uses: actions/configure-pages@v5, if: \"github.event_name == 'release'\"}"), 0);
+    assert_eq!(one("{uses: actions/deploy-pages@v4, if: \"steps.a.outcome != 'failure'\"}"), 0);
+    assert_eq!(one("{uses: somebody/deploy-pages@v4}"), 0);
+}
