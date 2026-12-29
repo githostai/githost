@@ -11,10 +11,12 @@
 //!   or refused stores nothing, so the next one starts over with nothing to clean up.
 //! - How far it is (`Progress`) is read while it runs, by the job's id: git's own count of objects, from the pack's header,
 //!   and how many arrived.
-//! - Answer: `receive`'s, with `refs: [{ref, oid}]` as the host listed them, `head` (the branch its HEAD names) and
-//!   `listed_at`. A fetch that didn't work answers `why`, one of `Why`'s names, and `error`, a sentence.
+//! - Answer: `{stored, objects, bytes, duplicates, cut, lfs, refs: [{ref, oid, kind, peeled, workflows?}], head, listed_at}`:
+//!   the refs as the host listed them, and the branch its HEAD names. Never the commits, which `receive` lists: a long
+//!   history's would outgrow the report. A fetch that didn't work answers `why`, one of `Why`'s names, `error`, a sentence,
+//!   how far it was (`progress`), and githost's own tokens where they refused it (`tokens`, `tokens_more`).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::io::Read;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -25,13 +27,16 @@ use githost_wire::Pkt;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{Cfg, MAX_REF_UPDATES, ReceiveReq, ReceiveRes, Res};
+use super::{Cfg, MAX_REF_UPDATES, ReceiveReq, ReceiveRes, Res, TipInfo};
 
 /// Longest silence from the host. GitHub says something every few seconds while it counts and compresses.
 const SILENCE: Duration = Duration::from_secs(120);
 
 /// Longest list of refs read: names past MAX_REF_UPDATES are counted, so the refusal can say how many there are.
 const MAX_LIST: u64 = 256 << 20;
+
+/// Most bytes of names a project's branches and tags have together: they go in one report, and one row, of the Repo's.
+const MAX_NAMES: usize = 1 << 20;
 
 /// How far a fetch is, written by its thread and read by whoever asks (jobs.rs).
 #[derive(Default)]
@@ -154,6 +159,8 @@ enum Why {
     Host(String),
     /// Something in it that a push of the same would be refused for.
     Refused(String),
+    /// githost's own tokens are in it, as `Refused`: whoever hears has them revoked.
+    Tokens(super::leaked::TokensFound),
 }
 
 impl Why {
@@ -166,7 +173,7 @@ impl Why {
             Why::TooLong => "too-long",
             Why::Stopped => "stopped",
             Why::Host(_) => "host",
-            Why::Refused(_) => "refused",
+            Why::Refused(_) | Why::Tokens(_) => "refused",
         }
     }
 }
@@ -182,6 +189,7 @@ impl std::fmt::Display for Why {
             Why::Stopped => f.write_str("the fetch was stopped"),
             Why::Host(said) => write!(f, "the host didn't send it: {said}"),
             Why::Refused(what) => f.write_str(what),
+            Why::Tokens(t) => write!(f, "{t}"),
         }
     }
 }
@@ -233,9 +241,14 @@ pub(crate) fn job(cfg: &Cfg, repo: &str, body: &[u8], progress: &Arc<Progress>) 
         Err(e) => {
             eprintln!("fetch {repo} {key}: failed in {:?}, {bytes} bytes came: {}", started.elapsed(), super::chain(&*e));
             let why = e.downcast::<Why>()?;
-            let mut v = json!({"why": why.name(), "error": why.to_string(), "stored": false});
-            if let Why::TooManyRefs(n) = *why {
-                v["refs_count"] = n.into();
+            let mut v = json!({"why": why.name(), "error": why.to_string(), "stored": false, "progress": progress.told()});
+            match *why {
+                Why::TooManyRefs(n) => v["refs_count"] = n.into(),
+                Why::Tokens(t) => {
+                    v["tokens"] = serde_json::to_value(&t.found)?;
+                    v["tokens_more"] = t.more.into();
+                }
+                _ => {}
             }
             Ok(v)
         }
@@ -248,18 +261,33 @@ fn fetch(cfg: &Cfg, repo: &str, r: FetchReq, progress: &Arc<Progress>) -> Res<Va
     discover(&agent, &r.remote, &limits)?;
     let listed_at = now_ms();
     let list = ls_refs(&agent, &r.remote, &limits)?;
-    let answer = |res: &ReceiveRes| -> Res<Value> {
-        let mut v = serde_json::to_value(res)?;
-        v["refs"] = list.refs.iter().map(|(name, oid)| json!({"ref": name, "oid": oid})).collect();
-        v["head"] = json!(list.head);
-        v["listed_at"] = listed_at.into();
-        Ok(v)
+    let answer = |res: ReceiveRes| -> Res<Value> {
+        let tips: HashMap<&str, &TipInfo> = res.tips.iter().map(|t| (&*t.oid, t)).collect();
+        let mut refs = Vec::with_capacity(list.refs.len());
+        for (name, oid) in &list.refs {
+            let tip = tips.get(&**oid).ok_or("a tip wasn't looked at")?;
+            if name.starts_with("refs/heads/") && tip.kind != "commit" {
+                return Err(Why::Refused(format!("{name} isn't at a commit")).into());
+            }
+            let mut r = json!({"ref": name, "oid": oid, "kind": tip.kind, "peeled": tip.peeled});
+            if let Some(workflows) = tip.workflows {
+                r["workflows"] = workflows.into();
+            }
+            refs.push(r);
+        }
+        Ok(json!({
+            "stored": res.stored, "objects": res.objects, "bytes": res.bytes, "duplicates": res.duplicates, "cut": res.cut, "lfs": res.lfs,
+            "tokens": res.tokens, "refs": refs, "head": list.head, "listed_at": listed_at,
+        }))
     };
     // A project nobody has pushed to yet.
     if list.refs.is_empty() {
-        return answer(&ReceiveRes::default());
+        return answer(ReceiveRes::default());
     }
-    let tips: Vec<String> = list.refs.iter().map(|(_, oid)| oid.clone()).collect::<BTreeSet<_>>().into_iter().collect();
+    // The default branch's first: only the first tips are looked at for workflows.
+    let head = list.refs.iter().find(|(name, _)| Some(name) == list.head.as_ref()).map(|(_, oid)| oid.clone());
+    let others: BTreeSet<String> = list.refs.iter().map(|(_, oid)| oid.clone()).filter(|oid| Some(oid) != head.as_ref()).collect();
+    let tips: Vec<String> = head.into_iter().chain(others).collect();
     let mut pack = ask_for(&agent, &r.remote, &tips, limits)?;
     let ended = pack.ended.clone();
     let res = super::receive(
@@ -269,7 +297,7 @@ fn fetch(cfg: &Cfg, repo: &str, r: FetchReq, progress: &Arc<Progress>) -> Res<Va
         &mut pack,
     );
     match res {
-        Ok(res) => answer(&res),
+        Ok(res) => answer(res),
         // What cut the pack short, rather than what the indexer made of a pack cut short.
         Err(e) => Err(match ended.lock().unwrap_or_else(|e| e.into_inner()).take() {
             Some(why) => why.into(),
@@ -280,7 +308,11 @@ fn fetch(cfg: &Cfg, repo: &str, r: FetchReq, progress: &Arc<Progress>) -> Res<Va
 
 /// A receive's error, as `Why` where the project itself is the reason; else as it was, trouble here.
 fn refused(e: Box<dyn std::error::Error + Send + Sync>) -> Box<dyn std::error::Error + Send + Sync> {
-    if e.is::<super::leaked::TokensFound>() || e.is::<super::Missing>() {
+    let e = match e.downcast::<super::leaked::TokensFound>() {
+        Ok(t) => return Why::Tokens(*t).into(),
+        Err(e) => e,
+    };
+    if e.is::<super::Missing>() {
         return Why::Refused(e.to_string()).into();
     }
     if matches!(e.downcast_ref(), Some(super::evict::NoRoom::Never { .. })) {
@@ -381,7 +413,7 @@ fn ls_refs(agent: &ureq::Agent, remote: &str, limits: &Limits) -> Result<Listed,
     body.extend_from_slice(githost_wire::FLUSH);
     let mut lines = Lines::new(command(agent, remote, &body, limits)?.take(MAX_LIST));
     let mut listed = Listed::default();
-    let mut count = 0;
+    let (mut count, mut names) = (0, 0);
     loop {
         limits.check()?;
         let line = match lines.next().map_err(host)? {
@@ -411,6 +443,10 @@ fn ls_refs(agent: &ureq::Agent, remote: &str, limits: &Limits) -> Result<Listed,
             return Err(Why::Refused(format!("githost doesn't take a branch or tag named {name:?}")));
         }
         count += 1;
+        names += name.len();
+        if names > MAX_NAMES {
+            return Err(Why::Refused("the names of its branches and tags are longer than githost takes in together (1 MiB)".into()));
+        }
         if count <= MAX_REF_UPDATES {
             listed.refs.push((name.to_owned(), oid.to_owned()));
         }
@@ -565,7 +601,6 @@ impl<R: Read> Read for Pack<R> {
 mod tests {
     use super::*;
     use crate::ranged::tests::gateway;
-    use std::collections::HashMap;
     use std::io::Write as _;
     use std::path::{Path, PathBuf};
     use std::process::{Command, Stdio};
@@ -673,9 +708,9 @@ mod tests {
         assert_eq!((&t.answer["stored"], &t.answer["error"], &t.answer["why"]), (&json!(true), &Value::Null, &Value::Null), "{}", t.answer);
         let at = |name: &str| git(&src, &["rev-parse", name]);
         let refs = json!([
-            {"ref": "refs/heads/beside", "oid": at("beside")},
-            {"ref": "refs/heads/trunk", "oid": at("trunk")},
-            {"ref": "refs/tags/v1", "oid": at("refs/tags/v1")},
+            {"ref": "refs/heads/beside", "oid": at("beside"), "kind": "commit", "peeled": null, "workflows": false},
+            {"ref": "refs/heads/trunk", "oid": at("trunk"), "kind": "commit", "peeled": null, "workflows": false},
+            {"ref": "refs/tags/v1", "oid": at("refs/tags/v1"), "kind": "tag", "peeled": at("trunk~1"), "workflows": false},
         ]);
         assert_eq!(t.answer["refs"], refs);
         assert_eq!(t.answer["head"], "refs/heads/trunk");
@@ -737,6 +772,22 @@ mod tests {
             }
             assert_eq!((t.answer["why"].as_str(), t.kept.len()), (Some("host"), 0), "cut {n}: {}", t.answer);
         }
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// githost's own token in the history refuses it, as it does a push, and says whose and where.
+    #[test]
+    fn a_project_with_a_githost_token_in_it_is_refused() {
+        let root = scratch("token");
+        let src = project(&root);
+        std::fs::write(src.join("env"), format!("ghp_{}.1.101\n", "A".repeat(43))).unwrap();
+        git(&src, &["add", "."]);
+        git(&src, &["commit", "-qm", "oops"]);
+        let (url, _) = hosts(src, |_, out| (200, out));
+        let t = try_fetch(&root, &url, json!({}), Arc::default());
+        assert_eq!((t.answer["why"].as_str(), t.kept.len()), (Some("refused"), 0), "{}", t.answer);
+        assert_eq!(t.answer["tokens"][0]["path"], "env", "{}", t.answer);
+        assert_eq!(t.answer["progress"]["step"], "checking", "{}", t.answer);
         std::fs::remove_dir_all(&root).ok();
     }
 
