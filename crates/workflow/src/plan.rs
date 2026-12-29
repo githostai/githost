@@ -751,7 +751,7 @@ fn turn(files: &Files, i: &StepIn, run_base: &Scope, jobs: &[JobNow], n: usize) 
         // Its `if` first, as on GitHub: a job that's skipped never needs its matrix.
         match holds(job, &scope) {
             Err(e) => return wrong(e),
-            Ok(false) => return Turn::End("skipped", None),
+            Ok(false) => return Turn::End("skipped", crate::moved::why(job, &scope, &wf.path)),
             Ok(true) => {}
         }
         let made = match (&job.call, &now.call) {
@@ -773,7 +773,7 @@ fn turn(files: &Files, i: &StepIn, run_base: &Scope, jobs: &[JobNow], n: usize) 
     scope.set("strategy", now.strategy.clone());
     match holds(job, &scope) {
         Err(e) => return wrong(e),
-        Ok(false) => return Turn::End("skipped", None),
+        Ok(false) => return Turn::End("skipped", crate::moved::why(job, &scope, &wf.path)),
         Ok(true) => {}
     }
     if let Some(u) = &job.unsupported {

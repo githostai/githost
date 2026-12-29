@@ -673,3 +673,22 @@ fn a_job_for_github_pages_ends_before_it_starts_and_says_what_to_do() {
     assert_eq!(one("{uses: actions/deploy-pages@v4, if: \"steps.a.outcome != 'failure'\"}"), 0);
     assert_eq!(one("{uses: somebody/deploy-pages@v4}"), 0);
 }
+
+#[test]
+fn a_job_skipped_only_for_the_repositorys_name_says_so() {
+    let said = |cond: &str| {
+        let out = Run::new(&format!("  j:\n    if: {cond}\n    runs-on: ubuntu-latest\n    steps: [{{run: x}}]\n")).step();
+        assert_eq!(ended(&out), [("j", "skipped")], "{cond}");
+        out.end[0].error.clone()
+    };
+    let why = said("github.repository == 'old/App.js' && github.event_name == 'push'").unwrap();
+    assert!(why.contains("the repository is old/App.js, and here it's acme/app.") && why.contains("`if:` in .github/workflows/w.yml"), "{why}");
+    assert!(said("${{ !cancelled() && github.repository_owner == 'old' }}").unwrap().contains("the owner is old, and here it's acme."));
+    // Something else is against it too, or the name isn't what it asks about.
+    assert_eq!(said("github.repository == 'old/app' && github.event_name == 'release'"), None);
+    assert_eq!(said("github.event_name == 'release'"), None);
+    assert_eq!(said("github.repository != 'acme/app'"), None);
+    // A job whose needs were skipped is skipped for that.
+    let mut r = Run::new("  a: {if: false, runs-on: ubuntu-latest, steps: [{run: x}]}\n  b: {needs: a, if: \"github.repository == 'old/app'\", runs-on: ubuntu-latest, steps: [{run: x}]}\n");
+    assert!(r.step().end.iter().all(|e| e.error.is_none()));
+}
