@@ -234,6 +234,8 @@ async function door(
   context: Repo.Context,
   jobId: string,
   opens: {
+    /** Whether `row` still wants what a fetch brings: its code, or closed pull requests' commits. */
+    readonly wants: (row: GithubImportSql.Row) => boolean;
     readonly mayGoOn: (row: GithubImportSql.Row) => Promise<boolean>;
     readonly tokenOf: (row: GithubImportSql.Row) => Promise<string | null>;
   },
@@ -243,7 +245,7 @@ async function door(
     const row = GithubImportSql.select(sql);
     return row !== undefined &&
       row.state === "running" &&
-      isComing(row) &&
+      opens.wants(row) &&
       GithubCode.fetchOf(row)?.jobId === jobId &&
       PacksSql.selectJob(sql, jobId)?.state === "running"
       ? row
@@ -778,4 +780,15 @@ function land(
 }
 
 export type { GithubCodeStop as Stop };
-export { begin, brings, door, drop, isComing, live, step, tellEngine };
+export {
+  begin,
+  brings,
+  door,
+  drop,
+  isComing,
+  letGo,
+  live,
+  resultOf,
+  step,
+  tellEngine,
+};
