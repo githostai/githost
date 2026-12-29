@@ -954,15 +954,18 @@ async function step(
     if (over !== undefined) stopFor(over.why, over.code);
     return;
   }
-  if (GithubCommitsOps.isNext(row))
-    return await GithubCommitsOps.step(access, row);
-  if (row.list === "threads")
-    return await GithubThreadsOps.step(
-      context,
-      row,
-      token,
-      send ?? sendFor(context, token),
-    );
+  const over = GithubCommitsOps.isNext(row)
+    ? await GithubCommitsOps.step(access, row)
+    : row.list === "threads"
+      ? await GithubThreadsOps.step(
+          context,
+          row,
+          token,
+          send ?? sendFor(context, token),
+        )
+      : undefined;
+  if (over !== undefined) return stopFor(over);
+  if (GithubCommitsOps.isNext(row) || row.list === "threads") return;
   await page(
     context,
     row,

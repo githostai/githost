@@ -1568,6 +1568,26 @@ describe("copying a GitHub repository's pull requests", () => {
       });
     });
 
+    it("is asked about again with another token, once one has ended", async () => {
+      await inNew(async (context) => {
+        const github = githubOf(THERE);
+        await onto(context, github);
+        github.instead.push(new Response(null, { status: 401 }));
+        await finish(context, github);
+        expect(viewOf(context)).toMatchObject({
+          state: "stopped",
+          stopped: "token",
+          list: "threads",
+        });
+        await start(context, github, { token: TOKEN });
+        await finish(context, github);
+        expect(viewOf(context)).toMatchObject({
+          state: "done",
+          came: { threads: 2 },
+        });
+      });
+    });
+
     it("isn't asked about without a token, which GitHub wants for it", async () => {
       await inNew(async (context) => {
         const github = githubOf(THERE);

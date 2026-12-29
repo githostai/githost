@@ -502,6 +502,9 @@ function failed(
   switch (why) {
     case "not-found":
       return { why: "not-found", code: how };
+    case "unauthorized":
+      // Asked without a token, GitHub says this of a project that's private or isn't there.
+      return { why: row.token === null ? "not-found" : "token", code: how };
     case "moved":
       return { why: "unreadable", code: how };
     case "too-large":

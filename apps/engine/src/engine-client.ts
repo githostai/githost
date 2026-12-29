@@ -282,6 +282,7 @@ const isWhy = (v: unknown): v is FetchWhy =>
 /** Every reason: a new one is a compile error here. */
 const WHYS: Readonly<Record<FetchWhy, true>> = {
   "not-found": true,
+  unauthorized: true,
   moved: true,
   "too-large": true,
   "too-many-refs": true,

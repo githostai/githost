@@ -45,6 +45,7 @@ let nextRepo = 12_900;
 async function inCopy(
   pulls: number,
   fn: (context: Repo.Context, world: World) => Promise<void>,
+  token?: string,
 ): Promise<void> {
   nextRepo += 1;
   const repoId = nextRepo;
@@ -136,7 +137,7 @@ async function inCopy(
     await GithubImportOps.start(
       context,
       actOf(OWNER),
-      { repository: "mona/hello", token: undefined },
+      { repository: "mona/hello", token },
       githubOf(world),
     );
     for (let n = 0; viewOf(context).list !== "reviews"; n++) {
@@ -254,7 +255,13 @@ const brought = (
 });
 
 const refusedWith = (
-  why: "too-large" | "too-long" | "host" | "refused" | "not-found",
+  why:
+    | "too-large"
+    | "too-long"
+    | "host"
+    | "refused"
+    | "not-found"
+    | "unauthorized",
 ): FetchResult => ({
   why,
   error: "Because " + why,
@@ -591,6 +598,49 @@ describe("the commits of closed pull requests", () => {
       expect(viewOf(context)).toMatchObject({
         state: "done",
         commits: { state: "here", came: 2, left: 0 },
+      });
+    });
+  });
+
+  it("stops with a token that has ended, and another brings them", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    await inCopy(
+      2,
+      async (context, world) => {
+        await step(context, world);
+        await report(context, world, refusedWith("unauthorized"));
+        await step(context, world);
+        expect(viewOf(context)).toMatchObject({
+          state: "stopped",
+          stopped: "token",
+          commits: { state: "coming", came: 0, left: 0 },
+        });
+        expect(settled(context)).toHaveLength(1);
+        await GithubImportOps.start(
+          context,
+          actOf(OWNER),
+          { repository: "mona/hello", token: "github_pat_b" },
+          githubOf(world),
+        );
+        await step(context, world);
+        await report(context, world, brought([1, 2]));
+        await finish(context, world);
+        expect(viewOf(context)).toMatchObject({
+          state: "done",
+          commits: { state: "here", came: 2, left: 0 },
+        });
+      },
+      "github_pat_a",
+    );
+    // Asked without one, it's private now: they stay there, and it isn't asked again and again.
+    await inCopy(2, async (context, world) => {
+      await step(context, world);
+      await report(context, world, refusedWith("unauthorized"));
+      await finish(context, world);
+      expect(world.started).toHaveLength(1);
+      expect(viewOf(context)).toMatchObject({
+        state: "done",
+        commits: { state: "missing", left: 2, why: "trouble" },
       });
     });
   });

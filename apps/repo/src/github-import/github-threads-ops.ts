@@ -38,13 +38,16 @@ function nextFew(
   return few;
 }
 
-/** The step of a copy that's at this list: one question of GitHub's, or none left. */
+/**
+ * The step of a copy that's at this list: one question of GitHub's, or none left. → "token" where that has ended: the copy
+ * stops, since what comes next needs it too, and going on with another asks this again.
+ */
 async function step(
   context: Repo.Context,
   row: GithubImportSql.Row,
   token: string | null,
   send: GithubRead.Send,
-): Promise<void> {
+): Promise<"token" | undefined> {
   const { sql, storage } = context;
   const repository = GithubRead.repositoryOf(row.repository);
   if (repository === undefined) throw new Error("not a repository's name");
@@ -54,6 +57,7 @@ async function step(
     token === null || few.length === 0
       ? undefined
       : await GithubRead.readThreads(send, repository, token, few, Date.now());
+  if (got?.kind === "refused" && got.why === "token") return "token";
   storage.transactionSync(() => {
     const now = Date.now();
     const at = GithubImportSql.select(sql);
@@ -119,6 +123,7 @@ async function step(
       { came: came(), missed: unsure(past) },
     );
   });
+  return undefined;
 }
 
 export { step };

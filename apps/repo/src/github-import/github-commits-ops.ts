@@ -142,18 +142,25 @@ function logFetch(
   );
 }
 
-/** The next step of a copy whose commits are next. Begins a fetch (the payer 1, the engine 1), or lands one (githost tokens 2). */
+/**
+ * The next step of a copy whose commits are next. Begins a fetch (the payer 1, the engine 1), or lands one (githost
+ * tokens 2). → "token" where the person's has ended: the copy stops, since the reviews need it too, and going on with
+ * another brings the rest of these.
+ */
 async function step(
   access: Repo.ContextAccess,
   row: GithubImportSql.Row,
-): Promise<void> {
+): Promise<"token" | undefined> {
   const { context } = access;
   const { sql, storage } = context;
   const fetch = GithubCode.fetchOf(row);
-  if (fetch === undefined) return await fetchBegins(context, row);
+  if (fetch === undefined) {
+    await fetchBegins(context, row);
+    return undefined;
+  }
   const job = PacksSql.selectJob(sql, fetch.jobId);
   // Its end queues the step that takes it.
-  if (job?.state === "running") return;
+  if (job?.state === "running") return undefined;
   const result =
     job?.state === "reported" ? GithubCodeOps.resultOf(job) : undefined;
   if (result === undefined) await GithubCodeOps.tellEngine(context, row);
@@ -168,6 +175,7 @@ async function step(
   )
     // The message is tried again: a token that works never sits in code here with nothing left to end it.
     throw new Error("github-import: githost tokens not sent to be ended");
+  const hasEnded = result?.why === "unauthorized" && row.token !== null;
   storage.transactionSync(() => {
     if (!isStill(context, row)) return;
     const now = Date.now();
@@ -179,10 +187,12 @@ async function step(
     if (result?.why === undefined && result?.whole !== undefined)
       return land(context, row, fetch, { ...result, whole: result.whole }, now);
     GithubCodeOps.letGo(context, row, "its commits didn't come", now);
+    if (hasEnded) return goOn(context, row, keptNow(row), now);
     // An engine from before it knew of them brings the branches and tags again, and says nothing of which are whole.
     if (result?.why === undefined) return tryAgain(context, row, now);
     failed(context, row, fetch, result, now);
   });
+  return hasEnded ? "token" : undefined;
 }
 
 /** Room held, and the job begun for the next of them; or the end of them. */
@@ -357,6 +367,7 @@ function failed(
     case "host":
       return tryAgain(context, row, now);
     case "not-found":
+    case "unauthorized":
     case "moved":
     case "too-many-refs":
       return leaveRest(context, row, "trouble", now);
