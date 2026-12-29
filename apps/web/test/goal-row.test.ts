@@ -91,6 +91,17 @@ void test("a list that hasn't heard of an answer just sent counts it, and not on
   assert.equal(goalAnsweredNow(said, "not_yet", "ada", 300).state, "working");
   // Said again after the answer: it waits anew.
   assert.equal(goalAnsweredNow(said, "not_yet", "ada", 150), said);
+  // One that only stopped is answered the same, and has nothing left to ask (githost#1199).
+  const open = {
+    ...said,
+    state: "idle",
+    claimedAt: null,
+    idleSince: 200,
+    teamWorks: false,
+  } as const;
+  const called = goalAnsweredNow(open, "done", "ada", 300);
+  assert.deepEqual([called.state, called.idleSince], ["done", null]);
+  assert.equal(goalAnsweredNow(open, "done", "ada", 150), open);
   // The list has heard: its own words stand, with the reason.
   const heard = { ...said, state: "done" } as const;
   assert.equal(goalAnsweredNow(heard, "done", "ada", 300), heard);
