@@ -100,6 +100,10 @@ export default async function walk({
       await page.waitForTimeout(1000);
     }
     check(`${name} came`, title === "Copied from GitHub", title);
+    check(
+      `${name}'s page says what's true from now on, without a reload`,
+      await page.locator("#gi-two").isVisible(),
+    );
     await page.setViewportSize({ width: 1440, height: 900 });
     await shot(`${name}-done-wide`, true);
     await page.setViewportSize({ width: 390, height: 844 });

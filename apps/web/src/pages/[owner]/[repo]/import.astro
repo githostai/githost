@@ -94,7 +94,8 @@ const has = (found.view.openIssues ?? 0) > 0;
     </ErrorState>
   ) : (
     <Follow on={copied?.state === "running"} now={copied === undefined ? undefined : copied.state === "running" ? "Copying" : copied.state === "stopped" ? "Stopped" : "Copied"}>
-      <div class="stack-lg gi">
+      {/* All of it is one part: the heading, what to do next and the form to go on with change with the copy too. */}
+      <div class="stack-lg gi" data-live-part="copy">
         <PageHeader title={title}>
           <Fragment slot="description">
             {copied === undefined ? (
@@ -108,7 +109,7 @@ const has = (found.view.openIssues ?? 0) > 0;
         {note !== null && <Flash variant="danger" title="The copy didn't begin." focus>{note.text}</Flash>}
 
         {copied !== undefined && (
-          <div class="stack-lg" data-live-part="copy">
+          <div class="stack-lg">
             {noCode && (
               <CodeComing copied={copied} admin={admin}>
                 {admin && copied.state === "running" && <form slot="foot" method="post" action={here} class="set-foot"><Button type="submit" size="sm" name="action" value="stop">Stop</Button></form>}
