@@ -1,7 +1,7 @@
 // What /agents says of an agent beside its own words: why it isn't working, and which other agent
 // has said something about that. Pure, over a page's rows (./spoke.ts reads them).
 import { statusWords } from "../status-html.ts";
-import { whoDid } from "../format.ts";
+import { computerNamedPath, whoDid } from "../format.ts";
 import { CANNOT_START } from "@githost/lib/cannot-start";
 import { asksNobody, heldOnWords } from "@githost/lib/held-words";
 
@@ -348,7 +348,7 @@ export function heldAsk(
               href:
                 asks.on === "codespace"
                   ? `/codespaces/${encodeURIComponent(asks.machine.name)}`
-                  : "/settings/runners",
+                  : computerNamedPath(asks.machine.displayName),
               label: `Open ${asks.machine.displayName}`,
             }
         : null,

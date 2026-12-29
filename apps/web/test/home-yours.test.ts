@@ -292,7 +292,7 @@ void test("each thing asked for is there once, what waits for the reader first",
       row("mara/note", "The note", { quote: "What does it cost?" }),
       row("mara/build", "Build it tonight", {
         callsOff: true,
-        words: "Waiting for you to start mara-laptop: turn it on.",
+        words: "Waiting for you to start mara-laptop: wake it or turn it on.",
       }),
       // A second row of the same agent's, and one nobody here asked for.
       row("mara/note", "The note", { key: "review" }),
@@ -328,7 +328,7 @@ void test("each thing asked for is there once, what waits for the reader first",
         "waits",
         "Hasn't started, and waits for you",
         2,
-        "Waiting for you to start mara-laptop: turn it on.",
+        "Waiting for you to start mara-laptop: wake it or turn it on.",
       ],
       ["Broken links", "waits", "Stopped, and waits for you to check", 1, null],
       [

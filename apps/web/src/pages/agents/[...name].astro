@@ -35,7 +35,7 @@ import AgentRuns from "../../components/agents/AgentRuns.astro";
 import IdentityMark from "../../components/IdentityMark.astro";
 import StateLabel from "../../components/StateLabel.astro";
 import { headerOf, restoreGives, tokenMaker, waitsFor } from "../../lib/account/agent-header";
-import { REACH, goesAlong, needsAWay, notHeard, type AgentState } from "../../lib/account/agent-state";
+import { REACH, goesAlong, needsAWay, notHeard, sessionOver, type AgentState } from "../../lib/account/agent-state";
 import { asksOf, workOf } from "../../lib/account/work";
 import PicturesOpen from "../../components/agents/PicturesOpen.astro";
 import Stream from "../../components/agents/Stream.astro";
@@ -933,7 +933,7 @@ const endedAt = live === undefined ? (sessions[0]?.endedAt ?? null) : null;
 const sentSince = endedAt === null || head?.startsByWriting !== true || budget?.exhausted === true ? [] : (a?.stream?.entries ?? []).filter((e) => e.kind === "note" && e.from === me.name && e.heard === null && e.at > endedAt).map((e) => e.at);
 const startsAgain = sentSince.some((at) => now - at < REACH.worstMs && at > (refusedStart?.at ?? 0));
 /** With no budget of its own, the one above that it spends from, where that's spent and keeps it from starting: for whoever could fund it (1 call, only for one that has ended). */
-const aboveNow = tab === "overview" && endedAt !== null && head?.state.label === "Session ended" && budget !== null && budget.budget === null && a?.creatorIsAgent === true && maySetBudget && !startsAgain ? await nextBudget(s, a).catch(() => null) : null;
+const aboveNow = tab === "overview" && endedAt !== null && head !== null && sessionOver(head.state) && budget !== null && budget.budget === null && a?.creatorIsAgent === true && maySetBudget && !startsAgain ? await nextBudget(s, a).catch(() => null) : null;
 const spentAbove = aboveNow !== null && aboveNow.left <= 0 && a?.chain.includes(aboveNow.login) === true ? { login: aboveNow.login, shown: agentShown(aboveNow.login, login.slice(0, login.indexOf("/"))) } : null;
 /** Past that, it didn't (githost/githost#902). */
 const startedNothing = startsAgain || sentSince.length === 0 ? null : Math.max(...sentSince);

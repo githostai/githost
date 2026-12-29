@@ -22,7 +22,8 @@ import { type Cause, causeRow } from "./causes.ts";
  * - `unheard`: its session is up and takes nothing that's sent to it. It may still be at work.
  * - `resting`: between turns, with nothing left to do.
  * - `ended`: its last session ended and none has begun since.
- * - `didnt-start`: its last session went with its codespace before it began there (githost#983).
+ * - `didnt-start`: its last session went with its codespace before it began there (githost#983), or somebody called its
+ *   start off, which `cause` says: `called-off` (githost#1156).
  * - `not-started`: it has never had a session.
  * - `stopped`: somebody pressed Stop. The word is that button's alone.
  * - `unavailable`: something keeps it from running, and the reader isn't told what.
@@ -136,6 +137,8 @@ interface StandingFacts<W extends Who = Who> {
       | "unbegun"
       | "never";
     readonly since: number | null;
+    /** Of an `unbegun` one: somebody ended it before it began, or what it was asked for was over by then. */
+    readonly calledOff?: boolean | undefined;
   };
   /** Whether a running session is in a turn, and since when it's been so: null where only that it is is known. */
   readonly turn:
@@ -331,7 +334,12 @@ function aloneOf<W extends Who>(f: StandingFacts<W>, now: number): Alone<W> {
   if (session.state === "never")
     return { ...NOTHING, is: "not-started", since: null };
   if (session.state === "unbegun")
-    return { ...NOTHING, is: "didnt-start", since: session.since };
+    return {
+      ...NOTHING,
+      is: "didnt-start",
+      since: session.since,
+      cause: session.calledOff === true ? "called-off" : null,
+    };
   if (session.state === "none")
     return { ...NOTHING, is: "ended", since: session.since };
   const rested =
@@ -455,7 +463,10 @@ const WORDS: Readonly<
   unheard: both("Not getting messages", "isn't getting messages"),
   resting: both("Resting", "is resting"),
   ended: both("Session ended", "has no session now"),
-  "didnt-start": both("Didn't start", "didn't start"),
+  "didnt-start": ({ cause }) =>
+    cause === "called-off"
+      ? { label: "Called off", says: "was called off before it began" }
+      : { label: "Didn't start", says: "didn't start" },
   "not-started": both("Not started", "hasn't started yet"),
   stopped: both("Stopped", "is stopped"),
   revoked: both("Revoked", "is revoked"),

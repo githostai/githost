@@ -96,6 +96,8 @@ export async function readsOf(s: Services): Promise<{
 
 /** The agents the viewer answers for, with what they said last, and whether a read of theirs failed. */
 export interface AgentsSaid {
+  /** The agents' pull requests in the viewer's own repositories that only wait to be merged (githost#1197). */
+  readonly toMerge: readonly Tenant.Listing.ToMerge[];
   readonly agents: readonly AgentSaid[];
   /** The ones that answer to the viewer directly now, whoever spoke last first: a few, and whether there are more. */
   readonly led: Led;
@@ -162,6 +164,7 @@ export async function agentsSaid(
       : [page.said.agents.at(-1)?.status?.at ?? 0],
   );
   return {
+    toMerge: pages.flatMap((p) => p.page?.toMerge ?? []),
     agents: [...byId.values()],
     led,
     unread: unread || pages.some((p) => p.failed),

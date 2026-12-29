@@ -41,10 +41,13 @@ import { openSecret, sealSecret } from "../webhooks/webhooks-seal.ts";
 import * as AsTheApp from "./as-the-app.ts";
 import * as GithubCode from "./github-code.ts";
 import * as GithubCodeOps from "./github-code-ops.ts";
+import * as GithubCommits from "./github-commits.ts";
+import * as GithubCommitsOps from "./github-commits-ops.ts";
 import type * as GithubImport from "./github-import.ts";
-import { LISTS, MAX_ELSEWHERE } from "./github-import.ts";
+import { countsOf, listAfter, MAX_ELSEWHERE } from "./github-import.ts";
 import * as GithubImportSql from "./github-import-sql.ts";
 import * as GithubRead from "./github-read.ts";
+import * as GithubThreadsOps from "./github-threads-ops.ts";
 
 const TOKEN_USE = "githost github import token v1";
 /** GitHub's own trouble, this many pages in a row, stops it: the waits come to about four hours. */
@@ -86,9 +89,6 @@ const WHY: Readonly<Record<GithubRead.Refusal, string>> = {
 };
 
 /** Our own JSON, written by add: read back as written. */
-const countsOf = <K extends string>(text: string): GithubImport.Counts<K> =>
-  JSON.parse(text) as GithubImport.Counts<K>;
-
 /** What puts its website online on GitHub's side. Not said where it's private there and anybody may read it here. */
 function siteOf(
   context: Repo.Context,
@@ -169,6 +169,7 @@ function standingOf(
     private:
       !whole || row.therePrivate === null ? undefined : row.therePrivate === 1,
     code: codeOf(row.code, whole),
+    commits: GithubCommits.shownOf(row),
     onlyThere:
       row.onlyThere === null || !mayTellThere
         ? undefined
@@ -384,7 +385,10 @@ function end(
   const now = Date.now();
   const row = GithubImportSql.select(context.sql);
   if (!GithubImportSql.end(context.sql, run, why, now)) return;
-  if (row !== undefined) GithubCodeOps.drop(context, row, how, now);
+  if (row !== undefined) {
+    GithubCodeOps.drop(context, row, how, now);
+    GithubCommitsOps.drop(context, row, now);
+  }
   ReplicationOps.retell(context);
   if (why !== "asked") tellEnded(context, why, now);
 }
@@ -851,7 +855,7 @@ async function page<L extends GithubRead.List>(
     // A pull request's reviews are read; the next one's follow.
     const reviewed = list === "reviews" && got.next === null;
     const next = reviewed ? reviewsAfter(pull) : got.next;
-    const after = LISTS[LISTS.indexOf(list) + 1];
+    const after = listAfter(list, row.token !== null);
     GithubImportSql.advance(sql, row.run, row, {
       list: next === null ? (after ?? list) : list,
       next,
@@ -912,6 +916,7 @@ const door = (
   jobId: string,
 ): Promise<GithubImport.Door> =>
   GithubCodeOps.door(access.context, jobId, {
+    wants: (row) => GithubCodeOps.isComing(row) || GithubCommitsOps.isNext(row),
     mayGoOn: (row) => mayGoOn(access, row),
     tokenOf: (row) => tokenOf(access.context, row),
   });
@@ -949,6 +954,18 @@ async function step(
     if (over !== undefined) stopFor(over.why, over.code);
     return;
   }
+  const over = GithubCommitsOps.isNext(row)
+    ? await GithubCommitsOps.step(access, row)
+    : row.list === "threads"
+      ? await GithubThreadsOps.step(
+          context,
+          row,
+          token,
+          send ?? sendFor(context, token),
+        )
+      : undefined;
+  if (over !== undefined) return stopFor(over);
+  if (GithubCommitsOps.isNext(row) || row.list === "threads") return;
   await page(
     context,
     row,

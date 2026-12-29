@@ -8,6 +8,7 @@
     "./closing-words": "./src/closing-words.ts",
     "./failure-line": "./src/failure-line.ts",
     "./held-words": "./src/held-words.ts",
+    "./lifted-by": "./src/lifted-by.ts",
     "./start-words": "./src/start-words.ts",
     "./unheard": "./src/unheard.ts",
     "./standing": "./src/standing.ts",

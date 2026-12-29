@@ -18,6 +18,10 @@ interface GithubCodeFetch {
   readonly held: number;
   /** What it was told to stop at. */
   readonly maxBytes: number;
+  /** Where it's for closed pull requests' commits (github-commits-ops.ts): the last one's number. */
+  readonly through?: number | undefined;
+  /** With `through`: whoever pays had less spare room than was asked for, so `held` is all there was. */
+  readonly isShort?: boolean | undefined;
 }
 
 /** github-import/step: the next piece of the copy that's running. */

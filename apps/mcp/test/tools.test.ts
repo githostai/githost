@@ -1691,6 +1691,8 @@ function tenantAnswer(s: Sent): Answer {
         refused: [],
       } satisfies Tenant.Feed.AgentsNowAnswer,
     };
+  if (s.path.startsWith("/agents/listing/given?"))
+    return { status: 200, body: { agents: [] } };
   if (s.path.startsWith("/agents/listing?"))
     return {
       status: 200,
@@ -2259,7 +2261,9 @@ describe("the tool table", () => {
               early && !(x.path === "/" && x.method === "GET")
                 ? { status: 422, body: { message: "Validation Failed" } }
                 : gone,
-            tenant: tenantAnswer,
+            // Who can get into a repository is its owner's Tenant's to say, which answers for one the caller can't read.
+            tenant: (x) =>
+              x.path.startsWith("/reach/people/") ? gone : tenantAnswer(x),
             // A Project adds an issue its Repo answers the caller for, and no other.
             project: (x) =>
               x.path === "/items" && x.method === "POST"
@@ -2507,6 +2511,206 @@ describe("each tool", () => {
     });
     expect(at(bad.body, "result", "isError")).toBe(true);
     expect(w.repoCalls()).toHaveLength(1);
+  });
+
+  it("repos with a repository says who can get in, how, and who can't use their role now", async () => {
+    const LOOKOUT = SCOUT + 1;
+    const RANGER = SCOUT + 2;
+    const person = (
+      accountId: number,
+      role: Tenant.Reach.Role | null,
+      over: Partial<Tenant.Reach.Person> = {},
+    ): Tenant.Reach.Person => ({
+      accountId,
+      role,
+      sources: [{ kind: "direct", role: role ?? "write" }],
+      refs: null,
+      paths: null,
+      limitedBy: null,
+      ...over,
+    });
+    const answer = (trimmed: boolean): Tenant.Reach.PeopleByRoleAnswer => ({
+      groups: [
+        {
+          role: "admin",
+          people: [
+            person(PERSON.id, "admin", {
+              sources: [{ kind: "owner", role: "admin" }],
+            }),
+            person(LOOKOUT, "admin", {
+              sources: [{ kind: "all", role: "admin" }],
+            }),
+          ],
+          next: null,
+          total: 2,
+        },
+        {
+          role: "write",
+          people: [
+            person(102, "write", {
+              // A limit on what they were given does nothing while a team lets them write.
+              sources: [
+                { kind: "team", team: "crew", role: "write" },
+                { kind: "direct", role: "write" },
+              ],
+              refs: ["refs/heads/docs"],
+              paths: ["docs/**"],
+            }),
+            // Retired, and still saving its work: it can push until that's done.
+            person(RANGER, "write", { refs: ["refs/heads/log"], saving: true }),
+          ],
+          next: "0.102.hubot",
+          total: 32,
+        },
+        {
+          role: "read",
+          // Retired and done.
+          people: [person(RANGER, "read")],
+          next: null,
+          total: 1,
+        },
+        {
+          role: null,
+          people: [
+            person(SCOUT, null, { limitedBy: { accountId: 102, role: null } }),
+          ],
+          next: null,
+          total: 1,
+        },
+      ],
+      everywhere: 1,
+      shutOut: [],
+      trimmed,
+    });
+    const w = fakeWorld({
+      reads: answerFor,
+      tenant: () => ({ status: 200, body: answer(false) }),
+    });
+    const r = await callTool(w, w.accounts.person.token, "repos", {
+      repo: "mona/kiosk",
+    });
+    expect(
+      w.repoCalls().flatMap((c) => (c.to === "directory" ? [] : [c.path])),
+    ).toEqual(["/reach/people/by-role?repoId=501&limit=100"]);
+    expect(w.repoCalls()).toHaveLength(3);
+    const said = at(r.body, "result", "structuredContent");
+    expect(said).toMatchObject({
+      full_name: "mona/kiosk",
+      access: [
+        {
+          login: "mona",
+          access: "admin",
+          how: [{ by: "owns it", access: "admin" }],
+        },
+        {
+          login: "mona/lookout",
+          access: "admin",
+          how: [
+            { by: "a role on all of mona's repositories", access: "admin" },
+          ],
+          off: "stopped",
+        },
+        {
+          login: "hubot",
+          access: "write",
+          how: [
+            { by: "through the team crew", access: "write" },
+            { by: "given by name", access: "write" },
+          ],
+        },
+        {
+          login: "mona/ranger",
+          access: "write",
+          only_refs: ["refs/heads/log"],
+          until: "retired, and keeps this role until its work is saved",
+        },
+        {
+          login: "mona/scout",
+          access: "none",
+          limited_by: { login: "hubot", access: "none" },
+        },
+      ],
+      next: { write: "0.102.hubot" },
+    });
+    expect(at(said, "withheld")).toBeUndefined();
+    const hubot = at(said, "access", 2);
+    expect(at(hubot, "only_refs")).toBeUndefined();
+    expect(at(hubot, "only_paths")).toBeUndefined();
+    expect(at(said, "access", 3, "off")).toBeUndefined();
+    // Its owner's Tenant takes the claim it's asked with, from a person's own connection as well.
+    await callTool(w, w.accounts.connector.token, "repos", {
+      repo: "mona/kiosk",
+    });
+    expect((await refusedOf("repos", w.repoCalls())).refused).toEqual([]);
+    expect(JSON.stringify(r.body)).toContain(
+      "Who can get into mona/kiosk, by role: admin: mona, 1 that can't use it now; write: hubot, mona/ranger, 30 not on this page; held to nothing: mona/scout.",
+    );
+
+    // More of one role, and a reader who isn't shown everybody is told so.
+    const t = fakeWorld({
+      reads: answerFor,
+      tenant: () => ({ status: 200, body: answer(true) }),
+    });
+    const more = await callTool(t, t.accounts.person.token, "repos", {
+      repo: "mona/kiosk",
+      role: "write",
+      after: "0.102.hubot",
+      limit: 10,
+    });
+    expect(
+      t.repoCalls().flatMap((c) => (c.to === "directory" ? [] : [c.path])),
+    ).toEqual([
+      "/reach/people/by-role?repoId=501&role=write&after=0.102.hubot&limit=10",
+    ]);
+    expect(
+      String(at(more.body, "result", "structuredContent", "withheld")),
+    ).toContain("not who has one through mona");
+  });
+
+  it("repos leaves who may ask to the repository's owner, and asks nothing for a call it can't take", async () => {
+    const w = fakeWorld({
+      reads: answerFor,
+      repo: repoAnswer,
+      tenant: (x) =>
+        x.path.startsWith("/reach/people/")
+          ? {
+              status: 403,
+              body: {
+                type: "forbidden",
+                message:
+                  "Must have push access to view repository collaborators.",
+              },
+            }
+          : {
+              // Whether they read it, asked before they're told why.
+              status: 200,
+              body: {
+                standing: "member",
+                cap: null,
+                membersOnly: null,
+                unasked: [],
+                teams: [],
+                readable: [501],
+              },
+            },
+    });
+    const { token } = w.accounts.person;
+    const r = await callTool(w, token, "repos", { repo: "mona/kiosk" });
+    expect(at(r.body, "result", "isError")).toBe(true);
+    expect(JSON.stringify(r.body)).toContain("Must have push access");
+    const before = w.repoCalls().length;
+    for (const args of [
+      { role: "write" },
+      { repo: "mona/kiosk", role: "boss" },
+      { repo: "mona/kiosk", after: "0.102.hubot" },
+      { repo: "kiosk" },
+    ]) {
+      const bad = await callTool(w, token, "repos", args);
+      expect(at(bad.body, "result", "isError"), JSON.stringify(args)).toBe(
+        true,
+      );
+    }
+    expect(w.repoCalls()).toHaveLength(before);
   });
 
   it("status says it at the agent's home, indexed by the first issue its words name, as the agent reads it", async () => {
@@ -3323,10 +3527,12 @@ describe("the issue tools", () => {
       ["repo", "r501", "GET"],
       ["repo", "r501", "GET"],
       ["repo", "r501", "GET"],
+      // Who was given it, from its owner's home, which is the caller's own.
+      ["tenant", "t101", "GET"],
       ["directory", "", "BATCH"],
       ["inbox", "i101", "POST"],
     ]);
-    expect(w.repoCalls()[6]?.body).toEqual({
+    expect(w.repoCalls()[7]?.body).toEqual({
       subjects: [{ repoId: 501, type: "Issue", number: 7 }],
       // When the page was read: what comes after it stays unread.
       asOf: expect.any(Number) as unknown,
@@ -4025,6 +4231,125 @@ describe("the issue tools", () => {
     expect(at(said, "number")).toBe(8);
     expect(at(said, "similar")).toBeUndefined();
     expect(at(said, "similar_error")).toMatch(/couldn't be read just now/);
+  });
+
+  it("an open issue says who was given it and how each stands, in the words agents has (#1178)", async () => {
+    const NOW = Date.UTC(2026, 11, 29, 8);
+    const scout = (more: object = {}) => ({
+      status: 200,
+      body: {
+        agents: [
+          {
+            accountId: SCOUT,
+            login: "mona/scout",
+            creatorId: 101,
+            retiredAt: null,
+            revokedAt: null,
+            run: {
+              state: "asleep",
+              since: NOW,
+              session: "s1",
+              resting: null,
+              rests: { on: [], until: null, started: null },
+              cause: null,
+              last: null,
+            },
+            asks: null,
+            held: { state: "idle", setBy: 101, idleSince: NOW, claim: null },
+            stop: null,
+            status: null,
+            incident: null,
+            offline: null,
+            machine: null,
+            unavailable: false,
+            creatorLeft: false,
+            spendWithheld: false,
+            statusWithheld: false,
+            ...more,
+          },
+        ],
+      },
+    });
+    const read = async (
+      given: { readonly status: number; readonly body: unknown },
+      args: Readonly<Record<string, unknown>> = {},
+    ) => {
+      const w = fakeWorld({
+        repo: repoAnswer,
+        tenant: (s) =>
+          s.path.startsWith("/agents/listing/given?") ? given : tenantAnswer(s),
+      });
+      const r = await callTool(w, w.accounts.person.token, "issue", {
+        repo: "mona/kiosk",
+        number: 7,
+        ...args,
+      });
+      expect(at(r.body, "result", "isError")).toBeUndefined();
+      const asked = w
+        .repoCalls()
+        .flatMap((c) => (c.to === "directory" ? [] : [c.path]))
+        .filter((p) => p.includes("/listing/given"));
+      return { said: at(r.body, "result", "structuredContent"), asked };
+    };
+    const works = await read(scout({ teamWorks: true }));
+    expect(at(works.said, "agents")).toEqual([
+      {
+        agent: "mona/scout",
+        stands: {
+          says: "stopped for now, while agents it started work",
+          since: new Date(NOW).toISOString(),
+          waits_for_you: false,
+        },
+      },
+    ]);
+    // Said once: how it stands says more than that it's been quiet.
+    expect(at(works.said, "issue", "not_at_work")).toBeUndefined();
+    expect(works.asked).toEqual([
+      "/agents/listing/given?issue=mona%2Fkiosk%237",
+    ]);
+    // With none of its own at work, whoever set its goal is told what to do.
+    const left = await read(scout({ teamWorks: false }));
+    expect(at(left.said, "agents", 0, "stands", "waits_for_you")).toBe(true);
+    expect(at(left.said, "agents", 0, "stands", "says")).toMatch(/`send`$/);
+    // Whoever may know it's on this and not what it says hears the first alone.
+    // A token that reads what anybody may of it, and not its goal, is told neither that it withholds anything.
+    for (const less of [
+      { spendWithheld: true },
+      { statusWithheld: true },
+      {},
+    ]) {
+      const unsaid = await read(scout({ held: null, ...less }));
+      expect(at(unsaid.said, "agents")).toEqual([{ agent: "mona/scout" }]);
+      expect(at(unsaid.said, "issue", "not_at_work")).toEqual([
+        { agent: "mona/scout", quiet_days: 4 },
+      ]);
+    }
+    // Outside that home there's nobody to tell of; one that doesn't answer isn't nobody.
+    const outside = await read({ status: 403, body: { message: "Forbidden" } });
+    expect(at(outside.said, "agents")).toBeUndefined();
+    expect(at(outside.said, "agents_error")).toBeUndefined();
+    const down = await read({ status: 503, body: { message: "down" } });
+    expect(at(down.said, "agents_error")).toMatch(/couldn't be read just now/);
+    // One home that doesn't answer doesn't hide what the other said.
+    const half = fakeWorld({
+      repo: repoAnswer,
+      tenant: (s) =>
+        !s.path.startsWith("/agents/listing/given?")
+          ? tenantAnswer(s)
+          : s.name === "t101"
+            ? { status: 503, body: { message: "down" } }
+            : scout(),
+    });
+    const other = await callTool(half, half.accounts.person.token, "issue", {
+      // Another owner's, so the caller's own home is asked beside theirs.
+      repo: "hubot/kiosk",
+      number: 7,
+    });
+    const partly = at(other.body, "result", "structuredContent");
+    expect(at(partly, "agents", 0, "agent")).toBe("mona/scout");
+    expect(at(partly, "agents_error")).toMatch(/couldn't be read just now/);
+    // A later part of it asks for none of this.
+    expect((await read(scout(), { from: 1 })).asked).toEqual([]);
   });
 
   it("an open issue names its agents that have been quiet for days, and issues lists just those (#907)", async () => {

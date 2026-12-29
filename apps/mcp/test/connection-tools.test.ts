@@ -102,7 +102,8 @@ describe("what a person's connection can call", () => {
     // 200 more for waiting until a commit is live (githost#1138): two fields of `watch`, in a few words.
     // 500 more for finding a word in an agent's conversation, and opening a row, a moment or what a subagent did
     // (githost#402): the whole log was the only way to read it, which no chat could hold.
-    expect(listed.length).toBeLessThan(58_000);
+    // 200 more for who can get into a repository (githost#1196): nothing here could say, and a person asks it in a chat.
+    expect(listed.length).toBeLessThan(58_200);
   });
 });
 
@@ -243,7 +244,7 @@ describe("what a person's connection says of stopping, in their words", () => {
     expect(waiting).toMatch(/waits until it's back, however long that takes/);
     expect(waiting).not.toContain("ten minutes");
     expect(waiting).toMatch(
-      /Tell them: "Waiting for studio to come back\. The agent starts by itself then, even days from now\." Ask whether to wait or start it somewhere else now: their codespace harbor, or githost's own container/,
+      /Tell them: "Waiting for studio to come back\. The agent starts by itself then, even days from now, and is told when it was asked\." Ask whether to wait or start it somewhere else now: their codespace harbor, or githost's own container/,
     );
     expect(waiting).toContain("an API key there is billed");
     expect(waiting).toMatch(/`cancel_session` first.*same goal and message/);

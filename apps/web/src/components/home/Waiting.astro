@@ -5,7 +5,7 @@
  *
  * @example <Waiting rows={home.waiting} unnamed={home.waitingUnnamed} more={home.waitingMore} unread={home.waitingUnread} mentioned={home.mentioned} news={home.news} />
  */
-import { briefOf, endOf, TOGETHER_SHOWN, wholeRows, type WaitingRow } from "../../lib/home/waiting";
+import { briefOf, endOf, MERGE_THERE, TO_MERGE, TOGETHER_SHOWN, wholeRows, type WaitingRow } from "../../lib/home/waiting";
 import type { News } from "../../lib/home/ready";
 import { questionShown } from "../../lib/home/whole-question";
 import { shownLines } from "../../lib/account/shown-lines";
@@ -47,8 +47,8 @@ const rest = rows.slice(shown.length);
 const LINES = 15;
 const lines = [rest.length > LINES + 2 ? rest.slice(0, LINES) : rest, rest.length > LINES + 2 ? rest.slice(LINES) : []] as const;
 /** What leads to the other thing it has for them: what it asks them to look at, or left open without asking (githost#1113). */
-const alsoWords = ({ done, shows }: WaitingRow, { unasked }: NonNullable<WaitingRow["also"]>) =>
-  done === true && shows === undefined
+const alsoWords = ({ done, shows }: WaitingRow, { unasked, merge }: NonNullable<WaitingRow["also"]>) =>
+  merge === true ? TO_MERGE : done === true && shows === undefined
     ? `It says it's done, and ${unasked ? "proposes" : "asks you to look at"}`
     : `It also ${unasked ? "proposes" : "asks you to look at"}`;
 const written = (p: NamePart) => ("text" in p ? p.text : p.code);
@@ -118,7 +118,7 @@ const written = (p: NamePart) => ("text" in p ? p.text : p.code);
               {r.also !== undefined && (
                 <div class="wt-more" data-live-key="more">
                   <p class="wt-words ink-links">{alsoWords(r, r.also)} <a href={r.also.href}>{r.also.title}</a>{r.also.then !== "" ? `, ${r.also.then}.` : endOf(r.also.title)}</p>
-                  <div class="wt-act"><a class="btn btn-sm" href={r.also.href}>Look at it<span class="sr-only">, {r.also.title}</span></a></div>
+                  <div class="wt-act"><a class="btn btn-sm" href={r.also.href}>{r.also.merge === true ? MERGE_THERE : "Look at it"}<span class="sr-only">, {r.also.title}</span></a></div>
                 </div>
               )}
             </div>
