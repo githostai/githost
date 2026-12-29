@@ -61,7 +61,7 @@ void test("it says whether whoever an agent waits for is at work, resting, or ca
     said({
       is: "waiting",
       since: 3,
-      waits: { started: { kind, count, since: 3 } },
+      waits: { started: { kind, count } },
     });
   assert.equal(left("command"), "is running a command");
   assert.equal(left("command", 2), "is running commands");
