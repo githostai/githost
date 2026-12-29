@@ -132,7 +132,7 @@ if (
   const rows = !args.includes("--no-tests") && rowsReached(its);
   if (rows)
     console.log(
-      "check: this reaches a Worker that keeps rows, so what its requests read and write is held to its ceilings too, on another machine: 10 to 11 minutes.",
+      "check: this reaches a Worker that keeps rows, so what its requests read and write is held to its ceilings too, on another machine: 7 to 11 minutes.",
     );
   const beside = [
     ...(image ? ["node scripts/gate.ts --only job-image"] : []),
