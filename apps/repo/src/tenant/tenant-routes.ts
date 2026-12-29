@@ -2723,7 +2723,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["mcp", "auth"], "status")],
     subrequests: 0,
     summary:
-      "The agent acting: the newest thing it said, or null, and what it did since wherever it acted, newest first (at most 20, and whether there's more). For githost's plugin, which asks whether the status still holds. 404 for anyone but an agent homed here.",
+      "The agent acting: the newest thing it said, or null, and what it did since wherever it acted, newest first (at most 20, and whether there's more). For githost's plugin, which asks whether the status still holds. auth, acting for an agent, gets only what it said: nothing in the list. 404 for anyone but an agent homed here.",
     // Its newest status and at most 20 things it did since: 11 read at 5 said and at 150, and 38 in
     // repo's suite with acts since.
     rows: { read: 60, written: 0 },

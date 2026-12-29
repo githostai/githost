@@ -35,6 +35,7 @@ import { people } from "../../../lib/repo/collab";
 import { repoPage } from "../../../lib/repo/page";
 import { forkOf, forkShown } from "../../../lib/repo/forks";
 import { LATE, orNone, readmeOrLate, readFront } from "../../../lib/repo/front";
+import { codeNow } from "../../../lib/repo/github-import";
 import { proposedTips } from "../../../lib/repo/ref-log";
 import { onlySaved } from "../../../lib/repo/saved";
 
@@ -68,6 +69,7 @@ const saved = onlySaved(sideRead.refs, sideRead.capped);
 const noBranch = empty || saved.length > 0 || !sideRead.refs.some((r) => r.name.startsWith("refs/heads/"));
 // Its code is on its way from GitHub, or didn't come: that stands in place of an empty repository's first steps.
 const codeAway = noBranch && found.view.copied?.code !== undefined && found.view.copied.code.state !== "here";
+const far = codeAway ? await codeNow(s, found, found.view.copied) : undefined;
 const ref = repo.defaultBranch ?? "";
 // The default branch isn't there (others are): the page says so where its README would be, and
 // shows no README read from whichever branch stood in for it.
@@ -89,7 +91,7 @@ const note = flash(Astro.url);
       {found.view.copied !== undefined && !codeAway && <CopiedNow name={name} copied={found.view.copied} admin={viewerCan(repo, "members:admin")} />}
       <ForkStanding repo={repo} fork={fork} back={back} />
       <RecentPushes repo={name} base={repo.defaultBranch} parent={fork?.parent} pushes={pushes} />
-      {codeAway && found.view.copied !== undefined ? <CodeComing copied={found.view.copied} href={githubImportPath(name)} admin={viewerCan(repo, "members:admin")} /> : noBranch ? <RepoStart name={name} repo={repo} url={url} saved={saved} /> : missing !== undefined ? <NoDefault name={name} repo={repo} missing={missing} refs={data.refs} /> : lead === LATE ? (
+      {codeAway && found.view.copied !== undefined ? <CodeComing copied={found.view.copied} now={far} href={githubImportPath(name)} admin={viewerCan(repo, "members:admin")} /> : noBranch ? <RepoStart name={name} repo={repo} url={url} saved={saved} /> : missing !== undefined ? <NoDefault name={name} repo={repo} missing={missing} refs={data.refs} /> : lead === LATE ? (
         <LateFront server:defer name={name} at="" page={back} overview={{ branch: ref, can: canWrite }}>
           <ReadmeComing slot="fallback" files={treePath(name, "")} />
         </LateFront>

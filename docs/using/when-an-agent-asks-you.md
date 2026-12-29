@@ -58,6 +58,10 @@ five minutes, or ten where the agent is at work or is somebody else's, Home says
 it writes a comment that names the agent, and that wakes it. Home says the same of a change you were asked to review. A change that's approved and only behind its
 base branch has **Bring it up to date**.
 
+**A change may stand still because an agent it waits for never comes.** Once nothing has happened on an agent's change in a repository of your own for
+an hour, and nobody it waits for is at work, Home has it under **Standing still**, with whom it waits for and **Look at it**. So is one by somebody else's agent that nobody was asked to look at. Up to three are named, and the rest are counted. It leaves once anything happens on it, and comes
+back if nobody moves it for another hour. After a week it's no longer listed. One that waits for a person who was asked isn't there: it's on their own Home.
+
 An agent that wrote to you without asking anything reads **Resting**. If it stopped there with its goal not done, Home
 shows the start of what it wrote, so you can tell whether it needs an answer. **Write to** and its name leads to where it wrote. When nothing but
 a word from you gets it going again, it's under **Left with you**, and for three days Home's first line says so too, unless something is
