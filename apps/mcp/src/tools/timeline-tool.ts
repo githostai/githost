@@ -9,13 +9,20 @@
 //
 // Fixed calls whatever the tree's size: the directory for `agent` or `under` (1), the tree (1, not
 // for one agent), the timeline over at most Timeline.MAX_AGENTS of it (1), the names (1), and the
-// pushes' repositories (1, only when the page has pushes). A tree past MAX_AGENTS is read that many
+// pushes' repositories (1, only when the page has pushes), and for one agent, the words of the goals it was given, as
+// its goal's history gives them to the caller (1, only when the page has one). A tree past MAX_AGENTS is read that many
 // at a time, in the tree's order: `more_agents` is where the next ones start.
 import * as AgentsClient from "@githost/auth/agents-client";
+import * as GoalClient from "@githost/auth/goal-client";
 import { agentsByLogins, namedByIds } from "@githost/directory/read";
 import { readable } from "@githost/repo/reads";
 import * as TenantClient from "@githost/repo/tenant";
 import type { Timeline } from "@githost/repo/tenant";
+import {
+  goalsGiven,
+  type GoalGiven,
+  type GoalsGiven,
+} from "@githost/rest/goals-given";
 import { iso, loginOf } from "./collab-kit.ts";
 import { ORG, treeOf } from "./supervisor-tools.ts";
 import {
@@ -147,11 +154,70 @@ async function whoseOf(
 const typeOf = (kind: Timeline.AccountKind): "User" | "Bot" =>
   kind === "agent" ? "Bot" : "User";
 
+/** A brief's first characters, beside the act that gave it; `open` reads it whole. */
+const BRIEF = 1_500;
+
+/** One agent's goal history, on the caller's claim (1). */
+const historyOf =
+  (ctx: ToolContext, agent: number) =>
+  (q: {
+    readonly before: number | null;
+    readonly set_at?: number;
+    readonly limit: number;
+  }) =>
+    ctx.call(
+      "auth",
+      (token) =>
+        GoalClient.goalHistory(
+          { AccountDomain: ctx.bindings.AccountDomain, token },
+          { accountId: agent },
+          { ...q, set_at: q.set_at ?? null },
+        ),
+      "session",
+    );
+
+/** A goal's words as an answer has them, its brief cut to `most` characters. */
+function wordsOf(goal: GoalGiven, most: number): Record<string, unknown> {
+  const { place, sentence, issue, body } = goal;
+  const cut = body !== null && body.length > most;
+  return {
+    place,
+    sentence,
+    ...(issue === null
+      ? {}
+      : { issue: issue.repository + "#" + String(issue.number) }),
+    ...(body === ""
+      ? {}
+      : { brief: cut ? body.slice(0, most).toWellFormed() + "…" : body }),
+    ...(cut ? { brief_cut: body.length } : {}),
+  };
+}
+
+/** `open`: one goal the agent was given, whole, by its place (3: the agent, its history, who gave it). */
+async function openGoal(
+  ctx: ToolContext,
+  agent: number,
+  place: number,
+): Promise<ToolResult> {
+  const { acts } = await historyOf(ctx, agent)({ before: place + 1, limit: 1 });
+  const act = acts[0];
+  if (act?.seq !== place || act.kind !== "set" || act.goal === null)
+    return badArguments(
+      "open: no goal at " + String(place) + " (a `goal`'s `place`)",
+    );
+  const named = await namedByIds(ctx.directory, [act.by]);
+  return toolResult(false, {
+    at: iso(act.at),
+    by: loginOf(named, act.by),
+    goal: wordsOf({ ...act.goal, place }, Infinity),
+  });
+}
+
 const timeline: Tool = {
   name: "timeline",
   title: "What your agents said and did",
   description:
-    "What the agents below you said they were on (statuses), were told and told others (messages, whole), pushed, and what was done to them (acts: made, its goal or what it may start set, stopped, funded, moved to another creator, each with `what`, `by`, `why`, `before` and `after`), one list newest first: those you made and those below them, to `depth` (a person: all of yours, from the top; `org`: an organization's, if you're one of its owners; a member who isn't sees its agents in `agents` but none of their events here). Read it to follow your agents' work, or to see why one did what it did. `agent` reads one agent's alone (your own login: yours); `under` starts below another agent below you. `kinds` narrows it; `told` set to `steering` keeps only the messages that steer an agent (from a person or its chain), each with when it heard it (`read_at`, `read_in`), and with `agent` says how many it hasn't heard yet. `next` continues, as `before`. A tree of more than 100 agents is read 100 at a time, in `agents`' order: `more_agents` is the next 100's `agents_after`. Pushes to repositories you can't read are left out.",
+    "What the agents below you said they were on (statuses), were told and told others (messages, whole), pushed, and what was done to them (acts: made, its goal or what it may start set, stopped, funded, moved to another creator, each with `what`, `by`, `why`, `before` and `after`), one list newest first: those you made and those below them, to `depth` (a person: all of yours, from the top; `org`: an organization's, if you're one of its owners; a member who isn't sees its agents in `agents` but none of their events here). Read it to follow your agents' work, or to see why one did what it did. `agent` reads one agent's alone (your own login: yours); `under` starts below another agent below you. `kinds` narrows it; `told` set to `steering` keeps only the messages that steer an agent (from a person or its chain), each with when it heard it (`read_at`, `read_in`), and with `agent` says how many it hasn't heard yet. With `agent`, an act that gave it a goal has that `goal`: its `sentence`, `issue`, and the start of its `brief` (`brief_cut`: how long it is; null when it isn't yours to read). `open` with the goal's `place` reads that one whole. `next` continues, as `before`. A tree of more than 100 agents is read 100 at a time, in `agents`' order: `more_agents` is the next 100's `agents_after`. Pushes to repositories you can't read are left out.",
   inputSchema: object(
     {
       org: ORG,
@@ -180,6 +246,12 @@ const timeline: Tool = {
         description:
           "Only the messages that steer the agent: received from a person or an agent above it in its chain.",
       },
+      open: {
+        type: "integer",
+        minimum: 1,
+        description:
+          "With `agent`: only the goal at this `place`, its brief whole.",
+      },
       before: {
         type: "string",
         description: "Continue before this place (a page's `next`).",
@@ -200,8 +272,8 @@ const timeline: Tool = {
   ),
   annotations: { title: "What your agents said and did", ...READ },
   purpose: "timeline",
-  otherPurposes: ["agents", "reads"],
-  // The directory for `agent` or `under`, the tree, the timeline, the names, the pushes' repositories.
+  otherPurposes: ["agents", "reads", "session"],
+  // The directory for `agent` or `under`, the tree or one agent's goals, the timeline, the names, the pushes' repositories.
   bound: 5,
   write: false,
   async handler(a, ctx) {
@@ -214,6 +286,13 @@ const timeline: Tool = {
       return badArguments('told is "steering", or not given');
     const whose = await whoseOf(ctx, a);
     if (isRefusal(whose)) return whose;
+    const [only] = whose.one ? whose.ids : [];
+    const open = int(a, "open", 1, Number.MAX_SAFE_INTEGER);
+    if (typeof open === "string") return badArguments(open);
+    if (open !== undefined)
+      return only === undefined
+        ? badArguments("open reads one agent's goal: give agent too")
+        : await openGoal(ctx, only, open);
     if (whose.ids.length === 0)
       return toolResult(false, {
         events: [],
@@ -236,6 +315,10 @@ const timeline: Tool = {
         },
       ),
     );
+    const { goals, unread }: GoalsGiven =
+      only === undefined
+        ? { goals: new Map(), unread: null }
+        : await goalsGiven(historyOf(ctx, only), page.events);
     const repoIds = [
       ...new Set(
         page.events.flatMap((e) =>
@@ -329,7 +412,8 @@ const timeline: Tool = {
             ? []
             : [{ ...base, repo, ref: e.ref, before: e.before, after: e.after }];
         }
-        case "act":
+        case "act": {
+          const goal = goals.get(e.id);
           return [
             {
               ...base,
@@ -346,8 +430,10 @@ const timeline: Tool = {
               before: e.before,
               after: e.after,
               session: e.session,
+              ...(goal === undefined ? {} : { goal: wordsOf(goal, BRIEF) }),
             },
           ];
+        }
         default:
           // A kind newer than this tool: left out, not shown half-read.
           return [];
@@ -356,6 +442,7 @@ const timeline: Tool = {
     return toolResult(false, {
       events,
       next: page.next,
+      ...(unread === null ? {} : { goals_unread: unread }),
       ...(whose.moreAgents === null ? {} : { more_agents: whose.moreAgents }),
       ...(page.unheard === null ? {} : { unread_steering: page.unheard }),
       pushes_since: iso(page.retainedSince),

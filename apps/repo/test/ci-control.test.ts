@@ -211,6 +211,36 @@ describe("run control", () => {
     });
   });
 
+  it("says on a skipped job why its `if` skipped it, when the workflow's reader knows", async () => {
+    const w = await world();
+    const moved = "This job runs only where the owner is old";
+    w.files = [workflow({ jobs: { publish: { skips: moved }, plain: {} } })];
+    await pushed(w, "refs/heads/main", ZERO, A);
+    await drive(w);
+    await ends(w, (await jobsNow(w))["plain"]?.id ?? 0);
+    expect(
+      await withAccess(w, ({ context }) =>
+        Promise.resolve(
+          context.sql
+            .exec(
+              "SELECT job_key AS key, conclusion, output_title AS title, output_summary AS summary FROM ci_checks ORDER BY job_key",
+            )
+            .toArray(),
+        ),
+      ),
+    ).toEqual([
+      { key: "plain", conclusion: "success", title: null, summary: null },
+      {
+        key: "publish",
+        conclusion: "skipped",
+        title: "Skipped",
+        summary: moved,
+      },
+    ]);
+    // Skipped is no failure of the run's.
+    expect((await runNow(w)).conclusion).toBe("success");
+  });
+
   it("re-runs a finished run's failed jobs as its next attempt, and what needs them, the rest carried over", async () => {
     const w = await world();
     w.files = [THREE];

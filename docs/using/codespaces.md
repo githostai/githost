@@ -82,7 +82,7 @@ in. They say who decided, and how to change it if that's you or whom to ask if i
 A codespace runs the image its repository's `devcontainer.json` names, when it's one of these, at any tag:
 
 - `mcr.microsoft.com/devcontainers/base`
-- `mcr.microsoft.com/devcontainers/typescript-node`
+- `mcr.microsoft.com/devcontainers/typescript-node`, which `javascript-node` gets too
 - `mcr.microsoft.com/devcontainers/python`
 - `mcr.microsoft.com/devcontainers/rust`
 - `mcr.microsoft.com/devcontainers/go`
@@ -90,8 +90,8 @@ A codespace runs the image its repository's `devcontainer.json` names, when it's
 
 Each has Claude Code, `git`, `git-lfs` and `gh` added. A repository that names none gets the standard image, with Node, Python,
 Rust, pnpm and a headless Chrome. So does one that names another image, a Dockerfile (`build`) or a
-`dockerComposeFile`, with the rest of its file applied, and the codespace's page says which image it asked for. A
-codespace keeps the image it was made on.
+`dockerComposeFile`: the codespace's page says which, and `devcontainer up` starts [that machine in
+it](devcontainer.md#a-machine-of-the-repositorys-own). A codespace keeps the image it was made on.
 
 ### Add Git LFS to an older codespace
 
@@ -247,6 +247,9 @@ page. If the connection drops, the app is as you left it for three minutes.
 
 If you've turned on Claude Code's sandbox, an app one of your agents starts inside it listens on the sandbox's own
 network rather than the codespace's, so it isn't at that address.
+
+A command in that sandbox can't reach Docker. It can if you add a setting that allows Unix sockets, and through Docker it
+can then work outside the sandbox.
 
 ## Deleting
 

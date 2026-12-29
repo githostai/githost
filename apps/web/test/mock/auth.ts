@@ -1726,6 +1726,8 @@ async function runnerRoutes(
   const mine = {
     callsItself: null,
     ...record(JSON.parse(at.env.RUNNER)),
+    // What repo's stand-in says is installed there: older than review-serve's newest.
+    version: "0.2.0",
     ...(at.name === "a1"
       ? {
           id: "r2",

@@ -136,7 +136,7 @@ const canRerun = Astro.locals.me !== null && viewerCan(found.detail, "actions:wr
         )}
       </PageHeader>
       {job.ended && <Flash variant={job.conclusion === "failure" ? "danger" : "attention"} title={job.ended.title + "."}><OwnLinks text={job.ended.why} /></Flash>}
-      <dl class="summary sum panel">
+      <dl class:list={["summary sum panel", job.ended && "after-notice"]}>
         {jobTook === DIDNT_START ? <div><dt>Started</dt><dd>Canceled · {jobTook}</dd></div>
           : !started && job.status !== "completed" ? <div><dt>Started</dt><dd>not yet</dd></div>
           : <div><dt>{job.status === "completed" ? "Took" : "Running for"}</dt><dd class="num">{live && started && job.status !== "completed" ? <Time at={started} verb="Started" format="running" /> : jobTook || "not started"}</dd></div>}
@@ -184,6 +184,8 @@ const canRerun = Astro.locals.me !== null && viewerCan(found.detail, "actions:wr
 <style>
   /* The job at a glance: a row of facts, small labels over values (as the run page). */
   .sum { padding: var(--pad-sheet); }
+  /* dl.summary's own margin would put it against the notice of how the job ended. */
+  .after-notice { margin-top: var(--gap-rows); }
   .job-summary { padding: var(--pad-sheet); overflow-x: auto; }
 </style>
 <style is:global>

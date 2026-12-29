@@ -521,6 +521,12 @@ export interface CiRun {
   approved_at?: string | null;
   /** Ours: why its jobs get no secrets and a read-only token; null when they have them. */
   no_secrets: string | null;
+  /** Ours: the run whose move started it (`on: workflow_run`); null for any other event. */
+  after: {
+    readonly run_id: number;
+    readonly workflow: string;
+    readonly run_number: number;
+  } | null;
   /** The reusable workflows its latest attempt calls in repositories on github.com, at the commits they were read at. */
   called: readonly {
     readonly uses: string;

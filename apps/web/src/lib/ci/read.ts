@@ -136,6 +136,14 @@ export function runOf(r: Ci.RunVal, who: People): CiRun {
     approved_by: approver === null ? null : { login: approver.login },
     approved_at: r.approved === null ? null : iso(r.approved.at),
     no_secrets: r.noSecrets,
+    after:
+      r.after === null
+        ? null
+        : {
+            run_id: r.after.runId,
+            workflow: r.after.workflow,
+            run_number: r.after.number,
+          },
     called: r.called,
     rerun_closed: rerunClosedOf(r),
     workflow_off: r.workflowState !== "active",

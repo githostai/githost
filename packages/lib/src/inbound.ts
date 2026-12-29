@@ -17,6 +17,7 @@
 import type { DiskFolder } from "./disk-largest.ts";
 import { type CodespaceShut, isCodespaceShut } from "./codespace-shut.ts";
 import { type CannotStart, cannotStartOf } from "./cannot-start.ts";
+import { isVersion } from "./runner-versions.ts";
 import { type AgentFolders, agentFoldersOf } from "./agent-folders.ts";
 import { type SessionAsking, sessionAskingOf } from "./session-asking.ts";
 import {
@@ -597,6 +598,11 @@ interface InboundRunnerSaidMessage {
   readonly capacity: number;
   /** How many of its places are taken: agents running there, and those starting or waking. Those asleep take none. At most its capacity. */
   readonly taken: number;
+  /**
+   * The githost-runner installed there, or the one running where it can't tell: what a newer one is judged against.
+   * Undefined: it hasn't said, or a RunnerQueue from before githost#1177 sent this.
+   */
+  readonly version?: string | undefined;
   /** When it was told, ms: an older word than the one kept changes nothing. */
   readonly at: number;
 }
@@ -1404,6 +1410,7 @@ function isRunnerSaidMessage(v: unknown): v is InboundRunnerSaidMessage {
     (v["cannotStart"] === null || cannotStartOf(v["cannotStart"]) !== null) &&
     isId(v["capacity"]) &&
     isBytes(v["taken"]) &&
+    (v["version"] === undefined || isVersion(v["version"])) &&
     isBytes(v["at"])
   );
 }

@@ -88,6 +88,7 @@ const run: RunFacts = {
   cancelRequested: false,
   approved: null,
   noSecrets: null,
+  after: null,
   called: [
     {
       uses: "docs/shared/.github/workflows/ship.yml@v1",

@@ -81,6 +81,12 @@ export interface RunFacts {
   readonly cancelRequested: boolean;
   readonly approved: { readonly by: ActorFacts; readonly at: number } | null;
   readonly noSecrets: string | null;
+  /** The run whose move started it (`on: workflow_run`). */
+  readonly after: {
+    readonly runId: number;
+    readonly workflow: string;
+    readonly number: number;
+  } | null;
   readonly dispatch: {
     readonly state: "pending" | "sent" | "refused" | "failed";
     readonly tries: number;
@@ -348,6 +354,15 @@ export function runShape(s: Shaping, r: RunFacts) {
     approved_at: iso(r.approved?.at),
     // Ours: why its jobs get no secrets and a read-only token; null when they have them.
     no_secrets: r.noSecrets,
+    // Ours: the run that started this one (on: workflow_run), its workflow and number; null for any other.
+    started_by_run:
+      r.after === null
+        ? null
+        : {
+            id: r.after.runId,
+            name: r.after.workflow,
+            run_number: r.after.number,
+          },
     // Ours: the runner hasn't taken this run yet (down or starting); githost keeps trying.
     waiting_for_runner:
       r.dispatch !== null && r.dispatch.state === "pending"

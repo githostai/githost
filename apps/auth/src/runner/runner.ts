@@ -101,6 +101,8 @@ interface RunnerView {
   readonly conditions: readonly string[];
   /** What stops every agent from starting there, as it last said; null: nothing it knows of, or it hasn't said. */
   readonly cannotStart: CannotStart | null;
+  /** The githost-runner it has, as it last said; null: it hasn't. */
+  readonly version: string | null;
 }
 
 /** Where a computer's credential was last found leaked: it still works, and its owner ends it. */
@@ -164,6 +166,7 @@ interface RunnerVal extends RunnerDef {
   readonly claudeSignedIn: boolean | null;
   readonly conditions: readonly string[];
   readonly cannotStart: CannotStart | null;
+  readonly version: string | null;
   /** What it called itself as it was added, once its owner gave it a name; null: `name` is that. */
   readonly callsItself: string | null;
 }
@@ -189,6 +192,7 @@ type RunnerRow = {
   readonly claudeSignedIn: number | null;
   readonly conditions: string | null;
   readonly cannotStart: string | null;
+  readonly version: string | null;
   readonly callsItself: string | null;
 };
 
@@ -237,6 +241,7 @@ function fromRunnerRow(row: RunnerRow): RunnerVal {
       row.claudeSignedIn === null ? null : row.claudeSignedIn === 1,
     conditions: conditionsOf(row.conditions),
     cannotStart: cannotStartOf(row.cannotStart),
+    version: row.version,
     callsItself: row.callsItself,
   };
 }
@@ -278,6 +283,7 @@ function viewOfRunner(runner: RunnerVal, now: number): RunnerView {
     claudeSignedIn: runner.claudeSignedIn,
     conditions: runner.conditions,
     cannotStart: runner.cannotStart,
+    version: runner.version,
   };
 }
 

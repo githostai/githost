@@ -6,17 +6,19 @@ import { keepConversation } from "@githost/lib/conversation";
 import {
   deliveryOf,
   endedAs,
-  endedWords,
-  HOLD_BYTES,
-  holds,
-  ownAct,
   parse,
-  placeActs,
   type Row,
   toolBase,
   toolName,
   toolWhat,
-} from "../src/lib/transcript.ts";
+} from "@githost/lib/transcript";
+import {
+  endedWords,
+  HOLD_BYTES,
+  holds,
+  ownAct,
+  placeActs,
+} from "../src/lib/transcript-page.ts";
 
 const T0 = Date.UTC(2026, 11, 14, 9, 0);
 const iso = (min: number) => new Date(T0 + min * 60_000).toISOString();
@@ -431,6 +433,7 @@ void test("a tool's answer on a later page comes back as an answer, for the page
   );
   assert.deepEqual(second.answers, [
     {
+      n: 1,
       id: "t9",
       result: "done",
       pictures: [],

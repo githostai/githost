@@ -107,9 +107,13 @@ void test("a computer with an older githost-runner than the newest is told, with
     said("0.9.12")?.title,
     "githost-runner 0.9.13 is out. This computer has 0.9.12.",
   );
-  assert.equal(said("0.9.12")?.why, null);
-  assert.equal(said("0.9.9")?.why, "What agents gain.");
-  assert.equal(said("0.9.7")?.why, "Why nobody should wait.");
+  assert.deepEqual(said("0.9.12")?.why, []);
+  assert.deepEqual(said("0.9.9")?.why, ["What agents gain."]);
+  // Missing both, it says both, the more pressing first.
+  assert.deepEqual(said("0.9.7")?.why, [
+    "Why nobody should wait.",
+    "What agents gain.",
+  ]);
   assert.equal(said("0.9.9")?.needed, false);
   assert.equal(said("0.9.7")?.needed, true);
   assert.deepEqual(

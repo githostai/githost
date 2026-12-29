@@ -32,6 +32,7 @@ const group = (
     by: null,
     agent_owner: null,
     mention: null,
+    also_asking: [],
     step: null,
     read: false,
     asks: true,

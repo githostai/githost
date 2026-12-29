@@ -1227,6 +1227,110 @@ describe("concurrency", () => {
     });
   });
 
+  const line = { ...group(), queueMax: true };
+  const push = async (w: World, i: number, at = Date.now()) => {
+    await pushed(w, "refs/heads/b" + String(i), ZERO, i % 2 === 0 ? A : B);
+    await drive(w, at);
+  };
+
+  it("keeps every run in line with queue: max, and lets them go in the order they came", async () => {
+    const w = await world();
+    w.files = [workflow({ concurrency: line })];
+    for (const i of [1, 2, 3, 4]) await push(w, i);
+    expect(w.started).toHaveLength(1);
+    // One that's canceled leaves the line.
+    const third = (await runNow(w, 3)).runId;
+    await withAccess(w, (access) => {
+      CiCancelOps.cancelRun(access, third, Date.now(), {
+        kind: "asked",
+        by: null,
+      });
+    });
+    await drive(w);
+    const inLine = () =>
+      withAccess(w, ({ context }) =>
+        context.sql
+          .exec<{ runId: number }>(
+            "SELECT run_id AS runId FROM ci_concurrency WHERE state = 'pending' ORDER BY at, rowid",
+          )
+          .toArray()
+          .map((r) => r.runId),
+      );
+    const second = (await runNow(w, 2)).runId;
+    const fourth = (await runNow(w, 4)).runId;
+    expect(await inLine()).toEqual([second, fourth]);
+    const went = [second, fourth];
+    for (const [i, runId] of went.entries()) {
+      await ends(w, w.started[i]?.jobId ?? 0);
+      await drive(w);
+      expect(w.started).toHaveLength(i + 2);
+      expect(w.started[i + 1]?.github["run_id"]).toBe(String(runId));
+    }
+  });
+
+  it("replaces none that asked for queue: max, and only those that didn't", async () => {
+    const w = await world();
+    w.files = [workflow({ concurrency: line })];
+    await push(w, 1);
+    await push(w, 2);
+    // Two that didn't ask: the newer replaces the older, and neither the one in front of them.
+    w.files = [workflow({ concurrency: group() })];
+    await push(w, 3);
+    await push(w, 4);
+    // One that did replaces nobody.
+    w.files = [workflow({ concurrency: line })];
+    await push(w, 5);
+    const ended = [];
+    for (const i of [1, 2, 3, 4, 5])
+      ended.push((await runNow(w, i)).conclusion);
+    expect(ended).toEqual([null, null, "cancelled", null, null]);
+  });
+
+  it("cancels what comes when a hundred wait, saying so", async () => {
+    const w = await world();
+    w.files = [workflow({ concurrency: line })];
+    await push(w, 1);
+    await push(w, 2);
+    const waits = (await runNow(w, 2)).runId;
+    // Ninety-nine more in front: jobs of the run that waits, as far as the line knows.
+    await withAccess(w, ({ context }) => {
+      context.sql.exec(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 99) " +
+          "INSERT INTO ci_concurrency (kind, id, run_id, grp, label, state, stays, at) " +
+          "SELECT 'job', 1000000 + i, ?, 'deploy', 'Deploy', 'pending', 1, 0 FROM n",
+        waits,
+      );
+    });
+    await push(w, 3);
+    const FULL =
+      "Canceling since 100 are already waiting for 'Deploy', the most that wait at once";
+    expect(await runNow(w, 3)).toMatchObject({ conclusion: "cancelled" });
+    expect(await said(w, (await runNow(w, 3)).runId)).toEqual([
+      { startedAt: null, summary: FULL, note: FULL },
+    ]);
+    // Those are nobody's, so they're passed over when the group is free.
+    await ends(w, w.started[0]?.jobId ?? 0);
+    await drive(w);
+    expect(w.started[1]?.github["run_id"]).toBe(String(waits));
+  });
+
+  it("keeps the jobs of a matrix in line, one at a time", async () => {
+    const w = await running({
+      jobs: {
+        deploy: {
+          matrix: ["a", "b", "c"],
+          concurrency: line,
+        },
+      },
+    });
+    for (let i = 0; i < 3; i++) {
+      expect(w.started).toHaveLength(i + 1);
+      await ends(w, w.started[i]?.jobId ?? 0);
+      await drive(w);
+    }
+    expect(await runNow(w)).toMatchObject({ conclusion: "success" });
+  });
+
   it("holds a job for its group, across runs, and ends one its own run's group would hold for ever", async () => {
     const w = await world();
     w.files = [

@@ -17,6 +17,7 @@ import said0001 from "../../migrations/runner-said/0001-columns.sql";
 import said0002 from "../../migrations/runner-said/0002-taken.sql";
 import said0003 from "../../migrations/runner-said/0003-cannot-start.sql";
 import said0004 from "../../migrations/runner-said/0004-calls-itself.sql";
+import said0005 from "../../migrations/runner-said/0005-version.sql";
 import keyFound0001 from "../../migrations/runner-key-found/0001-initial.sql";
 import * as AuditActor from "../audit/audit-actor.ts";
 import * as AuditStart from "../audit/audit-start.ts";
@@ -48,6 +49,7 @@ const runnerMigrations: readonly Migration[] = [
   { aspect: "runner-said", version: 2, name: "taken", sql: said0002 },
   { aspect: "runner-said", version: 3, name: "cannot-start", sql: said0003 },
   { aspect: "runner-said", version: 4, name: "calls-itself", sql: said0004 },
+  { aspect: "runner-said", version: 5, name: "version", sql: said0005 },
   // What stood before adding and removing a computer were recorded (join-ops.ts, runner-ops.ts revoke): an aspect
   // of its own, after runner 6 gave each computer how it was added.
   {
@@ -144,7 +146,7 @@ function moveListChanges(storage: DurableObjectStorage): void {
 const KEY_FOUND_AGAIN_MS = 24 * 3600_000;
 
 const RUNNER_COLUMNS =
-  "accountId, id, name, kind, capacity, hash, agentId, createdBy, createdAt, lastUsedAt, revokedAt, revokedBy, linked, linkedAt, madeWith, endsAt, claudeSignedIn, conditions, cannotStart, callsItself";
+  "accountId, id, name, kind, capacity, hash, agentId, createdBy, createdAt, lastUsedAt, revokedAt, revokedBy, linked, linkedAt, madeWith, endsAt, claudeSignedIn, conditions, cannotStart, version, callsItself";
 const PLACEMENT_COLUMNS =
   "accountId, agentId, runnerId, since, startedBy, letIn";
 
@@ -247,7 +249,7 @@ function insertRunner(
     .exec<Runner.Row>(
       "INSERT INTO Runner (" +
         RUNNER_COLUMNS +
-        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, NULL, NULL, NULL, ?) RETURNING " +
+        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, NULL, NULL, NULL, NULL, ?) RETURNING " +
         RUNNER_COLUMNS,
       params.accountId,
       params.id,
@@ -426,17 +428,19 @@ function saidRunner(
     "claudeSignedIn" | "conditions" | "cannotStart" | "capacity"
   > & {
     readonly taken: number;
+    readonly version?: string | undefined;
     readonly at: number;
   },
 ): void {
   sql.exec(
-    "UPDATE Runner SET claudeSignedIn = ?, conditions = ?, cannotStart = ?, capacity = ?, taken = ?, saidAt = ? WHERE accountId = ? " +
+    "UPDATE Runner SET claudeSignedIn = ?, conditions = ?, cannotStart = ?, capacity = ?, taken = ?, version = ?, saidAt = ? WHERE accountId = ? " +
       "AND id = ? AND kind IN ('local', 'codespace') AND (saidAt IS NULL OR saidAt < ?)",
     said.claudeSignedIn === null ? null : said.claudeSignedIn ? 1 : 0,
     JSON.stringify(said.conditions),
     said.cannotStart,
     said.capacity,
     said.taken,
+    said.version ?? null,
     said.at,
     ref.accountId,
     ref.id,

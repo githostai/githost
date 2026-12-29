@@ -154,7 +154,8 @@ function runnerOf(
     claudeSignedIn: v.claudeSignedIn,
     cannotStart: v.cannotStart,
     runnerVersion: null,
-    runnerInstalledVersion: null,
+    // As its Account keeps it: the installed one, or the running one where that's all it could say.
+    runnerInstalledVersion: v.version,
     claudeCodeVersion: null,
     sessions: [],
     folders: [],
