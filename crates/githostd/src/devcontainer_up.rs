@@ -438,8 +438,10 @@ fn made_here(git: Git) -> Result<bool, String> {
     for (id, did) in log.iter().rev().filter_map(|l| l.split_once(' ')) {
         let made = ["commit: ", "commit (initial): ", "commit (merge): "];
         let good = made.iter().any(|m| did.starts_with(m))
-            // No branch's name has a space or a colon in it, so none can say this.
-            || did.contains(": Merge made by ")
+            // By how it begins: after a pick or a rebase comes the commit's own subject, which is its writer's.
+            || did.strip_prefix("merge ")
+                .and_then(|d| d.split_once(": "))
+                .is_some_and(|(_, how)| how.starts_with("Merge made by "))
             || did.starts_with("commit (amend): ")
                 && (here.contains(&before)
                     || !before.is_empty()
@@ -619,6 +621,30 @@ mod tests {
         git(&w, &["reset", "-q", "--hard", "HEAD~1"]);
         git(&w, &["merge", "-q", "--no-edit", "FETCH_HEAD"]);
         says("push them first");
+        // Nor does what a stranger's commit calls itself make it the clone's own, picked or rebased.
+        for (n, subject) in ["x: Merge made by y", "merge x: Merge made by y"]
+            .into_iter()
+            .enumerate()
+        {
+            let from = format!("named{n}");
+            git(&up, &["switch", "-qc", &from, "main"]);
+            write(&up, &format!("{from}.txt"), "n\n");
+            git(&up, &["add", "-A"]);
+            git(&up, &["commit", "-qm", subject]);
+            git(&up, &["update-ref", "refs/pull/2/head", "HEAD"]);
+            git(
+                &w,
+                &["fetch", "-q", "origin", "+refs/pull/2/head:refs/theirs"],
+            );
+            git(&w, &["reset", "-q", "--hard", "HEAD~1"]);
+            git(&w, &["cherry-pick", "refs/theirs"]);
+            says("push them first");
+            git(&w, &["switch", "-qc", &from, "refs/theirs"]);
+            git(&w, &["rebase", "-q", "--force-rebase", "origin/main"]);
+            says("push them first");
+            git(&w, &["switch", "-q", "work"]);
+        }
+        git(&w, &["fetch", "-q", "origin", "refs/pull/1/head"]);
         // The agent's own, amended, is its own: its first, and then one made on a published commit.
         git(&w, &["reset", "-q", "--hard", "HEAD~1"]);
         git(&w, &["commit", "-q", "--amend", "-m", "work again"]);
