@@ -9,6 +9,7 @@
 //   item with no number, id or time can't be placed, so it's counted as unread and never guessed at.
 import { textWithin, type JsonBody } from "@githost/lib/body-within";
 import { HttpError } from "@githost/lib/http-error";
+import type { Look as GithubLook } from "./github-look.ts";
 
 const API = "https://api.github.com";
 /** GitHub's most items a page. */
@@ -244,17 +245,26 @@ type GithubSend = (
 
 // ---- which page ----
 
-/** `owner/name`, or its address on github.com; undefined for anything else. */
+/** Its address on github.com, however it's written: a browser's, or git's own. */
+const ADDRESS =
+  /^(?:(?:https?:\/\/)?(?:www\.)?github\.com\/|(?:ssh:\/\/)?git@github\.com[:/])/i;
+
+/**
+ * `owner/name`, or its address on github.com; undefined for anything else. An address may be of any page in it, as a phone's
+ * browser gives it (`…/ky?tab=readme-ov-file`, `…/ky/tree/main`): only its owner and name are taken.
+ */
 function repositoryOf(text: string): GithubRepository | undefined {
-  const [owner, name, ...rest] = text
-    .trim()
-    .replace(/^(https?:\/\/)?(www\.)?github\.com\//i, "")
-    .replace(/\/$/, "")
-    .replace(/\.git$/i, "")
-    .split("/");
+  const typed = text.trim();
+  const address = ADDRESS.exec(typed)?.[0];
+  const path =
+    address === undefined
+      ? typed
+      : typed.slice(address.length).replace(/[?#].*$/s, "");
+  const [owner, called, ...rest] = path.replace(/\/$/, "").split("/");
+  const name = called?.replace(/\.git$/i, "");
   return owner !== undefined &&
     name !== undefined &&
-    rest.length === 0 &&
+    (rest.length === 0 || address !== undefined) &&
     NAME.test(owner) &&
     NAME.test(name)
     ? { owner, name }
@@ -804,6 +814,50 @@ async function readAbout(
   }
 }
 
+/** What the repository is, before it's brought here: GitHub's name for it, whether it's private, and its size. One call. */
+async function readLook(
+  send: GithubSend,
+  repository: GithubRepository,
+  token: string | null,
+  now: number,
+): Promise<
+  | { readonly kind: "look"; readonly look: GithubLook }
+  | Exclude<GithubPage<never>, { readonly kind: "page" }>
+> {
+  const got = await ask(send, aboutAddress(repository), token, now);
+  if (got.kind !== "answer") return got;
+  let about: unknown;
+  try {
+    const text = await textWithin(got.res, MAX_PAGE_BYTES, {
+      status: 413,
+      type: "too-large",
+      message: "GitHub's repository is too large",
+    });
+    about = text === null ? null : JSON.parse(text);
+  } catch (e) {
+    return e instanceof HttpError || e instanceof SyntaxError
+      ? { kind: "refused", why: "unreadable" }
+      : { kind: "wait", at: now + PAUSE_MS, limited: false };
+  }
+  const called = repositoryOf(textOf(at(about, "full_name")) ?? "");
+  const closed = at(about, "private");
+  if (called === undefined || typeof closed !== "boolean")
+    return { kind: "refused", why: "unreadable" };
+  const kilobytes = at(about, "size");
+  return {
+    kind: "look",
+    look: {
+      repository: `${called.owner}/${called.name}`,
+      private: closed,
+      description: textOf(at(about, "description")) ?? "",
+      bytes:
+        typeof kilobytes === "number" && kilobytes >= 0
+          ? kilobytes * 1024
+          : undefined,
+    },
+  };
+}
+
 /** Which host a deployment is one of; undefined for any other's. */
 function siteHostOf(deployment: unknown): GithubSiteHost | undefined {
   // Only the app itself has a login with brackets, so nobody else's deployment reads as Vercel's.
@@ -873,6 +927,7 @@ export {
   nextOf,
   readAbout,
   readLatest,
+  readLook,
   readPage,
   readSite,
   repositoryOf,
