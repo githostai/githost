@@ -2966,6 +2966,7 @@ describe("references over HTTP", () => {
         },
       ],
       ["/issues/2/labels", { labels: ["quiet"] }],
+      ["/issues/2/comments", { body: "Quiet doubts" }],
     ] as const)
       expect(
         (await call(stub, OWNER, "POST", path, body)).status,
@@ -2981,7 +2982,7 @@ describe("references over HTTP", () => {
     ];
     expect(labeled.map((r) => r.status)).toEqual([200, 200]);
     // Only the label it named, and none of the pull request.
-    expect(labeled.map((r) => JSON.parse(r.text))).toMatchObject([
+    expect(labeled.map((r): unknown => JSON.parse(r.text))).toMatchObject([
       { labels: [{ name: "Ready" }], issue: null },
       { labels: [], issue: null },
     ]);
@@ -2989,9 +2990,14 @@ describe("references over HTTP", () => {
       body: "Checked",
     });
     expect(said.status).toBe(201);
+    // Somebody else's comment, which it may change and never read.
+    const edited = await ask(issues, "PATCH", "/issues/comments/1", {
+      body: "Withdrawn",
+    });
+    expect(edited.status, edited.text).toBe(200);
     expect((await ask(issues, "PUT", "/issues/2/lock", {})).status).toBe(204);
     expect((await ask(issues, "DELETE", "/issues/2/lock")).status).toBe(204);
-    for (const { text } of [...labeled, said])
+    for (const { text } of [...labeled, said, edited])
       expect(text.toLowerCase()).not.toContain("quiet");
     // Whoever reads it is answered with it.
     expect(

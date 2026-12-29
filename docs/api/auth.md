@@ -322,7 +322,8 @@ permissions, repositories, refs and paths. A private repository the token isn't 
 comments on a pull request, changes and reacts to comments there, and labels and locks it. Either one also reads the
 repository's labels and milestones, and with `write` changes them. Reading a pull request takes `pull_requests` in a private
 repository, and so does whatever answers with one: editing, closing or assigning it, and pinning a comment there. A token
-that labels a pull request it can't read is answered with only the labels it named.
+that labels a pull request it can't read is answered with only the labels it named. A label or a comment made with a
+person's or an agent's token starts whatever workflow or mod listens for it, whichever of the two permissions it had.
 
 **A watch is reading.** Making or removing one of your own watches on a repository
 (`PUT`/`DELETE /repos/:owner/:repo/watches/:id`, MCP's `watch`) takes the read permission of what it

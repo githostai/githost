@@ -9,8 +9,10 @@ docs:
 ---
 
 A workflow you bring from GitHub can now comment on a pull request with `issues: write` alone, and label or lock one, as it
-can with `pull-requests: write`. Until now it was refused, and you had to add a line to its `permissions`. The same goes for
-a token you've limited.
+can with `pull-requests: write`. Until now it was refused, and you had to add a line to its `permissions`.
+
+**Tokens you've already made with limits can do this too.** One that writes to issues can now label a pull request, so if a
+workflow or a mod of yours starts when a pull request gets a certain label, that token can start it.
 
 A token for pull requests alone can now list the repository's labels and milestones, and change them.
 
