@@ -407,9 +407,6 @@ function noteHeard(
     if (entity !== undefined) context.entity = entity;
     SaidActor.queueSaid(context, now);
     storedDiskFree = diskFree;
-  } else if (before === undefined) {
-    // The first word since this object started, which may be on newer code that tells its owner more than was told.
-    SaidActor.queueSaid(context, now);
   }
   // A person's computer, or their codespace, is sized by its own config file: what it says it runs at once
   // is its capacity (1 W, only when that changes), and its owner hears. An agent's own container is githost's.
