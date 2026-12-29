@@ -4203,6 +4203,66 @@ describe("the owner's listing row", () => {
     expect(await needs()).toEqual([{ needs: null }]);
   });
 
+  it("finds the agents given an issue: those on it however they stand, and one started on it that waits (githost#1194)", async () => {
+    // In a repository another home keeps, so it goes to whoever reads the agents' words: their person.
+    const ISSUE = "elsewhere/site#7";
+    const rows: [number, Record<string, string | number>][] = [];
+    const row = (id: number, sets: Record<string, string | number>): void => {
+      rows.push([id, { goal: ISSUE, goal_state: "working", ...sets }]);
+    };
+    row(CHILD + 1, { run_state: "running" });
+    row(CHILD + 2, { run_state: "asleep", needs: "stuck", exhausted_at: 5 });
+    row(CHILD + 3, { run_state: "asleep", stopped_at: 5 });
+    // What it did before is done, and it waits to begin on this.
+    row(CHILD + 4, {
+      run_state: "none",
+      goal_state: "done",
+      run_trying: '{"cause":"no-way-to-run","since":5,"until":null}',
+    });
+    row(CHILD + 5, { run_state: "asleep", goal_state: "done" });
+    row(CHILD + 6, { run_state: "running", goal: "elsewhere/site#70" });
+    row(CHILD + 7, { run_state: "running", revoked_at: 5 });
+    for (const [accountId] of rows)
+      await deliver(accountId, [
+        {
+          type: "account/created",
+          seq: 1,
+          at: 1,
+          accountId,
+          login: "mona/a" + String(accountId - CHILD),
+          kind: "Bot",
+          ownerId: A.person,
+          name: "",
+        },
+      ]);
+    await within((sql) => {
+      for (const [id, sets] of rows)
+        sql.exec(
+          `UPDATE agent_listing SET ${Object.keys(sets).join(" = ?, ")} = ? WHERE account_id = ?`,
+          ...Object.values(sets),
+          id,
+        );
+    });
+    const { agents } = (await ok(
+      "GET",
+      "/agents/listing/given?issue=" + encodeURIComponent(ISSUE),
+      await personSeal(),
+    )) as Listing.Rows;
+    expect(agents.map((a) => a.accountId - CHILD)).toEqual([1, 2, 3, 4]);
+    expect(agents[3]?.trying?.cause).toBe("no-way-to-run");
+    for (const issue of ["", "mona/site", "mona/site#0", '"mona/site#7"'])
+      expect(
+        (
+          await call(
+            "GET",
+            "/agents/listing/given?issue=" + encodeURIComponent(issue),
+            await personSeal(),
+          )
+        ).status,
+        issue,
+      ).toBe(422);
+  });
+
   it("names an offline computer to whose own it is, and an organization's to everyone (githost#994)", () => {
     const mine = { account: 7, computer: "Mona's laptop", since: 15 };
     const unnamed = { ...mine, computer: null };
@@ -5988,6 +6048,29 @@ describe("the owner's listing row", () => {
         goal === "octo-org/gone#1" ? [null, true] : [goal, false],
       );
     }
+    // By the issue, the same readers (githost#1194): its page tells nobody what the Agents list doesn't.
+    const givenOn = async (issue: string, id: number): Promise<number[]> => {
+      await seen(issue, id);
+      const { agents } = (await send(
+        "GET",
+        // However it's written: a name finds its repository whatever its case.
+        "/agents/listing/given?issue=" +
+          encodeURIComponent(issue.toUpperCase()),
+        await person(id),
+      )) as Listing.Rows;
+      return agents.map((a) => a.accountId);
+    };
+    expect(await givenOn("octo-org/open#4", A.member)).toEqual([AGENT]);
+    expect(await givenOn("octo-org/open#4", A.person)).toEqual([AGENT]);
+    expect(await givenOn("octo-org/secret#12", A.member)).toEqual([]);
+    expect(await givenOn("octo-org/secret#12", A.person)).toEqual([AGENT]);
+    expect(await givenOn("elsewhere/thing#3", A.member)).toEqual([]);
+    const outside = await org.fetch(
+      "https://tenant.local/agents/listing/given?issue=octo-org%2Fopen%234",
+      { headers: { Authorization: "Bearer " + (await person(A.stranger)) } },
+    );
+    await outside.text();
+    expect(outside.status).toBeGreaterThanOrEqual(403);
     // What holds it: the owner reads which, and a member only that it isn't available, the same
     // whatever it is.
     const row = async (id: number): Promise<Listing.Listed> => {
@@ -6072,7 +6155,8 @@ describe("the owner's listing row", () => {
     expect(stopped).toEqual(spent);
     expect(faulted).toEqual(spent);
     expect({ ...left, headId: spent.headId }).toEqual(spent);
-    // Started with nothing to run on: a member's row is the same as before anybody started it (githost#1194).
+    // Started with nothing to run on: a member's row is the same as before anybody
+    // started it, but for the issue it was started on, for whoever may read that (githost#1194).
     const before = await held(
       "run_state = 'none', run_since = NULL, run_session = NULL, run_offline = NULL, run_offline_since = NULL, run_offline_of = NULL, run_window = NULL, spent = 0, needs = NULL",
     );

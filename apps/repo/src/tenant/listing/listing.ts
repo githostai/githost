@@ -14,6 +14,8 @@ import type * as Status from "../status/status.ts";
 
 /** Most rows one page answers. */
 const MAX_PAGE = 100;
+/** The most agents GET /agents/listing/given names. */
+const MAX_GIVEN = 10;
 /**
  * How long ago a session may have ended for its agent's machine to be asked after: somebody in it keeps one on for up to
  * its longest run (the engine's container-life.ts), a day, and an hour more for the asking.
@@ -664,7 +666,7 @@ interface ListingRow {
    * Nothing says it's the answer. Withheld as `asks` is.
    */
   readonly wroteBack: ListingWroteBack | null;
-  /** What its live session is on (`owner/name#12`), or null. */
+  /** What its live session is on (`owner/name#12`), or the issue it was started on, while that start waits for a way to run (githost#1194); or null. */
   readonly goal: string | null;
   /** The goal it was set, with its claim and last call; null when none ever was. */
   readonly held: ListingHeldGoal | null;
@@ -1037,6 +1039,7 @@ export {
   ENDED_WITHIN_MS,
   MAX_INCIDENTS,
   MAX_LED,
+  MAX_GIVEN,
   MAX_PAGE,
   MAX_SAID,
   MAX_STARTABLE,

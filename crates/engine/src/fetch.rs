@@ -146,8 +146,11 @@ impl NestedProgress for Indexing {
 /// Why a fetch didn't work, as its caller tells them apart.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Why {
-    /// No such project, or one the host shows only to somebody with a key: it says the same for both.
+    /// No such project, or one the host doesn't show to the key it was asked with: it says the same for both.
     NotFound,
+    /// The host doesn't take the key it was asked with, or wants one. GitHub answers a stranger so for a private project
+    /// and for one that isn't there. Whether there was a key, only the door and the caller know.
+    Unauthorized,
     /// The host answers elsewhere for this name.
     Moved,
     /// More bytes than the caller allows, or than the disk here holds.
@@ -167,6 +170,7 @@ impl Why {
     fn name(&self) -> &'static str {
         match self {
             Why::NotFound => "not-found",
+            Why::Unauthorized => "unauthorized",
             Why::Moved => "moved",
             Why::TooLarge => "too-large",
             Why::TooManyRefs(_) => "too-many-refs",
@@ -182,6 +186,7 @@ impl std::fmt::Display for Why {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Why::NotFound => f.write_str("there's no such project, or it's private"),
+            Why::Unauthorized => f.write_str("the host refused the key it was asked with, or wants one"),
             Why::Moved => f.write_str("the project has moved to another name"),
             Why::TooLarge => f.write_str("the project is larger than a fetch may bring"),
             Why::TooManyRefs(n) => write!(f, "it has {n} branches and tags, and at most {MAX_REF_UPDATES} can come at once"),
@@ -359,8 +364,9 @@ fn answered(res: Result<ureq::http::Response<ureq::Body>, ureq::Error>, limits: 
     limits.check()?;
     match resp.status().as_u16() {
         200 => Ok(resp.into_body().into_reader()),
-        // GitHub asks a stranger for a key alike for what's private and what isn't there. A 403 is a limit, or our door's no.
-        401 | 404 => Err(Why::NotFound),
+        401 => Err(Why::Unauthorized),
+        404 => Err(Why::NotFound),
+        // Among these a 403: a limit, or our door's no.
         300..=399 => Err(Why::Moved),
         status => Err(Why::Host(format!("it answered {status}"))),
     }
@@ -747,7 +753,7 @@ mod tests {
         let root = scratch("fails");
         let src = project(&root);
         let first = |status: u16| move |_: &str, _: Vec<u8>| (status, Vec::new());
-        for (status, why) in [(401, "not-found"), (404, "not-found"), (301, "moved"), (302, "moved"), (307, "moved"), (403, "host"), (429, "host"), (500, "host")] {
+        for (status, why) in [(401, "unauthorized"), (404, "not-found"), (301, "moved"), (302, "moved"), (307, "moved"), (403, "host"), (429, "host"), (500, "host")] {
             let (url, asked) = hosts(src.clone(), first(status));
             let t = try_fetch(&root, &url, json!({}), Arc::default());
             assert_eq!((t.answer["why"].as_str(), t.kept.len()), (Some(why), 0), "{status}: {}", t.answer);
