@@ -9,6 +9,7 @@ import {
   callersOf,
   importersOf,
   SHARED,
+  imageSuites,
   unrun,
 } from "../../scripts/bearing.ts";
 
@@ -221,5 +222,27 @@ void test("a suite's file that a change edits is named as not run; a test that r
       "scripts/check.ts",
     ]),
     ["tests/web/run.ts", "tests/api/goal.ts", "tests/system/merge.test.ts"],
+  );
+});
+
+void test("a change to an image is told of the tests that run inside it", () => {
+  assert.deepEqual(imageSuites(["crates/runner/Dockerfile"]), ["job-image"]);
+  assert.deepEqual(imageSuites(["crates/runner/src/job/actions.rs"]), [
+    "job-image",
+  ]);
+  assert.deepEqual(imageSuites(["crates/runner/tests/image/node.yml"]), [
+    "job-image",
+  ]);
+  assert.deepEqual(
+    imageSuites(["crates/githostd/Dockerfile", "crates/githostd/gh.sh"]),
+    ["codespace"],
+  );
+  assert.deepEqual(
+    imageSuites([
+      "crates/githostd/src/kit.rs",
+      "crates/githostd/browsers/browsers.test.ts",
+      "docs/using/ci.md",
+    ]),
+    [],
   );
 });
