@@ -67,8 +67,11 @@ interface Got {
   readonly earlier: { before: number; rows?: number; more: boolean } | null;
   readonly later: { from: number; more: boolean };
 }
+/** As whoever asked has it: in JSON. */
+const answerTo = async (read: Read, asked: Asked): Promise<unknown> =>
+  JSON.parse(JSON.stringify(await conversation(read, asked)));
 const get = async (read: Read, asked: Asked = {}) =>
-  (await conversation(read, asked)) as unknown as Got;
+  (await answerTo(read, asked)) as Got;
 
 const words = (n: number, each = 100) =>
   Array.from({ length: n }, (_, i) =>
@@ -103,9 +106,9 @@ void test("a page is short: long words are cut, say how long they were, and open
   const row = page.rows[1] ?? {};
   assert.equal(String(row["text"]).length, 2_001);
   assert.deepEqual(row["cut"], { text: long.length });
-  const whole = (await conversation(read, {
+  const whole = (await answerTo(read, {
     open: row["place"] as number,
-  })) as unknown as Record<"before_it" | "rows" | "after_it", Got["rows"]>;
+  })) as Record<"before_it" | "rows" | "after_it", Got["rows"]>;
   const texts = (rows: Got["rows"]) => rows.map((r) => r["text"]);
   assert.deepEqual(texts(whole.rows), [long]);
   assert.equal("cut" in (whole.rows[0] ?? {}), false);
@@ -234,9 +237,9 @@ void test("find looks in words, commands and answers, newest first, and each hit
     ],
   );
   assert.equal(got.earlier, null);
-  const opened = (await conversation(read, {
+  const opened = await get(read, {
     open: got.found[0]?.["place"] as number,
-  })) as unknown as Got;
+  });
   assert.match(String(opened.rows[0]?.["answer"]), /TIDE = 1/);
 });
 
