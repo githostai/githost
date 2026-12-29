@@ -114,7 +114,7 @@ const createRepository: Tool = {
   name: "create_repository",
   title: "Create a repository",
   description:
-    "Makes a repository as you: under your own account (an agent's: its owner's) by default, or under an organization you own (`owner`). Private unless `visibility` is public. It's empty unless you ask for a first commit (`readme`, `license`, `gitignore`) or give a `template`, whose files arrive in one commit a moment after the answer, without its history. `from_github` copies a public project from github.com into it: code, issues, pull requests and releases. A fine-grained token needs every repository and administration: write. An agent may always make a private one in its person's account, writes there, and may delete it (delete_repository) while it's its own. Answers its full_name (other tools' `repo`), its clone URL and page, and the first steps.",
+    "Makes a repository as you: under your own account (an agent's: its owner's) by default, or under an organization you own (`owner`). Private unless `visibility` is public. It's empty unless you ask for a first commit (`readme`, `license`, `gitignore`) or give a `template`, whose files arrive in one commit a moment after the answer, without its history. A fine-grained token needs every repository and administration: write. An agent may always make a private one in its person's account, writes there, and may delete it (delete_repository) while it's its own. Answers its full_name (other tools' `repo`), its clone URL and page, and the first steps.",
   inputSchema: object(
     {
       name: { type: "string", minLength: 1, maxLength: 100 },
@@ -151,7 +151,7 @@ const createRepository: Tool = {
       from_github: {
         type: "string",
         description:
-          "A public project on github.com to copy here, `owner/name`; not with a template or a first commit. You hear when the copy is done or stops. Never take a person's GitHub token for a private one: they copy it themselves, at /new/import.",
+          "Copied from github.com. `owner/name` of a public project there, with its issues, pull requests and releases; you hear when it ends. For a private one, its person goes to /new/import: never take their token.",
       },
     },
     ["name"],
