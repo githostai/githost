@@ -34,12 +34,13 @@ const files = (dir: string): string[] =>
   });
 
 void test("tests/web, apps/web/test and scripts take no screenshots", () => {
+  // Named as folders beside this file, which is how check.ts knows to run it for a change in one (scripts/bearing.ts).
   const hits = [
-    join(root, "tests/web"),
-    join(root, "apps/web/test"),
-    join(root, "scripts"),
+    new URL("../../../tests/web/", import.meta.url),
+    new URL("./", import.meta.url),
+    new URL("../../../scripts/", import.meta.url),
   ]
-    .flatMap(files)
+    .flatMap((dir) => files(fileURLToPath(dir)))
     .filter((f) => CAPTURE.test(readFileSync(f, "utf8")))
     .map((f) => relative(root, f));
   assert.deepEqual(

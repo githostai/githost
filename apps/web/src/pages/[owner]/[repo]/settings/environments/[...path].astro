@@ -7,7 +7,7 @@
 // Each form changes its own part of the rules as they're stored now.
 // A new secret's form asks first whether there's such an environment: an agent's link leads straight to it, and a key shown
 // only once was lost to a form that had nowhere to keep it (githost#1111). One press makes it, and leads back to the form.
-// Calls: the repository (repoPage), then environmentView's 7, the variables' page's 2, or a save's (lib/repo/environments.ts).
+// Calls: the repository (repoPage), then environmentView's 7, the variables' page's 3, or a save's (lib/repo/environments.ts).
 import BackLink from "../../../../../components/BackLink.astro";
 import Button from "../../../../../components/Button.astro";
 import Confirm from "../../../../../components/Confirm.astro";
@@ -29,6 +29,7 @@ import { variables } from "../../../../../lib/ci/settings";
 import { variableAsked, variablePosted, type VariableFormView } from "../../../../../lib/ci/variables-form";
 import { pageParam } from "../../../../../lib/paging";
 import type { Variables } from "@githost/repo/ci";
+import { savers, type Savers } from "../../../../../lib/saved-by";
 import { addRef, deleteEnvironment, environmentView, hasEnvironment, makeEnvironment, removeRef, saveRules, type RulesEdit } from "../../../../../lib/repo/environments";
 import { repoPage } from "../../../../../lib/repo/page";
 import type { Place } from "../../../../../lib/secrets/secrets";
@@ -91,6 +92,7 @@ const its = { repoId: found.repoId, environment };
 const page = pageParam(Astro.url);
 let varForm: VariableFormView | undefined;
 let vars: Variables | undefined;
+let varsBy: Savers | undefined;
 if (area === "variables") {
   if (Astro.request.method === "POST") {
     const did = await load(Astro, async () => variablePosted(services, its, await Astro.request.formData()));
@@ -106,6 +108,7 @@ if (area === "variables") {
   const listed = await load(Astro, () => variables(services, found.repoId, environment, page));
   if (listed instanceof Response) return listed;
   vars = listed;
+  varsBy = await savers(services, listed.variables.map((v) => v.updatedBy));
 }
 
 const policyIn = (text: (k: string) => string) => ({ name: text("pattern"), type: text("type") === "tag" ? ("tag" as const) : ("branch" as const) });
@@ -204,7 +207,7 @@ const teams = view?.teams ?? [];
     <div class="stack-lg">
       {note && varForm === undefined && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
       {varForm !== undefined && <VariableForm form={varForm} back={page > 1 ? `${varsHere}?page=${page}` : varsHere} environment={environment} />}
-      <VariablesList variables={vars} page={page} here={varsHere} environment={environment} />
+      <VariablesList variables={vars} page={page} here={varsHere} environment={environment} by={varsBy} />
     </div>
     </>
   )}
