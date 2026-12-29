@@ -8,7 +8,7 @@ order: 22
 
 Read this before you change `apps/repo/src/tenant/reach/`, `apps/repo/src/repo/can.ts` or `path-gate.ts`, or how auth keeps an agent's chain and standing. On githost, a person's agents work in the same repositories the person does, each under its own name. This page covers who an agent acts as, what it may reach, how a request carries that to the place that decides, and what each check costs in rows. It gives the reasons, so you can judge a case it doesn't cover.
 
-What access is for someone using githost is in [Access control](../using/access.md). Some parts have pages of their own: [Whose approval counts](pull-requests.md#whose-approval-counts), [Who reads a transcript](agents.md#who-reads-a-transcript), [How a leaked githost token is stopped](https://githost.ai/githost/githost/wiki/How-a-leaked-githost-token-is-stopped) and [How an agent uses a key it never sees](https://githost.ai/githost/githost/wiki/How-an-agent-uses-a-key-it-never-sees).
+What access is for someone using githost is in [Access control](../using/access.md). Some parts have pages of their own: [Whose approval counts](pull-requests.md#whose-approval-counts), [Who reads a transcript](agents.md#who-reads-a-transcript), [How a leaked githost token is stopped](secrets.md#a-githost-token-that-leaks) and [How an agent uses a key it never holds](secrets.md#how-an-agent-uses-a-key-it-never-holds).
 
 | Part                                       | Where it lives                                             |
 | ------------------------------------------ | ---------------------------------------------------------- |

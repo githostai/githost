@@ -1,5 +1,5 @@
 // The codespaces aspect's types: GitHub's Codespaces secrets, kept in the keys object of their level
-// (the wiki's Secrets-variables-and-the-instance). One store at every level: a
+// (docs/contributing/secrets.md). One store at every level: a
 // repository's in `r<repoId>`, a user's or an organization's in `a<accountId>`.
 //
 // A value goes in and never comes out of any API: it's kept as a box sealed to the engine's keys ring, and

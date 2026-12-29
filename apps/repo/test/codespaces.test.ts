@@ -60,7 +60,7 @@ async function call<T>(
   body?: unknown,
 ): Promise<Answered<T>> {
   // A value written in clear here, `{value: {value}}`, goes sealed to this level's key, as gh sends it: the keys
-  // object takes nothing else (the wiki's How-an-agent-uses-a-key-it-never-sees).
+  // object takes nothing else (docs/contributing/secrets.md).
   const clear = clearValue(body);
   if (clear !== undefined)
     body = {
@@ -720,7 +720,7 @@ describe("a new model login is held back to Anthropic's API unless its setter sa
   });
 });
 
-describe("a person's secrets, by agent, and held back (access.md §5, the wiki's How-an-agent-uses-a-key-it-never-sees)", () => {
+describe("a person's secrets, by agent, and held back (access.md §5, docs/contributing/secrets.md)", () => {
   const AGENT = 2 ** 40 + 11;
   const OTHER = 2 ** 40 + 12;
 

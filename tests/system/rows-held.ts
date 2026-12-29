@@ -1,4 +1,4 @@
-// A held-back secret's use by an agent in githost's own container (the wiki's How-an-agent-uses-a-key-it-never-sees), in the rows
+// A held-back secret's use by an agent in githost's own container (docs/contributing/secrets.md), in the rows
 // world (rows-world.ts): what the key door asks when it has no answer cached. The engine's call is
 // signed with the serve's own key, as the engine signs it, so it prices the use object by object.
 import { keysIn } from "../../config/keys.ts";
@@ -157,7 +157,7 @@ export async function heldActions({
       );
     return { may: true };
   };
-  // the wiki's How-an-agent-uses-a-key-it-never-sees: a held-back secret's use reads at most 70 rows and writes none, across the
+  // docs/contributing/secrets.md: a held-back secret's use reads at most 70 rows and writes none, across the
   // five objects it reaches.
   const rows = { read: 70, written: 0 };
   return [
