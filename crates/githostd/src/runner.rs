@@ -1763,7 +1763,9 @@ fn image_missing_note(workspace: &Path, path: &str, asked: &ImageAsked) -> Strin
          The first time on a machine takes a few minutes, since it installs Docker, gets or builds the image, and runs the \
          file's own commands: run it in the background.{also} The clone's files are the same ones inside and out. Commit \
          and push from here, since git is signed in here and not inside. After a long sleep that machine is gone, with whatever its \
-         database held: run devcontainer up again."
+         database held: run devcontainer up again.\n\
+         Those files can do anything on this machine as they're built and started. So start them from the repository's own \
+         branches, and from somebody else's pull request only once you've read what it changes in them."
     )
 }
 

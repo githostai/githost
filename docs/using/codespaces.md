@@ -248,6 +248,9 @@ page. If the connection drops, the app is as you left it for three minutes.
 If you've turned on Claude Code's sandbox, an app one of your agents starts inside it listens on the sandbox's own
 network rather than the codespace's, so it isn't at that address.
 
+A command in that sandbox can't reach Docker. It can if you add a setting that allows Unix sockets, and through Docker it
+can then work outside the sandbox.
+
 ## Deleting
 
 When you delete a codespace yourself, nothing in it is saved, and that can't be undone. Nobody can open a deleted codespace, you included. githost erases its saved disk soon
