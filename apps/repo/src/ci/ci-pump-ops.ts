@@ -442,6 +442,12 @@ async function start(
   }
 }
 
+/** Asked for by every job, though its workflow names neither (crates/workflow plan.rs). */
+const DEBUG_SECRETS: readonly string[] = [
+  "ACTIONS_STEP_DEBUG",
+  "ACTIONS_RUNNER_DEBUG",
+];
+
 /**
  * What a job calls its run's secret `name`: that, or, in a called workflow that isn't given them by
  * their own names, each name the call passes it on by.
@@ -502,6 +508,11 @@ async function jobFor(
       ? plan.source
       : CiPlansSql.selectCall(sql, job.runId, call.path);
   if (source === undefined) return undefined;
+  const given = new Set([
+    ...Object.keys(secrets).flatMap((name) => calledNames(call, name)),
+    ...Object.keys(deploys),
+    ...keys.keys.flatMap((k) => calledNames(call, k.name)),
+  ]);
   return {
     repoId: String(entity.repoId),
     jobId: job.jobId,
@@ -527,6 +538,13 @@ async function jobFor(
       ...deploys,
     },
     allSecrets: job.secrets === "all",
+    unset:
+      !plan.trusted || job.secrets === "all"
+        ? []
+        : job.secrets
+            .filter((name) => !DEBUG_SECRETS.includes(name))
+            .flatMap((name) => calledNames(call, name))
+            .filter((name) => !given.has(name)),
     instance: job.instance,
     keys: keys.keys.flatMap((k) =>
       calledNames(call, k.name)
