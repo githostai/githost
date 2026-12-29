@@ -29,7 +29,7 @@ A report is compared with the first and written to the second. A session goes `s
 
 ### What moves a session
 
-This is the agent's account's record (`apps/auth/src/session`). `session-ops.ts` starts, wakes and stops a session, `on-machine-ops.ts` has what differs on a person's own machine, and `telling-ops.ts` has what people and agents are told about it. Four statements in `session-sql.ts` write a session's state, and nothing else does: `insert`, `move`, `revert` and `reopen`. `move` keeps two rules by itself: a session that has ended stays ended, and one that's stopping goes only to ended. An agent has one live session (starting, running or asleep) at a time. One that's stopping may stand beside it.
+This is the agent's account's record (`apps/auth/src/session`). `session-ops.ts` starts, wakes and stops a session, `starting.ts` decides what a start does, `on-machine-ops.ts` has what differs on a person's own machine, and `telling-ops.ts` has what people and agents are told about it. Four statements in `session-sql.ts` write a session's state, and nothing else does: `insert`, `move`, `revert` and `reopen`. `move` keeps two rules by itself: a session that has ended stays ended, and one that's stopping goes only to ended. An agent has one live session (starting, running or asleep) at a time. One that's stopping may stand beside it.
 
 | To         | What moves it there                                                                                                                                   | What that counts on                                                                                                                                                    |
 | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -49,7 +49,7 @@ This is the agent's account's record (`apps/auth/src/session`). `session-ops.ts`
 
 **A sleeping session on githost's machines ends at once only if no machine is up** (`enqueue` in repo's `jobs-ops.ts`). Nothing runs for it then, its folder is saved, and starting a machine just to stop it could fail on a full disk. In a machine that's up, githostd still has the session and refuses its agent another, so the session is stopping until githostd says it ended, usually for a few seconds.
 
-**What starting an agent does depends on its live session.** `startSession` and `startAs` ask these in order, and the first that fits decides:
+**What starting an agent does depends on its live session.** `starting.ts` holds these in order, and the first that fits decides. Nothing there reads or waits, so `test/starting.test.ts` asks about each row, and about which wins where two fit:
 
 | Its live session                                                        | What the start does                                                                                                                |
 | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
@@ -64,7 +64,11 @@ This is the agent's account's record (`apps/auth/src/session`). `session-ops.ts`
 | Asleep in a codespace, and the start names a place                      | Leaves the codespace if its person stopped that one, and is refused as busy if not.                                                |
 | Anything else                                                           | Refused as busy.                                                                                                                   |
 
-A start with `fresh` skips all but the second: it renews the live session where that is.
+A start with `fresh` skips all but the second: it renews the live session where that is. Made by hand, it still meets two others first: an agent somebody took over since, and a model that isn't there, begin afresh even where `resume` asked for the same conversation.
+
+- **The rows about a message, a takeover and a missing model are only for a start somebody made themselves** (`byHand`, asked in `startSession`). Any other start, such as a mod's or an assignment's, goes straight to the rest (`decide`, in `startAs`). So a new row belongs in `decide` unless it's about the person who pressed Start.
+- **Whether a computer is still offline is asked only where the answer decides,** since it's a call to that computer's queue. `decide` answers with what the start does either way, and `startAs` asks.
+- **Picking a runner takes a while, so the session is looked at again after** (`lookAgain`). If it's no longer as it was decided about, the start is refused as busy. What the start would do now isn't followed.
 
 **A place somebody names or chose is never passed over.** A sleeping session goes on only where it is, so when the start names another place, or one was chosen for the agent since, the start is refused and says to stop the session first (`startsWhereItIs`). The Start form saves the place and then starts with none named, so the choice counts as much as a name does (`stays` in the pick). When the session's own computer is only offline, that isn't another place, and an agent that starts another is held to the place that agent's person chose.
 
