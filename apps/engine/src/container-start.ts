@@ -242,6 +242,30 @@ export class StartOnce {
   }
 }
 
+/**
+ * `ready`, and where that start's own Container runs but never answered, `plan.end` and one more start, which gets
+ * another machine. For a Container that holds nothing yet: of 519 that came up for jobs, two took over 30 s, and
+ * one that hasn't by the end of the waits seldom does (githost/githost#1125). One that isn't running was refused or
+ * went away, as when there's no room for it, so its caller's own pause stands. `wanted`: whether it still is.
+ */
+export async function readyOrAnother<Egress>(
+  starts: StartOnce,
+  c: Startable<Egress>,
+  plan: StartPlan<Egress>,
+  wanted: () => boolean,
+): Promise<void> {
+  try {
+    await starts.ready(c, plan);
+  } catch (e) {
+    if (plan.end === undefined || !c.running || !wanted()) throw e;
+    console.warn(
+      failureLine(`${plan.name}: ended, and another started in its place`, e),
+    );
+    await plan.end();
+    await starts.ready(c, plan);
+  }
+}
+
 /** How long a caller is asked to wait after a refused start, in seconds (main's). */
 export const NOT_STARTED_RETRY_S = 5;
 
@@ -254,9 +278,12 @@ export async function readyOrRefused<Egress>(
   starts: StartOnce,
   c: Startable<Egress>,
   plan: StartPlan<Egress>,
+  /** Given, a Container that never answers is replaced once first (readyOrAnother). */
+  wanted?: () => boolean,
 ): Promise<void> {
   try {
-    await starts.ready(c, plan);
+    if (wanted === undefined) await starts.ready(c, plan);
+    else await readyOrAnother(starts, c, plan, wanted);
   } catch (e) {
     throw new HttpError({
       status: 503,

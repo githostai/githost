@@ -507,6 +507,8 @@ export class JobDomain extends DurableObject<EngineEnv> {
         this.starts,
         container,
         this.plan(container, keys, instance),
+        // Another at once, where repo would ask again only when it takes the start for lost, two minutes on.
+        () => this.state() === undefined,
       );
   }
 
