@@ -4,7 +4,7 @@
 //
 // Bounds, in subrequests:
 // - environmentsList 3: the environments, then their reviewers (the directory) and teams (the Tenant).
-// - environmentView 6: the environment and its secrets, the organization's teams and whoever administers
+// - environmentView 7: the environment, its secrets and its variables, the organization's teams and whoever administers
 //   the repository (the Tenant, 3), then their names.
 // - saveRules 2, and 1 to 2 for a reviewer added (the login's id; Repo's own check is its own).
 // - runReviews 5: what waits and was decided, then the names (1), the teams (1), and what would go out to
@@ -147,6 +147,8 @@ export interface EnvironmentView {
   readonly rules: Rules;
   /** Its secrets' names. */
   readonly secrets: readonly string[];
+  /** Its variables' names. */
+  readonly variables: readonly string[];
   /** The organization's teams, to choose from; [] for a person's repository. */
   readonly teams: readonly { readonly slug: string; readonly name: string }[];
   /** Who administers the repository, so may change all of this, people first; and whether there are more. */
@@ -181,9 +183,12 @@ export async function environmentView(
     },
   );
   if (environment === undefined) return undefined;
-  const [secrets, teams, admins] = await Promise.all([
+  const [secrets, variables, teams, admins] = await Promise.all([
     onRepo(s, "repo ci secrets", (a) =>
       CiClient.listSecrets(a, repoId, name, 100, 0),
+    ),
+    onRepo(s, "repo ci variables", (a) =>
+      CiClient.listVariables(a, repoId, name, 100, 0),
     ),
     orNull(
       onTenant(s, "tenant teams", (t) =>
@@ -219,6 +224,7 @@ export async function environmentView(
       return slug === undefined ? named(id) : `@${owner}/${slug}`;
     }),
     secrets: secrets.secrets.map((x) => x.name),
+    variables: variables.variables.map((x) => x.name),
     teams: teams?.teams.map((t) => ({ slug: t.slug, name: t.name })) ?? [],
     admins: adminIds.map(who),
     moreAdmins: administer !== undefined && administer.next !== null,

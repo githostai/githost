@@ -40,6 +40,7 @@ import * as CiCancelOps from "./ci-cancel-ops.ts";
 import * as CiComputersOps from "./ci-computers-ops.ts";
 import * as CiComputersSql from "./ci-computers-sql.ts";
 import * as CiEnvironmentSecretsOps from "./ci-environment-secrets-ops.ts";
+import * as CiEnvironmentVariablesOps from "./ci-environment-variables-ops.ts";
 import * as CiJobsOps from "./ci-jobs-ops.ts";
 import type * as Plans from "./ci-plans.ts";
 import * as CiPlansSql from "./ci-plans-sql.ts";
@@ -528,7 +529,13 @@ async function jobFor(
     needs: job.needs,
     github: plan.github,
     inputs: call?.inputs ?? plan.inputs,
-    vars: CiSecretsOps.varsOf(context, plan.orgVars),
+    // Its environment's over the repository's, over the organization's, to the jobs its secrets go to.
+    vars: {
+      ...CiSecretsOps.varsOf(context, plan.orgVars),
+      ...(plan.trusted && job.environment !== undefined
+        ? CiEnvironmentVariablesOps.varsFor(context, job.environment)
+        : {}),
+    },
     secrets: {
       ...Object.fromEntries(
         Object.entries(secrets).flatMap(([name, value]) =>

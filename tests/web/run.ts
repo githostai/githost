@@ -1507,6 +1507,10 @@ jobs:
       ["Who approves", "Which branches and tags", "Who can change this"],
     ],
     ["/acceptance/atlas/settings/environments/production/secrets", []],
+    [
+      "/acceptance/atlas/settings/environments/production/variables",
+      ["Variables of production", "No variables."],
+    ],
     // ada is neither builder nor an owner of its home, so its repositories aren't listed to her.
     [
       "/agents/acceptance-agents/builder?tab=repositories",
@@ -4453,6 +4457,79 @@ jobs:
       const twice = await b.post(`${form}&make=1`, {});
       expect(twice.status === 303, `made again: ${twice.status}`);
       await b.post(here, { action: "delete" });
+    },
+  );
+
+  await check(
+    "Actions: an environment's variable is added, changed and deleted on its own page, and the repository's page says which environment holds it; axe-clean",
+    async () => {
+      const here = "/acceptance/atlas/settings/environments/staging";
+      const list = `${here}/variables`;
+      const clean = async (path: string, html: string) => {
+        const v = await audit(path, html);
+        expect(v.length === 0, v.join("\n    "));
+      };
+      const bad = await b.post(list, {
+        action: "save",
+        name: "1BAD",
+        value: "kept as typed",
+      });
+      expect(
+        bad.status === 422 &&
+          bad.html.includes("Couldn&#39;t save.") &&
+          bad.html.includes("kept as typed"),
+        `a name that can't be one: ${bad.status}`,
+      );
+      await clean(list, bad.html);
+      const added = await b.post(list, {
+        action: "save",
+        name: "app_url",
+        value: "https://staging.example.com",
+      });
+      expect(
+        added.location?.includes("APP_URL+is+saved") === true,
+        `adding it: ${added.status} ${added.location ?? ""}`,
+      );
+      const listed = await b.get(list);
+      expect(
+        listed.html.includes("APP_URL") &&
+          listed.html.includes("https://staging.example.com"),
+        `${list} doesn't list it`,
+      );
+      const form = `${list}?set=variable&name=APP_URL`;
+      const open = await b.get(form);
+      expect(open.html.includes("Update APP_URL"), `${form}: ${open.status}`);
+      await clean(form, open.html);
+      await b.post(list, {
+        action: "save",
+        was: "APP_URL",
+        name: "SITE_URL",
+        value: "https://staging.example.org",
+      });
+      const environment = await b.get(here);
+      expect(
+        environment.html.includes("SITE_URL") &&
+          !environment.html.includes("APP_URL"),
+        `${here} doesn't name it as it's now called`,
+      );
+      const actions = await b.get("/acceptance/atlas/settings/actions");
+      expect(
+        actions.html.includes("In environments") &&
+          actions.html.includes("SITE_URL") &&
+          !actions.html.includes("https://staging.example.org"),
+        "the repository's page doesn't say staging holds it",
+      );
+      await clean("/acceptance/atlas/settings/actions", actions.html);
+      const asked = `${list}?confirm=variable&name=SITE_URL`;
+      const confirm = await b.get(asked);
+      expect(
+        confirm.html.includes("Delete SITE_URL?"),
+        `${asked}: ${confirm.status}`,
+      );
+      await clean(asked, confirm.html);
+      await b.post(list, { action: "delete", name: "SITE_URL" });
+      const gone = await b.get(list);
+      expect(!gone.html.includes("SITE_URL"), "it's still listed");
     },
   );
 
@@ -21721,7 +21798,6 @@ export function register(on) {
       await at(`${atlas}/settings/actions`, [], async () => {
         await b.post(`${atlas}/settings/actions`, {
           action: "save",
-          kind: "variable",
           name: "1BAD",
           value: "x",
         });
@@ -21860,6 +21936,14 @@ export function register(on) {
       // An environment with rules, and a reviewer nobody has: the save's reads, then the page's.
       const staging = `${atlas}/settings/environments/staging`;
       await asked(`${staging}/secrets/new`, 200);
+      await asked(`${staging}/variables?set=variable`, 200);
+      await at(`${staging}/variables`, [], async () => {
+        await b.post(`${staging}/variables`, {
+          action: "save",
+          name: "1BAD",
+          value: "x",
+        });
+      });
       await at(staging, [], async () => {
         await b.post(staging, { action: "add-account", login: "ada" });
         await b.post(staging, { action: "add-account", login: "no-one-here" });

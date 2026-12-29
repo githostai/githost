@@ -5,6 +5,9 @@
 //
 // Subrequests: the caller (CALLER_CALLS), then the rest function's own bound (its BOUNDS), each
 // route's sum in routes.ts.
+import * as BudgetClient from "@githost/auth/budget-client";
+import * as SpendClient from "@githost/repo/spend-client";
+import * as IssueSpend from "@githost/rest/issue-spend";
 import { credentialed } from "@githost/rest/names";
 import { HttpError } from "@githost/lib/http-error";
 import type { Deps } from "@githost/rest/deps";
@@ -15,6 +18,8 @@ import {
   READ_METER,
   WRITE_METER,
   bodyOf,
+  callerOf,
+  depsFor,
   depsOf,
   type RestCall,
 } from "./rest-ops.ts";
@@ -27,6 +32,8 @@ import {
   sentIdOf,
   bodyMediaOf,
 } from "./rest-http.ts";
+
+import { serviceClaim } from "../claims/service-claims.ts";
 
 const notFound = (): HttpError =>
   new HttpError({ status: 404, type: "not-found", message: "Not Found" });
@@ -89,6 +96,52 @@ async function getIssue(
   // label renamed or deleted, a milestone changed or another rendering each change it, and none of
   // those has to touch the issue's own row.
   return json(issue);
+}
+
+/** @route GET /api/v3/repos/:owner/:repo/issues/:number/spend */
+async function getSpend(
+  call: RestCall,
+  owner: string,
+  name: string,
+  number: string,
+): Promise<Response> {
+  const n = numberOf(number);
+  const caller = await callerOf(call, READ_METER);
+  const deps = await depsFor(call, caller);
+  return json(
+    await IssueSpend.issueSpend(
+      deps,
+      {
+        // The Repo gives its unfiltered rows to a front's own claim, never to the caller's seal (githost#51).
+        rows: async (repoId, q) =>
+          await SpendClient.listSpend(
+            {
+              RepoDomain: call.env.RepoDomain,
+              token: await serviceClaim(
+                call.env.SERVICE_KEYS,
+                {
+                  callee: "repo",
+                  purpose: "collab",
+                  acting:
+                    caller.seal === undefined
+                      ? { kind: "anonymous" }
+                      : { kind: "on", seal: caller.seal },
+                  rid: caller.rid,
+                },
+                caller.now,
+              ),
+            },
+            repoId,
+            q,
+          ),
+        readers: async (ownerId, ids) =>
+          await BudgetClient.getReaders(deps.auth, { accountId: ownerId }, ids),
+      },
+      owner,
+      name,
+      n,
+    ),
+  );
 }
 
 /** @route PATCH /api/v3/repos/:owner/:repo/issues/:number */
@@ -709,6 +762,7 @@ export {
   lockRoute,
   milestoneRoute,
   getIssue,
+  getSpend,
   listComments,
   listSubIssues,
   getParent,

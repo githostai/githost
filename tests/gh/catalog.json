@@ -1432,6 +1432,13 @@
           "userIds": ["VV8y"]
         }
       }
+    },
+    {
+      "operation": "MapRepositoryNames",
+      "sha256": "0663f58a298c6016",
+      "commands": ["gh variable set"],
+      "query": "query MapRepositoryNames { \n      repo_000: repository(owner: \"gwen\", name: \"more-{R}\") {\n        databaseId\n      }\n     }",
+      "variables": {}
     }
   ],
   "rest": [
@@ -1909,8 +1916,43 @@
       "commands": ["gh variable list"]
     },
     {
+      "method": "GET",
+      "path": "/repos/gwen/more-{R}/actions/variables/V_ENV",
+      "commands": ["gh api"]
+    },
+    {
       "method": "DELETE",
       "path": "/repos/gwen/more-{R}/actions/variables/V_REPO",
+      "commands": ["gh variable delete"]
+    },
+    {
+      "method": "PUT",
+      "path": "/repos/gwen/more-{R}/environments/staging",
+      "commands": ["gh api"]
+    },
+    {
+      "method": "POST",
+      "path": "/repositories/{n}/environments/staging/variables",
+      "commands": ["gh variable set"]
+    },
+    {
+      "method": "PATCH",
+      "path": "/repositories/{n}/environments/staging/variables/V_ENV",
+      "commands": ["gh variable set"]
+    },
+    {
+      "method": "GET",
+      "path": "/repos/gwen/more-{R}/environments/staging/variables/V_ENV",
+      "commands": ["gh variable get"]
+    },
+    {
+      "method": "GET",
+      "path": "/repos/gwen/more-{R}/environments/staging/variables",
+      "commands": ["gh variable list"]
+    },
+    {
+      "method": "DELETE",
+      "path": "/repos/gwen/more-{R}/environments/staging/variables/V_ENV",
       "commands": ["gh variable delete"]
     },
     {

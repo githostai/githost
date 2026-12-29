@@ -10,7 +10,7 @@
 // already decides.
 //
 // Writes accept a job too: a CI job's token with `issues: write` comments and labels, as GitHub's
-// GITHUB_TOKEN does. can() checks the job's permissions block.
+// GITHUB_TOKEN does, on pull requests too (githost#1105). can() checks the job's permissions block.
 //
 // Path parameters written `:name(\d+)` match digits only (route-guard.ts), so `/issues/versions` and
 // `/issues/comments/…` can't fall into `/issues/:number`.
@@ -371,7 +371,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     accepts: writeMods,
     subrequests: 16,
     summary:
-      "Add labels by name, creating unknown names (triage). At most 100 on an issue.",
+      "Add labels by name, creating unknown names (triage; pulls:label for a pull request, which issues:write does too). At most 100 on an issue. Issues.Labeled, as every write of its labels answers.",
     // Rows: measured at most 138 R / 33 W past the floor (rows, system and api suites, 2026-12-20: api-1 55/19, api-2 138/26, rows 125/33), and a quarter more.
     rows: { read: 190, written: 44 },
   },
@@ -661,7 +661,7 @@ const ISSUES_ROUTES: readonly Route[] = [
     accepts: writeMods,
     subrequests: 13,
     summary:
-      "Comment (issues:write; pulls:write for a pull request). A locked conversation takes comments from write access up. 201 with CommentVal.",
+      "Comment (issues:write; pulls:comment for a pull request, which issues:write does too). A locked conversation takes comments from write access up. 201 with CommentVal.",
     // Rows: measured at most 513 R / 23 W past the floor (rows, system and api suites, 2026-12-20: api-1 51/9, api-2 513/23, api-3 49/20, rows 120/14, system 46/9), and a quarter more.
     rows: { read: 660, written: 31 },
   },
