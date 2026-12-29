@@ -130,13 +130,22 @@ export default async function walk(w: Walk): Promise<void> {
       )["number"],
     );
   };
-  const approves = (token: string, number: number) =>
-    tool(team, token, "review_pull_request", {
+  /** Approves what it read: the commit and the branch it goes into, as githost asks of an agent. */
+  const approves = async (token: string, number: number): Promise<void> => {
+    const read = await must(
+      token,
+      "GET",
+      `/api/v3/repos/${REPO}/pulls/${String(number)}`,
+    );
+    await tool(team, token, "review_pull_request", {
       repo: REPO,
       number,
       event: "APPROVE",
+      commit_id: Reflect.get(Object(read["head"]), "sha"),
+      base: Reflect.get(Object(read["base"]), "ref"),
       body: "Looks right to me. I'm not merging it: that's yours.",
     });
+  };
 
   // An agent may do no more there than the person it works for.
   await asksIn("ines", ines.token);
