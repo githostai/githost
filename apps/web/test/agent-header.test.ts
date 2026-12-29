@@ -584,7 +584,10 @@ void test("a start queued on its person's own computer that's off waits for them
   assert.ok(mine !== null);
   assert.equal(mine.yours, true);
   assert.equal(mine.didnt, false);
-  assert.match(mine.words.line, /^Waiting for you to start laptop: wake it or turn it on/);
+  assert.match(
+    mine.words.line,
+    /^Waiting for you to start laptop: wake it or turn it on/,
+  );
   // To anyone else, it waits for the computer, not for them.
   assert.equal(heldOf(queued, queued, [laptop], "ben")?.yours, false);
   // Full: nobody's to answer.
