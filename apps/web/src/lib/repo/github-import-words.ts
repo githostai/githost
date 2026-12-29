@@ -262,7 +262,8 @@ export const commitsTake = (
 const COMMITS_LEFT: Readonly<
   Record<NonNullable<GithubImport.Commits["why"]>, string>
 > = {
-  "no-room": "Whoever pays for this repository has no storage left for them.",
+  "no-room":
+    "They'd have taken the account that pays for this repository past 80% of its plan's storage, so they stayed on GitHub.",
   "too-large":
     "With them, this repository would be larger than githost can open.",
   trouble: "They couldn't be fetched, after several tries.",

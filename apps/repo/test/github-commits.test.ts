@@ -505,6 +505,55 @@ describe("the commits of closed pull requests", () => {
     });
   });
 
+  it("fill only the spare room of whoever pays: what fits comes, and the rest stays on GitHub", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const FITS = 3;
+    await inCopy(12, async (context, world) => {
+      world.left = 40_000_000;
+      await step(context, world);
+      for (let n = 0; viewOf(context).commits?.state === "coming"; n++) {
+        if (n > 40) throw new Error("it goes on for good");
+        const { asked } = jobOf(world);
+        const room = FITS - holding(context).length;
+        await report(
+          context,
+          world,
+          asked.length > room ? refusedWith("too-large") : brought(asked),
+        );
+        const before = world.started.length;
+        for (
+          let k = 0;
+          k < 3 &&
+          world.started.length === before &&
+          viewOf(context).commits?.state === "coming";
+          k++
+        )
+          await step(context, world);
+      }
+      expect(holding(context)).toEqual([1, 2, 3]);
+      // 12, 6, 3, then the next three in halves down to one: it doesn't go on to each of the others.
+      expect(world.started).toHaveLength(6);
+      await finish(context, world);
+      expect(viewOf(context)).toMatchObject({
+        state: "done",
+        stopped: null,
+        commits: { state: "missing", came: 3, left: 9, why: "no-room" },
+      });
+      expect(new Set(settled(context)).size).toBe(1);
+    });
+    // Too little to ask GitHub for, and what was held of it is let go.
+    await inCopy(2, async (context, world) => {
+      world.left = 500_000;
+      await finish(context, world);
+      expect(world.started).toEqual([]);
+      expect(settled(context)).toEqual(["r-less"]);
+      expect(viewOf(context)).toMatchObject({
+        state: "done",
+        commits: { state: "missing", came: 0, left: 2, why: "no-room" },
+      });
+    });
+  });
+
   it("takes no more than there's room for, and waits its turn without counting a try", async () => {
     await inCopy(1, async (context, world) => {
       world.busy = true;
@@ -514,9 +563,9 @@ describe("the commits of closed pull requests", () => {
       // Not GitHub's limit, which is what a wait says.
       expect(viewOf(context).waitUntil).toBeNull();
       world.busy = false;
-      world.left = 5000;
+      world.left = 5_000_000;
       await step(context, world);
-      expect(jobOf(world).job.maxBytes).toBe(5000);
+      expect(jobOf(world).job.maxBytes).toBe(5_000_000);
     });
   });
 

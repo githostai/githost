@@ -11,6 +11,9 @@
 //   every ref or makes a mirror clone, and are sent to whoever asks for one.
 // - **A pull request comes whole or not at all:** its head, the commit it was compared with and its merge, since reclaim
 //   walks from each. The engine says which are (`whole`).
+// - **They never use up the room somebody needs for their own work.** Nobody chose to bring them, and in a busy project
+//   they're several times its branches. So they take whoever pays up to 80% of their plan's storage and no further, where
+//   githost starts to warn (Usage.ReserveBody.spare), and the rest stay on GitHub.
 // - **They bring nothing back that was removed here for good.** Nobody sends them, and one may still hold on GitHub what
 //   somebody had removed from this repository. Once there's a removal, the rest stay there: looked at before each fetch,
 //   and as it lands.
@@ -56,6 +59,8 @@ const IN_LINE_MS = 60_000;
  */
 const TIMES = 8;
 const LEAST_BYTES = 64 << 20;
+/** Less room than this isn't worth asking GitHub for. */
+const WORTH_BYTES = 1 << 20;
 const MOST_BYTES = 1 << 30;
 /** The share of a job's time that a pack may take to arrive: what's left checks and stores it. */
 const ARRIVING = 0.6;
@@ -226,6 +231,7 @@ async function fetchBegins(
       bytes: asked,
       use: "push",
       guess: true,
+      spare: true,
       fetching: true,
     });
   } catch (error) {
@@ -237,6 +243,12 @@ async function fetchBegins(
       leaveRest(context, row, "no-room", now);
     });
   const held = room.bytes ?? asked;
+  const isShort = held < asked;
+  if (isShort && held < WORTH_BYTES)
+    return inTransaction((now) => {
+      PacksActor.enqueueSettleOf(sql, room.reservationId);
+      leaveRest(context, row, "no-room", now);
+    });
   const now = Date.now();
   // What its machine is sized for, and its deadline worked out from.
   const bytes = stored + held;
@@ -248,6 +260,7 @@ async function fetchBegins(
     held,
     maxBytes: held,
     through: last.number,
+    isShort,
   };
   const begun = storage.transactionSync(() => {
     if (!isStill(context, row) || PacksSql.selectJobRunning(sql)) {
@@ -357,6 +370,9 @@ function failed(
   const through = fetch.through ?? kept.after;
   const asked = PullsCopied.countWithout(context.sql, kept.after, through);
   countItems(asked);
+  // Not even one more fits in the room that's left.
+  if (why === "too-large" && fetch.isShort === true && asked <= 1)
+    return leaveRest(context, row, "no-room", now);
   goOn(
     context,
     row,
@@ -425,7 +441,11 @@ function land(
       bytes: kept.bytes + (isListed ? brought.bytes : 0),
       after: through,
       failed: 0,
-      most: Math.min(MAX_FETCHED_PULLS, kept.most * 2),
+      // With all the room there was held for these, twice as many won't fit in what's left of it.
+      most:
+        fetch.isShort === true
+          ? kept.most
+          : Math.min(MAX_FETCHED_PULLS, kept.most * 2),
     },
     now,
   );

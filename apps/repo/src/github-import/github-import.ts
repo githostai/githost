@@ -130,7 +130,7 @@ interface GithubImportOnlyThere {
 
 /** Why closed pull requests' commits, or the rest of them, stayed on GitHub. */
 type GithubImportCommitsLeft =
-  /** Whoever pays for the repository has no room left for them. */
+  /** Whoever pays for the repository has no spare room for them: they would take it past 80% of its plan's storage. */
   | "no-room"
   /** With them, the repository would be larger than githost opens. */
   | "too-large"

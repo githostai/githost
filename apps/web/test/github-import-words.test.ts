@@ -51,7 +51,10 @@ void test("says what closed pull requests' commits take, and which stayed on Git
     left.map((one) => one.what),
     ["Commits of 1 closed pull request"],
   );
-  assert.match(left.map((one) => one.why).join(), /no storage left/);
+  assert.match(
+    left.map((one) => one.why).join(),
+    /past 80% of its plan's storage/,
+  );
   // In the line at the top, for whoever would delete the project on GitHub.
   assert.equal(
     leftInShort(left),

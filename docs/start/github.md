@@ -131,8 +131,8 @@ on GitHub, and githost copies its issues, pull requests and releases, with their
   fetch them by name (`git fetch origin refs/pull/12/head`), as on GitHub. So look through them before you make a private
   project's copy public: a closed pull request can hold what was never merged. They count toward your storage, and the
   copy's page says how much they take. In a busy project that can be several times what its branches do.
-  Where they can't come, such as when there's no storage left, the rest of the copy still does. The page says how many
-  pull requests that is and why, and each of those links to its diff on GitHub.
+  They never take you past 80% of your plan's storage, so there's still room to push. Where some can't come, the rest of
+  the copy still does. The page says how many pull requests that is and why, and each of those links to its diff on GitHub.
 - **A pull request still open on GitHub** comes open if both its branches are here, with something between them
   to merge, at the commits they're at here. Nobody is asked to review it until somebody pushes to it. The others, those from forks among them, are listed by number with a link to GitHub, since somebody
   has to finish them. None is ever shown as closed.
