@@ -1218,6 +1218,9 @@ class ProjectDomain extends DurableObject<Env> {
             ProjectsParse.parseCollaborators(await readObject(request)),
           ),
         );
+      case "DELETE /collaborators/me":
+        await ProjectsOps.leave(ctx);
+        return new Response(null, { status: 204 });
       case "PUT /collaborators/teams":
         return json(
           await ProjectsOps.updateTeamCollaborators(

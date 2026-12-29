@@ -18,18 +18,13 @@ import type { ListPage } from "@githost/directory/project-reads";
 import Blankslate from "../Blankslate.astro";
 import Button from "../Button.astro";
 import Icon from "../Icon.astro";
-import Label from "../Label.astro";
 import ListState from "../ListState.astro";
 import Menu from "../Menu.astro";
 import Pagination from "../Pagination.astro";
-import Time from "../Time.astro";
-import Who from "../Who.astro";
-import ListRow from "../collab/ListRow.astro";
 import ListSheet from "../collab/ListSheet.astro";
-import StatusBadge from "./StatusBadge.astro";
+import ProjectRow from "./ProjectRow.astro";
 import { cursorLinks, withCursor, type CursorAt } from "../../lib/cursor-trail";
-import { dayWords } from "../../lib/projects/rows";
-import { listHref, projectHref, searchText, SORTS, sortWords, type ListSearch } from "../../lib/projects/project-lists";
+import { listHref, searchText, SORTS, sortWords, type ListSearch } from "../../lib/projects/project-lists";
 import { filled } from "../../lib/slots";
 
 interface Props {
@@ -84,22 +79,7 @@ const sortId = `${path.replace(/[^a-z0-9]+/gi, "-")}-sort`;
           <Blankslate slot="empty" level={2} icon="table" title={q.words !== "" ? "No projects match this search" : q.closed ? "No closed projects" : "No open projects"}>
             {searching ? <>Try other words, or <a href={listHref(path, q.closed ? "is:closed" : "is:open")}>clear the search</a>.</> : q.closed ? `None of ${whose} projects is closed.` : `Every one of ${whose} projects is closed.`}
           </Blankslate>
-          {page.projects.map((p) => {
-            return (
-              <ListRow kind="run" look={{ v: p.closed ? "done" : "success", icon: "table", word: p.closed ? "Closed" : "Open" }} state={p.closed ? "closed" : "open"} href={projectHref(p)} title={p.title} class="pl-row">
-                {(!p.public || p.template) && <Fragment slot="labels">{!p.public && <Label size="sm">Private</Label>}{p.template && <Label size="sm">Template</Label>}</Fragment>}
-                {p.shortDescription !== undefined && p.shortDescription !== "" && <Fragment slot="desc">{p.shortDescription}</Fragment>}
-                <Fragment slot="meta">
-                  {p.status !== undefined && <StatusBadge status={p.status} />}
-                  {p.targetDate !== undefined && <span>Target {dayWords(p.targetDate)}</span>}
-                  {owners && <span><Who name={p.ownerLogin} kind={p.ownerType} size={16} /></span>}
-                  <span>#{p.number}</span>
-                  {p.makerLogin !== undefined && <span>made by <Who name={p.makerLogin} kind="agent" size={16} /></span>}
-                  {q.sort.startsWith("created") ? <span>created <Time at={p.createdAt} /></span> : <span>updated <Time at={p.updatedAt} /></span>}
-                </Fragment>
-              </ListRow>
-            );
-          })}
+          {page.projects.map((p) => <ProjectRow project={p} owner={owners} created={q.sort.startsWith("created")} />)}
         </ListSheet>
       </Pagination>
     </>

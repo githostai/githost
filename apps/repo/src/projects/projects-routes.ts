@@ -956,6 +956,17 @@ const ROUTES: readonly Route[] = [
   },
   {
     aspect: "projects",
+    method: "DELETE",
+    path: "/collaborators/me",
+    accepts: WRITE,
+    subrequests: 5,
+    // Every collaborator and team, read once and again for the directory; their row and its index.
+    rows: { read: 100 + 3 * MAX_COLLABORATORS + 3 * MAX_TEAMS, written: 20 },
+    summary:
+      "A person gives up the role this Project gives them by name, whatever it is. 204, with nothing of who else has one. What they hold as a member or through a team stays. 404 for somebody given none; 403 for a limited token or an agent, since only an admin can give it back. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2), then the directory's lists (1).",
+  },
+  {
+    aspect: "projects",
     method: "PUT",
     path: "/collaborators/teams",
     accepts: WRITE,

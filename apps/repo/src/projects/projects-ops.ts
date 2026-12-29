@@ -224,6 +224,8 @@ interface Listing {
     readonly accountId: number;
     /** When its role was last given: the directory's lists judge it as roleOf does. */
     readonly givenAt: number;
+    /** From making the Project: given in the same moment (projects-sql.ts insertProject). */
+    readonly made: boolean;
   }[];
 }
 
@@ -733,7 +735,13 @@ const tellAll = (sql: SqlStorage, ports: WholePorts): Promise<boolean> =>
           newest: ProjectsSql.newestStatus(sql),
           teams: ProjectsSql.selectTeamCollaborators(sql),
           people: [...ProjectsSql.selectRolesGiven(sql)].map(
-            ([accountId, givenAt]) => ({ accountId, givenAt }),
+            ([accountId, givenAt]) => ({
+              accountId,
+              givenAt,
+              made:
+                accountId === project.creator.id &&
+                givenAt === project.createdAt,
+            }),
           ),
         });
     },
@@ -4757,6 +4765,39 @@ async function updateCollaborators(
 }
 
 /**
+ * DELETE /collaborators/me: a person gives up the role they were given by name, whatever it is. What they hold as a member
+ * or through a team stays, and so do the roles of their agents. 404 for somebody who has none, who may not know there's a Project. Themselves, never a
+ * limited token (lib's actsAsPerson), since only an admin can give it back. The Tenant and other owners
+ * (allowed's 4), then the directory's lists (1).
+ */
+async function leave(ctx: ProjectContext): Promise<void> {
+  const { project } = await allowed(ctx, "read");
+  const mine = ProjectsSql.selectCollaborators(ctx.sql).find(
+    (c) => c.person.id === ctx.caller?.id,
+  );
+  if (mine === undefined) return notFound();
+  if (!ctx.asPerson)
+    throw new HttpError({
+      status: 403,
+      type: "forbidden",
+      message: "Leaving a Project is for a person signed in as themselves",
+    });
+  await alarmFirst(ctx);
+  ProjectsAudit.act(
+    ctx.storage,
+    { actor: ctx.actor, ownerId: project.ownerId, now: ctx.now },
+    () => {
+      ProjectsSql.setCollaborators(
+        ctx.sql,
+        [{ person: mine.person, role: "none" }],
+        ctx.now,
+      );
+    },
+  );
+  await tellAll(ctx.sql, ctx.ports);
+}
+
+/**
  * PUT /collaborators/teams: an admin's, on an organization's Project (422 else: a person has no
  * teams). Each set gives one of the organization's teams a role here, or takes it away ("none"); a
  * member of the team then holds at least that role, as a person. The web names the team from the
@@ -6003,6 +6044,7 @@ export {
   access,
   assignable,
   setBaseRole,
+  leave,
   rolesGiven,
   updateCollaborators,
   page,

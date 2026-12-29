@@ -968,6 +968,14 @@ async function updateCollaborators(
   ).json<Projects.FramedCollaborators>();
 }
 
+/** The caller gives up the role a Project gives them by name (DELETE /collaborators/me). */
+async function leave(
+  access: Projects.ProjectAccess,
+  projectId: number,
+): Promise<void> {
+  await callProject(access, projectId, "DELETE", "/collaborators/me");
+}
+
 /** PUT /collaborators/teams: give the organization's teams a role here, or take it away ("none"). */
 async function updateTeamCollaborators(
   access: Projects.ProjectAccess,
@@ -1136,6 +1144,7 @@ export {
   assignableOf as assignable,
   setBaseRole,
   retell,
+  leave,
   rolesGiven,
   updateCollaborators,
   updateTeamCollaborators,

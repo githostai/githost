@@ -17,6 +17,10 @@ import {
   projectsNamed,
   seenAlone,
   seenAt,
+  SHARED_EACH,
+  SHARED_OWNERS,
+  SHARED_SQL,
+  sharedProjects,
   teamProjects,
   type InsideOwner,
   NEWEST_NUMBER,
@@ -27,6 +31,7 @@ import {
 } from "../src/project-reads.ts";
 import { DIRECTORY_MIGRATIONS } from "../src/schema.ts";
 import {
+  setDeleted,
   setListing,
   setProject,
   type ProjectListing,
@@ -722,7 +727,7 @@ void describe("a private Project with no access for members", () => {
     targetDate: undefined,
     updatedAt: 900,
     teams: [{ teamId: 7, role: "read" }],
-    people: [{ accountId: 9, givenAt: 60 }],
+    people: [{ accountId: 9, givenAt: 60, made: false }],
   };
   /** Whether each list there is names Project 3 to `seen`. */
   const shown = async (d1: SqliteD1, seen: ProjectsSeen) => {
@@ -939,3 +944,136 @@ class FakeStatement implements D1StatementLike {
     return Promise.resolve({ results: this.answer(this) as T[] });
   }
 }
+
+void describe("the Projects of others that name somebody (githost#1175)", () => {
+  /** Whom 9 has a role from: [owner, Project, when], and whether from making it. */
+  const given = (
+    rows: readonly (readonly [number, number, number, boolean?])[],
+  ) => {
+    const d1 = seeded();
+    for (const [ownerId, projectId, at, made = false] of rows) {
+      d1.db
+        .prepare(
+          "INSERT OR IGNORE INTO accounts (id, login, login_lc, type, created_at) VALUES (?1, 'o' || ?1, 'o' || ?1, 'User', 1)",
+        )
+        .run(ownerId);
+      d1.db
+        .prepare(
+          "INSERT OR IGNORE INTO projects (id, owner_id, number, title, title_lc, public, closed, created_at, updated_at) VALUES (?1, ?2, ?1, 't', 't', 0, 0, 1, 1)",
+        )
+        .run(projectId, ownerId);
+      d1.db
+        .prepare(
+          "INSERT INTO project_people (account_id, owner_id, project_id, given_at, made) VALUES (9, ?, ?, ?, ?)",
+        )
+        .run(ownerId, projectId, at, made ? 1 : 0);
+    }
+    return d1;
+  };
+
+  void it("by owner, who last gave one first, without the ones they made or somebody else's", async () => {
+    const r = reads(
+      given([
+        [3, 1, 10],
+        [3, 3, 40],
+        [3, 2, 50, true],
+        [4, 5, 30],
+        [9, 90, 99],
+        [7, 70, 98, true],
+      ]),
+    );
+    const { owners, next } = await sharedProjects(r, 9, undefined);
+    assert.deepEqual(
+      owners.map((o) => [
+        o.login,
+        o.type,
+        o.projects.map((p) => [p.project.title, p.givenAt]),
+      ]),
+      [
+        [
+          "acme",
+          "Organization",
+          [
+            ["Secret plans", 40],
+            ["Roadmap", 10],
+          ],
+        ],
+        ["bob", "User", [["Bob road", 30]]],
+      ],
+    );
+    assert.equal(next, undefined);
+    assert.deepEqual((await sharedProjects(r, 8, undefined)).owners, []);
+  });
+
+  void it("a few owners at a time, each once however many it gave, and its newest", async () => {
+    const all = Array.from(
+      { length: 2 * SHARED_OWNERS + 1 },
+      (_, i) => 100 + i,
+    );
+    const many = Array.from({ length: 500 }, (_, i) => 5000 + i);
+    const r = reads(
+      given([
+        // Two gave at the same moment: their ids say which is first.
+        ...all.map((id) => [id, 1000 + id, Math.floor(id / 2)] as const),
+        ...many.map((id) => [200, id, id] as const),
+      ]),
+    );
+    const seen: number[] = [];
+    let after: Awaited<ReturnType<typeof sharedProjects>>["next"];
+    let pages = 0;
+    do {
+      const page = await sharedProjects(r, 9, after);
+      assert.ok(page.owners.length <= SHARED_OWNERS);
+      seen.push(...page.owners.map((o) => o.ownerId));
+      if (pages === 0)
+        assert.deepEqual(
+          page.owners[0]?.projects.map((p) => p.givenAt),
+          many.slice(-SHARED_EACH).toReversed(),
+        );
+      after = page.next;
+      pages++;
+    } while (after !== undefined);
+    assert.deepEqual(seen, [200, ...all.toReversed()]);
+    assert.equal(pages, 3);
+  });
+
+  void it("goes on past owners whose Projects the directory hasn't, deleted ones among them", async () => {
+    const all = Array.from({ length: 12 }, (_, i) => 100 + i);
+    const d1 = given(all.map((id) => [id, 1000 + id, id] as const));
+    // One deleted as it is now, and a whole page's as 75 left them: their people still here.
+    await setDeleted(
+      { reads: primaryReads(d1), expected: DIRECTORY_MIGRATIONS },
+      1104,
+      { title: "t", deletedAt: 9, deletedBy: 104, makerId: undefined },
+    );
+    d1.db.exec("DELETE FROM projects WHERE id BETWEEN 1107 AND 1111");
+    const seen: number[] = [];
+    let after: Awaited<ReturnType<typeof sharedProjects>>["next"];
+    do {
+      const page = await sharedProjects(reads(d1), 9, after);
+      seen.push(...page.owners.map((o) => o.ownerId));
+      after = page.next;
+    } while (after !== undefined);
+    assert.deepEqual(seen, [106, 105, 103, 102, 101, 100]);
+  });
+
+  void it("walks an index from owner to owner, never every Project one of them gave", () => {
+    const d1 = given([[3, 1, 10]]);
+    const plan = d1.db
+      .prepare("EXPLAIN QUERY PLAN " + SHARED_SQL)
+      .all(...Array.from({ length: SHARED_SQL.split("?").length - 1 }, () => 1))
+      .map((row) => String(row["detail"]));
+    // No Project or account is looked for but by its id.
+    for (const d of plan)
+      assert.doesNotMatch(d, /^SCAN (p|a|projects|accounts)\b/);
+    const people = plan.filter((d) => d.includes("project_people"));
+    assert.ok(people.length >= 4, plan.join("\n"));
+    for (const d of people) assert.match(d, /^SEARCH .*account_id=\?/);
+    assert.equal(
+      people.filter((d) => /owner_id[=>]\?/.test(d)).length,
+      // All but the first owner of all, which is one row at the front of the index.
+      people.length - 1,
+      people.join("\n"),
+    );
+  });
+});

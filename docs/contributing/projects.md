@@ -120,6 +120,14 @@ that shows one Project's title reads that Project (`readable` in `project-page.t
 that has told nothing since the column came, and it's then left out for a member: showing too little is put right by asking
 it to tell again (`POST /api/admin/projects/:project_id/retell`), and showing too much can't be.
 
+**Shared with you** (`apps/web/src/lib/projects/shared.ts`) is the one list across owners. Each owner's Tenant has to say
+whether its roles still count, so it lists owners, five to a page, and asks those five at once with a time limit. Anybody
+can give anybody a role, so neither what it shows nor what it reads may grow with how much one owner gives:
+`sharedProjects` seeks from one owner to the next in an index (`project_people_shared`) and takes each one's newest three.
+`made` marks a role somebody has from making the Project, which nobody shared with them. Leaving
+(`DELETE /collaborators/me`) is a route of its own because `PUT /collaborators` is an admin's, and answers with
+everybody who has a role.
+
 **Items from other owners.** Only an owner's own Tenant can say who reads its repositories. A page asks the Project's
 owner and the two others with the most repositories in it (`MAX_OWNERS_ASKED`). The rest show as "Not checked yet", and
 the page asks for them in rounds (`ProjectOwners.astro`):

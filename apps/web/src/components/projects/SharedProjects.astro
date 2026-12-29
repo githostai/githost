@@ -1,0 +1,60 @@
+---
+/**
+ * "Shared with you", on a person's own Projects page and for nobody else: each owner who gave them a role by name on a
+ * Project, who last gave one first, with the newest few of theirs and the way to the rest (lib/projects/shared.ts).
+ * Leave gives such a role up. Each row says whose it is, since its title is whatever that owner wrote.
+ *
+ * @example <SharedProjects shared={list.shared} path={list.path} />
+ */
+import Button from "../Button.astro";
+import ListSheet from "../collab/ListSheet.astro";
+import Who from "../Who.astro";
+import ProjectRow from "./ProjectRow.astro";
+import type { Shared } from "../../lib/projects/shared";
+
+interface Props {
+  shared: Shared;
+  /** The page's own address, which Leave posts to. */
+  path: string;
+}
+const { shared, path } = Astro.props;
+const { owners, unchecked, next, paged } = shared;
+const names = new Intl.ListFormat("en-US").format(unchecked.map((login) => `${login}'s`));
+---
+<section class="sp" aria-labelledby="shared-h">
+  <div>
+    <h2 id="shared-h" class="sp-h">Shared with you</h2>
+    <p class="small muted">Projects somebody gave you a role on. Leaving one gives up that role. An agent of yours that was given its own role there keeps it.</p>
+  </div>
+  {unchecked.length > 0 && <p class="small" role="status">Couldn't check {names} just now. Reload to try again.</p>}
+  {owners.map((o) => (
+    <ListSheet id={`shared-${o.login.toLowerCase()}`} caption={`Shared with you by ${o.login}`}>
+      <Who slot="tabs" name={o.login} kind={o.type} size={20} />
+      <a slot="filters" class="small" href={o.href}>All of {o.login}'s</a>
+      {o.projects.map((p) => (
+        <ProjectRow project={p} owner class="sp-row">
+          <form slot="side" method="post" action={path}>
+            <input type="hidden" name="op" value="leave" />
+            <input type="hidden" name="project" value={p.id} />
+            <Button type="submit" size="sm" aria-label={`Leave ${o.login}'s project #${p.number}`}>Leave</Button>
+          </form>
+        </ProjectRow>
+      ))}
+    </ListSheet>
+  ))}
+  {(next !== undefined || paged) && <p class="sp-more">
+    {paged && <a href={`${path}#shared-h`}>Newest</a>}
+    {next !== undefined && <a href={`${path}?shared=${next}#shared-h`}>Show more</a>}
+  </p>}
+</section>
+
+<style>
+  .sp { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-parts); }
+  .sp-h { font-size: var(--text-lg); margin: 0; }
+  .sp-more { display: flex; gap: var(--space-parts); margin: 0; }
+  /* One line each, however long a title or description somebody else wrote; a title's labels stay beside it. */
+  .sp :global(.sp-row .lr-title) { flex-wrap: nowrap; min-width: 0; }
+  .sp :global(.sp-row .lr-title > a) { display: block; line-height: 24px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sp :global(.sp-row .lr-title > :not(a)) { flex: none; }
+  .sp :global(.sp-row .lr-desc) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+</style>

@@ -33,6 +33,7 @@ import { load, loadFound } from "../page";
 import type { Services } from "../services/request";
 import { onProject } from "./on-project";
 import { seenBy } from "./seen";
+import { leaveProject, readShared, sharedAt, type Shared } from "./shared";
 
 /** A page of a list: GitHub's is 30. */
 export const PROJECTS_LISTED = 30;
@@ -307,6 +308,8 @@ export interface OwnerList {
   readonly templates: readonly DirectoryProject[];
   /** New project refused, with what was filled in. */
   readonly refused: RefusedNew | undefined;
+  /** The Projects of others that name the viewer, on their own page: undefined on anybody else's, or with none. */
+  readonly shared: Shared | undefined;
 }
 
 /** A New project refused: why, the title that was typed and the template chosen. */
@@ -316,9 +319,19 @@ export interface RefusedNew {
   readonly template: number | undefined;
 }
 
+/** Undefined where nobody shared any, so the page has no empty section. */
+const some = (shared: Shared | undefined): Shared | undefined =>
+  shared === undefined ||
+  (shared.owners.length === 0 &&
+    shared.unchecked.length === 0 &&
+    shared.next === undefined &&
+    !shared.paged)
+    ? undefined
+    : shared;
+
 /** The list's own query keys, and what a form that came back here did (page.ts `flash`); an address
  *  with others isn't the list's. */
-const OWN = new Set(["query", "cursor", "trail", "done", "failed"]);
+const OWN = new Set(["query", "cursor", "trail", "shared", "done", "failed"]);
 
 /**
  * An owner's list of Projects (GitHub's `/orgs/<org>/projects` and `/users/<user>/projects`), or
@@ -378,9 +391,16 @@ export async function ownerList(
     viewerId !== undefined &&
     owner.type !== "Bot" &&
     (viewerId === owner.id || seen.insideOf?.ownerId === owner.id);
+  const own =
+    viewerId !== undefined && viewerId === owner.id && owner.type === "User";
   let refused: OwnerList["refused"];
   if (post) {
     const form = await Astro.request.formData();
+    const leaving = field(form, "project", 16);
+    if (form.get("op") === "leave" && own && CURSOR.test(leaving)) {
+      const left = await leaveProject(s, Number(leaving));
+      return Astro.redirect(`${path}?${new URLSearchParams(left)}`, 303);
+    }
     if (form.get("op") !== "create" || !canCreate) return Astro.rewrite("/404");
     const title = field(form, "title", TITLE_MAX);
     const template = templateOf(form);
@@ -407,7 +427,12 @@ export async function ownerList(
     const offered = canCreate && owner.org !== undefined;
     if (offered) s.budget.spend("directory templates");
     const templates = offered ? ownerTemplates(dir, owner.id, seen) : [];
-    return { page: await listed, templates: await templates };
+    const shared = own ? readShared(s, viewerId, sharedAt(url)) : undefined;
+    return {
+      page: await listed,
+      templates: await templates,
+      shared: some(await shared),
+    };
   });
   if (read instanceof Response) return read;
   return { owner, path, search, at, ...read, canCreate, refused };

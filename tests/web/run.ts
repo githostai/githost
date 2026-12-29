@@ -644,6 +644,7 @@ const idp = await claimIdp(BASE, [
   "second-key",
   "at-the-door",
   "on-the-pier",
+  "pl-guest",
   "over-the-water",
   "by-the-gate",
   "harbor-master",
@@ -21243,6 +21244,75 @@ export function register(on) {
         `a person's New project: ${personal.status} ${personal.location}`,
       );
       inBudget(userList, personal);
+      // Shared with you: what somebody gave them a role on, on their own page and nobody else's; Leave gives it up.
+      const guest = await principal(adaClaimed.session, {
+        kind: "user",
+        name: "pl-guest",
+      });
+      const guestBrowser = browser();
+      await guestBrowser.post("/signin", {
+        name: guest.name,
+        token: guest.token,
+      });
+      const plan = await make(organization.id, "Shared plan", "");
+      const { organization: held2, user } = await gql<{
+        organization: { projectV2: { id: string } };
+        user: { id: string };
+      }>(
+        `query{organization(login:"pl-org"){projectV2(number:${plan}){id}} user(login:"pl-guest"){id}}`,
+      );
+      const guestList = "/users/pl-guest/projects";
+      const none = await guestBrowser.get(guestList);
+      expect(
+        none.status === 200 && !shows(none.html, "Shared with you"),
+        `nothing shared: ${none.status}`,
+      );
+      await gql(
+        `mutation{updateProjectV2Collaborators(input:{projectId:${JSON.stringify(held2.projectV2.id)},collaborators:[{userId:${JSON.stringify(user.id)},role:WRITER}]}){clientMutationId}}`,
+      );
+      const shared = await guestBrowser.get(guestList);
+      expect(
+        shared.status === 200 &&
+          shows(shared.html, "Shared with you") &&
+          shared.html.includes(`href="/orgs/pl-org/projects/${plan}"`),
+        `what's shared with them: ${shared.status}`,
+      );
+      inBudget(guestList, shared);
+      v = await audit(guestList, shared.html);
+      expect(v.length === 0, v.join("\n    "));
+      // ada may read the Project, and still isn't told whom it's shared with here; nor is anybody signed out.
+      for (const [who, as] of [
+        ["ada", b],
+        ["signed out", browser()],
+      ] as const) {
+        const other = await as.get(guestList);
+        expect(
+          other.status === 200 &&
+            !shows(other.html, "Shared with you") &&
+            !shows(other.html, "Shared plan"),
+          `${who} on somebody else's list: ${other.status}`,
+        );
+      }
+      const leave = {
+        op: "leave",
+        project: must(
+          /name="project" value="(\d+)"/.exec(shared.html)?.[1],
+          "the Project Leave names",
+        ),
+      };
+      const leaving = await guestBrowser.post(guestList, leave);
+      expect(
+        leaving.status === 303,
+        `Leave: ${leaving.status} ${leaving.location}`,
+      );
+      inBudget(guestList, leaving);
+      const afterLeaving = await guestBrowser.get(guestList);
+      expect(
+        !shows(afterLeaving.html, "Shared with you") &&
+          (await guestBrowser.get(`/orgs/pl-org/projects/${plan}/views/1`))
+            .status === 404,
+        "a Project they left still shows to them",
+      );
       // Each kind's address for the other goes to its own; no such owner is a 404.
       const asUser = await b.get("/users/pl-org/projects?query=is%3Aclosed");
       expect(

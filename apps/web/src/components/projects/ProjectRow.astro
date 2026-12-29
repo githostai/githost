@@ -1,0 +1,39 @@
+---
+/**
+ * A Project in a list of them (ProjectList, SharedProjects): its state, title, what it's for and where it stands. The
+ * `side` slot is what the viewer may do with it there.
+ *
+ * @example <ProjectRow project={p} owner />
+ */
+import type { DirectoryProject } from "@githost/directory/project-reads";
+import Label from "../Label.astro";
+import Time from "../Time.astro";
+import Who from "../Who.astro";
+import ListRow from "../collab/ListRow.astro";
+import StatusBadge from "./StatusBadge.astro";
+import { projectHref } from "../../lib/projects/project-lists";
+import { dayWords } from "../../lib/projects/rows";
+
+interface Props {
+  project: DirectoryProject;
+  /** Say whose it is, where the list holds more than one owner's. */
+  owner?: boolean;
+  /** Say when it was made, in place of when it last changed. */
+  created?: boolean;
+  class?: string;
+}
+const { project: p, owner = false, created = false, class: cls } = Astro.props;
+---
+<ListRow kind="run" look={{ v: p.closed ? "done" : "success", icon: "table", word: p.closed ? "Closed" : "Open" }} state={p.closed ? "closed" : "open"} href={projectHref(p)} title={p.title} class={cls === undefined ? "pl-row" : `pl-row ${cls}`}>
+  {(!p.public || p.template) && <Fragment slot="labels">{!p.public && <Label size="sm">Private</Label>}{p.template && <Label size="sm">Template</Label>}</Fragment>}
+  {p.shortDescription !== undefined && p.shortDescription !== "" && <Fragment slot="desc">{p.shortDescription}</Fragment>}
+  <Fragment slot="meta">
+    {p.status !== undefined && <StatusBadge status={p.status} />}
+    {p.targetDate !== undefined && <span>Target {dayWords(p.targetDate)}</span>}
+    {owner && <span><Who name={p.ownerLogin} kind={p.ownerType} size={16} /></span>}
+    <span>#{p.number}</span>
+    {p.makerLogin !== undefined && <span>made by <Who name={p.makerLogin} kind="agent" size={16} /></span>}
+    {created ? <span>created <Time at={p.createdAt} /></span> : <span>updated <Time at={p.updatedAt} /></span>}
+  </Fragment>
+  <slot name="side" slot="side" />
+</ListRow>
