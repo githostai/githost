@@ -394,7 +394,9 @@ export default async function walk(w: Walk): Promise<void> {
 
     // A token that shows the project and not its issues or pull requests: said on the form, before anything is made.
     await bring("harbor-locked", RIGHT);
-    await page.getByText(/refuses it the issues and pull requests/).waitFor();
+    await page
+      .getByText(/can read the code, but not the issues or pull requests/)
+      .waitFor();
     check(
       "a token that lacks permissions leaves nothing behind",
       (await here(`/api/v3/repos/${owner}/harbor-locked`, seed.token))
@@ -437,6 +439,12 @@ export default async function walk(w: Walk): Promise<void> {
         "GitHub doesn't show githost the pull requests.",
       ),
       (await words()).slice(0, 900),
+    );
+    check(
+      "and that the code came, before what didn't",
+      (await words()).includes(
+        "The code. None of the issues or pull requests yet.",
+      ),
     );
     await four("8-list-not-shown");
     await page.setViewportSize(PHONE);

@@ -50,10 +50,18 @@ void test("a project is private unless Public was chosen", () => {
   assert.equal(typedIn(form).visibility, "public");
 });
 
-void test("a token that may not read part of a private project is told which, as GitHub's form names it", () => {
+void test("a token that may not read part of a private project is told which, and the one way on", () => {
   assert.match(
     withheldWords(["issues", "pulls"]),
-    /refuses it the issues and pull requests\. Give the token Issues and Pull requests, to read/,
+    /^This token can read the code, but not the issues or pull requests\. Make another with the link above/,
+  );
+  assert.match(
+    withheldWords(["issues"]),
+    /can read the code and pull requests, but not the issues\./,
+  );
+  assert.match(
+    withheldWords(["contents", "issues", "pulls"]),
+    /^This token can't read the project's code, issues, or pull requests\./,
   );
 });
 
