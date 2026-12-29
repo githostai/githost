@@ -7816,6 +7816,16 @@ void describe("server rendering", () => {
         redirect: "manual",
       });
     const runnersPage = await get("/settings/runners");
+    // What waits on a computer leads to it by its name, and one nobody has leads to the list.
+    const byName = async (name: string) =>
+      await fetch(`${base}/settings/runners?named=${name}`, {
+        headers: { cookie },
+        redirect: "manual",
+      });
+    const studioNow = await byName("studio");
+    assert.equal(studioNow.status, 303);
+    assert.equal(studioNow.headers.get("location"), "/settings/runners/r3");
+    assert.equal((await byName("nobodys")).status, 200);
     assert.match(runnersPage, /laptop/);
     // Somebody with a Claude plan learns where it works (githost#388).
     assert.match(
@@ -7929,6 +7939,11 @@ void describe("server rendering", () => {
       /Claude Code 2\.1\.300 on this computer is older than githost-runner needs \(2\.1\.348 or later\), so agents may stop starting there\. Run <code[^>]*>claude update<\/code> on it\./,
     );
     const unsaid = await get("/orgs/acceptance/settings/runners/r2");
+    // The laptop is offline: how to start it, which Home's row for an agent that waits for it leads to. The rack is on.
+    const start =
+      /To bring it back online,<\/strong> wake it or turn it on\. If it still shows as offline after a minute, open a terminal there and run <code[^>]*>githost-runner<\/code>, in the project(?:'|&#39;)s folder/;
+    assert.match(one, start);
+    assert.doesNotMatch(unsaid, start);
     assert.doesNotMatch(
       unsaid,
       />githost-runner<\/dt>|>Claude Code<\/dt>|is still running\. It goes on/,
@@ -15462,9 +15477,12 @@ void test("Home is no wider than a phone, however long the words it quotes from 
   ]);
   const page = await ctx.newPage();
   await page.goto(`${base}/`);
-  const quoted = page.getByRole("link", { name: /Shall I give the reviews/ });
+  const said = page.locator(".mt li", { hasText: "Shall I give the reviews" });
+  // What it's about is the way there (githost#1197).
   assert.match(
-    (await quoted.getAttribute("href")) ?? "",
+    (await said
+      .getByRole("link", { name: "Rate limits" })
+      .getAttribute("href")) ?? "",
     /\/issues\/3#issuecomment-42$/,
   );
   assert.equal(

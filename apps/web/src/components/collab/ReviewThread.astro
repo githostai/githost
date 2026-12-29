@@ -127,7 +127,7 @@ const movedFrom = !t.file && !t.outdated && wrote !== null && wrote !== t.line ?
   {t.resolved !== undefined && (
     <summary class="thread-resolved">
       <Icon name="check" />
-      <span class="tr-said">Resolved by <b class="tr-who">{t.resolved.by.login}</b> <Time at={t.resolved.at} /></span>
+      <span class="tr-said">Resolved by <b class="tr-who">{t.resolved.by.login}</b>{t.resolved.at !== null && <> <Time at={t.resolved.at} /></>}</span>
       <span class="tr-show" aria-hidden="true"><span class="tr-open">Show</span><span class="tr-close">Hide</span></span>
     </summary>
   )}

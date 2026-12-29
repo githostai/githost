@@ -392,6 +392,55 @@ describe("usage", () => {
     });
   });
 
+  it("gives what nobody chose to bring only the room before warnings start, and a push after it still goes through", async () => {
+    const spare = {
+      repoId: 1,
+      bytes: 500_000_000,
+      use: "push",
+      guess: true,
+      spare: true,
+      fetching: true,
+    } as const;
+    const push = { repoId: 2, bytes: 200_000_000, use: "push" } as const;
+    await withUsage((sql) => {
+      UsageOps.setLimits(sql, null, FREE);
+      store(sql, 1, 600_000_000);
+      // What another push holds is that push's.
+      UsageOps.reserve(sql, { ...push, bytes: 100_000_000 }, () => [], NOW);
+      const held = UsageOps.reserve(sql, spare, () => [], NOW);
+      expect(held.bytes).toBe(99_999_999);
+      expect(held.warnings).toEqual([]);
+      // It took all of that: nobody hears a thing, and there's still room for a push.
+      expect(
+        UsageOps.settle(
+          sql,
+          {
+            repoId: 1,
+            reservationId: held.reservationId,
+            stored: { bytes: 699_999_999, at: at++ },
+          },
+          NOW,
+        ),
+      ).toBeNull();
+      expect(UsageOps.reserve(sql, push, () => [], NOW).bytes).toBe(push.bytes);
+    });
+    await withUsage((sql) => {
+      UsageOps.setLimits(sql, null, FREE);
+      store(sql, 1, 800_000_000);
+      expect(
+        thrown(() => UsageOps.reserve(sql, spare, () => [], NOW)).message,
+      ).toContain("no spare room");
+      expect(UsageOps.reserve(sql, push, () => [], NOW).bytes).toBe(push.bytes);
+    });
+    // Without a limit, all it asks for.
+    await withUsage((sql) => {
+      store(sql, 1, 800_000_000);
+      expect(UsageOps.reserve(sql, spare, () => [], NOW).bytes).toBe(
+        spare.bytes,
+      );
+    });
+  });
+
   it("refuses a guess once what's stored is past the limit, and a counted push past it at its commit", async () => {
     await withUsage((sql) => {
       UsageOps.setLimits(sql, null, FREE);

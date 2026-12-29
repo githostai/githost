@@ -138,6 +138,12 @@ const rows: readonly Row[] = [
   told("/session/wake-check", WAKE, { authors: [], at: AT }),
   told("/session/covered", WAKE, {}),
   told("/session/heard", WAKE, { at: AT }),
+  {
+    method: "GET",
+    path: "/goal/awaits?agent=" + String(agentId),
+    of: "agent",
+    purpose: "goal",
+  },
   told("/goal/pull", WAKE, {
     what: "merged",
     by: person,

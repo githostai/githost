@@ -118,24 +118,77 @@ function putPull(
   return at.head === head.oid ? "came" : "moved";
 }
 
+/** Those copied without their commits, by number, after one and through another. */
+interface Without {
+  readonly after: number;
+  readonly through: number;
+}
+
+/** A copied pull request that holds no commits here: what it stands on, on GitHub. */
+interface Lacks {
+  readonly number: number;
+  readonly head: Repo.Oid;
+  readonly base: Repo.Oid;
+  readonly merged: Repo.Oid | undefined;
+}
+
+/** The first `limit` copied pull requests after number `after` whose commits aren't here. */
+const selectWithout = (
+  sql: SqlStorage,
+  after: number,
+  limit: number,
+): readonly Lacks[] =>
+  sql
+    .exec<{
+      number: number;
+      head: string;
+      base: string;
+      merged: string | null;
+    }>(
+      "SELECT number, head_oid AS head, base_oid AS base, merged_oid AS merged FROM pulls " +
+        "WHERE number > ? AND let_go_why = 'copied' ORDER BY number LIMIT ?",
+      after,
+      limit,
+    )
+    .toArray()
+    .map((r) => ({ ...r, merged: r.merged ?? undefined }));
+
+/** How many copied pull requests after `after`, through `through`, have no commits here. */
+const countWithout = (
+  sql: SqlStorage,
+  after: number,
+  through = Number.MAX_SAFE_INTEGER,
+): number =>
+  sql
+    .exec<{ n: number }>(
+      "SELECT count(*) AS n FROM pulls WHERE number > ? AND number <= ? AND let_go_why = 'copied'",
+      after,
+      through,
+    )
+    .one().n;
+
 /**
  * The commits of these copied pull requests are here now, in a pack listed hidden in the same transaction: each one's
  * head, the commit it was compared with and its merge, with all they reach, since reclaim walks from every one of them.
- * Kept from now on, and given to no clone (packs/readable-ops.ts visibleQueries). One that somebody removed the commits
- * of here stays without, and so does one whose head isn't the one asked for any more. → how many there were.
+ * Kept from now on, and given to no clone (packs/readable-ops.ts visibleQueries). Only among those asked for, `within`.
+ * One whose commits somebody removed here stays without. None moved since it was asked for: it can't be pushed to or
+ * reopened while it holds no commits. → how many there were.
  */
 function commitsCame(
   sql: SqlStorage,
-  pulls: readonly { readonly number: number; readonly head: Repo.Oid }[],
+  numbers: readonly number[],
+  within: Without,
 ): number {
   return sql
     .exec(
       "UPDATE pulls SET let_go_at = NULL, let_go_why = NULL, commits_apart = 1, " +
         // A fork that was never here lends nothing: what's stored is all there is, as when a fork is deleted.
         "head_kept_at = CASE WHEN head_repo_id = ? THEN head_gone_at END " +
-        "WHERE (number, head_oid) IN (SELECT value ->> 'number', value ->> 'head' FROM json_each(?)) AND let_go_why = 'copied' RETURNING number",
+        "WHERE number IN (SELECT value FROM json_each(?)) AND number > ? AND number <= ? AND let_go_why = 'copied' RETURNING number",
       Pulls.NEVER_HERE,
-      JSON.stringify(pulls),
+      JSON.stringify(numbers),
+      within.after,
+      within.through,
     )
     .toArray().length;
 }
@@ -319,6 +372,60 @@ function putLineComment(sql: SqlStorage, c: GithubRead.LineComment): boolean {
   return true;
 }
 
+/** A copied pull request with conversations on its lines, and how many. */
+interface Threads {
+  readonly number: number;
+  readonly threads: number;
+}
+
+const COPIED_THREADS =
+  "FROM review_threads t JOIN review_comments c ON c.comment_id = t.root_id WHERE c.github_id IS NOT NULL";
+
+/** The next `most` pull requests after `number` whose conversations were copied. */
+const threadsAfter = (
+  sql: SqlStorage,
+  number: number,
+  most: number,
+): readonly Threads[] =>
+  sql
+    .exec<{ number: number; threads: number }>(
+      `SELECT t.number AS number, COUNT(*) AS threads ${COPIED_THREADS} AND t.number > ? GROUP BY t.number ORDER BY t.number LIMIT ?`,
+      number,
+      most,
+    )
+    .toArray();
+
+/** How many conversations were copied, in the pull requests after `number`. */
+const countThreadsAfter = (sql: SqlStorage, number: number): number =>
+  sql
+    .exec<{ n: number }>(
+      `SELECT COUNT(*) AS n ${COPIED_THREADS} AND t.number > ?`,
+      number,
+    )
+    .one().n;
+
+/** How many conversations are marked as resolved on GitHub. */
+const countResolvedThere = (sql: SqlStorage): number =>
+  sql
+    .exec<{ n: number }>(
+      "SELECT COUNT(*) AS n FROM review_threads WHERE resolved_outside IS NOT NULL",
+    )
+    .one().n;
+
+/** The conversation GitHub's comment `id` is in, resolved there by `by`: marked so, unless somebody has settled it here. */
+function markResolved(
+  sql: SqlStorage,
+  id: number,
+  by: GithubRead.Person | null,
+): void {
+  sql.exec(
+    "UPDATE review_threads SET resolved_outside = ? WHERE resolved_at IS NULL AND root_id = " +
+      "(SELECT COALESCE(root_id, comment_id) FROM review_comments WHERE github_id = ?)",
+    IssuesCopied.outside(by ?? IssuesCopied.GHOST),
+    id,
+  );
+}
+
 /** The copied pull request after `number`, whose reviews are read next; undefined after the last. */
 const nextAfter = (sql: SqlStorage, number: number): number | undefined =>
   sql
@@ -330,13 +437,19 @@ const nextAfter = (sql: SqlStorage, number: number): number | undefined =>
     )
     .toArray()[0]?.number;
 
-export type { Put };
+export type { Put, Threads };
 export {
   commitsCame,
+  countResolvedThere,
+  countThreadsAfter,
+  countWithout,
   here,
   nextAfter,
+  markResolved,
   putLineComment,
   putPull,
   putReview,
+  selectWithout,
   setCloser,
+  threadsAfter,
 };

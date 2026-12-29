@@ -6,8 +6,10 @@ import {
   askShown,
   askWords,
   atWrote,
+  fromMention,
   onOf,
   overOn,
+  withoutMention,
   type AskedThere,
 } from "../src/lib/account/ask-words.ts";
 
@@ -104,4 +106,21 @@ void test("a long question is cut after its last sentence that fits, and mid-sen
       .replace(/\s+\S*$/, "")
       .replace(/\s+$/, "") + "…",
   );
+});
+
+void test("fromMention: a line begins at the sentence that names its reader (githost#1197)", () => {
+  const said =
+    "@oss/helper, thank you: the page reads well. I've approved it and closed the goal. @sam, this is ready for you to look at. Merge it when you're happy.";
+  assert.equal(
+    withoutMention(fromMention(said, "sam"), "sam"),
+    "This is ready for you to look at. Merge it when you're happy.",
+  );
+  // Named inside a sentence, all of the sentence.
+  assert.equal(
+    fromMention("It's done. That was @Sam's idea, and it works.", "sam"),
+    "That was @Sam's idea, and it works.",
+  );
+  // Somebody else's name that begins the same isn't theirs; and with none, nothing is left out.
+  for (const words of ["Done. @sam/helper has it.", "Done. Next."])
+    assert.equal(fromMention(words, "sam"), words);
 });

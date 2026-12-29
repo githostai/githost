@@ -306,7 +306,7 @@ function threadView(
     resolved: t.resolved !== null,
     ...(t.resolved === null
       ? {}
-      : { resolved_by: loginOf(named, t.resolved.by.accountId) }),
+      : { resolved_by: nameOf(named, t.resolved.by) }),
     comments: shown.map((c) => ({
       id: c.commentId,
       review: c.reviewId,
@@ -327,7 +327,7 @@ function reviewIds(
   return [
     ...reviews.flatMap((v) => authorIds(v.author)),
     ...threads.flatMap((t) => [
-      ...(t.resolved === null ? [] : [t.resolved.by.accountId]),
+      ...(t.resolved === null ? [] : authorIds(t.resolved.by)),
       ...shownOf(t).flatMap((c) => authorIds(c.author)),
     ]),
   ];

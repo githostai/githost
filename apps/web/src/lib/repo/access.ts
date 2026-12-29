@@ -12,12 +12,8 @@
 import * as Tenant from "@githost/repo/tenant";
 import { agentsByLogins, isAgentId, namedByIds } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
-import {
-  liftedBy,
-  type Collaborator,
-  type Permission,
-  type RepoTeam,
-} from "../access";
+import { liftedBy } from "@githost/lib/lifted-by";
+import type { Collaborator, Permission, RepoTeam } from "../access";
 import { accountIdOf } from "../account/org-settings";
 import type { Services } from "../services/request";
 import { GROUP_TITLE, type GroupKey } from "../people";
