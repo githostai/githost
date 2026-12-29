@@ -15,10 +15,12 @@ import {
   heldAsk,
   idleForYou,
   idleSince,
+  openForYou,
   waitsOnYou,
   byDay,
   mentionOf,
   spokeAt,
+  type HeldGoal,
   type Spoke,
   unheardYet,
   whenRead,
@@ -671,6 +673,15 @@ void test("idleForYou: stopped with a goal the viewer set not done, for as long 
   assert.equal(idleForYou(a, "ada"), null);
   assert.equal(idleForYou(a, null), null);
   assert.equal(idleSince(a), 8);
+  // Done and Not yet are for whoever set it, where they may answer it (githost#1199).
+  const open = (viewer: string | null, over: Partial<HeldGoal> = {}) =>
+    a.goal !== null && openForYou({ ...a.goal, ...over }, viewer);
+  assert.equal(open("mara"), true);
+  assert.equal(open("ada"), false);
+  assert.equal(open(null), false);
+  assert.equal(open("mara", { teamWorks: true }), false);
+  assert.equal(open("mara", { mayCall: false }), false);
+  assert.equal(open("mara", { state: "working", idleSince: null }), false);
   // Agents under it are at work: it may only be waiting for them, and asks nothing of whoever set its goal (githost#1130).
   const leads: Spoke = {
     ...a,
