@@ -12,30 +12,7 @@ differently.
 
 ## Bring a project
 
-From a phone or a computer, with nothing installed: choose **+**, then **Copy a project from GitHub**, and give its address. A public
-project needs no more than that. githost makes the repository, private unless you choose otherwise, and brings the code with every
-branch and tag, then its issues, pull requests and releases.
-
-- **You can close the page.** You get a notification when the copy is done, or if it stops, with why. The page itself says how far it is.
-- **The code comes whole or not at all.** Until all of it has arrived and been checked, the repository has none of it, and takes no
-  push. If the copy stops first, nothing half made is left behind, and you can have it try again.
-- **It can have up to 5,000 branches and tags.** One with more takes [git, from a computer](#with-git-from-a-computer). A project
-  larger than [githost can open](../using/repositories.md#how-large-a-repository-can-be) stops, and nothing of it is kept. We
-  haven't yet tried one of several gigabytes.
-- **Three projects come to an account at a time.** Start as many as you like: the rest wait their turn.
-- **No workflow runs because the code came.** They run from the next push here.
-- **When it's done, the page says what came and what's only on GitHub,** such as the wiki, discussions and files kept in Git LFS.
-  Read that before you delete anything there.
-- **From then on there are two projects.** What's pushed or written on GitHub afterward doesn't come here, so work in one of them.
-  If it puts a website online, [read what happens to that](#if-it-puts-a-website-online).
-- **A private project needs a GitHub token,** which the form tells you how to make. githost keeps it sealed while it copies, and
-  deletes it when the copy ends or stops.
-
-What comes of the issues, pull requests and releases, and how, is [below](#its-issues-pull-requests-and-releases).
-
-### With git, from a computer
-
-Do it this way for a project that keeps files in Git LFS, or one that isn't on github.com. Make an empty repository on githost (**New repository**), then push your branches and tags to it from
+Make an empty repository on githost (**New repository**), then push your branches and tags to it from
 a clone that has them all:
 
 ```sh
@@ -114,8 +91,7 @@ Each push starts the workflows that run on a push to `main`, as they were at tha
 
 ### Its issues, pull requests and releases
 
-They come with a project you copy from GitHub. For a repository you pushed yourself, bring them once its branches are here, and
-before anyone opens an issue or pull request in it: **Settings**, then **Copy from GitHub**. Its administrators name the repository
+Bring them once the repository and its branches are here, and before anyone opens an issue or pull request in it: **Settings**, then **Copy from GitHub**. Its administrators name the repository
 on GitHub, and githost copies its issues, pull requests and releases, with their reviews, comments, labels and milestones.
 
 - **Numbers stay the same,** so `#12` in a commit message still means what it did. That's why it takes a
@@ -133,7 +109,7 @@ on GitHub, and githost copies its issues, pull requests and releases, with their
   has to finish them. None is ever shown as closed.
 - **Its description, website and topics** come where the repository here has none.
 - **Releases** come with their notes, authors and dates, and the one GitHub calls the latest is the latest here.
-  If you pushed the repository yourself, push its tags too. Files attached to a release stay on GitHub, and
+  Push the repository's tags too, since a copy makes none. Files attached to a release stay on GitHub, and
   the release's page links to them there. They go if the repository on GitHub does, so add the ones you want to keep
   to the release here. Drafts don't come.
 - **Approvals given on GitHub are shown, and don't count** toward a merge here. The copy doesn't know which
