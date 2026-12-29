@@ -2060,7 +2060,7 @@ describe("the owner's listing row", () => {
         );
       });
       const { teams } = (await ask()).led;
-      const told = teams?.[0];
+      const told = teams[0];
       if (told === undefined) return teams;
       // A page that has the rows says the same of each (Listing.atWork).
       expect(
