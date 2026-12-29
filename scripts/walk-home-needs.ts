@@ -300,7 +300,7 @@ export default async function walk(w: Walk): Promise<void> {
   // In Waiting for you: at rest, it has one among her agents.
   const row = page.locator('.wt-row[data-live-key="harbor/tide-lead"]');
   const says =
-    /It stopped with what you asked for still open: .*, and waits for your Done or Not yet\./;
+    /You asked: .* It stopped with that still open, and waits for your Done or Not yet\./;
   /** Its row in what waits for her, once it reads as `like`, or as it is after a minute; "" for none. */
   const rowOnce = async (like: (r: string) => boolean): Promise<string> => {
     let said = "";

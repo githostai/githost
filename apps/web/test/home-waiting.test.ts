@@ -280,14 +280,14 @@ void test("one that stopped with its goal open waits among those that say they'r
     [
       [
         "mara/links",
-        "It stopped with what you asked for still open: “Fix the broken links”, and waits for your Done or Not yet.",
+        "You asked: “Fix the broken links” It stopped with that still open, and waits for your Done or Not yet.",
         "All **twelve** are fixed.",
         "/agents/mara/links#goal",
       ],
       ["mara/ebb", "Asked you on", undefined, "/mara/tides/issues/1"],
       [
         "mara/boats",
-        "It stopped with its goal still open: “Late boats”, and waits for your Done or Not yet.",
+        "It was asked: “Late boats” It stopped with that still open, and waits for your Done or Not yet.",
         null,
         "/agents/mara/boats#goal",
       ],

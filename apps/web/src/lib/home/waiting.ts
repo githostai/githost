@@ -596,15 +596,11 @@ function needsRow(
   };
 }
 
-/** Its goal is open, whatever its own words say of it: it may well have done it all (githost#1199). */
+/** What it was asked, then how it stands: its goal is open, whatever its own words say of it, since it may well have done it all (githost#1199). */
 const stoppedWords = (goal: AskedFor | undefined): string =>
   goal === undefined || goal.sentence === ""
     ? "It stopped with its goal still open"
-    : goal.byYou === true
-      ? `It stopped with what you asked for still open: “${goal.sentence}”`
-      : goal.titled === true
-        ? `It stopped with “${goal.sentence}” still open`
-        : `It stopped with its goal still open: “${goal.sentence}”`;
+    : `${goal.byYou === true ? "You asked" : "It was asked"}: “${goal.sentence}” It stopped with that still open`;
 
 /**
  * One that stopped with its goal open: its row stands where one's does that says it's done, since the reader is asked the
@@ -641,7 +637,10 @@ function stoppedRow(
       ...(window === null
         ? {}
         : {
-            hint: windowWords(agentShown(login, login.split("/")[0]!), window),
+            hint: windowWords(
+              agentShown(login, login.split("/").at(0)),
+              window,
+            ),
           }),
     },
     words: `${stoppedWords(goal)}${FOR_DONE}`,
