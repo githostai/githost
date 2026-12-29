@@ -2519,6 +2519,13 @@ const ciJobs = [
     needs: ["build"],
     conclusion: "failure",
     steps: [step(1, "Check out", "success"), step(2, "Run tests", "failure")],
+    output: {
+      title: null,
+      summary: null,
+      text: null,
+      annotations: 9,
+      annotationsDropped: 0,
+    },
   }),
 ];
 
@@ -2818,6 +2825,38 @@ function ciAnswer(url: URL): Response | undefined {
       dropped: 0,
     });
   }
+  // The failed job's: seven warnings at a file's lines, then what the runner says of the whole job, which had more than
+  // a page's worth (total).
+  if (p === "/ci/checks/22/annotations")
+    return json({
+      items: [
+        ...Array.from({ length: 7 }, (_, i) => ({
+          ...ciLintNote,
+          checkId: 22,
+          annotationId: i + 1,
+          startLine: i + 1,
+          endLine: i + 1,
+          title: null,
+          message: `unused import ${String(i + 1)}`,
+        })),
+        {
+          ...ciLintNote,
+          checkId: 22,
+          annotationId: 8,
+          path: ".github",
+          startLine: 1,
+          endLine: 1,
+          title: null,
+          message:
+            "This job reads secrets that have no value here: DEPLOY_KEY. Set them again: " +
+            `${ciBilling === "" ? "" : new URL(ciBilling).origin}/acceptance/atlas/settings/secrets/actions`,
+        },
+      ],
+      next: null,
+      headOid: CI_HEAD,
+      total: 9,
+      dropped: 0,
+    });
   const job = /^\/ci\/(jobs|checks)\/(\d+)$/.exec(p);
   if (job !== null) {
     const id = Number(job[2]);
