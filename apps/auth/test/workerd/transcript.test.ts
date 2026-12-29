@@ -333,15 +333,15 @@ describe("an append's body", () => {
 });
 
 describe("reading", () => {
-  it("pages a part at a time, from where it's asked; the agent reads, and no one outside the chain: not an administrator, a fine-grained token or a stranger", async () => {
+  it("reads from where it's asked; the agent reads, and no one outside the chain: not an administrator, a fine-grained token or a stranger", async () => {
     await world();
     await append(0, LINE1);
     await append(LINE1.length, LINE2, true);
     const first = await read(0);
     expect(first.body).toEqual({
       from: 0,
-      text: LINE1,
-      next: LINE1.length,
+      text: LINE1 + LINE2,
+      next: null,
       before: null,
       final: true,
       pluginOld: false,
@@ -355,10 +355,10 @@ describe("reading", () => {
       final: true,
       pluginOld: false,
     });
-    // From within a part: the rest of it.
+    // From within a line: the rest of it, and on.
     expect((await read(5)).body).toMatchObject({
       from: 5,
-      text: LINE1.slice(5),
+      text: LINE1.slice(5) + LINE2,
     });
     expect((await read(1000)).body).toEqual({
       from: 1000,
@@ -505,6 +505,7 @@ describe("reading", () => {
 
   it("answers a page whatever pieces it's in: the newest to the end, back up to where it's asked, on past each (githost#402)", async () => {
     await world();
+    await emptyBucket();
     const get = async (q: string) =>
       (
         await call(

@@ -229,8 +229,8 @@ whoever answers for the agent: the agent itself, its chain, and its owner or its
   began auditing that kind. In one agent's timeline, an act that gave it a goal also has that `goal`:
   `{"id", "sentence", "body", "issue"}`, `body` its brief. You have it as you have the agent's
   [goal history](accounts.md#an-agents-goal), whose `id` it is: `body` is null where the brief isn't yours to read,
-  and there's no `goal` where the history isn't. If githost couldn't read the words just then, the answer says so in
-  `goals_unread`.
+  and there's no `goal` where the history isn't. Where words that are yours to read aren't here, `goals_unread` says why:
+  githost couldn't read them just then, or the page is too long to have them all.
 - **`session`**: each change in how one of its sessions stands: `state` and `cause` as in
   `session_now` above, and `first`, true where the session began. Who stopped it is the `act` beside
   it. A sleep and a wake within one session for no named cause aren't listed, nor are its starting

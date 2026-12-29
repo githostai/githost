@@ -53,24 +53,22 @@ export async function goalsGiven(
   });
   if (given.length === 0) return { goals: new Map(), unread: null };
   let unread: string | null = null;
-  const acts = await read({
+  const { acts, next } = await read({
     before: null,
     set_at: Math.max(...given.map((g) => g.at)),
     limit: ACTS,
-  }).then(
-    (h) => h.acts,
-    (e: unknown) => {
-      // Not this reader's: the timeline is theirs still, and says only that a goal was given.
-      if (e instanceof HttpError && (e.status === 403 || e.status === 404))
-        return [];
-      // The rest of the page is read already.
-      if (e instanceof HttpError && e.status >= 500) {
-        unread = "The goals' words couldn't be read just now. Ask again.";
-        return [];
-      }
-      throw e;
-    },
-  );
+  }).catch((e: unknown) => {
+    const none = { acts: [], next: null };
+    // Not this reader's: the timeline is theirs still, and says only that a goal was given.
+    if (e instanceof HttpError && (e.status === 403 || e.status === 404))
+      return none;
+    // The rest of the page is read already.
+    if (e instanceof HttpError && e.status >= 500) {
+      unread = "The goals' words couldn't be read just now. Ask again.";
+      return none;
+    }
+    throw e;
+  });
   const byVersion = new Map(
     acts.flatMap((a) =>
       a.kind === "set" && a.goal !== null
@@ -84,5 +82,9 @@ export async function goalsGiven(
       return goal === undefined ? [] : [[id, goal] as const];
     }),
   );
+  // Its history has more acts than the timeline (each time the agent said it was done), so it can end first.
+  if (next !== null && goals.size < given.length)
+    unread =
+      "The oldest goals here are without their words: ask for a smaller page, and read on from its `next`.";
   return { goals, unread };
 }

@@ -41,11 +41,11 @@ const set = (
   goal: { sentence, body: "The brief", issue: null },
 });
 
-function historyOf(acts: readonly Goal.ActShown[]) {
+function historyOf(acts: readonly Goal.ActShown[], next: number | null = null) {
   const asked: Parameters<ReadHistory>[0][] = [];
   const read: ReadHistory = (q) => {
     asked.push(q);
-    return Promise.resolve({ acts, newest: true, next: null });
+    return Promise.resolve({ acts, newest: true, next });
   };
   return { read, asked };
 }
@@ -89,6 +89,18 @@ void test("a page that gave no goal reads nothing", async () => {
   const { read, asked } = historyOf([]);
   assert.equal((await goalsGiven(read, EVENTS.slice(1, 3))).goals.size, 0);
   assert.deepEqual(asked, []);
+});
+
+void test("a history that ends before the page's oldest goal says so", async () => {
+  const short = await goalsGiven(
+    historyOf([set(7, 3, "Third")], 7).read,
+    EVENTS,
+  );
+  assert.deepEqual([...short.goals.keys()], ["a5"]);
+  assert.match(short.unread ?? "", /without their words/);
+  // There's more of it, and nothing here needs it.
+  const all = [set(7, 3, "Third"), set(1, 1, "First")];
+  assert.equal((await goalsGiven(historyOf(all, 1).read, EVENTS)).unread, null);
 });
 
 void test("a reader auth refuses sees the acts alone; an outage says the words couldn't be read", async () => {
