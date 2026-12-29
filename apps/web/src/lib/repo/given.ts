@@ -64,3 +64,16 @@ export const givenBeside = (
     : rows
         .filter((a) => !issue.assignees.includes(a.accountId))
         .map((a) => ({ login: a.login, words: givenWords(a, now) }));
+
+/** The most agents the line under the title names. */
+const NAMED = 2;
+
+/** Who they are, for the one line a phone shows of an issue's facts: how each is stands beside its name, further down. */
+export function givenLine(names: readonly string[]): string {
+  const more = names.length - NAMED;
+  const said =
+    more > 0
+      ? `${names.slice(0, NAMED).join(", ")} and ${String(more)} more`
+      : names.join(" and ");
+  return `Started on it: ${said}`;
+}

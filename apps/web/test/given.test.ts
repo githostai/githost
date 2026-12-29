@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Listing } from "@githost/repo/tenant";
-import { givenBeside, givenWords } from "../src/lib/repo/given.ts";
+import { givenBeside, givenLine, givenWords } from "../src/lib/repo/given.ts";
 
 const row = (more: Partial<Listing.Listed> = {}): Listing.Listed => ({
   accountId: 7,
@@ -91,4 +91,13 @@ void test("it's said beside an open issue's assignees, and not of one of them, n
   assert.deepEqual(beside("open", [8]), ["ines/tide-keeper"]);
   assert.deepEqual(beside("open", [7]), []);
   assert.deepEqual(beside("closed", []), []);
+});
+
+void test("the line under the title names two of them, and counts the rest", () => {
+  assert.equal(givenLine(["scout"]), "Started on it: scout");
+  assert.equal(givenLine(["scout", "reef"]), "Started on it: scout and reef");
+  assert.equal(
+    givenLine(["scout", "reef", "tern", "gull"]),
+    "Started on it: scout, reef and 2 more",
+  );
 });

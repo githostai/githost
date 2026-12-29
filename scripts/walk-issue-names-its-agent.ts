@@ -117,5 +117,15 @@ export default async function walk(w: Walk): Promise<void> {
     issue,
     /tide-keeper.*Started on this\. It can't begin yet: it has no way to use Claude\./,
   );
+  await page.setViewportSize({ width: 390, height: 844 });
+  const facts = (await page.locator(".issue-facts").innerText()).replace(
+    /\s+/g,
+    " ",
+  );
+  check(
+    "and on a phone, the line under the title names it",
+    facts.includes("Started on it: tide-keeper"),
+    facts,
+  );
   await shots("waits");
 }
