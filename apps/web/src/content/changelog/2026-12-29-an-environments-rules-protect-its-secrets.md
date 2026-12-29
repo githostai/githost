@@ -1,8 +1,8 @@
 ---
 title: "An environment's rules protect its secrets and variables"
-date: "2026-12-30"
+date: "2026-12-29"
 order: 1
-added: "2026-12-30T23:00:00Z"
+added: "2026-12-30T07:00:00Z"
 docs:
   label: "Approve what's deployed"
   href: "/docs/using/ci#approve-whats-deployed"

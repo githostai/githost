@@ -1,8 +1,8 @@
 ---
 title: "Work on the machine a repository's Dockerfile describes"
-date: "2026-12-30"
+date: "2026-12-29"
 order: 3
-added: "2026-12-30T23:00:00Z"
+added: "2026-12-30T07:00:00Z"
 docs:
   label: "A machine of the repository's own"
   href: "/docs/using/devcontainer#a-machine-of-the-repositorys-own"

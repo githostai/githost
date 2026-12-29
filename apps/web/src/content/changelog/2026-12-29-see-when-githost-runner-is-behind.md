@@ -1,8 +1,8 @@
 ---
 title: "See when githost-runner on your computer needs an update"
-date: "2026-12-30"
+date: "2026-12-29"
 order: 7
-added: "2026-12-30T23:00:00Z"
+added: "2026-12-30T07:00:00Z"
 docs:
   label: "Update githost-runner"
   href: "/docs/using/computers#update-githost-runner"
