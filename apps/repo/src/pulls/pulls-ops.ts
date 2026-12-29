@@ -21,7 +21,7 @@ import type * as Events from "../events/events.ts";
 import * as Issues from "../issues/issues.ts";
 import * as ForksSql from "../forks/forks-sql.ts";
 import * as IssuesAsked from "../issues/issues-asked.ts";
-import { accountOf } from "../issues/outside.ts";
+import { accountOf, outsiderOf } from "../issues/outside.ts";
 import * as IssuesOps from "../issues/issues-ops.ts";
 import * as DefaultChecksOps from "../default-checks/default-checks-ops.ts";
 import * as IssuesXref from "../issues/issues-xref.ts";
@@ -2946,7 +2946,7 @@ function resolveThread(
       forbidden("only the pull request's author or someone with write access");
     // A locked conversation is settled by those who write here, its author no more (main: triage).
     mustBeUnlocked(issue, acting);
-    if ((thread.resolvedAt !== null) === resolved) return;
+    if ((PullsSql.resolvedOf(thread) !== null) === resolved) return;
     keep(
       access,
       acting,
@@ -2955,6 +2955,7 @@ function resolveThread(
         resolvedAt: thread.resolvedAt,
         resolvedById: thread.resolvedById,
         resolvedByOwnerId: thread.resolvedByOwnerId,
+        resolvedOutside: thread.resolvedOutside,
       },
       resolved ? "resolve" : "unresolve",
       now,
@@ -3337,6 +3338,7 @@ function restoreVersion(
           resolvedAt: thread.resolvedAt,
           resolvedById: thread.resolvedById,
           resolvedByOwnerId: thread.resolvedByOwnerId,
+          resolvedOutside: thread.resolvedOutside,
         },
         reason,
         now,
@@ -3344,6 +3346,8 @@ function restoreVersion(
       const at = fieldOf(prior, "resolvedAt");
       const by = fieldOf(prior, "resolvedById");
       const owner = fieldOf(prior, "resolvedByOwnerId");
+      const outside = fieldOf(prior, "resolvedOutside");
+      const there = typeof outside === "string" ? outsiderOf(outside) : null;
       PullsSql.updateThread(
         sql,
         id,
@@ -3355,7 +3359,9 @@ function restoreVersion(
                 ownerId: typeof owner === "number" ? owner : null,
               },
             }
-          : null,
+          : there === null
+            ? null
+            : { at: null, by: there },
       );
       touch(access, thread.number, now);
       return;

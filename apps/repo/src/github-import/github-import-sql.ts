@@ -7,8 +7,8 @@ import migration0003 from "../../migrations/github-import/0003-releases.sql";
 import migration0004 from "../../migrations/github-import/0004-site.sql";
 import migration0005 from "../../migrations/github-import/0005-code.sql";
 import migration0006 from "../../migrations/github-import/0006-fetch.sql";
+import migration0007 from "../../migrations/github-import/0007-commits.sql";
 import type * as GithubImport from "./github-import.ts";
-import type { List } from "./github-read.ts";
 
 const githubImportMigrations: readonly Migration[] = [
   { aspect: "github-import", version: 1, name: "tables", sql: migration0001 },
@@ -17,6 +17,7 @@ const githubImportMigrations: readonly Migration[] = [
   { aspect: "github-import", version: 4, name: "site", sql: migration0004 },
   { aspect: "github-import", version: 5, name: "code", sql: migration0005 },
   { aspect: "github-import", version: 6, name: "fetch", sql: migration0006 },
+  { aspect: "github-import", version: 7, name: "commits", sql: migration0007 },
 ];
 
 type Row = {
@@ -26,7 +27,7 @@ type Row = {
   readonly ownerId: number;
   readonly token: string | null;
   readonly state: "running" | "stopped" | "done";
-  readonly list: List;
+  readonly list: GithubImport.List;
   readonly next: string | null;
   readonly waitUntil: number | null;
   readonly failed: number;
@@ -49,13 +50,15 @@ type Row = {
   readonly onlyThere: string | null;
   /** GithubCode.Fetch, as JSON: never shown. */
   readonly fetch: string | null;
+  /** GithubCommits.Kept, as JSON. */
+  readonly commits: string | null;
 };
 
 function select(sql: SqlStorage): Row | undefined {
   return sql
     .exec<Row>(
       "SELECT run, repository, act, owner_id AS ownerId, token, state, list, next, wait_until AS waitUntil, failed, " +
-        "stopped, started_at AS startedAt, ended_at AS endedAt, came, missed, pulls, releases, reviewed, elsewhere, there_private AS therePrivate, site, code, only_there AS onlyThere, fetch FROM github_import WHERE id = 1",
+        "stopped, started_at AS startedAt, ended_at AS endedAt, came, missed, pulls, releases, reviewed, elsewhere, there_private AS therePrivate, site, code, only_there AS onlyThere, fetch, commits FROM github_import WHERE id = 1",
     )
     .toArray()[0];
 }
@@ -64,7 +67,7 @@ function select(sql: SqlStorage): Row | undefined {
 function putRun(
   sql: SqlStorage,
   run: Pick<Row, "run" | "repository" | "act" | "ownerId" | "token">,
-  first: List,
+  first: GithubImport.List,
   now: number,
 ): void {
   sql.exec(
@@ -83,7 +86,7 @@ function putRun(
 }
 
 /** Back to the first list, to read everything again: what came stays counted, and what didn't is counted anew. */
-function again(sql: SqlStorage, first: List): void {
+function again(sql: SqlStorage, first: GithubImport.List): void {
   sql.exec(
     "UPDATE github_import SET list = ?, next = NULL, missed = '{}', elsewhere = '[]', reviewed = 0 WHERE id = 1",
     first,
@@ -163,6 +166,21 @@ function setCode(
   sql.exec(
     "UPDATE github_import SET code = ?, fetch = ?, wait_until = NULL WHERE id = 1 AND run = ?",
     code === null ? null : JSON.stringify(code),
+    fetch === null ? null : JSON.stringify(fetch),
+    run,
+  );
+}
+
+/** Where closed pull requests' commits are, and the fetch that brings them (null: none under way). */
+function setCommits(
+  sql: SqlStorage,
+  run: string,
+  commits: object,
+  fetch: object | null,
+): void {
+  sql.exec(
+    "UPDATE github_import SET commits = ?, fetch = ? WHERE id = 1 AND run = ?",
+    JSON.stringify(commits),
     fetch === null ? null : JSON.stringify(fetch),
     run,
   );
@@ -249,6 +267,7 @@ export {
   putRun,
   select,
   setCode,
+  setCommits,
   setPrivate,
   setSite,
   wait,

@@ -2634,6 +2634,17 @@ function selectRemoval(sql: SqlStorage, id: number): RemovalVal | undefined {
   return row === undefined ? undefined : removalOf(row);
 }
 
+/**
+ * Whether somebody has had a commit removed for good here, or may be about to: any removal but one that ended before it
+ * was confirmed. What comes from elsewhere with no person sending it could bring such a commit back.
+ */
+const hasRemoval = (sql: SqlStorage): boolean =>
+  sql
+    .exec(
+      "SELECT 1 FROM commit_removals WHERE confirmed_at IS NOT NULL OR state NOT IN ('stopped', 'refused', 'failed') LIMIT 1",
+    )
+    .toArray().length > 0;
+
 /** The removal under way, if one is (at most one: commit_removals_under_way). */
 function selectRemovalUnderWay(sql: SqlStorage): RemovalVal | undefined {
   const [row] = sql
@@ -2755,6 +2766,7 @@ export type {
   StagedVal as Staged,
 };
 export {
+  hasRemoval,
   forgetPacks,
   hasPacks,
   insertGarbageAll,
