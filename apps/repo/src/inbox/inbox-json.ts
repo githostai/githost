@@ -270,6 +270,8 @@ function changeOf(v: unknown): Inbox.Change | undefined {
       return { kind: "approval_requested" };
     case "wrote":
       return wroteIn(v);
+    case "conflict":
+      return isStr(v.base) ? { kind: "conflict", base: v.base } : undefined;
     case "merge_off": {
       const what = oneOf(MERGES, v.what);
       return what === undefined || !isStr(v.by)
