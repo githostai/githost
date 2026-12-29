@@ -26,17 +26,30 @@ async function routeGithubImport(
   const { context } = access;
   if (route.method === "GET") {
     await allows(access, "issues:read");
-    await allows(access, "pulls:read");
-    return json(GithubImportOps.view(context));
+    const { accountId } = await allows(access, "pulls:read");
+    return json(GithubImportOps.view(context, accountId));
   }
   const { claims } = access;
   const caller =
     claims?.kind === "user" || claims?.kind === "agent" ? claims.id : null;
-  const { subject, act } = await can(
-    access,
-    GithubImportOps.permissionToCopy(context.entity, caller),
-  );
-  if (route.method === "DELETE") return json(GithubImportOps.stop(context));
+  const permission = GithubImportOps.permissionToCopy(context.entity, caller);
+  if (route.method === "DELETE") {
+    // An agent stops its own alone: an administrator's holds a token of theirs, which would go.
+    const isOwn =
+      caller !== null &&
+      GithubImportOps.standing(context, false)?.by === caller;
+    await can(access, isOwn ? permission : "members:admin");
+    return json(GithubImportOps.stop(context));
+  }
+  const answer = await can(access, permission);
+  const { subject, act } = answer;
+  if (!GithubImportOps.isUnlimited(answer))
+    throw new HttpError({
+      status: 403,
+      type: "forbidden",
+      message:
+        "A copy brings every branch, workflow files, issues, pull requests and releases, so a token with limits, or a role held to some branches or folders, can't begin one",
+    });
   if (subject.accountId === null)
     throw new HttpError({
       status: 403,

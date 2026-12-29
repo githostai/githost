@@ -94,10 +94,8 @@ void test("what puts the website online there, and when it may refuse what's mad
   );
   // A small site may stay as it is for years, and still be up.
   assert.equal(
-    siteThere(
-      { site: { host: "github-pages", at: Date.UTC(2022, 1, 1) } },
-      now,
-    )?.host,
+    siteThere({ site: { host: "github-pages", at: Date.UTC(2022, 1, 1) } }, now)
+      ?.host,
     "GitHub Pages",
   );
   assert.equal(siteThere({}, now), undefined);

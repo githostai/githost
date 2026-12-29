@@ -9,6 +9,7 @@ import { repos as readRepos } from "@githost/repo/reads";
 import * as GithubImportClient from "@githost/repo/github-import-client";
 import * as RepoClient from "@githost/repo/repo-client";
 import { createRepo } from "@githost/repo/repo-service-client";
+import { HttpError } from "@githost/lib/http-error";
 import { LARGEST_REPOSITORY } from "@githost/repo/too-large";
 import { formatBytes } from "@githost/lib/plan-config";
 import {
@@ -95,6 +96,19 @@ const NAME = /^[A-Za-z0-9._-]{1,100}$/;
 // commit of a README, a license and a .gitignore (rest's starters.ts).
 /** What auth's profile answers to: whose name a license says. */
 const PROFILE_PURPOSE = "profile";
+
+/** Why a copy didn't begin in a repository that's made already, in words; undefined where it did. */
+async function notBegun(
+  start: () => Promise<unknown>,
+): Promise<string | undefined> {
+  try {
+    await start();
+    return undefined;
+  } catch (e) {
+    if (!(e instanceof HttpError)) throw e;
+    return e.message.replace(/\.$/, "");
+  }
+}
 
 const createRepository: Tool = {
   name: "create_repository",
@@ -267,16 +281,20 @@ const createRepository: Tool = {
         COLLAB_PURPOSE,
       ),
     );
-    if (look !== undefined)
-      await ctx.call(
-        "repo",
-        (token) =>
-          GithubImportClient.start(collab(ctx, token), made.repoId, {
-            repository: look.repository,
-            token: undefined,
-          }),
-        COLLAB_PURPOSE,
-      );
+    const failed =
+      look === undefined
+        ? undefined
+        : await notBegun(() =>
+            ctx.call(
+              "repo",
+              (token) =>
+                GithubImportClient.start(collab(ctx, token), made.repoId, {
+                  repository: look.repository,
+                  token: undefined,
+                }),
+              COLLAB_PURPOSE,
+            ),
+          );
     const full = owner.login + "/" + made.name;
     const page = ctx.links + "/" + full;
     const clone = page + ".git";
@@ -290,16 +308,20 @@ const createRepository: Tool = {
         first_steps: [
           ...(look === undefined
             ? []
-            : [
-                `${look.repository} is being copied here, its code first. Until that's all here the repository is empty, so don't clone or push yet. ${page}/import says how far it is, then what came and what's only on GitHub. You hear when it's done or stops.`,
-              ]),
+            : failed !== undefined
+              ? [
+                  `It's made and empty, and the copy of ${look.repository} didn't begin: ${failed}. Whoever administers it can begin one at ${page}/import, or delete_repository and make it again.`,
+                ]
+              : [
+                  `${look.repository} is being copied here, its code first. Until that's all here the repository is empty, so don't clone or push yet. ${page}/import says how far it is, then what came and what's only on GitHub. You hear when it's done or stops.`,
+                ]),
           (template !== undefined
             ? "Its files are on their way from " +
               template.owner +
               "/" +
               template.name +
               ": `repos` shows its last push once they're there. Then clone it"
-            : look !== undefined
+            : look !== undefined && failed === undefined
               ? "Then clone it"
               : files.length > 0
                 ? "It has its first commit. Clone it"

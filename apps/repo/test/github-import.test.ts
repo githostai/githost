@@ -1683,6 +1683,151 @@ describe("who may see how a copy went", () => {
   });
 });
 
+describe("who may begin a copy, and have it go on", () => {
+  const AGENT = 77;
+  /** `context` as a repository AGENT made, whose role there is write, held to branches of `patterns` where there are any. */
+  const madeByAgent = (
+    context: Repo.Context,
+    patterns: readonly string[],
+  ): Repo.Context => ({
+    ...context,
+    entity: { ...context.entity, madeBy: AGENT },
+    ports: {
+      ...context.ports,
+      tenant: {
+        ...context.ports.tenant,
+        role: () =>
+          Promise.resolve({
+            role: "write",
+            inside: true,
+            epoch: 1,
+            refs:
+              patterns.length === 0
+                ? []
+                : [{ accountId: AGENT, login: "scout", patterns }],
+            paths: [],
+            countsAs: null,
+            named: false,
+            blocked: false,
+            cappedBy: null,
+            version: 1,
+            ended: false,
+            stopped: null,
+            teams: [],
+            shutOut: false,
+            org: false,
+          }),
+      },
+    },
+  });
+  const agentAct = { ...actOf(AGENT), ownerId: OWNER, chain: [OWNER] };
+
+  it("goes on for the agent that made the repository, until its role is held to some branches", async () => {
+    const stateAfter = (patterns: readonly string[], madeIt = true) =>
+      inNew(async (context) => {
+        const github = githubOf(HELLO);
+        await GithubImportOps.start(
+          context,
+          agentAct,
+          { repository: "mona/hello", token: undefined },
+          github.send,
+        );
+        const made = madeByAgent(context, patterns);
+        await next(
+          madeIt
+            ? made
+            : { ...made, entity: { ...made.entity, madeBy: AGENT + 1 } },
+          github,
+        );
+        return viewOf(context);
+      });
+    expect(await stateAfter([])).toMatchObject({ state: "running" });
+    expect(await stateAfter(["feature/*"])).toMatchObject({
+      state: "stopped",
+      stopped: "access",
+    });
+    // Another agent that writes here administers nothing.
+    expect(await stateAfter([], false)).toMatchObject({ stopped: "access" });
+  });
+
+  it("takes a credential with no limits, an administrator's too", async () => {
+    let repoId = 0;
+    await inNew((context) => {
+      repoId = context.entity.repoId;
+    });
+    const res = await env.RepoDomain.getByName("r" + String(repoId)).fetch(
+      "https://repo/github-import",
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization:
+            "Bearer " +
+            (await testSeal({
+              iss: "auth",
+              key: TEST_KEYS.authPrivate,
+              sub: {
+                kind: "user",
+                id: OWNER,
+                login: "owner",
+                owner: null,
+                chain: [],
+                token: {
+                  id: "t1",
+                  scopes: { administration: "write", contents: "write" },
+                  repos: "all",
+                  refs: null,
+                  paths: null,
+                  expiresAt: null,
+                  agentsOrg: null,
+                },
+                grantVersion: null,
+                credential: { kind: "signed-in" },
+                session: null,
+              },
+            })),
+        },
+        body: JSON.stringify({ repository: "mona/hello" }),
+      },
+    );
+    expect(res.status).toBe(403);
+    expect(await res.text()).toContain("a token with limits");
+  });
+
+  it("tells everybody how it went, and only its beginner and administrators why code was refused", async () => {
+    await inNew(async (context) => {
+      await start(context, githubOf(HELLO));
+      context.sql.exec(
+        "UPDATE github_import SET there_private = 1, only_there = ?, code = ? WHERE id = 1",
+        JSON.stringify({ protectedBranches: 2 }),
+        JSON.stringify({
+          state: "missing",
+          step: "checking",
+          bytes: 1,
+          heardAt: 1,
+          refused: "secrets/key.pem",
+        }),
+      );
+      const everybody = GithubImportOps.view(context, 5);
+      expect(everybody?.code?.state).toBe("missing");
+      expect(JSON.stringify(everybody)).not.toContain("key.pem");
+      expect(everybody?.onlyThere).toBeUndefined();
+      for (const told of [
+        GithubImportOps.view(context, OWNER),
+        GithubImportOps.standing(context, true),
+      ])
+        expect(told).toMatchObject({
+          code: { refused: "secrets/key.pem" },
+          onlyThere: { protectedBranches: 2 },
+        });
+      context.sql.exec("UPDATE github_import SET there_private = 0");
+      expect(GithubImportOps.view(context, null)?.onlyThere).toEqual({
+        protectedBranches: 2,
+      });
+    });
+  });
+});
+
 describe("a repository from before copies could be made", () => {
   it("reads its issues and comments as it did", async () => {
     const stub = env.RepoDomain.getByName(

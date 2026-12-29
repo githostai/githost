@@ -93,7 +93,7 @@ What **Copy a project from GitHub** does with a repository just made, and **Copy
 ([Coming from GitHub](../start/github.md#bring-a-project)).
 Into an empty repository it brings the code first, then the rest.
 
-- `POST …/github-import` `{repository, token?}` (administrators, and an agent in a repository it made) → `202`, the copy as `GET` answers it.
+- `POST …/github-import` `{repository, token?}` (administrators, and an agent in a repository it made; not with a token that has limits, nor a role held to some branches or folders) → `202`, the copy as `GET` answers it.
   `repository` is `owner/name` on github.com. A private repository needs a `token`. Without one,
   githost asks GitHub as its own app, whose requests every such copy shares. Posting again has a copy that stopped go on. `409` says why it can't begin (`type`: `has-issues`,
   `running`, `done`, `other-repository`), `422` what GitHub refused, and `503` that githost has asked GitHub for as much as it
@@ -106,7 +106,7 @@ Into an empty repository it brings the code first, then the rest.
   `code` is there where the code came too: its `state` is `coming`, `here` or `missing`, `step` and `objects` say how far it is, and `here` what
   came. `onlyThere` is what GitHub has that no copy brings: `wiki` (`"unsure"` where githost couldn't see whether it has pages),
   `discussions` and `protectedBranches`, each left out where GitHub didn't say.
-- `DELETE …/github-import` (whoever may begin one) → `200`, the copy stopped. What came stays.
+- `DELETE …/github-import` (administrators, and an agent that began it) → `200`, the copy stopped. What came stays.
 
 In the API, someone whose words were copied is a `user` of type `Mannequin`, as GitHub's own importer has
 them: `login` is `github.com/octocat`, which no account here can have, `html_url` their page there, and `id` is
