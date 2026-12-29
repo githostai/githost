@@ -690,6 +690,29 @@ function selectPartsIn(
     .toArray();
 }
 
+/** The last `limit` parts with bytes from `from` up to `to`, newest first. */
+function selectPartsBack(
+  sql: SqlStorage,
+  ref: Transcript.Ref,
+  from: number,
+  to: number,
+  limit: number,
+): Transcript.Part[] {
+  return sql
+    .exec<Transcript.Part>(
+      "SELECT " +
+        PART_COLUMNS +
+        PARTS_FROM +
+        "AND start < ?4 ORDER BY start DESC LIMIT ?5",
+      ref.accountId,
+      ref.session,
+      from,
+      to,
+      limit,
+    )
+    .toArray();
+}
+
 /** Set the assembly's mark; true when it wasn't set, so the caller queues the one message. */
 function markWhole(sql: SqlStorage, accountId: number, now: number): boolean {
   return (
@@ -1107,6 +1130,7 @@ export {
   setEnded,
   selectGoneDue,
   selectPartAt,
+  selectPartsBack,
   selectRetention,
   selectLastSaid,
   selectLastWords,

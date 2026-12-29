@@ -24,6 +24,8 @@ const working: Live = {
   runner: "r1",
   place: "computer",
   guide: null,
+  model: "claude-haiku-5-5",
+  effort: "low",
   nativeId: "n1",
   stopCause: null,
   wakeRefused: null,
@@ -130,35 +132,37 @@ void describe("what any start does with the agent's live session", () => {
     assert.equal(says(onGithost, { ...plain, runner: "githost" }), "goes-on");
   });
 
-  void it("refuses what a wake can't change about one something stopped, and says so of the place first", () => {
+  void it("restarts one it would wake where the start asks for what a wake can't change, with its conversation", () => {
     const role = { program: "ada/tides", role: "worker" };
-    for (const asks of [
-      { model: "claude-opus-5-6" },
-      { effort: "high" },
-      { repos: ["ada/tides"] },
-      { remoteControl: false },
-      { role },
-    ]) {
-      assert.equal(
-        says(stopped, { ...plain, ...asks }),
-        "refused: stays-as-it-was",
-      );
-      assert.equal(
-        says(stopped, { ...elsewhere, ...asks }),
-        "refused: stays-where-it-is",
-      );
-    }
+    for (const live of [stopped, unfunded, keyless])
+      for (const asks of [
+        { model: "claude-opus-5-6" },
+        { effort: "high" },
+        { repos: ["ada/tides"] },
+        { remoteControl: false },
+        { role },
+      ]) {
+        const renews = { does: "renews", live, resumes: true, stays: true };
+        assert.deepEqual(decide(live, { ...plain, ...asks }, NOW), renews);
+        // It moves nowhere for that.
+        assert.equal(
+          says(live, { ...elsewhere, ...asks }),
+          "refused: stays-where-it-is",
+        );
+        const young = { ...live, nativeId: null };
+        assert.deepEqual(decide(young, { ...plain, ...asks }, NOW), {
+          ...renews,
+          live: young,
+          resumes: false,
+        });
+      }
     // Choosing nothing, or naming what it has, changes nothing.
-    assert.equal(
-      says(stopped, { ...plain, model: null, role: null }),
-      "goes-on",
-    );
-  });
-
-  // Not decided by anybody that's known: the rows stand in this order. Changing it is a change of its own.
-  void it("wakes one asleep for want of budget or a key as it was, whatever else the start asks", () => {
-    assert.equal(says(unfunded, onModel), "goes-on");
-    assert.equal(says(keyless, onModel), "goes-on");
+    for (const live of [stopped, unfunded, keyless])
+      for (const asks of [
+        { model: null, effort: null, role: null },
+        { model: "claude-haiku-5-5", effort: "low" },
+      ])
+        assert.equal(says(live, { ...plain, ...asks }), "goes-on");
   });
 
   void it("asks whether its computer is offline still, and waits for it before it starts elsewhere", () => {
@@ -238,12 +242,14 @@ void describe("what any start does with the agent's live session", () => {
           does: "renews",
           live,
           resumes: false,
+          stays: false,
         },
       );
       assert.deepEqual(decide(live, { ...fresh, resume: true }, NOW), {
         does: "renews",
         live,
         resumes: true,
+        stays: false,
       });
     }
     // One that never began a conversation has none to go on with.
@@ -252,6 +258,7 @@ void describe("what any start does with the agent's live session", () => {
       does: "renews",
       live: young,
       resumes: false,
+      stays: false,
     });
     assert.equal(says(undefined, fresh), "refused: no-session");
     assert.equal(says(inWindow, fresh), "refused: on-machine");

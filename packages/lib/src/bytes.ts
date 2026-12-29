@@ -55,3 +55,11 @@ export function utf8Length(text: string): number {
   }
   return bytes;
 }
+
+/** A size for people, in thousands: 4,200,000 bytes are 4.2 MB. */
+export function bytesSaid(n: number): string {
+  if (n < 1e3) return `${n} B`;
+  if (n < 999_950) return `${Number((n / 1e3).toFixed(1))} kB`;
+  if (n < 999_950_000) return `${Number((n / 1e6).toFixed(1))} MB`;
+  return `${Number((n / 1e9).toFixed(1))} GB`;
+}
