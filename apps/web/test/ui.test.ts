@@ -11410,6 +11410,18 @@ void describe("server rendering", () => {
       ),
       /done=release\/\* is protected\./,
     );
+    // A job of a workflow file's that has made no check here is githost's to run all the same.
+    assert.match(fresh, /<option value="docs"/);
+    assert.match(
+      where(
+        await post("/acceptance/atlas/settings/branches/release/*", [
+          ["strict_was", "off"],
+          ["action", "add"],
+          ["context", "docs"],
+        ]),
+      ),
+      /done=docs is required, and githost runs it/,
+    );
     // Made by naming a check, it says what else it asks for, which nobody chose.
     assert.match(
       where(
