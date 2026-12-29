@@ -298,7 +298,11 @@ says what the repository does.
 
 ## Workflow files: the supported subset
 
-A file that doesn't parse, or uses a key githost doesn't know, still produces a run: one job
+**A key githost doesn't know inside a job costs that job, and not the file.** The job fails without starting, its page
+names the key and its line, and the file's other jobs run. The key is never passed over in silence: it may be there to
+hold something back.
+
+A file that doesn't parse, or has a key githost doesn't know outside its jobs, still produces a run: one job
 named **Not started**, failed. The top of its page, and its check's summary, say **Invalid workflow file** and list every
 error as `<path>:<line>: <message>`. It has no log, and nothing else in that file runs.
 
@@ -493,7 +497,7 @@ of them and reads the call's outputs as `needs.test.outputs`. The calling job ma
 ### Concurrency
 
 `concurrency:` at the top level holds the whole run in a group; in a job, just that job. It is a
-group name or `{group, cancel-in-progress}`, and both may use `${{ }}`:
+group name or `{group, cancel-in-progress, queue}`, and each may use `${{ }}`:
 
 ```yaml
 concurrency:
@@ -508,6 +512,10 @@ GitHub's rules, so agents that push fast don't pile up superseded runs:
 - A newcomer to a held group waits (the run shows `queued`). A **newer pending one replaces an
   older pending one**, which ends `cancelled`: "Canceling since a higher priority waiting request
   for '<group>' exists".
+- With `queue: max` nobody is replaced: **up to 100 wait in line**, and each goes in the order it started
+  waiting. One that comes when 100 wait ends `cancelled`, saying so. Where a group has both kinds, a newcomer
+  without it replaces only those without it. `queue: single` is the usual rule. `queue: max` can't go with
+  `cancel-in-progress: true`: the file is an error, as on GitHub.
 - With `cancel-in-progress: true` (the newcomer's), the running one is **cancelled** as by the
   cancel API, and the newcomer runs once it has stopped.
 - A job whose group its own run holds would wait forever: it is cancelled at once ("deadlock").
@@ -972,6 +980,8 @@ computer offered that matches fails at once, saying what to offer.
   count, and drops entries unused for 7 days); a pull request's scope is `refs/pull/<n>/head`, not `…/merge`.
 - Expressions see every context everywhere.
 - A waiting `concurrency:` run shows `queued`, not `pending`.
+- Steps run one after another. A job with `parallel`, `background`, `wait`, `wait-all` or `cancel` steps fails before it
+  starts, saying so ([githost#1188](https://githost.ai/githost/githost/issues/1188)).
 - Runs from forks: approval is required whenever the author can't write (GitHub's
   "first-time contributors" default is narrower), and org or team writers wait too.
 - `pull_request_target` is allowed for the whole repository, not by workflow file, and has no

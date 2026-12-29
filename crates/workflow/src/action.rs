@@ -98,7 +98,7 @@ pub struct DockerRuns {
 
 /// Parse an action.yml; `file` is how errors name it.
 pub fn parse(file: &str, src: &str) -> Result<Action, Errors> {
-    let mut p = P { file: file.to_string(), errors: Vec::new() };
+    let mut p = P::new(file);
     let one = |line: usize, message: String| Errors(vec![ParseError { file: file.to_string(), line, message }]);
     let root = yaml::load(src).map_err(|(line, msg)| one(line, format!("invalid YAML: {msg}")))?;
     let mut a = Action { name: file.to_string(), inputs: Vec::new(), outputs: Vec::new(), runs: Runs::Unsupported("it has no runs:".into()) };
@@ -120,7 +120,7 @@ pub fn parse(file: &str, src: &str) -> Result<Action, Errors> {
             _ => {}
         }
     }
-    if p.errors.is_empty() { Ok(a) } else { Err(Errors(p.errors)) }
+    p.finish(a)
 }
 
 fn inputs(p: &mut P, n: &Node) -> Vec<Input> {

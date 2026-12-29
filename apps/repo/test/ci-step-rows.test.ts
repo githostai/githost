@@ -123,6 +123,8 @@ describe("a ci/step's rows", () => {
     readonly name: string;
     readonly run: (n: number) => Promise<World>;
     readonly items: (n: number) => number;
+    /** How many times the rows four times the jobs may read, where it isn't under five. */
+    readonly grows?: number;
   }[] = [
     {
       name: "ending a matrix",
@@ -152,6 +154,35 @@ describe("a ci/step's rows", () => {
       items: (n) => quarter(n + 1) + quarter(n) + n - 2,
     },
     {
+      name: "starting one whose jobs wait in line for a group",
+      run: (n) =>
+        after(
+          {
+            build: {},
+            test: {
+              needs: ["build"],
+              matrix: values(n),
+              concurrency: {
+                group: "g",
+                cancelInProgress: false,
+                queueMax: true,
+              },
+            },
+          },
+          "success",
+        ),
+      // Each counts the line in front of it, which is never longer than a hundred: so this many times at a hundred
+      // jobs, and no more a job past them.
+      grows: 8,
+      items: (n) =>
+        quarter(n + 1) +
+        quarter(n) +
+        values(n).reduce(
+          (sum, _, i) => sum + Math.ceil(Math.max(i - 1, 0) / 50),
+          0,
+        ),
+    },
+    {
       name: "making a late one",
       run: (n) =>
         after(
@@ -179,7 +210,9 @@ describe("a ci/step's rows", () => {
       }
       const [few = 0, many = 0] = reads;
       // Four times the jobs: a step that read them all for each one would read sixteen.
-      expect(many, `${String(few)}, ${String(many)}`).toBeLessThan(few * 5);
+      expect(many, `${String(few)}, ${String(many)}`).toBeLessThan(
+        few * (c.grows ?? 5),
+      );
     });
 
   it("stay within its limit when the planner has nothing to be asked", async () => {

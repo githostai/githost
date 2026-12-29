@@ -209,7 +209,7 @@ fn names_each_job_and_says_what_it_may_do() {
 #[test]
 fn says_the_group_a_job_waits_in() {
     let mut r = Run::new("  a: {runs-on: ubuntu-latest, concurrency: {group: \"deploy-${{ github.ref_name }}\", cancel-in-progress: true}, steps: [{run: x}]}\n");
-    assert_eq!(json!(r.step().ready[0].concurrency), json!({"group": "deploy-main", "cancelInProgress": true}));
+    assert_eq!(json!(r.step().ready[0].concurrency), json!({"group": "deploy-main", "cancelInProgress": true, "queueMax": false}));
 }
 
 #[test]

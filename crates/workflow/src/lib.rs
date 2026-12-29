@@ -69,9 +69,12 @@ pub type Permissions = BTreeMap<String, String>;
 /// GitHub's permission scopes, and githost's name for each (None: no counterpart, dropped).
 const SCOPES: &[(&str, Option<&str>)] = &[
     ("actions", Some("actions")),
+    ("artifact-metadata", None),
     ("attestations", None),
     ("checks", Some("checks")),
+    ("code-quality", None),
     ("contents", Some("contents")),
+    ("copilot-requests", None),
     ("deployments", Some("deployments")),
     ("discussions", None),
     ("id-token", None),
@@ -84,6 +87,7 @@ const SCOPES: &[(&str, Option<&str>)] = &[
     ("repository-projects", None),
     ("security-events", None),
     ("statuses", Some("checks")),
+    ("vulnerability-alerts", None),
 ];
 
 fn grant(p: &mut Permissions, scope: &str, level: &str) {
@@ -107,13 +111,16 @@ pub fn job_permissions(wf: &Workflow, job: &Job) -> Permissions {
     p
 }
 
-/// `concurrency:` (workflow or job): a group (a template) and whether a newer run cancels the
-/// running one (a bool or a template).
+/// `concurrency:` (workflow or job): a group (a template), whether a newer run cancels the
+/// running one (a bool or a template), and how many wait: `single` or `max` (a template too).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Concurrency {
     pub group: String,
     pub cancel_in_progress: Option<Value>,
+    pub queue: Option<String>,
 }
+
+const QUEUE_AND_CANCEL: &str = "queue: max keeps every run waiting, so it can't go with cancel-in-progress: true";
 
 /// `environment:` (a job's): where it deploys. Both are templates: the name is worked out as its turn
 /// comes, and the address once its steps are done, so it may read what they put out.
@@ -240,7 +247,8 @@ pub struct Job {
     pub services: Vec<(String, Value)>,
     /// It calls a reusable workflow (`uses`, `with`, `secrets`) and has no steps of its own.
     pub call: Option<Call>,
-    /// Keys githost doesn't run: the job fails with this message instead of running without them.
+    /// Keys of its own githost doesn't know or run: the job fails with this message instead of running without them,
+    /// and the file's other jobs go on.
     pub unsupported: Option<String>,
 }
 
@@ -280,9 +288,9 @@ impl Workflow {
 }
 
 impl Concurrency {
-    /// The group (trimmed) and cancel-in-progress, evaluated in `scope`. An empty group means
+    /// The group (trimmed) and what's asked of it, evaluated in `scope`. An empty group means
     /// no concurrency, as on GitHub when the expression comes out empty.
-    pub fn eval(&self, scope: &expr::Scope) -> Result<Option<(String, bool)>, String> {
+    pub fn eval(&self, scope: &expr::Scope) -> Result<Option<plan::Group>, String> {
         let group = expr::eval_string(&self.group, scope).map_err(|e| format!("concurrency.group: {e}"))?;
         let group = group.trim().to_string();
         if group.is_empty() {
@@ -291,11 +299,23 @@ impl Concurrency {
         if group.chars().count() > 400 {
             return Err("concurrency.group is longer than 400 characters".into());
         }
-        let cancel = match &self.cancel_in_progress {
+        let cancel_in_progress = match &self.cancel_in_progress {
             None => false,
             Some(v) => expr::truthy(&expr::eval_deep(v, scope).map_err(|e| format!("concurrency.cancel-in-progress: {e}"))?),
         };
-        Ok(Some((group, cancel)))
+        let queue = match &self.queue {
+            None => String::new(),
+            Some(q) => expr::eval_string(q, scope).map_err(|e| format!("concurrency.queue: {e}"))?,
+        };
+        let queue_max = match queue.trim() {
+            "max" => true,
+            "single" | "" => false,
+            other => return Err(format!("concurrency.queue must be single or max, not {other:?}")),
+        };
+        if queue_max && cancel_in_progress {
+            return Err(format!("concurrency: {QUEUE_AND_CANCEL}"));
+        }
+        Ok(Some(plan::Group { group, cancel_in_progress, queue_max }))
     }
 }
 
@@ -349,9 +369,26 @@ const GITHUB_EVENTS: &[&str] = &[
 struct P {
     file: String,
     errors: Vec<ParseError>,
+    /// Keys and words of GitHub's it doesn't know. One job's cost that job (`Job::unsupported`), and never pass in
+    /// silence: a key may be there to hold something back. Any other's cost the file, as an error does.
+    unknown: Vec<ParseError>,
 }
 
 impl P {
+    fn new(file: &str) -> P {
+        P { file: file.to_string(), errors: Vec::new(), unknown: Vec::new() }
+    }
+
+    /// `made`, unless something's wrong with it or it has a key nobody knows that no job took on itself.
+    fn finish<T>(mut self, made: T) -> Result<T, Errors> {
+        self.errors.append(&mut self.unknown);
+        if self.errors.is_empty() { Ok(made) } else { Err(Errors(self.errors)) }
+    }
+
+    fn unknown(&mut self, line: usize, msg: impl Into<String>) {
+        self.unknown.push(ParseError { file: self.file.clone(), line, message: msg.into() });
+    }
+
     fn err(&mut self, line: usize, msg: impl Into<String>) {
         self.errors.push(ParseError { file: self.file.clone(), line, message: msg.into() });
     }
@@ -408,7 +445,7 @@ impl P {
                     let scope = k.key();
                     if !SCOPES.iter().any(|(g, _)| *g == scope) {
                         let all: Vec<&str> = SCOPES.iter().map(|(g, _)| *g).collect();
-                        self.err(k.line, format!("unknown permission {what}.{scope} (one of {})", all.join(", ")));
+                        self.unknown(k.line, format!("unknown permission {what}.{scope} (one of {})", all.join(", ")));
                         continue;
                     }
                     match self.string(v, &format!("{what}.{scope}")).as_deref() {
@@ -444,11 +481,20 @@ impl P {
                             c.group = self.string(v, &format!("{what}.group")).unwrap_or_default();
                         }
                         "cancel-in-progress" => c.cancel_in_progress = self.scalar_value(v, &format!("{what}.cancel-in-progress")),
-                        other => self.err(k.line, format!("unknown key {what}.{other} (allowed: group, cancel-in-progress)")),
+                        "queue" => {
+                            c.queue = self.string(v, &format!("{what}.queue"));
+                            if let Some(q) = c.queue.as_deref().filter(|q| !expr::has_template(q) && !matches!(*q, "single" | "max")) {
+                                self.err(v.line, format!("{what}.queue must be single or max, not {q:?}"));
+                            }
+                        }
+                        other => self.unknown(k.line, format!("unknown key {what}.{other} (allowed: group, cancel-in-progress, queue)")),
                     }
                 }
                 if !have_group {
                     self.err(n.line, format!("{what} needs a group"));
+                }
+                if c.queue.as_deref() == Some("max") && c.cancel_in_progress == Some(Value::Bool(true)) {
+                    self.err(n.line, format!("{what}: {QUEUE_AND_CANCEL}"));
                 }
                 Some(c)
             }
@@ -456,7 +502,7 @@ impl P {
                 self.err(n.line, format!("{what} must be a group name or a mapping with group and cancel-in-progress"));
                 None
             }
-            _ => self.string(n, what).map(|group| Concurrency { group, cancel_in_progress: None }),
+            _ => self.string(n, what).map(|group| Concurrency { group, ..Default::default() }),
         }
     }
 
@@ -474,7 +520,7 @@ impl P {
                         }
                         "url" => e.url = self.string(v, &format!("{what}.url")),
                         "deployment" => e.deployment = self.scalar_value(v, &format!("{what}.deployment")),
-                        other => self.err(k.line, format!("unknown key {what}.{other} (allowed: name, url, deployment)")),
+                        other => self.unknown(k.line, format!("unknown key {what}.{other} (allowed: name, url, deployment)")),
                     }
                 }
                 if !have_name {
@@ -522,7 +568,7 @@ impl P {
                         self.strings(v, &format!("{what}.{key}"));
                     }
                     _ if lists => self.err(v.line, format!("{what}.{key} must be a list")),
-                    _ => self.err(k.line, format!("unknown key {what}.{key} (allowed: image, credentials, env, ports, volumes, options, entrypoint, command)")),
+                    _ => self.unknown(k.line, format!("unknown key {what}.{key} (allowed: image, credentials, env, ports, volumes, options, entrypoint, command)")),
                 }
             }
             if !m.iter().any(|(k, _)| k.key() == "image") {
@@ -570,11 +616,11 @@ impl P {
                         match k2.key().as_str() {
                             "shell" => d.shell = self.shell(v2),
                             "working-directory" => d.working_directory = self.string(v2, "working-directory"),
-                            other => self.err(k2.line, format!("unknown key {what}.run.{other} (allowed: shell, working-directory)")),
+                            other => self.unknown(k2.line, format!("unknown key {what}.run.{other} (allowed: shell, working-directory)")),
                         }
                     }
                 }
-                other => self.err(k.line, format!("unknown key {what}.{other} (allowed: run)")),
+                other => self.unknown(k.line, format!("unknown key {what}.{other} (allowed: run)")),
             }
         }
         d
@@ -846,6 +892,7 @@ impl P {
         let mut s = Step { line: n.line, id: None, name: None, kind: StepKind::Run { script: String::new(), shell: None, working_directory: None }, env: Map::new(), cond: None, continue_on_error: None, timeout_minutes: None };
         let (mut run, mut uses, mut shell, mut wd, mut with) = (None, None, None, None, Map::new());
         let mut with_line = 0;
+        let unknown = self.unknown.len();
         for (k, v) in m {
             let key = k.key();
             match key.as_str() {
@@ -879,7 +926,8 @@ impl P {
                 }
                 "continue-on-error" => s.continue_on_error = self.scalar_value(v, "continue-on-error"),
                 "timeout-minutes" => s.timeout_minutes = self.scalar_value(v, "timeout-minutes"),
-                other => self.err(k.line, format!("unknown key {what}.{other} (allowed: id, name, run, uses, with, shell, working-directory, env, if, continue-on-error, timeout-minutes)")),
+                "parallel" | "background" | "wait" | "wait-all" | "cancel" => self.unknown(k.line, format!("{what}.{key}: githost doesn't run steps side by side yet")),
+                other => self.unknown(k.line, format!("unknown key {what}.{other} (allowed: id, name, run, uses, with, shell, working-directory, env, if, continue-on-error, timeout-minutes)")),
             }
         }
         s.kind = match (run, uses) {
@@ -900,7 +948,10 @@ impl P {
                 return None;
             }
             (None, None) => {
-                self.err(n.line, format!("{what} needs run or uses"));
+                // What it does may be the key that isn't known.
+                if self.unknown.len() == unknown {
+                    self.err(n.line, format!("{what} needs run or uses"));
+                }
                 return None;
             }
         };
@@ -921,6 +972,7 @@ impl P {
             }
         };
         let mut have_runs_on = false;
+        let outside = std::mem::take(&mut self.unknown);
         let mut steps_line = None;
         let mut call = Call::default();
         // Where `with` or `secrets` was, which only a calling job has.
@@ -969,13 +1021,11 @@ impl P {
                             }
                             "fail-fast" => st.fail_fast = self.scalar_value(sv, "fail-fast"),
                             "max-parallel" => st.max_parallel = self.scalar_value(sv, "max-parallel"),
-                            other => self.err(sk.line, format!("unknown key strategy.{other} (allowed: matrix, fail-fast, max-parallel)")),
+                            other => self.unknown(sk.line, format!("unknown key strategy.{other} (allowed: matrix, fail-fast, max-parallel)")),
                         }
                     }
-                    if !have_matrix {
-                        self.err(v.line, "strategy needs a matrix");
-                    }
-                    j.strategy = Some(st);
+                    // Without a matrix it's one job, which the rest of a strategy says nothing about.
+                    j.strategy = have_matrix.then_some(st);
                 }
                 "timeout-minutes" => j.timeout_minutes = self.scalar_value(v, "timeout-minutes"),
                 "continue-on-error" => j.continue_on_error = self.scalar_value(v, "continue-on-error"),
@@ -1036,7 +1086,7 @@ impl P {
                 "concurrency" => j.concurrency = self.concurrency(v, &format!("jobs.{id}.concurrency")),
                 "permissions" => j.permissions = self.permissions(v, &format!("jobs.{id}.permissions")),
                 "environment" => j.environment = self.environment(v, &format!("jobs.{id}.environment")),
-                other => self.err(k.line, format!("unknown key jobs.{id}.{other} (allowed: name, runs-on, needs, if, strategy, timeout-minutes, continue-on-error, outputs, env, defaults, concurrency, environment, permissions, container, services, steps, uses, with, secrets)")),
+                other => self.unknown(k.line, format!("unknown key jobs.{id}.{other} (allowed: name, runs-on, needs, if, strategy, timeout-minutes, continue-on-error, outputs, env, defaults, concurrency, environment, permissions, container, services, steps, uses, with, secrets)")),
             }
         }
         let reusable = !call.uses.is_empty();
@@ -1055,7 +1105,9 @@ impl P {
         if !have_runs_on && !reusable {
             self.err(k.line, format!("jobs.{id} needs runs-on (ubuntu-latest, for githost's runner)"));
         }
-        if j.steps.is_empty() && !reusable && self.errors.is_empty() {
+        let unknown = std::mem::replace(&mut self.unknown, outside);
+        j.unsupported = (!unknown.is_empty()).then(|| Errors(unknown).to_string());
+        if j.steps.is_empty() && !reusable && self.errors.is_empty() && j.unsupported.is_none() {
             self.err(steps_line.unwrap_or(k.line), format!("jobs.{id} needs at least one step"));
         }
         let mut seen = BTreeSet::new();
@@ -1077,7 +1129,7 @@ fn valid_id(s: &str) -> bool {
 
 /// Parse one workflow file. `path` is its path in the repository, used in errors.
 pub fn parse(path: &str, src: &str) -> Result<Workflow, Errors> {
-    let mut p = P { file: path.to_string(), errors: Vec::new() };
+    let mut p = P::new(path);
     let root = match yaml::load(src) {
         Ok(n) => n,
         Err((line, msg)) => {
@@ -1138,7 +1190,7 @@ pub fn parse(path: &str, src: &str) -> Result<Workflow, Errors> {
     if let Some(cycle) = find_cycle(&w) {
         p.err(w.job(&cycle[0]).map_or(1, |j| j.line), format!("jobs depend on each other in a cycle: {}", cycle.join(" -> ")));
     }
-    if p.errors.is_empty() { Ok(w) } else { Err(Errors(p.errors)) }
+    p.finish(w)
 }
 
 fn find_cycle(w: &Workflow) -> Option<Vec<String>> {
