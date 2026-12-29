@@ -101,12 +101,7 @@ interface Capture {
   capture: (page: Page, opts?: { full?: boolean }) => Promise<Buffer>;
 }
 const captureModule = "../tests/ui/capture.ts";
-const { capture: frame } = (await import(captureModule)) as Capture;
-/** A picture of `page`. A screenshot in Safari's engine, which has no frames to take, and keeps no display awake. */
-const capture = (page: Page, how?: { full?: boolean }): Promise<Buffer> =>
-  page.context().browser()?.browserType().name() === "webkit"
-    ? page.screenshot({ fullPage: how?.full === true })
-    : frame(page, how);
+const { capture } = (await import(captureModule)) as Capture;
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const opts: Record<string, string> = {
