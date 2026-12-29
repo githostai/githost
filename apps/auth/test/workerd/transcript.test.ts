@@ -724,6 +724,27 @@ describe("opened at a moment (githost#801)", () => {
     );
   });
 
+  it("answers a moment that many small pieces keep from its page with the way on to it", async () => {
+    await world();
+    await emptyBucket();
+    // 3 MB in one piece, then a line a minute, a piece each: fewer than a merge waits for.
+    const big = line(0, 1_000).repeat(3_000);
+    await append(0, big);
+    let start = bytes(big);
+    for (let n = 1; n < Transcript.MERGE_AT; n++) {
+      const small = line(n, 1_000);
+      await append(start, small);
+      start += bytes(small);
+    }
+    const moment = START + (Transcript.MERGE_AT - 1) * MINUTE;
+    const page = await at(moment);
+    const on =
+      page.next === null
+        ? ""
+        : ((await read(page.next)).body as { text: string }).text;
+    expect(times(page.text + on)).toContain(moment);
+  });
+
   it("finds it past a line too long to read, and past lines that don't say when", async () => {
     await world();
     await emptyBucket();

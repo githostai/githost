@@ -478,8 +478,14 @@ export async function conversation(read: Read, asked: Asked) {
   if (open !== undefined) return await opened(read, open);
   if (from !== undefined)
     return firstOf(read, chunkOf(await read({ from })), limit, undefined);
-  if (at !== undefined)
-    return firstOf(read, chunkOf(await read({ at })), limit, at);
+  if (at !== undefined) {
+    const near = chunkOf(await read({ at }));
+    const there = firstOf(read, near, limit, at);
+    // It starts a little before the moment, and in many small pieces can end before it too: the next has it.
+    return there.rows.length > 0 || near.next === null
+      ? there
+      : firstOf(read, chunkOf(await read({ from: near.next })), limit, at);
+  }
   if (before !== undefined)
     return lastOf(read, chunkOf(await read({ before })), limit, false);
   const latest = chunkOf(await read({ latest: true }));

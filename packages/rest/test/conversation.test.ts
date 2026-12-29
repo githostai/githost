@@ -218,6 +218,25 @@ void test("reads from a moment on", async () => {
   );
 });
 
+void test("reads on where the page at a moment ends before it, once", async () => {
+  minute = 0;
+  const { read, asked } = copyOf(words(10, 1));
+  // As auth answers a moment that's past the pieces it had left to read: from a little before, and not so far.
+  const short: Read = async (at) => {
+    if (!("at" in at)) return await read(at);
+    const page = await read({ from: 0 });
+    const next = page.text.indexOf("\n", page.text.length / 2) + 1;
+    return { ...page, text: page.text.slice(0, next), next };
+  };
+  const page = await get(short, { at: T0 + 7 * 60_000 });
+  assert.deepEqual(
+    page.rows.map((r) => r["at"]),
+    [7, 8, 9].map((m) => iso(m).replace(".000Z", "Z")),
+  );
+  assert.equal(page.earlier?.more, true);
+  assert.equal(asked.length, 2);
+});
+
 void test("find looks in words, commands and answers, newest first, and each hit opens", async () => {
   const text =
     said("Nothing about the Tide here yet") +

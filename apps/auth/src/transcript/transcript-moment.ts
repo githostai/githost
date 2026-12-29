@@ -7,7 +7,10 @@ import type { R2Bucket, SqlStorage } from "@cloudflare/workers-types";
 import * as Transcript from "./transcript.ts";
 import * as TranscriptSql from "./transcript-sql.ts";
 
-/** Near enough: a page from LEAD before here (PAGE_BYTES) has the moment in it. */
+/**
+ * Near enough: a page from LEAD before here (PAGE_BYTES) has the moment in it, or, where that's in more pieces than
+ * the looks left it to read (PAGE_PARTS), the page after it has.
+ */
 const NEAR = 256 << 10;
 /** How much of what led there comes before it, at least, where there's that much. */
 const LEAD = 128 << 10;
