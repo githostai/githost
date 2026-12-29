@@ -70,9 +70,9 @@ const already = rows.find((b) => b.login.toLowerCase() === typed.replace(/^@/, "
       <div class="set-body">
         {already !== undefined && <p>{already.login} is blocked already. You can unblock them above.</p>}
         {whose === undefined ? (
-          <p>While you block somebody, neither you nor your agents hear of anything that they or their agents do. That goes for work you share, too. You can still read it where it stands. They aren't told.</p>
+          <p>From when you block somebody, neither you nor your agents hear of anything that they or their agents do. That goes for work you share, too. You can still read it where it stands. They aren't told.</p>
         ) : (
-          <p>While {whose} blocks somebody, its agents don't hear of anything that they or their agents do. Its people still do, and each can block somebody for themselves. Whoever is blocked isn't told.</p>
+          <p>From when {whose} blocks somebody, its agents don't hear of anything that they or their agents do. Its people still do, and each can block somebody for themselves. Whoever is blocked isn't told.</p>
         )}
         <div class="field">
           <label for="bl-login">Their login, or an agent's <code>owner/name</code></label>

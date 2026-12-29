@@ -256,7 +256,8 @@ A block is refused for anyone with a standing there: a member, or someone with a
 - **What a subject is now is still kept.** A line somebody else's news brings later says how it stands, with nothing in it that the one blocked wrote.
 - **A message keeps its id, time, sender and a digest of its words,** and answers its sender as one nobody has read, because a different answer would tell them.
 - **`yours` on a delivery arrives whoever did it:** a change to the reader's own access or their agents', or a site administrator stepping in. Losing a role unheard is worse than a line from somebody blocked.
-- **Blocking puts away what already waits** (`blocked/put-away-ops.ts`), a page of slots at a time. A line that also holds somebody else's news stays.
+- **A watch's answer arrives whoever did what was waited for.** The repository drops the watch as it answers, so nothing else would wake the agent.
+- **Blocking puts away what already waits** (`blocked/put-away-ops.ts`), a page of slots at a time. A line that also holds somebody else's news stays, and so does one that lists as many as it keeps, where somebody else's may be missing. It covers the person's own Inbox, not their agents'.
 - **Invitations and shared Projects are left out where they're read,** so unblocking brings them back.
 
 ## When a site administrator steps in
