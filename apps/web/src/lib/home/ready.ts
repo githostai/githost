@@ -138,6 +138,8 @@ export interface News {
   readonly assigned: boolean;
   readonly title: string;
   readonly href: string;
+  /** Null where that isn't known. */
+  readonly at: number | null;
 }
 
 /** What's ready: Home's lines, and whether more waits than these. */
@@ -430,6 +432,7 @@ export function readyOf(answer: ReadyShape, viewer: string | null): Ready {
       assigned: n.assigned,
       title: n.title,
       href: localOf(n.html_url),
+      at: n.at === null ? null : Date.parse(n.at),
     })),
     partial,
     asking: asking.filter(
