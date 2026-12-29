@@ -6,6 +6,7 @@ import { AGENT_IDS } from "@githost/directory/read";
 import { reads } from "@githost/directory/d1";
 import { describe, expect, it } from "vitest";
 import starts from "../migrations/ci/0053-workflow-run-starts.sql";
+import * as AuditActs from "../src/audit/audit-acts.ts";
 import * as CiControlOps from "../src/ci/ci-control-ops.ts";
 import * as CiDefaultOps from "../src/ci/ci-default-ops.ts";
 import * as CiDefaultSql from "../src/ci/ci-default-sql.ts";
@@ -15,6 +16,7 @@ import { MAX_DEPTH } from "../src/ci/ci-follow-ops.ts";
 import * as CiRunsSql from "../src/ci/ci-runs-sql.ts";
 import * as CiSecretsOps from "../src/ci/ci-secrets-ops.ts";
 import * as CiTargetOps from "../src/ci/ci-target-ops.ts";
+import * as DeploymentsSql from "../src/deployments/deployments-sql.ts";
 import { cutOffAgent } from "../src/repo/can.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
@@ -459,6 +461,95 @@ describe("what a run gets from the one that started it", () => {
     await finish(w, "CI");
     expect(await given(w, "Deploy")).toEqual(ALL);
     expect(await savesTo(w, "Deploy")).toBe("refs/heads/feature");
+  });
+
+  it("is no way into an environment that doesn't take that one's branch, however many runs on", async () => {
+    const files = [
+      CI,
+      after("Two", ["CI"]),
+      file(
+        "Ship",
+        { workflow_run: { workflows: ["Two"], types: ["completed"] } },
+        { build: { environment: { name: "production", deployment: true } } },
+      ),
+    ];
+    const limit = (w: World, names: readonly string[]) =>
+      withAccess(w, (access) =>
+        AuditActs.byCaller(access, { now: 1 }, () => {
+          const { sql } = access.context;
+          DeploymentsSql.setRules(
+            sql,
+            DeploymentsSql.ensureEnvironment(sql, w.repoId, "production", 1),
+            {
+              reviewers: [],
+              preventSelfReview: false,
+              waitMinutes: 0,
+              refs: {
+                policies: names.map((name, i) => ({
+                  id: i + 1,
+                  name,
+                  type: "branch" as const,
+                })),
+                next: names.length + 1,
+              },
+            },
+            1,
+          );
+        }),
+      );
+    /** How Ship's run stands after CI's on `ref`, and what its job says. */
+    const shipped = async (
+      ref: string,
+      takes: readonly string[],
+      rerun = false,
+    ) => {
+      const w = await repository(files.slice(1));
+      await limit(w, takes);
+      w.filesAt.set(B, [CI]);
+      await push(w, ref, B);
+      await finish(w, "CI");
+      await finish(w, "Two");
+      if (rerun) await again(w, "Ship");
+      const { runId, attempt, conclusion } = await runOf(w, "Ship");
+      expect(attempt).toBe(rerun ? 2 : 1);
+      const said = await withAccess(w, ({ context }) =>
+        context.sql
+          .exec<{ said: string }>(
+            "SELECT a.message AS said FROM ci_annotations a JOIN ci_checks c ON c.check_id = a.check_id WHERE c.run_id = ?",
+            runId,
+          )
+          .toArray()
+          .map((r) => r.said),
+      );
+      return { conclusion, said };
+    };
+    const went = { conclusion: null, said: [] };
+    const stopped = await shipped("refs/heads/try-prices", ["main"]);
+    expect(stopped.conclusion).toBe("failure");
+    expect(stopped.said).toHaveLength(1);
+    expect(stopped.said[0]).toContain(
+      "production takes deployments only from main, and this run was started by a run for try-prices",
+    );
+    // With where to change it, which the job's page makes a link.
+    expect(stopped.said[0]).toMatch(
+      /If that may deploy there, change the environment's rule: https?:\/\/\S+\/settings\/environments\/production$/,
+    );
+    expect(await shipped("refs/heads/try-prices", ["main", "try-*"])).toEqual(
+      went,
+    );
+    // Run again by the repository's owner, it's still that branch's.
+    const rerun = await shipped("refs/heads/try-prices", ["main"], true);
+    expect(rerun.conclusion).toBe("failure");
+    expect(rerun.said.at(-1)).toContain("started by a run for try-prices");
+    // It's this run's branch that isn't taken here, and the first one's that is.
+    expect(
+      (await shipped("refs/heads/try-prices", ["try-*"])).said[0],
+    ).toContain("and this run is for main");
+    const main = await repository(files);
+    await limit(main, ["main"]);
+    await finish(main, "CI");
+    await finish(main, "Two");
+    expect(await runOf(main, "Ship")).toMatchObject({ conclusion: null });
   });
 
   it("is nothing at all after a run that never went", async () => {

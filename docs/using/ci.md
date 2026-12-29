@@ -430,8 +430,10 @@ jobs:
   listening once it's on the default branch. `github.sha` is that commit, and `github.event.workflow_run.head_sha`
   the one the first run was for.
 - **`completed` is any end,** failed and canceled too, so check the `conclusion` as above.
-- **Say `branches:` when it deploys.** An environment that only `main` may deploy to lets this run through whichever branch the
-  first run was on, as on GitHub, since this one is on `main`. A pull request's run counts as on the branch it comes from, so one from
+- **An environment that takes only `main` looks at both runs.** This one is always on the default branch, so the branch of the
+  run that started it has to be one the environment takes as well. Otherwise the job fails, and says which branch and
+  where to change the rule. On GitHub such a job would deploy.
+- **Say `branches:` when it deploys,** so that it doesn't start for the others at all. A pull request's run counts as on the branch it comes from, so one from
   a branch or a fork named `main` passes `branches: [main]` too. Check `github.event.workflow_run.event == 'push'` as well
   if only pushes should deploy.
 - **It has no secrets where the run that started it had none.** After a fork's pull request it has no secrets and a
@@ -1025,6 +1027,8 @@ computer offered that matches fails at once, saying what to offer.
 - A job downloads artifacts of this repository's runs only; the archive endpoint streams the zip instead of
   redirecting.
 - A run started by [another workflow's](#after-another-workflow) gets no secrets where that one had none. On GitHub it does.
+- An environment that takes only some branches takes a run that another one started only if it takes that one's branch
+  too. GitHub looks at the second run's alone, which is always the default branch.
 - Pull request runs use the head commit, not a merge commit; `paths` for pull requests
   compare the base commit's tree with the head's directly (GitHub uses the merge base).
 - Caches are zips, not tar archives, and are evicted by size and past 10,000 entries (GitHub has no

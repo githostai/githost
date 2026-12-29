@@ -136,8 +136,9 @@ branch waits for that. From there it goes the way of an issue's event.
 **It has no secrets where the run that started it had none,** and a token that only reads. GitHub gives it the repository's secrets and a token that writes,
 whoever set the first one going. Its own advice is to be careful, and people have lost secrets that way: a stranger's pull request makes
 a file, and the second workflow trusts it. Here the second run is given what the first one had, however many runs on and
-however often it's run again. An environment goes by its own rules: this run is on the default branch, so one limited to `main`
-lets it through whichever branch the first was on, as on GitHub.
+however often it's run again. An environment's rule on branches is held against the first run's ref as well as
+this one's (`refused` in `ci-reviews-ops.ts`,
+[#1192](https://githost.ai/githost/githost/issues/1192)).
 
 - **What it takes is written down as it's started** (`takenFrom`): why the first has no secrets, the cache it writes, when and
   by whom it was set going, whether a schedule began it. It goes on the dispatch, and the next run in the row

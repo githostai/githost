@@ -62,6 +62,7 @@ function takenFrom(
     runId: run.runId,
     attempt: run.attempt,
     depth,
+    ref: after?.ref ?? went.ref,
     noSecrets:
       went.trusted && run.noSecrets === null ? null : sameWhy(run, d.body),
     cache: cacheRefs(d.body, entity.defaultBranch),
