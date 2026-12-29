@@ -1604,14 +1604,14 @@ mod tests {
 
     #[test]
     fn names_the_file_only_where_the_cli_would_not_find_it() {
-        let w = Path::new("/home/agent/a repo");
+        let w = Path::new("/srv/work/a repo");
         assert_eq!(
             up_args(w, ".devcontainer/devcontainer.json"),
-            "--workspace-folder '/home/agent/a repo'"
+            "--workspace-folder '/srv/work/a repo'"
         );
         assert_eq!(
             up_args(w, ".devcontainer/api/devcontainer.json"),
-            "--workspace-folder '/home/agent/a repo' --config '/home/agent/a repo/.devcontainer/api/devcontainer.json'"
+            "--workspace-folder '/srv/work/a repo' --config '/srv/work/a repo/.devcontainer/api/devcontainer.json'"
         );
     }
 

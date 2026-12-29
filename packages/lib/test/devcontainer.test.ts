@@ -129,7 +129,7 @@ void test("a file for another image applies nothing here, and says how to start 
   // The machine it's started on is still as large as it asks.
   strictEqual(s.size, "standard-3");
   strictEqual(s.devcontainer.notes.length, 1);
-  ok(s.devcontainer.notes[0]?.includes("`devcontainer up`"));
+  ok(s.devcontainer.notes[0]?.includes("`devcontainer up`") === true);
   deepStrictEqual(s.imageAsked, { by: "build" });
   // Its agent is told, so the job says it, and reads the same on the other side of a Worker.
   deepStrictEqual(s.devcontainer.imageMissing, { by: "build" });

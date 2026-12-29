@@ -16127,7 +16127,7 @@ mod tests {
 
     #[test]
     fn an_agent_is_told_how_to_start_its_repositorys_own_machine() {
-        let w = Path::new("/home/agent/shop");
+        let w = Path::new("/srv/work/shop");
         let note = image_missing_note(
             w,
             ".devcontainer/api/devcontainer.json",
@@ -16135,7 +16135,7 @@ mod tests {
         );
         for has in [
             "containers from a Compose file",
-            "devcontainer up --workspace-folder '/home/agent/shop' --config '/home/agent/shop/.devcontainer/api/devcontainer.json'\n",
+            "devcontainer up --workspace-folder '/srv/work/shop' --config '/srv/work/shop/.devcontainer/api/devcontainer.json'\n",
             "known by their names inside",
         ] {
             assert!(note.contains(has), "{note}");
