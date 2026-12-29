@@ -1607,6 +1607,30 @@ describe("the agents at work on a goal an agent set", () => {
         },
       ],
     });
+    // Whatever it has reported since, to a person too, that work is still what it waits for (githost#1161).
+    const wrote = (asks: 0 | 1) =>
+      within(ORG, ({ storage }) => {
+        storage.sql.exec(
+          "INSERT INTO timeline_message (message_id, account_id, direction, other_id, at, from_id, from_kind, to_id, to_kind, text, asks) " +
+            "VALUES (?, ?, 'sent', ?, ?, ?, 'agent', ?, 'user', 'All three have started.', ?)",
+          "m" + String(asks),
+          LEAD,
+          ADA,
+          now,
+          LEAD,
+          ADA,
+          asks,
+        );
+      });
+    await wrote(0);
+    expect(await waiting()).toMatchObject({
+      waiting: [{ on: "message" }, { on: "agent" }],
+    });
+    // A question is a wait of its own.
+    await wrote(1);
+    expect(await waiting()).toMatchObject({
+      waiting: [{ on: "message", asks: true }],
+    });
   });
 
   it("has the lead's answer owed while it says its goal is done, and not once the lead has given it (githost#1118)", async () => {
