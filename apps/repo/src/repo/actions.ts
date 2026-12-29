@@ -27,6 +27,8 @@ export interface ActionRule {
   min: Role;
   /** Fine-grained token permissions it needs ([name, level]); empty: any token on the repo. */
   token: [string, "read" | "write"][];
+  /** Another set that does as well as `token`. A refusal names `token`'s, and its header both. */
+  or?: [string, "read" | "write"][];
   /** Needs a ref, checked against ref patterns (and, for direct writes, protection). */
   ref?: "write" | "merge" | "scope";
 }
@@ -69,10 +71,37 @@ export const ACTIONS = {
     min: "read",
     token: [["pull_requests", "write"]],
   },
+  // What's said on a pull request, and its labels and lock: either permission, as on GitHub (githost#1105).
+  // Only what answers nothing of the pull request itself, since `issues` alone doesn't read one.
+  "pulls:comment": {
+    does: "commenting on pull requests",
+    min: "read",
+    token: [["pull_requests", "write"]],
+    or: [["issues", "write"]],
+  },
+  "pulls:label": {
+    does: "labeling or locking pull requests",
+    min: "triage",
+    token: [["pull_requests", "write"]],
+    or: [["issues", "write"]],
+  },
   "pulls:triage": {
     does: "triaging pull requests",
     min: "triage",
     token: [["pull_requests", "write"]],
+  },
+  // The repository's labels and milestones belong to issues and pull requests alike (githost#1102).
+  "labels:read": {
+    does: "reading labels and milestones",
+    min: "read",
+    token: [["issues", "read"]],
+    or: [["pull_requests", "read"]],
+  },
+  "labels:triage": {
+    does: "changing labels and milestones",
+    min: "triage",
+    token: [["issues", "write"]],
+    or: [["pull_requests", "write"]],
   },
   // Anyone who may comment may give a verdict; whether it counts toward a merge is its giver's role's to
   // say (merge-reviewers.ts). A ref, when given (the target branch), must be inside the subject's ref patterns.

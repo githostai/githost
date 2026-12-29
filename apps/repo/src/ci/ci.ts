@@ -935,6 +935,17 @@ export interface Variables {
   readonly variables: readonly VariableVal[];
 }
 
+/** What each environment holds that holds anything, by name: names, never a value. */
+export interface EnvironmentsHeld {
+  readonly environments: readonly {
+    readonly name: string;
+    readonly secrets: readonly string[];
+    readonly variables: readonly string[];
+  }[];
+  /** There are more names than these. */
+  readonly more: boolean;
+}
+
 /** A variable's create ({name, value}) or update (either, a `name` renaming it). */
 export interface VariableWrite {
   readonly name?: string | undefined;
