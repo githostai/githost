@@ -2572,10 +2572,11 @@ function teamOf(
       "SELECT COUNT(*) AS up, MAX(CASE run_state " +
         "WHEN 'starting' THEN run_asks_on IS NOT 'codespace' AND run_asks_on IS NOT 'computer' AND machine_state IS NOT 'Queued' " +
         "ELSE run_asks_on IS NOT 'session' AND (run_resting IS NULL OR " +
-        // Between turns, what it started still works for it, as its own page says: a watch only waits (githost#1130).
-        "(run_rests ->> '$.started.count' > 0 AND run_rests ->> '$.started.kind' IS NOT 'watch') IS TRUE) END) AS working " +
+        // Between turns, what it started still works for it for a while, as its own page says: a watch only waits (githost#1130).
+        "(run_resting > ? AND run_rests ->> '$.started.count' > 0 AND run_rests ->> '$.started.kind' IS NOT 'watch') IS TRUE) END) AS working " +
         "FROM (SELECT run_state, run_resting, run_rests, run_asks_on, machine_state FROM agent_listing INDEXED BY agent_listing_team_live " +
         "WHERE path > ? AND path < ? AND run_state IN ('starting', 'running') LIMIT ?)",
+      Date.now() - Listing.LEFT_RUNNING_MS,
       from,
       to,
       Listing.TEAM_LOOK + 1,

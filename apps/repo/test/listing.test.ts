@@ -2070,17 +2070,22 @@ describe("the owner's listing row", () => {
     const left = (
       kind: "command" | "helper" | "watch" | null,
       on: string | null = null,
+      over = 60_000,
     ) =>
-      team("running", 5, on, null, {
+      team("running", Date.now() - over, on, null, {
         on: [],
         until: null,
-        started: { count: 1, kind, since: 5 },
+        started: { count: 1, kind, since: null },
       });
     expect(await left("command")).toEqual(works(true));
     expect(await left("helper")).toEqual(works(true));
     expect(await left(null)).toEqual(works(true));
     expect(await left("watch")).toEqual(works(false));
     expect(await left("command", "session")).toEqual(works(false));
+    // One left up for longer may be a web server, and its lead mustn't read as busy all night.
+    const over = Listing.LEFT_RUNNING_MS;
+    expect(await left("command", null, over - 60_000)).toEqual(works(true));
+    expect(await left("command", null, over + 60_000)).toEqual(works(false));
     expect(
       await team("running", 5, null, null, {
         on: ["review"],
